@@ -5,18 +5,18 @@ Home Assistant publishes into (contracts/home_assistant.py); it turns each into 
 through `RoomLightReports` (the 0..255 scales are messages.py's) and keeps each entity's published
 name and when Central last heard it, for the House › Lights picker and "states last heard".
 
-A light entity records its LightReport against `ReporterRef(SOURCE, entity)`, an illuminance one its
-Reading against `SensorRef(SOURCE, entity)`, a colour-temperature one its ColourReading against
-`ColourSensorRef(SOURCE, entity)`; Unavailable for Home Assistant's own unavailable (the last stated
-value stands: policy.py). A key that is not an entity id, or a value the contract's decoder refuses,
+A light entity (a switch among them) records its LightReport against `ReporterRef(SOURCE, entity)`,
+an illuminance one its Reading against `SensorRef(SOURCE, entity)`, a colour-temperature one its
+ColourReading against `ColourSensorRef(SOURCE, entity)`; Unavailable for Home Assistant's own
+unavailable (the last stated value stands: policy.py). A key that is not an entity id, or a value the contract's decoder refuses,
 goes to the one refusal log (UNKNOWN_ADDRESS, UNREADABLE; an unreadable one also doubts its
 reference "can't read"); GALLERIA_BIRTH_KEY is Galleria's birth, kept for the settings page and for
 judging which connection's close is Galleria's link closing (`closed`), and whether a close was missed while
-Central was away from the hub (`hub_is`: the birth names another hub server). A state of a light kind for an entity outside the `light` domain, or a
-sensor kind for a `light.` entity, is UNREADABLE too, so a light never records under a sensor's
-reference nor a reading under a ReporterRef. A light's colour outside the stated range is refused
-on its own (OUT_OF_RANGE) and its brightness still recorded. A key
-Home Assistant removed (a value of None) records nothing: the state Central heard last stands. A
+Central was away from the hub (`hub_is`: the birth names another hub server). A state of a light
+kind for an entity outside LIGHT_DOMAINS (a `light`, or a `switch` stated on or off), or a sensor kind
+for an entity in them, is UNREADABLE too, so a light never records under a sensor's reference nor a
+reading under a ReporterRef. A light's colour outside the stated range is refused on its own
+(OUT_OF_RANGE) and its brightness still recorded. A key Home Assistant removed (a value of None) records nothing: the state Central heard last stands. A
 repeat records nothing new ("unchanged"). A database failure is raised, so the hub session reads the
 same items again.
 """
@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Sequence
-from typing import Final, Protocol
+from typing import Protocol
 
 from central.infra.home_assistant.messages import (
     MessageRefused,
@@ -43,6 +43,7 @@ from central.room_light.model import ReportRefusal
 from central.room_light.ports import RoomLightReports
 from contracts.home_assistant import (
     GALLERIA_BIRTH_KEY,
+    LIGHT_DOMAINS,
     EntityId,
     EntityKind,
     EntityName,
@@ -56,8 +57,6 @@ from contracts.home_assistant import (
     decode_home_assistant_state,
 )
 from nodeapi.hub import Heard
-
-LIGHT_DOMAIN: Final = "light"   # Home Assistant's domain of light entities: every other entity reports lux or kelvin
 
 
 class HeardEntities(Protocol):
@@ -140,7 +139,7 @@ class HomeAssistantListener:
             self._reports.record_refused(SOURCE, entity, ReportRefusal.UNREADABLE)
             return
         kind = _kind_of(state)
-        if (kind == "light") != (entity.split(".", 1)[0] == LIGHT_DOMAIN):
+        if (kind == "light") != (entity.split(".", 1)[0] in LIGHT_DOMAINS):
             self._reports.record_refused(SOURCE, entity, ReportRefusal.UNREADABLE)
             return
         try:

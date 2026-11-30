@@ -4,8 +4,8 @@ system design, Q1-Q3 A, 2026-10-16; colour, 2026-10-25: "There should be existin
 entities for outside brightness and color temp. Get those wired into the frame"). Contracts and
 pydantic only.
 
-One value per entity id, the latest wins; the integration publishes every light, illuminance and
-colour-temperature entity except the integration's own, on each change and all again whenever it
+One value per entity id, the latest wins; the integration publishes every light (a switch as an on/off
+light), illuminance and colour-temperature entity except the integration's own, on each change and all again whenever it
 (re)connects or Central's hub names a new states epoch (contracts/central_api.py STATES_EPOCH_KEY).
 The key of a state is its entity id (`HOME_ASSISTANT_STATES_PREFIX + entity id`,
 contracts/central_api.py). One more key, GALLERIA_BIRTH_KEY (not an entity id: it has no dot), holds
@@ -17,14 +17,15 @@ Assistant reports takes the "link closed" doubt (BUILD.md Q3 B); a late close of
 connection never marks a newer one (connection identity, never time).
 
 Which kind an entity is, and which colour a light states, are Galleria's to judge from Home
-Assistant's own fields (custom_components/galleria/states.py): a light by its domain; a lux sensor by
+Assistant's own fields (custom_components/galleria/states.py): a light by its domain (LIGHT_DOMAINS: a
+`light`, or a `switch` stated on or off with no brightness or colour); a lux sensor by
 its illuminance device class; a colour-temperature sensor by its unit "K" with a device class other
 than temperature; a light's colour by its `color_mode` (color_temp: its kelvin; hs, xy, rgb, rgbw,
 rgbww: its rgb; any other mode, or off: none). Galleria never bounds, rounds or keeps a value: a
 kelvin or lux is any finite number Home Assistant states, and Central judges its range.
 
 Rules this module owns (one home each): the entity id's form (ENTITY_ID_PATTERN, ENTITY_ID_MAX), the
-entity kinds, a state's shape and its scales as Home Assistant states them (brightness 0..LEVEL_MAX,
+entity kinds and the domains whose entities are lights (LIGHT_DOMAINS), a state's shape and its scales as Home Assistant states them (brightness 0..LEVEL_MAX,
 rgb each 0..LEVEL_MAX, kelvin, lux), Galleria's birth, the per-value cap and how many entities the
 bucket keeps, the codecs.
 
@@ -61,6 +62,10 @@ EntityName = Annotated[str, Field(min_length=1, max_length=NAME_MAX)]
 Level = Annotated[int, Field(ge=0, le=LEVEL_MAX)]
 KelvinNumber = Annotated[float, Field(gt=0, allow_inf_nan=False)]   # as Home Assistant states it; Central judges the range
 LuxNumber = Annotated[float, Field(ge=0, allow_inf_nan=False)]
+# Home Assistant's domains whose entities report a light's state: a light, and a switch (a smart plug's
+# on/off, owner 2026-11-29: "Galleria should accept home assistant switches. There's no reason to
+# exclude them"); every other entity Galleria publishes reports lux or kelvin.
+LIGHT_DOMAINS: Final = ("light", "switch")
 # What an entity reports: a light's state, a lux reading, a colour temperature reading.
 EntityKind = Literal["light", "illuminance", "colour-temperature"]
 
