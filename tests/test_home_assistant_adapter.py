@@ -198,6 +198,32 @@ def test_colour_temperature_states_and_galleria_s_birth():
         ("refused", source, GALLERIA_BIRTH_KEY, ReportRefusal.UNREADABLE)]
 
 
+def test_a_switch_records_as_a_light_on_at_full_or_off():
+    """A switch (a lamp on a smart plug) as Galleria publishes it, a light with no brightness or colour
+    (galleria_tests: switch.fan), records as a light: on is full, off adds no light; a sensor kind for
+    a switch is refused as for a light. Mutation probe: the listener judging a light by the `light`
+    domain alone (not LIGHT_DOMAINS) -> each switch is refused and this fails."""
+    reports = Reports()
+    listener = HomeAssistantListener(reports, reports, reports)   # type: ignore[arg-type]
+    asyncio.run(listener.heard("e" * 32, (
+        Heard("switch.tree", encode_home_assistant_state(HomeAssistantLight(name="Tree", on=True, brightness=None,
+                                                                            colour=None))),
+        Heard("switch.kettle", encode_home_assistant_state(HomeAssistantLight(name="Kettle", on=False,
+                                                                              brightness=None, colour=None))),
+        Heard("switch.porch", encode_home_assistant_state(HomeAssistantUnavailable(entity_kind="light",
+                                                                                   name="Porch"))),
+        Heard("switch.lux", encode_home_assistant_state(HomeAssistantIlluminance(name="Lux", lux=12))))))
+    source = references.SOURCE
+    assert reports.told == [
+        ("light", ReporterRef(source=source, address="switch.tree"), _stated(True, 1.0)),
+        ("heard", "switch.tree", "light", "Tree"),
+        ("light", ReporterRef(source=source, address="switch.kettle"), _stated(False, 0.0)),
+        ("heard", "switch.kettle", "light", "Kettle"),
+        ("light", ReporterRef(source=source, address="switch.porch"), Unavailable()),
+        ("heard", "switch.porch", "light", "Porch"),
+        ("refused", source, "switch.lux", ReportRefusal.UNREADABLE)]
+
+
 # v0.40.1's light state as it went on the hub (kelvin and rgb fields, no `colour`): the shape Central
 # reads changed in v0.43.0, so each of them is refused as unreadable.
 V0_40_1_LIGHT = b'{"brightness":255,"kelvin":null,"kind":"light","name":"Family Room Lights","on":false,"rgb":null}'
