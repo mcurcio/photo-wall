@@ -127,7 +127,7 @@ Track progress against the [delivery checklist](docs/implementation-checklist.md
 
 ## Home Assistant: the Galleria integration
 
-Galleria is the integration for Home Assistant (its future name for this project). It shows your wall in Home Assistant as devices: **Central**, the **Installation**, one **Player** per Pi (with an update you can install on that Pi alone) and one **Frame** per Frame (Showing, and the light on the Frame). It also publishes Home Assistant's lights and light sensors to Central, which the room-light setup listens to. It talks to Central's hub and to each Pi over NATS on your home network, with no broker and no token to make.
+Galleria is the integration for Home Assistant (its future name for this project). It shows your wall in Home Assistant as devices: **Central**, the **Installation**, one **Player** per Pi (with an update you can install on that Pi alone) and one **Frame** per Frame (Showing, and the light on the Frame). It also publishes Home Assistant's lights, switches (a lamp on a smart plug, on or off) and light sensors to Central, which the room-light setup listens to. It talks to Central's hub and to each Pi over NATS on your home network, with no broker and no token to make.
 
 Install it with [HACS](https://hacs.xyz):
 

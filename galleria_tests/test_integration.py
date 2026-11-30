@@ -95,21 +95,24 @@ async def test_a_light_turned_on_is_published_under_its_entity_id(hass: HomeAssi
                                                    "friendly_name": "Test"})
     hass.states.async_set("sensor.lux", "12.5", {"device_class": "illuminance", "friendly_name": "Lux"})
     hass.states.async_set("sensor.temperature", "21", {"device_class": "temperature"})
-    hass.states.async_set("switch.fan", STATE_ON)
+    hass.states.async_set("switch.fan", STATE_ON, {"friendly_name": "Fan"})   # a smart plug: an on/off light
     await settle(hass)
     assert ("light.test", {"kind": "light", "name": "Test", "on": True, "brightness": 128,
                            "colour": {"kind": "kelvin", "kelvin": 2700.0}}) in door.published
     assert ("sensor.lux", {"kind": "illuminance", "name": "Lux", "lux": 12.5}) in door.published
-    published = {entity for entity, _ in door.published}
-    assert "sensor.temperature" not in published and "switch.fan" not in published
+    assert ("switch.fan", {"kind": "light", "name": "Fan", "on": True, "brightness": None,
+                           "colour": None}) in door.published
+    assert "sensor.temperature" not in {entity for entity, _ in door.published}
 
     door.published.clear()
     hass.states.async_set("light.test", STATE_OFF, {"friendly_name": "Test"})
     hass.states.async_set("sensor.lux", STATE_UNAVAILABLE, {"device_class": "illuminance", "friendly_name": "Lux"})
+    hass.states.async_set("switch.fan", STATE_OFF, {"friendly_name": "Fan"})
     await settle(hass)
     assert door.published == [
         ("light.test", {"kind": "light", "name": "Test", "on": False, "brightness": None, "colour": None}),
-        ("sensor.lux", {"kind": "unavailable", "entity_kind": "illuminance", "name": "Lux"})]
+        ("sensor.lux", {"kind": "unavailable", "entity_kind": "illuminance", "name": "Lux"}),
+        ("switch.fan", {"kind": "light", "name": "Fan", "on": False, "brightness": None, "colour": None})]
 
 
 async def test_the_sun_s_sky_colour_temperature_is_published_as_a_colour_temperature(

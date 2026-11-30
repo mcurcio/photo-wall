@@ -202,7 +202,7 @@ Power is a switch, not a light, so Home Assistant's "turn off all lights in this
 | In the house | What Photo Wall does | Requirements term |
 |---|---|---|
 | Motion or occupancy | A Blueprint sends a request-topic message to wake or sleep that room's displays, with an `until` | A Sensor feeding a Trigger; a power request |
-| Room light level | Since [0028](decisions/0028-room-light.md): the Galleria integration publishes every light and illuminance entity's state (one value per entity id) on each change and all of them again on reconnect; House › Lights picks which entity reports each room light or Sensor; every Frame lights its picture by it | A Sensor; environmental adaptation |
+| Room light level | Since [0028](decisions/0028-room-light.md): the Galleria integration publishes every light and illuminance entity's state, and every switch's as a light's, on or off, since 2026-11-29 (one value per entity id) on each change and all of them again on reconnect; House › Lights picks which entity reports each room light or Sensor; every Frame lights its picture by it | A Sensor; environmental adaptation |
 | A "guests arriving" button | Starts a chosen Scene as Show now for its default length | A Trigger making an Activation request |
 | Away mode | Turns on **Keep all off**; displays stay off until it is turned off | A power request with no end |
 | A film playing on that display | Pause; Photo Wall never powers off a display showing another input | Blanking |

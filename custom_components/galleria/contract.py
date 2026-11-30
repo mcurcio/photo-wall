@@ -40,6 +40,7 @@ HOME_ASSISTANT_STATE_BYTES: Final = 512
 ENTITY_ID_PATTERN: Final = '[a-z0-9_]+\\.[a-z0-9_]+'
 ENTITY_NAME_MAX: Final = 255
 LEVEL_MAX: Final = 255
+LIGHT_DOMAINS: Final = ('light', 'switch')
 GALLERIA_BIRTH_KEY: Final = 'galleria'
 GALLERIA_BIRTH_BYTES: Final = 512
 NODE_DOOR_PORT: Final = 4280
