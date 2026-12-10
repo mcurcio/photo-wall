@@ -19,7 +19,7 @@ import { formatRoute } from "./routes.js";
  *
  * @typedef {"not-enrolled"|"unbound"|"bound"|"retired"} Standing
  * @typedef {{deviceId: string, player: object|null, standing: Standing,
- *            standingLabel: string, name: string, serial: string|null,
+ *            standingLabel: string, name: string, handle: string, serial: string|null,
  *            frames: Array<{frameId: string, outputId: string}>}} PlayerRow
  */
 
@@ -33,20 +33,33 @@ export const BOOT_FACTS_UNAVAILABLE = "Boot records unavailable";
 
 export const RETIRED_NOT_READ = "Not read: this Pi is retired";
 
-// A name's handle is this many trailing characters of the serial (as health.js handles).
+// A handle is this many trailing characters of the serial or device id (as health.js handles).
 const HANDLE_LENGTH = 6;
 
 /**
+ * A box's handle, what Retire asks the person to type: the last six characters of its serial
+ * (the box's claim), or of its device id when Central holds no serial for it. Its name
+ * ({@link playerName}) always ends with it.
+ *
+ * @param {string} deviceId
+ * @param {string|null} serial
+ * @returns {string}
+ */
+export function piHandle(deviceId, serial) {
+  return (serial || deviceId).slice(-HANDLE_LENGTH);
+}
+
+/**
  * A box's name, the one every page, dialog and progress title reads (one-pi-page §2 D18):
- * "Pi <last six of its serial>" (the serial is the box's claim), or "Pi <device id>" when Central
- * holds no serial for it.
+ * "Pi <its handle>" (the last six of its serial), or "Pi <device id>" when Central holds no
+ * serial for it; either way it ends with {@link piHandle}.
  *
  * @param {string} deviceId
  * @param {string|null} serial
  * @returns {string}
  */
 export function playerName(deviceId, serial) {
-  return serial ? `Pi ${serial.slice(-HANDLE_LENGTH)}` : `Pi ${deviceId}`;
+  return `Pi ${serial ? piHandle(deviceId, serial) : deviceId}`;
 }
 
 /**
@@ -109,6 +122,7 @@ export function playersByDevice(snapshot, bootFacts) {
       standing: standing.state,
       standingLabel: standing.label,
       name: playerName(player.device_id, serial),
+      handle: piHandle(player.device_id, serial),
       serial,
       frames: boundFrames(snapshot, player.id),
     }));
@@ -123,6 +137,7 @@ export function playersByDevice(snapshot, bootFacts) {
       standing: "not-enrolled",
       standingLabel: "Seen at boot, not enrolled",
       name: playerName(row.device_id, row.serial || null),
+      handle: piHandle(row.device_id, row.serial || null),
       serial: row.serial || null,
       frames: [],
     }));

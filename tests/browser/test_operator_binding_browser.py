@@ -114,7 +114,7 @@ def _retire_opener(scope):
 
 def _type_handle_and_retire(page, player_id, name):
     dialog = _retire_dialog(page, name)
-    dialog.get_by_label(f"Type {player_id[-6:]} to confirm", exact=True).fill(player_id[-6:])
+    dialog.get_by_label(f"Type {name[-6:]} to confirm", exact=True).fill(name[-6:])
     dialog.get_by_role("button", name=f"Retire {name}", exact=True).click()
 
 
@@ -538,8 +538,8 @@ def test_a_bound_players_free_second_output_can_be_identified_from_both_homes(pa
 def test_retire_is_enabled_only_by_typing_the_handle(page, registry):
     identity, _, _ = enroll(registry, count=1)
     player_id = identity["player_id"]
-    handle = player_id[-6:]
     name = player_name(registry, player_id)
+    handle = name[-6:]  # a Pi's name ends with its handle (players.js `piHandle`)
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin)
         player = open_pi(page, name)
@@ -995,8 +995,8 @@ def test_unbind_all_stops_at_an_unknown_outcome(page, registry):
 def test_a_dialog_survives_a_poll_that_changes_its_players_standing(page, registry):
     identity, _, _ = enroll(registry, count=1)
     player_id = identity["player_id"]
-    handle = player_id[-6:]
     name = player_name(registry, player_id)
+    handle = name[-6:]  # a Pi's name ends with its handle (players.js `piHandle`)
     _placed_frame(registry, "lobby-left")
     with operator_server(registry.db, registry.clock) as origin:
         pause_page_clock(page, registry.clock.utc())

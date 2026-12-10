@@ -249,8 +249,7 @@ def test_the_console_marks_every_operator_fetch_and_never_sends_a_bearer(page, r
 
 
 def test_a_write_from_another_address_explains_the_origin_refusal(page, registry):
-    identity, _, request = enroll(registry, count=1)
-    player_id = identity["player_id"]
+    _, _, request = enroll(registry, count=1)
     name = f"Pi {request.device_id}"
     _seed(registry)
     with operator_server(registry.db, registry.clock) as first, \
@@ -264,7 +263,7 @@ def test_a_write_from_another_address_explains_the_origin_refusal(page, registry
         # ...but a write is refused for its Origin, and the console says what to do.
         player.get_by_role("button", name="Retire Pi…", exact=True).click()
         dialog = page.get_by_role("dialog", name=f"Retire {name}?", exact=True)
-        dialog.get_by_label(f"Type {player_id[-6:]} to confirm", exact=True).fill(player_id[-6:])
+        dialog.get_by_label(f"Type {name[-6:]} to confirm", exact=True).fill(name[-6:])
         with page.expect_response(re.compile(r".*/retire$")) as refused:
             dialog.get_by_role("button", name=f"Retire {name}", exact=True).click()
         assert refused.value.status == 403
@@ -275,7 +274,7 @@ def test_a_write_from_another_address_explains_the_origin_refusal(page, registry
         sign_in(page, second)
         open_pi(page, name)
         player.get_by_role("button", name="Retire Pi…", exact=True).click()
-        dialog.get_by_label(f"Type {player_id[-6:]} to confirm", exact=True).fill(player_id[-6:])
+        dialog.get_by_label(f"Type {name[-6:]} to confirm", exact=True).fill(name[-6:])
         dialog.get_by_role("button", name=f"Retire {name}", exact=True).click()
         expect(player).to_contain_text("Standing: Retired")
 
