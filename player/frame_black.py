@@ -3,8 +3,9 @@
 Pure. The Player's executor gathers the facts (player/executor.py `frames_black`); this is the one
 rule that reads them. A Frame draws no statement when it shows something, when the Output is
 drawing its own pattern, when a black layer is in force, or when nothing was wanted of it; but a
-Player whose renderer was never made (player/renderer_root.py `UnavailableRenderer`) draws nothing
-at all, so every Frame of it says so, whatever was wanted.
+Player whose renderer could not be made (player/renderer_root.py `UnavailableRenderer`) draws nothing
+at all, so every Frame of it says so, whatever was wanted. A Frame whose screen is not connected is
+never that: its Player has a renderer and draws once the screen appears.
 """
 
 from __future__ import annotations

@@ -26,6 +26,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from pydantic import ValidationError
 from support.position import PORTRAIT_ON_WIDE, save_position
 from test_executor import binding, layer
+from test_plane_renderer import FakeDevice, FakeFitter, FakePatterns, FakeStill, Ports
+from test_player_probe_responder import NONCES, replies
+from test_player_probe_responder import Rig as ProbeRig
 from uplink_fakes import FakeReply, FakeTransport, central, finding
 from websockets.datastructures import Headers
 from websockets.exceptions import InvalidStatus
@@ -42,8 +45,10 @@ from contracts.models import (
     PlayerConfiguration,
     Revocation,
 )
+from contracts.node_app_link import FrameBlackCause
 from contracts.player_control import ControlSelection
 from contracts.time import ManualClock
+from player import renderer_root
 from player.executor import AcquisitionStopped
 from player.identity import load_identity
 from player.luts import PlayerLuts
@@ -370,7 +375,8 @@ class Server:
         return self.state
 
 
-async def rig(tmp_path, *, server=None, negotiate=False, clock=None, probe=True, **options):
+async def rig(tmp_path, *, server=None, negotiate=False, clock=None, probe=True, outputs=(), renderer=None,
+              **options):
     """`clock` is the Pi's; a `server` built on another stands for Central's clock apart from it."""
     directory = tmp_path / "cache"
     directory.mkdir(mode=0o700, exist_ok=True)
@@ -379,7 +385,7 @@ async def rig(tmp_path, *, server=None, negotiate=False, clock=None, probe=True,
     config = PlayerConfig(central_origin="http://central", cache_dir=str(directory),
                           cache_bytes=1024**2)
     client = httpx.AsyncClient(transport=httpx.MockTransport(server), trust_env=False)
-    service = PlayerService(config, load_identity(), (), RecordingRenderer(), immediate,
+    service = PlayerService(config, load_identity(), outputs, renderer or RecordingRenderer(), immediate,
         find_central=finding("http://central"), trust=TRUST, clock=clock,
         client=client, time_client=client,
         websocket_connect=server.connect, boot_context=boot_context(), luts=PlayerLuts(), **options)
@@ -2755,6 +2761,92 @@ async def _drawn_still(tmp_path):
     server.offer(commits=(commit,))
     await server.push(service)
     return service, server
+
+
+def _root_with_no_screen(monkeypatch, clock):
+    """The real renderer root and PlaneRenderer, started with nothing plugged in, over
+    test_plane_renderer's fakes of the screens, the GPU, the passes and the decode: the root, the
+    ports, and its frame loop's turn."""
+    ports, turns = Ports(clock.monotonic), []
+
+    class Loop:
+        def __init__(self, _glib, _fd, turn):
+            turns.append(turn)
+
+        def wake(self):
+            pass
+
+        def stop(self):
+            pass
+
+    device = FakeDevice()
+    device.gl, device.renderer, device.close = None, "V3D 7.1", lambda: None
+    monkeypatch.setattr(renderer_root, "PlaneScreens", lambda socket=None: ports)
+    monkeypatch.setattr(renderer_root, "Gpu", lambda: device)
+    monkeypatch.setattr(renderer_root, "FitPass", lambda _gl: FakeFitter())
+    monkeypatch.setattr(renderer_root, "PatternPass", lambda _gl: FakePatterns())
+    monkeypatch.setattr(renderer_root, "StillDecode", lambda _path, region: FakeStill(region.size))
+    monkeypatch.setattr(renderer_root, "PlaneRenderer",
+                        functools.partial(renderer_root.PlaneRenderer, clock=clock.monotonic))
+    monkeypatch.setattr(renderer_root, "FrameLoop", Loop)
+    outputs = (OutputReport(output_id="hdmi1", width_px=0, height_px=0, connected=False),)
+    return renderer_root.start_renderer(None, None, PlayerLuts(), outputs), ports, turns[0]
+
+
+def test_a_player_started_with_no_screen_answers_probes_then_draws_in_the_same_enrollment(tmp_path, monkeypatch):
+    """Decision 0038, through the root, the renderer, the executor and the service: with no screen
+    the Player enrolls, answers the probe and waits; once Weston announces the port's screen its
+    Frame's photo is prepared, granted and drawn by the same process under the same registration
+    (a new enrollment raises the authority epoch and blacks the Frames already showing). Mutation
+    probes: bring back the root's early return; enroll again when a screen appears."""
+    clock = ManualClock(100)
+
+    async def check():
+        root, ports, turn = _root_with_no_screen(monkeypatch, clock)
+        assert root.fault is None
+        service, server = await rig(tmp_path, clock=clock, outputs=root.outputs, renderer=root.renderer)
+
+        async def ticks(count):
+            for _ in range(count):
+                clock.advance(1 / 60)
+                turn()
+                service.tick_main()
+                await asyncio.sleep(0)
+
+        try:
+            service._feedback()
+            assert await service.download(service._jobs[0])
+            await ticks(60)
+            assert service._feedback().prepared == () and service.executor.failures == ()
+            probes = ProbeRig(frames_black=service.frames_black)
+            probes.open()
+            probes.probe(NONCES[0])
+            probes.settle()
+            probes.glib.run_idle()
+            answer, black = replies(probes)
+            probes.shut()
+            assert answer.nonce == NONCES[0]
+            assert [(frame.output_id, frame.cause) for frame in black.frames] == [
+                ("hdmi1", FrameBlackCause.CANNOT_DRAW)]
+
+            ports.plug("hdmi1")
+            await ticks(60)
+            readiness = service._feedback()
+            assert readiness.prepared == ("picture",)
+            commit = Commit(plan_id="offered", revision=1, authority_epoch=1, assignment_ids=("picture",),
+                            readiness_sequence=readiness.sequence, committed_at=clock.utc())
+            server.state = delivered(configuration=server.state.configuration, plan=server.state.plan,
+                                     commits=(commit,), revocations=())
+            await server.push(service)
+            await ticks(60)
+            assert ports.seen["hdmi1"][-1] == ["picture"]
+            assert service.frames_black() == ()
+            assert len(server.proofs) == 1 and server.proofs[0].outputs == root.outputs
+            assert service.registration.authority_epoch == 1
+        finally:
+            await close(service)
+            root.close()
+    asyncio.run(check())
 
 
 def test_a_still_photo_reaches_central_once_while_central_commits_then_answers_lock_busy(

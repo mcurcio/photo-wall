@@ -9,10 +9,11 @@ controller's budget and tagged as the screen's grant asks; `capacity` judges a c
 busiest moment."""
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from test_executor import LIGHTING, binding, layer, media
@@ -22,6 +23,7 @@ from contracts.calibration_target import TargetCode
 from contracts.frame_fit import Placement, place_box
 from contracts.frame_lighting import AT_FULL, FarLight, FrameLighting, Paper, WashLight
 from contracts.models import Calibration, PositionBox
+from contracts.node_app_link import FrameBlackCause
 from contracts.node_frame import neutral_operations
 from contracts.node_picture import DisplayLight
 from contracts.photo_crop import CENTRED, PhotoCrop
@@ -160,6 +162,64 @@ class FakeScreens:
         return Word(self._sequence, self._committed_at + self.latency, DEFAULT_REFRESH)
 
 
+class Ports(FakeScreens):
+    """FakeScreens of a Node's HDMI ports, each with nothing plugged in until `plug`: no screen and
+    no grant. A port plugged in gets a new grant, a candidate's until the app's candidate commit
+    under it, as the shell hands a port over; `unplug` takes both away (shell.c `output_destroyed`).
+    `seen` is each port's commits since it was last plugged in, as the assignments drawn (none: black)."""
+
+    def __init__(self, clock: Clock) -> None:
+        super().__init__(clock)
+        self.plugged: dict[str, Screen] = {}
+        self.grants: dict[str, tuple[UUID, bool]] = {}
+        self.words: dict[str, Word] = {}
+        self.seen: dict[str, list[list[str]]] = {}
+
+    fd = 0
+
+    def dispatch(self) -> None:
+        pass
+
+    def turning(self):
+        return nullcontext()
+
+    def close(self) -> None:
+        pass
+
+    def plug(self, output_id: str, size: tuple[int, int] = SIZE) -> None:
+        self.plugged[output_id], self.grants[output_id] = Screen(output_id, size, 0), (uuid4(), False)
+        self.seen[output_id] = []
+
+    def unplug(self, output_id: str) -> None:
+        del self.plugged[output_id], self.grants[output_id]
+
+    def screen(self, output_id):
+        return self.plugged.get(output_id)
+
+    def grant(self, composition):
+        bound = composition.binding
+        if bound.output_id not in self.grants:
+            return None
+        grant_id, admitted = self.grants[bound.output_id]
+        return FrameGrant(grant_id, bound.generation, bound.configuration_revision, bound.frame_id, admitted)
+
+    def present(self, composition, pictures, grant, tag, picture_change, ground=None, overlay=None):
+        output_id = composition.screen.output_id
+        if output_id not in self.plugged:
+            return "output_gone"
+        assert grant.grant_id == self.grants[output_id][0], "a commit under a grant taken back"
+        sequence = super().present(composition, pictures, grant, tag, picture_change, ground, overlay)
+        self.words[output_id] = Word(sequence, self.clock(), DEFAULT_REFRESH)
+        if tag == f"candidate-{grant.grant_id}":
+            self.grants[output_id] = grant.grant_id, True
+        else:
+            self.seen[output_id].append([named(plane) for plane in composition.planes])
+        return sequence
+
+    def presentation(self, output_id, now):
+        return self.words.get(output_id)
+
+
 @dataclass
 class FakeDevice:
     """The Gpu as the renderer uses it: each fence signals at once unless `hold` (then it waits for
@@ -237,6 +297,9 @@ class FakeFitter:
         self.log.append("black")
         self.blacks.append(target.framebuffer)
 
+    def close(self) -> None:
+        pass
+
 
 @dataclass
 class FakePatterns:
@@ -247,6 +310,9 @@ class FakePatterns:
     def draw(self, request, target):
         self.log.append("pattern")
         self.draws.append((request, target.framebuffer))
+
+    def close(self) -> None:
+        pass
 
 
 @dataclass
@@ -296,9 +362,9 @@ class FakeVideo:
 
 
 class Rig:
-    def __init__(self, clock=None, **screens) -> None:
+    def __init__(self, clock=None, *, ports: bool = False, **screens) -> None:
         self.clock = clock or Clock()
-        self.screens = FakeScreens(self.clock, **screens)
+        self.screens = Ports(self.clock) if ports else FakeScreens(self.clock, **screens)
         self.log: list[str] = []
         self.screens.log = self.log
         self.device, self.fitter, self.patterns = FakeDevice(log=self.log), FakeFitter(log=self.log), FakePatterns(
@@ -1641,9 +1707,9 @@ class Wall:
 
     TICK = 2
 
-    def __init__(self, directory: Path) -> None:
-        self.plan = PlanRig(directory, bindings=(framed(),))
-        self.planes = Rig(MonotonicClock(self.plan.clock))
+    def __init__(self, directory: Path, *, bindings=None, ports: bool = False) -> None:
+        self.plan = PlanRig(directory, bindings=bindings or (framed(),))
+        self.planes = Rig(MonotonicClock(self.plan.clock), ports=ports)
         self.screens, self.renderer = self.planes.screens, self.planes.renderer
         self.plan.renderer = self.plan.executor.renderer = self.renderer
         self.observations: list = []
@@ -1781,6 +1847,65 @@ def test_a_cross_fades_end_on_a_silent_display_never_fails_the_new_photo(tmp_pat
     mark = wall.cut(106, silent=True)
     assert wall.shown(mark) and all(planes == ["new"] for planes in wall.shown(mark))
     assert wall.failures() == []
+
+
+def two_ports(directory: Path) -> Wall:
+    """A wall of two Frames on a Node with nothing plugged in, a photo due on each ("left" on hdmi1,
+    "right" on hdmi2) whose bytes are here, starting at its own instant."""
+    wall = Wall(directory, bindings=(framed(), framed(output="hdmi2", frame="frame2")), ports=True)
+    wall.plan.offer(still("left", start=100, end=300, awaits_grant=False),
+                    still("right", start=100, end=300, output="hdmi2", frame="frame2", awaits_grant=False))
+    for key in ("left", "right"):
+        wall.plan.secure(key, key.encode())
+    return wall
+
+
+def test_a_photo_due_before_any_screen_is_drawn_once_one_appears(tmp_path):
+    """Decision 0038: with no screen the due photo waits, never failed, and its Frame never says
+    `no_renderer`; once the port gets a screen it is drawn. Mutation probe: `prepare` answers
+    "failed" while the Output is absent."""
+    wall = two_ports(tmp_path)
+    wall.run(103)
+    assert wall.screens.commits == [] and wall.plan.executor.failures == ()
+    assert {black.cause for black in wall.plan.executor.frames_black()} == {FrameBlackCause.CANNOT_DRAW}
+    wall.screens.plug("hdmi1")
+    wall.run(104)
+    assert wall.screens.seen["hdmi1"][-1] == ["left"]
+    assert [o.assignment_id for o in wall.observations if o.status == "presented"] == ["left"]
+    assert [black.output_id for black in wall.plan.executor.frames_black()] == ["hdmi2"]
+    assert not any(o.status == "failed" for o in wall.observations)
+
+
+def test_a_second_screen_draws_and_the_first_keeps_its_picture(tmp_path):
+    wall = two_ports(tmp_path)
+    wall.screens.plug("hdmi1")
+    wall.run(102)
+    first = wall.screens.seen["hdmi1"]
+    assert first[-1] == ["left"]
+    mark = len(first)
+    wall.screens.plug("hdmi2", (1920, 1080))
+    wall.run(104)
+    assert wall.screens.seen["hdmi2"][-1] == ["right"]
+    assert all(planes == ["left"] for planes in first[mark:])       # no black Frame between
+    assert wall.plan.executor.frames_black() == ()
+    assert not any(o.status == "failed" for o in wall.observations)
+
+
+def test_a_screen_unplugged_and_plugged_in_again_draws_again(tmp_path):
+    """The other port's picture stays as it is throughout."""
+    wall = two_ports(tmp_path)
+    wall.screens.plug("hdmi1")
+    wall.screens.plug("hdmi2")
+    wall.run(102)
+    other = wall.screens.seen["hdmi2"]
+    mark = len(other)
+    wall.screens.unplug("hdmi1")
+    wall.run(105)
+    wall.screens.plug("hdmi1")
+    wall.run(107)
+    assert wall.screens.seen["hdmi1"][-1] == ["left"]
+    assert all(planes == ["right"] for planes in other[mark:])
+    assert wall.plan.executor.frames_black() == ()
 
 
 def test_the_draw_grace_outlasts_a_commit_in_flight_and_a_planning_tick():

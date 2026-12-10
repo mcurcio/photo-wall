@@ -331,7 +331,20 @@ look aside), else "pending"; a present that shows what the last commit shows ans
 request's look. "Presented"
 is the compositor's word for that commit: application evidence, not photons. Any part that
 cannot be built at start (no Weston, no render node, a program that does not link) leaves the
-Player registrable without a picture (`UnavailableRenderer`, fault `native_initialization`).
+Player registrable without a picture (`UnavailableRenderer`, fault `native_initialization`), the
+only case that does.
+
+## A screen that appears late
+
+The drawing path is built at start whether or not a screen is connected
+([0038](decisions/0038-the-node-api-and-what-each-view-shows.md)): no part of it belongs to one
+Output. While an Output's screen is absent, `prepare` answers "pending" and, with no grant, so does
+`present`; the executor asks again each planning tick. Once Weston announces the Output, the next
+prepare finishes the Frame's due photo and the first present under the shell's grant shows it, in the
+same process. A second screen, or one unplugged and plugged in again, is the same; the other screen's
+picture stays. The Player does not enroll again for a screen: that raises its authority epoch, which
+blacks the Frames already showing. Display Host tells Central what is connected. `start_renderer`
+waits for a mode (`MODE_WAIT`) only for the Outputs connected at start.
 
 ## Measured on the test Pi
 

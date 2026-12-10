@@ -88,7 +88,7 @@ class PresentationResult:
 
 class Renderer(Protocol):
     gl_renderer: str | None  # GL_RENDERER once a GL context exists; None without GL
-    can_draw: bool  # False only for UnavailableRenderer: no picture can ever be made
+    can_draw: bool  # False only for UnavailableRenderer: a part could not be made, so no picture ever is
 
     def set_player(self, player_id: str | None) -> None: ...   # the Player's registered id; None: none yet
 
@@ -118,8 +118,9 @@ class Renderer(Protocol):
 
 
 class UnavailableRenderer:
-    """No picture can be made (player/renderer_root.py): registration remains possible without
-    falsely acknowledging native output."""
+    """A part of the drawing path could not be made (player/renderer_root.py), and nothing else: a
+    Player with no screen connected has its renderer. Registration remains possible without falsely
+    acknowledging native output."""
 
     gl_renderer = None  # no GL context: nothing to report
     can_draw = False    # every Frame it is given stays black (player/frame_black.py NO_RENDERER)
