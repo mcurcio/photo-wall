@@ -41,11 +41,13 @@ def listener(tmp_path):
     directory.mkdir(mode=0o750)
     feed = Feed(512)
     readers = {"uid": 0}
-    served = broker_runner.feed_listener(feed, broker_runner.RunFacts(feed), directory / "feed.sock",
+    store = boot_store(tmp_path / "broker", uuid4())
+    served = broker_runner.feed_listener(feed, broker_runner.RunFacts(store), directory / "feed.sock",
                                          owner_uid=os.getuid(), group=os.getgid(), peer=lambda connection: readers["uid"],
                                          kind=socket.SOCK_SEQPACKET if LINUX else socket.SOCK_STREAM)
     yield served, feed, readers
     served.close()
+    store.close()
 
 
 def read(served, request, *, refused=False):

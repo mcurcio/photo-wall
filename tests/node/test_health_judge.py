@@ -66,8 +66,14 @@ def answered(run=RUN):
     return fact("probe_answered", run, rtt_ms=3)
 
 
-def started(run=NEXT_RUN):
-    return fact("app_started", run)
+def started(judge, now, run=NEXT_RUN):
+    """The broker's run state names `run`, started and not gone."""
+    judge.observe_run({"run": run, "exited_ms": None}, now)
+
+
+def exited(judge, now, run=RUN):
+    """The broker's run state: `run` gone since `now`."""
+    judge.observe_run({"run": run, "exited_ms": now}, now)
 
 
 def project(judge, now):
@@ -201,9 +207,9 @@ def test_a_frozen_run_that_answers_again_keeps_its_card_until_a_new_run():
     for now in range(RAISE + 2000, RAISE + 600_000, 2000):
         judge.observe(answered(), now)
     assert states(judge, RAISE + 600_000) == [(APP_UNRESPONSIVE, "raised")]
-    judge.observe(started(RUN), RAISE + 600_001)  # the same run again is no new run
+    started(judge, RAISE + 600_001, RUN)  # the same run again is no new run
     assert states(judge, RAISE + 600_001) == [(APP_UNRESPONSIVE, "raised")]
-    judge.observe(started(), RAISE + 600_002)
+    started(judge, RAISE + 600_002)
     assert states(judge, RAISE + 600_002) == []
     assert [(t.state, t.reason) for t in judge.transitions()][-1] == ("cleared", "started")
 
@@ -211,7 +217,7 @@ def test_a_frozen_run_that_answers_again_keeps_its_card_until_a_new_run():
 def test_a_new_run_starting_withdraws_a_pending_unresponsive_condition():
     judge = HealthJudge(**timing())
     judge.observe(unanswered(), 0)
-    judge.observe(started(), 1)
+    started(judge, 1)
     assert states(judge, RAISE) == []
     assert [(t.state, t.reason) for t in judge.transitions()][-1] == ("withdrawn", "started")
 
@@ -367,7 +373,7 @@ def test_the_admitted_unresponsive_run_is_held_and_every_output_shows_the_code()
 def test_after_the_run_is_gone_the_slate_keeps_the_card_and_its_time():
     judge = raised_judge()
     judge.observe_outputs([output()], RAISE)
-    judge.observe(fact("app_exited"), 30000)  # a person's kill -9 of the frozen run
+    exited(judge, 30000)  # a person's kill -9 of the frozen run
     judge.observe_outputs([output(run=None)], 30001)
     assert underlays(judge, 30001) == [("Virtual-1", "slate", (APP_UNRESPONSIVE,))]
     assert cards(judge, 30001) == [("Virtual-1", True, (
@@ -389,7 +395,7 @@ def test_the_serial_bumps_on_every_change_of_an_outputs_card_and_only_then():
     assert len(tinted) == 2
     assert all(new.tint and new.serial > max(i.serial for i in healthy) for new in tinted)
     assert project(judge, 1 + RAISE + 600_000) == tinted  # the card's time does not move
-    judge.observe(started(), RAISE + 2001)
+    started(judge, RAISE + 2001)
     cleared = project(judge, RAISE + 2001)
     # HDMI-A-2, on with nothing admitted for ten minutes, still has nothing to show.
     assert [(i.tint, i.lines[1]) for i in cleared] == [
@@ -669,9 +675,9 @@ def test_the_limit_is_pinned_to_its_run_until_another_run_starts():
     judge.observe(descriptors(10), 70_000)       # relief: pressure clears after its hold, the limit stays
     judge.observe(descriptors(10), 140_000)
     assert underlays(judge, 140_000) == [("Virtual-1", "live", (APP_DESCRIPTOR_LIMIT,))]
-    judge.observe(fact("app_exited"), 150_000)
+    exited(judge, 150_000)
     assert APP_DESCRIPTOR_LIMIT in judge.verdict(150_000 + 5000).outputs[0].codes
-    judge.observe(started(), 160_000)
+    started(judge, 160_000)
     assert APP_DESCRIPTOR_LIMIT not in judge.verdict(160_000).outputs[0].codes
     assert [(t.code, t.state, t.reason) for t in judge.transitions()
             if t.code == APP_DESCRIPTOR_LIMIT] == [

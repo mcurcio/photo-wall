@@ -24,11 +24,10 @@ from appliance.feed import Feed, answer_feed_read
 from appliance.feed_socket import FEED_READERS, FEEDS_GROUP, FeedListener
 from appliance.kernel.app_facts import (
     APP_DESCRIPTORS,
-    APP_EXITED,
     APP_OBSERVATION_FAILED,
     APP_RUN_STATE,
-    APP_STARTED,
     AppRunState,
+    run_state,
 )
 from appliance.kernel.boot_store import BootStore
 from appliance.kernel.clock import boot_id, boottime_ms
@@ -42,6 +41,7 @@ from contracts.strict_json import loads_object
 FEED_CAPACITY = 512
 FEED_SOCKET = Path("/run/photo-wall-app-feed/feed.sock")
 MAX_FEED_REPLY = 65536  # a reader's receive buffer (the health judge's MAX_FEED_REPLY)
+RUN_STATE_RECORD = "run-state"  # the boot store's record of the launch's run state (`RunFacts`)
 # After an observation fault (the driver could not tell the app's state), the boot's owner
 # observes again after these waits, consecutive faults stepping through them; a clean observation
 # starts over. Short: such a fault is a moment between states, and the broker never exits over it.
@@ -50,45 +50,51 @@ LOG = logging.getLogger(__name__)
 
 
 class RunFacts:
-    """The launch's run state on the broker's node feed (`appliance.kernel.app_facts`): each fact
-    once, when it first holds (`app_started` when a launch first names a run, `app_exited` once a
-    known turn finds it not current), and the state itself (`document`, APP_RUN_STATE) on every
-    page, so a reader whose read had a gap learns it from the page, never from a fact repeated on
-    a timer. A frozen or dead run writes nothing more (issue #125)."""
+    """The launch's run state (`appliance.kernel.app_facts` APP_RUN_STATE): the run the current
+    launch started and since when a known turn has found it gone, handed whole to every read of
+    the broker's node feed (`document`), never as a one-time event, so a judge that starts again
+    takes the truth from its first page (issue #137). Kept in the broker's boot store
+    (RUN_STATE_RECORD, written when it changes), so a broker that starts again within the boot
+    hands out the same state and the first exit's time. A frozen or dead run changes nothing
+    (issue #125)."""
 
-    def __init__(self, feed: Feed) -> None:
-        self.feed = feed
-        self.run: AppRunKey | None = None  # the launch's run last stated started
-        self.exited = False  # whether `run`'s exit has been stated
+    def __init__(self, store: BootStore) -> None:
+        self.store = store
+        record = store.read(RUN_STATE_RECORD)  # None before the first launch named a run
+        if record is not None and set(record) != {"state"}:
+            raise ValueError("app_run_state")
+        kept = None if record is None else run_state(record["state"])
+        self.run: AppRunKey | None = None if kept is None else AppRunKey.of_document(kept["run"])
+        self.exited_ms: int | None = None if kept is None else kept["exited_ms"]
 
-    def state(self, run: AppRunKey | None, launched: AppRunKey | None) -> bool:
-        """`launched` (the current launch's run) has started; it has exited once `run` (the
-        turn's current run) is None. Whether the launch's run changed.
+    def state(self, run: AppRunKey | None, launched: AppRunKey | None, now_ms: int) -> bool:
+        """`launched` (the current launch's run) has started; it has exited, at `now_ms` on the
+        first turn that finds it so, once `run` (the turn's current run) is None. Whether the
+        launch's run changed.
 
         One run, one name: a launch's epoch alone (`UNSEEN_INVOCATION`, the launch record of a
         spawn `start` never saw) names the run a turn already saw of that launch, so the turn that
-        finds it gone states its exit under the name it started with, never a second start."""
+        finds it gone keeps the name it started with, never a second start."""
         if (launched is not None and self.run is not None and launched.invocation_id == UNSEEN_INVOCATION
                 and launched.app_epoch == self.run.app_epoch):
             launched = self.run
         changed = launched != self.run
+        kept = (self.run, self.exited_ms)
         if changed:
-            if self.run is not None and not self.exited:
-                self.feed.append(APP_EXITED, {"run": self.run.document()})
-            if launched is not None:
-                self.feed.append(APP_STARTED, {"run": launched.document()})
-            self.run, self.exited = launched, False
-        if self.run is not None and run is None and not self.exited:
-            self.feed.append(APP_EXITED, {"run": self.run.document()})
-            self.exited = True
+            self.run, self.exited_ms = launched, None
+        if self.run is not None and run is None and self.exited_ms is None:
+            self.exited_ms = now_ms
+        if (self.run, self.exited_ms) != kept:
+            self.store.write(RUN_STATE_RECORD, {"state": self.document()})
         return changed
 
     def document(self) -> AppRunState | None:
-        return None if self.run is None else {"run": self.run.document(), "exited": self.exited}
+        return None if self.run is None else {"run": self.run.document(), "exited_ms": self.exited_ms}
 
 
 def answer_broker_feed(feed: Feed, facts: RunFacts, request: dict) -> dict:
-    """The feed's `events` answer and the run state current at the reply (APP_RUN_STATE)."""
+    """The feed's `events` answer and the whole run state current at the reply (APP_RUN_STATE),
+    on every read: the one place a reader learns the run state."""
     return {**answer_feed_read(feed, request), APP_RUN_STATE: facts.document()}
 
 
@@ -105,8 +111,8 @@ def feed_listener(feed: Feed, facts: RunFacts, path: Path = FEED_SOCKET, *, owne
 class BrokerLoop:
     """One main-loop turn. Every blocking call (systemctl) lives here, never in the probe thread;
     the loop publishes the current app run to the probe thread each turn. Every known turn also
-    states the launch's run started or exited, judged from the driver's launch record and the
-    turn's observation, and samples its open files (`appliance.kernel.app_facts`), and tells
+    keeps the launch's run state (started, or gone and since when), judged from the driver's
+    launch record and the turn's observation, and samples its open files (`appliance.kernel.app_facts`), and tells
     Display the current run (`display`, a `DisplayRuns`: sent only when it changed or Display's
     controller is new). Nothing here kills or restarts the app by itself (issue #125). A person's
     Restart app (decision 0036) is the one exception, and it is a person's: each turn hands the
@@ -121,7 +127,7 @@ class BrokerLoop:
         self.broker, self.store, self.driver = broker, store, driver
         self.listener, self.probes, self.feeds = listener, probes, feeds
         self.display = display
-        self.facts = RunFacts(probes.feed) if facts is None else facts
+        self.facts = RunFacts(store) if facts is None else facts
         self.asks = RestartAsks() if asks is None else asks
         self.restarts = RestartSteps(lambda request_id, step: None) if restarts is None else restarts
         self.restart: Restart | None = None  # the broker's newest restart, as its last answer held it
@@ -226,12 +232,12 @@ class BrokerLoop:
         return None if launch is None else AppRunKey.of_launch(launch)
 
     def _report_run(self, run: AppRunKey | None, launched: AppRunKey | None) -> None:
-        """The launch's run state (`RunFacts`: each fact once) and the current run's open files
-        every DESCRIPTOR_SAMPLE_MS: node-feed facts for the health judge
+        """The launch's run state (`RunFacts`, on every feed page) and the current run's open
+        files every DESCRIPTOR_SAMPLE_MS (a node-feed fact): for the health judge
         (`appliance.kernel.app_facts`)."""
         feed = self.probes.feed
         now = self.clock()
-        if self.facts.state(run, launched):
+        if self.facts.state(run, launched, now):
             self.sampled_at = None
         if run is None:
             return
@@ -280,7 +286,7 @@ def main() -> None:
     feed = Feed(FEED_CAPACITY)
     probes = ProbeThread(feed)
     listener = ProbeListener(driver, Path(PROBE_SOCKET), probes=probes)
-    facts = RunFacts(feed)
+    facts = RunFacts(store)
     feeds = feed_listener(feed, facts)
     # The apps line's session: it connects on its own thread forever, so the broker never waits on
     # the bus. Both ends of a person's restart start from the journal's, so a broker that started
