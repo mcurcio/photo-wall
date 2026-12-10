@@ -118,9 +118,11 @@ def test_one_ask_per_pi_across_home_and_its_page(page, registry):
         house.verdict(pi, hall="app_absent")
         connect(page, origin)
         visit(page, "#/home")
+        expect(page.get_by_role("heading", level=1, name="Home", exact=True)).to_be_visible()
         card = _main(page).get_by_role("group", name="Problems", exact=True).get_by_role("group").filter(
             has_text=re.compile(r"Hall: "))
-        card.get_by_role("button", name="Restart app", exact=True).click(timeout=SOON)
+        expect(card).to_have_count(1, timeout=SOON)
+        card.get_by_role("button", name="Restart app", exact=True).click()
         restarting = f"Restarting the photo app on {pi.handle}"
         expect(_main(page).get_by_role("list", name=restarting, exact=True)).to_be_visible(timeout=SOON)
 
