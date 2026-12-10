@@ -1,4 +1,4 @@
-"""Each Player's update entity: installed is the release its Pi booted (its host's `base` tag), latest is
+"""Each Player's update entity: installed is the release its Pi booted (the version its Node states, host `node`), latest is
 the newest stable release Central holds ready, and Install asks Central to put that release on this
 Pi only (installPlayer; owner, 2026-10-16: "Updates can also be triggered by the Player device and
 apply only to that device"). The design's separate "base version" sensor is not built: it would
@@ -17,7 +17,6 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .coordinator import GalleriaConfigEntry, GalleriaRuntime
 from .door import DoorUnavailable
 from .entity import PiEntity, add_as_listed
-from .pi import READ_ERRORS
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: GalleriaConfigEntry,
@@ -47,17 +46,17 @@ class PlayerUpdate(PiEntity, UpdateEntity):
     def _central_read(self) -> None:
         self.async_write_ha_state()
 
-    def _base_tag(self) -> str | None:
-        tag = self.coordinator.data.base_tag if self.coordinator.data else None
-        return None if tag is None or tag in READ_ERRORS else tag
+    def _installed(self) -> str | None:
+        node = self.coordinator.data.node if self.coordinator.data else None
+        return None if node is None or isinstance(node, str) else node["version"]
 
     @property
     def available(self) -> bool:
-        return super().available and self._base_tag() is not None
+        return super().available and self._installed() is not None
 
     @property
     def installed_version(self) -> str | None:
-        return self._base_tag()
+        return self._installed()
 
     @property
     def latest_version(self) -> str | None:

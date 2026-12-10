@@ -13,7 +13,7 @@ import pytest
 
 from contracts import central_api as c
 from contracts import home_assistant as h
-from contracts import node_link, node_state
+from contracts import layers, node_link, node_player, node_state
 from contracts import room_light as r
 from scripts import galleria_contract
 
@@ -81,6 +81,21 @@ ANSWERS = (c.InstallStarted(serial="75628d0c", version=_TAG, install="downloadin
            c.InstallRefused(refusal=c.InstallRefusal.UNKNOWN_VERSION))
 
 
+NODE = node_state.NodeState(serial="75628d0c", version=_TAG, boot="0123abcd-0123-4abc-8abc-0123456789ab")
+RUN = "0123abcd-0123-4abc-8abc-0123456789ab.1"
+PLAYER_STATES = (
+    node_player.PlayerState(state=layers.PlayerWord.STARTING_UP, boot=NODE.boot, run=None, version="1.0.0",
+                            notes=(), last_restart=None),
+    node_player.PlayerState(state=layers.PlayerWord.RUNNING, boot=NODE.boot, run=RUN, version="1.0.0",
+                            notes=(layers.PlayerNote.LOW_ON_OPEN_FILES, layers.PlayerNote.CANNOT_DRAW),
+                            last_restart=node_player.LastRestart(
+                                request_id="ask-1", step=layers.PlayerRestartStep.STARTED, new_run=RUN)),
+    node_player.PlayerState(state=layers.PlayerWord.STOPPED, boot=NODE.boot, run=None, version="1.0.0",
+                            notes=(), last_restart=node_player.LastRestart(
+                                request_id="ask-2", step=layers.PlayerRestartStep.COULD_NOT_START, new_run=None)),
+)
+
+
 def _fields(name: str) -> set[str]:
     return set(getattr(contract, name).__annotations__)
 
@@ -130,8 +145,8 @@ def test_home_assistant_state_round_trips_both_ways(state: Any) -> None:
 def test_pi_reads_round_trip() -> None:
     reading = r.LightSensorReading(reading=r.Measured(lux=3.5))
     assert contract.decode_birth(node_state.encode_birth(BIRTH)) == BIRTH.model_dump(mode="json")
-    assert contract.decode_host_base(node_state.encode_host_base(node_state.HostBase(base_tag=_TAG))) == {
-        "base_tag": _TAG}
+    assert contract.decode_node_state(node_state.encode_node_state(NODE)) == NODE.model_dump(mode="json")
+    assert set(NODE.model_dump()) == _fields("NodeState")
     assert contract.decode_frame_reports(node_state.encode_frame_reports(FRAME_REPORTS)) == (
         FRAME_REPORTS.model_dump(mode="json"))
     assert contract.decode_light_sensor(r.encode_light_sensor(reading)) == reading.model_dump(mode="json")
@@ -139,6 +154,49 @@ def test_pi_reads_round_trip() -> None:
     assert contract.decode_light_sensor(r.encode_light_sensor(unavailable)) == {"reading": {"kind": "unavailable"}}
     assert set(BIRTH.model_dump()) == _fields("Birth")
     assert set(FRAME_REPORTS.frames[0].model_dump()) == _fields("FrameReport")
+
+
+@pytest.mark.parametrize("state", PLAYER_STATES, ids=lambda state: state.state.value)
+def test_player_state_round_trips(state: node_player.PlayerState) -> None:
+    decoded = contract.decode_player_state(node_player.encode_player_state(state))
+    assert decoded == state.model_dump(mode="json")
+    assert set(decoded) == _fields("PlayerState")
+
+
+def test_the_words_and_keys_are_the_layers() -> None:
+    assert contract.PLAYER_WORDS == tuple(word.value for word in layers.PlayerWord)
+    assert contract.CANT_TELL == layers.CANT_TELL
+    assert (contract.HOST_NODE_KEY, contract.HOST_NODE_BYTES) == (node_state.HOST_NODE_KEY, node_state.HOST_NODE_BYTES)
+    assert (contract.PLAYER_STATE_KEY, contract.PLAYER_STATE_BYTES) == (
+        node_player.PLAYER_STATE_KEY, node_player.PLAYER_STATE_BYTES)
+
+
+@pytest.mark.parametrize("stated", [*(word.value for word in layers.PlayerWord), None])
+@pytest.mark.parametrize("reached", [True, False])
+def test_layer_word_is_the_one_reading_rule(stated: str | None, reached: bool) -> None:
+    twin = layers.layer_word(layers.PlayerWord, None if stated is None else layers.PlayerWord(stated),
+                             reached=reached)
+    assert contract.layer_word(stated, reached=reached) == twin.value
+
+
+@pytest.mark.parametrize("raw", [
+    b'{"serial":"75628d0c","version":"v1","boot":"0123abcd-0123-4abc-8abc-0123456789ab","extra":1}',
+    b'{"serial":"75628d0c","version":"","boot":"0123abcd-0123-4abc-8abc-0123456789ab"}',
+    b'{"serial":"75628d0c","version":"v1"}',
+])
+def test_the_copy_refuses_a_node_state_the_contract_refuses(raw: bytes) -> None:
+    with pytest.raises(ValueError):
+        node_state.decode_node_state(raw)
+    with pytest.raises(ValueError, match="node_state"):
+        contract.decode_node_state(raw)
+
+
+def test_the_copy_refuses_a_player_word_the_contract_refuses() -> None:
+    raw = node_player.encode_player_state(PLAYER_STATES[0]).replace(b"starting_up", b"asleep")
+    with pytest.raises(ValueError):
+        node_player.decode_player_state(raw)
+    with pytest.raises(ValueError, match="player_state"):
+        contract.decode_player_state(raw)
 
 
 @pytest.mark.parametrize("answer", ANSWERS, ids=lambda answer: answer.kind)

@@ -15,13 +15,19 @@ import time
 from collections.abc import AsyncIterator, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from unittest.mock import patch
 
 import nats
 import pytest
+from conftest import node_state, player_state
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from nats.errors import Error as NatsError
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from central.fleet.node_bus_accounts import HubListeners, hub_configuration
 from custom_components.galleria import contract
+from custom_components.galleria.const import DOMAIN
 from custom_components.galleria.door import CentralDoor, DoorUnavailable
 from custom_components.galleria.pi import PiReading, read_pi
 from nodeapi.hub import DOOR_CLOSES_SUBJECT
@@ -127,12 +133,23 @@ async def _bucket(client: nats.NATS, name: str) -> object:
                                                      max_bytes=STORE_BYTES)
 
 
+NODE_STATE = json.dumps(node_state("v0.35.0", SERIAL), sort_keys=True, separators=(",", ":")).encode()
+
+
+def player_state_wire(word: str) -> bytes:
+    raw = json.dumps(player_state(word), sort_keys=True, separators=(",", ":")).encode()
+    contract.decode_player_state(raw)
+    return raw
+
+
 @pytest.fixture
 async def written_pi(pi_bus: Server) -> AsyncIterator[Server]:
     """The Pi's host and Player lines as their writers put them."""
     local = await _local(pi_bus)
     host, player = await _bucket(local, "state_host"), await _bucket(local, "state_player")
-    await host.put(contract.HOST_BASE_KEY, b'{"base_tag":"v0.35.0"}')
+    apps = await _bucket(local, "state_apps")
+    await host.put(contract.HOST_NODE_KEY, NODE_STATE)
+    await apps.put(contract.PLAYER_STATE_KEY, player_state_wire("running"))
     await host.put(contract.LIGHT_SENSOR_KEY, b'{"reading":{"kind":"measured","lux":120.0}}')
     await player.put(contract.BIRTH_KEY, json.dumps({
         "component": "player", "version": "1.0.0", "pipe": "show", "release_digest": "sha256:ab",
@@ -147,11 +164,45 @@ async def written_pi(pi_bus: Server) -> AsyncIterator[Server]:
 async def test_a_pi_reads_through_its_door(written_pi: Server) -> None:
     reading = await read_pi(SERIAL, "127.0.0.1", port=written_pi.door_port)
     assert reading == PiReading(
-        base_tag="v0.35.0", light_meter={"reading": {"kind": "measured", "lux": 120.0}},
+        node=node_state("v0.35.0", SERIAL), player=player_state("running"),
+        light_meter={"reading": {"kind": "measured", "lux": 120.0}},
         player_birth=reading.player_birth if isinstance(reading, PiReading) else None,
         frames=({"frame_id": "frame-1", "generation": 3, "output_id": "HDMI-A-1", "showing": True,
                  "light_lux": 41.0, "continuing_since": 1763200000.5},))
     assert reading.player_birth["schema_majors"] == {"player": contract.PLAYER_SCHEMA_MAJOR}
+
+
+@pytest.mark.parametrize("word", contract.PLAYER_WORDS)
+async def test_every_word_of_the_player_reads_through_the_door_as_the_sensor_s_state(
+        hass: HomeAssistant, entry: MockConfigEntry, written_pi: Server, word: str) -> None:
+    local = await _local(written_pi)
+    try:
+        apps = await local.jetstream().key_value("state_apps")
+        await apps.put(contract.PLAYER_STATE_KEY, player_state_wire(word))
+    finally:
+        await local.close()
+
+    async def through_the_door(serial: str, address: str) -> PiReading | str:
+        return await read_pi(SERIAL, "127.0.0.1", port=written_pi.door_port)
+
+    with patch("custom_components.galleria.coordinator.read_pi", through_the_door):
+        reader = entry.runtime_data.pis["p1"]
+        await reader.async_refresh()
+        await hass.async_block_till_done()
+    sensor = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, "galleria_player_p1_state")
+    assert sensor is not None and hass.states.get(sensor).state == word
+
+
+async def test_a_player_state_of_another_shape_reads_unreadable_through_the_door(written_pi: Server) -> None:
+    local = await _local(written_pi)
+    try:
+        apps = await local.jetstream().key_value("state_apps")
+        await apps.put(contract.PLAYER_STATE_KEY, b'{"state":"asleep"}')
+    finally:
+        await local.close()
+    reading = await read_pi(SERIAL, "127.0.0.1", port=written_pi.door_port)
+    assert isinstance(reading, PiReading) and reading.player == "unreadable"
+    assert reading.node == node_state("v0.35.0", SERIAL)   # the Node's own reading is untouched
 
 
 async def test_a_door_that_answers_another_server_name_reads_unreachable(written_pi: Server) -> None:
@@ -171,24 +222,24 @@ async def test_central_s_door_that_nobody_answers_is_unavailable_at_once(monkeyp
 
 async def test_a_fresh_bus_reads_not_yet_written_and_no_meter(pi_bus: Server) -> None:
     reading = await read_pi(SERIAL, "127.0.0.1", port=pi_bus.door_port)
-    assert reading == PiReading(base_tag="not_yet_written", light_meter=None, player_birth="not_yet_written",
-                                frames="not_yet_written")
+    assert reading == PiReading(node="not_yet_written", player="not_yet_written", light_meter=None,
+                                player_birth="not_yet_written", frames="not_yet_written")
 
 
 async def test_the_pi_door_refuses_a_write(written_pi: Server) -> None:
     reader = await nats.connect(f"ws://127.0.0.1:{written_pi.door_port}", allow_reconnect=False)
     try:
         with pytest.raises((NatsError, asyncio.TimeoutError)):
-            await reader.jetstream(timeout=1).publish(contract.HOST_STATE_PREFIX + contract.HOST_BASE_KEY, b"{}")
+            await reader.jetstream(timeout=1).publish(contract.HOST_STATE_PREFIX + contract.HOST_NODE_KEY, b"{}")
         # Its one request with a reply naming a stored key: the reply lands in the reader's own account.
         await reader.publish(f"{contract.NODE_DOOR_API_PREFIX}.STREAM.MSG.GET.{contract.HOST_STATE_STREAM}",
-                             json.dumps({"last_by_subj": contract.HOST_STATE_PREFIX + contract.HOST_BASE_KEY}).encode(),
-                             reply=contract.HOST_STATE_PREFIX + contract.HOST_BASE_KEY)
+                             json.dumps({"last_by_subj": contract.HOST_STATE_PREFIX + contract.HOST_NODE_KEY}).encode(),
+                             reply=contract.HOST_STATE_PREFIX + contract.HOST_NODE_KEY)
         await reader.flush()
     finally:
         await reader.close()
     reading = await read_pi(SERIAL, "127.0.0.1", port=written_pi.door_port)
-    assert isinstance(reading, PiReading) and reading.base_tag == "v0.35.0"
+    assert isinstance(reading, PiReading) and reading.node == node_state("v0.35.0", SERIAL)
 
 
 async def test_central_s_door_reads_publishes_and_installs(hub: Server) -> None:

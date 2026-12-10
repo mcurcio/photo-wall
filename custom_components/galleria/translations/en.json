@@ -33,6 +33,16 @@
           "not_reported": "Not reported"
         }
       },
+      "player_state": {
+        "name": "Player",
+        "state": {
+          "starting_up": "Starting up",
+          "running": "Running",
+          "not_responding": "Not responding",
+          "stopped": "Stopped",
+          "cant_tell": "Can't tell"
+        }
+      },
       "light_meter": {
         "name": "Light meter"
       },

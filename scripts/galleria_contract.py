@@ -18,8 +18,14 @@ What the file holds:
   A value must carry every field, defaulted ones too: every writer of these values writes canonical
   JSON of a whole model (contracts/wire_codec.py), so the copy is stricter than pydantic only for a
   value no writer makes.
-- The codecs the integration uses, named as their `contracts` twins, and `bus_server_name`, from a
-  template the check test binds to contracts.node_link.bus_server_name.
+- The codecs the integration uses, named as their `contracts` twins, `layer_word` and `bus_server_name`,
+  from a template the check test binds to their twins (contracts.layers.layer_word,
+  contracts.node_link.bus_server_name).
+
+The copy checks schemas, not what a schema cannot say: `PlayerState`'s two cross-field rules (its word
+and `run` agree; its notes are in order and need a run) are `contracts`' alone, as is `LastRestart`'s
+(`new_run` is set exactly when its step is `started`), so a value that breaks them and meets the
+schema decodes here.
 
 The same contracts always write the same text.
 
@@ -38,7 +44,15 @@ from typing import Any, Final
 
 from pydantic import TypeAdapter
 
-from contracts import central_api, home_assistant, node_link, node_state, room_light
+from contracts import (
+    central_api,
+    home_assistant,
+    layers,
+    node_link,
+    node_player,
+    node_state,
+    room_light,
+)
 from nodeapi.buffers import KV_OPERATION_HEADER, state_prefix, state_stream
 
 GENERATED: Final = (Path(__file__).resolve().parents[1] / "custom_components" / "galleria" / "contract.py")
@@ -62,7 +76,8 @@ ROOTS: Final[tuple[tuple[str, Any], ...]] = (
     ("HomeAssistantStateValue", home_assistant._StateValue),
     ("GalleriaBirth", home_assistant.GalleriaBirth),
     ("Birth", node_state.Birth),
-    ("HostBase", node_state.HostBase),
+    ("NodeState", node_state.NodeState),
+    ("PlayerState", node_player.PlayerState),
     ("FrameReports", node_state.FrameReports),
     ("LightSensorReading", room_light.LightSensorReading),
 )
@@ -111,8 +126,14 @@ def constants() -> dict[str, object]:
         "PLAYER_STATE_PREFIX": state_prefix(node_state.PLAYER_LINE),
         "BIRTH_KEY": node_state.BIRTH_KEY,
         "BIRTH_BYTES": node_state.BIRTH_BYTES,
-        "HOST_BASE_KEY": node_state.HOST_BASE_KEY,
-        "HOST_BASE_BYTES": node_state.HOST_BASE_BYTES,
+        "HOST_NODE_KEY": node_state.HOST_NODE_KEY,
+        "HOST_NODE_BYTES": node_state.HOST_NODE_BYTES,
+        "APPS_STATE_STREAM": state_stream(node_player.APPS_LINE),
+        "APPS_STATE_PREFIX": state_prefix(node_player.APPS_LINE),
+        "PLAYER_STATE_KEY": node_player.PLAYER_STATE_KEY,
+        "PLAYER_STATE_BYTES": node_player.PLAYER_STATE_BYTES,
+        "PLAYER_WORDS": tuple(word.value for word in layers.PlayerWord),
+        "CANT_TELL": layers.CANT_TELL,
         "LIGHT_SENSOR_KEY": room_light.LIGHT_SENSOR_KEY,
         "LIGHT_SENSOR_BYTES": room_light.LIGHT_SENSOR_BYTES,
         "FRAMES_KEY": node_state.FRAMES_KEY,
@@ -412,9 +433,21 @@ def decode_birth(raw: bytes) -> Birth:
     return _decoded("Birth", raw, BIRTH_BYTES, "birth")
 
 
-def decode_host_base(raw: bytes) -> HostBase:
-    """ValueError("host_base") for anything but a HostBase."""
-    return _decoded("HostBase", raw, HOST_BASE_BYTES, "host_base")
+def decode_node_state(raw: bytes) -> NodeState:
+    """ValueError("node_state") for anything but a NodeState."""
+    return _decoded("NodeState", raw, HOST_NODE_BYTES, "node_state")
+
+
+def decode_player_state(raw: bytes) -> PlayerState:
+    """ValueError("player_state") for anything but a PlayerState (the schema's checks only; see the
+    generator's docstring for the two it leaves)."""
+    return _decoded("PlayerState", raw, PLAYER_STATE_BYTES, "player_state")
+
+
+def layer_word(stated: str | None, *, reached: bool) -> str:
+    """contracts/layers.py `layer_word`, the one reading rule: CANT_TELL while the Node is not reached
+    or nothing is stated, else the word as stated."""
+    return CANT_TELL if not reached or stated is None else stated
 
 
 def decode_frame_reports(raw: bytes) -> FrameReports:

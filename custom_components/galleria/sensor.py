@@ -1,5 +1,6 @@
-"""Sensors: Central's version; each room light as the wall draws it (on the Installation); a Pi's light
-meter (only on a Pi whose host writes one); the light on each Frame."""
+"""Sensors: Central's version; each room light as the wall draws it (on the Installation); a Pi's Player
+state in the word its starter states; a Pi's light meter (only on a Pi whose host writes one); the light on
+each Frame."""
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
@@ -11,7 +12,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .contract import RoomLightListing
+from .contract import PLAYER_WORDS, RoomLightListing, layer_word
 from .coordinator import GalleriaConfigEntry, GalleriaRuntime
 from .entity import (
     CentralEntity,
@@ -39,6 +40,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: GalleriaConfigEntry,
         for frame_id in snapshot.frames():
             yield f"frame_light:{frame_id}", lambda frame_id=frame_id: FrameLight(runtime, frame_id)
         for serial, reader in runtime.pis.items():
+            yield f"player_state:{serial}", lambda serial=serial: PlayerStateSensor(runtime, serial)
             if reader.data is not None and isinstance(reader.data.light_meter, dict):
                 yield f"light_meter:{serial}", lambda serial=serial: LightMeter(runtime, serial)
 
@@ -107,6 +109,39 @@ class RoomLight(CentralEntity, SensorEntity):
         _, level, extra = self._drawn()
         colour = self._listing()["entry"]["colour"]
         return {"level": level, "kelvin": colour.get("kelvin"), "rgb": colour.get("rgb"), **extra}
+
+
+class PlayerStateSensor(PiEntity, SensorEntity):
+    """The Player's state in its own word. Always available: a Node not reached, a statement not written
+    and one that cannot be read all read `cant_tell`, the layers' one reading rule (contracts/layers.py),
+    because here that is the answer, not a missing value."""
+    _attr_translation_key = "player_state"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = list(PLAYER_WORDS)
+
+    def __init__(self, runtime: GalleriaRuntime, serial: str) -> None:
+        super().__init__(runtime, serial)
+        self._attr_unique_id = f"galleria_player_{serial}_state"
+
+    def _stated(self) -> dict | None:
+        """The Player's statement, when the Node was reached by the last read and the statement is one."""
+        reading = self.coordinator.data if self.coordinator.last_update_success else None
+        player = reading.player if reading else None
+        return None if player is None or isinstance(player, str) else player
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def native_value(self) -> str:
+        stated = self._stated()
+        return layer_word(stated["state"] if stated else None, reached=self.coordinator.last_update_success)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        stated = self._stated()
+        return {"notes": list(stated["notes"]) if stated else []}
 
 
 class LightMeter(PiEntity, SensorEntity):

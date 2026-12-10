@@ -124,6 +124,19 @@ def birth(major: int = contract.PLAYER_SCHEMA_MAJOR) -> dict[str, Any]:
             "schema_majors": {"player": major}, "slice_digest": "0" * 64}
 
 
+BOOT = "0123abcd-0123-4abc-8abc-0123456789ab"
+
+
+def node_state(version: str = "v0.34.0", serial: str = "p1") -> dict[str, Any]:
+    return {"serial": serial, "version": version, "boot": BOOT}
+
+
+def player_state(word: str = "running", notes: tuple[str, ...] = ()) -> dict[str, Any]:
+    """A Player's statement as its starter writes it: a run while it answers, none while stopped or starting."""
+    run = f"{BOOT}.1" if word in ("running", "not_responding") else None
+    return {"state": word, "boot": BOOT, "run": run, "version": "1.0.0", "notes": list(notes), "last_restart": None}
+
+
 def frame_report(frame_id: str, generation: int, showing: bool = True, lux: float | None = 41.0) -> dict[str, Any]:
     return {"frame_id": frame_id, "generation": generation, "output_id": "HDMI-A-1", "showing": showing,
             "light_lux": lux}
@@ -134,10 +147,11 @@ class FakePis:
 
     def __init__(self) -> None:
         self.readings: dict[str, PiReading | str] = {
-            "p1": PiReading(base_tag="v0.34.0", light_meter={"reading": {"kind": "measured", "lux": 120.0}},
-                            player_birth=birth(), frames=(frame_report("frame-1", 3),)),
+            "p1": PiReading(node=node_state(), player=player_state(),
+                            light_meter={"reading": {"kind": "measured", "lux": 120.0}}, player_birth=birth(), frames=(frame_report("frame-1", 3),)),
             # frame-2's report carries generation 2; Central's binding is generation 1
-            "p2": PiReading(base_tag="v0.34.0", light_meter=None, player_birth=birth(),
+            "p2": PiReading(node=node_state(serial="p2"), player=player_state(), light_meter=None,
+                            player_birth=birth(),
                             frames=(frame_report("frame-2", 2, showing=True, lux=80.0),)),
         }
         self.calls: list[tuple[str, str]] = []

@@ -19,9 +19,11 @@ from nats.js.errors import NotFoundError
 
 from .const import PI_TIMEOUT
 from .contract import (
+    APPS_STATE_PREFIX,
+    APPS_STATE_STREAM,
     BIRTH_KEY,
     FRAMES_KEY,
-    HOST_BASE_KEY,
+    HOST_NODE_KEY,
     HOST_STATE_PREFIX,
     HOST_STATE_STREAM,
     KV_OPERATION_HEADER,
@@ -30,16 +32,20 @@ from .contract import (
     NODE_DOOR_PORT,
     PLAYER_COMPONENT,
     PLAYER_SCHEMA_MAJOR,
+    PLAYER_STATE_KEY,
     PLAYER_STATE_PREFIX,
     PLAYER_STATE_STREAM,
     Birth,
     FrameReport,
     LightSensorReading,
+    NodeState,
+    PlayerState,
     bus_server_name,
     decode_birth,
     decode_frame_reports,
-    decode_host_base,
     decode_light_sensor,
+    decode_node_state,
+    decode_player_state,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -54,9 +60,11 @@ READ_ERRORS: frozenset[str] = frozenset({"pi_unreachable", "not_yet_written", "u
 
 @dataclass(frozen=True)
 class PiReading:
-    """One read of a Pi: its base's tag (the release it booted), its light meter (None: none wired),
+    """One read of a Pi: the Node's statement of itself (its release, its boot), the Player's
+    statement of itself (written by the program that starts it), its light meter (None: none wired),
     its Player's birth and the Frames its Player reports."""
-    base_tag: str | ReadError
+    node: NodeState | ReadError
+    player: PlayerState | ReadError
     light_meter: LightSensorReading | None | ReadError
     player_birth: Birth | ReadError
     frames: tuple[FrameReport, ...] | ReadError
@@ -99,7 +107,8 @@ async def read_pi(serial: str, address: str, *,
             return "pi_unreachable"
         # The door's one request is imported into the reader's own account under its own API prefix.
         jetstream = client.jetstream(prefix=NODE_DOOR_API_PREFIX, timeout=PI_TIMEOUT)
-        base = await _get(jetstream, HOST_STATE_STREAM, HOST_STATE_PREFIX + HOST_BASE_KEY, decode_host_base)
+        node = await _get(jetstream, HOST_STATE_STREAM, HOST_STATE_PREFIX + HOST_NODE_KEY, decode_node_state)
+        player = await _get(jetstream, APPS_STATE_STREAM, APPS_STATE_PREFIX + PLAYER_STATE_KEY, decode_player_state)
         meter = await _get(jetstream, HOST_STATE_STREAM, HOST_STATE_PREFIX + LIGHT_SENSOR_KEY,
                            decode_light_sensor)
         birth = await _get(jetstream, PLAYER_STATE_STREAM, PLAYER_STATE_PREFIX + BIRTH_KEY, decode_birth)
@@ -120,7 +129,8 @@ async def read_pi(serial: str, address: str, *,
         except _FAILURES:
             pass
     return PiReading(
-        base_tag=base if isinstance(base, str) else base["base_tag"],
+        node=node,
+        player=player,
         light_meter=None if meter == "not_yet_written" else meter,   # a Pi with no meter writes no key
         player_birth=birth,
         frames=frames,

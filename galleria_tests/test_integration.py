@@ -3,10 +3,11 @@ what it publishes, Install, and the Frames read from the Pi Central names."""
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Any
 
 import pytest
-from conftest import EPOCH, LATEST, ORIGIN, FakeDoor, FakePis, birth, wire
+from conftest import EPOCH, LATEST, ORIGIN, FakeDoor, FakePis, birth, node_state, player_state, wire
 from homeassistant import config_entries
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
@@ -348,12 +349,77 @@ async def test_every_entity_of_an_unreachable_pi_reads_unavailable(hass: HomeAss
                                                                    pis: FakePis) -> None:
     pis.readings["p1"] = "pi_unreachable"
     await read_all(hass, entry)
+    # The Player's state is the one entity that stays: Home Assistant cannot reach the Node, so it
+    # cannot tell (the layers' reading rule, contracts/layers.py `layer_word`), and says so.
+    assert state_of(hass, "sensor", "galleria_player_p1_state").state == "cant_tell"
+    assert state_of(hass, "sensor", "galleria_player_p1_state").attributes["notes"] == []
     for platform, unique_id in (("update", "galleria_player_p1_update"),
                                 ("sensor", "galleria_player_p1_light_meter"),
                                 ("sensor", "galleria_frame_frame-1_light"),
                                 ("binary_sensor", "galleria_frame_frame-1_showing")):
         assert state_of(hass, platform, unique_id).state == STATE_UNAVAILABLE, unique_id
     assert state_of(hass, "update", "galleria_player_p2_update").state != STATE_UNAVAILABLE
+
+
+@pytest.mark.parametrize("word", contract.PLAYER_WORDS)
+async def test_the_player_sensor_is_the_word_its_node_states(hass: HomeAssistant, entry: MockConfigEntry,
+                                                             pis: FakePis, word: str) -> None:
+    pis.set("p1", player=player_state(word, ("cannot_draw",) if word == "running" else ()))
+    await read_all(hass, entry)
+    sensor = state_of(hass, "sensor", "galleria_player_p1_state")
+    assert sensor.state == word
+    assert sensor.attributes["notes"] == (["cannot_draw"] if word == "running" else [])
+    assert sensor.attributes["options"] == list(contract.PLAYER_WORDS)
+
+
+@pytest.mark.parametrize("read", ["not_yet_written", "unreadable"])
+async def test_a_player_state_not_written_or_not_read_cannot_be_told(hass: HomeAssistant, entry: MockConfigEntry,
+                                                                    pis: FakePis, read: str) -> None:
+    pis.set("p1", player=read)
+    await read_all(hass, entry)
+    assert state_of(hass, "sensor", "galleria_player_p1_state").state == "cant_tell"
+    # the Node's other entities behave as they do: the Node itself is read
+    assert state_of(hass, "update", "galleria_player_p1_update").attributes["installed_version"] == "v0.34.0"
+    assert state_of(hass, "sensor", "galleria_player_p1_light_meter").state != STATE_UNAVAILABLE
+
+
+async def test_a_pi_central_lists_no_address_for_cannot_be_told(hass: HomeAssistant, entry: MockConfigEntry,
+                                                               door: FakeDoor) -> None:
+    listing = json.loads(door.state[contract.INSTALLATION_KEY])
+    listing["players"][0]["address"] = None
+    door.state[contract.INSTALLATION_KEY] = wire(contract.INSTALLATION_KEY, listing)
+    await read_all(hass, entry)
+    assert state_of(hass, "sensor", "galleria_player_p1_state").state == "cant_tell"
+    assert state_of(hass, "update", "galleria_player_p1_update").state == STATE_UNAVAILABLE
+
+
+async def test_a_player_stated_running_is_not_kept_when_its_node_stops_answering(
+        hass: HomeAssistant, entry: MockConfigEntry, pis: FakePis) -> None:
+    assert state_of(hass, "sensor", "galleria_player_p1_state").state == "running"
+    pis.readings["p1"] = "pi_unreachable"
+    await read_all(hass, entry)
+    assert state_of(hass, "sensor", "galleria_player_p1_state").state == "cant_tell"
+
+
+async def test_the_installed_version_is_the_version_the_node_states(hass: HomeAssistant, entry: MockConfigEntry,
+                                                                    pis: FakePis) -> None:
+    pis.set("p1", node=node_state("v0.35.0"))
+    await read_all(hass, entry)
+    assert state_of(hass, "update", "galleria_player_p1_update").attributes["installed_version"] == "v0.35.0"
+    pis.set("p1", node="not_yet_written")   # a Node on a release before this one writes no `node`
+    await read_all(hass, entry)
+    assert state_of(hass, "update", "galleria_player_p1_update").state == STATE_UNAVAILABLE
+
+
+async def test_every_state_has_a_translation() -> None:
+    from pathlib import Path
+    en = json.loads((Path(__file__).resolve().parents[1] / "custom_components" / "galleria" / "translations"
+                     / "en.json").read_text())
+    states = en["entity"]["sensor"]["player_state"]["state"]
+    assert en["entity"]["sensor"]["player_state"]["name"] == "Player"
+    assert tuple(states) == contract.PLAYER_WORDS
+    assert states == {"starting_up": "Starting up", "running": "Running", "not_responding": "Not responding",
+                      "stopped": "Stopped", "cant_tell": "Can't tell"}
 
 
 async def test_a_player_of_another_schema_major_raises_a_repair_issue(hass: HomeAssistant, entry: MockConfigEntry,

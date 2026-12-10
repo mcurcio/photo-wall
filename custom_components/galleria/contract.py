@@ -53,8 +53,14 @@ PLAYER_STATE_STREAM: Final = 'KV_state_player'
 PLAYER_STATE_PREFIX: Final = '$KV.state_player.'
 BIRTH_KEY: Final = 'birth'
 BIRTH_BYTES: Final = 4096
-HOST_BASE_KEY: Final = 'base'
-HOST_BASE_BYTES: Final = 256
+HOST_NODE_KEY: Final = 'node'
+HOST_NODE_BYTES: Final = 512
+APPS_STATE_STREAM: Final = 'KV_state_apps'
+APPS_STATE_PREFIX: Final = '$KV.state_apps.'
+PLAYER_STATE_KEY: Final = 'player'
+PLAYER_STATE_BYTES: Final = 1024
+PLAYER_WORDS: Final = ('starting_up', 'running', 'not_responding', 'stopped', 'cant_tell')
+CANT_TELL: Final = 'cant_tell'
 LIGHT_SENSOR_KEY: Final = 'light-sensor'
 LIGHT_SENSOR_BYTES: Final = 64
 FRAMES_KEY: Final = 'frames'
@@ -176,10 +182,6 @@ class HomeAssistantUnavailable(TypedDict):
     name: str
 
 
-class HostBase(TypedDict):
-    base_tag: str
-
-
 class InstallAnswerValue(TypedDict):
     answer: InstallAnswer
 
@@ -214,6 +216,12 @@ class KelvinColour(TypedDict):
     kelvin: float
 
 
+class LastRestart(TypedDict):
+    request_id: str
+    step: PlayerRestartStep
+    new_run: str | None
+
+
 class LightSensorReading(TypedDict):
     reading: Measured | Unavailable
 
@@ -234,6 +242,12 @@ class MeasuredEntry(TypedDict):
     doubt: CentralWords | None
 
 
+class NodeState(TypedDict):
+    serial: str
+    version: str
+    boot: str
+
+
 class NotReported(TypedDict):
     kind: Literal['not-reported']
 
@@ -248,6 +262,24 @@ class PlayerListing(TypedDict):
     serial: str
     name: str
     address: str | None
+
+
+type PlayerNote = Literal['low_on_open_files', 'out_of_open_files', 'no_graphics_processor', 'cannot_draw']
+
+
+type PlayerRestartStep = Literal['stopped', 'started', 'could_not_stop', 'could_not_start']
+
+
+class PlayerState(TypedDict):
+    state: PlayerWord
+    boot: str
+    run: str | None
+    version: str
+    notes: list[PlayerNote]
+    last_restart: LastRestart | None
+
+
+type PlayerWord = Literal['starting_up', 'running', 'not_responding', 'stopped', 'cant_tell']
 
 
 class ReleaseListing(TypedDict):
@@ -449,10 +481,6 @@ _SCHEMAS: Final[dict[str, Any]] = {'Birth': {'additionalProperties': False,
                                              'name': {'maxLength': 255, 'minLength': 1, 'type': 'string'}},
                               'required': ['entity_kind', 'name'],
                               'type': 'object'},
- 'HostBase': {'additionalProperties': False,
-              'properties': {'base_tag': {'maxLength': 128, 'minLength': 1, 'type': 'string'}},
-              'required': ['base_tag'],
-              'type': 'object'},
  'InstallAnswerValue': {'additionalProperties': False,
                         'properties': {'answer': {'oneOf': [{'$ref': 'InstallStarted'},
                                                             {'$ref': 'InstallRefused'}]}},
@@ -494,6 +522,15 @@ _SCHEMAS: Final[dict[str, Any]] = {'Birth': {'additionalProperties': False,
                                  'kind': {'const': 'kelvin', 'type': 'string'}},
                   'required': ['kelvin'],
                   'type': 'object'},
+ 'LastRestart': {'additionalProperties': False,
+                 'properties': {'new_run': {'anyOf': [{'pattern': '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\\.[1-9][0-9]{0,18}$',
+                                                       'type': 'string'},
+                                                      {'type': 'null'}]},
+                                'request_id': {'pattern': '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$',
+                                               'type': 'string'},
+                                'step': {'$ref': 'PlayerRestartStep'}},
+                 'required': ['request_id', 'step', 'new_run'],
+                 'type': 'object'},
  'LightSensorReading': {'additionalProperties': False,
                         'properties': {'reading': {'oneOf': [{'$ref': 'Measured'}, {'$ref': 'Unavailable'}]}},
                         'required': ['reading'],
@@ -518,6 +555,13 @@ _SCHEMAS: Final[dict[str, Any]] = {'Birth': {'additionalProperties': False,
                                   'state': {'oneOf': [{'$ref': 'Measured'}, {'$ref': 'NotReported'}]}},
                    'required': ['colour', 'state', 'doubt'],
                    'type': 'object'},
+ 'NodeState': {'additionalProperties': False,
+               'properties': {'boot': {'pattern': '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$',
+                                       'type': 'string'},
+                              'serial': {'pattern': '^[A-Za-z0-9:_.-]{1,128}$', 'type': 'string'},
+                              'version': {'maxLength': 128, 'minLength': 1, 'type': 'string'}},
+               'required': ['serial', 'version', 'boot'],
+               'type': 'object'},
  'NotReported': {'additionalProperties': False,
                  'properties': {'kind': {'const': 'not-reported', 'type': 'string'}},
                  'type': 'object'},
@@ -538,6 +582,23 @@ _SCHEMAS: Final[dict[str, Any]] = {'Birth': {'additionalProperties': False,
                                   'serial': {'pattern': '^[A-Za-z0-9:_.-]{1,128}$', 'type': 'string'}},
                    'required': ['serial', 'name', 'address'],
                    'type': 'object'},
+ 'PlayerNote': {'enum': ['low_on_open_files', 'out_of_open_files', 'no_graphics_processor', 'cannot_draw'],
+                'type': 'string'},
+ 'PlayerRestartStep': {'enum': ['stopped', 'started', 'could_not_stop', 'could_not_start'], 'type': 'string'},
+ 'PlayerState': {'additionalProperties': False,
+                 'properties': {'boot': {'pattern': '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$',
+                                         'type': 'string'},
+                                'last_restart': {'anyOf': [{'$ref': 'LastRestart'}, {'type': 'null'}]},
+                                'notes': {'items': {'$ref': 'PlayerNote'}, 'maxItems': 4, 'type': 'array'},
+                                'run': {'anyOf': [{'pattern': '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\\.[1-9][0-9]{0,18}$',
+                                                   'type': 'string'},
+                                                  {'type': 'null'}]},
+                                'state': {'$ref': 'PlayerWord'},
+                                'version': {'maxLength': 128, 'minLength': 1, 'type': 'string'}},
+                 'required': ['state', 'boot', 'run', 'version', 'notes', 'last_restart'],
+                 'type': 'object'},
+ 'PlayerWord': {'enum': ['starting_up', 'running', 'not_responding', 'stopped', 'cant_tell'],
+                'type': 'string'},
  'ReleaseListing': {'additionalProperties': False,
                     'properties': {'readiness': {'enum': ['ready', 'downloading', 'not_downloaded', 'failed'],
                                                  'type': 'string'},
@@ -756,9 +817,21 @@ def decode_birth(raw: bytes) -> Birth:
     return _decoded("Birth", raw, BIRTH_BYTES, "birth")
 
 
-def decode_host_base(raw: bytes) -> HostBase:
-    """ValueError("host_base") for anything but a HostBase."""
-    return _decoded("HostBase", raw, HOST_BASE_BYTES, "host_base")
+def decode_node_state(raw: bytes) -> NodeState:
+    """ValueError("node_state") for anything but a NodeState."""
+    return _decoded("NodeState", raw, HOST_NODE_BYTES, "node_state")
+
+
+def decode_player_state(raw: bytes) -> PlayerState:
+    """ValueError("player_state") for anything but a PlayerState (the schema's checks only; see the
+    generator's docstring for the two it leaves)."""
+    return _decoded("PlayerState", raw, PLAYER_STATE_BYTES, "player_state")
+
+
+def layer_word(stated: str | None, *, reached: bool) -> str:
+    """contracts/layers.py `layer_word`, the one reading rule: CANT_TELL while the Node is not reached
+    or nothing is stated, else the word as stated."""
+    return CANT_TELL if not reached or stated is None else stated
 
 
 def decode_frame_reports(raw: bytes) -> FrameReports:
