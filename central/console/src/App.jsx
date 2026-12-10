@@ -3,6 +3,7 @@ import React from "react";
 import { authNoticeWords } from "./domain/operator-access/access.ts";
 import { Shell } from "./Shell.jsx";
 import { SignInScreen } from "./SignInScreen.jsx";
+import { UnderOverlay } from "./ui/dialog.tsx";
 import { useSnapshot } from "./useSnapshot.js";
 
 // A write Central refused because it did not come from the signed-in page (403
@@ -51,7 +52,10 @@ export default function App() {
   return (
     <div className="console">
       {!signedOut && notices}
-      <Shell key={sessionEpoch} hidden={signedOut} />
+      {/* Signed out, the shell's open dialogs stop being modal, so the sign-in screen stays reachable. */}
+      <UnderOverlay active={signedOut}>
+        <Shell key={sessionEpoch} hidden={signedOut} />
+      </UnderOverlay>
       <SignInScreen open={signedOut} notice={signedOut ? authNotice : null}>
         {signedOut && notices}
       </SignInScreen>

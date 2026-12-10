@@ -18,7 +18,6 @@ import { readDrawn, readRefusedReports, readRoomLights, removeSensor, saveSensor
 import { drawnOf, newId, piSensor, refusalWords, refusedOfPi, sensorOfPi } from "../domain/room-lights/model";
 import { PiLight } from "../domain/room-lights/pi-light";
 import type { DrawnView, RefusedReportsView, ReleasesView, RoomLightsView, SensorView } from "../generated/contract";
-import { playerHandle } from "../health.js";
 import { judgeHost } from "../hostHealth.js";
 import { nodeUnknown, useNodeDevice } from "../nodeRead.js";
 import { EntityHeader } from "../patterns/entity-header";
@@ -235,7 +234,7 @@ export function PiPage({ deviceId, snapshot, bootFacts, hosts, refresh, askReboo
           </Section>
         )}
         {retiring && player !== null && (
-          <RetireDialog pi={row.name} handle={playerHandle(snapshot, bootFacts, player.id)} playerId={player.id}
+          <RetireDialog pi={row.name} handle={row.handle} playerId={player.id}
             ports={ports.map((view) => view.port)} writes={writes} refresh={refresh}
             finalFocus={() => nameRef.current}
             onClose={(taken) => {

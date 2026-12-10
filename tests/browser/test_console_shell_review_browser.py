@@ -33,6 +33,7 @@ from operator_harness import SNAPSHOT, RequestGate, operator_server, sign_in
 from playwright.sync_api import expect
 from support.frames import frame_create
 from test_operator_showrunner_browser import SCENE_ID, SOURCE, VALID_FRAME, _seed, _seed_source
+from test_player_page_browser import NAME, Box, _node_server
 from test_registry import ADMIN, enroll
 
 pytestmark = pytest.mark.skipif(
@@ -110,10 +111,10 @@ def _expect_overlay(page):
 def test_a_poll_401_under_an_open_confirmation_signs_in_by_mouse_and_keeps_it(page, registry):
     identity, _key, _request = enroll(registry, count=1)
     player_id = identity["player_id"]
-    handle = player_id[-6:]
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, paused_at=registry.clock.utc())
         name = player_name(registry, player_id)
+        handle = name[-6:]  # a Pi's name ends with its handle (players.js `piHandle`)
         player = open_pi(page, name)
         player.get_by_role("button", name="Retire Pi…", exact=True).click()
         dialog = page.get_by_role("dialog", name=f"Retire {name}?", exact=True)
@@ -130,14 +131,46 @@ def test_a_poll_401_under_an_open_confirmation_signs_in_by_mouse_and_keeps_it(pa
         expect(token).to_have_value(ADMIN)
         page.get_by_role("button", name="Sign in", exact=True).click()
 
-        # The confirmation is where it was, with what was typed and focus back in it.
-        expect(page.get_by_role("banner")).to_be_visible()
+        # The confirmation is where it was, with what was typed and focus back in it (modal
+        # again, so the shell's banner stays out of the accessibility tree until it closes).
+        expect(page.get_by_role("heading", name="Sign in to Photo Wall")).to_be_hidden()
         expect(dialog).to_be_visible()
         expect(typed).to_have_value(handle[:3])
         expect(typed).to_be_focused()
         page.keyboard.type(handle[3:])
         dialog.get_by_role("button", name=f"Retire {name}", exact=True).click()
         expect(player).to_contain_text("Standing: Retired")
+
+
+def test_a_poll_401_under_the_reboot_dialog_signs_in_and_keeps_it_unsent(page, registry):
+    """Every console Dialog stops being modal under the sign-in screen (ui/dialog.tsx
+    `UnderOverlay`), not only Retire's: Reboot's, a SaveDialog with no typed field."""
+    Box(registry).host_sample()
+    with _node_server(registry) as origin:
+        reboots = []
+        page.on("request", lambda request: reboots.append(request.url)
+                if request.method == "POST" and request.url.endswith("/reboots") else None)
+        connect(page, origin, paused_at=registry.clock.utc())
+        pi = open_pi(page, NAME)
+        pi.get_by_role("group", name=f"Actions for {NAME}", exact=True).get_by_role(
+            "button", name="Reboot the Pi", exact=True).click()
+        dialog = page.get_by_role("dialog", name=f"Reboot {NAME}?", exact=True)
+        expect(dialog).to_be_visible()
+
+        restore = _expire_on_next_poll(page)
+        token = _expect_overlay(page)
+        restore()
+        # A press on the sign-in screen is not an outside press that closes the dialog under it.
+        token.click()
+        page.keyboard.type(ADMIN)
+        page.keyboard.press("Enter")
+
+        expect(page.get_by_role("heading", name="Sign in to Photo Wall")).to_be_hidden()
+        expect(dialog).to_be_visible()
+        dialog.get_by_role("button", name="Cancel", exact=True).click()
+        expect(page.get_by_role("banner")).to_be_visible()
+        expect(dialog).to_have_count(0)
+        assert reboots == [], reboots
 
 
 def test_a_write_401_from_a_confirmation_signs_in_by_keyboard_and_keeps_it(page, registry):
