@@ -1,16 +1,15 @@
 <!-- page-kind: decision -->
 # 0038 — The Node's API, and what each view shows
 
-**Date:** 2026-12-10 · **Page kind:** decision · **Status:** proposed, not built; N3 and N4 open. **Builds on:** [0037](0037-each-layer-states-itself.md), [0036](0036-home-frame-status-and-wall-actions.md), [0017](0017-node-redesign-r3.md).
+**Date:** 2026-12-10 · **Page kind:** decision · **Status:** not built; N4 answered (the full build), N3 open. **Builds on:** [0037](0037-each-layer-states-itself.md), [0036](0036-home-frame-status-and-wall-actions.md), [0017](0017-node-redesign-r3.md).
 
 **Where am I:** [Domain](0037-each-layer-states-itself.md) (answered) › **System** › Service (skipped: one Central) › Module › Interfaces › Implementation.
 
-**Your words, 2026-12-10, guidance:** "correct -- each layer has state, reported by the NATS system. the UI should note each layer state _where is matters_. If I am looking at Frames, then I dont need to know if the node or player is online, because I only care about whether the Frame is available."
+**Your words, 2026-12-10, guidance:** "correct -- each layer has state, reported by the NATS system. the UI should note each layer state _where is matters_. If I am looking at Frames, then I dont need to know if the node or player is online, because I only care about whether the Frame is available." And on this page: "I want the full build." "A small correction to the wording here: "each layer of the node stack states its own health on its NATS API"."
 
 | You are asked, for general guidance | Recommended | Its cost |
 |---|---|---|
 | [N3](#when-something-is-wrong-with-a-frame): should Frame views also show the cause and the fix? | no: the Frame's word, and one link to the cause | one more press to reach a fix |
-| [N4](#how-much-to-build): how much should be built? | the full version | about 79–111 hours of agent work; the smallest is 53–76 |
 
 ## The whole thing in one picture
 
@@ -33,7 +32,7 @@
 
 | Today | After |
 |---|---|
-| Central and the browser each work out how a Node is doing | the Node says it; everyone else repeats it |
+| Central and the browser work out how the hardware is doing | each layer states its own health; everyone else repeats it |
 | Restart ends when a photo shows, so it fails with the HDMI cable out | it ends when the Player is running |
 | A Player started with no screen connected never draws | it draws once a screen is connected |
 | A hot Node turns its Frames to Needs a look | they keep reading Showing; the Hardware menu entry says "1 needs you" |
@@ -64,7 +63,7 @@
                                      Display  ● On
 ```
 
-**Find the cause** (a new term: this link) opens the page of whatever is at fault: a Node's layer, Central, a Scene's Photo source, the photo library, or House › Lights. It stands beside Not showing, Can't tell and Needs a look; when nobody knows the cause, the Frame says "cause not known" instead. Getting ready keeps its progress, "12 of 40 photos". Showing and Resting need nothing.
+**If you pick the link, Find the cause** (a new term: this link) opens the page of whatever is at fault: a Node's layer, Central, a Scene's Photo source, the photo library, or House › Lights. It would stand beside Not showing, Can't tell and Needs a look; when nobody knows the cause, "cause not known". Getting ready keeps its progress.
 
 **N3 · general guidance. When something is wrong with a Frame, should Home and the Frame's page show only its word and a link to the cause, or the cause and its fix as well?** Home shows both today, as you accepted on 2026-11-22 ([0036](0036-home-frame-status-and-wall-actions.md)). Your answer sets those two views only.
 
@@ -76,23 +75,26 @@
 
 ## The Node's API, by layer
 
-Each layer states [the words 0037 lists](0037-each-layer-states-itself.md#the-layers), kept on the Node's own bus, so a reader that starts late or comes back reads the current one.
+**Each layer of the node stack states its own health on its NATS API,** in [the words 0037 lists](0037-each-layer-states-itself.md#the-layers). Each has its own place there, kept, so a reader that comes late reads the current word.
 
-**When something fails:** a Node out of reach reads Offline, and its layers Can't tell. When a part of the Node's software stops, the Node marks only what that part spoke for as Can't tell. A Node that fails before its bus starts can say nothing: it reads Offline, and only its own screen says more.
+| Layer | Who speaks for it | Its place | It states | It can be asked |
+|---|---|---|---|---|
+| **Node** | its hardware program | `host/node` | serial, kind, version, which boot; healthy, or what is wrong; how far its start got | Reboot |
+| **Player** | the Player tells the program that starts it, which writes it down | `apps/player` | Starting up, Running, Not responding or Stopped; version, which run | Restart |
+| | the Player itself | `player/frames` | what it draws on each Frame, or why it cannot | — |
+| **HDMI port** | the display program | `display/port-1`, `-2` | Connected or Disconnected; whether anything is drawn on it | — |
+| **Display** | the display program, which asks the screen | `display/display-1`, `-2` | On, Off, On another input or Not responding; maker, model, serial | — |
 
-<details><summary>For reviewers: design rules, canonical shape, the Player's states, and the API as a table and a TypeScript sketch</summary>
+- **In the Player's name:** a Player that is starting, frozen or dead cannot say so, and its own last word would stay "Running". So the program that starts it always holds the pen.
+- **In the port's and the Display's name:** neither runs any of our software.
+- **Changed by your sentence:** why a screen is dark was to be said by the program that picks the card, for the Player and the port alike. Now each says its own part, and that program says nothing on the API. Cost: about 3–4 hours more.
+- **When one of these programs stops,** the Node writes Can't tell over that program's words only. A Node out of reach, or one that fails before its bus starts, can say nothing: readers say Offline, and Can't tell for its layers.
 
-| Layer | It states | It can be asked |
-|---|---|---|
-| **Node** | serial, kind, version, which boot; healthy, or what is wrong; which step of its start it is on, or failed at | Reboot |
-| **Player** | Starting up (its download included), Running, Not responding or Stopped; version, which run | Restart |
-| **HDMI port** | Connected or Disconnected; why nothing is drawn on it | — |
-| **Display** | On, Off, On another input or Not responding, and when it last answered; maker, model, serial | — |
-| **Frame** | nothing: Central judges it, from all of the above and what the Player says it draws | as today |
+<details><summary>For reviewers: design rules, canonical shape, the Player's states, and the API as a TypeScript sketch</summary>
 
 **Design rules (choices, not requirements)**
 
-1. **A state is complete when read.** One program on the Node writes each state. When that program stops, for any reason, the Node overwrites its states with Can't tell. No reader joins two states to learn one.
+1. **Each layer states its own health, complete when read.** One program writes each statement, and none writes for a layer not its own. No reader joins two statements to learn one layer's health.
 2. **Every reader uses one reading rule,** in `contracts` and generated into Galleria: Node not reached, or state not written yet: Can't tell; else the word as stated.
 3. **An ask ends on [its own layer's state](0037-each-layer-states-itself.md#when-an-ask-ends).**
 
@@ -102,7 +104,7 @@ Each layer states [the words 0037 lists](0037-each-layer-states-itself.md#the-la
 
 - **Domain:** [0037](0037-each-layer-states-itself.md)'s layers. Central joins them on Hardware as one more thing that states itself. [0036](0036-home-frame-status-and-wall-actions.md) is amended: a Node's own health no longer changes a Frame's word; and, if N3 is "the word and a link", hardware causes and fixes leave Frame views.
 - **Patterns:** a last word left for readers when the writer dies ([MQTT will message](https://docs.oasis-open.org/mqtt/mqtt/v5.0/mqtt-v5.0.html), here by a [systemd stop step](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html#ExecStopPost=)); a boot identity ([Kubernetes nodes](https://kubernetes.io/docs/reference/node/node-status/)); an ask that names what it ends ([compare-and-swap](https://en.wikipedia.org/wiki/Compare-and-swap)).
-- **Rejected: one document per Node,** put together by its health program. It saves about 5 hours, keeps each truth twice, and silences every layer when that one program stops.
+- **Rejected: one document per Node,** put together by one program: it speaks for layers not its own, and silences them all when it stops. **Rejected: the Player writing "Running" on the bus itself,** its starter only when it falls silent: two writers of one word, and after a bus restart the older could win.
 
 **The Frame's six words (my reading of "available").** Showing and Resting are available; Needs a look is, with a problem; Getting ready is not yet; Not showing and Can't tell are not.
 
@@ -165,32 +167,34 @@ interface LastRestart {
 
 interface PortState {             // one per port
   connection: "connected" | "disconnected" | "cant_tell";
-  dropsSignalWhenOff: boolean;    // seen: the signal dropped as the Node switched this screen off
   pictureSize: [number, number] | null;
+  picture: "drawn" | "nothing" | "cant_tell";
+  whyNothing: PortReason | null;  // null: drawn, or the port knows no reason of its own
 }
 
-type PortPicture =                // one per port, from the program that draws the card
-  | { is: "drawn" }
-  | { is: "not_judged"; why: "disconnected" | "off_on_purpose" | "too_early" }
-  | { is: "dark"; reason: DarkReason }
-  | { is: "cant_tell" };
-
-type DarkReason =                 // the port's own reasons only; a Player fault is never repeated here
+type PortReason =                 // a cable out is `connection`, never repeated here
+  | "off_on_purpose"
   | "no_frame_placed"
-  | "not_handed_over"             // the screen's program has not heard of a Player
+  | "no_player";                  // the display program has not heard of a Player
+
+interface PlayerFrame {           // today's FrameReport (contracts/node_state.py), and:
+  notDrawn: PlayerReason | null;  // null: drawn, or dark on purpose
+}
+
+type PlayerReason =
   | "no_plan"
   | "no_time"
   | "photo_not_arrived"
   | "photo_cannot_be_drawn"
   | "waiting_to_start"
-  | "no_photo_for_it"
-  | "nothing_drawn";              // no reason of the port's own: the Player's state says it
-// The card shows the Player's fault first, then the port's reason. Choosing is the card's job, on the Node.
+  | "no_photo_for_it";
+// One order of fault in contracts, 0037's, read by Central and by the card on the Node.
 
 interface DisplayState {          // one per port
   state: "on" | "off" | "another_input" | "not_responding" | "cant_tell";
   lastAnswered: string | null;    // the Node's clock: shown, never compared
   identity: DisplayIdentity | null;       // contracts/node_output.py, unchanged
+  dropsSignalWhenOff: boolean;    // the screen last seen here: its signal dropped when switched off
   lastPowerChange: PowerResult | null;    // contracts/node_output.py, unchanged
 }
 
@@ -198,13 +202,15 @@ interface DisplayState {          // one per port
 // Order of judging: a requestId seen on this boot answers "already_done"; then a boot or run that
 // is no longer the current one answers "already_done"; only then is the ask carried out.
 // So the same ask delivered twice never starts a stopped Player twice.
-interface NodeAsks {
+interface NodeAsks {              // answered by the Node's hardware program
   reboot(ask: { requestId: string; boot: BootId; reason: string }):
     | "accepted"
     | "already_done"
     | { refused: "already_rebooting" | "reboot_not_possible" };
+}
 
-  restartPlayer(ask: { requestId: string; boot: BootId; run: RunId | null }):
+interface PlayerAsks {            // answered by the program that starts the Player
+  restart(ask: { requestId: string; boot: BootId; run: RunId | null }):
     | "accepted"
     | "already_done"
     | { refused: "another_in_progress" | "player_not_prepared" };
@@ -218,31 +224,25 @@ An Install stays Central's record of the wanted version, plus a Reboot.
 
 ## How much to build
 
-**N4 · general guidance. How much should be built: the full version, where each Node states its own layers, or a smaller one, where Central keeps putting them together for now?** "C" had not been sized when you picked it. Every row includes the new views and the Player that draws once a screen is connected.
+**N4, answered 2026-12-10 (general guidance): "I want the full build."** So each layer states its own health, and every Node, Central, the console and Home Assistant change together, as one delivery. About 82–115 hours of agent work, 38–54 elapsed in two lanes: estimates, not measurements, 3–4 of them added by the change above.
 
-| | Gives | Costs | You would see | Agent hours |
-|---|---|---|---|---|
-| **Full: each Node states its own layers** (recommended) | what you asked for in Q3; one judge per layer | every Node, Central, the console and Home Assistant change together | everything on this page | 79–111 |
-| Full, and the Node asks each screen now and then whether it is on | a screen switched off by its own button is noticed | the design's only timer, against "It's all event driven", because many screens announce nothing; a bench test first | its Frame turns to Not showing within minutes; without this it stays Showing until the next power change, as today | 5–6 more |
-| Smallest: Central puts the layers together from what Nodes say today | the least work | Central stays the judge, against "Central is a mere consumer of them" | Restart ends "Started", not "Running"; a frozen Player goes unseen while its cable is out; Home Assistant has no layers while Central is down | 53–76 |
-
-Hours are estimates, not measurements; the full version is about 37–52 elapsed in two lanes, as one delivery.
+**Not picked, so not built:** the Node asking each screen now and then whether it is on. A screen switched off by its own button stays Showing until the next power change, as today.
 
 **First slice: pull the HDMI cable, press Restart Player, and it ends "Running"** on the Node's page and in Home Assistant. **Plug the cable back in, and the Frame shows with no second restart.** It also proves the riskiest part, that no reader is told something stale: a reboot never shows the last boot's "Running", and when the program that starts the Player dies, only the Player reads Can't tell.
 
-<details><summary>Build order, and which hours the smallest version drops</summary>
+<details><summary>Build order</summary>
 
-| # | Step, all in one delivery | Your goal it delivers | Full | Smallest |
-|---|---|---|---|---|
-| 1 | **First slice:** the Player's state and Restart, the Node's boot, the reading rule, read by Central and Home Assistant | a restart ends when the Player comes back | 13–18 | 5–7 |
-| 2 | Also in the first slice: the Player draws when a screen appears after it started | never dark by failure | 6–9 | 6–9 |
-| 3 | The Node's health, its start and what failed in it; Reboot, Install | a reboot ends when the hardware comes online | 11–14 | 4–6 |
-| 4 | Central's records: ports and Frames hang off the Node (beside 3) | Hardware and Player no longer equated | 12–16 | 12–16 |
-| 5 | HDMI port and Display apart | a cable out and a silent Display read differently | 9–14 | 3–5 |
-| 6 | Hardware pages, Central's own state, "1 needs you", Home Assistant, the words | each layer's state where it matters | 10–14 | 8–11 |
-| 7 | Frame views, Find the cause, Update the wall | Frames say only whether they are available | 10–15 | 10–15 |
-| 8 | Delete the old judges; docs, review, the test Node | Central a mere consumer | 8–11 | 5–7 |
-| | **Total** | | **79–111** | **53–76** |
+| # | Step, all in one delivery | Your goal it delivers | Hours |
+|---|---|---|---|
+| 1 | **First slice:** the Player's state and Restart, the Node's boot, the reading rule, read by Central and Home Assistant | a restart ends when the Player comes back | 13–18 |
+| 2 | Also in the first slice: the Player draws when a screen appears after it started | never dark by failure | 6–9 |
+| 3 | The Node's health, its start and what failed in it; Reboot, Install | a reboot ends when the hardware comes online | 11–14 |
+| 4 | Central's records: ports and Frames hang off the Node (beside 3) | Hardware and Player no longer equated | 12–16 |
+| 5 | HDMI port and Display apart; the port and the Player each say why a screen is dark | each layer states its own health | 12–18 |
+| 6 | Hardware pages, Central's own state, "1 needs you", Home Assistant, the words | each layer's state where it matters | 10–14 |
+| 7 | Frame views, Update the wall; **what they show of a cause and its fix waits for N3** | Frames say only whether they are available | 10–15 |
+| 8 | Delete the old judges; docs, review, the test Node | Central a mere consumer | 8–11 |
+| | **Total** | | **82–115** |
 
 </details>
 
@@ -253,7 +253,7 @@ Hours are estimates, not measurements; the full version is about 37–52 elapsed
 - **"1 needs you"** (on a phone, on More and inside it) is new in the design language.
 - **Deferred:** what to play still reaches the Player on its own connection to Central; naming a Node yourself; other hardware.
 
-**Next, after your answers:** the module layer, starting with the first slice.
+**Next:** the module layer, starting with the first slice. Only what depends on N3 waits for you.
 
 ---
-*History, 2026-12-10: first version, from the system design and the console design; revised after two reviews.*
+*History, 2026-12-10: first version, from the system design and the console design; revised after two reviews; N4 answered, each layer speaks for itself.*
