@@ -8,6 +8,7 @@ import stat
 import sys
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -16,7 +17,7 @@ from support.packet_pair import packet_pair
 from support.repo import REPO
 
 from appliance import feed_socket
-from appliance.apps.broker_runner import RunFacts, feed_listener
+from appliance.apps.broker_runner import RunFacts, answer_broker_feed, feed_listener
 from appliance.apps.probe import AppRunKey
 from appliance.display_host import runner as display_runner
 from appliance.display_host.domain import OutputState
@@ -30,6 +31,7 @@ from appliance.feed import Feed, answer_feed_read
 from appliance.health import runner
 from appliance.health.judge import APP_UNRESPONSIVE
 from appliance.health.runner import (
+    BrokerFeedReader,
     DisplayFeedReader,
     FeedReader,
     HealthRunner,
@@ -150,6 +152,28 @@ def test_a_gap_or_a_new_publisher_makes_the_judge_forget_pending_state():
     reader.feed.append("probe_unanswered", {"run": RUN, "unanswered_ms": 10000, "misses": 5})
     health.turn()
     assert reader.gaps == 2 and reader.cursor.incarnation == reader.feed.incarnation
+
+
+def test_the_run_state_is_taken_once_the_reader_has_caught_up_with_the_facts():
+    """A page behind the feed's latest carries the run state current at the reply (run B) while
+    its events are still run A's (its probe unanswered, on two pages): the judge takes A's history
+    as it happened and then B's state, once, never B's state between A's facts. Mutation probe:
+    take the state from every page -> A's condition opens and is withdrawn on each page."""
+    feed = Feed(64)
+    new_run = AppRunKey(uuid4(), 202, 9, 2).document()
+    for index in range(2 * 8 + 3):  # three pages of eight at most
+        kind = "probe_unanswered" if index in (0, 9) else "probe_channel"
+        value = ({"run": RUN, "unanswered_ms": 10000, "misses": 5} if kind == "probe_unanswered"
+                 else {"run": RUN, "state": "open"})
+        feed.append(kind, value)
+    facts = SimpleNamespace(document=lambda: {"run": new_run, "exited_ms": None})
+    reader = BrokerFeedReader("broker", Path("/nonexistent/feed.sock"))
+    reader._read = lambda request: {"accepted": True, **answer_broker_feed(feed, facts, request)}
+    health = HealthRunner(runner.shipped_judge(), (reader,), clock=Clock())
+    health.turn()
+    assert reader.cursor.after == 2 * 8 + 3 and health.judge.verdict(0).conditions == ()
+    assert [(t.code, t.state, t.reason) for t in health.judge.transitions()] == [
+        (APP_UNRESPONSIVE, "pending", "unanswered"), (APP_UNRESPONSIVE, "withdrawn", "started")]
 
 
 @pytest.mark.parametrize("failure", [FileNotFoundError(), TimeoutError(),

@@ -5,13 +5,15 @@ broker speaks to no Central (S4c)."""
 from types import SimpleNamespace
 from uuid import uuid4
 
+import pytest
 from node.apps.test_app_descriptors import proc_tree
 from node.test_node_linux_adapters import store as boot_store
+from support.repo import REPO
 from test_node_boot import environment
 
 from appliance.apps import broker_runner
 from appliance.apps.broker import Launch, RunningApp
-from appliance.apps.broker_runner import BrokerLoop, answer_broker_feed
+from appliance.apps.broker_runner import BrokerLoop, RunFacts, answer_broker_feed
 from appliance.apps.descriptors import DESCRIPTOR_SAMPLE_MS
 from appliance.apps.probe import AppRunKey
 from appliance.feed import Feed
@@ -163,3 +165,112 @@ def test_a_frozen_run_and_a_dead_one_state_nothing_more(tmp_path, monkeypatch):
         assert page[APP_RUN_STATE] == {"run": run, "exited_ms": 120_000}
     finally:
         store.close()
+
+
+def test_an_unreadable_launch_record_keeps_the_run_and_its_first_exit_time(tmp_path, monkeypatch):
+    """A turn whose launch record cannot be read is no news: the run stays named and its first
+    exit's time stays, through the glitch and after it (issue #137). Mutation probe: read an
+    unreadable record as no launch -> the exit is stamped again at the later turn."""
+    loop, feed, state, store = broker_loop(tmp_path, monkeypatch)
+    try:
+        running = running_app(396, 1)
+        record = {"readable": True}
+
+        def launched():
+            if not record["readable"]:
+                raise OSError("launch record unreadable")
+            return Launch(1, None, 0, running)
+
+        loop.driver.launched = launched
+        kept = {"run": AppRunKey.of(running).document(), "exited_ms": 1000}
+        for ms, current, readable in ((0, running, True), (1000, None, True), (2000, None, False),
+                                      (3000, None, True)):
+            state["running"], state["ms"], record["readable"] = current, ms, readable
+            loop.turn()
+            if ms >= 1000:
+                assert answer_broker_feed(feed, loop.facts, {"after": 0})[APP_RUN_STATE] == kept
+        assert RunFacts(store).document() == kept  # what a broker that starts again hands out
+    finally:
+        store.close()
+
+
+def test_a_run_found_current_again_takes_its_exit_back(tmp_path, monkeypatch):
+    """One turn that briefly finds no current run, then the same run again: the run is not gone,
+    so no reader (nor a judge that starts again) is told it is. Mutation probe: keep the exit time
+    while the same run stays current -> exited_ms 1000."""
+    loop, _feed, state, store = broker_loop(tmp_path, monkeypatch)
+    try:
+        running = running_app(396, 1)
+        loop.driver.launched = lambda: Launch(1, None, 0, running)
+        for ms, current in ((0, running), (1000, None), (2000, running)):
+            state["running"], state["ms"] = current, ms
+            loop.turn()
+        alive = {"run": AppRunKey.of(running).document(), "exited_ms": None}
+        assert loop.facts.document() == alive and RunFacts(store).document() == alive
+    finally:
+        store.close()
+
+
+def test_the_run_state_is_written_only_when_it_changes(tmp_path, monkeypatch):
+    """Mutation probe: write the record on every turn -> one write per turn."""
+    loop, _feed, state, store = broker_loop(tmp_path, monkeypatch)
+    try:
+        written = []
+        write = store.write
+        monkeypatch.setattr(store, "write", lambda name, value: written.append(name) or write(name, value))
+        running = running_app(396, 1)
+        loop.driver.launched = lambda: Launch(1, None, 0, running)
+        for ms, current in enumerate((running,) * 5 + (None,) * 5):
+            state["running"], state["ms"] = current, ms * 1000
+            loop.turn()
+        assert written == [broker_runner.RUN_STATE_RECORD] * 2  # started, then gone
+    finally:
+        store.close()
+
+
+RUN_DOCUMENT = AppRunKey(uuid4(), 396, TICKS, 1).document()
+
+
+@pytest.mark.parametrize("record", [
+    {"state": {"run": RUN_DOCUMENT, "exited_ms": None}, "extra": 1},
+    {"state": {"run": RUN_DOCUMENT}},
+    {"state": {"run": RUN_DOCUMENT, "exited_ms": -1}},
+    {"state": {"run": RUN_DOCUMENT, "exited_ms": 1.5}},
+    {"state": {"run": RUN_DOCUMENT, "exited_ms": True}},
+    {"state": {"run": {**RUN_DOCUMENT, "pid": "396"}, "exited_ms": None}},
+    {"state": {"run": {**RUN_DOCUMENT, "invocation_id": "not a uuid"}, "exited_ms": None}},
+    {"state": {"run": {**RUN_DOCUMENT, "more": 1}, "exited_ms": None}},
+    None,  # not JSON at all
+])
+def test_a_kept_run_state_that_cannot_be_read_never_stops_the_broker(tmp_path, monkeypatch, record):
+    """The record only spares a judge the wait: one that cannot be read is no state, and the first
+    known turn writes the state again from the launch record. Mutation probe: let the restore
+    raise -> the broker (and the app's cold start) dies at every start of the boot."""
+    loop, _feed, state, store = broker_loop(tmp_path, monkeypatch)
+    try:
+        if record is None:
+            path = store.directory / f"{broker_runner.RUN_STATE_RECORD}.json"
+            path.write_bytes(b"{not json")
+            path.chmod(0o600)
+        else:
+            store.write(broker_runner.RUN_STATE_RECORD, record)
+        facts = RunFacts(store)
+        assert facts.document() is None
+        running = running_app(396, 1)
+        loop.facts = facts
+        loop.driver.launched = lambda: Launch(1, None, 0, running)
+        state["running"] = running
+        loop.turn()
+        assert RunFacts(store).document() == {"run": AppRunKey.of(running).document(), "exited_ms": None}
+    finally:
+        store.close()
+
+
+def test_the_broker_keeps_its_boot_store_across_its_restarts():
+    """The run state and the effect journal live in the broker's RuntimeDirectory; without
+    RuntimeDirectoryPreserve=yes systemd empties it at every restart of the unit, and a broker
+    that starts again would lose the first exit's time (issue #137). Mutation probe: drop the
+    line -> fails."""
+    lines = (REPO / "appliance/systemd/photo-wall-app-broker.service").read_text().splitlines()
+    assert "RuntimeDirectory=photo-wall-app-broker" in lines
+    assert "RuntimeDirectoryPreserve=yes" in lines

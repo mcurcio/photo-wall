@@ -60,12 +60,27 @@ class RunFacts:
 
     def __init__(self, store: BootStore) -> None:
         self.store = store
-        record = store.read(RUN_STATE_RECORD)  # None before the first launch named a run
-        if record is not None and set(record) != {"state"}:
+        self.run: AppRunKey | None = None
+        self.exited_ms: int | None = None
+        try:
+            self.run, self.exited_ms = self._kept(store)
+        except ValueError as error:
+            # The record only spares a judge the wait: one that cannot be read never stops the
+            # broker, nor the app's cold start. The first known turn writes the state again from
+            # the launch record (an exit before this start is then timed from that turn).
+            LOG.warning("broker: the kept run state cannot be read (%s); starting without it", error)
+
+    @staticmethod
+    def _kept(store: BootStore) -> tuple[AppRunKey | None, int | None]:
+        """The run state RUN_STATE_RECORD holds ((None, None) before the first launch named a
+        run); ValueError for anything `state` did not write."""
+        record = store.read(RUN_STATE_RECORD)
+        if record is None:
+            return None, None
+        if set(record) != {"state"}:
             raise ValueError("app_run_state")
-        kept = None if record is None else run_state(record["state"])
-        self.run: AppRunKey | None = None if kept is None else AppRunKey.of_document(kept["run"])
-        self.exited_ms: int | None = None if kept is None else kept["exited_ms"]
+        kept = run_state(record["state"])
+        return (None, None) if kept is None else (AppRunKey.of_document(kept["run"]), kept["exited_ms"])
 
     def state(self, run: AppRunKey | None, launched: AppRunKey | None, now_ms: int) -> bool:
         """`launched` (the current launch's run) has started; it has exited, at `now_ms` on the
@@ -74,7 +89,12 @@ class RunFacts:
 
         One run, one name: a launch's epoch alone (`UNSEEN_INVOCATION`, the launch record of a
         spawn `start` never saw) names the run a turn already saw of that launch, so the turn that
-        finds it gone keeps the name it started with, never a second start."""
+        finds it gone keeps the name it started with, never a second start. A turn that finds the
+        run current again (an observation that briefly lost it) takes its exit back.
+
+        A change is written to the boot store before the turn goes on. A failed write poisons the
+        store, which the effect journal shares, and the broker exits as on any failed boot store
+        write: effects never follow uncertain storage."""
         if (launched is not None and self.run is not None and launched.invocation_id == UNSEEN_INVOCATION
                 and launched.app_epoch == self.run.app_epoch):
             launched = self.run
@@ -82,8 +102,11 @@ class RunFacts:
         kept = (self.run, self.exited_ms)
         if changed:
             self.run, self.exited_ms = launched, None
-        if self.run is not None and run is None and self.exited_ms is None:
-            self.exited_ms = now_ms
+        if self.run is not None:
+            if run is None and self.exited_ms is None:
+                self.exited_ms = now_ms
+            elif run is not None:
+                self.exited_ms = None
         if (self.run, self.exited_ms) != kept:
             self.store.write(RUN_STATE_RECORD, {"state": self.document()})
         return changed
@@ -219,8 +242,9 @@ class BrokerLoop:
 
     def _launch_run(self, run: AppRunKey | None) -> AppRunKey | None:
         """The run the current launch started: `run` (the turn's current run) when there is one,
-        else the driver's launch record's (`AppRunKey.of_launch`); None with no launch, or when
-        the record cannot be read this turn."""
+        else the driver's launch record's (`AppRunKey.of_launch`); None with no launch. A record
+        that cannot be read this turn is no news: the run the state already holds, so neither
+        that run nor its first exit's time is lost to a glitch."""
         if run is not None:
             return run
         try:
@@ -228,7 +252,7 @@ class BrokerLoop:
         except (OSError, ValueError):
             if self.store.failed:
                 raise
-            return None
+            return self.facts.run
         return None if launch is None else AppRunKey.of_launch(launch)
 
     def _report_run(self, run: AppRunKey | None, launched: AppRunKey | None) -> None:

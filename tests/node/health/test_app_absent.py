@@ -106,6 +106,45 @@ def test_a_run_gone_before_the_judge_heard_is_absent_since_it_went():
     assert card.lines[0] == "Photos paused — the player stopped · since 01:00"
 
 
+def test_an_exit_time_later_than_the_judges_now_is_taken_as_now():
+    """The broker's exit time is on the same boot clock, but a read can land a moment before the
+    judge's tick has caught up: the condition starts no later than now. Mutation probe: take the
+    exit time as given -> still pending a whole window after now."""
+    subject = judge()
+    exited(subject, 10_000, 5_000)
+    assert states(subject, 5_000) == [(APP_ABSENT, "pending")]
+    assert states(subject, 5_000 + RAISE) == [(APP_ABSENT, "raised")]
+
+
+def test_a_run_the_broker_finds_current_again_withdraws_a_pending_absence():
+    """The broker takes back an exit when the same run is current again: a pending `app_absent`
+    for it is withdrawn, a raised one stays pinned (issue #125). Mutation probe: ignore a state
+    whose run is not gone -> raised after the window."""
+    subject = judge()
+    exited(subject, 1000)
+    subject.observe_run({"run": RUN, "exited_ms": None}, 2000)
+    assert states(subject, 1000 + RAISE) == []
+    assert [(t.state, t.reason) for t in subject.transitions()] == [
+        ("pending", "app_exited"), ("withdrawn", "running")]
+    exited(subject, 10_000)
+    assert states(subject, 10_000 + RAISE) == [(APP_ABSENT, "raised")]
+    subject.observe_run({"run": RUN, "exited_ms": None}, 20_000)
+    assert states(subject, 20_000) == [(APP_ABSENT, "raised")]
+
+
+def test_a_state_naming_another_run_ends_an_older_runs_open_file_pressure():
+    """Issue #137: a judge that never saw run A's exit (it started again, or its read had a gap)
+    and then reads a state naming run B drops A's open-file pressure at once. Mutation probe: keep
+    another run's pressure when a run starts -> still raised."""
+    subject = judge()
+    subject.observe(descriptors(950), 0)
+    assert states(subject, 0) == [(APP_RESOURCE_EXHAUSTED, "raised")]
+    started(subject, 1000)
+    assert states(subject, 1000) == []
+    assert [(t.code, t.state, t.reason) for t in subject.transitions()][-1] == (
+        APP_RESOURCE_EXHAUSTED, "cleared", "run_changed")
+
+
 def test_descriptor_pressure_raises_and_clears_resource_exhausted():
     subject = judge()
     connected(subject, 0)
