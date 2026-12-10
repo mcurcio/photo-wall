@@ -1,14 +1,15 @@
 """The host component on its Node's bus.
 
 HostCore declares the host store line: a circular record buffer and its state bucket, which holds
-`birth`, `outbox` and keys of its own: `base` (contracts/node_state.py `HostBase`, the base this
-boot runs), `facts` and `metrics` (contracts/node_host_facts.py `HostFactsState`,
+`birth`, `outbox` and keys of its own: `node` (contracts/node_state.py `NodeState`, the Node's own
+statement: its serial, its release and this start of it; decision 0038), `base` (`HostBase`, the base
+this boot runs), `facts` and `metrics` (contracts/node_host_facts.py `HostFactsState`,
 contracts/node_observation.py `HostMetricsState`; put by `HostLine`, decision 0034) and, on a Pi
 with a wired light meter, LIGHT_SENSOR_KEY (contracts/room_light.py `LightSensorReading`; put by
 appliance/host/light_sensor.py `start_light_meter`). Anyone reads them:
 Central through its link, Home Assistant through the Pi's read-only door. The session connects
 forever on its own thread and attaches at every connect, so after a bus restart (which starts empty)
-the line, `birth` and `base` are back in the new epoch with no help from Central. HostCore never
+the line, `birth`, `node` and `base` are back in the new epoch with no help from Central. HostCore never
 waits on the bus: `start` returns at once.
 
 The session serves the host's one method, `reboot` (contracts/node_state.py HOST_REBOOT_METHOD,
@@ -40,12 +41,16 @@ from contracts.node_state import (
     HOST_METRICS_BYTES,
     HOST_METRICS_EVERY,
     HOST_METRICS_KEY,
+    HOST_NODE_BYTES,
+    HOST_NODE_KEY,
     HOST_REBOOT_METHOD,
     HostBase,
     HostRebootAnswer,
+    NodeState,
     decode_host_reboot,
     encode_host_base,
     encode_host_reboot_answer,
+    encode_node_state,
 )
 from contracts.room_light import LIGHT_SENSOR_BYTES, LIGHT_SENSOR_KEY
 from nodeapi.buffers import KeyTable, Slice, event_buffer, state_bucket
@@ -54,8 +59,9 @@ from nodeapi.node import NodeSession, Release
 
 HOST_VERSION: Final = "1.0.0"                     # the host component's release version (birth)
 # The host line's state table beside birth and outbox.
-HOST_STATE: Final = KeyTable({HOST_BASE_KEY: HOST_BASE_BYTES, LIGHT_SENSOR_KEY: LIGHT_SENSOR_BYTES,
-                              HOST_FACTS_KEY: HOST_FACTS_BYTES, HOST_METRICS_KEY: HOST_METRICS_BYTES})
+HOST_STATE: Final = KeyTable({HOST_NODE_KEY: HOST_NODE_BYTES, HOST_BASE_KEY: HOST_BASE_BYTES,
+                              LIGHT_SENSOR_KEY: LIGHT_SENSOR_BYTES, HOST_FACTS_KEY: HOST_FACTS_BYTES,
+                              HOST_METRICS_KEY: HOST_METRICS_BYTES})
 
 
 def _host_slice() -> Slice:
@@ -82,15 +88,16 @@ def _reboot_method(reboot: Callable[[str], None]) -> MethodHandler:
     return answer
 
 
-def host_session(base_tag: str, *, url: str = NODE_BUS_URL, reboot: Callable[[str], None]) -> NodeSession:
+def host_session(node: NodeState, *, url: str = NODE_BUS_URL, reboot: Callable[[str], None]) -> NodeSession:
     """The host component's session, not started: it declares the host line, writes birth
-    (Release(HOST_VERSION, digest=base_tag, schema_majors={"host": 1})) at every attach, holds
-    `base` = encode_host_base(HostBase(base_tag)), and serves `reboot`, which answers accepted and
+    (Release(HOST_VERSION, digest=node.version, schema_majors={"host": 1})) at every attach, holds
+    `node` and, beside it, `base` (HostBase(node.version)), and serves `reboot`, which answers accepted and
     then calls `reboot(reason)` on the session's thread (HostCore's hands it to its own thread). Its
     start() returns at once and it connects forever, so HostCore never waits on the bus."""
-    session = NodeSession(HOST_LINE, HOST_SLICE, Release(HOST_VERSION, base_tag, {HOST_LINE: 1}), url=url,
+    session = NodeSession(HOST_LINE, HOST_SLICE, Release(HOST_VERSION, node.version, {HOST_LINE: 1}), url=url,
                           methods={HOST_REBOOT_METHOD: _reboot_method(reboot)})
-    session.state.put(HOST_BASE_KEY, encode_host_base(HostBase(base_tag=base_tag)))
+    session.state.put(HOST_NODE_KEY, encode_node_state(node))
+    session.state.put(HOST_BASE_KEY, encode_host_base(HostBase(base_tag=node.version)))
     return session
 
 

@@ -15,7 +15,8 @@ runtime running `RebootPi`). Every scenario reads only the bus path (decision 00
 - failure: cold, then Install of a target whose entry exits reboots the Pi; boot B's Player exits
   at start and stays down, and the debug overlay's card reads app_absent.
 - outage: cold, the Frame bound, then Central unreachable (HTTP and hub) for 35 s: the Player's
-  run never changes and the Pi keeps its binding; Central reads the Pi linked again after.
+  run never changes and the Pi keeps its binding; Central reads the Pi linked again after. Then the
+  broker stopped (the Player reads Can't tell) and started again (the same run, Running).
 - reboot: cold, the operator's reboot over the bus; boot B of the same device boots without
   operator action, its Player runs, and Central lists the reboot asked and delivered.
 - refused: a board below the smallest memory class: storage refuses, nothing after it runs, and
@@ -125,7 +126,7 @@ PLAYER_RELAUNCH_SECONDS = 60
 PLAYER_STAYS_DOWN_SECONDS = 15
 BROKER_LAUNCH = "/run/photo-wall-app-broker/launch.json"  # the broker's current launch record
 # The dark scenario: the debug overlay's card shows within CARD_SECONDS of the signal (k misses
-# of T plus the raise window for a frozen Player; the raise window for a dead one), and nothing
+# of T plus the Player's 5 s window for a frozen one; that window for a dead one), and nothing
 # starts the Player again within STAYS_DARK_SECONDS of it (the removed kill came at K = 35 s).
 CARD_SECONDS = 20
 STAYS_DARK_SECONDS = 45
@@ -136,7 +137,7 @@ ABSENT_LINE = "Photos paused — the player stopped"
 LIMIT_LINE = "Photos paused — the player ran out of open files"
 NOTHING_LINE = "Nothing to show on this Frame"
 NO_RENDERER_LINE = "Photos paused — the player could not start drawing"
-# Issue #123's lowered limit: this many above what the Player holds open, inside the judge's
+# Issue #123's lowered limit: this many above what the Player holds open, inside the broker's
 # DESCRIPTOR_LIMIT_HEADROOM (16), so its next descriptor sample (every 10 s) is at the limit.
 LIMIT_ABOVE_OPEN = 8
 # The judge's `status` (uid 0) on health.sock, one SOCK_SEQPACKET request.
@@ -144,8 +145,8 @@ HEALTH_STATUS = """import json,socket
 s=socket.socket(socket.AF_UNIX,socket.SOCK_SEQPACKET);s.settimeout(5)
 s.connect('/run/photo-wall-health/health.sock');s.send(b'{"op":"status"}')
 print(s.recv(1<<20).decode())"""
-# The broker's node feed (uid 0 may read it): `latest` prints the newest sequence; `after N` the
-# kind and sequence of every event after N, page by page.
+# The broker's node feed (uid 0 may read it): `latest` prints the newest sequence; `after N` every
+# statement of the Player after N, page by page.
 BROKER_FEED = """import json,socket,sys
 def read(after):
  s=socket.socket(socket.AF_UNIX,socket.SOCK_SEQPACKET);s.settimeout(5)
@@ -157,7 +158,7 @@ if sys.argv[1]=='latest':
 after=int(sys.argv[2]);seen=[]
 while True:
  page=read(after);events=page['events']
- seen+=[{'sequence':e['sequence'],'kind':e['kind']} for e in events]
+ seen+=[e['value'] for e in events if e['kind']=='player_stated']
  if not events:break
  after=events[-1]['sequence']
 print(json.dumps(seen))"""
@@ -576,16 +577,16 @@ class Node:
     def feed_latest(self):
         return json.loads(self.run("/usr/bin/python3", "-I", "-c", BROKER_FEED, "latest"))["latest"]
 
-    def started_after(self, sequence):
-        """The broker feed's `app_started` facts after `sequence`."""
-        events = json.loads(self.run("/usr/bin/python3", "-I", "-c", BROKER_FEED, "after",
-                                     str(sequence)))
-        return [event for event in events if event["kind"] == "app_started"]
+    def other_runs_stated(self, sequence, epoch):
+        """The broker feed's statements of the Player after `sequence` that name another run than
+        launch `epoch`'s."""
+        said = json.loads(self.run("/usr/bin/python3", "-I", "-c", BROKER_FEED, "after", str(sequence)))
+        return [each for each in said if each["run"] is not None and each["run"]["app_epoch"] != epoch]
 
     def stays_dark(self, signal, code, line, name, *, then=None):
         """`signal` to the Player's main process: the card (`code`, `line`, its time) shows
         within CARD_SECONDS, and until STAYS_DARK_SECONDS after the signal no new Player run, no
-        new launch epoch and no `app_started` fact (`then` runs once the card shows)."""
+        new launch epoch and no statement of another run (`then` runs once the card shows)."""
         before = unit_properties_of(self, PLAYER_UNIT, "ActiveState,MainPID,InvocationID")
         epoch = json.loads(self.run("cat", BROKER_LAUNCH))["epoch"]
         assert before["MainPID"] not in ("", "0"), before
@@ -597,8 +598,8 @@ class Node:
         if then is not None:
             then()
         self.player_stays_down(before, epoch, since + STAYS_DARK_SECONDS, name)
-        started = self.started_after(mark)
-        assert started == [], ("app_started after the signal", name, started)
+        others = self.other_runs_stated(mark, epoch)
+        assert others == [], ("another run stated after the signal", name, others)
         return instruction
 
     def at_open_file_limit(self, name):
@@ -728,7 +729,7 @@ class Node:
         raise AssertionError("the Node bus never answered: " + str(self.work))
 
     def _host_birth(self, deadline, *, not_epoch=None):
-        """The host component's {"birth", "base", "epoch"}, read with python3-nats and HostCore's
+        """The host component's {"birth", "node", "base", "epoch"}, read with python3-nats and HostCore's
         nodeapi, once it is there (in an epoch other than `not_epoch`) before `deadline`."""
         last = ""
         while time.monotonic() < deadline:
@@ -762,14 +763,14 @@ class Node:
         """The bus photo-wall-node starts runs on loopback, named for the Node, inside its fence from
         contracts; a kill -9 restarts it at once and neither the Player, the broker nor HostCore
         notices. HostCore's session writes the host's birth (its release digest the boot's base tag)
-        and, after the kill, writes it again in the bus's new epoch with no help from Central.
+        and the Node's own statement (its serial, release and kernel boot, decision 0038) and, after
+        the kill, writes them again in the bus's new epoch with no help from Central.
         `before_kill(born)` runs once birth is read, before the kill. Returns (born, reborn).
-        host.json holds the base tag alone (decision 0034, S4c: HostCore is given no serial), so
-        the bus's name is checked against the serial the fixture's Central offered and the Pi's
-        cpuinfo states (SERIAL)."""
+        host.json holds the base tag and the serial; the serial and the bus's name are checked
+        against the one the fixture's Central offered and the Pi's cpuinfo states (SERIAL)."""
         self.copy_bus_probe()
         host = json.loads(self.run("cat", "/run/photo-wall-node/host.json"))
-        assert set(host) == {"base_tag"}, host
+        assert set(host) == {"base_tag", "serial"} and host["serial"] == SERIAL, host
         before = self._bus_answers(time.monotonic() + BUS_SECONDS)
         assert before == {
             "server_name": node_user(SERIAL), "jetstream": True, "listen": ["127.0.0.1"]
@@ -778,6 +779,9 @@ class Node:
         assert born["birth"]["component"] == "host", born
         assert born["birth"]["release_digest"] == host["base_tag"], born
         assert born["base"] == {"base_tag": host["base_tag"]}, born
+        boot = self.run("cat", "/proc/sys/kernel/random/boot_id").strip()
+        assert {key: born["node"][key] for key in ("serial", "version", "boot")} == {
+            "serial": SERIAL, "version": host["base_tag"], "boot": boot}, born
         shown = unit_properties_of(self, BUS_UNIT, "MemoryMax,MainPID,NRestarts")
         assert shown["MemoryMax"] == str(NODE_BUS_MEMORY_MAX), shown
         assert shown["NRestarts"] == "0", shown
@@ -801,8 +805,8 @@ class Node:
         again = self._bus_answers(deadline)
         assert again == before, again
         reborn = self._host_birth(deadline, not_epoch=born["epoch"])
-        assert {key: reborn[key] for key in ("birth", "base")} == {
-            key: born[key] for key in ("birth", "base")}, reborn
+        assert {key: reborn[key] for key in ("birth", "node", "base")} == {
+            key: born[key] for key in ("birth", "node", "base")}, reborn
         assert {unit: unit_properties_of(self, unit, "MainPID")["MainPID"] for unit in others} == pids
         (self.work / "bus.json").write_text(json.dumps(
             {"bus": before, "unit": shown, "restarted": after, "others": pids, "birth": born,
@@ -846,6 +850,35 @@ class Node:
             )
         )
 
+    def player_stated(self):
+        """The Player's statement on the Node's bus (the probe's `player`)."""
+        return json.loads(self.run("/usr/bin/python3", "-I", "-B", "/var/lib/node_pid1_bus_probe.py",
+                                   "player", str(NODE_BUS_PORT)))["player"]
+
+    def stop_broker(self):
+        """Stop the broker's unit: its stop step leaves the Player reading Can't tell, the same boot,
+        run and version (decision 0038). Started again with a Player running, it finds that run and
+        starts none, and the Player reads Running at its next answer; then it is stopped again."""
+        broker = "photo-wall-app-broker.service"
+        self.copy_bus_probe()
+        before = self.player_stated()
+        left = {**before, "state": "cant_tell", "notes": []}
+        self.run("systemctl", "stop", broker)
+        assert self.player_stated() == left, (before, self.player_stated())
+        if before["state"] == "running":
+            player = unit_properties_of(self, PLAYER_UNIT, "MainPID,InvocationID")
+            self.run("systemctl", "start", broker)
+            deadline = time.monotonic() + PLAYER_RELAUNCH_SECONDS
+            while (found := self.player_stated())["state"] != "running":
+                assert found["run"] == before["run"], (before, found)
+                assert time.monotonic() < deadline, (before, found)
+                time.sleep(0.5)
+            assert (found["run"], found["version"]) == (before["run"], before["version"]), (before, found)
+            assert unit_properties_of(self, PLAYER_UNIT, "MainPID,InvocationID") == player
+            self.run("systemctl", "stop", broker)
+            assert self.player_stated()["state"] == "cant_tell"
+        (self.work / "broker-stop.json").write_text(json.dumps({"before": before, "left": left}, sort_keys=True))
+
     def stop_and_verify_roots(self, components_dir, references):
         """Stop the units, then verify every app root in `references` (this boot's) as the Node's
         own predicate stages them, each pool image re-hashed (no manager root: S4c-2b-i)."""
@@ -853,7 +886,7 @@ class Node:
         assert "health_storage" not in run(
             "journalctl", "--no-pager", "-u", "photo-wall-node-player.service"
         )
-        run("systemctl", "stop", "photo-wall-app-broker.service")
+        self.stop_broker()
         # The Player is a collected transient unit (`systemd-run --collect`): once it has ended and
         # nothing started it again (issue #125: the failure phase's stopped release, the success
         # phase's crash), systemd has unloaded it and `systemctl stop` would fail on it.
@@ -1399,7 +1432,7 @@ def test_node_pid1_dark(node_pid1_inputs, node_host, registry, tmp_path):
     of its MainPID). Each time the debug overlay's card on Virtual-1 shows within CARD_SECONDS,
     naming the cause (app_descriptor_limit, then app_unresponsive, then app_absent) and the
     Pi-clock time it began; after the signals, for STAYS_DARK_SECONDS nothing starts the Player
-    again: no new InvocationID, the same launch epoch, no `app_started` fact. After the kill a
+    again: no new InvocationID, the same launch epoch, no statement of another run. After the kill a
     crashed Weston starts nothing either. On main (943e8e71) running out of open files is
     pressure only (no tint), the broker kills the frozen Player at K = 35 s and relaunches a dead
     one within about 2 s, so each case fails there.

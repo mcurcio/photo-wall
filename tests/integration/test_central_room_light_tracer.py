@@ -35,6 +35,7 @@ E4. A change made while the hub is away (a House > Lights edit) reaches the call
 from __future__ import annotations
 
 import asyncio
+from uuid import uuid4
 
 from fastapi.testclient import TestClient
 from integration.bus_servers import hub_server, node_server, until
@@ -80,6 +81,7 @@ from contracts.home_assistant import (
     HomeAssistantUnavailable,
     encode_galleria_birth,
 )
+from contracts.node_state import NodeState
 from contracts.room_light import (
     LIGHT_SENSOR_KEY,
     Dimmer,
@@ -189,7 +191,8 @@ def test_room_light_reaches_the_player_through_the_real_composition(registry, tm
             worker.start()
             stoppers.append(worker.stop)
             nonlocal host
-            host = start_host_bus("base-room-light", reboot=lambda _reason: None, url=node.client_url,
+            host = start_host_bus(NodeState(serial=SERIAL, version="base-room-light", boot=str(uuid4())),
+                                  reboot=lambda _reason: None, url=node.client_url,
                                   iio_root=light_sensor_root(tmp_path, LUX))
             followed = Player(tmp_path / "player", node.client_url)
             followed.start()

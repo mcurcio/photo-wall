@@ -1,38 +1,17 @@
 """The health judge: node facts in, one sequenced verdict out. Pure (no I/O, no clock of its own).
 
 The caller passes every fact with the judge's own observation time (`now_ms`, one node clock);
-facts carry no time the judge compares. Nothing kills or restarts a Player (issue #125), so
-the run causes are pinned: once raised, `app_unresponsive` and `app_absent` stay on the card
-until the broker reports another run started (`app_started`, reason `started`); a person
-recovers the run. Rules for `app_unresponsive`:
+facts carry no time the judge compares.
 
-- `probe_unanswered` for a run opens the condition **pending**;
-- pending becomes **raised** once it has stayed unanswered for the catalogue's raise window;
-  a `probe_answered` while pending withdraws it (it was never shown);
-- a `probe_answered` while raised changes nothing: a frozen run that answers again keeps its
-  card until a new run starts;
-- a feed gap (`forget`) withdraws a pending condition but keeps a raised one: the wall is not
-  untinted on evidence the judge did not see.
-
-`app_absent` (display-affecting) follows the broker's run facts (`appliance.kernel.app_facts`):
-`app_exited` opens it pending for that run (a new pending window if it was open for another
-run), raised after the catalogue's raise window; `app_started` for any other run withdraws a
-pending one (Display's purposeful Weston restart inside the window is never shown) or clears a
-raised one at once. Whether the new run answers is `app_unresponsive`'s question (E-1B-16).
-The broker states each once; after a feed gap the reader hands the judge the run state the
-broker's page carries (`appliance.health.runner.BrokerFeedReader`) as the fact it stands for: a
-repeat changes nothing, and a pending condition the gap withdrew opens again.
-
-`app_resource_exhausted` (degraded) follows `app_descriptors` for the run that holds it, or for
-any run while none is open: a run holding at least RESOURCE_PRESSURE_PERCENT of its soft
-open-file limit raises it at once and stops a running clear hold; a sample below that starts the
-hold, and it clears (`descriptor_relief`) once the catalogue's clear hold has passed with no
-sample under pressure, or when that run exits.
-
-`app_descriptor_limit` (display-affecting) is the same fact at the limit: a run within
-DESCRIPTOR_LIMIT_HEADROOM of its soft limit (`descriptor_at_limit`) can open nothing more, so it
-raises at once for that run and, like a run cause, stays until another run starts (issue #123).
-Pressure alone (`app_resource_exhausted`) never tints.
+The Player's word and notes are judged by the program that starts it (decision 0038;
+`appliance.apps.player_state`), which hands its statement to this judge and to the bus alike
+(`appliance.kernel.app_facts` PLAYER_STATED). This judge judges nothing about the Player: it maps the
+statement to the catalogue's codes (`_STATE_CODES`, `_NOTE_CODES`), raised the moment the statement
+says so and cleared the moment it no longer does, with no window of its own. `cannot_draw` maps to no
+code: the Output's own `frame_no_renderer` says it. Each condition names the launch's run, also once
+that run has ended (None: the launch never named one), and keeps its since while its code stands. A
+feed gap changes nothing: the reader hands the judge the statement the broker's page carries
+(`appliance.health.runner.BrokerFeedReader`), complete when read.
 
 `nothing_to_show` (display-affecting, issue #123) is per Output, in its own map keyed by the
 Output's name: a connected Output whose power in force is not off (Display's snapshot `power`:
@@ -57,16 +36,12 @@ it, pending and raised); it counts only for the run admitted on the Output, else
 offered to (the snapshot's `offered`: a run that never draws is never admitted), while the Output
 is connected and its power not off. A named Output opens pending and is raised after its row's
 window; a changed cause keeps the condition's since and takes the new code. An Output the report
-no longer names is withdrawn or cleared at once (`drawing`); a run's exit, another run's start,
+no longer names is withdrawn or cleared at once (`drawing`); a run stated stopped, another run's start,
 power off, disconnection or the run's loss of the Output end it (`released`).
 Authored black, Night off, a pattern and Central's card are the Player's or Display's to tell apart
 (player/frame_black.py); the judge only judges the statement.
 
-`software_renderer` (degraded, never display-affecting) follows the run's `app_renderer` fact:
-a software rasterizer (llvmpipe, softpipe, swrast) raises it at once for that run; a GPU
-renderer reported by any later run clears it. A feed gap keeps it, like any raised condition.
-
-Every other feed kind (channel, link and relink facts) is recorded or ignored, never a fault.
+Every other feed kind (the probe channel's state, an app the broker could not observe) is ignored, never a fault.
 A code outside the catalogue is refused (`ValueError`).
 
 Per Output (B10b): Display's `outputs` snapshot (every display feed read carries one) names the
@@ -100,44 +75,47 @@ from appliance.display_host.overlay.instruction import (
     PresentedReport,
 )
 from appliance.feed import FeedEvent
-from appliance.kernel.app_facts import APP_DESCRIPTORS, APP_EXITED, APP_FRAMES_BLACK, APP_STARTED
+from appliance.kernel.app_facts import (
+    APP_FRAMES_BLACK,
+    PLAYER_STATED,
+    RUN_FIELDS,
+    PlayerStated,
+    player_stated,
+    run_document,
+)
+from contracts.layers import PlayerNote, PlayerWord
 from contracts.node_app_link import FrameBlackCause
 from contracts.node_faults import FRAME_BLACK_CODES, Fault
 
 APP_UNRESPONSIVE = "app_unresponsive"
 SOFTWARE_RENDERER = "software_renderer"
-APP_ABSENT = "app_absent"  # 1b P1b: no app process (the broker's app_exited .. app_started)
-APP_RESOURCE_EXHAUSTED = "app_resource_exhausted"  # 1b P1b: the run near its open-file limit
+APP_ABSENT = "app_absent"  # the Player is stated Stopped
+APP_RESOURCE_EXHAUSTED = "app_resource_exhausted"  # the run near its open-file limit
 APP_DESCRIPTOR_LIMIT = "app_descriptor_limit"  # #123: the run at its open-file limit
 NOTHING_TO_SHOW = "nothing_to_show"  # #123: an Output on that no run holds, per Output
 NO_FRAME_PLACED = "no_frame_placed"  # nothing_to_show's cause: the Output binds no Frame
 SCREEN_NOT_TOLD = "screen_not_told"  # nothing_to_show's cause: Display holds no current run
 # The code of each cause Display states for an Output it hands to no run.
 _NOT_HANDED_OFF_CODES: Final = {NotHandedOff.NO_FRAME: NO_FRAME_PLACED, NotHandedOff.NO_RUN: SCREEN_NOT_TOLD}
-# A run within this many descriptors of its soft limit is at it (#123, a placeholder of r2's): it
-# can open nothing a photo needs, so its Frame shows nothing new.
-DESCRIPTOR_LIMIT_HEADROOM = 16
+# The code of each word and note the Player's starter states. The words and notes absent here show
+# nothing: Starting up, Running, Can't tell, and `cannot_draw`, which the Output's own
+# `frame_no_renderer` says.
+_STATE_CODES: Final = {PlayerWord.STOPPED: APP_ABSENT, PlayerWord.NOT_RESPONDING: APP_UNRESPONSIVE}
+_NOTE_CODES: Final = {PlayerNote.LOW_ON_OPEN_FILES: APP_RESOURCE_EXHAUSTED,
+                      PlayerNote.OUT_OF_OPEN_FILES: APP_DESCRIPTOR_LIMIT,
+                      PlayerNote.NO_GRAPHICS_PROCESSOR: SOFTWARE_RENDERER}
 # Which raised display-affecting code an Output's card shows: the first of these it has.
 # The causes of a dark Output come before `nothing_to_show`, which says only that it is dark.
 CARD_PRECEDENCE: Final = (APP_ABSENT, APP_UNRESPONSIVE, APP_DESCRIPTOR_LIMIT, *FRAME_BLACK_CODES.values(),
                           *_NOT_HANDED_OFF_CODES.values(), NOTHING_TO_SHOW)
-# A run holding at least this share of its soft open-file limit raises app_resource_exhausted
-# (1b P1b). At the leak root-caused in 1b (about 240 an hour against 1,024), 80 % left ~50 minutes.
-RESOURCE_PRESSURE_PERCENT = 80
-# A raised condition whose clear hold elapsed clears for this reason (default `hold_elapsed`).
-_RELIEF = {APP_RESOURCE_EXHAUSTED: "descriptor_relief"}
-# Mesa's CPU rasterizers, as GL_RENDERER names them (zink over lavapipe reports "llvmpipe" too).
-_SOFTWARE_RENDERERS = ("llvmpipe", "softpipe", "software rasterizer", "swrast")
 RING_CAPACITY = 256
-_RUN_KEYS = {"invocation_id": str, "pid": int, "start_ticks": int, "app_epoch": int}
-_UNANSWERED = ("probe_unanswered",)
 MAX_OUTPUTS = 64  # a snapshot naming more Outputs is refused (Display ships 16)
 
 
 @dataclass(frozen=True, slots=True)
 class Condition:
     code: str
-    run: dict  # the AppRunKey document of the run that holds the condition
+    run: dict | None  # the AppRunKey document of the run that holds the condition (None: no launch named one)
     state: Literal["pending", "raised"]
     age_ms: int  # since the condition opened (pending), on the judge's clock
 
@@ -183,21 +161,19 @@ class Presented:
 class Transition:
     sequence: int  # the verdict sequence this transition produced
     code: str
-    run: dict
+    run: dict | None
     state: Literal["pending", "raised", "cleared", "withdrawn"]
-    reason: str  # unanswered | window_elapsed | run_changed | answered | hold_elapsed | feed_gap
-    # | software_renderer | gpu_renderer | app_exited | started | descriptor_pressure
-    # | descriptor_relief | descriptor_limit | not_held | held | powered_off | disconnected
-    # | frame_black | cause_changed | drawing | released
+    reason: str  # a Player's: its PlayerWord or PlayerNote value (cleared: the word it is in now) or
+    # run_changed; an Output's: not_held | frame_black | window_elapsed | cause_changed | held
+    # | powered_off | disconnected | drawing | released
     at_ms: int
 
 
 @dataclass(slots=True)
 class _Open:
-    run: dict
+    run: dict | None
     since_ms: int
     raised: bool = False
-    clearing_ms: int | None = None  # the clear hold started here
 
 
 @dataclass(slots=True)
@@ -214,19 +190,9 @@ class _Black(_Unheld):
     holder: dict = field(kw_only=True)
 
 
-def _run(value: object) -> dict | None:
-    """A well-formed AppRunKey document, or None (a malformed fact is ignored, never raised on)."""
-    if not isinstance(value, dict) or set(value) != set(_RUN_KEYS):
-        return None
-    for key, kind in _RUN_KEYS.items():
-        if type(value[key]) is not kind:
-            return None
-    return dict(value)
-
-
 def _run_key(run: dict) -> tuple:
     """A run document as a dict key."""
-    return tuple(run[key] for key in _RUN_KEYS)
+    return tuple(run[key] for key in RUN_FIELDS)
 
 
 def _frames_black_codes(frames: object) -> dict[str, str] | None:
@@ -252,31 +218,6 @@ def _card_order(codes: tuple[str, ...]) -> tuple[str, ...]:
     """`codes` in CARD_PRECEDENCE, then any other code by name."""
     return (tuple(code for code in CARD_PRECEDENCE if code in codes)
             + tuple(code for code in codes if code not in CARD_PRECEDENCE))
-
-
-def software_renderer(renderer: str) -> bool:
-    """True iff `renderer` (a GL_RENDERER string) names a CPU rasterizer, not a GPU."""
-    lowered = renderer.lower()
-    return any(name in lowered for name in _SOFTWARE_RENDERERS)
-
-
-def descriptor_pressure(open_descriptors: int, soft_limit: int) -> bool:
-    """PURE (1b P1b). True iff `open_descriptors` is at least RESOURCE_PRESSURE_PERCENT of
-    `soft_limit`, in integer arithmetic (`open * 100 >= percent * limit`). Both are the broker's
-    `app_descriptors` fact; a non-int, a negative count or a limit below 1 is ValueError
-    ("descriptor_fact") and the judge ignores that fact, as it ignores any malformed one."""
-    if (type(open_descriptors) is not int or type(soft_limit) is not int
-            or open_descriptors < 0 or soft_limit < 1):
-        raise ValueError("descriptor_fact")
-    return open_descriptors * 100 >= RESOURCE_PRESSURE_PERCENT * soft_limit
-
-
-def descriptor_at_limit(open_descriptors: int, soft_limit: int) -> bool:
-    """PURE (#123). True iff `open_descriptors` is within DESCRIPTOR_LIMIT_HEADROOM of
-    `soft_limit` (`open + headroom >= limit`). The same facts and refusals as
-    `descriptor_pressure` (ValueError("descriptor_fact"))."""
-    descriptor_pressure(open_descriptors, soft_limit)
-    return open_descriptors + DESCRIPTOR_LIMIT_HEADROOM >= soft_limit
 
 
 def evidence_wall_s(since_ms: int, now_ms: int, wall_ms: int) -> int:
@@ -306,7 +247,7 @@ def _snapshot_run(value: object) -> dict | None:
     (`ValueError("display_snapshot")` when malformed)."""
     if value is None:
         return None
-    run = _run({key: value.get(key) for key in _RUN_KEYS} if isinstance(value, dict) else None)
+    run = run_document({key: value.get(key) for key in RUN_FIELDS} if isinstance(value, dict) else None)
     if run is None:
         raise ValueError("display_snapshot")
     return run
@@ -344,13 +285,14 @@ class HealthJudge:
                    for code, fault in catalogue.items()):
             raise ValueError("fault_catalogue")
         self.catalogue = catalogue
-        self._fault(APP_UNRESPONSIVE)
+        for code in (*_STATE_CODES.values(), *_NOTE_CODES.values()):
+            self._fault(code)
         for code in (NOTHING_TO_SHOW, *_NOT_HANDED_OFF_CODES.values()):  # judged every turn (`_advance`)
             self._fault(code)
         for code in FRAME_BLACK_CODES.values():
             self._fault(code)
         self.sequence = 0
-        self._open: dict[str, _Open] = {}
+        self._open: dict[str, _Open] = {}  # the Player's codes, raised while it is stated so
         self._nothing: dict[str, _Unheld] = {}  # nothing_to_show or its cause, by Output name
         self._black: dict[str, _Black] = {}  # the Frame-black codes, by Output name
         self._reports: dict[tuple, dict[str, str]] = {}  # each run's latest {Output: code}
@@ -373,22 +315,13 @@ class HealthJudge:
     def observe(self, event: FeedEvent, now_ms: int) -> None:
         now = self._tick(now_ms)
         value = event.value if isinstance(event.value, dict) else {}
-        run = _run(value.get("run"))
-        if run is not None:
-            if event.kind in _UNANSWERED:
-                self._unanswered(APP_UNRESPONSIVE, run, now)
-            elif event.kind == "probe_answered":
-                self._answered(APP_UNRESPONSIVE, run, now)
-            elif event.kind == "app_renderer" and isinstance(value.get("renderer"), str):
-                self._renderer(run, value["renderer"], now)
-            elif event.kind == APP_EXITED:
-                self._exited(run, now)
-            elif event.kind == APP_STARTED:
-                self._started(run, now)
-            elif event.kind == APP_DESCRIPTORS:
-                self._descriptors(run, value.get("open"), value.get("soft_limit"), now)
-            elif event.kind == APP_FRAMES_BLACK:
-                self._frames_black(run, value.get("frames"), now)
+        if event.kind == PLAYER_STATED:
+            try:
+                self._player(player_stated(event.value), now)
+            except ValueError:
+                pass  # malformed: ignored, as any malformed fact is
+        elif event.kind == APP_FRAMES_BLACK and (run := run_document(value.get("run"))) is not None:
+            self._frames_black(run, value.get("frames"), now)
         self._advance(now)
 
     def observe_outputs(self, snapshot: object, now_ms: int) -> None:
@@ -412,25 +345,13 @@ class HealthJudge:
                                        name: DisplayOutput(name, known.connected, None, None, False,
                                                            known.not_handed_off, known.power)})
 
-    def forget(self, now_ms: int) -> None:
-        """The publisher's feed had a gap (or a new incarnation): drop what the missed facts
-        may have changed. A raised condition stays raised: a run cause until another run
-        starts, a degraded one until fresh evidence clears it."""
-        now = self._tick(now_ms)
-        for code, condition in list(self._open.items()):
-            if condition.raised:
-                condition.clearing_ms = None
-            else:
-                self._close(code, condition, "withdrawn", "feed_gap", now)
-        self._advance(now)
-
     # -- output -------------------------------------------------------------------------
 
     def verdict(self, now_ms: int) -> Verdict:
         now = self._tick(now_ms)
         self._advance(now)
         return Verdict(self.sequence, tuple(
-            Condition(code, dict(condition.run), "raised" if condition.raised else "pending",
+            Condition(code, None if condition.run is None else dict(condition.run), "raised" if condition.raised else "pending",
                       now - condition.since_ms)
             for code, condition in sorted(self._open.items())), self._output_verdicts())
 
@@ -619,116 +540,36 @@ class HealthJudge:
             if ended(_run_key(condition.holder)):
                 self._end_black(name, condition, "released", now)
 
-    def _unanswered(self, code: str, run: dict, now: int) -> None:
-        condition = self._open.get(code)
-        if condition is None:
-            self._begin(code, _Open(run, now), "pending", "unanswered", now)
-        elif not condition.raised:
-            if condition.run != run:  # an older run's window does not carry over
-                self._close(code, condition, "withdrawn", "run_changed", now)
-                self._begin(code, _Open(run, now), "pending", "unanswered", now)
-        else:
-            if condition.run != run:  # still unresponsive, now as a new run
+    def _player(self, stated: PlayerStated, now: int) -> None:
+        """Bring the Player's codes in line with its statement."""
+        run, state = stated["run"], PlayerWord(stated["state"])
+        wanted = {_STATE_CODES[state]: state.value} if state in _STATE_CODES else {}
+        wanted |= {_NOTE_CODES[note]: note for note in stated["notes"] if note in _NOTE_CODES}
+        for code, condition in list(self._open.items()):
+            if code not in wanted:
+                del self._open[code]
+                self._record(code, condition.run, "cleared", state.value, now)
+        for code, reason in wanted.items():
+            condition = self._open.get(code)
+            if condition is None:
+                self._open[code] = _Open(run, now, raised=True)
+                self._record(code, run, "raised", reason, now)
+            elif condition.run != run:  # still so, now as another run
                 condition.run = run
                 self._record(code, run, "raised", "run_changed", now)
-
-    def _answered(self, code: str, run: dict, now: int) -> None:
-        """An answer withdraws only a pending condition of its run; a raised one is pinned
-        until another run starts (`_started`)."""
-        condition = self._open.get(code)
-        if condition is not None and not condition.raised and condition.run == run:
-            self._close(code, condition, "withdrawn", "answered", now)
-
-    def _renderer(self, run: dict, renderer: str, now: int) -> None:
-        condition = self._open.get(SOFTWARE_RENDERER)
-        if not software_renderer(renderer):
-            if condition is not None:
-                self._close(SOFTWARE_RENDERER, condition, "cleared", "gpu_renderer", now)
-        elif condition is None:
-            self._begin(SOFTWARE_RENDERER, _Open(run, now, raised=True), "raised",
-                        "software_renderer", now)
-        elif condition.run != run:  # still software, now as a new run
-            condition.run = run
-            self._record(SOFTWARE_RENDERER, run, "raised", "run_changed", now)
-
-    def _exited(self, run: dict, now: int) -> None:
-        condition = self._open.get(APP_ABSENT)
-        if condition is None:
-            self._begin(APP_ABSENT, _Open(run, now), "pending", "app_exited", now)
-        elif condition.run != run:
-            if condition.raised:  # still absent, now as a later run
-                condition.run, condition.clearing_ms = run, None
-                self._record(APP_ABSENT, run, "raised", "run_changed", now)
-            else:  # an older run's window does not carry over
-                self._close(APP_ABSENT, condition, "withdrawn", "run_changed", now)
-                self._begin(APP_ABSENT, _Open(run, now), "pending", "app_exited", now)
-        exhausted = self._open.get(APP_RESOURCE_EXHAUSTED)
-        if exhausted is not None and exhausted.run == run:
-            self._close(APP_RESOURCE_EXHAUSTED, exhausted, "cleared", "run_changed", now)
-        self._release_black(lambda key: key == _run_key(run), now)
-
-    def _started(self, run: dict, now: int) -> None:
-        """Another run started: the only way a run cause (`app_absent`, `app_unresponsive`,
-        `app_descriptor_limit`) held by an earlier run clears once raised."""
-        for code in (APP_ABSENT, APP_UNRESPONSIVE, APP_DESCRIPTOR_LIMIT):
-            condition = self._open.get(code)
-            if condition is not None and condition.run != run:
-                self._close(code, condition, "cleared" if condition.raised else "withdrawn",
-                            "started", now)
-        self._release_black(lambda key: key != _run_key(run), now)
-
-    def _descriptors(self, run: dict, open_descriptors: object, soft_limit: object,
-                     now: int) -> None:
-        try:
-            pressure = descriptor_pressure(open_descriptors, soft_limit)
-            limit = descriptor_at_limit(open_descriptors, soft_limit)
-        except ValueError:
-            return
-        if limit:
-            pinned = self._open.get(APP_DESCRIPTOR_LIMIT)
-            if pinned is None:
-                self._begin(APP_DESCRIPTOR_LIMIT, _Open(run, now, raised=True), "raised",
-                            "descriptor_limit", now)
-            elif pinned.run != run:  # still at the limit, now as a later run
-                pinned.run = run
-                self._record(APP_DESCRIPTOR_LIMIT, run, "raised", "run_changed", now)
-        condition = self._open.get(APP_RESOURCE_EXHAUSTED)
-        if condition is None:
-            if pressure:
-                self._begin(APP_RESOURCE_EXHAUSTED, _Open(run, now, raised=True), "raised",
-                            "descriptor_pressure", now)
-        elif condition.run == run:
-            if pressure:
-                condition.clearing_ms = None
-            elif condition.clearing_ms is None:
-                condition.clearing_ms = now
+        if run is not None:
+            over = _run_key(run)
+            self._release_black(lambda key: key != over or state is PlayerWord.STOPPED, now)
 
     def _advance(self, now: int) -> None:
         for condition in (*self._nothing.values(), *self._black.values()):
             if not condition.raised and now - condition.since_ms >= self._fault(condition.code).raise_window_ms:
                 condition.raised = True
                 self._record(condition.code, condition.run, "raised", "window_elapsed", now)
-        for code, condition in list(self._open.items()):
-            fault = self._fault(code)
-            if not condition.raised and now - condition.since_ms >= fault.raise_window_ms:
-                condition.raised = True
-                self._record(code, condition.run, "raised", "window_elapsed", now)
-            elif (condition.raised and condition.clearing_ms is not None
-                  and now - condition.clearing_ms >= fault.clear_hold_ms):
-                self._close(code, condition, "cleared", _RELIEF.get(code, "hold_elapsed"), now)
 
-    def _begin(self, code: str, condition: _Open, state: str, reason: str, now: int) -> None:
-        self._fault(code)
-        self._open[code] = condition
-        self._record(code, condition.run, state, reason, now)
-
-    def _close(self, code: str, condition: _Open, state: str, reason: str, now: int) -> None:
-        del self._open[code]
-        self._record(code, condition.run, state, reason, now)
-
-    def _record(self, code: str, run: dict, state: str, reason: str, now: int) -> None:
+    def _record(self, code: str, run: dict | None, state: str, reason: str, now: int) -> None:
         self.sequence += 1
-        self._append(Transition(self.sequence, code, dict(run), state, reason, now))
+        self._append(Transition(self.sequence, code, None if run is None else dict(run), state, reason, now))
 
     def _append(self, entry: Transition | Presented) -> None:
         if len(self._ring) == self._ring.maxlen:
@@ -737,9 +578,7 @@ class HealthJudge:
 
 
 __all__ = ["APP_ABSENT", "APP_DESCRIPTOR_LIMIT", "APP_RESOURCE_EXHAUSTED", "APP_UNRESPONSIVE",
-           "CARD_PRECEDENCE", "DESCRIPTOR_LIMIT_HEADROOM", "FRAME_BLACK_CODES", "MAX_OUTPUTS", "NOTHING_TO_SHOW",
-           "NO_FRAME_PLACED", "SCREEN_NOT_TOLD",
-           "RESOURCE_PRESSURE_PERCENT", "RING_CAPACITY", "SOFTWARE_RENDERER", "Condition",
-           "DisplayOutput", "HealthJudge", "OutputVerdict", "Presented", "Transition", "Verdict",
-           "card_time", "descriptor_at_limit", "descriptor_pressure", "display_outputs",
-           "evidence_wall_s", "software_renderer"]
+           "CARD_PRECEDENCE", "FRAME_BLACK_CODES", "MAX_OUTPUTS", "NOTHING_TO_SHOW", "NO_FRAME_PLACED",
+           "RING_CAPACITY", "SCREEN_NOT_TOLD", "SOFTWARE_RENDERER", "Condition", "DisplayOutput", "HealthJudge",
+           "OutputVerdict", "Presented", "Transition", "Verdict", "card_time", "display_outputs",
+           "evidence_wall_s"]

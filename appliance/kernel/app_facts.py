@@ -1,31 +1,19 @@
-"""The app-run facts the broker appends to its node feed for the health judge (1b P1b).
+"""The facts the app broker's node feed gives the health judge (decision 0038).
 
 The broker (`appliance.apps.broker_runner.BrokerLoop`) writes them and the judge
 (`appliance.health.judge`) reads them; neither imports the other, so the kinds and value shapes
-live here, the lowest layer both reach. Stdlib only.
+live here, the lowest layer both reach. Stdlib and contracts/layers.py only.
 
-- `app_started` / `app_exited`: the run state, judged from the launch, never from samples
-  alone. A run has started once the driver's launch record names it (`Launch`, written at its
-  spawn or adoption: the run the driver saw, else the launch's epoch alone,
-  `appliance.apps.probe.AppRunKey.of_launch`); a started run that a known turn finds not current
-  has exited. So a run that began and ended between two turns (a Player that exits within the
-  broker's first turn after a cold start) still starts and exits. A run is named once: a turn
-  that saw it names it, and the launch's epoch alone (a record `start` wrote before it saw the
-  spawn) is that same run, never a second one (`RunFacts.state`). Each is a fact, stated once
-  when it first holds and never again: a run that is frozen, or stays down, writes nothing more
-  (issue #125: `app_started` means a run started). Judged on every known turn, Central session
-  or not.
-- APP_RUN_STATE: the same state as a snapshot, carried on every page of the broker's feed
-  (`AppRunState`, None before any launch names a run), current at the reply. A reader whose
-  read had a gap (the ring's eviction, a new broker incarnation) learns the run state from it
-  once it has caught up, never from a fact repeated on a timer (`run_state_fact`; the judge's
-  `forget` drops a pending condition and the snapshot opens it again).
+- PLAYER_STATED: the Player as the broker states it on its bus line (`appliance.apps.player_state`
+  judges it; contracts/node_player.py `PlayerState`): its word, its notes and the launch's run, kept
+  once the run has ended so a reader can tell which run a card is about. A fact on each change, and
+  a key of every page of the broker's feed, current at the reply, so a reader whose read had a gap
+  (the ring's eviction, a new broker incarnation) takes it from the page. The judge maps it to a
+  card and judges nothing about the Player (decision 0038).
 - `app_observation_failed`: the broker could not observe the app's unit (a driver fault, say a
   unit failed with its main process still set); reported once per reason while it lasts, and the
   broker observes again on a backoff (`appliance.apps.broker_runner.OBSERVATION_BACKOFF_MS`),
   never exiting over it.
-- `app_descriptors`: every `appliance.apps.descriptors.DESCRIPTOR_SAMPLE_MS` while a run is
-  current, how many file descriptors it holds against its soft limit, read from /proc.
 - `app_frames_black`: the Player's own statement, on its probe channel, of which of its Outputs
   are black while content is wanted and why (the channel's run, not the Player's word for it).
 
@@ -33,21 +21,17 @@ The broker also tells Display which run is current (decision 0034, S4b part 4): 
 packet (`AppRunOp`) on Display's root-only ingress (`appliance.kernel.display_paths.INGRESS_SOCKET`),
 sent by `appliance.apps.display_runs.DisplayRuns` and read by `appliance.display_host.runner`. The
 op's name and value shape live here, with the Player's uid both contexts name.
-
-The probe facts (`probe_*`, `app_renderer`, ...) keep their names where they are
-written today; moving them here is a residual, not 1b's.
 """
 from __future__ import annotations
 
 from typing import Final, TypedDict
 
-APP_STARTED: Final = "app_started"
-APP_EXITED: Final = "app_exited"
-APP_DESCRIPTORS: Final = "app_descriptors"
+from contracts.layers import PlayerNote, PlayerWord
+
 APP_OBSERVATION_FAILED: Final = "app_observation_failed"
 APP_FRAMES_BLACK: Final = "app_frames_black"
 APP_RUN_OP: Final = "app_run"       # the broker's current run, on Display's ingress
-APP_RUN_STATE: Final = "app_run_state"  # the broker feed page's run state snapshot (`AppRunState`)
+PLAYER_STATED: Final = "player_stated"  # the Player as stated: a fact on each change, and a key of every page
 PLAYER_UID: Final = 10004           # the Player's uid (debian sysusers pw-player): its unit's User=, Display's grant
 
 
@@ -60,6 +44,17 @@ class RunDocument(TypedDict):
     app_epoch: int
 
 
+RUN_FIELDS: Final = {"invocation_id": str, "pid": int, "start_ticks": int, "app_epoch": int}
+
+
+def run_document(value: object) -> RunDocument | None:
+    """A copy of `value` when it is a RunDocument; None for anything else."""
+    if (type(value) is not dict or set(value) != set(RUN_FIELDS)
+            or any(type(value[name]) is not kind for name, kind in RUN_FIELDS.items())):
+        return None
+    return dict(value)
+
+
 class AppRunOp(TypedDict):
     """The `app_run` ingress packet: the broker's current run (`RunDocument`), None when no run is
     current. Display holds the last one it accepted; a new controller is told again."""
@@ -68,43 +63,34 @@ class AppRunOp(TypedDict):
     run: RunDocument | None
 
 
-class AppRunValue(TypedDict):
-    """The value of `app_started` and `app_exited`."""
+class PlayerStated(TypedDict):
+    """PLAYER_STATED: a contracts/layers.py PlayerWord value, its PlayerNote values, and the launch's
+    last run, also once it has ended (None before the boot's first launch)."""
 
-    run: RunDocument
-
-
-class AppRunState(TypedDict):
-    """APP_RUN_STATE: the run the current launch named and whether a known turn found it gone."""
-
-    run: RunDocument
-    exited: bool
+    state: str
+    notes: list[str]
+    run: RunDocument | None
 
 
-def run_state_fact(state: object) -> tuple[str, AppRunValue] | None:
-    """The fact a page's APP_RUN_STATE holds: (`app_exited` or `app_started`, its value); None
-    when no launch named a run. ValueError("app_run_state") when it is not an AppRunState."""
-    if state is None:
-        return None
-    if (type(state) is not dict or set(state) != {"run", "exited"} or type(state["run"]) is not dict
-            or type(state["exited"]) is not bool):
-        raise ValueError("app_run_state")
-    return (APP_EXITED if state["exited"] else APP_STARTED), {"run": state["run"]}
+def player_stated(value: object) -> PlayerStated:
+    """`value` as a PlayerStated; ValueError("player_stated") for anything else."""
+    if (type(value) is not dict or set(value) != {"state", "notes", "run"} or type(value["notes"]) is not list
+            or (value["run"] is not None and run_document(value["run"]) is None)):
+        raise ValueError("player_stated")
+    try:
+        PlayerWord(value["state"])
+        notes = [PlayerNote(note) for note in value["notes"]]
+    except ValueError:
+        raise ValueError("player_stated") from None
+    if len(set(notes)) != len(notes):
+        raise ValueError("player_stated")
+    return {"state": value["state"], "notes": list(value["notes"]), "run": value["run"]}
 
 
 class AppObservationFailedValue(TypedDict):
     """The value of `app_observation_failed`: the driver's fault code (its ValueError's text)."""
 
     reason: str
-
-
-class AppDescriptorsValue(TypedDict):
-    """The value of `app_descriptors`: `open` entries in /proc/<pid>/fd, `soft_limit` the
-    process's soft RLIMIT_NOFILE (/proc/<pid>/limits "Max open files")."""
-
-    run: RunDocument
-    open: int
-    soft_limit: int
 
 
 class FrameBlackFact(TypedDict):
@@ -121,7 +107,6 @@ class AppFramesBlackValue(TypedDict):
     frames: list[FrameBlackFact]
 
 
-__all__ = ["APP_DESCRIPTORS", "APP_EXITED", "APP_FRAMES_BLACK", "APP_OBSERVATION_FAILED", "APP_RUN_OP",
-           "APP_RUN_STATE", "APP_STARTED", "PLAYER_UID", "AppDescriptorsValue", "AppFramesBlackValue",
-           "AppObservationFailedValue", "AppRunOp", "AppRunState", "AppRunValue", "FrameBlackFact", "RunDocument",
-           "run_state_fact"]
+__all__ = ["APP_FRAMES_BLACK", "APP_OBSERVATION_FAILED", "APP_RUN_OP", "PLAYER_STATED", "PLAYER_UID",
+           "RUN_FIELDS", "AppFramesBlackValue", "AppObservationFailedValue", "AppRunOp", "FrameBlackFact", "PlayerStated",
+           "RunDocument", "player_stated", "run_document"]

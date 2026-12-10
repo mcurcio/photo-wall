@@ -17,13 +17,13 @@ from __future__ import annotations
 import pytest
 from node.display.test_display_handoff import BOOT, BOUND, INCARNATION, Shell
 from node.health.test_frame_black_card import FAST, RUN_KEY, WINDOW, Wall
+from node.player_statement import stated
 
 from appliance.apps.display_runs import DisplayRuns
 from appliance.display_host.overlay.instruction import PULSE_DEADLINE_MS
 from appliance.display_host.runner import Controller
-from appliance.feed import FeedEvent
 from appliance.health.judge import HealthJudge
-from appliance.kernel.app_facts import APP_RUN_OP, APP_STARTED
+from appliance.kernel.app_facts import APP_RUN_OP
 from contracts.node_faults import FAULTS
 from contracts.node_protocol import OutputKey
 from player.rendering import UnavailableRenderer
@@ -60,7 +60,7 @@ class Screen:
 def judge() -> HealthJudge:
     subject = HealthJudge(period_ms=FAST.period_ms, miss_limit=FAST.miss_limit, startup_ms=FAST.startup_ms,
                           pulse_deadline_ms=PULSE_DEADLINE_MS, catalogue=FAULTS)
-    subject.observe(FeedEvent(0, APP_STARTED, {"run": RUN_KEY.document()}, "node"), 0)
+    subject.observe(stated("running", RUN_KEY.document()), 0)
     return subject
 
 

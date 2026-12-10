@@ -400,6 +400,11 @@ print(json.dumps(json.loads(s.recv(1<<20)),indent=1))'
 - `overlay.instructions[]`: what the overlay client is told to draw: `tint` and the two lines
   exactly as on the wall (line 1 "... · since HH:MM" on the Pi's clock and zone). `overlay.clients`
   0 means the overlay client is not connected: the shell's amber should cover the whole Output.
+- The Player's own word, from which the judge takes `app_absent`, `app_unresponsive` and the open-file
+  codes, is the broker's statement on the Node's bus: key `player` of bucket `state_apps`
+  (`starting_up`, `running`, `not_responding`, `stopped`, `cant_tell`, its `notes`, `run` and
+  `last_restart`; contracts/node_player.py). `cant_tell` means the broker is stopped, or has just
+  started and not heard the run yet.
 - `verdict.conditions[]` and `ring`: each condition's state (`pending`, `raised`) and age, and the
   recent transitions; `feeds` the read position on the broker and display feeds.
 

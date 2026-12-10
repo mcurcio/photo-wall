@@ -1,16 +1,16 @@
 """Progress-probe timing for one app run: pure rules, published constants.
 
-The broker's probe thread sends a nonce every T and asks this clock, once per turn, what
-the run's unanswered time amounts to. Only an answer to a nonce this clock sent counts.
-Unanswered time runs from when the run was first seen (its launch, or broker start for a
+The broker's probe thread sends a nonce every T and asks this clock, once per turn, whether
+the run has run out of misses. Only an answer to a nonce this clock sent counts.
+Misses count from when the run was first seen (its launch, or broker start for a
 run already running) or from the last answer; an interval whose turn ran more than T/2
-late is the broker's own stall, not the app's, and is not counted. No miss is reported
+late is the broker's own stall, not the app's, and is not counted. Nothing is unanswered
 before the startup budget S has passed, so "no channel since launch" is judged against S.
 
-Nothing kills an unanswered run (issue #125): the judge raises `app_unresponsive` from these
-facts and the run stays as it is until a person acts.
+Nothing kills an unanswered run (issue #125): the Player is stated Not responding
+(`appliance.apps.player_state`) and the run stays as it is until a person acts.
 
-Stdlib only: the judge (B9) imports these constants and must not pull in the broker.
+Stdlib and the kernel only.
 """
 from __future__ import annotations
 
@@ -60,65 +60,40 @@ class AppRunKey:
                 "start_ticks": self.start_ticks, "app_epoch": self.app_epoch}
 
 
-@dataclass(frozen=True, slots=True)
-class ProbeFact:
-    kind: str  # probe_unanswered
-    value: dict
-
-
 class ProbeClock:
     def __init__(self, run: AppRunKey, started_ms: int, *, timing: ProbeTiming = SHIPPED_TIMING):
         self.run, self.started_ms, self.timing = run, started_ms, timing
-        self.last_rtt_ms: int | None = None
-        self._mark = started_ms  # start of the interval the next turn judges
-        self._counted_ms = 0  # unanswered time since the reference, late intervals excluded
         self._misses = 0
         self._answered = False  # an answer arrived since the previous turn
-        self._outstanding: dict[str, int] = {}  # nonce -> sent_ms, oldest first
+        self._outstanding: dict[str, None] = {}  # the nonces sent since the last answer, oldest first
 
-    @property
-    def unanswered_ms(self) -> int:
-        """Counted unanswered time (late intervals excluded) since the reference."""
-        return self._counted_ms
-
-    def sent(self, nonce: str, now_ms: int) -> None:
-        self._outstanding[nonce] = now_ms
+    def sent(self, nonce: str) -> None:
+        self._outstanding[nonce] = None
         while len(self._outstanding) > OUTSTANDING_LIMIT:
             del self._outstanding[next(iter(self._outstanding))]
 
-    def answered(self, nonce: str, now_ms: int) -> bool:
+    def answered(self, nonce: str) -> bool:
         """True only for a nonce sent on this run and newer than the last answered one."""
         if nonce not in self._outstanding:
             return False
         for sent in list(self._outstanding):  # drop it and every older nonce
-            sent_ms = self._outstanding.pop(sent)
+            del self._outstanding[sent]
             if sent == nonce:
                 break
-        self.last_rtt_ms = max(0, now_ms - sent_ms)
-        self._mark, self._counted_ms, self._misses = now_ms, 0, 0
+        self._misses = 0
         self._answered = True
         return True
 
-    def turn(self, now_ms: int, *, late: bool) -> tuple[ProbeFact, ...]:
-        """Judge the interval since the previous turn (or answer); `late`: not counted."""
-        interval = max(0, now_ms - self._mark)
-        self._mark = now_ms
+    def turn(self, now_ms: int, *, late: bool) -> bool:
+        """Count the interval since the previous turn (or answer; `late`: not counted): True while
+        the run is out of misses and past its startup budget, so unanswered."""
         answered, self._answered = self._answered, False
-        if not late:
-            self._counted_ms += interval
-            if not answered:
-                self._misses += 1
-        if now_ms < self.started_ms + self.timing.startup_ms:
-            return ()
-        run = self.run.document()
-        facts = []
-        if self._misses >= self.timing.miss_limit:
-            facts.append(ProbeFact("probe_unanswered", {
-                "run": run, "unanswered_ms": self._counted_ms, "misses": self._misses}))
-        return tuple(facts)
+        if not late and not answered:
+            self._misses += 1
+        return now_ms >= self.started_ms + self.timing.startup_ms and self._misses >= self.timing.miss_limit
 
 
 __all__ = [
     "MISS_LIMIT", "PROBE_PERIOD_MS", "SHIPPED_TIMING", "STARTUP_BUDGET_MS", "AppRunKey",
-    "UNSEEN_INVOCATION", "ProbeClock", "ProbeFact", "ProbeTiming",
+    "UNSEEN_INVOCATION", "ProbeClock", "ProbeTiming",
 ]

@@ -55,7 +55,7 @@ from contracts.node_boot import (
     encode_node_boot_request,
     parse_node_boot_offer,
 )
-from contracts.node_state import HOST_BASE_KEY, HOST_LINE, decode_host_base
+from contracts.node_state import HOST_BASE_KEY, HOST_LINE, NodeState, decode_host_base
 from contracts.time import SystemClock
 from nodeapi.buffers import state_prefix, state_stream
 
@@ -63,6 +63,11 @@ A, B = "serial-install-a", "serial-install-b"
 OLDER, NEWER = "v2.0.0", "v2.1.0"
 FIRST_SECONDS = 30   # the worker reaches the hub and its hub session puts Central's state
 SECONDS = 10
+
+
+def _node(serial: str, tag: str) -> NodeState:
+    """What HostCore states of a Node that booted `tag`: a new boot each time."""
+    return NodeState(serial=serial, version=tag, boot=str(uuid4()))
 
 
 def _boot(central: CentralOrigin, serial: str) -> NodeBootOfferV2:
@@ -129,7 +134,7 @@ def test_install_reboots_its_pi_over_its_link_and_ends_when_its_host_line_states
         await asyncio.to_thread(_boot, central, A)
         await asyncio.to_thread(central.call, "PUT", "/v1/operator/releases/wall", json={"version": OLDER})
         asked: list[str] = []
-        host = host_session(OLDER, url=node.client_url, reboot=asked.append)
+        host = host_session(_node(A, OLDER), url=node.client_url, reboot=asked.append)
         host.start()
         stoppers.append(lambda: asyncio.to_thread(host.stop))
         running = worker(database.dsn, hub, tmp_path, runtime=_reboot_runtime(database))
@@ -157,7 +162,7 @@ def test_install_reboots_its_pi_over_its_link_and_ends_when_its_host_line_states
 
         # A reboots onto the newer release: its host line states the newer base, and the install ends.
         await asyncio.to_thread(host.stop)
-        host = host_session(NEWER, url=node.client_url, reboot=asked.append)
+        host = host_session(_node(A, NEWER), url=node.client_url, reboot=asked.append)
         host.start()
         stoppers.append(lambda: asyncio.to_thread(host.stop))
 
@@ -254,7 +259,7 @@ def test_install_on_one_pi_changes_only_that_pis_boot_and_installed_version(regi
             assert (shown.pis[B].version, shown.pis[B].chosen, shown.pis[B].install) == (OLDER, True, None)
 
             # 4. HostCore on A's Node, on the base A's offer named: its installed version, through A's door.
-            host = host_session(offer_a.base.tag, url=node.client_url, reboot=lambda _reason: None)
+            host = host_session(_node(A, offer_a.base.tag), url=node.client_url, reboot=lambda _reason: None)
             host.start()
             stoppers.append(lambda: asyncio.to_thread(host.stop))
             reader = await PiReader.at(node, A, SECONDS)

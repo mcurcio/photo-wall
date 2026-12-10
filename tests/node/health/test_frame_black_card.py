@@ -10,6 +10,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from node.player_statement import stated
 from support.frame_outputs import frame_output_of
 from support.house_time import UTC_HOUSE
 from support.packet_pair import packet_pair
@@ -28,7 +29,7 @@ from appliance.health.judge import (
     HealthJudge,
 )
 from appliance.health.runner import FeedReader
-from appliance.kernel.app_facts import APP_EXITED, APP_FRAMES_BLACK, APP_STARTED
+from appliance.kernel.app_facts import APP_FRAMES_BLACK
 from central.runtime import Runtime
 from contracts.models import Commit, Plan, PlayerConfiguration
 from contracts.node_app_link import FrameBlackCause, parse_node_probe_open
@@ -206,7 +207,7 @@ def test_a_new_run_clears_the_old_runs_card():
     on_wall(subject)
     subject.observe(report((OUTPUT, "no_plan")), 0)
     assert cards(subject, WINDOW) == {OUTPUT: "Photos paused — no plan from Central"}
-    subject.observe(FeedEvent(0, APP_STARTED, {"run": OTHER}, "node"), WINDOW + 1)
+    subject.observe(stated("starting_up", OTHER), WINDOW + 1)
     assert cards(subject, WINDOW + 1) == {OUTPUT: None}
     assert transitions(subject)[-1] == ("frame_no_plan", "cleared", "released")
 
@@ -216,9 +217,9 @@ def test_a_dead_player_replaces_the_card_with_app_absent():
     on_wall(subject)
     subject.observe(report((OUTPUT, "no_plan")), 0)
     assert black_card(subject, WINDOW)[0] == "frame_no_plan"
-    subject.observe(FeedEvent(0, APP_EXITED, {"run": RUN}, "node"), WINDOW + 1)
-    assert black_card(subject, WINDOW + 1) == (None, None)     # released at once; the exit's window
-    assert black_card(subject, WINDOW + 1 + FAULTS[APP_ABSENT].raise_window_ms)[0] == APP_ABSENT
+    subject.observe(stated("stopped", RUN), WINDOW + 1)
+    assert black_card(subject, WINDOW + 1)[0] == APP_ABSENT
+    assert ("frame_no_plan", "cleared", "released") in transitions(subject)   # its run says no more
 
 
 @pytest.mark.parametrize("value", [
@@ -235,16 +236,6 @@ def test_a_malformed_report_leaves_the_verdict_unchanged(value):
     subject.observe(report((OUTPUT, "no_plan")), 0)
     subject.observe(FeedEvent(0, APP_FRAMES_BLACK, value, "node"), WINDOW + 1)
     assert black_card(subject, WINDOW + 1) == ("frame_no_plan", 0)
-
-
-def test_a_feed_gap_leaves_the_card_and_a_pending_window():
-    subject = judge()
-    on_wall(subject)
-    subject.observe(report((OUTPUT, "no_plan")), 0)
-    subject.forget(WINDOW - 1)                         # pending, not withdrawn
-    assert cards(subject, WINDOW) == {OUTPUT: "Photos paused — no plan from Central"}
-    subject.forget(WINDOW + 1)                         # raised, kept
-    assert cards(subject, WINDOW + 1) == {OUTPUT: "Photos paused — no plan from Central"}
 
 
 # -- the whole path ------------------------------------------------------------------------------
@@ -283,7 +274,7 @@ class Wall:
             self.executor.accept_plan(self.plan)
 
         self.feed = Feed(512)
-        self.probes = ProbeThread(self.feed, clock=lambda: self.now_ms, timing=FAST)
+        self.probes = ProbeThread(self.feed, heard=lambda fact: None, clock=lambda: self.now_ms, timing=FAST)
         self.glib = FakeGLib()
         self.player_end, self.broker_end = packet_pair()
         self.responder = ProbeResponder(MainLoopDispatcher(self.glib),

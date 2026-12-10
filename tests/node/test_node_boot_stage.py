@@ -237,7 +237,7 @@ def test_host_configuration_is_written_before_the_marker_and_abi_checks(tmp_path
     with pytest.raises(ValueError, match="node_base_marker_ownership|node_measured_base_abi_mismatch"):
         bootstrap.materialize_handoff(root=tmp_path)
     host = json.loads((tmp_path / "run/photo-wall-node/host.json").read_bytes())
-    assert host == {"base_tag": selected.base.tag}
+    assert host == {"base_tag": selected.base.tag, "serial": selected.serial}
     # The bus's environment is written before the checks too: it needs only the origin and serial.
     assert read_environment_file(tmp_path / BUS_ENVIRONMENT) == bus_environment(ROOT, selected.serial)
 

@@ -1,8 +1,9 @@
 """HostCore on the Node's bus (E3c S4; E3b design §7.3, §9.5; errata E-E3C-CUT-2, -3), and the Node's
 read-only door on the home network (0017 C3, the Home Assistant system design).
 
-The host component's session declares the host line and writes `birth` and `base` at every attach, so
-a bus killed with SIGKILL (it restarts empty: the memory store) holds both again in a new epoch with
+The host component's session declares the host line and writes `birth`, `node` (the Node's own
+statement, decision 0038) and `base` at every attach, so a bus killed with SIGKILL (it restarts empty:
+the memory store) holds them again in a new epoch with
 no help from Central. That the installed HostCore launcher imports its session from the package
 directories its PATH names, with python3-nats, is tests/debs/test_node_package.py's (decision 0019).
 
@@ -50,8 +51,10 @@ from contracts.node_state import (
     HostBase,
     HostReboot,
     HostRebootAnswer,
+    NodeState,
     decode_host_base,
     decode_host_reboot_answer,
+    decode_node_state,
     encode_host_reboot,
 )
 from nodeapi.hub import HubUnavailable, NodeLink
@@ -61,10 +64,11 @@ RECORDS = "RECORD_host"
 STATE = "KV_state_host"
 BASE_SUBJECT = "$KV.state_host.base"
 BASE_TAG = "base-test"
+NODE = NodeState(serial=SERIAL, version=BASE_TAG, boot="6f1c2a5e-0d3b-4f0e-9a51-2b7c8d9e0f10")
 
 
 async def _held(node) -> dict | None:
-    """The probe's {"birth", "base", "epoch"} (the node-pid1 leg reads the same) once both keys are
+    """The probe's {"birth", "node", "base", "epoch"} (the node-pid1 leg reads the same) once the keys are
     there, else None."""
     try:
         client = await local(node)
@@ -81,7 +85,7 @@ async def _held(node) -> dict | None:
 def test_the_host_component_writes_birth_and_refills_it_after_a_bus_crash(tmp_path):
     node = node_server(tmp_path, SERIAL, hub_server(tmp_path, [SERIAL]))   # its hub is never started
     node.start()
-    session = host_session(BASE_TAG, url=node.client_url, reboot=lambda _reason: None)
+    session = host_session(NODE, url=node.client_url, reboot=lambda _reason: None)
     session.start()
     try:
         async def first():
@@ -92,6 +96,7 @@ def test_the_host_component_writes_birth_and_refills_it_after_a_bus_crash(tmp_pa
         assert before["birth"]["release_digest"] == BASE_TAG
         assert before["birth"]["slice_digest"] == HOST_SLICE.digest
         assert before["base"] == {"base_tag": BASE_TAG}
+        assert decode_node_state(json.dumps(before["node"]).encode()) == NODE
 
         node.crash()
         node.start()
@@ -109,7 +114,7 @@ def test_the_host_component_writes_birth_and_refills_it_after_a_bus_crash(tmp_pa
             return held
 
         after = asyncio.run(refilled())
-        assert {key: after[key] for key in ("birth", "base")} == {key: before[key] for key in ("birth", "base")}
+        assert {**after, "epoch": None} == {**before, "epoch": None}
     finally:
         session.stop()
         node.stop()
@@ -120,7 +125,7 @@ def test_the_door_reads_the_pis_values_and_refuses_every_write(tmp_path):
     `allowed_connection_types` from `local` -> local over the door is admitted."""
     node = node_server(tmp_path, SERIAL, hub_server(tmp_path, [SERIAL]))   # its hub is never started
     node.start()
-    session = host_session(BASE_TAG, url=node.client_url, reboot=lambda _reason: None)
+    session = host_session(NODE, url=node.client_url, reboot=lambda _reason: None)
     session.start()
 
     async def run():
@@ -193,7 +198,7 @@ def test_the_host_answers_reboot_from_central_and_then_reboots_once(tmp_path):
     hub = hub_server(tmp_path, [SERIAL])
     node = node_server(tmp_path, SERIAL, hub)
     asked: list[str] = []
-    session = host_session(BASE_TAG, url=node.client_url, reboot=asked.append)
+    session = host_session(NODE, url=node.client_url, reboot=asked.append)
 
     async def run():
         client = await central(hub, SERIAL)
@@ -236,7 +241,7 @@ def test_the_host_states_its_facts_and_metrics_on_its_line(tmp_path):
     session's state table (their keys and byte caps), and a reader of the host line gets them."""
     node = node_server(tmp_path, SERIAL, hub_server(tmp_path, [SERIAL]))
     node.start()
-    session = host_session(BASE_TAG, url=node.client_url, reboot=lambda _reason: None)
+    session = host_session(NODE, url=node.client_url, reboot=lambda _reason: None)
     session.start()
     facts = HostFactsState(kernel_release="6.6.51+rpt-rpi-v8", interface="eth0", link_state="up",
                            address="192.168.1.40", base_tag=BASE_TAG, reset_cause="watchdog",

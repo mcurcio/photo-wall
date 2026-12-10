@@ -186,7 +186,7 @@ def test_an_observation_fault_is_reported_and_backed_off_never_fatal(broker_turn
     loop, unit, journal = broker_turn
     reconciles = []
     reconcile = loop.broker.reconcile
-    loop.broker.reconcile = lambda: (reconciles.append(loop.now), reconcile())[1]
+    loop.broker.reconcile = lambda **told: (reconciles.append(loop.now), reconcile(**told))[1]
     unit.state("failed")                                             # MainPID still set
     for _ in range(10):                                              # 1 s of turns
         loop.turn()

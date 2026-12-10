@@ -53,7 +53,7 @@ class ColdStart:
 # is next), then `app_started`, or `not_started` (the start raised) or `not_stopped` (the stop was
 # refused). The last three are final: nothing moves a restart on from them.
 RestartStep = Literal["stopping", "app_stopped", "app_started", "not_stopped", "not_started"]
-_REQUEST_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")   # contracts/node_apps.py RequestId
+_REQUEST_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")   # contracts/node_player.py RequestId
 
 
 @dataclass(frozen=True)
@@ -367,11 +367,13 @@ class AppEffectBroker:
         except (OSError, ValueError):
             return False
 
-    def _restart_turn(self, record: EffectRecord, running: RunningApp | None) -> EffectRecord | None:
+    def _restart_turn(self, record: EffectRecord, running: RunningApp | None,
+                      stopped: Callable[[EffectRecord], None]) -> EffectRecord | None:
         """One turn of a restart in flight (phase `stopping`): None while the stop is not seen done
         (a run is current, or its unit is not unloaded yet). Then the one start, journalled as
         `app_stopped` before it: `running` and `app_started`, or `effect_unknown` and `not_started`
-        when it raised. Either way the restart is over; no later turn starts for it."""
+        when it raised. Either way the restart is over; no later turn starts for it. `stopped` is
+        told the journalled `app_stopped` record before the start, which takes seconds."""
         assert record.restart is not None
         if running is not None or not self.driver.unit_collected():
             return None
@@ -379,6 +381,7 @@ class AppEffectBroker:
         intent = replace(record, phase="intent_start", running=None, fault=None, exited_under=None,
                          restart=replace(record.restart, step="app_stopped"))
         self.journal.put(intent)
+        stopped(intent)
         try:
             started = _started(self.driver, command.environment, command.operation_id)
         except Exception:
@@ -387,7 +390,7 @@ class AppEffectBroker:
         return replace(intent, phase="running", running=started,
                        restart=replace(record.restart, step="app_started"))
 
-    def reconcile(self) -> EffectRecord | None:
+    def reconcile(self, *, stopped: Callable[[EffectRecord], None] = lambda record: None) -> EffectRecord | None:
         """Observe ambiguous effects without starting, stopping or selecting again. A settled run
         found absent (`running`, or `exited` while it waits on its Weston) records `exited_under`
         once, then asks `start_for_display`, the one start rule after cold start: only a run
@@ -399,7 +402,8 @@ class AppEffectBroker:
         the loop (`broker_runner.BrokerLoop`), which reports it and observes again on a backoff.
 
         A person's restart in flight (phase `stopping`, `restart`) is the turn's alone
-        (`_restart_turn`): the run being stopped is never taken for a settled one. A restart a
+        (`_restart_turn`, which tells `stopped` the old run is gone before the one start): the run
+        being stopped is never taken for a settled one. A restart a
         broker that died mid-start left at `app_stopped` ends here too: `app_started` when its run
         is found, `not_started` otherwise."""
         with self._lock:
@@ -411,7 +415,7 @@ class AppEffectBroker:
             except AppUnitSettling:
                 return record
             if record.phase == "stopping":
-                moved = self._restart_turn(record, running)
+                moved = self._restart_turn(record, running, stopped)
                 if moved is None:
                     return record
                 record = moved

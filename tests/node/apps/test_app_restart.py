@@ -3,10 +3,10 @@ One request stops the current run and starts exactly one; the broker never repea
 dies again stays `down` (issue #125 stands for everything a person did not ask).
 
 The real `AppEffectBroker` runs over the demo's recording driver (with the stop a restart asks),
-and the real `BrokerLoop` turn carries a request from the bus method's slot (`RestartAsks`) to the
-broker and the restart's steps to a recording sink. The bus line's session is built and never
-started: the method's handler and the state key need no bus. Central calling the method across a
-real bus and leaf is tests/integration/test_node_bus_apps.py's.
+and the real `BrokerLoop` turn carries an ask from the bus method's slot (`RestartAsks`, which judges
+the whole ask: contracts/node_player.py) to the broker and states the Player at each step. The bus
+line's session is built and never started: the method's handler and the state key need no bus. The
+method called across a real bus and leaf is tests/integration/test_node_bus_apps.py's.
 
 Mutation probes (each run, each failing a test here):
 - drop `restart`'s guard (a restart in flight, or the newest request's own name) -> a second
@@ -14,7 +14,9 @@ Mutation probes (each run, each failing a test here):
   test_a_second_request_while_one_is_in_flight_is_one_restart and
   test_a_run_that_dies_after_the_restart_stays_down fail;
 - leave the record in phase `stopping` after the one start (`_restart_turn`) -> a run that dies on
-  its own is started again: test_a_run_that_dies_after_the_restart_stays_down fails.
+  its own is started again: test_a_run_that_dies_after_the_restart_stays_down fails;
+- judge the run before the request id (`RestartAsks.ask`) -> an ask served on a Node whose broker
+  has prepared nothing yet is refused: test_the_order_of_judging fails.
 """
 from __future__ import annotations
 
@@ -26,7 +28,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from node.test_node_linux_adapters import store as boot_store
-from node.test_node_probe_broker import loop_for
+from node.test_node_probe_broker import BOOT, loop_for
 from support.node_doubles import MemoryEffectJournal, RecordingAppDriver
 
 from appliance.apps import process_linux as linux
@@ -38,29 +40,34 @@ from appliance.apps.broker import (
     RestartStep,
     StartCause,
 )
-from appliance.apps.bus import APPS_SLICE, APPS_STATE, BusRestartLine, apps_session
+from appliance.apps.bus import APPS_SLICE, APPS_STATE, BusPlayerLine, apps_session
 from appliance.apps.bus import _restart_method as restart_method
 from appliance.apps.lifecycle_storage import FileEffectJournal
-from appliance.apps.restart import RestartAsks, RestartSteps
+from appliance.apps.player_state import ENDED_WINDOW_MS, Answered
+from appliance.apps.probe import AppRunKey
+from appliance.apps.restart import CurrentPlayer, RestartAsks
 from contracts.app_environment import AppEnvironmentRefV2
-from contracts.node_apps import (
-    APP_RESTART_BYTES,
-    APP_RESTART_KEY,
-    APPS_COMPONENT,
-    AppRestart,
-    AppRestartAnswer,
-    AppRestartOutcome,
-    AppRestartState,
-    AppRestartStep,
-    decode_app_restart_answer,
-    decode_app_restart_state,
-    encode_app_restart,
-)
+from contracts.layers import PlayerRestartOutcome, PlayerWord
 from contracts.node_link import STORE_LINES
+from contracts.node_player import (
+    APPS_COMPONENT,
+    PLAYER_STATE_BYTES,
+    PLAYER_STATE_KEY,
+    PlayerRestart,
+    PlayerState,
+    decode_player_restart_answer,
+    decode_player_state,
+    encode_player_restart,
+)
 from nodeapi.buffers import Role, role_of
 from nodeapi.envelope import MethodCall
 
 FIRST, SECOND = "0b0f6d6e-2f0f-4d53-9d0b-1c7f8a5e0001", "0b0f6d6e-2f0f-4d53-9d0b-1c7f8a5e0002"
+THIRD = "0b0f6d6e-2f0f-4d53-9d0b-1c7f8a5e0003"
+OTHER_BOOT = "00000000-0000-4000-8000-000000000001"
+RUN_1, RUN_2 = f"{BOOT}.1", f"{BOOT}.2"
+ACCEPTED, DONE = PlayerRestartOutcome.ACCEPTED, PlayerRestartOutcome.ALREADY_DONE
+BUSY, UNPREPARED = PlayerRestartOutcome.ANOTHER_IN_PROGRESS, PlayerRestartOutcome.PLAYER_NOT_PREPARED
 
 
 def env() -> AppEnvironmentRefV2:
@@ -266,59 +273,87 @@ def test_the_stop_asks_pid1_once_and_a_unit_already_gone_is_no_fault(tmp_path, m
         driver.stop()
 
 
-# -- the slot and the steps ---------------------------------------------------------------------
+def test_the_stop_done_is_told_before_the_start_and_only_for_a_persons_restart():
+    """The start takes seconds (systemd-run, then finding the process), so the broker's caller is told
+    the journalled `app_stopped` record first; Display's own relaunch tells nothing."""
+    broker, driver = cold()
+    told = []
+    broker.restart(FIRST)
+    broker.reconcile(stopped=lambda record: told.append((record, starts(driver))))
+    assert told == []                                        # the old run still lives
+    driver.running = None
+    broker.reconcile(stopped=lambda record: told.append((record, starts(driver))))
+    (record, started), = told
+    assert (record.phase, record.restart, started) == ("intent_start", Restart(FIRST, "app_stopped"), 1)
+    assert starts(driver) == 2
 
 
-def test_the_slot_answers_one_restart_for_two_requests_and_serves_no_request_twice():
-    asks = RestartAsks()
-    assert asks.ask(FIRST) == "accepted"
-    assert (asks.ask(SECOND), asks.ask(FIRST)) == ("in_flight", "in_flight")
-    assert asks.take() == FIRST and asks.take() is None      # handed to the loop once
-    asks.settle(SECOND)                                      # not the restart in flight: nothing
-    assert asks.ask(SECOND) == "in_flight"
+# -- the slot -----------------------------------------------------------------------------------
+
+
+def asking(request_id: str, run: str | None = RUN_1, boot: str = str(BOOT)) -> PlayerRestart:
+    return PlayerRestart(request_id=request_id, boot=boot, run=run)
+
+
+def slot(newest: Restart | None = None, run: str | None = RUN_1, *, prepared: bool = True) -> RestartAsks:
+    asks = RestartAsks(newest, boot=str(BOOT))
+    asks.current(CurrentPlayer(str(BOOT), prepared, run))
+    return asks
+
+
+def test_the_order_of_judging():
+    """The request, then the boot, then whether there is anything to start, then the run, then a
+    restart in progress: each ask here is refused by one check and by every later one too."""
+    unprepared = RestartAsks(Restart(FIRST, "app_started"), boot=str(BOOT))   # before the first turn
+    assert unprepared.ask(asking(FIRST, None)) is DONE
+    assert unprepared.ask(asking(SECOND, None, OTHER_BOOT)) is DONE
+    assert unprepared.ask(asking(SECOND, RUN_2)) is UNPREPARED
+    asks = slot()
+    assert asks.ask(asking(FIRST)) is ACCEPTED
+    assert asks.ask(asking(FIRST)) is DONE                  # delivered twice
+    assert asks.ask(asking(SECOND, RUN_2)) is DONE           # its run is not the current one
+    assert asks.ask(asking(SECOND, None)) is DONE            # "none running", and one is
+    assert asks.ask(asking(SECOND)) is BUSY
+    assert asks.take() == asking(FIRST) and asks.take() is None   # one, handed to the loop once
+
+
+def test_a_refused_ask_is_not_served_and_may_be_asked_again():
+    asks = slot()
+    assert (asks.ask(asking(FIRST)), asks.ask(asking(SECOND))) == (ACCEPTED, BUSY)
+    asks.take()
     asks.settle(FIRST)
-    assert asks.ask(FIRST) == "duplicate" and asks.take() is None
-    assert asks.ask(SECOND) == "accepted" and asks.take() == SECOND
+    asks.current(CurrentPlayer(str(BOOT), True, RUN_2))
+    assert asks.ask(asking(SECOND, RUN_2)) is ACCEPTED and asks.take() == asking(SECOND, RUN_2)
+    asks.settle(SECOND)
+    for served in (FIRST, SECOND):                           # every id served this boot, not the newest alone
+        assert asks.ask(asking(served, RUN_2)) is DONE
 
 
-def test_a_settle_never_ends_a_request_the_loop_has_not_taken():
-    asks = RestartAsks(Restart(FIRST, "app_started"))
-    assert asks.ask(FIRST) == "duplicate"
-    assert asks.ask(SECOND) == "accepted"
+def test_an_ask_for_no_run_starts_a_stopped_player_and_nothing_on_a_running_one():
+    assert slot(run=None).ask(asking(FIRST, None)) is ACCEPTED
+    assert slot().ask(asking(FIRST, None)) is DONE
+    assert slot(run=None).ask(asking(FIRST)) is DONE         # the run it names has ended
+
+
+def test_an_accepted_ask_whose_run_ended_meanwhile_is_over():
+    asks = slot()
+    assert asks.ask(asking(FIRST)) is ACCEPTED
+    asks.current(CurrentPlayer(str(BOOT), True, RUN_2))
+    assert asks.take() is None
+    assert asks.ask(asking(SECOND, RUN_2)) is ACCEPTED       # nothing is left in progress
+
+
+def test_a_settle_never_ends_an_ask_the_loop_has_not_taken():
+    asks = slot(Restart(FIRST, "app_started"))
+    assert asks.ask(asking(SECOND)) is ACCEPTED
     asks.settle(FIRST)                                       # the loop's turn still sees the old restart
     asks.settle(SECOND)
-    assert asks.ask("third") == "in_flight" and asks.take() == SECOND
+    assert asks.ask(asking(THIRD)) is BUSY and asks.take() == asking(SECOND)
 
 
-def test_a_broker_started_again_mid_restart_holds_it_in_flight():
-    asks = RestartAsks(Restart(FIRST, "stopping"))
-    assert (asks.ask(FIRST), asks.ask(SECOND)) == ("in_flight", "in_flight") and asks.take() is None
-
-
-@pytest.mark.parametrize(("path", "said"), [
-    (("stopping", "app_started"), ["app_stopped", "app_started"]),
-    (("stopping", "app_stopped", "app_started"), ["app_stopped", "app_started"]),
-    (("stopping", "not_started"), ["app_stopped", "not_started"]),
-    (("not_stopped",), ["not_stopped"]),
-    (("app_started", "app_started"), ["app_stopped", "app_started"]),
-])
-def test_each_step_is_stated_once_in_order(path, said):
-    stated = []
-    steps = RestartSteps(lambda request_id, step: stated.append((request_id, step)))
-    steps.tell(None)
-    for step in path:
-        steps.tell(Restart(FIRST, step))
-        steps.tell(Restart(FIRST, step))
-    assert stated == [(FIRST, step) for step in said]
-
-
-def test_a_broker_started_again_states_only_what_follows_the_journal():
-    stated = []
-    steps = RestartSteps(lambda request_id, step: stated.append(step), Restart(FIRST, "app_started"))
-    steps.tell(Restart(FIRST, "app_started"))
-    assert stated == []
-    steps.tell(Restart(SECOND, "app_started"))
-    assert stated == ["app_stopped", "app_started"]
+def test_a_broker_started_again_mid_restart_holds_it_in_progress():
+    asks = slot(Restart(FIRST, "stopping"))
+    assert (asks.ask(asking(FIRST)), asks.ask(asking(SECOND))) == (DONE, BUSY) and asks.take() is None
 
 
 # -- the loop -----------------------------------------------------------------------------------
@@ -326,100 +361,120 @@ def test_a_broker_started_again_states_only_what_follows_the_journal():
 
 @pytest.fixture
 def restart_loop(tmp_path, monkeypatch):
-    """(loop, driver, asks, the steps stated): the real turn over the real broker and the
-    recording driver, a request arriving as the bus method leaves it."""
+    """(loop, driver): the real turn over the real broker, judge and slot and the recording driver, an
+    ask arriving as the bus method leaves it. `loop.said` is what the bus line was told."""
     loop, _feed, _driver, _running, store = loop_for(tmp_path, monkeypatch)
-    broker, driver = cold()
-    stated: list[tuple[str, str]] = []
-    loop.broker, loop.driver = broker, driver
-    loop.asks = RestartAsks()
-    loop.restarts = RestartSteps(lambda request_id, step: stated.append((request_id, step)))
-    yield loop, driver, loop.asks, stated
+    loop.broker, loop.driver = cold()
+    loop.record = loop.broker.journal.current()
+    loop.turn()
+    loop.heard.put(Answered(AppRunKey.of(loop.driver.running)))
+    loop.turn()
+    assert loop.said[-1].state is PlayerWord.RUNNING
+    del loop.said[:-1]
+    yield loop, loop.driver
     loop.probes.close()
     store.close()
 
 
-def test_the_loop_carries_one_request_to_one_restart_and_states_its_steps(restart_loop):
-    """A request and a second one while it is in flight, from the session's thread: the loop's
-    thread stops the run once and starts once; the steps are stated once each; when the run then
-    dies, nothing starts it and the same request is a duplicate."""
-    loop, driver, asks, stated = restart_loop
-    answers = []
-    session = threading.Thread(target=lambda: answers.extend([asks.ask(FIRST), asks.ask(SECOND)]),
-                               name="nodeapi-apps")
+def words(loop) -> list[tuple[str, str | None, str | None, str | None]]:
+    """Each statement since the fixture: (word, run, the restart's step, its new run)."""
+    return [(stated.state.value, stated.run, *((None, None) if stated.last_restart is None else (
+        stated.last_restart.step.value, stated.last_restart.new_run))) for stated in loop.said]
+
+
+def test_the_loop_carries_one_ask_to_one_restart_and_states_each_step(restart_loop):
+    """Three asks from the session's thread, one of them the first delivered twice: the loop's thread
+    stops the run once and starts once. Starting up with `stopped` is said while the new run is still
+    being started. A later ask naming the old run starts nothing, and when the new run dies nothing
+    starts it."""
+    loop, driver = restart_loop
+    asks, answers = loop.asks, []
+    session = threading.Thread(target=lambda: answers.extend(
+        asks.ask(asking(request)) for request in (FIRST, FIRST, SECOND)), name="nodeapi-apps")
     session.start()
     session.join()
-    assert answers == ["accepted", "in_flight"] and driver.calls.count("stop") == 0   # nothing on its thread
+    assert answers == [ACCEPTED, DONE, BUSY] and stops(driver) == 0   # nothing on its thread
     for _ in range(3):
         loop.turn()
-    assert (stops(driver), starts(driver), stated) == (1, 1, [])
-    assert asks.ask(SECOND) == "in_flight"
+        loop.now += ENDED_WINDOW_MS                          # a slow stop is never Stopped
+    assert (stops(driver), starts(driver), len(loop.said)) == (1, 1, 1)
+    start, between = driver.start, []
+    driver.start = lambda *args: (between.append(words(loop)[-1]), start(*args))[1]
     driver.running = None                                    # PID1 stopped it
-    for _ in range(3):
-        loop.turn()
-    assert (stops(driver), starts(driver)) == (1, 2)
-    assert stated == [(FIRST, "app_stopped"), (FIRST, "app_started")]
-    driver.running = None                                    # and it dies again, on its own
-    for _ in range(5):
-        loop.turn()
-    assert loop.broker.journal.current().phase == "down"
-    assert asks.ask(FIRST) == "duplicate"
-    for _ in range(3):
-        loop.turn()
-    assert (stops(driver), starts(driver)) == (1, 2)
-    assert stated == [(FIRST, "app_stopped"), (FIRST, "app_started")]
-
-
-def test_a_request_the_broker_cannot_begin_is_over(restart_loop):
-    """No launch yet (or a journal fault): the request ends, so the slot is not held in flight for
-    the rest of the boot."""
-    loop, driver, asks, stated = restart_loop
-    loop.broker.journal = MemoryEffectJournal()             # before the cold start
-    assert asks.ask(FIRST) == "accepted"
     loop.turn()
-    assert asks.ask(SECOND) == "accepted" and stated == [] and stops(driver) == 0
+    assert between == [("starting_up", None, "stopped", None)]
+    loop.heard.put(Answered(AppRunKey.of(driver.running)))
+    loop.turn()
+    assert (stops(driver), starts(driver)) == (1, 2)
+    restarted = [("running", RUN_1, None, None), ("starting_up", None, "stopped", None),
+                 ("starting_up", RUN_2, "started", RUN_2), ("running", RUN_2, "started", RUN_2)]
+    assert words(loop) == restarted
+    assert asks.ask(asking(SECOND)) is DONE                  # it names the run the first one replaced
+    driver.running = None                                    # and the new one dies, on its own
+    for _ in range(3):
+        loop.turn()
+        loop.now += ENDED_WINDOW_MS
+    assert loop.broker.journal.current().phase == "down"
+    assert words(loop) == [*restarted, ("stopped", None, "started", RUN_2)]
+    assert (stops(driver), starts(driver)) == (1, 2)
+    assert asks.ask(asking(THIRD, None)) is ACCEPTED         # a person starts it again
+    loop.turn()
+    assert (stops(driver), starts(driver)) == (1, 3)
+
+
+def test_an_ask_the_broker_cannot_begin_is_over(restart_loop):
+    """A journal fault: the ask ends, so the slot is not held in progress for the rest of the boot."""
+    loop, driver = restart_loop
+
+    def refuse(request_id):
+        raise OSError("journal")
+    loop.broker.restart = refuse
+    assert loop.asks.ask(asking(FIRST)) is ACCEPTED
+    loop.turn()
+    assert loop.asks.ask(asking(SECOND)) is ACCEPTED and len(loop.said) == 1 and stops(driver) == 0
 
 
 # -- the bus line -------------------------------------------------------------------------------
 
 
-def test_the_apps_line_holds_the_restart_key_and_records_take_the_rest():
+def test_the_apps_line_holds_the_player_key_and_records_take_the_rest():
     line = STORE_LINES[APPS_COMPONENT]
-    assert APPS_STATE.sizes[APP_RESTART_KEY] == APP_RESTART_BYTES
+    assert APPS_STATE.sizes[PLAYER_STATE_KEY] == PLAYER_STATE_BYTES
     roles = sorted(role_of(config).value for config in APPS_SLICE.buffers)
     assert roles == sorted([Role.EVENTS.value, Role.STATE.value])
     assert sum(config.max_bytes for config in APPS_SLICE.buffers) == line.max_bytes
     assert len(APPS_SLICE.buffers) <= line.streams
-    assert APPS_SLICE.captures("apps.record.restart") == "RECORD_apps"
+    assert APPS_SLICE.captures("apps.record.player") == "RECORD_apps"
     assert APPS_SLICE.captures("apps.record.call") == "RECORD_apps"     # a session with a method needs it
 
 
 def test_the_method_answers_from_the_slot_and_stops_nothing():
-    asks = RestartAsks()
+    asks = slot()
     method = restart_method(asks)
 
-    def call(request_id: str) -> AppRestartAnswer:
-        raw = asyncio.run(method(MethodCall("restart", encode_app_restart(AppRestart(request_id=request_id)), "central")))
-        return decode_app_restart_answer(raw)
-    assert call(FIRST).outcome is AppRestartOutcome.ACCEPTED
-    assert call(SECOND).outcome is AppRestartOutcome.IN_FLIGHT
-    assert asks.take() == FIRST
-    asks.settle(FIRST)
-    assert call(FIRST).outcome is AppRestartOutcome.DUPLICATE
-    for bad in (b"", b"{}", b'{"request_id":"a b"}', b'{"request_id":"r","reason":"x"}'):
-        with pytest.raises(ValueError, match="^app_restart$"):
+    def call(ask: PlayerRestart) -> PlayerRestartOutcome:
+        raw = asyncio.run(method(MethodCall("restart", encode_player_restart(ask), "central")))
+        return decode_player_restart_answer(raw).outcome
+    assert (call(asking(FIRST)), call(asking(SECOND)), call(asking(FIRST))) == (ACCEPTED, BUSY, DONE)
+    assert asks.take() == asking(FIRST)
+    for bad in (b"", b"{}", b'{"request_id":"r"}', encode_player_restart(asking(THIRD))[:-1] + b',"reason":"x"}'):
+        with pytest.raises(ValueError, match="^player_restart$"):
             asyncio.run(method(MethodCall("restart", bad, "central")))
     assert asks.take() is None                               # an ask that does not decode restarts nothing
 
 
-def test_the_line_holds_the_newest_step_on_the_session_without_a_bus():
-    session = apps_session("digest", RestartAsks())         # never started: no bus at all
-    line = BusRestartLine(session)
+def test_the_line_holds_the_newest_statement_on_the_session_without_a_bus():
+    session = apps_session("digest", slot())                 # never started: no bus at all
+    line, emitted = BusPlayerLine(session), []
+    session.events.emit = lambda subject, payload, *, schema_major: emitted.append((subject, payload, schema_major))
+    first = PlayerState(state=PlayerWord.STARTING_UP, boot=str(BOOT), run=None, version="1.0", notes=(),
+                        last_restart=None)
+    second = PlayerState(state=PlayerWord.RUNNING, boot=str(BOOT), run=RUN_1, version="1.0", notes=(),
+                         last_restart=None)
     began = time.monotonic()
-    line.state(FIRST, "app_stopped")
-    line.state(FIRST, "app_started")
+    for stated in (first, first, second, second):
+        line.state(stated)
     assert time.monotonic() - began < 0.5                    # it only queues
-    assert decode_app_restart_state(session.state.get(APP_RESTART_KEY)) == AppRestartState(
-        request_id=FIRST, step=AppRestartStep.APP_STARTED)
-    with pytest.raises(ValueError):
-        line.state(FIRST, "stopping")                        # not a step the wire states
+    assert decode_player_state(session.state.get(PLAYER_STATE_KEY)) == second
+    assert [(subject, decode_player_state(payload), major) for subject, payload, major in emitted] == [
+        ("record.player", first, 2), ("record.player", second, 2)]

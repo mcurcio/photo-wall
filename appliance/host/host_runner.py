@@ -1,7 +1,7 @@
 """Independent HostCore composition root; opt-in base service, never imports Player.
 
-The base supplies a root-owned boot configuration (the base tag alone). HostCore speaks to Central
-only over the Node's bus (decision 0034, S4c): it puts its metrics and facts on the host line and
+The base supplies a root-owned boot configuration (the base tag and the Node's serial). HostCore speaks to Central
+only over the Node's bus (decision 0034, S4c): it states the Node (decision 0038), puts its metrics and facts on the host line and
 serves the bus's `reboot`. It makes no HTTP request.
 """
 from __future__ import annotations
@@ -23,10 +23,11 @@ from appliance.host.host_linux import (
 from appliance.host.light_sensor import IIO_ROOT, LightMeter, start_light_meter
 from appliance.kernel.boot_stage import DIRECTORY as BOOT_STAGE_DIRECTORY
 from appliance.kernel.boot_stage import read_boot_report
+from appliance.kernel.clock import boot_id
 from contracts.node_host_facts import FACT_RULES, HostFactsState, valid_fact
 from contracts.node_link import NODE_BUS_URL
 from contracts.node_observation import HostMetricsState, valid_metrics
-from contracts.node_state import HOST_METRICS_EVERY
+from contracts.node_state import HOST_METRICS_EVERY, NodeState
 from contracts.strict_json import loads_object
 from nodeapi.node import NodeSession as BusSession
 
@@ -122,11 +123,11 @@ class HostBus:
         self.session.stop()
 
 
-def start_host_bus(base_tag: str, *, reboot, url: str = NODE_BUS_URL, iio_root: Path = IIO_ROOT) -> HostBus:
+def start_host_bus(node: NodeState, *, reboot, url: str = NODE_BUS_URL, iio_root: Path = IIO_ROOT) -> HostBus:
     """The host component on the Node's bus (appliance/host/bus.py), on its own thread and never waited
-    on, serving `reboot` through `reboot(reason)`, and a wired light meter, if any, on its own thread
+    on, stating `node` and serving `reboot` through `reboot(reason)`, and a wired light meter, if any, on its own thread
     onto the host line's state; both started (it returns at once)."""
-    session = host_session(base_tag, url=url, reboot=reboot)
+    session = host_session(node, url=url, reboot=reboot)
     session.start()
     return HostBus(session, start_light_meter(session.state.put, root=iio_root))
 
@@ -139,11 +140,12 @@ def main() -> None:
     if args.config.is_symlink() or info.st_uid != 0 or info.st_mode & 0o077:
         raise ValueError("host_configuration_ownership")
     value = loads_object(args.config.read_bytes(), max_bytes=8192)
-    if value is None or set(value) != {"base_tag"}:
+    if value is None or set(value) != {"base_tag", "serial"}:
         raise ValueError("host_configuration_invalid")
     reboots = BusReboots()
-    bus = start_host_bus(value["base_tag"], reboot=reboots.ask)
-    runner = HostRunner(HostLine(bus.session.state.put), base_tag=value["base_tag"])
+    node = NodeState(serial=value["serial"], version=value["base_tag"], boot=str(boot_id()))
+    bus = start_host_bus(node, reboot=reboots.ask)
+    runner = HostRunner(HostLine(bus.session.state.put), base_tag=node.version)
     last_tick = 0.0
     try:
         while True:

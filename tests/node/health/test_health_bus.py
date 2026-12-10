@@ -42,7 +42,7 @@ def test_the_health_line_holds_the_verdict_key_and_records_take_the_rest():
 
 def test_a_dark_output_carries_its_card_and_when_its_evidence_began_on_the_wall_clock():
     verdict = _verdict(4, OutputVerdict("HDMI-A-1", "slate", ("app_absent",), "app_absent", 65_000),
-                       OutputVerdict("HDMI-A-2", "live", ("app_descriptor_pressure",), None, None))
+                       OutputVerdict("HDMI-A-2", "live", ("app_resource_exhausted",), None, None))
     report = health_report(verdict, now_ms=NOW_MS, wall_ms=WALL_MS, catalogue=catalogue_digest())
     assert report == HealthReport(catalogue_digest(), (
         OutputHealth("HDMI-A-1", True, "app_absent", encode_set_time((WALL_MS - 65_000) // 1000)),
@@ -91,7 +91,7 @@ def test_the_runner_puts_a_report_only_when_what_it_says_changes():
     lit = OutputVerdict("Virtual-1", "live", (), None, None)
     judge.current = _verdict(0, lit)
     health.turn()
-    judge.current = _verdict(1, OutputVerdict("Virtual-1", "live", ("app_descriptor_pressure",), None, None))
+    judge.current = _verdict(1, OutputVerdict("Virtual-1", "live", ("app_resource_exhausted",), None, None))
     health.turn()                                   # pending, nothing shown: no put
     judge.current = _verdict(2, OutputVerdict("Virtual-1", "slate", ("app_absent",), "app_absent", 1_000))
     health.turn()

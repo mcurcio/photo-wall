@@ -12,6 +12,9 @@ StartLimitBurst=10
 
 [Service]
 ExecStart=/usr/bin/python3 -I -B /usr/lib/photo-wall/node/app-broker
+# However the broker ends, its last statement of the Player is left reading Can't tell (decision
+# 0038; appliance/apps/last_word.py). `-`: with the bus down nothing is written, and the stop goes on.
+ExecStopPost=-/usr/bin/python3 -I -B /usr/lib/photo-wall/node/app-broker --last-word
 Restart=on-failure
 RestartSec=2
 RuntimeDirectory=photo-wall-app-broker

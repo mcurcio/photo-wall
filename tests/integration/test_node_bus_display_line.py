@@ -97,6 +97,7 @@ from contracts.node_picture import (
     picture_document_key,
     picture_report_key,
 )
+from contracts.node_state import NodeState
 from nodeapi.hub import NodeLink
 from nodeapi.node import NodeSession, Release
 
@@ -173,7 +174,7 @@ def _births(store: FileLinkStore) -> int:
 def test_the_display_line_carries_centrals_output_document(tmp_path):
     hub = hub_server(tmp_path, [SERIAL])
     node = node_server(tmp_path, SERIAL, hub)
-    host = host_session("base-test", url=node.client_url, reboot=lambda _reason: None)
+    host = host_session(NodeState(serial=SERIAL, version="base-test", boot="6f1c2a5e-0d3b-4f0e-9a51-2b7c8d9e0f10"), url=node.client_url, reboot=lambda _reason: None)
     display = NodeSession(DISPLAY_COMPONENT, DISPLAY_SLICE,
                           Release(DISPLAY_VERSION, "sha256:display-test", {DISPLAY_COMPONENT: SCHEMA_MAJOR}),
                           url=node.client_url)

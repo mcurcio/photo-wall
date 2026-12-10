@@ -2,11 +2,10 @@
 
 Every 500 ms it drains two node feeds by cursor, one request per connection, repeating while a
 page comes back full (at most 32 reads per feed a turn), and hands each fact to the pure judge
-with this node's boot clock: the broker's probe feed (`/run/photo-wall-app-feed/feed.sock`) and
+with this node's boot clock: the app broker's feed (`/run/photo-wall-app-feed/feed.sock`) and
 the display feed (`/run/photo-wall-display-feed/feed.sock`), whose every page carries Display's
-`outputs` snapshot. A gap or a new incarnation of the broker feed makes the judge forget what the
-missed facts may have changed, then take the run state its page carries once caught up
-(`BrokerFeedReader`); a display feed gap needs nothing (the page's snapshot replaces the Output
+`outputs` snapshot. After a gap or a new incarnation of the broker feed the judge takes the Player's
+statement its page carries once caught up (`BrokerFeedReader`); a display feed gap needs nothing (the page's snapshot replaces the Output
 set). An unreadable feed (including Display's `response_bound`) leaves the verdict as
 it was and is counted.
 
@@ -52,7 +51,7 @@ from appliance.feed_socket import peer_uid
 from appliance.health.bus import HEALTH_SLICE, BusHealthSink, health_session
 from appliance.health.judge import HealthJudge, Presented, display_outputs
 from appliance.health.report import health_report, report_key
-from appliance.kernel.app_facts import APP_RUN_STATE, run_state_fact
+from appliance.kernel.app_facts import PLAYER_STATED, player_stated
 from appliance.kernel.clock import boottime_ms
 from appliance.kernel.probe_timing import SHIPPED_TIMING
 from contracts.node_faults import FAULTS, catalogue_digest
@@ -141,12 +140,10 @@ class FeedReader:
                 return
 
     def _check(self, page: dict) -> None:
-        """Refuse a page before the cursor moves (the broker's pages carry nothing extra)."""
+        """Refuse a page before the cursor moves."""
 
     def _take(self, judge: HealthJudge, page: dict, events: tuple[FeedEvent, ...],
               resnapshot: bool, clock: Callable[[], int]) -> None:
-        if resnapshot:
-            judge.forget(clock())
         for event in events:
             judge.observe(event, clock())
 
@@ -170,18 +167,17 @@ class FeedReader:
 
 
 class BrokerFeedReader(FeedReader):
-    """The broker's feed: its facts, and every page's run state (`APP_RUN_STATE`, current at the
-    reply). After a gap or a new incarnation the judge forgets, and once the reader has caught
-    up (the page reached the feed's latest, so the snapshot and the facts read agree) the run
-    state stands for the facts it may have missed: the broker states each fact once, never on a
-    timer (`appliance.kernel.app_facts`)."""
+    """The broker's feed: its facts, and every page's statement of the Player (PLAYER_STATED, current
+    at the reply). After a gap or a new incarnation, once the reader has caught up (the page reached
+    the feed's latest, so the statement and the facts read agree), the page's statement stands for
+    the ones it may have missed (`appliance.kernel.app_facts`)."""
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
-        self.owed = False  # a gap's run state not yet taken
+        self.owed = False  # a gap's statement not yet taken
 
     def _check(self, page: dict) -> None:
-        run_state_fact(page.get(APP_RUN_STATE))
+        player_stated(page.get(PLAYER_STATED))
 
     def _take(self, judge: HealthJudge, page: dict, events: tuple[FeedEvent, ...],
               resnapshot: bool, clock: Callable[[], int]) -> None:
@@ -190,9 +186,7 @@ class BrokerFeedReader(FeedReader):
         if not self.owed or self.cursor.after != page.get("latest"):
             return
         self.owed = False
-        fact = run_state_fact(page.get(APP_RUN_STATE))
-        if fact is not None:
-            judge.observe(FeedEvent(self.cursor.after, *fact, "node"), clock())
+        judge.observe(FeedEvent(self.cursor.after, PLAYER_STATED, page[PLAYER_STATED], "node"), clock())
 
 
 class DisplayFeedReader(FeedReader):

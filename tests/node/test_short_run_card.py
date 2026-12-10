@@ -1,15 +1,15 @@
 """A Player that exits before the broker's first turn still gets its card (issues #123, #125).
 
 Seen in CI's PID1 `failure` leg (2026-11-19): the cold start spawned the Player, which exited at
-once; the broker's first turn found nothing current, so its run facts (`app_started`, `app_exited`)
-were never written, the health judge never raised `app_absent`, and the Frame stayed dark with no
-card. The rule (`appliance.kernel.app_facts`): a run has started once the launch names it, and a
-started run a known turn finds not current has exited; each is stated once, and every feed page
-carries the run state, so a reader's feed gap loses neither.
+once; the broker's first turn found nothing current, so nothing was ever said of the run, the health
+judge never raised `app_absent`, and the Frame stayed dark with no card. The rule
+(`appliance.apps.player_state`): the launch names the run, and a run known turns find not current is
+gone; each statement is written once, and every feed page carries it, so a reader's feed gap loses
+none.
 
 The real BrokerLoop turn runs the real AppEffectBroker (its real cold start) over the real
 SystemdAppProcessDriver (its real `start`); only its edges are scripted: `systemctl show` rows,
-/proc and the spawn. The facts it writes go through the real HealthJudge to the card.
+/proc and the spawn. What it states goes through the real HealthJudge to the card.
 """
 from __future__ import annotations
 
@@ -29,15 +29,15 @@ from appliance.apps import process_linux as linux
 from appliance.apps.broker import AppEffectBroker, ColdStart, RunningApp
 from appliance.apps.broker_runner import answer_broker_feed
 from appliance.apps.lifecycle_storage import FileEffectJournal
+from appliance.apps.player_state import ENDED_WINDOW_MS
 from appliance.apps.probe import SHIPPED_TIMING, UNSEEN_INVOCATION, AppRunKey
 from appliance.display_host.overlay.instruction import PULSE_DEADLINE_MS
 from appliance.health.judge import APP_ABSENT, HealthJudge
 from appliance.health.runner import BrokerFeedReader
-from appliance.kernel.app_facts import APP_EXITED, APP_STARTED
+from appliance.kernel.app_facts import PLAYER_STATED
 from contracts.node_faults import FAULTS
 from contracts.node_protocol import NodeProcessIdentity
 
-RAISE = FAULTS[APP_ABSENT].raise_window_ms
 OUTPUT = "Virtual-1"
 
 
@@ -56,12 +56,12 @@ class Wall:
                                      "offered": None, "holding": False, "not_handed_off": None,
                                      "power": "on"}], 0)
 
-    def turn(self, *, gap: bool = False) -> list[tuple[str, dict]]:
+    def turn(self, *, gap: bool = False) -> list[tuple[str, dict | None]]:
         """One broker turn, then the judge reads the feed until caught up, through the health
         runner's reader and the broker's own answer (`gap`: before the read, as many newer facts
-        as the ring holds evict what this turn wrote). The run facts read."""
+        as the ring holds evict what this turn wrote). The statements read."""
         self.loop.turn()
-        while gap and self.facts():
+        while gap and self.statements():
             self.feed.append("unrelated", {})
         self.taken = []
         while self.reader.cursor.after < self.feed.read(0, incarnation=None, limit=1).latest:
@@ -69,15 +69,15 @@ class Wall:
         return self.taken
 
     def _read(self, request: dict) -> dict:
-        page = answer_broker_feed(self.feed, self.loop.facts, request)
-        self.taken.extend((each["kind"], each["value"]["run"]) for each in page["events"]
-                          if each["kind"] in (APP_STARTED, APP_EXITED))
+        page = answer_broker_feed(self.feed, self.loop.player, request)
+        self.taken.extend((each["value"]["state"], each["value"]["run"]) for each in page["events"]
+                          if each["kind"] == PLAYER_STATED)
         return {"accepted": True, **page}
 
-    def facts(self) -> list[tuple[str, dict]]:
-        """Every run fact the broker wrote."""
-        return [(event.kind, event.value["run"]) for event in self.feed.read(0, incarnation=None, limit=1024).events
-                if event.kind in (APP_STARTED, APP_EXITED)]
+    def statements(self) -> list[tuple[str, dict | None]]:
+        """Every statement of the Player the ring holds."""
+        return [(event.value["state"], event.value["run"]) for event in self.feed.read(0, incarnation=None, limit=1024).events
+                if event.kind == PLAYER_STATED]
 
     def card(self, now: int) -> tuple[str, str]:
         (instruction,) = self.judge.instructions(now, wall_ms=now)
@@ -137,51 +137,48 @@ def unseen(unit, command):
     """A spawn whose process exits before the driver's first look."""
 
 
+BOOTING = ("starting_up", None)     # what the broker says before its first turn
+
+
 def test_a_player_that_exits_before_the_first_turn_gets_its_card(cold_start):
-    """Mutation probe: judge the facts from the turn's current run alone (`_launch_run` returns
-    `run`) -> no fact is written and the card is never shown."""
+    """Mutation probe: judge the launch from the turn's current run alone (`_launch_run` returns
+    `run`) -> the Player reads Starting up for ever and the card is never shown."""
     wall, record = cold_start(seen)
     assert record.phase == "running"
     run = AppRunKey.of(record.running).document()
-    assert wall.turn() == [(APP_STARTED, run), (APP_EXITED, run)]
-    wall.loop.now += RAISE
-    assert wall.turn() == []
+    assert wall.turn() == [BOOTING, ("starting_up", run)]
+    wall.loop.now += ENDED_WINDOW_MS
+    assert wall.turn() == [("stopped", run)]
     assert wall.card(wall.loop.now)[1] == f"{APP_ABSENT} · Output {OUTPUT}"
     assert wall.loop.broker.journal.current().phase == "down"  # nothing starts it again (#125)
 
 
 def test_a_player_no_look_saw_still_gets_its_card(cold_start):
-    """The spawn's process exited before the driver's first look: the launch's epoch alone names
-    the run. Mutation probe: `AppRunKey.of_launch` answers only a seen run (None otherwise) -> no
-    fact, no card."""
+    """The spawn's process exited before the driver's first look: the start failed, so the Player is
+    Stopped at once, and the launch's epoch alone names the run."""
     wall, record = cold_start(unseen)
     assert record.phase == "effect_unknown"
-    run = AppRunKey(UNSEEN_INVOCATION, 0, 0, 1).document()
-    assert wall.turn() == [(APP_STARTED, run), (APP_EXITED, run)]
-    wall.loop.now += RAISE
-    wall.turn()
+    assert wall.turn() == [BOOTING, ("stopped", AppRunKey(UNSEEN_INVOCATION, 0, 0, 1).document())]
     assert wall.card(wall.loop.now)[1] == f"{APP_ABSENT} · Output {OUTPUT}"
 
 
-def test_a_feed_gap_before_the_window_loses_no_exit(cold_start):
-    """The judge's read missed both facts (the ring lost them, or the broker began again): the
-    page's run state stands for them, so the exit opens `app_absent` and the card shows, though
-    the broker states nothing again. Mutation probe: the reader ignores the page's run state ->
-    no card."""
+def test_a_feed_gap_loses_no_statement(cold_start):
+    """The judge's read missed every statement (the ring lost them, or the broker began again): the
+    page's own stands for them, so the card shows though the broker states nothing again. Mutation
+    probe: the reader ignores the page's statement -> no card."""
     wall, _record = cold_start(seen)
+    wall.turn()
+    wall.loop.now += ENDED_WINDOW_MS
     assert wall.turn(gap=True) == []
-    wall.loop.now += RAISE
     assert wall.turn() == []  # the broker stated nothing again
     assert wall.card(wall.loop.now)[1] == f"{APP_ABSENT} · Output {OUTPUT}"
 
 
-
 def test_a_run_first_seen_after_its_start_gave_up_keeps_its_name_when_it_exits(cold_start):
     """No look in `start`'s 5 s saw the spawn (its launch record names no run), a later turn sees
-    it, and then it exits: one run, named once. Before the rule, the exit turn read the launch
-    record's unseen name, which differs from the seen one, and stated `app_exited` (seen),
-    `app_started` (unseen), `app_exited` (unseen): a false start, which withdraws a pending
-    `app_absent`. Mutation probe: drop RunFacts' same-launch rule -> the three facts."""
+    it, and then it exits: one run, named once by what was seen of it, though the exit turn reads
+    the launch record's unseen name. Mutation probe: `PlayerJudge.turn` compares whole keys, not
+    epochs -> the exit turn begins a second run."""
     spawned = {}
     wall, record = cold_start(lambda unit, command: spawned.update(unit=unit, command=command))
     assert record.phase == "effect_unknown"
@@ -189,10 +186,10 @@ def test_a_run_first_seen_after_its_start_gave_up_keeps_its_name_when_it_exits(c
     late = RunningApp(command.environment, NodeProcessIdentity(324, 11195, uuid4()), 1, command.operation_id)
     unit.active(late)                                   # the spawn shows itself after `start` gave up
     run = AppRunKey.of(late).document()
-    assert wall.turn() == [(APP_STARTED, run)]
+    assert wall.turn() == [BOOTING, ("starting_up", run)]
     unit.state("inactive", pid="0", load="not-found")   # then it exits
     wall.loop.now += 1_000
-    assert wall.turn() == [(APP_EXITED, run)]
-    wall.loop.now += RAISE
     assert wall.turn() == []
+    wall.loop.now += ENDED_WINDOW_MS
+    assert wall.turn() == [("stopped", run)]
     assert wall.card(wall.loop.now)[1] == f"{APP_ABSENT} · Output {OUTPUT}"

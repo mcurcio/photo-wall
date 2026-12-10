@@ -11,11 +11,13 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from node.player_statement import BrokerPages
+from node.test_node_probe_broker import statement
 from support.packet_pair import packet_pair
 from support.repo import REPO
 
 from appliance import feed_socket
-from appliance.apps.broker_runner import RunFacts, feed_listener
+from appliance.apps.broker_runner import feed_listener
 from appliance.apps.probe import AppRunKey
 from appliance.display_host import runner as display_runner
 from appliance.display_host.domain import OutputState
@@ -27,8 +29,9 @@ from appliance.display_host.overlay.instruction import (
 )
 from appliance.feed import Feed, answer_feed_read
 from appliance.health import runner
-from appliance.health.judge import APP_UNRESPONSIVE
+from appliance.health.judge import APP_ABSENT, APP_UNRESPONSIVE
 from appliance.health.runner import (
+    BrokerFeedReader,
     DisplayFeedReader,
     FeedReader,
     HealthRunner,
@@ -43,7 +46,7 @@ from contracts.node_protocol import NodeProcessIdentity, OutputKey
 LINUX = sys.platform.startswith("linux")
 KIND = socket.SOCK_SEQPACKET if LINUX else socket.SOCK_STREAM
 RUN = AppRunKey(uuid4(), 101, 7, 1).document()
-RAISE = FAULTS[APP_UNRESPONSIVE].raise_window_ms
+NEXT_RUN = AppRunKey(uuid4(), 102, 8, 2).document()
 
 
 class Clock:
@@ -54,16 +57,16 @@ class Clock:
         return self.now
 
 
-def local_reader(feed, *, name="broker"):
-    """A FeedReader whose transport is the publisher's own wire handler (no socket)."""
-    reader = FeedReader(name, Path("/nonexistent/feed.sock"))
-    reader.calls = 0
+def local_reader(feed):
+    """The broker's feed reader whose transport is the publisher's own wire handler (no socket):
+    `reader.broker` states the Player."""
+    reader = BrokerFeedReader("broker", Path("/nonexistent/feed.sock"))
+    reader.calls, reader.broker = 0, BrokerPages(feed)
 
     def read(request):
         reader.calls += 1
-        return {"accepted": True, **answer_feed_read(reader.feed, request)}
+        return reader.broker.answer(request)
 
-    reader.feed = feed
     reader._read = read
     return reader
 
@@ -94,7 +97,7 @@ def local_display_reader(feed, outputs):
 def test_a_turn_drains_the_feed_while_pages_come_back_full():
     feed = Feed(512)
     for _ in range(100):
-        feed.append("probe_answered", {"run": RUN, "rtt_ms": 3})
+        feed.append("probe_channel", {"run": RUN, "state": "open"})
     reader = local_reader(feed)
     clock = Clock()
     HealthRunner(runner.shipped_judge(), (reader,), clock=clock).turn()
@@ -104,7 +107,7 @@ def test_a_turn_drains_the_feed_while_pages_come_back_full():
 def test_a_turn_reads_at_most_32_pages_and_resumes_next_turn():
     feed = Feed(512)
     for _ in range(300):
-        feed.append("probe_answered", {"run": RUN, "rtt_ms": 3})
+        feed.append("probe_channel", {"run": RUN, "state": "open"})
     reader = local_reader(feed)
     health = HealthRunner(runner.shipped_judge(), (reader,), clock=Clock())
     health.turn()
@@ -113,51 +116,67 @@ def test_a_turn_reads_at_most_32_pages_and_resumes_next_turn():
     assert reader.cursor.after == 300 and reader.gaps == 0
 
 
-def test_starvation_on_the_feed_raises_the_condition():
+def test_a_statement_on_the_feed_raises_its_condition():
     feed = Feed(512)
     reader = local_reader(feed)
     clock = Clock()
     health = HealthRunner(runner.shipped_judge(), (reader,), clock=clock)
     feed.append("probe_channel", {"run": RUN, "state": "open"})
-    feed.append("probe_unanswered", {"run": RUN, "unanswered_ms": 10000, "misses": 5})
     health.turn()
-    clock.now = RAISE
-    feed.append("probe_unanswered", {"run": RUN, "unanswered_ms": 15000, "misses": 7})
+    reader.broker.state("not_responding", RUN)
     health.turn()
+    clock.now = 5000
     status = health.answer("status")
     assert [(c["code"], c["state"], c["run"]) for c in status["verdict"]["conditions"]] == [
         (APP_UNRESPONSIVE, "raised", RUN)]
     assert [(entry["state"], entry["reason"], entry["age_ms"]) for entry in status["ring"]] == [
-        ("pending", "unanswered", RAISE), ("raised", "window_elapsed", 0)]
+        ("raised", "not_responding", 5000)]
     assert status["catalogue"] == catalogue_digest()
-    assert status["feeds"]["broker"]["after"] == 3
+    assert status["feeds"]["broker"]["after"] == 2
 
 
-def test_a_gap_or_a_new_publisher_makes_the_judge_forget_pending_state():
+def conditions(health):
+    return [(c.code, c.run) for c in health.judge.verdict(0).conditions]
+
+
+def test_a_gap_or_a_new_publisher_takes_the_pages_statement():
+    """The judge missed the fact (the ring lapped it, or the broker started again): the page says what
+    the Player is in now. Mutation probe: the reader ignores the page's statement -> the first
+    condition stands for ever."""
     feed = Feed(4)
     reader = local_reader(feed)
-    clock = Clock()
-    health = HealthRunner(runner.shipped_judge(), (reader,), clock=clock)
-    feed.append("probe_unanswered", {"run": RUN, "unanswered_ms": 10000, "misses": 5})
+    health = HealthRunner(runner.shipped_judge(), (reader,), clock=Clock())
+    reader.broker.state("not_responding", RUN)
     health.turn()
-    assert health.judge.verdict(0).conditions[0].state == "pending"
-    for _ in range(10):  # laps the 4-event ring
+    assert conditions(health) == [(APP_UNRESPONSIVE, RUN)]
+    for _ in range(10):  # laps the 4-event ring: nothing about the Player changed
         feed.append("probe_channel", {"run": RUN, "state": "open"})
     health.turn()
-    assert reader.gaps == 1 and health.judge.verdict(RAISE).conditions == ()
-    reader.feed = Feed(8)  # the broker restarted: a new incarnation
-    reader.feed.append("probe_unanswered", {"run": RUN, "unanswered_ms": 10000, "misses": 5})
+    assert reader.gaps == 1 and conditions(health) == [(APP_UNRESPONSIVE, RUN)]
+    reader.broker.state("stopped", NEXT_RUN)
+    for _ in range(10):
+        feed.append("probe_channel", {"run": RUN, "state": "open"})
     health.turn()
-    assert reader.gaps == 2 and reader.cursor.incarnation == reader.feed.incarnation
+    assert reader.gaps == 2 and conditions(health) == [(APP_ABSENT, NEXT_RUN)]
+    reader.broker = BrokerPages(Feed(8))  # the broker restarted: a new incarnation, its Can't tell lapped
+    reader.broker.document = {"state": "cant_tell", "notes": [], "run": NEXT_RUN}
+    health.turn()
+    assert conditions(health) == [] and reader.cursor.incarnation == reader.broker.feed.incarnation
+
+
+def test_a_page_without_a_statement_is_a_counted_failure():
+    reader = local_reader(Feed(8))
+    reader.broker.document = {"state": "asleep"}
+    HealthRunner(runner.shipped_judge(), (reader,), clock=Clock()).turn()
+    assert reader.failures == 1 and reader.document()["last_failure"] == "player_stated"
 
 
 @pytest.mark.parametrize("failure", [FileNotFoundError(), TimeoutError(),
                                      ValueError("feed_read_refused")])
 def test_an_unreadable_feed_leaves_the_verdict_and_cursor_as_they_were(failure):
-    feed = Feed(8)
-    reader = local_reader(feed)
+    reader = local_reader(Feed(8))
     health = HealthRunner(runner.shipped_judge(), (reader,), clock=Clock())
-    feed.append("probe_unanswered", {"run": RUN, "unanswered_ms": 10000, "misses": 5})
+    reader.broker.state("not_responding", RUN)
     health.turn()
     before = health.judge.verdict(0)
 
@@ -172,7 +191,7 @@ def test_an_unreadable_feed_leaves_the_verdict_and_cursor_as_they_were(failure):
 
 def test_a_malformed_page_is_a_failure_not_a_crash():
     reader = local_reader(Feed(8))
-    reader._read = lambda request: {"accepted": True, "events": "x"}
+    reader._read = lambda request: {**reader.broker.answer(request), "events": "x"}
     HealthRunner(runner.shipped_judge(), (reader,), clock=Clock()).turn()
     assert reader.failures == 1 and reader.document()["last_failure"] == "feed_page"
 
@@ -183,8 +202,9 @@ def test_the_reader_drains_the_brokers_real_feed_socket(tmp_path):
     directory.mkdir(mode=0o750)
     feed = Feed(512)
     for _ in range(20):
-        feed.append("probe_answered", {"run": RUN, "rtt_ms": 3})
-    listener = feed_listener(feed, RunFacts(feed), directory / "feed.sock", owner_uid=os.getuid(),
+        feed.append("probe_channel", {"run": RUN, "state": "open"})
+    player = statement(feed)
+    listener = feed_listener(feed, player, directory / "feed.sock", owner_uid=os.getuid(),
                              group=os.getgid(),
                              peer=lambda connection: 10006, kind=KIND)
     stop = threading.Event()
@@ -197,13 +217,13 @@ def test_the_reader_drains_the_brokers_real_feed_socket(tmp_path):
     thread = threading.Thread(target=serve, daemon=True)
     thread.start()
     try:
-        reader = FeedReader("broker", listener.path, kind=KIND)
+        reader = BrokerFeedReader("broker", listener.path, kind=KIND)
         HealthRunner(runner.shipped_judge(), (reader,), clock=Clock()).turn()
     finally:
         stop.set()
         thread.join()
         listener.close()
-    assert reader.cursor.after == 20 and reader.reads == 3 and reader.failures == 0
+    assert reader.cursor.after == 21 and reader.reads == 3 and reader.failures == 0
     assert reader.cursor.incarnation == feed.incarnation
 
 
@@ -381,19 +401,20 @@ def test_a_judge_started_after_the_display_ring_lapped_still_projects_every_outp
             ("HDMI-A-2", False), ("Virtual-1", False)]
 
 
-def test_a_display_gap_never_makes_the_judge_forget_probe_state():
+def test_a_display_gap_changes_nothing_about_the_player():
     broker, display_events = Feed(64), Feed(4)
     clock = Clock()
     display = local_display_reader(display_events, [snapshot_output()])
-    health = HealthRunner(runner.shipped_judge(), (local_reader(broker), display), clock=clock)
-    broker.append("probe_unanswered", {"run": RUN, "unanswered_ms": 10000, "misses": 5})
+    reader = local_reader(broker)
+    health = HealthRunner(runner.shipped_judge(), (reader, display), clock=clock)
+    reader.broker.state("not_responding", RUN)
     health.turn()
     for index in range(20):  # the display ring laps between two turns
         display_events.append("CompositorPresentation", {"index": index})
-    clock.now = RAISE
+    clock.now = 5000
     health.turn()
     assert display.gaps == 1
-    verdict = health.judge.verdict(RAISE)
+    verdict = health.judge.verdict(5000)
     assert [(c.state, c.run) for c in verdict.conditions] == [("raised", RUN)]
     assert [(o.output, o.underlay) for o in verdict.outputs] == [("Virtual-1", "held")]
 
@@ -522,24 +543,23 @@ def test_changes_are_pushed_each_turn_and_everything_every_v_over_3(pairs):
     clock.now = 1000
     health.turn()
     assert received(theirs) == []  # nothing changed, refresh not due
-    broker.feed.append("probe_unanswered", {"run": RUN, "unanswered_ms": 10000, "misses": 5})
-    health.turn()
-    clock.now = 1000 + RAISE  # raised; a refresh is also due here, so it counts from now
+    broker.broker.state("not_responding", RUN)
+    clock.now = 6000  # a refresh is also due here, so it counts from now
     health.turn()
     [tinted] = received(theirs)
     assert tinted.tint and tinted.serial > first.serial
-    # The evidence began at 1000 ms on the boot clock: 07:17:01 on the Pi's own clock.
+    # Stated at 6000 ms on the boot clock: 07:17:06 on the Pi's own clock.
     assert tinted.lines[0] == FAULTS[APP_UNRESPONSIVE].household_line + " · since 07:17"
-    clock.now = 2000 + RAISE  # a change between refreshes is pushed on its own turn
-    broker.feed.append("app_started", {"run": AppRunKey(uuid4(), 102, 8, 1).document()})
+    clock.now = 7000  # a change between refreshes is pushed on its own turn
+    broker.broker.state("starting_up", NEXT_RUN)
     health.turn()  # another run starts: the card clears
     [cleared] = received(theirs)
     assert cleared.serial > tinted.serial and not cleared.tint
     tinted = cleared
-    clock.now = 1000 + RAISE + INSTRUCTION_STALE_MS // 3 - 1
+    clock.now = 6000 + INSTRUCTION_STALE_MS // 3 - 1
     health.turn()
     assert received(theirs) == []
-    clock.now = 1000 + RAISE + INSTRUCTION_STALE_MS // 3
+    clock.now = 6000 + INSTRUCTION_STALE_MS // 3
     health.turn()
     assert received(theirs) == [tinted]  # re-pushed unchanged (same serial)
     health.overlay.close()
