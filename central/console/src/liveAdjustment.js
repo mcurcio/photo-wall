@@ -138,7 +138,7 @@ export function useVisible() {
  */
 export function useFrameAdjustment({ frameId, frame, open }) {
   const committed = frame?.calibration ?? null;
-  const { trying: draft, base, dirty, changeFit, changeLighting, clearDraft, adopt } =
+  const { trying: draft, dirty, readDraft, changeFit, changeLighting, clearDraft, adopt } =
     useDraft(frameId, committed, frame?.lighting ?? null);
   const bound = isBound(frame);
   const generation = frame?.generation ?? null;
@@ -166,10 +166,12 @@ export function useFrameAdjustment({ frameId, frame, open }) {
   const [savedAt, setSavedAt] = useState(/** @type {number|null} */ (null));
   const [leftAt, setLeftAt] = useState(/** @type {number|null} */ (null));
   // Read by the loop between renders. `flight` is the request in flight (one at a time);
-  // `acting` holds the loop while an operator's Done or Revert runs.
+  // `acting` holds the loop while an operator's Done or Revert runs. `row` and `error` are written
+  // here as they change, never from a render, and the draft is read with `readDraft`: a render may
+  // come after the loop's next step.
   const state = useRef({ row: null, received: 0, flight: null, acting: false, error: null, waitUntil: 0,
-    editAt: 0, resync: false, draft, base, dirty, live, mounted: true });
-  Object.assign(state.current, { draft, base, dirty, live, error });
+    editAt: 0, resync: false, live, mounted: true });
+  state.current.live = live;
 
   const keep = useCallback((next) => {
     state.current.row = next;
@@ -193,7 +195,10 @@ export function useFrameAdjustment({ frameId, frame, open }) {
 
   /** The draft as Central takes it: its fit with its base, the saved revision it was made from,
    * and its whole lighting. */
-  const payload = () => draftBody({ revision: state.current.base, fit: state.current.draft.fit }, state.current.draft.lighting);
+  const payload = useCallback(() => {
+    const { trying, base } = readDraft();
+    return draftBody({ revision: base, fit: trying.fit }, trying.lighting);
+  }, [readDraft]);
 
   /** One request; null when it failed (the problem is set) or the page went away. `candidate`
    * is the draft (`payload()`), or none for the saved values (begin) or none to send (keepalive, save). */
@@ -270,10 +275,10 @@ export function useFrameAdjustment({ frameId, frame, open }) {
         if (performance.now() < current.waitUntil) return;
         while (ending.has(path)) await ending.get(path);
         if (!state.current.live) return;
-        const changed = current.dirty;
+        const changed = readDraft().dirty;
         const begun = await send("begin", changed ? payload() : undefined);
         // A session begun for an unchanged draft is at the saved calibration and lighting: adopt them.
-        if (begun !== null && !changed && !state.current.dirty) adopt(begun.calibration, begun.lighting);
+        if (begun !== null && !changed && !readDraft().dirty) adopt(begun.calibration, begun.lighting);
         return;
       }
       if (current.resync) {
@@ -286,14 +291,14 @@ export function useFrameAdjustment({ frameId, frame, open }) {
         await send("renew", payload());
         return;
       }
-      if (draftKey(current.draft) !== draftKey(session.calibration, session.lighting)) {
+      if (draftKey(readDraft().trying) !== draftKey(session.calibration, session.lighting)) {
         if (performance.now() < current.editAt) return;
         await send("edit", payload());
         return;
       }
       await send("keepalive");
     });
-  }, [fly, send, adopt, path]);
+  }, [fly, send, adopt, path, payload, readDraft]);
 
   useEffect(() => {
     if (!live) return undefined;
@@ -331,9 +336,9 @@ export function useFrameAdjustment({ frameId, frame, open }) {
     return () => {
       current.mounted = false;
       if (current.row?.state === "active") end(current.row);
-      if (current.dirty) leftUnsaved.set(frameId, Date.now() / 1000);
+      if (readDraft().dirty) leftUnsaved.set(frameId, Date.now() / 1000);
     };
-  }, [frameId, end]);
+  }, [frameId, end, readDraft]);
 
   /** An operator's action: waits for the loop's request in flight, holds the loop meanwhile. */
   const act = useCallback(async (work) => {

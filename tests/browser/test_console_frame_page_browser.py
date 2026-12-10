@@ -1018,6 +1018,70 @@ def test_a_revert_or_a_quick_return_never_races_its_own_end(page, registry, sess
         assert sessions.state_now() == "active"
 
 
+# React draws a state change made after an awaited answer in a later task, which its scheduler queues
+# through a MessageChannel; a timer of the page's own may run first. This holds those tasks back until
+# they are let go, so a test can put the live adjustment's timer in that gap every time, not once in a
+# hundred slow runs. What is drawn in answer to a click itself is not held.
+HOLD_DRAWING = """() => {
+    const post = MessagePort.prototype.postMessage;
+    const held = [];
+    MessagePort.prototype.postMessage = function (...message) { held.push(() => post.apply(this, message)); };
+    window.drawAgain = () => {
+        MessagePort.prototype.postMessage = post;
+        held.forEach((send) => send());
+        return held.length;
+    };
+}"""
+
+
+def hold_drawing(page):
+    """Nothing an answer changes is drawn until `draw_again` (HOLD_DRAWING)."""
+    page.evaluate(HOLD_DRAWING)
+
+
+def draw_again(page):
+    assert page.evaluate("window.drawAgain()") > 0  # a draw was held, so the page's timer did run before it
+
+
+def request_after(page, fake, operation):
+    """The request the page sends right after its first `operation`, as (operation, body), once sent."""
+    deadline = time.monotonic() + 5
+    while operation not in fake.sent[:-1] and time.monotonic() < deadline:
+        page.wait_for_timeout(50)
+    assert operation in fake.sent[:-1], fake.sent
+    after = fake.sent.index(operation) + 1
+    return fake.sent[after], fake.bodies[after]
+
+
+@pytest.mark.parametrize("how", ["Done", "Revert"])
+def test_the_session_after_a_done_or_a_revert_begins_at_the_saved_position_even_before_the_page_draws_it(
+        page, registry, sessions, how):
+    """Done and Revert leave no change to keep, and the next session begins from that at once, though
+    the page has not drawn it yet. CI saw the page begin with the draft just kept and the revision
+    before the Save: Central refused it, and the page said someone else had saved.
+
+    Mutation: let the live adjustment's timer read the draft as last drawn (liveAdjustment.js
+    `readDraft`) -> the begin carries the old draft -> RED."""
+    _seed(registry)
+    with operator_server(registry.db, registry.clock) as origin:
+        sign_in(page, origin)
+        frame = open_frame(page, FRAME, "position")
+        bar = _bar(page)
+        _move(page)
+        expect(bar.get_by_role("status")).to_have_text(PRESENTED)
+
+        hold_drawing(page)
+        bar.get_by_role("button", name=how, exact=True).click()
+        # At the saved position: a begin with no draft.
+        assert request_after(page, sessions, "save" if how == "Done" else "end") == ("begin", {})
+        draw_again(page)
+
+        expect(bar.get_by_role("status")).to_have_text(PRESENTED)
+        expect(frame.get_by_role("alert")).to_have_count(0)
+        expect(bar).to_contain_text("No changes to keep.")
+        assert _left_x(_saved(registry)) == (SAVED_X + 10 if how == "Done" else SAVED_X)
+
+
 def test_the_side_rail_stays_put_and_the_tabs_never_wrap(page, registry, sessions):
     """Desktop: the section rail sits at the same height on every tab, however tall the tab.
     Phone: the tabs are one row that scrolls sideways."""
