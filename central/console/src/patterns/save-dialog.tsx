@@ -8,6 +8,15 @@ import { Note } from "./fact-row";
 /** What an add, a change or a remove came to: null when it was taken, else its words. */
 export type Outcome = Promise<string | null>;
 
+/**
+ * An answer that ends the dialog: only Close remains, so nothing is ever resent. `each` lists a
+ * sequence's result per item, as a list named `each.label`. (one-pi-page S2: `Outcome` grows it.)
+ */
+export interface Ended {
+  ended: string;
+  each?: { label: string; lines: readonly string[] };
+}
+
 /** A request's answer as the domains' request modules fold it: taken, or refused with a code. */
 type Sent = { ok: true } | { ok: false; error: string };
 
