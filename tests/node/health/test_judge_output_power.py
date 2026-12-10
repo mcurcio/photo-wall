@@ -6,9 +6,7 @@ from uuid import uuid4
 
 from appliance.apps.probe import SHIPPED_TIMING, AppRunKey
 from appliance.display_host.overlay.instruction import PULSE_DEADLINE_MS
-from appliance.feed import FeedEvent
 from appliance.health.judge import HealthJudge
-from appliance.kernel.app_facts import APP_STARTED
 from contracts.node_faults import FAULTS
 
 RUN = AppRunKey(uuid4(), 101, 7, 1).document()
@@ -35,7 +33,7 @@ def display_affecting(subject: HealthJudge, now: int) -> list[str]:
 def started() -> HealthJudge:
     subject = judge()
     outputs(subject, 0, connected=True)
-    subject.observe(FeedEvent(0, APP_STARTED, {"run": RUN}, "node"), 0)
+    subject.observe_run({"run": RUN, "exited_ms": None}, 0)
     return subject
 
 

@@ -1,25 +1,24 @@
-"""The app-run facts the broker appends to its node feed for the health judge (1b P1b).
+"""The app-run facts the broker gives the health judge on its node feed (1b P1b).
 
 The broker (`appliance.apps.broker_runner.BrokerLoop`) writes them and the judge
 (`appliance.health.judge`) reads them; neither imports the other, so the kinds and value shapes
 live here, the lowest layer both reach. Stdlib only.
 
-- `app_started` / `app_exited`: the run state, judged from the launch, never from samples
-  alone. A run has started once the driver's launch record names it (`Launch`, written at its
-  spawn or adoption: the run the driver saw, else the launch's epoch alone,
-  `appliance.apps.probe.AppRunKey.of_launch`); a started run that a known turn finds not current
-  has exited. So a run that began and ended between two turns (a Player that exits within the
-  broker's first turn after a cold start) still starts and exits. A run is named once: a turn
-  that saw it names it, and the launch's epoch alone (a record `start` wrote before it saw the
-  spawn) is that same run, never a second one (`RunFacts.state`). Each is a fact, stated once
-  when it first holds and never again: a run that is frozen, or stays down, writes nothing more
-  (issue #125: `app_started` means a run started). Judged on every known turn, Central session
-  or not.
-- APP_RUN_STATE: the same state as a snapshot, carried on every page of the broker's feed
-  (`AppRunState`, None before any launch names a run), current at the reply. A reader whose
-  read had a gap (the ring's eviction, a new broker incarnation) learns the run state from it
-  once it has caught up, never from a fact repeated on a timer (`run_state_fact`; the judge's
-  `forget` drops a pending condition and the snapshot opens it again).
+- APP_RUN_STATE: the run state, whole, on every page of the broker's feed (`AppRunState`, None
+  before any launch names a run), current at the reply: the run the current launch started and,
+  once a known turn found it not current, since when it is gone (`exited_ms`, on the node's boot
+  clock `appliance.kernel.clock.boottime_ms`, the clock the judge reads). It is state, never a
+  one-time event: a reader that starts again, or whose read had a gap, takes the truth from its
+  next page, the first exit's time included (issue #137). The state is judged from the launch,
+  never from samples alone. A run has started once the driver's launch record names it
+  (`Launch`, written at its spawn or adoption: the run the driver saw, else the launch's epoch
+  alone, `appliance.apps.probe.AppRunKey.of_launch`); a started run that a known turn finds not
+  current has exited. So a run that began and ended between two turns (a Player that exits
+  within the broker's first turn after a cold start) still starts and exits. A run is named
+  once: a turn that saw it names it, and the launch's epoch alone (a record `start` wrote before
+  it saw the spawn) is that same run, never a second one (`RunFacts.state`). The broker keeps the
+  state in its boot store, so a broker that starts again within the boot hands out the same
+  state, its exit time unchanged. Judged on every known turn, Central session or not.
 - `app_observation_failed`: the broker could not observe the app's unit (a driver fault, say a
   unit failed with its main process still set); reported once per reason while it lasts, and the
   broker observes again on a backoff (`appliance.apps.broker_runner.OBSERVATION_BACKOFF_MS`),
@@ -41,8 +40,6 @@ from __future__ import annotations
 
 from typing import Final, TypedDict
 
-APP_STARTED: Final = "app_started"
-APP_EXITED: Final = "app_exited"
 APP_DESCRIPTORS: Final = "app_descriptors"
 APP_OBSERVATION_FAILED: Final = "app_observation_failed"
 APP_FRAMES_BLACK: Final = "app_frames_black"
@@ -68,28 +65,24 @@ class AppRunOp(TypedDict):
     run: RunDocument | None
 
 
-class AppRunValue(TypedDict):
-    """The value of `app_started` and `app_exited`."""
-
-    run: RunDocument
-
-
 class AppRunState(TypedDict):
-    """APP_RUN_STATE: the run the current launch named and whether a known turn found it gone."""
+    """APP_RUN_STATE: the run the current launch named, and the boot-clock ms at which a known
+    turn first found it gone (`exited_ms`; None while no turn has found it gone)."""
 
     run: RunDocument
-    exited: bool
+    exited_ms: int | None
 
 
-def run_state_fact(state: object) -> tuple[str, AppRunValue] | None:
-    """The fact a page's APP_RUN_STATE holds: (`app_exited` or `app_started`, its value); None
-    when no launch named a run. ValueError("app_run_state") when it is not an AppRunState."""
+def run_state(state: object) -> AppRunState | None:
+    """A page's APP_RUN_STATE; None when no launch named a run. ValueError("app_run_state") when
+    it is not an AppRunState (the run document itself is the judge's to read)."""
     if state is None:
         return None
-    if (type(state) is not dict or set(state) != {"run", "exited"} or type(state["run"]) is not dict
-            or type(state["exited"]) is not bool):
+    if (type(state) is not dict or set(state) != {"run", "exited_ms"} or type(state["run"]) is not dict
+            or not (state["exited_ms"] is None
+                    or (type(state["exited_ms"]) is int and state["exited_ms"] >= 0))):
         raise ValueError("app_run_state")
-    return (APP_EXITED if state["exited"] else APP_STARTED), {"run": state["run"]}
+    return {"run": dict(state["run"]), "exited_ms": state["exited_ms"]}
 
 
 class AppObservationFailedValue(TypedDict):
@@ -121,7 +114,7 @@ class AppFramesBlackValue(TypedDict):
     frames: list[FrameBlackFact]
 
 
-__all__ = ["APP_DESCRIPTORS", "APP_EXITED", "APP_FRAMES_BLACK", "APP_OBSERVATION_FAILED", "APP_RUN_OP",
-           "APP_RUN_STATE", "APP_STARTED", "PLAYER_UID", "AppDescriptorsValue", "AppFramesBlackValue",
-           "AppObservationFailedValue", "AppRunOp", "AppRunState", "AppRunValue", "FrameBlackFact", "RunDocument",
-           "run_state_fact"]
+__all__ = ["APP_DESCRIPTORS", "APP_FRAMES_BLACK", "APP_OBSERVATION_FAILED", "APP_RUN_OP",
+           "APP_RUN_STATE", "PLAYER_UID", "AppDescriptorsValue", "AppFramesBlackValue",
+           "AppObservationFailedValue", "AppRunOp", "AppRunState", "FrameBlackFact", "RunDocument",
+           "run_state"]

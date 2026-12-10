@@ -146,21 +146,13 @@ s.connect('/run/photo-wall-health/health.sock');s.send(b'{"op":"status"}')
 print(s.recv(1<<20).decode())"""
 # The broker's node feed (uid 0 may read it): `latest` prints the newest sequence; `after N` the
 # kind and sequence of every event after N, page by page.
-BROKER_FEED = """import json,socket,sys
-def read(after):
- s=socket.socket(socket.AF_UNIX,socket.SOCK_SEQPACKET);s.settimeout(5)
- s.connect('/run/photo-wall-app-feed/feed.sock')
- s.send(json.dumps({'op':'events','after':after,'incarnation':None}).encode())
- page=json.loads(s.recv(1<<17));s.close();assert page['accepted'],page;return page
-if sys.argv[1]=='latest':
- print(json.dumps({'latest':read(0)['latest']}));raise SystemExit
-after=int(sys.argv[2]);seen=[]
-while True:
- page=read(after);events=page['events']
- seen+=[{'sequence':e['sequence'],'kind':e['kind']} for e in events]
- if not events:break
- after=events[-1]['sequence']
-print(json.dumps(seen))"""
+# The broker's run state, as every page of its feed carries it (`appliance.kernel.app_facts`).
+BROKER_RUN_STATE = """import json,socket
+s=socket.socket(socket.AF_UNIX,socket.SOCK_SEQPACKET);s.settimeout(5)
+s.connect('/run/photo-wall-app-feed/feed.sock')
+s.send(json.dumps({'op':'events','after':0,'incarnation':None,'limit':1}).encode())
+page=json.loads(s.recv(1<<17));s.close();assert page['accepted'],page
+print(json.dumps(page['app_run_state']))"""
 CONTROL_SOCKET = str(RUNTIME / "control.sock")
 # The controller's journal must never hold these: its connect to a control.sock not yet bound
 # (started before Weston's READY=1), or a sandbox set up on a vanished runtime directory.
@@ -573,23 +565,19 @@ class Node:
             {"instruction": instruction, "verdict": status["verdict"]}, sort_keys=True))
         return instruction
 
-    def feed_latest(self):
-        return json.loads(self.run("/usr/bin/python3", "-I", "-c", BROKER_FEED, "latest"))["latest"]
-
-    def started_after(self, sequence):
-        """The broker feed's `app_started` facts after `sequence`."""
-        events = json.loads(self.run("/usr/bin/python3", "-I", "-c", BROKER_FEED, "after",
-                                     str(sequence)))
-        return [event for event in events if event["kind"] == "app_started"]
+    def run_state(self):
+        """The broker's run state (`app_run_state`): the launch's run and since when it is gone."""
+        return json.loads(self.run("/usr/bin/python3", "-I", "-c", BROKER_RUN_STATE))
 
     def stays_dark(self, signal, code, line, name, *, then=None):
         """`signal` to the Player's main process: the card (`code`, `line`, its time) shows
         within CARD_SECONDS, and until STAYS_DARK_SECONDS after the signal no new Player run, no
-        new launch epoch and no `app_started` fact (`then` runs once the card shows)."""
+        new launch epoch and no other run in the broker's run state (`then` runs once the card
+        shows)."""
         before = unit_properties_of(self, PLAYER_UNIT, "ActiveState,MainPID,InvocationID")
         epoch = json.loads(self.run("cat", BROKER_LAUNCH))["epoch"]
         assert before["MainPID"] not in ("", "0"), before
-        mark = self.feed_latest()
+        mark = self.run_state()["run"]
         self.run("/usr/bin/python3", "-I", "-c", "import os,signal,sys;"
                  "os.kill(int(sys.argv[1]),getattr(signal,sys.argv[2]))", before["MainPID"], signal)
         since = time.monotonic()
@@ -597,8 +585,8 @@ class Node:
         if then is not None:
             then()
         self.player_stays_down(before, epoch, since + STAYS_DARK_SECONDS, name)
-        started = self.started_after(mark)
-        assert started == [], ("app_started after the signal", name, started)
+        state = self.run_state()
+        assert state["run"] == mark, ("another run after the signal", name, mark, state)
         return instruction
 
     def at_open_file_limit(self, name):
@@ -1399,7 +1387,7 @@ def test_node_pid1_dark(node_pid1_inputs, node_host, registry, tmp_path):
     of its MainPID). Each time the debug overlay's card on Virtual-1 shows within CARD_SECONDS,
     naming the cause (app_descriptor_limit, then app_unresponsive, then app_absent) and the
     Pi-clock time it began; after the signals, for STAYS_DARK_SECONDS nothing starts the Player
-    again: no new InvocationID, the same launch epoch, no `app_started` fact. After the kill a
+    again: no new InvocationID, the same launch epoch, no other run in the broker's run state. After the kill a
     crashed Weston starts nothing either. On main (943e8e71) running out of open files is
     pressure only (no tint), the broker kills the frozen Player at K = 35 s and relaunches a dead
     one within about 2 s, so each case fails there.

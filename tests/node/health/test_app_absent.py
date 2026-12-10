@@ -11,7 +11,7 @@ from appliance.health.judge import (
     HealthJudge,
     descriptor_pressure,
 )
-from appliance.kernel.app_facts import APP_DESCRIPTORS, APP_EXITED, APP_STARTED
+from appliance.kernel.app_facts import APP_DESCRIPTORS
 from contracts.node_faults import FAULTS
 
 RUN = AppRunKey(uuid4(), 101, 7, 1).document()
@@ -28,6 +28,16 @@ def judge() -> HealthJudge:
 
 def fact(kind, run=RUN, **value):
     return FeedEvent(0, kind, {"run": run, **value}, "node")
+
+
+def exited(subject, since, now=None, run=RUN):
+    """The broker's run state: `run` gone since `since` (read at `now`, by default then)."""
+    subject.observe_run({"run": run, "exited_ms": since}, since if now is None else now)
+
+
+def started(subject, now, run=NEXT_RUN):
+    """The broker's run state: `run` started and not gone."""
+    subject.observe_run({"run": run, "exited_ms": None}, now)
 
 
 def descriptors(open_files, run=RUN, soft_limit=1024):
@@ -47,16 +57,16 @@ def connected(subject, now):
 def test_app_exit_raises_app_absent_until_a_new_run_starts():
     subject = judge()
     connected(subject, 0)
-    subject.observe(fact(APP_EXITED), 1000)
+    exited(subject, 1000)
     assert states(subject, 1000) == [(APP_ABSENT, "pending")]
     assert [i.tint for i in subject.instructions(1000 + RAISE - 1, wall_ms=1000 + RAISE - 1)] == [False]
     assert states(subject, 1000 + RAISE) == [(APP_ABSENT, "raised")]
     (card,) = subject.instructions(1000 + RAISE, wall_ms=1000 + RAISE)
     assert card.tint and card.lines == ("Photos paused — the player stopped · since 00:00",
                                         f"{APP_ABSENT} · Output HDMI-A-1")
-    subject.observe(fact(APP_STARTED), 7000)  # the exited run itself: nothing changes
+    exited(subject, 1000, 7000)  # the same state again: nothing changes
     assert states(subject, 7000) == [(APP_ABSENT, "raised")]
-    subject.observe(fact(APP_STARTED, NEXT_RUN), 8000)
+    started(subject, 8000)
     assert states(subject, 8000) == []
     assert [i.tint for i in subject.instructions(8000, wall_ms=8000)] == [False]
     assert [(t.code, t.state, t.reason) for t in subject.transitions()] == [
@@ -68,8 +78,8 @@ def test_a_run_started_again_inside_the_window_is_never_shown():
     """Display's purposeful Weston restart: the Player exits and starts again within the window."""
     subject = judge()
     connected(subject, 0)
-    subject.observe(fact(APP_EXITED), 1000)
-    subject.observe(fact(APP_STARTED, NEXT_RUN), 1000 + RAISE - 1)
+    exited(subject, 1000)
+    started(subject, 1000 + RAISE - 1)
     assert states(subject, 1000 + RAISE) == []
     assert [i.tint for i in subject.instructions(1000 + RAISE, wall_ms=1000 + RAISE)] == [False]
     assert [(t.state, t.reason) for t in subject.transitions()] == [
@@ -78,10 +88,22 @@ def test_a_run_started_again_inside_the_window_is_never_shown():
 
 def test_a_feed_gap_keeps_a_raised_app_absent():
     subject = judge()
-    subject.observe(fact(APP_EXITED), 0)
+    exited(subject, 0)
     assert states(subject, RAISE) == [(APP_ABSENT, "raised")]
     subject.forget(RAISE + 1)
     assert states(subject, RAISE + 100_000) == [(APP_ABSENT, "raised")]
+
+
+def test_a_run_gone_before_the_judge_heard_is_absent_since_it_went():
+    """Issue #137: a judge that starts again (or reads after a gap) takes the broker's run state,
+    whose exit time is the first: past the window it is raised at once, and the card's time is the
+    exit's, not the read's. Mutation probe: open the condition at the read -> pending, 01:10."""
+    subject = judge()
+    connected(subject, 0)
+    exited(subject, 3_600_000, 4_200_000)  # gone at 01:00, first heard at 01:10
+    assert states(subject, 4_200_000) == [(APP_ABSENT, "raised")]
+    (card,) = subject.instructions(4_200_000, wall_ms=4_200_000)
+    assert card.lines[0] == "Photos paused — the player stopped · since 01:00"
 
 
 def test_descriptor_pressure_raises_and_clears_resource_exhausted():
@@ -104,7 +126,7 @@ def test_descriptor_pressure_raises_and_clears_resource_exhausted():
     subject.observe(descriptors(950), 200_000)  # under pressure, short of the limit
     subject.observe(descriptors(10, NEXT_RUN), 200_001)
     assert states(subject, 200_000 + 2 * HOLD) == [(APP_RESOURCE_EXHAUSTED, "raised")]
-    subject.observe(fact(APP_EXITED), 400_000)
+    exited(subject, 400_000)
     assert states(subject, 400_000) == [(APP_ABSENT, "pending")]
     assert [(t.code, t.state, t.reason) for t in subject.transitions()][-1] == (
         APP_RESOURCE_EXHAUSTED, "cleared", "run_changed")

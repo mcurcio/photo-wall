@@ -59,6 +59,19 @@ class AppRunKey:
         return {"invocation_id": str(self.invocation_id), "pid": self.pid,
                 "start_ticks": self.start_ticks, "app_epoch": self.app_epoch}
 
+    @classmethod
+    def of_document(cls, document: object) -> AppRunKey:
+        """`document()` read back; ValueError("app_run_document") for anything else."""
+        if type(document) is not dict or set(document) != {"invocation_id", "pid", "start_ticks", "app_epoch"}:
+            raise ValueError("app_run_document")
+        numbers = (document["pid"], document["start_ticks"], document["app_epoch"])
+        if type(document["invocation_id"]) is not str or any(type(number) is not int for number in numbers):
+            raise ValueError("app_run_document")
+        try:
+            return cls(UUID(document["invocation_id"]), *numbers)
+        except ValueError:
+            raise ValueError("app_run_document") from None
+
 
 @dataclass(frozen=True, slots=True)
 class ProbeFact:

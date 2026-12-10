@@ -1,6 +1,7 @@
-"""The broker's main loop reports each app run's start and exit, and samples its open files,
-for the health judge (1b P1b; `appliance.kernel.app_facts`), and tells Display the current run
-(decision 0034, S4b part 4). The broker speaks to no Central (S4c)."""
+"""The broker's main loop keeps each app run's state (started, or gone and since when) for every
+read of its feed, and samples its open files, for the health judge (1b P1b;
+`appliance.kernel.app_facts`), and tells Display the current run (decision 0034, S4b part 4). The
+broker speaks to no Central (S4c)."""
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -14,7 +15,7 @@ from appliance.apps.broker_runner import BrokerLoop, answer_broker_feed
 from appliance.apps.descriptors import DESCRIPTOR_SAMPLE_MS
 from appliance.apps.probe import AppRunKey
 from appliance.feed import Feed
-from appliance.kernel.app_facts import APP_DESCRIPTORS, APP_EXITED, APP_RUN_STATE, APP_STARTED
+from appliance.kernel.app_facts import APP_DESCRIPTORS, APP_RUN_STATE
 from contracts.node_protocol import NodeProcessIdentity
 
 TICKS = 31751781
@@ -48,21 +49,50 @@ def facts(feed, *kinds):
             if event.kind in kinds]
 
 
-def test_one_exit_and_one_start_per_run_change(tmp_path, monkeypatch):
+def test_the_run_state_follows_each_run_and_keeps_its_first_exit_time(tmp_path, monkeypatch):
     loop, feed, state, store = broker_loop(tmp_path, monkeypatch)
     try:
         first, second = running_app(396, 1), running_app(397, 2)
-        for running in (None, first, first, first, None, None, second, second):
-            state["running"] = running
+        launch = {"run": None}  # the driver's launch record names the last run a turn saw; it outlives it
+        loop.driver.launched = lambda: None if launch["run"] is None else Launch(launch["run"].app_epoch, None, 0,
+                                                                                 launch["run"])
+        seen = []
+        for ms, running in enumerate((None, first, first, first, None, None, second, second)):
+            state["running"], state["ms"] = running, ms * 1000
+            launch["run"] = running or launch["run"]
             loop.turn()
+            seen.append(answer_broker_feed(feed, loop.facts, {"after": 0})[APP_RUN_STATE])
         one, two = AppRunKey.of(first).document(), AppRunKey.of(second).document()
-        assert facts(feed, APP_STARTED, APP_EXITED) == [
-            (APP_STARTED, {"run": one}), (APP_EXITED, {"run": one}), (APP_STARTED, {"run": two})]
+        assert seen == [None, *[{"run": one, "exited_ms": None}] * 3, *[{"run": one, "exited_ms": 4000}] * 2,
+                        *[{"run": two, "exited_ms": None}] * 2]
         state["running"] = running_app(398, 3)  # one turn sees the run replaced outright
         loop.turn()
         three = AppRunKey.of(state["running"]).document()
-        assert facts(feed, APP_STARTED, APP_EXITED)[-2:] == [
-            (APP_EXITED, {"run": two}), (APP_STARTED, {"run": three})]
+        assert loop.facts.document() == {"run": three, "exited_ms": None}
+        assert facts(feed, APP_RUN_STATE) == []  # never an event: the state rides every page
+    finally:
+        store.close()
+
+
+def test_a_broker_that_starts_again_keeps_the_run_state(tmp_path, monkeypatch):
+    """Issue #137: the state lives in the broker's boot store, so a new broker (a new loop and
+    feed over the same store) hands out the same run and its first exit time. Mutation probe:
+    keep the state in memory alone -> None after the restart."""
+    loop, _feed, state, store = broker_loop(tmp_path, monkeypatch)
+    try:
+        running = running_app(396, 1)
+        loop.driver.launched = lambda: Launch(1, None, 0, running)  # the record outlives the run
+        for ms, current in ((0, running), (1000, None)):
+            state["running"], state["ms"] = current, ms
+            loop.turn()
+        again = BrokerLoop(broker=loop.broker, store=store, driver=loop.driver, listener=loop.listener,
+                           probes=SimpleNamespace(check=lambda: None, publish_run=lambda run: None, feed=Feed(512)),
+                           feeds=loop.feeds, display=loop.display, clock=lambda: state["ms"], proc=loop.proc)
+        kept = {"run": AppRunKey.of(running).document(), "exited_ms": 1000}
+        assert again.facts.document() == kept
+        state["ms"] = 60_000
+        again.turn()
+        assert again.facts.document() == kept
     finally:
         store.close()
 
@@ -105,16 +135,15 @@ def test_a_pid_now_naming_another_process_is_not_sampled(tmp_path, monkeypatch):
         state["ms"] = DESCRIPTOR_SAMPLE_MS
         loop.turn()
         assert facts(feed, APP_DESCRIPTORS) == []
-        assert facts(feed, APP_STARTED)  # the run started; only its open files are not sampled
+        assert loop.facts.document()["exited_ms"] is None  # the run started; only its open files are not sampled
     finally:
         store.close()
 
 
 def test_a_frozen_run_and_a_dead_one_state_nothing_more(tmp_path, monkeypatch):
-    """Issue #125 (CI's PID1 `dark` leg, 2026-11-19): `app_started` means a run started, so a run
-    that stays current (frozen by SIGSTOP) or stays down states each fact once, however long it
-    holds; every feed page carries the state instead. Mutation probe: restate the holding fact on
-    a timer -> repeated `app_started` and `app_exited`."""
+    """Issue #125 (CI's PID1 `dark` leg, 2026-11-19): a run that stays current (frozen by SIGSTOP)
+    or stays down changes nothing, however long it holds: the state its page carries keeps the
+    first exit's time. Mutation probe: restate the exit on every turn -> its time moves."""
     loop, feed, state, store = broker_loop(tmp_path, monkeypatch)
     try:
         running = running_app(396, 1)
@@ -125,13 +154,12 @@ def test_a_frozen_run_and_a_dead_one_state_nothing_more(tmp_path, monkeypatch):
             state["ms"] = ms
             loop.turn()
         page = answer_broker_feed(feed, loop.facts, {"after": 0})
-        assert page[APP_RUN_STATE] == {"run": run, "exited": False}
+        assert page[APP_RUN_STATE] == {"run": run, "exited_ms": None}
         state["running"] = None
         for ms in range(120_000, 240_000, 1000):
             state["ms"] = ms
             loop.turn()
-        assert facts(feed, APP_STARTED, APP_EXITED) == [(APP_STARTED, {"run": run}), (APP_EXITED, {"run": run})]
         page = answer_broker_feed(feed, loop.facts, {"after": 0})
-        assert page[APP_RUN_STATE] == {"run": run, "exited": True}
+        assert page[APP_RUN_STATE] == {"run": run, "exited_ms": 120_000}
     finally:
         store.close()

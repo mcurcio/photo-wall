@@ -8,10 +8,8 @@ from uuid import uuid4
 
 from appliance.apps.probe import SHIPPED_TIMING, AppRunKey
 from appliance.display_host.overlay.instruction import PULSE_DEADLINE_MS
-from appliance.feed import FeedEvent
 from appliance.health import runner
 from appliance.health.judge import APP_ABSENT, HealthJudge
-from appliance.kernel.app_facts import APP_EXITED
 from contracts.node_faults import FAULTS
 from contracts.node_health import HealthReport
 
@@ -37,7 +35,7 @@ def _raised() -> tuple[runner.HealthRunner, _Sink, list[int], list[int]]:
                         pulse_deadline_ms=PULSE_DEADLINE_MS, catalogue=FAULTS)
     judge.observe_outputs([{"output_id": "HDMI-A-1", "connected": True, "admitted": RUN,
                             "offered": RUN, "holding": True, "not_handed_off": None, "power": "on"}], 0)
-    judge.observe(FeedEvent(0, APP_EXITED, {"run": RUN}, "node"), OPENED_MS)
+    judge.observe_run({"run": RUN, "exited_ms": OPENED_MS}, OPENED_MS)
     boot, wall = [RAISED_MS], [FLOOR_WALL_MS]
     sink = _Sink()
     card = runner.CardClock(wall=lambda: wall[0], zone=lambda: datetime.UTC)

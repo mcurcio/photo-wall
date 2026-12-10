@@ -1,10 +1,11 @@
 """The health judge: node facts in, one sequenced verdict out. Pure (no I/O, no clock of its own).
 
-The caller passes every fact with the judge's own observation time (`now_ms`, one node clock);
-facts carry no time the judge compares. Nothing kills or restarts a Player (issue #125), so
-the run causes are pinned: once raised, `app_unresponsive` and `app_absent` stay on the card
-until the broker reports another run started (`app_started`, reason `started`); a person
-recovers the run. Rules for `app_unresponsive`:
+The caller passes every fact with the judge's own observation time (`now_ms`, one node clock,
+the boot clock); facts carry no time the judge compares, but for the one the broker keeps on that
+same clock: since when the run has been gone (the run state's `exited_ms`). Nothing kills or
+restarts a Player (issue #125), so the run causes are pinned: once raised, `app_unresponsive` and
+`app_absent` stay on the card until the broker's run state names another run (reason `started`);
+a person recovers the run. Rules for `app_unresponsive`:
 
 - `probe_unanswered` for a run opens the condition **pending**;
 - pending becomes **raised** once it has stayed unanswered for the catalogue's raise window;
@@ -14,14 +15,15 @@ recovers the run. Rules for `app_unresponsive`:
 - a feed gap (`forget`) withdraws a pending condition but keeps a raised one: the wall is not
   untinted on evidence the judge did not see.
 
-`app_absent` (display-affecting) follows the broker's run facts (`appliance.kernel.app_facts`):
-`app_exited` opens it pending for that run (a new pending window if it was open for another
-run), raised after the catalogue's raise window; `app_started` for any other run withdraws a
-pending one (Display's purposeful Weston restart inside the window is never shown) or clears a
-raised one at once. Whether the new run answers is `app_unresponsive`'s question (E-1B-16).
-The broker states each once; after a feed gap the reader hands the judge the run state the
-broker's page carries (`appliance.health.runner.BrokerFeedReader`) as the fact it stands for: a
-repeat changes nothing, and a pending condition the gap withdrew opens again.
+`app_absent` (display-affecting) follows the broker's run state (`appliance.kernel.app_facts`
+APP_RUN_STATE, `observe_run`), which every page of the broker's feed carries whole: a run gone
+since `exited_ms` opens it pending for that run with that time as its start, raised once the
+catalogue's raise window has passed since then (at once when the run has been gone longer); a
+state naming another run withdraws a pending one (Display's purposeful Weston restart inside the
+window is never shown) or clears a raised one at once. Whether the new run answers is
+`app_unresponsive`'s question (E-1B-16). The state is handed over on every read, so a repeat
+changes nothing, a pending condition a feed gap withdrew opens again with its first time, and a
+judge or broker that starts again shows the card since the first exit (issue #137).
 
 `app_resource_exhausted` (degraded) follows `app_descriptors` for the run that holds it, or for
 any run while none is open: a run holding at least RESOURCE_PRESSURE_PERCENT of its soft
@@ -100,13 +102,13 @@ from appliance.display_host.overlay.instruction import (
     PresentedReport,
 )
 from appliance.feed import FeedEvent
-from appliance.kernel.app_facts import APP_DESCRIPTORS, APP_EXITED, APP_FRAMES_BLACK, APP_STARTED
+from appliance.kernel.app_facts import APP_DESCRIPTORS, APP_FRAMES_BLACK, AppRunState
 from contracts.node_app_link import FrameBlackCause
 from contracts.node_faults import FRAME_BLACK_CODES, Fault
 
 APP_UNRESPONSIVE = "app_unresponsive"
 SOFTWARE_RENDERER = "software_renderer"
-APP_ABSENT = "app_absent"  # 1b P1b: no app process (the broker's app_exited .. app_started)
+APP_ABSENT = "app_absent"  # 1b P1b: no app process (the broker's run state: the run gone)
 APP_RESOURCE_EXHAUSTED = "app_resource_exhausted"  # 1b P1b: the run near its open-file limit
 APP_DESCRIPTOR_LIMIT = "app_descriptor_limit"  # #123: the run at its open-file limit
 NOTHING_TO_SHOW = "nothing_to_show"  # #123: an Output on that no run holds, per Output
@@ -381,14 +383,25 @@ class HealthJudge:
                 self._answered(APP_UNRESPONSIVE, run, now)
             elif event.kind == "app_renderer" and isinstance(value.get("renderer"), str):
                 self._renderer(run, value["renderer"], now)
-            elif event.kind == APP_EXITED:
-                self._exited(run, now)
-            elif event.kind == APP_STARTED:
-                self._started(run, now)
             elif event.kind == APP_DESCRIPTORS:
                 self._descriptors(run, value.get("open"), value.get("soft_limit"), now)
             elif event.kind == APP_FRAMES_BLACK:
                 self._frames_black(run, value.get("frames"), now)
+        self._advance(now)
+
+    def observe_run(self, state: AppRunState | None, now_ms: int) -> None:
+        """The broker's run state (`appliance.kernel.app_facts` APP_RUN_STATE), whole and current,
+        on every read: its run has started, so any other run's causes are over; and when it is
+        gone, `app_absent` holds for it from `exited_ms` (the same boot clock; never later than
+        now). None (no launch named a run yet) and a malformed run change nothing. Taking the same
+        state again changes nothing."""
+        now = self._tick(now_ms)
+        run = None if state is None else _run(state.get("run"))
+        if run is not None:
+            self._started(run, now)
+            exited_ms = state.get("exited_ms")
+            if type(exited_ms) is int:
+                self._exited(run, min(exited_ms, now), now)
         self._advance(now)
 
     def observe_outputs(self, snapshot: object, now_ms: int) -> None:
@@ -651,30 +664,32 @@ class HealthJudge:
             condition.run = run
             self._record(SOFTWARE_RENDERER, run, "raised", "run_changed", now)
 
-    def _exited(self, run: dict, now: int) -> None:
-        condition = self._open.get(APP_ABSENT)
-        if condition is None:
-            self._begin(APP_ABSENT, _Open(run, now), "pending", "app_exited", now)
-        elif condition.run != run:
-            if condition.raised:  # still absent, now as a later run
-                condition.run, condition.clearing_ms = run, None
-                self._record(APP_ABSENT, run, "raised", "run_changed", now)
-            else:  # an older run's window does not carry over
-                self._close(APP_ABSENT, condition, "withdrawn", "run_changed", now)
-                self._begin(APP_ABSENT, _Open(run, now), "pending", "app_exited", now)
+    def _exited(self, run: dict, since: int, now: int) -> None:
+        """`run` (the run state's, so any other run's `app_absent` is already over: `_started`)
+        has been gone since `since`: `app_absent` is open for it from then, and what it held ends."""
+        if APP_ABSENT not in self._open:
+            self._begin(APP_ABSENT, _Open(run, since), "pending", "app_exited", now)
+        self._release_run(run, now)
+
+    def _release_run(self, run: dict, now: int) -> None:
+        """`run` is over: its open-file pressure and its Frame-black reports and conditions end."""
         exhausted = self._open.get(APP_RESOURCE_EXHAUSTED)
         if exhausted is not None and exhausted.run == run:
             self._close(APP_RESOURCE_EXHAUSTED, exhausted, "cleared", "run_changed", now)
         self._release_black(lambda key: key == _run_key(run), now)
 
     def _started(self, run: dict, now: int) -> None:
-        """Another run started: the only way a run cause (`app_absent`, `app_unresponsive`,
-        `app_descriptor_limit`) held by an earlier run clears once raised."""
+        """The run state names `run`: every other run is over. The only way a run cause
+        (`app_absent`, `app_unresponsive`, `app_descriptor_limit`) held by an earlier run clears
+        once raised."""
         for code in (APP_ABSENT, APP_UNRESPONSIVE, APP_DESCRIPTOR_LIMIT):
             condition = self._open.get(code)
             if condition is not None and condition.run != run:
                 self._close(code, condition, "cleared" if condition.raised else "withdrawn",
                             "started", now)
+        exhausted = self._open.get(APP_RESOURCE_EXHAUSTED)
+        if exhausted is not None and exhausted.run != run:
+            self._release_run(exhausted.run, now)
         self._release_black(lambda key: key != _run_key(run), now)
 
     def _descriptors(self, run: dict, open_descriptors: object, soft_limit: object,

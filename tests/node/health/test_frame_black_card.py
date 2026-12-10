@@ -28,7 +28,7 @@ from appliance.health.judge import (
     HealthJudge,
 )
 from appliance.health.runner import FeedReader
-from appliance.kernel.app_facts import APP_EXITED, APP_FRAMES_BLACK, APP_STARTED
+from appliance.kernel.app_facts import APP_FRAMES_BLACK
 from central.runtime import Runtime
 from contracts.models import Commit, Plan, PlayerConfiguration
 from contracts.node_app_link import FrameBlackCause, parse_node_probe_open
@@ -206,7 +206,7 @@ def test_a_new_run_clears_the_old_runs_card():
     on_wall(subject)
     subject.observe(report((OUTPUT, "no_plan")), 0)
     assert cards(subject, WINDOW) == {OUTPUT: "Photos paused — no plan from Central"}
-    subject.observe(FeedEvent(0, APP_STARTED, {"run": OTHER}, "node"), WINDOW + 1)
+    subject.observe_run({"run": OTHER, "exited_ms": None}, WINDOW + 1)
     assert cards(subject, WINDOW + 1) == {OUTPUT: None}
     assert transitions(subject)[-1] == ("frame_no_plan", "cleared", "released")
 
@@ -216,7 +216,7 @@ def test_a_dead_player_replaces_the_card_with_app_absent():
     on_wall(subject)
     subject.observe(report((OUTPUT, "no_plan")), 0)
     assert black_card(subject, WINDOW)[0] == "frame_no_plan"
-    subject.observe(FeedEvent(0, APP_EXITED, {"run": RUN}, "node"), WINDOW + 1)
+    subject.observe_run({"run": RUN, "exited_ms": WINDOW + 1}, WINDOW + 1)
     assert black_card(subject, WINDOW + 1) == (None, None)     # released at once; the exit's window
     assert black_card(subject, WINDOW + 1 + FAULTS[APP_ABSENT].raise_window_ms)[0] == APP_ABSENT
 
