@@ -393,8 +393,9 @@ class HealthJudge:
         """The broker's run state (`appliance.kernel.app_facts` APP_RUN_STATE), whole and current,
         on every read: its run has started, so any other run's causes are over; and when it is
         gone, `app_absent` holds for it from `exited_ms` (the same boot clock; never later than
-        now). None (no launch named a run yet) and a malformed run change nothing. Taking the same
-        state again changes nothing."""
+        now). A state naming its run not gone (the broker found it current again) withdraws a
+        pending `app_absent` for it. None (no launch named a run yet) and a malformed run change
+        nothing. Taking the same state again changes nothing."""
         now = self._tick(now_ms)
         run = None if state is None else _run(state.get("run"))
         if run is not None:
@@ -402,6 +403,8 @@ class HealthJudge:
             exited_ms = state.get("exited_ms")
             if type(exited_ms) is int:
                 self._exited(run, min(exited_ms, now), now)
+            elif exited_ms is None:
+                self._running(run, now)
         self._advance(now)
 
     def observe_outputs(self, snapshot: object, now_ms: int) -> None:
@@ -670,6 +673,13 @@ class HealthJudge:
         if APP_ABSENT not in self._open:
             self._begin(APP_ABSENT, _Open(run, since), "pending", "app_exited", now)
         self._release_run(run, now)
+
+    def _running(self, run: dict, now: int) -> None:
+        """The run state names `run` not gone: a pending `app_absent` for it is withdrawn; a
+        raised one stays pinned until another run starts (issue #125)."""
+        condition = self._open.get(APP_ABSENT)
+        if condition is not None and condition.run == run and not condition.raised:
+            self._close(APP_ABSENT, condition, "withdrawn", "running", now)
 
     def _release_run(self, run: dict, now: int) -> None:
         """`run` is over: its open-file pressure and its Frame-black reports and conditions end."""
