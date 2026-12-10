@@ -14,7 +14,7 @@ SRC = Path(__file__).parents[1] / "central/console/src"
 SCRIPT = r"""
 const health = await import(process.argv[1]);
 const { factText } = await import(process.argv[2]);
-const { classifyHost, hostIncidents, hostChip, incidentSeverity, judgeHost } = health;
+const { classifyHost, hostIncidents, hostChip, judgeHost } = health;
 const THRESHOLDS = { host_silent_after_seconds: 60,
   metrics: [{ name: "soc_temperature", unit: "celsius", notice_at: 75, alarm_at: 80 }] };
 const read = (devices, thresholds = THRESHOLDS) => ({ read_at: 1000, thresholds, devices });
@@ -113,14 +113,6 @@ out.a1 = {
   storage: both({ host: sample(996, [run]), preparation: refusal }),
   hotAndStorage: both({ host: sample(996, [temp(82), ...flags(0x5)]), preparation: refusal }),
 };
-// Fix 1: the strip's tier is its worst incident; an Unknown-only Player is not an alarm.
-const incidentsOf = (fields) => hostIncidents(snapshot, read([row(fields)], N1));
-out.tiers = {
-  never: incidentSeverity(incidentsOf({})),
-  silent: incidentSeverity(incidentsOf({ host: sample(880, [temp(95)]) })),
-  mixed: incidentSeverity([...incidentsOf({}), ...incidentsOf({ host: sample(996, flags(0x4)) })]),
-  none: incidentSeverity([]),
-};
 // Fix 1: judgeHost words a box from FleetHosts; a failed read with no earlier result names it.
 const judge = (hosts) => { const j = judgeHost(hosts, "device-a");
   return { state: j.health.state, texts: [...new Set(j.health.items.map((i) => factText(i.fact)))],
@@ -217,7 +209,7 @@ def test_incidents_name_the_bound_player_and_link_it():
     out = _run()
     assert out["incidents"] == [{
         "key": "player:device-a:host", "frames": ["lobby-left"], "hardwareHref": "#/hardware/device-a",
-        "text": "Player device-a (Frame lobby-left) — Host Management silent · last reported 2 min ago"}]
+        "text": "Pi device-a (Frame lobby-left) — Host Management silent · last reported 2 min ago"}]
     assert out["noRead"] == []
     # A Reporting 95 °C is a threshold incident (A1), not silence.
     assert [incident["key"] for incident in out["reporting"]] == ["player:device-a:soc_temperature"]
@@ -403,7 +395,7 @@ def test_the_hardware_table_tiers_only_bound_players_and_puts_spares_then_retire
 
 def test_each_host_incident_kind_comes_from_its_own_row_for_bound_players_only():
     out = _run()["a1"]
-    who = "Player device-a (Frame lobby-left) — "
+    who = "Pi device-a (Frame lobby-left) — "
     silence = ["player:device-a:host", "alarm",
                f"{who}Host Management silent · last reported 2 min ago"]
     assert out["silent"] == [silence]
@@ -433,10 +425,8 @@ def test_the_status_chip_names_the_worst_item_else_the_receipt():
                             "severity": "unknown"}
 
 
-def test_strip_tier_is_the_worst_incident_and_a_failed_read_is_named():
+def test_a_failed_read_is_named():
     out = _run()
-    # An Unknown-only Player ("Never reported") is unknown, never an alarm.
-    assert out["tiers"] == {"never": "unknown", "silent": "alarm", "mixed": "alarm", "none": "ok"}
     judged = out["judged"]
     failed = "Unknown: the fleet host read failed"
     assert judged["failedNoRead"] == {"state": "not_read", "texts": [failed], "facts": [failed, failed]}
@@ -448,6 +438,39 @@ def test_strip_tier_is_the_worst_incident_and_a_failed_read_is_named():
     # The page path takes the same gate: a silent box's link reads as its last report.
     assert judged["silentFacts"]["state"] == "silent"
     assert judged["silentFacts"]["facts"][1].startswith("Host Management reported eth0 up at last report ·")
+
+
+HEALTH_SCRIPT = r"""
+const { readHealth } = await import(process.argv[1]);
+console.log(JSON.stringify([
+  readHealth(true, { status: "ok", scheduler: { status: "ok", steps: {} } }),
+  readHealth(true, { status: "degraded", scheduler: { status: "ok",
+    steps: { planning: { status: "failing", since: 900, reason: "boom" }, status: { status: "ok" } } } }),
+  readHealth(false, { status: "unavailable", database: true, scheduler: { status: "stale", steps: {} } }),
+  readHealth(false, { status: "unavailable", database: false }),
+  readHealth(true, null),
+  readHealth(false, null),
+]));
+"""
+
+
+def test_read_health_is_the_status_and_its_reason_only():
+    """one-pi-page S3 criterion 10: the attention strip's leftovers (`scheduler`, `steps`) are gone;
+    a failing step and a stalled scheduler are named in `reason` alone. Mutation probe: return
+    `scheduler` again from `readHealth` -> the shapes differ."""
+    _require_node()
+    result = subprocess.run(["node", "--input-type=module", "-e", HEALTH_SCRIPT, (SRC / "useSnapshot.js").as_uri()],
+                            capture_output=True, text=True, timeout=60, check=False)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == [
+        {"status": "ok", "reason": None},
+        {"status": "degraded", "reason": "planning failing"},
+        {"status": "unavailable", "reason": "scheduler stale"},
+        {"status": "unavailable", "reason": "database unavailable"},
+        {"status": "ok", "reason": None},
+        {"status": "unavailable", "reason": None},
+    ]
+    assert "incidentSeverity" not in (SRC / "hostHealth.js").read_text()
 
 
 BOOT_SCRIPT = r"""
@@ -558,7 +581,7 @@ out.incidents = {
   olderNode: incidents(null),
 };
 // G2: a spare's stopped stage and failed unit are words only, never a band or a tier.
-const spare = playersTable([{ deviceId: "device-a", name: "Player device-a", standing: "unbound", frames: [] }],
+const spare = playersTable([{ deviceId: "device-a", name: "Pi device-a", standing: "unbound", frames: [] }],
   { failed: false, error: null, read: read([withBoot(boot([stage("storage", "refused", "node_memory_class",
     3.5 * GiB, 1.9e9)], ["photo-wall-app-broker.service"]), [oom("app", 1)])]) })[0];
 out.spare = { tier: spare.tier, bands: spare.health.items.map((i) => i.band),
@@ -659,7 +682,7 @@ def test_an_absent_memory_controller_is_a_warning_never_an_alarm():
 
 def test_one_boot_cause_raises_one_incident_for_bound_players_and_a_spare_is_never_alarmed():
     out = _run_boot()
-    who = "Player device-a (Frame lobby-left) — "
+    who = "Pi device-a (Frame lobby-left) — "
     incidents = out["incidents"]
     assert incidents["stageAndUnit"] == [["player:device-a:boot_preparation",
                                           f"{who}boot preparation failed at prepare (os:ENOSPC)"]]

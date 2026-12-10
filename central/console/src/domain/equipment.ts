@@ -3,7 +3,7 @@
  * .claude/runs/one-pi-page/SPEC.md §5): an answer's shape, the write port equipmentApi.js
  * `equipmentWrites` implements, and the fold of an answer into a dialog's outcome. Pure.
  *
- * Interface stub for the rest: S3 adds `PiWrites`.
+ * `PiWrites` is what the Pi page writes (one-pi-page S3).
  */
 import type { Ended } from "../patterns/save-dialog.tsx";
 
@@ -22,6 +22,17 @@ export interface PortWrites {
   bind(frameId: string, playerId: string, outputId: string, expectedGeneration: number): Promise<EquipmentAnswer>;
   unbind(frameId: string, expectedGeneration: number): Promise<EquipmentAnswer>;
   identify(playerId: string, outputId: string): Promise<EquipmentAnswer>;
+}
+
+/** One Frame's result in a Disconnect every Frame sequence: its answer, or not attempted after an unknown. */
+export type SequenceOutcome = EquipmentOutcome | "not-attempted";
+export interface SequenceResult { frameId: string; outcome: SequenceOutcome; label: string }
+
+/** Everything the Pi page writes to the Pi's equipment. */
+export interface PiWrites extends Pick<PortWrites, "identify"> {
+  /** One fenced unbind per target, in order; an unknown outcome stops the rest (equipmentApi.js `unbindSequence`). */
+  unbindAll(targets: readonly { frameId: string; generation: number }[]): Promise<readonly SequenceResult[]>;
+  retire(playerId: string): Promise<EquipmentAnswer>;
 }
 
 /**

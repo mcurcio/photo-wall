@@ -31,7 +31,7 @@ import { EmptyState, EntityPage } from "../patterns/entity-page";
 import { LeaveGuard } from "../patterns/leave-guard";
 import { usePictureSession } from "../pictureSession.js";
 import { useMutate } from "../useMutate.js";
-import { playerPageHref } from "../players.js";
+import { piHref as piPageHref } from "../players.js";
 import { usePolledRead } from "../polledRead.js";
 import { formatRoute, routeIdName, type Tab } from "../routes.js";
 import { sinceTime } from "../timeWords.js";
@@ -197,7 +197,7 @@ export function FramePage({ snapshot, bootFacts, hosts, frameId, tab, onTab, foc
   // The Frame's status is Central's one answer (Home's read, domain/frame-status.ts), Resting
   // included: never worked out here.
   const health = frameChip(frameStatusIn(snapshot as HomeHeld | null, frameId));
-  const piHref = isBound(frame) ? playerPageHref(snapshot, frame.player_id as string) : null;
+  const piHref = isBound(frame) ? piPageHref(snapshot, frame.player_id as string) : null;
   return (
     <EntityPage header={
       <FramePageHeader name={frame.name ?? frameId} chip={health} wall={walls.size > 1 ? frame.surface_id : null}

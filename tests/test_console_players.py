@@ -159,6 +159,18 @@ out.busLink = [
   link({ linked: true, changed_at: 100, hub: "reachable" }, null),
   link({ linked: "yes", changed_at: "x", hub: {} }, 300),
 ];
+// --- The owner's standing words and the Pi page's address (one-pi-page §2 D18, D19).
+const health = await import(new URL("./health.js", process.argv[2]).href);
+const fed = (outputs, frames) => ({ inventory: { read_at: 1000,
+  players: [{ id: "p-1", device_id: "device-1", registered_at: 40, last_seen: 40, retired_at: null }],
+  outputs: outputs.map((id) => ({ player_id: "p-1", output_id: id, observation: { connected: true } })),
+  frames: frames.map(([id, output]) => ({ id, player_id: "p-1", output_id: output, generation: 1 })) } });
+out.standing = [
+  health.playerStanding(fed(["HDMI-A-1", "HDMI-A-2"], [["a", "HDMI-A-1"], ["b", "HDMI-A-2"]]), "p-1").label,
+  health.playerStanding(fed(["HDMI-A-1", "HDMI-A-2", "HDMI-A-3"], [["a", "HDMI-A-1"]]), "p-1").label,
+  health.playerStanding(fed(["HDMI-A-1"], []), "p-1").label,
+];
+out.href = [players.piHref(fed([], []), "p-1"), players.piHref(fed([], []), "p-2")];
 console.log(JSON.stringify(out));
 """
 
@@ -210,22 +222,29 @@ def test_a_fact_missing_its_label_becomes_unknown_naming_what_is_missing():
     assert out["notAFact"] == ["Unknown: not a fact", "Unknown: not a fact"]
 
 
+def test_standing_is_worded_in_the_owners_terms_and_a_pi_page_is_its_hardware_address():
+    out = _run()
+    assert out["standing"] == ["Feeds 2 Frames", "Feeds 1 Frame · 2 HDMI ports free",
+                               "Feeds no Frame · enrolled 16 min ago"]
+    assert out["href"] == ["#/hardware/device-1", None]
+
+
 def test_players_by_device_has_one_row_per_box_including_boxes_seen_only_at_boot():
     out = _run()
     assert out["rows"] == [
         {"deviceId": "device-a", "player": "p-a", "standing": "unbound",
-         "standingLabel": "Unbound · enrolled 16 min ago", "name": "Player …ffee42",
+         "standingLabel": "Feeds no Frame · enrolled 16 min ago", "name": "Pi ffee42",
          "frames": []},
         {"deviceId": "device-b", "player": "p-b", "standing": "bound",
-         "standingLabel": "Bound · 1 of 2 outputs free", "name": "Player device-b",
+         "standingLabel": "Feeds 1 Frame · HDMI 2 free", "name": "Pi device-b",
          "frames": [{"frameId": "lobby", "outputId": "HDMI-A-1"}]},
         {"deviceId": "device-r", "player": "p-r", "standing": "retired",
-         "standingLabel": "Retired 1 min ago", "name": "Player device-r", "frames": []},
+         "standingLabel": "Retired 1 min ago", "name": "Pi device-r", "frames": []},
         {"deviceId": "device-y", "player": None, "standing": "not-enrolled",
-         "standingLabel": "Not enrolled · seen at boot, never enrolled", "name": "Player device-y",
+         "standingLabel": "Seen at boot, not enrolled", "name": "Pi device-y",
          "frames": []},
         {"deviceId": "device-z", "player": None, "standing": "not-enrolled",
-         "standingLabel": "Not enrolled · seen at boot, never enrolled", "name": "Player …ffee99",
+         "standingLabel": "Seen at boot, not enrolled", "name": "Pi ffee99",
          "frames": []},
     ]
     # Without boot facts the enrolled boxes remain; nothing is invented.

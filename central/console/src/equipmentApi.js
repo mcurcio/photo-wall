@@ -39,9 +39,8 @@ const BIND_MESSAGES = {
 };
 
 const RETIRE_MESSAGES = {
-  player_bound:
-    "This Player has a bound output. Only a Player with no bound outputs can be retired; unbind it first.",
-  unknown_player: "This Player no longer exists.",
+  player_bound: "This Pi still feeds a Frame. Disconnect every Frame first.",
+  unknown_player: "This Pi is no longer known to Central.",
 };
 
 /**
@@ -176,17 +175,9 @@ export async function identifyOutput(playerId, outputId) {
   };
 }
 
-/**
- * The port domain modules write through (domain/equipment.ts `PortWrites`): its one
- * implementation, handed in by the route or legacy host that renders them.
- *
- * @type {Readonly<import("./domain/equipment.ts").PortWrites>}
- */
-export const equipmentWrites = Object.freeze({ bind, unbind, identify: identifyOutput });
-
-// Each Frame's result in an "Unbind all" sequence, in plain words.
+// Each Frame's result in a "Disconnect every Frame" sequence, in plain words.
 const SEQUENCE_LABELS = {
-  done: "unbound",
+  done: "disconnected",
   changed: "changed since you opened this",
   already: "already done",
   unknown: "outcome unknown",
@@ -194,14 +185,14 @@ const SEQUENCE_LABELS = {
 };
 
 /**
- * "Unbind all" (slice 2 §7) is a SEQUENCE, not a batch: one fenced unbind per
+ * "Disconnect every Frame" (slice 2 §7; the Pi page's danger zone) is a SEQUENCE, not a batch: one fenced unbind per
  * Frame, in order, each carrying the generation captured when the dialog
  * opened. A stale generation is never resent. A conflict or "already done"
  * continues to the next Frame; an unknown outcome stops, and the rest are not
  * attempted.
  *
- * @param {Array<{frameId: string, generation: number}>} targets
- * @returns {Promise<Array<{frameId: string, outcome: string, label: string}>>}
+ * @param {ReadonlyArray<{frameId: string, generation: number}>} targets
+ * @returns {Promise<Array<import("./domain/equipment.ts").SequenceResult>>}
  */
 export async function unbindSequence(targets) {
   const results = [];
@@ -221,3 +212,13 @@ export async function unbindSequence(targets) {
   }
   return results;
 }
+
+/**
+ * The port domain modules write through (domain/equipment.ts `PortWrites`, `PiWrites`): its one
+ * implementation, handed in by the route or legacy host that renders them.
+ *
+ * @type {Readonly<import("./domain/equipment.ts").PortWrites & import("./domain/equipment.ts").PiWrites>}
+ */
+export const equipmentWrites = Object.freeze({
+  bind, unbind, identify: identifyOutput, unbindAll: unbindSequence, retire: retirePlayer,
+});

@@ -6,7 +6,7 @@ import { readinessWords, wallOn, wallPrevious } from "./domain/releases/model";
 import { fact, words } from "./facts.js";
 import { heldReboot, rebootRequest, rebootTarget, sendReboot } from "./fleetCommands.js";
 import { useNodeDevice } from "./nodeRead.js";
-import { playerPageHref } from "./players.js";
+import { piHref } from "./players.js";
 import { sendWallVersion, useReleaseRead, WALL_SCOPE, wallSettled, wallVersionWords } from "./releases.js";
 import { formatRoute } from "./routes.js";
 import { SectionBoundary } from "./SectionBoundary.jsx";
@@ -429,7 +429,7 @@ function KeepRows({ members, rows, snapshot, pause, sent, onSkip, onRetry }) {
     <ul className="player__commands" aria-label="Players to keep it on">
       {members.map(({ entry }, index) => {
         const row = rows[index];
-        const href = playerPageHref(snapshot, entry.playerId);
+        const href = piHref(snapshot, entry.playerId);
         return (
           <li key={entry.playerId} className="player__command" aria-label={entry.name}>
             <p>{href === null ? entry.name : <a href={href}>{entry.name}</a>}</p>

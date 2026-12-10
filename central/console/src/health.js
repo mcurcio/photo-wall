@@ -184,9 +184,10 @@ const LOSS_REPORTS = Object.freeze({
  *
  * @param {object|null} snapshot
  * @param {string} frameId
- * @returns {{fact: import("./facts.js").Fact, suffix: string|null, label: string}|null}
+ * @returns {{fact: import("./facts.js").Fact, suffix: string|null, label: string, at: number|null}|null}
  *   `suffix` is RUN_CONTINUES when a live Run targets the Frame, else null; `label` is the
- *   full wording: the fact, then " · " and the suffix when there is one
+ *   full wording: the fact, then " · " and the suffix when there is one; `at` is Central's time
+ *   of the loss (`interrupted_at`), null when not served
  */
 export function interruptionFor(snapshot, frameId) {
   const row = (snapshot?.outputInterruptions ?? []).find((entry) => entry?.frame_id === frameId);
@@ -199,7 +200,8 @@ export function interruptionFor(snapshot, frameId) {
   const recorded = Number.isNaN(age) ? "" : ` · recorded ${formatAge(Math.max(0, age))} ago`;
   const value = fact({ kind: "derived", value: "Output interrupted", basis: `${report}${recorded}` });
   const suffix = liveRunsFor(snapshot?.runtime, frameId).length > 0 ? RUN_CONTINUES : null;
-  return { fact: value, suffix, label: suffix === null ? factText(value) : `${factText(value)} · ${suffix}` };
+  return { fact: value, suffix, label: suffix === null ? factText(value) : `${factText(value)} · ${suffix}`,
+    at: typeof row.interrupted_at === "number" ? row.interrupted_at : null };
 }
 
 // --- Equipment standing (slice 2 §4).
@@ -273,9 +275,10 @@ export function outputStates(snapshot, playerId) {
 /**
  * A Player's standing (first match): retired (`retired_at` set), unbound (no
  * Output bound — the store's pending queue), bound (at least one Output bound).
- * The label states the fact; liveness is read separately ({@link playerLiveness}).
- * A box seen only at boot has no Player and so no standing here; the Players
- * list calls it "Not enrolled" (players.js).
+ * The label states the fact in the owner's words (one-pi-page §2 D19): "Retired 3 days ago",
+ * "Feeds no Frame · enrolled 16 min ago", "Feeds 1 Frame · HDMI 2 free", "Feeds 2 Frames".
+ * Liveness is read separately ({@link playerLiveness}). A box seen only at boot has no Player and
+ * so no standing here; players.js calls it "Seen at boot, not enrolled".
  *
  * @param {object|null} snapshot
  * @param {string} playerId
@@ -299,13 +302,17 @@ export function playerStanding(snapshot, playerId) {
     const age = ageAt(readAt, player.registered_at);
     return {
       state: "unbound",
-      label: Number.isNaN(age) ? "Unbound" : `Unbound · enrolled ${formatAge(age)} ago`,
+      label: Number.isNaN(age) ? "Feeds no Frame" : `Feeds no Frame · enrolled ${formatAge(age)} ago`,
     };
   }
-  const free = outputs.filter((output) => output.state === "free").length;
+  const fed = outputs.filter((output) => output.state === "bound").length;
+  const free = outputs.filter((output) => output.state === "free");
+  const feeds = `Feeds ${fed} ${fed === 1 ? "Frame" : "Frames"}`;
   return {
     state: "bound",
-    label: `Bound · ${free} of ${outputs.length} outputs free`,
+    label: free.length === 0 ? feeds
+      : free.length === 1 ? `${feeds} · ${portName(free[0].outputId)} free`
+        : `${feeds} · ${free.length} HDMI ports free`,
   };
 }
 

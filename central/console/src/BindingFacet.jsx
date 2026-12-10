@@ -26,7 +26,7 @@ import {
   portName,
 } from "./health.js";
 import { boundOutput } from "./join.js";
-import { BOOT_FACTS_UNAVAILABLE, identifyOffer, panelAtEnrollment, playerPageHref } from "./players.js";
+import { BOOT_FACTS_UNAVAILABLE, identifyOffer, panelAtEnrollment, piHref } from "./players.js";
 import { pixelSize } from "./timeWords.js";
 import { useSnapshot } from "./useSnapshot.js";
 
@@ -99,9 +99,9 @@ export function BindingFacet({ snapshot, bootFacts = null, frameId, onTab }) {
   const liveness = bound ? playerLiveness(snapshot, frame.player_id) : null;
   // A silent Player app links to its box's Player page, which reads its node layers; the
   // Wall itself makes no node read.
-  const silentHref = liveness?.state === "silent" ? playerPageHref(snapshot, frame.player_id) : null;
+  const silentHref = liveness?.state === "silent" ? piHref(snapshot, frame.player_id) : null;
   const options = bound ? [] : bindableOutputs(snapshot);
-  const playerHref = bound ? playerPageHref(snapshot, frame.player_id) : null;
+  const playerHref = bound ? piHref(snapshot, frame.player_id) : null;
   const observation = bound ? boundOutput(snapshot, frameId)?.observation ?? null : null;
   const enrolledAt = bound
     ? (snapshot?.inventory?.players ?? []).find((player) => player.id === frame.player_id)?.last_seen ?? null

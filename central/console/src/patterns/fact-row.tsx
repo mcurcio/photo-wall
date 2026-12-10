@@ -3,6 +3,7 @@ import type * as React from "react";
 
 import type { Severity, TruthKind } from "../design/tokens";
 import { cn } from "../ui/cn";
+import { useHeadingTag } from "../ui/section";
 import { severityBand } from "../ui/severity";
 
 /** A fact's tone per truth kind: a `cva`, so the colour lint (eslint.config.js) reads it. */
@@ -50,11 +51,13 @@ export interface FactGroupProps {
   children: React.ReactNode;
 }
 
-/** FactGroup: a named group of fact lines inside a section. */
+/** FactGroup: a named group of fact lines inside a section; its heading one level below the
+ *  section's (ui/section `useHeadingTag`). */
 export function FactGroup({ title, children }: FactGroupProps) {
+  const Heading = useHeadingTag(4);
   return (
     <div role="group" aria-label={title} className="mt-3 min-w-0">
-      <h4 className="m-0 mb-1 text-sm font-medium text-label">{title}</h4>
+      <Heading className="m-0 mb-1 text-sm font-medium text-label">{title}</Heading>
       {children}
     </div>
   );

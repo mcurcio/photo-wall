@@ -75,6 +75,11 @@ SHARED_WITH_SHOW = {
     "ConfirmAction.jsx",  # every confirmation
     "PrecedenceExplanation.jsx",  # Central's Runs on a frame: Frame Overview and the Now page's Why
     "equipmentApi.js",  # the equipment reads and writes
+    # A Pi's HDMI port, written once (one-pi-page S2, S3): the Frame page's Hardware tab binds,
+    # identifies and disconnects through it; the Pi page lists each port read-only and identifies a
+    # free one. The answer's shape and its fold into a dialog's outcome, pure.
+    "hdmi-port.tsx",
+    "equipment.ts",
     "sendOutcome.js",  # the one outcome pattern: UNKNOWN_MESSAGE, CHANGED_MESSAGE, held requests
     "fact-line.tsx",  # the one fact renderer: the Binding facet's Panel at enrollment (§19)
     "hosts-read.ts",  # the fleet host read's shape (a type): the host link and the Hardware pages
@@ -103,8 +108,7 @@ SHARED_WITH_SHOW = {
     # (A Frame's status in words, domain/frame-status.ts, is the shell's own since decision 0036:
     # its top bar says the house word.)
     # The one host classifier and the Pis' names: Home's list of a Pi's own faults (the neutral
-    # table), the Hardware pages and the Frame page's host chip. The shell's attention strip
-    # reached them until Home took its place (decision 0036). Words and judgements, no write.
+    # table), the Hardware pages and the Frame page's host chip. Words and judgements, no write.
     "hostHealth.js",
     "players.js",
     # Display power's one copy home (Night off, holds, Resting, the power line): the week page and
@@ -585,7 +589,9 @@ def test_the_modules_shared_with_the_show_side_are_declared_and_control_nothing(
 def test_readiness_guidance_is_shared_without_reaching_display_controls(graph, table):
     modules = reachable(graph, TABLES[table])
     # Home (the neutral table) words a report on its own problem card: the mapping, not the notice.
-    shared = {"readinessRecovery.js"} if table == "neutral" else {"ReadinessNotice.jsx", "readinessRecovery.js"}
+    # The fleet table reaches the mapping through Update the wall (updateWall.js); the Pi page shows no
+    # readiness per port (one-pi-page §2 D5), so neither it nor Home reaches the notice.
+    shared = {"readinessRecovery.js"} if table in ("neutral", "fleet") else {"ReadinessNotice.jsx", "readinessRecovery.js"}
     assert shared <= modules
     assert not modules & DISPLAY_CONTROLS
 
@@ -614,7 +620,6 @@ def test_g1_list_modules_are_in_the_graph_and_the_homes_do_reach_writes(graph):
     # drop out of the check silently), and the homes the lists link to own the writes.
     names = {module.name for module in graph}
     assert {Path(name).name for name in G1_LIST_MODULES} <= names
-    assert "apiWrite.js" in reachable(graph, "PlayerPage.jsx")
     assert "apiWrite.js" in reachable(graph, "pages/pi-page.tsx")
     assert "framesApi.js" in reachable(graph, "LayoutEditor.jsx")
 
@@ -645,7 +650,7 @@ def test_each_route_table_takes_its_sections_and_samples_from_its_own_group(tabl
 def test_every_section_is_in_exactly_one_route_table():
     sections = [section for group in SAMPLES.values() for section in group]
     assert sorted(sections) == sorted(
-        ["now", "scenes", "schedule", "sources", "wall", "hardware", "players", "releases",
+        ["now", "scenes", "schedule", "sources", "wall", "hardware", "releases",
          "photo-library", "photo-fit", "house", "lights", "home-assistant", "paper-profiles",
          "people-and-access", "home"])
 
@@ -693,8 +698,6 @@ ROUTES = [
     {"section": "hardware", "id": "a/b ç?#%"},
     {"section": "hardware", "pi": "device-" + "a" * 64},
     {"section": "hardware", "pi": "a/b ç?#%&=+"},
-    {"section": "players", "id": "device-" + "a" * 64},
-    {"section": "players", "id": "a/b ç?#%"},
     {"section": "now", "flow": "show", "step": "review"},
     {"section": "scenes", "flow": "new", "step": "kind"},
     {"section": "scenes", "flow": "new", "step": "kind", "initialTarget": "portrait-1"},
@@ -730,8 +733,9 @@ INVALID_HASHES = [
     "#/releases/update/v1/try/p", "#/releases/update/v1/try/p/skip/q",
     "#/releases/update/v1/skip", "#/releases/update/v1/try/p/skip", "#/releases/update/v1/skip/a/a",
     "#/releases/update/v1/skip/a?target=x",
-    # No aliases and no Players list: the retired Equipment and Players pages' bookmarks are gone.
-    "#/players", "#/equipment", "#/players?pi=x",
+    # No aliases and no Players list: the retired Equipment and Players pages' bookmarks are gone,
+    # and one Pi has one page (one-pi-page S3): its Software and screens page's bookmark is gone too.
+    "#/players", "#/equipment", "#/players?pi=x", "#/players/device-" + "a" * 64, "#/players/x",
     # A focus is one non-empty `pi` on the Hardware list alone (design rule H2).
     "#/hardware?pi=", "#/hardware?pi=a&pi=b", "#/hardware?pi=a&other=b", "#/hardware?other=x",
     "#/hardware/x?pi=y", "#/hardware/a/b", "#/now?pi=x", "#/releases?pi=x",
@@ -806,12 +810,10 @@ MODELS = {"facts.js", "health.js", "hostHealth.js", "join.js", "players.js", "ro
 # is a legacy module.
 PAGE_IMPORTS = MODELS | {"nodeRead.js", "polledRead.js", "apiWrite.js", "contract.ts", "timeWords.js", "showWords.js",
                          "powerWords.js"}
-# Legacy modules that render markup the Pi page still composes: the confirmation dialog
-# (ConfirmAction.jsx, whose typed handle, terminal phases and page-hidden suspension the Dialog
-# primitive does not carry yet). Declared in .claude/errata.md E-CDS-FIX-1 (the node-control notice
-# it also listed is deleted; the Reboot section left with one-pi-page S1); one-pi-page S3 empties
-# this set.
-LEGACY_MARKUP = {"ConfirmAction.jsx"}
+# Legacy modules that render markup a page or domain module may still compose: none. The Pi page's
+# confirms moved from ConfirmAction.jsx to SaveDialog (one-pi-page S3; .claude/errata.md
+# E-CDS-FIX-1 declared the last of them).
+LEGACY_MARKUP: set[str] = set()
 # The Frame page's modules, each with the legacy modules it alone may import, until they move
 # to the catalog: the page composes the bind chooser and the live adjustment (a hook); the
 # Overview the two read-only explanations the Now page shares, the readiness report and the
@@ -1027,13 +1029,14 @@ def test_pages_and_domain_components_import_only_models_and_declared_legacy_mark
     assert frame == DECLARED_IMPORTS, frame
 
 
-def test_reboot_and_retire_have_one_home_and_it_is_not_the_software_page(graph):
-    # H1: the Pi page owns Reboot (its progress and its history), Retire and Health; the Software
-    # page (PlayerPage) offers none of them, however it is edited.
-    software = (SRC / "PlayerPage.jsx").read_text()
-    for name in ("PiProgress", "RebootHistory", "retireRequest", "HostHealthPanel", "host-health", "pi-actions"):
-        assert name not in software, f"PlayerPage.jsx names {name}: it belongs on the Pi page"
-    assert "host-health.tsx" not in reachable(graph, "PlayerPage.jsx")
-    assert "pi-actions.tsx" not in reachable(graph, "PlayerPage.jsx")
-    home = (SRC / "pages/pi-page.tsx").read_text()
-    assert {"PiProgress", "RebootHistory", "retireRequest", "HostHealthPanel"} <= set(re.findall(r"\w+", home))
+def test_one_pi_page_owns_reboot_retire_restart_app_health_and_hdmi_ports(graph):
+    # H1, one-pi-page S3: one page per Pi holds everything done to it; the Software and screens
+    # page is gone, and no other module renders a Pi's Retire or Disconnect every Frame.
+    assert not (SRC / "PlayerPage.jsx").exists()
+    page = set(re.findall(r"\w+", (SRC / "pages/pi-page.tsx").read_text()))
+    assert {"PiProgress", "RebootHistory", "RetireDialog", "DisconnectAllDialog", "HostHealthPanel", "PortRow",
+            "PiSoftware", "PiConnection"} <= page
+    assert '"restart-app"' in (SRC / "pages/pi-page.tsx").read_text()
+    confirm = (SRC / "ConfirmAction.jsx").read_text()
+    for gone in ("retireRequest", "unbindAllRequest"):
+        assert not re.search(rf"export function {gone}\b", confirm), gone

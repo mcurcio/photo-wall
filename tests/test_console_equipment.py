@@ -75,8 +75,19 @@ out.port = {
   frozen: Object.isFrozen(api.equipmentWrites),
   keys: Object.keys(api.equipmentWrites).sort(),
   same: api.equipmentWrites.bind === api.bind && api.equipmentWrites.unbind === api.unbind
-    && api.equipmentWrites.identify === api.identifyOutput,
+    && api.equipmentWrites.identify === api.identifyOutput
+    && api.equipmentWrites.unbindAll === api.unbindSequence && api.equipmentWrites.retire === api.retirePlayer,
 };
+
+// --- Disconnect every Frame: one fenced unbind per Frame, in order; a conflict is skipped and never
+// resent, an unknown stops the rest.
+const queue = [answer(200), answer(409, "binding_generation_conflict"), thrown, answer(200)];
+reply = () => queue.shift()();
+const before = sent.length;
+out.sequence = await api.equipmentWrites.unbindAll([
+  { frameId: "f-1", generation: 1 }, { frameId: "f-2", generation: 2 },
+  { frameId: "f-3", generation: 3 }, { frameId: "f-4", generation: 4 }]);
+out.sequenceSent = sent.slice(before).map((entry) => [entry.url, entry.body.expected_generation]);
 console.log(JSON.stringify(out));
 """
 
@@ -131,7 +142,8 @@ def test_each_verb_words_its_own_answers():
     for verb in ("bind", "unbind", "retire"):
         assert answers[verb]["gateway"] == {"outcome": "unknown", "code": None, "message": UNKNOWN}
         assert answers[verb]["thrown"] == {"outcome": "unknown", "code": None, "message": UNKNOWN}
-    assert answers["retire"]["bound"]["outcome"] == "refused"
+    assert answers["retire"]["bound"] == {"outcome": "refused", "code": "player_bound",
+                                          "message": "This Pi still feeds a Frame. Disconnect every Frame first."}
     # Identify words its own, in the console's terms: a Display, an HDMI port, the photo app.
     unknown = "The outcome is unknown. Check the Display before trying again."
     changed = ("This HDMI port changed or the Pi can no longer be asked. "
@@ -147,23 +159,22 @@ def test_each_verb_words_its_own_answers():
 
 def test_the_write_port_is_the_one_implementation_and_sends_the_captured_generation():
     out = _run()
-    assert out["port"] == {"frozen": True, "keys": ["bind", "identify", "unbind"], "same": True}
+    assert out["port"] == {"frozen": True, "keys": ["bind", "identify", "retire", "unbind", "unbindAll"],
+                           "same": True}
     assert out["sent"] == [{"url": "/v1/operator/frames/f-1/binding", "method": "PUT",
                             "body": {"player_id": "p-1", "output_id": "HDMI-A-1", "expected_generation": 4}}]
 
 
-# --- One home for Identify's words and for the Disconnect (criteria 8 and 10). PlayerPage.jsx keeps
-# its own Identify words until S3 deletes it; S3 widens this scan to all of src/.
+# --- One home for Identify's words and for the Disconnect (S2 criteria 8 and 10, S3 criterion 17):
+# no module in all of src/ but domain/hdmi-port.tsx writes Identify's words.
 
 IDENTIFY_WORDS = re.compile(r"Identify display|Identify Panel|expires in 15 seconds")
 
 
 def _scanned():
-    yield SRC / "BindingFacet.jsx"
-    yield SRC / "players.js"
-    for module in sorted((SRC / "domain").rglob("*")):
+    for module in sorted(SRC.rglob("*")):
         if module.is_file() and module.suffix in {".ts", ".tsx", ".js", ".jsx"} \
-                and module.name != "hdmi-port.tsx":
+                and "generated" not in module.parts and module != SRC / "domain/hdmi-port.tsx":
             yield module
 
 
@@ -186,3 +197,17 @@ def test_the_frame_pages_disconnect_is_the_one_confirm_not_confirm_action():
     assert "./ConfirmAction.jsx" not in imports
     assert "./useMutate.js" not in imports
     assert "./domain/hdmi-port.tsx" in imports
+
+
+def test_disconnect_every_frame_never_resends_a_conflict_and_stops_at_an_unknown():
+    # S3 criterion 4's write half: each Frame once, in order, with its captured generation; the
+    # conflict is not sent again, and after the unknown the fourth Frame is not attempted.
+    out = _run()
+    assert out["sequence"] == [
+        {"frameId": "f-1", "outcome": "done", "label": "disconnected"},
+        {"frameId": "f-2", "outcome": "changed", "label": "changed since you opened this"},
+        {"frameId": "f-3", "outcome": "unknown", "label": "outcome unknown"},
+        {"frameId": "f-4", "outcome": "not-attempted", "label": "not attempted"},
+    ]
+    assert out["sequenceSent"] == [["/v1/operator/frames/f-1/binding", 1], ["/v1/operator/frames/f-2/binding", 2],
+                                   ["/v1/operator/frames/f-3/binding", 3]]

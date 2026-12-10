@@ -27,7 +27,7 @@ pytestmark = pytest.mark.skipif(
 SOON = 15_000                       # ms: Home and the Pi page read every 5 s, a request's progress every 2 s
 TIME = r"\d\d:\d\d(:\d\d)?"         # a time of day as the console says it
 SERIAL = "10000000aaaa0001"
-PAGE_NAME = f"Player …{SERIAL[-6:]}"    # the Pi page's name for it (players.js `playerName`)
+PAGE_NAME = f"Pi {SERIAL[-6:]}"    # the Pi page's name for it (players.js `playerName`)
 
 
 def _main(page):
@@ -168,7 +168,7 @@ def test_restart_app_from_its_page_sends_one_request_and_a_pi_feeding_no_frame_o
         assert posts == [{"request_id": request_id}]
         assert house.broker.asked == [(pi.device_id, request_id)]
 
-        spare_name = f"Player …{spare.serial[-6:]}"
+        spare_name = f"Pi {spare.serial[-6:]}"
         open_pi(page, spare_name)
         actions = page.get_by_role("group", name=f"Actions for {spare_name}", exact=True)
         expect(actions.get_by_role("button", name="Reboot the Pi", exact=True)).to_be_visible()

@@ -377,7 +377,7 @@ def test_a_pi_that_did_not_start_from_photo_wall_says_so_and_offers_no_controls(
         expect(frame.get_by_role("status")).to_contain_text(
             "This Frame's Pi did not start from Photo Wall")
         expect(frame.get_by_role("link", name="Open the Pi's page", exact=True)).to_have_attribute(
-            "href", re.compile(r"^#/players/device-"))
+            "href", re.compile(r"^#/hardware/device-"))
         expect(frame.get_by_role("group", name="Picture position")).to_have_count(0)
         expect(frame.get_by_role("button", name="Done")).to_have_count(0)
 
@@ -405,7 +405,7 @@ def test_hardware_keeps_the_frames_size_apart_from_the_panel_record(page, regist
         expect(frame.get_by_role("region", name="Frame", exact=True)).to_contain_text("480 × 853 pixels, 9:16")
         port = frame.get_by_role("region", name="Pi and HDMI port", exact=True)
         expect(port.get_by_role("link", name=re.compile(r"^Pi "))).to_have_attribute(
-            "href", re.compile(r"^#/players/device-"))
+            "href", re.compile(r"^#/hardware/device-"))
         expect(port).to_contain_text("Fed by: Pi")
         expect(port).to_contain_text(f"Pi {player_id[-6:]} · HDMI 1")  # the port, not "HDMI-A-1"
         expect(port).not_to_contain_text(OUTPUT)

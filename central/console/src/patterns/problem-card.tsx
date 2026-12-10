@@ -56,7 +56,7 @@ export function ProblemCard(props: ProblemCardProps) {
     >
       <span className="flex flex-wrap items-center gap-2">
         <StatusChip severity={verdict.severity}>{verdict.label}</StatusChip>
-        {lead !== null && <span className="font-medium">{lead}</span>}
+        {lead !== null && <span className="font-medium wrap-anywhere">{lead}</span>}
       </span>
       <p className="m-0 wrap-anywhere">
         {what}
