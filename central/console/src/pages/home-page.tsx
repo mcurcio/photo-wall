@@ -190,7 +190,7 @@ export function HomePage({
   const progress = asks.length === 0 ? undefined : (
     <>
       {asks.map((held) => (
-        <PiProgress key={held.requestId} ask={held} snapshot={snapshot} askReboot={commands.askReboot}
+        <PiProgress key={held.requestId} ask={held} askReboot={commands.askReboot}
           statuses={held.frameIds.map((frameId) => statusOf(home, frameId))}
           piHref={formatRoute({ section: "hardware", id: held.deviceId })}
           onChanged={changed} onRetry={retry} onClose={close} />

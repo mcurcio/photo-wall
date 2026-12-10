@@ -328,7 +328,7 @@ def test_every_row_of_the_keep_table_derives_from_the_reads():
     assert rows["recognisedStalled"]["pause"] == "This Player has not rejoined after 10 minutes"
     assert rows["rebootingHeldUnlisted"]["label"] == "Reboot sent by this page; Central has not listed it yet"
     assert rows["rebootingListed"]["label"].startswith("Requested · delivery unknown")
-    assert rows["rebootingNotDelivered"]["pause"].startswith("Not delivered: the Pi had no link to Central")
+    assert rows["rebootingNotDelivered"]["pause"].startswith("Not delivered: the Pi had no connection to Central")
     assert rows["rebootingOutcomeUnknown"]["pause"].startswith("Outcome unknown")
     assert rows["rebootingListed"]["pause"] is None
     assert rows["rejoiningOutput"]["label"] == "Rejoining: a bound Output's Frame is not live yet"

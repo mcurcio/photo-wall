@@ -6,10 +6,11 @@ management mounted (`operator_server`), the box's boot offer through
 Central's real boot service, its host line recorded through Central's real link store (decision
 0034) and a real Registry Player enrolled on the same device. It proves the device-keyed join,
 the node read (only on an open Pi page), the facts' labels and their Unknowns, the per-section
-error boundary and the retired `#/equipment` and `#/players` bookmarks (no aliases); and (B2)
-Reboot Player against Central's real reboot owner: the frozen request, its retry, its window and
-late responses, and (R0) the one send rule: a dialog frozen at an older read sends nothing once
-the newest read lists another outstanding request. The app operations (Stage app, the Qualified
+error boundary and the retired `#/equipment` and `#/players` bookmarks (no aliases); and (B2,
+one-pi-page S1) Reboot the Pi from the Pi page's header against Central's real reboot owner: Home's
+dialog, the request frozen at the press and re-sent unchanged after a lost answer, one POST for a
+double click, the Reboots section's words, and (R0) the one send rule: another outstanding request
+refuses the press without a POST. The app operations (Stage app, the Qualified
 fallback) and the old path's device facts (sessions, App Manager, the App Effect Broker) are gone
 (S4c-2a-iii), and so is Display Host's exchange per Output (S4c-2a-iv).
 
@@ -225,13 +226,13 @@ def test_a_failed_device_read_keeps_its_rows_marked_refresh_failed(page, registr
 
 
 def test_a_reboot_render_error_leaves_the_header_and_health_standing(page, registry):
-    """Reboot, on the Pi's Hardware page, sits behind its own boundary."""
+    """Reboots, on the Pi's page, sits behind its own boundary."""
     box = Box(registry)
     box.host_sample()
 
     def drifted(route):
         data = route.fetch().json()
-        data["reboot_commands"] = 5  # payload drift: only Reboot reads this list
+        data["reboot_commands"] = 5  # payload drift: only Reboots reads this list
         route.fulfill(status=200, content_type="application/json", body=json.dumps(data))
 
     page.route(DEVICE_READ, drifted)
@@ -239,7 +240,7 @@ def test_a_reboot_render_error_leaves_the_header_and_health_standing(page, regis
         connect(page, origin)
         pi = open_pi(page, NAME)
         header = pi.locator("header")
-        expect(pi.get_by_role("region", name="Reboot", exact=True).get_by_role("alert")).to_have_text(
+        expect(pi.get_by_role("region", name="Reboots", exact=True).get_by_role("alert")).to_have_text(
             "This section could not be shown. The rest of the page is current.")
         expect(header.get_by_role("heading", level=2, name=NAME, exact=True)).to_be_visible()
         expect(header).to_contain_text("Standing: Unbound")
@@ -248,16 +249,16 @@ def test_a_reboot_render_error_leaves_the_header_and_health_standing(page, regis
 
 
 def test_health_follows_reboot_from_the_fleet_host_read_and_link_keeps_only_the_receipt(page, registry):
-    """The Pi's Hardware page: Reboot, Health (from Central's real fleet host read), Light (the
-    Pi's light sensor), then Link and sessions; Health's raw disclosure holds the sample's lines; Link and sessions keeps
-    Host Management's "Last reported" and its line's start."""
+    """The Pi's page: Health (from Central's real fleet host read), Light (the Pi's light sensor),
+    Reboots, then Link and sessions; Health's raw disclosure holds the sample's lines; Link and
+    sessions keeps Host Management's "Last reported" and its line's start."""
     box = Box(registry)
     box.host_sample()
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin)
         pi = open_pi(page, NAME)
         sections = pi.locator("section[aria-label]").evaluate_all("(all) => all.map((s) => s.ariaLabel)")
-        assert sections == ["Reboot", "Health", "Light", "Link and sessions", "Danger zone"], sections
+        assert sections == ["Health", "Light", "Reboots", "Link and sessions", "Danger zone"], sections
         health = page.get_by_role("region", name="Health", exact=True)
         # Health's age is the database's clock less its host line's record (decision 0034).
         expect(health).to_contain_text(re.compile(r"Host Management: Host Management last reported \d+ s ago"))
@@ -325,10 +326,13 @@ def test_the_retired_list_bookmarks_land_on_home(page, registry):
             ["Hardware", "Releases"])
 
 
-# --- B2: Reboot Player (console DDD §10).
+# --- Reboot the Pi (console DDD §10; one-pi-page S1): the header's action, Home's dialog and flow,
+# the Reboots section.
 
 REBOOTS = f"**/v1/operator/node/devices/{DEVICE_ID}/reboots"
-RUN_STAYS = "The Run stays active. Central sends no command to other Frames or Actuators."
+SOON = 15_000                       # ms: the progress reads the Pi every 2 s, the page every 5 s
+TIME = r"\d\d:\d\d(:\d\d)?"         # a time of day as the console says it
+OUTSTANDING = "Another reboot request for this Player is outstanding; close this dialog and review it."
 
 
 def _node_server(registry):
@@ -403,25 +407,48 @@ class _HeldDeviceRead:
         self.on = False
 
 
-def _call_send_directly(dialog_button):
-    """Run the dialog's own send handler even though its button is disabled.
-
-    A click on a disabled button runs nothing, so this calls React's onClick from the
-    element's props: the send path is then `sendReboot` alone, whose call-time check on the
-    hook's newest read is what is under test.
-    """
-    dialog_button.evaluate("""(button) => {
-        const key = Object.keys(button).find((name) => name.startsWith("__reactProps$"));
-        button[key].onClick();
-    }""")
+def _actions(page, name=NAME):
+    """The Pi header's actions: Restart app (when it feeds a Frame) and Reboot the Pi."""
+    return page.get_by_role("group", name=f"Actions for {name}", exact=True)
 
 
-def _reboot(page):
-    """Reboot, on the Pi's Hardware page (Console by Domain § Fleet)."""
-    return page.get_by_role("region", name="Reboot", exact=True)
+def _reboots(page):
+    """The Reboots section: every reboot Central recorded for the Pi."""
+    return page.get_by_role("region", name="Reboots", exact=True)
 
 
-def test_the_reboot_dialog_names_frames_and_a_recorded_reboot_is_requested(page, registry):
+def _ask_reboot(page, name=NAME):
+    """Press the header's Reboot the Pi: Home's confirm dialog, not yet answered, once the
+    progress's own node read has landed (the request is frozen from it at the press)."""
+    node_read = lambda response: (response.request.method == "GET"      # noqa: E731
+                                  and response.url.endswith(f"/node/devices/{DEVICE_ID}"))
+    with page.expect_response(node_read, timeout=SOON):
+        _actions(page, name).get_by_role("button", name="Reboot the Pi", exact=True).click()
+    dialog = page.get_by_role("dialog", name=f"Reboot {name}?", exact=True)
+    expect(dialog).to_be_visible()
+    return dialog
+
+
+def _confirm(dialog):
+    """Press the dialog's Reboot the Pi. A press before the progress's node read landed says so and
+    sends nothing, so it is pressed again."""
+    for _ in range(10):
+        dialog.get_by_role("button", name="Reboot the Pi", exact=True).click()
+        try:
+            expect(dialog).to_have_count(0, timeout=1500)
+            return
+        except AssertionError:
+            expect(dialog.get_by_role("status")).to_contain_text("Still reading this Pi's state from Central.")
+    raise AssertionError("the reboot dialog never took the request")
+
+
+def _progress(page, name=NAME):
+    title = f"Rebooting {name}"
+    return (page.get_by_role("main").get_by_role("group", name=title, exact=True),
+            page.get_by_role("main").get_by_role("list", name=title, exact=True))
+
+
+def test_reboot_the_pi_confirms_naming_its_frames_and_a_recorded_reboot_is_requested(page, registry):
     box = Box(registry)
     registry.create_frame(frame_create("lobby", x_mm=100, y_mm=100), by="console")
     registry.bind("lobby", box.player_id, "HDMI-A-1", expected_generation=0, by="console")
@@ -429,144 +456,149 @@ def test_the_reboot_dialog_names_frames_and_a_recorded_reboot_is_requested(page,
         sent = _reboot_posts(page)
         connect(page, origin)
         open_pi(page, NAME)
-        _reboot(page).get_by_role("button", name="Reboot Player", exact=True).click()
-        dialog = page.get_by_role("dialog", name=f"Reboot {NAME}?", exact=True)
-        expect(dialog).to_contain_text("Frame lobby: no live Run")
-        expect(dialog).to_contain_text(RUN_STAYS)
-        expect(dialog).to_contain_text("Central asks Host Management once, over the Pi's link.")
-        # NR2: the one static sentence on what the next boot is offered, linking to Releases.
-        expect(dialog).to_contain_text("On its next boot, Central offers this Player its own version (see Releases).")
-        expect(dialog.get_by_role("link", name="Releases", exact=True)).to_have_attribute("href", "#/releases")
-        dialog.get_by_role("button", name="Reboot Player", exact=True).click()
-        expect(dialog).to_have_count(0)
-        expect(_reboot(page).get_by_role("status")).to_have_text(
-            "Reboot recorded. Requested · delivery unknown.")
-        history = _reboot(page).get_by_role("list", name="Reboot history", exact=True)
-        expect(history).to_contain_text(
-            "Requested · delivery unknown · Central asks Host Management over the Pi's link")
-        # While it is Requested, no new command id can be sent: only its retry is offered.
-        expect(_reboot(page).get_by_role("button", name="Reboot Player", exact=True)).to_have_count(0)
-        _reboot(page).get_by_role("button", name="Send the reboot request again", exact=True).click()
-        page.get_by_role("dialog").get_by_role("button", name="Send the same request again", exact=True).click()
-        expect(page.get_by_role("dialog").get_by_role("status")).to_have_text(
-            "Already recorded. Requested · delivery unknown.")
-        assert len(sent) == 2 and sent[0] == sent[1]
+        expect(_reboots(page)).to_contain_text("No reboot recorded for this Pi.", timeout=SOON)
+        dialog = _ask_reboot(page)
+        # It blacks every Frame the Pi feeds and cannot be taken back: the dialog says so, by name.
+        expect(dialog).to_contain_text("Every Frame this Pi feeds goes dark")
+        expect(dialog).to_contain_text("It cannot be taken back.")
+        assert sent == []
+        _confirm(dialog)
+        progress, steps = _progress(page)
+        expect(steps.get_by_role("listitem")).to_have_text(
+            [re.compile(rf"Requested\s*{TIME}$"), re.compile(r"Accepted by the Pi\s*Now$"),
+             re.compile(r"Showing again\s*Not yet$")], timeout=SOON)
+        # One ask of a Pi at a time: both header actions wait while it has not ended.
+        for action in ("Restart app", "Reboot the Pi"):
+            expect(_actions(page).get_by_role("button", name=action, exact=True)).to_be_disabled()
+        row = _reboots(page).get_by_role("listitem").first
+        expect(row).to_contain_text("Requested · delivery unknown", timeout=SOON)
+        row.get_by_role("button", name="Details").click()
+        expect(row).to_contain_text(f"Command{sent[0]['command_id']}")
+        assert len(sent) == 1
         assert set(sent[0]) == {"command_id", "reason"} and sent[0]["reason"].startswith("console/")
     assert _asks(registry) == 1
 
 
-def test_a_lost_answer_is_retried_with_the_identical_body_inside_the_window(page, registry):
+def test_a_lost_answer_is_retried_with_the_identical_body(page, registry):
     Box(registry)
     with _node_server(registry) as origin:
         sent = _reboot_posts(page)
         _lose_first_response(page)
         connect(page, origin)
         open_pi(page, NAME)
-        _reboot(page).get_by_role("button", name="Reboot Player", exact=True).click()
-        dialog = page.get_by_role("dialog")
-        dialog.get_by_role("button", name="Reboot Player", exact=True).click()
-        expect(dialog.get_by_role("status")).to_have_text(
-            "Central did not answer. Check this after the next refresh.")
-        dialog.get_by_role("button", name="Send the same request again", exact=True).click()
-        expect(dialog.get_by_role("status")).to_have_text("Already recorded. Requested · delivery unknown.")
+        dialog = _ask_reboot(page)
+        expect(dialog).to_contain_text("The Pi restarts")
+        confirm = dialog.get_by_role("button", name="Reboot the Pi", exact=True)
+        confirm.click()
+        expect(dialog.get_by_role("status")).to_contain_text(
+            "Central did not answer. Check this after the next refresh.", timeout=SOON)
+        # Pressed again: the body frozen at the first press, which Central answers as already recorded.
+        confirm.click()
+        expect(dialog).to_have_count(0, timeout=SOON)
+        expect(_progress(page)[1]).to_be_visible()
         assert len(sent) == 2 and sent[0] == sent[1]
+    assert _asks(registry) == 1
 
 
-def test_a_double_click_on_reboot_player_sends_one_post(page, registry):
-    """R1: the dialog's send, double-clicked, sends one reboot request (the dialog's hold and the
+def test_a_double_click_on_the_confirm_sends_one_post(page, registry):
+    """R1: the dialog's confirm, double-clicked, sends one reboot request (the dialog's busy and the
     per-device guard inside `sendReboot`, tests/test_console_fleet_commands.py)."""
     Box(registry)
     with _node_server(registry) as origin:
         sent = _reboot_posts(page)
         connect(page, origin)
         open_pi(page, NAME)
-        _reboot(page).get_by_role("button", name="Reboot Player", exact=True).click()
-        page.get_by_role("dialog", name=f"Reboot {NAME}?", exact=True).get_by_role(
-            "button", name="Reboot Player", exact=True).dblclick()
-        expect(_reboot(page).get_by_role("status")).to_have_text("Reboot recorded. Requested · delivery unknown.")
+        dialog = _ask_reboot(page)
+        page.wait_for_timeout(300)
+        dialog.get_by_role("button", name="Reboot the Pi", exact=True).dblclick()
+        expect(dialog).to_have_count(0, timeout=SOON)
+        expect(_progress(page)[1]).to_be_visible()
         page.wait_for_timeout(500)
         assert len(sent) == 1
     assert _asks(registry) == 1
 
 
-def test_a_queued_reboot_once_run_settles_and_a_new_request_states_its_outcome(page, registry):
+def test_a_reboot_the_pi_did_not_take_reads_not_delivered_and_may_be_asked_again(page, registry):
     """The worker runs the queued reboot (the real handler; this Pi has no link to answer): the
-    history reads Not delivered, Reboot Player is offered again, and the new dialog names it."""
+    progress stops at "Accepted by the Pi" with no link (this is the Pi's own page), the Reboots
+    section reads Not delivered, and once the progress is put away Reboot the Pi is offered again."""
     Box(registry)
     with _node_server(registry) as origin:
         connect(page, origin)
         open_pi(page, NAME)
-        _reboot(page).get_by_role("button", name="Reboot Player", exact=True).click()
-        page.get_by_role("dialog").get_by_role("button", name="Reboot Player", exact=True).click()
-        history = _reboot(page).get_by_role("list", name="Reboot history", exact=True)
-        expect(history).to_contain_text("Requested · delivery unknown")
+        _confirm(_ask_reboot(page))
+        progress, steps = _progress(page)
+        expect(_reboots(page)).to_contain_text("Requested · delivery unknown", timeout=SOON)
         run_queued(registry.db, DEVICE_ID, delivered=False)
-        # The first read after the run arrives within one 5 s poll interval.
-        expect(history).to_contain_text("Not delivered: the Pi had no link to Central or did not answer",
-                                        timeout=10_000)
-        _reboot(page).get_by_role("button", name="Reboot Player", exact=True).click()
-        expect(page.get_by_role("dialog")).to_contain_text("The previous request: Not delivered")
-        page.get_by_role("dialog").get_by_role("button", name="Cancel", exact=True).click()
+        failed = progress.get_by_role("alert")
+        expect(failed).to_contain_text(f"{NAME}: Not back.", timeout=SOON)
+        expect(failed).to_contain_text("The reboot stopped at “Accepted by the Pi”")
+        expect(failed.get_by_role("link")).to_have_count(0)
+        # The Pi feeds no Frame: its third step is its start, never its Frames.
+        expect(steps.get_by_role("listitem").nth(2)).to_have_text(re.compile(r"Started again\s*Not yet$"))
+        expect(_reboots(page)).to_contain_text(
+            "Not delivered: the Pi had no connection to Central or did not answer", timeout=SOON)
+        progress.get_by_role("button", name="Close", exact=True).click()
+        expect(steps).to_have_count(0)
+        expect(_actions(page).get_by_role("button", name="Reboot the Pi", exact=True)).to_be_enabled()
 
 
-def test_an_asked_reboot_shows_its_named_state(page, registry):
+def test_an_accepted_reboot_reads_in_the_reboots_section_with_its_details(page, registry):
     Box(registry)
-    ask_reboot(registry.db, registry.clock, DEVICE_ID, uuid4(), reason="operator:fixture")
+    command = uuid4()
+    ask_reboot(registry.db, registry.clock, DEVICE_ID, command, reason="operator:fixture")
     run_queued(registry.db, DEVICE_ID, delivered=True)
     with _node_server(registry) as origin:
         connect(page, origin)
         open_pi(page, NAME)
-        history = _reboot(page).get_by_role("list", name="Reboot history", exact=True)
-        expect(history).to_contain_text("Host Management accepted the reboot · completion unknown")
-        expect(history).to_contain_text(
-            re.compile(r"Host Management reported an accepted answer to Central's ask · first received \d+ s ago"))
-        # Asked is a settled answer, so a new request may be made.
-        expect(_reboot(page).get_by_role("button", name="Reboot Player", exact=True)).to_be_enabled()
+        row = _reboots(page).get_by_role("listitem").first
+        expect(row).to_contain_text("Accepted by the Pi", timeout=SOON)
+        expect(row).to_contain_text(re.compile(rf"answered {TIME}"))
+        row.get_by_role("button", name="Details").click()
+        expect(row).to_contain_text(f"Command{command}")
+        expect(row).to_contain_text("Reasonoperator:fixture")
+        # Accepted is a settled answer, so a new request may be made.
+        expect(_actions(page).get_by_role("button", name="Reboot the Pi", exact=True)).to_be_enabled()
         expect(page.get_by_role("main")).not_to_contain_text("ubsequent boot")
 
 
-def test_a_dialog_frozen_at_an_older_read_sends_nothing_once_another_request_is_outstanding(
-        page, registry):
-    """R0's stale dialog: the dialog freezes its request at one read; another page then records
-    a different reboot request, which the next read lists as outstanding. Send is disabled, and
-    the dialog's own send handler, called directly, refuses inside `sendReboot`: zero POSTs."""
+def test_another_request_outstanding_is_refused_at_the_press_and_sends_nothing(page, registry):
+    """The request is frozen at the press from the progress's newest node read: once that read lists
+    another page's outstanding request, the confirm answers in Central's own words for it and no
+    request is sent."""
     Box(registry)
     with _node_server(registry) as origin:
         sent = _reboot_posts(page)
         connect(page, origin)
         open_pi(page, NAME)
-        _reboot(page).get_by_role("button", name="Reboot Player", exact=True).click()
-        dialog = page.get_by_role("dialog", name=f"Reboot {NAME}?", exact=True)
-        send = dialog.get_by_role("button", name="Reboot Player", exact=True)
-        expect(send).to_be_enabled()
-        # Another tab's request, recorded by Central's real reboot owner after the dialog froze.
+        dialog = _ask_reboot(page)
+        # Another tab's request, recorded by Central's real reboot owner after the dialog opened.
         ask_reboot(registry.db, registry.clock, DEVICE_ID, uuid4())
         registry.clock.advance(5)
-        expect(dialog.get_by_role("alert")).to_have_text(
-            "Another reboot request for this Player is outstanding; close this dialog and review it.", timeout=10_000)
-        expect(send).to_be_disabled()
-        _call_send_directly(send)
-        expect(dialog.get_by_role("status")).to_have_text(
-            "Another reboot request for this Player is outstanding; close this dialog and review it.")
+        listed = lambda response: (response.request.method == "GET"      # noqa: E731
+                                   and response.url.endswith(f"/node/devices/{DEVICE_ID}")
+                                   and len(response.json()["reboot_commands"]) == 1)
+        page.wait_for_event("response", listed, timeout=SOON)
+        page.wait_for_timeout(2500)       # both node reads (the progress's every 2 s) list it
+        dialog.get_by_role("button", name="Reboot the Pi", exact=True).click()
+        expect(dialog.get_by_role("status")).to_have_text(OUTSTANDING)
         assert sent == []
     assert _asks(registry) == 1
 
 
 def test_centrals_outstanding_fence_reads_as_changed(page, registry):
     """A 409 node_reboot_outstanding (another page's request committed after this page's newest
-    read) reads as changed, never as a refusal of this Player."""
+    read) is worded as the console's own refusal is, never as a refusal of this Pi."""
     Box(registry)
     with _node_server(registry) as origin:
         sent = _reboot_posts(page)
         held = _HeldDeviceRead(page)
         connect(page, origin)
         open_pi(page, NAME)
-        _reboot(page).get_by_role("button", name="Reboot Player", exact=True).click()
-        dialog = page.get_by_role("dialog", name=f"Reboot {NAME}?", exact=True)
+        dialog = _ask_reboot(page)
         held.freeze()  # the other page's commit lands after this page's newest read
         ask_reboot(registry.db, registry.clock, DEVICE_ID, uuid4())
-        dialog.get_by_role("button", name="Reboot Player", exact=True).click()
-        expect(dialog.get_by_role("status")).to_have_text(
-            "Another reboot request for this Player is outstanding; close this dialog and review it.")
+        dialog.get_by_role("button", name="Reboot the Pi", exact=True).click()
+        expect(dialog.get_by_role("status")).to_have_text(OUTSTANDING)
         assert len(sent) == 1
     assert _asks(registry) == 1

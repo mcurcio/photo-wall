@@ -136,6 +136,19 @@ function playerAppRow(snapshot, playerId) {
 }
 
 /**
+ * The start of the box's host line in a device read (its `host.epoch`), or null. The one home of
+ * it: `hostStart` reads it, and the reboot's send path (fleetCommands.js) freezes a request with
+ * it, by which a Pi that feeds no Frame is judged back (domain/reboot.ts `rebootBackAt`).
+ *
+ * @param {object|null|undefined} read a device read (`NodeDevice.read`)
+ * @returns {string|null}
+ */
+export function hostEpoch(read) {
+  const epoch = read?.host?.epoch;
+  return typeof epoch === "string" ? epoch : null;
+}
+
+/**
  * The start of the box's host line now, as Central keeps it: the line's stream creation its host's
  * birth was written in (a new one at every start of the Pi's bus, every boot among them), with
  * when Central recorded that birth. Never linked to a reboot request (a later start does not show
@@ -148,8 +161,8 @@ export function hostStart(nodeDevice) {
   const why = nodeUnknown(nodeDevice);
   if (why !== null) return { none: fact({ kind: "unknown", why }) };
   const read = nodeDevice.read;
-  const epoch = read.host?.epoch ?? null;
-  if (typeof epoch !== "string") {
+  const epoch = hostEpoch(read);
+  if (epoch === null) {
     return { none: fact({ kind: "set", value: `No ${LAYER_NAMES.host_core} line heard` }) };
   }
   return {

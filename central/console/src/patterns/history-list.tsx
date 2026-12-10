@@ -8,7 +8,8 @@ import { Section } from "../ui/section";
 import { Note } from "./fact-row";
 
 /** One change in a history: when, what kind of change in words, whether it was kept, a one-line
- * summary, every value under Details, and whether it may be restored now (with why not). */
+ * summary, every value under Details, and whether it may be restored now (with why not), when the
+ * history has Restore at all. */
 export interface HistoryRow {
   id: string;
   time: string;
@@ -16,8 +17,9 @@ export interface HistoryRow {
   notKept: boolean;
   summary: string;
   details: readonly { label: string; value: string }[];
-  /** `reason`: why Restore is not offered; `link`: where that is put right (the tab that owns it). */
-  restore: { disabled: boolean; reason?: string; link?: { text: string; href: string } };
+  /** `reason`: why Restore is not offered; `link`: where that is put right (the tab that owns it).
+   * Absent: the history has no Restore (a record of requests, not of settings). */
+  restore?: { disabled: boolean; reason?: string; link?: { text: string; href: string } };
   /** The tuning session it came from (none: not from one). Consecutive rows not kept from one
    * session are grouped: the newest shows, the earlier ones open on request. */
   session?: string | null;
@@ -44,9 +46,9 @@ export interface HistoryListProps {
   busy: boolean;
   /** A problem (a read or a Restore that failed), shown above the days. */
   problem?: React.ReactNode;
-  /** The row being restored now; every Restore waits meanwhile. */
-  restoring: string | null;
-  onRestore: (id: string) => void;
+  /** The row being restored now; every Restore waits meanwhile. Both absent when no row has a `restore`. */
+  restoring?: string | null;
+  onRestore?: (id: string) => void;
   /** Loads older rows; none: there are no more. */
   onOlder?: () => void;
 }
@@ -113,10 +115,11 @@ function Skeleton() {
 }
 
 function Row({ row, restoring, reasonId, onRestore }: {
-  row: HistoryRow; restoring: string | null; reasonId: string | null; onRestore: (id: string) => void;
+  row: HistoryRow; restoring: string | null; reasonId: string | null; onRestore?: (id: string) => void;
 }) {
   const ownReason = React.useId();
-  const reason = row.restore.disabled && row.restore.reason !== undefined ? row.restore.reason : null;
+  const { restore } = row;
+  const reason = restore !== undefined && restore.disabled && restore.reason !== undefined ? restore.reason : null;
   // A reason every row shares is said once above the days (`reasonId`); a row's own one beside it.
   const described = reason === null ? undefined : reasonId ?? ownReason;
   return (
@@ -128,23 +131,25 @@ function Row({ row, restoring, reasonId, onRestore }: {
         row.notKept ? "border-dashed border-line-input" : "border-accent",
       )}
     >
-      {/* The first line: the time, what kind of change, and Restore at its end (on a phone too). */}
+      {/* The first line: the time, what kind of change, and Restore at its end (on a phone too), if any. */}
       <div className="flex min-w-0 items-center gap-x-3">
         <span className="min-w-16 shrink-0 text-sm text-label tabular-nums">{row.time}</span>
         <span className={cn("min-w-0 flex-1 text-sm", row.notKept ? "text-muted italic" : "font-medium text-text")}>
           {row.what}
         </span>
-        <Button variant="ghost" className="shrink-0 max-md:min-h-11" aria-describedby={described}
-          disabled={row.restore.disabled || restoring !== null} onClick={() => onRestore(row.id)}>
-          {restoring === row.id ? "Restoring…" : "Restore"}
-        </Button>
+        {restore !== undefined && (
+          <Button variant="ghost" className="shrink-0 max-md:min-h-11" aria-describedby={described}
+            disabled={restore.disabled || restoring !== null} onClick={() => onRestore?.(row.id)}>
+            {restoring === row.id ? "Restoring…" : "Restore"}
+          </Button>
+        )}
       </div>
       <div className="flex min-w-0 flex-col gap-1 md:pl-19">
         <span className="text-sm wrap-anywhere text-text">{row.summary}</span>
         {reason !== null && reasonId === null && (
           <span id={ownReason} className="text-sm text-muted">
             {reason}
-            {row.restore.link !== undefined && <>{" "}<Link href={row.restore.link.href}>{row.restore.link.text}</Link></>}
+            {restore?.link !== undefined && <>{" "}<Link href={restore.link.href}>{restore.link.text}</Link></>}
           </span>
         )}
         <Disclosure summary="Details">
@@ -165,12 +170,12 @@ function Row({ row, restoring, reasonId, onRestore }: {
 /**
  * HistoryList: a titled history of changes, newest first, grouped by day; each row its time, what
  * changed and whether it was kept (a row not kept is marked: dashed and muted), a summary, every
- * value under Details, and Restore. Rows not kept from one session follow one another as one run:
+ * value under Details, and Restore where the history has it. Rows not kept from one session follow one another as one run:
  * its newest row shows, and "Show N earlier tries from this session" opens the rest. A Restore reason every disabled row shares is said once above the
  * days. Loading shows a skeleton (`aria-busy`); "Show older" asks for the next rows.
  */
 export function HistoryList({
-  title, intro, notice, days, empty, busy, problem, restoring, onRestore, onOlder,
+  title, intro, notice, days, empty, busy, problem, restoring = null, onRestore, onOlder,
 }: HistoryListProps) {
   const sharedId = React.useId();
   // The runs opened, by day and session, so a poll's new rows keep a run open.
@@ -182,11 +187,11 @@ export function HistoryList({
   });
   const shown = days.filter((day) => day.rows.length > 0);
   const rows = shown.flatMap((day) => day.rows);
-  const reasons = new Set(rows.map((row) => (row.restore.disabled ? row.restore.reason ?? null : null)));
+  const reasons = new Set(rows.map((row) => (row.restore?.disabled ? row.restore.reason ?? null : null)));
   const [onlyReason] = [...reasons];
   const shared = reasons.size === 1 && onlyReason !== null && onlyReason !== undefined && rows.length > 1
     ? onlyReason : null;
-  const sharedLink = shared === null ? undefined : rows.find((row) => row.restore.link !== undefined)?.restore.link;
+  const sharedLink = shared === null ? undefined : rows.find((row) => row.restore?.link !== undefined)?.restore?.link;
   return (
     <Section title={title}>
       <div className="flex min-w-0 flex-col gap-3">
