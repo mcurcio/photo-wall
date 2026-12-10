@@ -29,7 +29,7 @@ export function hostsBusLink(hosts: HostsRead | null, deviceId: string): Fact {
 }
 
 /**
- * A Pi's connection to Central in words, with its evidence for Details (one-pi-page S3): "Connected
+ * A Pi's connection to Central in words, with its evidence for Details: "Connected
  * to Central for 3 min", "Not connected to Central for 3 min", "Can't tell whether it is connected
  * to Central". The judgement is facts.js `busLinkState`, the one `busLinkFact` renders as the evidence.
  */

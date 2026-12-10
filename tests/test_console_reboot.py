@@ -151,3 +151,13 @@ def test_the_reboot_words_have_one_home():
                      and not module.name.endswith(".stories.tsx")
                      and any(word in module.read_text() for word in words))
     assert spelled == ["domain/reboot.ts"]
+
+
+def test_update_the_wall_judges_a_reboot_back_by_the_one_rule():
+    """Update the wall's "booted" is `rebootBackAt`'s (domain/reboot.ts), never its own comparison of
+    the host line's starts. Mutation probe: put `hostEpoch(node.read) !== sent.request.hostEpoch`
+    back in updateWall.js -> fails."""
+    source = (SRC / "updateWall.js").read_text()
+    assert re.search(r'import \{[^}]*\brebootBackAt\b[^}]*\} from "\./domain/reboot\.ts";', source)
+    assert re.search(r"\brebootBackAt\(", source)
+    assert not re.search(r"[!=]==?\s*sent\.request\.hostEpoch|sent\.request\.hostEpoch\s*[!=]==?", source)

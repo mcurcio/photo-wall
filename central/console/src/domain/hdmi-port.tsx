@@ -2,10 +2,9 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type * as React from "react";
 
 import { clock, type Fact } from "../facts.js";
-import { interruptionFor, outputStates, playerSerial, portName } from "../health.js";
+import { interruptionFor, outputStates, portName } from "../health.js";
 import { liveRunsFor } from "../join.js";
-import { identifyOffer, panelAtEnrollment, playerName } from "../players.js";
-import { LinkToOwner } from "../patterns/link-to-owner";
+import { identifyOffer, panelAtEnrollment, playerNameById } from "../players.js";
 import { SaveDialog } from "../patterns/save-dialog";
 import { formatRoute } from "../routes.js";
 import { Button } from "../ui/button";
@@ -13,13 +12,13 @@ import { Disclosure } from "../ui/disclosure";
 import { Link } from "../ui/link";
 import { Inline, Stack } from "../ui/stack";
 import { StatusChip } from "../ui/status-chip";
-import { dialogOutcome, type PortWrites } from "./equipment";
+import { dialogOutcome, type PortWrites, reread } from "./equipment";
 import { FactLine } from "./fact-line";
 import { type FrameChip, frameChip, frameStatusIn } from "./frame-status";
 
 /**
- * A Pi's HDMI port and what is done to it, written once (one-pi-page S2,
- * .claude/runs/one-pi-page/SPEC.md §1.3): **Bind** (a choice that carries the Frame generation seen
+ * A Pi's HDMI port and what is done to it, written once (design language
+ * §4, the Frame page's Hardware tab and the Pi page): **Bind** (a choice that carries the Frame generation seen
  * when it was chosen, spent by every attempt, announced when a new snapshot drops it, and "Set its
  * position" after a taken bind), **Identify** (the send and its one sentence) and **Disconnect**
  * (everything it says and sends, captured when its dialog opens, on the one confirm). The writes
@@ -66,15 +65,6 @@ export interface Bind {
 /** After a taken bind: the note and its call to action (a Button on the Frame page). */
 export const BIND_TAKEN = "Connected. Set this Frame's position on its Display.";
 export const SET_POSITION = "Set its position";
-
-/** Refresh the page after a write: a failed read is the read's ("last refresh failed"), never the write's. */
-async function reread(refresh: () => Promise<unknown>) {
-  try {
-    await refresh();
-  } catch {
-    // Shown by the snapshot's own "last refresh failed"; the next poll catches up.
-  }
-}
 
 /** Bind: one choice at a time, carrying the Frame generation seen when it was chosen. */
 export function useBind({ writes, refresh, snapshot, offered }: UseBindOptions): Bind {
@@ -175,7 +165,7 @@ export interface DisconnectRequest {
   /** The Frame's name, or "Frame <id>" when it has none. */
   name: string;
   generation: number;
-  /** players.js `playerName` ("Pi 3f2a9c" once S3 rewords it). */
+  /** players.js `playerName`: "Pi 3f2a9c", the last six of its serial. */
   pi: string;
   /** "HDMI 1" (health.js `portName`). */
   port: string;
@@ -206,10 +196,7 @@ export function disconnectRequest(snapshot: object | null, bootFacts: object | n
   const frame = frames.find((candidate) => candidate.id === frameId);
   if (frame == null || frame.player_id == null || frame.output_id == null) return null;
   const playerId = frame.player_id;
-  const player = (read?.inventory?.players ?? []).find((candidate) => candidate.id === playerId);
-  const pi = typeof player?.device_id === "string"
-    ? playerName(player.device_id, playerSerial(snapshot, bootFacts, playerId))
-    : playerId;
+  const pi = playerNameById(snapshot, playerId, bootFacts);
   const runs = liveRunsFor(read?.runtime as Parameters<typeof liveRunsFor>[0], frameId) as { scene_id: string }[];
   return Object.freeze({
     frameId,
@@ -276,7 +263,7 @@ export function DisconnectDialog({ request, writes, refresh, onClose, finalFocus
   );
 }
 
-// --- A port as the Pi page lists it (one-pi-page S3): read-only for its binding (§2 D6, D8).
+// --- A port as the Pi page lists it: read-only for its binding (it changes on the Frame page).
 
 export type PortState = "bound" | "free" | "no-display" | "retired";
 
@@ -374,7 +361,7 @@ export interface PortRowProps {
 
 /**
  * One HDMI port as a group named by its port ("HDMI 1"): its Display, its Frame (link and chip) or
- * "No Frame yet" with CONNECT_FROM_A_FRAME (a LinkToOwner to the Wall), the interruption sentence,
+ * "No Frame yet" with CONNECT_FROM_A_FRAME (a link to the Wall), the interruption sentence,
  * Identify where offered (its reason as the button's description), and Details (enrolled, the
  * interruption's evidence). It changes no binding. Buttons wrap; nothing scrolls sideways at 390 px.
  */
@@ -405,7 +392,7 @@ export function PortRow({ view, busy, identified, onIdentify }: PortRowProps): R
       )}
       {reason !== null && <p id={reasonId}>{reason}</p>}
       {view.frame === null && view.state !== "retired" && (
-        <p><LinkToOwner text={CONNECT_FROM_A_FRAME} href={formatRoute({ section: "wall" })} /></p>
+        <p><Link href={formatRoute({ section: "wall" })} onward>{CONNECT_FROM_A_FRAME}</Link></p>
       )}
       {view.interruption !== null && <p>{view.interruption.sentence}</p>}
       {identified !== null && (

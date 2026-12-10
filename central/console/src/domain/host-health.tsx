@@ -1,5 +1,5 @@
 import type { Severity } from "../design/tokens";
-import { type Fact, factText, receiptText, words } from "../facts.js";
+import { type Fact, receiptText, words } from "../facts.js";
 import { type HostHealth, hostWords, judgeHost } from "../hostHealth.js";
 import type { Verdict } from "../patterns/health-badge";
 import { FactGroup, FactRow, Note } from "../patterns/fact-row";
@@ -10,7 +10,7 @@ import type { HostsRead } from "./hosts-read";
 export type { HostsRead };
 
 // The Health section's groups, in order (console DDD §52, §61). The host's "Software" group is the
-// Pi page's Software section's (HostSoftware, one-pi-page §2 D23).
+// Pi page's Software section's (HostSoftware).
 const GROUPS = ["Thermal", "Power and throttling", "Compute", "Storage", "Network"] as const;
 const SOFTWARE = "Software";
 const RECEIPT = "host";
@@ -35,15 +35,22 @@ export function HostItemLine({ entry, receipt = true }: { entry: HostLine; recei
   );
 }
 
+/** The verdict of a Pi reporting with nothing wrong and no temperature reported. */
+export const NOTHING_WRONG = "Nothing wrong reported";
+
 /**
  * A judged Pi's host health as a Verdict (hostHealth.js `classifyHost`): its worst item in the
- * classifier's brief words, else its Host Management receipt; the classifier's severity.
+ * classifier's brief words ("82 °C · hot"); with nothing wrong, its temperature ("52 °C"), else
+ * NOTHING_WRONG; the classifier's severity. Never the report's source or age: those are Health's
+ * Details (design language §7).
  */
 export function hostVerdict(health: HostHealth): Verdict {
   const worst = health.worst;
+  const temperature = health.items.find((entry) => entry.name === "soc_temperature")?.fact as Fact | undefined;
+  const calm = temperature?.kind === "reported" ? String(temperature.value) : NOTHING_WRONG;
   return {
     severity: (health.severity ?? "unknown") as Verdict["severity"],
-    label: worst === null ? factText(health.items[0]?.fact as Fact) : hostWords(worst.item, { brief: true }),
+    label: worst === null ? calm : hostWords(worst.item, { brief: true }),
     receipt: null,
   };
 }

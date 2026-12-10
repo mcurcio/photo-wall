@@ -58,7 +58,7 @@ export function gigabytes(bytes) {
 /**
  * The Player app's liveness, aged against the snapshot's `read_at`. Its label is the one
  * `reported` fact of the Player app layer (`livenessFact`), so the Wall, the Frame page,
- * Home, Binding and the Player page name the same layer in the same words.
+ * Home, Binding and the Pi page name the same layer in the same words.
  *
  *  - "awaiting-report": enrolled, but no report accepted on its current epoch;
  *    `age` is the time since enrollment and `overdue` is set past the threshold.
@@ -120,7 +120,7 @@ function playerAppSilent() {
 
 /**
  * The Player app's last accepted readiness report as its layer's `reported` fact ("Player app
- * last reported 4 s ago"): the one builder the Wall's liveness and the Player page's Player
+ * last reported 4 s ago"): the one builder the Wall's liveness and the Pi page's
  * app row both read. Received and read on Central's one clock (`last_report_at`, `read_at`).
  *
  * @param {object} player an inventory Player
@@ -173,7 +173,7 @@ const LOSS_REPORTS = Object.freeze({
 /**
  * The Output interruption of a Frame, from Central's interruption read
  * (`snapshot.outputInterruptions`, the snapshot's `output_interruptions`; design §15-§16):
- * the one function the Player page's Output row reads.
+ * the one function the Pi page's HDMI port rows read.
  *
  * Central serves only unresolved losses that fence the Frame's CURRENT Binding, so a row
  * is matched by Frame id alone and never re-matched to a Binding here. The fact is
@@ -275,7 +275,7 @@ export function outputStates(snapshot, playerId) {
 /**
  * A Player's standing (first match): retired (`retired_at` set), unbound (no
  * Output bound — the store's pending queue), bound (at least one Output bound).
- * The label states the fact in the owner's words (one-pi-page §2 D19): "Retired 3 days ago",
+ * The label states the fact in the owner's words: "Retired 3 days ago",
  * "Feeds no Frame · enrolled 16 min ago", "Feeds 1 Frame · HDMI 2 free", "Feeds 2 Frames".
  * Liveness is read separately ({@link playerLiveness}). A box seen only at boot has no Player and
  * so no standing here; players.js calls it "Seen at boot, not enrolled".
@@ -375,7 +375,7 @@ export function portName(outputId) {
 }
 
 /**
- * The one Output wording (chooser, Player page and dialogs): handle · output id ·
+ * The one Output wording (chooser, Pi page and dialogs): handle · output id ·
  * state label. `port: true` names the output as an HDMI port ({@link portName}), as the
  * Frame page does.
  *

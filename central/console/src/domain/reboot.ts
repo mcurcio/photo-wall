@@ -1,6 +1,6 @@
 /**
  * A reboot request of a Pi as Central records it, in one set of words, and when a sent reboot is
- * back (one-pi-page S1; .claude/runs/one-pi-page/SPEC.md §5 S1). Pure and erasable: it runs under
+ * back (the Pi page and Home; docs/runbook.md, "The Hardware list and a Pi's page"). Pure: it runs under
  * Node as domain/frame-status.ts does. The home of a record's state, its words, the three progress
  * steps and the "back" rule; domain/pi-actions.tsx and updateWall.js read them.
  */

@@ -484,7 +484,7 @@ label {
   color: var(--color-text);
 }
 
-/* A Player page's Outputs (console DDD §9); ids wrap and actions wrap under the facts. */
+/* The Releases and Update the wall pages' notes and empty lines (legacy, outside the catalog). */
 .roster__note {
   margin: 0;
   font-size: 12px;
@@ -1896,8 +1896,8 @@ label {
   border-left: 2px solid var(--color-line);
 }
 
-/* The Player page (console DDD §9): one section per aggregate part, each with its own
-   read time; facts carry their truth kind (FactLine.jsx). */
+/* The Releases and Update the wall pages (legacy, outside the catalog; the Pi page draws none of
+   these): one section per aggregate part, each with its own read time (SectionBoundary.jsx). */
 .player {
   display: flex;
   flex-direction: column;

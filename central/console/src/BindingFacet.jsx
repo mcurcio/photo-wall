@@ -46,10 +46,10 @@ function stillOffered(choice, snapshot) {
  * (`player_id`/`output_id`); the console never invents a Player or Output that
  * the inventory does not carry (design R1). A bound Frame also shows when Central
  * last accepted a report from its Player app (health.js `playerLiveness`), links the Player to its home
- * (the Player page) and shows the Panel at the Player app's last enrollment (players.js
+ * (the Pi page) and shows the Panel at the Player app's last enrollment (players.js
  * `panelAtEnrollment`, the one wording fleet and Wall share; console DDD §19).
  *
- * Bind, Identify and Disconnect are written once in domain/hdmi-port.tsx (one-pi-page S2): this
+ * Bind, Identify and Disconnect are written once in domain/hdmi-port.tsx: this
  * facet keeps its markup and hands them the one write port (equipmentApi.js `equipmentWrites`)
  * and the snapshot's `refresh`, which follows every write.
  *
@@ -97,7 +97,7 @@ export function BindingFacet({ snapshot, bootFacts = null, frameId, onTab }) {
   const frame = frames.find((candidate) => candidate.id === frameId);
   const bound = isBound(frame);
   const liveness = bound ? playerLiveness(snapshot, frame.player_id) : null;
-  // A silent Player app links to its box's Player page, which reads its node layers; the
+  // A silent Player app links to its box's Pi page, which reads its node layers; the
   // Wall itself makes no node read.
   const silentHref = liveness?.state === "silent" ? piHref(snapshot, frame.player_id) : null;
   const options = bound ? [] : bindableOutputs(snapshot);
@@ -191,7 +191,7 @@ export function BindingFacet({ snapshot, bootFacts = null, frameId, onTab }) {
           {binding.taken === frameId && (
             <div role="status">
               <Note>{BIND_TAKEN}</Note>
-              <Button onClick={() => onTab?.("position")}>{SET_POSITION}</Button>
+              <Button variant="primary" onClick={() => onTab?.("position")}>{SET_POSITION}</Button>
             </div>
           )}
           <span>

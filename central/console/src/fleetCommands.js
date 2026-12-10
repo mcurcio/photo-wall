@@ -248,28 +248,35 @@ export function rebootResult(result) {
 const STILL_READING = "Still reading this Pi's state from Central. Try again in a moment.";
 
 /**
- * The request frozen at an ask's first press whose outcome is unknown, by the ask's request id
- * (module memory beside `rebootsInFlight`: one console, one send path): pressed again, the same
- * body is re-sent, so Central answers "already". Any other outcome forgets it.
+ * The reboot request whose outcome is unknown, by device id (module memory beside
+ * `rebootsInFlight`: one console, one send path). While a read may still show it queued
+ * (`rebootRefusal` lets it be re-sent), every press for that Pi, from any ask, re-sends that same
+ * body, so Central answers "already" rather than taking a second reboot. Any other outcome, or a
+ * read that settles it or outlives its retry window, forgets it.
  */
-const heldAsks = new Map();
+const heldReboots = new Map();
 
 /**
  * Ask a Pi to reboot (domain/pi-actions.tsx `AskReboot`): build the request from `node.latest()`
- * with `requestId` as its command id and send it through `sendReboot`. The same `requestId`
- * pressed again re-sends the body frozen at its first press while that press's outcome is unknown
- * (`heldReboot` keeps it; module memory beside `rebootsInFlight`), so Central answers "already";
- * any other outcome forgets it. Taken: `{taken: true, hostEpoch}` of the request sent; else
- * `{refused: <words>}`.
+ * with `requestId` as its command id and send it through `sendReboot`. While an earlier press for
+ * the same Pi has an unknown outcome and may still be queued (`heldReboots`), that press's frozen
+ * body is sent instead, whatever ask presses: a cancelled dialog and a new press never make a
+ * second request. Taken: `{taken: true, hostEpoch, commandId}` of the request sent (its command id
+ * is the earlier press's when that one was re-sent); else `{refused: <words>}`.
  *
  * @param {{deviceId: string, requestId: string, node: {latest: () => import("./nodeRead.js").NodeDevice}}} request
- * @returns {Promise<{refused: string}|{taken: true, hostEpoch: string|null}>}
+ * @returns {Promise<{refused: string}|{taken: true, hostEpoch: string|null, commandId: string}>}
  */
 export async function askReboot({ deviceId, requestId, node }) {
-  let request = heldAsks.get(requestId) ?? null;
+  const latest = node.latest();
+  if (latest.read == null) return { refused: STILL_READING };
+  let request = heldReboots.get(deviceId) ?? null;
+  if (request !== null && rebootRefusal(request, latest) !== null) {
+    // Settled by a read, or past its window with no read listing it: a fresh request may be built.
+    heldReboots.delete(deviceId);
+    request = null;
+  }
   if (request === null) {
-    const latest = node.latest();
-    if (latest.read == null) return { refused: STILL_READING };
     const target = rebootTarget(latest);
     const commands = latest.read.reboot_commands ?? null;
     const built = rebootRequest(target, commands, latest.readAt, { commandId: requestId });
@@ -281,9 +288,9 @@ export async function askReboot({ deviceId, requestId, node }) {
     request = built;
   }
   const result = await sendReboot(deviceId, request, node);
-  if (result.outcome === "unknown" && heldReboot(request, result) !== null) heldAsks.set(requestId, request);
-  else heldAsks.delete(requestId);
+  if (result.outcome === "unknown" && heldReboot(request, result) !== null) heldReboots.set(deviceId, request);
+  else heldReboots.delete(deviceId);
   return result.outcome === "done" || result.outcome === "already"
-    ? { taken: true, hostEpoch: request.hostEpoch }
+    ? { taken: true, hostEpoch: request.hostEpoch, commandId: request.body.command_id }
     : { refused: result.message };
 }

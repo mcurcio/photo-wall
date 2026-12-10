@@ -102,12 +102,13 @@ def _words(chips):
 
 
 def _expect_tile(page, name, word, severity, line=None):
-    """The tile says `word` on `severity`'s chip and, under it, `line` (a string or a pattern)."""
+    """The tile says `word` on `severity`'s chip and, under it, `line` (a string or a pattern), within
+    SOON: Home is read every 5 s, so one read that misses a change under load is not a failure."""
     tile = _tile(page, name)
-    expect(_chip(tile)).to_have_text(_says(word))
-    expect(_chip(tile)).to_have_attribute("data-severity", severity)
+    expect(_chip(tile)).to_have_text(_says(word), timeout=SOON)
+    expect(_chip(tile)).to_have_attribute("data-severity", severity, timeout=SOON)
     if line is not None:
-        expect(tile).to_contain_text(line)
+        expect(tile).to_contain_text(line, timeout=SOON)
 
 
 def _problems(page):
@@ -120,9 +121,9 @@ def _cards(page):
 
 
 def _card(page, subject):
-    """The one card about `subject` (a Frame's name, or "The house")."""
+    """The one card about `subject` (a Frame's name, or "The house"), within SOON (as `_expect_tile`)."""
     card = _cards(page).filter(has_text=re.compile(rf"{re.escape(subject)}: "))
-    expect(card).to_have_count(1)
+    expect(card).to_have_count(1, timeout=SOON)
     return card
 
 

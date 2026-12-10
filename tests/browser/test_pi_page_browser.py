@@ -196,9 +196,13 @@ def test_every_action_on_the_pi_page_is_offered_once_under_one_name(page, regist
         expect(dialog.get_by_role("list", name="Frames to disconnect").get_by_role("listitem")
                ).to_have_text(["Kitchen on HDMI 1 · Scenes on it now: daily-aa0001"])
         dialog.get_by_role("button", name="Disconnect 1 Frame", exact=True).click()
+        # Ended, the dialog is its outcome: titled by what was done, the warnings gone, Close focused.
+        dialog = page.get_by_role("dialog", name=f"Disconnected 1 of 1 Frame from {NAME}", exact=True)
         expect(dialog.get_by_role("status")).to_have_text("1 of 1 disconnected", timeout=SOON)
         expect(dialog.get_by_role("list", name="Result for each Frame").get_by_role("listitem")
                ).to_have_text(["Kitchen: disconnected"])
+        expect(dialog.get_by_role("list", name="Frames to disconnect")).to_have_count(0)
+        expect(dialog.get_by_role("button", name="Close", exact=True)).to_be_focused()
         dialog.get_by_role("button", name="Close", exact=True).click()
         retire = _danger(page).get_by_role("button", name="Retire Pi…", exact=True)
         expect(retire).to_be_focused()

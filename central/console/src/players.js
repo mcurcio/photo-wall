@@ -50,7 +50,7 @@ export function piHandle(deviceId, serial) {
 }
 
 /**
- * A box's name, the one every page, dialog and progress title reads (one-pi-page §2 D18):
+ * A box's name, the one every page, dialog and progress title reads:
  * "Pi <its handle>" (the last six of its serial), or "Pi <device id>" when Central holds no
  * serial for it; either way it ends with {@link piHandle}.
  *
@@ -63,16 +63,19 @@ export function playerName(deviceId, serial) {
 }
 
 /**
- * A Registry Player's name by its id (`playerName` of its box), or its id when the snapshot
- * holds no such Player.
+ * A Registry Player's name by its id (`playerName` of its box, its serial from the boot records
+ * when given), or its id when the snapshot holds no such Player.
  *
  * @param {object|null} snapshot
  * @param {string} playerId
+ * @param {{devices?: Map<string, object>}|null} [bootFacts]
  * @returns {string}
  */
-export function playerNameById(snapshot, playerId) {
+export function playerNameById(snapshot, playerId, bootFacts = null) {
   const player = (snapshot?.inventory?.players ?? []).find((candidate) => candidate.id === playerId);
-  return typeof player?.device_id === "string" ? playerName(player.device_id, player.serial ?? null) : playerId;
+  return typeof player?.device_id === "string"
+    ? playerName(player.device_id, playerSerial(snapshot, bootFacts, playerId) ?? player.serial ?? null)
+    : playerId;
 }
 
 /**
@@ -175,7 +178,7 @@ export function panelAtEnrollment(observation, readAt, enrolledAt) {
  * home uses (domain/hdmi-port.tsx: the Frame page's chooser and a Pi's HDMI ports). Central
  * identifies any connected, unbound Output of an active Player (`registry.py`
  * `identify_output`), whatever the Player's standing, so a Bound Player's free second Output
- * is offered. A port that feeds a Frame is not offered at all (one-pi-page §2 D24): its Frame
+ * is offered. A port that feeds a Frame is not offered at all: its Frame
  * already says which display it is. Whether the Player app offered the capability at enrollment
  * is not served; a refusal names it (equipmentApi.js `identifyOutput`).
  *

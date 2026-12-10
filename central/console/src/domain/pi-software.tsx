@@ -4,15 +4,15 @@ import { formatAge } from "../health.js";
 import type { PlayerVersionView, ReleasesView } from "../generated/contract";
 import { layerEvidence, type NodeDevice } from "../nodeRead.js";
 import { FactRow, Note } from "../patterns/fact-row";
-import { LinkToOwner } from "../patterns/link-to-owner";
 import { formatRoute } from "../routes.js";
 import { Disclosure } from "../ui/disclosure";
+import { Link } from "../ui/link";
 import { FactLine } from "./fact-line";
 import { HostSoftware } from "./host-health";
 import type { HostsRead } from "./hosts-read";
 
 /**
- * A Pi's software on its page (one-pi-page S3, §1.1): the version it boots next (its row of the
+ * A Pi's software on its page: the version it boots next (its row of the
  * Releases read, which the route hands in), when the photo app was last heard, the host's software
  * facts and the photo app's evidence under Details, and the way to Releases, Install's one home
  * (Open question 1's default).
@@ -23,10 +23,17 @@ export function piVersion(read: ReleasesView | null, playerId: string): PlayerVe
   return read?.players.find((player) => player.player_id === playerId) ?? null;
 }
 
+/** The Releases read as the page holds it: its view (null until one arrives) and whether the last
+ *  read failed. */
+export interface ReleasesRead { read: ReleasesView | null; failed: boolean }
+
 /** "Version: boots 1.4.2 from its next boot (chosen for this Pi)" | "(the newest ready release)",
- *  "Version: no release is ready for it to boot", "Version: not read (<why>)". */
-export function versionLine(view: PlayerVersionView | null, unread: string | null): string {
-  if (unread !== null) return `Version: not read (${unread})`;
+ *  "Version: no release is ready for it to boot", "Version: not read yet", "Version: not read
+ *  (<why>)". The last good read stands while a later one fails. */
+export function versionLine(view: PlayerVersionView | null, releases: ReleasesRead): string {
+  if (releases.read === null) {
+    return releases.failed ? "Version: not read (Central did not answer; it is asked again shortly)" : "Version: not read yet";
+  }
   if (view === null) return "Version: not read (Releases does not list this Pi)";
   if (view.version === null) return "Version: no release is ready for it to boot";
   return `Version: boots ${view.version} from its next boot (${view.chosen ? "chosen for this Pi" : "the newest ready release"})`;
@@ -34,8 +41,8 @@ export function versionLine(view: PlayerVersionView | null, unread: string | nul
 
 export interface PiSoftwareProps {
   version: PlayerVersionView | null;
-  /** Why the Releases read is not there, or null. */
-  unread: string | null;
+  /** The Releases read, for when it is not there. */
+  releases: ReleasesRead;
   node: NodeDevice;
   snapshot: object | null;
   playerId: string;
@@ -46,14 +53,14 @@ export interface PiSoftwareProps {
 /**
  * The Software section's body: `versionLine`, "Photo app: last heard <age>" (nodeRead.js
  * `layerEvidence`'s "app" row), Details (HostSoftware; the photo app's facts and epoch), then the
- * LinkToOwner "Install another version on Releases" → `#/releases`.
+ * link "Install another version on Releases ›" → `#/releases`.
  */
-export function PiSoftware({ version, unread, node, snapshot, playerId, hosts, deviceId }: PiSoftwareProps): React.JSX.Element {
+export function PiSoftware({ version, releases, node, snapshot, playerId, hosts, deviceId }: PiSoftwareProps): React.JSX.Element {
   const app = layerEvidence({ nodeDevice: node, snapshot, playerId }).find((row) => row.key === "app");
   const heard = app?.facts[0]?.fact;
   return (
     <>
-      <p>{versionLine(version, unread)}</p>
+      <p>{versionLine(version, releases)}</p>
       <p>
         {heard?.kind === "reported" && typeof heard.age === "number"
           ? `Photo app: last heard ${formatAge(heard.age)} ago`
@@ -72,7 +79,7 @@ export function PiSoftware({ version, unread, node, snapshot, playerId, hosts, d
         )}
       </Disclosure>
       <p>
-        <LinkToOwner text="Install another version on Releases" href={formatRoute({ section: "releases" })} />
+        <Link href={formatRoute({ section: "releases" })} onward>Install another version on Releases</Link>
       </p>
     </>
   );

@@ -20,7 +20,7 @@ export interface PiLinkProps {
 }
 
 /**
- * The Connection section's body (one-pi-page S3): `piConnection`'s sentence, "Read from Central at
+ * The Connection section's body: `piConnection`'s sentence, "Read from Central at
  * 21:04", then Details: the evidence, the host session (layerEvidence "host" row), PiBoot,
  * PiIdentifiers. Retired: "Not read: this Pi is retired".
  */
@@ -64,8 +64,7 @@ export function PiConnection({ deviceId, hosts, node, snapshot, playerId, retire
 
 interface BootClaim { kernel_boot_id: string; offer_refusal?: string | null; first_received_at?: number | null }
 
-/** The start of the box's host line now and the latest node boot offer (moved from PlayerPage's
- *  Boot section, same facts). */
+/** The start of the box's host line now and the latest node boot offer. */
 export function PiBoot({ node }: { node: NodeDevice }) {
   const current = hostStart(node);
   const read = node.read as { boot_claims?: BootClaim[]; read_at?: number } | null;

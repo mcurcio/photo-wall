@@ -12,3 +12,5 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
+/** A link to another page: its trailing "›". */
+export const Onward: Story = { args: { href: "#/releases", children: "Install another version on Releases", onward: true } };

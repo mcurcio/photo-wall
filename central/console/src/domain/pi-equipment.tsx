@@ -1,31 +1,22 @@
 import { useRef, useState } from "react";
 import type * as React from "react";
 
-import { outputStates, playerSerial, portName } from "../health.js";
+import { outputStates, portName } from "../health.js";
 import { liveRunsFor } from "../join.js";
-import { playerName } from "../players.js";
+import { playerNameById } from "../players.js";
 import { SaveDialog } from "../patterns/save-dialog";
 import { Field, TextInput } from "../ui/field";
 import { Stack } from "../ui/stack";
-import { dialogOutcome, type PiWrites } from "./equipment";
+import { dialogOutcome, type PiWrites, reread } from "./equipment";
 
 /**
- * What the Pi page's danger zone does to the Pi's equipment (one-pi-page S3, §1.4): **Retire** (a
+ * What the Pi page's danger zone does to the Pi's equipment: **Retire** (a
  * typed handle, offered once the Pi feeds no Frame) and **Disconnect every Frame** (the step before
  * Retire or a swap: one fenced Disconnect per Frame, captured when its dialog opens, ending in "K of
  * N disconnected"). Both are the one confirm (`SaveDialog danger`); the writes are handed in as
  * `PiWrites` (equipmentApi.js `equipmentWrites`) with the page's `refresh`, which follows every
  * write whatever its answer.
  */
-
-/** Refresh the page after a write: a failed read is the read's, never the write's. */
-async function reread(refresh: () => Promise<unknown>) {
-  try {
-    await refresh();
-  } catch {
-    // Shown by the snapshot's own "last refresh failed"; the next poll catches up.
-  }
-}
 
 /** The danger zone's opener and the confirm: "Retire Pi…", "Retire Pi 3f2a9c". */
 export const RETIRE = "Retire Pi…";
@@ -35,7 +26,7 @@ export function retireAction(pi: string): string {
 
 export interface RetireDialogProps {
   pi: string;
-  /** What the person types (health.js `playerHandle`). */
+  /** What the person types (players.js `piHandle`, the row's `handle`). */
   handle: string;
   playerId: string;
   /** Its ports in words, which leave the set a Frame can be connected to. */
@@ -117,9 +108,7 @@ interface EquipmentSnapshot {
 export function disconnectAllRequest(snapshot: object | null, bootFacts: object | null, playerId: string): DisconnectAllRequest {
   const read = snapshot as EquipmentSnapshot | null;
   const frames = read?.inventory?.frames ?? [];
-  const player = (read?.inventory?.players ?? []).find((candidate) => candidate.id === playerId);
-  const pi = typeof player?.device_id === "string"
-    ? playerName(player.device_id, playerSerial(snapshot, bootFacts as never, playerId)) : playerId;
+  const pi = playerNameById(snapshot, playerId, bootFacts as never);
   const targets = (outputStates(snapshot, playerId) as { outputId: string; state: string; frameId: string | null }[])
     .filter((entry) => entry.state === "bound" && entry.frameId !== null)
     .flatMap((entry) => {
@@ -148,8 +137,9 @@ export interface DisconnectAllDialogProps {
 
 /**
  * "Disconnect every Frame from <pi>?", lists each Frame (port, live Scenes), confirm
- * `disconnectAllAction(n)` (danger); always ends: `{ ended: "K of N disconnected", each: { label:
- * "Result for each Frame", lines: ["<name>: <label>", …] } }`. A conflict is never resent; an
+ * `disconnectAllAction(n)` (danger); always ends, the dialog then its outcome: `{ title:
+ * "Disconnected K of N Frames from <pi>", ended: "K of N disconnected", each: { label: "Result for
+ * each Frame", lines: ["<name>: <label>", …] } }`. A conflict is never resent; an
  * unknown stops the rest.
  */
 export function DisconnectAllDialog({ request, writes, refresh, onClose, finalFocus }: DisconnectAllDialogProps): React.JSX.Element {
@@ -159,6 +149,7 @@ export function DisconnectAllDialog({ request, writes, refresh, onClose, finalFo
     const named = new Map(request.targets.map((target) => [target.frameId, target.name]));
     const done = results.filter((result) => result.outcome === "done").length;
     return {
+      title: `Disconnected ${done} of ${results.length} ${results.length === 1 ? "Frame" : "Frames"} from ${request.pi}`,
       ended: `${done} of ${results.length} disconnected`,
       each: { label: "Result for each Frame",
         lines: results.map((result) => `${named.get(result.frameId) ?? result.frameId}: ${result.label}`) },

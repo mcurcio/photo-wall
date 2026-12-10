@@ -890,13 +890,13 @@ def _two_bound(registry, *, live_run_on=None):
 
 
 def _open_unbind_all(page, registry, player_id):
-    """The Danger zone's Disconnect every Frame, its dialog open."""
+    """The Danger zone's Disconnect every Frame, its dialog open (by role alone: once it ends, its
+    title says what was done)."""
     name = player_name(registry, player_id)
     open_pi(page, name)
     _danger(page).get_by_role("button", name="Disconnect every Frame…", exact=True).click()
-    dialog = page.get_by_role("dialog", name=f"Disconnect every Frame from {name}?", exact=True)
-    expect(dialog).to_be_visible()
-    return dialog
+    expect(page.get_by_role("dialog", name=f"Disconnect every Frame from {name}?", exact=True)).to_be_visible()
+    return page.get_by_role("dialog")
 
 
 def test_the_pi_page_lists_each_port_with_its_state_and_offers_no_retire_while_it_feeds_a_frame(
@@ -963,6 +963,8 @@ def test_unbind_all_reports_each_frame_and_never_resends_a_conflict(page, regist
 
         dialog.get_by_role("button", name="Disconnect 2 Frames", exact=True).click()
         expect(dialog.get_by_role("status")).to_have_text("1 of 2 disconnected")
+        expect(dialog).to_have_accessible_name(
+            f"Disconnected 1 of 2 Frames from {player_name(registry, player_id)}")
         left, right = frame_name(registry, "left"), frame_name(registry, "right")
         expect(dialog.get_by_role("list", name="Result for each Frame").get_by_role("listitem")
                ).to_have_text([f"{left}: disconnected", f"{right}: changed since you opened this"])

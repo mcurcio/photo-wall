@@ -42,9 +42,10 @@ export type { PiAsk } from "./pi-asks";
 /** The Pi's node read as the reboot's send path judges it (nodeRead.js `useNodeDevice`). */
 type NodeRead = ReturnType<typeof useNodeDevice>;
 
-/** What Central answered a reboot request: taken, with the host-line start it was frozen with;
- * or why not, in words. */
-export type RebootAnswer = { refused: string } | { taken: true; hostEpoch: string | null };
+/** What Central answered a reboot request: taken, with the host-line start it was frozen with and
+ * its command id (an earlier press's, when that press's lost answer was re-sent); or why not, in
+ * words. */
+export type RebootAnswer = { refused: string } | { taken: true; hostEpoch: string | null; commandId: string };
 
 /** Ask a Pi to reboot through the fleet's one send path (fleetCommands.js `askReboot`). */
 export type AskReboot = (request: { deviceId: string; requestId: string; node: NodeRead }) => Promise<RebootAnswer>;
@@ -182,10 +183,14 @@ function RebootProgress({ ask, statuses, piHref, askReboot, onChanged, onClose }
   }, [done, onChanged]);
 
   const send = async (): Promise<string | null> => {
-    const answer = await askReboot({ deviceId: ask.deviceId, requestId: ask.requestId, node });
+    // Kept through the page going away while the request is on its way (domain/pi-asks.ts `dropUnsent`).
+    piAsks.sending(requestId);
+    const answer = await askReboot({ deviceId: ask.deviceId, requestId, node });
+    piAsks.sent(requestId, !("refused" in answer));
     if ("refused" in answer) return answer.refused;
     taken.current = true;
-    piAsks.update(requestId, { phase: "waiting", hostEpoch: answer.hostEpoch });
+    // The ask follows the request Central took: its steps are that command's.
+    piAsks.update(requestId, { phase: "waiting", hostEpoch: answer.hostEpoch, requestId: answer.commandId });
     void node.refresh();
     onChanged();
     return null;

@@ -6,9 +6,9 @@ import { formatAge, livenessFact } from "./health.js";
 import { usePolledRead } from "./polledRead.js";
 
 /**
- * The Player page's node read and its layer evidence (console DDD §9-§11).
+ * The Pi page's node read and its layer evidence (console DDD §9-§11).
  *
- * THE READ (`useNodeDevice`): one box's node records, read only while its Player page is
+ * THE READ (`useNodeDevice`): one box's node records, read only while its Pi page is
  * open — `GET …/node/devices/<id>` (its host line as Central keeps it, boot claims and reboot
  * records) — every `cadenceMs` through the shared
  * polled read (polledRead.js), never for a retired box (`skip`). Like the fleet host read it goes
@@ -47,7 +47,7 @@ export function readError(result) {
 }
 
 /**
- * Read one box's node records while its Player page is open.
+ * Read one box's node records while its Pi page is open.
  *
  * @param {string} deviceId
  * @param {{cadenceMs?: number, skip?: boolean}} [options] `skip` (a retired box, an unknown
@@ -99,7 +99,7 @@ function hostRow(nodeDevice) {
 }
 
 /**
- * The Player page's layer rows, bottom up: Host Management (L0) and the Player app (L2). The host
+ * The Pi page's layer rows, bottom up: Host Management (L0) and the Player app (L2). The host
  * row comes from the device read, the Player app's from the snapshot; each fact names its source.
  * Display Host states its Outputs on its own display line, never in the device read.
  *

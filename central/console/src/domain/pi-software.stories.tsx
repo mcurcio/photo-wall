@@ -20,7 +20,7 @@ const meta = {
   args: {
     version: { serial: "10000000a1b2c3", player_id: "p-a", name: "10000000a1b2c3", version: "v1.4.2",
       chosen: true, previous: "v1.4.1", install: null, running: "v1.4.2" },
-    unread: null, node: NODE, snapshot: HEARD, playerId: "p-a", hosts: HOSTS, deviceId: "device-a",
+    releases: { read: { players: [] } as never, failed: false }, node: NODE, snapshot: HEARD, playerId: "p-a", hosts: HOSTS, deviceId: "device-a",
   },
 } satisfies Meta<typeof PiSoftware>;
 
@@ -30,4 +30,4 @@ type Story = StoryObj<typeof meta>;
 /** A version chosen for this Pi. */
 export const Chosen: Story = {};
 /** The Releases read is not there: why, in words. */
-export const NotRead: Story = { args: { version: null, unread: "the read failed: unreachable" } };
+export const NotRead: Story = { args: { version: null, releases: { read: null, failed: true } } };

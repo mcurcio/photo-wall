@@ -170,6 +170,13 @@ out.standing = [
   health.playerStanding(fed(["HDMI-A-1", "HDMI-A-2", "HDMI-A-3"], [["a", "HDMI-A-1"]]), "p-1").label,
   health.playerStanding(fed(["HDMI-A-1"], []), "p-1").label,
 ];
+// A retired Pi's age is read from its own `retired_at` on Central's read; without either, no age.
+const retired = (retiredAt, readAt) => ({ inventory: { read_at: readAt, players: [{ id: "p-1", device_id: "device-1",
+  registered_at: 40, last_seen: 40, retired_at: retiredAt }], outputs: [], frames: [] } });
+out.retired = [
+  health.playerStanding(retired(1000 - 3 * 86400, 1000), "p-1").label,
+  health.playerStanding(retired(900, null), "p-1").label,
+];
 out.href = [players.piHref(fed([], []), "p-1"), players.piHref(fed([], []), "p-2")];
 console.log(JSON.stringify(out));
 """
@@ -227,6 +234,7 @@ def test_standing_is_worded_in_the_owners_terms_and_a_pi_page_is_its_hardware_ad
     assert out["standing"] == ["Feeds 2 Frames", "Feeds 1 Frame · 2 HDMI ports free",
                                "Feeds no Frame · enrolled 16 min ago"]
     assert out["href"] == ["#/hardware/device-1", None]
+    assert out["retired"] == ["Retired 3 d ago", "Retired"]
 
 
 def test_players_by_device_has_one_row_per_box_including_boxes_seen_only_at_boot():

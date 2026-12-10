@@ -129,9 +129,10 @@ def test_when_problems_in_order():
 def test_house_dates_and_day_starts_are_on_the_house_clock():
     assert house_date(LONDON, _at("2026-10-12T00:30")) == date(2026, 10, 12)
     assert local_date_time(LONDON, day_start(LONDON, date(2026, 10, 25))) == "2026-10-25T00:00"
-    # Havana's spring change skips midnight: the day begins at its first existing moment.
-    havana = HouseTime(zone="America/Havana")
-    assert local_date_time(havana, day_start(havana, date(2027, 3, 14))) == "2027-03-14T01:00"
+    # Santiago's spring change skips midnight: the day begins at its first existing moment. (Not
+    # Havana: Cuba's 2027 rule differs between tz databases, the system's and the pinned tzdata.)
+    santiago = HouseTime(zone="America/Santiago")
+    assert local_date_time(santiago, day_start(santiago, date(2027, 9, 5))) == "2027-09-05T01:00"
 
 
 def test_the_vocabulary_refuses_what_it_cannot_mean():
