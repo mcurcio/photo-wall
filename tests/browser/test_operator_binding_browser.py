@@ -35,6 +35,7 @@ from console_tasks import (
     visible_page,
 )
 from operator_harness import (
+    POLL_MS,
     RequestGate,
     assert_fits_width,
     drive_poll,
@@ -88,6 +89,15 @@ def _poll(page):
     drive_poll(page)
 
 
+def _poll_under_dialog(page):
+    """`_poll` while a modal dialog is open: the dialog hides the rest of the page from the
+    accessibility tree, so the snapshot status is found among the hidden."""
+    status = page.get_by_role("group", name="Snapshot status", exact=True, include_hidden=True)
+    with page.expect_response("**/v1/operator/snapshot"):
+        page.clock.run_for(POLL_MS)
+    expect(status).not_to_have_attribute("aria-busy", "true")
+
+
 def _dialog(page):
     return page.get_by_role("dialog")
 
@@ -106,12 +116,25 @@ def _bound(registry, frame_id="bound-1", count=1):
     return identity["player_id"]
 
 
-def _open_unbind(page, frame_id="bound-1"):
+def _disconnect_dialog(page, name):
+    """The Frame page's Disconnect, the one confirm (domain/hdmi-port.tsx `DisconnectDialog`):
+    "Disconnect <name> from <the Pi's name>?"."""
+    return page.get_by_role("dialog", name=re.compile(rf"^Disconnect {re.escape(name)} from .+\?$"))
+
+
+def _disconnect(dialog, name):
+    """The Disconnect dialog's confirm: "Disconnect <name>" (a plain confirm, one-pi-page §2 D20)."""
+    return dialog.get_by_role("button", name=f"Disconnect {name}", exact=True)
+
+
+def _open_unbind(page, registry, frame_id="bound-1"):
+    """The Frame's Hardware tab, its Disconnect dialog open; the tab, the dialog and the Frame's name."""
+    name = frame_name(registry, frame_id)
     inspector = open_frame(page, frame_id, "hardware")
     inspector.get_by_role("button", name="Disconnect from this Pi", exact=True).click()
-    dialog = _dialog(page)
+    dialog = _disconnect_dialog(page, name)
     expect(dialog).to_be_visible()
-    return inspector, dialog
+    return inspector, dialog, name
 
 
 def _binding_requests(page):
@@ -159,7 +182,7 @@ def test_unbound_output_identify_requests_exact_output_and_explains_no_display(p
         expect(identify).to_be_enabled()
         expect(no_display).to_be_disabled()
         expect(no_display).to_have_accessible_description(
-            "Connect a Panel and restart the Player app")
+            "Connect a display and restart the photo app")
 
         gate = RequestGate(page, "**/v1/operator/players/*/outputs/*/identify")
         gate.holding = True
@@ -180,13 +203,14 @@ def test_unbound_output_identify_requests_exact_output_and_explains_no_display(p
 
 
 @pytest.mark.parametrize("status, error, expected", [
-    (404, "unknown_output", "This Output changed or the Player is no longer eligible. "
-                            "Press Refresh before trying again."),
-    (409, "output_disconnected", "This Output changed or the Player is no longer eligible. "
-                                 "Press Refresh before trying again."),
+    (404, "unknown_output", "This HDMI port changed or the Pi can no longer be asked. "
+                            "Read the page again before trying again."),
+    (409, "output_disconnected", "This HDMI port changed or the Pi can no longer be asked. "
+                                 "Read the page again before trying again."),
     # Console DDD §19: Central's identify_unsupported names its cause.
-    (409, "identify_unsupported", "Central has not negotiated Identify with this Player app's current enrollment"),
-    (503, "server_unavailable", "The request outcome is unknown. Check the Panel before trying again."),
+    (409, "identify_unsupported", "This Pi's photo app does not offer Identify yet."),
+    (503, "server_unavailable", "The outcome is unknown. Check the Display before trying again."),
+    (422, "something_else", "Central refused Identify. Read the page again and try again."),
 ])
 def test_unbound_output_identify_failure_is_honest(page, registry, status, error, expected):
     identity, _, _ = enroll(registry, count=1)
@@ -454,7 +478,8 @@ def test_a_returning_bound_player_shows_its_enrollment_on_its_page_and_no_wall_b
 def test_a_bound_players_free_second_output_can_be_identified_from_both_homes(page, registry):
     # Console DDD §19: Central identifies any connected, unbound Output of an active Player,
     # so one rule (players.js identifyOffer) offers it on the Player page and on an unbound
-    # Frame's picker, whatever the Player's standing; the bound Output says why it is not.
+    # Frame's picker, whatever the Player's standing; a port that feeds a Frame offers none
+    # (one-pi-page §2 D24: its Frame already says which display it is).
     identity, _, _ = enroll(registry, count=2)
     player_id = identity["player_id"]
     _placed_frame(registry, "taken")
@@ -468,8 +493,7 @@ def test_a_bound_players_free_second_output_can_be_identified_from_both_homes(pa
         outputs = page.get_by_role("list", name=f"Outputs of {name}", exact=True)
         bound = outputs.get_by_role("button", name="Identify Panel HDMI-A-1", exact=True)
         free = outputs.get_by_role("button", name="Identify Panel HDMI-A-2", exact=True)
-        expect(bound).to_be_disabled()
-        expect(bound).to_have_accessible_description("Central identifies only unbound Outputs")
+        expect(bound).to_have_count(0)
         expect(free).to_be_enabled()
 
         sent = []
@@ -484,9 +508,10 @@ def test_a_bound_players_free_second_output_can_be_identified_from_both_homes(pa
         inspector = open_frame(page, "spare", "hardware")
         expect(_choices(inspector)).to_have_count(1)
         picker = inspector.get_by_role("radiogroup", name="Choose a Pi and HDMI port", exact=True)
-        picker.get_by_role("button", name="Identify display HDMI 2", exact=True).click()
+        picker.get_by_role("button", name="Identify HDMI 2", exact=True).click()
         expect(inspector.get_by_role("status").filter(
-            has_text="Identify requested for HDMI 2")).to_be_visible()
+            has_text="Identify requested for HDMI 2. Check the Display; this request expires in 15 seconds."
+        )).to_be_visible()
         assert [url.endswith(f"/v1/operator/players/{player_id}/outputs/HDMI-A-2/identify")
                 for url in sent] == [True, True]
 
@@ -532,10 +557,10 @@ def test_esc_is_blocked_while_an_unbind_is_in_flight_even_when_repeated(page, re
     _bound(registry)
     with operator_server(registry.db, registry.clock) as origin:
         sign_in(page, origin)
-        inspector, dialog = _open_unbind(page)
+        inspector, dialog, name = _open_unbind(page, registry)
         gate = RequestGate(page, "**/v1/operator/frames/*/binding")
         gate.holding = True
-        dialog.get_by_role("button", name="Disconnect", exact=True).click()
+        _disconnect(dialog, name).click()
         gate.wait_held()
 
         page.keyboard.press("Escape")
@@ -549,8 +574,24 @@ def test_esc_is_blocked_while_an_unbind_is_in_flight_even_when_repeated(page, re
         expect(dialog).to_have_count(0)
         # Focus successor: the Frame's output chooser, now that it is unbound.
         expect(inspector.get_by_role("radiogroup", name="Choose a Pi and HDMI port")).to_be_focused()
-        expect(inspector.get_by_role("status")).to_have_text("Frame bound-1 is disconnected from its Pi.")
+        expect(inspector.get_by_role("status")).to_have_text(f"{name} is disconnected from its Pi.")
         assert registry.inventory().frames[0].player_id is None
+
+
+def test_the_disconnect_dialog_says_what_goes_dark_and_what_is_planned_again(page, registry):
+    player_id = _two_bound(registry, live_run_on="left")
+    left, right = frame_name(registry, "left"), frame_name(registry, "right")
+    with operator_server(registry.db, registry.clock) as origin:
+        sign_in(page, origin)
+        _inspector, dialog, _name = _open_unbind(page, registry, "left")
+        expect(dialog).to_contain_text(f"{left} goes dark now on HDMI 1.")
+        expect(dialog.get_by_role("list", name="Scenes on it now").get_by_role("listitem")
+               ).to_have_text(["lobby-loop"])
+        expect(dialog).to_contain_text(f"The Pi's other Frames are planned again too: {right}.")
+        # A plain confirm (one-pi-page §2 D20); Cancel sends nothing and leaves it connected.
+        dialog.get_by_role("button", name="Cancel", exact=True).click()
+        expect(dialog).to_have_count(0)
+        assert {frame.id: frame.player_id for frame in registry.inventory().frames}["left"] == player_id
 
 
 def test_an_unbind_with_a_stale_generation_is_changed_terminal_and_never_resent(page, registry):
@@ -559,19 +600,20 @@ def test_an_unbind_with_a_stale_generation_is_changed_terminal_and_never_resent(
         pause_page_clock(page, registry.clock.utc())
         sign_in(page, origin)
         sent = _binding_requests(page)
-        _inspector, dialog = _open_unbind(page)  # captures generation 1
+        _inspector, dialog, name = _open_unbind(page, registry)  # captures generation 1
 
         # The Frame changes under the open dialog (unbound, then bound again: generation
         # 3), and a poll delivers that to the console.
         registry.unbind("bound-1", expected_generation=1, by="console")
         registry.bind("bound-1", player_id, "HDMI-A-1", expected_generation=2, by="console")
-        _poll(page)
+        _poll_under_dialog(page)
 
-        dialog.get_by_role("button", name="Disconnect", exact=True).click()
+        _disconnect(dialog, name).click()
         expect(dialog.get_by_role("status")).to_have_text(
             "Changed since you opened this. Reopen to review.")
-        # Terminal: no Confirm remains, and exactly one request was ever sent.
-        expect(dialog.get_by_role("button", name="Disconnect", exact=True)).to_have_count(0)
+        # Ended: no confirm remains, only Close, and exactly one request was ever sent.
+        expect(_disconnect(dialog, name)).to_have_count(0)
+        expect(dialog.get_by_role("button", name="Close", exact=True)).to_be_visible()
         page.wait_for_timeout(300)
         assert len(sent) == 1
         assert registry.inventory().frames[0].player_id == player_id
@@ -582,24 +624,25 @@ def test_an_unbind_that_already_happened_reads_already_done(page, registry):
     with operator_server(registry.db, registry.clock) as origin:
         pause_page_clock(page, registry.clock.utc())
         sign_in(page, origin)
-        _inspector, dialog = _open_unbind(page)
+        _inspector, dialog, name = _open_unbind(page, registry)
         registry.unbind("bound-1", expected_generation=1, by="console")
-        dialog.get_by_role("button", name="Disconnect", exact=True).click()
+        _disconnect(dialog, name).click()
         expect(dialog.get_by_role("status")).to_have_text("Already done.")
         expect(dialog.get_by_role("alert")).to_have_count(0)
+        expect(_disconnect(dialog, name)).to_have_count(0)
 
 
 def test_an_unbind_that_gets_no_answer_reads_outcome_unknown(page, registry):
     _bound(registry)
     with operator_server(registry.db, registry.clock) as origin:
         sign_in(page, origin)
-        _inspector, dialog = _open_unbind(page)
+        _inspector, dialog, name = _open_unbind(page, registry)
         page.route("**/v1/operator/frames/*/binding", lambda route: route.abort()
                    if route.request.method == "DELETE" else route.continue_())
-        dialog.get_by_role("button", name="Disconnect", exact=True).click()
+        _disconnect(dialog, name).click()
         expect(dialog.get_by_role("status")).to_have_text(
             "Central did not answer. Check this after the next refresh.")
-        expect(dialog.get_by_role("button", name="Disconnect", exact=True)).to_have_count(0)
+        expect(_disconnect(dialog, name)).to_have_count(0)
 
 
 def test_an_unbind_answered_by_a_gateway_error_reads_outcome_unknown(page, registry):
@@ -607,36 +650,65 @@ def test_an_unbind_answered_by_a_gateway_error_reads_outcome_unknown(page, regis
     _bound(registry)
     with operator_server(registry.db, registry.clock) as origin:
         sign_in(page, origin)
-        _inspector, dialog = _open_unbind(page)
+        _inspector, dialog, name = _open_unbind(page, registry)
         page.route("**/v1/operator/frames/*/binding", lambda route: route.fulfill(
             status=502, content_type="text/html", body="<h1>Bad Gateway</h1>")
             if route.request.method == "DELETE" else route.continue_())
-        dialog.get_by_role("button", name="Disconnect", exact=True).click()
+        _disconnect(dialog, name).click()
         expect(dialog.get_by_role("status")).to_have_text(
             "Central did not answer. Check this after the next refresh.")
         expect(dialog.get_by_role("alert")).to_have_count(0)
-        expect(dialog.get_by_role("button", name="Disconnect", exact=True)).to_have_count(0)
+        expect(_disconnect(dialog, name)).to_have_count(0)
 
 
 def test_a_refresh_failure_after_an_unbind_is_not_a_refusal(page, registry):
     _bound(registry)
     with operator_server(registry.db, registry.clock) as origin:
         sign_in(page, origin)
-        inspector, dialog = _open_unbind(page)
+        inspector, dialog, name = _open_unbind(page, registry)
         page.route("**/v1/operator/snapshot", lambda route: route.fulfill(
             status=500, content_type="application/json", body='{"error": "boom"}'))
-        dialog.get_by_role("button", name="Disconnect", exact=True).click()
+        _disconnect(dialog, name).click()
 
         # The write is done: the dialog closes with the status line, and the failed
         # refresh shows only as "last refresh failed" -- never as a refusal.
         expect(dialog).to_have_count(0)
-        expect(inspector.get_by_role("status")).to_have_text("Frame bound-1 is disconnected from its Pi.")
+        expect(inspector.get_by_role("status")).to_have_text(f"{name} is disconnected from its Pi.")
         expect(page.get_by_text("last refresh failed", exact=False)).to_be_visible()
         expect(page.get_by_role("alert")).to_have_count(0)
         # The stale snapshot still reads bound, so no chooser: focus falls back to the
         # Disconnect button.
         expect(inspector.get_by_role("button", name="Disconnect from this Pi", exact=True)).to_be_focused()
         assert registry.inventory().frames[0].player_id is None
+
+
+def test_a_disconnect_ends_the_set_its_position_call(page, registry):
+    # The call after a taken bind belongs to that binding: once the Frame is disconnected it does
+    # not come back, even when the Frame is connected again by someone else (Bind.forget).
+    identity, _, _ = enroll(registry, count=1)
+    player_id = identity["player_id"]
+    _placed_frame(registry, "again")
+    name = frame_name(registry, "again")
+    with operator_server(registry.db, registry.clock) as origin:
+        pause_page_clock(page, registry.clock.utc())
+        sign_in(page, origin)
+        inspector = open_frame(page, "again", "hardware")
+        _option(inspector, player_id).check()
+        inspector.get_by_role("button", name="Connect Frame again", exact=True).click()
+        call = inspector.get_by_role("button", name="Set its position", exact=True)
+        expect(call).to_be_visible()
+
+        inspector.get_by_role("button", name="Disconnect from this Pi", exact=True).click()
+        dialog = _disconnect_dialog(page, name)
+        _disconnect(dialog, name).click()
+        expect(dialog).to_have_count(0)
+        expect(inspector.get_by_role("status")).to_have_text(f"{name} is disconnected from its Pi.")
+
+        # Another operator connects it again (generation 2 -> 3); the next poll shows it bound.
+        registry.bind("again", player_id, "HDMI-A-1", expected_generation=2, by="console")
+        _poll(page)
+        expect(inspector.get_by_role("button", name="Disconnect from this Pi", exact=True)).to_be_visible()
+        expect(call).to_have_count(0)
 
 
 # --- Boot facts (slice 2 §5): each box's serial, from the shell's one fleet host read.

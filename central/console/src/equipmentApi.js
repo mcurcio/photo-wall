@@ -1,13 +1,13 @@
 import { apiWrite } from "./apiWrite.js";
-import { answerUnknown, UNKNOWN_MESSAGE } from "./sendOutcome.js";
+import { answerUnknown, CHANGED_MESSAGE, UNKNOWN_MESSAGE } from "./sendOutcome.js";
 
 /**
- * The one equipment write module (slice 2 §6): bind, unbind, retire and identify, each
- * with its message table. Every write goes through {@link apiWrite} (the write
- * fence) and answers ONE result shape, so the Binding facet, the Player page
- * and the confirmation dialogs read the same outcomes:
+ * The one equipment write module (slice 2 §6; one-pi-page §2 D21): bind, unbind, retire and
+ * identify, each with its words. Every write goes through {@link apiWrite} (the write fence) and
+ * answers ONE shape, domain/equipment.ts `EquipmentAnswer`, so the Frame page's Hardware, the Pi
+ * pages and the confirmation dialogs read the same outcomes:
  *
- *  - "done":    2xx.
+ *  - "done":    2xx. It carries no words: the success sentence is the caller's.
  *  - "already": the effect is already in place (unbind: 404 not_bound or
  *               unknown_frame).
  *  - "changed": 409 binding_generation_conflict — the Frame moved since the
@@ -17,15 +17,15 @@ import { answerUnknown, UNKNOWN_MESSAGE } from "./sendOutcome.js";
  *               (a gateway or server failure): Central may or may not have
  *               applied it.
  *
- * Wrap each call in `useMutate()` at the call site so Plane A refreshes once
- * the write completes.
+ * Every answer but done carries its verb's words, never empty: a verb's own table for its codes,
+ * else ALREADY_MESSAGE, CHANGED_MESSAGE (bind words its own conflict) and UNKNOWN_MESSAGE
+ * (Identify words its own). The caller refreshes the page after a write (the domain's `refresh`).
  *
- * @typedef {"done"|"already"|"changed"|"refused"|"unknown"} Outcome
- * @typedef {{outcome: Outcome, code: string|null, message: string|null}} EquipmentResult
+ * @typedef {import("./domain/equipment.ts").EquipmentAnswer} EquipmentAnswer
  */
 
-// UNKNOWN_MESSAGE and CHANGED_MESSAGE live with the outcome pattern (sendOutcome.js); the
-// "already" wording of the confirmation dialogs (ConfirmAction.jsx) is the equipment writes'.
+// UNKNOWN_MESSAGE and CHANGED_MESSAGE live with the outcome pattern (sendOutcome.js); "already" is
+// the equipment writes' own.
 export const ALREADY_MESSAGE = "Already done.";
 
 const GONE_PLAYER = "That Player is no longer available. Choose another.";
@@ -45,16 +45,16 @@ const RETIRE_MESSAGES = {
 };
 
 /**
- * Send one write and classify its answer.
+ * Send one write and classify its answer, worded by its verb.
  *
  * @param {string} path
  * @param {{method: string, body?: any}} init
- * @param {Record<string, string>} messages code -> operator sentence
- * @param {Set<string>} already codes meaning the effect is already in place
- * @param {string} fallback the sentence for an unmapped refusal
- * @returns {Promise<EquipmentResult>}
+ * @param {{codes: Record<string, string>, already: Set<string>, refused: string}} words the verb's
+ *   words: code -> sentence, the codes meaning the effect is already in place, and the sentence
+ *   for an unmapped refusal
+ * @returns {Promise<EquipmentAnswer>}
  */
-async function send(path, init, messages, already, fallback) {
+async function send(path, init, { codes, already, refused }) {
   let result;
   try {
     result = await apiWrite(path, init);
@@ -62,19 +62,19 @@ async function send(path, init, messages, already, fallback) {
     return { outcome: "unknown", code: null, message: UNKNOWN_MESSAGE };
   }
   if (result.ok) {
-    return { outcome: "done", code: null, message: null };
+    return { outcome: "done" };
   }
   if (answerUnknown(result)) { // any 5xx: no equipment refusal is served as one
     return { outcome: "unknown", code: null, message: UNKNOWN_MESSAGE };
   }
   const code = result.error ?? String(result.status);
-  const outcome =
-    code === "binding_generation_conflict"
-      ? "changed"
-      : already.has(code)
-        ? "already"
-        : "refused";
-  return { outcome, code, message: messages[code] ?? fallback };
+  if (code === "binding_generation_conflict") {
+    return { outcome: "changed", code, message: codes[code] ?? CHANGED_MESSAGE };
+  }
+  if (already.has(code)) {
+    return { outcome: "already", code, message: ALREADY_MESSAGE };
+  }
+  return { outcome: "refused", code, message: codes[code] ?? refused };
 }
 
 /**
@@ -86,7 +86,7 @@ async function send(path, init, messages, already, fallback) {
  * @param {string} playerId
  * @param {string} outputId
  * @param {number} expectedGeneration captured when the operator chose
- * @returns {Promise<EquipmentResult>}
+ * @returns {Promise<EquipmentAnswer>}
  */
 export function bind(frameId, playerId, outputId, expectedGeneration) {
   return send(
@@ -95,9 +95,7 @@ export function bind(frameId, playerId, outputId, expectedGeneration) {
       method: "PUT",
       body: { player_id: playerId, output_id: outputId, expected_generation: expectedGeneration },
     },
-    BIND_MESSAGES,
-    new Set(),
-    "Bind failed — please retry.",
+    { codes: BIND_MESSAGES, already: new Set(), refused: "Bind failed — please retry." },
   );
 }
 
@@ -106,15 +104,14 @@ export function bind(frameId, playerId, outputId, expectedGeneration) {
  *
  * @param {string} frameId
  * @param {number} expectedGeneration captured when the operator opened the dialog
- * @returns {Promise<EquipmentResult>}
+ * @returns {Promise<EquipmentAnswer>}
  */
 export function unbind(frameId, expectedGeneration) {
   return send(
     `/v1/operator/frames/${frameId}/binding`,
     { method: "DELETE", body: { expected_generation: expectedGeneration } },
-    {}, // its conflict and 404s are "changed" and "already", worded by the dialog
-    new Set(["not_bound", "unknown_frame"]),
-    "Unbind failed — please retry.",
+    // Its conflict is CHANGED_MESSAGE, its 404s ALREADY_MESSAGE.
+    { codes: {}, already: new Set(["not_bound", "unknown_frame"]), refused: "Unbind failed — please retry." },
   );
 }
 
@@ -124,33 +121,37 @@ export function unbind(frameId, expectedGeneration) {
  * player_bound) while any of its Outputs is bound; retiring twice is a no-op.
  *
  * @param {string} playerId
- * @returns {Promise<EquipmentResult>}
+ * @returns {Promise<EquipmentAnswer>}
  */
 export function retirePlayer(playerId) {
   return send(
     `/v1/operator/players/${playerId}/retire`,
     { method: "POST" },
-    RETIRE_MESSAGES,
-    new Set(),
-    "Retire failed — please retry.",
+    { codes: RETIRE_MESSAGES, already: new Set(), refused: "Retire failed — please retry." },
   );
 }
+
+// Identify's own words (one-pi-page §2 D21): a Display is what the operator checks.
+const IDENTIFY_UNKNOWN = "The outcome is unknown. Check the Display before trying again.";
+const IDENTIFY_UNSUPPORTED = "This Pi's photo app does not offer Identify yet.";
+const IDENTIFY_CHANGED =
+  "This HDMI port changed or the Pi can no longer be asked. Read the page again before trying again.";
+const IDENTIFY_REFUSED = "Central refused Identify. Read the page again and try again.";
 
 /**
  * Ask a Player app to briefly identify one connected, unbound Output (console DDD §19;
  * players.js `identifyOffer` decides where it is offered). Acceptance means Central queued
- * the request, not that anything was observed on the Panel. The caller owns the success
- * wording and never claims output. `identify_unsupported` names its cause: Central has not
- * negotiated Identify with this Player app's current enrollment (no schema-2 control session
- * on the current epoch offering `identify_output`).
+ * the request, not that anything was observed on the Display. The caller owns the success
+ * wording (domain/hdmi-port.tsx `identifyRequested`) and never claims output.
+ * `identify_unsupported` names its cause: Central has not negotiated Identify with this Player
+ * app's current enrollment (no schema-2 control session on the current epoch offering
+ * `identify_output`).
  *
  * @param {string} playerId
  * @param {string} outputId
- * @returns {Promise<EquipmentResult>}
+ * @returns {Promise<EquipmentAnswer>}
  */
 export async function identifyOutput(playerId, outputId) {
-  const unknown =
-    "The request outcome is unknown. Check the Panel before trying again.";
   let result;
   try {
     result = await apiWrite(
@@ -158,24 +159,30 @@ export async function identifyOutput(playerId, outputId) {
       { method: "POST" },
     );
   } catch {
-    return { outcome: "unknown", code: null, message: unknown };
+    return { outcome: "unknown", code: null, message: IDENTIFY_UNKNOWN };
   }
   if (result.ok) {
-    return { outcome: "done", code: null, message: null };
+    return { outcome: "done" };
   }
-  if (result.status >= 500) {
-    return { outcome: "unknown", code: null, message: unknown };
+  if (answerUnknown(result)) {
+    return { outcome: "unknown", code: null, message: IDENTIFY_UNKNOWN };
   }
   return {
     outcome: "refused",
     code: result.error ?? String(result.status),
     message: result.error === "identify_unsupported"
-      ? "Central has not negotiated Identify with this Player app's current enrollment"
-      : result.status === 404 || result.status === 409
-        ? "This Output changed or the Player is no longer eligible. Press Refresh before trying again."
-        : "Identify was refused. Press Refresh and try again.",
+      ? IDENTIFY_UNSUPPORTED
+      : result.status === 404 || result.status === 409 ? IDENTIFY_CHANGED : IDENTIFY_REFUSED,
   };
 }
+
+/**
+ * The port domain modules write through (domain/equipment.ts `PortWrites`): its one
+ * implementation, handed in by the route or legacy host that renders them.
+ *
+ * @type {Readonly<import("./domain/equipment.ts").PortWrites>}
+ */
+export const equipmentWrites = Object.freeze({ bind, unbind, identify: identifyOutput });
 
 // Each Frame's result in an "Unbind all" sequence, in plain words.
 const SEQUENCE_LABELS = {

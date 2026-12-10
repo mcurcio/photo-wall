@@ -5,17 +5,21 @@ import { Dialog, DialogClose } from "../ui/dialog";
 import { Stack } from "../ui/stack";
 import { Note } from "./fact-row";
 
-/** What an add, a change or a remove came to: null when it was taken, else its words. */
-export type Outcome = Promise<string | null>;
-
 /**
  * An answer that ends the dialog: only Close remains, so nothing is ever resent. `each` lists a
- * sequence's result per item, as a list named `each.label`. (one-pi-page S2: `Outcome` grows it.)
+ * sequence's result per item, as a list named `each.label`.
  */
 export interface Ended {
   ended: string;
   each?: { label: string; lines: readonly string[] };
 }
+
+/**
+ * What an add, a change, a remove or a confirm came to. null: taken, the dialog closes. string:
+ * refused, it stays open with the words and the confirm may be pressed again. Ended: final words
+ * in role=status; the confirm is gone, Cancel reads "Close".
+ */
+export type Outcome = Promise<string | null | Ended>;
 
 /** A request's answer as the domains' request modules fold it: taken, or refused with a code. */
 type Sent = { ok: true } | { ok: false; error: string };
@@ -28,42 +32,65 @@ export interface SaveDialogProps {
   danger?: boolean;
   /**
    * Check the form and send it: null closes the dialog; words (a problem found before sending, or
-   * the refusal) stay in it until the form is edited.
+   * the refusal) stay in it until the form is edited; an {@link Ended} ends it.
    */
   onSave: () => Outcome;
   onClose: () => void;
+  /** The confirm waits until true (Retire's typed handle). Default true. */
+  ready?: boolean;
+  /** As `DialogProps.finalFocus`: where focus goes when the dialog closes. */
+  finalFocus?: () => HTMLElement | null;
   /** The form, given whether a save is on its way (its inputs wait) and `edited`, which clears the words. */
   children: (form: { busy: boolean; edited: () => void }) => ReactNode;
 }
 
 /**
- * SaveDialog: the one add, change and remove flow. The form sits in a Dialog with Cancel and one
- * confirm button; while a save is on its way the dialog is busy (it cannot be dismissed, its
- * buttons wait); a save taken closes it, and one refused keeps it open with the refusal in words
- * beside the form, until the operator edits it or cancels.
+ * SaveDialog: the one add, change, remove and confirm flow. The form sits in a Dialog with Cancel
+ * and one confirm button; while a save is on its way the dialog is busy (it cannot be dismissed,
+ * its buttons wait); a save taken closes it, and one refused keeps it open with the refusal in
+ * words beside the form, until the operator edits it or cancels. An answer that ends it (already
+ * done, changed since it opened, outcome unknown, a sequence's results) keeps its words in
+ * role=status with only Close left, so nothing is ever resent.
  */
-export function SaveDialog({ title, action, danger = false, onSave, onClose, children }: SaveDialogProps) {
+export function SaveDialog({
+  title, action, danger = false, onSave, onClose, ready = true, finalFocus, children,
+}: SaveDialogProps) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [ended, setEnded] = useState<Ended | null>(null);
   const edited = useCallback(() => setProblem(null), []);
   const save = async () => {
     setBusy(true);
-    const refused = await onSave();
+    const answer = await onSave();
     setBusy(false);
-    if (refused === null) onClose();
-    else setProblem(refused);
+    if (answer === null) {
+      onClose();
+    } else if (typeof answer === "string") {
+      setProblem(answer);
+    } else {
+      setProblem(null);
+      setEnded(answer);
+    }
   };
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }} busy={busy} title={title}
-      actions={(
+      finalFocus={finalFocus}
+      actions={ended === null ? (
         <>
           <DialogClose>Cancel</DialogClose>
-          <Button variant={danger ? "danger" : "primary"} disabled={busy} onClick={() => void save()}>{action}</Button>
+          <Button variant={danger ? "danger" : "primary"} disabled={busy || !ready}
+            onClick={() => void save()}>{action}</Button>
         </>
-      )}>
+      ) : <DialogClose>Close</DialogClose>}>
       <Stack>
         {children({ busy, edited })}
         {problem !== null && <Note live>{problem}</Note>}
+        {ended !== null && <Note live>{ended.ended}</Note>}
+        {ended?.each !== undefined && (
+          <ul aria-label={ended.each.label} className="m-0 list-disc pl-5 text-sm">
+            {ended.each.lines.map((line, index) => <li key={index}>{line}</li>)}
+          </ul>
+        )}
       </Stack>
     </Dialog>
   );
@@ -92,7 +119,7 @@ export function useSaveNote(reread: () => unknown) {
     request: Promise<A>,
     done: string | ((taken: Extract<A, { ok: true }>) => string),
     refused: (answer: Extract<A, { ok: false }>) => string,
-  ): Outcome => {
+  ): Promise<string | null> => {
     const answer = await request;
     void reread();
     if (!answer.ok) return refused(answer as Extract<A, { ok: false }>);

@@ -23,7 +23,7 @@ export interface PiLightProps {
   /** The last change's words, until the next. */
   note: string | null;
   /** Wire a Sensor to this Pi under `name`, or rename the one it has. */
-  onSaveSensor: (name: string) => Outcome;
+  onSaveSensor: (name: string) => Promise<string | null>;
   onRemoveSensor: (sensor: SensorView) => Outcome;
 }
 

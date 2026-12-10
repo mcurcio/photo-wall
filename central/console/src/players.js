@@ -155,18 +155,19 @@ export function panelAtEnrollment(observation, readAt, enrolledAt) {
 }
 
 /**
- * Whether the console offers Identify Panel on one Output (console DDD §19), the one rule
- * both homes use: the Player page's Outputs and the Binding facet's picker. Central
+ * Whether the console offers Identify on one HDMI port (console DDD §19), the one rule every
+ * home uses (domain/hdmi-port.tsx: the Frame page's chooser and a Pi's HDMI ports). Central
  * identifies any connected, unbound Output of an active Player (`registry.py`
  * `identify_output`), whatever the Player's standing, so a Bound Player's free second Output
- * is offered. Whether the Player app offered the capability at enrollment is not served; a
- * refusal names it (equipmentApi.js `identifyOutput`).
+ * is offered. A port that feeds a Frame is not offered at all (one-pi-page §2 D24): its Frame
+ * already says which display it is. Whether the Player app offered the capability at enrollment
+ * is not served; a refusal names it (equipmentApi.js `identifyOutput`).
  *
  * @param {object|null} snapshot
  * @param {string} playerId
  * @param {string} outputId
- * @returns {{offer: true}|{offer: false, reason: string}|{absent: true}} absent for a retired
- *   Player, or a Player or Output the snapshot does not list
+ * @returns {{offer: true}|{offer: false, reason: string}|{absent: true}} absent for a port that
+ *   feeds a Frame, a retired Player, or a Player or Output the snapshot does not list
  */
 export function identifyOffer(snapshot, playerId, outputId) {
   const output = outputStates(snapshot, playerId).find((entry) => entry.outputId === outputId);
@@ -174,9 +175,7 @@ export function identifyOffer(snapshot, playerId, outputId) {
     case "free":
       return { offer: true };
     case "no-display":
-      return { offer: false, reason: "Connect a Panel and restart the Player app" };
-    case "bound":
-      return { offer: false, reason: "Central identifies only unbound Outputs" };
+      return { offer: false, reason: "Connect a display and restart the photo app" };
     default:
       return { absent: true };
   }

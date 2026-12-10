@@ -3,8 +3,7 @@
  * .claude/runs/one-pi-page/SPEC.md §5): an answer's shape, the write port equipmentApi.js
  * `equipmentWrites` implements, and the fold of an answer into a dialog's outcome. Pure.
  *
- * Interface stub: the declarations below are frozen (ambient `declare`, exported by the list
- * at the end, which the console's import scan reads); S2 writes `dialogOutcome`, S3 adds `PiWrites`.
+ * Interface stub for the rest: S3 adds `PiWrites`.
  */
 import type { Ended } from "../patterns/save-dialog.tsx";
 
@@ -29,6 +28,13 @@ export interface PortWrites {
  * An answer as a dialog's outcome: done → null; refused → its message (the dialog stays open);
  * already, changed, unknown → `{ ended: message }` (never resent).
  */
-declare function dialogOutcome(answer: EquipmentAnswer): string | null | Ended;
-
-export { dialogOutcome };
+export function dialogOutcome(answer: EquipmentAnswer): string | null | Ended {
+  switch (answer.outcome) {
+    case "done":
+      return null;
+    case "refused":
+      return answer.message;
+    default:
+      return { ended: answer.message };
+  }
+}
