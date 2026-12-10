@@ -1,0 +1,111 @@
+"""The layers' words, the one reading rule and the Player's and Node's statements (decision 0038)."""
+from __future__ import annotations
+
+import ast
+import itertools
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+from contracts import layers, node_player, node_state
+from contracts.layers import (
+    CANT_TELL,
+    PlayerNote,
+    PlayerRestartOutcome,
+    PlayerRestartStep,
+    PlayerWord,
+    layer_word,
+)
+from contracts.node_player import LastRestart, PlayerRestart, PlayerRestartAnswer, PlayerState
+from contracts.node_state import NodeState
+
+BOOT = "0b9f3f4e-6f0e-4a53-9a0d-2c7f5f0e9b11"
+RUN = f"{BOOT}.{10**19 - 1}"          # the longest a run's name gets
+WORDS = (PlayerWord,)                 # every layer's vocabulary: a new layer is added here
+
+
+@pytest.mark.parametrize("words", WORDS)
+def test_a_node_not_reached_or_a_layer_not_written_reads_cant_tell(words) -> None:
+    for word in words:
+        assert layer_word(words, word, reached=False) is words(CANT_TELL)
+        assert layer_word(words, word, reached=True) is word
+    assert layer_word(words, None, reached=True) is words(CANT_TELL)
+    assert layer_word(words, None, reached=False) is words(CANT_TELL)
+
+
+def test_the_words_need_only_the_stdlib() -> None:
+    """The health judge and the kernel's readers import them without pydantic."""
+    tree = ast.parse(Path(layers.__file__).read_text(encoding="utf-8"))
+    imported = {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+    imported |= {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
+    assert {name.split(".")[0] for name in imported if name} <= set(sys.stdlib_module_names)
+
+
+def player(**changes) -> dict[str, object]:
+    return {"state": PlayerWord.RUNNING, "boot": BOOT, "run": RUN, "version": "1.0", "notes": (),
+            "last_restart": None, **changes}
+
+
+@pytest.mark.parametrize("word", PlayerWord)
+def test_a_word_names_a_run_exactly_when_it_is_about_one(word) -> None:
+    with_run = word is not PlayerWord.STOPPED
+    without = word not in (PlayerWord.RUNNING, PlayerWord.NOT_RESPONDING)
+    for run, allowed in ((RUN, with_run), (None, without)):
+        if allowed:
+            state = PlayerState(**player(state=word, run=run))
+            assert node_player.decode_player_state(node_player.encode_player_state(state)) == state
+        else:
+            with pytest.raises(ValueError, match="player_state_run"):
+                PlayerState(**player(state=word, run=run))
+
+
+def test_notes_are_the_runs_and_have_one_order() -> None:
+    for count in range(len(PlayerNote) + 1):
+        for notes in itertools.combinations(PlayerNote, count):
+            assert PlayerState(**player(notes=notes)).notes == notes
+    for notes, run, word in (((PlayerNote.CANNOT_DRAW, PlayerNote.LOW_ON_OPEN_FILES), RUN, PlayerWord.RUNNING),
+                             ((PlayerNote.CANNOT_DRAW,) * 2, RUN, PlayerWord.RUNNING),
+                             ((PlayerNote.CANNOT_DRAW,), None, PlayerWord.STOPPED)):
+        with pytest.raises(ValueError, match="player_state_notes"):
+            PlayerState(**player(notes=notes, run=run, state=word))
+
+
+@pytest.mark.parametrize("step", PlayerRestartStep)
+def test_only_a_started_restart_names_a_run(step) -> None:
+    started = step is PlayerRestartStep.STARTED
+    LastRestart(request_id="r1", step=step, new_run=RUN if started else None)
+    with pytest.raises(ValueError, match="last_restart_run"):
+        LastRestart(request_id="r1", step=step, new_run=None if started else RUN)
+
+
+def test_the_largest_statements_and_asks_fit_their_caps() -> None:
+    restart = LastRestart(request_id="r" * 64, step=PlayerRestartStep.STARTED, new_run=RUN)
+    node_player.encode_player_state(PlayerState(**player(
+        state=PlayerWord.NOT_RESPONDING, version="v" * 128, notes=tuple(PlayerNote), last_restart=restart)))
+    node_player.encode_player_restart(PlayerRestart(request_id="r" * 64, boot=BOOT, run=RUN))
+    node_state.encode_node_state(NodeState(serial="s" * 128, version="v" * 128, boot=BOOT))
+
+
+@pytest.mark.parametrize("outcome", PlayerRestartOutcome)
+def test_asks_and_answers_round_trip(outcome) -> None:
+    for run in (RUN, None):
+        ask = PlayerRestart(request_id="r1", boot=BOOT, run=run)
+        assert node_player.decode_player_restart(node_player.encode_player_restart(ask)) == ask
+    answer = PlayerRestartAnswer(outcome=outcome)
+    assert node_player.decode_player_restart_answer(node_player.encode_player_restart_answer(answer)) == answer
+
+
+def test_the_node_s_statement_round_trips() -> None:
+    state = NodeState(serial="75628d0c", version="v0.51.0", boot=BOOT)
+    assert node_state.decode_node_state(node_state.encode_node_state(state)) == state
+
+
+@pytest.mark.parametrize("change", [{"boot": "boot-1"}, {"run": BOOT}, {"run": f"{BOOT}.0"}, {"state": "showing"},
+                                    {"extra": 1}, {"version": ""}, {"notes": ["too_hot"]}])
+def test_a_statement_outside_the_contract_is_refused(change) -> None:
+    raw = json.dumps({"state": "running", "boot": BOOT, "run": RUN, "version": "1.0", "notes": [],
+                      "last_restart": None, **change}).encode()
+    with pytest.raises(ValueError, match="^player_state$"):
+        node_player.decode_player_state(raw)

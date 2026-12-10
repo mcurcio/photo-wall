@@ -1,4 +1,6 @@
-"""The app broker on its Node's bus: a person's Restart app (decision 0036, "Restart app").
+"""The app broker on its Node's bus: a person's Restart app (decision 0036, "Restart app"). Replaced by
+contracts/node_player.py (decision 0038): the broker moves there first, then Central, which deletes
+this module.
 
 Issue #125 removed every automatic restart of the Player; a person pressing Restart app is a fourth
 cause of a start (appliance/apps/broker.py `StartCause`: `asked_by_a_person`). Central asks it over
@@ -29,23 +31,21 @@ as Central reads it, the Player's "showing" included (central/fleet/app_restart.
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Annotated, Final
+from typing import Final
 
-from pydantic import Field
-
+from contracts.node_player import (  # the line's names have one home
+    APPS_COMPONENT,
+    APPS_LINE,
+    RequestId,
+)
 from contracts.wire_codec import encode
 from contracts.wire_model import Model, decoded
 
-APPS_LINE: Final = "apps"                    # contracts.node_link.STORE_LINES["apps"]
-APPS_COMPONENT: Final = "apps"               # the component writing the line, and its birth's name
 APPS_SCHEMA_MAJOR: Final = 1                 # the major of the line's record and key below
 APP_RESTART_METHOD: Final = "restart"        # the broker's bus method: AppRestart in, AppRestartAnswer out
 APP_RESTART_BYTES: Final = 256               # the largest ask, answer, record or state value
 APP_RESTART_RECORD: Final = "record.restart"   # the record's subject under the line
 APP_RESTART_KEY: Final = "restart"           # the state key of the newest AppRestartState
-
-# A request's name: Central's is the console's request id (a UUID's text).
-RequestId = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", title="RequestId")]
 
 
 class AppRestartOutcome(StrEnum):

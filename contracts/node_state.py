@@ -7,6 +7,8 @@ A key's subject is nodeapi.buffers `state_prefix(line) + key`, in the line's sta
 
 - `birth` (every component's state bucket; nodeapi.node NodeSession writes it at every attach):
   `Birth`, who the component is and which schema majors its release reads.
+- `node` (the host line, HostCore; decision 0038): `NodeState`, the Node layer's own statement: which
+  Node, which release, which boot. A reader holding two boots knows the Node started again.
 - `base` (the host line, HostCore): `HostBase`, the base this boot runs. A release's base carries
   the release's own tag (scripts/node_release_artifacts.py: the base is tagged with the release), so
   `base_tag` is the release this Pi booted: Home Assistant's "installed" version of a Player.
@@ -40,6 +42,7 @@ from pydantic import Field
 
 from contracts.identifiers import Instant, TargetIdentifier
 from contracts.node_host_facts import MAX_HOST_FACTS_BYTES
+from contracts.node_link import SERIAL_PATTERN
 from contracts.node_observation import MAX_OBSERVATION_BYTES
 from contracts.room_light import Lux
 from contracts.wire_codec import encode
@@ -50,6 +53,8 @@ BIRTH_BYTES: Final = 4096                  # its largest value (nodeapi.buffers 
 HOST_LINE: Final = "host"
 HOST_BASE_KEY: Final = "base"              # the host line's state key of HostBase
 HOST_BASE_BYTES: Final = 256
+HOST_NODE_KEY: Final = "node"              # the host line's state key of NodeState
+HOST_NODE_BYTES: Final = 512
 HOST_REBOOT_METHOD: Final = "reboot"       # the host's bus method: HostReboot in, HostRebootAnswer out
 HOST_REBOOT_BYTES: Final = 512             # the largest ask or answer
 HOST_FACTS_KEY: Final = "facts"            # the host line's state key of HostFactsState
@@ -68,6 +73,9 @@ ROOM_LIGHTS_DRAWN_KEY: Final = "room-lights-drawn"   # the Player line's state k
 OUTPUT_ID_PATTERN: Final = r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}"   # contracts.node_protocol `token`
 OutputId = Annotated[str, Field(pattern=rf"^{OUTPUT_ID_PATTERN}$", title="OutputId")]
 
+# One start of the Node: the kernel's boot id, equal or different, never ordered.
+BootId = Annotated[str, Field(pattern=r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", title="BootId")]
+
 
 class Birth(Model):
     """A component's birth (nodeapi.node NodeSession): its name, its release's semantic version and
@@ -83,6 +91,14 @@ class Birth(Model):
 class HostBase(Model):
     """The base this boot runs (HostCore, the host line's `base` key): its tag, the release's tag."""
     base_tag: Annotated[str, Field(min_length=1, max_length=128)]
+
+
+class NodeState(Model):
+    """The Node layer's statement (HostCore, the host line's `node` key): its serial, the release it
+    booted (the base's tag) and this start of it."""
+    serial: Annotated[str, Field(pattern=rf"^{SERIAL_PATTERN}$")]
+    version: Annotated[str, Field(min_length=1, max_length=128)]
+    boot: BootId
 
 
 class HostReboot(Model):
@@ -136,6 +152,16 @@ def decode_host_base(raw: bytes) -> HostBase:
     return decoded(HostBase, raw, HOST_BASE_BYTES, "host_base")
 
 
+def encode_node_state(state: NodeState) -> bytes:
+    """Canonical JSON of at most HOST_NODE_BYTES."""
+    return encode(state.model_dump(mode="json"), HOST_NODE_BYTES, "node_state_too_large")
+
+
+def decode_node_state(raw: bytes) -> NodeState:
+    """The statement `raw` encodes; ValueError("node_state") for anything else."""
+    return decoded(NodeState, raw, HOST_NODE_BYTES, "node_state")
+
+
 def encode_host_reboot(ask: HostReboot) -> bytes:
     """Canonical JSON of at most HOST_REBOOT_BYTES."""
     return encode(ask.model_dump(mode="json"), HOST_REBOOT_BYTES, "host_reboot_too_large")
@@ -169,9 +195,10 @@ def decode_frame_reports(raw: bytes) -> FrameReports:
 __all__ = [
     "BIRTH_BYTES", "BIRTH_KEY", "FRAMES_KEY", "FRAMES_PER_PLAYER_MAX", "FRAME_REPORTS_BYTES", "HOST_BASE_BYTES",
     "HOST_BASE_KEY", "HOST_FACTS_BYTES", "HOST_FACTS_KEY", "HOST_LINE", "HOST_METRICS_BYTES", "HOST_METRICS_EVERY",
-    "HOST_METRICS_KEY", "HOST_REBOOT_BYTES", "HOST_REBOOT_METHOD", "OUTPUT_ID_PATTERN", "PLAYER_COMPONENT", "PLAYER_LINE", "PLAYER_SCHEMA_MAJOR",
-    "ROOM_LIGHTS_DRAWN_KEY", "Birth", "FrameReport", "FrameReports", "HostBase", "HostReboot", "HostRebootAnswer",
-    "OutputId", "decode_birth", "decode_frame_reports", "decode_host_base", "decode_host_reboot",
-    "decode_host_reboot_answer", "encode_birth", "encode_frame_reports", "encode_host_base", "encode_host_reboot",
-    "encode_host_reboot_answer",
+    "HOST_METRICS_KEY", "HOST_NODE_BYTES", "HOST_NODE_KEY", "HOST_REBOOT_BYTES", "HOST_REBOOT_METHOD",
+    "OUTPUT_ID_PATTERN", "PLAYER_COMPONENT", "PLAYER_LINE", "PLAYER_SCHEMA_MAJOR", "ROOM_LIGHTS_DRAWN_KEY", "Birth",
+    "BootId", "FrameReport", "FrameReports", "HostBase", "HostReboot", "HostRebootAnswer", "NodeState", "OutputId",
+    "decode_birth", "decode_frame_reports", "decode_host_base", "decode_host_reboot", "decode_host_reboot_answer",
+    "decode_node_state", "encode_birth", "encode_frame_reports", "encode_host_base", "encode_host_reboot",
+    "encode_host_reboot_answer", "encode_node_state",
 ]
