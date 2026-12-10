@@ -9,8 +9,10 @@ import type { HostsRead } from "./hosts-read";
 
 export type { HostsRead };
 
-// The Health section's groups, in order (console DDD §52, §61).
-const GROUPS = ["Thermal", "Power and throttling", "Compute", "Storage", "Network", "Software"] as const;
+// The Health section's groups, in order (console DDD §52, §61). The host's "Software" group is the
+// Pi page's Software section's (HostSoftware, one-pi-page §2 D23).
+const GROUPS = ["Thermal", "Power and throttling", "Compute", "Storage", "Network"] as const;
+const SOFTWARE = "Software";
 const RECEIPT = "host";
 const PIXELS = "Host samples do not show visible pixels.";
 
@@ -72,6 +74,30 @@ function rawLines(host: HostSample | null): string[] {
   ];
 }
 
+/** One group of a judged host's values and facts, or nothing when it has none. */
+function HostGroup({ group, health, facts }: {
+  group: string; health: HostHealth; facts: ReturnType<typeof judgeHost>["facts"];
+}) {
+  const metrics = health.items.filter((item) => item.group === group);
+  const named = facts.items.filter((item) => item.group === group);
+  if (metrics.length === 0 && named.length === 0) return null;
+  return (
+    <FactGroup title={group}>
+      {metrics.map((item) => <HostItemLine key={item.name} entry={item} />)}
+      {named.map((item) => <HostItemLine key={item.name} entry={item} receipt={false} />)}
+    </FactGroup>
+  );
+}
+
+/**
+ * The host's "Software" group (boot preparation, base units, base, kernel, Central's offer…), from
+ * the shell's one fleet host read: the Pi page's Software section shows it under its Details.
+ */
+export function HostSoftware({ hosts, deviceId }: { hosts: HostsRead; deviceId: string }) {
+  const { health, facts } = judgeHost(hosts, deviceId);
+  return <HostGroup group={SOFTWARE} health={health} facts={facts} />;
+}
+
 /**
  * A Pi's Health (console DDD §52, §61, §62): its host values from the shell's one fleet host
  * read, judged and worded by hostHealth.js `judgeHost`, so the Hardware list, Home
@@ -88,17 +114,7 @@ export function HostHealthPanel({ hosts, deviceId }: { hosts: HostsRead; deviceI
       {hosts.failed && <Note>{`Last read failed: ${hosts.error?.code ?? "unanswered"}`}</Note>}
       {receipt !== undefined && <HostItemLine entry={receipt} />}
       <HostFactsReceipt receipt={facts.receipt} />
-      {GROUPS.map((group) => {
-        const metrics = health.items.filter((item) => item.group === group);
-        const named = facts.items.filter((item) => item.group === group);
-        if (metrics.length === 0 && named.length === 0) return null;
-        return (
-          <FactGroup key={group} title={group}>
-            {metrics.map((item) => <HostItemLine key={item.name} entry={item} />)}
-            {named.map((item) => <HostItemLine key={item.name} entry={item} receipt={false} />)}
-          </FactGroup>
-        );
-      })}
+      {GROUPS.map((group) => <HostGroup key={group} group={group} health={health} facts={facts} />)}
       <Disclosure summary="Every reported metric">
         <ul aria-label="Every reported metric">
           {lines.map((line, index) => <li key={`${index}-${line}`}>{line}</li>)}

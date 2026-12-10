@@ -2,8 +2,8 @@
 
 The Hardware list's groups and their order (Driving a Frame worst first, then Not driving a
 Frame, then Retired), the Pi focus that lives only in the address (design rule H2: `?pi=` narrows
-the list, its chip clears it, and leaving the list ends it), and a Pi's Hardware page, whose
-Reboot and Retire still go through their confirmation dialogs.
+the list, its chip clears it, and leaving the list ends it), and a Pi's one page, whose
+Reboot and Retire go through their confirmation dialogs.
 
 The production app on the loopback harness. The list's host values come from a stubbed fleet
 host read (as tests/browser/test_host_health_browser.py does), so the tiers are exact; the Pi
@@ -38,7 +38,7 @@ def _names(page, group):
 
 
 def _fleet(registry):
-    """Three Bound Pis (ok, alarm, notice), one Unbound and one retired; the stubbed host read
+    """Three Pis feeding a Frame (ok, alarm, notice), one feeding none and one retired; the stubbed host read
     judges the Bound ones. Their device ids are fixed so that name order, the order the list
     receives its rows in, is the reverse of worst-first (ok, notice, alarm): a list that did
     not sort would fail. Returns their names and device ids."""
@@ -122,9 +122,8 @@ def test_the_pi_page_reboots_and_retires_only_through_their_confirmation_dialogs
                 if request.method == "POST" and re.search(r"/(reboots|retire)$", request.url) else None)
         connect(page, origin)
         pi = open_pi(page, NAME)
-        # The Pi header links to the Pi's other page, and back to the list.
-        expect(pi.get_by_role("link", name="Software and screens", exact=True)).to_have_attribute(
-            "href", re.compile(r"^#/players/device-"))
+        # One page: the Pi header links back to the list and to no other page of the Pi.
+        expect(pi.get_by_role("link", name="Software and screens", exact=True)).to_have_count(0)
         expect(pi.get_by_role("link", name="All Pis", exact=True)).to_have_attribute("href", "#/hardware")
 
         # The header's Reboot the Pi opens its dialog; Cancel sends nothing.
@@ -137,14 +136,14 @@ def test_the_pi_page_reboots_and_retires_only_through_their_confirmation_dialogs
 
         # Retire opens its dialog; it is sent only once the handle is typed and confirmed.
         retire = pi.get_by_role("region", name="Danger zone", exact=True).get_by_role(
-            "button", name=f"Retire player {box.player_id}", exact=True)
+            "button", name="Retire Pi…", exact=True)
         retire.click()
-        dialog = page.get_by_role("dialog")
-        confirm = dialog.get_by_role("button", name="Confirm retire", exact=True)
+        dialog = page.get_by_role("dialog", name=f"Retire {NAME}?", exact=True)
+        confirm = dialog.get_by_role("button", name=f"Retire {NAME}", exact=True)
         expect(confirm).to_be_disabled()
         page.wait_for_timeout(200)
         assert writes == [], "a write was sent before its dialog was confirmed"
-        handle = SERIAL[-6:]  # a netbooted Pi's handle is its serial's (ConfirmAction.jsx)
+        handle = SERIAL[-6:]  # a netbooted Pi's handle is its serial's (players.js `playerName`)
         dialog.get_by_label(f"Type {handle} to confirm", exact=True).fill(handle)
         confirm.click()
         expect(pi).to_contain_text("Standing: Retired")

@@ -1,12 +1,14 @@
-"""The Hardware list, a Pi's Hardware page and its Software and screens page against real node
-records (console DDD §9-§10, beads B1 to B3; Console by Domain E1 U1).
+"""The Hardware list and a Pi's one page against real node records (console DDD §9-§10, beads B1
+to B3; Console by Domain E1 U1; one-pi-page S3: the Software and screens page folded into it, its
+photo app under Software and its Boot under Connection › Details).
 
 The CI-gated fleet browser suite (R11): the production app on the loopback harness with node
 management mounted (`operator_server`), the box's boot offer through
 Central's real boot service, its host line recorded through Central's real link store (decision
 0034) and a real Registry Player enrolled on the same device. It proves the device-keyed join,
 the node read (only on an open Pi page), the facts' labels and their Unknowns, the per-section
-error boundary and the retired `#/equipment` and `#/players` bookmarks (no aliases); and (B2,
+error boundary and the retired `#/equipment`, `#/players` and `#/players/<id>` bookmarks (no
+aliases); and (B2,
 one-pi-page S1) Reboot the Pi from the Pi page's header against Central's real reboot owner: Home's
 dialog, the request frozen at the press and re-sent unchanged after a lost answer, one POST for a
 double click, the Reboots section's words, and (R0) the one send rule: another outstanding request
@@ -23,7 +25,7 @@ import re
 from uuid import uuid4
 
 import pytest
-from console_tasks import connect, current_hash, go, hardware_list, open_pi, open_player
+from console_tasks import connect, current_hash, go, hardware_list, open_pi
 from operator_harness import (
     drive_poll,
     operator_server,
@@ -46,7 +48,7 @@ pytestmark = pytest.mark.skipif(
     reason="set PHOTO_WALL_BROWSER_TESTS=1 and install Playwright Chromium",
 )
 
-NAME = f"Player …{SERIAL[-6:]}"
+NAME = f"Pi {SERIAL[-6:]}"
 DEVICE_READ = f"**/v1/operator/node/devices/{DEVICE_ID}"
 HOSTS_READ = "/v1/operator/node/hosts"
 
@@ -80,23 +82,36 @@ def _node_reads(page):
     return sent
 
 
+def _details(region):
+    """Open a section's Details (its evidence) unless it is open; returns the section."""
+    toggle = region.get_by_role("button", name="Details", exact=True)
+    if toggle.get_attribute("aria-expanded") != "true":
+        toggle.click()
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    return region
+
+
+def _connection(page):
+    return page.get_by_role("region", name="Connection", exact=True)
+
+
+def _software(page):
+    return page.get_by_role("region", name="Software", exact=True)
+
+
 def _layer(page, layer):
-    """One software layer's rows on the Software and screens page."""
-    return page.get_by_role("region", name="Layers", exact=True).get_by_role(
-        "group", name=layer, exact=True)
+    """One software layer's rows: the photo app under the Software section's Details."""
+    return _details(_software(page)).get_by_role("group", name=layer, exact=True)
+
+
+def _boot(page):
+    """The Boot facts, under the Connection section's Details."""
+    return _details(_connection(page)).get_by_role("group", name="Boot", exact=True)
 
 
 def _host(page):
-    """Host Management's line rows: Link and sessions, on the Pi's Hardware page."""
-    return page.get_by_role("region", name="Link and sessions", exact=True).get_by_role(
-        "group", name="Host Management", exact=True)
-
-
-def _software(page, name=NAME):
-    """From a Pi's Hardware page, follow the Pi header to its Software and screens page."""
-    page.get_by_role("link", name="Software and screens", exact=True).click()
-    expect(page.get_by_role("heading", level=1, name="Software and screens", exact=True)).to_be_visible()
-    expect(page.get_by_role("heading", level=2, name=name, exact=True)).to_be_visible()
+    """Host Management's line rows, under the Connection section's Details."""
+    return _details(_connection(page)).get_by_role("group", name="Host Management", exact=True)
 
 
 def test_the_tracer_reaches_a_pi_page_from_the_list_with_standing_and_host_age(page, registry):
@@ -107,12 +122,12 @@ def test_the_tracer_reaches_a_pi_page_from_the_list_with_standing_and_host_age(p
         connect(page, origin, "hardware")
         row = hardware_list(page).get_by_role("table", name="Not driving a Frame", exact=True).get_by_role(
             "row").filter(has=page.get_by_role("link", name=NAME, exact=True))
-        expect(row).to_contain_text("Standing: Unbound")
+        expect(row).to_contain_text("Standing: Feeds no Frame")
         page.wait_for_timeout(200)
         assert sent == [], "the Hardware list read node records"
 
         pi = open_pi(page, NAME)
-        expect(pi).to_contain_text("Standing: Unbound")
+        expect(pi).to_contain_text("Standing: Feeds no Frame")
         # The age is the database's clock less the host line's record (decision 0034).
         expect(_host(page)).to_contain_text(
             re.compile(r"Last reported: Host Management last reported \d+ s ago"))
@@ -124,25 +139,23 @@ def test_the_tracer_reaches_a_pi_page_from_the_list_with_standing_and_host_age(p
         assert len(sent) == count
 
 
-def test_one_layer_and_no_app_section_on_the_software_page(page, registry):
-    """S4c-2a-iii and 2a-iv: the Software and screens page shows the Player app's layer (Host
-    Management lives on the Pi's Hardware page), the Boot section names the host line's start,
-    and nothing of the old path is left: no App section, no Stage app, no Qualified fallback, no
-    App Manager, App Effect Broker or Display Host row. Mutation probe: restore the App section
-    in PlayerPage.jsx -> its region is found, fails."""
+def test_the_photo_app_is_under_software_and_nothing_of_the_old_path_is_left(page, registry):
+    """S4c-2a-iii and 2a-iv, one-pi-page S3: the Software section says when the photo app was last
+    heard, with the Player app's layer under its Details; the Boot facts name the host line's start
+    under Connection's Details; and nothing of the old path is left: no App section, no Stage app,
+    no Qualified fallback, no App Manager, App Effect Broker or Display Host row. Mutation probe:
+    restore an App section on the Pi page -> its region is found, fails."""
     box = Box(registry)
     report_readiness(registry, box.player_id)
     box.host_sample()
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin)
-        open_player(page, NAME)
-        layers = page.get_by_role("region", name="Layers", exact=True).get_by_role("listitem")
-        expect(layers).to_have_count(1)
-        for gone in ("Host Management", "App Manager", "App Effect Broker", "Display Host"):
-            expect(_layer(page, gone)).to_have_count(0)
+        open_pi(page, NAME)
+        expect(_software(page)).to_contain_text(re.compile(r"Photo app: last heard \d+ s ago"))
         expect(_layer(page, "Player app")).to_contain_text("Player app last reported")
-        expect(page.get_by_role("region", name="Boot", exact=True)).to_contain_text(
-            "Host line: Host Management reported line start epoch")
+        for gone in ("App Manager", "App Effect Broker", "Display Host"):
+            expect(page.get_by_role("main").get_by_role("group", name=gone, exact=True)).to_have_count(0)
+        expect(_boot(page)).to_contain_text("Host line: Host Management reported line start epoch")
         main = page.get_by_role("main")
         expect(page.get_by_role("region", name="App", exact=True)).to_have_count(0)
         expect(main.get_by_role("button", name=re.compile("^Stage app"))).to_have_count(0)
@@ -179,14 +192,20 @@ def test_a_malformed_read_blanks_one_section_only(page, registry):
 
     page.route(DEVICE_READ, drifted)
     with operator_server(registry.db, registry.clock) as origin:
-        connect(page, origin)
-        player = open_player(page, NAME)
-        expect(page.get_by_role("region", name="Boot", exact=True).get_by_role("alert")).to_have_text(
+        # The page's clock is held: a next read would try the section again (its reset key), closing
+        # its Details.
+        connect(page, origin, paused_at=registry.clock.utc())
+        player = open_pi(page, NAME)
+        # The Boot facts render under Connection's Details: opening them, once the drifted read has
+        # landed, throws inside that section.
+        expect(_connection(page)).to_contain_text("Read from Central at")
+        _connection(page).get_by_role("button", name="Details", exact=True).click()
+        expect(_connection(page).get_by_role("alert")).to_have_text(
             "This section could not be shown. The rest of the page is current.")
         # The other sections, the page and the console stay up.
         expect(_layer(page, "Player app")).to_contain_text("Last reported")
-        expect(player).to_contain_text("Standing: Unbound")
-        expect(page.get_by_role("region", name="Outputs", exact=True)).to_contain_text("HDMI-A-1")
+        expect(player).to_contain_text("Standing: Feeds no Frame")
+        expect(page.get_by_role("region", name="HDMI ports", exact=True)).to_contain_text("HDMI 1")
         go(page, "hardware")
         expect(hardware_list(page).get_by_role("link", name=NAME, exact=True)).to_be_visible()
 
@@ -196,11 +215,11 @@ def test_the_boot_section_holds_node_records_only(page, registry):
     box.host_sample()
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin)
-        open_player(page, NAME)
-        boot = page.get_by_role("region", name="Boot", exact=True)
+        open_pi(page, NAME)
+        boot = _boot(page)
         expect(boot).to_contain_text("Host line: Host Management reported line start epoch")
         expect(boot).to_contain_text(
-            f"Node boot offer: Issued for boot {BOOT_ID}, not proof the Player booted")
+            f"Node boot offer: Issued for boot {BOOT_ID}, not proof the Pi booted")
         expect(boot.locator("p[data-truth]")).to_have_count(2)
         # No V1 boot record, no kernel command line advice: every Pi boots by node path.
         expect(boot).not_to_contain_text("deprecated")
@@ -220,8 +239,7 @@ def test_a_failed_device_read_keeps_its_rows_marked_refresh_failed(page, registr
             status=500, content_type="application/json", body='{"error": "boom"}'))
         with page.expect_response(DEVICE_READ):
             drive_poll(page)
-        link = page.get_by_role("region", name="Link and sessions", exact=True)
-        expect(link).to_contain_text("refresh failed")
+        expect(_connection(page)).to_contain_text("the last read failed")
         expect(host).to_contain_text(last)
 
 
@@ -242,23 +260,24 @@ def test_a_reboot_render_error_leaves_the_header_and_health_standing(page, regis
         header = pi.locator("header")
         expect(pi.get_by_role("region", name="Reboots", exact=True).get_by_role("alert")).to_have_text(
             "This section could not be shown. The rest of the page is current.")
-        expect(header.get_by_role("heading", level=2, name=NAME, exact=True)).to_be_visible()
-        expect(header).to_contain_text("Standing: Unbound")
+        expect(header.get_by_role("heading", level=1, name=NAME, exact=True)).to_be_visible()
+        expect(header).to_contain_text("Standing: Feeds no Frame")
         expect(page.get_by_role("region", name="Health", exact=True)).to_contain_text(
             "Host Management: Host Management last reported")
 
 
 def test_health_follows_reboot_from_the_fleet_host_read_and_link_keeps_only_the_receipt(page, registry):
-    """The Pi's page: Health (from Central's real fleet host read), Light (the Pi's light sensor),
-    Reboots, then Link and sessions; Health's raw disclosure holds the sample's lines; Link and
-    sessions keeps Host Management's "Last reported" and its line's start."""
+    """The Pi's page: HDMI ports, Health (from Central's real fleet host read), Light (the Pi's light
+    sensor), Software, Reboots, Connection and the Danger zone; Health's raw disclosure holds the
+    sample's lines; Connection's Details keep Host Management's "Last reported" and its line's start."""
     box = Box(registry)
     box.host_sample()
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin)
         pi = open_pi(page, NAME)
         sections = pi.locator("section[aria-label]").evaluate_all("(all) => all.map((s) => s.ariaLabel)")
-        assert sections == ["Health", "Light", "Reboots", "Link and sessions", "Danger zone"], sections
+        assert sections == ["HDMI ports", "Health", "Light", "Software", "Reboots", "Connection", "Danger zone"], \
+            sections
         health = page.get_by_role("region", name="Health", exact=True)
         # Health's age is the database's clock less its host line's record (decision 0034).
         expect(health).to_contain_text(re.compile(r"Host Management: Host Management last reported \d+ s ago"))
@@ -267,7 +286,6 @@ def test_health_follows_reboot_from_the_fleet_host_read_and_link_keeps_only_the_
             "uptime: 1 seconds (host sampler)")
         host = _host(page)
         expect(host).to_contain_text(re.compile(r"Last reported: Host Management last reported \d+ s ago"))
-        host.get_by_role("button", name="Host Management details", exact=True).click()
         expect(host).to_contain_text("Line start epoch")
         expect(host).not_to_contain_text("uptime")
         expect(host).not_to_contain_text("visible pixels")
@@ -281,15 +299,16 @@ def test_a_box_seen_only_at_boot_is_listed_not_enrolled(page, registry):
         connect(page, origin, "hardware")
         row = hardware_list(page).get_by_role("table", name="Not driving a Frame", exact=True).get_by_role(
             "row").filter(has=page.get_by_role("link", name=NAME, exact=True))
-        expect(row).to_contain_text("Standing: Not enrolled")
+        expect(row).to_contain_text("Standing: Seen at boot, not enrolled")
         page.wait_for_timeout(200)
         assert sent == []
         open_pi(page, NAME)
         expect(_host(page)).to_contain_text("Host Management last reported")
-        _software(page)
-        player = page.locator("main > section:not([hidden])")
-        expect(_layer(page, "Player app")).to_contain_text("Unknown: this box has not enrolled")
-        expect(player).to_contain_text("Not enrolled: the Player app has reported no Outputs.")
+        # Not enrolled: no Software and no Light; the HDMI ports section says why there are none.
+        expect(_software(page)).to_have_count(0)
+        expect(page.get_by_role("region", name="Light", exact=True)).to_have_count(0)
+        expect(page.get_by_role("region", name="HDMI ports", exact=True)).to_have_text(re.compile(
+            "The photo app has not reported its HDMI ports yet. It does once the Pi has started."))
 
 
 def test_a_retired_player_page_reads_no_node_records(page, registry):
@@ -299,23 +318,24 @@ def test_a_retired_player_page_reads_no_node_records(page, registry):
     with operator_server(registry.db, registry.clock) as origin:
         sent = _node_reads(page)
         connect(page, origin)
-        for visit_hash in (f"#/hardware/{DEVICE_ID}", f"#/players/{DEVICE_ID}"):
-            page.evaluate("(route) => { window.location.hash = route; }", visit_hash)
-            player = page.locator("main > section:not([hidden])")
-            expect(player).to_contain_text("Standing: Retired")
-            expect(player).to_contain_text("Not read: Player retired")
-            expect(player.get_by_role("button", name=re.compile("^Retire player"))).to_have_count(0)
+        page.evaluate("(route) => { window.location.hash = route; }", f"#/hardware/{DEVICE_ID}")
+        player = page.locator("main > section:not([hidden])")
+        expect(player).to_contain_text("Standing: Retired")
+        expect(_connection(page)).to_contain_text("Not read: this Pi is retired")
+        expect(player.get_by_role("button", name=re.compile("^Retire"))).to_have_count(0)
+        expect(player.get_by_role("button", name="Reboot the Pi", exact=True)).to_have_count(0)
         page.wait_for_timeout(300)
         assert sent == []
 
 
 def test_the_retired_list_bookmarks_land_on_home(page, registry):
-    # No aliases (owner rule): the Equipment and Players lists' bookmarks are unknown routes,
-    # which land where every unknown route does; the sidebar's Fleet group is Hardware.
+    # No aliases (owner rule): the Equipment and Players lists' bookmarks, and a Pi's old Software and
+    # screens page's, are unknown routes, which land where every unknown route does; the sidebar's
+    # Fleet group is Hardware.
     enroll(registry, count=1)
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin)
-        for bookmark in ("#/equipment", "#/players"):
+        for bookmark in ("#/equipment", "#/players", f"#/players/{DEVICE_ID}"):
             page.goto(origin + "/console" + bookmark)
             expect(page.get_by_role("heading", level=1, name="Home", exact=True)).to_be_visible()
             assert current_hash(page) == "#/home"
@@ -489,9 +509,16 @@ def test_a_lost_answer_is_retried_with_the_identical_body(page, registry):
         dialog = _ask_reboot(page)
         expect(dialog).to_contain_text("The Pi restarts")
         confirm = dialog.get_by_role("button", name="Reboot the Pi", exact=True)
-        confirm.click()
-        expect(dialog.get_by_role("status")).to_contain_text(
-            "Central did not answer. Check this after the next refresh.", timeout=SOON)
+        # A press before the progress's node read landed says so and sends nothing: press again.
+        lost = re.compile("Central did not answer. Check this after the next refresh.")
+        for _ in range(10):
+            confirm.click()
+            try:
+                expect(dialog.get_by_role("status")).to_have_text(lost, timeout=1500)
+                break
+            except AssertionError:
+                expect(dialog.get_by_role("status")).to_contain_text("Still reading this Pi's state from Central.")
+        expect(dialog.get_by_role("status")).to_have_text(lost, timeout=SOON)
         # Pressed again: the body frozen at the first press, which Central answers as already recorded.
         confirm.click()
         expect(dialog).to_have_count(0, timeout=SOON)

@@ -18,7 +18,7 @@ import os
 from pathlib import Path
 
 import pytest
-from console_tasks import connect, open_frame, open_pi, open_player, visit
+from console_tasks import connect, open_frame, open_pi, visit
 from operator_harness import operator_server, report_readiness
 from playwright.sync_api import expect
 from support.frames import frame_create
@@ -60,9 +60,7 @@ def _box(registry):
 
 def _pi_pages(page, name, prefix, scheme):
     open_pi(page, name)
-    _shot(page, f"{prefix}-pi-hardware", scheme)
-    open_player(page, name)
-    _shot(page, f"{prefix}-pi-software", scheme)
+    _shot(page, f"{prefix}-pi-page", scheme)
 
 
 def _frame(registry):
@@ -155,7 +153,7 @@ def test_before_pi_pages_node_control_off(page, registry, scheme):
     with operator_server(registry.db, registry.clock, node_control=None) as origin:
         connect(page, origin)
         expect(page.get_by_role("region", name="Node control", exact=True)).to_be_visible()
-        _pi_pages(page, f"Player {DEVICE_ID}", "before-node-control-off", scheme)
+        _pi_pages(page, f"Pi {DEVICE_ID}", "before-node-control-off", scheme)
 
 
 @pytest.mark.parametrize("scheme", SCHEMES)
@@ -168,9 +166,7 @@ def test_before_pi_pages(page, registry, scheme):
         connect(page, origin)
         open_pi(page, NAME)
         expect(page.get_by_role("region", name="Reboot", exact=True)).to_contain_text("Effect gate closed")
-        _shot(page, "before-pi-hardware", scheme)
-        open_player(page, NAME)
-        _shot(page, "before-pi-software", scheme)
+        _shot(page, "before-pi-page", scheme)
 
 
 @pytest.mark.parametrize("scheme", SCHEMES)

@@ -18,7 +18,7 @@ import os
 from pathlib import Path
 
 import pytest
-from console_tasks import connect, open_pi, open_player, player_name
+from console_tasks import connect, open_pi, player_name
 from operator_harness import operator_server
 from playwright.sync_api import expect
 from support.frames import frame_create
@@ -61,8 +61,8 @@ def test_player_page(page, registry, scheme):
     _, name = _bound(registry)
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin)
-        open_player(page, name)
-        expect(page.get_by_role("region", name="Boot", exact=True)).to_be_visible()
+        open_pi(page, name)
+        expect(page.get_by_role("region", name="Connection", exact=True)).to_be_visible()
         _shot(page, page.get_by_role("main"), "player-page", scheme)
 
 

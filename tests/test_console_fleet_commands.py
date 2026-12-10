@@ -298,7 +298,7 @@ def test_reboots_are_sent_only_through_send_reboot():
     home = (SRC / "homeCommands.js").read_text()
     assert re.search(r'import \{ askReboot \} from "\./fleetCommands\.js";', home)
     assert "sendReboot" not in home and "rebootRequest" not in home
-    for page in ("PlayerPage.jsx", "pages/pi-page.tsx", "domain/host-health.tsx", "domain/pi-actions.tsx"):
+    for page in ("pages/pi-page.tsx", "domain/host-health.tsx", "domain/pi-actions.tsx"):
         source = (SRC / page).read_text()
         assert not re.search(r'from "[./]*/fleetCommands\.js"', source), page
         assert not call.search(source), page

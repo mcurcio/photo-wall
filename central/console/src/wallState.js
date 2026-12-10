@@ -34,8 +34,7 @@ function findFrame(snapshot, frameId) {
  * sidebar link from another section; Edit layout (`#/wall/layout`) is never remembered.
  *
  * Opening a Frame (a plan tile or tray entry: `openFrame`, at Overview) or visiting one from
- * outside the plan (the attention strip, the Home page, a Player page: the tab that
- * shows what its status is about, domain/frame-status.ts `tabForStatus`) asks the Frame page to take focus ONCE: `focusRequest`
+ * outside the plan (the Home page: the tab that shows what its status is about, domain/frame-status.ts `tabForStatus`) asks the Frame page to take focus ONCE: `focusRequest`
  * is a fresh number each time, and the page clears it when spent, so a later remount does not
  * refocus.
  *

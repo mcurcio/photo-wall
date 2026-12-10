@@ -649,19 +649,6 @@ export function hostIncidents(snapshot, read, bootFacts = null) {
 }
 
 /**
- * The worst tier of a list of host incidents (§62): "alarm" if any is an alarm, "unknown" when
- * all are Unknown ("Never reported"), "ok" when there are none. The attention strip's colour
- * for its Player incidents, so an Unknown-only Player never reads as an alarm.
- *
- * @param {HostIncident[]} incidents
- * @returns {"alarm"|"unknown"|"ok"}
- */
-export function incidentSeverity(incidents) {
-  if (incidents.some((incident) => incident.severity === "alarm")) return "alarm";
-  return incidents.length > 0 ? "unknown" : "ok";
-}
-
-/**
  * The Frame page Overview's host chip (§62): the box's worst item ("pi-07 · throttled now", "pi-07 ·
  * Host Management silent 3 min"), else its receipt ("pi-07 · Host Management last reported 3 s
  * ago").

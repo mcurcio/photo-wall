@@ -251,7 +251,7 @@ def test_the_console_marks_every_operator_fetch_and_never_sends_a_bearer(page, r
 def test_a_write_from_another_address_explains_the_origin_refusal(page, registry):
     identity, _, request = enroll(registry, count=1)
     player_id = identity["player_id"]
-    name = f"Player {request.device_id}"
+    name = f"Pi {request.device_id}"
     _seed(registry)
     with operator_server(registry.db, registry.clock) as first, \
             operator_server(registry.db, registry.clock) as second:
@@ -260,13 +260,13 @@ def test_a_write_from_another_address_explains_the_origin_refusal(page, registry
         # The same host on another port: the cookie is sent, so reads work...
         page.goto(second + f"/console#/hardware/{request.device_id}")
         player = page.locator("main > section:not([hidden])")
-        expect(page.get_by_role("heading", level=2, name=name, exact=True)).to_be_visible()
+        expect(page.get_by_role("heading", level=1, name=name, exact=True)).to_be_visible()
         # ...but a write is refused for its Origin, and the console says what to do.
-        player.get_by_role("button", name=f"Retire player {player_id}", exact=True).click()
-        dialog = page.get_by_role("dialog")
+        player.get_by_role("button", name="Retire Pi…", exact=True).click()
+        dialog = page.get_by_role("dialog", name=f"Retire {name}?", exact=True)
         dialog.get_by_label(f"Type {player_id[-6:]} to confirm", exact=True).fill(player_id[-6:])
         with page.expect_response(re.compile(r".*/retire$")) as refused:
-            dialog.get_by_role("button", name="Confirm retire", exact=True).click()
+            dialog.get_by_role("button", name=f"Retire {name}", exact=True).click()
         assert refused.value.status == 403
         expect(page.get_by_text(
             "Central refused this write because it did not come from the page you signed in on.",
@@ -274,9 +274,9 @@ def test_a_write_from_another_address_explains_the_origin_refusal(page, registry
         # Signing in at this address binds it, and the same write then succeeds.
         sign_in(page, second)
         open_pi(page, name)
-        player.get_by_role("button", name=f"Retire player {player_id}", exact=True).click()
+        player.get_by_role("button", name="Retire Pi…", exact=True).click()
         dialog.get_by_label(f"Type {player_id[-6:]} to confirm", exact=True).fill(player_id[-6:])
-        dialog.get_by_role("button", name="Confirm retire", exact=True).click()
+        dialog.get_by_role("button", name=f"Retire {name}", exact=True).click()
         expect(player).to_contain_text("Standing: Retired")
 
 

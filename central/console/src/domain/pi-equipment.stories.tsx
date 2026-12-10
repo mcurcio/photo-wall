@@ -1,0 +1,59 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { screen, userEvent } from "storybook/test";
+
+import type { PiWrites } from "./equipment";
+import { DisconnectAllDialog, type DisconnectAllRequest, RetireDialog } from "./pi-equipment";
+
+/** Domain/PiEquipment: the Pi page's danger zone confirms, with fake writes (no request is sent). */
+const WRITES: Pick<PiWrites, "retire" | "unbindAll"> = {
+  retire: async () => ({ outcome: "done" }),
+  // The second Frame changed since the dialog opened: skipped, never resent.
+  unbindAll: async (targets) => targets.map((target, index) => index === 0
+    ? { frameId: target.frameId, outcome: "done", label: "disconnected" }
+    : { frameId: target.frameId, outcome: "changed", label: "changed since you opened this" }),
+};
+
+const REQUEST: DisconnectAllRequest = {
+  pi: "Pi 3f2a9c",
+  playerId: "player-1",
+  targets: [
+    { frameId: "living-left", name: "Living room left", generation: 3, port: "HDMI 1", scenes: ["Morning light"] },
+    { frameId: "hall", name: "Hall", generation: 1, port: "HDMI 2", scenes: [] },
+  ],
+};
+
+const meta = {
+  title: "Domain/PiEquipment",
+  component: RetireDialog,
+  args: {
+    pi: "Pi 3f2a9c", handle: "3f2a9c", playerId: "player-1", ports: ["HDMI 1", "HDMI 2"],
+    writes: WRITES, refresh: async () => undefined, onClose: () => undefined, finalFocus: () => null,
+  },
+} satisfies Meta<typeof RetireDialog>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+/** Retire: its HDMI ports, what cannot be undone, and the handle to type; the confirm waits. */
+export const Retire: Story = {};
+/** The handle typed: the danger confirm "Retire Pi 3f2a9c" is enabled. */
+export const RetireTyped: Story = {
+  play: async () => {
+    await userEvent.type(await screen.findByRole("textbox", { name: "Type 3f2a9c to confirm" }), "3F2A9C");
+  },
+};
+/** Disconnect every Frame: each Frame with its port and live Scenes; confirm "Disconnect 2 Frames". */
+export const DisconnectAll: Story = {
+  render: () => (
+    <DisconnectAllDialog request={REQUEST} writes={WRITES} refresh={async () => undefined}
+      onClose={() => undefined} finalFocus={() => null} />
+  ),
+};
+/** Ended: "1 of 2 disconnected" with each Frame's result; only Close remains. */
+export const DisconnectAllEnded: Story = {
+  render: DisconnectAll.render,
+  play: async () => {
+    await userEvent.click(await screen.findByRole("button", { name: "Disconnect 2 Frames" }));
+    await screen.findByText("1 of 2 disconnected");
+  },
+};

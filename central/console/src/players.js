@@ -31,21 +31,22 @@ import { formatRoute } from "./routes.js";
 /** The boot-records read failed: serials and boxes seen only at boot may be out of date. */
 export const BOOT_FACTS_UNAVAILABLE = "Boot records unavailable";
 
-export const RETIRED_NOT_READ = "Not read: Player retired";
+export const RETIRED_NOT_READ = "Not read: this Pi is retired";
 
 // A name's handle is this many trailing characters of the serial (as health.js handles).
 const HANDLE_LENGTH = 6;
 
 /**
- * A box's name: "Player …<last six of its serial>" (the serial is the box's claim), or
- * "Player <device id>" when Central holds no serial for it.
+ * A box's name, the one every page, dialog and progress title reads (one-pi-page §2 D18):
+ * "Pi <last six of its serial>" (the serial is the box's claim), or "Pi <device id>" when Central
+ * holds no serial for it.
  *
  * @param {string} deviceId
  * @param {string|null} serial
  * @returns {string}
  */
 export function playerName(deviceId, serial) {
-  return serial ? `Player …${serial.slice(-HANDLE_LENGTH)}` : `Player ${deviceId}`;
+  return serial ? `Pi ${serial.slice(-HANDLE_LENGTH)}` : `Pi ${deviceId}`;
 }
 
 /**
@@ -62,17 +63,17 @@ export function playerNameById(snapshot, playerId) {
 }
 
 /**
- * The address of a Registry Player's home, its box's Player page (`#/players/<device-id>`),
- * or null when the Player is not in the snapshot. A link only: it reads nothing.
+ * The Pi page's address (`#/hardware/<device-id>`) of a Registry Player, or null when the snapshot
+ * does not list it. A link only: it reads nothing.
  *
  * @param {object|null} snapshot
  * @param {string} playerId
  * @returns {string|null}
  */
-export function playerPageHref(snapshot, playerId) {
+export function piHref(snapshot, playerId) {
   const player = (snapshot?.inventory?.players ?? []).find((candidate) => candidate.id === playerId);
   return typeof player?.device_id === "string"
-    ? formatRoute({ section: "players", id: player.device_id })
+    ? formatRoute({ section: "hardware", id: player.device_id })
     : null;
 }
 
@@ -120,7 +121,7 @@ export function playersByDevice(snapshot, bootFacts) {
       deviceId: row.device_id,
       player: null,
       standing: "not-enrolled",
-      standingLabel: "Not enrolled · seen at boot, never enrolled",
+      standingLabel: "Seen at boot, not enrolled",
       name: playerName(row.device_id, row.serial || null),
       serial: row.serial || null,
       frames: [],

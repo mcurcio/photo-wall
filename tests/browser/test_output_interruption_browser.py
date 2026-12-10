@@ -3,7 +3,8 @@
 The production app on the loopback harness, with a real Output loss recorded through
 Central's own services (tests/support/node_rig.py `rig`): two Frames bound to one Player's two
 Outputs inside one Run, and Display Host reporting Output 0 disconnected on its display line. Central serves the loss on the operator
-snapshot (current Bindings only), and the Player page's Output row states it. Since decision 0036
+snapshot (current Bindings only), and the Pi page's HDMI port row states it (its evidence under the
+row's Details). Since decision 0036
 a Frame's tile, the Run's Frame chips and Home say only the status Central composes, whose table
 has no row for an Output's interruption: they claim nothing about it (and never Showing for a Frame
 whose Pi sent no report). Every assertion is behavioural.
@@ -13,7 +14,7 @@ import os
 import re
 
 import pytest
-from console_tasks import connect, go, open_player
+from console_tasks import connect, frame_name, go, open_pi
 from operator_harness import operator_server, tile_health
 from playwright.sync_api import expect
 from support.node_rig import rig
@@ -29,10 +30,11 @@ pytestmark = pytest.mark.skipif(
     reason="set PHOTO_WALL_BROWSER_TESTS=1 and install Playwright Chromium",
 )
 
-NAME = f"Player …{SERIAL[-6:]}"
+NAME = f"Pi {SERIAL[-6:]}"
+TIME = r"\d\d:\d\d(:\d\d)?( UTC)?"
 LOST, KEPT = "node-f0", "node-f1"
 FULL = ("Output interrupted (Central's inference: Display Host reported the app surface invalidated"
-        " or withdrawn · recorded 0 s ago) · the Run continues")
+        " or withdrawn · recorded 0 s ago)")
 
 
 def _seed(registry):
@@ -67,11 +69,14 @@ def test_a_served_interruption_shows_on_the_output_row_and_no_tile_claims_the_fr
             expect(page.get_by_text(f"{frame_id}: Can't tell", exact=True).first).to_be_visible()
 
         # The interruption itself is stated where the Output is: the Pi's page, on that Output alone.
-        open_player(page, NAME)
-        outputs = page.get_by_role("list", name=f"Outputs of {NAME}", exact=True)
-        rows = outputs.get_by_role("listitem")
-        expect(rows.filter(has_text="HDMI-A-1")).to_contain_text(f"Interruption: {FULL}")
-        expect(rows.filter(has_text="HDMI-A-2")).not_to_contain_text("interrupted")
+        open_pi(page, NAME)
+        ports = page.get_by_role("region", name="HDMI ports", exact=True)
+        lost = ports.get_by_role("group", name="HDMI 1", exact=True)
+        expect(lost).to_contain_text(re.compile(
+            rf"The photo app lost this HDMI port at {TIME}; its Scenes carry on\."))
+        lost.get_by_role("button", name="Details", exact=True).click()
+        expect(lost).to_contain_text(f"The interruption: {FULL}")
+        expect(ports.get_by_role("group", name="HDMI 2", exact=True)).not_to_contain_text("lost this HDMI port")
 
 
 def test_a_frame_newly_bound_to_the_lost_output_shows_nothing(page, registry):
@@ -92,7 +97,7 @@ def test_a_frame_newly_bound_to_the_lost_output_shows_nothing(page, registry):
         go(page, "home")
         expect(page.get_by_role("main").get_by_role("heading", level=1, name="Home", exact=True)).to_be_visible()
         expect(page.get_by_role("main")).not_to_contain_text("interrupted")
-        open_player(page, NAME)
-        outputs = page.get_by_role("list", name=f"Outputs of {NAME}", exact=True)
-        expect(outputs).to_contain_text("Bound to Frame replacement")
-        expect(outputs).not_to_contain_text("Interruption")
+        open_pi(page, NAME)
+        ports = page.get_by_role("region", name="HDMI ports", exact=True)
+        expect(ports.get_by_role("group", name="HDMI 1", exact=True)).to_contain_text(f"Feeds {frame_name(registry, 'replacement')}")
+        expect(ports).not_to_contain_text("lost this HDMI port")

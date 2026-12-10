@@ -20,13 +20,11 @@ import { FRAME_ID_PATTERN } from "./frameIds.js";
  *   #/hardware                     {section: "hardware"} every Pi's health and link
  *   #/hardware?pi=<device-id>      {section: "hardware", pi} the list focused on one Pi (H2:
  *                                  focus lives only in the address)
- *   #/hardware/<device-id>         {section: "hardware", id} one Pi's Hardware page
- *   #/players/<device-id>          {section: "players", id} one Pi's Software and screens page
- *                                  (no list: `#/players` alone is not a route)
+ *   #/hardware/<device-id>         {section: "hardware", id} one Pi's page
  *   #/releases/update/<tag>        {section: "releases", flow: "update", id} Update the wall
  *   #/releases/update/<tag>/skip/<player-id>[/<player-id>…]  … with the Players the operator
  *                                  skipped in Keep's plan (Part E §25a)
- *   #/<section>                    {section} for every section but "players"
+ *   #/<section>                    {section} for every section
  *
  * Steps are the flows' own ids (beads 2-5); any non-empty segment parses. Tabs are the
  * Frame page's keys. Ids and steps are URI-encoded, so an id may hold any text.
@@ -36,7 +34,7 @@ import { FRAME_ID_PATTERN } from "./frameIds.js";
  * `sameRoute(parseRoute(formatRoute(r)), r)` holds, and it throws for a value that is
  * not a Route, so a caller's mistake cannot write an unparseable hash.
  *
- * @typedef {"home"|"now"|"scenes"|"schedule"|"sources"|"wall"|"hardware"|"players"|"releases"|"photo-library"|"photo-fit"|"house"|"lights"|"home-assistant"|"paper-profiles"|"people-and-access"} Section
+ * @typedef {"home"|"now"|"scenes"|"schedule"|"sources"|"wall"|"hardware"|"releases"|"photo-library"|"photo-fit"|"house"|"lights"|"home-assistant"|"paper-profiles"|"people-and-access"} Section
  * @typedef {"new"|"edit"|"show"|"update"} Flow
  * @typedef {"overview"|"position"|"lighting"|"picture"|"power"|"hardware"} Tab
  * @typedef {"layout"} Mode
@@ -83,7 +81,6 @@ export const SECTIONS = Object.freeze([
   "schedule",
   "sources",
   "hardware",
-  "players",
   "releases",
   "photo-library",
   "photo-fit",
@@ -107,9 +104,6 @@ const WALL_MODES = new Set(["layout"]);
 const NEW_FLOWS = new Set(["scenes", "sources", "schedule"]);
 
 const KEYS = ["section", "id", "flow", "step", "tab", "mode", "initialTarget", "skipped", "pi"];
-
-// The sections that are only ever one instance's page: no route names the section alone.
-const INSTANCE_ONLY = new Set(["players"]);
 
 /**
  * Parse a location hash (with or without its leading "#") into a Route, or null.
@@ -144,7 +138,6 @@ export function parseRoute(hash) {
     return null;
   }
   if (rest.length === 0) {
-    if (INSTANCE_ONLY.has(section)) return null;
     if (query === "") return { section };
     return section === "hardware" ? focusRoute(section, query) : null;
   }
@@ -160,7 +153,7 @@ export function parseRoute(hash) {
   if (section === "wall" && rest.length === 3 && rest[0] === "frames" && TABS.includes(rest[2])) {
     return { section, id: rest[1], tab: rest[2] };
   }
-  if ((section === "players" || section === "hardware") && rest.length === 1) {
+  if (section === "hardware" && rest.length === 1) {
     return { section, id: rest[0] };
   }
   if (section === "releases" && rest[0] === "update" && rest.length >= 2) {

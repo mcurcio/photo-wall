@@ -14,9 +14,8 @@ As of bead 1b each section is a page with its own hash route (#/now, #/scenes, #
 #/sources, #/wall, #/hardware), reached from the sidebar. As of decision 0036 the console lands on
 Home (#/home), which holds what is wrong (the attention strip and the Needs attention page are
 gone), and below 768 px the sidebar is a drawer opened by the bottom tabs' More. As of Console by Domain (E1 U1) the boxes live on Hardware: a list with one row per
-Pi in groups, and one Hardware page per Pi (#/hardware/<device-id>), opened with `open_pi`;
-the Pi's Software and screens page (#/players/<device-id>) is reached from its Pi header,
-opened with `open_player`.
+Pi in groups, and one page per Pi (#/hardware/<device-id>, one-pi-page: everything done to one
+Pi, its name the page's level-1 heading), opened with `open_pi`.
 Signing in always lands on #/home (decision 0036), so a test that needs another page goes
 to it. As of console DDD W1 the Wall's daily face is read-only: drawing, moving and deleting
 Frames happen in Edit layout (#/wall/layout), opened with `edit_layout`.
@@ -40,6 +39,7 @@ the console's own words (console_words.py), so these helpers type no Schedule co
 
 import re
 from collections.abc import Mapping
+from pathlib import Path
 from urllib.parse import quote
 
 import schedule_page
@@ -62,8 +62,6 @@ LABELS = {
     "photo-library": "Photo library", "photo-fit": "Photo fit", "house": "House", "lights": "House › Lights",
     "home-assistant": "Home Assistant", "paper-profiles": "Paper profiles",
     "people-and-access": "People and access",
-    # No sidebar link: one Pi's Software and screens page, reached from its Pi header.
-    "players": "Software and screens",
 }
 
 # The Frame page's tab keys (routes.js TABS) and their labels.
@@ -112,9 +110,12 @@ def house_word(page):
 
 def section_heading(page, section):
     """The page's level-1 heading once `section` is shown: its label, except that the Wall's link
-    may return to a Frame's page, which names the Frame (wallRoutes.jsx `ownsHeading`)."""
+    may return to a Frame's page, which names the Frame (wallRoutes.jsx `ownsHeading`), and a Pi's
+    page names the Pi (fleetRoutes.jsx `ownsHeading`)."""
     if section == "wall":
         return page.get_by_role("heading", level=1, name=re.compile(r"^(Wall|Frame .+)$"))
+    if section == "hardware":
+        return page.get_by_role("heading", level=1, name=re.compile(r"^(Hardware|Pi .+)$"))
     return page.get_by_role("heading", level=1, name=LABELS[section], exact=True)
 
 
@@ -149,12 +150,12 @@ def visible_page(page):
 
 
 def player_name(registry, player_id, serial=None):
-    """A Pi's name on the fleet pages (players.js `playerName`): "Player …<last six of
-    its serial>" when its box netbooted with `serial`, else "Player <device id>"."""
+    """A Pi's one name (players.js `playerName`, one-pi-page §2 D18): "Pi <last six of its
+    serial>" when its box netbooted with `serial`, else "Pi <device id>"."""
     if serial:
-        return f"Player …{serial[-6:]}"
+        return f"Pi {serial[-6:]}"
     device_id = next(p.device_id for p in registry.inventory().players if p.id == player_id)
-    return f"Player {device_id}"
+    return f"Pi {device_id}"
 
 
 def frame_name(registry, frame_id):
@@ -177,23 +178,33 @@ def hardware_list(page):
 
 
 def open_pi(page, name):
-    """Go to Hardware and follow the list's link to the Hardware page of the Pi named `name`
-    (`player_name`); waits for the page's heading and returns the page on screen."""
+    """Go to Hardware and follow the list's link to the page of the Pi named `name`
+    (`player_name`); waits for the page's level-1 heading (the Pi's name) and returns the page on
+    screen. The one way to a Pi's page."""
     go(page, "hardware")
     hardware_list(page).get_by_role("link", name=name, exact=True).click()
-    expect(page.get_by_role("heading", level=2, name=name, exact=True)).to_be_visible()
-    expect(page.get_by_role("heading", level=1, name="Hardware", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", level=1, name=name, exact=True)).to_be_visible()
     return visible_page(page)
 
 
-def open_player(page, name):
-    """Open the Software and screens page of the Pi named `name`: its Hardware page
-    (`open_pi`), then the Pi header's link; waits for the page and returns it."""
-    open_pi(page, name)
-    page.get_by_role("link", name="Software and screens", exact=True).click()
-    expect(page.get_by_role("heading", level=1, name="Software and screens", exact=True)).to_be_visible()
-    expect(page.get_by_role("heading", level=2, name=name, exact=True)).to_be_visible()
-    return visible_page(page)
+# The console's pinned axe-core, and the catalog walker's options: axe's page-level rules judge a
+# whole document, not a part of one.
+AXE = Path(__file__).resolve().parents[2] / "central" / "console" / "node_modules" / "axe-core" / "axe.min.js"
+AXE_OPTIONS = {"rules": {rule: {"enabled": False}
+                         for rule in ("landmark-one-main", "page-has-heading-one", "region")}}
+
+
+def axe_violations(page, selector: str = "main") -> list[dict]:
+    """Inject the console's pinned axe-core (central/console/node_modules/axe-core/axe.min.js) and
+    return its violations under `selector`, with the catalog walker's options."""
+    if not page.evaluate("typeof window.axe !== 'undefined'"):
+        # Evaluated, not added as a script tag: the console's Content Security Policy refuses an
+        # inline script, and Playwright's evaluation is not a page script.
+        page.evaluate(AXE.read_text())
+    return page.evaluate(
+        "([selector, options]) => axe.run(selector, {...options, resultTypes: ['violations']}).then("
+        "r => r.violations.map(v => ({id: v.id, impact: v.impact, "
+        "nodes: v.nodes.map(n => n.target.join(' '))})))", [selector, AXE_OPTIONS])
 
 
 def connect(page, origin, section=None, *, paused_at=None):

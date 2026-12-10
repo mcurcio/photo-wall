@@ -238,8 +238,8 @@ def test_host_facts_and_the_base_render_under_one_record_receipt(page, registry)
         expect(card).to_contain_text("Host facts first received 3 d ago")
         expect(card).to_contain_text("Network: Host Management reported eth0 up")
         expect(card).to_contain_text("Network: Host Management reported address 192.168.1.40")
-        # The Software facts are not Hardware columns (Console by Domain § Fleet); until the
-        # Software list lands they read on the Pi's Hardware page, in Health.
+        # The Software facts are not Hardware columns (Console by Domain § Fleet); they read on the
+        # Pi's page, under its Software section's Details (one-pi-page §2 D23).
         expect(card).not_to_contain_text("Software:")
         # The record's receipt is worded once, not on each fact.
         expect(card.get_by_text(re.compile("first received"))).to_have_count(1)
@@ -248,16 +248,25 @@ def test_host_facts_and_the_base_render_under_one_record_receipt(page, registry)
         expect(spare_card).not_to_contain_text("first received")
         open_pi(page, bound_name)
         health = page.get_by_role("region", name="Health", exact=True)
-        expect(health).to_contain_text("Software: Host Management reported kernel 6.6.51+rpt-rpi-v8")
-        expect(health).to_contain_text("Software: Host Management reported base 2026.10.01")
-        expect(health).to_contain_text("Software: Central's offer: base 2026.10.01 "
-                                       "(claimed at boot by this boot's node session, unverified)")
-        expect(health).not_to_contain_text("Base differs")
+        expect(health).not_to_contain_text("Software:")
         expect(health.get_by_text(re.compile("first received"))).to_have_count(1)
+        software = _software_facts(page)
+        expect(software).to_contain_text("Software: Host Management reported kernel 6.6.51+rpt-rpi-v8")
+        expect(software).to_contain_text("Software: Host Management reported base 2026.10.01")
+        expect(software).to_contain_text("Software: Central's offer: base 2026.10.01 "
+                                         "(claimed at boot by this boot's node session, unverified)")
+        expect(software).not_to_contain_text("Base differs")
         open_pi(page, spare_name)
-        health = page.get_by_role("region", name="Health", exact=True)
-        expect(health).to_contain_text("Software: Unknown: no current node boot admission")
-        expect(health).not_to_contain_text("first received")
+        expect(_software_facts(page)).to_contain_text("Software: Unknown: no current node boot admission")
+        expect(page.get_by_role("region", name="Health", exact=True)).not_to_contain_text("first received")
+
+
+def _software_facts(page):
+    """The host's software facts: the group "Software" under the Pi page's Software section's
+    Details (one-pi-page §2 D23; Health has no Software group)."""
+    region = page.get_by_role("region", name="Software", exact=True)
+    region.get_by_role("button", name="Details", exact=True).click()
+    return region.get_by_role("group", name="Software", exact=True)
 
 
 # Console by Domain (E1 U1): the Hardware list's groups and the Pi's Hardware page.
@@ -310,7 +319,7 @@ def test_spares_are_never_alarms_and_retired_boxes_sort_below_healthy_players(pa
                  "devices": [_row(bound, 999.0, 50), _row(spare, 100.0, 95, off_hub=False)]})
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, "hardware")
-        expect(_card(page, retired_name)).to_contain_text("Not read: Player retired")
+        expect(_card(page, retired_name)).to_contain_text("Not read: this Pi is retired")
         assert _table_names(page) == [bound_name, spare_name, retired_name]
         spare_row = _card(page, spare_name)
         expect(spare_row).to_have_attribute("data-severity", "none")
@@ -343,8 +352,7 @@ def test_player_health_shows_both_bases_and_names_a_mismatch(page, registry):
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin)
         open_pi(page, bound_name)
-        software = page.get_by_role("region", name="Health", exact=True).get_by_role(
-            "group", name="Software", exact=True)
+        software = _software_facts(page)
         expect(software).to_contain_text("Software: Host Management reported base 2026.09.30")
         expect(software).to_contain_text("Software: Central's offer: base 2026.10.01 "
                                          "(claimed at boot by this boot's node session, unverified)")
@@ -366,7 +374,7 @@ def test_a_spare_is_listed_under_not_driving_a_frame_with_its_hint(page, registr
         spares = page.get_by_role("region", name="Not driving a Frame", exact=True)
         entry = spares.get_by_role("row").filter(has=page.get_by_role("link", name=spare_name, exact=True))
         expect(entry).to_have_count(1)
-        expect(entry).to_contain_text("Standing: Unbound")
+        expect(entry).to_contain_text("Standing: Feeds no Frame")
         expect(entry).to_contain_text("Host Management: Host Management last reported 3 s ago")
         expect(entry.get_by_role("link", name=spare_name, exact=True)).to_have_attribute(
             "href", f"#/hardware/{spare}")
@@ -388,14 +396,16 @@ def test_the_pi_page_shows_health_after_reboot_and_holds_the_raw_lines_only_ther
         connect(page, origin)
         player = open_pi(page, bound_name)
         sections = player.locator("section[aria-label]").evaluate_all("(all) => all.map((s) => s.ariaLabel)")
-        assert sections[:2] == ["Health", "Light"], sections
+        assert sections[:3] == ["HDMI ports", "Health", "Light"], sections
         health = page.get_by_role("region", name="Health", exact=True)
         expect(health.get_by_role("group", name="Thermal", exact=True)).to_contain_text("Temperature: ")
         expect(health.get_by_role("group", name="Power and throttling", exact=True)).to_contain_text(
             "Throttling: Throttled now · Under-voltage now")
         expect(health.get_by_role("group", name="Network", exact=True)).to_contain_text(
             "Network: Host Management reported eth0 up")
-        expect(health.get_by_role("group", name="Software", exact=True)).to_contain_text(
+        # Health has no Software group: the host's software facts are the Software section's.
+        expect(health.get_by_role("group", name="Software", exact=True)).to_have_count(0)
+        expect(_software_facts(page)).to_contain_text(
             "Software: Central's offer: base 2026.10.01 (claimed at boot by this boot's node session, unverified)")
         expect(health.get_by_text(re.compile("first received"))).to_have_count(1)
         raw = health.get_by_role("list", name="Every reported metric", exact=True)
@@ -408,7 +418,7 @@ def test_the_pi_page_shows_health_after_reboot_and_holds_the_raw_lines_only_ther
         # The raw lines live only in Health's disclosure.
         for text in ("fan rpm: 1200", "Host samples do not show visible pixels", "Reported fault"):
             expect(player.get_by_text(text, exact=False)).to_have_count(1)
-        expect(page.get_by_role("region", name="Link and sessions", exact=True)).not_to_contain_text("fan rpm")
+        expect(page.get_by_role("region", name="Connection", exact=True)).not_to_contain_text("fan rpm")
 
 
 def test_the_hardware_tables_scroll_sideways_at_phone_width_and_the_page_does_not(page, registry):
@@ -463,7 +473,7 @@ def test_home_lists_frame_problems_first_then_a_pis_host_fault(page, registry):
             expect(cards.nth(index)).to_contain_text("Can't tell since")
             expect(cards.nth(index)).not_to_contain_text("its own health")
         # One page, one name for the box: no card says "Player" or names the host's service.
-        assert host_name.startswith("Player") and not INTERNAL.search(_home(page).inner_text())
+        assert host_name.startswith("Pi ") and not INTERNAL.search(_home(page).inner_text())
         expect(cards.last.get_by_role("link", name="Open the Pi", exact=True)).to_have_attribute(
             "href", f"#/hardware/{host_device}")
 
@@ -493,7 +503,7 @@ def test_a_pis_host_fault_alone_is_an_alarm_card(page, registry):
         expect(_incidents(page)).to_have_count(1)
         expect(_incidents(page).locator("[data-severity]")).to_have_attribute("data-severity", "alarm")
         expect(_incidents(page).get_by_role("paragraph")).to_have_text(re.compile(r"^It reports: throttled now\. It feeds Frame \d+\.$"))
-        assert name.startswith("Player") and not INTERNAL.search(_home(page).inner_text())
+        assert name.startswith("Pi ") and not INTERNAL.search(_home(page).inner_text())
 
 
 def test_a_failing_host_read_claims_no_health_and_no_host_fault(page, registry):
@@ -548,5 +558,4 @@ def test_the_overview_chip_names_the_worst_item_and_links_to_the_pis_hardware_pa
         chip = inspector.get_by_role("link", name=f"{name} · Host Management last reported 3 s ago", exact=True)
         expect(chip).to_be_visible()
         chip.click()
-        expect(page.get_by_role("heading", level=2, name=name, exact=True)).to_be_visible()
-        expect(page.get_by_role("heading", level=1, name="Hardware", exact=True)).to_be_visible()
+        expect(page.get_by_role("heading", level=1, name=name, exact=True)).to_be_visible()

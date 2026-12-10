@@ -113,9 +113,10 @@ def test_a_poll_401_under_an_open_confirmation_signs_in_by_mouse_and_keeps_it(pa
     handle = player_id[-6:]
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, paused_at=registry.clock.utc())
-        player = open_pi(page, player_name(registry, player_id))
-        player.get_by_role("button", name=f"Retire player {player_id}", exact=True).click()
-        dialog = page.get_by_role("dialog", name=f"Retire player {handle}?", exact=True)
+        name = player_name(registry, player_id)
+        player = open_pi(page, name)
+        player.get_by_role("button", name="Retire Pi…", exact=True).click()
+        dialog = page.get_by_role("dialog", name=f"Retire {name}?", exact=True)
         typed = dialog.get_by_label(f"Type {handle} to confirm", exact=True)
         typed.press_sequentially(handle[:3])
 
@@ -135,7 +136,7 @@ def test_a_poll_401_under_an_open_confirmation_signs_in_by_mouse_and_keeps_it(pa
         expect(typed).to_have_value(handle[:3])
         expect(typed).to_be_focused()
         page.keyboard.type(handle[3:])
-        dialog.get_by_role("button", name="Confirm retire", exact=True).click()
+        dialog.get_by_role("button", name=f"Retire {name}", exact=True).click()
         expect(player).to_contain_text("Standing: Retired")
 
 

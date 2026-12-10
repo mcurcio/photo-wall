@@ -27,7 +27,7 @@ const meta = {
   component: FramePosition,
   args: {
     adjustment: ADJUSTMENT, size: [1920, 1080], displayMm: [950, 540], turn: 0,
-    bound: true, piHref: "#/players/device-a", hardwareHref: "#/wall/frames/hall/hardware",
+    bound: true, piHref: "#/hardware/device-a", hardwareHref: "#/wall/frames/hall/hardware",
   },
 } satisfies Meta<typeof FramePosition>;
 
