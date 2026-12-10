@@ -19,10 +19,7 @@ import { UpdateWallPage } from "./UpdateWallPage.jsx";
  */
 function PiRoute({ deviceId, snapshot, bootFacts, hosts, refresh }) {
   const release = useReleaseRead();
-  const releases = {
-    read: release.read,
-    unread: release.read === null ? (release.error === null ? "not read yet" : `the read failed: ${release.error.code}`) : null,
-  };
+  const releases = { read: release.read, failed: release.error !== null };
   return (
     <PiPage deviceId={deviceId} snapshot={snapshot} bootFacts={bootFacts} hosts={hosts} refresh={refresh}
       askReboot={askReboot} writes={equipmentWrites} releases={releases} />

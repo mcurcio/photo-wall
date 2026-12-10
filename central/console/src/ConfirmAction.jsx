@@ -12,7 +12,7 @@ import { useMutate } from "./useMutate.js";
 
 /**
  * One confirmation pattern (slice 2 §7) for the Show's, Releases' and the Wall's confirms (delete
- * frame among them). A Pi's and a Frame's equipment confirms are SaveDialog's (one-pi-page S2, S3).
+ * frame among them). A Pi's and a Frame's equipment confirms are SaveDialog's.
  *
  * A native `<dialog>` opened with `showModal()`. Everything it shows and sends
  * is CAPTURED when it opens — the target, its live Runs, its stored references —

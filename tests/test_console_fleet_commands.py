@@ -158,6 +158,26 @@ out.ask = {
 };
 out.askBodies = asked;
 
+// --- A lost press, its dialog cancelled, then a new press (a new ask, a new id): the lost press's
+// body is re-sent, never a second request; once its window ends unlisted, a new press is new.
+const crossed = [];
+const crossAsk = async (requestId, r, answer) => {
+  if (answer !== undefined) answers.push(answer);
+  const before = asked.length;
+  const reply = await commands.askReboot({ deviceId: "d-cross", requestId, node: latestHook(r) });
+  crossed.push(...asked.slice(before).map((body) => body.command_id));
+  return { reply, posts: asked.length - before };
+};
+out.cross = {
+  lost: await crossAsk("c-first", read(lineOn("start-2"), { read_at: 1000 }), "lost"),
+  // The read does not list it yet and its window is open: the first press's body goes again.
+  newPress: await crossAsk("c-second", read(lineOn("start-2"), { read_at: 1005 }), "duplicate"),
+  // Lost once more, then pressed after its window with no read listing it: a fresh request.
+  lostAgain: await crossAsk("c-third", read(lineOn("start-2"), { read_at: 1010 }), "lost"),
+  afterWindow: await crossAsk("c-fourth", read(lineOn("start-2"), { read_at: 1041 }), "new"),
+};
+out.crossed = crossed;
+
 // --- rebootResult: Central's answer in the equipment outcome vocabulary.
 const answer = (ok, status, error = null, data = null) => commands.rebootResult({ ok, status, error, data });
 out.results = [
@@ -275,15 +295,27 @@ def test_ask_reboot_resends_a_lost_press_with_its_frozen_body_and_forgets_any_ot
         "refused": "Still reading this Pi's state from Central. Try again in a moment."}}
     assert ask["lost"] == {"posts": 1, "reply": {"refused": "Central did not answer. Check this after the next refresh."}}
     # The identical body; the answer names the start the request was frozen with, not the newest.
-    assert ask["again"] == {"posts": 1, "reply": {"taken": True, "hostEpoch": "start-2"}}
+    assert ask["again"] == {"posts": 1, "reply": {"taken": True, "hostEpoch": "start-2", "commandId": "c-ask"}}
     assert ask["forgotten"]["posts"] == 0
     # Another request outstanding is worded as Central's own 409 is.
     assert ask["forgotten"]["reply"] == {
         "refused": "Another reboot request for this Player is outstanding; close this dialog and review it."}
-    assert ask["done"] == {"posts": 1, "reply": {"taken": True, "hostEpoch": "start-9"}}
+    assert ask["done"] == {"posts": 1, "reply": {"taken": True, "hostEpoch": "start-9", "commandId": "c-done"}}
     bodies = out["askBodies"]
     assert bodies[0] == bodies[1] and bodies[0]["command_id"] == "c-ask"
     assert bodies[2]["command_id"] == "c-done"
+
+
+def test_a_lost_press_is_resent_by_the_next_press_for_that_pi_never_a_second_request():
+    """A press whose answer was lost, its dialog cancelled, then a new press (a new ask): the lost
+    press's body is sent again and the answer names its command, so the new ask follows it. Mutation
+    probe: key the held request by the ask's id again -> `newPress` posts `c-second`, fails."""
+    out = _run()
+    cross = out["cross"]
+    assert cross["lost"]["reply"] == {"refused": "Central did not answer. Check this after the next refresh."}
+    assert cross["newPress"] == {"posts": 1, "reply": {"taken": True, "hostEpoch": "start-2", "commandId": "c-first"}}
+    assert cross["afterWindow"] == {"posts": 1, "reply": {"taken": True, "hostEpoch": "start-2", "commandId": "c-fourth"}}
+    assert out["crossed"] == ["c-first", "c-first", "c-third", "c-fourth"]
 
 
 def test_reboots_are_sent_only_through_send_reboot():

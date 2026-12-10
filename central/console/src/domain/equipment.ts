@@ -1,9 +1,9 @@
 /**
- * A Pi's equipment writes as the domain sees them (one-pi-page S2, S3;
- * .claude/runs/one-pi-page/SPEC.md §5): an answer's shape, the write port equipmentApi.js
- * `equipmentWrites` implements, and the fold of an answer into a dialog's outcome. Pure.
+ * A Pi's equipment writes as the domain sees them: an answer's shape, the write port
+ * equipmentApi.js `equipmentWrites` implements, the fold of an answer into a dialog's outcome, and
+ * the read after a write (`reread`).
  *
- * `PiWrites` is what the Pi page writes (one-pi-page S3).
+ * `PiWrites` is what the Pi page writes.
  */
 import type { Ended } from "../patterns/save-dialog.tsx";
 
@@ -47,5 +47,15 @@ export function dialogOutcome(answer: EquipmentAnswer): string | null | Ended {
       return answer.message;
     default:
       return { ended: answer.message };
+  }
+}
+
+/** Read the page again after a write, whatever its answer: a failed read is the read's ("last
+ * refresh failed"), never the write's. */
+export async function reread(refresh: () => Promise<unknown>): Promise<void> {
+  try {
+    await refresh();
+  } catch {
+    // Shown by the snapshot's own "last refresh failed"; the next poll catches up.
   }
 }

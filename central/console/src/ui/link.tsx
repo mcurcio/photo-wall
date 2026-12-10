@@ -5,10 +5,12 @@ import { cn } from "./cn";
 export interface LinkProps {
   href: string;
   children: React.ReactNode;
+  /** It leads to another page: a trailing "›", read by the eye only (its name stays the words). */
+  onward?: boolean;
 }
 
 /** Link (design language §4): text that goes somewhere, in the accent (you can act here). */
-export function Link({ href, children }: LinkProps) {
+export function Link({ href, children, onward = false }: LinkProps) {
   return (
     <a
       href={href}
@@ -18,6 +20,7 @@ export function Link({ href, children }: LinkProps) {
       )}
     >
       {children}
+      {onward && <span aria-hidden="true">{" ›"}</span>}
     </a>
   );
 }

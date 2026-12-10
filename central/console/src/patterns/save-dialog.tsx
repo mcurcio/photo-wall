@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "../ui/button";
 import { Dialog, DialogClose } from "../ui/dialog";
@@ -7,11 +7,14 @@ import { Note } from "./fact-row";
 
 /**
  * An answer that ends the dialog: only Close remains, so nothing is ever resent. `each` lists a
- * sequence's result per item, as a list named `each.label`.
+ * sequence's result per item, as a list named `each.label`. With a `title`, the dialog becomes its
+ * outcome: the title says what was done, the form (its warnings) goes, the words and the list read
+ * as the body does, and focus is on Close.
  */
 export interface Ended {
   ended: string;
   each?: { label: string; lines: readonly string[] };
+  title?: string;
 }
 
 /**
@@ -59,6 +62,12 @@ export function SaveDialog({
   const [problem, setProblem] = useState<string | null>(null);
   const [ended, setEnded] = useState<Ended | null>(null);
   const edited = useCallback(() => setProblem(null), []);
+  // A dialog that became its outcome (an Ended with a title) puts focus on Close, its one way on.
+  const closeRef = useRef<HTMLButtonElement | null>(null);
+  const outcome = ended?.title !== undefined;
+  useEffect(() => {
+    if (outcome) closeRef.current?.focus();
+  }, [outcome]);
   const save = async () => {
     setBusy(true);
     const answer = await onSave();
@@ -73,7 +82,7 @@ export function SaveDialog({
     }
   };
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }} busy={busy} title={title}
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }} busy={busy} title={ended?.title ?? title}
       finalFocus={finalFocus}
       actions={ended === null ? (
         <>
@@ -81,11 +90,12 @@ export function SaveDialog({
           <Button variant={danger ? "danger" : "primary"} disabled={busy || !ready}
             onClick={() => void save()}>{action}</Button>
         </>
-      ) : <DialogClose>Close</DialogClose>}>
+      ) : <DialogClose ref={closeRef}>Close</DialogClose>}>
       <Stack>
-        {children({ busy, edited })}
+        {ended?.title === undefined && children({ busy, edited })}
         {problem !== null && <Note live>{problem}</Note>}
-        {ended !== null && <Note live>{ended.ended}</Note>}
+        {ended !== null && (ended.title === undefined ? <Note live>{ended.ended}</Note>
+          : <p role="status" className="m-0">{ended.ended}</p>)}
         {ended?.each !== undefined && (
           <ul aria-label={ended.each.label} className="m-0 list-disc pl-5 text-sm">
             {ended.each.lines.map((line, index) => <li key={index}>{line}</li>)}

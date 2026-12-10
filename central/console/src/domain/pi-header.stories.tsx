@@ -1,6 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
-import { OwnerLinks } from "../patterns/link-to-owner";
 import { playersByDevice } from "../players.js";
 import { Button } from "../ui/button";
 import { BOOT_FACTS, SNAPSHOT } from "./hardware.fixtures";
@@ -24,7 +23,7 @@ export const Bound: Story = {
   args: {
     verdict: { severity: "notice", label: "71 °C · warm", receipt: null },
     actions: <><Button>Restart app</Button><Button>Reboot the Pi</Button></>,
-    children: <OwnerLinks label="Feeds:" links={[{ text: "lobby-left", href: "#/wall/frames/lobby-left/overview" }]} />,
+    feeds: [{ name: "lobby-left", href: "#/wall/frames/lobby-left/overview" }],
   },
 };
 /** A retired Pi: its standing alone, no actions. */

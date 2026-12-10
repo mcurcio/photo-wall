@@ -2,7 +2,7 @@ import { apiWrite } from "./apiWrite.js";
 import { answerUnknown, CHANGED_MESSAGE, UNKNOWN_MESSAGE } from "./sendOutcome.js";
 
 /**
- * The one equipment write module (slice 2 §6; one-pi-page §2 D21): bind, unbind, retire and
+ * The one equipment write module (slice 2 §6): bind, unbind, retire and
  * identify, each with its words. Every write goes through {@link apiWrite} (the write fence) and
  * answers ONE shape, domain/equipment.ts `EquipmentAnswer`, so the Frame page's Hardware, the Pi
  * pages and the confirmation dialogs read the same outcomes:
@@ -130,7 +130,7 @@ export function retirePlayer(playerId) {
   );
 }
 
-// Identify's own words (one-pi-page §2 D21): a Display is what the operator checks.
+// Identify's own words: a Display is what the operator checks.
 const IDENTIFY_UNKNOWN = "The outcome is unknown. Check the Display before trying again.";
 const IDENTIFY_UNSUPPORTED = "This Pi's photo app does not offer Identify yet.";
 const IDENTIFY_CHANGED =

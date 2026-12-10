@@ -24,12 +24,14 @@ export interface PiAsk {
   kind: "restart-app" | "reboot-pi";
   deviceId: string;
   playerId: string | null;
-  /** The Pi in words: players.js `playerName` of the Pi ("Pi 3f2a9c"). */
+  /** The Pi in words: players.js `playerName` of the Pi ("Pi 3f2a9c") when it was asked; a page
+   * shows it by the name it reads now (its serial may arrive after the press). */
   pi: string;
   /** Its Frames: their ids, and their names for the words. */
   frameIds: readonly string[];
   frameNames: readonly string[];
-  /** This request's id: fresh per press, the same on its own retries of the send. */
+  /** This request's id: fresh per press, the same on its own retries of the send; once taken, the
+   * command Central took (an earlier press's, when its lost answer was re-sent). */
   requestId: string;
   phase: AskPhase;
   /** Why Central did not take it (its code), when it did not. */
@@ -51,6 +53,10 @@ export type NewAsk = Omit<PiAsk, "requestId" | "phase" | "refused" | "seenDown" 
 
 let held: readonly PiAsk[] = [];
 const listeners = new Set<() => void>();
+/** Reboots whose confirm was pressed and whose answer has not come back: never dropped as unsent. */
+const inFlight = new Set<string>();
+/** Of those, the ones whose page went away meanwhile: forgotten if Central did not take them. */
+const orphaned = new Set<string>();
 
 function set(next: readonly PiAsk[]): void {
   held = next;
@@ -75,9 +81,11 @@ export const piAsks = {
     if (held.some((each) => each.deviceId === ask.deviceId && each.phase !== "ended")) return;
     set([...held.filter((each) => each.deviceId !== ask.deviceId), begun(ask)]);
   },
-  /** Say how far a request got; nothing for a request that is gone, or when nothing changes. */
+  /** Say how far a request got; nothing for a request that is gone, or when nothing changes. A
+   * taken reboot may change its `requestId` to the command Central took (fleetCommands.js
+   * `askReboot` re-sends an earlier press whose answer was lost). */
   update(requestId: string,
-    change: Partial<Pick<PiAsk, "phase" | "refused" | "seenDown" | "restart" | "hostEpoch">>): void {
+    change: Partial<Pick<PiAsk, "phase" | "refused" | "seenDown" | "restart" | "hostEpoch" | "requestId">>): void {
     const ask = held.find((each) => each.requestId === requestId);
     if (ask === undefined) return;
     const next = { ...ask, ...change };
@@ -91,9 +99,23 @@ export const piAsks = {
   close(requestId: string): void {
     set(held.filter((each) => each.requestId !== requestId));
   },
-  /** Forget what was never sent (a reboot's dialog left open when its page went away). */
+  /** A reboot's confirm was pressed: its request is on its way to Central (`dropUnsent` keeps it). */
+  sending(requestId: string): void {
+    inFlight.add(requestId);
+  },
+  /** Its answer came back. One whose page went away meanwhile and that Central did not take is
+   * forgotten, as an unanswered dialog is; one taken stays, and its steps show wherever it is opened. */
+  sent(requestId: string, taken: boolean): void {
+    inFlight.delete(requestId);
+    if (orphaned.delete(requestId) && !taken) piAsks.close(requestId);
+  },
+  /** Forget what was never sent (a reboot's dialog left open when its page went away), never one
+   * whose confirm was pressed and whose answer has not come back. */
   dropUnsent(): void {
-    if (held.some((each) => each.phase === "confirming")) set(held.filter((each) => each.phase !== "confirming"));
+    const unsent = (each: PiAsk) => each.phase === "confirming" && !inFlight.has(each.requestId);
+    held.filter((each) => each.phase === "confirming" && inFlight.has(each.requestId))
+      .forEach((each) => orphaned.add(each.requestId));
+    if (held.some(unsent)) set(held.filter((each) => !unsent(each)));
   },
 };
 

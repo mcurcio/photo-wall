@@ -193,7 +193,8 @@ def test_the_frame_pages_disconnect_is_the_one_confirm_not_confirm_action():
     confirm = (SRC / "ConfirmAction.jsx").read_text()
     assert not re.search(r"export function unbindRequest\b", confirm)
     facet = (SRC / "BindingFacet.jsx").read_text()
-    imports = re.findall(r'from "([^"]+)"', facet)
+    # Every import, a bare side-effect one (`import "./ConfirmAction.jsx";`) included.
+    imports = re.findall(r'(?:from|import)\s+"([^"]+)"', facet)
     assert "./ConfirmAction.jsx" not in imports
     assert "./useMutate.js" not in imports
     assert "./domain/hdmi-port.tsx" in imports

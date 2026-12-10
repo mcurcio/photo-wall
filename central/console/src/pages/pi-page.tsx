@@ -23,7 +23,6 @@ import { nodeUnknown, useNodeDevice } from "../nodeRead.js";
 import { EntityHeader } from "../patterns/entity-header";
 import { EmptyState, EntityPage } from "../patterns/entity-page";
 import { Note } from "../patterns/fact-row";
-import { OwnerLinks } from "../patterns/link-to-owner";
 import { useSaveNote } from "../patterns/save-dialog";
 import { BOOT_FACTS_UNAVAILABLE, playersByDevice } from "../players.js";
 import { usePolledRead } from "../polledRead.js";
@@ -71,15 +70,15 @@ export interface PiPageProps {
   askReboot: AskReboot;
   /** Everything the page writes to the Pi's equipment (equipmentApi.js `equipmentWrites`, handed in). */
   writes: PiWrites;
-  /** The Releases read (`useReleaseRead`), handed in by `PiRoute`. */
-  releases: { read: ReleasesView | null; unread: string | null };
+  /** The Releases read (`useReleaseRead`) as it is, and whether its last read failed, handed in by `PiRoute`. */
+  releases: { read: ReleasesView | null; failed: boolean };
 }
 
 /** The snapshot's Frames, as far as this page names them. */
 type FramesSnapshot = { inventory?: { frames?: readonly { id: string; name?: string | null }[] } } | null;
 
 /**
- * One Pi's page (`#/hardware/<device-id>`; one-pi-page §1.1), everything done to one Pi: the Pi
+ * One Pi's page (`#/hardware/<device-id>`), everything done to one Pi: the Pi
  * header (its name as the page's heading, its host verdict, its standing, the Frames it feeds, and
  * Restart app and Reboot the Pi: Home's flow and the console's one store of asks,
  * domain/pi-asks.ts), the ask in progress, then HDMI ports (each port read-only for its binding:
@@ -153,14 +152,13 @@ export function PiPage({ deviceId, snapshot, bootFacts, hosts, refresh, askReboo
   return (
     <HeadingLevel level={2}>
       <EntityPage header={
-        <PiHeader row={row} headingRef={nameRef} actions={actions}
+        <PiHeader row={row} headingRef={nameRef} actions={actions} feeds={fed}
           verdict={retired || hosts === null ? null : hostVerdict(judgeHost(hosts, deviceId).health)}>
           {bootFacts?.unavailable && <Note>{`${BOOT_FACTS_UNAVAILABLE}; serials may be out of date.`}</Note>}
-          <OwnerLinks label="Feeds:" links={fed.map((frame) => ({ text: frame.name, href: frame.href }))} />
         </PiHeader>
       }>
         {mine.map((held) => (
-          <PiProgress key={held.requestId} ask={held} askReboot={askReboot} piHref={null}
+          <PiProgress key={held.requestId} ask={{ ...held, pi: row.name }} askReboot={askReboot} piHref={null}
             statuses={held.frameIds.map((frameId) => frameStatusIn(snapshot as never, frameId))}
             onChanged={changed} onRetry={retry} onClose={close} />
         ))}
@@ -204,7 +202,7 @@ export function PiPage({ deviceId, snapshot, bootFacts, hosts, refresh, askReboo
         )}
         {enrolled && player !== null && (
           <Section title="Software" resetKey={node.readAt}>
-            <PiSoftware version={piVersion(releases.read, player.id)} unread={releases.unread} node={node}
+            <PiSoftware version={piVersion(releases.read, player.id)} releases={releases} node={node}
               snapshot={snapshot} playerId={player.id} hosts={hosts} deviceId={deviceId} />
           </Section>
         )}

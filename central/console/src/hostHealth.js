@@ -238,7 +238,7 @@ export const HOST_CATALOG = Object.freeze({
 
 /**
  * The metric families HostCore posts that no console item shows (contracts/node_observation.py
- * METRIC_FAMILIES): they reach Central and read raw on the Hardware Pi page's Health "Every reported
+ * METRIC_FAMILIES): they reach Central and read raw on the Pi page's Health "Every reported
  * metric" and in G12. `metrics_dropped` is appended by `valid_metrics` alone.
  */
 export const NOT_SHOWN = Object.freeze([
