@@ -3,8 +3,8 @@
  * refused / unknown), shared by the equipment writes (equipmentApi.js), Reboot
  * (fleetCommands.js), Select and its sibling verbs (releases.js) and the
  * Show side's writes. Each verb keeps its own code table; what they share lives here: when an
- * answer leaves the outcome unknown, and the words for "unknown",
- * "changed" and re-sending a frozen request.
+ * answer leaves the outcome unknown, and the words for "unknown" and
+ * "changed".
  */
 
 export const UNKNOWN_MESSAGE = "Central did not answer. Check this after the next refresh.";
@@ -12,9 +12,6 @@ export const UNKNOWN_MESSAGE = "Central did not answer. Check this after the nex
 // The one wording of the "changed" outcome in the confirmation dialogs (ConfirmAction.jsx);
 // bind words its own conflict in BIND_MESSAGES.
 export const CHANGED_MESSAGE = "Changed since you opened this. Reopen to review.";
-
-/** The one label for re-sending the frozen request whose answer was lost (§27). */
-export const RESEND_LABEL = "Send the same request again";
 
 /**
  * Whether Central's answer leaves the outcome unknown: no answer at all (a throw, `null`), or

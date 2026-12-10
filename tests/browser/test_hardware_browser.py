@@ -127,9 +127,9 @@ def test_the_pi_page_reboots_and_retires_only_through_their_confirmation_dialogs
             "href", re.compile(r"^#/players/device-"))
         expect(pi.get_by_role("link", name="All Pis", exact=True)).to_have_attribute("href", "#/hardware")
 
-        # Reboot opens its dialog; Cancel sends nothing.
-        reboot = pi.get_by_role("region", name="Reboot", exact=True)
-        reboot.get_by_role("button", name="Reboot Player", exact=True).click()
+        # The header's Reboot the Pi opens its dialog; Cancel sends nothing.
+        pi.get_by_role("group", name=f"Actions for {NAME}", exact=True).get_by_role(
+            "button", name="Reboot the Pi", exact=True).click()
         dialog = page.get_by_role("dialog", name=f"Reboot {NAME}?", exact=True)
         expect(dialog).to_be_visible()
         dialog.get_by_role("button", name="Cancel", exact=True).click()

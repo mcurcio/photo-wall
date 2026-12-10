@@ -615,7 +615,7 @@ def test_g1_list_modules_are_in_the_graph_and_the_homes_do_reach_writes(graph):
     names = {module.name for module in graph}
     assert {Path(name).name for name in G1_LIST_MODULES} <= names
     assert "apiWrite.js" in reachable(graph, "PlayerPage.jsx")
-    assert "apiWrite.js" in reachable(graph, "pages/hardware-pi-page.tsx")
+    assert "apiWrite.js" in reachable(graph, "pages/pi-page.tsx")
     assert "framesApi.js" in reachable(graph, "LayoutEditor.jsx")
 
 
@@ -806,12 +806,12 @@ MODELS = {"facts.js", "health.js", "hostHealth.js", "join.js", "players.js", "ro
 # is a legacy module.
 PAGE_IMPORTS = MODELS | {"nodeRead.js", "polledRead.js", "apiWrite.js", "contract.ts", "timeWords.js", "showWords.js",
                          "powerWords.js"}
-# Legacy modules that render markup the Hardware Pi page still composes: the confirmation
-# dialog (ConfirmAction.jsx, whose typed handle, terminal phases and page-hidden suspension the
-# Dialog primitive does not carry yet) and the Reboot section. Declared in .claude/errata.md
-# E-CDS-FIX-1 (the node-control notice it also listed is deleted); the dialogs' migration (DS2)
-# empties this set.
-LEGACY_MARKUP = {"ConfirmAction.jsx", "PlayerCommands.jsx"}
+# Legacy modules that render markup the Pi page still composes: the confirmation dialog
+# (ConfirmAction.jsx, whose typed handle, terminal phases and page-hidden suspension the Dialog
+# primitive does not carry yet). Declared in .claude/errata.md E-CDS-FIX-1 (the node-control notice
+# it also listed is deleted; the Reboot section left with one-pi-page S1); one-pi-page S3 empties
+# this set.
+LEGACY_MARKUP = {"ConfirmAction.jsx"}
 # The Frame page's modules, each with the legacy modules it alone may import, until they move
 # to the catalog: the page composes the bind chooser and the live adjustment (a hook); the
 # Overview the two read-only explanations the Now page shares, the readiness report and the
@@ -1028,11 +1028,12 @@ def test_pages_and_domain_components_import_only_models_and_declared_legacy_mark
 
 
 def test_reboot_and_retire_have_one_home_and_it_is_not_the_software_page(graph):
-    # H1: the Hardware Pi page owns Reboot, Retire and Health; the Software page (PlayerPage)
-    # offers none of them, however it is edited.
+    # H1: the Pi page owns Reboot (its progress and its history), Retire and Health; the Software
+    # page (PlayerPage) offers none of them, however it is edited.
     software = (SRC / "PlayerPage.jsx").read_text()
-    for name in ("RebootSection", "retireRequest", "HostHealthPanel", "host-health"):
-        assert name not in software, f"PlayerPage.jsx names {name}: it belongs on Hardware"
+    for name in ("PiProgress", "RebootHistory", "retireRequest", "HostHealthPanel", "host-health", "pi-actions"):
+        assert name not in software, f"PlayerPage.jsx names {name}: it belongs on the Pi page"
     assert "host-health.tsx" not in reachable(graph, "PlayerPage.jsx")
-    home = (SRC / "pages/hardware-pi-page.tsx").read_text()
-    assert {"RebootSection", "retireRequest", "HostHealthPanel"} <= set(re.findall(r"\w+", home))
+    assert "pi-actions.tsx" not in reachable(graph, "PlayerPage.jsx")
+    home = (SRC / "pages/pi-page.tsx").read_text()
+    assert {"PiProgress", "RebootHistory", "retireRequest", "HostHealthPanel"} <= set(re.findall(r"\w+", home))

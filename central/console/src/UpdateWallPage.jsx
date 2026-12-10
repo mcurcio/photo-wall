@@ -150,7 +150,7 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, navigate, say, message 
     try {
       const latest = node.latest();
       const request = rebootRequest(rebootTarget(latest), latest.read?.reboot_commands ?? null,
-        snapshot, latest.readAt, { playerId, commandId: crypto.randomUUID(), reason: "update-wall" });
+        latest.readAt, { commandId: crypto.randomUUID(), reason: "update-wall" });
       if ("refused" in request) {
         stop(`${entry.name}: ${request.refused}`, { playerId });
         return;

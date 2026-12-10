@@ -1,20 +1,24 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
 import { retireRequest, useConfirm } from "../ConfirmAction.jsx";
 import { frameLinks } from "../domain/frame-links";
-import { HostHealthPanel, type HostsRead } from "../domain/host-health";
+import { ACTION_WORDS, frameStatusIn } from "../domain/frame-status";
+import { HostHealthPanel, hostVerdict, type HostsRead } from "../domain/host-health";
+import { type AskReboot, type PiAsk, PiProgress, RebootHistory } from "../domain/pi-actions";
+import { piAsks, usePiAsks } from "../domain/pi-asks";
 import { PiHeader } from "../domain/pi-header";
+import type { RebootRecord } from "../domain/reboot";
 import { PiLink } from "../domain/pi-link";
 import { readDrawn, readRefusedReports, readRoomLights, removeSensor, saveSensor } from "../domain/room-lights/api";
 import { drawnOf, newId, piSensor, refusalWords, refusedOfPi, sensorOfPi } from "../domain/room-lights/model";
 import { PiLight } from "../domain/room-lights/pi-light";
 import type { DrawnView, RefusedReportsView, RoomLightsView, SensorView } from "../generated/contract";
-import { useNodeDevice } from "../nodeRead.js";
+import { judgeHost } from "../hostHealth.js";
+import { nodeUnknown, useNodeDevice } from "../nodeRead.js";
 import { EmptyState, EntityPage } from "../patterns/entity-page";
 import { Note } from "../patterns/fact-row";
 import { OwnerLinks } from "../patterns/link-to-owner";
 import { useSaveNote } from "../patterns/save-dialog";
-import { RebootSection } from "../PlayerCommands.jsx";
 import { BOOT_FACTS_UNAVAILABLE, playersByDevice } from "../players.js";
 import { usePolledRead } from "../polledRead.js";
 import { formatRoute, routeIdName } from "../routes.js";
@@ -45,27 +49,47 @@ function useLightRead(open: boolean) {
     initial: { rooms: null, drawn: null, refused: null, failed: false } as LightRead });
 }
 
-export interface HardwarePiPageProps {
+export interface PiPageProps {
   deviceId: string;
   snapshot: object | null;
   bootFacts: { unavailable?: boolean; loaded?: boolean; devices?: Map<string, object> } | null;
   /** The shell's fleet host read; null while it is skipped (sign-in not confirmed): no Health. */
   hosts: HostsRead | null;
+  /** Read the snapshot again now (the shell's `refresh`). */
+  refresh: () => Promise<unknown>;
+  /** Ask the Pi to reboot through the fleet's one send path (fleetCommands.js `askReboot`, handed in). */
+  askReboot: AskReboot;
 }
 
+/** The snapshot's Frames, as far as this page names them. */
+type FramesSnapshot = { inventory?: { frames?: readonly { id: string; name?: string | null }[] } } | null;
+
 /**
- * One Pi's Hardware page (`#/hardware/<device-id>`; console by domain § Fleet): the Pi header,
- * then Reboot (with its history), Health (from the shell's fleet host read), Link and sessions
- * (the fleet host read), Light (whether it draws with the house's lights as they are now, and the
- * light Sensor wired to it) and the Danger zone (Retire). Its bound Frames are links to their
- * Binding on the Wall: a Bound Pi is retired only after it is unbound there. Node records are
- * read only here and on the Pi's Software page, never for a retired Pi. Each section sits behind its own error boundary.
+ * One Pi's page (`#/hardware/<device-id>`; console by domain § Fleet): the Pi header with its host
+ * verdict and what can be asked of it (Restart app, Reboot the Pi: Home's flow and the console's
+ * one store of asks, domain/pi-asks.ts), the ask in progress, then Health (from the shell's fleet
+ * host read), Light (whether it draws with the house's lights as they are now, and the light
+ * Sensor wired to it), Reboots (every reboot Central recorded), Link and sessions (the fleet host
+ * read) and the Danger zone (Retire). Its bound Frames are links to their Binding on the Wall: a
+ * Bound Pi is retired only after it is unbound there. Node records are read only here and on the
+ * Pi's Software page, never for a retired Pi. Each section sits behind its own error boundary.
  */
-export function HardwarePiPage({ deviceId, snapshot, bootFacts, hosts }: HardwarePiPageProps) {
+export function PiPage({ deviceId, snapshot, bootFacts, hosts, refresh, askReboot }: PiPageProps) {
   const row = playersByDevice(snapshot, bootFacts as never).find((candidate) => candidate.deviceId === deviceId)
     ?? null;
   const retired = row?.standing === "retired";
   const node = useNodeDevice(deviceId, { skip: row === null || retired });
+  // One ask per Pi across the console: Home's and this page's are the same store.
+  const asks = usePiAsks();
+  // A reboot whose dialog was left open is not a request: it goes when this page does.
+  useEffect(() => () => piAsks.dropUnsent(), []);
+  const { refresh: rereadNode } = node;
+  const changed = useCallback(() => {
+    void refresh().catch(() => {});
+    void rereadNode();
+  }, [refresh, rereadNode]);
+  const close = useCallback((done: PiAsk) => piAsks.close(done.requestId), []);
+  const retry = useCallback((failed: PiAsk) => piAsks.retry(failed.requestId), []);
   const nameRef = useRef<HTMLHeadingElement | null>(null);
   const focusName = () => nameRef.current?.focus();
   const { open, confirmation } = useConfirm(focusName, focusName);
@@ -86,19 +110,36 @@ export function HardwarePiPage({ deviceId, snapshot, bootFacts, hosts }: Hardwar
   }
   const player = row.player as { id: string } | null;
   const frames = frameLinks(row.frames);
+  const named = new Map(((snapshot as FramesSnapshot)?.inventory?.frames ?? [])
+    .map((frame) => [frame.id, frame.name ?? frame.id] as const));
+  const mine = asks.filter((ask) => ask.deviceId === deviceId);
+  const asking = mine.some((ask) => ask.phase !== "ended");
+  const ask = (kind: PiAsk["kind"]) => piAsks.begin({
+    kind, deviceId, playerId: player?.id ?? null, pi: row.name,
+    frameIds: row.frames.map((frame) => frame.frameId),
+    frameNames: row.frames.map((frame) => named.get(frame.frameId) ?? frame.frameId),
+  });
+  const actions = retired ? undefined : (
+    <>
+      {player !== null && row.frames.length > 0 && (
+        <Button disabled={asking} onClick={() => ask("restart-app")}>{ACTION_WORDS["restart-app"]}</Button>
+      )}
+      <Button disabled={asking} onClick={() => ask("reboot-pi")}>{ACTION_WORDS["reboot-pi"]}</Button>
+    </>
+  );
   return (
     <EntityPage header={
-      <PiHeader row={row} on="hardware" headingRef={nameRef}>
+      <PiHeader row={row} on="hardware" headingRef={nameRef} actions={actions}
+        verdict={retired || hosts === null ? null : hostVerdict(judgeHost(hosts, deviceId).health)}>
         {bootFacts?.unavailable && <Note>{`${BOOT_FACTS_UNAVAILABLE}; serials may be out of date.`}</Note>}
         <OwnerLinks label="Bound Frames:" links={frames} />
       </PiHeader>
     }>
-      {!retired && (
-        <Section title="Reboot" resetKey={node.readAt}>
-          <RebootSection key={deviceId} deviceId={deviceId} name={row.name} node={node} snapshot={snapshot as never}
-            playerId={player?.id ?? null} />
-        </Section>
-      )}
+      {mine.map((held) => (
+        <PiProgress key={held.requestId} ask={held} askReboot={askReboot} piHref={null}
+          statuses={held.frameIds.map((frameId) => frameStatusIn(snapshot as never, frameId))}
+          onChanged={changed} onRetry={retry} onClose={close} />
+      ))}
       {!retired && hosts !== null && (
         <Section title="Health" resetKey={(hosts.read as { read_at?: number } | null)?.read_at}>
           <HostHealthPanel hosts={hosts} deviceId={deviceId} />
@@ -122,6 +163,10 @@ export function HardwarePiPage({ deviceId, snapshot, bootFacts, hosts }: Hardwar
             onRemoveSensor={(sensor: SensorView) => settle(removeSensor(sensor.id), `Removed ${sensor.sensor.name}.`,
               (answer) => refusalWords("Not removed", answer.error))} />
         </Section>
+      )}
+      {!retired && (
+        <RebootHistory records={(node.read as { reboot_commands?: RebootRecord[] } | null)?.reboot_commands ?? null}
+          unread={node.read === null ? nodeUnknown(node) : null} busy={node.read === null && node.error === null} />
       )}
       <Section title="Link and sessions" resetKey={node.readAt}>
         <PiLink deviceId={deviceId} hosts={hosts} node={node} snapshot={snapshot} playerId={player?.id ?? null} retired={retired} />

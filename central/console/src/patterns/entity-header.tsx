@@ -2,6 +2,7 @@ import type * as React from "react";
 
 import { cn } from "../ui/cn";
 import { Link } from "../ui/link";
+import { HealthBadge, type Verdict } from "./health-badge";
 import type { OwnerLink } from "./link-to-owner";
 
 export interface EntityHeaderProps {
@@ -14,12 +15,22 @@ export interface EntityHeaderProps {
   back?: { text: string; href: string };
   /** The entity's other pages (a projection elsewhere), as plain links. */
   links?: readonly Pick<OwnerLink, "text" | "href">[];
+  /** The entity's one status, drawn by HealthBadge right under the title; absent: none. */
+  status?: Verdict | null;
+  /** Its two or three header actions (Buttons), laid out by the header in a row that wraps, after
+   * the identity facts; never moved to a menu on a phone. */
+  actions?: React.ReactNode;
   /** Its identity facts. */
   children?: React.ReactNode;
 }
 
-/** EntityHeader: an entity page's name, its way back, its identity and its other pages. */
-export function EntityHeader({ title, level = 2, headingRef, back, links = [], children }: EntityHeaderProps) {
+/**
+ * EntityHeader: an entity page's name, its way back, its status, its identity, its actions and its
+ * other pages. One layout for every object page's header (design language §4).
+ */
+export function EntityHeader({
+  title, level = 2, headingRef, back, links = [], status = null, actions, children,
+}: EntityHeaderProps) {
   const Heading = level === 1 ? "h1" : "h2";
   return (
     <header className="min-w-0">
@@ -32,7 +43,13 @@ export function EntityHeader({ title, level = 2, headingRef, back, links = [], c
         className={cn("m-0 font-medium text-text wrap-anywhere", level === 1 ? "text-2xl" : "text-xl")}>
         {title}
       </Heading>
+      {status !== null && <HealthBadge verdict={status} />}
       {children}
+      {actions !== undefined && actions !== null && actions !== false && (
+        <div role="group" aria-label={`Actions for ${title}`} className="mt-2 flex min-w-0 flex-wrap items-center gap-3">
+          {actions}
+        </div>
+      )}
       {links.length > 0 && (
         <nav aria-label={`Other pages of ${title}`} className="mt-2 flex flex-wrap gap-3 text-sm">
           {links.map((link) => (
