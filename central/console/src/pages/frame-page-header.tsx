@@ -4,7 +4,6 @@ import type * as React from "react";
 import type { FrameChip } from "../domain/frame-status";
 import { EntityHeader } from "../patterns/entity-header";
 import { Note } from "../patterns/fact-row";
-import { HealthBadge } from "../patterns/health-badge";
 import { Button } from "../ui/button";
 import { Field, TextInput } from "../ui/field";
 import { Menu, type MenuItem } from "../ui/menu";
@@ -77,8 +76,8 @@ export interface FramePageHeaderProps {
 /** The Frame page's header: its name (the page's heading), its status chip, Rename and its wall. */
 export function FramePageHeader({ name, chip, wall, back, headingRef, onRename, menu }: FramePageHeaderProps) {
   return (
-    <EntityHeader title={name} level={1} headingRef={headingRef} back={back}>
-      {chip !== null && <HealthBadge verdict={{ severity: chip.severity, label: chip.label, receipt: null }} />}
+    <EntityHeader title={name} level={1} headingRef={headingRef} back={back}
+      status={chip === null ? null : { severity: chip.severity, label: chip.label, receipt: null }}>
       <FrameName key={name} name={name} onRename={onRename} />
       {wall !== null && <Note>{`On the “${wall}” wall`}</Note>}
       {menu !== undefined && menu.items.length > 0 && <Menu label={menu.label} items={menu.items} />}

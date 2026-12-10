@@ -540,21 +540,13 @@ export function useSnapshotAge() {
 
 /**
  * @typedef {"unknown"|"ok"|"degraded"|"unavailable"|"unreachable"} HealthState
- * @typedef {{status: "ok"|"failing", since: number|null, reason: string|null}} SchedulerStep
- * @typedef {{status: HealthState, reason: string|null, scheduler: string|null,
- *            steps: Record<string, SchedulerStep>}} CentralHealth
+ * @typedef {{status: HealthState, reason: string|null}} CentralHealth
  */
-
-// The scheduler states in which Players may be unable to report (the attention strip's one
-// silent-Frames row): its loop is not ticking. A failing step ("degraded") is not one of them.
-const STALLED = new Set(["stale", "stopped"]);
 
 /**
  * Read Central's `/healthz` body (central/app.py `health`) into the pill's facts: the coarse
- * state ("degraded" when Central serves but a scheduler step fails), the reason it is not ok
- * ("database unavailable", "scheduler <status>", or the failing steps), the scheduler status
- * when its loop is stale or stopped (the attention strip's causal line reads it), and each
- * scheduler step's facet (the attention strip's "Planning is failing" row reads them).
+ * state ("degraded" when Central serves but a scheduler step fails) and the reason it is not ok
+ * ("database unavailable", "scheduler <status>", or the failing steps, named in `reason`).
  *
  * @param {boolean} httpOk
  * @param {any} body the parsed JSON body, or null
@@ -562,7 +554,6 @@ const STALLED = new Set(["stale", "stopped"]);
  */
 export function readHealth(httpOk, body) {
   const schedulerStatus = body?.scheduler?.status ?? null;
-  const scheduler = STALLED.has(schedulerStatus) ? String(schedulerStatus) : null;
   const steps = body?.scheduler?.steps ?? {};
   const status = body == null ? (httpOk ? "ok" : "unavailable")
     : body.status === "ok" ? "ok" : body.status === "degraded" ? "degraded" : "unavailable";
@@ -577,7 +568,7 @@ export function readHealth(httpOk, body) {
       reason = `scheduler ${String(schedulerStatus).replaceAll("_", " ")}`;
     }
   }
-  return { status, reason, scheduler, steps };
+  return { status, reason };
 }
 
 /**
@@ -598,7 +589,7 @@ export function readHealth(httpOk, body) {
  */
 export function useHealth(intervalMs = 10000) {
   const [health, setHealth] = useState(
-    /** @type {CentralHealth} */ ({ status: "unknown", reason: null, scheduler: null, steps: {} }),
+    /** @type {CentralHealth} */ ({ status: "unknown", reason: null }),
   );
   useEffect(() => {
     let live = true;
@@ -606,10 +597,7 @@ export function useHealth(intervalMs = 10000) {
     // nothing that depends on it.
     const update = (next) =>
       setHealth((previous) =>
-        previous.status === next.status &&
-        previous.reason === next.reason &&
-        previous.scheduler === next.scheduler &&
-        JSON.stringify(previous.steps) === JSON.stringify(next.steps)
+        previous.status === next.status && previous.reason === next.reason
           ? previous
           : next,
       );
@@ -630,7 +618,7 @@ export function useHealth(intervalMs = 10000) {
       } catch {
         // No response at all (network error / timeout) — central is unreachable.
         if (live) {
-          update({ status: "unreachable", reason: null, scheduler: null, steps: {} });
+          update({ status: "unreachable", reason: null });
         }
       }
     };

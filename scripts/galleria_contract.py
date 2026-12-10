@@ -97,6 +97,7 @@ def constants() -> dict[str, object]:
         "ENTITY_ID_PATTERN": home_assistant.ENTITY_ID_PATTERN,
         "ENTITY_NAME_MAX": home_assistant.NAME_MAX,
         "LEVEL_MAX": home_assistant.LEVEL_MAX,
+        "LIGHT_DOMAINS": home_assistant.LIGHT_DOMAINS,
         "GALLERIA_BIRTH_KEY": home_assistant.GALLERIA_BIRTH_KEY,
         "GALLERIA_BIRTH_BYTES": home_assistant.GALLERIA_BIRTH_BYTES,
         # A Pi's read-only door and the lines read there (contracts/node_link.py, node_state.py)

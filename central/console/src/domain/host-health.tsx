@@ -1,5 +1,5 @@
 import type { Severity } from "../design/tokens";
-import { type Fact, factText, receiptText, words } from "../facts.js";
+import { type Fact, receiptText, words } from "../facts.js";
 import { type HostHealth, hostWords, judgeHost } from "../hostHealth.js";
 import type { Verdict } from "../patterns/health-badge";
 import { FactGroup, FactRow, Note } from "../patterns/fact-row";
@@ -9,8 +9,10 @@ import type { HostsRead } from "./hosts-read";
 
 export type { HostsRead };
 
-// The Health section's groups, in order (console DDD §52, §61).
-const GROUPS = ["Thermal", "Power and throttling", "Compute", "Storage", "Network", "Software"] as const;
+// The Health section's groups, in order (console DDD §52, §61). The host's "Software" group is the
+// Pi page's Software section's (HostSoftware).
+const GROUPS = ["Thermal", "Power and throttling", "Compute", "Storage", "Network"] as const;
+const SOFTWARE = "Software";
 const RECEIPT = "host";
 const PIXELS = "Host samples do not show visible pixels.";
 
@@ -33,15 +35,22 @@ export function HostItemLine({ entry, receipt = true }: { entry: HostLine; recei
   );
 }
 
+/** The verdict of a Pi reporting with nothing wrong and no temperature reported. */
+export const NOTHING_WRONG = "Nothing wrong reported";
+
 /**
  * A judged Pi's host health as a Verdict (hostHealth.js `classifyHost`): its worst item in the
- * classifier's brief words, else its Host Management receipt; the classifier's severity.
+ * classifier's brief words ("82 °C · hot"); with nothing wrong, its temperature ("52 °C"), else
+ * NOTHING_WRONG; the classifier's severity. Never the report's source or age: those are Health's
+ * Details (design language §7).
  */
 export function hostVerdict(health: HostHealth): Verdict {
   const worst = health.worst;
+  const temperature = health.items.find((entry) => entry.name === "soc_temperature")?.fact as Fact | undefined;
+  const calm = temperature?.kind === "reported" ? String(temperature.value) : NOTHING_WRONG;
   return {
     severity: (health.severity ?? "unknown") as Verdict["severity"],
-    label: worst === null ? factText(health.items[0]?.fact as Fact) : hostWords(worst.item, { brief: true }),
+    label: worst === null ? calm : hostWords(worst.item, { brief: true }),
     receipt: null,
   };
 }
@@ -72,6 +81,30 @@ function rawLines(host: HostSample | null): string[] {
   ];
 }
 
+/** One group of a judged host's values and facts, or nothing when it has none. */
+function HostGroup({ group, health, facts }: {
+  group: string; health: HostHealth; facts: ReturnType<typeof judgeHost>["facts"];
+}) {
+  const metrics = health.items.filter((item) => item.group === group);
+  const named = facts.items.filter((item) => item.group === group);
+  if (metrics.length === 0 && named.length === 0) return null;
+  return (
+    <FactGroup title={group}>
+      {metrics.map((item) => <HostItemLine key={item.name} entry={item} />)}
+      {named.map((item) => <HostItemLine key={item.name} entry={item} receipt={false} />)}
+    </FactGroup>
+  );
+}
+
+/**
+ * The host's "Software" group (boot preparation, base units, base, kernel, Central's offer…), from
+ * the shell's one fleet host read: the Pi page's Software section shows it under its Details.
+ */
+export function HostSoftware({ hosts, deviceId }: { hosts: HostsRead; deviceId: string }) {
+  const { health, facts } = judgeHost(hosts, deviceId);
+  return <HostGroup group={SOFTWARE} health={health} facts={facts} />;
+}
+
 /**
  * A Pi's Health (console DDD §52, §61, §62): its host values from the shell's one fleet host
  * read, judged and worded by hostHealth.js `judgeHost`, so the Hardware list, Home
@@ -88,17 +121,7 @@ export function HostHealthPanel({ hosts, deviceId }: { hosts: HostsRead; deviceI
       {hosts.failed && <Note>{`Last read failed: ${hosts.error?.code ?? "unanswered"}`}</Note>}
       {receipt !== undefined && <HostItemLine entry={receipt} />}
       <HostFactsReceipt receipt={facts.receipt} />
-      {GROUPS.map((group) => {
-        const metrics = health.items.filter((item) => item.group === group);
-        const named = facts.items.filter((item) => item.group === group);
-        if (metrics.length === 0 && named.length === 0) return null;
-        return (
-          <FactGroup key={group} title={group}>
-            {metrics.map((item) => <HostItemLine key={item.name} entry={item} />)}
-            {named.map((item) => <HostItemLine key={item.name} entry={item} receipt={false} />)}
-          </FactGroup>
-        );
-      })}
+      {GROUPS.map((group) => <HostGroup key={group} group={group} health={health} facts={facts} />)}
       <Disclosure summary="Every reported metric">
         <ul aria-label="Every reported metric">
           {lines.map((line, index) => <li key={`${index}-${line}`}>{line}</li>)}

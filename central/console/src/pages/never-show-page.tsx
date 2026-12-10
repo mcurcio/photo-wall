@@ -48,10 +48,13 @@ export function NeverShowPage({ current }: NeverShowPageProps) {
 
   return (
     <Stack label="Never show list">
-      <PolledPage read={read} onRetry={() => void refresh()} what="Central did not answer with the Never show list."
-        stale="Central did not answer the last read: this is the list as last read.">
-        {(view) => <NeverShowList photos={view.photos ?? []} now={null} busy={busy} onShowAgain={onShowAgain} />}
-      </PolledPage>
+      {/* Hidden and never read, the page says nothing: it is not loading, since it reads only once shown. */}
+      {(current || read.status !== "loading") && (
+        <PolledPage read={read} onRetry={() => void refresh()} what="Central did not answer with the Never show list."
+          stale="Central did not answer the last read: this is the list as last read.">
+          {(view) => <NeverShowList photos={view.photos ?? []} now={null} busy={busy} onShowAgain={onShowAgain} />}
+        </PolledPage>
+      )}
       {toast !== null && (
         <UndoToast key={toast.key} message={toast.message} onUndo={toast.undo === undefined ? undefined : () => {
           setToast(null);

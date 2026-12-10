@@ -1,8 +1,17 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 
-import { unbindRequest, useConfirm } from "./ConfirmAction.jsx";
-import { bind, identifyOutput } from "./equipmentApi.js";
+import { equipmentWrites } from "./equipmentApi.js";
 import { FactLine } from "./domain/fact-line.tsx";
+import {
+  BIND_TAKEN,
+  DisconnectDialog,
+  disconnected,
+  disconnectRequest,
+  IDENTIFY,
+  SET_POSITION,
+  useBind,
+  useIdentify,
+} from "./domain/hdmi-port.tsx";
 import { FactRow, Note } from "./patterns/fact-row.tsx";
 import { Button } from "./ui/button.tsx";
 import { Disclosure } from "./ui/disclosure.tsx";
@@ -17,9 +26,16 @@ import {
   portName,
 } from "./health.js";
 import { boundOutput } from "./join.js";
-import { BOOT_FACTS_UNAVAILABLE, identifyOffer, panelAtEnrollment, playerPageHref } from "./players.js";
+import { BOOT_FACTS_UNAVAILABLE, identifyOffer, panelAtEnrollment, piHref } from "./players.js";
 import { pixelSize } from "./timeWords.js";
-import { useMutate } from "./useMutate.js";
+import { useSnapshot } from "./useSnapshot.js";
+
+/** Whether `snapshot` still offers a chosen HDMI port: it is still a free one (health.js `bindableOutputs`). */
+function stillOffered(choice, snapshot) {
+  return bindableOutputs(snapshot).some(
+    (option) => option.playerId === choice.playerId && option.outputId === choice.outputId,
+  );
+}
 
 /**
  * Binding facet (Bead 9; slice 2 §6): read the current Player/Output and WRITE
@@ -30,28 +46,29 @@ import { useMutate } from "./useMutate.js";
  * (`player_id`/`output_id`); the console never invents a Player or Output that
  * the inventory does not carry (design R1). A bound Frame also shows when Central
  * last accepted a report from its Player app (health.js `playerLiveness`), links the Player to its home
- * (the Player page) and shows the Panel at the Player app's last enrollment (players.js
- * `panelAtEnrollment`, the one wording fleet and Wall share; console DDD §19). Writes go through the
- * one equipment write module (equipmentApi.js) inside `useMutate()`, so the
- * whole surface refreshes from one new Plane A snapshot after each write.
+ * (the Pi page) and shows the Panel at the Player app's last enrollment (players.js
+ * `panelAtEnrollment`, the one wording fleet and Wall share; console DDD §19).
+ *
+ * Bind, Identify and Disconnect are written once in domain/hdmi-port.tsx: this
+ * facet keeps its markup and hands them the one write port (equipmentApi.js `equipmentWrites`)
+ * and the snapshot's `refresh`, which follows every write.
  *
  * FRAME-FIRST BINDING. An unbound Frame offers a radiogroup of every bindable
  * Output (health.js `bindableOutputs`: free Outputs only — never bound,
  * no-display or retired ones), Players in registration order. NOTHING is
  * pre-selected, even with one option: the operator chooses. Each candidate offers
- * Identify Panel by the same rule as the Player page (players.js `identifyOffer`). Choosing captures
- * the Frame generation seen at that moment, and the bind carries exactly that
- * pair and generation — the live snapshot is never read at click time. A poll
- * that removes the chosen Output clears the choice and announces it.
+ * Identify by the one rule (players.js `identifyOffer`). Choosing captures the Frame
+ * generation seen at that moment, and the bind carries exactly that pair and generation
+ * (`useBind`). A poll that removes the chosen Output clears the choice and announces it.
  *
- * On success the facet shows the amber "Review required" state and a
- * "Set its position" CTA that switches the Frame page to its Position tab
- * (pending -> bind -> position). It is the Frame page's Hardware tab (pages/frame-page.tsx).
+ * On success the facet shows "Set its position", which switches the Frame page to its
+ * Position tab (pending -> bind -> position). It is the Frame page's Hardware tab
+ * (pages/frame-page.tsx).
  *
- * UNBIND opens the one confirmation dialog (ConfirmAction, slice 2 §7), which
- * captures the Frame's generation, live Runs and sibling Frame when it opens.
- * After it is done, focus moves to the output chooser — or to the facet heading
- * when the refresh failed and the Frame still reads bound.
+ * DISCONNECT opens the one confirm (`DisconnectDialog`), which captures the Frame's
+ * generation, its Scenes and the Pi's other Frames when it opens. When it closes, focus moves
+ * to the output chooser, or to "Disconnect from this Pi" when the refresh failed and the Frame
+ * still reads bound.
  *
  * Options are worded by health.js `outputLabel`, whose handle is the device's
  * serial suffix when the App-level boot facts know it (bootFacts.js).
@@ -60,83 +77,50 @@ import { useMutate } from "./useMutate.js";
  *          onTab?: (tab: string) => void}} props
  */
 export function BindingFacet({ snapshot, bootFacts = null, frameId, onTab }) {
-  const mutate = useMutate();
+  const { refresh } = useSnapshot();
   const ids = useId();
+  const binding = useBind({ writes: equipmentWrites, refresh, snapshot, offered: stillOffered });
+  const identifier = useIdentify({ writes: equipmentWrites, refresh });
+  // A refused bind's words.
   const [message, setMessage] = useState(/** @type {string|null} */ (null));
-  const [reviewRequired, setReviewRequired] = useState(false);
-  // The operator's choice: the Output, its wording, and the Frame generation
-  // captured when it was chosen (Plane B; a poll never rewrites it).
-  const [choice, setChoice] = useState(
-    /** @type {{playerId: string, outputId: string, label: string, generation: number}|null} */ (
-      null
-    ),
+  // The line a taken Disconnect leaves.
+  const [done, setDone] = useState(/** @type {string|null} */ (null));
+  // The open Disconnect, captured when it opened.
+  const [disconnecting, setDisconnecting] = useState(
+    /** @type {import("./domain/hdmi-port.tsx").DisconnectRequest|null} */ (null),
   );
-  const [busy, setBusy] = useState(false);
-  // The last Identify request's outcome, worded for the operator (one line for the picker).
-  const [identified, setIdentified] = useState(
-    /** @type {{kind: "status"|"alert", text: string}|null} */ (null),
-  );
-  const [focusSuccessor, setFocusSuccessor] = useState(false);
-  // Focus after a disconnect whose refresh failed (the Frame still reads connected).
+  // Focus after a Disconnect closes: the chooser when it rendered, else this button.
   const headingRef = useRef(/** @type {HTMLButtonElement|null} */ (null));
   const chooserRef = useRef(/** @type {HTMLDivElement|null} */ (null));
-  // The unbind dialog; its status line also announces a vanished choice.
-  const { open, setStatus: setAnnouncement, confirmation } = useConfirm(
-    () => setFocusSuccessor(true),
-    () => {
-      setReviewRequired(false);
-      setFocusSuccessor(true);
-    },
-  );
 
   const frames = snapshot?.inventory?.frames ?? [];
   const frame = frames.find((candidate) => candidate.id === frameId);
   const bound = isBound(frame);
   const liveness = bound ? playerLiveness(snapshot, frame.player_id) : null;
-  // A silent Player app links to its box's Player page, which reads its node layers; the
+  // A silent Player app links to its box's Pi page, which reads its node layers; the
   // Wall itself makes no node read.
-  const silentHref = liveness?.state === "silent" ? playerPageHref(snapshot, frame.player_id) : null;
+  const silentHref = liveness?.state === "silent" ? piHref(snapshot, frame.player_id) : null;
   const options = bound ? [] : bindableOutputs(snapshot);
-  const playerHref = bound ? playerPageHref(snapshot, frame.player_id) : null;
+  const playerHref = bound ? piHref(snapshot, frame.player_id) : null;
   const observation = bound ? boundOutput(snapshot, frameId)?.observation ?? null : null;
   const enrolledAt = bound
     ? (snapshot?.inventory?.players ?? []).find((player) => player.id === frame.player_id)?.last_seen ?? null
     : null;
 
-  // A new snapshot that no longer offers the chosen Output clears the choice
-  // and says so; one that shows the Frame bound clears it silently.
+  // A snapshot that shows the Frame bound (another operator's bind) clears the choice silently.
+  const { choice, choose } = binding;
   useEffect(() => {
-    if (choice === null) {
-      return;
-    }
-    if (bound) {
-      setChoice(null);
-      return;
-    }
-    const offered = options.some(
-      (option) => option.playerId === choice.playerId && option.outputId === choice.outputId,
-    );
-    if (!offered) {
-      setChoice(null);
-      setAnnouncement(`${choice.label} is no longer available. Choose another HDMI port.`);
-    }
-  }, [snapshot]);
+    if (bound && choice !== null) choose(null);
+  }, [bound, choice, choose]);
 
-  // After an unbind: the chooser when it rendered, else the Disconnect button.
-  useEffect(() => {
-    if (focusSuccessor) {
-      (chooserRef.current ?? headingRef.current)?.focus();
-      setFocusSuccessor(false);
-    }
-  }, [focusSuccessor]);
-
-  const choose = (option) => {
+  const pick = (option) => {
     if (frame == null) {
       return;
     }
-    setAnnouncement(null);
     setMessage(null);
-    setChoice({
+    setDone(null);
+    choose({
+      frameId,
       playerId: option.playerId,
       outputId: option.outputId,
       label: outputLabel(snapshot, bootFacts, option.playerId, option.outputId, { port: true }),
@@ -145,49 +129,33 @@ export function BindingFacet({ snapshot, bootFacts = null, frameId, onTab }) {
   };
 
   const doBind = async () => {
-    if (choice === null || busy) {
-      return;
-    }
-    const chosen = choice;
     setMessage(null);
-    setBusy(true);
-    const result = await mutate(() =>
-      bind(frameId, chosen.playerId, chosen.outputId, chosen.generation),
-    );
-    setBusy(false);
-    // One policy for the bind verb (as the Player page): an attempt spends
-    // the choice and its captured generation, whatever the outcome; the
-    // operator chooses again against the fresh snapshot.
-    setChoice(null);
-    if (result.outcome === "done") {
-      setReviewRequired(true);
-      return;
-    }
-    setMessage(result.message);
+    setDone(null);
+    setMessage(await binding.bind());
   };
 
-  const doIdentify = async (option) => {
-    if (busy) {
-      return;
-    }
-    setBusy(true);
-    setIdentified(null);
-    const result = await mutate(() => identifyOutput(option.playerId, option.outputId));
-    setBusy(false);
-    setIdentified(result.outcome === "done"
-      ? { kind: "status",
-        text: `Identify requested for ${portName(option.outputId)}. Check the Display; this request expires in 15 seconds.` }
-      : { kind: "alert", text: result.message });
-  };
-
-  const openUnbind = (event) => {
-    if (!bound) {
+  const openDisconnect = () => {
+    const request = disconnectRequest(snapshot, bootFacts, frameId);
+    if (request === null) {
       return;
     }
     setMessage(null);
-    open(event, unbindRequest(snapshot, bootFacts, frameId));
+    setDone(null);
+    setDisconnecting(request);
   };
 
+  const closeDisconnect = (taken) => {
+    const closed = disconnecting;
+    setDisconnecting(null);
+    if (taken && closed !== null) {
+      setDone(disconnected(closed));
+      binding.forget(closed.frameId);
+    }
+  };
+
+  const busy = binding.busy || identifier.busy;
+  const said = binding.said ?? done;
+  const identified = identifier.said;
   const display = observation?.connected === true
     ? `Connected, ${pixelSize(observation.width_px, observation.height_px)}`
     : observation?.connected === false ? "None connected" : "Not reported";
@@ -220,14 +188,14 @@ export function BindingFacet({ snapshot, bootFacts = null, frameId, onTab }) {
             <FactRow label="Player reports" tone="reported">{liveness?.label ?? "Player not in the inventory"}</FactRow>
             <FactLine label="Panel" fact={panelAtEnrollment(observation, snapshot?.inventory?.read_at, enrolledAt)} />
           </Disclosure>
-          {reviewRequired && (
+          {binding.taken === frameId && (
             <div role="status">
-              <Note>Connected. Set this Frame&apos;s position on its Display.</Note>
-              <Button onClick={() => onTab?.("position")}>Set its position</Button>
+              <Note>{BIND_TAKEN}</Note>
+              <Button variant="primary" onClick={() => onTab?.("position")}>{SET_POSITION}</Button>
             </div>
           )}
           <span>
-            <Button ref={headingRef} onClick={openUnbind}>Disconnect from this Pi</Button>
+            <Button ref={headingRef} onClick={openDisconnect}>Disconnect from this Pi</Button>
           </span>
         </>
       ) : (
@@ -269,7 +237,7 @@ export function BindingFacet({ snapshot, bootFacts = null, frameId, onTab }) {
                         type="radio"
                         name={`${ids}-output`}
                         checked={selected}
-                        onChange={() => choose(option)}
+                        onChange={() => pick(option)}
                         aria-describedby={livenessId}
                       />
                       {outputLabel(snapshot, bootFacts, option.playerId, option.outputId, { port: true })}
@@ -283,9 +251,9 @@ export function BindingFacet({ snapshot, bootFacts = null, frameId, onTab }) {
                           type="button"
                           disabled={!identify.offer || busy}
                           aria-describedby={identify.offer ? undefined : identifyReasonId}
-                          onClick={() => doIdentify(option)}
+                          onClick={() => identifier.identify(option.playerId, option.outputId)}
                         >
-                          Identify display<span className="visually-hidden">{` ${portName(option.outputId)}`}</span>
+                          {IDENTIFY}<span className="visually-hidden">{` ${portName(option.outputId)}`}</span>
                         </button>
                         {!identify.offer && (
                           <span id={identifyReasonId} className="chooser__note">{identify.reason}</span>
@@ -309,15 +277,25 @@ export function BindingFacet({ snapshot, bootFacts = null, frameId, onTab }) {
       )}
 
       {identified !== null && (
-        <p className={identified.kind === "alert" ? "facet__conflict" : "chooser__note"} role={identified.kind}>
+        <p className={identified.tone === "alert" ? "facet__conflict" : "chooser__note"} role={identified.tone}>
           {identified.text}
         </p>
       )}
-      {confirmation("chooser__status")}
+      {said !== null && <p className="chooser__status" role="status">{said}</p>}
       {message != null && (
         <p className="facet__conflict" role="alert">
           {message}
         </p>
+      )}
+      {disconnecting !== null && (
+        <DisconnectDialog
+          key={disconnecting.frameId}
+          request={disconnecting}
+          writes={equipmentWrites}
+          refresh={refresh}
+          onClose={closeDisconnect}
+          finalFocus={() => chooserRef.current ?? headingRef.current}
+        />
       )}
     </Section>
   );

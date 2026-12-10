@@ -451,7 +451,7 @@ WHERE device_id = '<device id>' AND stream = 'KV_state_health' AND subject = '$K
 ActiveState,InvocationID,ExecMainStatus` and `journalctl -b -u photo-wall-app-broker.service`: the
 broker records a run that exited under its own Weston as `down` (fault `process_exited`) and
 starts nothing until a person reboots; only Display's own Weston restart (a signal range change)
-starts it again. Recover with the Pi's Hardware page › **Reboot Player**.
+starts it again. Recover with the Pi's page › **Reboot the Pi** (or Home's **Reboot the Pi**).
 
 ## Seeing what the compositor shows
 

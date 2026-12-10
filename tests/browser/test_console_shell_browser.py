@@ -92,11 +92,6 @@ def _sidebar_link(page, section):
 
 def _expect_on(page, section):
     expect(_heading(page, section)).to_be_visible()
-    if section == "players":
-        # One Pi's Software and screens page has no sidebar link (fleetRoutes.jsx): none is current.
-        expect(page.get_by_role("navigation", name="Sections", exact=True).locator(
-            "[aria-current=page]")).to_have_count(0)
-        return
     expect(_sidebar_link(page, section)).to_have_attribute("aria-current", "page")
 
 

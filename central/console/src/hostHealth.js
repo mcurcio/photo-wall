@@ -238,7 +238,7 @@ export const HOST_CATALOG = Object.freeze({
 
 /**
  * The metric families HostCore posts that no console item shows (contracts/node_observation.py
- * METRIC_FAMILIES): they reach Central and read raw on the Hardware Pi page's Health "Every reported
+ * METRIC_FAMILIES): they reach Central and read raw on the Pi page's Health "Every reported
  * metric" and in G12. `metrics_dropped` is appended by `valid_metrics` alone.
  */
 export const NOT_SHOWN = Object.freeze([
@@ -646,19 +646,6 @@ export function hostIncidents(snapshot, read, bootFacts = null) {
     }
   }
   return incidents;
-}
-
-/**
- * The worst tier of a list of host incidents (§62): "alarm" if any is an alarm, "unknown" when
- * all are Unknown ("Never reported"), "ok" when there are none. The attention strip's colour
- * for its Player incidents, so an Unknown-only Player never reads as an alarm.
- *
- * @param {HostIncident[]} incidents
- * @returns {"alarm"|"unknown"|"ok"}
- */
-export function incidentSeverity(incidents) {
-  if (incidents.some((incident) => incident.severity === "alarm")) return "alarm";
-  return incidents.length > 0 ? "unknown" : "ok";
 }
 
 /**

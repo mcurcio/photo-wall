@@ -6,9 +6,9 @@ import { formatAge, livenessFact } from "./health.js";
 import { usePolledRead } from "./polledRead.js";
 
 /**
- * The Player page's node read and its layer evidence (console DDD §9-§11).
+ * The Pi page's node read and its layer evidence (console DDD §9-§11).
  *
- * THE READ (`useNodeDevice`): one box's node records, read only while its Player page is
+ * THE READ (`useNodeDevice`): one box's node records, read only while its Pi page is
  * open — `GET …/node/devices/<id>` (its host line as Central keeps it, boot claims and reboot
  * records) — every `cadenceMs` through the shared
  * polled read (polledRead.js), never for a retired box (`skip`). Like the fleet host read it goes
@@ -47,7 +47,7 @@ export function readError(result) {
 }
 
 /**
- * Read one box's node records while its Player page is open.
+ * Read one box's node records while its Pi page is open.
  *
  * @param {string} deviceId
  * @param {{cadenceMs?: number, skip?: boolean}} [options] `skip` (a retired box, an unknown
@@ -99,7 +99,7 @@ function hostRow(nodeDevice) {
 }
 
 /**
- * The Player page's layer rows, bottom up: Host Management (L0) and the Player app (L2). The host
+ * The Pi page's layer rows, bottom up: Host Management (L0) and the Player app (L2). The host
  * row comes from the device read, the Player app's from the snapshot; each fact names its source.
  * Display Host states its Outputs on its own display line, never in the device read.
  *
@@ -136,6 +136,19 @@ function playerAppRow(snapshot, playerId) {
 }
 
 /**
+ * The start of the box's host line in a device read (its `host.epoch`), or null. The one home of
+ * it: `hostStart` reads it, and the reboot's send path (fleetCommands.js) freezes a request with
+ * it, by which a Pi that feeds no Frame is judged back (domain/reboot.ts `rebootBackAt`).
+ *
+ * @param {object|null|undefined} read a device read (`NodeDevice.read`)
+ * @returns {string|null}
+ */
+export function hostEpoch(read) {
+  const epoch = read?.host?.epoch;
+  return typeof epoch === "string" ? epoch : null;
+}
+
+/**
  * The start of the box's host line now, as Central keeps it: the line's stream creation its host's
  * birth was written in (a new one at every start of the Pi's bus, every boot among them), with
  * when Central recorded that birth. Never linked to a reboot request (a later start does not show
@@ -148,8 +161,8 @@ export function hostStart(nodeDevice) {
   const why = nodeUnknown(nodeDevice);
   if (why !== null) return { none: fact({ kind: "unknown", why }) };
   const read = nodeDevice.read;
-  const epoch = read.host?.epoch ?? null;
-  if (typeof epoch !== "string") {
+  const epoch = hostEpoch(read);
+  if (epoch === null) {
     return { none: fact({ kind: "set", value: `No ${LAYER_NAMES.host_core} line heard` }) };
   }
   return {

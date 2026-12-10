@@ -3,6 +3,7 @@ import type * as React from "react";
 
 import { Button } from "./button";
 import { cn } from "./cn";
+import { useOverlaidRoot } from "./dialog";
 import { Split } from "./split";
 
 export interface SheetProps {
@@ -16,11 +17,13 @@ export interface SheetProps {
 /**
  * Sheet (design language §4): a panel over the page, from the bottom on a phone and from the
  * side above `md` (Base UI Dialog: focus is trapped and Escape closes it). Its title names it,
- * with Close beside it; it sits above the page's sticky bars and toasts.
+ * with Close beside it; it sits above the page's sticky bars and toasts, and under the sign-in
+ * screen as a Dialog does (`UnderOverlay`).
  */
 export function Sheet({ open, onOpenChange, title, children }: SheetProps) {
+  const root = useOverlaidRoot(onOpenChange);
   return (
-    <BaseDialog.Root open={open} onOpenChange={(next) => onOpenChange(next)}>
+    <BaseDialog.Root open={open} {...root}>
       <BaseDialog.Portal>
         <BaseDialog.Backdrop className="fixed inset-0 z-30 bg-surface/70" />
         <BaseDialog.Popup

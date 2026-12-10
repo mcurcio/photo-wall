@@ -10,8 +10,9 @@ import { type PiAsk, PiProgress, REQUESTED_WORDS, type AskReboot } from "../doma
 import { piAsks, usePiAsks, waitingAsks } from "../domain/pi-asks";
 import { SourcesInDoubt, type SourcesRead, sourcesToShow } from "../domain/room-lights/sources-in-doubt";
 import type { Action, FramePlace, Override } from "../generated/contract";
-import { playerHandle } from "../health.js";
+import { playerSerial } from "../health.js";
 import { hostIncidents } from "../hostHealth.js";
+import { playerName } from "../players.js";
 import { Note } from "../patterns/fact-row";
 import { ProblemCard } from "../patterns/problem-card";
 import { formatRoute, isPlainClick } from "../routes.js";
@@ -104,7 +105,7 @@ export function HomePage({
 
   const places = useMemo(() => framePlaces(home), [home]);
   const pis = useMemo(() => Object.fromEntries(places.flatMap((place) => (place.device_id == null || place.player_id == null ? []
-    : [[place.device_id, `Pi ${playerHandle(snapshot, bootFacts, place.player_id)}`] as const]))),
+    : [[place.device_id, playerName(place.device_id, playerSerial(snapshot, bootFacts, place.player_id))] as const]))),
   [places, snapshot, bootFacts]);
   const names = useMemo(() => Object.fromEntries(places.map((place) => [place.frame_id, place.name])), [places]);
 
@@ -195,7 +196,7 @@ export function HomePage({
   const progress = asks.length === 0 ? undefined : (
     <>
       {asks.map((held) => (
-        <PiProgress key={held.requestId} ask={held} snapshot={snapshot} askReboot={commands.askReboot}
+        <PiProgress key={held.requestId} ask={{ ...held, pi: pis[held.deviceId] ?? held.pi }} askReboot={commands.askReboot}
           statuses={held.frameIds.map((frameId) => statusOf(home, frameId))}
           piHref={formatRoute({ section: "hardware", id: held.deviceId })}
           onChanged={changed} onRetry={retry} onClose={close} />

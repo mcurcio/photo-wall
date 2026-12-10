@@ -25,6 +25,7 @@ import threading
 from pathlib import Path
 
 import pytest
+from console_tasks import axe_violations
 from PIL import Image, ImageChops
 
 ENABLED = os.environ.get("PHOTO_WALL_BROWSER_TESTS") == "1"
@@ -36,7 +37,6 @@ pytestmark = pytest.mark.skipif(
 ROOT = Path(__file__).resolve().parents[2]
 CONSOLE = ROOT / "central" / "console"
 CATALOG = CONSOLE / "storybook-static"
-AXE = CONSOLE / "node_modules" / "axe-core" / "axe.min.js"
 BASELINES = Path(__file__).parent / "catalog-baselines"
 SCHEMES = ("dark", "light")
 VIEWPORT = {"width": 800, "height": 600}
@@ -46,9 +46,6 @@ UPDATE_COMMAND = "python3 scripts/catalog_baselines.py"
 # files stay in the container's /tmp (TMPDIR on the bind mount was the one difference from the browser leg, where Chromium ran).
 ACTUALS = Path(os.environ.get("PHOTO_WALL_CATALOG_ACTUAL") or tempfile.gettempdir())
 
-# Axe's page-level rules judge a whole document, not a component shown alone.
-AXE_OPTIONS = {"rules": {rule: {"enabled": False}
-                         for rule in ("landmark-one-main", "page-has-heading-one", "region")}}
 # A story that exists to show a thrown error: its console error is the point, and must occur.
 THROWS = {"primitives-section--failed": "a served payload that drifted"}
 
@@ -148,11 +145,7 @@ def test_story_renders_clean_passes_axe_and_matches_its_baseline(
     else:
         assert not problems, problems
 
-    page.add_script_tag(path=str(AXE))
-    violations = page.evaluate(
-        "options => axe.run(document, {...options, resultTypes: ['violations']}).then("
-        "r => r.violations.map(v => ({id: v.id, impact: v.impact, "
-        "nodes: v.nodes.map(n => n.target.join(' '))})))", AXE_OPTIONS)
+    violations = axe_violations(page, "html")
     assert not violations, json.dumps(violations, indent=2)
 
     shot = Image.open(io.BytesIO(page.screenshot(animations="disabled", caret="hide",

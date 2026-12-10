@@ -1,18 +1,35 @@
 import React from "react";
 
+import { equipmentWrites } from "./equipmentApi.js";
+import { askReboot } from "./fleetCommands.js";
 import { HardwarePage } from "./pages/hardware-page.tsx";
-import { HardwarePiPage } from "./pages/hardware-pi-page.tsx";
-import { PlayerPage } from "./PlayerPage.jsx";
+import { PiPage } from "./pages/pi-page.tsx";
+import { useReleaseRead } from "./releases.js";
 import { ReleasesPage } from "./ReleasesPage.jsx";
 import SAMPLES from "./routeSamples.json";
 import { UpdateWallPage } from "./UpdateWallPage.jsx";
 
 /**
- * The fleet sections (console by domain § Fleet: two projections of one Pi): Hardware
- * (`#/hardware`, focused by `?pi=<device-id>`, and one Pi's Hardware page
- * `#/hardware/<device-id>`); one Pi's Software and screens page (`#/players/<device-id>`,
- * reached from the Pi header only, so it has no sidebar link and no list until the Software
- * list lands); and Releases (`#/releases`, Part E §25), the home of the fleet-wide release
+ * One Pi's page as its route hosts it: the Releases read (this Pi's version), then the page with
+ * the shell's reads, the fleet's one way to ask a reboot (fleetCommands.js `askReboot`) and the
+ * equipment writes (equipmentApi.js `equipmentWrites`). It composes; it computes nothing.
+ *
+ * @param {{deviceId: string, snapshot: object|null, bootFacts: object|null, hosts: object|null,
+ *          refresh: () => Promise<unknown>}} props
+ */
+function PiRoute({ deviceId, snapshot, bootFacts, hosts, refresh }) {
+  const release = useReleaseRead();
+  const releases = { read: release.read, failed: release.error !== null };
+  return (
+    <PiPage deviceId={deviceId} snapshot={snapshot} bootFacts={bootFacts} hosts={hosts} refresh={refresh}
+      askReboot={askReboot} writes={equipmentWrites} releases={releases} />
+  );
+}
+
+/**
+ * The fleet sections (console by domain § Fleet): Hardware (`#/hardware`, focused by
+ * `?pi=<device-id>`, and one Pi's page `#/hardware/<device-id>`, everything done to one Pi, its name
+ * the page's own heading); and Releases (`#/releases`, Part E §25), the home of the fleet-wide release
  * aggregates, with its Update the wall journey (`#/releases/update/<tag>[/skip/<player-id>…]`,
  * §25a). Like the Wall sections, the shell mounts them ONLY while current, so a Pi page's node
  * read and the release read stop when the operator leaves them. Like the Show and neutral
@@ -26,23 +43,15 @@ export const fleetRoutes = Object.freeze(
     {
       section: "hardware",
       label: "Hardware",
-      render: ({ snapshot, bootFacts, route, hosts }) =>
+      ownsHeading: (route) => route.id !== undefined,
+      render: ({ snapshot, bootFacts, route, hosts, refresh }) =>
         route.id === undefined ? (
           <HardwarePage snapshot={snapshot} bootFacts={bootFacts} hosts={hosts} focus={route.pi ?? null} />
         ) : (
-          <HardwarePiPage key={route.id} deviceId={route.id} snapshot={snapshot} bootFacts={bootFacts}
-            hosts={hosts} />
+          <PiRoute key={route.id} deviceId={route.id} snapshot={snapshot} bootFacts={bootFacts}
+            hosts={hosts} refresh={refresh} />
         ),
       samplePaths: SAMPLES.fleet.hardware,
-    },
-    {
-      section: "players",
-      label: "Software and screens",
-      inSidebar: false,
-      render: ({ snapshot, bootFacts, route, wall }) => (
-        <PlayerPage key={route.id} deviceId={route.id} snapshot={snapshot} bootFacts={bootFacts} wall={wall} />
-      ),
-      samplePaths: SAMPLES.fleet.players,
     },
     {
       section: "releases",

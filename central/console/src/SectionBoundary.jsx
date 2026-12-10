@@ -1,7 +1,7 @@
 import React from "react";
 
 /**
- * One Player page section's error boundary (console DDD §9 failure modes): a section whose
+ * One section's error boundary on the Releases and Update the wall pages (console DDD §9 failure modes): a section whose
  * render throws (a served payload that drifted) reads "This section could not be shown",
  * while the rest of the page and the console stay up. A new `resetKey` (the section's
  * next read) tries the section again.

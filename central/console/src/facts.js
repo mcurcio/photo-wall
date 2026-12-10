@@ -209,14 +209,28 @@ const HUB_WORDS = {
  * @returns {Fact}
  */
 export function busLinkFact(busLink, readAt) {
-  if (typeof busLink !== "object" || busLink === null) return unknown("the Node API link is not served");
+  const state = busLinkState(busLink, readAt);
+  if ("unknown" in state) return unknown(state.unknown);
+  return state.linked
+    ? fact({ kind: "derived", value: `linked for ${state.age}`, basis: "Central's hub holds this Node's leaf" })
+    : fact({ kind: "derived", value: `not linked for ${state.age}`, basis: "Central's hub does not hold this Node's leaf" });
+}
+
+/**
+ * The one judgement of a Node's bus link that {@link busLinkFact} words (and domain/bus-link.ts
+ * `piConnection` words for the Pi page): whether Central's hub holds the Node's leaf and for how
+ * long, or why that cannot be told.
+ *
+ * @param {{linked: boolean|null, changed_at: number|null, hub: string}|null|undefined} busLink
+ * @param {number|null|undefined} readAt
+ * @returns {{linked: boolean, age: string}|{unknown: string}}
+ */
+export function busLinkState(busLink, readAt) {
+  if (typeof busLink !== "object" || busLink === null) return { unknown: "the Node API link is not served" };
   const { linked, changed_at: changedAt, hub } = busLink;
-  if (Object.hasOwn(HUB_WORDS, hub)) return unknown(HUB_WORDS[hub]);
-  if (hub !== "reachable") return unknown("the hub's state is not served");
-  if (!isTime(readAt)) return unknown("Central's read time is not served");
-  if (typeof linked !== "boolean" || !isTime(changedAt)) return unknown("Central's hub has not looked for this Node yet");
-  const age = formatAge(Math.max(0, readAt - changedAt));
-  return linked
-    ? fact({ kind: "derived", value: `linked for ${age}`, basis: "Central's hub holds this Node's leaf" })
-    : fact({ kind: "derived", value: `not linked for ${age}`, basis: "Central's hub does not hold this Node's leaf" });
+  if (Object.hasOwn(HUB_WORDS, hub)) return { unknown: HUB_WORDS[hub] };
+  if (hub !== "reachable") return { unknown: "the hub's state is not served" };
+  if (!isTime(readAt)) return { unknown: "Central's read time is not served" };
+  if (typeof linked !== "boolean" || !isTime(changedAt)) return { unknown: "Central's hub has not looked for this Node yet" };
+  return { linked, age: formatAge(Math.max(0, readAt - changedAt)) };
 }

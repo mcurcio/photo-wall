@@ -157,7 +157,7 @@ def test_a_silent_players_binding_line_links_to_its_player_page_without_a_node_r
         inspector = open_frame(page, FRAME, "hardware")
         expect(inspector).to_contain_text("The Pi: Not heard from lately")
         link = inspector.get_by_role("link", name="See why on its page", exact=True)
-        expect(link).to_have_attribute("href", re.compile(r"^#/players/device-"))
+        expect(link).to_have_attribute("href", re.compile(r"^#/hardware/device-"))
         page.wait_for_timeout(200)
         assert node_reads == [], "the Wall read node records"
 

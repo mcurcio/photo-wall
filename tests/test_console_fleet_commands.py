@@ -1,9 +1,9 @@
 """The fleet commands' pure parts (console DDD §10-§11, beads B2 and R0): fleetCommands.js
-(`rebootTarget`, `rebootOffer`, `rebootRequest`, `sendReboot`, `rebootCommandState`,
-`rebootResult`; the reboot over the bus, decision 0034 S4c),
-run under Node as tests/test_console_players.py runs the B1 model. Without Node it skips on a
-developer machine, but FAILS where the checks are meant to run in full. The browser half is
-tests/browser/test_player_page_browser.py.
+(`rebootTarget`, `rebootOffer`, `rebootRequest`, `sendReboot`, `rebootResult`, `askReboot`; the
+reboot over the bus, decision 0034 S4c), run under Node as tests/test_console_players.py runs the
+B1 model. A request's state in words is domain/reboot.ts's (tests/test_console_reboot.py). Without
+Node it skips on a developer machine, but FAILS where the checks are meant to run in full. The
+browser half is tests/browser/test_player_page_browser.py and tests/browser/test_pi_asks_browser.py.
 """
 
 import json
@@ -17,10 +17,7 @@ SRC = Path(__file__).parents[1] / "central/console/src"
 
 SCRIPT = r"""
 const commands = await import(process.argv[1]);
-const { factText } = await import(process.argv[2]);
 const out = {};
-const clock = (seconds) => `t${seconds}`;
-const show = (state) => ({ state: state.state, label: state.label, fact: factText(state.fact) });
 
 // --- rebootTarget: an active device read; the host line's start when served (Update Wall's).
 const host = () => ({ epoch: "start-2", born_at: 980, received_at: 990 });
@@ -36,45 +33,19 @@ out.target = [
   target({ read: null, readAt: null, error: { code: "node_device_unavailable", status: 403 } }),
 ];
 
-// --- rebootCommandState: one named state per request, Central's record and clock only.
+// --- rebootRequest: the whole body frozen at the first press; no new command id while one is outstanding.
 const command = (extra = {}) => ({ command_id: "c-1", reason: "console/2026-10-02", by: "console",
   requested_at: 990, delivered: null, answered_at: null, outstanding: true, ...extra });
-const state = (c, at = 1000) => show(commands.rebootCommandState(c, at, { clock }));
-out.states = {
-  requested: state(command()),
-  asked: state(command({ delivered: true, answered_at: 994, outstanding: false })),
-  notDelivered: state(command({ delivered: false, answered_at: 995, outstanding: false })),
-  offQueue: state(command({ outstanding: false })),
-  install: state(command({ reason: "install:v2.0.0", by: "central", delivered: true, answered_at: 999,
-    outstanding: false })),
-};
-
-// --- rebootRequest: the whole body frozen at open; no new command id while one is outstanding.
-const snapshot = { inventory: { read_at: 1000, players: [{ id: "p-1", device_id: "d-1", retired_at: null }],
-  outputs: [{ player_id: "p-1", output_id: "HDMI-A-1", observation: { connected: true } },
-            { player_id: "p-1", output_id: "HDMI-A-2", observation: { connected: true } }],
-  frames: [{ id: "lobby", player_id: "p-1", output_id: "HDMI-A-1", generation: 2 },
-           { id: "hall", player_id: "p-1", output_id: "HDMI-A-2", generation: 1 }] },
-  runtime: { current: { runs: [
-    { run_id: "r-1", scene_id: "morning", phase: "body", participants: ["frame:lobby", "frame:other"] },
-    { run_id: "r-2", scene_id: "ended", phase: "ended", participants: ["frame:hall"] },
-  ] } } };
 const bound = target(node(read(host())));
 const listed = (id, outstanding, extra = {}) => command({ command_id: id, outstanding, ...extra });
-const built = commands.rebootRequest(bound, [], snapshot, 1759363200,
-  { playerId: "p-1", commandId: "c-new", reason: "stuck", clock });
+const built = commands.rebootRequest(bound, [], 1759363200, { commandId: "c-new", reason: "stuck" });
 out.request = built;
-out.frozen = Object.isFrozen(built) && Object.isFrozen(built.body) && Object.isFrozen(built.frames[0].runs);
-out.whileOutstanding = commands.rebootRequest(bound, [listed("c-1", true)], snapshot, 1000,
-  { playerId: "p-1", commandId: "c-new", clock });
-out.badReason = commands.rebootRequest(bound, [], snapshot, 1000,
-  { playerId: "p-1", commandId: "c-new", reason: "two words", clock });
-out.afterNotDelivered = commands.rebootRequest(bound,
-  [listed("c-0", false, { delivered: false, answered_at: 995 })], snapshot, 1000,
-  { playerId: "p-1", commandId: "c-new", clock }).previous;
+out.frozen = Object.isFrozen(built) && Object.isFrozen(built.body);
+out.whileOutstanding = commands.rebootRequest(bound, [listed("c-1", true)], 1000, { commandId: "c-new" });
+out.badReason = commands.rebootRequest(bound, [], 1000, { commandId: "c-new", reason: "two words" });
 
 // --- rebootOffer: every listed request, judged by Central's `outstanding`.
-const sent = commands.rebootRequest(bound, [], snapshot, 1000, { playerId: "p-1", commandId: "c-1", clock });
+const sent = commands.rebootRequest(bound, [], 1000, { commandId: "c-1" });
 const offer = (rows, at, held = sent) => commands.rebootOffer(bound, rows, at, held).offer;
 const result = (outcome, retryable = false) => ({ outcome, retryable, message: "" });
 out.held = ["done", "already", "refused", "changed"].map((outcome) => commands.heldReboot(sent, result(outcome)) !== null)
@@ -94,8 +65,7 @@ out.offers = {
   unlistedAfterWindow: offer([], 1030),
   noHeld: offer([], 1002, null),
 };
-out.newWhileHeld = commands.rebootRequest(bound, [], snapshot, 1002,
-  { playerId: "p-1", commandId: "c-2", held: sent, clock });
+out.newWhileHeld = commands.rebootRequest(bound, [], 1002, { commandId: "c-2", held: sent });
 
 // --- sendReboot: the ONE send path; judged on node.latest() at call time, refuses without a POST.
 const posts = [];
@@ -103,7 +73,7 @@ globalThis.fetch = async (url, init) => {
   posts.push({ url, body: JSON.parse(init.body) });
   return new Response(JSON.stringify({ duplicate: false }), { status: 200 });
 };
-const frozenAt1000 = commands.rebootRequest(bound, [], snapshot, 1000, { playerId: "p-1", commandId: "c-a", clock });
+const frozenAt1000 = commands.rebootRequest(bound, [], 1000, { commandId: "c-a" });
 const hook = (r) => ({ latest: () => node(r) });
 const send = async (request, r) => {
   const before = posts.length;
@@ -153,6 +123,61 @@ answerAll(resolveOk);
 out.guard.afterFailure = (await afterFailure).outcome;
 out.guard.posts = gated.length;
 
+// --- askReboot: Home's and the Pi page's one way to ask; a lost answer re-sends the body frozen at
+// the first press, and any other outcome forgets it.
+const asked = [];
+const answers = [];
+globalThis.fetch = async (url, init) => {
+  asked.push(JSON.parse(init.body));
+  const next = answers.shift();
+  return next === "lost" ? new Response("", { status: 502 })
+    : new Response(JSON.stringify({ duplicate: next === "duplicate" }), { status: 200 });
+};
+const latestHook = (r) => ({ latest: () => node(r) });
+const askOnce = async (requestId, r, answer) => {
+  if (answer !== undefined) answers.push(answer);
+  const before = asked.length;
+  const reply = await commands.askReboot({ deviceId: "d-ask", requestId, node: latestHook(r) });
+  return { reply, posts: asked.length - before };
+};
+const lineOn = (epoch) => ({ epoch, born_at: 980, received_at: 990 });
+out.ask = {
+  // The Pi's node read has not arrived: nothing is asked.
+  unread: await askOnce("c-ask", null),
+  // The first press's answer is lost; its outcome is unknown.
+  lost: await askOnce("c-ask", read(lineOn("start-2"), { read_at: 1000 }), "lost"),
+  // Pressed again: the newest read lists it outstanding and its host line started again since;
+  // the frozen body is re-sent, Central answers "already", and the answer is the frozen start.
+  again: await askOnce("c-ask", read(lineOn("start-3"), { read_at: 1005,
+    reboot_commands: [listed("c-ask", true)] }), "duplicate"),
+  // Taken, so forgotten: the same id pressed again is a new request, judged on the newest read.
+  forgotten: await askOnce("c-ask", read(lineOn("start-3"), { read_at: 1010,
+    reboot_commands: [listed("c-ask", true)] })),
+  // A press taken at once answers the start its request was frozen with.
+  done: await askOnce("c-done", read(lineOn("start-9"), { read_at: 1000 }), "new"),
+};
+out.askBodies = asked;
+
+// --- A lost press, its dialog cancelled, then a new press (a new ask, a new id): the lost press's
+// body is re-sent, never a second request; once its window ends unlisted, a new press is new.
+const crossed = [];
+const crossAsk = async (requestId, r, answer) => {
+  if (answer !== undefined) answers.push(answer);
+  const before = asked.length;
+  const reply = await commands.askReboot({ deviceId: "d-cross", requestId, node: latestHook(r) });
+  crossed.push(...asked.slice(before).map((body) => body.command_id));
+  return { reply, posts: asked.length - before };
+};
+out.cross = {
+  lost: await crossAsk("c-first", read(lineOn("start-2"), { read_at: 1000 }), "lost"),
+  // The read does not list it yet and its window is open: the first press's body goes again.
+  newPress: await crossAsk("c-second", read(lineOn("start-2"), { read_at: 1005 }), "duplicate"),
+  // Lost once more, then pressed after its window with no read listing it: a fresh request.
+  lostAgain: await crossAsk("c-third", read(lineOn("start-2"), { read_at: 1010 }), "lost"),
+  afterWindow: await crossAsk("c-fourth", read(lineOn("start-2"), { read_at: 1041 }), "new"),
+};
+out.crossed = crossed;
+
 // --- rebootResult: Central's answer in the equipment outcome vocabulary.
 const answer = (ok, status, error = null, data = null) => commands.rebootResult({ ok, status, error, data });
 out.results = [
@@ -170,8 +195,7 @@ console.log(JSON.stringify(out));
 def _run():
     _require_node()
     result = subprocess.run(
-        ["node", "--input-type=module", "-e", SCRIPT, "--", (SRC / "fleetCommands.js").as_uri(),
-         (SRC / "facts.js").as_uri()],
+        ["node", "--input-type=module", "-e", SCRIPT, "--", (SRC / "fleetCommands.js").as_uri()],
         capture_output=True, text=True, timeout=30, check=True)
     return json.loads(result.stdout)
 
@@ -188,34 +212,11 @@ def test_reboot_needs_only_an_active_device_read_or_says_why_not():
     ]
 
 
-def test_each_reboot_request_has_one_named_state_from_centrals_record():
-    states = _run()["states"]
-    assert states["requested"] == {
-        "state": "requested",
-        "label": "Requested · delivery unknown · Central asks Host Management over the Pi's link",
-        "fact": "Recorded by Central · reason console/2026-10-02 · by console · recorded 10 s ago"}
-    assert states["asked"] == {
-        "state": "asked", "label": "Host Management accepted the reboot · completion unknown",
-        "fact": "Host Management reported an accepted answer to Central's ask · first received 6 s ago"}
-    assert states["notDelivered"]["state"] == "not_delivered"
-    assert states["notDelivered"]["label"] == (
-        "Not delivered: the Pi had no link to Central or did not answer at t995; its next boot is offered its version")
-    assert states["offQueue"] == {
-        "state": "outcome_unknown",
-        "label": "Outcome unknown: Central's queue no longer holds it and recorded no answer",
-        "fact": "Recorded by Central · reason console/2026-10-02 · by console · recorded 10 s ago"}
-    assert states["install"]["state"] == "asked"
-
-
-def test_the_reboot_request_is_frozen_whole_when_the_dialog_opens():
+def test_the_reboot_request_is_frozen_whole_at_its_first_press():
     out = _run()
     assert out["request"] == {
         "body": {"command_id": "c-new", "reason": "console/2025-10-02/stuck"},
         "hostEpoch": "start-2", "retryUntil": 1759363230,
-        # In Output order; an ended Run is not live, and a Run's other targets are not named.
-        "frames": [{"frameId": "lobby", "runs": [{"runId": "r-1", "sceneId": "morning", "phase": "body"}]},
-                   {"frameId": "hall", "runs": []}],
-        "previous": None,
     }
     assert out["frozen"] is True
 
@@ -287,34 +288,53 @@ def test_send_reboot_is_the_only_poster_of_reboots():
     assert "rebootRefusal(request, node.latest())" in source[start:at]
 
 
-def test_the_hardware_pi_page_reboots_only_through_send_reboot():
-    # H1 (console by domain § Fleet): Reboot lives on the Pi's Hardware page unchanged. The only
-    # callers of `sendReboot` are the reboot dialog (PlayerCommands.jsx), the Update the wall
-    # journey and Home's port of writes (homeCommands.js `askReboot`, decision 0036: the same
-    # request, frozen from the Pi's newest node read, confirmed first); the Pi pages and the
-    # Health section send nothing themselves.
+def test_ask_reboot_resends_a_lost_press_with_its_frozen_body_and_forgets_any_other_outcome():
+    out = _run()
+    ask = out["ask"]
+    assert ask["unread"] == {"posts": 0, "reply": {
+        "refused": "Still reading this Pi's state from Central. Try again in a moment."}}
+    assert ask["lost"] == {"posts": 1, "reply": {"refused": "Central did not answer. Check this after the next refresh."}}
+    # The identical body; the answer names the start the request was frozen with, not the newest.
+    assert ask["again"] == {"posts": 1, "reply": {"taken": True, "hostEpoch": "start-2", "commandId": "c-ask"}}
+    assert ask["forgotten"]["posts"] == 0
+    # Another request outstanding is worded as Central's own 409 is.
+    assert ask["forgotten"]["reply"] == {
+        "refused": "Another reboot request for this Player is outstanding; close this dialog and review it."}
+    assert ask["done"] == {"posts": 1, "reply": {"taken": True, "hostEpoch": "start-9", "commandId": "c-done"}}
+    bodies = out["askBodies"]
+    assert bodies[0] == bodies[1] and bodies[0]["command_id"] == "c-ask"
+    assert bodies[2]["command_id"] == "c-done"
+
+
+def test_a_lost_press_is_resent_by_the_next_press_for_that_pi_never_a_second_request():
+    """A press whose answer was lost, its dialog cancelled, then a new press (a new ask): the lost
+    press's body is sent again and the answer names its command, so the new ask follows it. Mutation
+    probe: key the held request by the ask's id again -> `newPress` posts `c-second`, fails."""
+    out = _run()
+    cross = out["cross"]
+    assert cross["lost"]["reply"] == {"refused": "Central did not answer. Check this after the next refresh."}
+    assert cross["newPress"] == {"posts": 1, "reply": {"taken": True, "hostEpoch": "start-2", "commandId": "c-first"}}
+    assert cross["afterWindow"] == {"posts": 1, "reply": {"taken": True, "hostEpoch": "start-2", "commandId": "c-fourth"}}
+    assert out["crossed"] == ["c-first", "c-first", "c-third", "c-fourth"]
+
+
+def test_reboots_are_sent_only_through_send_reboot():
+    # The only caller of `sendReboot` outside fleetCommands.js is the Update the wall journey; Home
+    # and the Pi page ask through `askReboot` (fleetCommands.js), handed to them by their routes:
+    # homeCommands.js re-exposes it and sends nothing itself; no page or domain module sends one.
     call = re.compile(r"\bsendReboot\(")
     modules = [*SRC.rglob("*.js"), *SRC.rglob("*.jsx"), *SRC.rglob("*.ts"), *SRC.rglob("*.tsx")]
     callers = sorted(module.name for module in modules
                      if module.name != "fleetCommands.js" and call.search(module.read_text()))
-    assert callers == ["PlayerCommands.jsx", "UpdateWallPage.jsx", "homeCommands.js"]
+    assert callers == ["UpdateWallPage.jsx"]
     home = (SRC / "homeCommands.js").read_text()
-    assert len(call.findall(home)) == 1 and "rebootRequest(rebootTarget(latest)" in home
-    commands = (SRC / "PlayerCommands.jsx").read_text()
-    assert len(call.findall(commands)) == 1
-    dialog = commands.index("function RebootDialog(")
-    assert dialog < call.search(commands).start() < commands.index("\n}\n", dialog)
-    for page in ("PlayerPage.jsx", "pages/hardware-pi-page.tsx", "domain/host-health.tsx"):
+    assert re.search(r'import \{ askReboot \} from "\./fleetCommands\.js";', home)
+    assert "sendReboot" not in home and "rebootRequest" not in home
+    for page in ("pages/pi-page.tsx", "domain/host-health.tsx", "domain/pi-actions.tsx"):
         source = (SRC / page).read_text()
-        assert "fleetCommands.js" not in source and "apiWrite" not in source, page
-    assert "<RebootSection " in (SRC / "pages/hardware-pi-page.tsx").read_text()
-    assert "RebootSection" not in (SRC / "PlayerPage.jsx").read_text()
-
-
-def test_a_new_request_states_the_previous_outcome():
-    assert _run()["afterNotDelivered"] == (
-        "The previous request: Not delivered: the Pi had no link to Central or did not answer at t995; "
-        "its next boot is offered its version.")
+        assert not re.search(r'from "[./]*/fleetCommands\.js"', source), page
+        assert not call.search(source), page
+    assert "askReboot={askReboot}" in (SRC / "fleetRoutes.jsx").read_text()
 
 
 def test_reboot_answers_use_the_equipment_outcomes():

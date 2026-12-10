@@ -1,6 +1,8 @@
 import { appHandle, fact, words } from "./facts.js";
-import { hostEpoch, rebootCommandState, rebootOffer, rebootTarget } from "./fleetCommands.js";
+import { rebootOffer, rebootTarget } from "./fleetCommands.js";
 import { frameStatusIn, piReports } from "./domain/frame-status.ts";
+import { REBOOT_WORDS, rebootBackAt, rebootState } from "./domain/reboot.ts";
+import { hostEpoch } from "./nodeRead.js";
 import { outputStates, playerLiveness } from "./health.js";
 import { playersByDevice } from "./players.js";
 import { readinessRecoveryForFrame } from "./readinessRecovery.js";
@@ -298,10 +300,9 @@ export function keepRow({ node, snapshot, playerId, target, running = null, sent
     if (node?.error == null) return row(playerId, "reading", "Reading its node records…");
     return row(playerId, "cannot_reboot", `Cannot reboot: ${rebootTarget(node).reason}`);
   }
-  const booted = sent != null && (() => {
-    const start = hostEpoch(node.read);
-    return start !== null && sent.request.hostEpoch !== null && start !== sent.request.hostEpoch;
-  })();
+  // Back by the one rule (domain/reboot.ts): its host line on a later start than the reboot was sent on.
+  const booted = sent != null && rebootBackAt({ feeds: "none", sentEpoch: sent.request.hostEpoch,
+    epochNow: hostEpoch(node.read), readAt: node.read.read_at ?? null }) !== null;
   const recognised = sent == null && target.baseIdentifies && running === target.release.base_tag;
   const stalled = waitedMs >= KEEP_WAIT_MS;
   if (booted || recognised) {
@@ -338,9 +339,9 @@ export function keepRow({ node, snapshot, playerId, target, running = null, sent
   }
   if (sent != null) {
     const record = (node.read.reboot_commands ?? []).find((entry) => entry.command_id === sent.request.body.command_id);
-    const state = record === undefined ? null : rebootCommandState(record, node.readAt);
-    if (state?.state === "not_delivered" || state?.state === "outcome_unknown") {
-      return row(playerId, "rebooting", state.label, { pause: state.label });
+    const state = record === undefined ? null : rebootState(record);
+    if (state === "not-delivered" || state === "outcome-unknown") {
+      return row(playerId, "rebooting", REBOOT_WORDS[state], { pause: REBOOT_WORDS[state] });
     }
     if (stalled) {
       return row(playerId, "not_rejoined", "Not rejoined after 10 minutes", {
@@ -348,7 +349,8 @@ export function keepRow({ node, snapshot, playerId, target, running = null, sent
         evidence: fact({ kind: "derived", value: "Not rejoined",
           basis: "no later start of its host line after 10 minutes of this page's own time since its reboot" }) });
     }
-    return row(playerId, "rebooting", state?.label ?? "Reboot sent by this page; Central has not listed it yet");
+    return row(playerId, "rebooting", state === null ? "Reboot sent by this page; Central has not listed it yet"
+      : REBOOT_WORDS[state]);
   }
   const reboot = rebootTarget(node);
   if (!reboot.available) return row(playerId, "cannot_reboot", `Cannot reboot: ${reboot.reason}`);

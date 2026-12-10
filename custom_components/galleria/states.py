@@ -1,7 +1,8 @@
 """Home Assistant's states, published on Central's hub (contract.py HOME_ASSISTANT_STATES_PREFIX).
 
-Every light, illuminance and colour-temperature entity, except Galleria's own (no reading loops back
-from the wall), in Home Assistant's own words: one value per entity id, the latest wins. A sensor is
+Every light, switch, illuminance and colour-temperature entity, except Galleria's own (no reading loops
+back from the wall), in Home Assistant's own words: one value per entity id, the latest wins. A switch
+(a smart plug: LIGHT_DOMAINS) is a light stated on or off, with no brightness or colour. A sensor is
 an illuminance one by its device class, a colour-temperature one by its unit "K" with any device class
 but temperature; each value goes as Home Assistant states it, never bounded, rounded or kept here
 (Central and the Pi own those). Galleria's birth (its version, the kinds it publishes and the hub
@@ -44,6 +45,7 @@ from .const import DOMAIN
 from .contract import (
     ENTITY_NAME_MAX,
     LEVEL_MAX,
+    LIGHT_DOMAINS,
     STATES_EPOCH_KEY,
     GalleriaBirth,
     HomeAssistantKelvin,
@@ -54,7 +56,7 @@ from .contract import (
 from .door import CentralDoor, DoorUnavailable
 
 _LOGGER = logging.getLogger(__name__)
-_DOMAINS = ("light", "sensor")
+_DOMAINS = (*LIGHT_DOMAINS, "sensor")
 # Home Assistant's light colour modes, by the colour each states (homeassistant.components.light ColorMode).
 _KELVIN_MODES = frozenset({"color_temp"})
 _RGB_MODES = frozenset({"hs", "xy", "rgb", "rgbw", "rgbww"})
@@ -130,9 +132,10 @@ def _sensor_kind(state: State) -> str | None:
 
 
 def home_assistant_state(state: State) -> HomeAssistantState | None:
-    """`state` in Home Assistant's states' words: a light, an illuminance sensor, a colour-temperature
-    sensor, or unavailable (its "unavailable" and "unknown"); None for any other entity."""
-    if state.domain == "light":
+    """`state` in Home Assistant's states' words: a light (a switch's on/off among them: it states no
+    brightness or colour), an illuminance sensor, a colour-temperature sensor, or unavailable (its
+    "unavailable" and "unknown"); None for any other entity."""
+    if state.domain in LIGHT_DOMAINS:
         kind = "light"
     elif state.domain == "sensor":
         kind = _sensor_kind(state)
@@ -153,8 +156,8 @@ def home_assistant_state(state: State) -> HomeAssistantState | None:
 
 
 def is_published(entity_id: str, entry: RegistryEntry | None) -> bool:
-    """A light or sensor entity that is not Galleria's own (an illuminance sensor of Galleria's would
-    loop the wall's own reading back)."""
+    """A light, switch or sensor entity that is not Galleria's own (an illuminance sensor of
+    Galleria's would loop the wall's own reading back)."""
     return entity_id.split(".", 1)[0] in _DOMAINS and (entry is None or entry.platform != DOMAIN)
 
 
