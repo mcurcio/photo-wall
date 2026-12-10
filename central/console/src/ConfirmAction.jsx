@@ -1,8 +1,8 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 
-import { ALREADY_MESSAGE, retirePlayer, unbind, unbindSequence } from "./equipmentApi.js";
+import { ALREADY_MESSAGE, retirePlayer, unbindSequence } from "./equipmentApi.js";
 import { deleteFrame } from "./framesApi.js";
-import { isBound, outputLabel, outputStates, playerHandle, portName } from "./health.js";
+import { isBound, outputLabel, outputStates, playerHandle } from "./health.js";
 import { liveRunsFor } from "./join.js";
 import { usePageHidden } from "./pageVisibility.js";
 import { CHANGED_MESSAGE, UNKNOWN_MESSAGE } from "./sendOutcome.js";
@@ -12,7 +12,7 @@ import { useMutate } from "./useMutate.js";
 
 /**
  * One confirmation pattern (slice 2 §7) for the destructive verbs: retire,
- * unbind, unbind all, and delete frame.
+ * unbind all, and delete frame (a Frame's Disconnect is domain/hdmi-port.tsx's, on SaveDialog).
  *
  * A native `<dialog>` opened with `showModal()`. Everything it shows and sends
  * is CAPTURED when it opens — the target, the generation, the bound Outputs and
@@ -443,47 +443,6 @@ export function deleteFrameRequest(snapshot, frameId) {
       }
       return { state: "refused", message: result.message };
     },
-  };
-}
-
-/**
- * Unbind one Frame (Binding facet). Captures its generation, Output, live Runs
- * and the Frames on its Player's other Outputs (re-planned too).
- *
- * @param {object} snapshot
- * @param {object|null} bootFacts
- * @param {string} frameId
- * @returns {ConfirmRequest}
- */
-export function unbindRequest(snapshot, bootFacts, frameId) {
-  const frames = snapshot?.inventory?.frames ?? [];
-  const frame = frames.find((candidate) => candidate.id === frameId);
-  const { generation, player_id: playerId, output_id: outputId } = frame;
-  const siblings = frames.filter(
-    (candidate) => candidate.id !== frameId && candidate.player_id === playerId,
-  );
-  const runs = liveRunsFor(snapshot?.runtime, frameId);
-  const output = `${playerHandle(snapshot, bootFacts, playerId)} · ${portName(outputId)}`;
-  return {
-    key: `unbind:${frameId}`,
-    title: `Disconnect Frame ${frameId} from its Pi?`,
-    confirmLabel: "Disconnect",
-    body: (
-      <>
-        <p>{`Frame ${frameId} stops being fed by Pi ${output}.`}</p>
-        <p>Its position is kept, but it must be set again once the Frame is connected.</p>
-        <RunList runs={runs} lead="These Scenes stop showing on it:" />
-        {siblings.length > 0 && (
-          <p>
-            {`The Pi's other Frames get their content again too: ${siblings
-              .map((sibling) => `Frame ${sibling.id}`)
-              .join(", ")}.`}
-          </p>
-        )}
-        <p>Nothing is lost for good: you can connect it again.</p>
-      </>
-    ),
-    run: async () => fromEquipment(await unbind(frameId, generation), `Frame ${frameId} is disconnected from its Pi.`),
   };
 }
 

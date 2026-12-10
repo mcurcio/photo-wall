@@ -39,7 +39,7 @@ const snapshot = { inventory: {
     { id: "spare", player_id: null, output_id: null, readiness: "unbound" },
   ],
 } };
-// --- identifyOffer: one rule for the Player page and the Binding facet's picker.
+// --- identifyOffer: one rule for every home of Identify (domain/hdmi-port.tsx).
 out.identify = [
   players.identifyOffer(snapshot, "p-bound", "HDMI-A-2"),  // a Bound Player's free second Output
   players.identifyOffer(snapshot, "p-bound", "HDMI-A-1"),  // bound to a Frame
@@ -83,8 +83,8 @@ def _run():
 def test_identify_is_offered_on_any_unbound_connected_output_of_an_active_player():
     assert _run()["identify"] == [
         {"offer": True},
-        {"offer": False, "reason": "Central identifies only unbound Outputs"},
-        {"offer": False, "reason": "Connect a Panel and restart the Player app"},
+        {"absent": True},  # a port that feeds a Frame (one-pi-page §2 D24)
+        {"offer": False, "reason": "Connect a display and restart the photo app"},
         {"absent": True},
         {"absent": True},
         {"absent": True},
