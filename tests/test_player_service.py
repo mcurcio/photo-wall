@@ -2141,7 +2141,7 @@ def test_retired_key_refusal_never_rotates_identity(tmp_path, monkeypatch):
             keys.append(json.loads(request.content)["public_key"])
             if len(keys) == 3:
                 seen.set()
-            return httpx.Response(403, json={"error": "retired_player"})
+            return httpx.Response(403, json={"error": "retired_device"})
         await service.link.client.aclose()
         service.link.client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
         service.link.time_client = service.link.client

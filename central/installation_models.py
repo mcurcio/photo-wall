@@ -21,7 +21,7 @@ class PlayerInventory(Model):
     authority_epoch: int = Field(ge=1, strict=True)
     registered_at: Instant
     last_seen: Instant
-    retired_at: Instant | None = None
+    retired_at: Instant | None = None          # its Node's: the two are retired together
     health: dict[str, JsonValue]
     # When Central last heard from this Player on its current authority epoch (Central's clock;
     # the read time while its session socket is open); None until it has. Enrollment is not

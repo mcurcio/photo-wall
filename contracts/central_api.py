@@ -6,7 +6,7 @@ Central is a component on its hub (0017 C4's pattern): state keys anyone with th
 and named methods `central.method.<name>`. They live in the hub account CENTRAL_ACCOUNT, beside the
 bucket Home Assistant writes its states into (contracts/home_assistant.py). Home Assistant reaches the
 account through Central's origin at "/" + DOOR_PATH, which Central's app relays, bytes untouched, to
-the hub's WebSocket listener (as it relays the Pis' leaves, central/fleet/leaf_bridge.py). The door
+the hub's WebSocket listener (as it relays the Nodes' leaves, central/fleet/leaf_bridge.py). The door
 admits one user, HOME_ASSISTANT_USER, and only over WebSocket; its permissions are the hub's
 (HOME_ASSISTANT_PUBLISH, HOME_ASSISTANT_SUBSCRIBE): publish Home Assistant's states, read Central's
 state one key at a time, call Central's methods, nothing else. The user has an account of its own,
@@ -24,20 +24,20 @@ whenever it changes and all again in a new epoch of the bucket (a hub restart st
 value is read from the same Central services the console's routes call.
 
 - BIRTH_KEY `CentralBirth`: Central's version.
-- INSTALLATION_KEY `Installation`: every Frame with the Pi that drives it (serial, HDMI port and the
-  binding generation its Player's report must carry), and every Pi with its name and address.
+- INSTALLATION_KEY `Installation`: every Frame with the Node that drives it (serial, HDMI port and the
+  binding generation its Player's report must carry), and every Node with its name and address.
 - LISTENING_KEY `Listening`: the entities Central's room-light setup names as reporters (room lights,
   Sensors and colour sensors).
 - ROOM_LIGHTS_KEY `RoomLightsListing`: each room light as the wall draws it (the room-lights
   document's entries, with their names).
 - RELEASES_KEY `Releases`: Central's catalog, newest first.
-- VERSIONS_KEY `Versions`: what each Pi is to boot, and an install's progress.
+- VERSIONS_KEY `Versions`: what each Node is to boot, and an install's progress.
 - STATES_EPOCH_KEY `StatesEpoch`: the epoch of Home Assistant's states bucket. Written by Central's
   hub session when it creates or finds the bucket; a publisher that last published every state into
   another epoch publishes them all again (the republish trigger after a hub restart).
 
 Central's method (one, answered once): INSTALL_PLAYER, `InstallPlayer` -> `InstallAnswer`. It sets
-that Pi's version, downloads the release if needed, then restarts that Pi onto it; nothing else
+that Node's version, downloads the release if needed, then restarts that Node onto it; nothing else
 changes (H5: "apply only to that device"). Its refusals are `InstallRefusal`.
 
 Rules this module owns (one home each): the door's account, users, route and permission lists; the
@@ -114,7 +114,7 @@ CENTRAL_STATE_TABLE: Final = MappingProxyType({
     STATES_EPOCH_KEY: 128,
 })
 FRAMES_MAX: Final = 256                   # Frames one Installation lists
-PLAYERS_MAX: Final = 128                  # Pis one Installation lists (the fleet's ceiling)
+PLAYERS_MAX: Final = 128                  # Nodes one Installation lists (the fleet's ceiling)
 LISTENED_MAX: Final = 96                  # entities the setup names (room lights + Sensors + colour sensors)
 RELEASES_LISTED: Final = 20               # the newest releases Central lists
 NAME_MAX: Final = 128
@@ -126,7 +126,7 @@ ReleaseTag = Annotated[str, Field(pattern=rf"^{RELEASE_TAG_PATTERN}$", max_lengt
 Serial = Annotated[str, Field(pattern=rf"^{SERIAL_PATTERN}$", title="Serial")]
 Name = Annotated[str, Field(min_length=1, max_length=NAME_MAX)]
 ReadinessState = Literal["ready", "downloading", "not_downloaded", "failed"]   # central/kernel/ports.py's words
-InstallProgress = Literal["downloading", "restarting"]   # downloading the release, then restarting the Pi
+InstallProgress = Literal["downloading", "restarting"]   # downloading the release, then restarting the Node
 
 
 class CentralBirth(Model):
@@ -136,22 +136,22 @@ class CentralBirth(Model):
 
 
 class DrivenBy(Model):
-    """The Pi that drives a Frame: its serial, the HDMI port and the binding generation. A Frame
-    report from that Pi counts only while it carries this generation."""
+    """The Node that drives a Frame: its serial, the HDMI port and the binding generation. A Frame
+    report from that Node counts only while it carries this generation."""
     serial: Serial
     output_id: OutputId
     generation: int = Field(ge=1)
 
 
 class FrameListing(Model):
-    """A Frame and who drives it (None: no Pi is bound to it now)."""
+    """A Frame and who drives it (None: no Node is bound to it now)."""
     id: TargetIdentifier
     name: Name
     driven_by: DrivenBy | None
 
 
 class PlayerListing(Model):
-    """An enrolled Pi: its serial, name and the IPv4 address HostCore last reported (None: none),
+    """An enrolled Node: its serial, name and the IPv4 address HostCore last reported (None: none),
     where its read-only door is."""
     serial: Serial
     name: Name
@@ -195,8 +195,8 @@ class Releases(Model):
 
 
 class PiVersion(Model):
-    """What one Pi is to boot: `version` (None: no release is ready to boot), `chosen` (Central keeps
-    one for this Pi; False: it boots the newest ready stable release), and an install's progress
+    """What one Node is to boot: `version` (None: no release is ready to boot), `chosen` (Central keeps
+    one for this Node; False: it boots the newest ready stable release), and an install's progress
     (None: none running)."""
     version: ReleaseTag | None
     chosen: bool
@@ -219,20 +219,20 @@ INSTALL_BYTES: Final = 512
 
 
 class InstallRefusal(StrEnum):
-    """Why Central refused to install a release on a Pi."""
-    UNKNOWN_PLAYER = "unknown_player"     # no enrolled Pi with this serial
+    """Why Central refused to install a release on a Node."""
+    UNKNOWN_PLAYER = "unknown_player"     # no enrolled Node with this serial
     UNKNOWN_VERSION = "unknown_version"   # not in Central's catalog
     NOT_DEPLOYABLE = "not_deployable"     # the catalog rejected it (a malformed manifest, a tag conflict)
 
 
 class InstallPlayer(Model):
-    """installPlayer's request: put `version` on the Pi `serial`."""
+    """installPlayer's request: put `version` on the Node `serial`."""
     serial: Serial
     version: ReleaseTag
 
 
 class InstallStarted(Model):
-    """installPlayer's answer: the Pi's version is set and the install runs (its progress then reads
+    """installPlayer's answer: the Node's version is set and the install runs (its progress then reads
     in VERSIONS_KEY)."""
     kind: Literal["started"] = "started"
     serial: Serial

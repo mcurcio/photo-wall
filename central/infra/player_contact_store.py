@@ -11,6 +11,7 @@ reading live. Both times are Central's clock.
 """
 from __future__ import annotations
 
+from central.infra.node_players import ENROLLED_PLAYERS
 from central.installation_models import PlayerReports
 
 
@@ -46,8 +47,8 @@ def player_reports_in(conn, read_at: float) -> PlayerReports:
     labelled with its read time; a Player whose socket is open is heard at `read_at`. From the
     caller's transaction, taking no lock."""
     rows = conn.execute(
-        "SELECT c.player_id, c.heard_at, c.connected FROM players p JOIN player_contacts c "
-        "ON c.player_id=p.id AND c.authority_epoch=p.authority_epoch WHERE p.retired_at IS NULL"
+        f"SELECT c.player_id, c.heard_at, c.connected FROM {ENROLLED_PLAYERS} JOIN player_contacts c "  # noqa: S608
+        "ON c.player_id=p.id AND c.authority_epoch=p.authority_epoch"
     ).fetchall()
     read_at = max((read_at, *(row["heard_at"] for row in rows)))
     reports = {row["player_id"]: read_at if row["connected"] else row["heard_at"] for row in rows}

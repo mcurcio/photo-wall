@@ -15,7 +15,7 @@ from central.infra.display_store import (
     frame_display_mm,
     frame_readiness,
 )
-from central.infra.node_players import node_of_player_in
+from central.infra.node_players import ENROLLED_PLAYERS, node_of_player_in
 from contracts.frame_lighting import FrameLighting
 from contracts.models import Calibration, OutputBinding
 from contracts.time import Clock
@@ -47,7 +47,7 @@ class PostgresInstallationRepository:
             return None
         digest = hashlib.sha256(token.encode()).hexdigest()
         return conn.execute(
-            "SELECT id,authority_epoch FROM players WHERE token_hash=%s AND retired_at IS NULL",
+            f"SELECT p.id,p.authority_epoch FROM {ENROLLED_PLAYERS} WHERE p.token_hash=%s",  # noqa: S608
             (digest,),
         ).fetchone()
 
@@ -73,7 +73,7 @@ class PostgresInstallationRepository:
         `Coordinator._configuration`)."""
         return tuple(
             conn.execute(
-                "SELECT id,authority_epoch FROM players WHERE retired_at IS NULL ORDER BY id"
+                f"SELECT p.id,p.authority_epoch FROM {ENROLLED_PLAYERS} ORDER BY p.id"  # noqa: S608
             ).fetchall()
         )
 
@@ -81,11 +81,10 @@ class PostgresInstallationRepository:
     def session_is_current_in(
         conn, player_id: str, authority_epoch: int, *, lock: bool = False
     ) -> bool:
-        suffix = " FOR SHARE" if lock else ""
+        suffix = " FOR SHARE OF p" if lock else ""
         return (
             conn.execute(
-                "SELECT 1 FROM players WHERE id=%s AND authority_epoch=%s "
-                "AND retired_at IS NULL" + suffix,
+                f"SELECT 1 FROM {ENROLLED_PLAYERS} WHERE p.id=%s AND p.authority_epoch=%s" + suffix,  # noqa: S608
                 (player_id, authority_epoch),
             ).fetchone()
             is not None

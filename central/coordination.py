@@ -23,7 +23,7 @@ from central.cue_start import CueReadiness, grantable, starts_whole
 from central.db import Database, DatabaseTransactionClock
 from central.infra.display_store import frame_outputs_in, output_observation_in
 from central.infra.fit_settings_store import PgFitSettings
-from central.infra.node_players import NODE_S_PLAYER, player_of_node_in
+from central.infra.node_players import ENROLLED_PLAYERS, NODE_S_PLAYER, player_of_node_in
 from central.infra.planning_outcome_store import PgPlanningOutcome
 from central.infra.player_state_wakes import notify_if_written_in
 from central.infra.shown_history_store import PgShownHistory
@@ -1027,10 +1027,10 @@ class Coordinator:
             config = self._configuration(conn, player_id, epoch, lock=False)
             now = self.clock.utc()
             identify = conn.execute(
-                "SELECT s.identify,p.device_id,p.authority_epoch AS current_epoch,p.retired_at,"
+                "SELECT s.identify,p.device_id,p.authority_epoch AS current_epoch,"  # noqa: S608
                 "EXISTS(SELECT 1 FROM frames f WHERE f.device_id=p.device_id "
                 "AND f.output_id=s.identify->>'output_id') AS is_bound "
-                "FROM player_show_state s JOIN players p ON p.id=s.player_id "
+                f"FROM player_show_state s JOIN ({ENROLLED_PLAYERS}) ON p.id=s.player_id "
                 "WHERE s.player_id=%s AND s.identify IS NOT NULL",
                 (player_id,),
             ).fetchone()
@@ -1040,7 +1040,7 @@ class Coordinator:
                 remaining = request["expires_at"] - now
                 screen = output_observation_in(conn, identify["device_id"], request["output_id"])
                 connected = screen is not None and bool(screen.get("connected", False))
-                if (identify["retired_at"] is None and identify["current_epoch"] == epoch
+                if (identify["current_epoch"] == epoch
                         and request["authority_epoch"] == epoch and remaining > 0
                         and connected and not identify["is_bound"]):
                     identify_output = IdentifyOutput(
@@ -1143,12 +1143,12 @@ class Coordinator:
         offer (plan and revision) names prepared or failed (no such readiness: none). A Frame the
         offer has neither a layer nor a span for is absent. Read-only; takes no lock."""
         rows = conn.execute(
-            "SELECT o.manifest, s.readiness FROM players p "
+            f"SELECT o.manifest, s.readiness FROM {ENROLLED_PLAYERS} "  # noqa: S608
             "JOIN LATERAL (SELECT manifest,valid_until FROM plan_offers "
             "WHERE player_id=p.id AND authority_epoch=p.authority_epoch "
             "ORDER BY revision DESC LIMIT 1) o ON TRUE "
             "LEFT JOIN player_show_state s ON s.player_id=p.id AND s.authority_epoch=p.authority_epoch "
-            "WHERE p.retired_at IS NULL AND o.valid_until > %s", (now,)).fetchall()
+            "WHERE o.valid_until > %s", (now,)).fetchall()
         plans: dict[str, FramePlan] = {}
         for row in rows:
             plan = Plan.model_validate(row["manifest"])

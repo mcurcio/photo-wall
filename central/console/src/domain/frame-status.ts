@@ -396,12 +396,6 @@ export function houseCounts(home: HomeView): string | null {
   return said.length === 0 ? null : said.join(", ");
 }
 
-/** The house in one sentence: "All good · 6 Frames showing, 2 resting". */
-export function houseSentence(home: HomeView): string {
-  const counts = houseCounts(home);
-  return counts === null ? HOUSE_WORDS[home.house.word] : `${HOUSE_WORDS[home.house.word]} · ${counts}`;
-}
-
 // --- A problem as the error template says it.
 
 /** The one fix: a link to the page that owns the setting, or something to ask of the system. */

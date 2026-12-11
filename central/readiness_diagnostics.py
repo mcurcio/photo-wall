@@ -7,6 +7,7 @@ the latest offered plan and the caller's Frame snapshot. It deliberately stores 
 from __future__ import annotations
 
 from central.displays.model import Readiness as FrameReadiness
+from central.infra.node_players import ENROLLED_PLAYERS
 from central.installation_models import FrameInventory, PlayerReports
 from contracts.liveness import SILENT_AFTER_SECONDS
 from contracts.models import (
@@ -81,17 +82,16 @@ def project_readiness_diagnostics(
     says nothing of the Player's.
     """
     rows = conn.execute(
-        "SELECT p.id AS player_id,p.device_id,p.authority_epoch,s.readiness_sequence AS sequence,"
+        "SELECT p.id AS player_id,p.device_id,p.authority_epoch,s.readiness_sequence AS sequence,"  # noqa: S608
         "s.readiness_received_at AS received_at,s.readiness,"
         "s.configuration_revision AS config_revision,s.configuration,"
         "o.revision AS offer_revision,o.plan_id AS offer_plan_id,o.valid_until,o.manifest "
-        "FROM players p JOIN player_show_state s ON s.player_id=p.id "
+        f"FROM {ENROLLED_PLAYERS} JOIN player_show_state s ON s.player_id=p.id "
         "AND s.authority_epoch=p.authority_epoch AND s.readiness IS NOT NULL "
         "AND s.configuration IS NOT NULL "
         "JOIN LATERAL (SELECT revision,plan_id,valid_until,manifest FROM plan_offers "
         "WHERE player_id=p.id AND authority_epoch=p.authority_epoch "
-        "ORDER BY revision DESC LIMIT 1) o ON TRUE "
-        "WHERE p.retired_at IS NULL"
+        "ORDER BY revision DESC LIMIT 1) o ON TRUE"
     ).fetchall()
 
     diagnostics: list[ReadinessDiagnostic] = []

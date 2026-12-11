@@ -43,7 +43,7 @@ from central.infra.display_store import (
     output_observation_in,
     resolve_output,
 )
-from central.infra.node_players import NODE_S_PLAYER
+from central.infra.node_players import ENROLLED_PLAYERS, NODE_S_PLAYER, every_player_in
 from central.infra.output_wakes import notify_node_in
 from central.infra.player_state_wakes import notify_if_written_in
 from central.infra.position_history_store import record_created_in, write_position_in, write_turn_in
@@ -309,10 +309,8 @@ class Registry:
             claim_new_device(conn, device_id=request.device_id, serial=None, now=now)
             if fenced.standing().kind == "unavailable":
                 raise RegistryError("retired_device", 403)
-            old = conn.execute("SELECT * FROM players WHERE device_id=%s FOR UPDATE",
+            old = conn.execute("SELECT 1 FROM players WHERE device_id=%s FOR UPDATE",
                                (request.device_id,)).fetchone()
-            if old and old["retired_at"] is not None:
-                raise RegistryError("retired_player", 403)
             if old:
                 conn.execute("UPDATE players SET public_key=%s,token_hash=%s,last_seen=%s,"
                              "authority_epoch=authority_epoch+1,changed_at=%s,changed_by='node' WHERE id=%s",
@@ -343,8 +341,8 @@ class Registry:
             raise RegistryError("unauthorized", 401)
         digest = hashlib.sha256(token.encode()).hexdigest()
         with self.db.transaction() as conn:
-            row = conn.execute("SELECT id,authority_epoch FROM players WHERE token_hash=%s "
-                               "AND retired_at IS NULL", (digest,)).fetchone()
+            row = conn.execute(f"SELECT p.id,p.authority_epoch FROM {ENROLLED_PLAYERS} WHERE p.token_hash=%s",  # noqa: S608
+                               (digest,)).fetchone()
             if not row:
                 raise RegistryError("unauthorized", 401)
             return row
@@ -357,11 +355,11 @@ class Registry:
         unchanged state or a re-sent acknowledgment never waits on, or for, node admission's
         `FOR SHARE` (2026-11-16: a write per poll)."""
         row = conn.execute(
-            "SELECT authority_epoch,retired_at FROM players WHERE id=%s"
-            + (" FOR UPDATE" if lock else ""),
+            f"SELECT p.authority_epoch FROM {ENROLLED_PLAYERS} WHERE p.id=%s"  # noqa: S608
+            + (" FOR UPDATE OF p" if lock else ""),
             (player_id,),
         ).fetchone()
-        if not row or row["retired_at"] is not None or row["authority_epoch"] != epoch:
+        if not row or row["authority_epoch"] != epoch:
             raise RegistryError("stale_authority", 403)
 
     @staticmethod
@@ -541,8 +539,8 @@ class Registry:
     def control_fact(self, player_id: str) -> dict | None:
         """Read provenance-labelled app-control history without readiness inference."""
         with self.db.transaction() as conn:
-            row = conn.execute("SELECT authority_epoch, control_session FROM players WHERE id=%s "
-                               "AND retired_at IS NULL", (player_id,)).fetchone()
+            row = conn.execute(f"SELECT p.authority_epoch, p.control_session FROM {ENROLLED_PLAYERS} WHERE p.id=%s",  # noqa: S608
+                               (player_id,)).fetchone()
         session = None if row is None else row["control_session"]
         if session is None or session["authority_epoch"] != row["authority_epoch"]:
             return None
@@ -561,8 +559,8 @@ class Registry:
             if standing_in(conn, device_id).kind == "unavailable":
                 raise RegistryError("unknown_or_retired_node", 404)
             player = conn.execute(
-                "SELECT id, authority_epoch, control_session FROM players WHERE device_id=%s AND retired_at IS NULL "
-                "FOR UPDATE", (device_id,),
+                f"SELECT p.id, p.authority_epoch, p.control_session FROM {ENROLLED_PLAYERS} "  # noqa: S608
+                "WHERE p.device_id=%s FOR UPDATE OF p", (device_id,),
             ).fetchone()
             session = None if player is None else player["control_session"]
             if (session is None or session["authority_epoch"] != player["authority_epoch"]
@@ -796,9 +794,9 @@ class Registry:
                             (device_id,)).fetchone():
                 raise RegistryError("node_bound")
             retire_in(fenced, now, by=by)
-            conn.execute("UPDATE players SET retired_at=%s,authority_epoch=authority_epoch+1,"
-                         "changed_at=%s,changed_by=%s WHERE device_id=%s AND retired_at IS NULL",
-                         (now, now, by, device_id))
+            # The Node's retirement is its Player's; the epoch ends a session open at this moment.
+            conn.execute("UPDATE players SET authority_epoch=authority_epoch+1,changed_at=%s,changed_by=%s "
+                         "WHERE device_id=%s", (now, by, device_id))
 
     @staticmethod
     def calibration_mode_in(conn, frame_id: str) -> str:
@@ -895,8 +893,7 @@ class Registry:
 
     def inventory_in(self, conn, now: float) -> InstallationInventory:
         """Read inventory in a caller-owned transaction; safe in read-only snapshots."""
-        players = conn.execute("SELECT id,device_id,authority_epoch,registered_at,last_seen,retired_at,health "
-                               "FROM players ORDER BY registered_at,id").fetchall()
+        players = every_player_in(conn)
         outputs = observed_outputs_in(conn)
         frames = conn.execute("SELECT f.id,f.name,f.surface_id,f.x_mm,f.y_mm,f.video,"  # noqa: S608
                               "f.calibration,f.lighting,f.turn,f.configuration_revision,"

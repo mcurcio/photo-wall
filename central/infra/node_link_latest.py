@@ -14,6 +14,7 @@ from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from typing import Any
 
+from central.infra.node_players import ENROLLED_PLAYERS, NODE_S_PLAYER
 from nodeapi.buffers import state_prefix, state_stream
 
 log = logging.getLogger(__name__)
@@ -50,9 +51,9 @@ def latest_by_key_in(conn: Any, keys: Collection[StateKey], *, device_id: str | 
     device, or only `device_id`'s, for each of `keys`, in the caller's transaction and one statement
     (node_states holds one row per key). With `of_players=False`, for every enrolled (not retired)
     device, its Player's id when it has one."""
-    enrolled = ("JOIN players p ON p.device_id = s.device_id AND p.retired_at IS NULL" if of_players else
-                "JOIN devices d ON d.device_id = s.device_id AND d.retired_at IS NULL"
-                " LEFT JOIN players p ON p.device_id = s.device_id AND p.retired_at IS NULL")
+    enrolled = (f"JOIN ({ENROLLED_PLAYERS}) ON p.device_id = s.device_id" if of_players else
+                "JOIN devices d ON d.device_id = s.device_id AND d.retired_at IS NULL "
+                + NODE_S_PLAYER.format(table="s"))
     subjects = {state_prefix(line) + key: (line, key) for line, key in keys}
     rows = conn.execute(
         "SELECT p.id AS player_id, s.device_id, s.subject, s.seq, s.recorded_at, s.data, s.removed"

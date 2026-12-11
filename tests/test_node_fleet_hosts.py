@@ -1,7 +1,7 @@
 """Host-health tracer, Central side (console DDD §60, §63-§64, bead T1), on real PostgreSQL: G12
 (`GET /v1/operator/node/hosts`): the metrics and facts each Pi's host line states as Central's link
-store records them (decision 0034, S4a), the numbers-only thresholds, the Node API link with the
-hub's state, its access rules and its lock-free snapshot."""
+store records them (decision 0034, S4a), each Node's layers and its link
+to Central's hub, its access rules and its lock-free snapshot."""
 import asyncio
 import threading
 import time
@@ -20,6 +20,7 @@ from central.db import ProcessTransactionClock
 from central.fleet.device_fence import fence_in
 from central.fleet.node_bus_presence import (
     HUB_REACHABILITY,
+    bus_links_in,
     record_hub_reachable_in,
     record_presence_in,
 )
@@ -117,8 +118,6 @@ def test_g12_serves_what_the_host_line_states(registry):
                                "kernel_release": "6.6.51+rpt-rpi-v8", "interface": "eth0",
                                "link_state": "up", "address": "192.168.1.40", "base_tag": "v2.1.0",
                                "reset_cause": None, "wall_clock": "synchronised", "boot": None}
-    # Central's offer's base, from the device's newest boot offer.
-    assert served["boot"]["base_tag"]
     # read_at is the database's clock, the one every receipt here was stamped by.
     assert 0 <= read["read_at"] - served["host"]["received_at"] < 60
     # No limit is served: the Node judges itself (decision 0038), and the console judges nothing.
@@ -177,9 +176,7 @@ def test_g12_omits_retired_boxes_and_lists_active_ones_without_a_boot(registry):
     assert _device(read, retired_id) is None
     assert _device(read)["serial"] == SERIAL  # the box's claim at boot, for the console's names
     assert _device(read, spare_id) == {"device_id": spare_id, "serial": "spare-e", "host": None,
-                                       "boot": None, "facts": None,
-                                       "bus_link": {"linked": None, "changed_at": None,
-                                                    "hub": "no_hub", "reached": False},
+                                       "facts": None,
                                        "name": "Node pare-e", "needs_you": [],
                                        "layers": {"node": {"reach": "cant_tell", "version": None, "boot": None,
                                                            "kind": None, "start": None, "wrong": "cant_tell",
@@ -189,7 +186,7 @@ def test_g12_omits_retired_boxes_and_lists_active_ones_without_a_boot(registry):
                                                   "ports": []}}
 
 
-def test_g12_serves_each_boxs_own_bus_link_linked_unlinked_and_never_seen(registry):
+def test_each_nodes_own_link_reads_linked_unlinked_and_never_seen(registry):
     boots = _rig(registry)
     Host(registry, boots)
     unlinked_id, unseen_id = "device-" + "d" * 64, "device-" + "e" * 64
@@ -203,13 +200,14 @@ def test_g12_serves_each_boxs_own_bus_link_linked_unlinked_and_never_seen(regist
         record_hub_reachable_in(conn, True, times=ProcessTransactionClock(registry.clock))
         conn.execute("INSERT INTO procrastinate_workers (last_heartbeat) VALUES (now())")
     reached(registry, SERIAL, HOST_LINE)
+    with registry.db.transaction() as conn:
+        links = bus_links_in(conn, (DEVICE_ID, unlinked_id, unseen_id))
+    assert links == {
+        DEVICE_ID: {"linked": True, "changed_at": 100.0, "hub": "reachable", "reached": True},
+        unlinked_id: {"linked": False, "changed_at": 120.0, "hub": "reachable", "reached": False},
+        unseen_id: {"linked": None, "changed_at": None, "hub": "reachable", "reached": False}}
     read = hardware(registry).fleet_hosts()
-    assert _device(read)["bus_link"] == {"linked": True, "changed_at": 100.0, "hub": "reachable",
-                                         "reached": True}
-    assert _device(read, unlinked_id)["bus_link"] == {"linked": False, "changed_at": 120.0,
-                                                      "hub": "reachable", "reached": False}
-    assert _device(read, unseen_id)["bus_link"] == {"linked": None, "changed_at": None,
-                                                    "hub": "reachable", "reached": False}
+    assert [_device(read, each)["layers"]["node"]["reach"] for each in links] == ["online", "offline", "cant_tell"]
 
 
 def test_g12_serves_each_nodes_layers_as_they_state_themselves(registry):
@@ -271,7 +269,6 @@ def test_the_hubs_reachability_is_written_only_when_it_changes(registry):
 
 
 def _device_hub(registry) -> str:
-    from central.fleet.node_bus_presence import bus_links_in
     with registry.db.transaction() as conn:
         return bus_links_in(conn, [DEVICE_ID])[DEVICE_ID]["hub"]
 

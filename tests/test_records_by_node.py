@@ -17,6 +17,7 @@ from uuid import uuid4
 
 import pytest
 from support.devices import node_of, seed_device
+from support.node_statements import hardware
 from support.output_report import report_modes
 from support.trial_bus import documents_in, trials_of
 from test_display_identity import SERIAL_DISPLAY, _report, _seen, enroll_pi
@@ -27,7 +28,6 @@ from test_registry import enroll, frame
 from central.content_catalog.catalog import device_id_for_serial
 from central.coordination import Coordinator
 from central.fleet.device_fence import claim_new_device
-from central.fleet.node_observations import fleet_hosts_in
 from central.infra.node_players import node_of_player_in, player_of_node_in
 from central.infra.output_wakes import wake_every_node_in
 from contracts.node_boot import NodeBootRequestV2
@@ -41,8 +41,7 @@ PORT = "HDMI-A-1"
 
 def _hosts(registry) -> dict[str, str]:
     """device id -> serial of every Node Hardware lists."""
-    with registry.db.transaction() as conn:
-        return {device["device_id"]: device["serial"] for device in fleet_hosts_in(conn)["devices"]}
+    return {device["device_id"]: device["serial"] for device in hardware(registry).fleet_hosts()["devices"]}
 
 
 @pytest.mark.db
@@ -139,15 +138,15 @@ def test_a_loss_is_the_session_of_the_node_that_lost_the_screen(registry):
     assert _losses(registry) == lost
 
 
-# Every place in Central that reads `players`, and what it reads there: the Player's own. A port or
+# Every place in Central that reads `players` (itself or through ENROLLED_PLAYERS), and what it reads there: the Player's own. A port or
 # a Frame joins its Player in central/infra/node_players.py alone.
 _PLAYERS_READ = {
     "central/coordination.py": (3, "a Player's show state, its losses' session, its offer and readiness"),
-    "central/infra/node_link_latest.py": (2, "what an enrolled Player's line states"),
+    "central/infra/node_link_latest.py": (1, "what an enrolled Player's line states"),
     "central/infra/player_contact_store.py": (1, "when the Player was last heard"),
     "central/installation_repository.py": (3, "the Player's session"),
     "central/readiness_diagnostics.py": (1, "the Player's readiness"),
-    "central/registry.py": (8, "the Player's enrolment, control session and retirement"),
+    "central/registry.py": (7, "the Player's enrolment, control session and retirement"),
 }
 
 
@@ -156,7 +155,7 @@ def test_only_the_players_own_records_are_read_from_players():
     found = {}
     for path in (root / "central").rglob("*.py"):
         name = path.relative_to(root).as_posix()
-        hits = len(re.findall(r"\b(?:JOIN|FROM) players\b", path.read_text()))
+        hits = len(re.findall(r"\b(?:JOIN|FROM) \(?(?:players\b|\{ENROLLED_PLAYERS\})", path.read_text()))
         if hits and name != "central/infra/node_players.py":
             found[name] = hits
     assert found == {name: count for name, (count, _) in _PLAYERS_READ.items()}
