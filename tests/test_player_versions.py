@@ -229,20 +229,22 @@ def test_an_install_of_a_pi_central_does_not_hear_keeps_the_version_and_ends_not
     assert _reboot_of(registry).failure is RebootFailure.NOT_DELIVERED
 
 
-def test_a_late_reboot_ends_nothing(registry, wall, node):
-    """A Pi that takes longer than NODE_REBOOT_SECONDS is still on its way. Mutation probe: end the
-    install on `late` -> it reads as no install before the Pi is back."""
+def test_an_install_ends_once_its_reboot_is_late_and_the_reboot_goes_on_being_read(registry, wall, node):
+    """A release from before the Node stated its boot (a rollback) never says it started, so nothing else
+    would end its install (the test Node, 2026-12-10: "restarting onto it" for ever). Mutation probe: leave
+    LATE out of `_ENDED` -> the install never ends."""
     client, *_ = wall
     _install(client, A, "v2.0.0")
     _answer(registry, NodeRebootOutcome.ACCEPTED)
+    client.app.state.player_versions.advance_installs()
+    assert _step(registry) == "restarting"
     with registry.db.transaction() as conn:
         conn.execute("UPDATE events SET recorded_at = recorded_at - %s WHERE kind='link-action'", (NODE_REBOOT_SECONDS + 1,))
     assert _reboot_of(registry).state is RebootStateName.LATE
     client.app.state.player_versions.advance_installs()
-    assert _step(registry) == "restarting"
-    node.states(NEXT_BOOT, "v2.0.0")
-    client.app.state.player_versions.advance_installs()
-    assert _step(registry) is None
+    assert _step(registry) is None and _pis(client)[A]["version"] == "v2.0.0"
+    node.states(NEXT_BOOT, "v2.0.0")                         # it was only slow
+    assert _reboot_of(registry).state is RebootStateName.DONE
 
 
 def test_an_install_waits_for_another_reboot_of_its_pi_that_is_queued(registry, wall, node):

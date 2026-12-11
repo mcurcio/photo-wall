@@ -28,9 +28,16 @@ from test_registry import ADMIN
 
 from central.app import create_app
 from central.fleet.node_bus_presence import record_presence_in
-from central.fleet.pi_reboot import NODE_REBOOT_SECONDS, queue_reboot_in, reboots_under_way_in
+from central.fleet.pi_reboot import (
+    NODE_REBOOT_SECONDS,
+    REBOOT_KINDS,
+    queue_reboot_in,
+    reboots_under_way_in,
+)
+from central.infra.events import link_action_in
 from central.kernel.job_types import RebootPi
 from contracts.layers import NodeRebootOutcome
+from contracts.node_link import Pipe
 from contracts.node_state import NodeReboot
 
 HEADERS = {"Authorization": "Bearer " + ADMIN}
@@ -166,6 +173,24 @@ def test_a_request_the_worker_reaches_too_late_is_not_carried_out(registry, pi):
     assert pi_reboot.asked == []
     newest = _newest(client, device)
     assert (newest["state"], newest["failure"]) == ("failed", "not_delivered")
+
+
+def test_a_reboot_the_central_before_this_one_recorded_is_not_judged(registry, pi):
+    """Its rows name no boot and no answer, so whether the Node came back cannot be told: on the deploy a
+    Node that had restarted read "The Node did not answer". Mutation probe: drop the filter in
+    `newest_reboot_in` -> it reads failed, not delivered."""
+    client, device, run_queued, _, _ = pi
+    old = {"request_id": str(uuid4()), "reason": "install:v2.0.0", "by": "central"}
+    with registry.db.transaction() as conn:
+        link_action_in(conn, device, Pipe.FLEET, REBOOT_KINDS.asked, old)
+        link_action_in(conn, device, Pipe.FLEET, REBOOT_KINDS.outcome, {**old, "delivered": True})
+    assert _newest(client, device) is None
+    with registry.db.transaction() as conn:
+        assert reboots_under_way_in(conn) == frozenset()
+    command = uuid4()                                        # one asked since is shown
+    _reboot(client, device, command)
+    run_queued()
+    assert (_newest(client, device)["request_id"], _newest(client, device)["state"]) == (str(command), "in_progress")
 
 
 def test_an_install_reboot_is_shown_and_an_ask_off_the_queue_holds_nothing_back(registry, pi):

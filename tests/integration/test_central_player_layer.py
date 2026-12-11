@@ -114,7 +114,9 @@ def test_a_nodes_player_is_read_and_restarted_and_never_read_from_an_ended_bus(r
 
         # 1. Read, and restarted with no Frame and no screen.
         said = await reads("online", "running", "Central reads the Node and its Player", FIRST_SECONDS)
-        assert said["node"] == {"reach": "online", "version": "v2.0.0", "boot": str(BOOT)}
+        # This Node's program states neither its kind, its start nor its health, so it reads as it says.
+        assert said["node"] == {"reach": "online", "version": "v2.0.0", "boot": str(BOOT), "kind": None, "start": None,
+                                "wrong": "cant_tell"}
         assert (said["player"]["version"], said["player"]["notes"]) == ("1.0", [])
         request_id = str(uuid4())
         answer = await asyncio.to_thread(central.call, "POST", PLAYER_RESTARTS_PATH.format(device_id=DEVICE),
@@ -167,7 +169,7 @@ def test_a_nodes_player_is_read_and_restarted_and_never_read_from_an_ended_bus(r
         async def back():
             now = await layers()
             seen.append((now["node"]["reach"], now["player"]["state"]))
-            return now["node"] == {"reach": "online", "version": "v2.1.0", "boot": NEXT_BOOT}
+            return (now["node"]["reach"], now["node"]["version"], now["node"]["boot"]) == ("online", "v2.1.0", NEXT_BOOT)
         await until(back, SECONDS, "Central reads the Node's new boot")
         for _ in range(10):
             await back()

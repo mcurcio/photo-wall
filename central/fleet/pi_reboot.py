@@ -241,8 +241,8 @@ def _answer_refuses(outcome: Mapping[str, Any]) -> RebootFailure | None:
 
 
 def _not_taken(ask: Ask) -> RebootFailure | None:
-    """Why the Node will not start again for `ask`; None while it was not asked yet, or is to. A body
-    with no boot names no start of the Node: it was not asked."""
+    """Why the Node will not start again for `ask`; None while it was not asked yet, or is to. A null
+    `boot` names no start of the Node (Central did not hear it): it was not asked."""
     if ask.body.get("boot") is None:
         return RebootFailure.NOT_DELIVERED
     return None if ask.outcome is None else _answer_refuses(ask.outcome)
@@ -285,8 +285,10 @@ def _progress_in(conn: Any, device_id: str, ask: Ask) -> NodeRebootView:
 
 
 def newest_reboot_in(conn: Any, device_id: str) -> NodeRebootsView:
-    """`device_id`'s newest reboot still kept, a person's or an Install's, with its progress now."""
-    asks = asks_in(conn, device_id, REBOOT_KINDS, _NEWEST_AMONG)
+    """`device_id`'s newest reboot still kept, a person's or an Install's, with its progress now. One
+    asked before an ask said which boot it ends (no `boot` in its body, not even null: a Central from
+    before decision 0038) is left out: whether the Node took it, or came back, was not recorded."""
+    asks = [ask for ask in asks_in(conn, device_id, REBOOT_KINDS, _NEWEST_AMONG) if "boot" in ask.body]
     return NodeRebootsView(reboot=_progress_in(conn, device_id, asks[0]) if asks else None)
 
 

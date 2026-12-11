@@ -14,8 +14,9 @@ the worker's next `advance_installs` after it is. The reboot (central/fleet/pi_r
 (`install_request_id`), so an Install that rolls back queues none; while another reboot of the Pi is
 queued, the install stays `downloading` until the next look. It ends with its reboot (decision 0038), by
 what the Node states of itself alone: started again on the version, on another one (the reboot then says
-`other_version`), or never to start again for it (not delivered, not possible). The version stays in each
-case: the Pi's next boot offer carries it. `InstallEnds` wakes the look that ends it when a Node's
+`other_version`), or never to start again for it (not delivered, not possible); or without a word from it
+past the reboot's one limit (`late`: an older release states no boot, so nothing else would end it). The
+version stays in each case: the Pi's next boot offer carries it. `InstallEnds` wakes the look that ends it when a Node's
 statement is recorded. Update the wall sets every enrolled Pi's version in one transaction and restarts
 none (the console's rollout does).
 """
@@ -67,8 +68,9 @@ from nodeapi.pull import Read
 
 log = logging.getLogger(__name__)
 
-# How a reboot that will not end another way ended: its install ends with it. A late one may still end.
-_ENDED = frozenset({RebootStateName.DONE, RebootStateName.FAILED})
+# How a reboot stands once its install is over. A late one is: the Node may run the version and never say
+# so (a release from before it stated its boot). Its reboot goes on being read, and may still end.
+_ENDED = frozenset({RebootStateName.DONE, RebootStateName.FAILED, RebootStateName.LATE})
 
 
 @dataclass(frozen=True, slots=True)
@@ -272,8 +274,8 @@ class PgPlayerVersions:
         return request_id is not None and not self._ended(conn, device_id, request_id)
 
     def _ended(self, conn: Any, device_id: str, request_id: str) -> bool:
-        """Whether the reboot that carries an install ended, either way; one no longer kept (a week
-        old) states nothing any more, so it ended too."""
+        """Whether the reboot that carries an install is over for it (`_ENDED`); one no longer kept (a
+        week old) states nothing any more, so it is too."""
         reboot = reboot_in(conn, device_id, request_id)
         return reboot is None or reboot.state in _ENDED
 

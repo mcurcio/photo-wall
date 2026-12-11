@@ -52,7 +52,7 @@ def test_any_answer_that_means_a_new_start_waits_for_it(answer):
 def test_an_ask_the_node_did_not_take_ends_there():
     for outcome, failure in ((None, RebootFailure.NOT_DELIVERED), ("reboot_not_possible", RebootFailure.REBOOT_NOT_POSSIBLE)):
         assert progress(stated(140, NEXT), outcome=outcome) == (FAILED, failure, (ASKED, None, None))
-    # Recorded before the ask named a boot, or an Install's of a Node Central does not hear.
+    # An Install's of a Node Central does not hear.
     for outcome in ("accepted", ""):
         assert progress(stated(140, NEXT), boot=None, outcome=outcome)[:2] == (FAILED, RebootFailure.NOT_DELIVERED)
 
