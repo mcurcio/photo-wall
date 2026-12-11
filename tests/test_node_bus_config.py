@@ -170,6 +170,10 @@ def test_the_shipped_node_config_is_loopback_domain_node_and_caps_every_stream()
     # uplink's stall budget only; the allow-lists bound what the leaf queues (E-W1-LEAF-1).
     assert _seconds(config["leafnodes"]["write_deadline"]) >= SERVER_DEFAULT_WRITE_DEADLINE
     assert _seconds(config["leafnodes"]["write_deadline"]) > _seconds(config["write_deadline"])
+    # A link nobody answers on is closed at the third unanswered ping, within 15 s, and never before a
+    # write it may still be flushing is given up.
+    ping = _seconds(config["websocket"]["ping_interval"])
+    assert ping == 5 and 3 * ping > _seconds(config["leafnodes"]["write_deadline"])
     assert _bytes(config["max_pending"]) == NODE_MAX_PENDING
     assert PULL_MAX_BYTES * 2 <= NODE_MAX_PENDING and PULL_MAX_BYTES >= 2 * NODE_MAX_PAYLOAD
     # A request asks at least one delivery's charge, so the largest stored message always fits one.
@@ -199,7 +203,7 @@ def test_the_shipped_node_config_is_loopback_domain_node_and_caps_every_stream()
     assert LOCAL_CONNECTIONS == (STANDARD_CONNECTION,) and DOOR_CONNECTIONS == (WEBSOCKET_CONNECTION,)
     assert config["no_auth_user"] == "local"
     # The door: every address, its port from the environment, no TLS, its clients landing in reader.
-    assert config["websocket"] == {"host": "0.0.0.0", "port": "$PHOTO_WALL_BUS_DOOR_PORT", "no_tls": True,
+    assert config["websocket"] == {"host": "0.0.0.0", "port": "$PHOTO_WALL_BUS_DOOR_PORT", "no_tls": True, "ping_interval": "5s",
                                    "no_auth_user": NODE_READER_USER}
     assert [remote["account"] for remote in config["leafnodes"]["remotes"]] == ["API"]
     assert config["leafnodes"]["remotes"][0]["urls"] == ["$PHOTO_WALL_BUS_LEAF_URL"]

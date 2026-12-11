@@ -7,6 +7,7 @@ world's cache directory.
 """
 import pytest
 from content_db import facts_of, put_file
+from support.node_statements import node_says, node_state, says
 from test_node_boot import NOTHING_READY, enroll, player_versions
 from test_node_release_ingest import Upstream, make_sync_world, node_upload, read, sync
 
@@ -14,6 +15,8 @@ from central.db import Database
 from central.fleet.node_release_catalog import NodeReleaseCatalog
 from central.infra.node_releases import deployment_jobs
 from central.kernel.jobs import asset_key
+from contracts.node_host_facts import HostFactsState, encode_host_facts_state
+from contracts.node_state import HOST_FACTS_KEY, HOST_LINE
 
 
 def publication():
@@ -185,6 +188,23 @@ def test_each_pi_reads_its_own_version_and_its_previous_one(registry, sync_world
     assert {key: players["pi-b"][key] for key in ("version", "chosen", "previous", "install")} == {
         "version": "v2.0.0", "chosen": False, "previous": None, "install": None}
     assert read(registry, world)["default"] == "v2.0.0"
+
+
+def test_what_a_node_runs_is_its_own_statement_never_its_hosts_facts(registry, sync_world):
+    """`running` is the release the Node states it booted. Mutation probe: read the host line's facts."""
+    upstream, upload = Upstream(), node_upload("v2.0.0")
+    upstream.put(upload)
+    world = sync_world(upstream)
+    sync(world)
+    store_files(world, upload)
+    for serial in ("pi-a", "pi-b"):
+        enroll(registry.db, serial, registry.clock.utc())
+    node_says(registry, node_state("pi-a", version="v1.9.0"))
+    says(registry, "pi-b", HOST_LINE, HOST_FACTS_KEY, encode_host_facts_state(HostFactsState(
+        kernel_release=None, interface=None, link_state=None, address=None, base_tag="v1.8.0", reset_cause=None,
+        wall_clock=None, boot=None)))
+    running = {pi["serial"]: pi["running"] for pi in read(registry, world)["players"]}
+    assert running == {"pi-a": "v1.9.0", "pi-b": None}
 
 
 def test_actual_producer_manifest_roundtrips_through_the_sync(registry, sync_world, tmp_path):

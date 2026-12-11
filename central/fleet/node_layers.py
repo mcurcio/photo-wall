@@ -45,7 +45,7 @@ from contracts.layers import (
 )
 from contracts.models import Instant, Model
 from contracts.node_link import STORE_LINES
-from contracts.node_output import OUTPUT_IDS, Power, PowerResult
+from contracts.node_output import OUTPUT_IDS, Power, PowerResult, encode_set_time
 from contracts.node_player import (
     APPS_LINE,
     PLAYER_STATE_KEY,
@@ -215,7 +215,11 @@ def _no_picture(player: PlayerState | None, port: PortState | None, frame: PortF
     found = port_shows(player, port, None if frame is None else frame.report)
     if port.picture is not PortPicture.NOTHING and all(one.layer is not FaultLayer.FRAME for one in found):
         return None
-    return NoPictureView(layer=found[0].layer, reason=found[0].reason, overdue=found[0].code is not None) if found else None
+    if not found:
+        return None
+    first = found[0]
+    return NoPictureView(layer=first.layer, reason=first.reason, overdue=first.code is not None,
+                         since=None if first.since is None else encode_set_time(int(first.since)))
 
 
 def _display(online: bool, display: StatedDisplay | None) -> DisplayLayerView:
@@ -327,10 +331,15 @@ def _heard[T](conn: Any, device_id: str, kept_in: Callable[[Any, str], tuple[flo
     return None if kept is None else kept[1]
 
 
-def kept_node_in(conn: Any, device_id: str) -> StatedNode | None:
-    """The Node's own statement as `kept_player_in` reads its Player's."""
+def kept_nodes_in(conn: Any, device_id: str | None = None) -> dict[str, StatedNode]:
+    """Each Node's own statement as `kept_player_in` reads its Player's, by device id (only `device_id`'s)."""
     return stated_values(latest_values_in(conn, *_NODE, device_id=device_id, of_players=False), decode_node_state,
-                   "node statement").get(device_id)
+                         "node statement")
+
+
+def kept_node_in(conn: Any, device_id: str) -> StatedNode | None:
+    """The one of `kept_nodes_in`."""
+    return kept_nodes_in(conn, device_id).get(device_id)
 
 
 def heard_node_in(conn: Any, device_id: str) -> NodeState | None:
@@ -374,4 +383,4 @@ def node_statements_in(conn: Any, device_id: str, since: float) -> list[StatedNo
 
 __all__ = ["DisplayIdentityView", "DisplayLayerView", "HeardNode", "NoPictureView", "NodeLayerView", "NodeLayersView", "PlayerLayerView",
            "PortFrame", "PortLayerView", "StatedDisplay", "StatedNode", "StatedPlayer", "StatedPort", "heard_layers_in",
-           "heard_node_in", "heard_player_in", "kept_node_in", "kept_player_in", "node_layers", "node_layers_in", "node_statements_in", "player_statements_in", "port_frames_in"]
+           "heard_node_in", "heard_player_in", "kept_node_in", "kept_nodes_in", "kept_player_in", "node_layers", "node_layers_in", "node_statements_in", "player_statements_in", "port_frames_in"]

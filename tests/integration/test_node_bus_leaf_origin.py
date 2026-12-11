@@ -63,6 +63,47 @@ def test_a_node_bus_links_to_an_https_origin_over_wss(tmp_path):
     _links_through(hub, proxy, node)
 
 
+def test_a_leaf_whose_uplink_goes_silent_is_closed_and_links_again(tmp_path):
+    """Bench finding: an uplink that drops every byte and closes nothing left a link nobody answers on for
+    minutes, so a Node that was back read Offline. The Node's server closes it at the third unanswered ping
+    (node-bus.conf `websocket.ping_interval`) and dials again.
+
+    Mutation probe: `ping_interval: "30s"` -> the old connection stands through the silence; fails."""
+    hub = hub_server(tmp_path, [SERIAL])
+    proxy = PrefixProxy(hub.websocket_port, LEAF_PATH)
+    node = node_server(tmp_path, SERIAL, hub, leaf_port=proxy.port)
+    log = node.config.with_suffix(".log")
+
+    async def run():
+        await proxy.start()
+        node.start()
+        try:
+            async def linked():
+                return leaf_connections(hub).get(account_id(SERIAL))
+            before = await until(linked, 10, "the Node's leaf at the hub")
+            await proxy.drop(20)
+            assert "Stale Connection" in log.read_text(errors="replace")     # noticed during the silence
+
+            async def linked_again():
+                return (await linked()) not in (None, before)
+            await until(linked_again, 20, "a new leaf at the hub after traffic returns")
+            central_client = await central(hub, SERIAL)
+            try:
+                assert (await central_client.jetstream(domain=NODE_DOMAIN).account_info()).domain == NODE_DOMAIN
+            finally:
+                await central_client.close()
+        finally:
+            node.stop()
+            await proxy.close()
+
+    hub.start()
+    try:
+        asyncio.run(run())
+    finally:
+        node.stop()
+        hub.stop()
+
+
 @pytest.mark.parametrize(("origin", "port"), [("http://127.0.0.1", 80), ("https://127.0.0.1", 443),
                                             ("http://127.0.0.1:80", 80)])
 def test_a_node_bus_dials_a_default_port_origin_at_that_port(tmp_path, origin, port):

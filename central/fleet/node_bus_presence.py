@@ -9,8 +9,10 @@ Central's bus task runs in that process.
 `node_reach` is the one judge of whether a Node is online to Central (decision 0038): a linked leaf is not
 enough, since what Central keeps may be an earlier start's until the Node's fleet link has read its
 bus (`reached_pipes`, written by central/infra/node_link_store.py). A Frame's status asks it too, and
-says "Can't reach its Pi" only while the link itself is down; the Position trial reads `linked` alone. It never gates anything, and it is free of nodeapi, so
-Central's web process reads it without the bus client."""
+says it cannot reach the Node whenever it is `offline`; the Position trial reads `linked` alone. It never
+gates anything, and it asks nothing of the bus, so Central's web process reads it without a connection to
+it. Each write here wakes the scheduler (central/infra/node_statement_wakes.py), which keeps every Frame's
+status."""
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping
@@ -19,6 +21,7 @@ from typing import Final, Literal, TypedDict
 from pydantic import BaseModel, ConfigDict
 
 from central.db import DatabaseTransactionClock, TransactionClock
+from central.infra.node_statement_wakes import notify_node_statement_in
 from central.infra.runtime import worker_running_in
 from central.infra.singletons import Singleton
 from contracts.node_link import Pipe
@@ -96,6 +99,7 @@ def record_presence_in(conn, linked: Mapping[str, bool], now: float) -> None:
                if stored.get(device_id) is not state]
     if not changed:
         return
+    notify_node_statement_in(conn)
     at = _CLOCK.now_in(conn)
     with conn.cursor() as cursor:
         cursor.executemany(
@@ -111,6 +115,9 @@ def record_presence_in(conn, linked: Mapping[str, bool], now: float) -> None:
 def record_hub_reachable_in(conn, reachable: bool, *, times: TransactionClock) -> None:
     """`HUB_REACHABILITY.write_in(conn, HubReachability(reachable=reachable), by="central",
     times=times)`: a write only when it changes."""
+    before = HUB_REACHABILITY.read_in(conn)
+    if before is None or before.value.reachable is not reachable:
+        notify_node_statement_in(conn)
     HUB_REACHABILITY.write_in(conn, HubReachability(reachable=reachable), by="central", times=times)
 
 

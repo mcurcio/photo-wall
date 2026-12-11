@@ -372,6 +372,16 @@ async def test_showing_follows_what_the_node_states_of_its_player_and_port(
     assert state_of(hass, "binary_sensor", "galleria_frame_frame-1_showing").state == reads
 
 
+async def test_showing_is_off_under_night_off(
+        hass: HomeAssistant, entry: MockConfigEntry, pis: FakePis) -> None:
+    """The Player keeps reporting the picture it would show; the port states it is off on purpose."""
+    showing = "galleria_frame_frame-1_showing"
+    for why, reads in (("off_on_purpose", STATE_OFF), ("no_player", STATE_ON), (None, STATE_ON)):
+        pis.set("p1", ports={"HDMI-A-1": PortReading(port_state(why_nothing=why), display_state())})
+        await read_all(hass, entry)
+        assert state_of(hass, "binary_sensor", showing).state == reads, why
+
+
 @pytest.mark.parametrize(("changes", "reads"), [
     ({"player": "not_yet_written"}, STATE_UNKNOWN), ({"player": "unreadable"}, STATE_UNKNOWN),
     ({"ports": {"HDMI-A-1": PortReading("unreadable", "unreadable")}}, STATE_ON), ({"ports": {}}, STATE_ON)])

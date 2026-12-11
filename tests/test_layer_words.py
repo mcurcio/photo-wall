@@ -22,6 +22,7 @@ from contracts.layers import (
     PlayerWord,
     PortConnection,
     PortPicture,
+    PortReason,
     StartStepName,
     cable_word,
     frame_showing,
@@ -62,10 +63,12 @@ def test_a_port_is_out_unless_its_display_is_meant_off_and_drops_its_signal() ->
 
 
 def test_a_frame_shows_only_by_a_running_players_report_on_a_port_nobody_says_is_out() -> None:
-    """Mutation probes: True beside a stopped Player; a port that can't tell read as disconnected."""
-    for reported, player, port in itertools.product((True, False, None), (*PlayerWord, None), (*PortConnection, None)):
-        found = frame_showing(reported, player=player, port=port)
-        if port is PortConnection.DISCONNECTED or player in (
+    """Nor on one that states it is off on purpose. Mutation probes: True beside a stopped Player; a port
+    that can't tell read as disconnected; the report standing on a port off on purpose."""
+    for reported, player, port, why in itertools.product((True, False, None), (*PlayerWord, None), (*PortConnection, None),
+                                                         (*PortReason, None)):
+        found = frame_showing(reported, player=player, port=port, why_nothing=why)
+        if port is PortConnection.DISCONNECTED or why is PortReason.OFF_ON_PURPOSE or player in (
                 PlayerWord.STARTING_UP, PlayerWord.NOT_RESPONDING, PlayerWord.STOPPED):
             assert found is False
         elif player is PlayerWord.RUNNING:

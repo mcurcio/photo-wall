@@ -33,8 +33,7 @@ _METRICS, _FACTS = (HOST_LINE, HOST_METRICS_KEY), (HOST_LINE, HOST_FACTS_KEY)
 
 def host_facts_in(conn) -> dict[str, dict]:
     """device id -> the facts its host line states now (`HostFactsState` as plain values; absent:
-    none stated), in the caller's transaction: the Releases page's running base, Central's state's
-    addresses."""
+    none stated), in the caller's transaction: Central's state's addresses."""
     return {device_id: plain(facts) for device_id, (_, facts)
             in stated_values(latest_values_in(conn, *_FACTS, of_players=False), decode_host_facts_state, "host facts").items()}
 

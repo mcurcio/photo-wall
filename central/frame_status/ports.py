@@ -17,8 +17,10 @@ from central.displays.model import Readiness
 from central.frame_status.model import Because, Override, ProblemCode, Row, SetupStep, StatusWord
 from central.kernel.transactions import Transaction
 from central.power.model import PowerBecause
+from contracts.fault_order import FaultLayer
 from contracts.layers import PlayerWord, PortConnection
 from contracts.node_output import Power, PowerResult
+from contracts.node_state import OutputId
 
 # The hub's state as its owner judges it (central/fleet/node_bus_presence.py `HubState`).
 HubState = Literal["no_hub", "worker_stopped", "unreachable", "reachable"]
@@ -52,10 +54,8 @@ class Hub:
 @dataclass(frozen=True, slots=True)
 class NodeHearing:
     """Does Central reach the Frame's Node (central/fleet/node_bus_presence.py `node_reach`).
-    `link_since`: when its link went (the worker's clock), only while the link itself is down (None: it
-    is up, or nobody looked). `enrolled_at`: when its Player last enrolled."""
+    `enrolled_at`: when its Player last enrolled."""
     reach: Reach
-    link_since: float | None
     enrolled_at: float
 
 
@@ -131,11 +131,14 @@ class FrameFacts:
     frame_id: str
     readiness: Readiness
     device_id: str | None = None                 # its Pi; None: unbound, or its Player has no device
+    output_id: OutputId | None = None            # its HDMI port; None: unbound
     power: DisplayPower | None = None            # None: no Output
     hearing: NodeHearing | None = None           # None: no Player
     player: PlayerWord | None = None             # its Player's word, only while the Node is online; None: not stated
     port: PortConnection | None = None           # its HDMI port after `cable_word`, only while the Node is online
+    port_off: bool = False                       # its HDMI port states it is off on purpose, only while the Node is online
     dark: Dark | None = None
+    at_fault: FaultLayer | None = None           # whose statement explains first that nothing is drawn there, also before it counts
     picture: Picture | None = None               # None: no report for Central's generation
     reports_at: float | None = None              # when its Player last stated its Frame reports at all
     impediment: FrameImpediment | None = None    # None: not asked (no Output)
@@ -183,6 +186,10 @@ class SetupFacts(Protocol):
         """Each bound Frame's Pi, its device id."""
         ...
 
+    def outputs(self) -> Mapping[str, OutputId]:
+        """Each bound Frame's HDMI port."""
+        ...
+
 
 class PowerFacts(Protocol):
     def power(self) -> Mapping[str, DisplayPower]:
@@ -213,6 +220,15 @@ class ScreenFacts(Protocol):
 
     def dark(self) -> Mapping[str, Dark]:
         """Each Frame whose screen its Node's statements say is dark."""
+        ...
+
+    def off_on_purpose(self) -> frozenset[str]:
+        """The Frames whose HDMI port states it is off on purpose."""
+        ...
+
+    def at_fault(self) -> Mapping[str, FaultLayer]:
+        """For each Frame whose Node's statements explain why nothing is drawn on its port, whose comes
+        first (contracts/fault_order.py `nothing_drawn`), also before the wall shows it."""
         ...
 
 
@@ -299,7 +315,8 @@ def facts_of(reading: StatusReading) -> tuple[dict[str, FrameFacts], HouseFacts]
     """Every Frame's facts and the house's, gathered from one reading. Pure: it only places each
     port's answer on its Frame (a Pi's answers on each Frame the Pi feeds)."""
     pis, power, hearing, dark = reading.pis(), reading.power(), reading.hearing(), reading.dark()
-    players, cables = reading.players(), reading.cables()
+    players, cables, outputs = reading.players(), reading.cables(), reading.outputs()
+    off, at_fault = reading.off_on_purpose(), reading.at_fault()
     pictures, reports_at, impediments = reading.pictures(), reading.reports_at(), reading.impediments()
     on_the_way, preparation, planning = reading.on_the_way(), reading.preparation(), reading.planning()
     unfilled, scenes, sources = reading.unfilled(), reading.playing_scenes(), reading.sources()
@@ -309,9 +326,11 @@ def facts_of(reading: StatusReading) -> tuple[dict[str, FrameFacts], HouseFacts]
     for frame_id, readiness in reading.readiness().items():
         device_id = pis.get(frame_id)
         frames[frame_id] = FrameFacts(
-            frame_id=frame_id, readiness=readiness, device_id=device_id, power=power.get(frame_id),
+            frame_id=frame_id, readiness=readiness, device_id=device_id, output_id=outputs.get(frame_id),
+            power=power.get(frame_id),
             hearing=hearing.get(frame_id), player=players.get(frame_id), port=cables.get(frame_id),
-            dark=dark.get(frame_id), picture=pictures.get(frame_id),
+            port_off=frame_id in off, dark=dark.get(frame_id), at_fault=at_fault.get(frame_id),
+            picture=pictures.get(frame_id),
             reports_at=reports_at.get(frame_id), impediment=impediments.get(frame_id),
             on_the_way=on_the_way.get(device_id, OnTheWay()) if device_id is not None else OnTheWay(),
             preparation=preparation.get(frame_id), planning=planning.get(frame_id, ()),
@@ -334,7 +353,7 @@ class StatusKey:
 
 @dataclass(frozen=True, slots=True)
 class KeptStatus:
-    """A Frame's kept row: its key and since when it has stood."""
+    """A Frame's kept row: its key, and since when its word (or setup step) has stood."""
     key: StatusKey
     since: float
 

@@ -1,0 +1,59 @@
+"""A count of wakes heard from PostgreSQL's NOTIFY: how a loop in Central's web process waits for another
+transaction's commit, in whichever process it was made, without a timer. Who notifies, and when, is each
+channel's own: central/infra/player_state_wakes.py (a Player's state may have changed) and
+central/infra/node_statement_wakes.py (what a Node states of itself changed)."""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import threading
+from typing import Final
+
+from central.db import PoolName
+from central.infra.listen import listen
+
+_LISTEN_RETRY_SECONDS: Final = 1.0
+
+
+class CommitWakes:
+    """A count of wakes, so a waiter never misses one that came between two waits: `wake` from any
+    thread, `after` on the event loop, `listen` for every process's commits on `channels`, on one
+    connection named `application`."""
+
+    def __init__(self, channels: tuple[str, ...], application: PoolName) -> None:
+        self._channels, self._application = channels, application
+        self._lock = threading.Lock()
+        self._count = 0
+        self._waiters: list[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = []
+
+    def count(self) -> int:
+        with self._lock:
+            return self._count
+
+    def wake(self, _payload: str = "") -> None:
+        with self._lock:
+            self._count += 1
+            waiters, self._waiters = self._waiters, []
+        for loop, event in waiters:
+            with contextlib.suppress(RuntimeError):   # that loop is closed: nobody waits there
+                loop.call_soon_threadsafe(event.set)
+
+    async def after(self, seen: int) -> int:
+        """The count, once it differs from `seen`."""
+        loop = asyncio.get_running_loop()
+        while True:
+            event = asyncio.Event()
+            with self._lock:
+                if self._count != seen:
+                    return self._count
+                self._waiters.append((loop, event))
+            await event.wait()
+
+    async def listen(self, dsn: str) -> None:
+        """Until cancelled: LISTEN on one connection of its own, waking on each NOTIFY and on every
+        (re)connect (notifications sent while none listened are lost)."""
+        await listen(dsn, self._channels, application=self._application,
+                     connected=self.wake, notified=self.wake, retry_seconds=_LISTEN_RETRY_SECONDS)
+
+
+__all__ = ["CommitWakes"]

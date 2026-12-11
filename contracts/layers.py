@@ -188,13 +188,15 @@ def cable_word(stated: PortConnection | None, *, meant_off: bool, drops_signal_w
     return stated
 
 
-def frame_showing(reported: bool | None, *, player: PlayerWord | None, port: PortConnection | None) -> bool | None:
+def frame_showing(reported: bool | None, *, player: PlayerWord | None, port: PortConnection | None,
+                  why_nothing: PortReason | None = None) -> bool | None:
     """Whether a Frame is showing, as any reader of its Node says it. `reported`: the Player's own report of
     the Frame (None: none for it as it is placed now). False: the Player is STARTING_UP, NOT_RESPONDING or
-    STOPPED, or the port is DISCONNECTED, whatever was reported last. None (nobody can tell): no word for
+    STOPPED, or the port is DISCONNECTED or states it is OFF_ON_PURPOSE (`why_nothing`: its reason for
+    drawing nothing), whatever was reported last. None (nobody can tell): no word for
     the Player, or CANT_TELL, or no report. A port that is CANT_TELL or not stated leaves the Player's
     report standing: it drew, and nobody says the screen is gone."""
-    if port is PortConnection.DISCONNECTED or player in (
+    if port is PortConnection.DISCONNECTED or why_nothing is PortReason.OFF_ON_PURPOSE or player in (
             PlayerWord.STARTING_UP, PlayerWord.NOT_RESPONDING, PlayerWord.STOPPED):
         return False
     return reported if player is PlayerWord.RUNNING else None

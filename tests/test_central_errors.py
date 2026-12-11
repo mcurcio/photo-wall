@@ -124,8 +124,8 @@ def test_what_to_do_about_a_home_assistant_reference():
 
 
 def test_what_to_do_about_a_pi_s_meter():
-    assert PiMeterAdvice().what_to_do(METER, DoubtReason.CANT_READ) == "Install the current release on Player " + METER.address
-    assert PiMeterAdvice().what_to_do(METER, DoubtReason.CANT_TELL) == "Check the light meter on Player " + METER.address
+    assert PiMeterAdvice().what_to_do(METER, DoubtReason.CANT_READ) == "Install the current release on Node " + METER.address
+    assert PiMeterAdvice().what_to_do(METER, DoubtReason.CANT_TELL) == "Check the light meter on Node " + METER.address
 
 
 WORDS = CentralWords(line1="Photo Wall can't read Family Room Lights · since 29 Oct 18:05",

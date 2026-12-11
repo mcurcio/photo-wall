@@ -23,7 +23,7 @@ class SourceAdvice(Protocol):
         cant-read + update-central -> "Update Photo Wall (Central)"; cant-read + matched -> "Photo Wall
         can't read this Galleria: report a bug"; cant-tell -> "Check {entity} in Home Assistant";
         link-closed -> "Check Home Assistant and its Galleria integration". A Pi's meter: cant-read ->
-        "Install the current release on Player p-…"; cant-tell -> "Check the light meter on Player p-…"."""
+        "Install the current release on Node device-…"; cant-tell -> "Check the light meter on Node device-…"."""
         ...
 
 

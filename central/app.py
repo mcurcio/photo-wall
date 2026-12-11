@@ -44,6 +44,7 @@ from central.home_assistant_routes import mount_home_assistant_routes
 from central.home_routes import mount_home_routes
 from central.house_routes import mount_house_routes
 from central.infra.central_errors_store import PgCentralErrors
+from central.infra.commit_wakes import CommitWakes
 from central.infra.display_store import (
     PgDisplayCommands,
     PgDisplayQueries,
@@ -60,6 +61,7 @@ from central.infra.home_assistant.settings import PgHomeAssistantSettings
 from central.infra.house_store import PgHouse, seed_house
 from central.infra.light_sensor_judge import PI_SOURCE, PiMeterAdvice, is_node
 from central.infra.node_record_retention import NodeRecordRetention
+from central.infra.node_statement_wakes import NODE_STATEMENTS_CHANNEL
 from central.infra.oidc_provider import OidcProvider
 from central.infra.operator_session_store import PgOperators, PgOperatorSessions, SessionRetention
 from central.infra.paper_profile_store import PgPaperProfiles
@@ -70,7 +72,7 @@ from central.infra.player_contact_store import (
     opened_in,
     player_reports_in,
 )
-from central.infra.player_state_wakes import PlayerStateWakes
+from central.infra.player_state_wakes import PLAYER_STATE_CHANNEL
 from central.infra.power_store import PgPower
 from central.infra.room_light_store import PgRoomLights
 from central.infra.transaction_seal import AesGcmTransactionSeal
@@ -296,7 +298,10 @@ def create_app(
                       "last_tick": None}
     # When a Player's state may have changed: its session socket pushes it then
     # (central/infra/player_state_wakes.py), heard on one LISTEN against a real database.
-    player_state_wakes = PlayerStateWakes()
+    player_state_wakes = CommitWakes((PLAYER_STATE_CHANNEL,), "photo-wall-player-state")
+    # When the scheduler has something to look at before its own time: the same commits, and what a
+    # Node states of itself (central/infra/node_statement_wakes.py), which wakes no Player's socket.
+    scheduler_wakes = CommitWakes((PLAYER_STATE_CHANNEL, NODE_STATEMENTS_CHANNEL), "photo-wall-scheduler")
 
     def scheduler_facts() -> SchedulerFacts:
         """How the scheduler stands now (central/scheduler.py `scheduler_status`)."""
@@ -315,7 +320,7 @@ def create_app(
             # Every step runs and reports on its own; a tick itself never fails. It ticks at the
             # tick's own answer or at a commit's wake (central/scheduler.py `run_scheduler`).
             await run_scheduler_until_cancelled(
-                app.state.scheduler, player_state_wakes,
+                app.state.scheduler, scheduler_wakes,
                 ticked=lambda: scheduler_loop.update(last_tick=clock.utc()))
         finally:
             scheduler_loop.update(running=False, stopped=True)
@@ -342,14 +347,15 @@ def create_app(
         if feed is not None:
             await feed.start()
         task = asyncio.create_task(run_scheduler_loop()) if run_scheduler else None
-        wakes = (asyncio.create_task(player_state_wakes.listen(db.dsn))
-                 if isinstance(db, Database) else None)
+        listening = [] if not isinstance(db, Database) else [
+            asyncio.create_task(wakes.listen(db.dsn))
+            for wakes in (player_state_wakes, *((scheduler_wakes,) if run_scheduler else ()))]
         try:
             yield
         finally:
             if feed is not None:
                 await feed.stop()
-            for running in (task, wakes):
+            for running in (task, *listening):
                 if running:
                     running.cancel()
                     try:
@@ -369,6 +375,7 @@ def create_app(
     )
     app.state.registry = registry
     app.state.player_state_wakes = player_state_wakes
+    app.state.scheduler_wakes = scheduler_wakes
     app.state.coordinator = coordinator
     app.state.operator_snapshot = operator_snapshot
     app.state.media_repository = media_repository
@@ -957,7 +964,7 @@ def create_app(
     frame_status = PgFrameStatus(
         db, clock, times=media_times, inventory=registry.inventory_in,
         plans=lambda conn, now: coordinator.frame_plans_in(conn, now), runtime=RuntimeStore.read_in,
-        failing_steps=lambda: tuple(FailingStep(step, health.since) for step, health
+        wake=scheduler_wakes.wake, failing_steps=lambda: tuple(FailingStep(step, health.since) for step, health
                                     in sorted(app.state.scheduler.health().steps.items())
                                     if health.status == "failing"))
     mount_home_routes(app, admin=admin, home=frame_status)

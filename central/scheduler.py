@@ -13,7 +13,8 @@ The tick answers when to tick next (decision 0034, class F: timers where events 
 coordinator's `Advance.wake_at` (the Runtime's next event, the planner's next renewal boundary, the
 next due cue), never later than SCHEDULER_IDLE_SECONDS, which bounds a missed wake; a tick with a
 failing step tries again after SCHEDULER_MIN_SECONDS. Between ticks the loop (`run_scheduler`)
-rests until then or until a wake (a commit's NOTIFY, central/infra/player_state_wakes.py), whichever
+rests until then or until a wake (a commit's NOTIFY: a Player's state or what a Node states of
+itself changed, or a Home read found a status not kept yet; central/infra/commit_wakes.py), whichever
 comes first, and never ticks twice within SCHEDULER_MIN_SECONDS.
 
 Retention is never inside the tick: `retain` runs each retention in the order wired, one step per
@@ -263,7 +264,7 @@ class Scheduler:
 
 
 class Wakes(Protocol):
-    """A count of wakes (central/infra/player_state_wakes.py `PlayerStateWakes`)."""
+    """A count of wakes (central/infra/commit_wakes.py `CommitWakes`)."""
 
     def count(self) -> int: ...
 

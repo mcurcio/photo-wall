@@ -18,7 +18,7 @@ from support.node_statements import (
 )
 
 from central.fleet.node_bus_presence import BusLink, node_reach
-from central.fleet.node_layers import NodeLayersView, NoPictureView, PortFrame, node_layers
+from central.fleet.node_layers import NodeLayersView, PortFrame, node_layers
 from contracts.fault_order import FaultLayer
 from contracts.layers import (
     DisplayWord,
@@ -72,9 +72,12 @@ def test_a_node_is_online_only_when_linked_and_read_since_its_bus_started(bus, r
     assert node_reach(bus) == reach
 
 
-def stopped(why: PlayerStopped | None) -> PlayerState:
+EARLIER = "2026-11-22T08:00:00Z"
+
+
+def stopped(why: PlayerStopped | None, wrong_since: str | None = None) -> PlayerState:
     return PlayerState(state=PlayerWord.STOPPED, boot=BOOT, run=None, version="1.2.3", notes=(), last_restart=None,
-                       why_stopped=why)
+                       why_stopped=why, wrong_since=wrong_since)
 
 
 def test_an_online_node_and_its_player_read_as_they_stated():
@@ -190,4 +193,19 @@ def test_an_older_release_that_states_no_port_still_lists_them():
 def test_a_connected_port_that_draws_nothing_says_why_once_in_the_order_of_fault(player, port, not_drawn, says):
     frame = PortFrame("hall", "Hall", False, frame_report("hall", showing=False, not_drawn=not_drawn))
     [view] = read(link(), NODE, player, ports=(port,), frames={PORT: frame}).ports
-    assert view.no_picture == (None if says is None else NoPictureView(layer=says[0], reason=says[1], overdue=says[2]))
+    found = view.no_picture
+    assert (None if found is None else (found.layer, found.reason, found.overdue)) == says
+
+
+@pytest.mark.parametrize(("player", "port", "reason", "since"), [
+    (stopped(PlayerStopped.ENDED, wrong_since=EARLIER), black_port(), None, EARLIER),     # the Player's own time
+    (stopped(PlayerStopped.ENDED), black_port(), None, None),                             # its statement gives none
+    (RUNNING, black_port(), None, SINCE),                                                 # the port's
+    (RUNNING, black_port(nothing_since=None, picture_due_since=None, why_nothing=PortReason.NO_PLAYER), None, None),
+    (RUNNING, black_port(), PlayerReason.NO_PLAN, SINCE),                                 # the later of the two that count
+])
+def test_why_a_port_has_no_picture_says_since_when_by_the_nodes_own_clock(player, port, reason, since):
+    """What the page that Find the cause opens says beside it; the time the card shows, never Central's."""
+    frame = PortFrame("hall", "Hall", False, frame_report("hall", showing=False, not_drawn=reason))
+    [view] = read(link(), NODE, player, ports=(port,), frames={PORT: frame}).ports
+    assert view.no_picture.since == since

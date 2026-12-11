@@ -9,10 +9,12 @@ module only chooses which fact speaks first and what it means for the Frame.
   contracts/layers.py `frame_showing`'s, the rule every reader of the Node uses, and what the Player
   last reported of a Frame counts only while it is Running. A silent session decides no word.
 - **The cause table** is `CAUSES`: every code of contracts/node_faults.py (every `PlayerReason`'s
-  among them) to a word, a part and a fix. A test holds it exhaustive.
-- **Since when**: a Frame's status keeps the `since` of its kept row while its key (word, setup
-  step, row, problem code) stands; a new key begins at the time its row's own fact states (the
-  hub's last change, when the Node's link went, the last report), else at `now`.
+  among them) to a word, a part, a fix and who states it. A test holds it exhaustive.
+- **Where a cause is stated** (what Find the cause opens) is `cause_at`: who states each problem
+  (`StatedBy`: on the cause's row, else in `STATED_BY`), with the Frame's own ids.
+- **Since when** belongs to the word, never to its cause: a Frame's status keeps the `since` of its
+  kept row while its word (or setup step) stands, whatever row or problem holds it now; another word
+  begins at `now`, when Central first composes it. A problem may have a time of its own (`Problem.since`).
 - **The house word** is `house_status`.
 
 The limits: `SILENT_AFTER_SECONDS` (contracts/liveness.py), how long a Player that just enrolled may take
@@ -35,6 +37,8 @@ from central.frame_status.model import (
     WORST_FIRST,
     Action,
     Because,
+    CausePlace,
+    CentralCause,
     CheckNow,
     DoingCode,
     Evidence,
@@ -43,6 +47,9 @@ from central.frame_status.model import (
     FrameStatus,
     HouseStatus,
     HouseWord,
+    LibraryCause,
+    LightsCause,
+    NodeCause,
     Open,
     OpenPage,
     Part,
@@ -53,11 +60,13 @@ from central.frame_status.model import (
     RebootPi,
     RestartApp,
     Row,
+    SceneCause,
     SetupStep,
     StatusWord,
 )
-from central.frame_status.ports import FrameFacts, HouseFacts, KeptStatus, PlanningTrouble, key_of
-from contracts.layers import PlayerReason, PlayerWord, PortConnection, frame_showing
+from central.frame_status.ports import FrameFacts, HouseFacts, KeptStatus, PlanningTrouble
+from contracts.fault_order import FaultLayer
+from contracts.layers import PlayerReason, PlayerWord, PortConnection, PortReason, frame_showing
 from contracts.liveness import SILENT_AFTER_SECONDS
 from contracts.node_faults import PLAYER_REASON_CODES
 from contracts.node_output import Power, PowerResult
@@ -79,6 +88,42 @@ DISPLAY_PROBLEMS: Final[Mapping[PowerResult, ProblemCode]] = MappingProxyType({
 # one this Central does not know among them, is a planning issue.
 SOURCE_PLANNING_CODES: Final[frozenset[str]] = frozenset({
     "source_missing", "source_empty", "source_not_ready", "asset_preparation_failed"})
+# The Planner's codes that say no photo could be placed (its `_UNFILLED_CODES`' values, held equal by a
+# test): the Scene's Photos step says why.
+PHOTO_PLANNING_CODES: Final[frozenset[str]] = frozenset({
+    "no_eligible_candidates", "no_photo_free", "authored_no_eligible_alternative"})
+
+
+class StatedBy(StrEnum):
+    """Who states a problem: the Frame's Node (of itself, of its Player, of the Frame's HDMI port or its
+    Display), Central, the Scene's Photos step, the photo library or the room lights."""
+    NODE = "node"
+    PLAYER = "player"
+    PORT = "port"
+    CENTRAL = "central"
+    SCENE = "scene"
+    LIBRARY = "library"
+    LIGHTS = "lights"
+    NOBODY = "nobody"
+
+
+# Who states each problem no row of the cause table raises. Three more depend on the Frame's facts
+# (`_stated_by`): NO_REPORT, PICTURE_NOT_ON_SCREEN and PLANNING_ISSUE.
+STATED_BY: Final[Mapping[ProblemCode, StatedBy]] = MappingProxyType({
+    ProblemCode.HUB_UNREACHABLE: StatedBy.CENTRAL, ProblemCode.WORKER_STOPPED: StatedBy.CENTRAL,
+    ProblemCode.SCHEDULER_FAILING: StatedBy.CENTRAL, ProblemCode.CONTINUING_PAST_LIMIT: StatedBy.CENTRAL,
+    ProblemCode.CENTRAL_BLACKS: StatedBy.LIGHTS,
+    ProblemCode.PI_NOT_LINKED: StatedBy.NODE, ProblemCode.PI_NOT_HEARD: StatedBy.NODE,
+    ProblemCode.PI_THROTTLED: StatedBy.NODE, ProblemCode.PI_STORAGE_LOW: StatedBy.NODE,
+    ProblemCode.PI_CLOCK_IN_DOUBT: StatedBy.NODE,
+    ProblemCode.DISPLAY_DISCONNECTED: StatedBy.PORT, ProblemCode.DISPLAY_DID_NOT_ANSWER: StatedBy.PORT,
+    ProblemCode.DISPLAY_ANOTHER_INPUT: StatedBy.PORT,
+    ProblemCode.NO_PHOTO_PLACED: StatedBy.SCENE, ProblemCode.SOURCE_TROUBLE: StatedBy.SCENE,
+    ProblemCode.LIBRARY_NEEDS_A_LOOK: StatedBy.LIBRARY, ProblemCode.NO_LIBRARY_ANSWERS: StatedBy.LIBRARY})
+# A picture that is not on screen, no cause known yet: whose statement explains it first.
+_AT_FAULT: Final[Mapping[FaultLayer, StatedBy]] = MappingProxyType({
+    FaultLayer.NODE: StatedBy.PLAYER, FaultLayer.PLAYER: StatedBy.PLAYER,
+    FaultLayer.PORT: StatedBy.PORT, FaultLayer.DISPLAY: StatedBy.PORT, FaultLayer.FRAME: StatedBy.PORT})
 
 
 class CauseFix(StrEnum):
@@ -94,39 +139,48 @@ class CauseFix(StrEnum):
 class Cause:
     """One row of the cause table. `preparing`: Getting ready while photos are being prepared for
     the Frame, else this row's word and problem; `progress`: the step of a cause that ends by
-    itself (its word is Getting ready and it has no problem)."""
+    itself (its word is Getting ready and it has no problem). `stated_by`: who states its problem."""
     word: StatusWord
     part: Part | None = None
     code: ProblemCode | None = None
     fix: CauseFix | None = None
     preparing: bool = False
     progress: ProgressStep | None = None
+    stated_by: StatedBy = StatedBy.NOBODY
 
 
 _NO_PHOTO: Final = Cause(StatusWord.NEEDS_A_LOOK, Part.IMMICH, ProblemCode.NO_PHOTOS, CauseFix.OPEN_PHOTO_SOURCE,
-                         preparing=True)
+                         preparing=True, stated_by=StatedBy.SCENE)
 # A dark code this Central's table lacks (a newer Node's), and one that says nobody knows why: dark all the same.
 UNKNOWN_CAUSE: Final = Cause(StatusWord.NOT_SHOWING, Part.PI, ProblemCode.DARK_UNKNOWN, CauseFix.OPEN_PI)
-_NO_INSTRUCTION: Final = Cause(StatusWord.NOT_SHOWING, Part.CENTRAL, ProblemCode.NO_INSTRUCTION, CauseFix.OPEN_FRAME)
+_NO_INSTRUCTION: Final = Cause(StatusWord.NOT_SHOWING, Part.CENTRAL, ProblemCode.NO_INSTRUCTION, CauseFix.OPEN_FRAME,
+                               stated_by=StatedBy.CENTRAL)
 CAUSES: Final[Mapping[str, Cause]] = MappingProxyType({
-    "app_absent": Cause(StatusWord.NOT_SHOWING, Part.PHOTO_APP, ProblemCode.APP_ABSENT, CauseFix.RESTART_APP),
-    "app_unresponsive": Cause(StatusWord.NOT_SHOWING, Part.PHOTO_APP, ProblemCode.APP_UNRESPONSIVE, CauseFix.RESTART_APP),
+    "app_absent": Cause(StatusWord.NOT_SHOWING, Part.PHOTO_APP, ProblemCode.APP_ABSENT, CauseFix.RESTART_APP,
+                        stated_by=StatedBy.PLAYER),
+    "app_unresponsive": Cause(StatusWord.NOT_SHOWING, Part.PHOTO_APP, ProblemCode.APP_UNRESPONSIVE, CauseFix.RESTART_APP,
+                              stated_by=StatedBy.PLAYER),
     "app_resource_exhausted": Cause(StatusWord.NOT_SHOWING, Part.PHOTO_APP, ProblemCode.APP_RESOURCE_EXHAUSTED,
-                                    CauseFix.RESTART_APP),
+                                    CauseFix.RESTART_APP, stated_by=StatedBy.PLAYER),
     "app_descriptor_limit": Cause(StatusWord.NOT_SHOWING, Part.PHOTO_APP, ProblemCode.APP_DESCRIPTOR_LIMIT,
-                                  CauseFix.RESTART_APP),
-    PLAYER_REASON_CODES[PlayerReason.PLAYER_CANNOT_DRAW]: Cause(StatusWord.NOT_SHOWING, Part.PI, ProblemCode.CANNOT_DRAW, CauseFix.REBOOT_PI),
-    PLAYER_REASON_CODES[PlayerReason.PHOTO_CANNOT_BE_DRAWN]: Cause(StatusWord.NOT_SHOWING, Part.PI, ProblemCode.CANNOT_DRAW, CauseFix.REBOOT_PI),
+                                  CauseFix.RESTART_APP, stated_by=StatedBy.PLAYER),
+    PLAYER_REASON_CODES[PlayerReason.PLAYER_CANNOT_DRAW]: Cause(
+        StatusWord.NOT_SHOWING, Part.PI, ProblemCode.CANNOT_DRAW, CauseFix.REBOOT_PI, stated_by=StatedBy.PLAYER),
+    PLAYER_REASON_CODES[PlayerReason.PHOTO_CANNOT_BE_DRAWN]: Cause(
+        StatusWord.NOT_SHOWING, Part.PI, ProblemCode.CANNOT_DRAW, CauseFix.REBOOT_PI, stated_by=StatedBy.PORT),
     # Not dark: the Frame shows, drawn without the graphics processor.
-    "software_renderer": Cause(StatusWord.NEEDS_A_LOOK, Part.PI, ProblemCode.SOFTWARE_RENDERER, CauseFix.REBOOT_PI),
-    # The port has not heard which Player draws: the Player's, never Central's.
-    "screen_not_told": Cause(StatusWord.NOT_SHOWING, Part.PHOTO_APP, ProblemCode.APP_ABSENT, CauseFix.OPEN_PI),
+    "software_renderer": Cause(StatusWord.NEEDS_A_LOOK, Part.PI, ProblemCode.SOFTWARE_RENDERER, CauseFix.REBOOT_PI,
+                               stated_by=StatedBy.PLAYER),
+    # The port has not heard which Player draws: the Player's, never Central's, and the port's line says it.
+    "screen_not_told": Cause(StatusWord.NOT_SHOWING, Part.PHOTO_APP, ProblemCode.APP_ABSENT, CauseFix.OPEN_PI,
+                             stated_by=StatedBy.PORT),
     "no_frame_placed": _NO_INSTRUCTION,
     PLAYER_REASON_CODES[PlayerReason.NO_PLAN]: _NO_INSTRUCTION,
-    PLAYER_REASON_CODES[PlayerReason.NO_TIME]: Cause(StatusWord.NOT_SHOWING, Part.PI, ProblemCode.PI_CLOCK, CauseFix.OPEN_PI),
+    PLAYER_REASON_CODES[PlayerReason.NO_TIME]: Cause(
+        StatusWord.NOT_SHOWING, Part.PI, ProblemCode.PI_CLOCK, CauseFix.OPEN_PI, stated_by=StatedBy.PORT),
     PLAYER_REASON_CODES[PlayerReason.WAITING_TO_START]: Cause(StatusWord.GETTING_READY, progress=ProgressStep.WAITING_TO_START),
     PLAYER_REASON_CODES[PlayerReason.PHOTO_NOT_ARRIVED]: Cause(
-        StatusWord.NOT_SHOWING, Part.PI, ProblemCode.PHOTO_NOT_ARRIVED, CauseFix.OPEN_PI),
+        StatusWord.NOT_SHOWING, Part.PI, ProblemCode.PHOTO_NOT_ARRIVED, CauseFix.OPEN_PI, stated_by=StatedBy.PORT),
     PLAYER_REASON_CODES[PlayerReason.NO_PHOTO_FOR_IT]: _NO_PHOTO,
     "nothing_to_show": UNKNOWN_CAUSE,
 })
@@ -135,25 +189,27 @@ _STOPPED_CODE: Final = "app_absent"      # the code of a Player that has stopped
 
 @dataclass(frozen=True, slots=True)
 class _Trouble:
-    """A problem before its Frame's `since` is known; `since`: the fact's own time, when it has one."""
+    """A problem before its Frame's `since` is known; `since`: the fact's own time, when it has one.
+    `stated_by`: who states it, where the problem's code alone does not say (`STATED_BY`); `scene_id`:
+    the Scene it names (None: the one playing on the Frame)."""
     part: Part
     code: ProblemCode
     evidence: Evidence
     fix: Fix | None = None
     doing: DoingCode | None = None
     since: float | None = None
+    stated_by: StatedBy | None = None
+    scene_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class _Found:
-    """What a matching row says. `began`: when the row's own fact says this began (None: when
-    Central first saw it)."""
+    """What a matching row says."""
     word: StatusWord | None
     because: Because
     setup: SetupStep | None = None
     trouble: _Trouble | None = None
     progress: Progress | None = None
-    began: float | None = None
 
 
 _RowRule = Callable[[FrameFacts, HouseFacts, float], _Found | None]
@@ -185,6 +241,50 @@ def _cause_fix(fix: CauseFix | None, facts: FrameFacts) -> Fix | None:
     return RestartApp(device_id=facts.device_id) if fix is CauseFix.RESTART_APP else RebootPi(device_id=facts.device_id)
 
 
+# --- Where a cause is stated ------------------------------------------------------------------------
+
+def _stated_by(trouble: _Trouble, facts: FrameFacts) -> StatedBy:
+    """Who states `trouble`: its own row's word for it, else its code's, else what the Frame's facts say."""
+    if trouble.stated_by is not None:
+        return trouble.stated_by
+    if trouble.code is ProblemCode.PLANNING_ISSUE:
+        return StatedBy.SCENE if trouble.evidence.detail in PHOTO_PLANNING_CODES else StatedBy.CENTRAL
+    if trouble.code is ProblemCode.PICTURE_NOT_ON_SCREEN:
+        return StatedBy.NOBODY if facts.at_fault is None else _AT_FAULT[facts.at_fault]
+    if trouble.code is ProblemCode.NO_REPORT:
+        # No word of its Player (the Node states none, or nothing of it is known): the Node's to say.
+        if facts.player is None:
+            return StatedBy.NODE
+        return StatedBy.NOBODY if facts.player is PlayerWord.RUNNING else StatedBy.PLAYER
+    return STATED_BY[trouble.code]
+
+
+def _place(by: StatedBy, *, device_id: str | None = None, output_id: str | None = None,
+           scene_id: str | None = None) -> CausePlace | None:
+    """The place `by` states its causes at. A Scene not known is Central's to say; a Node or a port not
+    known states nothing."""
+    if by is StatedBy.CENTRAL or (by is StatedBy.SCENE and scene_id is None):
+        return CentralCause()
+    if by is StatedBy.SCENE:
+        return SceneCause(scene_id=scene_id)
+    if by is StatedBy.LIBRARY:
+        return LibraryCause()
+    if by is StatedBy.LIGHTS:
+        return LightsCause()
+    part = {StatedBy.NODE: "node", StatedBy.PLAYER: "player", StatedBy.PORT: output_id}.get(by)
+    return None if part is None or device_id is None else NodeCause(device_id=device_id, part=part)
+
+
+def cause_at(facts: FrameFacts, found: _Found) -> CausePlace | None:
+    """Where the Frame's cause is stated: the first layer, in the one order of fault, that states something
+    wrong or cannot tell. None: the word has no cause, or nobody states one."""
+    trouble = found.trouble
+    if trouble is None:
+        return None
+    return _place(_stated_by(trouble, facts), device_id=facts.device_id, output_id=facts.output_id,
+                  scene_id=trouble.scene_id if trouble.scene_id is not None else facts.scene_id)
+
+
 # --- The rows ---------------------------------------------------------------------------------------
 
 def _setup(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | None:
@@ -198,7 +298,7 @@ def _central_cant_hear(facts: FrameFacts, house: HouseFacts, now: float) -> _Fou
     code = _HUB_PROBLEMS.get(house.hub.state)
     if code is None:
         return None
-    return _Found(StatusWord.CANT_TELL, Because(row=Row.CENTRAL_CANT_HEAR), began=house.hub.since, trouble=_Trouble(
+    return _Found(StatusWord.CANT_TELL, Because(row=Row.CENTRAL_CANT_HEAR), trouble=_Trouble(
         Part.CENTRAL, code, Evidence(layer=EvidenceLayer.HUB, detail=house.hub.state, at=house.hub.since),
         fix=_open(OpenPage.CENTRAL, None), doing=DoingCode.RECONNECTING, since=house.hub.since))
 
@@ -241,20 +341,27 @@ def _on_the_way(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | No
 
 
 def _pi_not_heard(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | None:
-    """4: its Node's link is down, and that alone. Never "network": Central cannot tell a dead Node from a
-    pulled cable, so it says since when. A linked Node whose bus is not read yet, or one Central never
-    looked at, is not this row's: nothing is known of its Frames (13)."""
-    hearing = facts.hearing
-    if hearing is None or hearing.reach != "offline" or hearing.link_since is None:
+    """4: Central does not reach its Node (central/fleet/node_bus_presence.py `node_reach`), at once: its
+    link is down, or its bus could not be read. Never "network": Central cannot tell a dead Node from a
+    pulled cable. A Node nobody looked at yet is not this row's: nothing is known of its Frames (13)."""
+    if facts.hearing is None or facts.hearing.reach != "offline":
         return None
-    since = hearing.link_since
-    return _Found(StatusWord.CANT_TELL, Because(row=Row.PI_NOT_HEARD), began=since, trouble=_Trouble(
-        Part.PI, ProblemCode.PI_NOT_LINKED, Evidence(layer=EvidenceLayer.PRESENCE, at=since), fix=_open_pi(facts),
-        doing=DoingCode.RECONNECTING, since=since))
+    return _Found(StatusWord.CANT_TELL, Because(row=Row.PI_NOT_HEARD), trouble=_Trouble(
+        Part.PI, ProblemCode.PI_NOT_LINKED, Evidence(layer=EvidenceLayer.PRESENCE), fix=_open_pi(facts),
+        doing=DoingCode.RECONNECTING))
+
+
+def _wanted_off(facts: FrameFacts) -> bool:
+    return facts.power is not None and facts.power.wanted is Power.OFF
 
 
 def _off_and_carried_out(facts: FrameFacts) -> bool:
-    return facts.power is not None and facts.power.wanted is Power.OFF and facts.power.resting
+    return _wanted_off(facts) and facts.power.resting
+
+
+def _did_not_go_off(facts: FrameFacts) -> bool:
+    """Its display should be off, and it did not answer or shows another input."""
+    return _wanted_off(facts) and not facts.power.resting and facts.power.result in DISPLAY_PROBLEMS
 
 
 def _wrong_while_on(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | None:
@@ -267,9 +374,14 @@ def _wrong_while_on(facts: FrameFacts, house: HouseFacts, now: float) -> _Found 
 
 
 def _resting(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | None:
-    """5: its display should be off and the Node carried that out, and nothing in rows 8 to 10 is wrong."""
-    if not _off_and_carried_out(facts) or _wrong_while_on(facts, house, now) is not None:
+    """5: its display should be off and the Node carried that out, or its HDMI port states it is off on
+    purpose (before Central heard the result, and in the seconds a screen needs to turn on), and nothing
+    in rows 8 to 10 is wrong. A display that did not answer is row 7's, whatever the port states."""
+    off = _off_and_carried_out(facts) or (facts.port_off and not _did_not_go_off(facts))
+    if not off or _wrong_while_on(facts, house, now) is not None:
         return None
+    if not _wanted_off(facts):
+        return _Found(StatusWord.RESTING, Because(row=Row.RESTING))
     return _Found(StatusWord.RESTING, Because(row=Row.RESTING, power=facts.power.because, until=facts.power.due_on_at))
 
 
@@ -277,19 +389,19 @@ def _wont_show(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | Non
     """6 (finding F1): its display should be off and the Node carried that out, or its port has no screen
     (a display that is gone carries nothing out), and something in rows 8 to 10 is wrong: Needs a
     look until the display is next due on, when rows 8 to 10 say Not showing."""
-    gone = facts.power is not None and facts.power.wanted is Power.OFF and _unplugged(facts)
+    gone = _wanted_off(facts) and _unplugged(facts)
     wrong = _wrong_while_on(facts, house, now) if gone or _off_and_carried_out(facts) else None
     if wrong is None:
         return None
-    return _Found(StatusWord.NEEDS_A_LOOK, trouble=wrong.trouble, began=wrong.began,
+    return _Found(StatusWord.NEEDS_A_LOOK, trouble=wrong.trouble,
                   because=Because(row=Row.WONT_SHOW, power=facts.power.because, until=facts.power.due_on_at))
 
 
 def _display_stayed_on(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | None:
     """7: its display should be off and the display did not answer, or shows another input."""
-    power = facts.power
-    if power is None or power.wanted is not Power.OFF or power.resting or power.result not in DISPLAY_PROBLEMS:
+    if not _did_not_go_off(facts):
         return None
+    power = facts.power
     return _Found(StatusWord.NEEDS_A_LOOK, Because(row=Row.DISPLAY_STAYED_ON, power=power.because, until=power.due_on_at),
                   trouble=_Trouble(Part.DISPLAY, DISPLAY_PROBLEMS[power.result],
                                    Evidence(layer=EvidenceLayer.POWER_REPORT, detail=power.result.value,
@@ -335,7 +447,7 @@ def _dark(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | None:
         part = Part.CENTRAL       # no Photo source is in trouble: the plan holds no photo for it
     return _Found(cause.word, because, trouble=_Trouble(
         part, cause.code, Evidence(layer=EvidenceLayer.HEALTH_VERDICT, detail=code, pi_time=pi_time),
-        fix=_cause_fix(cause.fix, facts)))
+        fix=_cause_fix(cause.fix, facts), stated_by=cause.stated_by))
 
 
 def _central_blacks(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | None:
@@ -384,7 +496,8 @@ def _planning_trouble(facts: FrameFacts, issue: PlanningTrouble) -> _Trouble:
     return _Trouble(Part.IMMICH if source else Part.CENTRAL,
                     ProblemCode.SOURCE_TROUBLE if source else ProblemCode.PLANNING_ISSUE,
                     Evidence(layer=EvidenceLayer.PLAN, detail=issue.code, at=issue.since),
-                    fix=_open_photo_source(facts, issue.scene_id), doing=DoingCode.KEEPS_PLAYING, since=issue.since)
+                    fix=_open_photo_source(facts, issue.scene_id), doing=DoingCode.KEEPS_PLAYING, since=issue.since,
+                    scene_id=issue.scene_id)
 
 
 def _trouble_while_showing(facts: FrameFacts, now: float) -> _Trouble | None:
@@ -413,7 +526,8 @@ def _trouble_while_showing(facts: FrameFacts, now: float) -> _Trouble | None:
 
 def _is_showing(facts: FrameFacts) -> bool:
     return frame_showing(None if facts.picture is None else facts.picture.showing,
-                         player=facts.player, port=facts.port) is True
+                         player=facts.player, port=facts.port,
+                         why_nothing=PortReason.OFF_ON_PURPOSE if facts.port_off else None) is True
 
 
 def _showing_with_trouble(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | None:
@@ -423,7 +537,7 @@ def _showing_with_trouble(facts: FrameFacts, house: HouseFacts, now: float) -> _
     trouble = _trouble_while_showing(facts, now)
     if trouble is None:
         return None
-    return _Found(StatusWord.NEEDS_A_LOOK, Because(row=Row.SHOWING_WITH_TROUBLE), trouble=trouble, began=trouble.since)
+    return _Found(StatusWord.NEEDS_A_LOOK, Because(row=Row.SHOWING_WITH_TROUBLE), trouble=trouble)
 
 
 def _showing(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | None:
@@ -434,12 +548,11 @@ def _showing(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | None:
 
 
 def _nothing_known(facts: FrameFacts, house: HouseFacts, now: float) -> _Found:
-    """13: nothing above. It began at the last report only where a running Player made it: whatever was
-    reported before its Player or its Node fell silent does not say when that was."""
-    since = facts.reports_at if facts.player is PlayerWord.RUNNING else None
-    return _Found(StatusWord.CANT_TELL, Because(row=Row.NOTHING_KNOWN), began=since, trouble=_Trouble(
+    """13: nothing above. The time of the last report is its evidence, never its beginning: every report
+    moves it."""
+    return _Found(StatusWord.CANT_TELL, Because(row=Row.NOTHING_KNOWN), trouble=_Trouble(
         Part.PI, ProblemCode.NO_REPORT, Evidence(layer=EvidenceLayer.FRAME_REPORT, at=facts.reports_at),
-        fix=_open_pi(facts), since=since))
+        fix=_open_pi(facts)))
 
 
 # The decision table: first match wins. The last row always matches.
@@ -473,12 +586,12 @@ def actions(facts: FrameFacts, house: HouseFacts, setup: SetupStep | None) -> tu
 
 def frame_status(facts: FrameFacts, house: HouseFacts, now: float, kept: KeptStatus | None = None) -> FrameStatus:
     """The Frame's status at Central's `now`: the first matching row of `ROWS`. `kept` is its kept
-    row (None: none): while the composed key equals its key, its `since` stands (the "since when"
-    rule above)."""
+    row (None: none): while its word and setup step are the composed ones, its `since` stands (the
+    "since when" rule above)."""
     found = next(found for _, rule in ROWS if (found := rule(facts, house, now)) is not None)
-    code = None if found.trouble is None else found.trouble.code
-    key = key_of(found.word, found.setup, found.because, code)
-    since = kept.since if kept is not None and kept.key == key else found.began if found.began is not None else now
+    stands = kept is not None and (kept.key.word, kept.key.setup) == (found.word, found.setup)
+    since = kept.since if stands else now
+    place = cause_at(facts, found)
     can = actions(facts, house, found.setup)
     problem = None
     if found.trouble is not None:
@@ -490,9 +603,9 @@ def frame_status(facts: FrameFacts, house: HouseFacts, now: float, kept: KeptSta
             fix = _open_pi(facts)
         problem = Problem(part=trouble.part, code=trouble.code, doing=trouble.doing, fix=fix,
                           since=since if trouble.since is None else trouble.since, evidence=trouble.evidence,
-                          frame_id=facts.frame_id)
+                          frame_id=facts.frame_id, cause_at=place)
     return FrameStatus(frame_id=facts.frame_id, word=found.word, setup=found.setup, since=since, because=found.because,
-                       problem=problem, progress=found.progress, override=facts.override, can=can)
+                       problem=problem, progress=found.progress, override=facts.override, can=can, cause_at=place)
 
 
 # --- The house ----------------------------------------------------------------------------------------
@@ -524,13 +637,14 @@ def house_problems(house: HouseFacts, frames: Sequence[FrameStatus], now: float)
             part=Part.CENTRAL, code=hub, doing=DoingCode.RECONNECTING, fix=_open(OpenPage.CENTRAL, None),
             since=_earliest([house.hub.since, *(each.since for each in explained)], now),
             evidence=Evidence(layer=EvidenceLayer.HUB, detail=house.hub.state, at=house.hub.since),
-            explains=tuple(each.frame_id for each in explained)))
+            cause_at=_place(STATED_BY[hub]), explains=tuple(each.frame_id for each in explained)))
     if house.library_count > 0 and len(house.libraries) == house.library_count:
         first = min(house.libraries, key=lambda each: (each.since, each.connection_ref))
         found.append(Problem(
             part=Part.IMMICH, code=ProblemCode.NO_LIBRARY_ANSWERS, doing=DoingCode.KEEPS_PLAYING,
             fix=_open(OpenPage.LIBRARY, None), since=first.since,
             evidence=Evidence(layer=EvidenceLayer.LIBRARY, detail=first.problem, at=first.checked_at),
+            cause_at=_place(STATED_BY[ProblemCode.NO_LIBRARY_ANSWERS]),
             explains=tuple(each.frame_id for each in frames
                            if each.problem is not None and each.problem.code is ProblemCode.LIBRARY_NEEDS_A_LOOK)))
     if house.failing_steps:
@@ -538,6 +652,7 @@ def house_problems(house: HouseFacts, frames: Sequence[FrameStatus], now: float)
         found.append(Problem(
             part=Part.CENTRAL, code=ProblemCode.SCHEDULER_FAILING, fix=_open(OpenPage.CENTRAL, None),
             since=_earliest([each.since for each in steps], now),
+            cause_at=_place(STATED_BY[ProblemCode.SCHEDULER_FAILING]),
             evidence=Evidence(layer=EvidenceLayer.SCHEDULER, detail=",".join(each.step for each in steps)[:128])))
     for code in sorted({each.code for each in house.planning}):
         issues = [each for each in house.planning if each.code == code]
@@ -548,16 +663,25 @@ def house_problems(house: HouseFacts, frames: Sequence[FrameStatus], now: float)
             code=ProblemCode.SOURCE_TROUBLE if source else ProblemCode.PLANNING_ISSUE,
             fix=_open(OpenPage.CENTRAL, None) if scene is None else _open(OpenPage.SCENE, scene),
             since=_earliest([each.since for each in issues], now),
+            cause_at=_place(StatedBy.SCENE, scene_id=scene),        # no Scene named: Central says it
             evidence=Evidence(layer=EvidenceLayer.PLAN, detail=code[:128], at=issues[0].since)))
     return tuple(found)
 
 
-def house_status(frames: Sequence[FrameStatus], house: HouseFacts, now: float) -> HouseStatus:
+# The words of a Frame that needs a look: what Home lists and Find the cause is offered for.
+NEEDS_ATTENTION: Final[frozenset[StatusWord]] = frozenset({
+    StatusWord.NOT_SHOWING, StatusWord.CANT_TELL, StatusWord.NEEDS_A_LOOK})
+
+
+def house_status(frames: Sequence[FrameStatus], house: HouseFacts, now: float,
+                 names: Mapping[str, str]) -> HouseStatus:
     """The house word and Home's problems. The word is the worst of the Frames' words and the house
     problems' by the design language's order, All good when each is Showing or Resting; a Frame in
     setup does not count. A house problem replaces the Frame problems it explains: the hub going
     down is one problem, not one per Frame. The problems are worst first by the word each speaks
-    (a house problem's, or its Frame's), a house problem before a Frame's of the same word."""
+    (a house problem's, or its Frame's), a house problem before a Frame's of the same word. The Frames
+    that need a look and no house problem explains: the worst word first, then the longest, then by
+    name (`names`, by Frame id)."""
     own = house_problems(house, frames, now)
     explained = {frame_id for problem in own for frame_id in problem.explains}
     words = [each.word for each in frames if each.word is not None]
@@ -567,9 +691,12 @@ def house_status(frames: Sequence[FrameStatus], house: HouseFacts, now: float) -
     ranked = [((_rank(HOUSE_PROBLEM_WORDS[problem.code]), 0, problem.since, ""), problem) for problem in own]
     ranked.extend(((_rank(each.word), 1, each.problem.since, each.frame_id), each.problem) for each in frames
                   if each.problem is not None and each.word is not None and each.frame_id not in explained)
-    return HouseStatus(word=word, problems=tuple(problem for _, problem in sorted(ranked, key=lambda each: each[0])))
+    listed = sorted((each for each in frames if each.word in NEEDS_ATTENTION and each.frame_id not in explained),
+                    key=lambda each: (_rank(each.word), each.since, names.get(each.frame_id, ""), each.frame_id))
+    return HouseStatus(word=word, problems=tuple(problem for _, problem in sorted(ranked, key=lambda each: each[0])),
+                       frames=tuple(each.frame_id for each in listed))
 
 
-__all__ = ["CAUSES", "CONTINUATION_LIMIT_SECONDS", "DISPLAY_PROBLEMS", "HOUSE_PROBLEM_WORDS", "ROWS",
-           "SOURCE_PLANNING_CODES", "UNKNOWN_CAUSE", "Cause", "CauseFix", "actions", "frame_status",
-           "house_problems", "house_status", "installing", "preparing", "rebooting"]
+__all__ = ["CAUSES", "CONTINUATION_LIMIT_SECONDS", "DISPLAY_PROBLEMS", "HOUSE_PROBLEM_WORDS", "NEEDS_ATTENTION",
+           "PHOTO_PLANNING_CODES", "ROWS", "SOURCE_PLANNING_CODES", "STATED_BY", "UNKNOWN_CAUSE", "Cause", "CauseFix",
+           "StatedBy", "actions", "cause_at", "frame_status", "house_problems", "house_status", "installing", "preparing", "rebooting"]

@@ -7397,3 +7397,12 @@ Owner, 2026-10-17: "seems like a baseline feature. The render loop should not fi
 - E-NL-R-6 (R.md section 2, dead names): only `houseSentence` (`frame-status.ts`) had no reader. The public names of `node_layers.py`, `players.js`, `facts.js`, `reboot.ts` and `health.js` all have one. The unused codes of E-NL-7F-5 stay for N3; `software-renderer` and `app-resource-exhausted` are never raised either.
 - E-NL-R-7 (a sentence held by N3): "The Pi can't draw the picture: its graphics did not start." is also said of `frame_cannot_draw`, where only the photo could not be drawn. Not reworded; listed in 0038 under N3.
 - E-NL-R-8 (documents outside R.md's words): the runbook and `player-architecture.md` gave the Player's silence limit as 36.5 s in one place and 51 s in another. It is 51 s (`contracts/liveness.py`).
+
+## Slice S1 of N3: Central names the thing at fault, and since when stands still (2026-12-11)
+
+- E-NL-S1-1 (S1.md section 1, `player_unknown`): not added. `FrameFacts.player` is None both when the Node states no Player and when Central can't tell, so one fact already says it.
+- E-NL-S1-2 (S1.md section 3, row 4): without `link_since`, "Can't reach" has no time of its own from the link. The kept row's is the only since, which is what section 2 wants. A linked Node whose bus is not read yet also reads `pi-not-linked` at once.
+- E-NL-S1-3 (S1.md section 4, the memory of what was said last): it is kept per Node as (token, what was said), not the words alone. A commit rolled back and retried carries the same token, and without it the retry would wake nobody.
+- E-NL-S1-4 (Acceptance 4's first test): reading Home before the tick hid a statement that wakes nobody, because a Home read that finds a word not kept wakes the scheduler itself. The test now waits for the kept row before it reads Home.
+- E-NL-S1-5 (files outside S1's list, docstrings only): `central/content_catalog/views.py`, `central/central_errors/ports.py` and `central/fleet/node_observations.py` described the facts S1 moved.
+- E-NL-S1-6 (S1.md section 6): the silent-uplink test needs no change of the leaf's own settings. The leaf runs over a WebSocket, so `websocket.ping_interval` governs it (measured: "Stale Connection" inside the 20 s silence, a new leaf right after).

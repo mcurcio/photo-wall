@@ -43,8 +43,8 @@ class ReleaseView(Model):
 class PlayerVersionView(Model):
     """One enrolled Node's version: what it boots next (`version`, None: no release is ready to boot),
     whether Central keeps one for it (`chosen`; False: the newest ready stable release), its version
-    before the last change, an install's progress, and the base tag its host last reported (`running`,
-    Central's record; None: not reported this boot)."""
+    before the last change, an install's progress, and the release it last stated it runs (`running`,
+    Central's record; None: not stated since it started)."""
     serial: Serial
     device_id: Identifier
     name: Name

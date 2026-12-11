@@ -48,9 +48,8 @@ class HubConnected(CentralEntity, BinarySensorEntity):
 
 
 class FrameShowing(FrameEntity, BinarySensorEntity):
-    """Whether the Frame's picture is on screen, by what the Node that drives it states now: its Player's
-    report, its Player's word and its HDMI port's (contract.py `frame_showing`, Central's rule too). It does
-    not know whether a Display is meant to be off: one that drops its signal then reads off."""
+    """On while the Frame's picture is on its screen now, by what its Player and its port state (contract.py
+    `frame_showing`, Central's rule too). Off under Night off. Unknown while the Node is not reached."""
     _attr_translation_key = "showing"
 
     def __init__(self, runtime: GalleriaRuntime, frame_id: str) -> None:
@@ -64,7 +63,9 @@ class FrameShowing(FrameEntity, BinarySensorEntity):
             return None
         reading, report = found
         port = reading.ports.get(report["output_id"])
+        stated = None if port is None or isinstance(port.port, str) else port.port
         return frame_showing(
             report["showing"],
             player=layer_word(None if isinstance(reading.player, str) else reading.player["state"], reached=True),
-            port=layer_word(None if port is None or isinstance(port.port, str) else port.port["connection"], reached=True))
+            port=layer_word(None if stated is None else stated["connection"], reached=True),
+            why_nothing=None if stated is None else stated["why_nothing"])

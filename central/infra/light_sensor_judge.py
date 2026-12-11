@@ -97,8 +97,8 @@ class PiMeterAdvice:
 
     def what_to_do(self, reference: Reference, reason: DoubtReason) -> str:
         if reason == DoubtReason.CANT_READ:
-            return f"Install the current release on Player {reference.address}"
-        return f"Check the light meter on Player {reference.address}"
+            return f"Install the current release on Node {reference.address}"
+        return f"Check the light meter on Node {reference.address}"
 
 
 __all__ = ["HOST_STATE_STREAM", "PI_SOURCE", "LightSensorJudge", "PiMeterAdvice", "is_node", "missed_readings_in"]

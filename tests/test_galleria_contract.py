@@ -242,11 +242,14 @@ def test_layer_word_is_the_one_reading_rule(stated: str | None, reached: bool) -
 @pytest.mark.parametrize("reported", [True, False, None])
 @pytest.mark.parametrize("player", [*layers.PlayerWord, None])
 @pytest.mark.parametrize("port", [*layers.PortConnection, None])
+@pytest.mark.parametrize("why", [*layers.PortReason, None])
 def test_frame_showing_is_centrals_rule(
-        reported: bool | None, player: layers.PlayerWord | None, port: layers.PortConnection | None) -> None:
+        reported: bool | None, player: layers.PlayerWord | None, port: layers.PortConnection | None,
+        why: layers.PortReason | None) -> None:
     assert contract.frame_showing(
         reported, player=None if player is None else player.value,
-        port=None if port is None else port.value) is layers.frame_showing(reported, player=player, port=port)
+        port=None if port is None else port.value, why_nothing=None if why is None else why.value) is layers.frame_showing(
+            reported, player=player, port=port, why_nothing=why)
 
 
 @pytest.mark.parametrize("raw", [

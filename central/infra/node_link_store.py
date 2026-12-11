@@ -41,6 +41,7 @@ from central.infra.events import (
     link_action_in,
     record_events_in,
 )
+from central.infra.node_statement_wakes import notify_node_statement_in
 from central.infra.singletons import Singleton
 from contracts.node_link import STORE_LINES, Pipe
 from nodeapi.buffers import KV_OPERATION_HEADER, state_stream
@@ -231,19 +232,23 @@ class PgLinkStore:
         is not there or whose epoch differs are dropped, and every state of a line the Node's store no
         longer has (nothing would ever read or replace it); the other pipe's are kept. Then the pipe is
         in `node_links.reached_pipes`.
-        The mark is read first, so a Node already reached costs no write (decision 0033)."""
+        The mark is read first, so a Node already reached costs no write (decision 0033). A state dropped
+        or the mark set changes what a Frame's word is composed from, so it wakes the scheduler."""
         lines = [state_stream(line.name) for line in STORE_LINES.values() if line.pipe is self._pipe]
         every = [state_stream(line.name) for line in STORE_LINES.values()]
 
         def body(conn) -> None:
-            conn.execute(
+            dropped = conn.execute(
                 "DELETE FROM node_states s WHERE s.device_id=%s AND (s.stream <> ALL(%s) OR (s.stream = ANY(%s)"
                 " AND NOT EXISTS (SELECT 1 FROM unnest(%s::text[], %s::text[]) AS now_there(stream, epoch)"
                 " WHERE now_there.stream = s.stream AND now_there.epoch = s.epoch)))",
-                (self._device_id, every, lines, list(epochs), list(epochs.values())))
+                (self._device_id, every, lines, list(epochs), list(epochs.values()))).rowcount
+            if dropped:
+                notify_node_statement_in(conn)
             if conn.execute("SELECT 1 FROM node_links WHERE device_id=%s AND %s = ANY(reached_pipes)",
                             (self._device_id, self._pipe.value)).fetchone() is not None:
                 return
+            notify_node_statement_in(conn)
             conn.execute(
                 "INSERT INTO node_links (device_id, reached_pipes, created_at, created_by, changed_at, changed_by)"
                 " VALUES (%(device)s, ARRAY[%(pipe)s], %(at)s, 'central', %(at)s, 'central')"
@@ -254,11 +259,15 @@ class PgLinkStore:
         await self._stores.run(body)
 
     async def unreached(self) -> None:
-        """The pipe out of `node_links.reached_pipes`; nothing written when it is not in it."""
-        await self._stores.run(lambda conn: conn.execute(
-            "UPDATE node_links SET reached_pipes = array_remove(reached_pipes, %(pipe)s), changed_at=%(at)s,"
-            " changed_by='central' WHERE device_id=%(device)s AND %(pipe)s = ANY(reached_pipes)",
-            {"device": self._device_id, "pipe": self._pipe.value, "at": _CLOCK.now_in(conn)}))
+        """The pipe out of `node_links.reached_pipes`, which wakes the scheduler; nothing written when it
+        is not in it."""
+        def body(conn) -> None:
+            if conn.execute(
+                    "UPDATE node_links SET reached_pipes = array_remove(reached_pipes, %(pipe)s), changed_at=%(at)s,"
+                    " changed_by='central' WHERE device_id=%(device)s AND %(pipe)s = ANY(reached_pipes)",
+                    {"device": self._device_id, "pipe": self._pipe.value, "at": _CLOCK.now_in(conn)}).rowcount:
+                notify_node_statement_in(conn)
+        await self._stores.run(body)
 
 
 class WallMark(BaseModel):
