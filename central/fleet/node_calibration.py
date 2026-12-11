@@ -472,6 +472,9 @@ class NodeCalibration:
     def trial_in(self, conn: Any, *, frame_id: str, now: float) -> TrialInForce | None:
         """`TrialProjection.trial_in`: the Frame's active trial while its lease is live at `now` and
         it is for the Frame's binding now, with the time left on each lease from `now`; else None.
+        `now` may be older than the trial: the source reads the clock before it waits for the Node's
+        row, and an edit may commit between. Each lease is then stated from the trial's last touch,
+        when it was given, so the Node is never handed more than a whole lease.
         Records the sent Position entry (`record_sent_in(..., by="central")`) when what it hands
         differs. Never marks a trial expired or invalidated, and locks no trial row."""
         frame = conn.execute(
@@ -492,8 +495,9 @@ class NodeCalibration:
             return None
         calibration = Calibration.model_validate(row["calibration"])
         lighting = FrameLighting.model_validate(row["lighting"])
-        hard_ms = min(MAX_TRIAL_HARD_MS, max(1, int((row["hard_expires_at"] - now) * 1000)))
-        idle_ms = min(hard_ms, max(1, int((row["expires_at"] - now) * 1000)))
+        stated_at = max(now, row["touched_at"])
+        hard_ms = min(MAX_TRIAL_HARD_MS, max(1, int((row["hard_expires_at"] - stated_at) * 1000)))
+        idle_ms = min(hard_ms, max(1, int((row["expires_at"] - stated_at) * 1000)))
         trial = PositionTrial(row["trial_id"], row["generation"], row["sequence"], _scope(row),
                               canonical(row["calibration"]), lighting, row["candidate_sha256"], idle_ms, hard_ms)
         record_sent_in(conn, frame_id, trial=TrialHanded(position_values(calibration, lighting),

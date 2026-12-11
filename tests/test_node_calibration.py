@@ -23,12 +23,14 @@ from support.trial_bus import (
 
 from central.fleet.models import NodeControlError, TrialRefusal
 from central.fleet.node_calibration import TrialBegin, TrialOperation
+from central.infra.display_store import output_documents
 from central.installation_repository import PostgresInstallationRepository
 from contracts.models import Calibration, PositionBox
 from contracts.node_calibration import (
     TrialScope,
     candidate_hash,
     canonical,
+    decode_trial_document,
     encode_trial,
     trial_document_key,
 )
@@ -162,6 +164,28 @@ def test_the_trial_reaches_the_output_with_its_leases_as_durations(registry):
     assert kept.change == first.change + 1
     assert (kept.trial.idle_ms, kept.trial.hard_ms) == (5000, 108_000)
     assert kept.trial.candidate_sha256 == first.trial.candidate_sha256
+
+
+def test_a_trial_touched_after_the_source_read_the_clock_is_handed_no_more_than_its_lease(registry):
+    """The source reads the clock, then the rows: a trial begun, or kept, in between is later than
+    that reading. Mutation probe: state the leases from `now` alone -> 5250 and 110250 ms."""
+    trials = setup_trial(registry)
+
+    def stated(read_at):
+        with registry.db.transaction() as conn:
+            documents = output_documents(conn, DEVICE, read_at, trials=trials)
+        return decode_trial_document(documents[trial_document_key("HDMI-A-1")]).trial
+
+    read_at = registry.clock.utc()
+    registry.clock.advance(0.25)
+    row = begin(trials, FRAME)
+    begun = stated(read_at)
+    assert (begun.idle_ms, begun.hard_ms) == (5000, 110_000)
+    read_at = registry.clock.utc()
+    registry.clock.advance(0.25)
+    operate(trials, FRAME, UUID(row["trial_id"]), operation="keepalive", expected_sequence=1)
+    kept = stated(read_at)
+    assert (kept.idle_ms, kept.hard_ms) == (5000, 109_750)
 
 
 def test_past_the_idle_deadline_the_document_carries_no_trial(registry):
