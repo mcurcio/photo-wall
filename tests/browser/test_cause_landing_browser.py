@@ -293,12 +293,15 @@ def test_a_nodes_page_opens_at_the_part_its_address_names_once(page, registry, s
 
 
 def test_a_part_is_landed_on_after_a_page_load_too_and_again_from_its_own_link(page, registry):
-    """"See Player" on a page opened at its Player changes no address, and still leads there."""
+    """"See Player" on a page opened at its Player changes no address, and still leads there. Reduced motion:
+    Playwright jumps to the link it clicks, and a jump made while the page still glides cancels the next glide."""
+    page.emulate_media(reduced_motion="reduce")
     with home_server(registry) as (origin, house):
         pi = _house(house)
         house.verdict(pi, kitchen="screen_not_told")
         connect(page, origin)
         visit(page, f"#/hardware/{pi.device_id}/player")
+        _assert_landed(page, "Player")
         page.reload()
         _assert_landed(page, "Player")
         _region(page, "HDMI 1").get_by_role("link", name="See Player", exact=True).click()
