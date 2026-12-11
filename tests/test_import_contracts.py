@@ -101,6 +101,12 @@ FROZEN_FORBIDDEN_CONTRACTS: Final[Mapping[str, tuple[frozenset[str], frozenset[s
         frozenset({"appliance"}),
         frozenset({"player"}),
     ),
+    # Decision 0038, steps 5 and 6: they judge values the fleet host read hands them.
+    "Hardware's judgements are pure": (
+        frozenset({"central.fleet.nothing_drawn", "central.fleet.needs_you", "central.fleet.central_layer"}),
+        frozenset({"psycopg", "psycopg_pool", "procrastinate", "fastapi", "starlette", "nodeapi", "central.infra",
+                   "central.db", "central.registry", "central.app"}),
+    ),
 }
 
 def _importlinter() -> dict:

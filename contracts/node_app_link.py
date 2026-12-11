@@ -8,7 +8,6 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
-from enum import StrEnum
 from typing import Final
 
 from contracts.layers import PlayerReason
@@ -63,19 +62,6 @@ def parse_node_app_link_result(raw: bytes) -> str:
 MAX_RENDERER = 128  # GL_RENDERER is a short driver name ("V3D 7.1.10.2", "llvmpipe (LLVM 19.1.7, 128 bits)")
 MAX_FRAMES_BLACK: Final = 16
 _OUTPUT_NAME = re.compile(r"[!-~]{1,64}")   # printable ASCII, no spaces
-
-
-class FrameBlackCause(StrEnum):
-    """The words a Frame-black code was named by before the Player stated `PlayerReason`
-    (contracts/layers.py); no packet carries them."""
-
-    NO_PLAN = "no_plan"
-    NO_TIME = "no_time"
-    NO_PHOTO = "no_photo"
-    CANNOT_DRAW = "cannot_draw"
-    NOT_STARTED = "not_started"
-    NO_CONTENT = "no_content"
-    NO_RENDERER = "no_renderer"     # the Player's renderer could not be made: it draws nothing
 
 
 @dataclass(frozen=True, slots=True)
