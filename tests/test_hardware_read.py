@@ -20,6 +20,7 @@ from support.node_statements import (
     EPOCH,
     MNN,
     PORT,
+    SINCE,
     black_port,
     display_says,
     display_state,
@@ -165,7 +166,7 @@ def test_a_dark_frame_says_why_and_central_names_it_when_its_node_was_told_nothi
     with TestClient(create_app(registry.db, registry.clock, ADMIN)) as client:
         read, devices = hosts(registry, client)
         assert devices[one.serial]["layers"]["ports"][0]["no_picture"] == {
-            "layer": "frame", "reason": "no_plan", "overdue": True}
+            "layer": "frame", "reason": "no_plan", "overdue": True, "since": SINCE}
         assert devices[one.serial]["needs_you"] == []                  # Central's fault, on Central's row
         told = [fault for fault in read["central"]["faults"] if fault["code"] == "no_instructions"]
         assert [fault["frames"] for fault in told] == [[{"id": "hall", "name": "Frame 1"}]]
