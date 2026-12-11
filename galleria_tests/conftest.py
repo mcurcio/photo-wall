@@ -162,8 +162,10 @@ def display_state(output_id: str = "HDMI-A-1", word: str = "on") -> dict[str, An
 
 
 def frame_report(frame_id: str, generation: int, showing: bool = True, lux: float | None = 41.0) -> dict[str, Any]:
+    """A Frame report as the Player's line carries it: no `not_drawn` while it draws (contracts/node_state.py
+    `encode_frame_reports`)."""
     return {"frame_id": frame_id, "generation": generation, "output_id": "HDMI-A-1", "showing": showing,
-            "light_lux": lux, "continuing_since": None, "not_drawn": None}
+            "light_lux": lux, "continuing_since": None}
 
 
 class FakePis:

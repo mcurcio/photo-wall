@@ -14,10 +14,10 @@ What the file holds:
   `type` alias per closed enum and per named union.
 - The schemas themselves (`_SCHEMAS`, titles and descriptions dropped) and one stdlib checker of them,
   so each decoder is as strict as its `contracts` twin: strict JSON within the value's cap (no
-  duplicate key, no NaN), exactly each object's fields, no bool for a number, every bound and pattern.
-  A value must carry every field, defaulted ones too: every writer of these values writes canonical
-  JSON of a whole model (contracts/wire_codec.py), so the copy is stricter than pydantic only for a
-  value no writer makes.
+  duplicate key, no NaN), each object's required fields and no field it does not know, no bool for a
+  number, every bound and pattern. A field the schema does not require (it has a default) may be left
+  out, as a writer may leave it (contracts/node_state.py `encode_frame_reports`), so its TypedDict key
+  is NotRequired.
 - The codecs the integration uses, named as their `contracts` twins, `layer_word`, `frame_showing`,
   `bus_server_name` and `node_name`, from a template the check test binds to their twins
   (contracts.layers.layer_word and frame_showing, contracts.node_link.bus_server_name and node_name).
@@ -248,10 +248,12 @@ class _Writer:
         if schema.get("type") != "object" or "properties" not in schema:
             raise ContractError(f"{name} is neither an object nor an enum")
         lines = [f"class {name}(TypedDict):"]
+        required = set(schema.get("required", ()))
         for field, field_schema in schema["properties"].items():
             if not field.isidentifier() or keyword.iskeyword(field):
                 raise ContractError(f"{name}.{field} is not a Python name")
-            lines.append(f"    {field}: {self.py(field_schema, field)}")
+            text = self.py(field_schema, field)      # a property the schema does not require may be left out
+            lines.append(f"    {field}: {text if field in required else f'NotRequired[{text}]'}")
         return lines
 
 
@@ -279,7 +281,7 @@ def galleria_contract() -> str:
         "import json",
         "import math",
         "import re",
-        "from typing import Any, Final, Literal, TypedDict",
+        "from typing import Any, Final, Literal, NotRequired, TypedDict",
         "",
     ]
     for name, value in constants().items():

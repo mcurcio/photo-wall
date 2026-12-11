@@ -9,7 +9,7 @@ import hashlib
 import json
 import math
 import re
-from typing import Any, Final, Literal, TypedDict
+from typing import Any, Final, Literal, NotRequired, TypedDict
 
 DOOR_PATH: Final = 'photo-wall/bus/door'
 CENTRAL_ACCOUNT: Final = 'CENTRAL'
@@ -95,7 +95,7 @@ class Birth(TypedDict):
 
 
 class CentralBirth(TypedDict):
-    component: Literal['central']
+    component: NotRequired[Literal['central']]
     version: str
 
 
@@ -105,7 +105,7 @@ class CentralWords(TypedDict):
 
 
 class Dimmer(TypedDict):
-    kind: Literal['dimmer']
+    kind: NotRequired[Literal['dimmer']]
     on: bool
     brightness: float
 
@@ -136,7 +136,7 @@ class DrivenBy(TypedDict):
 
 
 class FixedEntry(TypedDict):
-    kind: Literal['fixed']
+    kind: NotRequired[Literal['fixed']]
     colour: KelvinColour
 
 
@@ -157,8 +157,8 @@ class FrameReport(TypedDict):
     output_id: str
     showing: bool
     light_lux: float | None
-    continuing_since: float | None
-    not_drawn: FrameNotDrawn | None
+    continuing_since: NotRequired[float | None]
+    not_drawn: NotRequired[FrameNotDrawn | None]
 
 
 class FrameReports(TypedDict):
@@ -166,7 +166,7 @@ class FrameReports(TypedDict):
 
 
 class GalleriaBirth(TypedDict):
-    component: Literal['galleria']
+    component: NotRequired[Literal['galleria']]
     version: str
     kinds: list[Literal['light', 'illuminance', 'colour-temperature']]
     connection: GalleriaConnection
@@ -178,24 +178,24 @@ class GalleriaConnection(TypedDict):
 
 
 class HomeAssistantColourTemperature(TypedDict):
-    kind: Literal['colour-temperature']
+    kind: NotRequired[Literal['colour-temperature']]
     name: str
     kelvin: float | None
 
 
 class HomeAssistantIlluminance(TypedDict):
-    kind: Literal['illuminance']
+    kind: NotRequired[Literal['illuminance']]
     name: str
     lux: float | None
 
 
 class HomeAssistantKelvin(TypedDict):
-    kind: Literal['kelvin']
+    kind: NotRequired[Literal['kelvin']]
     kelvin: float
 
 
 class HomeAssistantLight(TypedDict):
-    kind: Literal['light']
+    kind: NotRequired[Literal['light']]
     name: str
     on: bool
     brightness: int | None
@@ -203,7 +203,7 @@ class HomeAssistantLight(TypedDict):
 
 
 class HomeAssistantRgb(TypedDict):
-    kind: Literal['rgb']
+    kind: NotRequired[Literal['rgb']]
     rgb: list[int]
 
 
@@ -212,7 +212,7 @@ class HomeAssistantStateValue(TypedDict):
 
 
 class HomeAssistantUnavailable(TypedDict):
-    kind: Literal['unavailable']
+    kind: NotRequired[Literal['unavailable']]
     entity_kind: Literal['light', 'illuminance', 'colour-temperature']
     name: str
 
@@ -230,12 +230,12 @@ type InstallRefusal = Literal['unknown_player', 'unknown_version', 'not_deployab
 
 
 class InstallRefused(TypedDict):
-    kind: Literal['refused']
+    kind: NotRequired[Literal['refused']]
     refusal: InstallRefusal
 
 
 class InstallStarted(TypedDict):
-    kind: Literal['started']
+    kind: NotRequired[Literal['started']]
     serial: str
     version: str
     install: Literal['downloading', 'restarting']
@@ -247,7 +247,7 @@ class Installation(TypedDict):
 
 
 class KelvinColour(TypedDict):
-    kind: Literal['kelvin']
+    kind: NotRequired[Literal['kelvin']]
     kelvin: float
 
 
@@ -266,12 +266,12 @@ class Listening(TypedDict):
 
 
 class Measured(TypedDict):
-    kind: Literal['measured']
+    kind: NotRequired[Literal['measured']]
     lux: float
 
 
 class MeasuredEntry(TypedDict):
-    kind: Literal['measured']
+    kind: NotRequired[Literal['measured']]
     colour: KelvinColour
     state: Measured | NotReported
     doubt: CentralWords | None
@@ -284,13 +284,13 @@ class NodeState(TypedDict):
     serial: str
     version: str
     boot: str
-    kind: str | None
-    start: StartStep | None
-    wrong: list[NodeFault] | Literal['cant_tell']
+    kind: NotRequired[str | None]
+    start: NotRequired[StartStep | None]
+    wrong: NotRequired[list[NodeFault] | Literal['cant_tell']]
 
 
 class NotReported(TypedDict):
-    kind: Literal['not-reported']
+    kind: NotRequired[Literal['not-reported']]
 
 
 class PiVersion(TypedDict):
@@ -321,8 +321,8 @@ class PlayerState(TypedDict):
     version: str
     notes: list[PlayerNote]
     last_restart: LastRestart | None
-    why_stopped: PlayerStopped | None
-    wrong_since: str | None
+    why_stopped: NotRequired[PlayerStopped | None]
+    wrong_since: NotRequired[str | None]
 
 
 type PlayerStopped = Literal['ended', 'could_not_start', 'not_prepared']
@@ -346,8 +346,8 @@ class PortState(TypedDict):
     picture_size: list[int] | None
     picture: PortPicture
     why_nothing: PortReason | None
-    picture_due_since: str | None
-    nothing_since: str | None
+    picture_due_since: NotRequired[str | None]
+    nothing_since: NotRequired[str | None]
 
 
 type PowerResult = Literal['confirmed', 'signal-stopped', 'did-not-answer', 'not-supported', 'another-input']
@@ -364,14 +364,14 @@ class Releases(TypedDict):
 
 
 class ReportedEntry(TypedDict):
-    kind: Literal['reported']
+    kind: NotRequired[Literal['reported']]
     colour: LightColour
     state: Dimmer | NotReported
     doubt: CentralWords | None
 
 
 class RgbColour(TypedDict):
-    kind: Literal['rgb']
+    kind: NotRequired[Literal['rgb']]
     rgb: list[float]
 
 
@@ -405,7 +405,7 @@ class StatesEpoch(TypedDict):
 
 
 class Unavailable(TypedDict):
-    kind: Literal['unavailable']
+    kind: NotRequired[Literal['unavailable']]
 
 
 class Versions(TypedDict):

@@ -134,6 +134,20 @@ def test_the_committed_contract_is_what_the_generator_writes() -> None:
     assert galleria_contract.main(["--check"]) == 0
 
 
+def test_each_typed_dict_marks_what_its_schema_does_not_require_as_not_required() -> None:
+    """A property with a default may be left out on the wire (a Frame report leaves `not_drawn` out while it
+    is None): its TypedDict key is NotRequired, so a reader typed by it never takes it as always there."""
+    # Read as a type checker reads it: under postponed annotations the runtime's key sets miss NotRequired.
+    optional = {node.name: {field.target.id for field in node.body if isinstance(field, ast.AnnAssign)
+                            and ast.unparse(field.annotation).startswith("NotRequired[")}
+                for node in ast.parse(CONTRACT.read_text(encoding="utf-8")).body if isinstance(node, ast.ClassDef)}
+    objects = {name: schema for name, schema in galleria_contract.definitions().items() if "properties" in schema}
+    assert set(optional) == set(objects)
+    for name, schema in objects.items():
+        assert optional[name] == set(schema["properties"]) - set(schema.get("required", ())), name
+    assert optional["FrameReport"] == {"continuing_since", "not_drawn"}
+
+
 def test_the_contract_imports_only_the_stdlib() -> None:
     tree = ast.parse(CONTRACT.read_text(encoding="utf-8"))
     imported = {alias.name.split(".")[0] for node in ast.walk(tree) if isinstance(node, ast.Import)
