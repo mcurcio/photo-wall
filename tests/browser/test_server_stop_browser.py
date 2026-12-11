@@ -8,6 +8,7 @@ that is down, and the first three cases fail every time. `page_traffic.py` witho
 """
 
 import os
+import time
 
 import pytest
 from operator_harness import RequestGate, operator_server
@@ -34,7 +35,9 @@ MANY = 40
 
 
 def _wait_for(page, seen):
+    deadline = time.monotonic() + 5
     while not seen:
+        assert time.monotonic() < deadline, "the page's request reached no route handler"
         page.wait_for_timeout(10)
 
 

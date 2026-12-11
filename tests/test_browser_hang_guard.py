@@ -1,0 +1,34 @@
+"""tests/browser/hang_guard.py: a test that never ends takes its process down, named, with the stack
+it was parked at. Mutation probe: `_end` without the greenlets' stacks -> `waits_for_ever` is not named."""
+
+import subprocess
+import sys
+from pathlib import Path
+
+HUNG = """
+import sys, threading
+import greenlet
+from hang_guard import guarded
+
+def waits_for_ever(loop):
+    loop.switch()
+
+test = greenlet.getcurrent()        # as Playwright's sync API: the test is parked, its loop runs
+with guarded("tests/browser/test_x.py::test_hangs", sys.stderr, seconds=0.2):
+    waits_for_ever(greenlet.greenlet(lambda: threading.Event().wait()))
+"""
+
+
+def test_a_hung_test_ends_its_process_and_says_where_it_waits():
+    ended = subprocess.run([sys.executable, "-c", HUNG], cwd=Path(__file__).parent / "browser",
+                           capture_output=True, text=True, timeout=30, check=False)
+    assert ended.returncode == 1
+    assert "tests/browser/test_x.py::test_hangs did not end within 0.2 s" in ended.stderr
+    assert "in waits_for_ever" in ended.stderr
+
+
+def test_a_test_that_ends_in_time_is_left_alone():
+    ended = subprocess.run([sys.executable, "-c", "import sys, time\nfrom hang_guard import guarded\n"
+                            "with guarded('x', sys.stderr, seconds=0.2):\n    pass\ntime.sleep(0.5)"],
+                           cwd=Path(__file__).parent / "browser", capture_output=True, text=True, timeout=30, check=False)
+    assert (ended.returncode, ended.stderr) == (0, "")
