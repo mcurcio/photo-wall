@@ -21,10 +21,13 @@ The shipped file binds the client port to loopback; `-a 0.0.0.0` (a command-line
 nats-server applies over the file) lets Docker publish it. Nothing else differs from the file.
 
 A second run hangs the hub (SIGSTOP) while a Node program floods a local stream, churns
-subscriptions, with Central's pull waiting: the leaf has no pending limit toward the hub, so anything
-that crossed would queue in the bus until its fence OOM-killed it. The leaf's subject contract keeps
-it all on the Node (erratum E-W1-LEAF-1); once the hub resumes, Central's pull, conditional write and
-the wall mirror all work. A raw client publishing on the leaf's exports is out of scope (R16).
+subscriptions, with the pull of Central's link waiting: the leaf has no pending limit toward the hub,
+so anything that crossed would queue in the bus until its fence OOM-killed it. The leaf's subject
+contract keeps it all on the Node (erratum E-W1-LEAF-1). The bus closes the silent leaf within 15 s
+(node-bus.conf `websocket.ping_interval`) and redials, so what a pull had in flight goes with the old
+leaf; once the hub resumes, Central's link (`nodeapi.hub.run_link`, as its worker runs it) has every
+waiting record from the first, in order and once each, and its conditional write and the wall mirror
+work. A raw client publishing on the leaf's exports is out of scope (R16).
 
 Needs Docker and PHOTO_WALL_BUS_FENCE_SERVER, a linux-arm64 nats-server (`scripts/nats_server.py
 fetch` on an arm64 Linux host); checks.yml's `bus-fence` job runs it on ubuntu-24.04-arm.
@@ -51,7 +54,10 @@ from integration.bus_servers import (
     HUB_STORE_BYTES,
     NODE_BUS_CONF,
     WALL_TABLE,
+    FileLinkStore,
+    Projection,
     line_slices,
+    until,
 )
 from nats.js.api import AckPolicy, ConsumerConfig
 from nats.js.errors import APIError
@@ -71,6 +77,7 @@ from contracts.node_link import (
     NODE_MAX_CONSUMERS,
     WALL_STREAM,
     WALL_WRITER_USER,
+    Pipe,
     central_user,
 )
 from nodeapi.buffers import (
@@ -81,6 +88,7 @@ from nodeapi.buffers import (
     declare,
     desired_bucket,
     event_buffer,
+    message_charge,
     table_of,
     wall_config,
     wall_mirror_config,
@@ -88,7 +96,7 @@ from nodeapi.buffers import (
 from nodeapi.documents import ABSENT, Conflict, DocumentWriter
 from nodeapi.envelope import event_headers
 from nodeapi.epoch import epoch_of
-from nodeapi.pull import pull
+from nodeapi.hub import run_link
 from scripts.nats_server import NATS_SERVER_VERSION
 
 SERVER_VARIABLE = "PHOTO_WALL_BUS_FENCE_SERVER"
@@ -105,6 +113,11 @@ SCHEMA_MAJOR = 1           # the schema major an event carries here: one digit, 
 FILL_BATCH = 500           # smallest events in flight at once while a circular buffer fills
 SETTLE_SECONDS = 5.0       # after the fill, before the heap is sampled
 RESTART_SECONDS = 15.0     # a killed bus is back, empty, its lines applied and its mirror synced
+RECOVERY_SECONDS = 60.0    # the hub answers again: the leaf is back and Central's link has read what waited
+# The longest the server leaves a mirror whose origin was away between two tries: it waits 30 s for an
+# unanswered consumer create, then backs off by 10 s more each time, up to 2 min (ns:server/stream.go
+# `srcConsumerWaitTime`, `retryMaximum`). After a 60 s stall it is back in under a minute.
+MIRROR_RETRY_SECONDS = 150.0
 # One line per server start, so a restart (an OOM kill or a crash) is counted, not missed.
 SUPERVISOR = (f"while true; do echo start >> /tmp/starts; {SERVER} -c {CONF} -a 0.0.0.0; "
               "echo \"exited $?\" >> /tmp/exits; sleep 1; done")
@@ -251,7 +264,7 @@ def test_a_full_store_keeps_writing_inside_the_bus_fence(tmp_path):
 def test_a_stalled_hub_never_pushes_the_bus_past_its_fence(tmp_path):
     seconds = float(os.environ.get(STALL_VARIABLE, "60"))
     with _fenced_bus(tmp_path) as (bus, hub_name, hub_port, bus_port):
-        asyncio.run(_stall(bus, hub_name, hub_port, bus_port, seconds))
+        asyncio.run(_stall(bus, hub_name, hub_port, bus_port, seconds, tmp_path))
 
 
 def test_a_store_of_the_smallest_events_fits_the_measured_heap_factor(tmp_path):
@@ -447,14 +460,14 @@ async def _exercise(bus: _Bus, hub_port: int, bus_port: int, minutes: float) -> 
     await hub.close()
 
 
-async def _stall(bus: _Bus, hub_name: str, hub_port: int, bus_port: int, seconds: float) -> None:
+async def _stall(bus: _Bus, hub_name: str, hub_port: int, bus_port: int, seconds: float, tmp_path: Path) -> None:
     user = central_user(SERIAL)
     central = await nats.connect(f"nats://127.0.0.1:{hub_port}", user=user, password=user,
                                  inbox_prefix=CENTRAL_INBOX_PREFIX, allow_reconnect=False, connect_timeout=5)
     wall = await nats.connect(f"nats://127.0.0.1:{hub_port}", user=WALL_WRITER_USER,
                               password=WALL_WRITER_USER, allow_reconnect=False, connect_timeout=5)
     node = await nats.connect(f"nats://127.0.0.1:{bus_port}", allow_reconnect=False, connect_timeout=5)
-    jetstream, across = node.jetstream(timeout=10), central.jetstream(domain=NODE_DOMAIN, timeout=10)
+    jetstream = node.jetstream(timeout=10)
     await declare(wall.jetstream(), wall_config(WALL_TABLE, first_seq=1))
     await declare(jetstream, wall_mirror_config())
     await declare(jetstream, event_buffer("player", "record", 4 * MIB))
@@ -467,24 +480,31 @@ async def _stall(bus: _Bus, hub_name: str, hub_port: int, bus_port: int, seconds
         assert time.monotonic() < deadline, f"the wall mirror never linked:\n{bus.logs()}"
         await asyncio.sleep(.5)
 
-    # Central's pull waits on an empty stream, its request already at the Node.
-    await across.add_consumer("RECORD_player", ConsumerConfig(durable_name="central", ack_policy=AckPolicy.EXPLICIT))
-    waiting_request = asyncio.get_running_loop().create_future()
+    # Central's link on the Player's pipe, as its worker runs it, has read the one record there is: the
+    # hub stalls while its pull waits at the Node, so the next one is sent down a leaf nobody reads.
+    store, unlinked = FileLinkStore(tmp_path / "link.jsonl"), asyncio.Event()
+    link = asyncio.create_task(run_link(f"nats://127.0.0.1:{hub_port}", SERIAL, Pipe.SHOW, store, Projection(),
+                                        unlinked))
+    await jetstream.publish("player.record.before", b"before")
+
+    async def recorded(count: int) -> bool:
+        return store.reach() is not None and len(store.records("RECORD_player")) >= count
+    await until(lambda: recorded(1), 30, "Central's link reads the record before the stall")
+    print(f"before the stall: {bus.sample()}")
+    waiting = asyncio.Event()
 
     async def spy(message):
-        if "expires" in json.loads(message.data) and not waiting_request.done():
-            waiting_request.set_result(True)
-    await node.subscribe("$JS.API.CONSUMER.MSG.NEXT.RECORD_player.central", cb=spy)
+        if "expires" in json.loads(message.data):
+            waiting.set()
+    await node.subscribe("$JS.API.CONSUMER.MSG.NEXT.RECORD_player.*", cb=spy)
     await node.flush()
-    pulling = asyncio.create_task(pull(central, "RECORD_player", "central", 50, timeout=seconds + 30,
-                                       domain=NODE_DOMAIN))
-    await asyncio.wait_for(waiting_request, 10)
-    print(f"before the stall: {bus.sample()}")
-
+    await asyncio.wait_for(waiting.wait(), 10)
     _docker("kill", "--signal=STOP", hub_name)
     started = time.monotonic()
     stop, sent = asyncio.Event(), Counter()
     record = os.urandom(MAX_STORED_MESSAGE - 1024)   # random, so nothing on the way compresses it
+    # As many as the buffer holds without dropping its oldest: it is full, and none may be missing later.
+    records = [f"player.record.{index}" for index in range(4 * MIB // message_charge("player.record.00", len(record)))]
 
     async def flood(subject: str | None) -> None:
         # A publisher flat out on a local stream (a nodeapi outbox waits for each acknowledgement, so
@@ -500,8 +520,8 @@ async def _stall(bus: _Bus, hub_name: str, hub_port: int, bus_port: int, seconds
     samples = []
     floods: list[asyncio.Task] = []
     try:
-        for index in range(40):
-            await jetstream.publish(f"player.record.{index}", record)
+        for subject in records:
+            await jetstream.publish(subject, record)
         floods = [asyncio.create_task(flood(subject)) for subject in ("host.record", None)]
         while time.monotonic() - started < seconds:
             await asyncio.sleep(SAMPLE_SECONDS)
@@ -521,21 +541,30 @@ async def _stall(bus: _Bus, hub_name: str, hub_port: int, bus_port: int, seconds
     print(f"stalled hub {seconds:.0f} s: peak {max(sample['peak_mib'] for sample in samples):.1f} MiB "
           f"of {NODE_BUS_MEMORY_MAX // MIB}, sent {dict(sent)}")
 
-    # The hub resumed: Central's pull returns, its conditional write lands, the mirror catches up.
-    got = (await pulling).messages
-    assert got and got[0].subject == "player.record.0", [message.subject for message in got]
-    for message in got:
-        await message.ack_sync()
+    # The hub resumed: Central's link is back by itself with every waiting record from the first, in
+    # order, none skipped or read twice; its conditional write lands and the mirror catches up.
+    resumed = time.monotonic()
+    try:
+        await until(lambda: recorded(1 + len(records)), RECOVERY_SECONDS, "Central's link reads every record that waited")
+    except AssertionError as error:
+        held = [row["subject"] for row in store.records("RECORD_player")]
+        raise AssertionError(f"{error}: {held} of {len(records)}, gaps {store.rows('gap')}\n{bus.logs()}") from None
+    read = store.records("RECORD_player")[1:]
+    assert [row["subject"] for row in read] == records
+    assert all(row["data"] == record for row in read)
+    assert store.rows("gap") == [] and store.repeats == []
+    print(f"the hub resumed: {len(read)} records read in {time.monotonic() - resumed:.1f} s")
     document = await DocumentWriter.bind(central, "KV_desired_player", writer=CENTRAL_WRITER, domain=NODE_DOMAIN)
     token = (await document.read("show")).token
     await document.put("show", b"central", expect=token)
     with pytest.raises(Conflict):
         await document.put("show", b"stale", expect=token)
-    acknowledgement = await wall.jetstream().publish("wall.after", b"w")
-    deadline = time.monotonic() + 30
-    while (await jetstream.stream_info(WALL_STREAM)).state.last_seq < acknowledgement.seq:
-        assert time.monotonic() < deadline, f"the wall mirror never caught up:\n{bus.logs()}"
-        await asyncio.sleep(.2)
+    await wall.jetstream().publish("wall.after", b"after")
+    await _mirror_synced(bus, jetstream, wall.jetstream(), MIRROR_RETRY_SECONDS)
+    assert (await jetstream.get_last_msg(WALL_STREAM, "wall.after")).data == b"after"
+    print(f"the hub resumed: the wall mirror caught up in {time.monotonic() - resumed:.1f} s")
+    unlinked.set()
+    await link
     sample = bus.sample()
     assert sample["oom_kill"] == 0 and sample["starts"] == 1, sample
     for client in (node, central, wall):
