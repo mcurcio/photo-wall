@@ -1,10 +1,12 @@
-"""The Wall facets' pure parts (console DDD §19-§21; bead D1): players.js `identifyOffer` and
-`enrolledFact`, health.js's Panel-at-enrollment words and the setup steps as domain/frame-status.ts
+"""The Wall facets' pure parts (console DDD §19-§21; bead D1): domain/port-choice.ts (what a
+free HDMI port is called where a Frame chooses one), players.js `enrolledFact`, health.js's Panel-at-enrollment words and the setup steps as domain/frame-status.ts
 words Central's status (decision 0036), run under Node as
 tests/test_console_players.py runs them, plus the source scans for the retired words and
 modules. The browser half is tests/browser/test_console_frame_page_browser.py (the Frame
 page's Position, Picture and Frame profile),
-test_operator_binding_browser.py (Hardware, Identify) and test_player_page_browser.py.
+test_operator_binding_browser.py (Hardware) and test_player_page_browser.py.
+
+Mutation probe: leave the port out of a choice's words -> two choices of one Node read the same, fails.
 """
 
 import json
@@ -39,15 +41,18 @@ const snapshot = { inventory: {
     { id: "spare", device_id: null, output_id: null, readiness: "unbound" },
   ],
 } };
-// --- identifyOffer: one rule for every home of Identify (domain/hdmi-port.tsx).
-out.identify = [
-  players.identifyOffer(snapshot, "device-p-bound", "HDMI-A-2"),  // a Bound Player's free second Output
-  players.identifyOffer(snapshot, "device-p-bound", "HDMI-A-1"),  // bound to a Frame
-  players.identifyOffer(snapshot, "device-p-bound", "HDMI-A-3"),  // no Panel listed at enrollment
-  players.identifyOffer(snapshot, "device-p-retired", "HDMI-A-1"),  // Player retired
-  players.identifyOffer(snapshot, "device-p-bound", "HDMI-A-9"),  // not listed
-  players.identifyOffer(snapshot, "nobody", "HDMI-A-1"),
-];
+// --- portChoice: what a free port is called where a Frame chooses one (the Frame's Hardware tab).
+const { portChoice } = await import(new URL("./domain/port-choice.ts", process.argv[1]).href);
+const identity = { maker: "SAM", name: "Samsung 55\"", product: 1, serial: null };
+const on = (output_id, seen) => ({ output_id, display: { identity: seen } });
+const served = (device_id, reach) => ({ device_id, name: "unused", needs_you: [], host: null, facts: null,
+  layers: { node: { reach }, player: null, ports: [on("HDMI-A-1", identity), on("HDMI-A-2", null)] } });
+const hosts = { failed: false, error: null, read: { devices: [served("device-a", "online"), served("device-b", "offline")] } };
+const boots = { devices: new Map([["device-a", { serial: "100000003f2a9c" }], ["device-b", { serial: "1000000091c07b" }]]) };
+out.choices = [["device-a", "HDMI-A-1"], ["device-a", "HDMI-A-2"], ["device-b", "HDMI-A-1"], ["device-c", "HDMI-A-1"], ["device-b", "HDMI-A-2"]]
+  .map(([device, output]) => portChoice(hosts, boots, device, output));
+out.unread = [portChoice(null, boots, "device-a", "HDMI-A-1"),
+  portChoice({ ...hosts, failed: true }, boots, "device-b", "HDMI-A-1")];
 // --- enrolledFact: Central's enrollment record, a `set` fact with Central's age.
 const enrolled = players.enrolledFact(player("p-bound"), 1000);
 out.enrolled = [
@@ -64,7 +69,7 @@ const setup = (step) => {
     line: status.statusLine(served) };
 };
 out.setup = ["check-position", "display-changed", "needs-a-pi"].map(setup);
-out.noPanel = [health.NO_PANEL_AT_ENROLLMENT, health.NO_PANEL_LISTED];
+out.noPanel = health.NO_PANEL_AT_ENROLLMENT;
 out.panelWording = factText(players.panelAtEnrollment({ connected: false }, null, null));
 console.log(JSON.stringify(out));
 """
@@ -80,15 +85,20 @@ def _run():
     return json.loads(result.stdout)
 
 
-def test_identify_is_offered_on_any_unbound_connected_output_of_an_active_player():
-    assert _run()["identify"] == [
-        {"offer": True},
-        {"absent": True},  # a port that feeds a Frame (one-pi-page §2 D24)
-        {"offer": False, "reason": "Connect a display and restart the photo app"},
-        {"absent": True},
-        {"absent": True},
-        {"absent": True},
-    ]
+def test_each_choice_of_a_port_says_by_itself_which_one_it_is():
+    out = _run()
+    assert [(each["label"], each["reach"]) for each in out["choices"]] == [
+        ('Node 3f2a9c · HDMI 1 · Samsung 55"', None),
+        ("Node 3f2a9c · HDMI 2 · no display seen", None),
+        # The same model of Display: its Node tells it apart, and that Node is offline.
+        ('Node 91c07b · HDMI 1 · Samsung 55"', "Offline"),
+        # Central does not serve the Node: nothing is said of its Display.
+        ("Node device-c · HDMI 1", None),
+        # Nobody hears from the Node: not that no display was seen.
+        ("Node 91c07b · HDMI 2", "Offline")]
+    assert out["choices"][1]["named"] == "HDMI 2 of Node 3f2a9c"
+    # Nothing read, or Central away: how the Node is is not said.
+    assert out["unread"][0]["label"] == "Node 3f2a9c · HDMI 1" and [each["reach"] for each in out["unread"]] == [None, None]
 
 
 def test_the_enrolled_fact_is_centrals_record_with_centrals_age():
@@ -115,7 +125,7 @@ def test_a_frame_in_setup_says_its_step_and_opens_where_it_is_done_and_the_panel
     ]
     # The Panel-at-enrollment record is no status any more (it has no row in Central's decision
     # table, decision 0036); the Hardware page still words it in the one way panelAtEnrollment does.
-    assert out["noPanel"] == [out["panelWording"], "No Panel listed at the last enrollment"]
+    assert out["noPanel"] == out["panelWording"]
 
 
 _RETIRED_WORDS = re.compile(r"Commission|commission|Trial\b|\bT1\b|\bT2\b")

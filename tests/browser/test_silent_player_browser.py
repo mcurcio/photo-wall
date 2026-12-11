@@ -39,8 +39,7 @@ def test_the_wall_marks_a_silent_players_frame_and_its_pages_show_the_apps_age_a
         expect(label).to_have_class(re.compile(r"\bhealth--unknown\b"))
 
         inspector = open_frame(page, FRAME, "hardware")
-        expect(inspector).to_contain_text("The Pi: Not heard from lately")
-        inspector.get_by_role("link", name="See why on its page", exact=True).click()
+        inspector.get_by_role("link", name=f"{NAME}, HDMI 1", exact=True).click()
         expect(page.get_by_role("heading", level=1, name=NAME, exact=True)).to_be_visible()
         player = page.get_by_role("region", name="Player", exact=True)
         player.get_by_role("button", name="Details of Player", exact=True).click()

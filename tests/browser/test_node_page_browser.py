@@ -109,7 +109,7 @@ def _confirm_reboot(page):
 
 
 def test_every_action_on_the_nodes_page_is_offered_once_under_one_name(page, registry):
-    """Criteria 3, 12, 13, 14: one journey covers Identify, Restart Player, Reboot's confirm, Save sensor
+    """Criteria 3, 12, 13, 14: one journey covers Restart Player, Reboot's confirm, Save sensor
     and Remove sensor, Disconnect every Frame, then Retire's confirm; one name throughout; no binding
     control outside the Danger zone; none of the bare words. Mutation probe: hide the Danger zone for
     a Pi feeding no Frame -> Retire is not found, fails."""
@@ -118,12 +118,6 @@ def test_every_action_on_the_nodes_page_is_offered_once_under_one_name(page, reg
         pi = house.pi(SERIAL, ("kitchen", "Kitchen"))            # HDMI 2 is free
         house.host_starts(pi)
         house.shows(pi)
-        identify = []
-        page.route("**/v1/operator/node/devices/*/outputs/*/identify", lambda route: (
-            identify.append(route.request.url),
-            route.fulfill(status=202, content_type="application/json", body=json.dumps({
-                "request_id": "synthetic-request", "output_id": "HDMI-A-2",
-                "expires_at": registry.clock.utc() + 15})))[-1])
         connect(page, origin)
         pi_page = open_node(page, NAME)
 
@@ -137,12 +131,6 @@ def test_every_action_on_the_nodes_page_is_offered_once_under_one_name(page, reg
         expect(free.get_by_role("link", name="Connect it from a Frame's Hardware tab", exact=True)
                ).to_have_attribute("href", "#/wall")
         _assert_page_words(page)
-
-        # Identify, from the free port.
-        free.get_by_role("button", name="Identify HDMI 2", exact=True).click()
-        expect(free.get_by_role("status")).to_have_text(
-            "Identify requested for HDMI 2. Check the Display; this request expires in 15 seconds.")
-        assert len(identify) == 1 and identify[0].endswith("/outputs/HDMI-A-2/identify")
 
         # Restart Player, run to its end and put away.
         with page.expect_response(lambda r: r.url.endswith("/player-restarts") and r.request.method == "POST"):
@@ -213,10 +201,9 @@ def test_every_action_on_the_nodes_page_is_offered_once_under_one_name(page, reg
         _assert_page_words(page)
 
 
-def test_the_nodes_page_passes_axe_for_each_standing_and_names_each_identify_apart(page, registry):
+def test_the_nodes_page_passes_axe_for_each_standing(page, registry):
     """Criterion 15: axe on `#/hardware/<id>` for a Pi feeding a Frame, one feeding none, one seen at
-    boot only and a retired one; the two ports' Identify buttons have distinct names. Mutation probe:
-    name Identify without its port in PortLayer -> the names collide, fails."""
+    boot only and a retired one."""
     box = Box(registry, enrolled=False)                          # seen at boot, not enrolled
     box.host_sample()
     _, _, spare_request = enroll(registry, count=2)             # no serial: Central has nothing of it
@@ -226,7 +213,6 @@ def test_the_nodes_page_passes_axe_for_each_standing_and_names_each_identify_apa
         house.hub()
         pi = house.pi(SERIAL, ("kitchen", "Kitchen"))
         house.shows(pi)
-        spare = house.pi("10000000bbbb0002")
         connect(page, origin)
         for device_id, heading in ((pi.device_id, NAME), (spare_request.device_id, f"Node {spare_request.device_id}"),
                                    (DEVICE_ID, None), (gone_request.device_id, f"Node {gone_request.device_id}")):
@@ -235,14 +221,10 @@ def test_the_nodes_page_passes_axe_for_each_standing_and_names_each_identify_apa
             expect(_main(page)).not_to_contain_text("Loading")
             violations = axe_violations(page, "main")
             assert not violations, json.dumps({device_id: violations}, indent=2)
-        visit(page, f"#/hardware/{spare.device_id}")
-        for port in ("HDMI 1", "HDMI 2"):
-            expect(_port(page, port).get_by_role("button", name=f"Identify {port}", exact=True)).to_be_visible()
 
 
-def test_a_node_with_ports_and_no_player_is_shown_without_identify(page, registry):
-    """Decision 0038: the HDMI ports are the Node's, so its page lists them with no Player enrolled;
-    Identify needs a Player to draw it, so it is not offered. Mutation probe: the page reads its ports
+def test_a_node_with_ports_and_no_player_is_shown(page, registry):
+    """Decision 0038: the HDMI ports are the Node's, so its page lists them with no Player enrolled. Mutation probe: the page reads its ports
     through its Player -> no port is listed, fails."""
     with home_server(registry) as (origin, house):
         house.hub()
@@ -256,7 +238,6 @@ def test_a_node_with_ports_and_no_player_is_shown_without_identify(page, registr
         expect(page.get_by_role("heading", level=1, name=NAME, exact=True)).to_be_visible()
         port = _port(page, "HDMI 1")
         expect(port).to_contain_text("No Frame is placed here.")
-        expect(port.get_by_role("button", name="Identify HDMI 1", exact=True)).to_have_count(0)
 
 
 def test_nothing_scrolls_sideways_at_390_px_and_each_dialog_keeps_its_buttons_in_view(page, registry):

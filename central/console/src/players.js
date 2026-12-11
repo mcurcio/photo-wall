@@ -1,11 +1,11 @@
 import { fact, LAYER_NAMES } from "./facts.js";
 import {
-  ageAt, formatAge, NO_PANEL_AT_ENROLLMENT, NO_PANEL_NOW, outputStates, PANEL_NOW, piHandle, playerSerial, playersInOrder, playerStanding,
+  ageAt, formatAge, NO_PANEL_AT_ENROLLMENT, NO_PANEL_NOW, PANEL_NOW, piHandle, playerSerial, playersInOrder, playerStanding,
 } from "./health.js";
 import { frameForOutput } from "./join.js";
 import { formatRoute } from "./routes.js";
 
-// The handle's one definition lives with the Output wording that uses it (health.js).
+// The handle's one definition is health.js's.
 export { piHandle };
 
 /**
@@ -68,20 +68,7 @@ export function playerName(deviceId, serial) {
 }
 
 /**
- * A Node's name by its device id (`playerName`, its serial from the boot records when given), or
- * the id as it is when the snapshot lists no Player on it.
- *
- * @param {object|null} snapshot
- * @param {string} deviceId
- * @param {{devices?: Map<string, object>}|null} [bootFacts]
- * @returns {string}
- */
-export function playerNameById(snapshot, deviceId, bootFacts = null) {
-  return listed(snapshot, deviceId) ? playerName(deviceId, playerSerial(bootFacts, deviceId)) : deviceId;
-}
-
-/**
- * The Pi page's address (`#/hardware/<device-id>`), or null when the snapshot lists no Player on
+ * A Node's page's address (`#/hardware/<device-id>`), or null when the snapshot lists no Player on
  * the Node. A link only: it reads nothing.
  *
  * @param {object|null} snapshot
@@ -191,35 +178,6 @@ export function panelAtEnrollment(observation, readAt, enrolledAt, reportedAt = 
       receivedAt: enrolledAt, readAt });
   }
   return fact({ kind: "unknown", why: "Central holds no Panel record from the Player app's last enrollment" });
-}
-
-/**
- * Whether the console offers Identify on one HDMI port (console DDD §19), the one rule every
- * home uses (domain/hdmi-port.tsx: the Frame page's chooser and a Pi's HDMI ports). Central
- * identifies any connected, unbound Output of an active Node (`registry.py`
- * `identify_output`), whatever the Player's standing, so a Bound Player's free second Output
- * is offered. A port that feeds a Frame is not offered at all: its Frame
- * already says which display it is. Whether the Player app offered the capability at enrollment
- * is not served; a refusal names it (equipmentApi.js `identifyOutput`).
- *
- * @param {object|null} snapshot
- * @param {string} deviceId
- * @param {string} outputId
- * @returns {{offer: true}|{offer: false, reason: string}|{absent: true}} absent for a port that
- *   feeds a Frame, a retired Node, or an Output the snapshot does not list
- */
-export function identifyOffer(snapshot, deviceId, outputId) {
-  const output = outputStates(snapshot, deviceId).find((entry) => entry.outputId === outputId);
-  switch (output?.state) {
-    case "free":
-      return { offer: true };
-    case "no-display":
-      // Display Host sees a display as it is connected; without its report only a start of the app does.
-      return { offer: false, reason: output.reported ? "Connect a display"
-        : "Connect a display and restart the photo app" };
-    default:
-      return { absent: true };
-  }
 }
 
 /**

@@ -26,6 +26,7 @@ from console_tasks import (
     home_problems,
     house_word,
     open_frame,
+    port_choice,
     visible_page,
 )
 from operator_harness import (
@@ -109,14 +110,13 @@ def test_a_presenting_frame_reads_showing_on_the_wall_and_on_its_page(page, regi
         expect(label).to_have_text("Showing")
         expect(label).to_have_class(_severity("ok"))
 
-        # The Frame page's header reads the same status; its Hardware tab says when its Pi reported.
+        # The Frame page's header reads the same status; its Hardware tab's Details say when its Player reported.
         page.get_by_role("button", name=f"Frame {FRAME}", exact=True).click()
         inspector = visible_page(page)
         expect(inspector.locator("header [data-severity]")).to_have_text(re.compile(r"Showing$"))
         expect(inspector.locator("header [data-severity]")).to_have_attribute("data-severity", "ok")
         inspector.get_by_role("tab", name="Hardware", exact=True).click()
-        expect(inspector.get_by_role("tabpanel")).to_contain_text("The Pi: Reporting")
-        port = inspector.get_by_role("region", name="Pi and HDMI port", exact=True)
+        port = inspector.get_by_role("region", name="Node and HDMI port", exact=True)
         port.get_by_role("button", name="Details", exact=True).click()
         expect(port).to_contain_text("Player app last reported 2 s ago")
 
@@ -149,25 +149,6 @@ def test_a_pi_whose_link_went_reads_cant_tell_and_a_silent_session_alone_does_no
         text = label.bounding_box()
         tile = page.get_by_role("button", name=f"Frame {FRAME}", exact=True).bounding_box()
         assert text["x"] + text["width"] <= tile["x"] + tile["width"], (text, tile)
-
-
-def test_a_silent_players_binding_line_links_to_its_player_page_without_a_node_read(page, registry):
-    player_id = _bound_frame(registry)
-    report_readiness(registry, player_id)
-    registry.clock.advance(60)
-    with operator_server(registry.db, registry.clock) as origin:
-        # The shell's one fleet host read is not a page's node record read.
-        node_reads = []
-        page.on("request", lambda request: node_reads.append(request.url)
-                if "/v1/operator/node/" in request.url
-                and "/v1/operator/node/hosts" not in request.url else None)
-        connect(page, origin, "wall")
-        inspector = open_frame(page, FRAME, "hardware")
-        expect(inspector).to_contain_text("The Pi: Not heard from lately")
-        link = inspector.get_by_role("link", name="See why on its page", exact=True)
-        expect(link).to_have_attribute("href", re.compile(r"^#/hardware/device-"))
-        page.wait_for_timeout(200)
-        assert node_reads == [], "the Wall read node records"
 
 
 def test_an_enrolled_pi_without_a_report_never_reads_ok(page, registry):
@@ -344,8 +325,7 @@ def test_a_poll_in_flight_when_a_bind_completes_is_dropped_and_polling_continues
         writes = RequestGate(page, "**/v1/operator/frames/*/binding")
         reads = RequestGate(page, SNAPSHOT)
         writes.holding = True
-        handle = node_of(registry, identity["player_id"])[-6:]
-        inspector.get_by_role("radio", name=f"{handle} · HDMI 1 · Free", exact=True).check()
+        port_choice(inspector, f"Node {node_of(registry, identity['player_id'])}").check()
         inspector.get_by_role("button", name=f"Connect Frame {FRAME}", exact=True).click()
         writes.wait_held()
 

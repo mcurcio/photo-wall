@@ -394,18 +394,18 @@ def test_hardware_keeps_the_frames_size_apart_from_the_panel_record(page, regist
     """The Frame's size is a Frame fact, worked out from its Position: it shows under Frame, never
     in the Display the Pi reported when its photo app last started (console DDD §19).
 
-    Mutation: render the Frame's size inside the Pi and HDMI port section -> the
+    Mutation: render the Frame's size inside the Node and HDMI port section -> the
     not_to_contain_text assertion goes RED."""
     player_id = _seed(registry, portrait=True)
     with operator_server(registry.db, registry.clock) as origin:
         sign_in(page, origin)
         frame = open_frame(page, FRAME, "hardware")
         expect(frame.get_by_role("region", name="Frame", exact=True)).to_contain_text("480 × 853 pixels, 9:16")
-        port = frame.get_by_role("region", name="Pi and HDMI port", exact=True)
-        expect(port.get_by_role("link", name=re.compile(r"^Pi "))).to_have_attribute(
+        port = frame.get_by_role("region", name="Node and HDMI port", exact=True)
+        expect(port.get_by_role("link", name=re.compile(r"^Node "))).to_have_attribute(
             "href", re.compile(r"^#/hardware/device-"))
-        expect(port).to_contain_text("Fed by: Pi")
-        expect(port).to_contain_text(f"Pi {node_of(registry, player_id)[-6:]} · HDMI 1")  # the port, not "HDMI-A-1"
+        expect(port).to_contain_text("Fed by: Node")
+        expect(port).to_contain_text(f"Node {node_of(registry, player_id)}, HDMI 1")  # the port, not "HDMI-A-1"
         expect(port).not_to_contain_text(OUTPUT)
         expect(port).to_contain_text("Display now: Connected, 1,920 × 1,080")
         expect(port).not_to_contain_text("pixels")

@@ -162,9 +162,6 @@ export function ageAt(readAt, timestamp) {
 export const NO_PANEL_AT_ENROLLMENT =
   "No Panel listed as connected at the Player app's last enrollment (may be stale)";
 
-/** The short form of {@link NO_PANEL_AT_ENROLLMENT}: a plan tile and an Output's state. */
-export const NO_PANEL_LISTED = "No Panel listed at the last enrollment";
-
 /** An Output's Panel as the Pi's Display Host reports it, once it does (`reported_at` on the row):
  * now, not at an enrollment (decision 0038). */
 export const PANEL_NOW = "Panel connected now";
@@ -231,8 +228,7 @@ export function interruptionFor(snapshot, frameId) {
  * @typedef {"retired"|"bound"|"no-display"|"free"} OutputState
  * @typedef {{state: PlayerState, label: string}} PlayerStanding
  * @typedef {{deviceId: string, outputId: string, state: OutputState,
- *            frameId: string|null, reported: boolean, label: string}} OutputStanding
- *   `reported`: its Panel is Display Host's report, not the enrollment's
+ *            frameId: string|null}} OutputStanding
  */
 
 /**
@@ -276,22 +272,18 @@ export function outputStates(snapshot, deviceId) {
     .filter((output) => output.device_id === deviceId)
     .sort((a, b) => (a.output_id < b.output_id ? -1 : a.output_id > b.output_id ? 1 : 0));
   return outputs.map((output) => {
-    const standing = { deviceId, outputId: output.output_id, frameId: null, reported: output.reported_at != null };
+    const standing = { deviceId, outputId: output.output_id, frameId: null };
     if (player?.retired_at != null) {
-      return { ...standing, state: "retired", label: "Retired with its Player" };
+      return { ...standing, state: "retired" };
     }
     const frame = frameForOutput(snapshot, deviceId, output.output_id);
     if (frame !== null) {
-      return { ...standing, state: "bound", frameId: frame.id, label: `Bound to Frame ${frame.id}` };
+      return { ...standing, state: "bound", frameId: frame.id };
     }
     if (!displayDetected(output)) {
-      return {
-        ...standing,
-        state: "no-display",
-        label: output.reported_at == null ? NO_PANEL_LISTED : NO_PANEL_NOW,
-      };
+      return { ...standing, state: "no-display" };
     }
-    return { ...standing, state: "free", label: "Free" };
+    return { ...standing, state: "free" };
   });
 }
 
@@ -370,18 +362,6 @@ export function piHandle(deviceId, serial) {
 }
 
 /**
- * {@link piHandle} of a Node, its serial the last one known (boot facts). Without a serial it is a
- * hash suffix and proves nothing physical. Callers capture it when a dialog opens.
- *
- * @param {{devices?: Map<string, object>}|null} bootFacts
- * @param {string} deviceId
- * @returns {string}
- */
-export function playerHandle(bootFacts, deviceId) {
-  return piHandle(deviceId, playerSerial(bootFacts, deviceId));
-}
-
-/**
  * The last known serial of a Node: null without a netboot record.
  *
  * @param {{devices?: Map<string, object>}|null} bootFacts
@@ -402,25 +382,4 @@ export function playerSerial(bootFacts, deviceId) {
 export function portName(outputId) {
   const match = /^HDMI-[A-Z]-(\d+)$/.exec(outputId);
   return match === null ? outputId : `HDMI ${match[1]}`;
-}
-
-/**
- * The one Output wording (chooser, Pi page and dialogs): handle · output id ·
- * state label. `port: true` names the output as an HDMI port ({@link portName}), as the
- * Frame page does.
- *
- * @param {object|null} snapshot
- * @param {{devices?: Map<string, object>}|null} bootFacts
- * @param {string} deviceId
- * @param {string} outputId
- * @param {{port?: boolean}} [options]
- * @returns {string}
- */
-export function outputLabel(snapshot, bootFacts, deviceId, outputId, { port = false } = {}) {
-  const handle = playerHandle(bootFacts, deviceId);
-  const name = port ? portName(outputId) : outputId;
-  const standing = outputStates(snapshot, deviceId).find((output) => output.outputId === outputId);
-  return standing === undefined
-    ? `${handle} · ${name}`
-    : `${handle} · ${name} · ${standing.label}`;
 }

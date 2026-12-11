@@ -265,7 +265,7 @@ def test_the_count_on_more_covers_neither_its_icon_nor_the_next_tab(page, regist
 
 
 def test_a_port_says_all_of_itself_before_the_display_in_it_and_each_details_is_named(page, registry):
-    """Mutation probe: draw the Display among the port's facts -> its Identify and Details follow it, fails."""
+    """Mutation probe: draw the Display among the port's facts -> its Details follow it, fails."""
     with home_server(registry) as (origin, house):
         house.hub()
         pi = house.pi(KITCHEN, ("kitchen", "Kitchen"))

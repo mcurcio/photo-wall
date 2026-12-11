@@ -2,8 +2,8 @@ import { apiWrite } from "./apiWrite.js";
 import { answerUnknown, CHANGED_MESSAGE, UNKNOWN_MESSAGE } from "./sendOutcome.js";
 
 /**
- * The one equipment write module (slice 2 §6): bind, unbind, retire and
- * identify, each with its words. Every write goes through {@link apiWrite} (the write fence) and
+ * The one equipment write module (slice 2 §6): bind, unbind and retire,
+ * each with its words. Every write goes through {@link apiWrite} (the write fence) and
  * answers ONE shape, domain/equipment.ts `EquipmentAnswer`, so the Frame page's Hardware, the Pi
  * pages and the confirmation dialogs read the same outcomes:
  *
@@ -18,8 +18,8 @@ import { answerUnknown, CHANGED_MESSAGE, UNKNOWN_MESSAGE } from "./sendOutcome.j
  *               applied it.
  *
  * Every answer but done carries its verb's words, never empty: a verb's own table for its codes,
- * else ALREADY_MESSAGE, CHANGED_MESSAGE (bind words its own conflict) and UNKNOWN_MESSAGE
- * (Identify words its own). The caller refreshes the page after a write (the domain's `refresh`).
+ * else ALREADY_MESSAGE, CHANGED_MESSAGE (bind words its own conflict) and UNKNOWN_MESSAGE.
+ * The caller refreshes the page after a write (the domain's `refresh`).
  *
  * @typedef {import("./domain/equipment.ts").EquipmentAnswer} EquipmentAnswer
  */
@@ -130,51 +130,6 @@ export function retireNode(deviceId) {
   );
 }
 
-// Identify's own words: a Display is what the operator checks.
-const IDENTIFY_UNKNOWN = "The outcome is unknown. Check the Display before trying again.";
-const IDENTIFY_UNSUPPORTED = "This Node's Player does not offer Identify yet.";
-const IDENTIFY_CHANGED =
-  "This HDMI port changed or the Node can no longer be asked. Read the page again before trying again.";
-const IDENTIFY_REFUSED = "Central refused Identify. Read the page again and try again.";
-
-/**
- * Ask a Node to briefly identify one connected, unbound Output, which its Player app draws (console DDD §19;
- * players.js `identifyOffer` decides where it is offered). Acceptance means Central queued
- * the request, not that anything was observed on the Display. The caller owns the success
- * wording (domain/hdmi-port.tsx `identifyRequested`) and never claims output.
- * `identify_unsupported` names its cause: no Player app is enrolled on the Node, or Central has not negotiated Identify with this Player
- * app's current enrollment (no schema-2 control session on the current epoch offering
- * `identify_output`).
- *
- * @param {string} deviceId
- * @param {string} outputId
- * @returns {Promise<EquipmentAnswer>}
- */
-export async function identifyOutput(deviceId, outputId) {
-  let result;
-  try {
-    result = await apiWrite(
-      `/v1/operator/node/devices/${encodeURIComponent(deviceId)}/outputs/${encodeURIComponent(outputId)}/identify`,
-      { method: "POST" },
-    );
-  } catch {
-    return { outcome: "unknown", code: null, message: IDENTIFY_UNKNOWN };
-  }
-  if (result.ok) {
-    return { outcome: "done" };
-  }
-  if (answerUnknown(result)) {
-    return { outcome: "unknown", code: null, message: IDENTIFY_UNKNOWN };
-  }
-  return {
-    outcome: "refused",
-    code: result.error ?? String(result.status),
-    message: result.error === "identify_unsupported"
-      ? IDENTIFY_UNSUPPORTED
-      : result.status === 404 || result.status === 409 ? IDENTIFY_CHANGED : IDENTIFY_REFUSED,
-  };
-}
-
 // Each Frame's result in a "Disconnect every Frame" sequence, in plain words.
 const SEQUENCE_LABELS = {
   done: "disconnected",
@@ -220,5 +175,5 @@ export async function unbindSequence(targets) {
  * @type {Readonly<import("./domain/equipment.ts").PortWrites & import("./domain/equipment.ts").PiWrites>}
  */
 export const equipmentWrites = Object.freeze({
-  bind, unbind, identify: identifyOutput, unbindAll: unbindSequence, retire: retireNode,
+  bind, unbind, unbindAll: unbindSequence, retire: retireNode,
 });

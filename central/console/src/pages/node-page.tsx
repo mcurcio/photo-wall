@@ -3,7 +3,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { PiWrites } from "../domain/equipment";
 import type { FedFrame } from "../domain/fed-frame";
 import { cantTellSince } from "../domain/hardware-list";
-import { useIdentify } from "../domain/hdmi-port";
 import { type HostsRead, hostsNow, servedNode } from "../domain/hosts-read";
 import {
   DISCONNECT_ALL, DisconnectAllDialog, type DisconnectAllRequest, disconnectAllRequest, RETIRE, RETIRE_LATER,
@@ -15,7 +14,7 @@ import { type NodeRow, nodeRows } from "../domain/nodes";
 import { type AskReboot, type PiAsk, PiProgress, type RebootWords } from "../domain/pi-actions";
 import { piAsks, usePiAsks } from "../domain/pi-asks";
 import { type EnrolledPlayer, PlayerLayer } from "../domain/player-layer";
-import { type PortIdentify, PortLayer } from "../domain/port-layer";
+import { PortLayer } from "../domain/port-layer";
 import { onAnOlderRelease } from "../domain/node-words";
 import { newestReboot } from "../domain/reboot";
 import { readDrawn, readRefusedReports, readRoomLights, removeSensor, saveSensor } from "../domain/room-lights/api";
@@ -28,7 +27,7 @@ import { EmptyState, EntityPage } from "../patterns/entity-page";
 import { Note } from "../patterns/fact-row";
 import { LayerStatus } from "../patterns/layer-status";
 import { useSaveNote } from "../patterns/save-dialog";
-import { identifyOffer, RETIRED_NOT_READ } from "../players.js";
+import { RETIRED_NOT_READ } from "../players.js";
 import { usePolledRead } from "../polledRead.js";
 import { sinceTime } from "../timeWords.js";
 import { Button } from "../ui/button";
@@ -40,8 +39,6 @@ import { Buttons, Stack } from "../ui/stack";
 const LIGHT_CADENCE_MS = 5000;
 
 const NO_PORTS_YET = "It has not reported its HDMI ports yet. It does once it has started.";
-/** Identify waits for a display on this page: the port's own words say the rest. */
-const CONNECT_A_DISPLAY = "Connect a display";
 
 const NO_ANSWER = "Central did not answer.";
 
@@ -193,7 +190,7 @@ function KnownNode({ snapshot, refresh, askReboot, writes, releases, row, now, h
                 {progress("restart-app")}
               </PlayerLayer>
             </Boundary>
-            <Ports row={row} snapshot={snapshot} now={readAt} away={away} offered={enrolled} writes={writes} refresh={refresh} />
+            <Ports row={row} snapshot={snapshot} now={readAt} away={away} />
             {enrolled && <LightSensor key={deviceId} deviceId={deviceId} read={light} />}
           </>
         )}
@@ -209,32 +206,20 @@ interface PortsProps {
   snapshot: object | null;
   now: number | null;
   away: boolean;
-  /** A Player has enrolled on it: there is one to ask for Identify. */
-  offered: boolean;
-  writes: PiWrites;
-  refresh: () => Promise<unknown>;
 }
 
 /** Each HDMI port by its number, a section of its own, with the Display on it inside. */
-function Ports({ row, snapshot, now, away, offered, writes, refresh }: PortsProps) {
-  const identifier = useIdentify({ writes, refresh });
-  const { layers, needs, deviceId } = row;
+function Ports({ row, snapshot, now, away }: PortsProps) {
+  const { layers, needs } = row;
   const ports = [...(layers?.ports ?? [])].sort((a, b) => a.output_id.localeCompare(b.output_id));
   if (layers === null || ports.length === 0) return <Section title="HDMI ports" frame="plain"><Note>{NO_PORTS_YET}</Note></Section>;
-  const identify = (outputId: string): PortIdentify | undefined => {
-    const offer = identifyOffer(snapshot, deviceId, outputId) as { offer: boolean } | { absent: true };
-    if (!offered || "absent" in offer) return undefined;
-    return { reason: offer.offer ? null : CONNECT_A_DISPLAY, busy: identifier.busy,
-      said: identifier.said?.outputId === outputId ? identifier.said : null,
-      onIdentify: () => void identifier.identify(deviceId, outputId) };
-  };
   const lost = (feeds: FedFrame | undefined) => (feeds === undefined ? null : interruptionFor(snapshot, feeds.id)?.at ?? null);
   return ports.map((port) => {
     const feeds = row.feeds.get(port.output_id);
     return (
       <Boundary key={port.output_id} resetKey={now}>
         <PortLayer port={port} node={layers.node} feeds={feeds ?? null} needs={needs} now={now} away={away}
-          identify={identify(port.output_id)} lost={lost(feeds)} />
+          lost={lost(feeds)} />
       </Boundary>
     );
   });

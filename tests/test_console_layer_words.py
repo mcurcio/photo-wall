@@ -316,12 +316,11 @@ def test_try_again_is_offered_only_for_a_central_that_did_not_answer():
 # Lines of the modules these pages import that still say "Pi" or "photo app", which keep their words until
 # step 7 (N3 is open). Each is drawn on Home or on a Frame's page alone; the two pages hand in their own.
 HOME_AND_FRAME_ONLY = {
-    "domain/hdmi-port.tsx": 2,             # the Frame's Hardware tab: Disconnect, and what else it costs
     "domain/pi-actions.tsx": 3,            # Home's reboot dialog (a Node's page hands in `words`), "Open the Pi"
     "domain/room-lights/model.ts": 3,      # Central's error on a Frame
     "facts.js": 1,                         # who a reading is from, on the Frame's page
     "health.js": 1,                        # the Frame's Hardware tab: the Panel
-    "players.js": 4,                       # Home's name for a Node, the Panel, and why Identify waits there
+    "players.js": 3,                       # Home's name for a Node, and the Panel
 }
 HOMES_WORDS = "domain/frame-status.ts"     # every word of it is Home's and the Frame's
 

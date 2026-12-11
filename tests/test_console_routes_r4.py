@@ -75,10 +75,7 @@ SHARED_WITH_SHOW = {
     "ConfirmAction.jsx",  # every confirmation
     "PrecedenceExplanation.jsx",  # Central's Runs on a frame: Frame Overview and the Now page's Why
     "equipmentApi.js",  # the equipment reads and writes
-    # A Pi's HDMI port, written once (one-pi-page S2, S3): the Frame page's Hardware tab binds,
-    # identifies and disconnects through it; the Pi page lists each port read-only and identifies a
-    # free one. The answer's shape and its fold into a dialog's outcome, pure.
-    "hdmi-port.tsx",
+    # An equipment write's answer and its fold into a dialog's outcome, pure.
     "equipment.ts",
     "sendOutcome.js",  # the one outcome pattern: UNKNOWN_MESSAGE, CHANGED_MESSAGE, held requests
     "fact-line.tsx",  # the one fact renderer: the Binding facet's Panel at enrollment (§19)

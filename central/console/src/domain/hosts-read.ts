@@ -26,7 +26,6 @@ export interface StatedFacts {
   interface?: string | null;
   link_state?: string | null;
   kernel_release?: string | null;
-  base_tag?: string | null;
   reset_cause?: string | null;
   boot?: { failed_units?: readonly string[] | null; failed_units_more?: number | null } | null;
 }

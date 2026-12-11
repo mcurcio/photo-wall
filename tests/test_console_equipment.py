@@ -1,12 +1,12 @@
 """A Node's equipment writes (one-pi-page S2, .claude/runs/one-pi-page/SPEC.md §5): domain/equipment.ts
 `dialogOutcome` and equipmentApi.js's answers per verb, run under Node with `fetch` stubbed (as
-tests/test_console_fleet_commands.py runs fleetCommands.js), and the source scans that keep Identify's
-words and the Disconnect in their one home (domain/hdmi-port.tsx). The browser half is
+tests/test_console_fleet_commands.py runs fleetCommands.js), and the source scans that keep the
+Disconnect in its one home (domain/hdmi-port.tsx) and Identify out of the console (decision 0038). The browser half is
 tests/browser/test_operator_binding_browser.py (the Frame page's Hardware tab).
 
 Mutation probes: map `already` to null in `dialogOutcome` -> the outcome case fails; answer
-`message: ""` for `changed` -> the words case fails; write Identify's sentence inline in
-BindingFacet.jsx, or import ConfirmAction.jsx there again -> the scans fail.
+`message: ""` for `changed` -> the words case fails; offer Identify
+anywhere, or import ConfirmAction.jsx in BindingFacet.jsx again -> the scans fail.
 """
 
 import json
@@ -49,7 +49,6 @@ const replies = {
   unknownFrame: answer(404, "unknown_frame"),
   taken: answer(409, "output_already_bound"),
   bound: answer(409, "node_bound"),
-  unsupported: answer(409, "identify_unsupported"),
   gone: answer(404, "unknown_output"),
   disconnected: answer(409, "output_disconnected"),
   other: answer(422, "something_else"),
@@ -60,7 +59,6 @@ const verbs = {
   bind: () => api.bind("f-1", "device-1", "HDMI-A-1", 4),
   unbind: () => api.unbind("f-1", 4),
   retire: () => api.retireNode("device-1"),
-  identify: () => api.identifyOutput("device-1", "HDMI-A-1"),
 };
 out.answers = {};
 for (const [verb, call] of Object.entries(verbs)) {
@@ -75,7 +73,6 @@ out.port = {
   frozen: Object.isFrozen(api.equipmentWrites),
   keys: Object.keys(api.equipmentWrites).sort(),
   same: api.equipmentWrites.bind === api.bind && api.equipmentWrites.unbind === api.unbind
-    && api.equipmentWrites.identify === api.identifyOutput
     && api.equipmentWrites.unbindAll === api.unbindSequence && api.equipmentWrites.retire === api.retireNode,
 };
 
@@ -128,7 +125,7 @@ CHANGED = "Changed since you opened this. Reopen to review."
 
 def test_each_verb_words_its_own_answers():
     answers = _run()["answers"]
-    bind, unbind, identify = answers["bind"], answers["unbind"], answers["identify"]
+    bind, unbind = answers["bind"], answers["unbind"]
     # Bind keeps its own conflict words; unbind's conflict is the dialogs' one wording.
     assert bind["conflict"] == {"outcome": "changed", "code": "binding_generation_conflict",
                                 "message": "This Frame changed — reload and review its binding."}
@@ -144,49 +141,24 @@ def test_each_verb_words_its_own_answers():
         assert answers[verb]["thrown"] == {"outcome": "unknown", "code": None, "message": UNKNOWN}
     assert answers["retire"]["bound"] == {"outcome": "refused", "code": "node_bound",
                                           "message": "This Node still feeds a Frame. Disconnect every Frame first."}
-    # Identify words its own, in the console's terms: a Display, an HDMI port, the Node and its Player.
-    unknown = "The outcome is unknown. Check the Display before trying again."
-    changed = ("This HDMI port changed or the Node can no longer be asked. "
-               "Read the page again before trying again.")
-    assert identify["gateway"]["message"] == unknown and identify["gateway"]["outcome"] == "unknown"
-    assert identify["thrown"]["message"] == unknown
-    assert identify["unsupported"] == {"outcome": "refused", "code": "identify_unsupported",
-                                       "message": "This Node's Player does not offer Identify yet."}
-    assert identify["gone"]["message"] == changed
-    assert identify["disconnected"]["message"] == changed
-    assert identify["other"]["message"] == "Central refused Identify. Read the page again and try again."
 
 
 def test_the_write_port_is_the_one_implementation_and_sends_the_captured_generation():
     out = _run()
-    assert out["port"] == {"frozen": True, "keys": ["bind", "identify", "retire", "unbind", "unbindAll"],
+    assert out["port"] == {"frozen": True, "keys": ["bind", "retire", "unbind", "unbindAll"],
                            "same": True}
     assert out["sent"] == [{"url": "/v1/operator/frames/f-1/binding", "method": "PUT",
                             "body": {"device_id": "device-1", "output_id": "HDMI-A-1", "expected_generation": 4}}]
 
 
-# --- One home for Identify's words and for the Disconnect (S2 criteria 8 and 10, S3 criterion 17):
-# no module in all of src/ but domain/hdmi-port.tsx writes Identify's words.
-
-IDENTIFY_WORDS = re.compile(r"Identify display|Identify Panel|expires in 15 seconds")
-
-
-def _scanned():
-    for module in sorted(SRC.rglob("*")):
-        if module.is_file() and module.suffix in {".ts", ".tsx", ".js", ".jsx"} \
-                and "generated" not in module.parts and module != SRC / "domain/hdmi-port.tsx":
-            yield module
-
-
-def test_identify_has_one_word_and_one_sentence():
+def test_nothing_in_the_console_offers_identify():
+    """The owner, 2026-12-11: "2. Remove". The verb "identify" in a sentence is no offer."""
+    offer = re.compile(r"Identify(?!\w)|/identify\b|identifyO|identify_|onIdentify")
     offenders = [f"{module.relative_to(SRC)}:{number}: {line.strip()}"
-                 for module in _scanned()
-                 for number, line in enumerate(module.read_text().splitlines(), 1)
-                 if IDENTIFY_WORDS.search(line)]
+                 for module in sorted(SRC.rglob("*"))
+                 if module.suffix in {".ts", ".tsx", ".js", ".jsx", ".css"} and "generated" not in module.parts
+                 for number, line in enumerate(module.read_text().splitlines(), 1) if offer.search(line)]
     assert offenders == []
-    home = (SRC / "domain/hdmi-port.tsx").read_text()
-    assert 'export const IDENTIFY = "Identify";' in home
-    assert "this request expires in 15 seconds" in home
 
 
 def test_the_frame_pages_disconnect_is_the_one_confirm_not_confirm_action():

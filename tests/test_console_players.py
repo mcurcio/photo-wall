@@ -128,7 +128,7 @@ out.join = [frameForOutput(snapshot, "device-a", "HDMI-A-1"), frameForOutput(sna
 // A Node with ports and no enrolled Player: its ports read as any other's.
 const alone = { inventory: { read_at: 1000, players: [], frames: [],
   outputs: [{ device_id: "device-n", output_id: "HDMI-A-1", observation: { connected: true } }] } };
-out.alone = [health.outputStates(alone, "device-n")[0].state, players.identifyOffer(alone, "device-n", "HDMI-A-1")];
+out.alone = [health.outputStates(alone, "device-n")[0].state];
 console.log(JSON.stringify(out));
 """
 
@@ -261,5 +261,5 @@ def test_a_frame_and_a_port_meet_on_the_node_and_the_port():
     assert _run()["join"] == [None, "lobby", "device-b"]
 
 
-def test_a_node_with_ports_and_no_enrolled_player_is_shown_and_offers_identify():
-    assert _run()["alone"] == ["free", {"offer": True}]
+def test_a_node_with_ports_and_no_enrolled_player_is_shown():
+    assert _run()["alone"] == ["free"]

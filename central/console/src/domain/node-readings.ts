@@ -40,7 +40,7 @@ export function readings(node: ServedNode | null): NodeReadings {
       ...number(host, "soc_temperature"), ...number(host, "cpu_busy"), ...number(host, "runtime_available"),
       ...named("Network address", facts?.address),
       ...named("Network", [facts?.interface, facts?.link_state].filter(Boolean).join(" ")), ...number(host, "link_speed"),
-      ...named("Kernel", facts?.kernel_release), ...named("Base system", facts?.base_tag),
+      ...named("Kernel", facts?.kernel_release),
       ...named("Last start", facts?.reset_cause === "watchdog" ? "after a hardware watchdog reset" : null),
     ],
     every: (host?.metrics ?? []).map((stated) => `${words(stated.name)}: ${stated.value} ${stated.unit}`),

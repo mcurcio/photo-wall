@@ -132,7 +132,7 @@ function useHouseLights(open: boolean): { rooms: RoomLightsView | null; drawn: D
  * the contrast, colour temperature, gamma and matched light of the display that feeds it, with that display's History
  * (every kept and tried change, and Restore into the editor); Power is how the Pi turns
  * its display off and on, with Test: turn off and Turn on; Hardware is which Pi and HDMI output
- * feed it (bind, unbind, Identify), the Display the Pi reports there (with the display-changed
+ * feed it (bind, unbind), the Display the Pi reports there (with the display-changed
  * card), whether it shows videos and how its screen hangs (the turn).
  *
  * Position and Lighting share one live session (liveAdjustment.js, kept on the Frame), Picture has
@@ -268,7 +268,7 @@ export function FramePage({ snapshot, bootFacts, hosts, frameId, tab, onTab, foc
         )}
         {tab === "hardware" && (
           <>
-            <BindingFacet key={frameId} snapshot={snapshot} bootFacts={bootFacts} frameId={frameId}
+            <BindingFacet key={frameId} snapshot={snapshot} bootFacts={bootFacts} hosts={hosts} frameId={frameId}
               onTab={(next: string) => choose(next as Tab)} />
             <FrameDisplay key={`${frameId}:display`} frameId={frameId} />
             <FrameFacts key={`${frameId}:facts`} frame={frame} />

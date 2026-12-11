@@ -8,7 +8,7 @@ const REQUEST: DisconnectRequest = {
   frameId: "living-left",
   name: "Living room left",
   generation: 3,
-  pi: "Pi 3f2a9c",
+  node: "Node 3f2a9c",
   port: "HDMI 1",
   scenes: ["Morning light", "Family 2019"],
   others: ["Hall"],
@@ -34,7 +34,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Open: what goes dark, the Scenes planned again without it, and the Pi's other Frames; a plain confirm. */
+/** Open: what goes dark, the Scenes planned again without it, and the Node's other Frames; a plain confirm. */
 export const Open: Story = {};
 
 /** Ended: the Frame changed since the dialog opened; its words stay, only Close remains, nothing is resent. */

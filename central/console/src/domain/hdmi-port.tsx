@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type * as React from "react";
 
-import { portName } from "../health.js";
+import { playerSerial, portName } from "../health.js";
 import { liveRunsFor } from "../join.js";
-import { playerNameById } from "../players.js";
+import { nodeName } from "../players.js";
 import { SaveDialog } from "../patterns/save-dialog";
 import { Stack } from "../ui/stack";
 import { dialogOutcome, type PortWrites, reread } from "./equipment";
 
 /**
- * A Pi's HDMI port and what is done to it, written once (design language
- * §4, the Frame page's Hardware tab and a Node's page): **Bind** (a choice that carries the Frame generation seen
+ * A Node's HDMI port and what is done to it, written once (design language
+ * §4, the Frame page's Hardware tab): **Bind** (a choice that carries the Frame generation seen
  * when it was chosen, spent by every attempt, announced when a new snapshot drops it, and "Set its
- * position" after a taken bind), **Identify** (the send and its one sentence) and **Disconnect**
+ * position" after a taken bind) and **Disconnect**
  * (everything it says and sends, captured when its dialog opens, on the one confirm). The writes
  * are handed in as `PortWrites` (equipmentApi.js `equipmentWrites`), with the page's `refresh`,
  * which every write is followed by, whatever its answer; the write's answer is independent of it.
@@ -25,7 +25,7 @@ export interface BindChoice {
   outputId: string;
   /** The Frame's generation when chosen; never re-read at send time. */
   generation: number;
-  /** The choice in words, for the vanished announcement: "HDMI 1 of Pi 3f2a9c". */
+  /** The choice in words, for the vanished announcement: "HDMI 1 of Node 3f2a9c". */
   label: string;
 }
 
@@ -108,62 +108,19 @@ export function useBind({ writes, refresh, snapshot, offered }: UseBindOptions):
   return { choice, choose, bind, busy, taken, forget, said };
 }
 
-export interface Identified { outputId: string; tone: "status" | "alert"; text: string }
-export interface Identify {
-  identify(deviceId: string, outputId: string): Promise<void>;
-  busy: boolean;
-  said: Identified | null;
-}
-
-/** The button's word; the port goes in a visually hidden suffix. */
-export const IDENTIFY = "Identify";
-
-/** "Identify requested for HDMI 1. Check the Display; this request expires in 15 seconds." */
-export function identifyRequested(outputId: string): string {
-  return `Identify requested for ${portName(outputId)}. Check the Display; this request expires in 15 seconds.`;
-}
-
-/**
- * Identify: ask the Pi to show which Display is on one HDMI port. Acceptance means Central queued
- * the request, never that it was seen: the request's sentence is the whole feedback (§2 D25).
- */
-export function useIdentify({ writes, refresh }: {
-  writes: Pick<PortWrites, "identify">; refresh: () => Promise<unknown>;
-}): Identify {
-  const [busy, setBusy] = useState(false);
-  const [said, setSaid] = useState<Identified | null>(null);
-  const sending = useRef(false);
-
-  const identify = async (deviceId: string, outputId: string) => {
-    if (sending.current) return;
-    sending.current = true;
-    setBusy(true);
-    setSaid(null);
-    const answer = await writes.identify(deviceId, outputId);
-    await reread(refresh);
-    sending.current = false;
-    setBusy(false);
-    setSaid(answer.outcome === "done"
-      ? { outputId, tone: "status", text: identifyRequested(outputId) }
-      : { outputId, tone: "alert", text: answer.message });
-  };
-
-  return { identify, busy, said };
-}
-
 /** Everything a Disconnect says and sends, captured when its dialog opens (never re-read). */
 export interface DisconnectRequest {
   frameId: string;
   /** The Frame's name, or "Frame <id>" when it has none. */
   name: string;
   generation: number;
-  /** players.js `playerName`: "Pi 3f2a9c", the last six of its serial. */
-  pi: string;
+  /** players.js `nodeName`: "Node 3f2a9c", the last six of its serial. */
+  node: string;
   /** "HDMI 1" (health.js `portName`). */
   port: string;
   /** Scenes live on it now (join.js `liveRunsFor`). */
   scenes: readonly string[];
-  /** The Pi's other Frames, planned again too. */
+  /** The Node's other Frames, planned again too. */
   others: readonly string[];
 }
 
@@ -186,13 +143,12 @@ export function disconnectRequest(snapshot: object | null, bootFacts: object | n
   const frame = frames.find((candidate) => candidate.id === frameId);
   if (frame == null || frame.device_id == null || frame.output_id == null) return null;
   const deviceId = frame.device_id;
-  const pi = playerNameById(snapshot, deviceId, bootFacts);
   const runs = liveRunsFor(read?.runtime as Parameters<typeof liveRunsFor>[0], frameId) as { scene_id: string }[];
   return Object.freeze({
     frameId,
     name: frameName(frame),
     generation: frame.generation,
-    pi,
+    node: nodeName(deviceId, playerSerial(bootFacts as Parameters<typeof playerSerial>[0], deviceId)),
     port: portName(frame.output_id),
     scenes: Object.freeze([...new Set(runs.map((run) => run.scene_id))]),
     others: Object.freeze(frames
@@ -201,9 +157,9 @@ export function disconnectRequest(snapshot: object | null, bootFacts: object | n
   });
 }
 
-/** "<name> is disconnected from its Pi." — the host's status line after a taken Disconnect. */
+/** "<name> is disconnected from its Node." — the host's status line after a taken Disconnect. */
 export function disconnected(request: DisconnectRequest): string {
-  return `${request.name} is disconnected from its Pi.`;
+  return `${request.name} is disconnected from its Node.`;
 }
 
 export interface DisconnectDialogProps {
@@ -216,9 +172,9 @@ export interface DisconnectDialogProps {
 }
 
 /**
- * "Disconnect <name> from <pi>?", confirm "Disconnect <name>": a plain confirm (§2 D20), since what
+ * "Disconnect <name> from <node>?", confirm "Disconnect <name>": a plain confirm (§2 D20), since what
  * it loses is not put back by connecting again. It says the Frame goes dark now, its Scenes are
- * planned again without it and do not resume where they were, and the Pi's other Frames are
+ * planned again without it and do not resume where they were, and the Node's other Frames are
  * planned again too. Its answers fold by `dialogOutcome`: refused stays open, already, changed and
  * unknown end it, and nothing is ever resent.
  */
@@ -231,7 +187,7 @@ export function DisconnectDialog({ request, writes, refresh, onClose, finalFocus
     return dialogOutcome(answer);
   };
   return (
-    <SaveDialog title={`Disconnect ${request.name} from ${request.pi}?`} action={`Disconnect ${request.name}`}
+    <SaveDialog title={`Disconnect ${request.name} from ${request.node}?`} action={`Disconnect ${request.name}`}
       onSave={send} onClose={() => onClose(taken.current)} finalFocus={finalFocus}>
       {() => (
         <Stack>
@@ -245,7 +201,7 @@ export function DisconnectDialog({ request, writes, refresh, onClose, finalFocus
             </>
           )}
           {request.others.length > 0 && (
-            <p>{`The Pi's other Frames are planned again too: ${request.others.join(", ")}.`}</p>
+            <p>{`The Node's other Frames are planned again too: ${request.others.join(", ")}.`}</p>
           )}
         </Stack>
       )}

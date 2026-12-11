@@ -486,19 +486,6 @@ label {
   color: var(--color-muted);
 }
 
-/* Text for assistive technology only (e.g. the Player id in "Retire player"). */
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-  border: 0;
-}
-
 .facet__conflict {
   margin: 12px 0 0;
   color: var(--color-alarm);
@@ -590,7 +577,7 @@ label {
   color: var(--color-text);
 }
 
-/* The output chooser (slice 2 §6): one radio per free Output, liveness beneath. */
+/* The output chooser (slice 2 §6): one radio per free Output, its Node's reach beneath. */
 .chooser {
   display: flex;
   flex-direction: column;
@@ -611,7 +598,7 @@ label {
   overflow-wrap: anywhere;
 }
 
-.chooser__liveness {
+.chooser__reach {
   display: block;
   padding-left: 22px;
   font-size: 12px;

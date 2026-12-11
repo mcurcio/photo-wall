@@ -75,7 +75,7 @@ def test_a_nodes_readings_are_what_it_stated_with_no_verdict(ask):
         metric("soc_temperature", 95, "celsius"), metric("cpu_busy", 23, "percent"),
         metric("runtime_available", 1.2e9, "bytes"), metric("made_up", 3, "count")]}
     facts = {"first_received_at": 700, "kernel_release": "6.6.51+rpt-rpi-v8", "interface": "eth0", "link_state": "up",
-             "address": "192.168.1.40", "base_tag": "2026.10.01", "reset_cause": "watchdog"}
+             "address": "192.168.1.40", "reset_cause": "watchdog"}
     twice = {**host, "metrics": [*host["metrics"], metric("cpu_busy", 50, "percent"), metric("link_speed", 1000, "megabits_per_second")]}
     full, no_facts, doubled, unstated, nothing = ask(
         ("readings", served(host=host, facts=facts)), ("readings", served(host=host)), ("readings", served(host=twice)),
@@ -83,7 +83,7 @@ def test_a_nodes_readings_are_what_it_stated_with_no_verdict(ask):
     assert full["statedAt"] == 880
     assert [(value["label"], value["text"]) for value in full["values"]] == [
         ("Temperature", "95 °C"), ("CPU", "23 % busy"), ("Storage", "1.2 GB free in /run"), ("Network address", "192.168.1.40"),
-        ("Network", "eth0 up"), ("Kernel", "6.6.51+rpt-rpi-v8"), ("Base system", "2026.10.01"),
+        ("Network", "eth0 up"), ("Kernel", "6.6.51+rpt-rpi-v8"),
         ("Last start", "after a hardware watchdog reset")]
     # A number this console has no words for is listed as it is.
     assert full["every"][-1] == "made up: 3 count"

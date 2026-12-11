@@ -183,6 +183,12 @@ def node_name(registry, player_id, serial=None):
     return player_name(registry, player_id, serial).replace("Pi ", "Node ", 1)
 
 
+def port_choice(scope, node, port="HDMI 1"):
+    """A free HDMI port in the Frame page's chooser (domain/port-choice.ts): "Node 3f2a9c · HDMI 1", then its
+    Display's name or "no display seen" where Central serves the port."""
+    return scope.get_by_role("radio", name=re.compile(rf"^{re.escape(f'{node} · {port}')}( · .+)?$"))
+
+
 def more_tab(page):
     """The bottom tabs' More, whatever it says needs a person on Hardware ("More, 1 needs you on Hardware")."""
     return bottom_tabs(page).get_by_role("button", name=re.compile(r"^More(,|$)"))
