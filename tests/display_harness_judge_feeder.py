@@ -1,9 +1,9 @@
-"""Harness-only fake health judge for the production overlay client's judge link.
+"""Harness-only fake card chooser for the production overlay client's judge link.
 
 tests/native_display_smoke.py imports this (as root inside the harness container, run by
 /usr/bin/python3) and starts `JudgeFeeder` before Weston; Weston runs with
 PHOTO_WALL_HEALTH_SOCKET=PATH, so the private client it spawns inherits the path (the magenta-mode
-test clients never connect). Like the real judge's `overlay` op (appliance/health/runner.py) it
+test clients never connect). Like the real one's `overlay` op (appliance/health/runner.py) it
 takes one `{"op":"overlay"}` packet per connection, never replies to it, and then only sends
 instructions; unlike it, it sends them only on the smoke's command, keeps one client (a newer
 connection replaces the older), records every `PresentedReport`, and can drop its client.

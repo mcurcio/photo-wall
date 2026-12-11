@@ -28,22 +28,28 @@ from appliance.apps.process_linux import SystemdAppProcessDriver
 from appliance.apps.restart import CurrentPlayer, RestartAsks
 from appliance.feed import Feed, answer_feed_read
 from appliance.feed_socket import FEED_READERS, FEEDS_GROUP, FeedListener
-from appliance.kernel.app_facts import APP_OBSERVATION_FAILED, PLAYER_STATED, PlayerStated
+from appliance.kernel.app_facts import (
+    APP_OBSERVATION_FAILED,
+    PLAYER_STATED,
+    NotDrawnFact,
+    PlayerStated,
+)
 from appliance.kernel.boot_store import BootStore
-from appliance.kernel.clock import boot_id, boottime_ms
+from appliance.kernel.clock import boot_id, boottime_ms, wall_ms
 from appliance.kernel.node_start import NodeStart
 from contracts.app_environment import AppEnvironmentRefV2
 from contracts.layers import StartStepName
 from contracts.node_app_link import PROBE_SOCKET
 from contracts.node_player import PlayerState
+from contracts.since_clock import SinceClock
 from contracts.strict_json import loads_object
 
-# The broker's node feed (audience node), for the health judge: the Player as stated, as it is on the
-# bus (appliance/apps/bus.py, decision 0038), so the card is drawn with the bus stopped; which Frames
-# the Player states black; an app the broker cannot observe; the probe channel's state.
+# The broker's node feed (audience node), for what chooses the card: the Player as stated, as it is on
+# the bus (appliance/apps/bus.py, decision 0038), with why it draws nothing on a Frame, so the card is
+# drawn with the bus stopped; an app the broker cannot observe; the probe channel's state.
 FEED_CAPACITY = 512
 FEED_SOCKET = Path("/run/photo-wall-app-feed/feed.sock")
-MAX_FEED_REPLY = 65536  # a reader's receive buffer (the health judge's MAX_FEED_REPLY)
+MAX_FEED_REPLY = 65536  # a reader's receive buffer (the card chooser's MAX_FEED_REPLY)
 RUN_RECORD = "player-run"  # the boot store's record of what outlives the broker of a run (`RunRecord`)
 # After an observation fault (the driver could not tell the app's state), the boot's owner
 # observes again after these waits, consecutive faults stepping through them; a clean observation
@@ -99,12 +105,14 @@ class PlayerStatement:
         run = self.judge.last_run
         self.document = {"state": stated.state.value,
                          "why": None if stated.why_stopped is None else stated.why_stopped.value, "notes": [note.value for note in stated.notes],
-                         "run": None if run is None else run.document(), "since_ms": self.judge.since_ms}
+                         "run": None if run is None else run.document(), "since_ms": self.judge.since_ms,
+                         "frames": [NotDrawnFact(**frame) for frame in self.judge.frames]}
         return stated
 
 
 def player_statement(store: BootStore, driver, record: EffectRecord | None, line: Callable[[PlayerState], None],
-                     *, boot: UUID, version: str, clock: Callable[[], int] = boottime_ms) -> PlayerStatement:
+                     *, boot: UUID, version: str, clock: Callable[[], int] = boottime_ms,
+                     wall: Callable[[], int] = wall_ms) -> PlayerStatement:
     """The Player's statement as a broker begins it. One that started again within the boot goes on
     from the journal (`record`), the launch's run and what the broker before it kept of that run. A
     launch record that cannot be read is no news: the run is the kept one's."""
@@ -120,7 +128,7 @@ def player_statement(store: BootStore, driver, record: EffectRecord | None, line
             LOG.warning("broker: the launch record cannot be read at the start", exc_info=True)
             found = None if runs.kept is None else runs.kept.run
     judge = PlayerJudge(boot=boot, version=version, restart=None if record is None else record.restart,
-                        found=found, kept=runs.kept,
+                        found=found, kept=runs.kept, clock=SinceClock(running_ms=clock, wall_ms=wall),
                         could_not_start=record is not None and record.phase == "effect_unknown")
     return PlayerStatement(judge, line, runs.keep, clock)
 
@@ -198,7 +206,7 @@ class BrokerLoop:
         if step is None:
             return
         if step.fault is not None:
-            self.player.judge.not_prepared()
+            self.player.judge.not_prepared(self.clock())
         elif step.step is StartStepName.DONE:
             self.record = self.broker.cold_start(self.command)
 
@@ -267,7 +275,7 @@ class BrokerLoop:
 
     def _reconcile(self) -> None:
         """The boot owner's turn. No observed state is fatal: a fault is reported once per reason
-        on the node feed (`app_observation_failed`, for the health judge) and in the journal, and
+        on the node feed (`app_observation_failed`, for who reads it at the Node) and in the journal, and
         observed again after OBSERVATION_BACKOFF_MS; a unit that is not the launch's is stopped
         and nothing starts in its place. Only a failed boot store exits."""
         now = self.clock()

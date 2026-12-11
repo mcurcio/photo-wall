@@ -1,5 +1,5 @@
 """The Node bus as a local client and the kernel see it (E3c, E3e): run by the node-pid1 `success` and
-`join` legs inside the PID1 container (`python3 -I -B node_pid1_bus_probe.py info|birth|player|fill|wall 4222`)
+`join` legs inside the PID1 container (`python3 -I -B node_pid1_bus_probe.py info|birth|player|ports|fill|wall 4222`)
 and imported by the bus integration tests. Stdlib only at import.
 
 `info` prints {"server_name", "jetstream", "listen"}: the server's own INFO line from
@@ -12,6 +12,9 @@ imports on the Node's python3.
 
 `player` prints {"player"}: the Player's statement as the broker's line holds it (decision 0038,
 `contracts.node_player.PlayerState`), None while there is none.
+
+`ports` prints {"port-<id>" and "display-<id>": statement}: what the display line holds of each HDMI port and
+its Display (`contracts.node_ports`), the ones it holds.
 
 `wall` prints {"value"}: as every wall reader does at attach, it creates the Node's WALL mirror when it
 is absent (`nodeapi.buffers.wall_mirror_config`, create only), then reads the mirror's latest value of
@@ -248,6 +251,45 @@ def player(port: int) -> dict:
     return asyncio.run(read())
 
 
+def ports(port: int) -> dict:
+    """Every port's and Display's statement on the bus on 127.0.0.1:<port> (module docstring), with
+    python3-nats and HostCore's nodeapi and contracts."""
+    host_core_path()
+    import asyncio
+
+    import nats
+    from nats.js.errors import NotFoundError
+
+    from contracts.node_output import OUTPUT_IDS
+    from contracts.node_ports import (
+        decode_display_state,
+        decode_port_state,
+        display_state_key,
+        port_state_key,
+    )
+
+    async def read() -> dict:
+        client = await nats.connect(servers=[f"nats://127.0.0.1:{port}"], allow_reconnect=False,
+                                    connect_timeout=2)
+        found = {}
+        try:
+            bucket = await client.jetstream().key_value("state_display")
+            for output_id in OUTPUT_IDS:
+                for key, decode in ((port_state_key(output_id), decode_port_state),
+                                    (display_state_key(output_id), decode_display_state)):
+                    try:
+                        found[key] = decode((await bucket.get(key)).value).model_dump(mode="json")
+                    except NotFoundError:
+                        continue
+        except NotFoundError:
+            pass
+        finally:
+            await client.close()
+        return found
+
+    return asyncio.run(read())
+
+
 def main(arguments: list[str]) -> None:
     command, port = arguments[0], int(arguments[1])
     if command == "output":
@@ -258,6 +300,9 @@ def main(arguments: list[str]) -> None:
         return
     if command == "player":
         print(json.dumps(player(port), sort_keys=True))
+        return
+    if command == "ports":
+        print(json.dumps(ports(port), sort_keys=True))
         return
     if command == "fill":
         print(json.dumps(fill(port), sort_keys=True))

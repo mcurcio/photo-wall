@@ -10,6 +10,7 @@ from pathlib import Path
 from threading import RLock
 
 from contracts.continuation import continuation_layers, continuation_source
+from contracts.layers import PlayerReason
 from contracts.models import (
     PREPARE_SECONDS,
     CarriedPhoto,
@@ -25,7 +26,6 @@ from contracts.models import (
     Revocation,
     stack_order,
 )
-from contracts.node_app_link import FrameBlack
 from contracts.on_screen import kept_from
 from contracts.time import DRIFT_RATE, Monotonic
 from player.cache import Cache, CacheCapacityError, CacheError
@@ -881,19 +881,19 @@ class Executor:
             else:
                 self._continuing.pop(output_id, None)
 
-    def frames_black(self) -> tuple[FrameBlack, ...]:
-        """Renderer thread: each enabled Output that is black while content is wanted, and why
-        (player/frame_black.py), sorted by Output. Nothing here draws or decides what is drawn."""
+    def frames_not_drawn(self) -> dict[str, PlayerReason]:
+        """Renderer thread: each enabled Output nothing is drawn on while something is wanted there, and
+        why (player/frame_black.py). Nothing here draws or decides what is drawn."""
         with self._lock:
             if not self._config:
-                return ()
+                return {}
             now, plan = self._now(), self._plan
             # Decision 0032: a continuation that covers now is plan too.
             has_plan = plan is not None and (plan.valid_until > now or any(
                 c.start - c.lead <= now and (c.until is None or now < c.until)
                 for c in plan.continuations))
             clock_ok = self.show_clock.anchored
-            found = []
+            found: dict[str, PlayerReason] = {}
             for binding in self._config.bindings:
                 if binding.output_id not in self._config.enabled_outputs:
                     continue
@@ -902,7 +902,7 @@ class Executor:
                        and self._assignment_in_force(a, now)]
                 if not due and plan is not None:
                     due = self._continuation_unheld(plan, binding.output_id, now)
-                cause = frame_black(
+                reason = frame_black(
                     showing=self.showing(binding),
                     own_drawing=self.renderer.patterned(binding.output_id),
                     renderer_ok=self.renderer.can_draw,
@@ -910,15 +910,15 @@ class Executor:
                     unfilled=plan is not None and any(
                         span.output_id == binding.output_id and self._in_force(span.start, span.end, now)
                         for span in plan.unfilled))
-                if cause is not None:
-                    found.append(FrameBlack(binding.output_id, cause))
-            return tuple(sorted(found, key=lambda black: black.output_id))
+                if reason is not None:
+                    found[binding.output_id] = reason
+            return found
 
     @staticmethod
     def _continuation_unheld(plan: Plan, output_id: str, now: float) -> list[DueLayer]:
         """Decision 0032: a continuation covering `now` on `output_id` with no slot in force wants a
         photo it does not hold (none of its listed photos is secured: a wiped cache, downloads not
-        done), stated as one unsecured media layer due (`NO_PHOTO`), never a silent black."""
+        done), stated as one unsecured media layer due (`PHOTO_NOT_ARRIVED`), never a silent black."""
         layers = {layer.assignment_id: layer for layer in plan.layers}
         return [DueLayer("media", stack_order(layers[c.photos[0]]), secured=False, prepared=False,
                          granted=False, failure=None)

@@ -18,6 +18,11 @@ def boottime_ms() -> int:
     return time.clock_gettime_ns(time.CLOCK_BOOTTIME) // 1_000_000
 
 
+def wall_ms() -> int:
+    """The Node's wall clock in ms: for the times people read, never compared with the boot clock."""
+    return time.time_ns() // 1_000_000
+
+
 WallClockState = Literal["synchronised", "unsynchronised"]
 """The wall clock as the kernel judges it (decision 0032, slice A): "synchronised" while a time
 client disciplines it (adjtimex(2) answers without TIME_ERROR and STA_UNSYNC is clear); else

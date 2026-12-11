@@ -1,7 +1,7 @@
 """The broker's probe socket on a Pi.
 
 The probe channel (below) is the Player's one exchange with the broker: progress probes and the
-facts the health judge reads. Central reads none of it (decision 0034, S4c).
+what the Player says of itself. Central reads none of it (decision 0034, S4c).
 """
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final
 
+from contracts.layers import PlayerReason
 from contracts.node_protocol import digest
 from contracts.strict_json import loads_object
 
@@ -54,10 +55,9 @@ def parse_node_app_link_result(raw: bytes) -> str:
 
 # Progress-probe channel. The Player opens it on the broker's probe socket and speaks
 # first (`probe_open`); the broker then sends `probe`, and the Player answers each probe it got to on its control queue (`probe_answer`).
-# Once per channel the Player also reports its GL renderer (`renderer`), a fact
-# for the health judge. The Player also states, on change and at each channel
-# open, which of its Frames are black when content is wanted (`frames_black`),
-# another fact for the judge. Every packet is {"schema": 2, "kind": ...} and
+# Once per channel the Player also reports its GL renderer (`renderer`). It also states,
+# on change and at each channel open, whether it can draw at all and why it draws nothing on a
+# Frame something is wanted on (`frames_not_drawn`). The broker states both. Every packet is {"schema": 2, "kind": ...} and
 # carries no other authority.
 
 MAX_RENDERER = 128  # GL_RENDERER is a short driver name ("V3D 7.1.10.2", "llvmpipe (LLVM 19.1.7, 128 bits)")
@@ -66,7 +66,8 @@ _OUTPUT_NAME = re.compile(r"[!-~]{1,64}")   # printable ASCII, no spaces
 
 
 class FrameBlackCause(StrEnum):
-    """Why a Frame is black while content is wanted (player/frame_black.py)."""
+    """The words a Frame-black code was named by before the Player stated `PlayerReason`
+    (contracts/layers.py); no packet carries them."""
 
     NO_PLAN = "no_plan"
     NO_TIME = "no_time"
@@ -101,36 +102,41 @@ class NodeRendererV2:
 
 
 @dataclass(frozen=True, slots=True)
-class FrameBlack:
-    """One Output the Player states black, and why."""
+class FrameNotDrawnV1:
+    """One HDMI port the Player draws nothing on, why, and for how long already: a duration, so no clock
+    crosses the channel."""
 
     output_id: str
-    cause: FrameBlackCause
+    reason: PlayerReason
+    for_ms: int
 
     def __post_init__(self) -> None:
         if (not isinstance(self.output_id, str) or not _OUTPUT_NAME.fullmatch(self.output_id)
-                or not isinstance(self.cause, FrameBlackCause)):
+                or not isinstance(self.reason, PlayerReason) or type(self.for_ms) is not int or self.for_ms < 0):
             raise ValueError("probe_channel_message")
 
 
 @dataclass(frozen=True, slots=True)
-class NodeFramesBlackV2:
-    """The Player's whole statement of its black Frames: unique Outputs, sorted, at most
-    MAX_FRAMES_BLACK. Empty means nothing is black, never "cannot tell"."""
+class NodeFramesNotDrawnV1:
+    """The Player's whole statement of what it does not draw. `can_draw`: it has a renderer; false at
+    once, with no window. `frames`: the ports on which nothing has been drawn for the allowed time
+    (contracts/node_faults.py FIRST_PHOTO_WINDOW_MS): unique, sorted, at most MAX_FRAMES_BLACK."""
 
-    frames: tuple[FrameBlack, ...]
+    can_draw: bool
+    frames: tuple[FrameNotDrawnV1, ...]
 
     def __post_init__(self) -> None:
-        if (not isinstance(self.frames, tuple) or len(self.frames) > MAX_FRAMES_BLACK
-                or not all(isinstance(frame, FrameBlack) for frame in self.frames)):
+        if (type(self.can_draw) is not bool
+                or not isinstance(self.frames, tuple) or len(self.frames) > MAX_FRAMES_BLACK
+                or not all(isinstance(frame, FrameNotDrawnV1) for frame in self.frames)):
             raise ValueError("probe_channel_message")
         outputs = [frame.output_id for frame in self.frames]
         if outputs != sorted(set(outputs)):
             raise ValueError("probe_channel_message")
 
 
-class NodeFramesBlackMalformed(ValueError):
-    """A `frames_black` packet that does not parse. Its own type because a bad report is not a bad
+class NodeFramesNotDrawnMalformed(ValueError):
+    """A `frames_not_drawn` packet that does not parse. Its own type because a bad report is not a bad
     channel: the broker drops the report and keeps probing."""
 
 
@@ -166,36 +172,36 @@ def encode_node_renderer(renderer: str) -> bytes:
     return _json({"schema": 2, "kind": "renderer", "renderer": NodeRendererV2(renderer).renderer})
 
 
-def encode_node_frames_black(frames: tuple[FrameBlack, ...]) -> bytes:
-    return _json({"schema": 2, "kind": "frames_black",
-                  "frames": [{"output": frame.output_id, "cause": frame.cause.value}
-                             for frame in NodeFramesBlackV2(frames).frames]})
+def encode_node_frames_not_drawn(report: NodeFramesNotDrawnV1) -> bytes:
+    return _json({"schema": 2, "kind": "frames_not_drawn", "can_draw": report.can_draw,
+                  "frames": [{"output": frame.output_id, "reason": frame.reason.value, "for_ms": frame.for_ms}
+                             for frame in report.frames]})
 
 
-def _parse_frames_black(raw: bytes) -> NodeFramesBlackV2:
+def _parse_frames_not_drawn(raw: bytes) -> NodeFramesNotDrawnV1:
     try:
-        entries = _probe_packet(raw, kind="frames_black", fields=frozenset({"frames"}))["frames"]
-        if not isinstance(entries, list):
+        value = _probe_packet(raw, kind="frames_not_drawn", fields=frozenset({"can_draw", "frames"}))
+        if not isinstance(value["frames"], list):
             raise ValueError("probe_channel_message")
         frames = []
-        for entry in entries:
-            if not isinstance(entry, dict) or set(entry) != {"output", "cause"}:
+        for entry in value["frames"]:
+            if not isinstance(entry, dict) or set(entry) != {"output", "reason", "for_ms"}:
                 raise ValueError("probe_channel_message")
-            frames.append(FrameBlack(entry["output"], FrameBlackCause(entry["cause"])))
-        return NodeFramesBlackV2(tuple(frames))
-    except ValueError as error:     # FrameBlackCause's own too: an unknown cause
-        raise NodeFramesBlackMalformed("probe_channel_message") from error
+            frames.append(FrameNotDrawnV1(entry["output"], PlayerReason(entry["reason"]), entry["for_ms"]))
+        return NodeFramesNotDrawnV1(value["can_draw"], tuple(frames))
+    except ValueError as error:     # PlayerReason's own too: an unknown reason
+        raise NodeFramesNotDrawnMalformed("probe_channel_message") from error
 
 
-def parse_node_probe_reply(raw: bytes) -> NodeProbeV2 | NodeRendererV2 | NodeFramesBlackV2:
-    """A Player → broker packet on an open probe channel: an answer, the renderer or the Frames
-    black report (a malformed report raises `NodeFramesBlackMalformed`)."""
+def parse_node_probe_reply(raw: bytes) -> NodeProbeV2 | NodeRendererV2 | NodeFramesNotDrawnV1:
+    """A Player → broker packet on an open probe channel: an answer, the renderer or what
+    it does not draw (a malformed report raises `NodeFramesNotDrawnMalformed`)."""
     value = loads_object(raw, max_bytes=MAX_NODE_LINK_BYTES)
     kind = value.get("kind") if value is not None else None
     if kind == "renderer":
         return NodeRendererV2(_probe_packet(raw, kind="renderer", fields=frozenset({"renderer"}))["renderer"])
-    if kind == "frames_black":
-        return _parse_frames_black(raw)
+    if kind == "frames_not_drawn":
+        return _parse_frames_not_drawn(raw)
     return NodeProbeV2(parse_node_probe_answer(raw))
 
 

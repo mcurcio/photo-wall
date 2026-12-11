@@ -24,8 +24,8 @@ Rules this module owns (one home each):
   pattern, or a trial is drawn over a fallback with no layers (Position's commissioning grid), the
   commit has no planes and its ground is the pattern's: one target per Output, drawn again exactly
   when its request changes (the LUTs' generation counted, as a still's key), fenced, and "pending"
-  (the screen keeps its last commit) until finished. A calibration target's QR names the Player
-  once `set_player` gave an id. The composition reported and tagged stays the looked one: a
+  (the screen keeps its last commit) until finished. A calibration target's QR names the Node's
+  serial (`set_node`). The composition reported and tagged stays the looked one: a
   pattern is a tuning overlay, not a change of what plays.
 - **One picture per drawn identity**: a picture is decoded, uploaded and finished once for every
   layer that draws it (player/planes.py `drawn_identity`), whatever its assignment; `release` of
@@ -426,7 +426,7 @@ class PlaneRenderer:
         self.gl_renderer = gl_renderer
         self.can_draw = True        # made: its screens, GPU and passes are up (player/renderer_root.py)
         self._room_lights: RoomLightsDocument | None = None
-        self._player_id: str | None = None
+        self._serial: str | None = None
         self._qr: tuple[TargetCode, QrModules] | None = None       # the newest QR made, by its code
         # Output -> its pattern ground: the request it was drawn for, its picture (None: refused).
         self._grounds: dict[str, tuple[tuple, _Picture | None]] = {}
@@ -472,11 +472,11 @@ class PlaneRenderer:
         """Every Frame's lights from now on; its pictures are finished again (module rule)."""
         self._room_lights = document
 
-    def set_player(self, player_id: str | None) -> None:
-        """The Player's registered id (None: none yet), which a calibration target's QR names
-        (player/calibration_target.py `target_modules` of (player id, Output, picture change)); a
-        change draws a target ground again (render redesign S3, bead B4): its request changes."""
-        self._player_id = player_id
+    def set_node(self, serial: str | None) -> None:
+        """The Node's serial, which a calibration target's QR names (player/calibration_target.py
+        `target_modules` of (serial, Output, picture change)); None (a demo on no Node): no code is
+        drawn."""
+        self._serial = serial
 
     def capacity(self, compositions: tuple[OutputComposition, ...]) -> CapacityResult:
         """Whether `compositions` (one per Output) fit the controller budget together at their busiest
@@ -860,10 +860,10 @@ class PlaneRenderer:
 
     def _modules(self, operations: PictureOperations) -> QrModules | None:
         """The QR a calibration target shows for `operations` (module rule): the code naming this
-        Player, the Output and the picture change, made once per code; None before `set_player`."""
-        if self._player_id is None:
+        Node, the Output and the picture change, made once per code; None without a serial."""
+        if self._serial is None:
             return None
-        code = TargetCode(self._player_id, operations.output_id, operations.picture_change)
+        code = TargetCode(self._serial, operations.output_id, operations.picture_change)
         if self._qr is None or self._qr[0] != code:
             self._qr = code, target_modules(code)
         return self._qr[1]

@@ -56,6 +56,7 @@ def test_hardware_boot_context_derives_the_node_device_id_and_a_fresh_run_id():
     again = hardware_boot_context(serial_reader=lambda: RAW_PI_SERIAL)
 
     assert context.device_id == node_device_id(SERIAL)
+    assert context.serial == SERIAL                     # what a calibration target's code names
     assert re.fullmatch(r"device-[a-f0-9]{64}", context.device_id)
     assert again.device_id == context.device_id and again.run_id != context.run_id
 

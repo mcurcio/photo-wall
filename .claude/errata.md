@@ -7325,3 +7325,15 @@ Owner, 2026-10-17: "seems like a baseline feature. The render loop should not fi
 - E-NL-C-7 (a thing to look at): "Could not plan everything" counts every issue planning kept, as the page says, so a Source that is empty or cannot be read puts Central's own row at fault too.
 - E-NL-C-8 (for slice N and the docs step): `tests/test_node_pid1.py` imports `central/infra/health_report_store.py`, which is gone, so it does not collect until N's rewrite lands. `docs/player-architecture.md` links `central/fleet/frame_dark.py`, so `check_docs` is red until the docs step.
 - E-NL-C-9 (`kept_displays_in` is not there): nothing but the layers read wants it, and that takes every statement at once.
+
+## Node layers, slice N of step 5 (the Node states its ports, its Displays and why a Frame is not drawn), 2026-12-10
+
+- E-NL-5N-1 (the import contracts): the page has `layer_states.py` read the 120 s window from `contracts/node_faults.py` and `PortSays` from `contracts/fault_order.py`, but Display Host was held away from both. The two contracts now except `layer_states` alone.
+- E-NL-5N-2 (the controller's stop step): `ReadWritePaths=/run/photo-wall-display` fails the sandbox when a crashed Weston has taken that directory with it, which is when the stop step must run. It is `-/run/photo-wall-display`.
+- E-NL-5N-3 (`at_limit`): the broker keeps one nullable time, since when the Player is at its open-file limit, in place of a bool beside a time.
+- E-NL-5N-4 (the power adapters' `probe`): it was always `read(...) is not None`. It is gone, so the Displays' statements ask nothing more of a display. A write whose read-back differs is reported by the adapter as "did not answer", so the Display then reads Not responding until it answers the next look.
+- E-NL-5N-5 (`contracts/node_link.py`, "only remove `health`"): the Node's bus now has 3 of its 17 streams and 2 MiB free. `NODE_MAX_STREAMS` and `NODE_STORE_BYTES` stand; lowering them is a decision of its own. The limit tests fill the spare streams themselves.
+- E-NL-5N-6 (`TargetCode.serial`): the page keeps the node-token rule of `player_id`. A Pi's normalized serial may start with "-" or pass 128 characters, which a token refuses, and that would raise while a target is drawn. The code takes exactly what `normalized_serial` gives.
+- E-NL-5N-7 (a scene on a knife's edge): `test_a_screen_found_with_squares_too_small_gives_their_size` needs one marker of the screen board to be found by chance, and that changes with the QR. It is photographed from 3.7 m now, where every code tried gives it. The reader is unchanged.
+- E-NL-5N-8 (files outside the page's list): `tests/test_player_link_guards.py` gave the Player no boot context at all, which `set_node` at its start now needs; `tests/test_calibration_target_reader.py` as above.
+- E-NL-5N-9 (for the docs step): `docs/player-architecture.md` links `appliance/health/judge.py` and `bus.py`, which are gone, so `check_docs` is red until H. The user's description "Photo Wall health judge" (`debian/photo-wall-node.sysusers`), the `health-judge` launcher and the `health.sock` names stand: the process still exists and now only chooses the card.

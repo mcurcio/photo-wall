@@ -5,8 +5,8 @@ The main loop hands over admitted channels (`adopt`) and publishes the current a
 turn (`publish_run`). This thread only measures: it sends a nonce every T on
 the current run's channel, matches answers, and hands what it hears of the Player to `heard`
 (`appliance.apps.player_state.ProbeFact`: it answered, it ran out of misses, the renderer it named,
-whether it can draw), on this thread. The broker feed gets the channel's own state (`probe_channel`)
-and the Frames the Player states black (`app_frames_black`). It never calls systemctl, HTTP, the
+whether it can draw, and why it draws nothing on a Frame), on this thread. The broker feed gets the
+channel's own state (`probe_channel`). It never calls systemctl, HTTP, the
 store or the driver. A channel is judged
 against every publication after its adoption: one whose run is not the published run is
 closed.
@@ -22,7 +22,14 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from appliance.apps.player_state import Answered, CannotDraw, ProbeFact, RendererNamed, Unanswered
+from appliance.apps.player_state import (
+    Answered,
+    CannotDraw,
+    NotDrawn,
+    ProbeFact,
+    RendererNamed,
+    Unanswered,
+)
 from appliance.apps.probe import (
     SHIPPED_TIMING,
     AppRunKey,
@@ -30,13 +37,12 @@ from appliance.apps.probe import (
     ProbeTiming,
 )
 from appliance.feed import Feed
-from appliance.kernel.app_facts import APP_FRAMES_BLACK
+from appliance.kernel.app_facts import NotDrawnFact
 from appliance.kernel.clock import boottime_ms
 from contracts.node_app_link import (
     MAX_NODE_LINK_BYTES,
-    FrameBlackCause,
-    NodeFramesBlackMalformed,
-    NodeFramesBlackV2,
+    NodeFramesNotDrawnMalformed,
+    NodeFramesNotDrawnV1,
     NodeRendererV2,
     encode_node_probe,
     parse_node_probe_reply,
@@ -205,17 +211,18 @@ class ProbeThread:
             return
         try:
             reply = parse_node_probe_reply(raw)
-        except NodeFramesBlackMalformed:
-            LOG.warning("broker: frames black report refused")  # the report, never the channel
+        except NodeFramesNotDrawnMalformed:
+            LOG.warning("broker: frames not drawn report refused")  # the report, never the channel
             return
         except ValueError:
             self._close("protocol")  # anything but the Player's three packets ends the channel
             return
-        if isinstance(reply, NodeFramesBlackV2):  # never progress
-            self.feed.append(APP_FRAMES_BLACK, {"run": channel.run.document(), "frames": [
-                {"output": frame.output_id, "cause": frame.cause.value} for frame in reply.frames]})
-            self._heard(CannotDraw(channel.run, any(
-                frame.cause is FrameBlackCause.NO_RENDERER for frame in reply.frames)))
+        if isinstance(reply, NodeFramesNotDrawnV1):  # never progress
+            now = self._now()
+            self._heard(CannotDraw(channel.run, not reply.can_draw))
+            self._heard(NotDrawn(channel.run, tuple(
+                NotDrawnFact(output=frame.output_id, reason=frame.reason.value, since_ms=max(0, now - frame.for_ms))
+                for frame in reply.frames)))
             return
         if isinstance(reply, NodeRendererV2):  # never progress
             self._heard(RendererNamed(channel.run, reply.renderer))

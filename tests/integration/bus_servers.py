@@ -107,16 +107,16 @@ _OBSERVATION_AGE = 6 * 3600.0
 def line_slices() -> dict[str, Slice]:
     """One slice per store line (`contracts.node_link.STORE_LINES`) at its full bytes and streams: a
     state bucket by STATE_TABLE, a desired bucket by `desired_documents` where the line has a third
-    stream, and the line's events (observations for health and content, kept six hours; records for
-    the rest) taking every byte the keyed buckets leave. With the WALL mirror, the store at its 17
-    streams and 11.5 of 12 MiB (E3b design §7.3)."""
+    stream, and the line's events (observations for apps and content, kept six hours; records for
+    the rest) taking every byte the keyed buckets leave. With the WALL mirror, 14 of the
+    server's 17 streams and 10 of 12 MiB (E3b design §7.3)."""
     slices = {}
     for name, line in STORE_LINES.items():
         keyed = [state_bucket(name, STATE_TABLE)]
         if line.streams == 3:
             keyed.append(desired_bucket(name, desired_documents(name)))
         rest = line.max_bytes - sum(config.max_bytes for config in keyed)
-        events = (event_buffer(name, "observation", rest, max_age=_OBSERVATION_AGE) if name in ("health", "content")
+        events = (event_buffer(name, "observation", rest, max_age=_OBSERVATION_AGE) if name in ("apps", "content")
                   else event_buffer(name, "record", rest))
         slices[name] = Slice(name, (events, *keyed))
     return slices

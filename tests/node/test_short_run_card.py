@@ -5,12 +5,12 @@ once; the broker's first turn found nothing current, so nothing was ever said of
 judge never raised `app_absent`, and the Frame stayed dark with no card. The rule
 (`appliance.apps.player_state`): the launch names the run, and a run known turns find not current is
 gone. Every feed page carries the whole statement and the broker keeps what it knows against the run,
-so neither a reader's feed gap nor a judge or broker that starts again loses it, nor the time the
+so neither a reader's feed gap nor a chooser or broker that starts again loses it, nor the time the
 Player died or froze (issue #137).
 
 The real BrokerLoop turn runs the real AppEffectBroker (its real cold start) over the real
 SystemdAppProcessDriver (its real `start`); only its edges are scripted: `systemctl show` rows,
-/proc and the spawn. What it states goes through the real HealthJudge to the card.
+/proc and the spawn. What it states goes through the real CardChooser to the card.
 """
 from __future__ import annotations
 
@@ -32,39 +32,36 @@ from appliance.apps.broker import AppEffectBroker, ColdStart, RunningApp
 from appliance.apps.broker_runner import BrokerLoop, answer_broker_feed
 from appliance.apps.lifecycle_storage import FileEffectJournal
 from appliance.apps.player_state import ENDED_WINDOW_MS, UNANSWERED_WINDOW_MS, Answered, Unanswered
-from appliance.apps.probe import SHIPPED_TIMING, UNSEEN_INVOCATION, AppRunKey
+from appliance.apps.probe import UNSEEN_INVOCATION, AppRunKey
 from appliance.apps.probe_channel import ProbeThread
 from appliance.apps.restart import RestartAsks
-from appliance.display_host.overlay.instruction import PULSE_DEADLINE_MS
 from appliance.feed import Feed
-from appliance.health.judge import APP_ABSENT, APP_UNRESPONSIVE, HealthJudge
+from appliance.health.cards import CardChooser
 from appliance.health.runner import BrokerFeedReader
 from appliance.kernel.app_facts import PLAYER_STATED
 from contracts.node_faults import FAULTS
 from contracts.node_protocol import NodeProcessIdentity
 
 OUTPUT = "Virtual-1"
+APP_ABSENT, APP_UNRESPONSIVE = "app_absent", "app_unresponsive"
 
 
 class Wall:
-    """The broker's turn and the judge reading its feed, on one clock (`loop.now`)."""
+    """The broker's turn and the chooser reading its feed, on one clock (`loop.now`)."""
 
     def __init__(self, loop, feed, unit) -> None:
         self.loop, self.feed, self.unit, self.taken = loop, feed, unit, None
         self.probes = [loop.probes]  # every loop's probe thread, closed by the fixture
-        self.restart_judge()
+        self.restart_chooser()
 
-    def restart_judge(self) -> None:
-        """A new health judge process: a new judge and a new reader, knowing nothing."""
+    def restart_chooser(self) -> None:
+        """A new card chooser process: a new chooser and a new reader, knowing nothing."""
         self.reader = BrokerFeedReader("broker", Path("/nonexistent/feed.sock"))
         self.reader._read = self._read
-        self.judge = HealthJudge(period_ms=SHIPPED_TIMING.period_ms, miss_limit=SHIPPED_TIMING.miss_limit,
-                                 startup_ms=SHIPPED_TIMING.startup_ms,
-                                 pulse_deadline_ms=PULSE_DEADLINE_MS, catalogue=FAULTS)
-        # Display's snapshot: the Output on, nothing admitted (no Player ever held it).
-        self.judge.observe_outputs([{"output_id": OUTPUT, "connected": True, "admitted": None,
-                                     "offered": None, "holding": False, "not_handed_off": None,
-                                     "power": "on"}], self.loop.now)
+        self.chooser = CardChooser(FAULTS)
+        # The port as the display controller states it: on, nothing drawn (no Player ever held it).
+        self.chooser.ports([{"output_id": OUTPUT, "connection": "connected", "picture": "nothing",
+                             "why_nothing": None, "due_ms": None, "nothing_ms": None}])
 
     def restart_broker(self) -> None:
         """A new broker process within the boot: a new feed (a new incarnation, an empty ring), a new
@@ -85,16 +82,16 @@ class Wall:
         self.loop = loop
 
     def turn(self, *, gap: bool = False) -> tuple[str, dict | None, int | None]:
-        """One broker turn, then the judge reads the feed until caught up, through the health
+        """One broker turn, then the chooser reads the feed until caught up, through its
         runner's reader and the broker's own answer (`gap`: before the read, more newer facts than
         the ring holds, so the read has a gap). The statement the last page handed over: its word,
         run and since when."""
         self.loop.turn()
         for _ in range(513 if gap else 0):
             self.feed.append("unrelated", {})
-        self.reader.drain(self.judge, lambda: self.loop.now)
+        self.reader.drain(self.chooser)
         while self.reader.cursor.after < self.feed.read(0, incarnation=None, limit=1).latest:
-            self.reader.drain(self.judge, lambda: self.loop.now)
+            self.reader.drain(self.chooser)
         assert self.reader.failures == 0, self.reader.last_failure
         return self.taken["state"], self.taken["run"], self.taken["since_ms"]
 
@@ -104,7 +101,7 @@ class Wall:
         return {"accepted": True, **page}
 
     def card(self, now: int) -> tuple[str, str]:
-        (instruction,) = self.judge.instructions(now, wall_ms=now)
+        (instruction,) = self.chooser.instructions(now, wall_ms=now)
         assert instruction.tint, instruction
         return instruction.lines
 
@@ -188,7 +185,7 @@ def test_a_player_no_look_saw_still_gets_its_card(cold_start):
 
 
 def test_a_feed_gap_loses_no_statement(cold_start):
-    """The judge's read had a gap (the ring lost what it missed): the page's statement is whole, so
+    """The chooser's read had a gap (the ring lost what it missed): the page's statement is whole, so
     the card shows. Mutation probe: the reader ignores the page's statement -> no card."""
     wall, _record = cold_start(seen)
     wall.turn()
@@ -219,10 +216,10 @@ def test_a_run_first_seen_after_its_start_gave_up_keeps_its_name_when_it_exits(c
 
 
 def keeps_its_card(wall, expected) -> None:
-    """The card reads `expected` now (01:00), after a new judge (01:10), after a new broker (01:20)
-    and after a judge that reads only the new broker (01:30): at once, on the first read."""
+    """The card reads `expected` now (01:00), after a new chooser (01:10), after a new broker (01:20)
+    and after a chooser that reads only the new broker (01:30): at once, on the first read."""
     assert wall.card(wall.loop.now) == expected
-    for restart in (wall.restart_judge, wall.restart_broker, wall.restart_judge):
+    for restart in (wall.restart_chooser, wall.restart_broker, wall.restart_chooser):
         wall.loop.now += 10 * 60_000
         restart()
         wall.turn()
@@ -232,12 +229,12 @@ def keeps_its_card(wall, expected) -> None:
 DIED = 3_600_000                                        # 01:00 on the boot clock the card reads as wall
 
 
-def test_a_dead_players_card_survives_a_judge_or_broker_restart_with_its_first_time(cold_start):
-    """Issue #137: the Player died at 01:00. A new health judge (it knows nothing) and, separately,
+def test_a_dead_players_card_survives_a_chooser_or_broker_restart_with_its_first_time(cold_start):
+    """Issue #137: the Player died at 01:00. A new card chooser (it knows nothing) and, separately,
     a new broker (a new feed, an empty ring) each still bring the card back at once, and its time
     is the first death's, 01:00, never the restart's: the broker keeps when the run went and states
     it on every read. Mutation probes: keep nothing (`RunRecord.keep` does nothing) -> no card after
-    the broker's restart; the page leaves out `since_ms` -> "since" the judge's restart."""
+    the broker's restart; the page leaves out `since_ms` -> "since" the chooser's restart."""
     wall, _record = cold_start(seen)
     wall.loop.now = DIED
     wall.turn()                                         # the turn that finds the run gone
@@ -247,7 +244,7 @@ def test_a_dead_players_card_survives_a_judge_or_broker_restart_with_its_first_t
     assert wall.loop.broker.journal.current().phase == "down"  # nothing started it again (#125)
 
 
-def test_a_frozen_players_card_survives_a_judge_or_broker_restart_with_its_first_time(cold_start):
+def test_a_frozen_players_card_survives_a_chooser_or_broker_restart_with_its_first_time(cold_start):
     """The same for a Player that stopped answering at 01:00 and still runs: the new broker does not
     wait the probes' budget again, and an answer that comes late changes nothing. Mutation probe:
     `PlayerJudge.kept` leaves out `unanswered_ms` -> no card after the broker's restart."""

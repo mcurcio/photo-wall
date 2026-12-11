@@ -340,7 +340,7 @@ def test_the_card_lies_inside_the_explain_area_in_todays_proportions():
     assert card_rect((480, 135, 960, 810)) == (480 + 192, 135 + 810 - 122 - 40, 576, 122)
 
 
-# The card's longest real lines (appliance/health/judge.py `_card`): the longest household line and
+# The card's longest real lines (appliance/health/cards.py): the longest household line and
 # code in the catalogue, the Output's name.
 LONGEST_LINES = (
     max((f"{fault.household_line} · since 12:09" for fault in FAULTS.values()), key=len),

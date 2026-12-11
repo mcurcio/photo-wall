@@ -1,8 +1,7 @@
 """Why Display hands a connected Output to no run: the handoff's own vocabulary
-(appliance/display_host/handoff.py `not_handed_off` decides it), stated per Output in Display's
-feed snapshot (appliance/display_host/runner.py) and read by the health judge, which names the
-dark Frame's cause from it (appliance/health/judge.py). Stdlib only, so the judge's closure takes
-no compositor code."""
+(appliance/display_host/handoff.py `not_handed_off` decides it), which the HDMI port states as its
+reason (appliance/display_host/layer_states.py). Stdlib only, so that pure rule takes no compositor
+code."""
 from __future__ import annotations
 
 from enum import StrEnum

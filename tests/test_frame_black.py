@@ -4,11 +4,12 @@ from dataclasses import replace
 import pytest
 from test_plane_renderer import OUTPUT, Rig, photo
 
-from contracts.node_app_link import FrameBlackCause
+from contracts.layers import PlayerReason
+from contracts.node_faults import FIRST_PHOTO_WINDOW_MS
 from contracts.node_frame import neutral_operations
 from contracts.node_picture import DisplayLight
 from contracts.tuning import TestPattern
-from player.frame_black import DueLayer, frame_black
+from player.frame_black import DueLayer, OverdueReason, OverdueReasons, frame_black
 
 
 def layer(order=1, *, presentation="media", secured=True, prepared=True, granted=False, failure=None):
@@ -40,39 +41,61 @@ def test_a_frame_showing_or_drawing_its_own_says_nothing(kept_black):
 def test_a_player_with_no_renderer_says_so_for_every_frame_first(wanted):
     """No renderer draws nothing, whatever was wanted: it outranks every other cause, and even
     nothing due is a statement. Mutation probe: drop the `renderer_ok` check."""
-    assert judged(layer(), renderer_ok=False, **wanted) is FrameBlackCause.NO_RENDERER
-    assert judged(renderer_ok=False) is FrameBlackCause.NO_RENDERER
+    assert judged(layer(), renderer_ok=False, **wanted) is PlayerReason.PLAYER_CANNOT_DRAW
+    assert judged(renderer_ok=False) is PlayerReason.PLAYER_CANNOT_DRAW
 
 
 def test_no_current_plan_outranks_everything_a_plan_would_say():
-    assert judged(has_plan=False) is FrameBlackCause.NO_PLAN
+    assert judged(has_plan=False) is PlayerReason.NO_PLAN
 
 
 def test_nothing_due_is_silent_unless_a_photo_was_wanted():
-    """Mutation probe: no due layer treated as NO_CONTENT without a span."""
+    """Mutation probe: no due layer treated as NO_PHOTO_FOR_IT without a span."""
     assert judged(unfilled=False) is None
-    assert judged(unfilled=True) is FrameBlackCause.NO_CONTENT
+    assert judged(unfilled=True) is PlayerReason.NO_PHOTO_FOR_IT
 
 
 def test_the_topmost_due_layer_decides_and_a_black_layer_is_deliberate():
     """Mutation probe: a black layer counts as content due."""
     assert judged(layer(2, presentation="black"), layer(1, secured=False)) is None
-    assert judged(layer(1, presentation="black"), layer(2, secured=False)) is FrameBlackCause.NO_PHOTO
+    assert judged(layer(1, presentation="black"), layer(2, secured=False)) is PlayerReason.PHOTO_NOT_ARRIVED
 
 
 @pytest.mark.parametrize("due,clock_ok,expected", [
-    (layer(), False, FrameBlackCause.NO_TIME),
-    (layer(secured=False), True, FrameBlackCause.NO_PHOTO),
-    (layer(failure="download"), True, FrameBlackCause.NO_PHOTO),
-    (layer(failure="integrity"), True, FrameBlackCause.NO_PHOTO),
-    (layer(failure="decode"), True, FrameBlackCause.CANNOT_DRAW),
-    (layer(failure="capacity"), True, FrameBlackCause.CANNOT_DRAW),
-    (layer(prepared=False), True, FrameBlackCause.CANNOT_DRAW),
-    (layer(), True, FrameBlackCause.NOT_STARTED),
-    (layer(granted=True), True, FrameBlackCause.CANNOT_DRAW),
+    (layer(), False, PlayerReason.NO_TIME),
+    (layer(secured=False), True, PlayerReason.PHOTO_NOT_ARRIVED),
+    (layer(failure="download"), True, PlayerReason.PHOTO_NOT_ARRIVED),
+    (layer(failure="integrity"), True, PlayerReason.PHOTO_NOT_ARRIVED),
+    (layer(failure="decode"), True, PlayerReason.PHOTO_CANNOT_BE_DRAWN),
+    (layer(failure="capacity"), True, PlayerReason.PHOTO_CANNOT_BE_DRAWN),
+    (layer(prepared=False), True, PlayerReason.PHOTO_CANNOT_BE_DRAWN),
+    (layer(), True, PlayerReason.WAITING_TO_START),
+    (layer(granted=True), True, PlayerReason.PHOTO_CANNOT_BE_DRAWN),
 ])
 def test_each_cause_of_a_due_photo(due, clock_ok, expected):
     assert judged(due, clock_ok=clock_ok) is expected
+
+
+WINDOW = FIRST_PHOTO_WINDOW_MS
+
+
+def test_a_reason_is_stated_only_once_it_has_lasted_the_first_photos_window_with_the_time_it_began():
+    """A healthy start finds its first photo within it and states nothing. Mutation probe: compare the
+    window with `> 0` -> the first sight states it."""
+    reasons, wanted = OverdueReasons(), {"HDMI-A-1": PlayerReason.PHOTO_NOT_ARRIVED}
+    assert reasons.observe(wanted, 1000) == {}
+    assert reasons.observe(wanted, 1000 + WINDOW - 1) == {}
+    assert reasons.observe(wanted, 1000 + WINDOW) == {
+        "HDMI-A-1": OverdueReason(PlayerReason.PHOTO_NOT_ARRIVED, 1000)}
+
+
+def test_a_changed_reason_keeps_its_time_and_a_drawn_output_forgets_it():
+    reasons = OverdueReasons()
+    reasons.observe({"a": PlayerReason.NO_TIME, "b": PlayerReason.NO_PLAN}, 0)
+    assert reasons.observe({"a": PlayerReason.WAITING_TO_START, "b": PlayerReason.NO_PLAN}, WINDOW) == {
+        "a": OverdueReason(PlayerReason.WAITING_TO_START, 0), "b": OverdueReason(PlayerReason.NO_PLAN, 0)}
+    assert set(reasons.observe({"b": PlayerReason.NO_PLAN}, WINDOW + 1)) == {"b"}
+    assert set(reasons.observe({"a": PlayerReason.NO_TIME, "b": PlayerReason.NO_PLAN}, WINDOW + 2)) == {"b"}
 
 
 def test_the_plane_renderer_says_when_its_last_commit_drew_a_pattern():

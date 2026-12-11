@@ -21,14 +21,14 @@ LAST_WORD_SECONDS: Final = 3.0
 
 
 def cant_tell(raw: bytes) -> bytes | None:
-    """The statement `raw` with its word Can't tell, no notes and no reason for a stop, all else
-    kept; None when `raw` is not a PlayerState."""
+    """The statement `raw` with its word Can't tell, no notes and no reason or time of a fault, all
+    else kept; None when `raw` is not a PlayerState."""
     try:
         stated = decode_player_state(raw)
     except ValueError:
         return None
     return encode_player_state(stated.model_copy(
-        update={"state": PlayerWord.CANT_TELL, "notes": (), "why_stopped": None}))
+        update={"state": PlayerWord.CANT_TELL, "notes": (), "why_stopped": None, "wrong_since": None}))
 
 
 def write_last_word(*, url: str = NODE_BUS_URL) -> bool:

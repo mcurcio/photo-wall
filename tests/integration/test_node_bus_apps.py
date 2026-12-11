@@ -52,6 +52,7 @@ from contracts.node_player import (
     decode_player_state,
     encode_player_restart,
 )
+from contracts.since_clock import SinceClock
 from nodeapi.hub import HubUnavailable, NodeLink
 from nodeapi.node import rewrite_state
 
@@ -74,7 +75,8 @@ class Broker:
         self.loop.record = broker.journal.current()
         self.loop.asks = RestartAsks(self.loop.record.restart, boot=str(BOOT))
         self.session = apps_session("digest", self.loop.asks, url=url)
-        judge = PlayerJudge(boot=BOOT, version="1.0", found=found, restart=self.loop.record.restart)
+        clock = SinceClock(running_ms=lambda: self.loop.now, wall_ms=lambda: self.loop.now)
+        judge = PlayerJudge(boot=BOOT, version="1.0", found=found, restart=self.loop.record.restart, clock=clock)
         self.loop.player = PlayerStatement(judge, BusPlayerLine(self.session).state, lambda kept: None,
                                            lambda: self.loop.now)
         self.session.start()

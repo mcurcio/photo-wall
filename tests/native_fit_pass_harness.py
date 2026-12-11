@@ -398,7 +398,7 @@ PATTERN_EDGE = 0.002                        # target pixels either side of a sam
 # there is held to two levels (the commissioning grid's slate is no grid corner: worst seen 1.035
 # levels, llvmpipe, 2026-10-18); the same grid without the LUT is held to ONE_LEVEL.
 LUT_BETWEEN_GRID_POINTS = 2 * ONE_LEVEL
-TARGET_CODE = TargetCode("p-" + "0123456789abcdef" * 2, "screen", 3)
+TARGET_CODE = TargetCode("10000000abcd1234", "screen", 3)
 MODULES = target_modules(TARGET_CODE)
 
 

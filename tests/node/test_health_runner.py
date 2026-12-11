@@ -1,5 +1,6 @@
-"""Health judge unit: draining the broker and display feeds by cursor, the root-only `status`
-op, the pw-display-only `overlay` op, packaging."""
+"""The card chooser's unit (photo-wall-health.service): draining the broker and display feeds by cursor,
+the root-only `status` op, the pw-display-only `overlay` op, packaging. Which card is chosen is
+tests/node/health/test_cards.py's."""
 import datetime
 import json
 import os
@@ -12,6 +13,7 @@ from uuid import uuid4
 
 import pytest
 from node.player_statement import BrokerPages
+from node.player_statement import statement as statement_document
 from node.test_node_probe_broker import statement
 from support.packet_pair import packet_pair
 from support.repo import REPO
@@ -20,7 +22,6 @@ from appliance import feed_socket
 from appliance.apps.broker_runner import feed_listener
 from appliance.apps.probe import AppRunKey
 from appliance.display_host import runner as display_runner
-from appliance.display_host.domain import OutputState
 from appliance.display_host.overlay.instruction import (
     INSTRUCTION_STALE_MS,
     PresentedReport,
@@ -29,7 +30,7 @@ from appliance.display_host.overlay.instruction import (
 )
 from appliance.feed import Feed, answer_feed_read
 from appliance.health import runner
-from appliance.health.judge import APP_ABSENT, APP_UNRESPONSIVE
+from appliance.health.cards import CardChooser
 from appliance.health.runner import (
     BrokerFeedReader,
     DisplayFeedReader,
@@ -39,9 +40,7 @@ from appliance.health.runner import (
     OverlayClients,
     status_document,
 )
-from contracts.node_display import Surface
 from contracts.node_faults import FAULTS, catalogue_digest
-from contracts.node_protocol import NodeProcessIdentity, OutputKey
 
 LINUX = sys.platform.startswith("linux")
 KIND = socket.SOCK_SEQPACKET if LINUX else socket.SOCK_STREAM
@@ -71,10 +70,15 @@ def local_reader(feed):
     return reader
 
 
-def snapshot_output(name="Virtual-1", run=RUN, *, connected=True):
-    admitted = None if run is None else {**run, "frame_id": "frame-1"}
-    return {"output_id": name, "connected": connected, "admitted": admitted, "offered": None,
-            "holding": run is not None, "not_handed_off": None, "power": "on"}
+def port(name="Virtual-1", *, connected=True, why=None, nothing=None):
+    """A port's entry: a picture drawn on it, or (`nothing`) none since then and `why`."""
+    drawn = connected and nothing is None and why is None
+    return {"output_id": name, "connection": "connected" if connected else "disconnected",
+            "picture": "drawn" if drawn else "nothing", "why_nothing": why, "due_ms": nothing, "nothing_ms": nothing}
+
+
+def cards(health):
+    return {name: None if card is None else (card.code, card.since) for name, card in health.chooser.cards().items()}
 
 
 def local_display_reader(feed, outputs):
@@ -100,7 +104,7 @@ def test_a_turn_drains_the_feed_while_pages_come_back_full():
         feed.append("probe_channel", {"run": RUN, "state": "open"})
     reader = local_reader(feed)
     clock = Clock()
-    HealthRunner(runner.shipped_judge(), (reader,), clock=clock).turn()
+    HealthRunner(CardChooser(FAULTS), (reader,), clock=clock).turn()
     assert reader.cursor.after == 100 and reader.calls == 13 and reader.gaps == 0
 
 
@@ -109,113 +113,84 @@ def test_a_turn_reads_at_most_32_pages_and_resumes_next_turn():
     for _ in range(300):
         feed.append("probe_channel", {"run": RUN, "state": "open"})
     reader = local_reader(feed)
-    health = HealthRunner(runner.shipped_judge(), (reader,), clock=Clock())
+    health = HealthRunner(CardChooser(FAULTS), (reader,), clock=Clock())
     health.turn()
     assert reader.cursor.after == 256 and reader.calls == 32
     health.turn()
     assert reader.cursor.after == 300 and reader.gaps == 0
 
 
-def test_the_pages_statement_raises_its_condition():
-    feed = Feed(512)
-    reader = local_reader(feed)
-    clock = Clock()
-    health = HealthRunner(runner.shipped_judge(), (reader,), clock=clock)
-    feed.append("probe_channel", {"run": RUN, "state": "open"})
+def test_the_status_names_the_card_the_pages_statement_gives():
+    reader, clock = local_reader(Feed(512)), Clock()
+    health = HealthRunner(CardChooser(FAULTS), (reader, local_display_reader(Feed(8), [port()])), clock=clock)
     health.turn()
-    reader.broker.state("not_responding", RUN)
+    assert cards(health) == {"Virtual-1": None}
+    reader.broker.document = statement_document("not_responding", RUN, since=2000)
     health.turn()
-    health.turn()  # the same statement again: nothing changes
     clock.now = 5000
     status = health.answer("status")
-    assert [(c["code"], c["state"], c["run"]) for c in status["verdict"]["conditions"]] == [
-        (APP_UNRESPONSIVE, "raised", RUN)]
-    assert [(entry["state"], entry["reason"], entry["age_ms"]) for entry in status["ring"]] == [
-        ("raised", "not_responding", 5000)]
+    assert status["ports"] == [{"output": "Virtual-1", "card": "app_unresponsive", "layer": "player",
+                                "reason": "not_responding", "since_ms": 2000}]
     assert status["catalogue"] == catalogue_digest()
-    assert status["feeds"]["broker"]["after"] == 1
-
-
-def conditions(health):
-    return [(c.code, c.run) for c in health.judge.verdict(0).conditions]
 
 
 def test_a_gap_or_a_new_publisher_takes_the_pages_statement():
-    """The judge missed the fact (the ring lapped it, or the broker started again): the page says what
-    the Player is in now. Mutation probe: the reader ignores the page's statement -> the first
-    condition stands for ever."""
+    """The chooser missed the facts (the ring lapped them, or the broker started again): the page says what
+    the Player is in now. Mutation probe: the reader ignores the page's statement -> the first card
+    stands for ever."""
     feed = Feed(4)
     reader = local_reader(feed)
-    health = HealthRunner(runner.shipped_judge(), (reader,), clock=Clock())
+    health = HealthRunner(CardChooser(FAULTS), (reader, local_display_reader(Feed(8), [port()])), clock=Clock())
     reader.broker.state("not_responding", RUN)
     health.turn()
-    assert conditions(health) == [(APP_UNRESPONSIVE, RUN)]
-    for _ in range(10):  # laps the 4-event ring: nothing about the Player changed
-        feed.append("probe_channel", {"run": RUN, "state": "open"})
-    health.turn()
-    assert reader.gaps == 1 and conditions(health) == [(APP_UNRESPONSIVE, RUN)]
-    reader.broker.state("stopped", NEXT_RUN)
-    for _ in range(10):
-        feed.append("probe_channel", {"run": RUN, "state": "open"})
-    health.turn()
-    assert reader.gaps == 2 and conditions(health) == [(APP_ABSENT, NEXT_RUN)]
-    reader.broker = BrokerPages(Feed(8))  # the broker restarted: a new incarnation
+    assert cards(health) == {"Virtual-1": ("app_unresponsive", None)}
+    for state, run, code in (("not_responding", RUN, "app_unresponsive"), ("stopped", NEXT_RUN, "app_absent")):
+        reader.broker.state(state, run)
+        for _ in range(10):                                    # laps the 4-event ring
+            feed.append("probe_channel", {"run": RUN, "state": "open"})
+        health.turn()
+        assert cards(health) == {"Virtual-1": (code, None)}
+    assert reader.gaps == 2
+    reader.broker = BrokerPages(Feed(8))                       # the broker restarted: a new incarnation
     reader.broker.state("cant_tell", NEXT_RUN)
     health.turn()
-    assert conditions(health) == [] and reader.cursor.incarnation == reader.broker.feed.incarnation
-
-
-def test_the_statement_is_taken_once_the_reader_has_caught_up_with_the_facts():
-    """A page behind the feed's latest carries the statement current at the reply (run B, a black
-    Frame's report of it still on a later page) while its events are still run A's: the judge takes
-    the facts as they happened and then the statement, once. Mutation probe: take the statement from
-    every page -> the judge is told three times."""
-    feed = Feed(64)
-    for index in range(2 * 8 + 3):  # three pages of eight at most
-        feed.append("probe_channel", {"run": RUN, "state": "open"})
-    reader, taken = local_reader(feed), []
-    reader.broker.state("running", NEXT_RUN)
-    health = HealthRunner(runner.shipped_judge(), (reader,), clock=Clock())
-    observe = health.judge.observe_player
-    health.judge.observe_player = lambda stated, now: (taken.append((reader.cursor.after, stated["run"])), observe(stated, now))
-    health.turn()
-    assert reader.calls == 3 and taken == [(2 * 8 + 3, NEXT_RUN)]
+    assert cards(health) == {"Virtual-1": None} and reader.cursor.incarnation == reader.broker.feed.incarnation
 
 
 def test_a_page_without_a_statement_is_a_counted_failure():
     reader = local_reader(Feed(8))
     reader.broker.document = {"state": "asleep"}
-    HealthRunner(runner.shipped_judge(), (reader,), clock=Clock()).turn()
+    HealthRunner(CardChooser(FAULTS), (reader,), clock=Clock()).turn()
     assert reader.failures == 1 and reader.document()["last_failure"] == "player_stated"
 
 
 @pytest.mark.parametrize("failure", [FileNotFoundError(), TimeoutError(),
                                      ValueError("feed_read_refused")])
-def test_an_unreadable_feed_leaves_the_verdict_and_cursor_as_they_were(failure):
+def test_an_unreadable_feed_leaves_the_cards_and_cursor_as_they_were(failure):
     reader = local_reader(Feed(8))
-    health = HealthRunner(runner.shipped_judge(), (reader,), clock=Clock())
+    health = HealthRunner(CardChooser(FAULTS), (local_display_reader(Feed(8), [port()]), reader), clock=Clock())
     reader.broker.state("not_responding", RUN)
     health.turn()
-    before = health.judge.verdict(0)
+    before = cards(health)
 
     def broken(request):
         raise failure
 
     reader._read = broken
     health.turn()
-    assert health.judge.verdict(0) == before and before.conditions
+    assert cards(health) == before == {"Virtual-1": ("app_unresponsive", None)}
     assert reader.failures == 1 and reader.document()["last_failure"]
 
 
 def test_a_malformed_page_is_a_failure_not_a_crash():
     reader = local_reader(Feed(8))
     reader._read = lambda request: {**reader.broker.answer(request), "events": "x"}
-    HealthRunner(runner.shipped_judge(), (reader,), clock=Clock()).turn()
+    HealthRunner(CardChooser(FAULTS), (reader,), clock=Clock()).turn()
     assert reader.failures == 1 and reader.document()["last_failure"] == "feed_page"
 
 
 def test_the_reader_drains_the_brokers_real_feed_socket(tmp_path):
-    """End to end over the broker's own feed socket (the judge as uid pw-health)."""
+    """End to end over the broker's own feed socket (the chooser as uid pw-health)."""
     directory = tmp_path / "app-feed"
     directory.mkdir(mode=0o750)
     feed = Feed(512)
@@ -236,7 +211,7 @@ def test_the_reader_drains_the_brokers_real_feed_socket(tmp_path):
     thread.start()
     try:
         reader = BrokerFeedReader("broker", listener.path, kind=KIND)
-        HealthRunner(runner.shipped_judge(), (reader,), clock=Clock()).turn()
+        HealthRunner(CardChooser(FAULTS), (reader,), clock=Clock()).turn()
     finally:
         stop.set()
         thread.join()
@@ -247,7 +222,7 @@ def test_the_reader_drains_the_brokers_real_feed_socket(tmp_path):
 
 def test_an_absent_broker_is_a_counted_failure(tmp_path):
     reader = FeedReader("broker", tmp_path / "missing.sock", kind=KIND)
-    HealthRunner(runner.shipped_judge(), (reader,), clock=Clock()).turn()
+    HealthRunner(CardChooser(FAULTS), (reader,), clock=Clock()).turn()
     assert reader.failures == 1 and reader.reads == 0
 
 
@@ -259,7 +234,7 @@ def server(tmp_path):
     directory = tmp_path / "health"
     directory.mkdir(mode=0o755)
     peers = {"uid": 0}
-    health = HealthRunner(runner.shipped_judge(), (local_reader(Feed(8)),), clock=Clock())
+    health = HealthRunner(CardChooser(FAULTS), (local_reader(Feed(8)),), clock=Clock())
     served = HealthSocket(directory / "health.sock", health.answer, stream=health.stream,
                           peer=lambda connection: peers["uid"], kind=KIND)
     yield served, peers, health
@@ -295,11 +270,11 @@ def test_root_reads_the_status(server):
     served, _, health = server
     status = ask(served, b'{"op":"status"}')
     assert status["accepted"] is True
-    assert status["verdict"] == {"sequence": 0, "conditions": [], "outputs": []}
+    assert set(status) == {"accepted", "ports", "overlay", "presented", "catalogue", "feeds"}
+    assert status["ports"] == status["presented"] == []
     assert status["overlay"] == {"instructions": [], "clients": 0}
-    assert status["ring"] == [] and status["ring_dropped"] == 0
     assert set(status["feeds"]) == {"broker"}
-    assert status == {"accepted": True, **status_document(health.judge, health.readers, 0)}
+    assert status == {"accepted": True, **status_document(health.chooser, health.readers, 0)}
 
 
 @pytest.mark.parametrize("uid", [10006, 10005, 10004, 10003, 65534])
@@ -361,23 +336,21 @@ def test_health_sock_reads_peers_with_the_kernel_peer_uid():
 # -- packaging -----------------------------------------------------------------------------
 
 
-def test_the_judge_closure_is_small_and_the_base_ships_its_unit():
+def test_the_choosers_closure_is_small_and_the_base_ships_its_unit():
     from node.launcher_closures import closure
 
     modules = set(closure("health-judge").modules)
-    assert {"appliance.health.runner", "appliance.health.judge", "contracts.node_faults",
-            "appliance.kernel", "appliance.kernel.probe_timing",
-            "appliance.display_host.overlay.instruction"} <= modules
-    # The judge pulls in no broker and no compositor code.
+    assert {"appliance.health.runner", "appliance.health.cards", "contracts.node_faults", "contracts.fault_order",
+            "appliance.kernel", "appliance.display_host.overlay.instruction"} <= modules
+    # The chooser pulls in no broker, no compositor and no bus code.
     assert not [module for module in modules if module.startswith((
         "appliance.apps.broker", "appliance.apps.probe_channel",
-        "appliance.display_host.weston", "appliance.display_host.runner"))]
+        "appliance.display_host.weston", "appliance.display_host.runner", "nodeapi", "nats"))]
     assert (REPO / "appliance/launchers/health-judge/__main__.py").is_file()
     unit = (REPO / "appliance/systemd/photo-wall-health.service").read_text().splitlines()
     for line in ("User=pw-health", "Group=pw-health", "SupplementaryGroups=pw-node-feeds",
                  "RuntimeDirectory=photo-wall-health", "RuntimeDirectoryMode=0755",
-                 "RestrictAddressFamilies=AF_UNIX AF_INET", "IPAddressDeny=any",
-                 "IPAddressAllow=localhost", "ProtectSystem=strict", "PrivateDevices=yes",
+                 "RestrictAddressFamilies=AF_UNIX", "ProtectSystem=strict", "PrivateDevices=yes",
                  "NoNewPrivileges=yes", "CapabilityBoundingSet=", "MemoryMax=64M",
                  "Restart=always", "RestartSec=2", "Slice=photowallbase.slice",
                  "After=photo-wall-app-broker.service",
@@ -392,83 +365,45 @@ def test_the_judge_closure_is_small_and_the_base_ships_its_unit():
 # -- the display feed ----------------------------------------------------------------------
 
 
-def test_the_judge_reads_displays_feed_at_displays_path():
-    # The judge closure may not import the controller, so the path is named twice and pinned.
+def test_the_chooser_reads_displays_feed_at_displays_path():
+    # The chooser's closure may not import the controller, so the path is named twice and pinned.
     assert runner.DISPLAY_FEED_SOCKET == display_runner.FEED_SOCKET
 
 
-def test_a_judge_started_after_the_display_ring_lapped_still_projects_every_output():
-    """~32 presentations/s lap the 256 ring in ~8 s (E-AP1-1): the snapshot carries the set."""
+def test_a_chooser_started_after_the_display_ring_lapped_still_has_every_port():
+    """~32 presentations/s lap the 256 ring in ~8 s (E-AP1-1): every page carries every port."""
     feed = Feed(4)
     for index in range(50):
         feed.append("CompositorPresentation", {"index": index})
-    outputs = [snapshot_output(), snapshot_output("HDMI-A-2", None),
-               snapshot_output("HDMI-A-3", connected=False)]
-    for _restart in range(2):  # started after the lap, then restarted (a fresh judge and cursor)
-        display = local_display_reader(feed, outputs)
-        health = HealthRunner(runner.shipped_judge(), (display,), clock=Clock())
+    ports = [port(), port("HDMI-A-2", why="no_frame_placed", nothing=0), port("HDMI-A-1", connected=False)]
+    for _restart in range(2):  # started after the lap, then restarted (a fresh chooser and cursor)
+        display = local_display_reader(feed, ports)
+        health = HealthRunner(CardChooser(FAULTS), (display,), clock=Clock())
         health.turn()
         assert display.gaps == 1 and display.failures == 0
-        assert [(i.output, i.tint) for i in health.judge.instructions(0, wall_ms=0)] == [
-            ("HDMI-A-2", False), ("Virtual-1", False)]
-        status = health.answer("status")
-        assert status["verdict"]["outputs"] == [
-            {"output": "HDMI-A-2", "underlay": "slate", "codes": [], "card": None, "card_age_ms": None},
-            {"output": "Virtual-1", "underlay": "live", "codes": [], "card": None, "card_age_ms": None}]
-        assert [(i["output"], i["tint"]) for i in status["overlay"]["instructions"]] == [
-            ("HDMI-A-2", False), ("Virtual-1", False)]
-
-
-def test_a_display_gap_changes_nothing_about_the_player():
-    broker, display_events = Feed(64), Feed(4)
-    clock = Clock()
-    display = local_display_reader(display_events, [snapshot_output()])
-    reader = local_reader(broker)
-    health = HealthRunner(runner.shipped_judge(), (reader, display), clock=clock)
-    reader.broker.state("not_responding", RUN)
-    health.turn()
-    for index in range(20):  # the display ring laps between two turns
-        display_events.append("CompositorPresentation", {"index": index})
-    clock.now = 5000
-    health.turn()
-    assert display.gaps == 1
-    verdict = health.judge.verdict(5000)
-    assert [(c.state, c.run) for c in verdict.conditions] == [("raised", RUN)]
-    assert [(o.output, o.underlay) for o in verdict.outputs] == [("Virtual-1", "held")]
+        assert cards(health) == {"HDMI-A-2": ("no_frame_placed", 0), "Virtual-1": None}
+        assert [(i["output"], i["tint"]) for i in health.answer("status")["overlay"]["instructions"]] == [
+            ("HDMI-A-2", True), ("Virtual-1", False)]
 
 
 def test_a_malformed_snapshot_is_a_counted_failure_and_the_cursor_stays():
     feed = Feed(8)
     feed.append("CompositorPresentation", {"index": 0})
     display = local_display_reader(feed, [{"output_id": "Virtual-1"}])
-    health = HealthRunner(runner.shipped_judge(), (display,), clock=Clock())
+    health = HealthRunner(CardChooser(FAULTS), (display,), clock=Clock())
     health.turn()
     assert display.failures == 1 and display.last_failure == "display_snapshot"
-    assert display.cursor.after == 0 and health.judge.verdict(0).outputs == ()
-    display.outputs = [snapshot_output()]
+    assert display.cursor.after == 0 and cards(health) == {}
+    display.outputs = [port()]
     health.turn()
-    assert display.cursor.after == 1 and display.failures == 1
-
-
-def test_a_response_bound_display_reply_is_a_counted_failure():
-    display = local_display_reader(Feed(8), [snapshot_output()])
-    display._read = lambda request: (_ for _ in ()).throw(ValueError("feed_read_refused"))
-    health = HealthRunner(runner.shipped_judge(), (display,), clock=Clock())
-    health.turn()
-    assert display.failures == 1 and health.judge.verdict(0).outputs == ()
+    assert display.cursor.after == 1 and display.failures == 1 and cards(health) == {"Virtual-1": None}
 
 
 def test_the_reader_drains_the_display_controllers_real_feed_socket(tmp_path):
-    """End to end over Display's own feed socket (the judge as uid pw-health)."""
-    from node.display.test_node_display_runner import FakeBackend
+    """End to end over Display's own feed socket (the chooser as uid pw-health)."""
+    from node.display.test_node_display_runner import FakeBackend, Layers
 
-    backend = FakeBackend()
-    controller = display_runner.Controller(backend)
-    host = backend.host
-    key = OutputKey(host.boot_id, host.incarnation_id, "Virtual-1", 2, 3)
-    process = NodeProcessIdentity(4242, 777, uuid4())
-    backend.states = (OutputState(key, admitted=Surface(key, process, 5, 1, 2, "frame-1"),
-                                  holding=True, diagnostic="released", fault="app_absent"),)
+    controller = display_runner.Controller(FakeBackend(), layers=Layers())
     for index in range(20):
         controller.feed.append("Observed", {"index": index})
     directory = tmp_path / "display-feed"
@@ -487,30 +422,25 @@ def test_the_reader_drains_the_display_controllers_real_feed_socket(tmp_path):
     thread.start()
     try:
         reader = DisplayFeedReader("display", listener.path, kind=KIND)
-        health = HealthRunner(runner.shipped_judge(), (reader,), clock=Clock())
+        health = HealthRunner(CardChooser(FAULTS), (reader,), clock=Clock())
         health.turn()
     finally:
         stop.set()
         thread.join()
         listener.close()
     assert reader.cursor.after == 20 and reader.failures == 0
-    run = AppRunKey(process.invocation_id, 4242, 777, 5).document()
-    assert health.judge._outputs["Virtual-1"].admitted == run
-    assert (health.judge._outputs["Virtual-1"].holding, health.judge._outputs["Virtual-1"].power) == (
-        True, None)   # no power controller: no power in force
-    assert [(o.output, o.underlay) for o in health.judge.verdict(0).outputs] == [
-        ("Virtual-1", "live")]
+    assert cards(health) == {"Virtual-1": ("no_frame_placed", 2**40)}
 
 
 # -- the overlay op ------------------------------------------------------------------------
 
-def judged(outputs=None, *, clock=None):
+def chosen(outputs=None, *, clock=None):
     clock = clock or Clock()
-    display = local_display_reader(Feed(8), outputs or [snapshot_output()])
+    display = local_display_reader(Feed(8), outputs or [port()])
     broker = local_reader(Feed(64))
     # The Pi's wall clock reads the boot clock plus 07:17 UTC on 2026-10-20 (the card's time).
     card = runner.CardClock(wall=lambda: WALL_AT_0 + clock.now, zone=lambda: datetime.UTC)
-    health = HealthRunner(runner.shipped_judge(), (broker, display), clock=clock, card=card)
+    health = HealthRunner(CardChooser(FAULTS), (broker, display), clock=clock, card=card)
     health.turn()
     return health, broker, display, clock
 
@@ -542,8 +472,8 @@ def pairs():
         connection.close()
 
 
-def test_a_client_gets_every_outputs_instruction_when_it_connects(pairs):
-    health, *_ = judged([snapshot_output(), snapshot_output("HDMI-A-2", None)])
+def test_a_client_gets_every_ports_instruction_when_it_connects(pairs):
+    health, *_ = chosen([port(), port("HDMI-A-2")])
     ours, theirs = pairs()
     health.stream("overlay", ours)
     assert [(i.output, i.tint, i.lines) for i in received(theirs)] == [
@@ -552,10 +482,10 @@ def test_a_client_gets_every_outputs_instruction_when_it_connects(pairs):
 
 
 def test_changes_are_pushed_each_turn_and_everything_every_v_over_3(pairs):
-    health, broker, _display, clock = judged()
+    health, broker, _display, clock = chosen()
     ours, theirs = pairs()
     health.stream("overlay", ours)
-    [first] = received(theirs)  # judged()'s turn already refreshed at 0
+    [first] = received(theirs)  # chosen()'s turn already refreshed at 0
     health.turn()
     assert received(theirs) == []
     clock.now = 1000
@@ -567,7 +497,7 @@ def test_changes_are_pushed_each_turn_and_everything_every_v_over_3(pairs):
     [tinted] = received(theirs)
     assert tinted.tint and tinted.serial > first.serial
     # Stated at 6000 ms on the boot clock: 07:17:06 on the Pi's own clock.
-    assert tinted.lines[0] == FAULTS[APP_UNRESPONSIVE].household_line + " · since 07:17"
+    assert tinted.lines[0] == FAULTS["app_unresponsive"].household_line + " · since 07:17"
     clock.now = 7000  # a change between refreshes is pushed on its own turn
     broker.broker.state("starting_up", NEXT_RUN)
     health.turn()  # another run starts: the card clears
@@ -584,7 +514,7 @@ def test_changes_are_pushed_each_turn_and_everything_every_v_over_3(pairs):
 
 
 def test_a_reconnected_client_is_re_pushed_everything(pairs):
-    health, _broker, _display, clock = judged()
+    health, _broker, _display, clock = chosen()
     first, theirs = pairs()
     health.stream("overlay", first)
     pushed = received(theirs)
@@ -598,24 +528,22 @@ def test_a_reconnected_client_is_re_pushed_everything(pairs):
     health.overlay.close()
 
 
-def test_presented_reports_are_kept_in_the_ring(pairs):
-    health, *_ = judged()
+def test_presented_reports_are_kept_in_the_status(pairs):
+    health, *_ = chosen()
     ours, theirs = pairs()
     health.stream("overlay", ours)
     [instruction] = received(theirs)
     theirs.send(encode_presented_report(PresentedReport("Virtual-1", instruction.serial)))
     health.overlay.receive(ours, 0)
     status = health.answer("status")
-    assert [entry for entry in status["ring"] if entry["state"] == "presented"] == [
-        {"sequence": health.judge.sequence, "state": "presented", "output": "Virtual-1",
-         "serial": instruction.serial, "age_ms": 0}]
+    assert status["presented"] == [{"output": "Virtual-1", "serial": instruction.serial, "age_ms": 0}]
     assert status["overlay"]["clients"] == 1
     health.overlay.close()
 
 
 @pytest.mark.parametrize("packet", [b"", b"not json", b'{"output":"Virtual-1"}', b"x" * 600])
 def test_a_client_sending_anything_but_a_report_is_dropped(pairs, packet):
-    health, *_ = judged()
+    health, *_ = chosen()
     ours, theirs = pairs()
     health.stream("overlay", ours)
     if packet:
@@ -624,11 +552,11 @@ def test_a_client_sending_anything_but_a_report_is_dropped(pairs, packet):
         theirs.close()  # EOF
     health.overlay.receive(ours, 0)
     assert health.overlay.connections == []
-    assert not [entry for entry in health.judge.transitions()]
+    assert health.answer("status")["presented"] == []
 
 
 def test_a_fifth_client_replaces_the_oldest(pairs):
-    health, *_ = judged()
+    health, *_ = chosen()
     connections = [pairs()[0] for _ in range(runner.MAX_OVERLAY_CLIENTS + 1)]
     for connection in connections:
         health.stream("overlay", connection)
@@ -640,7 +568,7 @@ def test_a_fifth_client_replaces_the_oldest(pairs):
 def test_overlay_clients_unregister_from_the_selector_when_dropped(pairs):
     import selectors
 
-    health, *_ = judged()
+    health, *_ = chosen()
     with selectors.DefaultSelector() as selector:
         health.overlay.attach(selector)
         ours, theirs = pairs()
@@ -663,7 +591,7 @@ def test_only_pw_display_opens_overlay(server, uid):
 def test_pw_display_opens_overlay_and_the_connection_stays_open(server):
     served, peers, health = server
     peers["uid"] = runner.PW_DISPLAY_UID
-    display = local_display_reader(Feed(8), [snapshot_output()])
+    display = local_display_reader(Feed(8), [port()])
     health.readers = (*health.readers, display)
     health.turn()
     client = socket.socket(socket.AF_UNIX, served.listener.type)

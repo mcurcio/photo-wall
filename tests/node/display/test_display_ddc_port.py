@@ -176,7 +176,7 @@ def test_a_power_probe_answers_within_one_hold_while_the_list_is_asked_back_to_b
         waited = []
         for _ in range(2):
             began = time.monotonic()
-            assert power.probe(OUTPUT, timeout=PROBE_SECONDS)
+            assert power.read(OUTPUT, timeout=PROBE_SECONDS)
             waited.append(power_turn(display.turns, began)[1])
         assert max(waited) < PICTURE_HOLD_SECONDS + 0.5, waited
     finally:

@@ -34,6 +34,7 @@ from contracts.calibration_target import (
     SCREEN_ROWS,
     Square,
     Surface,
+    TargetCode,
     square,
 )
 from contracts.tuning import TestPattern
@@ -337,6 +338,10 @@ def test_every_paper_white_clipped_is_white_unread_naming_the_clip() -> None:
     assert_places(out)
 
 
+def test_the_code_in_the_photo_names_the_nodes_serial_the_port_and_the_change() -> None:
+    assert located(Scene()).code == TargetCode("10000000abcd1234", "HDMI-A-1", 41)
+
+
 # -- RA6: each refusal for its real failure -----------------------------------------------------------------
 
 
@@ -351,9 +356,9 @@ def test_a_paper_too_small_in_the_photo_says_come_closer_or_print_larger() -> No
 
 
 def test_a_screen_found_with_squares_too_small_gives_their_size() -> None:
-    """Photographed from 3.6 m, the 43-inch Frame's squares span about 19 px: the screen board's one
+    """Photographed from 3.7 m, the 43-inch Frame's squares span just under 20 px: the screen board's one
     marker found is too few, and the refusal says how small its squares were and what is needed."""
-    out = refused(Scene(distance_mm=3600.0, yaw_deg=0.0, pitch_deg=0.0))
+    out = refused(Scene(distance_mm=3700.0, yaw_deg=0.0, pitch_deg=0.0))
     assert out.why is Refusal.TARGET_NOT_FOUND
     assert "the screen target's squares span" in out.detail and "about 20 are needed" in out.detail, out.detail
 

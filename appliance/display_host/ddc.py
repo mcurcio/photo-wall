@@ -44,7 +44,7 @@ from typing import Final
 
 from contracts.node_output import OUTPUT_IDS
 
-from .power_methods import DDC_CACHE, DDCUTIL, Runner, _ask, _connectors
+from .power_methods import DDC_CACHE, DDCUTIL, Runner, _ask, connectors
 
 _I2C_BUS: Final = re.compile(r"i2c-(\d+)")
 _TERSE_CONTINUOUS: Final = re.compile(r"VCP ([0-9A-Fa-f]{2}) C (\d+) (\d+)", re.IGNORECASE)
@@ -182,7 +182,7 @@ class DdcChannel:
 
     def bus(self, output_id: str) -> int | None:
         """The i2c bus the connector's `ddc` link names; None without one."""
-        for connector in _connectors(self._drm_root, output_id):
+        for connector in connectors(self._drm_root, output_id):
             try:
                 target = os.readlink(connector / "ddc")
             except OSError:

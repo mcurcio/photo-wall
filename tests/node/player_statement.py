@@ -1,15 +1,18 @@
 """The broker's statement of the Player as its node feed carries it (`appliance.kernel.app_facts`
-PLAYER_STATED), for the tests of its readers: the health judge and its runner."""
+PLAYER_STATED), for the tests of its readers: the card's chooser and its runner."""
 from __future__ import annotations
+
+from collections.abc import Sequence
 
 from appliance.feed import Feed, answer_feed_read
 from appliance.kernel.app_facts import PLAYER_STATED
 
 
 def statement(state: str = "running", run: dict | None = None, *notes: str, since: int | None = None,
-              why: str = "ended") -> dict:
+              why: str = "ended", frames: Sequence[dict] = ()) -> dict:
     """A PlayerStated document (`why` counts for a stopped Player alone)."""
-    return {"state": state, "why": why if state == "stopped" else None, "notes": list(notes), "run": run, "since_ms": since}
+    return {"state": state, "why": why if state == "stopped" else None, "notes": list(notes), "run": run,
+            "since_ms": since, "frames": list(frames)}
 
 
 class BrokerPages:

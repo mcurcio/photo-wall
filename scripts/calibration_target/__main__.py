@@ -38,7 +38,7 @@ def run(photo: str, central: CentralReads) -> tuple[dict[str, object], int]:
     if entry is None:
         return _refused(Refused(Refusal.UNKNOWN_ENTRY, (),
                                 f"Central has no picture change {code.picture_change} sent to "
-                                f"{code.player_id} {code.output_id}"), None), REFUSED
+                                f"{code.serial} {code.output_id}"), None), REFUSED
     reading = read_photo(located, entry)
     if isinstance(reading, Refused):
         return _refused(reading, None), REFUSED

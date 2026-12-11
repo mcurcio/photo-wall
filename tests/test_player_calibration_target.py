@@ -12,7 +12,8 @@ import pytest
 from contracts.calibration_target import QR_QUIET_MODULES, QrModules, TargetCode, code_text
 from player.calibration_target import target_modules
 
-LONGEST = TargetCode("p-" + "f" * 32, "Virtual-1", 2**63 - 1)
+SERIAL = "10000000abcd1234"
+LONGEST = TargetCode(SERIAL, "Virtual-1", 2**63 - 1)
 
 
 def decoded(image: np.ndarray) -> str:
@@ -26,8 +27,8 @@ def qr_image(modules: QrModules, px_per_module: int = 8) -> np.ndarray:
     return np.kron(np.where(quiet, 0, 255).astype(np.uint8), np.ones((px_per_module,) * 2, np.uint8))
 
 
-@pytest.mark.parametrize("code", [TargetCode("p-" + "0123456789abcdef" * 2, "HDMI-A-1", 1),
-                                  TargetCode("p-" + "a" * 32, "HDMI-A-2", 9), LONGEST])
+@pytest.mark.parametrize("code", [TargetCode(SERIAL, "HDMI-A-1", 1),
+                                  TargetCode("f" * 16, "HDMI-A-2", 9), LONGEST])
 def test_the_qr_decodes_to_the_code_text(code):
     assert decoded(qr_image(target_modules(code))) == code_text(code)
 
@@ -39,6 +40,11 @@ def test_the_qr_is_deterministic_and_square():
     assert all(isinstance(module, bool) for module in itertools.chain.from_iterable(modules))
 
 
-def test_the_longest_code_fits_version_5():
-    """The longest code is version 5 at most (37 modules)."""
-    assert len(target_modules(LONGEST)) <= 37
+@pytest.mark.parametrize(("change", "modules"), [(41, 29), (2**63 - 1, 33)])
+def test_the_code_has_no_more_modules_than_the_v2_code_it_replaces(change, modules):
+    """A QR copy has one size on the board, so fewer modules are larger squares in a photo. `modules`:
+    the v2 code's of the same change, whose id was 34 characters; a Pi's serial is 16."""
+    import segno
+
+    v2 = segno.make(f"PWCT2 p-{'0123456789abcdef' * 2} Virtual-1 {change}", error="m", micro=False, boost_error=False)
+    assert len(target_modules(TargetCode(SERIAL, "Virtual-1", change))) == modules <= v2.symbol_size(border=0)[0]

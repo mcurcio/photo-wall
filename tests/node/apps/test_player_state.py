@@ -25,6 +25,7 @@ from appliance.apps.player_state import (
     Answered,
     CannotDraw,
     KeptRun,
+    NotDrawn,
     PlayerJudge,
     RendererNamed,
     Unanswered,
@@ -36,7 +37,9 @@ from appliance.apps.player_state import (
 from appliance.apps.probe import UNSEEN_INVOCATION, AppRunKey
 from contracts.app_environment import AppEnvironmentRefV2
 from contracts.layers import PlayerNote, PlayerRestartStep, PlayerStopped, PlayerWord
+from contracts.node_output import encode_set_time
 from contracts.node_player import LastRestart, PlayerState
+from contracts.since_clock import SinceClock
 
 BOOT = UUID("6f1c2a5e-0d3b-4f0e-9a51-2b7c8d9e0f10")
 VERSION = "0.60.0-1"
@@ -44,6 +47,14 @@ ASK, NEXT_ASK = "0b0f6d6e-2f0f-4d53-9d0b-1c7f8a5e0001", "0b0f6d6e-2f0f-4d53-9d0b
 ONE, TWO, THREE = (AppRunKey(uuid4(), 400 + epoch, 9000 + epoch, epoch) for epoch in (1, 2, 3))
 ENVIRONMENT = AppEnvironmentRefV2("a" * 64, 100, "b" * 64, "player", "1.0", "arm64",
                                   "c" * 64, "d" * 64, "/usr/bin/player", "base", "gfx", "plugin")
+
+
+WALL = 1_791_842_400_000       # 2026-10-12T22:00:00Z when the running clock reads 0
+
+
+def at(now_ms: int) -> str:
+    """A moment of the running clock as the statement words it."""
+    return encode_set_time((WALL + now_ms) // 1000)
 
 
 def record(phase: str, restart: Restart | None = None) -> EffectRecord:
@@ -56,7 +67,7 @@ RUNNING = record("running")
 def judge(*, found: AppRunKey | None = None, restart: Restart | None = None, kept: KeptRun | None = None,
           could_not_start: bool = False) -> PlayerJudge:
     return PlayerJudge(boot=BOOT, version=VERSION, found=found, restart=restart, kept=kept,
-                       could_not_start=could_not_start)
+                       could_not_start=could_not_start, clock=SinceClock(running_ms=lambda: 0, wall_ms=lambda: WALL))
 
 
 def up(subject: PlayerJudge, run: AppRunKey, now: int, what: EffectRecord = RUNNING) -> None:
@@ -125,6 +136,78 @@ def test_a_run_displays_own_restart_took_is_starting_up_however_long_it_takes():
     assert said(given_up, 60_000) == (PlayerWord.STOPPED, None) and given_up.since_ms == 1000
 
 
+@pytest.mark.parametrize("given_up_after", [1000, 2000])
+def test_a_display_restart_given_up_soon_after_the_run_went_reads_stopped_at_once(given_up_after):
+    """Display restarted Weston and took the run, then gave the new start up: nothing is to come, so the
+    window of a run that only might come back is not waited out. Mutation probe: drop `given_up` -> it
+    says Running again in between."""
+    subject, stated = running(), []
+    for now in range(1000, 8001, 500):
+        subject.turn(launched=ONE, current=None, record=record("exited"), now_ms=now,
+                     display_restarting=now < 1000 + given_up_after)
+        said = subject.state(now)
+        if not stated or stated[-1] != said:
+            stated.append(said)
+    assert [(said.state, said.wrong_since) for said in stated] == [
+        (PlayerWord.STARTING_UP, None), (PlayerWord.STOPPED, at(1000))]
+    assert stated[-1].why_stopped is PlayerStopped.ENDED
+
+
+def test_a_display_restart_that_ends_with_a_new_run_is_never_stopped():
+    """Its new run died before the turn that sees it: that run's own window runs. Mutation probe: take a
+    launch of another epoch as given up -> Stopped at once."""
+    subject = running()
+    subject.turn(launched=ONE, current=None, record=record("exited"), now_ms=1000, display_restarting=True)
+    gone(subject, TWO, 2000)
+    assert said(subject, 2000) == (PlayerWord.STARTING_UP, f"{BOOT}.2")
+    assert said(subject, 2000 + ENDED_WINDOW_MS)[0] is PlayerWord.STOPPED
+
+
+# -- since when, and what is not drawn ----------------------------------------------------------
+
+
+def test_every_fault_is_stated_with_the_time_it_began_and_the_earliest_of_two():
+    """Mutation probe: state the newest of two -> the run out of files at 0 reads since its silence."""
+    subject = running()
+    assert subject.state(0).wrong_since is None
+    subject.descriptors(ONE, 820, 1024, 500)
+    assert subject.state(500).wrong_since is None                  # low is no fault
+    subject.descriptors(ONE, 1024, 1024, 1000)
+    subject.descriptors(ONE, 1024, 1024, 9000)
+    assert subject.state(9000).wrong_since == at(1000)             # the first sample at the limit
+    subject.heard(Unanswered(ONE), 20_000)
+    late = subject.state(20_000 + UNANSWERED_WINDOW_MS)
+    assert (late.state, late.wrong_since) == (PlayerWord.NOT_RESPONDING, at(1000))
+    again = judge(found=ONE, kept=subject.kept)
+    assert again.state(600_000).wrong_since == at(1000)
+    gone(again, ONE, 600_000)
+    assert again.state(600_000 + ENDED_WINDOW_MS).wrong_since == at(600_000)    # that run is over
+
+
+def test_what_a_run_does_not_draw_is_its_newest_word_while_it_runs_and_the_player_is_running():
+    """Mutation probe: keep a dead run's reasons (drop the `gone_ms` and word checks) -> the last three fail."""
+    first, second = ({"output": "HDMI-A-1", "reason": "no_plan", "since_ms": 7},), ({
+        "output": "HDMI-A-2", "reason": "no_time", "since_ms": 9},)
+    subject = running()
+    subject.heard(NotDrawn(ONE, first), 10)
+    assert subject.frames == first
+    subject.heard(NotDrawn(ONE, second), 20)
+    subject.heard(NotDrawn(TWO, first), 20)                        # another run's word is not this one's
+    assert subject.frames == second
+    ended, silent, replaced = running(), running(), running()
+    for player in (ended, silent, replaced):
+        player.heard(NotDrawn(ONE, first), 10)
+    gone(ended, ONE, 1000)
+    assert ended.frames == ()                                      # at once, inside the window
+    silent.heard(Unanswered(ONE), 1000)
+    assert silent.frames == first
+    silent.state(1000 + UNANSWERED_WINDOW_MS)
+    assert silent.frames == ()
+    up(replaced, TWO, 1000)
+    replaced.heard(Answered(TWO), 1100)
+    assert replaced.frames == ()
+
+
 def test_a_failed_start_is_stopped_at_once():
     subject = judge()
     gone(subject, None, 0, record("effect_unknown"))
@@ -149,12 +232,12 @@ def test_a_stopped_player_says_why_and_any_other_says_nothing():
 
 def test_a_player_never_prepared_is_stopped_until_a_launch_names_a_run():
     subject = judge()
-    subject.not_prepared()
+    subject.not_prepared(0)
     for now in (0, 100):
         subject.turn(launched=None, current=None, record=None, now_ms=now)
         stated = subject.state(now)
         assert (stated.state, stated.why_stopped) == (PlayerWord.STOPPED, PlayerStopped.NOT_PREPARED)
-        assert subject.since_ms is None
+        assert (subject.since_ms, stated.wrong_since) == (0, at(0))     # since the Node's start was told
     up(subject, ONE, 200)                                      # the preparation was run again by hand
     assert said(subject, 200) == (PlayerWord.STARTING_UP, f"{BOOT}.1")
 
@@ -265,7 +348,7 @@ def test_a_run_out_of_open_files_stays_so_across_a_broker_restart():
 
 
 def test_what_was_kept_of_another_run_is_over():
-    again = judge(found=TWO, kept=KeptRun(ONE, gone_ms=0, unanswered_ms=0, out_of_open_files=True))
+    again = judge(found=TWO, kept=KeptRun(ONE, gone_ms=0, unanswered_ms=0, at_limit_ms=0))
     assert said(again, 600_000) == (PlayerWord.CANT_TELL, f"{BOOT}.2")
     assert again.kept == KeptRun(TWO) and again.state(600_000).notes == ()
 

@@ -79,7 +79,8 @@ def test_every_page_holds_the_statement_and_a_run_that_stays_so_changes_nothing(
     try:
         running = running_app(396, 1)
         run = AppRunKey.of(running).document()
-        assert loop.player.document == {"state": "starting_up", "why": None, "notes": [], "run": None, "since_ms": None}
+        assert loop.player.document == {"state": "starting_up", "why": None, "notes": [], "run": None, "since_ms": None,
+                                        "frames": []}
         state["running"], state["launch"] = running, Launch(1, None, 0, running)   # the record outlives the run
         loop.turn()
         loop.heard.put(Answered(AppRunKey.of(running)))
@@ -93,7 +94,8 @@ def test_every_page_holds_the_statement_and_a_run_that_stays_so_changes_nothing(
             state["ms"] = ms
             loop.turn()
         assert stated(loop) == [*up, ("stopped", [], run)]          # the run that ended, for the card
-        assert loop.pages[-1] == {"state": "stopped", "why": "ended", "notes": [], "run": run, "since_ms": 120_000}
+        assert loop.pages[-1] == {"state": "stopped", "why": "ended", "notes": [], "run": run, "since_ms": 120_000,
+                                  "frames": []}
         assert feed.read(0, incarnation=None).events == ()
     finally:
         store.close()
@@ -203,7 +205,8 @@ def test_an_unreadable_launch_record_keeps_the_run_and_when_it_ended(tmp_path, m
                                       (3000, None, True), (1000 + ENDED_WINDOW_MS, None, False)):
             state["running"], state["ms"], record["readable"] = current, ms, readable
             loop.turn()
-        dead = {"state": "stopped", "why": "ended", "notes": [], "run": AppRunKey.of(running).document(), "since_ms": 1000}
+        dead = {"state": "stopped", "why": "ended", "notes": [], "run": AppRunKey.of(running).document(), "since_ms": 1000,
+                "frames": []}
         assert loop.pages[-1] == dead
         state["ms"] = 600_000
         assert started_again(loop, state).document == dead
@@ -237,7 +240,7 @@ KEPT = KeptRun(AppRunKey(uuid4(), 396, TICKS, 1)).document()
     {"run": KEPT["run"]},
     *({**KEPT, "gone_ms": value} for value in (-1, 1.5, True)),
     {**KEPT, "unanswered_ms": "0"},
-    {**KEPT, "out_of_open_files": None},
+    {**KEPT, "at_limit_ms": False},
     {**KEPT, "run": None},
     {**KEPT, "run": {**KEPT["run"], "pid": "396"}},
     {**KEPT, "run": {**KEPT["run"], "invocation_id": "not a uuid"}},

@@ -38,7 +38,6 @@ its own containers, database and archive copies.
 
 import asyncio
 import base64
-import dataclasses
 import datetime
 import hashlib
 import json
@@ -70,10 +69,9 @@ from test_fleet_attempts import DEVICE_ID, SERIAL
 from appliance.kernel.capacity import LINES
 from appliance.kernel.display_paths import DISPLAY_UNIT, RUNTIME, WAYLAND_SOCKET
 from central.fleet.node_bus_presence import bus_links_in
-from central.infra.health_report_store import HEALTH_REPORT_SUBJECT, HEALTH_STATE_STREAM
 from central.infra.node_link_store import PgWallMarks
 from central.node_bus_wiring import WALL_TABLE
-from contracts.node_health import decode_health_report
+from contracts.fault_order import PlayerSays, PortSays, nothing_drawn, shown_on_the_wall
 from contracts.node_link import (
     NODE_BUS_GOMEMLIMIT,
     NODE_BUS_MEMORY_MAX,
@@ -82,6 +80,10 @@ from contracts.node_link import (
     account_id,
     node_user,
 )
+from contracts.node_output import decode_set_time
+from contracts.node_player import APPS_LINE, PLAYER_STATE_KEY, decode_player_state
+from contracts.node_ports import decode_port_state, port_state_key
+from nodeapi.buffers import state_prefix, state_stream
 from nodeapi.hub import WallWriter
 
 pytestmark = pytest.mark.node_pid1
@@ -140,7 +142,7 @@ NO_RENDERER_LINE = "Photos paused — the player could not start drawing"
 # Issue #123's lowered limit: this many above what the Player holds open, inside the broker's
 # DESCRIPTOR_LIMIT_HEADROOM (16), so its next descriptor sample (every 10 s) is at the limit.
 LIMIT_ABOVE_OPEN = 8
-# The judge's `status` (uid 0) on health.sock, one SOCK_SEQPACKET request.
+# The card chooser's `status` (uid 0) on health.sock, one SOCK_SEQPACKET request.
 HEALTH_STATUS = """import json,socket
 s=socket.socket(socket.AF_UNIX,socket.SOCK_SEQPACKET);s.settimeout(5)
 s.connect('/run/photo-wall-health/health.sock');s.send(b'{"op":"status"}')
@@ -539,7 +541,7 @@ class Node:
         assert self.run("cat", "/proc/sys/kernel/random/boot_id").strip() == boot
 
     def health_status(self):
-        """The health judge's `status`, read as root on health.sock."""
+        """The card chooser's `status`, read as root on health.sock."""
         return json.loads(self.run("/usr/bin/python3", "-I", "-c", HEALTH_STATUS))
 
     def card(self, code, line, since, name, *, alternatives=()):
@@ -559,14 +561,14 @@ class Node:
             if time.monotonic() >= deadline:
                 (self.work / (name + "-status.json")).write_text(json.dumps(status, sort_keys=True))
                 raise AssertionError((f"no {code} card within {CARD_SECONDS} s", instruction,
-                                      status["verdict"]))
+                                      status["ports"]))
             time.sleep(0.5)
         (self.work / (name + ".json")).write_text(json.dumps(
-            {"instruction": instruction, "verdict": status["verdict"]}, sort_keys=True))
+            {"instruction": instruction, "ports": status["ports"]}, sort_keys=True))
         return instruction
 
     def stated_run(self):
-        """The launch's run as the broker's feed states it to the health judge, ended or not."""
+        """The launch's run as the broker's feed states it to the card's chooser, ended or not."""
         return json.loads(self.run("/usr/bin/python3", "-I", "-c", BROKER_STATEMENT))["run"]
 
     def stays_dark(self, signal, code, line, name, *, then=None):
@@ -595,7 +597,7 @@ class Node:
         CARD_SECONDS the card shows app_descriptor_limit (or nothing_to_show, or frame_no_renderer
         where the fixture's Player could not make its renderer and says so) with its time. The
         limit is then put back, so the same run is there for the cases that follow; the cause stays
-        on the card until another run starts (below the run causes, by the judge's precedence)."""
+        on the card until another run starts (below the run causes, by the one order of fault)."""
         pid = unit_properties_of(self, PLAYER_UNIT, "MainPID")["MainPID"]
         assert pid not in ("", "0"), pid
         soft, hard = self.run("prlimit", "--pid", pid, "--nofile", "--noheadings",
@@ -842,6 +844,11 @@ class Node:
         return json.loads(self.run("/usr/bin/python3", "-I", "-B", "/var/lib/node_pid1_bus_probe.py",
                                    "player", str(NODE_BUS_PORT)))["player"]
 
+    def ports_stated(self):
+        """The ports' and the Displays' statements on the Node's bus (the probe's `ports`)."""
+        return json.loads(self.run("/usr/bin/python3", "-I", "-B", "/var/lib/node_pid1_bus_probe.py",
+                                   "ports", str(NODE_BUS_PORT)))
+
     def states_a_refused_start(self, needed, room):
         """Within BUS_SECONDS the Node states the storage step failed for want of `room`, and its Player
         Stopped, not prepared, with no run started."""
@@ -881,6 +888,26 @@ class Node:
             assert self.player_stated()["state"] == "cant_tell"
         (self.work / "broker-stop.json").write_text(json.dumps({"before": before, "left": left}, sort_keys=True))
 
+    def stop_controller(self):
+        """Stop the display controller's unit: its stop step, as pw-display in its own sandbox, leaves
+        the port and its Display reading Can't tell (decision 0038, step 5). Started again, it states the
+        port as it is; then it is stopped again."""
+        self.copy_bus_probe()
+        port, display = f"port-{DARK_OUTPUT}", f"display-{DARK_OUTPUT}"
+        before = self.ports_stated()
+        assert before[port]["connection"] == "connected", before
+        self.run("systemctl", "stop", CONTROLLER_UNIT)
+        left = self.ports_stated()
+        assert left[port] == {"output_id": DARK_OUTPUT, "connection": "cant_tell", "picture_size": None,
+                              "picture": "cant_tell", "why_nothing": None, "picture_due_since": None,
+                              "nothing_since": None}, (before, left)
+        assert left[display] == {**before[display], "state": "cant_tell"}, (before, left)
+        self.run("systemctl", "start", CONTROLLER_UNIT)
+        await_true(lambda: self.ports_stated()[port]["connection"] == "connected", BUS_SECONDS,
+                   "the controller states the port again")
+        self.run("systemctl", "stop", CONTROLLER_UNIT)
+        (self.work / "controller-stop.json").write_text(json.dumps({"before": before, "left": left}, sort_keys=True))
+
     def stop_and_verify_roots(self, components_dir, references):
         """Stop the units, then verify every app root in `references` (this boot's) as the Node's
         own predicate stages them, each pool image re-hashed (no manager root: S4c-2b-i)."""
@@ -888,6 +915,7 @@ class Node:
         assert "health_storage" not in run(
             "journalctl", "--no-pager", "-u", "photo-wall-node-player.service"
         )
+        self.stop_controller()
         self.stop_broker()
         # The Player is a collected transient unit (`systemd-run --collect`): once it has ended and
         # nothing started it again (issue #125: the failure phase's stopped release, the success
@@ -1437,9 +1465,9 @@ def test_node_pid1_dark(node_pid1_inputs, node_host, registry, tmp_path):
     pressure only (no tint), the broker kills the frozen Player at K = 35 s and relaunches a dead
     one within about 2 s, so each case fails there.
 
-    Issue #126: Central runs with its hub (as in `join`), and after the kill its database holds the
-    judge's verdict from the Pi's `health` line, Virtual-1 dark with app_absent (on main the judge
-    writes no line, so nothing is recorded).
+    Decision 0038, step 5: Central runs with its hub (as in `join`), and after the kill what it recorded
+    of the Player's and the port's own statements names app_absent for Virtual-1 by the one order of
+    fault (contracts/fault_order.py), as the card does.
 
     With the frozen Player's card up, Weston as the packaged unit runs it is introspected over its
     Wayland socket: debug scopes, the scene graph and a PNG capture (`Node.introspect`)."""
@@ -1457,56 +1485,54 @@ def test_node_pid1_dark(node_pid1_inputs, node_host, registry, tmp_path):
             killed = node.stays_dark(
                 "SIGKILL", "app_absent", ABSENT_LINE, "dark-kill",
                 then=lambda: node.recover_display("SIGSEGV", "dark-display-crash"))
-            received = await_verdict(fixture["registry"].db, work, "dark-verdict",
-                                     lambda report: dark_with(report, DARK_OUTPUT, "app_absent"),
-                                     JOIN_SECONDS)
+            received = await_cause(fixture["registry"].db, work, "dark-cause", "app_absent", JOIN_SECONDS)
             (work / "dark.json").write_text(json.dumps(
                 {"limit": limit, "sigstop": frozen, "introspect": introspected["capture"], "kill": killed,
-                 "verdict": received}, sort_keys=True))
+                 "recorded": received}, sort_keys=True))
             print("PASS real PID1/Central phase", phase, "evidence", work, flush=True)
         finally:
             node.capture_and_remove(fixture, sys.exc_info()[1])
 
 
-def verdict_rows(db):
-    """The newest value of the health line's verdict key Central recorded from the Node (Central
-    keeps the newest per state key, node_states), decoded (None for a value that does not decode)."""
+def stated_rows(db):
+    """The Player's and DARK_OUTPUT's port's newest statements as Central recorded them from the Node
+    (node_states, the newest value per state key); None for one it has not."""
+    def newest(conn, line, key, decode):
+        row = conn.execute("SELECT data FROM node_states WHERE device_id=%s AND stream=%s AND subject=%s",
+                           (DEVICE_ID, state_stream(line), state_prefix(line) + key)).fetchone()
+        return None if row is None else decode(bytes(row["data"]))
+
     with db.transaction() as conn:
-        rows = conn.execute(
-            "SELECT epoch,seq,data FROM node_states WHERE device_id=%s AND stream=%s AND subject=%s",
-            (DEVICE_ID, HEALTH_STATE_STREAM, HEALTH_REPORT_SUBJECT)).fetchall()
-    decoded = []
-    for row in rows:
-        try:
-            report = decode_health_report(bytes(row["data"]))
-        except ValueError:
-            report = None
-        decoded.append({"epoch": row["epoch"], "seq": row["seq"],
-                        "report": None if report is None else dataclasses.asdict(report)})
-    return decoded
+        return (newest(conn, APPS_LINE, PLAYER_STATE_KEY, decode_player_state),
+                newest(conn, "display", port_state_key(DARK_OUTPUT), decode_port_state))
 
 
-def dark_with(report, output_id, code):
-    """Whether a decoded verdict (dataclasses.asdict) names `output_id` dark with `code`."""
-    return report is not None and any(
-        (output["output_id"], output["dark"], output["code"]) == (output_id, True, code)
-        for output in report["outputs"])
+def cause_of(player, port):
+    """The code the wall shows for the port, by the two statements as recorded."""
+    def seconds(at):
+        return None if at is None else decode_set_time(at)
+
+    one = shown_on_the_wall(nothing_drawn(
+        None if player is None else PlayerSays(player.state, player.why_stopped, player.notes, seconds(player.wrong_since)),
+        None if port is None else PortSays(port.connection, port.picture, port.why_nothing,
+                                           seconds(port.picture_due_since), seconds(port.nothing_since)), None))
+    return None if one is None else one.code
 
 
-def await_verdict(db, work, name, until, seconds):
-    """The first recorded verdict for which `until(report)` holds, every recorded one written to
-    <name>.json; fails past `seconds` (a leaf links up to about 40 s after boot, erratum
-    E-E3D-S2-3)."""
+def await_cause(db, work, name, code, seconds):
+    """The two statements once they name `code`, written to <name>.json; fails past `seconds` (a leaf
+    links up to about 40 s after boot, erratum E-E3D-S2-3)."""
     deadline = time.monotonic() + seconds
     while True:
-        rows = verdict_rows(db)
-        found = next((row for row in rows if until(row["report"])), None)
-        if found is not None or time.monotonic() > deadline:
+        player, port = stated_rows(db)
+        found = cause_of(player, port)
+        if found == code or time.monotonic() > deadline:
             break
         time.sleep(0.5)
-    (work / f"{name}.json").write_text(json.dumps(rows, sort_keys=True, default=str))
-    assert found is not None, f"{name}: Central received no such verdict within {seconds:.0f}s; see {work / (name + '.json')}"
-    return found
+    recorded = {key: None if one is None else one.model_dump(mode="json") for key, one in (("player", player), ("port", port))}
+    (work / f"{name}.json").write_text(json.dumps(recorded, sort_keys=True))
+    assert found == code, f"{name}: Central's statements name {found}, not {code}, after {seconds:.0f}s; see {work / (name + '.json')}"
+    return recorded
 
 
 def link_rows(db):

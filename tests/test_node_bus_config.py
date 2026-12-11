@@ -360,8 +360,8 @@ def test_every_buffer_is_a_limits_stream_that_discards_old_built_by_nodeapi():
 
 
 def test_every_store_line_builds_at_its_full_bytes_and_streams_and_none_past_it():
-    # The harness's store fills every line exactly, so with the WALL mirror it is the server's 17
-    # streams (E-W1-FIT-1) inside the store, and no line's apply is refused for room by another's in
+    # The harness's store fills every line exactly, so with the WALL mirror it is inside the server's 17
+    # streams (E-W1-FIT-1) and its store, and no line's apply is refused for room by another's in
     # any order (E3b design §7.3). One byte or one stream past a line is refused at the slice.
     slices = line_slices()
     assert set(slices) == set(STORE_LINES)
@@ -373,7 +373,7 @@ def test_every_store_line_builds_at_its_full_bytes_and_streams_and_none_past_it(
             Slice(name, (replace(events, max_bytes=events.max_bytes + 1), *keyed))
         with pytest.raises(ValueError, match="slice_past_its_line"):   # one stream, at the same bytes
             Slice(name, (replace(events, max_bytes=events.max_bytes - 1), *keyed, event_buffer(name, "extra", 1)))
-    assert sum(len(slice_.buffers) for slice_ in slices.values()) + 1 == NODE_MAX_STREAMS
+    assert sum(len(slice_.buffers) for slice_ in slices.values()) + 1 <= NODE_MAX_STREAMS
     assert sum(config.max_bytes for slice_ in slices.values() for config in slice_.buffers) + WALL_STREAM_BYTES <= (
         NODE_STORE_BYTES)
 
@@ -496,11 +496,11 @@ def test_the_store_lines_fill_the_store_and_each_slice_stays_in_its_line():
     mib, kib = 1024 * 1024, 1024
     assert {name: (line.pipe, line.declarer, line.streams, line.max_bytes) for name, line in STORE_LINES.items()} == {
         "host": (Pipe.FLEET, "host", 2, 768 * kib), "apps": (Pipe.FLEET, "apps", 3, 1536 * kib),
-        "display": (Pipe.FLEET, "display", 3, 1536 * kib), "health": (Pipe.FLEET, "health", 3, 1536 * kib),
+        "display": (Pipe.FLEET, "display", 3, 1536 * kib),
         "content": (Pipe.SHOW, "content", 2, 1280 * kib), "player": (Pipe.SHOW, "player", 3, 4608 * kib)}
-    assert sum(line.max_bytes for line in STORE_LINES.values()) + WALL_STREAM_BYTES == 11 * mib + mib // 2
+    assert sum(line.max_bytes for line in STORE_LINES.values()) + WALL_STREAM_BYTES == 10 * mib
     assert NODE_STORE_BYTES == 12 * mib
-    assert sum(line.streams for line in STORE_LINES.values()) + 1 == NODE_MAX_STREAMS == 17
+    assert sum(line.streams for line in STORE_LINES.values()) + 1 == 14 < NODE_MAX_STREAMS == 17
 
     state = state_bucket("display", KeyTable({"mode": 256}))
     records = event_buffer("display", "record", 512 * kib)

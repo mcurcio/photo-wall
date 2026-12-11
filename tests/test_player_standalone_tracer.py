@@ -14,7 +14,7 @@ time".
 - T1 photos keep changing: across t in [30, 90) the drawn photo on each Frame changes at every
   3 s turn, also past the last plan's `valid_until`.
 - T2 never on two Frames: at no tick does one asset show on both Frames.
-- T3 no card: `frames_black()` is empty throughout, once both Frames first show a photo (before
+- T3 no card: `frames_not_drawn()` is empty throughout, once both Frames first show a photo (before
   that, the Run's first turn waits for its grant: "not started" is the truth then).
 - T4 rejoin with no black: from t=90 every acknowledged composition on each Frame has a visible
   layer until the first layer of the new plan is drawn there.
@@ -172,7 +172,7 @@ def test_a_player_cut_off_from_central_keeps_cycling_and_rejoins_with_no_black(r
     held_plans = []
     while wall.t < END:
         drawn = wall.step()
-        ticks.append((wall.t, drawn, wall.executor.frames_black()))
+        ticks.append((wall.t, drawn, wall.executor.frames_not_drawn()))
         held_plans.append(wall.executor._plan)
         if wall.t < OUTAGE[0] and wall.executor._plan is not None:
             plans_before_outage.append(wall.executor._plan)

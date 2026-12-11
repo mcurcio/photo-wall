@@ -7,15 +7,16 @@ from uuid import uuid4
 import pytest
 from support.packet_pair import packet_pair
 
-from appliance.apps.player_state import Answered, CannotDraw, RendererNamed, Unanswered
+from appliance.apps.player_state import Answered, CannotDraw, NotDrawn, RendererNamed, Unanswered
 from appliance.apps.probe import AppRunKey, ProbeTiming
 from appliance.apps.probe_channel import ProbeThread
 from appliance.feed import Feed
+from contracts.layers import PlayerReason
 from contracts.node_app_link import (
-    FrameBlack,
-    FrameBlackCause,
+    FrameNotDrawnV1,
+    NodeFramesNotDrawnV1,
     encode_node_app_link_result,
-    encode_node_frames_black,
+    encode_node_frames_not_drawn,
     encode_node_probe_answer,
     encode_node_renderer,
     parse_node_probe_channel_message,
@@ -173,7 +174,7 @@ def test_a_blocked_main_loop_does_not_stop_probe_timing(probes):
 @pytest.fixture
 def stepped():
     """A real probe thread, not started: the test runs its passes on its own clock."""
-    probes = probe_thread(Feed(512), timing=FAST)
+    probes = probe_thread(Feed(512), clock=lambda: 200_000, timing=FAST)
     yield probes
     probes.close()
 
@@ -253,34 +254,39 @@ def test_a_stopped_thread_is_loud():
         probes.check()
 
 
-def test_the_players_frames_black_report_is_a_fact_for_the_channels_run_and_keeps_the_channel_open(stepped):
+def test_what_the_player_does_not_draw_is_told_of_the_channels_run_with_when_it_began(stepped):
+    """`for_ms` is a duration: the broker dates it on the boot clock, so no clock crosses the channel.
+    Mutation probe: tell `now` alone -> the reason reads as new at every report."""
     ours, theirs = packet_pair()
     try:
         stepped.publish_run(RUN)
         stepped.adopt(ours, RUN)
         stepped.step(0)
-        theirs.send(encode_node_frames_black((FrameBlack("HDMI-A-1", FrameBlackCause.NO_PLAN),)))
+        theirs.send(encode_node_frames_not_drawn(NodeFramesNotDrawnV1(
+            True, (FrameNotDrawnV1("HDMI-A-1", PlayerReason.NO_PLAN, 121_000),))))
         stepped.step(1)
-        assert [e.value["frames"] for e in facts(stepped.feed, "app_frames_black")] == [
-            [{"output": "HDMI-A-1", "cause": "no_plan"}]]
-        assert [e.value["run"] for e in facts(stepped.feed, "app_frames_black")] == [RUN.document()]
-        theirs.send(encode_node_frames_black((FrameBlack("HDMI-A-1", FrameBlackCause.NO_RENDERER),)))
+        assert [fact for fact in stepped.told if isinstance(fact, (CannotDraw, NotDrawn))] == [
+            CannotDraw(RUN, False),
+            NotDrawn(RUN, ({"output": "HDMI-A-1", "reason": "no_plan", "since_ms": 79_000},))]
+        stepped.told.clear()
+        theirs.send(encode_node_frames_not_drawn(NodeFramesNotDrawnV1(False, ())))
         stepped.step(2)
-        assert stepped.told == [CannotDraw(RUN, False), CannotDraw(RUN, True)]
+        assert [fact for fact in stepped.told if isinstance(fact, (CannotDraw, NotDrawn))] == [
+            CannotDraw(RUN, True), NotDrawn(RUN, ())]
         assert stepped._channel is not None
     finally:
         theirs.close()
 
 
-def test_a_malformed_frames_black_report_is_dropped_and_the_channel_stays_open(stepped):
+def test_a_malformed_report_is_dropped_and_the_channel_stays_open(stepped):
     ours, theirs = packet_pair()
     try:
         stepped.publish_run(RUN)
         stepped.adopt(ours, RUN)
         stepped.step(0)
-        theirs.send(b'{"schema": 2, "kind": "frames_black", "frames": [{"output": "a", "cause": "new"}]}')
+        theirs.send(b'{"schema": 2, "kind": "frames_not_drawn", "can_draw": true, "frames": [{"output": "a"}]}')
         stepped.step(1)
-        assert facts(stepped.feed, "app_frames_black") == []
+        assert stepped.told == []
         assert stepped._channel is not None
     finally:
         theirs.close()

@@ -47,7 +47,6 @@ FROZEN_NODE_LAYERS: Final[list[str]] = [
 FROZEN_FEED_EXEMPTIONS: Final[frozenset[str]] = frozenset({
     "appliance.display_host.runner -> appliance.feed",
     "appliance.display_host.runner -> appliance.feed_socket",
-    "appliance.health.judge -> appliance.feed",
     "appliance.health.runner -> appliance.feed",
     "appliance.health.runner -> appliance.feed_socket",
     "appliance.apps.broker_runner -> appliance.feed",
@@ -60,6 +59,11 @@ FROZEN_FEED_EXEMPTIONS: Final[frozenset[str]] = frozenset({
 FROZEN_EXEMPTIONS: Final[Mapping[str, frozenset[str]]] = {
     "Boot is an island": frozenset({
         "appliance.boot.node_bootstrap -> appliance.apps.environment",
+    }),
+    # Decision 0038, step 5 (errata E-NL-5N): the HDMI port's statement alone, never the overlay.
+    "Display never reads the fault catalogue": frozenset({
+        "appliance.display_host.layer_states -> contracts.fault_order",
+        "appliance.display_host.layer_states -> contracts.node_faults",
     }),
     FEED_CONTRACT: FROZEN_FEED_EXEMPTIONS,
 }

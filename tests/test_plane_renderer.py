@@ -22,8 +22,8 @@ from test_executor import Rig as PlanRig
 from contracts.calibration_target import TargetCode
 from contracts.frame_fit import Placement, place_box
 from contracts.frame_lighting import AT_FULL, FarLight, FrameLighting, Paper, WashLight
+from contracts.layers import PlayerReason
 from contracts.models import Calibration, PositionBox
-from contracts.node_app_link import FrameBlackCause
 from contracts.node_frame import neutral_operations
 from contracts.node_picture import DisplayLight
 from contracts.photo_crop import CENTRED, PhotoCrop
@@ -942,7 +942,7 @@ def test_a_screen_with_nothing_to_play_still_shows_its_pattern_and_its_trial(pat
     layers while the Position is to check) still commits what the screen must show: every test
     pattern and calibration target as its ground, a trial's overlay and the trial's tag."""
     rig = Rig()
-    rig.renderer.set_player("player-1")
+    rig.renderer.set_node("10000000abcd1234")
     rig.screens.operations = replace(neutral_operations(OUTPUT, 4, DisplayLight(200, .01)), test_pattern=pattern)
     rig.screens.trial_now = trial(centred(0.5)) if tried else None
     result = rig.settle(fallback=True, timebase=None)
@@ -957,7 +957,8 @@ def test_a_screen_with_nothing_to_play_still_shows_its_pattern_and_its_trial(pat
         assert not tag.startswith("trial-") and rig.screens.overlays[-1] is None
 
 
-def test_a_calibration_targets_qr_names_the_player_once_it_has_an_id(monkeypatch):
+@pytest.mark.parametrize("serial", ["10000000abcd1234", None])
+def test_a_calibration_targets_qr_names_the_node_and_a_demo_has_none(monkeypatch, serial):
     boards = []
 
     def board(placement, modules):
@@ -966,20 +967,16 @@ def test_a_calibration_targets_qr_names_the_player_once_it_has_an_id(monkeypatch
 
     monkeypatch.setattr(plane_renderer_module, "picture_board", board)
     rig = Rig()
+    rig.renderer.set_node(serial)
     rig.screens.operations = replace(neutral_operations(OUTPUT, 3, DisplayLight(200, .01)),
                                      test_pattern=TestPattern.TARGET_POST_SOFTWARE)
     rig.settle()
-    assert rig.patterns.draws[-1][0].board.modules is None
-    rig.renderer.set_player("p")
-    rig.clock.tick()
-    rig.settle()
-    assert len(rig.patterns.draws) == 2
-    assert rig.patterns.draws[-1][0].board.modules == target_modules(TargetCode("p", OUTPUT, 3))
+    expected = None if serial is None else target_modules(TargetCode(serial, OUTPUT, 3))
+    assert rig.patterns.draws[-1][0].board.modules == expected
     assert boards[-1][0] == rig.patterns.draws[-1][0].placement      # the board's aspect: the box's pixels
-    rig.renderer.set_player("p")
     rig.clock.tick()
     rig.present()
-    assert len(rig.patterns.draws) == 2
+    assert len(rig.patterns.draws) == 1                              # nothing changed: not drawn again
 
 
 def test_capacity_counts_no_planes_for_a_pattern():
@@ -1867,12 +1864,12 @@ def test_a_photo_due_before_any_screen_is_drawn_once_one_appears(tmp_path):
     wall = two_ports(tmp_path)
     wall.run(103)
     assert wall.screens.commits == [] and wall.plan.executor.failures == ()
-    assert {black.cause for black in wall.plan.executor.frames_black()} == {FrameBlackCause.CANNOT_DRAW}
+    assert set(wall.plan.executor.frames_not_drawn().values()) == {PlayerReason.PHOTO_CANNOT_BE_DRAWN}
     wall.screens.plug("hdmi1")
     wall.run(104)
     assert wall.screens.seen["hdmi1"][-1] == ["left"]
     assert [o.assignment_id for o in wall.observations if o.status == "presented"] == ["left"]
-    assert [black.output_id for black in wall.plan.executor.frames_black()] == ["hdmi2"]
+    assert list(wall.plan.executor.frames_not_drawn()) == ["hdmi2"]
     assert not any(o.status == "failed" for o in wall.observations)
 
 
@@ -1887,7 +1884,7 @@ def test_a_second_screen_draws_and_the_first_keeps_its_picture(tmp_path):
     wall.run(104)
     assert wall.screens.seen["hdmi2"][-1] == ["right"]
     assert all(planes == ["left"] for planes in first[mark:])       # no black Frame between
-    assert wall.plan.executor.frames_black() == ()
+    assert wall.plan.executor.frames_not_drawn() == {}
     assert not any(o.status == "failed" for o in wall.observations)
 
 
@@ -1905,7 +1902,7 @@ def test_a_screen_unplugged_and_plugged_in_again_draws_again(tmp_path):
     wall.run(107)
     assert wall.screens.seen["hdmi1"][-1] == ["left"]
     assert all(planes == ["right"] for planes in other[mark:])
-    assert wall.plan.executor.frames_black() == ()
+    assert wall.plan.executor.frames_not_drawn() == {}
 
 
 def test_the_draw_grace_outlasts_a_commit_in_flight_and_a_planning_tick():

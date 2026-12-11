@@ -30,6 +30,7 @@ from appliance.apps.restart import RestartAsks
 from appliance.feed import Feed
 from appliance.kernel.app_facts import PLAYER_STATED
 from contracts.node_protocol import NodeProcessIdentity
+from contracts.since_clock import SinceClock
 
 FAST = ProbeTiming(period_ms=50, miss_limit=2, startup_ms=100)
 # Turns until the unanswered run is reported (the first pass is at 0), with a margin.
@@ -46,11 +47,12 @@ def monotonic_ms():
 
 def statement(store=None, *, driver=None, record=None, clock=lambda: 0, line=lambda stated: None) -> PlayerStatement:
     """The Player's statement as the broker begins it, over a real judge of BOOT (no `store`: nothing
-    is kept). By default no run was started yet."""
+    is kept). By default no run was started yet. `clock` is its wall clock too: both move together."""
     if store is None:
-        return PlayerStatement(PlayerJudge(boot=BOOT, version="1.0", found=None, restart=None), line,
+        return PlayerStatement(PlayerJudge(boot=BOOT, version="1.0", found=None, restart=None,
+                                           clock=SinceClock(running_ms=clock, wall_ms=clock)), line,
                                lambda kept: None, clock)
-    return player_statement(store, driver, record, line, boot=BOOT, version="1.0", clock=clock)
+    return player_statement(store, driver, record, line, boot=BOOT, version="1.0", clock=clock, wall=clock)
 
 
 # -- the feed socket (the kernel listener's own tests: tests/test_feed_socket.py) -----------
@@ -106,7 +108,8 @@ def test_root_and_the_judge_read_the_feed_by_cursor(listener):
         assert page["accepted"] and page["stream_gap"] is False
         assert [e["sequence"] for e in page["events"]] == list(range(1, 9))
         assert page["publisher_incarnation"] == str(feed.incarnation)
-        assert page[PLAYER_STATED] == {"state": "starting_up", "why": None, "notes": [], "run": None, "since_ms": None}
+        assert page[PLAYER_STATED] == {"state": "starting_up", "why": None, "notes": [], "run": None, "since_ms": None,
+                                       "frames": []}
         assert {e["audience"] for e in page["events"]} == {"node"}
     page = read(served, json.dumps({"after": 8, "incarnation": str(feed.incarnation)}).encode())
     assert [e["sequence"] for e in page["events"]] == [9, 10] and page["stream_gap"] is False
@@ -220,7 +223,7 @@ def test_an_unanswered_run_is_stated_not_responding_and_never_killed(tmp_path, m
         unanswered = loop.player.document["since_ms"]          # the first miss, however long it holds
         assert FAST.startup_ms <= unanswered <= DUE * FAST.period_ms
         assert answer_broker_feed(feed, loop.player, {"after": 0})[PLAYER_STATED] == {
-            "state": "not_responding", "why": None, "notes": [], "run": AppRunKey.of(running).document(), "since_ms": unanswered}
+            "state": "not_responding", "why": None, "notes": [], "run": AppRunKey.of(running).document(), "since_ms": unanswered, "frames": []}
         assert driver.kills == [] and driver.calls == count
     finally:
         loop.probes.close()

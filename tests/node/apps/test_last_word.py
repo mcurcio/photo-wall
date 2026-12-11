@@ -22,7 +22,7 @@ RESTART = LastRestart(request_id="r1", step=PlayerRestartStep.STARTED, new_run=f
     PlayerState(state=PlayerWord.RUNNING, boot=BOOT, run=f"{BOOT}.2", version="0.60.0-1",
                 notes=(PlayerNote.LOW_ON_OPEN_FILES,), last_restart=RESTART),
     PlayerState(state=PlayerWord.STOPPED, boot=BOOT, run=None, version="0.60.0-1", notes=(), last_restart=None,
-                why_stopped=PlayerStopped.NOT_PREPARED),
+                why_stopped=PlayerStopped.NOT_PREPARED, wrong_since="2026-10-12T22:00:00Z"),
 ])
 def test_the_last_word_is_cant_tell_with_all_else_kept(stated):
     assert decode_player_state(cant_tell(encode_player_state(stated))) == PlayerState(

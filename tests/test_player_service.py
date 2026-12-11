@@ -38,6 +38,7 @@ from websockets.http11 import Response as Http11Response
 from central.db import ProcessTransactionClock
 from contracts.continuation import continuation_assignment_id
 from contracts.enrollment import Enrollment, OutputReport, enrollment_message
+from contracts.layers import PlayerReason
 from contracts.models import (
     Commit,
     Continuation,
@@ -46,7 +47,8 @@ from contracts.models import (
     PlayerConfiguration,
     Revocation,
 )
-from contracts.node_app_link import FrameBlackCause
+from contracts.node_app_link import FrameNotDrawnV1, NodeFramesNotDrawnV1
+from contracts.node_state import FrameNotDrawn
 from contracts.player_control import ControlSelection
 from contracts.time import ManualClock
 from player import renderer_root
@@ -60,7 +62,12 @@ from player.output_discovery import (
     output_app_id,
     weston_ini,
 )
-from player.rendering import PrepareResult, PresentationResult, RecordingRenderer
+from player.rendering import (
+    PrepareResult,
+    PresentationResult,
+    RecordingRenderer,
+    UnavailableRenderer,
+)
 from player.service import (
     MAX_JSON,
     BootContext,
@@ -2439,14 +2446,44 @@ def test_real_central_http_media_commit_outage_rejoin_and_renewal(registry, tmp_
         assert not thread.is_alive()
 
 
-def test_frames_black_with_no_executor_cannot_tell(tmp_path):
-    """None, never (): an empty report would claim nothing is black."""
+def test_why_a_frame_is_not_drawn_is_stated_on_the_line_and_the_probe_channel_once_it_has_lasted(tmp_path):
+    """Decision 0038, step 5: nothing at 119 s; at 121 s the line says the reason and when it began, and
+    the probe channel the same reason with how long already. Mutation probe: give the report the time of
+    the turn instead of the reason's -> the `since` fails."""
+    clock = ManualClock(100)
+
+    async def scenario():
+        service, server = await rig(tmp_path, clock=clock, wall_ms=lambda: 1_791_842_400_000 + int(
+            (clock.monotonic() - began) * 1000))
+        try:
+            server.offer(revision=2, layers=(layer(data=server.data, end=290),))
+            await server.push(service)
+            assert service.frame_reports().frames[0].not_drawn is None
+            assert service.frames_not_drawn() == NodeFramesNotDrawnV1(True, ())
+            clock.advance(119)
+            assert service.frame_reports().frames[0].not_drawn is None
+            clock.advance(2)
+            stated = service.frame_reports().frames[0]
+            assert stated.showing is False and stated.not_drawn == FrameNotDrawn(
+                reason=PlayerReason.PHOTO_NOT_ARRIVED, since="2026-10-12T22:00:00Z")
+            assert service.frames_not_drawn() == NodeFramesNotDrawnV1(True, (
+                FrameNotDrawnV1(stated.output_id, PlayerReason.PHOTO_NOT_ARRIVED, 121_000),))
+        finally:
+            await close(service)
+
+    began = clock.monotonic()
+    asyncio.run(scenario())
+
+
+def test_a_player_with_no_renderer_says_it_cannot_draw_at_once_even_before_it_registers(tmp_path):
+    """`can_draw` waits for no window, and no executor means nothing was ever asked of this Player."""
     async def scenario():
         service, _server = await rig(tmp_path)
         try:
-            assert service.frames_black() is not None
             service.executor = None
-            assert service.frames_black() is None
+            assert service.frames_not_drawn() == NodeFramesNotDrawnV1(True, ())
+            service.renderer = UnavailableRenderer()
+            assert service.frames_not_drawn() == NodeFramesNotDrawnV1(False, ())
         finally:
             await close(service)
 
@@ -2819,16 +2856,16 @@ def test_a_player_started_with_no_screen_answers_probes_then_draws_in_the_same_e
             assert await service.download(service._jobs[0])
             await ticks(60)
             assert service._feedback().prepared == () and service.executor.failures == ()
-            probes = ProbeRig(frames_black=service.frames_black)
+            probes = ProbeRig(frames_not_drawn=service.frames_not_drawn)
             probes.open()
             probes.probe(NONCES[0])
             probes.settle()
             probes.glib.run_idle()
-            answer, black = replies(probes)
+            answer, said = replies(probes)
             probes.shut()
             assert answer.nonce == NONCES[0]
-            assert [(frame.output_id, frame.cause) for frame in black.frames] == [
-                ("hdmi1", FrameBlackCause.CANNOT_DRAW)]
+            assert said == NodeFramesNotDrawnV1(True, ())       # not for long yet
+            assert service.executor.frames_not_drawn() == {"hdmi1": PlayerReason.PHOTO_CANNOT_BE_DRAWN}
 
             ports.plug("hdmi1")
             await ticks(60)
@@ -2841,7 +2878,7 @@ def test_a_player_started_with_no_screen_answers_probes_then_draws_in_the_same_e
             await server.push(service)
             await ticks(60)
             assert ports.seen["hdmi1"][-1] == ["picture"]
-            assert service.frames_black() == ()
+            assert service.executor.frames_not_drawn() == {}
             assert len(server.proofs) == 1 and server.proofs[0].outputs == root.outputs
             assert service.registration.authority_epoch == 1
         finally:
