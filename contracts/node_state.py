@@ -78,7 +78,8 @@ HOST_METRICS_BYTES: Final = MAX_OBSERVATION_BYTES   # its largest value (contrac
 HOST_METRICS_EVERY: Final = 15             # seconds: the host puts its metrics at most this often
 PLAYER_LINE: Final = "player"              # the Player's line (contracts.node_link.STORE_LINES)
 PLAYER_COMPONENT: Final = "player"         # the component writing it, and its birth's name
-PLAYER_SCHEMA_MAJOR: Final = 1             # the major of the Player line's keys below (its birth names it)
+PLAYER_SCHEMA_MAJOR: Final = 2             # the major of the Player line's keys below (its birth names it);
+                                           # 2 from `FrameReport.not_drawn` (decision 0038, step 5)
 FRAMES_KEY: Final = "frames"               # the Player line's state key of FrameReports
 FRAMES_PER_PLAYER_MAX: Final = 16
 FRAME_REPORTS_BYTES: Final = 4096

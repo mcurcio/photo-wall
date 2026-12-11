@@ -77,7 +77,7 @@ FRAMES_KEY: Final = 'frames'
 FRAME_REPORTS_BYTES: Final = 4096
 ROOM_LIGHTS_DRAWN_KEY: Final = 'room-lights-drawn'
 PLAYER_COMPONENT: Final = 'player'
-PLAYER_SCHEMA_MAJOR: Final = 1
+PLAYER_SCHEMA_MAJOR: Final = 2
 
 
 type HomeAssistantState = HomeAssistantLight | HomeAssistantIlluminance | HomeAssistantColourTemperature | HomeAssistantUnavailable
