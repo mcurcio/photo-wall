@@ -1,18 +1,35 @@
+import { CentralLayer } from "../domain/central-layer";
 import { HardwareList } from "../domain/hardware-list";
-import type { HostsRead } from "../domain/host-health";
+import { type HostsRead, hostsNow } from "../domain/hosts-read";
+import { HeadingLevel } from "../ui/section";
+import { Stack } from "../ui/stack";
+import type { CentralHealth } from "../domain/central-words";
 
 export interface HardwarePageProps {
   snapshot: object | null;
-  bootFacts: { unavailable?: boolean; devices?: Map<string, object> } | null;
+  bootFacts: object | null;
+  /** The shell's fleet host read; null while it is skipped (sign-in not confirmed). */
   hosts: HostsRead | null;
-  /** The route's focus (`#/hardware?pi=<device-id>`), or null. */
-  focus: string | null;
+  /** The shell's /healthz poll. */
+  health: CentralHealth;
 }
 
 /**
- * Hardware (`#/hardware`; console by domain § Fleet): is every Pi powered, healthy and linked?
- * The list of every Pi, focused on one by the address alone (design rule H2).
+ * Hardware (`#/hardware`; design language T2): does every Node, and Central itself, work? Central
+ * first (`id="central"`), because every Node reads Can't tell while it is away; then the Nodes.
  */
-export function HardwarePage({ snapshot, bootFacts, hosts, focus }: HardwarePageProps) {
-  return <HardwareList snapshot={snapshot} bootFacts={bootFacts} hosts={hosts} focus={focus} />;
+export function HardwarePage({ snapshot, bootFacts, hosts, health }: HardwarePageProps) {
+  const now = hostsNow(hosts);
+  const retry = hosts?.refresh === undefined ? undefined : () => void hosts.refresh?.();
+  return (
+    <HeadingLevel level={2}>
+      <Stack>
+        <div id="central">
+          <CentralLayer central={now.state === "read" ? now.last.central : null} health={health}
+            now={now.last?.read_at ?? null} loading={now.state === "loading"} onRetry={retry} />
+        </div>
+        <HardwareList snapshot={snapshot} bootFacts={bootFacts} hosts={now} onRetry={retry} />
+      </Stack>
+    </HeadingLevel>
+  );
 }

@@ -27,8 +27,8 @@ export interface RoomLightsProps {
   /** The smart home's light, illuminance and colour-temperature entities as Central last heard them:
    * the pickers' choices. */
   heard: readonly HeardEntityView[];
-  /** A Pi's name by its player id. */
-  piName: (deviceId: string) => string;
+  /** A Node's name by its device id. */
+  nodeName: (deviceId: string) => string;
   /** Central's time in words. */
   since: (epochSeconds: number) => string;
   /** The last change's words, until the next. */
@@ -302,13 +302,13 @@ type Removing = { kind: "light"; light: RoomLightView } | { kind: "sensor"; sens
  * with where it is, its last reading and the light it measures; the colour sensors, each with where
  * it is, its last colour and the lights that follow it. Lights are added, changed and removed here,
  * a smart light picked from the smart home's light entities; a smart Sensor is added here from its
- * illuminance entities, a wired one on its Pi's Hardware page; a colour sensor from its
+ * illuminance entities, a wired one on its Node's page; a colour sensor from its
  * colour-temperature entities. A fact Central is in doubt of is kept: "Can't tell since …", "Can't read
  * since …", "Link closed since …". Central's
  * refusals in words. The page reads and writes; this is what a story draws.
  */
 export function RoomLights({
-  view, heard, piName, since, note, onSaveLight, onRemoveLight, onSaveSensor, onRemoveSensor, onSaveColourSensor,
+  view, heard, nodeName, since, note, onSaveLight, onRemoveLight, onSaveSensor, onRemoveSensor, onSaveColourSensor,
   onRemoveColourSensor,
 }: RoomLightsProps) {
   const [editing, setEditing] = useState<Editing>(null);
@@ -358,7 +358,7 @@ export function RoomLights({
           label="Sensors"
           columns={[
             { id: "name", header: "Name", rowHeader: true, cell: (row) => row.sensor.name },
-            { id: "at", header: "Where", cell: (row) => whereWords(row.sensor, piName) },
+            { id: "at", header: "Where", cell: (row) => whereWords(row.sensor, nodeName) },
             { id: "reading", header: "Reading", cell: (row) => sensorReadingWords(row, since) },
             { id: "heard", header: "Last heard", cell: (row) => (row.heard_at === null ? "Never" : since(row.heard_at)) },
             { id: "reports", header: "Measures", cell: (row) => (row.reports === null ? "No light" : names[row.reports] ?? row.reports) },
@@ -373,20 +373,20 @@ export function RoomLights({
             },
           ]}
           groups={[{ title: "Sensors in the house", rows: sensors }]}
-          empty="No Sensors. Wire one to a Pi on its Hardware page, or add a smart Sensor."
+          empty="No Sensors. Wire one to a Node on its page, or add a smart Sensor."
         />
         <Inline label="Sensor actions">
           <Button onClick={() => setEditing({ kind: "smart-sensor" })}>Add a smart Sensor</Button>
         </Inline>
         <Note>{SENSOR_PLACEMENT}</Note>
-        <OwnerLinks links={[{ text: "Pis and their Sensors", href: formatRoute({ section: "hardware" }) }]} />
+        <OwnerLinks links={[{ text: "Nodes and their Sensors", href: formatRoute({ section: "hardware" }) }]} />
       </Stack>
       <Stack>
         <EntityList<ColourSensorRow>
           label="Colour sensors"
           columns={[
             { id: "name", header: "Name", rowHeader: true, cell: (row) => row.sensor.name },
-            { id: "at", header: "Where", cell: (row) => whereWords(row.sensor, piName) },
+            { id: "at", header: "Where", cell: (row) => whereWords(row.sensor, nodeName) },
             { id: "colour", header: "Colour", cell: (row) => colourReadingWords(row, since) },
             { id: "heard", header: "Last heard", cell: (row) => (row.heard_at === null ? "Never" : since(row.heard_at)) },
             { id: "followed", header: "Followed by", cell: (row) => followedWords(row, names) },

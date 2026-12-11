@@ -1,5 +1,5 @@
 """The host-health classifier's pure parts (console DDD §62-§63, bead T1): hostHealth.js
-`classifyHost`, `hostIncidents`, `hostRow` and `playersTable` (G2), run under Node as
+`classifyHost`, `hostIncidents` and `hostRow`, and a Node's unjudged `readings`, run under Node as
 tests/test_console_players.py runs the fleet model. Bands and the silence limit come only from
 the served numbers; the browser half is tests/browser/test_host_health_browser.py."""
 
@@ -115,16 +115,12 @@ out.a1 = {
 };
 // Fix 1: judgeHost words a box from FleetHosts; a failed read with no earlier result names it.
 const judge = (hosts) => { const j = judgeHost(hosts, "device-a");
-  return { state: j.health.state, texts: [...new Set(j.health.items.map((i) => factText(i.fact)))],
-    facts: [factText(j.facts.receipt), ...j.facts.items.map((i) => factText(i.fact))] }; };
+  return { state: j.health.state, texts: [...new Set(j.health.items.map((i) => factText(i.fact)))] }; };
 out.judged = {
   failedNoRead: judge({ read: null, failed: true, error: null }),
   notLoaded: judge({ read: null, failed: false, error: null }),
   failedKept: judge({ read: read([row({ host: sample(996, [temp(62)]) })], N1), failed: true, error: null }),
   absent: judge({ read: read([], N1), failed: false, error: null }),
-  silentFacts: judge({ read: read([row({ host: sample(880, [temp(62)]), boot: null,
-    facts: { first_received_at: 700, kernel_release: null, interface: "eth0", link_state: "up",
-      address: null } })], N1), failed: false, error: null }),
 };
 const chip = (fields, doc = N1) => hostChip("pi-07", classifyHost(row(fields), read([], doc)));
 out.chips = {
@@ -240,157 +236,33 @@ def test_throttling_cpu_and_storage():
     assert out["refusalSeverity"] == "ok"
 
 
-FACTS_SCRIPT = r"""
-const { hostFactItems } = await import(process.argv[1]);
-const { factText, receiptText } = await import(process.argv[2]);
-const FACTS = { first_received_at: 1000 - 3 * 86400, kernel_release: "6.6.51+rpt-rpi-v8",
-  interface: "eth0", link_state: "up", address: "192.168.1.40", base_tag: "2026.10.01" };
-const LIMITED = { read_at: 1000, thresholds: { host_silent_after_seconds: 60, metrics: [] } };
-const row = (fields) => ({ device_id: "device-a", host: null,
-  bus_link: { linked: false, changed_at: 800, hub: "reachable" },
-  boot: { base_tag: "2026.10.01" }, facts: FACTS, ...fields });
-const view = (r, doc = { read_at: 1000 }) => {
-  const { receipt, items } = hostFactItems(r, doc);
-  return { receipt: [receipt.kind, receiptText(receipt) ?? factText(receipt)],
-    items: items.map((i) => [i.name, i.label, i.fact.kind, factText(i.fact, { receipt: false })]) };
-};
-console.log(JSON.stringify({
-  full: view(row({})),
-  noFacts: view(row({ facts: null })),
-  absent: view(row({ facts: { ...FACTS, kernel_release: null, address: null, link_state: null } })),
-  noInterface: view(row({ facts: { ...FACTS, interface: null } })),
-  noBoot: view(row({ boot: null })),
-  noTag: view(row({ boot: { base_tag: null } })),
-  differ: view(row({ facts: { ...FACTS, base_tag: "2026.09.30" } })),
-  noReportedBase: view(row({ facts: { ...FACTS, base_tag: null } })),
-  differNoOffer: view(row({ boot: { base_tag: null }, facts: { ...FACTS, base_tag: "2026.09.30" } })),
-  notRead: view(null),
-  reporting: view(row({ host: { received_at: 990, metrics: [], fault_code: null } }), LIMITED),
-  silent: view(row({ host: { received_at: 1000 - 3 * 3600, metrics: [], fault_code: null } }), LIMITED),
-  watchdog: view(row({ facts: { ...FACTS, reset_cause: "watchdog" } })),
-  otherStart: view(row({ facts: { ...FACTS, reset_cause: "other" } })),
-  watchdogSilent: view(row({ host: { received_at: 1000 - 3 * 3600, metrics: [], fault_code: null },
-    facts: { ...FACTS, reset_cause: "watchdog" } }), LIMITED),
-}));
+READINGS_SCRIPT = r"""
+const { readings } = await import(process.argv[1]);
+const metric = (name, value, unit) => ({ name, value, unit, source: "host_sampler" });
+const facts = { first_received_at: 700, kernel_release: "6.6.51+rpt-rpi-v8", interface: "eth0", link_state: "up",
+  address: "192.168.1.40", base_tag: "2026.10.01", reset_cause: "watchdog" };
+const host = { received_at: 880, fault_code: null, metrics: [metric("soc_temperature", 95, "celsius"), metric("cpu_busy", 23, "percent"),
+  metric("runtime_available", 1.2e9, "bytes"), metric("made_up", 3, "count")] };
+console.log(JSON.stringify([readings({ host, facts }), readings({ host, facts: null }), readings(null)]));
 """
 
 
-def test_host_facts_and_the_base_are_worded_once_per_record():
+def test_a_nodes_readings_are_what_it_stated_with_no_verdict():
+    """Its page's Details: the Node says itself how it is (decision 0038), so no band, no threshold and
+    no silence reach a reading, however hot or old."""
     _require_node()
-    result = subprocess.run(["node", "--input-type=module", "-e", FACTS_SCRIPT,
-                             str(SRC / "hostHealth.js"), str(SRC / "facts.js")],
+    result = subprocess.run(["node", "--input-type=module", "-e", READINGS_SCRIPT, str(SRC / "hostHealth.js")],
                             capture_output=True, text=True, timeout=60, check=False)
     assert result.returncode == 0, result.stderr
-    out = json.loads(result.stdout)
-    base = ["base", "Software", "claimed",
-            "Central's offer: base 2026.10.01 (claimed at boot by this boot's node session, unverified)"]
-    reported = ["base_reported", "Software", "reported", "Host Management reported base 2026.10.01"]
-    assert out["full"] == {"receipt": ["reported", "first received 3 d ago"], "items": [
-        ["link", "Network", "reported", "Host Management reported eth0 up"],
-        ["address", "Network", "reported", "Host Management reported address 192.168.1.40"],
-        ["kernel", "Software", "reported", "Host Management reported kernel 6.6.51+rpt-rpi-v8"],
-        reported, base]}
-    assert out["noFacts"] == {"receipt": ["unknown", "Unknown: no host facts received on this boot"],
-                              "items": [base]}
-    assert [item[3] for item in out["absent"]["items"]] == [
-        "Host Management reported eth0",
-        "Unknown: Host Management could not read the link state of eth0",
-        "Unknown: Host Management could not read the address",
-        "Unknown: Host Management could not read the kernel release", reported[3], base[3]]
-    assert out["noInterface"]["items"][0][3] == (
-        "Unknown: Host Management could not read the default-route interface")
-    assert out["noBoot"]["items"][-1][3] == "Unknown: no current node boot admission"
-    assert out["noTag"]["items"][-1][3] == "Unknown: this boot's offer names no base tag"
-    assert out["notRead"] == {"receipt": ["unknown", "Unknown: not read"],
-                              "items": [["base", "Software", "unknown", "Unknown: not read"]]}
-    # The node's report and Central's offer sit side by side; differing tags add one derived
-    # fact naming both, with no band. A missing side never derives a mismatch.
-    assert out["differ"]["items"][-3:] == [
-        ["base_reported", "Software", "reported", "Host Management reported base 2026.09.30"], base,
-        ["base_mismatch", "Software", "derived", "Base differs: Host Management reported 2026.09.30, "
-         "Central's offer 2026.10.01 (Central's inference: the reported tag and the offered tag differ)"]]
-    assert out["noReportedBase"]["items"][-2:] == [
-        ["base_reported", "Software", "unknown", "Unknown: Host Management could not read the base tag"], base]
-    assert [item[0] for item in out["differNoOffer"]["items"]][-2:] == ["base_reported", "base"]
-    # One gate words the values and the facts: a box Central cannot hear never reads its link
-    # in the present tense (§62 Silent row, §66).
-    assert out["reporting"] == out["full"]
-    last = ["Host Management reported eth0 up at last report",
-            "Host Management reported address 192.168.1.40 at last report",
-            "Host Management reported kernel 6.6.51+rpt-rpi-v8 at last report",
-            "Host Management reported base 2026.10.01 at last report", base[3]]
-    assert [item[3] for item in out["silent"]["items"]] == last
-    assert out["silent"]["receipt"] == ["reported", "first received 3 d ago"]
-    # Issue #125: a start after a hardware watchdog reset is shown on the Hardware page; any other
-    # start, or one not read (no reset_cause), adds no line.
-    assert out["watchdog"]["items"] == [*out["full"]["items"], [
-        "reset_cause", "Software", "reported",
-        "Host Management reported Last start: after a hardware watchdog reset"]]
-    assert out["otherStart"] == out["full"]
-    assert out["watchdogSilent"]["items"][-1][3] == (
-        "Host Management reported Last start: after a hardware watchdog reset at last report")
-
-
-TABLE_SCRIPT = r"""
-const { playersTable } = await import(process.argv[1]);
-const { factText } = await import(process.argv[2]);
-const THRESHOLDS = { host_silent_after_seconds: 60,
-  metrics: [{ name: "soc_temperature", unit: "celsius", notice_at: 75, alarm_at: 80 }] };
-const temp = (value) => ({ name: "soc_temperature", value, unit: "celsius", source: "host_sampler" });
-const host = (id, receivedAt, value) => ({ device_id: id,
-  bus_link: { linked: false, changed_at: 50, hub: "reachable" },
-  host: { received_at: receivedAt, fault_code: null, metrics: [temp(value)] } });
-const box = (id, standing) => ({ deviceId: id, name: `Player ${id}`, standing, frames: [] });
-const hosts = { failed: false, error: null, read: { read_at: 1000, thresholds: THRESHOLDS, devices: [
-  host("a-ok", 999, 50), host("b-hot", 999, 81), host("c-spare-silent", 100, 50),
-  host("d-spare-warm", 999, 76), host("z-silent", 100, 50)] } };
-const rows = [box("a-ok", "bound"), box("r-retired", "retired"), box("c-spare-silent", "unbound"),
-  box("b-hot", "bound"), box("d-spare-warm", "not-enrolled"), box("z-silent", "bound")];
-const view = (list) => list.map((e) => [e.row.deviceId, e.group, e.tier,
-  e.health === null ? null : e.health.items.filter((i) => i.band === "alarm" || i.band === "notice")
-    .map((i) => i.name),
-  e.health === null ? null : e.health.items.find((i) => i.name === "host").fact.kind,
-  e.health === null ? null : e.health.items.some((i) => i.band !== null)]);
-const words = (list) => Object.fromEntries(list.filter((e) => e.group === "spare").map((e) =>
-  [e.row.deviceId, [...e.health.items.map((i) => factText(i.fact)), ...e.facts.items.map((i) => factText(i.fact))]]));
-console.log(JSON.stringify({ judged: view(playersTable(rows, hosts)), skipped: view(playersTable(rows, null)),
-  spareWords: words(playersTable(rows, hosts)) }));
-"""
-
-
-def test_the_hardware_table_tiers_only_bound_players_and_puts_spares_then_retired_last():
-    _require_node()
-    result = subprocess.run(["node", "--input-type=module", "-e", TABLE_SCRIPT, str(SRC / "hostHealth.js"),
-                             str(SRC / "facts.js")],
-                            capture_output=True, text=True, timeout=60, check=False)
-    assert result.returncode == 0, result.stderr
-    out = json.loads(result.stdout)
-    # Bound rows tiered (the Hardware list orders them worst first by these tiers:
-    # patterns/entity-list.tsx, tests/browser/test_hardware_browser.py), by name; spares
-    # unbanded and untiered below them, though one is silent (its silence reads as a plain
-    # receipt age) and one warm; retired last and not judged at all (G2: a spare is never
-    # alarmed; a retired box is never "Unknown: not read").
-    assert out["judged"] == [
-        ["a-ok", "bound", "ok", [], "reported", True],
-        ["b-hot", "bound", "alarm", ["soc_temperature"], "reported", True],
-        ["z-silent", "bound", "alarm", ["host"], "derived", True],
-        ["c-spare-silent", "spare", None, [], "reported", False],
-        ["d-spare-warm", "spare", None, [], "reported", False],
-        ["r-retired", "retired", None, None, None, None]]
-    assert [entry[:3] for entry in out["skipped"]] == [
-        ["a-ok", "bound", None], ["b-hot", "bound", None], ["z-silent", "bound", None],
-        ["c-spare-silent", "spare", None], ["d-spare-warm", "spare", None],
-        ["r-retired", "retired", None]]
-    # The words, not the class: no threshold judgement of Central's reaches a spare's text.
-    spare = out["spareWords"]
-    assert set(spare) == {"c-spare-silent", "d-spare-warm"}
-    for device, texts in spare.items():
-        text = " | ".join(texts)
-        for judgement in ("hot", "warm", "silent", "at last report", "Central's threshold",
-                          "Central's limit", "Central's inference"):
-            assert judgement not in text, (device, judgement, text)
-    assert "Host Management last reported 15 min ago" in spare["c-spare-silent"][0]
-    assert "76 °C" in " ".join(spare["d-spare-warm"])
+    full, no_facts, nothing = json.loads(result.stdout)
+    assert full["statedAt"] == 880
+    assert [value["text"] for value in full["values"]] == [
+        "95 °C", "23 % busy", "1.2 GB free in /run", "192.168.1.40", "eth0 up", "6.6.51+rpt-rpi-v8", "2026.10.01",
+        "after a hardware watchdog reset"]
+    # A metric this console has no words for is listed as it is.
+    assert full["every"][-1] == "made up: 3 count"
+    assert [value["text"] for value in no_facts["values"]] == ["95 °C", "23 % busy", "1.2 GB free in /run"]
+    assert nothing == {"statedAt": None, "values": [], "every": []}
 
 
 def test_each_host_incident_kind_comes_from_its_own_row_for_bound_players_only():
@@ -429,15 +301,12 @@ def test_a_failed_read_is_named():
     out = _run()
     judged = out["judged"]
     failed = "Unknown: the fleet host read failed"
-    assert judged["failedNoRead"] == {"state": "not_read", "texts": [failed], "facts": [failed, failed]}
+    assert judged["failedNoRead"] == {"state": "not_read", "texts": [failed]}
     not_read = "Unknown: not read"
-    assert judged["notLoaded"] == {"state": "not_read", "texts": [not_read], "facts": [not_read, not_read]}
-    assert judged["absent"] == {"state": "not_read", "texts": [not_read], "facts": [not_read, not_read]}
+    assert judged["notLoaded"] == {"state": "not_read", "texts": [not_read]}
+    assert judged["absent"] == {"state": "not_read", "texts": [not_read]}
     # A failed read that kept an earlier result judges those values; the page names the failure.
     assert judged["failedKept"]["state"] == "reporting"
-    # The page path takes the same gate: a silent box's link reads as its last report.
-    assert judged["silentFacts"]["state"] == "silent"
-    assert judged["silentFacts"]["facts"][1].startswith("Host Management reported eth0 up at last report ·")
 
 
 HEALTH_SCRIPT = r"""
@@ -474,7 +343,7 @@ def test_read_health_is_the_status_and_its_reason_only():
 
 
 BOOT_SCRIPT = r"""
-const { classifyHost, hostIncidents, playersTable } = await import(process.argv[1]);
+const { classifyHost, hostIncidents } = await import(process.argv[1]);
 const { factText } = await import(process.argv[2]);
 const THRESHOLDS = { host_silent_after_seconds: 60, metrics: [] };
 const read = (devices) => ({ read_at: 1000, thresholds: THRESHOLDS, devices });
@@ -580,13 +449,6 @@ out.incidents = {
   unitsUnread: incidents({ stages: done, failed_units: null, failed_units_more: null }),
   olderNode: incidents(null),
 };
-// G2: a spare's stopped stage and failed unit are words only, never a band or a tier.
-const spare = playersTable([{ deviceId: "device-a", name: "Pi device-a", standing: "unbound", frames: [] }],
-  { failed: false, error: null, read: read([withBoot(boot([stage("storage", "refused", "node_memory_class",
-    3.5 * GiB, 1.9e9)], ["photo-wall-app-broker.service"]), [oom("app", 1)])]) })[0];
-out.spare = { tier: spare.tier, bands: spare.health.items.map((i) => i.band),
-  words: spare.health.items.filter((i) => ["boot_preparation", "base_units", "out_of_memory"].includes(i.name))
-    .map((i) => factText(i.fact)) };
 console.log(JSON.stringify(out));
 """
 
@@ -698,13 +560,6 @@ def test_one_boot_cause_raises_one_incident_for_bound_players_and_a_spare_is_nev
     assert incidents["oomNotice"] == [] and incidents["olderNode"] == []
     # A warning raises no incident; neither does units Host Management could not read.
     assert incidents["memcgAbsent"] == [] and incidents["unitsUnread"] == []
-    spare = out["spare"]
-    assert spare["tier"] is None and set(spare["bands"]) == {None}
-    assert [text.split(" · ")[0] for text in spare["words"]] == [
-        "Host Management last reported 4 s ago",
-        "Host Management reported boot preparation refused at storage: needs 3.8 GB of memory, "
-        "the box has 1.9 GB",
-        "Host Management reported base unit failed on this boot: photo-wall-app-broker.service"]
 
 
 FAMILIES_SCRIPT = r"""

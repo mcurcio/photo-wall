@@ -2,12 +2,9 @@
 Player"): the production app with node management mounted, over the state
 tests/test_central_silent_player.py builds through Central's owner services (`Incident`), read
 at T + SILENT_AFTER_SECONDS + 1 on the registry's controlled clock. The Wall marks the Frame with
-the liveness cause and links to the Pi's page; there the photo app reads silent while Host
-Management reads current.
-
-The link lands on the Pi's one page (`#/hardware/<device>`), whose Software section shows the
-photo app's last report with its age (no verdict: the Wall and the Frame page word the silence),
-and whose Health and Connection sections show Host Management's reading."""
+the liveness cause and links to the Node's page (`#/hardware/<device>`), whose Player section holds
+the Player's last report with its age under Details, with no verdict: the Wall and the Frame page word
+the silence, and the Node's own layers say how it is."""
 
 import os
 import re
@@ -24,7 +21,7 @@ pytestmark = pytest.mark.skipif(
     reason="set PHOTO_WALL_BROWSER_TESTS=1 and install Playwright Chromium",
 )
 
-NAME = f"Pi {SERIAL[-6:]}"
+NAME = f"Node {SERIAL[-6:]}"
 
 
 def test_the_wall_marks_a_silent_players_frame_and_its_pages_show_the_apps_age_and_the_host_current(
@@ -45,16 +42,7 @@ def test_the_wall_marks_a_silent_players_frame_and_its_pages_show_the_apps_age_a
         expect(inspector).to_contain_text("The Pi: Not heard from lately")
         inspector.get_by_role("link", name="See why on its page", exact=True).click()
         expect(page.get_by_role("heading", level=1, name=NAME, exact=True)).to_be_visible()
-        software = page.get_by_role("region", name="Software", exact=True)
-        expect(software).to_contain_text(f"Photo app: last heard {silent_for} s ago")
-        software.get_by_role("button", name="Details", exact=True).click()
-        expect(software.get_by_role("group", name="Player app", exact=True)).to_contain_text(
-            f"Last reported: Player app last reported {silent_for} s ago")
-
-        expect(page.get_by_role("region", name="Health", exact=True)).to_contain_text(
-            re.compile(r"Host Management: Host Management last reported \d+ s ago"))
-        connection = page.get_by_role("region", name="Connection", exact=True)
-        connection.get_by_role("button", name="Details", exact=True).click()
-        expect(connection.get_by_role("group", name="Host Management", exact=True)).to_contain_text(
-            re.compile(r"Last reported: Host Management last reported \d+ s ago"))
-        expect(page.get_by_text(re.compile("Host Management silent"))).to_have_count(0)
+        player = page.get_by_role("region", name="Player", exact=True)
+        player.get_by_role("button", name="Details", exact=True).click()
+        expect(player).to_contain_text(f"Last heard: {silent_for} s ago")
+        expect(page.get_by_role("main")).not_to_contain_text("silent")

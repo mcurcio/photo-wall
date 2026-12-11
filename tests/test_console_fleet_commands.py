@@ -323,7 +323,7 @@ def test_a_lost_press_is_resent_by_the_next_press_for_that_pi_never_a_second_req
 
 def test_reboots_are_sent_only_through_send_reboot():
     # The only caller of `sendReboot` outside fleetCommands.js is the Update the wall journey; Home
-    # and the Pi page ask through `askReboot` (fleetCommands.js), handed to them by their routes:
+    # and a Node's page ask through `askReboot` (fleetCommands.js), handed to them by their routes:
     # homeCommands.js re-exposes it and sends nothing itself; no page or domain module sends one.
     call = re.compile(r"\bsendReboot\(")
     modules = [*SRC.rglob("*.js"), *SRC.rglob("*.jsx"), *SRC.rglob("*.ts"), *SRC.rglob("*.tsx")]
@@ -333,7 +333,7 @@ def test_reboots_are_sent_only_through_send_reboot():
     home = (SRC / "homeCommands.js").read_text()
     assert re.search(r'import \{ askReboot \} from "\./fleetCommands\.js";', home)
     assert "sendReboot" not in home and "rebootRequest" not in home
-    for page in ("pages/pi-page.tsx", "domain/host-health.tsx", "domain/pi-actions.tsx"):
+    for page in ("pages/node-page.tsx", "domain/node-layer.tsx", "domain/pi-actions.tsx"):
         source = (SRC / page).read_text()
         assert not re.search(r'from "[./]*/fleetCommands\.js"', source), page
         assert not call.search(source), page

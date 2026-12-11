@@ -39,8 +39,8 @@ const BIND_MESSAGES = {
 };
 
 const RETIRE_MESSAGES = {
-  node_bound: "This Pi still feeds a Frame. Disconnect every Frame first.",
-  unknown_node: "This Pi is no longer known to Central.",
+  node_bound: "This Node still feeds a Frame. Disconnect every Frame first.",
+  unknown_node: "This Node is no longer known to Central.",
 };
 
 /**
@@ -185,7 +185,7 @@ const SEQUENCE_LABELS = {
 };
 
 /**
- * "Disconnect every Frame" (slice 2 §7; the Pi page's danger zone) is a SEQUENCE, not a batch: one fenced unbind per
+ * "Disconnect every Frame" (slice 2 §7; a Node's page's danger zone) is a SEQUENCE, not a batch: one fenced unbind per
  * Frame, in order, each carrying the generation captured when the dialog
  * opened. A stale generation is never resent. A conflict or "already done"
  * continues to the next Frame; an unknown outcome stops, and the rest are not

@@ -53,9 +53,9 @@ const view = (extra = {}) => ({ read_at: 1000, default: "v2.0.0",
   ...extra });
 
 out.releases = model.releaseRows(view()).map(({ release: _, ...row }) => row);
-out.players = model.playerRows(view());
-out.noneReady = model.playerRows(view({ default: null }))[1].version;
-out.restarting = model.playerRows(view({ players: [player("S9", "Den", { install: "restarting" })] }))[0].install;
+out.players = model.versionRows(view());
+out.noneReady = model.versionRows(view({ default: null }))[1].version;
+out.restarting = model.versionRows(view({ players: [player("S9", "Den", { install: "restarting" })] }))[0].install;
 const allOn = view({ players: [player("S1", "Hall"), player("S2", "Lobby")] });
 out.wallOn = [model.wallOn(allOn, "v2.0.0"), model.wallOn(view(), "v2.0.0"), model.wallOn(view({ players: [] }), "v2.0.0"),
   model.wallOn(view({ players: [player("S2", "Lobby", { chosen: false })] }), "v2.0.0")];
@@ -63,6 +63,7 @@ out.previous = [model.wallPrevious(allOn), model.wallPrevious(view())];
 out.target = [model.updateTarget(view()), model.updateTarget(view({ default: null })), model.updateTarget(null)];
 out.lines = ["v2.0.0", "v1.5.0", "v3.0.0", "v1.2.0", "v1.0.0"].map((version) =>
   model.readinessLine(view().releases.find((row) => row.version === version)));
+out.startsLine = model.readinessLine(view().releases[0], "Node that starts");
 out.sizes = [model.downloadSize(1200000000), model.downloadSize(5000)];
 out.refusals = ["unknown_player", "unknown_version", "not_deployable", "http_422"].map(model.refusalWords);
 out.lost = ["unreachable", "http_502", "http_422", "unknown_player"].map(releases.answerLost);
@@ -158,9 +159,9 @@ def test_each_release_lists_its_readiness_and_the_players_that_boot_it_next(out)
     rows = {row["version"]: row for row in out["releases"]}
     assert list(rows) == ["v3.0.0", "v2.0.0", "v1.5.0", "v1.2.0", "v1.1.0", "v1.0.0"]
     assert rows["v2.0.0"] == {"version": "v2.0.0", "readiness": "Ready", "contents": "Base v2.0.0 · app 9f8e7d…",
-                              "prerelease": False, "deployable": True, "bootedBy": ["Hall", "Lobby"], "isDefault": True}
+                              "prerelease": False, "deployable": True, "bootedBy": ["Node S1", "Node S2"], "isDefault": True}
     assert rows["v3.0.0"]["readiness"] == "Not downloaded" and rows["v3.0.0"]["prerelease"] is True
-    assert rows["v1.5.0"]["readiness"] == "Downloading · 2.5 GB left" and rows["v1.5.0"]["bootedBy"] == ["Stairs"]
+    assert rows["v1.5.0"]["readiness"] == "Downloading · 2.5 GB left" and rows["v1.5.0"]["bootedBy"] == ["Node S3"]
     assert rows["v1.2.0"]["readiness"] == "Failed: digest mismatch"
     assert rows["v1.1.0"] == {"version": "v1.1.0", "readiness": "Rejected: node release invalid", "contents": None,
                               "prerelease": False, "deployable": False, "bootedBy": [], "isDefault": False}
@@ -169,13 +170,13 @@ def test_each_release_lists_its_readiness_and_the_players_that_boot_it_next(out)
 
 def test_each_player_says_its_version_newest_ready_when_none_is_chosen_its_install_and_what_it_runs(out):
     hall, lobby, stairs = out["players"]
-    assert hall == {"serial": "S1", "name": "Hall", "version": "v2.0.0", "previous": "v1.0.0",
+    assert hall == {"serial": "S1", "name": "Node S1", "version": "v2.0.0", "previous": "v1.0.0",
                     "install": None, "running": "Base v2.0.0"}
     assert lobby["version"] == "v2.0.0 · newest ready"
     assert lobby["previous"] is None and lobby["running"] == "Not reported on this boot"
     assert stairs["version"] == "v1.5.0" and stairs["install"] == "Installing v1.5.0: Central is downloading it"
-    assert out["restarting"] == "Installing v2.0.0: the Player is restarting onto it"
-    assert out["noneReady"] == "No release is ready to boot"
+    assert out["restarting"] == "Installing v2.0.0: the Node is restarting onto it"
+    assert out["noneReady"] == "No release is ready to start"
 
 
 def test_the_wall_is_on_a_release_only_when_every_player_chose_it(out):
@@ -194,12 +195,14 @@ def test_the_readiness_line_says_what_a_booting_player_meets(out):
         "tries again.",
         "Central did not serve whether v1.0.0 is downloaded.",
     ]
+    # The Releases page speaks of the Node; Update the wall keeps its words (decision 0038, step 7).
+    assert out["startsLine"] == "Not downloaded: a Node that starts v3.0.0 waits while Central downloads it."
     assert out["sizes"] == ["1.2 GB", "less than 0.1 GB"]
 
 
 def test_every_install_refusal_has_its_own_sentence_and_a_lost_answer_is_unknown(out):
     assert out["refusals"] == [
-        "Central does not know this Player.",
+        "Central does not know this Node.",
         "Central's list of releases has no such release.",
         "Central cannot put this release on a Player: its upload was refused.",
         "Central refused it (http_422).",

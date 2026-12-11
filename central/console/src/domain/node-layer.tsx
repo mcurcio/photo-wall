@@ -1,0 +1,189 @@
+import type * as React from "react";
+
+import { words } from "../facts.js";
+import type { NeedsYou, NodeLayersView, NodeRebootView } from "../generated/contract";
+import { readings } from "../hostHealth.js";
+import { FactGroup, FactRow, Note } from "../patterns/fact-row";
+import { LayerStatus } from "../patterns/layer-status";
+import { StepProgress } from "../patterns/step-progress";
+import { formatRoute } from "../routes.js";
+import { dateTime, instantWords } from "../timeWords.js";
+import { Button } from "../ui/button";
+import { Disclosure } from "../ui/disclosure";
+import { Link } from "../ui/link";
+import { Stack } from "../ui/stack";
+import { ASK_LATE } from "./ask-steps";
+import { CENTRAL_AWAY, type LayerWords, CANT_TELL_CHIP } from "./layer-words";
+import { nodeSays, onAnOlderRelease } from "./node-words";
+import { rebootAskedAt, rebootSteps, rebootWords } from "./reboot";
+
+/**
+ * The Node itself on its page (decision 0038): whether Central reaches it, how it is, what kind it is
+ * and which release it runs, in the words it states (domain/node-words.ts), with Reboot beside them;
+ * its newest reboot, a person's or an Install's, from Central's one judgement of it; and its readings
+ * under Details, as values. Nothing is worked out here.
+ */
+
+export const REBOOT_NODE = "Reboot the Node";
+
+/** Central served the host read without it: no serial, so nothing it states can be told to be its. */
+const NOT_SERVED: LayerWords = { chips: [CANT_TELL_CHIP],
+  says: [{ text: "Central never saw it start from the network, so it has nothing from it." }] };
+
+/** What Central records of it, whether or not it is reached. */
+export interface NodeRecords {
+  serial: string | null;
+  deviceId: string;
+  /** Its row of the fleet host read: its readings and the parts that stopped. */
+  host: object | null;
+  /** The newest boot offer, from its own read. */
+  offer: BootClaim | null;
+}
+
+/** A boot offer as the device read serves it (`boot_claims`). */
+export interface BootClaim { kernel_boot_id: string; offer_refusal?: string | null; first_received_at?: number | null }
+
+export interface NodeLayerProps {
+  /** Its layers as Central serves them now; null: not served (`away` says why, or it has no serial). */
+  layers: NodeLayersView | null;
+  needs: readonly NeedsYou[];
+  now: number | null;
+  /** Central does not answer: Can't tell, no fix, and the last values under Details alone. */
+  away?: boolean;
+  records: NodeRecords;
+  /** The version it starts next, from Releases; null: none chosen, or not read. */
+  next?: string | null;
+  /** Its newest reboot (`newestReboot`); null: none kept, or not read. */
+  reboot?: NodeRebootView | null;
+  /** This page shows that reboot's steps already (it was asked here): they are not drawn twice. */
+  rebootShown?: boolean;
+  /** Something asked of this Node has not ended: the button waits. */
+  busy?: boolean;
+  onReboot: () => void;
+  /** A request in progress. */
+  children?: React.ReactNode;
+}
+
+export function NodeLayer({
+  layers, needs, now, away = false, records, next = null, reboot = null, rebootShown = false, busy = false, onReboot, children,
+}: NodeLayerProps): React.JSX.Element {
+  const said = away ? CENTRAL_AWAY : layers === null ? NOT_SERVED
+    : nodeSays(layers, { needs, now, centralHref: formatRoute({ section: "hardware" }) });
+  const node = layers?.node ?? null;
+  const current = !away && node !== null;
+  return (
+    <LayerStatus title="Node" chips={said.chips} receipt={said.receipt} says={said.says}
+      // A reboot names the start of the Node it ends, so one that states none is not offered it.
+      action={current && node.boot !== null ? <Button disabled={busy} onClick={onReboot}>{REBOOT_NODE}</Button> : undefined}
+      details={<NodeDetails layers={layers} records={records} reboot={reboot} now={now} />}>
+      {current && node.reach === "online" && (
+        <>
+          <p>
+            {[node.kind, node.version === null ? null : `Version ${node.version}`].filter((each) => each !== null)
+              .map((each) => `${each} · `).join("")}
+            <Link href={formatRoute({ section: "releases" })} onward>
+              {onAnOlderRelease(node) ? "Install a newer version on Releases" : "Install another version on Releases"}
+            </Link>
+          </p>
+          {next !== null && node.version !== null && next !== node.version && <p>{`Starts ${next} at its next reboot.`}</p>}
+        </>
+      )}
+      {current && reboot !== null && !rebootShown && rebootOpen(reboot, node.version) && <NodeReboot reboot={reboot} />}
+      {children}
+    </LayerStatus>
+  );
+}
+
+/** Whether a reboot still has something to say: it has not ended well, and an Install's version has
+ * not arrived by another start meanwhile. */
+function rebootOpen(reboot: NodeRebootView, version: string | null): boolean {
+  return reboot.state !== "done" && (reboot.version === null || reboot.version !== version);
+}
+
+const asked = (reboot: NodeRebootView): string => {
+  const at = rebootAskedAt(reboot);
+  return at === null ? "" : ` ${dateTime(at)}`;
+};
+
+/** The newest reboot's steps, whoever asked it: another page, another person or an Install. */
+function NodeReboot({ reboot }: { reboot: NodeRebootView }) {
+  const title = reboot.version === null ? `Reboot asked${asked(reboot)}` : `Reboot for ${reboot.version}, asked${asked(reboot)}`;
+  return (
+    <Stack label={title}>
+      <Note>{title}</Note>
+      <StepProgress label={title} steps={rebootSteps(reboot)} />
+      {reboot.state === "late" && <Note>{`${ASK_LATE}.`}</Note>}
+    </Stack>
+  );
+}
+
+/** The Node's identity and evidence: the one place a unit name or a raw fault token is shown. */
+function NodeDetails({ layers, records, reboot, now }: {
+  layers: NodeLayersView | null; records: NodeRecords; reboot: NodeRebootView | null; now: number | null;
+}) {
+  const node = layers?.node ?? null;
+  const { statedAt, values, every } = readings(records.host);
+  const stopped = stoppedParts(records.host);
+  const offer = records.offer;
+  return (
+    <Stack>
+      <NodeIdentity serial={records.serial} deviceId={records.deviceId} />
+      {node?.boot != null && <FactRow label="This start" tone="reported">{node.boot}</FactRow>}
+      {node?.start?.failed != null && <FactRow label="Why its start stopped" tone="reported">{node.start.failed.reason}</FactRow>}
+      {stopped !== null && <FactRow label="Parts that stopped" tone="reported">{stopped}</FactRow>}
+      {reboot !== null && <RebootFacts reboot={reboot} />}
+      {offer !== null && (
+        <FactRow label="Last boot offer" tone="set">
+          {[offer.offer_refusal == null ? `given for start ${offer.kernel_boot_id}`
+            : `refused for start ${offer.kernel_boot_id}: ${words(offer.offer_refusal)}`,
+          offer.first_received_at == null ? null : instantWords(offer.first_received_at, now)]
+            .filter((each) => each !== null).join(" · ")}
+        </FactRow>
+      )}
+      <FactGroup title="Readings">
+        {statedAt === null && values.length === 0 ? <Note>None stated.</Note> : (
+          <>
+            {statedAt !== null && <Note>{`Stated ${instantWords(statedAt, now)}`}</Note>}
+            {values.map(({ label, text }) => <FactRow key={label} label={label} tone="reported">{text}</FactRow>)}
+            {every.length > 0 && (
+              <Disclosure summary="Every reported value">
+                <ul aria-label="Every reported value">{every.map((line, index) => <li key={`${index}-${line}`}>{line}</li>)}</ul>
+              </Disclosure>
+            )}
+          </>
+        )}
+      </FactGroup>
+    </Stack>
+  );
+}
+
+/** What identifies a Node, the same under a retired one's Details. */
+export function NodeIdentity({ serial, deviceId }: { serial: string | null; deviceId: string }) {
+  return (
+    <>
+      {serial !== null && <FactRow label="Serial" tone="claimed">{serial}</FactRow>}
+      <FactRow label="Device id" tone="set">{deviceId}</FactRow>
+    </>
+  );
+}
+
+/** The units the Node lists as stopped, by name; null: none, or not stated. */
+function stoppedParts(host: object | null): string | null {
+  const boot = (host as { facts?: { boot?: { failed_units?: string[] | null; failed_units_more?: number | null } | null } | null } | null)
+    ?.facts?.boot;
+  const units = boot?.failed_units ?? [];
+  const more = boot?.failed_units_more ?? 0;
+  if (units.length === 0 && more === 0) return null;
+  return [...units, ...(more > 0 ? [`${more} more`] : [])].join(" · ");
+}
+
+/** The newest reboot as Central recorded it. */
+function RebootFacts({ reboot }: { reboot: NodeRebootView }) {
+  return (
+    <>
+      <FactRow label="Newest reboot" tone="set">{`${rebootWords(reboot)}, asked${asked(reboot)} by ${reboot.by}`}</FactRow>
+      <FactRow label="Reason" tone="set">{reboot.reason}</FactRow>
+      <FactRow label="Request" tone="set">{reboot.request_id}</FactRow>
+    </>
+  );
+}

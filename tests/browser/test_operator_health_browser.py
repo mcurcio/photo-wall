@@ -485,11 +485,12 @@ def test_a_stale_scheduler_shows_on_centrals_pill_and_each_frame_keeps_its_own_p
         body='{"status": "unavailable", "database": true, "protocol": 1, "scheduler": '
              '{"enabled": true, "running": true, "status": "stale", "last_tick": null, '
              '"error": null}}'))
+    page.route("**/v1/operator/node/hosts", lambda route: route.abort())
     with operator_server(registry.db, registry.clock) as origin:
         sign_in(page, origin)
-        expect(page.get_by_role("status", name="Central health: scheduler stale")).to_have_text(
-            "Central: scheduler stale")
-        # The pill is /healthz's; Home's problems are Central's statuses, one per Frame.
+        # What Central cannot say of itself is read from /healthz (decision 0038, step 6).
+        expect(page.get_by_role("status", name="Central", exact=True)).to_contain_text("Central: At fault")
+        # The pill is Central's; Home's problems are Central's statuses, one per Frame.
         expect(_frame_problems(page)).to_have_count(2)
 
 

@@ -1,6 +1,6 @@
 """The console's words for a Node's Player and its Restart (domain/player-words.ts,
 domain/restart-words.ts; decision 0038), run under Node. That every code has a word is the typecheck's;
-here: when Restart Player is offered, why a Player reads Can't tell, and how a restart's steps read."""
+here: when Restart Player is offered, and how a restart's steps read."""
 
 import json
 import subprocess
@@ -13,19 +13,15 @@ SRC = Path(__file__).parents[1] / "central/console/src"
 SCRIPT = r"""
 const words = await import(process.argv[1]);
 const restart = await import(process.argv[2]);
+// Section by section: domain/node-words.ts and the rest are tests/test_console_layer_words.py's.
 const layers = (reach, state, version = null, node = {}) => ({ node: { reach, version: null, boot: null, start: null, ...node },
   player: { state, notes: [], version, since: null } });
 const out = {};
 out.offered = [
-  layers("online", "running", "1.0"), layers("online", "stopped", "1.0"), layers("online", "cant_tell", "1.0"),
+  layers("online", "running", "1.0"), layers("online", "stopped", "1.0"), layers("online", "not_responding", "1.0"),
+  layers("online", "cant_tell", "1.0"), layers("online", "starting_up", "1.0"), layers("online", "stopped"),
   layers("online", "cant_tell"), layers("offline", "cant_tell"), layers("cant_tell", "cant_tell"),
 ].map(words.restartOffered);
-out.unknown = [
-  layers("online", "running", "1.0"), layers("offline", "cant_tell"), layers("cant_tell", "cant_tell"),
-  layers("online", "cant_tell"), layers("online", "cant_tell", "1.0"),
-  layers("online", "cant_tell", null, { boot: "b", start: { step: "handoff", failed: { reason: "x", needed_bytes: null, room_bytes: null } } }),
-  layers("online", "cant_tell", null, { boot: "b", start: { step: "handoff", failed: null } }),
-].map(words.playerUnknown);
 const view = (state, failure, at) => ({ request_id: "r", by: "console", state, failure,
   steps: Object.keys(restart.RESTART_STEPS).map((step, index) => ({ step, at: at[index] ?? null })) });
 const read = (...given) => restart.restartSteps(...given).map((step) => [step.label, step.state, step.at != null]);
@@ -53,19 +49,8 @@ def _run():
     return json.loads(result.stdout)
 
 
-def test_restart_player_is_offered_for_any_player_the_node_speaks_of_and_never_for_one_out_of_reach():
-    assert _run()["offered"] == [True, True, True, False, False, False]
-
-
-def test_cant_tell_says_why_and_only_cant_tell_does():
-    running, offline, central_side, nothing_said, nobody_speaks, not_started, not_yet = _run()["unknown"]
-    assert running is None
-    assert offline.startswith("Central does not reach the Node")
-    assert central_side == "Central cannot tell whether it reaches the Node."
-    assert "older release" in nothing_said and "older release" not in nobody_speaks
-    # A Node that speaks for itself is not on an older release, whatever it says of its Player.
-    assert not_started == "The Node could not start fully, so it cannot tell what its Player is doing."
-    assert not_yet == "The Node has not said anything about its Player yet."
+def test_restart_player_is_offered_for_a_player_that_runs_froze_or_stopped_and_for_no_other():
+    assert _run()["offered"] == [True, True, True, False, False, False, False, False, False]
 
 
 def test_a_restarts_steps_show_what_was_reported_and_where_it_stopped():

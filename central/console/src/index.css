@@ -185,15 +185,6 @@ label {
   padding: 4px 12px;
 }
 
-/* The Central pill; its colour is the shared .health--* severity. */
-.console__health {
-  margin-left: auto;
-  padding: 2px 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  font-size: 11px;
-}
-
 .console__guidance {
   display: flex;
   align-items: flex-start;
@@ -401,7 +392,6 @@ label {
    status mark in HTML also carries a shape: ▲ alarm, ■ to-do, ● OK. The shape's
    alternative text is empty, so it adds nothing to an accessible name. (SVG text
    has no ::before; a plan tile says its state in its label.) */
-.console__health,
 .showrunner__badge,
 .run-control__frame,
 .card__chip {
@@ -1601,10 +1591,6 @@ label {
 
 .shell__status .console__statusbar {
   margin: 0;
-}
-
-.shell__status .console__health {
-  margin-left: 0;
 }
 
 .shell__body {

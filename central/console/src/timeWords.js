@@ -193,6 +193,21 @@ export function sinceTime(epochSeconds, nowSeconds) {
   return `${date.toLocaleDateString("en-GB", { ...options, timeZone: zoneName() })} ${clockWords(hours, minutes)}`;
 }
 
+/**
+ * An instant as "since" and "until" say it: its clock time to the minute within a day of the read
+ * ("since 21:04", design language §7), else with its day.
+ *
+ * @param {number} at
+ * @param {number|null} now when the page read it, on the same clock as `at`
+ * @returns {string}
+ */
+export function instantWords(at, now) {
+  return now !== null && Math.abs(now - at) < 86400 ? minuteTime(at) : sinceTime(at, now ?? undefined);
+}
+
+/** "an hour", "2 hours". */
+export const hoursWords = (seconds) => (seconds === 3600 ? "an hour" : `${Math.round(seconds / 3600)} hours`);
+
 /** "Tue 2 Mar". */
 export function dayLabel(epochSeconds) {
   return toDate(epochSeconds).toLocaleDateString(undefined, {

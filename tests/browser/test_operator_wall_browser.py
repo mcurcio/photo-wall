@@ -798,11 +798,10 @@ def test_health_pill_renders_a_health_state(page, registry):
     with operator_server(registry.db, registry.clock) as origin:
         sign_in(page, origin)
 
-        # The /healthz pill reports central reachable (DB up in the test harness),
-        # located by its accessible name, not by coordinates.
-        expect(
-            page.get_by_role("status", name="Central health: ok")
-        ).to_be_visible(timeout=12000)
+        # Central's word in the top bar, and the way to what it says of itself.
+        word = page.get_by_role("status", name="Central", exact=True).get_by_role("link", name=re.compile(r"^Central: \S"))
+        expect(word).to_be_visible(timeout=12000)
+        expect(word).to_have_attribute("href", "#/hardware")
 
 
 def test_guidance_banner_leaves_by_itself_when_the_first_frame_exists(page, registry):

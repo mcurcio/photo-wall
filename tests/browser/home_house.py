@@ -63,6 +63,7 @@ from central.kernel.job_types import RestartPlayer
 from central.photo_library.model import ContactRefused, SourceQuery, Unreachable
 from central.runtime import Contribution, Scene
 from contracts.layers import (
+    NodeFault,
     PlayerNote,
     PlayerRestartOutcome,
     PlayerRestartStep,
@@ -93,7 +94,14 @@ from contracts.node_player import (
     PlayerState,
     encode_player_state,
 )
-from contracts.node_ports import encode_port_state, port_state_key
+from contracts.node_ports import (
+    DisplayState,
+    PortState,
+    display_state_key,
+    encode_display_state,
+    encode_port_state,
+    port_state_key,
+)
 from contracts.node_state import (
     FRAMES_KEY,
     HOST_LINE,
@@ -319,7 +327,16 @@ class House:
                 continue
             else:
                 state = port_state(output_id)
-            self._commit(pi, Pipe.FLEET, REPORT_STREAM, REPORT_SUBJECT + port_state_key(output_id), encode_port_state(state))
+            self.port_says(pi, state)
+
+    def port_says(self, pi: Pi, state: PortState) -> None:
+        """One HDMI port as its Node states it (support/node_statements.py `port_state`, `port_out`)."""
+        self._commit(pi, Pipe.FLEET, REPORT_STREAM, REPORT_SUBJECT + port_state_key(state.output_id), encode_port_state(state))
+
+    def display_says(self, pi: Pi, state: DisplayState) -> None:
+        """The Display on one port as its Node states it."""
+        self._commit(pi, Pipe.FLEET, REPORT_STREAM, REPORT_SUBJECT + display_state_key(state.output_id),
+                     encode_display_state(state))
 
     def host_reports(self, pi: Pi, *, throttled: bool = False) -> None:
         """The Pi's host metrics on its host line: cool and at full speed, or `throttled` now."""
@@ -354,10 +371,12 @@ class House:
         """The Node started (again): it states another boot."""
         self.node_says(pi, str(uuid4()))
 
-    def node_says(self, pi: Pi, boot: str) -> None:
-        """The Node's statement of itself, nothing wrong, as its line carries it: a record, and the key."""
+    def node_says(self, pi: Pi, boot: str = _BOOT, *, start: StartStep = StartStep(step=StartStepName.DONE, failed=None),
+                  wrong: tuple[NodeFault, ...] = ()) -> None:
+        """The Node's statement of itself (nothing wrong unless given) as its line carries it: a record,
+        and the key."""
         value = encode_node_state(NodeState(serial=pi.serial, version="v1.4.2", boot=boot, kind="Raspberry Pi 5",
-                                            start=StartStep(step=StartStepName.DONE, failed=None), wrong=()))
+                                            start=start, wrong=wrong))
         self._commit(pi, Pipe.FLEET, "RECORD_host", f"{HOST_LINE}.{HOST_NODE_RECORD}", value)
         self._commit(pi, Pipe.FLEET, state_stream(HOST_LINE), state_prefix(HOST_LINE) + HOST_NODE_KEY, value)
 

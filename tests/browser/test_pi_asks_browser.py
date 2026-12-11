@@ -13,7 +13,7 @@ import os
 import re
 
 import pytest
-from console_tasks import connect, open_pi, visit
+from console_tasks import connect, open_node, visit
 from home_house import RUN, home_server
 from playwright.sync_api import expect
 
@@ -28,19 +28,16 @@ pytestmark = pytest.mark.skipif(
 SOON = 15_000                       # ms: Home and the Pi page read every 5 s, a request's progress every 2 s
 TIME = r"\d\d:\d\d(:\d\d)?"         # a time of day as the console says it
 SERIAL = "10000000aaaa0001"
-PAGE_NAME = f"Pi {SERIAL[-6:]}"    # the Pi page's name for it (players.js `playerName`)
+PAGE_NAME = f"Node {SERIAL[-6:]}"  # its own page's name for it (contracts/node_link.py `node_name`)
+HOME_NAME = f"Pi {SERIAL[-6:]}"    # Home's, for the same request (decision 0038, step 7)
 
 
 def _main(page):
     return page.get_by_role("main")
 
 
-def _actions(page):
-    return page.get_by_role("group", name=f"Actions for {PAGE_NAME}", exact=True)
-
-
 def _button(page, words):
-    return _actions(page).get_by_role("button", name=words, exact=True)
+    return page.get_by_role("region", name="Node", exact=True).get_by_role("button", name=words, exact=True)
 
 
 def _player(page):
@@ -63,14 +60,14 @@ def _posts(page, ending):
 
 
 def _confirm_reboot(page, name):
-    """Press the header's Reboot the Pi and confirm Home's dialog: the request is frozen from the Pi's
+    """Press Reboot the Node and confirm the one dialog: the request is frozen from the Pi's
     node read at the press, so a press before that read landed says so and is pressed again."""
-    _button(page, "Reboot the Pi").click()
+    _button(page, "Reboot the Node").click()
     dialog = page.get_by_role("dialog", name=f"Reboot {name}?", exact=True)
     expect(dialog).to_be_visible()
     expect(dialog).to_contain_text("It cannot be taken back.")
     for _ in range(10):
-        dialog.get_by_role("button", name="Reboot the Pi", exact=True).click()
+        dialog.get_by_role("button", name="Reboot the Node", exact=True).click()
         try:
             expect(dialog).to_have_count(0, timeout=1500)
             return
@@ -89,8 +86,8 @@ def test_reboot_the_pi_from_its_page_confirms_then_shows_each_step_and_reaches_c
         house.host_starts(pi)
         house.shows(pi)
         connect(page, origin)
-        open_pi(page, PAGE_NAME)
-        _button(page, "Reboot the Pi").click()
+        open_node(page, PAGE_NAME)
+        _button(page, "Reboot the Node").click()
         dialog = page.get_by_role("dialog", name=f"Reboot {PAGE_NAME}?", exact=True)
         for name in ("Kitchen", "Hall"):
             expect(dialog).to_contain_text(name)
@@ -113,7 +110,7 @@ def test_reboot_the_pi_from_its_page_confirms_then_shows_each_step_and_reaches_c
         expect(progress.get_by_role("status")).to_have_text("Finished.")
         progress.get_by_role("button", name="Close", exact=True).click()
         expect(steps).to_have_count(0)
-        expect(_button(page, "Reboot the Pi")).to_be_enabled()
+        expect(_button(page, "Reboot the Node")).to_be_enabled()
         assert len(sent) == 1                              # one press, one request; nothing repeated
 
 
@@ -135,10 +132,11 @@ def test_one_ask_per_pi_across_home_and_its_page(page, registry):
         restarting = f"Restarting the Player on {pi.handle}"
         expect(_main(page).get_by_role("list", name=restarting, exact=True)).to_be_visible(timeout=SOON)
 
-        open_pi(page, PAGE_NAME)
+        open_node(page, PAGE_NAME)
+        restarting = f"Restarting the Player on {PAGE_NAME}"
         expect(_main(page).get_by_role("list", name=restarting, exact=True)).to_be_visible()
         expect(_restart(page)).to_be_disabled()
-        expect(_button(page, "Reboot the Pi")).to_be_disabled()
+        expect(_button(page, "Reboot the Node")).to_be_disabled()
 
         # The restart runs to its end and is put away here; the reverse: a reboot asked here shows on Home.
         request_id = house.run_restart(pi)
@@ -149,10 +147,10 @@ def test_one_ask_per_pi_across_home_and_its_page(page, registry):
         progress = _main(page).get_by_role("group", name=restarting, exact=True)
         expect(progress.get_by_role("status")).to_have_text("Finished.", timeout=SOON)
         progress.get_by_role("button", name="Close", exact=True).click()
-        expect(_button(page, "Reboot the Pi")).to_be_enabled()
+        expect(_button(page, "Reboot the Node")).to_be_enabled()
         _confirm_reboot(page, PAGE_NAME)
         visit(page, "#/home")
-        expect(_main(page).get_by_role("list", name=f"Rebooting {PAGE_NAME}", exact=True)).to_be_visible(timeout=SOON)
+        expect(_main(page).get_by_role("list", name=f"Rebooting {HOME_NAME}", exact=True)).to_be_visible(timeout=SOON)
         wall = _main(page).get_by_role("region", name="Wall 1", exact=True)
         for name in ("Kitchen", "Hall"):
             expect(wall.get_by_role("group", name=name, exact=True)).to_contain_text(
@@ -178,8 +176,9 @@ def test_restart_player_is_offered_with_or_without_frames_and_while_it_is_stoppe
         house.player_says(spare, PlayerWord.STOPPED, None)
         house.shows(pi)
         connect(page, origin)
-        open_pi(page, PAGE_NAME)
+        open_node(page, PAGE_NAME)
         expect(_player(page)).to_contain_text("Running")
+        _player(page).get_by_role("button", name="Details", exact=True).click()
         expect(_player(page)).to_contain_text("Software: 1.4.2")
         _restart(page).click()
         _asked_steps(page, PAGE_NAME)
@@ -188,8 +187,8 @@ def test_restart_player_is_offered_with_or_without_frames_and_while_it_is_stoppe
         assert house.broker.asked == [(pi.device_id, request_id)]
         house.restart_done(pi, request_id)
 
-        spare_name = f"Pi {spare.serial[-6:]}"
-        open_pi(page, spare_name)
+        spare_name = f"Node {spare.serial[-6:]}"
+        open_node(page, spare_name)
         expect(_player(page)).to_contain_text("Stopped")
         _restart(page).click()
         _asked_steps(page, spare_name)
@@ -207,7 +206,7 @@ def test_the_players_word_and_notes_are_its_own_and_a_node_out_of_reach_reads_ca
         house.player_says(pi, PlayerWord.NOT_RESPONDING, RUN,
                           notes=(PlayerNote.OUT_OF_OPEN_FILES, PlayerNote.CANNOT_DRAW))
         connect(page, origin)
-        open_pi(page, PAGE_NAME)
+        open_node(page, PAGE_NAME)
         player = _player(page)
         expect(player).to_contain_text("Not responding")
         expect(player).to_contain_text("Out of open files")
@@ -216,7 +215,7 @@ def test_the_players_word_and_notes_are_its_own_and_a_node_out_of_reach_reads_ca
         node = page.get_by_role("region", name="Node", exact=True)
         expect(node).to_contain_text("Online")
         expect(node).to_contain_text("Healthy")
-        expect(node).to_contain_text("Version: v1.4.2")
+        expect(node).to_contain_text("Version v1.4.2")
 
         house.unreached(pi)
         expect(player).to_contain_text("Can't tell", timeout=2 * SOON)   # the fleet host read comes every 15 s
@@ -225,9 +224,9 @@ def test_the_players_word_and_notes_are_its_own_and_a_node_out_of_reach_reads_ca
         expect(_restart(page)).to_have_count(0)
         # Acceptance 4: nothing the Node last said either, and no Reboot without a start to name.
         expect(node).to_contain_text("Offline")
-        for gone in ("Healthy", "Version", "Kind"):
+        for gone in ("Healthy", "Version", "Raspberry"):
             expect(node).not_to_contain_text(gone)
-        expect(page.get_by_role("main").get_by_role("button", name="Reboot the Pi", exact=True)).to_have_count(0)
+        expect(page.get_by_role("main").get_by_role("button", name="Reboot the Node", exact=True)).to_have_count(0)
 
 
 def test_a_restart_that_has_not_come_back_frees_the_pi_and_still_ends_when_it_does(page, registry):
@@ -238,7 +237,7 @@ def test_a_restart_that_has_not_come_back_frees_the_pi_and_still_ends_when_it_do
         pi = house.pi(SERIAL, ("kitchen", "Kitchen"))
         house.shows(pi)
         connect(page, origin)
-        open_pi(page, PAGE_NAME)
+        open_node(page, PAGE_NAME)
         _restart(page).click()
         steps = _asked_steps(page, PAGE_NAME)
         request_id = house.run_restart(pi)
@@ -247,8 +246,8 @@ def test_a_restart_that_has_not_come_back_frees_the_pi_and_still_ends_when_it_do
         progress = _main(page).get_by_role("group", name=f"Restarting the Player on {PAGE_NAME}", exact=True)
         expect(progress.get_by_role("alert")).to_contain_text("Has not come back", timeout=SOON)
         expect(progress.get_by_role("button", name="Retry", exact=True)).to_be_visible()
-        expect(_restart(page)).to_be_enabled()
-        expect(_button(page, "Reboot the Pi")).to_be_enabled()
+        expect(_restart(page)).to_have_count(0)            # not while it starts up: Retry is the way
+        expect(_button(page, "Reboot the Node")).to_be_enabled()
 
         house.restart_done(pi, request_id)
         expect(_step(steps, "Running")).to_have_text(re.compile(rf"{TIME}$"), timeout=SOON)

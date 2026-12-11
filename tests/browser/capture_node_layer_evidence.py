@@ -1,4 +1,5 @@
-"""Screenshots of a Pi's page: its Node and Player sections, a reboot in progress, and one not delivered.
+"""Screenshots of Hardware and a Node's page, well and with what needs a person, wide and on a phone, and
+a reboot in progress and not delivered.
 
 Not a test (no `test_` prefix, so CI never collects it). Run it by path, against a built console and
 the test database, as the browser tier runs (AGENTS.md Verify):
@@ -13,9 +14,12 @@ import os
 from pathlib import Path
 
 import pytest
-from console_tasks import connect, open_pi
-from home_house import home_server
+from console_tasks import connect, hardware_list, open_node, visit
+from home_house import RUN, home_server
 from playwright.sync_api import expect
+from support.node_statements import display_state, port_out
+
+from contracts.layers import DisplayWord, PlayerWord
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("PHOTO_WALL_BROWSER_TESTS") != "1",
@@ -25,7 +29,7 @@ pytestmark = pytest.mark.skipif(
 OUT = Path(os.environ.get("PHOTO_WALL_EVIDENCE_DIR", "docs/evidence/node-layer"))
 PHASE = os.environ.get("PHOTO_WALL_EVIDENCE_PHASE", "after")
 SERIAL = "10000000aaaa0001"
-NAME = f"Pi {SERIAL[-6:]}"
+NAME = f"Node {SERIAL[-6:]}"
 SOON = 15_000
 
 
@@ -35,23 +39,48 @@ def _shot(page, name, scheme):
     page.screenshot(path=str(OUT / f"{PHASE}-{name}.{scheme}.png"), full_page=True, animations="disabled", caret="hide")
 
 
-@pytest.mark.parametrize("scheme", ["dark", "light"])
-def test_the_pi_page_and_a_reboot_on_it(page, registry, scheme):
+@pytest.fixture(params=["dark", "light"])
+def scheme(page, request):
+    page.emulate_media(color_scheme=request.param)
+    return request.param
+
+
+@pytest.mark.parametrize("size", ["wide", "phone"])
+def test_hardware_and_a_nodes_page(page, registry, scheme, size):
+    page.set_viewport_size({"width": 390, "height": 844} if size == "phone" else {"width": 1280, "height": 900})
+    with home_server(registry) as (origin, house):
+        house.hub()
+        pi, bad = house.pi(SERIAL, ("kitchen", "Kitchen")), house.pi("10000000bbbb0002", ("hall", "Hall"), ("stairs", "Stairs"))
+        for each in (pi, bad):
+            house.shows(each)
+            house.verdict(each)
+            for output_id in each.frames:
+                house.display_says(each, display_state(output_id))
+        house.port_says(bad, port_out())
+        house.display_says(bad, display_state(word=DisplayWord.CANT_TELL))
+        house.player_says(bad, PlayerWord.NOT_RESPONDING, RUN)
+        connect(page, origin, "hardware")
+        expect(hardware_list(page).get_by_role("link", name=NAME, exact=True)).to_be_visible(timeout=SOON)
+        _shot(page, f"hardware-{size}", scheme)
+        for device, view in ((pi.device_id, "node-well"), (bad.device_id, "node-needs-you")):
+            visit(page, f"#/hardware/{device}")
+            expect(page.get_by_role("region", name="HDMI 1", exact=True)).to_be_visible(timeout=SOON)
+            _shot(page, f"{view}-{size}", scheme)
+
+
+def test_a_reboot_on_its_page(page, registry, scheme):
     page.set_viewport_size({"width": 1280, "height": 900})
-    page.emulate_media(color_scheme=scheme)
     with home_server(registry) as (origin, house):
         house.hub()
         pi = house.pi(SERIAL, ("kitchen", "Kitchen"))
         house.shows(pi)
         connect(page, origin)
-        open_pi(page, NAME)
-        expect(page.get_by_role("region", name="Player", exact=True)).to_contain_text("Running", timeout=SOON)
-        _shot(page, "pi-page", scheme)
-        page.get_by_role("group", name=f"Actions for {NAME}", exact=True).get_by_role(
-            "button", name="Reboot the Pi", exact=True).click()
+        open_node(page, NAME)
+        page.get_by_role("button", name="Reboot the Node", exact=True).click()
         dialog = page.get_by_role("dialog", name=f"Reboot {NAME}?", exact=True)
         page.wait_for_timeout(1000)
-        dialog.get_by_role("button", name="Reboot the Pi", exact=True).click()
+        _shot(page, "reboot-dialog", scheme)
+        dialog.get_by_role("button", name="Reboot the Node", exact=True).click()
         expect(dialog).to_have_count(0, timeout=SOON)
         page.wait_for_timeout(2500)
         _shot(page, "reboot-asked", scheme)

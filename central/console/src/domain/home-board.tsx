@@ -11,13 +11,14 @@ import { NowNextStrip, WallMap } from "../patterns/wall-map";
 import { WallTile } from "../patterns/wall-tile";
 import { POWER } from "../powerWords.js";
 import { formatRoute } from "../routes.js";
+import { instantWords } from "../timeWords.js";
 import { Button } from "../ui/button";
 import { Link } from "../ui/link";
 import type { MenuItem } from "../ui/menu";
 import { Skeleton } from "../ui/skeleton";
 import { Inline, Stack } from "../ui/stack";
 import {
-  ACTION_ORDER, ACTION_WORDS, type FixView, frameChip, frameHref, framePlaces, houseCounts, houseVerdict, instantWords, nowNextWords,
+  ACTION_ORDER, ACTION_WORDS, type FixView, frameChip, frameHref, framePlaces, houseCounts, houseVerdict, nowNextWords,
   overrideView, type ProblemView, problemView, statusOf, tileLine,
 } from "./frame-status";
 

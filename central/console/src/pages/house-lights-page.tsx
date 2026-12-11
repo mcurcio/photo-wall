@@ -9,9 +9,10 @@ import { RoomLights } from "../domain/room-lights/room-lights";
 import type {
   ColourSensor, ColourSensorView, HeardEntityView, RoomLight, RoomLightsView, RoomLightView, Sensor, SensorView,
 } from "../generated/contract";
+import { playerSerial } from "../health.js";
 import { NOT_READ, nextRead, type PageRead, PolledPage } from "../patterns/polled-page";
 import { useSaveNote } from "../patterns/save-dialog";
-import { playerNameById } from "../players.js";
+import { nodeName } from "../players.js";
 import { usePolledRead } from "../polledRead.js";
 import { sinceTime } from "../timeWords.js";
 
@@ -29,7 +30,7 @@ type Read = PageRead<{ view: RoomLightsView; heard: readonly HeardEntityView[] }
  * Central, which refuses one that would break a rule (a light a Frame uses, a Sensor that measures
  * a light, a colour sensor a light follows) in words.
  */
-export function HouseLightsPage({ snapshot }: { snapshot: object | null }) {
+export function HouseLightsPage({ bootFacts }: { bootFacts: object | null }) {
   const load = useCallback(async (previous: Read): Promise<Read> => {
     const [house, states] = await Promise.all([readRoomLights(), readHomeAssistant()]);
     return nextRead(previous, house.ok ? { view: house.view, heard: states.ok ? states.view.entities : [] } : null);
@@ -42,7 +43,7 @@ export function HouseLightsPage({ snapshot }: { snapshot: object | null }) {
     <PolledPage read={read} onRetry={() => void refresh()} what="Central did not answer with the house's lights."
       stale="Central did not answer the last read: these are the lights as last read.">
       {({ view, heard }) => (
-        <RoomLights view={view} heard={heard} note={note} piName={(id) => playerNameById(snapshot, id)}
+        <RoomLights view={view} heard={heard} note={note} nodeName={(id) => nodeName(id, playerSerial(bootFacts as never, id))}
           since={(at) => sinceTime(at)}
           onSaveLight={(id: string, light: RoomLight) => settle(saveRoomLight(id, light), `Saved ${light.name}.`, notSaved)}
           onRemoveLight={(light: RoomLightView) => settle(removeRoomLight(light.id), `Removed ${light.light.name}.`, notRemoved)}

@@ -58,7 +58,7 @@ export const settingsRoutes = Object.freeze(
     {
       section: "lights",
       label: "House › Lights",
-      render: ({ snapshot }) => <HouseLightsPage snapshot={snapshot} />,
+      render: ({ bootFacts }) => <HouseLightsPage bootFacts={bootFacts} />,
       samplePaths: SAMPLES.settings.lights,
     },
     {

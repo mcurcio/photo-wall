@@ -34,7 +34,7 @@ export { piHandle };
 /** The boot-records read failed: serials and boxes seen only at boot may be out of date. */
 export const BOOT_FACTS_UNAVAILABLE = "Boot records unavailable";
 
-export const RETIRED_NOT_READ = "Not read: this Pi is retired";
+export const RETIRED_NOT_READ = "Not read: this Node is retired";
 
 /**
  * The enrolled Player on a Node, for what is the Player's own (its liveness, its epoch, its
@@ -90,6 +90,19 @@ export function playerNameById(snapshot, deviceId, bootFacts = null) {
  */
 export function piHref(snapshot, deviceId) {
   return listed(snapshot, deviceId) ? formatRoute({ section: "hardware", id: deviceId }) : null;
+}
+
+/**
+ * The Node's name as Hardware and Releases say it, "Node 3f2a9c": the name Central serves
+ * (contracts/node_link.py `node_name`), for a Node its host read does not hold. Home, the Frame page
+ * and the Wall say {@link playerName}; both end with the same characters.
+ *
+ * @param {string} deviceId
+ * @param {string|null} serial
+ * @returns {string}
+ */
+export function nodeName(deviceId, serial) {
+  return `Node ${serial ? piHandle(deviceId, serial) : deviceId}`;
 }
 
 /** The Frames bound to a Node's Outputs, by output id. */
@@ -220,12 +233,12 @@ export function identifyOffer(snapshot, deviceId, outputId) {
  */
 export function enrolledFact(player, readAt) {
   if (player == null) {
-    return fact({ kind: "unknown", why: "the Player app has not enrolled" });
+    return fact({ kind: "unknown", why: "the Player has not enrolled" });
   }
   const age = ageAt(readAt, player.last_seen);
   if (Number.isNaN(age)) {
     return fact({ kind: "unknown", why: "Central's enrollment record time is not served" });
   }
   return fact({ kind: "set",
-    value: `Player app enrolled ${formatAge(Math.max(0, age))} ago (authority epoch ${player.authority_epoch})` });
+    value: `Enrolled ${formatAge(Math.max(0, age))} ago (authority epoch ${player.authority_epoch})` });
 }

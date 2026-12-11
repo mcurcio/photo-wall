@@ -78,7 +78,7 @@ export const ROOMS: RoomLightsView = {
   ],
 };
 
-export const PI_NAMES: Readonly<Record<string, string>> = { "device-1": "Player …1a2b3c" };
+export const NODE_NAMES: Readonly<Record<string, string>> = { "device-1": "Node 1a2b3c" };
 
 /** Home Assistant's states as Central last heard them: the two lights, the window meter and the sky's
  * colour the house names, the kitchen light nothing names yet, and the porch meter. */

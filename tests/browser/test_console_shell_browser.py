@@ -25,7 +25,6 @@ from console_tasks import (
     LABELS,
     add_source,
     author_scene,
-    bottom_tabs,
     choose_source,
     connect,
     current_hash,
@@ -34,6 +33,7 @@ from console_tasks import (
     go,
     home_problems,
     house_word,
+    more_tab,
     scene_continue,
     scene_form,
     section_heading,
@@ -466,7 +466,7 @@ def test_the_drawer_traps_focus_closes_on_escape_and_a_link_focuses_the_page_hea
     page.set_viewport_size(NARROW)
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin)
-        menu = bottom_tabs(page).get_by_role("button", name="More", exact=True)
+        menu = more_tab(page)
         expect(menu).to_be_visible()
         expect(page.get_by_role("navigation", name="Sections", exact=True)).to_be_hidden()
 
@@ -506,7 +506,7 @@ def test_the_drawer_slides_in_unless_reduced_motion_is_asked(page, registry):
     animation = "getComputedStyle(document.querySelector('dialog[open]')).animationName"
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin)
-        menu = bottom_tabs(page).get_by_role("button", name="More", exact=True)
+        menu = more_tab(page)
         menu.click()
         assert page.evaluate(animation) == "drawer-in"
         page.keyboard.press("Escape")

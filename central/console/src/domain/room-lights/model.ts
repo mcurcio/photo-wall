@@ -211,11 +211,11 @@ export function piOf(sensor: Sensor | ColourSensor): string | null {
   return sensor.at.source === CONSTANTS.PI_SOURCE ? sensor.at.address : null;
 }
 
-/** Where a Sensor is, in light terms: "Wired to Player …1a2b3c" (`piName` names the Pi), or "In the
+/** Where a Sensor is, in light terms: "Wired to Node 1a2b3c" (`nodeName` names the Node), or "In the
  * smart home" for one the house's other systems report. */
-export function whereWords(sensor: Sensor | ColourSensor, piName: (deviceId: string) => string): string {
+export function whereWords(sensor: Sensor | ColourSensor, nodeName: (deviceId: string) => string): string {
   const pi = piOf(sensor);
-  return pi === null ? "In the smart home" : `Wired to ${piName(pi)}`;
+  return pi === null ? "In the smart home" : `Wired to ${nodeName(pi)}`;
 }
 
 /** The Sensor wired to Pi `deviceId`, if any. */
@@ -236,7 +236,7 @@ export function refusedOfPi(refused: readonly RefusedReportView[], deviceId: str
 /** Why a Pi's reading was not recorded, in words: every code Central has (a code without words fails
  * the typecheck). */
 export const REFUSED_READING_WORDS: Record<ReportRefusal, string> = {
-  unknown_address: "Photo Wall does not know this Pi.",
+  unknown_address: "Photo Wall does not know this Node.",
   unreadable: "Not a reading Photo Wall reads: the Sensor's driver may be wrong.",
   out_of_range: "A reading outside what a light Sensor measures: the Sensor may be faulty.",
 };

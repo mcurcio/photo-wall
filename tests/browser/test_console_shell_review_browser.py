@@ -16,7 +16,6 @@ import pytest
 from console_tasks import (
     LABELS,
     author_scene,
-    bottom_tabs,
     connect,
     current_hash,
     edit_layout,
@@ -24,8 +23,9 @@ from console_tasks import (
     frame_name,
     go,
     house_word,
-    open_pi,
-    player_name,
+    more_tab,
+    node_name,
+    open_node,
     show_now,
     visit,
 )
@@ -114,10 +114,10 @@ def test_a_poll_401_under_an_open_confirmation_signs_in_by_mouse_and_keeps_it(pa
     player_id = identity["player_id"]
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, paused_at=registry.clock.utc())
-        name = player_name(registry, player_id)
-        handle = name[-6:]  # a Pi's name ends with its handle (players.js `piHandle`)
-        player = open_pi(page, name)
-        player.get_by_role("button", name="Retire Pi…", exact=True).click()
+        name = node_name(registry, player_id)
+        handle = name[-6:]  # a Node's name ends with its handle (players.js `piHandle`)
+        player = open_node(page, name)
+        player.get_by_role("button", name="Retire Node…", exact=True).click()
         dialog = page.get_by_role("dialog", name=f"Retire {name}?", exact=True)
         typed = dialog.get_by_label(f"Type {handle} to confirm", exact=True)
         typed.press_sequentially(handle[:3])
@@ -140,7 +140,7 @@ def test_a_poll_401_under_an_open_confirmation_signs_in_by_mouse_and_keeps_it(pa
         expect(typed).to_be_focused()
         page.keyboard.type(handle[3:])
         dialog.get_by_role("button", name=f"Retire {name}", exact=True).click()
-        expect(player).to_contain_text("Standing: Retired")
+        expect(player).to_contain_text("Retired")
 
 
 def test_a_poll_401_under_the_reboot_dialog_signs_in_and_keeps_it_unsent(page, registry):
@@ -152,9 +152,8 @@ def test_a_poll_401_under_the_reboot_dialog_signs_in_and_keeps_it_unsent(page, r
         page.on("request", lambda request: reboots.append(request.url)
                 if request.method == "POST" and request.url.endswith("/reboots") else None)
         connect(page, origin, paused_at=registry.clock.utc())
-        pi = open_pi(page, NAME)
-        pi.get_by_role("group", name=f"Actions for {NAME}", exact=True).get_by_role(
-            "button", name="Reboot the Pi", exact=True).click()
+        node = open_node(page, NAME)
+        node.get_by_role("button", name="Reboot the Node", exact=True).click()
         dialog = page.get_by_role("dialog", name=f"Reboot {NAME}?", exact=True)
         expect(dialog).to_be_visible()
 
@@ -359,7 +358,7 @@ def test_a_drawer_link_opened_in_another_tab_leaves_no_focus_request(page, regis
     page.set_viewport_size(NARROW)
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin)
-        menu = bottom_tabs(page).get_by_role("button", name="More", exact=True)
+        menu = more_tab(page)
         menu.click()
         drawer = page.get_by_role("dialog", name="Menu", exact=True)
         new_tab_modifier = "Meta" if sys.platform == "darwin" else "Control"

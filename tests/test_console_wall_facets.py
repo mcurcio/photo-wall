@@ -94,10 +94,10 @@ def test_identify_is_offered_on_any_unbound_connected_output_of_an_active_player
 def test_the_enrolled_fact_is_centrals_record_with_centrals_age():
     assert _run()["enrolled"] == [
         "set",
-        "Player app enrolled 1 min ago (authority epoch 4)",
+        "Enrolled 1 min ago (authority epoch 4)",
         "Unknown: Central's enrollment record time is not served",
         "Unknown: Central's enrollment record time is not served",
-        "Unknown: the Player app has not enrolled",
+        "Unknown: the Player has not enrolled",
     ]
 
 

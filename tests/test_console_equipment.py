@@ -1,4 +1,4 @@
-"""A Pi's equipment writes (one-pi-page S2, .claude/runs/one-pi-page/SPEC.md §5): domain/equipment.ts
+"""A Node's equipment writes (one-pi-page S2, .claude/runs/one-pi-page/SPEC.md §5): domain/equipment.ts
 `dialogOutcome` and equipmentApi.js's answers per verb, run under Node with `fetch` stubbed (as
 tests/test_console_fleet_commands.py runs fleetCommands.js), and the source scans that keep Identify's
 words and the Disconnect in their one home (domain/hdmi-port.tsx). The browser half is
@@ -143,7 +143,7 @@ def test_each_verb_words_its_own_answers():
         assert answers[verb]["gateway"] == {"outcome": "unknown", "code": None, "message": UNKNOWN}
         assert answers[verb]["thrown"] == {"outcome": "unknown", "code": None, "message": UNKNOWN}
     assert answers["retire"]["bound"] == {"outcome": "refused", "code": "node_bound",
-                                          "message": "This Pi still feeds a Frame. Disconnect every Frame first."}
+                                          "message": "This Node still feeds a Frame. Disconnect every Frame first."}
     # Identify words its own, in the console's terms: a Display, an HDMI port, the photo app.
     unknown = "The outcome is unknown. Check the Display before trying again."
     changed = ("This HDMI port changed or the Pi can no longer be asked. "

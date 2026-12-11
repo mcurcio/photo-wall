@@ -82,7 +82,6 @@ SHARED_WITH_SHOW = {
     "equipment.ts",
     "sendOutcome.js",  # the one outcome pattern: UNKNOWN_MESSAGE, CHANGED_MESSAGE, held requests
     "fact-line.tsx",  # the one fact renderer: the Binding facet's Panel at enrollment (§19)
-    "hosts-read.ts",  # the fleet host read's shape (a type): the host link and the Hardware pages
     "framesApi.js",
     "projection.js",
     "routeSamples.json",  # every route table's sample paths
@@ -105,6 +104,8 @@ SHARED_WITH_SHOW = {
     "placement.js",
     "turn-words.ts",
     "libraryApi.js",  # the photo sheet's one photo's facts
+    # (The fleet host read's shape, domain/hosts-read.ts, is the shell's own too: its menu count and
+    # Central's word are read from it, decision 0038.)
     # (A Frame's status in words, domain/frame-status.ts, is the shell's own since decision 0036:
     # its top bar says the house word.)
     # The one host classifier and the Pis' names: Home's list of a Pi's own faults (the neutral
@@ -620,7 +621,7 @@ def test_g1_list_modules_are_in_the_graph_and_the_homes_do_reach_writes(graph):
     # drop out of the check silently), and the homes the lists link to own the writes.
     names = {module.name for module in graph}
     assert {Path(name).name for name in G1_LIST_MODULES} <= names
-    assert "apiWrite.js" in reachable(graph, "pages/pi-page.tsx")
+    assert "apiWrite.js" in reachable(graph, "pages/node-page.tsx")
     assert "framesApi.js" in reachable(graph, "LayoutEditor.jsx")
 
 
@@ -696,8 +697,6 @@ ROUTES = [
 ] + [
     {"section": "hardware", "id": "device-" + "a" * 64},
     {"section": "hardware", "id": "a/b ç?#%"},
-    {"section": "hardware", "pi": "device-" + "a" * 64},
-    {"section": "hardware", "pi": "a/b ç?#%&=+"},
     {"section": "now", "flow": "show", "step": "review"},
     {"section": "scenes", "flow": "new", "step": "kind"},
     {"section": "scenes", "flow": "new", "step": "kind", "initialTarget": "portrait-1"},
@@ -736,8 +735,8 @@ INVALID_HASHES = [
     # No aliases and no Players list: the retired Equipment and Players pages' bookmarks are gone,
     # and one Pi has one page (one-pi-page S3): its Software and screens page's bookmark is gone too.
     "#/players", "#/equipment", "#/players?pi=x", "#/players/device-" + "a" * 64, "#/players/x",
-    # A focus is one non-empty `pi` on the Hardware list alone (design rule H2).
-    "#/hardware?pi=", "#/hardware?pi=a&pi=b", "#/hardware?pi=a&other=b", "#/hardware?other=x",
+    # The Hardware list has no focus (decision 0038, step 6): every Node is on it, worst first.
+    "#/hardware?pi=x", "#/hardware?other=x",
     "#/hardware/x?pi=y", "#/hardware/a/b", "#/now?pi=x", "#/releases?pi=x",
 ]
 INVALID_ROUTES = [
@@ -757,7 +756,7 @@ INVALID_ROUTES = [
     {"section": "releases", "flow": "update", "id": "v1", "skipped": ["a", "a"]},
     {"section": "releases", "flow": "update", "id": "v1", "skipped": [""]},
     {"section": "players"}, {"section": "hardware", "id": "x", "pi": "y"}, {"section": "now", "pi": "x"},
-    {"section": "hardware", "pi": ""},
+    {"section": "hardware", "pi": "x"},
     {"section": "scenes", "flow": "new", "step": "kind", "initialTarget": "x", "pi": "y"},
 ]
 
@@ -840,6 +839,8 @@ FRAME_PAGE_IMPORTS = {
     # to Position (the display-changed card asks only for the Position check, frame box run fb-11).
     "frame-display.tsx": {"displayApi.js", "useRoute.js", "useSnapshot.js"},
     "live-adjustment.tsx": {"liveAdjustment.js"},
+    # Central in words (decision 0038, step 6): the type of the shell's /healthz read.
+    "central-words.ts": {"useSnapshot.js"},
     "frame-power.tsx": {"powerApi.js"},
     # The Picture and Position tabs' Histories (configuration snapshots K1, K2): their reads (with
     # their polling), the picture routes' types (a Restore's answer) and the live adjustment's
@@ -1029,14 +1030,13 @@ def test_pages_and_domain_components_import_only_models_and_declared_legacy_mark
     assert frame == DECLARED_IMPORTS, frame
 
 
-def test_one_pi_page_owns_reboot_retire_restart_app_health_and_hdmi_ports(graph):
-    # H1, one-pi-page S3: one page per Pi holds everything done to it; the Software and screens
-    # page is gone, and no other module renders a Pi's Retire or Disconnect every Frame.
+def test_one_page_owns_a_nodes_reboot_retire_restart_and_ports(graph):
+    # H1, one-pi-page S3, decision 0038: one page per Node holds everything done to it, each layer its
+    # own section; no other module renders a Node's Retire or Disconnect every Frame.
     assert not (SRC / "PlayerPage.jsx").exists()
-    page = set(re.findall(r"\w+", (SRC / "pages/pi-page.tsx").read_text()))
-    assert {"PiProgress", "PiNode", "RetireDialog", "DisconnectAllDialog", "HostHealthPanel", "PortRow",
-            "PiSoftware", "PiConnection"} <= page
-    assert '"restart-app"' in (SRC / "pages/pi-page.tsx").read_text()
+    page = set(re.findall(r"\w+", (SRC / "pages/node-page.tsx").read_text()))
+    assert {"PiProgress", "NodeLayer", "PlayerLayer", "PortLayer", "RetireDialog", "DisconnectAllDialog"} <= page
+    assert '"restart-app"' in (SRC / "pages/node-page.tsx").read_text()
     confirm = (SRC / "ConfirmAction.jsx").read_text()
     for gone in ("retireRequest", "unbindAllRequest"):
         assert not re.search(rf"export function {gone}\b", confirm), gone

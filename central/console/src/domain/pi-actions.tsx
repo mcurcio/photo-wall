@@ -131,16 +131,33 @@ function RestartProgress({ ask, onChanged, onRetry, onClose }: PiProgressProps) 
 
 // --- Reboot the Pi.
 
+/** What the dialog says where the hardware is called otherwise than on Home. */
+export interface RebootWords {
+  /** The confirm: "Reboot the Pi". */
+  action: string;
+  /** What it costs the Frames it feeds (none: empty). */
+  cost: (frames: readonly string[]) => string;
+}
+
+const HOME_WORDS: RebootWords = {
+  action: ACTION_WORDS["reboot-pi"],
+  cost: (frames) => (frames.length > 0
+    ? `Every Frame this Pi feeds goes dark for a few minutes while it restarts: ${frames.join(", ")}. It cannot be taken back.`
+    : "The Pi restarts, which takes a few minutes. It cannot be taken back."),
+};
+
 export interface RebootProgressProps extends PiProgressProps {
   /** The Pi's own page, for a reboot that did not come back; null on that page itself (no link). */
   piHref: string | null;
   askReboot: AskReboot;
+  /** Absent: Home's. */
+  words?: RebootWords;
 }
 
 /** Reboot the Pi: confirmed first, sent through the fleet's one send path, then its steps as Central
  * judges them from what the Node itself says (domain/reboot.ts): the same whatever it feeds. Past
  * Central's limit it has not come back, and goes on being read, since a late answer still ends it. */
-function RebootProgress({ ask, piHref, askReboot, onChanged, onClose }: RebootProgressProps) {
+function RebootProgress({ ask, piHref, askReboot, words = HOME_WORDS, onChanged, onClose }: RebootProgressProps) {
   const node = useNodeDevice(ask.deviceId, { cadenceMs: PROGRESS_CADENCE_MS });
   const { requestId } = ask;
   // Set the moment the request is taken, before the dialog's own close: closing it then keeps the ask.
@@ -176,14 +193,10 @@ function RebootProgress({ ask, piHref, askReboot, onChanged, onClose }: RebootPr
   // Nothing is sent before the dialog is answered (domain/pi-asks.ts `confirming`).
   if (ask.phase === "confirming") {
     return (
-      <SaveDialog title={`Reboot ${ask.pi}?`} action={ACTION_WORDS["reboot-pi"]} danger onSave={send}
+      <SaveDialog title={`Reboot ${ask.pi}?`} action={words.action} danger onSave={send}
         onClose={() => { if (!taken.current) onClose(ask); }}>
         {() => (
-          <Note>
-            {ask.frameNames.length > 0
-              ? `Every Frame this Pi feeds goes dark for a few minutes while it restarts: ${ask.frameNames.join(", ")}. It cannot be taken back.`
-              : "The Pi restarts, which takes a few minutes. It cannot be taken back."}
-          </Note>
+          <Note>{words.cost(ask.frameNames)}</Note>
         )}
       </SaveDialog>
     );
@@ -232,11 +245,10 @@ function ProgressCard({ title, ask, steps, problem, closable, onClose }: Progres
 }
 
 /** One thing asked of a Pi, in progress. */
-export function PiProgress(props: RebootProgressProps) {
-  const { ask, piHref, askReboot, onChanged, onRetry, onClose } = props;
+export function PiProgress({ ask, piHref, askReboot, words, onChanged, onRetry, onClose }: RebootProgressProps) {
   return ask.kind === "restart-app"
     ? <RestartProgress ask={ask} onChanged={onChanged} onRetry={onRetry} onClose={onClose} />
-    : <RebootProgress ask={ask} piHref={piHref} askReboot={askReboot}
+    : <RebootProgress ask={ask} piHref={piHref} askReboot={askReboot} words={words}
       onChanged={onChanged} onRetry={onRetry} onClose={onClose} />;
 }
 

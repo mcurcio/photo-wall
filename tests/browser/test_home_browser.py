@@ -276,7 +276,8 @@ def test_a_390_pixel_phone_has_no_sideways_scroll_and_the_bottom_tabs(page, regi
         expect(tabs).to_be_visible()
         expect(tabs.get_by_role("link")).to_have_text(["Home", SCENE["showNow"], "Schedule"])
         expect(tabs.get_by_role("link", name="Home", exact=True)).to_have_attribute("aria-current", "page")
-        more = tabs.get_by_role("button", name="More", exact=True)
+        # More says what needs a person on Hardware too (decision 0038).
+        more = tabs.get_by_role("button", name=re.compile(r"^More(, \d+ needs? you on Hardware)?$"))
         expect(more).to_be_visible()
         expect(page.get_by_role("banner").get_by_role("button", name="Menu", exact=True)).to_have_count(0)
         expect(page.get_by_role("navigation", name="Sections", exact=True)).to_be_hidden()

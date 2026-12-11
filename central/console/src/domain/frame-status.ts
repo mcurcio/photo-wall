@@ -16,7 +16,7 @@ import type {
 } from "../generated/contract.ts";
 import type { Verdict } from "../patterns/health-badge.tsx";
 import { formatRoute } from "../routes.js";
-import { minuteTime, sinceTime, timeOfDay } from "../timeWords.js";
+import { hoursWords, instantWords, timeOfDay } from "../timeWords.js";
 
 // --- The six words, their severity and their order (design language §6).
 
@@ -80,14 +80,6 @@ export interface Said {
 
 const NOTHING_SAID: Said = { pi: null, now: null };
 
-/** An instant as "since" and "until" say it: its clock time to the minute within a day of the read
- * ("since 21:04", design language §7), else with its day. */
-export function instantWords(at: number, now: number | null): string {
-  return now !== null && Math.abs(now - at) < 86400 ? minuteTime(at) : sinceTime(at, now ?? undefined);
-}
-
-const hours = (seconds: number) => (seconds === 3600 ? "an hour" : `${Math.round(seconds / 3600)} hours`);
-
 /** Each problem in one plain sentence that names its failing part. `pi` is "Pi 3f2a9c" or "its Pi". */
 const PROBLEM_WORDS: Record<ProblemCode, (pi: string, since: string) => string> = {
   // Central
@@ -99,7 +91,7 @@ const PROBLEM_WORDS: Record<ProblemCode, (pi: string, since: string) => string> 
   "no-photo-placed": () => "Central found no photo to place here for part of the coming hour.",
   "planning-issue": () => "Central could not work out part of what to show next.",
   "continuing-past-limit": () =>
-    `The Pi has carried on by itself for over ${hours(CONSTANTS.CONTINUATION_LIMIT_SECONDS)} without new instructions from Central.`,
+    `The Pi has carried on by itself for over ${hoursWords(CONSTANTS.CONTINUATION_LIMIT_SECONDS)} without new instructions from Central.`,
   // the Pi
   "pi-not-linked": (pi, since) => `Can't reach ${pi} since ${since}. It may be off, or its network may be down.`,
   "pi-not-heard": (pi, since) => `Can't reach ${pi} since ${since}: it stopped reporting.`,
