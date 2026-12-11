@@ -164,15 +164,15 @@ def test_drawing_without_the_graphics_processor_or_not_at_all_shows_no_card_by_i
     assert set(node.player.document["notes"]) == {"no_graphics_processor", "cannot_draw"} and node.card() is None
 
 
-def test_a_player_never_prepared_leaves_the_ports_own_reason():
-    """The Node's start failed: the Node states that. The wall reads as it did when nobody spoke for the
-    Player (N3 is open: no Frame word changes)."""
+def test_a_player_never_prepared_leaves_the_ports_own_reason_and_one_starting_up_hides_it():
+    """The Node's start failed: the Node states that, and the wall names the port's reason. While the
+    Player is still starting up that is the explanation, however long the port has heard of none."""
     dark = replace(DARK, not_handed_off=NotHandedOff.NO_RUN)
-    node, silent = Node(dark), Node(dark)
+    node, starting = Node(dark), Node(dark)
     node.player.judge.not_prepared(0)
-    for now in (0, WINDOW - 1, WINDOW, 2 * WINDOW):
-        assert node.at(now).card() == silent.at(now).card()
-    assert node.player.document["why"] == "not_prepared" and node.card() == ("screen_not_told", "07:17")
+    assert node.at(WINDOW - 1).card() is None
+    assert node.at(WINDOW).card() == ("screen_not_told", "07:17") and node.player.document["why"] == "not_prepared"
+    assert starting.at(2 * WINDOW).card() is None and starting.player.document["state"] == "starting_up"
 
 
 def test_a_player_being_restarted_for_a_person_shows_no_card():

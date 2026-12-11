@@ -4,7 +4,7 @@ its owner's own read, the `frame_status` table, and Home's document.
 - `PgStatusReading` is central/frame_status/ports.py `StatusReading` over one connection at one
   `now`: each port's answer comes from the read its owner already has (named on each method), so
   every answer is of the same committed state. It judges nothing: an owner's rule is called, never
-  restated (the two exceptions are plain table look-ups, said where they are).
+  restated.
 - `PgFrameStatusLog` is the one repository of `frame_status` (migration 132) and the writer of its
   records in Central's event log (central/infra/events.py, kind 'frame-status').
 - `PgFrameStatus` composes: `record` is the scheduler's `status` step, the table's one writer, and
@@ -31,9 +31,8 @@ from central.central_errors.compose import impediment
 from central.central_errors.views import FrameImpediment
 from central.db import Database, TransactionClock
 from central.displays.model import Readiness, live_test
-from central.fleet.node_bus_presence import HUB_REACHABILITY
-from central.fleet.node_layers import kept_players_in, kept_ports_in
-from central.fleet.node_observations import fleet_hosts_in
+from central.fleet.node_bus_presence import BusLink, bus_links_in, hub_state_in
+from central.fleet.node_layers import HeardNode, heard_layers_in
 from central.fleet.nothing_drawn import port_shows
 from central.fleet.pi_reboot import NODE_REBOOT_SECONDS, reboots_under_way_in
 from central.frame_status.model import (
@@ -53,10 +52,9 @@ from central.frame_status.ports import (
     FrameStatusLog,
     Hub,
     KeptStatus,
+    NodeHearing,
     OnTheWay,
     Picture,
-    PiHealth,
-    PiHearing,
     PlanningTrouble,
     Preparation,
     SourceTrouble,
@@ -83,7 +81,6 @@ from central.infra.events import frame_status_in, frame_statuses_in
 from central.infra.frame_report_store import RecordedFrameReports, frame_reports_in
 from central.infra.photo_library_store import PgPhotoLibrary
 from central.infra.planning_outcome_store import PgPlanningOutcome
-from central.infra.player_contact_store import player_reports_in
 from central.infra.player_versions import installs_in
 from central.infra.power_store import power_policy_in
 from central.infra.transactions import PgTransaction, pg_connection
@@ -96,8 +93,8 @@ from central.power.timetable import hold_in_force
 from central.runtime import OperatorProjection, Program, Runtime, Scene
 from central.why.explain import content_why
 from central.why.model import ContentRequest
-from contracts.fault_order import frame_cause
-from contracts.node_observation import HOST_METRIC_BANDS
+from contracts.fault_order import shown_on_the_wall
+from contracts.layers import PlayerWord, PortConnection, cable_word
 from contracts.node_output import Power, encode_set_time
 from contracts.node_state import FrameReport
 from contracts.time import Clock
@@ -105,11 +102,6 @@ from contracts.time import Clock
 _BY: Final[Actor] = "scheduler"       # the status step is the scheduler's
 _TARGET: Final = "frame:"             # a planning issue's target and a Runtime target of a Frame
 RECENT_CHANGES: Final = 32            # the Frame page's recent changes
-# The host's flags that mean "throttled or under-voltage now": the rows of the host's own band
-# table (contracts/node_observation.py HOST_METRIC_BANDS) that alarm on a flag. A look-up of that
-# table, not a second rule.
-_NOW_FLAGS: Final[Mapping[str, float]] = {band.name: band.alarm_at for band in HOST_METRIC_BANDS
-                                         if band.unit == "boolean" and band.alarm_at is not None}
 
 
 class UnknownFrame(LookupError):
@@ -178,9 +170,9 @@ class PgStatusReading:
                      if frame.device_id in self._players)
 
     @cached_property
-    def _hosts(self) -> dict[str, dict]:
-        """Every Pi's host read (central/fleet/node_observations.py `fleet_hosts_in`), by device id."""
-        return {host["device_id"]: host for host in fleet_hosts_in(self._conn)["devices"]}
+    def _links(self) -> Mapping[str, BusLink]:
+        """How Central's hub stands to each Node with a bound Frame, by device id."""
+        return bus_links_in(self._conn, sorted({player.device_id for _, player in self.bound}))
 
     @cached_property
     def runtime(self) -> Runtime:
@@ -222,6 +214,10 @@ class PgStatusReading:
         return {frame.id: player.device_id for frame, player in self.bound}
 
     def power(self) -> Mapping[str, DisplayPower]:
+        return self._power
+
+    @cached_property
+    def _power(self) -> Mapping[str, DisplayPower]:
         """`frame_power` (central/infra/why_store.py) of each bound Frame."""
         facts, house, found = power_facts_of_frames_in(self._conn), self.runtime.house, {}
         for frame in self.inventory.frames:
@@ -239,32 +235,49 @@ class PgStatusReading:
                                            result=why.result, due_on_at=self._central(due_on))
         return found
 
+    @cached_property
+    def _heard(self) -> Mapping[str, HeardNode]:
+        """What each Node with a bound Frame states now, by device id (nothing unless it is online)."""
+        return heard_layers_in(self._conn, self._links)
+
     def hub(self) -> Hub:
         """The hub's state as presence judges it (central/fleet/node_bus_presence.py); `since` is
         when its reachability last changed, the one time presence keeps."""
-        state = next((host["bus_link"]["hub"] for host in self._hosts.values()), None)
-        if state is None:      # no Pi enrolled: no link to read the state beside
+        if not self._players:      # no Player enrolled: no Node to reach over it
             return Hub("no_hub")
-        stored = HUB_REACHABILITY.read_in(self._conn)
-        return Hub(state, self._central(stored.changed_at) if state == "unreachable" and stored is not None else None)
+        state, changed_at = hub_state_in(self._conn)
+        return Hub(state, self._central(changed_at) if state == "unreachable" else None)
 
-    def hearing(self) -> Mapping[str, PiHearing]:
-        heard = player_reports_in(self._conn, self._now).reports
+    def hearing(self) -> Mapping[str, NodeHearing]:
+        """A link's time is the worker's clock's, taken as stamped."""
+        return {frame.id: NodeHearing(
+            reach=self._heard[player.device_id].reach,
+            link_since=link["changed_at"] if (link := self._links[player.device_id])["linked"] is False else None,
+            enrolled_at=player.last_seen) for frame, player in self.bound}
+
+    def players(self) -> Mapping[str, PlayerWord]:
+        return {frame.id: stated.state for frame, player in self.bound
+                if (stated := self._heard[player.device_id].player) is not None}
+
+    def cables(self) -> Mapping[str, PortConnection]:
         found = {}
         for frame, player in self.bound:
-            link = self._hosts.get(player.device_id, {}).get("bus_link") or {}
-            found[frame.id] = PiHearing(linked=link.get("linked"), linked_since=link.get("changed_at"),
-                                        heard_at=heard.get(player.id), enrolled_at=player.last_seen)
+            heard, power = self._heard[player.device_id], self._power.get(frame.id)
+            port, display = heard.ports.get(frame.output_id), heard.displays.get(frame.output_id)
+            word = cable_word(None if port is None else port.connection,
+                              meant_off=power is not None and power.wanted is Power.OFF,
+                              drops_signal_when_off=display is not None and display.drops_signal_when_off)
+            if word is not None:
+                found[frame.id] = word
         return found
 
     def dark(self) -> Mapping[str, Dark]:
-        """What the wall shows for nothing drawn on each bound Frame's port (central/fleet/nothing_drawn.py),
-        from what its Node last stated, reached now or not: whether Central hears the Node is `hearing`'s."""
-        players, ports, found = kept_players_in(self._conn), kept_ports_in(self._conn), {}
+        """What the wall shows for nothing drawn on each bound Frame's port, from what its Node states
+        now (central/fleet/nothing_drawn.py), by the card's own rule."""
+        found = {}
         for frame, player in self.bound:
-            _, stated = players.get(player.device_id, (None, None))
-            _, port = ports.get(player.device_id, {}).get(frame.output_id, (None, None))
-            shown = frame_cause(port_shows(stated, port, self._report(frame, player)))
+            heard = self._heard[player.device_id]
+            shown = shown_on_the_wall(port_shows(heard.player, heard.ports.get(frame.output_id), self._report(frame, player)))
             if shown is not None:
                 found[frame.id] = Dark(code=shown.code,
                                        pi_since=None if shown.since is None else encode_set_time(int(shown.since)))
@@ -362,21 +375,6 @@ class PgStatusReading:
 
     def libraries(self) -> tuple[tuple[SourceTrouble, ...], int]:
         return tuple(self._library.values()), len(self._health)
-
-    def pi_health(self) -> Mapping[str, PiHealth]:
-        """Each Pi's flags by the host's own bands (`_NOW_FLAGS`) and the kernel's verdict on its
-        wall clock (`wall_clock`, contracts/node_host_facts.py). Nothing states "storage low" as a
-        fact today (it is a boot stage's refusal), so it is never set here."""
-        found = {}
-        for device_id, host in self._hosts.items():
-            metrics, facts = host.get("host") or {}, host.get("facts") or {}
-            throttled = any(metric["unit"] == "boolean" and metric["name"] in _NOW_FLAGS
-                            and metric["value"] >= _NOW_FLAGS[metric["name"]] for metric in metrics.get("metrics", ()))
-            clock_in_doubt = facts.get("wall_clock") == "unsynchronised"
-            if throttled or clock_in_doubt:
-                at = metrics.get("received_at") if throttled else facts.get("first_received_at")
-                found[device_id] = PiHealth(throttled=throttled, clock_in_doubt=clock_in_doubt, at=self._central(at))
-        return found
 
     def overrides(self) -> tuple[Override, ...]:
         """The power holds in force (central/power/timetable.py `hold_in_force` per Frame), then the

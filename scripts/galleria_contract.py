@@ -18,9 +18,9 @@ What the file holds:
   A value must carry every field, defaulted ones too: every writer of these values writes canonical
   JSON of a whole model (contracts/wire_codec.py), so the copy is stricter than pydantic only for a
   value no writer makes.
-- The codecs the integration uses, named as their `contracts` twins, `layer_word`, `bus_server_name` and `node_name`,
-  from a template the check test binds to their twins (contracts.layers.layer_word,
-  contracts.node_link.bus_server_name and node_name).
+- The codecs the integration uses, named as their `contracts` twins, `layer_word`, `frame_showing`,
+  `bus_server_name` and `node_name`, from a template the check test binds to their twins
+  (contracts.layers.layer_word and frame_showing, contracts.node_link.bus_server_name and node_name).
 
 The copy checks schemas, not what a schema cannot say: `PlayerState`'s cross-field rules (its word and
 `run` agree; its notes are in order and need a run; only a stopped one says why) are `contracts`' alone,
@@ -479,6 +479,15 @@ def layer_word(stated: str | None, *, reached: bool) -> str:
     """contracts/layers.py `layer_word`, the one reading rule: CANT_TELL while the Node is not reached
     or nothing is stated, else the word as stated."""
     return CANT_TELL if not reached or stated is None else stated
+
+
+def frame_showing(reported: bool | None, *, player: str | None, port: str | None) -> bool | None:
+    """contracts/layers.py `frame_showing`, whether a Frame is showing as any reader of its Node says it:
+    False while the Player is starting up, not responding or stopped, or the port is disconnected; None
+    (nobody can tell) with no word for the Player or no report; else as reported."""
+    if port == "disconnected" or player in ("starting_up", "not_responding", "stopped"):
+        return False
+    return reported if player == "running" else None
 
 
 def decode_frame_reports(raw: bytes) -> FrameReports:

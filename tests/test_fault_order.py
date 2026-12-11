@@ -1,6 +1,8 @@
 """The one order of fault (contracts/fault_order.py): which statement explains a port with nothing on
-it, and which of them the wall shows. The codes and their order are today's: the card and a Frame's
-cause read the same whoever judges them (decision 0038, step 5)."""
+it, and which of them the wall shows: the card and a dark Frame's cause read one rule (decision 0038).
+
+Mutation probes: `shown_on_the_wall` shows NO_PLAYER beside a Player starting up -> its row fails;
+`nothing_drawn` silent for a disconnected port -> the dead Player's rows fail."""
 from __future__ import annotations
 
 import ast
@@ -18,7 +20,6 @@ from contracts.fault_order import (
     NothingDrawn,
     PlayerSays,
     PortSays,
-    frame_cause,
     nothing_drawn,
     shown_on_the_wall,
 )
@@ -81,9 +82,10 @@ def test_the_order_is_node_player_port_display_then_the_frame() -> None:
      port(picture=PortPicture.DRAWN, nothing=None), None, (None, None)),
     (PlayerSays(PlayerWord.STARTING_UP, None, (), None), port(nothing=None), None, (None, None)),
     # What the last run said of the Frame is not the new one's: it counts only while the Player runs.
-    # The Player is the explanation then, so nobody is said to know why; a reason the port gives still stands.
+    # The Player is the explanation then, so neither "nobody knows why" nor "which Player draws?" is said.
     (PlayerSays(PlayerWord.STARTING_UP, None, (), None), port(), FrameSays(PlayerReason.NO_TIME, 5), (None, None)),
-    (PlayerSays(PlayerWord.STARTING_UP, None, (), None), port(PortReason.NO_PLAYER), None, ("screen_not_told", 20)),
+    (PlayerSays(PlayerWord.STARTING_UP, None, (), None), port(PortReason.NO_PLAYER), None, (None, None)),
+    (PlayerSays(PlayerWord.STARTING_UP, None, (), None), port(PortReason.NO_FRAME_PLACED), None, ("no_frame_placed", 20)),
     (PlayerSays(PlayerWord.CANT_TELL, None, (), None), port(nothing=None), FrameSays(PlayerReason.NO_TIME, 5),
      (None, None)),
     (None, port(), FrameSays(PlayerReason.NO_TIME, 5), ("nothing_to_show", 20)),
@@ -93,31 +95,28 @@ def test_what_the_wall_shows(player, at, frame, shows) -> None:
     assert wall(player, at, frame) == shows
 
 
-@pytest.mark.parametrize("player", [RUNNING, PlayerSays(PlayerWord.STOPPED, PlayerStopped.ENDED, (), 7)])
-@pytest.mark.parametrize("at", [None, port(connection=PortConnection.DISCONNECTED),
-                                replace(UNKNOWN, connection=PortConnection.DISCONNECTED)])
-def test_a_port_not_stated_or_disconnected_shows_nothing(player, at) -> None:
-    assert nothing_drawn(player, at, FrameSays(PlayerReason.NO_PLAN, 1)) == ()
+NO_SCREEN = [None, port(connection=PortConnection.DISCONNECTED),
+             port(PortReason.NO_PLAYER, connection=PortConnection.DISCONNECTED),
+             replace(UNKNOWN, connection=PortConnection.DISCONNECTED), UNKNOWN]
 
 
+@pytest.mark.parametrize("at", NO_SCREEN)
+def test_a_port_with_no_screen_or_no_word_has_no_explanation_of_its_own(at) -> None:
+    for player in (RUNNING, None, PlayerSays(PlayerWord.STARTING_UP, None, (), None)):
+        assert nothing_drawn(player, at, FrameSays(PlayerReason.NO_PLAN, 1)) == ()
+
+
+@pytest.mark.parametrize("at", NO_SCREEN)
 @pytest.mark.parametrize(("player", "shows"), [
     (RUNNING, (None, None)), (None, (None, None)),
     (PlayerSays(PlayerWord.STARTING_UP, None, (), None), (None, None)),
     (PlayerSays(PlayerWord.STOPPED, PlayerStopped.ENDED, (), 7), ("app_absent", 7)),
     (PlayerSays(PlayerWord.NOT_RESPONDING, None, (), 7), ("app_unresponsive", 7)),
 ])
-def test_a_dead_player_is_the_cause_also_while_nobody_speaks_for_the_port(player, shows) -> None:
-    """The display controller is down: the port says nothing, and the Player's own word still stands."""
-    assert wall(player, UNKNOWN, FrameSays(PlayerReason.NO_PLAN, 1)) == shows
-
-
-def test_a_frames_cause_is_the_cards_but_for_a_player_starting_up() -> None:
-    """Home's words wait for N3: until then a Frame there reads what it read (decision 0038, step 7)."""
-    found = nothing_drawn(PlayerSays(PlayerWord.STARTING_UP, None, (), None), port(), None)
-    cause = frame_cause(found)
-    assert cause is not None and cause.code == "nothing_to_show" and shown_on_the_wall(found) is None
-    ended = nothing_drawn(PlayerSays(PlayerWord.STOPPED, PlayerStopped.ENDED, (), 7), port(), None)
-    assert frame_cause(ended) == shown_on_the_wall(ended)
+def test_a_dead_player_is_the_cause_whatever_its_port_says(player, shows, at) -> None:
+    """The cable is out, the display controller is down or an older one states no port: the Player's own
+    word still stands."""
+    assert wall(player, at, FrameSays(PlayerReason.NO_PLAN, 1)) == shows
 
 
 def test_the_first_explanation_may_be_one_the_wall_does_not_show_yet() -> None:

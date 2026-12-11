@@ -17,10 +17,12 @@ from central.displays.model import Readiness
 from central.frame_status.model import Because, Override, ProblemCode, Row, SetupStep, StatusWord
 from central.kernel.transactions import Transaction
 from central.power.model import PowerBecause
+from contracts.layers import PlayerWord, PortConnection
 from contracts.node_output import Power, PowerResult
 
 # The hub's state as its owner judges it (central/fleet/node_bus_presence.py `HubState`).
 HubState = Literal["no_hub", "worker_stopped", "unreachable", "reachable"]
+Reach = Literal["online", "offline", "cant_tell"]   # central/fleet/node_bus_presence.py `NodeReach`
 InstallStep = Literal["downloading", "restarting"]   # contracts/central_api.py `InstallProgress`
 
 
@@ -48,14 +50,12 @@ class Hub:
 
 
 @dataclass(frozen=True, slots=True)
-class PiHearing:
-    """Can Central hear the Frame's Pi (central/fleet/node_bus_presence.py,
-    central/infra/player_contact_store.py): whether Central's hub holds its leaf (None: never
-    looked) and since when (the worker's clock), when Central last heard from its Player (None:
-    never on its current enrolment), and when it enrolled."""
-    linked: bool | None
-    linked_since: float | None
-    heard_at: float | None
+class NodeHearing:
+    """Does Central reach the Frame's Node (central/fleet/node_bus_presence.py `node_reach`).
+    `link_since`: when its link went (the worker's clock), only while the link itself is down (None: it
+    is up, or nobody looked). `enrolled_at`: when its Player last enrolled."""
+    reach: Reach
+    link_since: float | None
     enrolled_at: float
 
 
@@ -70,8 +70,8 @@ class Dark:
 
 @dataclass(frozen=True, slots=True)
 class Picture:
-    """Is its picture on screen: the Player line's FrameReport for Central's generation of the
-    Frame on its Output. `continuing_since` is show time (decision 0032); `reported_at` when
+    """What the Player last reported of its picture: the Player line's FrameReport for Central's
+    generation of the Frame on its Output. Whether it counts is contracts/layers.py `frame_showing`'s. `continuing_since` is show time (decision 0032); `reported_at` when
     Central recorded the report."""
     showing: bool
     continuing_since: float | None
@@ -126,24 +126,15 @@ class SourceTrouble:
 
 
 @dataclass(frozen=True, slots=True)
-class PiHealth:
-    """Its Pi's own health (central/fleet/node_observations.py): throttled or under-voltage now by
-    the host's own bands, storage low, the wall clock in doubt by the kernel's verdict; `at` when
-    Central recorded the newest of them."""
-    throttled: bool = False
-    storage_low: bool = False
-    clock_in_doubt: bool = False
-    at: float | None = None
-
-
-@dataclass(frozen=True, slots=True)
 class FrameFacts:
     """Everything one Frame's status is composed from, read in one transaction."""
     frame_id: str
     readiness: Readiness
     device_id: str | None = None                 # its Pi; None: unbound, or its Player has no device
     power: DisplayPower | None = None            # None: no Output
-    hearing: PiHearing | None = None             # None: no Player
+    hearing: NodeHearing | None = None           # None: no Player
+    player: PlayerWord | None = None             # its Player's word, only while the Node is online; None: not stated
+    port: PortConnection | None = None           # its HDMI port after `cable_word`, only while the Node is online
     dark: Dark | None = None
     picture: Picture | None = None               # None: no report for Central's generation
     reports_at: float | None = None              # when its Player last stated its Frame reports at all
@@ -153,7 +144,6 @@ class FrameFacts:
     planning: tuple[PlanningTrouble, ...] = ()
     unfilled: tuple[UnfilledNow, ...] = ()
     sources: tuple[SourceTrouble, ...] = ()
-    pi_health: PiHealth | None = None
     override: Override | None = None
     scene_id: str | None = None                  # the Scene playing on it now (a fix's link)
     wanted: bool = False                         # a picture is to play on it now (the Runtime's Intent)
@@ -205,14 +195,24 @@ class HearingFacts(Protocol):
         """Central's hub's state."""
         ...
 
-    def hearing(self) -> Mapping[str, PiHearing]:
-        """Can Central hear each bound Frame's Pi."""
+    def hearing(self) -> Mapping[str, NodeHearing]:
+        """Does Central reach each bound Frame's Node."""
         ...
 
 
 class ScreenFacts(Protocol):
+    """What each Frame's Node states now; a Frame whose Node is not online, or states nothing, is absent."""
+
+    def players(self) -> Mapping[str, PlayerWord]:
+        """Each Frame's Player's word."""
+        ...
+
+    def cables(self) -> Mapping[str, PortConnection]:
+        """Each Frame's HDMI port as a cable is judged by it (contracts/layers.py `cable_word`)."""
+        ...
+
     def dark(self) -> Mapping[str, Dark]:
-        """Each Frame whose screen its Pi's statements say is dark."""
+        """Each Frame whose screen its Node's statements say is dark."""
         ...
 
 
@@ -272,12 +272,6 @@ class SourceFacts(Protocol):
         ...
 
 
-class PiHealthFacts(Protocol):
-    def pi_health(self) -> Mapping[str, PiHealth]:
-        """Each Pi's own health, by device id."""
-        ...
-
-
 class OverrideFacts(Protocol):
     def overrides(self) -> tuple[Override, ...]:
         """Every hold, pause and takeover in force, each with its Frames; a Frame's own is the
@@ -292,7 +286,7 @@ class SchedulerSteps(Protocol):
 
 
 class StatusReading(SetupFacts, PowerFacts, HearingFacts, ScreenFacts, PictureFacts, ImpedimentFacts, OnTheWayFacts,
-                    PlanningFacts, SourceFacts, PiHealthFacts, OverrideFacts, SchedulerSteps, Protocol):
+                    PlanningFacts, SourceFacts, OverrideFacts, SchedulerSteps, Protocol):
     """Every input, read in one transaction at one instant."""
 
     @property
@@ -305,9 +299,10 @@ def facts_of(reading: StatusReading) -> tuple[dict[str, FrameFacts], HouseFacts]
     """Every Frame's facts and the house's, gathered from one reading. Pure: it only places each
     port's answer on its Frame (a Pi's answers on each Frame the Pi feeds)."""
     pis, power, hearing, dark = reading.pis(), reading.power(), reading.hearing(), reading.dark()
+    players, cables = reading.players(), reading.cables()
     pictures, reports_at, impediments = reading.pictures(), reading.reports_at(), reading.impediments()
     on_the_way, preparation, planning = reading.on_the_way(), reading.preparation(), reading.planning()
-    unfilled, scenes, sources, pi_health = reading.unfilled(), reading.playing_scenes(), reading.sources(), reading.pi_health()
+    unfilled, scenes, sources = reading.unfilled(), reading.playing_scenes(), reading.sources()
     overrides, wanted = reading.overrides(), reading.wanted()
     libraries, library_count = reading.libraries()
     frames = {}
@@ -315,12 +310,12 @@ def facts_of(reading: StatusReading) -> tuple[dict[str, FrameFacts], HouseFacts]
         device_id = pis.get(frame_id)
         frames[frame_id] = FrameFacts(
             frame_id=frame_id, readiness=readiness, device_id=device_id, power=power.get(frame_id),
-            hearing=hearing.get(frame_id), dark=dark.get(frame_id), picture=pictures.get(frame_id),
+            hearing=hearing.get(frame_id), player=players.get(frame_id), port=cables.get(frame_id),
+            dark=dark.get(frame_id), picture=pictures.get(frame_id),
             reports_at=reports_at.get(frame_id), impediment=impediments.get(frame_id),
             on_the_way=on_the_way.get(device_id, OnTheWay()) if device_id is not None else OnTheWay(),
             preparation=preparation.get(frame_id), planning=planning.get(frame_id, ()),
             unfilled=unfilled.get(frame_id, ()), sources=sources.get(frame_id, ()),
-            pi_health=None if device_id is None else pi_health.get(device_id),
             override=next((each for each in overrides if frame_id in each.frame_ids), None),
             scene_id=scenes.get(frame_id), wanted=frame_id in wanted)
     house = HouseFacts(hub=reading.hub(), libraries=libraries, library_count=library_count,
@@ -376,7 +371,7 @@ def key_of(word: StatusWord | None, setup: SetupStep | None, because: Because, p
 
 
 __all__ = ["Dark", "DisplayPower", "FailingStep", "FrameFacts", "FrameStatusLog", "HearingFacts", "HouseFacts", "Hub",
-           "HubState", "ImpedimentFacts", "InstallStep", "KeptStatus", "OnTheWay", "OnTheWayFacts", "OverrideFacts",
-           "PiHealth", "PiHealthFacts", "PiHearing", "Picture", "PictureFacts", "PlanningFacts", "PlanningTrouble",
-           "PowerFacts", "Preparation", "SchedulerSteps", "ScreenFacts", "SetupFacts", "SourceFacts",
+           "HubState", "ImpedimentFacts", "InstallStep", "KeptStatus", "NodeHearing", "OnTheWay", "OnTheWayFacts",
+           "OverrideFacts", "Picture", "PictureFacts", "PlanningFacts", "PlanningTrouble",
+           "PowerFacts", "Preparation", "Reach", "SchedulerSteps", "ScreenFacts", "SetupFacts", "SourceFacts",
            "SourceTrouble", "StatusChange", "StatusKey", "StatusReading", "UnfilledNow", "facts_of", "key_of"]

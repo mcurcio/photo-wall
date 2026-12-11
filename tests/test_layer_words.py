@@ -23,6 +23,8 @@ from contracts.layers import (
     PortConnection,
     PortPicture,
     StartStepName,
+    cable_word,
+    frame_showing,
     layer_word,
     node_wrong,
 )
@@ -48,6 +50,28 @@ def test_a_node_not_reached_or_that_states_nothing_wrong_reads_cant_tell() -> No
         assert node_wrong(stated, reached=True) == stated
         assert node_wrong(stated, reached=False) == CANT_TELL
     assert node_wrong(None, reached=True) == CANT_TELL
+
+
+def test_a_port_is_out_unless_its_display_is_meant_off_and_drops_its_signal() -> None:
+    """Mutation probes: ignore either condition."""
+    for stated in (*PortConnection, None):
+        for meant_off, drops in itertools.product((True, False), repeat=2):
+            hidden = stated is PortConnection.DISCONNECTED and meant_off and drops
+            assert cable_word(stated, meant_off=meant_off, drops_signal_when_off=drops) is (
+                PortConnection.CANT_TELL if hidden else stated)
+
+
+def test_a_frame_shows_only_by_a_running_players_report_on_a_port_nobody_says_is_out() -> None:
+    """Mutation probes: True beside a stopped Player; a port that can't tell read as disconnected."""
+    for reported, player, port in itertools.product((True, False, None), (*PlayerWord, None), (*PortConnection, None)):
+        found = frame_showing(reported, player=player, port=port)
+        if port is PortConnection.DISCONNECTED or player in (
+                PlayerWord.STARTING_UP, PlayerWord.NOT_RESPONDING, PlayerWord.STOPPED):
+            assert found is False
+        elif player is PlayerWord.RUNNING:
+            assert found is reported
+        else:
+            assert found is None
 
 
 def test_the_words_need_only_the_stdlib() -> None:

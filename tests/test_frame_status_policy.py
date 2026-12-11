@@ -8,7 +8,8 @@ exhaustive over contracts/node_faults.py and `PlayerReason`; every problem's par
 when"; the house word; a house problem replacing the Frame problems it explains.
 
 Mutation probes: swap two adjacent rows of `ROWS` (rows 3 and 4, or 11 and 12) -> that row's
-precedence test fails; drop a row of `CAUSES` -> the exhaustiveness test fails.
+precedence test fails; drop a row of `CAUSES` -> the exhaustiveness test fails; row 4 on a linked Node,
+row 6 without the Disconnected case, the preparing or enrolment step out of row 10 -> that row's fails.
 """
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ import pytest
 from central.central_errors.views import FrameClear, FrameImpeded
 from central.displays.model import Readiness
 from central.displays.views import InForceView
+from central.fleet.node_bus_presence import NodeReach
 from central.frame_status.model import (
     WORST_FIRST,
     Action,
@@ -53,12 +55,12 @@ from central.frame_status.ports import (
     HouseFacts,
     Hub,
     KeptStatus,
+    NodeHearing,
     OnTheWay,
     Picture,
-    PiHealth,
-    PiHearing,
     PlanningTrouble,
     Preparation,
+    Reach,
     SourceTrouble,
     StatusKey,
     UnfilledNow,
@@ -66,7 +68,7 @@ from central.frame_status.ports import (
 from central.frame_status.views import PlayingKind
 from central.why.explain import is_resting
 from central.why.model import ContentKind
-from contracts.layers import PlayerReason
+from contracts.layers import PlayerReason, PlayerWord, PortConnection, frame_showing
 from contracts.liveness import SILENT_AFTER_SECONDS
 from contracts.node_faults import FAULTS, PLAYER_REASON_CODES
 from contracts.node_impeded import Impeded
@@ -76,7 +78,10 @@ from contracts.room_light import CentralWords
 NOW = 100_000.0
 PI = "pi-1"
 REACHABLE = HouseFacts(hub=Hub("reachable"))
-HEARD = PiHearing(linked=True, linked_since=NOW - 500, heard_at=NOW, enrolled_at=NOW - 9000)
+HEARD = NodeHearing(reach="online", link_since=None, enrolled_at=NOW - 9000)
+JUST_ENROLLED = NodeHearing(reach="online", link_since=None, enrolled_at=NOW - SILENT_AFTER_SECONDS)
+RUNNING, STARTING_UP, STOPPED, FROZEN = (PlayerWord.RUNNING, PlayerWord.STARTING_UP, PlayerWord.STOPPED,
+                                         PlayerWord.NOT_RESPONDING)
 ON = DisplayPower(wanted=Power.ON, because="on-underneath", resting=False, result=None, due_on_at=None)
 OFF = DisplayPower(wanted=Power.OFF, because="night-off", resting=True, result=PowerResult.CONFIRMED,
                    due_on_at=NOW + 3600)
@@ -89,9 +94,10 @@ SIX_PARTS = {"display", "pi", "photo app", "network", "central", "immich"}
 
 
 def facts(**changes) -> FrameFacts:
-    """A Frame that is set up, heard, wanted on and showing, with `changes` on top."""
+    """A Frame that is set up, its Node online, its Player running, its port connected, wanted on and
+    showing, with `changes` on top."""
     base = {"frame_id": "hall", "readiness": Readiness.READY, "device_id": PI, "power": ON, "hearing": HEARD,
-            "picture": SHOWING, "reports_at": NOW - 5, "impediment": FrameClear(), "wanted": True}
+            "player": RUNNING, "port": PortConnection.CONNECTED, "picture": SHOWING, "reports_at": NOW - 5, "impediment": FrameClear(), "wanted": True}
     return FrameFacts(**{**base, **changes})
 
 
@@ -108,13 +114,14 @@ UNBOUND = {"readiness": Readiness.UNBOUND}
 HUB_DOWN = HouseFacts(hub=Hub("unreachable", NOW - 300))
 ALLOWED = 600.0
 INSTALLING = {"on_the_way": OnTheWay(install="restarting", install_since=NOW - 30, restart_allowed_seconds=ALLOWED)}
-SILENT = {"hearing": PiHearing(linked=True, linked_since=NOW - 500, heard_at=NOW - SILENT_AFTER_SECONDS - 1,
-                               enrolled_at=NOW - 9000)}
+LINK_DOWN = {"hearing": NodeHearing(reach="offline", link_since=NOW - 90, enrolled_at=NOW - 9000), "player": None,
+             "port": None}
 RESTING = {"power": OFF}
-APP_GONE = {"dark": Dark("app_absent", "2026-11-22T08:10:00Z")}
+APP_GONE = {"player": STOPPED, "dark": Dark("app_absent", "2026-11-22T08:10:00Z")}
 DID_NOT_ANSWER = {"power": DisplayPower(wanted=Power.OFF, because="night-off", resting=False,
                                         result=PowerResult.DID_NOT_ANSWER, due_on_at=NOW + 3600)}
 BLACKED = {"impediment": IMPEDED}
+UNPLUGGED = {"port": PortConnection.DISCONNECTED}
 NOT_ON_SCREEN = {"picture": BLACK}
 UNFILLED = {"unfilled": (UnfilledNow(NOW + 60, NOW + 120),)}
 NO_REPORT = {"picture": None}
@@ -152,9 +159,29 @@ def test_row_3_something_on_the_way_is_getting_ready_with_its_step_and_row_2_win
     # Whether a reboot is in progress is its owner's rule (tests/test_pi_reboot_progress.py), taken as served.
     assert status(on_the_way=OnTheWay(rebooting=True)).progress.step is ProgressStep.REBOOTING
     assert row(on_the_way=OnTheWay(rebooting=False)) is Row.SHOWING
-    enrolled = PiHearing(linked=None, linked_since=None, heard_at=None, enrolled_at=NOW - 5)
-    assert status(hearing=enrolled, picture=None).progress.step is ProgressStep.STARTING
     assert row(HUB_DOWN, **INSTALLING) is Row.CENTRAL_CANT_HEAR
+
+
+def test_row_3_a_player_starting_up_is_getting_ready_whatever_else_is_said():
+    """A Restart, or the Node's own start: the port may be dark past its time, its cable may be out, and
+    the last run's report may stand."""
+    for changes in ({}, NOT_ON_SCREEN, NO_REPORT, BLACKED, RESTING, UNPLUGGED, {"dark": Dark("no_frame_placed", "t")}):
+        found = status(player=STARTING_UP, **changes)
+        assert (found.word, found.because.row, found.progress.step, found.problem) == (
+            StatusWord.GETTING_READY, Row.ON_THE_WAY, ProgressStep.STARTING, None), changes
+
+
+def test_row_3_a_player_that_just_enrolled_is_getting_ready_while_nothing_is_said():
+    """No picture, no dark code and no dead Player, and only for the time it may take."""
+    for player in (None, RUNNING, PlayerWord.CANT_TELL):
+        found = status(hearing=JUST_ENROLLED, player=player, **NO_REPORT)
+        assert (found.because.row, found.progress.step) == (Row.ON_THE_WAY, ProgressStep.STARTING)
+    late = NodeHearing(reach="online", link_since=None, enrolled_at=NOW - SILENT_AFTER_SECONDS - 1)
+    assert row(hearing=late, **NO_REPORT) is Row.NOTHING_KNOWN
+    assert row(hearing=JUST_ENROLLED) is Row.SHOWING                                # it shows already
+    assert row(hearing=JUST_ENROLLED, picture=None, **APP_GONE) is Row.DARK
+    assert row(hearing=JUST_ENROLLED, picture=None, player=STOPPED) is Row.DARK
+    assert row(hearing=JUST_ENROLLED, picture=None, player=FROZEN) is Row.NOTHING_KNOWN
 
 
 def test_row_3_an_install_is_on_the_way_only_while_it_restarts_the_pi_and_only_for_the_time_allowed():
@@ -169,49 +196,38 @@ def test_row_3_an_install_is_on_the_way_only_while_it_restarts_the_pi_and_only_f
     late = OnTheWay(install="restarting", install_since=NOW - ALLOWED - 1, restart_allowed_seconds=ALLOWED)
     assert row(on_the_way=late) is Row.SHOWING
     assert row(on_the_way=OnTheWay(install="restarting", restart_allowed_seconds=ALLOWED)) is Row.SHOWING      # no beginning known: no end either
-    # The Pi never came back from the install's restart: Can't tell since last heard (U6), not Getting ready for days.
-    gone = PiHearing(linked=False, linked_since=NOW - 86_000, heard_at=NOW - 86_400, enrolled_at=0)
+    # The Pi never came back from the install's restart: Can't tell since its link went (U6), not Getting ready for days.
+    gone = NodeHearing(reach="offline", link_since=NOW - 86_000, enrolled_at=0)
     lost = status(on_the_way=OnTheWay(install="restarting", install_since=NOW - 86_400,
                                         restart_allowed_seconds=ALLOWED), hearing=gone)
-    assert (lost.word, lost.because.row, lost.since) == (StatusWord.CANT_TELL, Row.PI_NOT_HEARD, NOW - 86_400)
+    assert (lost.word, lost.because.row, lost.since) == (StatusWord.CANT_TELL, Row.PI_NOT_HEARD, NOW - 86_000)
 
 
-def test_row_4_a_pi_not_heard_is_cant_tell_since_last_heard_part_pi_and_row_3_wins_over_it():
-    found = status(**SILENT)
+def test_row_4_a_link_that_is_down_is_cant_tell_since_it_went_part_pi_and_row_3_wins_over_it():
+    found = status(**LINK_DOWN)
     assert (found.word, found.because.row) == (StatusWord.CANT_TELL, Row.PI_NOT_HEARD)
-    assert (found.problem.part, found.problem.code) == (Part.PI, ProblemCode.PI_NOT_HEARD)
-    assert found.since == found.problem.since == NOW - SILENT_AFTER_SECONDS - 1
+    assert (found.problem.part, found.problem.code) == (Part.PI, ProblemCode.PI_NOT_LINKED)
+    assert found.since == found.problem.since == NOW - 90
     assert found.problem.fix == Open(page=OpenPage.PI, id=PI)
-    at_the_limit = PiHearing(linked=True, linked_since=None, heard_at=NOW - SILENT_AFTER_SECONDS, enrolled_at=0)
-    assert row(hearing=at_the_limit) is Row.SHOWING
-    unlinked = status(hearing=PiHearing(linked=False, linked_since=NOW - 90, heard_at=NOW, enrolled_at=0))
-    assert (unlinked.problem.code, unlinked.since) == (ProblemCode.PI_NOT_LINKED, NOW - 90)
-    overdue = status(hearing=PiHearing(linked=None, linked_since=None, heard_at=None,
-                                       enrolled_at=NOW - SILENT_AFTER_SECONDS - 1), picture=None)
-    assert (overdue.because.row, overdue.since) == (Row.PI_NOT_HEARD, NOW - SILENT_AFTER_SECONDS - 1)
-    assert row(**SILENT, **INSTALLING) is Row.ON_THE_WAY
+    assert row(**LINK_DOWN, **INSTALLING) is Row.ON_THE_WAY
+    just = NodeHearing(reach="offline", link_since=NOW - 90, enrolled_at=NOW)
+    assert row(hearing=just, player=None, port=None, **NO_REPORT) is Row.ON_THE_WAY
 
 
-def test_row_4_stands_aside_for_the_pis_own_verdict_while_central_holds_its_link():
-    """"Heard" is the photo app's session, so a dead app is silent too. Central still reaches the
-    Pi (its hub holds the link) and the Pi names the cause: Not showing, photo app, Restart app,
-    and it stays so past the silence limit (one key, one `since`, one event)."""
-    long_silent = PiHearing(linked=True, linked_since=NOW - 500, heard_at=NOW - 120, enrolled_at=NOW - 9000)
-    found = status(hearing=long_silent, **APP_GONE)
-    assert (found.word, found.because.row) == (StatusWord.NOT_SHOWING, Row.DARK)
-    assert (found.problem.part, found.problem.code, found.problem.fix) == (
-        Part.PHOTO_APP, ProblemCode.APP_ABSENT, RestartApp(device_id=PI))
-    assert Action.RESTART_APP in found.can
-    never = PiHearing(linked=True, linked_since=NOW - 500, heard_at=None, enrolled_at=NOW - 9000)
-    assert row(hearing=never, **APP_GONE) is Row.DARK
-    # Under Night off the same Frame is row 6: the fault is said at once.
-    assert row(hearing=long_silent, **RESTING, **APP_GONE) is Row.WONT_SHOW
-    # With no link, or no look at it yet, Central cannot vouch for the verdict it holds: row 4.
-    for linked in (False, None):
-        unheard = PiHearing(linked=linked, linked_since=None, heard_at=NOW - 120, enrolled_at=NOW - 9000)
-        assert row(hearing=unheard, **APP_GONE) is Row.PI_NOT_HEARD
-    # Linked and silent with no verdict: nothing names a cause, so Can't tell stands.
-    assert row(hearing=long_silent) is Row.PI_NOT_HEARD
+def test_row_4_is_the_link_alone_never_a_node_that_is_linked_or_was_never_looked_at():
+    """Linked but its bus not read yet, or Central never looked: nothing is known of the Frame, and
+    nobody says the Node cannot be reached. The Player's last report says nothing either."""
+    for reach in ("offline", "cant_tell"):
+        unread = NodeHearing(reach=reach, link_since=None, enrolled_at=NOW - 9000)
+        found = status(hearing=unread, player=None, port=None)
+        assert (found.word, found.because.row, found.problem.code) == (
+            StatusWord.CANT_TELL, Row.NOTHING_KNOWN, ProblemCode.NO_REPORT)
+        assert found.since == NOW         # not since a report that says nothing now
+    assert row(hearing=None, player=None, port=None) is Row.NOTHING_KNOWN
+
+
+def test_the_reach_is_the_one_presence_judges():
+    assert typing.get_args(Reach) == typing.get_args(NodeReach)
 
 
 def test_row_5_a_display_off_on_purpose_is_resting_and_row_4_wins_over_it():
@@ -220,10 +236,12 @@ def test_row_5_a_display_off_on_purpose_is_resting_and_row_4_wins_over_it():
     assert (found.because.power, found.because.until) == ("night-off", NOW + 3600)
     # A cause that ends by itself is not something wrong: still Resting.
     assert row(**RESTING, dark=Dark(PLAYER_REASON_CODES[PlayerReason.WAITING_TO_START], "t")) is Row.RESTING
-    assert row(**RESTING, **SILENT) is Row.PI_NOT_HEARD
+    assert row(**RESTING, **LINK_DOWN) is Row.PI_NOT_HEARD
+    # A screen known to drop its signal when off: nobody can tell whether the cable is there (`cable_word`).
+    assert row(**RESTING, port=PortConnection.CANT_TELL) is Row.RESTING
 
 
-@pytest.mark.parametrize("wrong", [APP_GONE, BLACKED, NOT_ON_SCREEN])
+@pytest.mark.parametrize("wrong", [APP_GONE, BLACKED, NOT_ON_SCREEN, UNPLUGGED])
 def test_row_6_a_failure_during_intended_darkness_needs_a_look_until_the_display_is_due_on(wrong):
     """Finding F1: Needs a look with the failing row's problem, and "Won't show at ..."; once the
     display is wanted on, the same facts are Not showing. Without the failure it is row 5."""
@@ -234,6 +252,22 @@ def test_row_6_a_failure_during_intended_darkness_needs_a_look_until_the_display
     assert (found.problem.part, found.problem.code, found.problem.fix) == (
         lit.problem.part, lit.problem.code, lit.problem.fix)
     assert row(**RESTING) is Row.RESTING
+
+
+@pytest.mark.parametrize("result", [None, PowerResult.DID_NOT_ANSWER])
+def test_row_6_a_display_that_is_gone_is_said_at_night_though_nothing_could_be_carried_out(result):
+    """Before row 7: a display that is not there did not refuse to answer."""
+    gone = DisplayPower(wanted=Power.OFF, because="night-off", resting=False, result=result, due_on_at=NOW + 3600)
+    found = status(power=gone, **UNPLUGGED)
+    assert (found.word, found.because.row, found.because.until, found.problem.part, found.problem.code) == (
+        StatusWord.NEEDS_A_LOOK, Row.WONT_SHOW, NOW + 3600, Part.DISPLAY, ProblemCode.DISPLAY_DISCONNECTED)
+    assert row(power=gone, port=PortConnection.CANT_TELL) is (Row.SHOWING if result is None else Row.DISPLAY_STAYED_ON)
+
+
+@pytest.mark.parametrize("ready", [{"hearing": JUST_ENROLLED}, {"preparation": Preparation(17, 0, 0)}])
+def test_what_ends_by_itself_never_spoils_resting(ready):
+    assert row(**NOT_ON_SCREEN, **ready) is Row.NOT_ON_SCREEN
+    assert row(**RESTING, **NOT_ON_SCREEN, **ready) is Row.RESTING
 
 
 def test_row_7_a_display_that_stayed_on_needs_a_look_part_display_before_rows_8_to_10():
@@ -268,11 +302,31 @@ def test_row_8_a_dark_verdict_is_not_showing_by_its_cause_and_row_7_wins_over_it
     assert row(**{**APP_GONE, **DID_NOT_ANSWER}) is Row.DISPLAY_STAYED_ON
 
 
+def test_row_8_takes_a_stopped_player_first_then_the_code_then_a_port_with_no_screen():
+    """Acceptance 2: at the next read, whatever the last run reported and whatever the port says."""
+    for dark, pi_time in ((None, None), (Dark("screen_not_told", "t"), None), (Dark("app_absent", "t"), "t")):
+        for port in (None, *PortConnection):
+            found = status(player=STOPPED, dark=dark, port=port)
+            assert (found.because.row, found.problem.code, found.problem.fix) == (
+                Row.DARK, ProblemCode.APP_ABSENT, RestartApp(device_id=PI))
+            assert (found.problem.evidence.detail, found.problem.evidence.pi_time) == ("app_absent", pi_time)
+    frozen = status(player=FROZEN, dark=Dark("app_unresponsive", "t"), **UNPLUGGED)
+    assert frozen.problem.code is ProblemCode.APP_UNRESPONSIVE
+    unplugged = status(**UNPLUGGED)
+    assert (unplugged.word, unplugged.because.row) == (StatusWord.NOT_SHOWING, Row.DARK)
+    assert (unplugged.problem.part, unplugged.problem.code, unplugged.problem.fix) == (
+        Part.DISPLAY, ProblemCode.DISPLAY_DISCONNECTED, Open(page=OpenPage.FRAME, id="hall"))
+    assert (unplugged.problem.evidence.layer, unplugged.problem.evidence.detail) == ("health-verdict", "disconnected")
+
+
 def test_row_9_central_blacking_the_frame_is_not_showing_part_central_and_row_8_wins_over_it():
     found = status(**BLACKED)
     assert (found.word, found.because.row) == (StatusWord.NOT_SHOWING, Row.CENTRAL_BLACKS)
     assert (found.problem.part, found.problem.code) == (Part.CENTRAL, ProblemCode.CENTRAL_BLACKS)
     assert row(**BLACKED, **APP_GONE) is Row.DARK
+    # An ended or a silent run cannot take its report back: what it last said counts only while it runs.
+    assert row(**BLACKED, player=FROZEN) is Row.NOTHING_KNOWN
+    assert row(**BLACKED, player=None) is Row.NOTHING_KNOWN
 
 
 def test_row_10_a_picture_not_on_screen_is_not_showing_part_photo_app_and_row_9_wins_over_it():
@@ -281,6 +335,21 @@ def test_row_10_a_picture_not_on_screen_is_not_showing_part_photo_app_and_row_9_
     assert (found.problem.part, found.problem.code, found.problem.fix) == (
         Part.PHOTO_APP, ProblemCode.PICTURE_NOT_ON_SCREEN, RestartApp(device_id=PI))
     assert row(**NOT_ON_SCREEN, **BLACKED) is Row.CENTRAL_BLACKS
+    for player in (None, FROZEN, PlayerWord.CANT_TELL):
+        assert row(**NOT_ON_SCREEN, player=player) is Row.NOTHING_KNOWN
+        assert row(**NOT_ON_SCREEN, player=player, wanted=False) is Row.NOTHING_KNOWN
+
+
+def test_row_10_a_player_that_just_enrolled_or_prepares_photos_is_getting_ready():
+    starting = status(**NOT_ON_SCREEN, hearing=JUST_ENROLLED)
+    assert (starting.word, starting.because.row, starting.problem, starting.progress.step) == (
+        StatusWord.GETTING_READY, Row.NOT_ON_SCREEN, None, ProgressStep.STARTING)
+    preparing = status(**NOT_ON_SCREEN, preparation=Preparation(planned=17, prepared=0, failed=0))
+    assert (preparing.word, preparing.because.row, preparing.problem) == (StatusWord.GETTING_READY, Row.NOT_ON_SCREEN, None)
+    assert (preparing.progress.step, preparing.progress.done, preparing.progress.total) == (
+        ProgressStep.PREPARING_PHOTOS, 0, 17)
+    failing = status(**NOT_ON_SCREEN, preparation=Preparation(planned=17, prepared=0, failed=1))
+    assert failing.problem.code is ProblemCode.PICTURE_NOT_ON_SCREEN
 
 
 def test_a_black_frame_nothing_is_to_play_on_is_resting_never_a_photo_app_failure():
@@ -314,12 +383,6 @@ def test_row_11_showing_with_trouble_needs_a_look_by_cause_and_row_10_wins_over_
     library = status(sources=(LIBRARY,))
     assert (library.problem.part, library.problem.code, library.problem.fix, library.since) == (
         Part.IMMICH, ProblemCode.LIBRARY_NEEDS_A_LOOK, CheckNow(connection_ref="immich"), NOW - 700)
-    for health, code in ((PiHealth(throttled=True), ProblemCode.PI_THROTTLED),
-                         (PiHealth(storage_low=True), ProblemCode.PI_STORAGE_LOW),
-                         (PiHealth(clock_in_doubt=True), ProblemCode.PI_CLOCK_IN_DOUBT)):
-        pi = status(pi_health=health)
-        assert (pi.word, pi.problem.part, pi.problem.code) == (StatusWord.NEEDS_A_LOOK, Part.PI, code)
-    assert row(pi_health=PiHealth()) is Row.SHOWING
     long = Picture(showing=True, continuing_since=NOW - CONTINUATION_LIMIT_SECONDS - 1, reported_at=NOW - 5)
     continuing = status(picture=long)
     assert (continuing.problem.code, continuing.since) == (
@@ -336,6 +399,17 @@ def test_row_12_showing_for_centrals_generation_is_showing_and_row_11_wins_over_
     assert row(**UNFILLED) is Row.SHOWING_WITH_TROUBLE
 
 
+@pytest.mark.parametrize("player", [*PlayerWord, None])
+@pytest.mark.parametrize("port", [*PortConnection, None])
+@pytest.mark.parametrize("picture", [SHOWING, BLACK, None])
+@pytest.mark.parametrize("trouble", [{}, UNFILLED])
+def test_a_frame_reads_as_playing_exactly_when_any_reader_of_its_node_would_say_so(player, port, picture, trouble):
+    """Home and Home Assistant's Showing hold one truth (contracts/layers.py `frame_showing`)."""
+    showing = frame_showing(None if picture is None else picture.showing, player=player, port=port)
+    word = status(player=player, port=port, picture=picture, **trouble).word
+    assert (word in (StatusWord.SHOWING, StatusWord.NEEDS_A_LOOK)) == (showing is True)
+
+
 def test_row_13_nothing_known_is_cant_tell_since_the_last_report_part_pi():
     found = status(**NO_REPORT)
     assert (found.word, found.because.row, found.since) == (StatusWord.CANT_TELL, Row.NOTHING_KNOWN, NOW - 5)
@@ -343,6 +417,10 @@ def test_row_13_nothing_known_is_cant_tell_since_the_last_report_part_pi():
     never = status(picture=None, reports_at=None)
     assert (never.because.row, never.since) == (Row.NOTHING_KNOWN, NOW)
     assert row(picture=SHOWING) is Row.SHOWING
+    # A Node that states no Player (an older release): what it reported says nothing of now.
+    silent = status(player=None, port=None)
+    assert (silent.because.row, silent.since, silent.problem.since, silent.problem.evidence.at) == (
+        Row.NOTHING_KNOWN, NOW, NOW, NOW - 5)
 
 
 # --- The cause table ----------------------------------------------------------------------------
@@ -358,15 +436,16 @@ EXPECTED = {
                     (StatusWord.NOT_SHOWING, Part.PHOTO_APP, RestartApp(device_id=PI))),
     **dict.fromkeys(("frame_no_renderer", "frame_cannot_draw"), (StatusWord.NOT_SHOWING, Part.PI, RebootPi(device_id=PI))),
     "software_renderer": (StatusWord.NEEDS_A_LOOK, Part.PI, RebootPi(device_id=PI)),
-    **dict.fromkeys(("screen_not_told", "no_frame_placed", "frame_no_plan"),
+    **dict.fromkeys(("no_frame_placed", "frame_no_plan"),
                     (StatusWord.NOT_SHOWING, Part.CENTRAL, Open(page=OpenPage.FRAME, id="hall"))),
-    "frame_no_time": (StatusWord.NOT_SHOWING, Part.PI, Open(page=OpenPage.PI, id=PI)),
+    "screen_not_told": (StatusWord.NOT_SHOWING, Part.PHOTO_APP, Open(page=OpenPage.PI, id=PI)),
+    **dict.fromkeys(("frame_no_time", "frame_no_photo", "nothing_to_show"),
+                    (StatusWord.NOT_SHOWING, Part.PI, Open(page=OpenPage.PI, id=PI))),
 }
-NO_PHOTO_CODES = ("frame_no_photo", "frame_no_content", "nothing_to_show")
 
 
 def test_decision_0036s_cause_table_row_by_row():
-    assert set(EXPECTED) | {"frame_not_started", *NO_PHOTO_CODES} == set(FAULTS)
+    assert set(EXPECTED) | {"frame_not_started", "frame_no_content"} == set(FAULTS)
     for code, (word, part, fix) in EXPECTED.items():
         found = status(dark=Dark(code, "t"))
         assert (found.word, found.problem.part, found.problem.fix) == (word, part, fix), code
@@ -376,9 +455,18 @@ def test_decision_0036s_cause_table_row_by_row():
         StatusWord.GETTING_READY, None, ProgressStep.WAITING_TO_START)
 
 
-@pytest.mark.parametrize("code", NO_PHOTO_CODES)
-def test_no_photo_is_getting_ready_while_photos_are_being_prepared_else_needs_a_look(code):
+@pytest.mark.parametrize(("code", "problem"), [
+    ("frame_no_photo", ProblemCode.PHOTO_NOT_ARRIVED), ("nothing_to_show", ProblemCode.DARK_UNKNOWN),
+    ("screen_not_told", ProblemCode.APP_ABSENT)])
+def test_a_cause_the_wall_names_is_said_also_while_photos_are_being_prepared(code, problem):
+    """Acceptance 7: the card says it too, with the same time; "0 of 17" without an end hid it."""
+    found = status(dark=Dark(code, "t"), preparation=Preparation(planned=17, prepared=0, failed=0))
+    assert (found.word, found.problem.code, found.problem.evidence.pi_time) == (StatusWord.NOT_SHOWING, problem, "t")
+
+
+def test_no_photo_placed_is_getting_ready_while_photos_are_being_prepared_else_needs_a_look():
     """U2's per-Frame progress: the step and its count."""
+    code = "frame_no_content"
     being = status(dark=Dark(code, "t"), preparation=Preparation(planned=5, prepared=2, failed=0))
     assert (being.word, being.problem) == (StatusWord.GETTING_READY, None)
     assert (being.progress.step, being.progress.done, being.progress.total) == (ProgressStep.PREPARING_PHOTOS, 2, 5)
@@ -401,9 +489,9 @@ def test_a_fix_on_the_pi_with_no_pi_known_opens_the_frame():
 
 
 EVERY_PROBLEM = [
-    (HUB_DOWN, {}), (HouseFacts(hub=Hub("worker_stopped")), {}), (REACHABLE, SILENT), (REACHABLE, {**RESTING, **APP_GONE}),
+    (HUB_DOWN, {}), (HouseFacts(hub=Hub("worker_stopped")), {}), (REACHABLE, LINK_DOWN), (REACHABLE, {**RESTING, **APP_GONE}),
     (REACHABLE, DID_NOT_ANSWER), (REACHABLE, BLACKED), (REACHABLE, NOT_ON_SCREEN), (REACHABLE, UNFILLED),
-    (REACHABLE, {"sources": (LIBRARY,)}), (REACHABLE, {"pi_health": PiHealth(throttled=True)}), (REACHABLE, NO_REPORT),
+    (REACHABLE, {"sources": (LIBRARY,)}), (REACHABLE, UNPLUGGED), (REACHABLE, {**RESTING, **UNPLUGGED}), (REACHABLE, NO_REPORT),
     *((REACHABLE, {"dark": Dark(code, "t")}) for code in (*FAULTS, "a_code_of_tomorrow")),
 ]
 
@@ -433,24 +521,25 @@ def test_since_stands_while_the_key_stands_and_begins_again_when_it_changes():
     blacked = StatusKey(StatusWord.NOT_SHOWING, None, Row.CENTRAL_BLACKS, ProblemCode.CENTRAL_BLACKS)
     assert status(kept=KeptStatus(blacked, NOW - 4000), **NOT_ON_SCREEN).since == NOW
     # A kept row wins over the fact's own time once it is kept: the row is the one record.
-    silent = StatusKey(StatusWord.CANT_TELL, None, Row.PI_NOT_HEARD, ProblemCode.PI_NOT_HEARD)
-    assert status(kept=KeptStatus(silent, NOW - 77), **SILENT).since == NOW - 77
+    down = StatusKey(StatusWord.CANT_TELL, None, Row.PI_NOT_HEARD, ProblemCode.PI_NOT_LINKED)
+    assert status(kept=KeptStatus(down, NOW - 77), **LINK_DOWN).since == NOW - 77
 
 
-def test_can_offers_the_pi_s_actions_only_while_central_holds_its_link():
+def test_can_offers_the_node_s_actions_only_while_it_is_online():
     assert status().can == (Action.REBOOT_PI, Action.RESTART_APP)
     assert status(**APP_GONE).can == (Action.REBOOT_PI, Action.RESTART_APP)
     assert status(HUB_DOWN).can == ()
-    assert status(hearing=PiHearing(linked=None, linked_since=None, heard_at=NOW, enrolled_at=0)).can == ()
+    for reach in ("offline", "cant_tell"):
+        assert status(hearing=NodeHearing(reach=reach, link_since=None, enrolled_at=0)).can == ()
     assert status(device_id=None).can == ()
     assert status(readiness=Readiness.POSITION_NEEDED).can == ()
 
 
 def test_a_card_never_offers_what_the_frames_menu_may_not():
     """A fix asked of the Pi (Restart app, Reboot the Pi) that `can` does not hold now, because no
-    hub is configured or the Pi's link is not known, is a link to the Pi instead."""
+    hub is configured or the Node is not online, is a link to the Pi instead."""
     for house, hearing in ((HouseFacts(hub=Hub("no_hub")), HEARD),
-                           (REACHABLE, PiHearing(linked=None, linked_since=None, heard_at=NOW, enrolled_at=0))):
+                           (REACHABLE, NodeHearing(reach="cant_tell", link_since=None, enrolled_at=0))):
         for changes in (APP_GONE, NOT_ON_SCREEN, {"dark": Dark("frame_cannot_draw", "t")}):
             found = status(house, hearing=hearing, **changes)
             assert (found.can, found.problem.fix) == ((), Open(page=OpenPage.PI, id=PI)), changes

@@ -47,6 +47,7 @@ from operator_harness import (
     RequestGate,
     drive_poll,
     operator_server,
+    report_presenting,
     report_readiness,
     sign_in,
     submit_sign_in,
@@ -302,7 +303,7 @@ def test_the_poll_keeps_running_across_sections(page, registry):
         badge = page.get_by_role("group", name="Frame health", exact=True).get_by_label(
             re.compile(r"^Frame first: "))
         # The badge is the one Frame chip (domain/frame-status.ts) of the status Central serves:
-        # a Pi enrolled and not heard yet.
+        # a Player enrolled just now that has said nothing yet.
         expect(badge).to_have_accessible_name("Frame first: Getting ready")
         for section in ("wall", "home", "hardware", "schedule"):
             go(page, section)
@@ -311,11 +312,10 @@ def test_the_poll_keeps_running_across_sections(page, registry):
             assert len(reads) == count + 1, section
         assert legacy_reads == [], "the console polled a separate domain read"
         # A poll applied while Now is hidden is there when it is shown again.
-        report_readiness(registry, identity["player_id"])
+        report_presenting(registry, identity["player_id"])
         drive_poll(page)
         go(page, "now")
-        # Heard now, with no report about the Frame's picture: nothing is claimed.
-        expect(badge).to_have_accessible_name("Frame first: Can't tell")
+        expect(badge).to_have_accessible_name("Frame first: Showing")
 
 
 def test_a_malformed_aggregate_keeps_the_last_whole_snapshot(page, registry):

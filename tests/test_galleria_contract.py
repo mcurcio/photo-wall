@@ -239,6 +239,16 @@ def test_layer_word_is_the_one_reading_rule(stated: str | None, reached: bool) -
     assert contract.layer_word(stated, reached=reached) == twin.value
 
 
+@pytest.mark.parametrize("reported", [True, False, None])
+@pytest.mark.parametrize("player", [*layers.PlayerWord, None])
+@pytest.mark.parametrize("port", [*layers.PortConnection, None])
+def test_frame_showing_is_centrals_rule(
+        reported: bool | None, player: layers.PlayerWord | None, port: layers.PortConnection | None) -> None:
+    assert contract.frame_showing(
+        reported, player=None if player is None else player.value,
+        port=None if port is None else port.value) is layers.frame_showing(reported, player=player, port=port)
+
+
 @pytest.mark.parametrize("raw", [
     b'{"serial":"75628d0c","version":"v1","boot":"0123abcd-0123-4abc-8abc-0123456789ab","extra":1}',
     b'{"serial":"75628d0c","version":"","boot":"0123abcd-0123-4abc-8abc-0123456789ab"}',

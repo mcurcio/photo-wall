@@ -28,6 +28,7 @@ from contracts.layers import (
     PlayerNote,
     PlayerWord,
     PortConnection,
+    cable_word,
 )
 from contracts.models import Model
 from contracts.node_state import OutputId
@@ -107,7 +108,8 @@ def _player(player: PlayerLayerView, request_under_way: bool) -> Iterator[NeedsY
 
 
 def _cable(port: PortLayerView) -> Iterator[NeedsYou]:
-    if port.state is PortConnection.DISCONNECTED and not (port.meant_off and port.display.drops_signal_when_off):
+    if cable_word(port.state, meant_off=port.meant_off,
+                  drops_signal_when_off=port.display.drops_signal_when_off) is PortConnection.DISCONNECTED:
         yield PortNeed(output_id=port.output_id, word="disconnected", severity=NeedSeverity.ALARM)
 
 

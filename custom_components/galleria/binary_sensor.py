@@ -9,6 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .contract import frame_showing, layer_word
 from .coordinator import GalleriaConfigEntry, GalleriaRuntime
 from .entity import CentralEntity, FrameEntity, add_as_listed, central_device
 
@@ -47,7 +48,9 @@ class HubConnected(CentralEntity, BinarySensorEntity):
 
 
 class FrameShowing(FrameEntity, BinarySensorEntity):
-    """Whether the Frame's picture is on screen, as the Node that drives it reports."""
+    """Whether the Frame's picture is on screen, by what the Node that drives it states now: its Player's
+    report, its Player's word and its HDMI port's (contract.py `frame_showing`, Central's rule too). It does
+    not know whether a Display is meant to be off: one that drops its signal then reads off."""
     _attr_translation_key = "showing"
 
     def __init__(self, runtime: GalleriaRuntime, frame_id: str) -> None:
@@ -56,5 +59,12 @@ class FrameShowing(FrameEntity, BinarySensorEntity):
 
     @property
     def is_on(self) -> bool | None:
-        report = self.report()
-        return report["showing"] if report else None
+        found = self.reported()
+        if found is None:
+            return None
+        reading, report = found
+        port = reading.ports.get(report["output_id"])
+        return frame_showing(
+            report["showing"],
+            player=layer_word(None if isinstance(reading.player, str) else reading.player["state"], reached=True),
+            port=layer_word(None if port is None or isinstance(port.port, str) else port.port["connection"], reached=True))

@@ -6,6 +6,8 @@ contracts/node_state.py); `node_wrong` is their reading rule, as `layer_word` is
 So are the HDMI port's and its Display's (stated by the display controller, contracts/node_ports.py)
 and why a Frame is not drawn (`PlayerReason`, stated by the Player, contracts/node_state.py
 `FrameNotDrawn`). Which of them explains a screen with nothing on it is contracts/fault_order.py's.
+Two rules more read a port: `cable_word`, when its Disconnected says nothing of the cable, and
+`frame_showing`, whether a Frame is showing given its Player's and its port's words.
 
 Each layer has one writer, and its statement is complete when read: a reader never joins two
 statements to learn one layer's health. The Player's is written by the program that starts it (the
@@ -177,6 +179,27 @@ def layer_word[W: StrEnum](words: type[W], stated: W | None, *, reached: bool) -
     return stated
 
 
+def cable_word(stated: PortConnection | None, *, meant_off: bool, drops_signal_when_off: bool) -> PortConnection | None:
+    """The port's connection as a reader judges a cable by it: CANT_TELL in place of DISCONNECTED while the
+    Display there is meant to be off and has been seen to leave its port when off; else as stated (None:
+    nothing stated)."""
+    if stated is PortConnection.DISCONNECTED and meant_off and drops_signal_when_off:
+        return PortConnection.CANT_TELL
+    return stated
+
+
+def frame_showing(reported: bool | None, *, player: PlayerWord | None, port: PortConnection | None) -> bool | None:
+    """Whether a Frame is showing, as any reader of its Node says it. `reported`: the Player's own report of
+    the Frame (None: none for it as it is placed now). False: the Player is STARTING_UP, NOT_RESPONDING or
+    STOPPED, or the port is DISCONNECTED, whatever was reported last. None (nobody can tell): no word for
+    the Player, or CANT_TELL, or no report. A port that is CANT_TELL or not stated leaves the Player's
+    report standing: it drew, and nobody says the screen is gone."""
+    if port is PortConnection.DISCONNECTED or player in (
+            PlayerWord.STARTING_UP, PlayerWord.NOT_RESPONDING, PlayerWord.STOPPED):
+        return False
+    return reported if player is PlayerWord.RUNNING else None
+
+
 __all__ = ["CANT_TELL", "DisplayWord", "NodeFault", "NodeRebootOutcome", "NodeWrong", "PlayerNote", "PlayerReason",
            "PlayerRestartOutcome", "PlayerRestartStep", "PlayerStopped", "PlayerWord", "PortConnection", "PortPicture",
-           "PortReason", "StartStepName", "layer_word", "node_wrong"]
+           "PortReason", "StartStepName", "cable_word", "frame_showing", "layer_word", "node_wrong"]

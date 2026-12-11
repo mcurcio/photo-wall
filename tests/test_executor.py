@@ -30,6 +30,7 @@ from contracts.photo_crop import CENTRED
 from contracts.time import ManualClock
 from player.cache import Cache
 from player.executor import AuthorityError, Executor
+from player.frame_black import DRAWN_WITHIN_SECONDS
 from player.rendering import PresentationResult, RecordingRenderer
 from player.show_clock import ShowClock
 
@@ -1129,13 +1130,51 @@ def test_frames_not_drawn_a_due_photo_walks_its_causes(tmp_path):
     rig.offer(layer())
     assert black(rig)["hdmi1"] is PlayerReason.PHOTO_NOT_ARRIVED
     rig.secure()
-    assert black(rig)["hdmi1"] is PlayerReason.PHOTO_CANNOT_BE_DRAWN    # secured, not prepared
+    assert black(rig)["hdmi1"] is PlayerReason.PHOTO_NOT_ARRIVED        # secured, not prepared
     rig.executor.prepare_imminent()
     assert black(rig)["hdmi1"] is PlayerReason.WAITING_TO_START
+    rig.advance(20)
+    assert black(rig)["hdmi1"] is PlayerReason.WAITING_TO_START         # no grant, however long
     rig.commit("picture")
-    assert black(rig)["hdmi1"] is PlayerReason.PHOTO_CANNOT_BE_DRAWN    # granted, nothing drawn yet
+    assert black(rig)["hdmi1"] is PlayerReason.WAITING_TO_START         # granted just now, whenever its plan began
+    rig.advance(DRAWN_WITHIN_SECONDS + 1)
+    assert black(rig)["hdmi1"] is PlayerReason.PHOTO_CANNOT_BE_DRAWN    # it could be drawn all this time
     rig.executor.tick()
     assert "hdmi1" not in black(rig)
+
+
+def test_frames_not_drawn_counts_from_when_the_photo_became_ready(tmp_path):
+    """A photo that starts at its own instant and is ready long after it: the time it took to arrive is
+    no failure to draw it. Losing its preparation begins the count again. Mutation probe: count from the
+    layer's start alone."""
+    rig = Rig(tmp_path)
+    rig.offer(layer(awaits_grant=False))
+    rig.advance(20)
+    rig.secure()
+    rig.executor.prepare_imminent()
+    assert black(rig)["hdmi1"] is PlayerReason.WAITING_TO_START
+    rig.advance(DRAWN_WITHIN_SECONDS + 1)
+    assert black(rig)["hdmi1"] is PlayerReason.PHOTO_CANNOT_BE_DRAWN
+    rig.executor._lose_preparation(rig.executor._assignments["picture"])
+    assert black(rig)["hdmi1"] is PlayerReason.PHOTO_NOT_ARRIVED
+    rig.executor.prepare_imminent()
+    assert black(rig)["hdmi1"] is PlayerReason.WAITING_TO_START
+
+
+def test_frames_not_drawn_a_renewed_grant_does_not_begin_the_count_again(tmp_path):
+    """Central renews a grant with each plan revision, and each revision is valid from when it was made.
+    Mutation probe: count from `granted_from` -> every revision reads as waiting to start again."""
+    rig = Rig(tmp_path)
+    rig.offer(layer())
+    rig.secure()
+    rig.executor.prepare_imminent()
+    rig.commit("picture")
+    rig.advance(DRAWN_WITHIN_SECONDS + 1)
+    assert black(rig)["hdmi1"] is PlayerReason.PHOTO_CANNOT_BE_DRAWN
+    rig.offer(layer(), revision=2, valid_from=rig.clock.utc())
+    rig.executor.prepare_imminent()
+    rig.commit("picture")
+    assert black(rig)["hdmi1"] is PlayerReason.PHOTO_CANNOT_BE_DRAWN
 
 
 def test_frames_not_drawn_a_deferred_layer_is_ready_to_start(tmp_path):
@@ -1156,6 +1195,8 @@ def test_frames_not_drawn_a_layer_executing_under_its_lease_is_started(tmp_path)
     executing = rig.executor._assignments["picture"]
     executing.granted_layer = None
     rig.executor._current.clear()
+    assert black(rig)["hdmi1"] is PlayerReason.WAITING_TO_START
+    rig.advance(DRAWN_WITHIN_SECONDS + 1)
     assert black(rig)["hdmi1"] is PlayerReason.PHOTO_CANNOT_BE_DRAWN
 
 

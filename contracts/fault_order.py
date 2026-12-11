@@ -11,8 +11,8 @@ wrong with a Node.
 Each explanation says whether the wall shows it: `code`, its row of contracts/node_faults.py, is set
 once the fault counts (the Player's at once; the port's and the Frame's once their statement says since
 when, which it does after the allowed time) and None before that or when the wall says nothing of it.
-The card takes the first with a code (`shown_on_the_wall`), and so does a Frame's cause (`frame_cause`,
-which differs in one case until step 7 of decision 0038); the port's line takes the first.
+The card and a dark Frame's cause take the first with a code (`shown_on_the_wall`, one rule); the
+port's line takes the first.
 
 The times are the statements' own, all of one Node's one clock: any totally ordered value (Central:
 seconds of the set times; the Node: milliseconds since its start).
@@ -94,17 +94,15 @@ class NothingDrawn[T: (int, float)]:
 def nothing_drawn[T: (int, float)](player: PlayerSays[T] | None, port: PortSays[T] | None,
                                    frame: FrameSays[T] | None) -> tuple[NothingDrawn[T], ...]:
     """Every explanation the statements hold for one port, in the one order of fault; a statement not
-    made is None. Empty for a port that was never stated or has no screen on it. A Player that has
-    stopped, does not answer or is out of open files is an explanation also while its last picture still
-    stands on the port, and while nobody can tell what is on it (the display controller is down): it is
-    the Player's own word, and all there is then. Its reason for the Frame counts only while it is
+    made is None. A Player that has stopped, does not answer or is out of open files is an explanation
+    also while its last picture still stands on the port, and whatever the port says: never stated, with
+    no screen on it, or nobody can tell (the display controller is down). It is the Player's own word, and
+    all there is then: a port with no screen has no explanation of its own. Its reason for the Frame counts only while it is
     RUNNING: a run that ended cannot take its last one back."""
-    if port is None or port.connection is PortConnection.DISCONNECTED:
-        return ()
+    if port is None or port.connection is not PortConnection.CONNECTED:
+        return tuple(_player(player, nothing=False))
     nothing = port.picture is PortPicture.NOTHING
     found = _player(player, nothing)
-    if port.connection is PortConnection.CANT_TELL:
-        return tuple(found)
     if nothing and port.why_nothing is not None:
         code = _PORT_CODES[port.why_nothing] if port.nothing_since is not None else None
         found.append(NothingDrawn(FaultLayer.PORT, port.why_nothing, code, port.nothing_since if code else None))
@@ -119,17 +117,12 @@ def nothing_drawn[T: (int, float)](player: PlayerSays[T] | None, port: PortSays[
 
 
 def shown_on_the_wall[T: (int, float)](found: Sequence[NothingDrawn[T]]) -> NothingDrawn[T] | None:
-    """The one the card names: the first with a code. While the Player is starting up it is the explanation
-    itself, so the card does not say that nobody knows why (`NOTHING_TO_SHOW`)."""
-    cause = frame_cause(found)
+    """The one the wall shows: the first with a code. While the Player is STARTING_UP that is the
+    explanation, so neither NOTHING_TO_SHOW (nobody knows why) nor the port's NO_PLAYER (it has not heard
+    which Player draws) is shown beside it."""
     starting = any(one.reason is PlayerWord.STARTING_UP for one in found)
-    return None if starting and cause is not None and cause.code == NOTHING_TO_SHOW else cause
-
-
-def frame_cause[T: (int, float)](found: Sequence[NothingDrawn[T]]) -> NothingDrawn[T] | None:
-    """What a dark Frame's cause is read from: the first with a code. The card's rule but for a Player
-    starting up, where a Frame keeps the words it had: what Home says then is step 7's (N3 is open)."""
-    return next((one for one in found if one.code is not None), None)
+    return next((one for one in found if one.code is not None
+                 and not (starting and one.layer is FaultLayer.PORT and one.reason in (None, PortReason.NO_PLAYER))), None)
 
 
 def _player[T: (int, float)](player: PlayerSays[T] | None, nothing: bool) -> list[NothingDrawn[T]]:
@@ -153,4 +146,4 @@ def _player[T: (int, float)](player: PlayerSays[T] | None, nothing: bool) -> lis
 
 
 __all__ = ["FAULT_ORDER", "NOTHING_TO_SHOW", "FaultLayer", "FrameSays", "NothingDrawn", "PlayerSays", "PortSays",
-           "frame_cause", "nothing_drawn", "shown_on_the_wall"]
+           "nothing_drawn", "shown_on_the_wall"]

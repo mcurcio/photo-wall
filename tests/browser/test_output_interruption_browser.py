@@ -25,6 +25,7 @@ from test_fleet_attempts import DEVICE_ID, SERIAL
 from test_registry import frame
 
 from central.registry import FramePlacement
+from contracts.liveness import SILENT_AFTER_SECONDS
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("PHOTO_WALL_BROWSER_TESTS") != "1",
@@ -53,9 +54,10 @@ NO_REPORT = re.compile(r"^Can't tell since \d\d:\d\d(:\d\d)?( UTC)? · Its Pi ha
 
 def test_a_served_interruption_shows_on_the_output_row_and_no_tile_claims_the_frame_shows(page, registry):
     _seed(registry)
+    registry.clock.advance(SILENT_AFTER_SECONDS + 1)
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, "wall")
-        # The tile says Central's status: its Pi is heard and sent no report about the Frame, so
+        # The tile says Central's status: its Player enrolled a while ago and sent no report about the Frame, so
         # nothing is claimed of either Frame, the interrupted one least of all.
         for frame_id in (LOST, KEPT):
             health = tile_health(page, frame_id)

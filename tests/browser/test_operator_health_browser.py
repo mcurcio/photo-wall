@@ -32,6 +32,7 @@ from operator_harness import (
     SNAPSHOT,
     RequestGate,
     assert_fits_width,
+    link_lost,
     operator_server,
     report_presenting,
     report_readiness,
@@ -54,7 +55,8 @@ FRAME = "lobby-left"
 # A time of day as the console says it.
 TIME = r"\d\d:\d\d(:\d\d)?"
 STARTING = "Getting ready since {time} · Starting: no report yet"
-NOT_HEARD = "Can't tell since {time} · Can't reach its Pi since {time}: it stopped reporting."
+LINK_LOST = "Can't tell since {time} · Can't reach its Pi since {time}. It may be off, or its network may be down."
+NO_REPORT = "Can't tell since {time} · Its Pi has sent no report about this Frame."
 
 
 def _line(words):
@@ -85,7 +87,7 @@ def _severity(level):
 
 
 def _frame_problems(page):
-    """Home's cards for Central's Frame problems here (Pis it can't hear). A Pi's own host faults
+    """Home's cards for Central's Frame problems here (Pis it can't reach). A Pi's own host faults
     are listed after them (tests/browser/test_host_health_browser.py) and are not counted."""
     return home_problems(page).get_by_role("group").filter(has_text=re.compile(r": Can't tell since"))
 
@@ -127,17 +129,22 @@ def test_a_presenting_frame_reads_showing_on_the_wall_and_on_its_page(page, regi
                ).to_have_count(1)
 
 
-def test_a_pi_not_heard_past_the_threshold_reads_cant_tell(page, registry):
+def test_a_pi_whose_link_went_reads_cant_tell_and_a_silent_session_alone_does_not(page, registry):
     player_id = _bound_frame(registry)
-    report_presenting(registry, player_id)
+    _bound_frame(registry, "session-silent", x_mm=500)
+    for frame_player in registry.inventory().players:
+        report_presenting(registry, frame_player.id)
     registry.clock.advance(60)
+    link_lost(registry, player_id)
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, "wall")
         # The tile shows the word, so it fits; since when and why are in its name. What its Pi
-        # reported before is no guide to it now: Can't tell, never Showing and never an alarm.
+        # reported before is no guide to it now: Can't tell, never Showing and never an alarm. The other
+        # Player's session is as silent, and its Node states that it runs: Showing (decision 0038).
+        expect(_health(page, "session-silent")).to_have_text("Showing")
         label = _health(page)
         expect(label).to_have_text("Can't tell")
-        expect(label).to_have_accessible_name(_line(NOT_HEARD))
+        expect(label).to_have_accessible_name(_line(LINK_LOST))
         expect(label).to_have_class(_severity("unknown"))
         text = label.bounding_box()
         tile = page.get_by_role("button", name=f"Frame {FRAME}", exact=True).bounding_box()
@@ -175,9 +182,9 @@ def test_an_enrolled_pi_without_a_report_never_reads_ok(page, registry):
         expect(recent).to_have_accessible_name(_line(STARTING))
         expect(recent).to_have_text("Getting ready")
         expect(recent).to_have_class(_severity("notice"))
-        # Enrolled 55 s ago and still not heard: past the silence limit nothing can be said of it.
+        # Enrolled 55 s ago and still nothing said: past the silence limit nothing can be said of it.
         stale = _health(page, "fresh")
-        expect(stale).to_have_accessible_name(_line(NOT_HEARD))
+        expect(stale).to_have_accessible_name(_line(NO_REPORT))
         expect(stale).to_have_class(_severity("unknown"))
 
 
@@ -224,16 +231,14 @@ def test_a_frame_whose_position_is_not_checked_is_a_todo_not_a_problem(page, reg
 
 def test_the_threshold_is_centrals_not_a_constant_in_the_console(page, registry):
     """45 s sits between the old 36.5 s threshold and Central's 51 s."""
-    older = _bound_frame(registry, "older", x_mm=100)
-    newer = _bound_frame(registry, "newer", x_mm=500)
-    report_presenting(registry, older)
+    _bound_frame(registry, "older", x_mm=100)
     registry.clock.advance(7)
-    report_presenting(registry, newer)
+    _bound_frame(registry, "newer", x_mm=500)
     registry.clock.advance(45)
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, "wall")
-        expect(_health(page, "newer")).to_have_accessible_name(_line("Showing since {time}"))
-        expect(_health(page, "older")).to_have_accessible_name(_line(NOT_HEARD))
+        expect(_health(page, "newer")).to_have_accessible_name(_line(STARTING))
+        expect(_health(page, "older")).to_have_accessible_name(_line(NO_REPORT))
 
 
 # --- Polling and the write fence (pass 2 §7). The page clock is paused, so the 5 s poll
@@ -375,8 +380,8 @@ def test_a_poll_in_flight_when_a_bind_completes_is_dropped_and_polling_continues
 
 
 def _seed_attention(registry):
-    """Two Frames whose Pis went silent (one also with its Position unchecked: setup comes first),
-    one Frame whose Pi enrolled long ago and was never heard, one heard Frame with its Position
+    """Two Frames whose Pis' links went (one also with its Position unchecked: setup comes first),
+    one Frame whose Pi enrolled long ago and stated nothing, one heard Frame with its Position
     unchecked, one unbound Frame, and one Frame showing."""
     silent_a = _bound_frame(registry, "silent-a", x_mm=100, commissioned=False)
     silent_b = _bound_frame(registry, "silent-b", x_mm=500)
@@ -384,6 +389,8 @@ def _seed_attention(registry):
         report_presenting(registry, player_id)
     _bound_frame(registry, "never-reported", x_mm=2100)
     registry.clock.advance(240)
+    for player_id in (silent_a, silent_b):
+        link_lost(registry, player_id)
     heard = _bound_frame(registry, "to-commission", x_mm=900, commissioned=False)
     fine = _bound_frame(registry, "all-good", x_mm=1300)
     for player_id in (heard, fine):
@@ -395,16 +402,18 @@ def test_home_lists_the_problems_and_leaves_setup_to_the_wall(page, registry):
     _seed_attention(registry)
     with operator_server(registry.db, registry.clock) as origin:
         sign_in(page, origin)
-        # Problems only: the two Frames whose Pi Central can't hear. Setup is no problem.
+        # Problems only: the two Frames nothing is known of. Setup is no problem.
         expect(house_word(page)).to_have_accessible_name("House: Can't tell")
         expect(page.get_by_role("main").get_by_role("group", name="House", exact=True)).to_contain_text(
             "2 Frames can't tell, 1 showing, 3 to set up")
         cards = _frame_problems(page)
         expect(cards).to_have_count(2)
-        for frame_id in ("never-reported", "silent-b"):
+        for frame_id, sentence in (
+                ("never-reported", "has sent no report about this Frame."),
+                ("silent-b", "It may be off, or its network may be down. Photo Wall keeps trying to reach it.")):
             card = cards.filter(has_text=f"{frame_name(registry, frame_id)}: ")
             expect(card).to_contain_text(re.compile(rf"Can't tell since {TIME}\."))
-            expect(card).to_contain_text("it stopped reporting. Photo Wall keeps trying to reach it.")
+            expect(card).to_contain_text(sentence)
         for frame_id, step in (("silent-a", "Check its Position"), ("to-commission", "Check its Position"),
                                ("no-player", "Needs a Pi")):
             expect(_home_tile(page, registry, frame_id).locator("[data-severity]")).to_have_attribute(

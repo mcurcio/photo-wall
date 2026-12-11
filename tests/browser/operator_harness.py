@@ -18,11 +18,12 @@ from page_traffic import stop_requests_to
 from playwright.sync_api import expect
 from support.devices import seed_device
 from support.player_state import heard_in
-from support.trial_bus import draw
+from support.trial_bus import draw, online
 from test_registry import ADMIN
 
 from central.app import create_app
 from central.coordination import Coordinator
+from central.fleet.node_bus_presence import record_presence_in
 from central.installation_models import InstallationInventory
 from contracts.models import Readiness
 
@@ -171,15 +172,23 @@ def report_readiness(registry, player_id):
 
 
 def report_presenting(registry, player_id):
-    """Central hears the Player (`report_readiness`), and the Player reports each of its Frames'
-    pictures presented: its `frames` report on the Player line, as Central's link records it
-    (support/trial_bus.draw). With both, Central's status for a positioned Frame is Showing
-    (decision 0036, row 12). The Player's box is a device first, as a netbooted Pi's is."""
+    """Central hears the Player (`report_readiness`), its Node is online with the Player running and a
+    picture on its ports (support/trial_bus.online), and the Player reports each of its Frames'
+    pictures presented, on its line as Central's link records it (support/trial_bus.draw). With these,
+    Central's status for a positioned Frame is Showing (decision 0036, row 12). The Player's box is a device first, as a netbooted Pi's is."""
     report_readiness(registry, player_id)
     device_id = next(p.device_id for p in registry.inventory().players if p.id == player_id)
     with registry.db.transaction() as conn:
         seed_device(conn, device_id, None)
+    online(registry, device_id)
     draw(registry, device_id)
+
+
+def link_lost(registry, player_id):
+    """Central's hub no longer holds the link to the Player's Node, from now."""
+    device_id = next(p.device_id for p in registry.inventory().players if p.id == player_id)
+    with registry.db.transaction() as conn:
+        record_presence_in(conn, {device_id: False}, registry.clock.utc())
 
 
 def tile_status(page, frame_id):

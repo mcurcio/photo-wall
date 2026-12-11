@@ -69,12 +69,12 @@ def _in_a_thread(work: Any) -> None:
         worker.submit(asyncio.run, work).result()
 
 
-def says(registry: Any, serial: str, line: str, key: str, value: bytes) -> None:
-    """`serial`'s `line` puts `value` under its state `key`."""
+def says(registry: Any, serial: str, line: str, key: str, value: bytes, judges: Mapping[str, Any] = MappingProxyType({})) -> None:
+    """`serial`'s `line` puts `value` under its state `key` (`judges`: Central's, by stream, as its worker wires them)."""
     token, stream = Token(EPOCH, next(_SEQUENCE)), state_stream(line)
     read = Read(token, state_prefix(line) + key, {}, value)
     pipe = STORE_LINES[line].pipe
-    _in_a_thread(PgLinkStores(registry.db, {}).store(serial, pipe).commit(stream, Batch((read,), token, False)))
+    _in_a_thread(PgLinkStores(registry.db, dict(judges)).store(serial, pipe).commit(stream, Batch((read,), token, False)))
 
 
 def node_says(registry: Any, state: NodeState) -> None:

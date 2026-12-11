@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any, Final
 
 from central.fleet.node_bus_presence import BusLink, NodeReach, bus_links_in, node_reach
@@ -202,11 +203,12 @@ def _port(output_id: str, online: bool, port: StatedPort | None, display: Stated
 
 
 def _no_picture(player: PlayerState | None, port: PortState | None, frame: PortFrame | None) -> NoPictureView | None:
-    """The first explanation for a port with no picture: it states that it draws nothing, or the Player
+    """The first explanation for a port with a screen and no picture (a cable out is its connection's
+    word, and an unstated port has none): it states that it draws nothing, or the Player
     states a reason for the Frame there. The Player draws a black ground where it has no photo, so the
     port alone reads drawn then. A fault that leaves the last picture standing is its own layer's word,
     never a reason here."""
-    if port is None:
+    if port is None or port.connection is PortConnection.DISCONNECTED:
         return None
     found = port_shows(player, port, None if frame is None else frame.report)
     if port.picture is not PortPicture.NOTHING and all(one.layer is not FaultLayer.FRAME for one in found):
@@ -236,20 +238,41 @@ def _stated_by_port[T](latest: Mapping[StateKey, Iterable[LatestValue]], key_of:
     return ports
 
 
+def _stated_layers(latest: Mapping[StateKey, Iterable[LatestValue]]) -> tuple[
+        dict[str, StatedPlayer], dict[str, dict[str, StatedPort]], dict[str, dict[str, StatedDisplay]]]:
+    """The Players', the ports' and the Displays' statements in `latest`, each by device id."""
+    return (stated_values(latest[_PLAYER], decode_player_state, "player statement"),
+            _stated_by_port(latest, port_state_key, decode_port_state, "port statement"),
+            _stated_by_port(latest, display_state_key, decode_display_state, "display statement"))
+
+
 _NODE, _PLAYER = (HOST_LINE, HOST_NODE_KEY), (APPS_LINE, PLAYER_STATE_KEY)
 _PORTS = tuple((_DISPLAY_LINE, port_state_key(output_id)) for output_id in OUTPUT_IDS)
 _DISPLAYS = tuple((_DISPLAY_LINE, display_state_key(output_id)) for output_id in OUTPUT_IDS)
 
 
-def kept_players_in(conn: Any) -> dict[str, StatedPlayer]:
-    """device id -> the Player's statement Central keeps, the Node reached or not (`kept_player_in`)."""
-    return stated_values(latest_values_in(conn, *_PLAYER, of_players=False), decode_player_state, "player statement")
+@dataclass(frozen=True, slots=True)
+class HeardNode:
+    """What a Node states of its Player, ports and Displays now: empty unless it is online."""
+    reach: NodeReach
+    player: PlayerState | None = None
+    ports: Mapping[str, PortState] = MappingProxyType({})
+    displays: Mapping[str, DisplayState] = MappingProxyType({})
 
 
-def kept_ports_in(conn: Any) -> dict[str, dict[str, StatedPort]]:
-    """device id -> port id -> the port's statement Central keeps, the Node reached or not."""
-    return _stated_by_port(latest_by_key_in(conn, _PORTS, of_players=False), port_state_key, decode_port_state,
-                           "port statement")
+def heard_layers_in(conn: Any, links: Mapping[str, BusLink]) -> dict[str, HeardNode]:
+    """Each Node of `links` (`bus_links_in`'s) as it is heard, in the caller's transaction and one
+    statement: what a Node said before it went is never answered."""
+    latest = latest_by_key_in(conn, (_PLAYER, *_PORTS, *_DISPLAYS), of_players=False)
+    players, ports, displays = _stated_layers(latest)
+    found = {}
+    for device_id, link in links.items():
+        reach = node_reach(link)
+        found[device_id] = HeardNode(reach) if reach != "online" else HeardNode(
+            reach, players[device_id][1] if device_id in players else None,
+            {output_id: state for output_id, (_, state) in ports.get(device_id, {}).items()},
+            {output_id: state for output_id, (_, state) in displays.get(device_id, {}).items()})
+    return found
 
 
 _FRAMES_SQL: Final = "SELECT id, name, device_id, output_id, generation FROM frames WHERE device_id IS NOT NULL"
@@ -276,9 +299,7 @@ def node_layers_in(conn: Any, links: Mapping[str, BusLink],
     `port_frames_in`'s."""
     latest = latest_by_key_in(conn, (_NODE, _PLAYER, *_PORTS, *_DISPLAYS), of_players=False)     # one statement
     nodes = stated_values(latest[_NODE], decode_node_state, "node statement")
-    players = stated_values(latest[_PLAYER], decode_player_state, "player statement")
-    ports = _stated_by_port(latest, port_state_key, decode_port_state, "port statement")
-    displays = _stated_by_port(latest, display_state_key, decode_display_state, "display statement")
+    players, ports, displays = _stated_layers(latest)
     known = {row["device_id"]: row["output_ids"] for row in conn.execute(_PORTS_SQL, (list(links),)).fetchall()}
     return {device_id: node_layers(link, nodes.get(device_id), players.get(device_id), ports.get(device_id, {}),
                                    displays.get(device_id, {}), frames.get(device_id, {}), known.get(device_id, ()))
@@ -349,7 +370,6 @@ def node_statements_in(conn: Any, device_id: str, since: float) -> list[StatedNo
                           "node statement", kept_node_in(conn, device_id))
 
 
-__all__ = ["DisplayIdentityView", "DisplayLayerView", "NoPictureView", "NodeLayerView", "NodeLayersView", "PlayerLayerView",
-           "PortFrame", "PortLayerView", "StatedDisplay", "StatedNode", "StatedPlayer", "StatedPort", "heard_node_in",
-           "heard_player_in", "kept_node_in", "kept_player_in", "kept_players_in", "kept_ports_in",
-           "node_layers", "node_layers_in", "node_statements_in", "player_statements_in", "port_frames_in"]
+__all__ = ["DisplayIdentityView", "DisplayLayerView", "HeardNode", "NoPictureView", "NodeLayerView", "NodeLayersView", "PlayerLayerView",
+           "PortFrame", "PortLayerView", "StatedDisplay", "StatedNode", "StatedPlayer", "StatedPort", "heard_layers_in",
+           "heard_node_in", "heard_player_in", "kept_node_in", "kept_player_in", "node_layers", "node_layers_in", "node_statements_in", "player_statements_in", "port_frames_in"]

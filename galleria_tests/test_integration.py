@@ -23,7 +23,7 @@ from conftest import (
     wire,
 )
 from homeassistant import config_entries
-from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
+from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
@@ -357,6 +357,30 @@ async def test_a_frame_reads_only_the_report_carrying_its_binding_s_generation(
     await read_all(hass, entry)
     assert state_of(hass, "binary_sensor", "galleria_frame_frame-2_showing").state == STATE_OFF
     assert float(state_of(hass, "sensor", "galleria_frame_frame-2_light").state) == 80.0
+
+
+@pytest.mark.parametrize(("player", "port", "reads"), [
+    ("running", "connected", STATE_ON), ("running", "cant_tell", STATE_ON), ("running", "disconnected", STATE_OFF),
+    *((word, "connected", STATE_OFF) for word in ("starting_up", "not_responding", "stopped")),
+    ("cant_tell", "connected", STATE_UNKNOWN), ("cant_tell", "disconnected", STATE_OFF)])
+async def test_showing_follows_what_the_node_states_of_its_player_and_port(
+        hass: HomeAssistant, entry: MockConfigEntry, pis: FakePis, player: str, port: str, reads: str) -> None:
+    """The Player's last report says showing throughout: it counts only while the Player runs on a port
+    with a screen. Home says the same (contracts/layers.py `frame_showing`)."""
+    pis.set("p1", player=player_state(player), ports={"HDMI-A-1": PortReading(port_state(connection=port), display_state())})
+    await read_all(hass, entry)
+    assert state_of(hass, "binary_sensor", "galleria_frame_frame-1_showing").state == reads
+
+
+@pytest.mark.parametrize(("changes", "reads"), [
+    ({"player": "not_yet_written"}, STATE_UNKNOWN), ({"player": "unreadable"}, STATE_UNKNOWN),
+    ({"ports": {"HDMI-A-1": PortReading("unreadable", "unreadable")}}, STATE_ON), ({"ports": {}}, STATE_ON)])
+async def test_showing_with_a_statement_that_is_missing_or_cannot_be_read(
+        hass: HomeAssistant, entry: MockConfigEntry, pis: FakePis, changes: dict[str, Any], reads: str) -> None:
+    """No word for the Player: nobody can tell. No word for the port: the Player's report stands."""
+    pis.set("p1", **changes)
+    await read_all(hass, entry)
+    assert state_of(hass, "binary_sensor", "galleria_frame_frame-1_showing").state == reads
 
 
 # ---- I5: a Pi that cannot be read ----

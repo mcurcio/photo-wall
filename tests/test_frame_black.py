@@ -9,12 +9,18 @@ from contracts.node_faults import FIRST_PHOTO_WINDOW_MS
 from contracts.node_frame import neutral_operations
 from contracts.node_picture import DisplayLight
 from contracts.tuning import TestPattern
-from player.frame_black import DueLayer, OverdueReason, OverdueReasons, frame_black
+from player.frame_black import (
+    DRAWN_WITHIN_SECONDS,
+    DueLayer,
+    OverdueReason,
+    OverdueReasons,
+    frame_black,
+)
 
 
-def layer(order=1, *, presentation="media", secured=True, prepared=True, granted=False, failure=None):
-    return DueLayer(presentation, (order,), secured=secured, prepared=prepared, granted=granted,
-                    failure=failure)
+def layer(order=1, *, presentation="media", secured=True, prepared=True, startable_s=None, failure=None):
+    return DueLayer(presentation, (order,), secured=secured, prepared=prepared,
+                    startable_s=startable_s, failure=failure)
 
 
 def judged(*due, showing=False, own_drawing=False, renderer_ok=True, has_plan=True, clock_ok=True,
@@ -68,11 +74,16 @@ def test_the_topmost_due_layer_decides_and_a_black_layer_is_deliberate():
     (layer(failure="integrity"), True, PlayerReason.PHOTO_NOT_ARRIVED),
     (layer(failure="decode"), True, PlayerReason.PHOTO_CANNOT_BE_DRAWN),
     (layer(failure="capacity"), True, PlayerReason.PHOTO_CANNOT_BE_DRAWN),
-    (layer(prepared=False), True, PlayerReason.PHOTO_CANNOT_BE_DRAWN),
+    (layer(prepared=False), True, PlayerReason.PHOTO_NOT_ARRIVED),          # still being made ready: no failure
+    (layer(prepared=False, failure="decode"), True, PlayerReason.PHOTO_CANNOT_BE_DRAWN),
     (layer(), True, PlayerReason.WAITING_TO_START),
-    (layer(granted=True), True, PlayerReason.PHOTO_CANNOT_BE_DRAWN),
+    (layer(startable_s=0.0), True, PlayerReason.WAITING_TO_START),
+    (layer(startable_s=DRAWN_WITHIN_SECONDS), True, PlayerReason.WAITING_TO_START),
+    (layer(startable_s=DRAWN_WITHIN_SECONDS + .1), True, PlayerReason.PHOTO_CANNOT_BE_DRAWN),
 ])
 def test_each_cause_of_a_due_photo(due, clock_ok, expected):
+    """"Cannot be drawn" is a failure, never a photo still being made ready. Mutation probes: say it of an
+    unprepared photo; say nothing (None) of one; drop the bound."""
     assert judged(due, clock_ok=clock_ok) is expected
 
 

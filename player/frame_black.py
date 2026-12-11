@@ -13,21 +13,25 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Final, Literal
 
 from contracts.layers import PlayerReason
 from contracts.node_faults import FIRST_PHOTO_WINDOW_MS
 
+# A photo both prepared and allowed to start is drawn long before this; one that is not cannot be drawn.
+DRAWN_WITHIN_SECONDS: Final = 5.0
+
 
 @dataclass(frozen=True, slots=True)
 class DueLayer:
-    """A layer due on the Frame now, as far as the Player has got with it."""
+    """A layer due on the Frame now, as far as the Player has got with it. `startable_s`: how long it has
+    been both prepared and allowed to start (None: not yet)."""
 
     presentation: Literal["media", "black"]
     order: tuple                # contracts/models.py `stack_order`
     secured: bool
     prepared: bool
-    granted: bool
+    startable_s: float | None
     failure: str | None
 
 
@@ -35,7 +39,9 @@ def frame_black(*, showing: bool, own_drawing: bool, renderer_ok: bool, has_plan
                 due: Sequence[DueLayer], unfilled: bool) -> PlayerReason | None:
     """Why this Frame is black, or None when it is not, or is black on purpose. No renderer
     (`renderer_ok` false: it can draw nothing) decides first; then the topmost due layer; with none
-    due, an unfilled span says a photo was wanted and none placed."""
+    due, an unfilled span says a photo was wanted and none placed. "Cannot be drawn" is a failure only:
+    the renderer refused the photo, or it could be drawn and was not for DRAWN_WITHIN_SECONDS. One
+    still being made ready has not arrived: the reason it had the moment before, so its time stands."""
     if showing or own_drawing:
         return None
     if not renderer_ok:
@@ -51,9 +57,13 @@ def frame_black(*, showing: bool, own_drawing: bool, renderer_ok: bool, has_plan
         return PlayerReason.NO_TIME
     if top.failure in ("download", "integrity") or not top.secured:
         return PlayerReason.PHOTO_NOT_ARRIVED
-    if top.failure in ("decode", "capacity") or not top.prepared:
+    if top.failure in ("decode", "capacity"):
         return PlayerReason.PHOTO_CANNOT_BE_DRAWN
-    return PlayerReason.WAITING_TO_START if not top.granted else PlayerReason.PHOTO_CANNOT_BE_DRAWN
+    if not top.prepared:
+        return PlayerReason.PHOTO_NOT_ARRIVED
+    if top.startable_s is None or top.startable_s <= DRAWN_WITHIN_SECONDS:
+        return PlayerReason.WAITING_TO_START
+    return PlayerReason.PHOTO_CANNOT_BE_DRAWN
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,4 +87,4 @@ class OverdueReasons:
                 if now_ms - self._since[output] >= FIRST_PHOTO_WINDOW_MS}
 
 
-__all__ = ["DueLayer", "OverdueReason", "OverdueReasons", "frame_black"]
+__all__ = ["DRAWN_WITHIN_SECONDS", "DueLayer", "OverdueReason", "OverdueReasons", "frame_black"]

@@ -93,12 +93,13 @@ class ProblemCode(StrEnum):
     CONTINUING_PAST_LIMIT = "continuing-past-limit"
     # pi
     PI_NOT_LINKED = "pi-not-linked"
-    PI_NOT_HEARD = "pi-not-heard"
+    PI_NOT_HEARD = "pi-not-heard"                # no row says it since step 7 of 0038: the console's words wait for N3
     NO_REPORT = "no-report"
     CANNOT_DRAW = "cannot-draw"
     SOFTWARE_RENDERER = "software-renderer"
     PI_CLOCK = "pi-clock"                        # the Pi has no time from Central
     PHOTO_NOT_ARRIVED = "photo-not-arrived"      # the Player has waited past its 120 s for the photo
+    # A Node's own health, Hardware's to say: no row says these three either, and they wait with it.
     PI_THROTTLED = "pi-throttled"
     PI_STORAGE_LOW = "pi-storage-low"
     PI_CLOCK_IN_DOUBT = "pi-clock-in-doubt"

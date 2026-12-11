@@ -4,15 +4,19 @@ module only chooses which fact speaks first and what it means for the Frame.
 
 - **The decision table** is `ROWS`, in order; the first row that matches wins (`frame_status`).
   The record's thirteen rows, and one it lacked: a black Frame nothing is to play on (`_nothing_wanted`).
+- **What the layers state** decides the word (decision 0038, step 7): whether Central reaches the Node
+  (`hearing`), its Player's word (`player`) and its HDMI port's (`port`). Whether a Frame is showing is
+  contracts/layers.py `frame_showing`'s, the rule every reader of the Node uses, and what the Player
+  last reported of a Frame counts only while it is Running. A silent session decides no word.
 - **The cause table** is `CAUSES`: every code of contracts/node_faults.py (every `PlayerReason`'s
   among them) to a word, a part and a fix. A test holds it exhaustive.
 - **Since when**: a Frame's status keeps the `since` of its kept row while its key (word, setup
   step, row, problem code) stands; a new key begins at the time its row's own fact states (the
-  hub's last change, when the Pi was last heard, the last report), else at `now`.
+  hub's last change, when the Node's link went, the last report), else at `now`.
 - **The house word** is `house_status`.
 
-The limits of finding O3: `SILENT_AFTER_SECONDS` (contracts/liveness.py, the console's threshold
-until now) for row 4, `CONTINUATION_LIMIT_SECONDS` for row 11.
+The limits: `SILENT_AFTER_SECONDS` (contracts/liveness.py), how long a Player that just enrolled may take
+to say anything (rows 3 and 10); `CONTINUATION_LIMIT_SECONDS` for row 11 (finding O3).
 """
 from __future__ import annotations
 
@@ -53,7 +57,7 @@ from central.frame_status.model import (
     StatusWord,
 )
 from central.frame_status.ports import FrameFacts, HouseFacts, KeptStatus, PlanningTrouble, key_of
-from contracts.layers import PlayerReason
+from contracts.layers import PlayerReason, PlayerWord, PortConnection, frame_showing
 from contracts.liveness import SILENT_AFTER_SECONDS
 from contracts.node_faults import PLAYER_REASON_CODES
 from contracts.node_output import Power, PowerResult
@@ -101,6 +105,8 @@ class Cause:
 
 _NO_PHOTO: Final = Cause(StatusWord.NEEDS_A_LOOK, Part.IMMICH, ProblemCode.NO_PHOTOS, CauseFix.OPEN_PHOTO_SOURCE,
                          preparing=True)
+# A dark code this Central's table lacks (a newer Node's), and one that says nobody knows why: dark all the same.
+UNKNOWN_CAUSE: Final = Cause(StatusWord.NOT_SHOWING, Part.PI, ProblemCode.DARK_UNKNOWN, CauseFix.OPEN_PI)
 _NO_INSTRUCTION: Final = Cause(StatusWord.NOT_SHOWING, Part.CENTRAL, ProblemCode.NO_INSTRUCTION, CauseFix.OPEN_FRAME)
 CAUSES: Final[Mapping[str, Cause]] = MappingProxyType({
     "app_absent": Cause(StatusWord.NOT_SHOWING, Part.PHOTO_APP, ProblemCode.APP_ABSENT, CauseFix.RESTART_APP),
@@ -113,17 +119,18 @@ CAUSES: Final[Mapping[str, Cause]] = MappingProxyType({
     PLAYER_REASON_CODES[PlayerReason.PHOTO_CANNOT_BE_DRAWN]: Cause(StatusWord.NOT_SHOWING, Part.PI, ProblemCode.CANNOT_DRAW, CauseFix.REBOOT_PI),
     # Not dark: the Frame shows, drawn without the graphics processor.
     "software_renderer": Cause(StatusWord.NEEDS_A_LOOK, Part.PI, ProblemCode.SOFTWARE_RENDERER, CauseFix.REBOOT_PI),
-    "screen_not_told": _NO_INSTRUCTION,
+    # The port has not heard which Player draws: the Player's, never Central's.
+    "screen_not_told": Cause(StatusWord.NOT_SHOWING, Part.PHOTO_APP, ProblemCode.APP_ABSENT, CauseFix.OPEN_PI),
     "no_frame_placed": _NO_INSTRUCTION,
     PLAYER_REASON_CODES[PlayerReason.NO_PLAN]: _NO_INSTRUCTION,
     PLAYER_REASON_CODES[PlayerReason.NO_TIME]: Cause(StatusWord.NOT_SHOWING, Part.PI, ProblemCode.PI_CLOCK, CauseFix.OPEN_PI),
     PLAYER_REASON_CODES[PlayerReason.WAITING_TO_START]: Cause(StatusWord.GETTING_READY, progress=ProgressStep.WAITING_TO_START),
-    PLAYER_REASON_CODES[PlayerReason.PHOTO_NOT_ARRIVED]: _NO_PHOTO,
+    PLAYER_REASON_CODES[PlayerReason.PHOTO_NOT_ARRIVED]: Cause(
+        StatusWord.NOT_SHOWING, Part.PI, ProblemCode.PHOTO_NOT_ARRIVED, CauseFix.OPEN_PI),
     PLAYER_REASON_CODES[PlayerReason.NO_PHOTO_FOR_IT]: _NO_PHOTO,
-    "nothing_to_show": _NO_PHOTO,
+    "nothing_to_show": UNKNOWN_CAUSE,
 })
-# A dark code this Central's table lacks (a newer Pi's): dark all the same.
-UNKNOWN_CAUSE: Final = Cause(StatusWord.NOT_SHOWING, Part.PI, ProblemCode.DARK_UNKNOWN, CauseFix.OPEN_PI)
+_STOPPED_CODE: Final = "app_absent"      # the code of a Player that has stopped
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,14 +215,25 @@ def installing(facts: FrameFacts, now: float) -> bool:
     return install_restarting(way.install, way.install_since, now, allowed=way.restart_allowed_seconds)
 
 
+def _just_enrolled(facts: FrameFacts, now: float) -> bool:
+    """Whether the Frame's Player enrolled so lately that it may still have said nothing."""
+    return facts.hearing is not None and now - facts.hearing.enrolled_at <= SILENT_AFTER_SECONDS
+
+
+def _nothing_said(facts: FrameFacts) -> bool:
+    """Whether nothing is said of the Frame yet: no picture, no dark code, and no dead Player."""
+    return (facts.picture is None and facts.dark is None
+            and facts.player not in (PlayerWord.STOPPED, PlayerWord.NOT_RESPONDING))
+
+
 def _on_the_way(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | None:
-    """3: a reboot of its Pi or an install's restart is in progress (each for a limited time), or the Pi enrolled and has not reported yet."""
-    hearing = facts.hearing
+    """3: a reboot of its Node or an install's restart is in progress (each for a limited time), its
+    Player is starting up, or the Player enrolled just now and nothing is said yet."""
     if installing(facts, now):
         step = ProgressStep.INSTALL_RESTARTING
     elif rebooting(facts):
         step = ProgressStep.REBOOTING
-    elif hearing is not None and hearing.heard_at is None and now - hearing.enrolled_at <= SILENT_AFTER_SECONDS:
+    elif facts.player is PlayerWord.STARTING_UP or (_just_enrolled(facts, now) and _nothing_said(facts)):
         step = ProgressStep.STARTING
     else:
         return None
@@ -223,28 +241,15 @@ def _on_the_way(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | No
 
 
 def _pi_not_heard(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | None:
-    """4: its Pi is not linked, or not heard past the silence limit. Never "network": Central
-    cannot tell a dead Pi from a pulled cable, so it says when it last heard.
-
-    "Heard" is the photo app's session (central/infra/player_contact_store.py), so a dead or
-    frozen app is silent too. While Central's hub holds the Pi's link and the Pi's own statements say
-    its screen is dark, Central does hear the Pi and the Pi names the cause: this row stands aside
-    and that speaks (rows 6 and 8), so a dead app stays "Not showing: photo app"."""
+    """4: its Node's link is down, and that alone. Never "network": Central cannot tell a dead Node from a
+    pulled cable, so it says since when. A linked Node whose bus is not read yet, or one Central never
+    looked at, is not this row's: nothing is known of its Frames (13)."""
     hearing = facts.hearing
-    if hearing is not None and hearing.linked is True and facts.dark is not None:
+    if hearing is None or hearing.reach != "offline" or hearing.link_since is None:
         return None
-    if hearing is None:
-        code, since = ProblemCode.PI_NOT_HEARD, None
-    elif hearing.heard_at is None:
-        code, since = ProblemCode.PI_NOT_HEARD, hearing.enrolled_at
-    elif now - hearing.heard_at > SILENT_AFTER_SECONDS:
-        code, since = ProblemCode.PI_NOT_HEARD, hearing.heard_at
-    elif hearing.linked is False:
-        code, since = ProblemCode.PI_NOT_LINKED, hearing.linked_since
-    else:
-        return None
+    since = hearing.link_since
     return _Found(StatusWord.CANT_TELL, Because(row=Row.PI_NOT_HEARD), began=since, trouble=_Trouble(
-        Part.PI, code, Evidence(layer=EvidenceLayer.PRESENCE, at=since), fix=_open_pi(facts),
+        Part.PI, ProblemCode.PI_NOT_LINKED, Evidence(layer=EvidenceLayer.PRESENCE, at=since), fix=_open_pi(facts),
         doing=DoingCode.RECONNECTING, since=since))
 
 
@@ -262,16 +267,18 @@ def _wrong_while_on(facts: FrameFacts, house: HouseFacts, now: float) -> _Found 
 
 
 def _resting(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | None:
-    """5: its display should be off and the Pi carried that out, and nothing in rows 8 to 10 is wrong."""
+    """5: its display should be off and the Node carried that out, and nothing in rows 8 to 10 is wrong."""
     if not _off_and_carried_out(facts) or _wrong_while_on(facts, house, now) is not None:
         return None
     return _Found(StatusWord.RESTING, Because(row=Row.RESTING, power=facts.power.because, until=facts.power.due_on_at))
 
 
 def _wont_show(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | None:
-    """6 (finding F1): its display should be off, and something in rows 8 to 10 is wrong: Needs a
+    """6 (finding F1): its display should be off and the Node carried that out, or its port has no screen
+    (a display that is gone carries nothing out), and something in rows 8 to 10 is wrong: Needs a
     look until the display is next due on, when rows 8 to 10 say Not showing."""
-    wrong = _wrong_while_on(facts, house, now) if _off_and_carried_out(facts) else None
+    gone = facts.power is not None and facts.power.wanted is Power.OFF and _unplugged(facts)
+    wrong = _wrong_while_on(facts, house, now) if gone or _off_and_carried_out(facts) else None
     if wrong is None:
         return None
     return _Found(StatusWord.NEEDS_A_LOOK, trouble=wrong.trouble, began=wrong.began,
@@ -297,29 +304,44 @@ def preparing(facts: FrameFacts) -> bool:
     return held is not None and held.planned > 0 and held.prepared < held.planned and held.failed == 0
 
 
+def _preparing_photos(facts: FrameFacts, because: Because) -> _Found:
+    return _Found(StatusWord.GETTING_READY, because, progress=Progress(
+        step=ProgressStep.PREPARING_PHOTOS, done=facts.preparation.prepared, total=facts.preparation.planned))
+
+
+def _unplugged(facts: FrameFacts) -> bool:
+    return facts.port is PortConnection.DISCONNECTED
+
+
 def _dark(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | None:
-    """8: the Pi's statements say dark, by cause (`CAUSES`)."""
-    if facts.dark is None:
-        return None
-    cause = CAUSES.get(facts.dark.code, UNKNOWN_CAUSE)
+    """8: what the Node's layers state leaves the screen dark: a stopped Player, whatever else is said;
+    then the code the wall shows, by cause (`CAUSES`); then a port with no screen on it."""
+    code, pi_time = (None, None) if facts.dark is None else (facts.dark.code, facts.dark.pi_since)
+    if facts.player is PlayerWord.STOPPED and code != _STOPPED_CODE:
+        code, pi_time = _STOPPED_CODE, None
     because = Because(row=Row.DARK)
+    if code is None:
+        return None if not _unplugged(facts) else _Found(StatusWord.NOT_SHOWING, because, trouble=_Trouble(
+            Part.DISPLAY, ProblemCode.DISPLAY_DISCONNECTED,
+            Evidence(layer=EvidenceLayer.HEALTH_VERDICT, detail=PortConnection.DISCONNECTED.value),
+            fix=_open(OpenPage.FRAME, facts.frame_id)))
+    cause = CAUSES.get(code, UNKNOWN_CAUSE)
     if cause.preparing and preparing(facts):
-        held = facts.preparation
-        return _Found(StatusWord.GETTING_READY, because, progress=Progress(
-            step=ProgressStep.PREPARING_PHOTOS, done=held.prepared, total=held.planned))
+        return _preparing_photos(facts, because)
     if cause.code is None or cause.part is None:
         return _Found(cause.word, because, progress=None if cause.progress is None else Progress(step=cause.progress))
     part = cause.part
     if cause.preparing and not (facts.sources or any(each.code in SOURCE_PLANNING_CODES for each in facts.planning)):
         part = Part.CENTRAL       # no Photo source is in trouble: the plan holds no photo for it
     return _Found(cause.word, because, trouble=_Trouble(
-        part, cause.code, Evidence(layer=EvidenceLayer.HEALTH_VERDICT, detail=facts.dark.code, pi_time=facts.dark.pi_since),
+        part, cause.code, Evidence(layer=EvidenceLayer.HEALTH_VERDICT, detail=code, pi_time=pi_time),
         fix=_cause_fix(cause.fix, facts)))
 
 
 def _central_blacks(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | None:
-    """9: Central blacks the Frame (its impediment)."""
-    if not isinstance(facts.impediment, FrameImpeded):
+    """9: Central blacks the Frame (its impediment, as its running Player says: an ended run cannot take
+    its report back)."""
+    if facts.player is not PlayerWord.RUNNING or not isinstance(facts.impediment, FrameImpeded):
         return None
     return _Found(StatusWord.NOT_SHOWING, Because(row=Row.CENTRAL_BLACKS), trouble=_Trouble(
         Part.CENTRAL, ProblemCode.CENTRAL_BLACKS,
@@ -327,20 +349,31 @@ def _central_blacks(facts: FrameFacts, house: HouseFacts, now: float) -> _Found 
         fix=_open(OpenPage.FRAME, facts.frame_id)))
 
 
+def _reports_black(facts: FrameFacts) -> bool:
+    """Whether its running Player reports that the Frame's picture is not on screen."""
+    return facts.player is PlayerWord.RUNNING and facts.picture is not None and not facts.picture.showing
+
+
 def _nothing_wanted(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | None:
-    """10, as built: the Frame report says no picture is on screen, the Pi's statements name nothing
+    """10, as built: the Frame report says no picture is on screen, the Node's statements name nothing
     wrong, and nothing is to play on the Frame now (no Scene targets it, or its Scene blacks it):
     dark on purpose, so Resting."""
-    if facts.picture is None or facts.picture.showing or facts.wanted:
+    if not _reports_black(facts) or facts.wanted:
         return None
     return _Found(StatusWord.RESTING, Because(row=Row.NOTHING_WANTED))
 
 
 def _not_on_screen(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | None:
-    """10: the Frame report says its picture is not on screen while one is to play, with no cause stated yet."""
-    if facts.picture is None or facts.picture.showing or not facts.wanted:
+    """10: the Frame report says its picture is not on screen while one is to play, with no cause stated
+    yet: Getting ready while its Player only just enrolled or its photos are being prepared, else Not showing."""
+    if not _reports_black(facts) or not facts.wanted:
         return None
-    return _Found(StatusWord.NOT_SHOWING, Because(row=Row.NOT_ON_SCREEN), trouble=_Trouble(
+    because = Because(row=Row.NOT_ON_SCREEN)
+    if _just_enrolled(facts, now):
+        return _Found(StatusWord.GETTING_READY, because, progress=Progress(step=ProgressStep.STARTING))
+    if preparing(facts):
+        return _preparing_photos(facts, because)
+    return _Found(StatusWord.NOT_SHOWING, because, trouble=_Trouble(
         Part.PHOTO_APP, ProblemCode.PICTURE_NOT_ON_SCREEN,
         Evidence(layer=EvidenceLayer.FRAME_REPORT, at=facts.picture.reported_at),
         fix=_cause_fix(CauseFix.RESTART_APP, facts)))
@@ -356,7 +389,8 @@ def _planning_trouble(facts: FrameFacts, issue: PlanningTrouble) -> _Trouble:
 
 def _trouble_while_showing(facts: FrameFacts, now: float) -> _Trouble | None:
     """Row 11's causes, the first that holds: no photo could be placed, a planning issue, a source's
-    connection needs a look, its Pi's health, Central's continuation played past the limit."""
+    connection needs a look, Central's continuation played past the limit. The Node's own health is
+    never one: its photos play, and Hardware says it."""
     if facts.unfilled:
         return _Trouble(Part.CENTRAL, ProblemCode.NO_PHOTO_PLACED,
                         Evidence(layer=EvidenceLayer.PLAN, at=min(span.start for span in facts.unfilled)),
@@ -369,13 +403,6 @@ def _trouble_while_showing(facts: FrameFacts, now: float) -> _Trouble | None:
                         Evidence(layer=EvidenceLayer.LIBRARY, detail=source.problem, at=source.checked_at),
                         fix=CheckNow(connection_ref=source.connection_ref), doing=DoingCode.KEEPS_PLAYING,
                         since=source.since)
-    health = facts.pi_health
-    if health is not None:
-        code = (ProblemCode.PI_THROTTLED if health.throttled else ProblemCode.PI_STORAGE_LOW if health.storage_low
-                else ProblemCode.PI_CLOCK_IN_DOUBT if health.clock_in_doubt else None)
-        if code is not None:
-            return _Trouble(Part.PI, code, Evidence(layer=EvidenceLayer.HOST, at=health.at), fix=_open_pi(facts),
-                            doing=DoingCode.KEEPS_PLAYING)
     continuing = None if facts.picture is None else facts.picture.continuing_since
     if continuing is not None and now - continuing > CONTINUATION_LIMIT_SECONDS:
         return _Trouble(Part.CENTRAL, ProblemCode.CONTINUING_PAST_LIMIT,
@@ -384,9 +411,14 @@ def _trouble_while_showing(facts: FrameFacts, now: float) -> _Trouble | None:
     return None
 
 
+def _is_showing(facts: FrameFacts) -> bool:
+    return frame_showing(None if facts.picture is None else facts.picture.showing,
+                         player=facts.player, port=facts.port) is True
+
+
 def _showing_with_trouble(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | None:
     """11: showing, and something needs a look."""
-    if facts.picture is None or not facts.picture.showing:
+    if not _is_showing(facts):
         return None
     trouble = _trouble_while_showing(facts, now)
     if trouble is None:
@@ -396,16 +428,18 @@ def _showing_with_trouble(facts: FrameFacts, house: HouseFacts, now: float) -> _
 
 def _showing(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | None:
     """12: showing for Central's generation. A paused Frame is here (finding F3)."""
-    if facts.picture is None or not facts.picture.showing:
+    if not _is_showing(facts):
         return None
     return _Found(StatusWord.SHOWING, Because(row=Row.SHOWING))
 
 
 def _nothing_known(facts: FrameFacts, house: HouseFacts, now: float) -> _Found:
-    """13: nothing above."""
-    return _Found(StatusWord.CANT_TELL, Because(row=Row.NOTHING_KNOWN), began=facts.reports_at, trouble=_Trouble(
+    """13: nothing above. It began at the last report only where a running Player made it: whatever was
+    reported before its Player or its Node fell silent does not say when that was."""
+    since = facts.reports_at if facts.player is PlayerWord.RUNNING else None
+    return _Found(StatusWord.CANT_TELL, Because(row=Row.NOTHING_KNOWN), began=since, trouble=_Trouble(
         Part.PI, ProblemCode.NO_REPORT, Evidence(layer=EvidenceLayer.FRAME_REPORT, at=facts.reports_at),
-        fix=_open_pi(facts), since=facts.reports_at))
+        fix=_open_pi(facts), since=since))
 
 
 # The decision table: first match wins. The last row always matches.
@@ -428,11 +462,11 @@ ROWS: Final[tuple[tuple[Row, _RowRule], ...]] = (
 
 
 def actions(facts: FrameFacts, house: HouseFacts, setup: SetupStep | None) -> tuple[Action, ...]:
-    """What may be asked of the Frame now, sorted: nothing while it is in setup; its Pi's reboot
-    and its app's restart while Central's hub holds its Pi's link (each is a call over that link)."""
+    """What may be asked of the Frame now, sorted: nothing while it is in setup; its Node's reboot
+    and its Player's restart while the Node is online (each is a call over its link)."""
     hearing = facts.hearing
     if (setup is not None or facts.device_id is None or house.hub.state != "reachable"
-            or hearing is None or hearing.linked is not True):
+            or hearing is None or hearing.reach != "online"):
         return ()
     return tuple(sorted((Action.REBOOT_PI, Action.RESTART_APP)))
 
@@ -451,7 +485,7 @@ def frame_status(facts: FrameFacts, house: HouseFacts, now: float, kept: KeptSta
         trouble = found.trouble
         fix = trouble.fix
         # A card never offers what the Frame's menu may not: a fix asked of the Pi that is not in
-        # `can` now (no hub, or its link not known) is a link to the Pi instead.
+        # `can` now (no hub, or the Node not online) is a link to the Pi instead.
         if isinstance(fix, RestartApp | RebootPi) and Action(fix.kind) not in can:
             fix = _open_pi(facts)
         problem = Problem(part=trouble.part, code=trouble.code, doing=trouble.doing, fix=fix,

@@ -74,6 +74,9 @@ class _Assignment:
     # Covered by an opaque layer above it from now through the prepare lead (player/visibility.py):
     # it holds no decoder, and counts as ready for its reveal, prepared within the lead before it.
     deferred: bool = False
+    # Show time at which it became ready (prepared, or deferred: ready for its reveal), None while it
+    # is not; written with the two by `_set_ready`.
+    ready_since: float | None = None
     committed: bool = False
     started: bool = False
     acquiring: bool = False
@@ -91,6 +94,9 @@ class _Assignment:
     granted_layer: Layer | None = None
     granted_from: float = 0
     granted_until: float = 0
+    # Show time from which its grants have let it start, without a break: a rolling revision's
+    # renewal moves `granted_from` and never this.
+    granted_since: float = 0
     # Decision 0032: a continuation slot (contracts/continuation.py) names the plan layer whose
     # secured bytes it draws; None for a plan layer. A slot is never reported to Central.
     source: str | None = None
@@ -701,11 +707,18 @@ class Executor:
         assignment.committed = False
         assignment.granted_layer = None
 
-    @classmethod
-    def _lose_preparation(cls, assignment: _Assignment) -> None:
-        assignment.prepared = False
-        assignment.deferred = False
-        cls._end_grant(assignment)
+    @staticmethod
+    def _set_ready(assignment: _Assignment, now: float, *, prepared: bool = False, deferred: bool = False) -> None:
+        """The one writer of `prepared`, `deferred` and `ready_since`."""
+        if not (prepared or deferred):
+            assignment.ready_since = None
+        elif assignment.ready_since is None:
+            assignment.ready_since = now
+        assignment.prepared, assignment.deferred = prepared, deferred
+
+    def _lose_preparation(self, assignment: _Assignment) -> None:
+        self._set_ready(assignment, self._now())
+        self._end_grant(assignment)
         assignment.execution_layer = None
         assignment.readiness_generation += 1
 
@@ -803,7 +816,7 @@ class Executor:
                 assignment.failure = "capacity"
             for assignment in covered:
                 if assignment.secured and assignment.layer.assignment_id in released:
-                    assignment.prepared, assignment.deferred = False, True
+                    self._set_ready(assignment, now, deferred=True)
                     if assignment.failure == "capacity":
                         assignment.failure = None
             for output_id, retained in self._retained.items():
@@ -824,10 +837,9 @@ class Executor:
                     # Its decode for the reveal is in flight: still ready, its grant kept.
                     assignment.failure = None
                     continue
-                assignment.deferred = False
                 if result.status != "prepared" and (assignment.prepared or assignment.committed):
                     self._lose_preparation(assignment)
-                assignment.prepared = result.status == "prepared"
+                self._set_ready(assignment, now, prepared=result.status == "prepared")
                 if result.status == "failed":
                     assignment.failure = result.code if result.code != "none" else "decode"
                     if not assignment.started:
@@ -921,7 +933,7 @@ class Executor:
         done), stated as one unsecured media layer due (`PHOTO_NOT_ARRIVED`), never a silent black."""
         layers = {layer.assignment_id: layer for layer in plan.layers}
         return [DueLayer("media", stack_order(layers[c.photos[0]]), secured=False, prepared=False,
-                         granted=False, failure=None)
+                         startable_s=None, failure=None)
                 for c in plan.continuations if c.output_id == output_id
                 and c.start - c.lead <= now and (c.until is None or now < c.until)]
 
@@ -944,8 +956,18 @@ class Executor:
         return DueLayer(assignment.layer.presentation, stack_order(assignment.layer),
                         secured=assignment.secured,
                         prepared=assignment.prepared or assignment.deferred,
-                        granted=self._may_start(assignment, now) or self._executing(assignment, now),
-                        failure=assignment.failure)
+                        startable_s=self._startable_s(assignment, now), failure=assignment.failure)
+
+    def _startable_s(self, assignment: _Assignment, now: float) -> float | None:
+        """How long `assignment` has been both ready and allowed to start, on the show clock: from the
+        later of its layer's start, its grant's when it starts under one, and when it became ready."""
+        if assignment.ready_since is None or not (
+                self._may_start(assignment, now) or self._executing(assignment, now)):
+            return None
+        since = max(assignment.layer.start, assignment.ready_since)
+        if assignment.layer.awaits_grant and assignment.granted_layer is not None:
+            since = max(since, assignment.granted_layer.start, assignment.granted_since)
+        return max(0.0, now - since)
 
     @staticmethod
     def _grant_covers(assignment: _Assignment, now: float) -> bool:
@@ -1095,6 +1117,8 @@ class Executor:
             changed = any(not a.committed for a in assignments)
             for assignment in assignments:
                 assignment.committed = True
+                if not self._grant_covers(assignment, now):
+                    assignment.granted_since = max(now, self._plan.valid_from)
                 assignment.granted_layer = assignment.layer
                 assignment.granted_from = self._plan.valid_from
                 assignment.granted_until = self._plan.valid_until
@@ -1348,7 +1372,7 @@ class Executor:
                             self._renderer_residents.add(local.layer.assignment_id)
                             assignment = self._assignments[local.layer.assignment_id]
                             if prepared.status == "prepared":
-                                assignment.prepared, assignment.deferred = True, False
+                                self._set_ready(assignment, now, prepared=True)
                             elif prepared.status == "pending" and (
                                     assignment.deferred or assignment.started):
                                 # Revealed while its decode is in flight: it keeps its grant

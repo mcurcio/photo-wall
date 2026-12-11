@@ -14,7 +14,7 @@ from test_registry import enroll, frame
 
 from central.content_catalog.catalog import device_id_for_serial
 from central.db import ProcessTransactionClock
-from central.fleet.node_bus_presence import record_presence_in
+from central.fleet.node_bus_presence import record_hub_reachable_in, record_presence_in
 from central.fleet.node_calibration import NodeCalibration, TrialReportJudge
 from central.frame_lighting.paper_profiles import LUT_RECIPE_ID
 from central.infra.display_store import REPORT_STREAM, output_documents
@@ -28,6 +28,9 @@ from contracts.node_calibration import (
     trial_document_key,
     trial_report_key,
 )
+from contracts.node_link import Pipe
+from contracts.node_player import APPS_LINE, PLAYER_STATE_KEY, encode_player_state
+from contracts.node_ports import encode_port_state, port_state_key
 from contracts.node_state import (
     FRAMES_KEY,
     PLAYER_LINE,
@@ -39,6 +42,7 @@ from nodeapi.buffers import state_prefix, state_stream
 from nodeapi.epoch import Token
 from nodeapi.pull import Read
 from support.devices import node_of, seed_device
+from support.node_statements import player_state, port_state
 from support.position import PORTRAIT_ON_WIDE, save_position
 
 SERIAL = "abcdef1234567890"                     # the Pi's box, as the fleet tests' rig names it
@@ -80,12 +84,31 @@ def draw(registry, device_id: str = DEVICE, frames: tuple[str, ...] | None = Non
             FrameReport(frame_id=row["id"], generation=row["generation"], output_id=row["output_id"], showing=True,
                         light_lux=None)
             for row in rows if frames is None or row["id"] in frames))
-        conn.execute(
-            "INSERT INTO node_states(device_id, stream, subject, epoch, seq, removed, headers, data, recorded_at) "
-            "VALUES (%s, %s, %s, 'epoch', %s, false, '{}', %s, %s) ON CONFLICT (device_id, stream, subject) DO UPDATE "
-            "SET seq=EXCLUDED.seq, data=EXCLUDED.data, recorded_at=EXCLUDED.recorded_at",
-            (device_id, state_stream(PLAYER_LINE), state_prefix(PLAYER_LINE) + FRAMES_KEY, next(_SEQ),
-             encode_frame_reports(reports), registry.clock.utc()))
+        _states(conn, device_id, PLAYER_LINE, FRAMES_KEY, encode_frame_reports(reports), registry.clock.utc())
+
+
+def online(registry, device_id: str) -> None:
+    """The Node as a Showing Frame needs it: Central's hub and worker up, its leaf held and its bus read, its
+    Player stated running and a picture on every port a Frame is bound to."""
+    with registry.db.transaction() as conn:
+        now = registry.clock.utc()
+        record_hub_reachable_in(conn, True, times=ProcessTransactionClock(registry.clock))
+        conn.execute("INSERT INTO procrastinate_workers (last_heartbeat) VALUES (now())")
+        record_presence_in(conn, {device_id: True}, now)
+        conn.execute("UPDATE node_links SET reached_pipes=%s WHERE device_id=%s", ([Pipe.FLEET.value], device_id))
+        _states(conn, device_id, APPS_LINE, PLAYER_STATE_KEY, encode_player_state(player_state()), now)
+        for row in conn.execute("SELECT DISTINCT output_id FROM frames WHERE device_id=%s", (device_id,)).fetchall():
+            _states(conn, device_id, "display", port_state_key(row["output_id"]),
+                    encode_port_state(port_state(row["output_id"])), now)
+
+
+def _states(conn, device_id: str, line: str, key: str, value: bytes, now: float) -> None:
+    """`device_id`'s `line` holds `value` under `key`, for a device with or without a serial."""
+    conn.execute(
+        "INSERT INTO node_states(device_id, stream, subject, epoch, seq, removed, headers, data, recorded_at) "
+        "VALUES (%s, %s, %s, 'epoch', %s, false, '{}', %s, %s) ON CONFLICT (device_id, stream, subject) DO UPDATE "
+        "SET seq=EXCLUDED.seq, data=EXCLUDED.data, recorded_at=EXCLUDED.recorded_at",
+        (device_id, state_stream(line), state_prefix(line) + key, next(_SEQ), value, now))
 
 
 def documents_in(conn, trials: NodeCalibration, device_id: str = DEVICE) -> dict[str, bytes]:
@@ -122,7 +145,7 @@ def present(registry, document: TrialDocument, device_id: str = DEVICE) -> None:
         present_in(conn, device_id, TrialReport(document.output_id, presented), registry=registry)
 
 
-__all__ = ["DEVICE", "FRAME", "OUTPUT", "SERIAL", "bound_node", "documents_in", "draw", "present", "present_in",
+__all__ = ["DEVICE", "FRAME", "OUTPUT", "SERIAL", "bound_node", "documents_in", "draw", "online", "present", "present_in",
            "trial_document", "trial_document_in", "trials_of"]
 
 

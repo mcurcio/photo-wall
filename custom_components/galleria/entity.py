@@ -26,7 +26,7 @@ from .coordinator import (
     PiCoordinator,
     pi_signal,
 )
-from .pi import READ_ERRORS
+from .pi import READ_ERRORS, PiReading
 
 
 def central_device(origin: str) -> DeviceInfo:
@@ -116,9 +116,9 @@ class FrameEntity(CentralEntity):
     def _pi_read(self, serial: str) -> None:
         self.async_write_ha_state()
 
-    def report(self) -> FrameReport | None:
-        """This Frame's report from the Node that drives it, at the binding's generation; None else.
-        With Central away the Node is the one Central last named (only Central changes a binding): the
+    def reported(self) -> tuple[PiReading, FrameReport] | None:
+        """The read of the Node that drives this Frame and its report in it, at the binding's generation;
+        None else. With Central away the Node is the one Central last named (only Central changes a binding): the
         coordinator keeps its last successful listing while Home Assistant runs, never across a
         restart."""
         snapshot = self.coordinator.data
@@ -130,8 +130,13 @@ class FrameEntity(CentralEntity):
         frames = reader.data.frames
         if isinstance(frames, str) and frames in READ_ERRORS:
             return None
-        return next((report for report in frames if report["frame_id"] == self.frame_id
+        return next(((reader.data, report) for report in frames if report["frame_id"] == self.frame_id
                      and report["generation"] == driven_by["generation"]), None)
+
+    def report(self) -> FrameReport | None:
+        """`reported`'s report alone."""
+        found = self.reported()
+        return None if found is None else found[1]
 
     @property
     def available(self) -> bool:

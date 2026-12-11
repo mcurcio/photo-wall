@@ -1859,12 +1859,12 @@ def two_ports(directory: Path) -> Wall:
 
 def test_a_photo_due_before_any_screen_is_drawn_once_one_appears(tmp_path):
     """Decision 0038: with no screen the due photo waits, never failed, and its Frame never says
-    `no_renderer`; once the port gets a screen it is drawn. Mutation probe: `prepare` answers
-    "failed" while the Output is absent."""
+    `no_renderer` nor that the photo cannot be drawn; once the port gets a screen it is drawn. Mutation
+    probe: `prepare` answers "failed" while the Output is absent."""
     wall = two_ports(tmp_path)
     wall.run(103)
     assert wall.screens.commits == [] and wall.plan.executor.failures == ()
-    assert set(wall.plan.executor.frames_not_drawn().values()) == {PlayerReason.PHOTO_CANNOT_BE_DRAWN}
+    assert set(wall.plan.executor.frames_not_drawn().values()) == {PlayerReason.PHOTO_NOT_ARRIVED}
     wall.screens.plug("hdmi1")
     wall.run(104)
     assert wall.screens.seen["hdmi1"][-1] == ["left"]

@@ -2865,7 +2865,7 @@ def test_a_player_started_with_no_screen_answers_probes_then_draws_in_the_same_e
             probes.shut()
             assert answer.nonce == NONCES[0]
             assert said == NodeFramesNotDrawnV1(True, ())       # not for long yet
-            assert service.executor.frames_not_drawn() == {"hdmi1": PlayerReason.PHOTO_CANNOT_BE_DRAWN}
+            assert service.executor.frames_not_drawn() == {"hdmi1": PlayerReason.PHOTO_NOT_ARRIVED}
 
             ports.plug("hdmi1")
             await ticks(60)

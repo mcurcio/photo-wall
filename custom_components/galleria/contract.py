@@ -1034,6 +1034,15 @@ def layer_word(stated: str | None, *, reached: bool) -> str:
     return CANT_TELL if not reached or stated is None else stated
 
 
+def frame_showing(reported: bool | None, *, player: str | None, port: str | None) -> bool | None:
+    """contracts/layers.py `frame_showing`, whether a Frame is showing as any reader of its Node says it:
+    False while the Player is starting up, not responding or stopped, or the port is disconnected; None
+    (nobody can tell) with no word for the Player or no report; else as reported."""
+    if port == "disconnected" or player in ("starting_up", "not_responding", "stopped"):
+        return False
+    return reported if player == "running" else None
+
+
 def decode_frame_reports(raw: bytes) -> FrameReports:
     """ValueError("frame_reports") for anything but FrameReports."""
     return _decoded("FrameReports", raw, FRAME_REPORTS_BYTES, "frame_reports")

@@ -8,8 +8,8 @@ Central's bus task runs in that process.
 
 `node_reach` is the one judge of whether a Node is online to Central (decision 0038): a linked leaf is not
 enough, since what Central keeps may be an earlier start's until the Node's fleet link has read its
-bus (`reached_pipes`, written by central/infra/node_link_store.py). A Frame's status and the Position
-trial read `linked` alone. It never gates anything, and it is free of nodeapi, so
+bus (`reached_pipes`, written by central/infra/node_link_store.py). A Frame's status asks it too, and
+says "Can't reach its Pi" only while the link itself is down; the Position trial reads `linked` alone. It never gates anything, and it is free of nodeapi, so
 Central's web process reads it without the bus client."""
 from __future__ import annotations
 

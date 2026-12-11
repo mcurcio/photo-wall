@@ -51,6 +51,7 @@ from operator_harness import (
 from playwright.sync_api import expect
 from support.console_words import POWER, SCENE
 from support.devices import node_of
+from support.node_statements import port_out
 from test_registry import ADMIN
 
 from central.home_routes import HOME, PLAYER_RESTARTS
@@ -166,25 +167,26 @@ def _open_home(page, origin):
 # --- Houses ---------------------------------------------------------------------------------------
 
 def _six_words(house, registry):
-    """One house saying every word: Kitchen and Porch showing; Hall's photo app not running; Stairs'
-    Pi silent; Study held off and off; Landing's Pi throttled; Attic's Pi rebooting; Spare unbound."""
+    """One house saying every word: Kitchen and Porch showing; Hall's photo app not running; the link to
+    Stairs' Pi gone; Study held off and off; Landing's display did not turn off; Attic's Pi rebooting;
+    Spare unbound."""
     house.hub()
-    kitchen = house.pi("10000000aaaa0001", ("kitchen", "Kitchen"), ("hall", "Hall"))
+    kitchen = house.pi("10000000aaaa0001", ("kitchen", "Kitchen"))
+    hall = house.pi("10000000ffff0006", ("hall", "Hall"))
     stairs = house.pi("10000000bbbb0002", ("stairs", "Stairs"))
     study = house.pi("10000000cccc0003", ("study", "Study"), ("porch", "Porch"))
     landing = house.pi("10000000dddd0004", ("landing", "Landing"))
     attic = house.pi("10000000eeee0005", ("attic", "Attic"))
     house.frame("spare", "Spare")
-    for pi in (kitchen, stairs, study, landing, attic):
+    for pi in (kitchen, hall, stairs, study, landing, attic):
         house.shows(pi)
-    house.verdict(kitchen, hall="app_absent")
-    house.silent(stairs)
+    house.verdict(hall, hall="app_absent")
+    house.unreached(stairs)
     house.all_off()
-    house.resume("kitchen", "hall", "stairs", "porch", "landing", "attic", "spare")
+    house.resume("kitchen", "hall", "stairs", "porch", "attic", "spare")
     house.display_answers(study, "study", PowerResult.CONFIRMED, Power.OFF)
-    house.host_reports(landing, throttled=True)
+    house.display_answers(landing, "landing", PowerResult.DID_NOT_ANSWER, Power.OFF)
     house.reboot_asked(attic)
-    registry.clock.advance(60)          # past the silence limit for the Pi whose socket closed
     return {"kitchen": kitchen, "stairs": stairs, "study": study, "landing": landing, "attic": attic}
 
 
@@ -199,9 +201,9 @@ def test_home_says_each_of_the_six_words_from_what_central_holds(page, registry)
         _expect_tile(page, "Porch", "Showing", "ok")
         _expect_tile(page, "Hall", "Not showing", "alarm", "The photo app is not running on the Pi.")
         _expect_tile(page, "Stairs", "Can't tell", "unknown",
-                     re.compile(rf"Can't reach {pis['stairs'].handle} since {TIME}: it stopped reporting\."))
+                     re.compile(rf"Can't reach {pis['stairs'].handle} since {TIME}\. It may be off"))
         _expect_tile(page, "Study", POWER["resting"], "ok", re.compile(rf"Held off until .*{TIME}"))
-        _expect_tile(page, "Landing", "Needs a look", "notice", "The Pi is slowed down right now")
+        _expect_tile(page, "Landing", "Needs a look", "notice", "The display did not answer when it was asked to turn off.")
         _expect_tile(page, "Attic", "Getting ready", "notice", "Its Pi is restarting")
         # Setup is not status: a `todo` chip with its step, and nothing to ask of it.
         _expect_tile(page, "Spare", "Needs a Pi", "todo", "Choose which Pi and HDMI port feeds this Frame")
@@ -325,26 +327,25 @@ def test_a_390_pixel_phone_has_no_sideways_scroll_and_the_bottom_tabs(page, regi
 # --- Moment of truth 9: every fault names its part ------------------------------------------------
 
 def test_every_fixture_faults_problem_names_its_part_with_since_and_one_fix(page, registry):
-    """One fault per part: the display (it did not answer when turned off), the Pi (silent), the
-    network (the Pi's link dropped: Central says Pi, and that its network may be down), the photo
-    app (not running), Central (the Pi was never told what to show) and Immich (no library answers)."""
+    """One fault per part: the display (none connected, and one that did not answer when turned off), the Pi
+    (its link dropped: Central says Pi, and that its network may be down), the photo app (not
+    running), Central (no Frame is placed on the port) and Immich (no library answers)."""
     with home_server(registry) as (origin, house):
         house.hub()
         first = house.pi("10000000aaaa0001", ("kitchen", "Kitchen"), ("hall", "Hall"))
-        silent = house.pi("10000000bbbb0002", ("stairs", "Stairs"))
+        unplugged = house.pi("10000000bbbb0002", ("stairs", "Stairs"))
         dropped = house.pi("10000000cccc0003", ("study", "Study"))
         last = house.pi("10000000dddd0004", ("landing", "Landing"), ("porch", "Porch"))
-        for pi in (first, silent, dropped, last):
+        for pi in (first, unplugged, dropped, last):
             house.shows(pi)
         house.all_off()
         house.resume("hall", "stairs", "study", "landing", "porch")
         house.display_answers(first, "kitchen", PowerResult.DID_NOT_ANSWER, Power.OFF)
         house.verdict(first, hall="app_absent")
-        house.silent(silent)
-        house.unlinked(dropped)
-        house.verdict(last, landing="screen_not_told")
+        house.port_says(unplugged, port_out("HDMI-A-1"))
+        house.unreached(dropped)
+        house.verdict(last, landing="no_frame_placed")
         house.library_unreachable(house.scene_reading("evenings", "library", "porch"))
-        registry.clock.advance(60)
         _open_home(page, origin)
 
         faults = [
@@ -353,8 +354,8 @@ def test_every_fixture_faults_problem_names_its_part_with_since_and_one_fix(page
              ("button", "Restart app")),
             ("Landing", "Not showing", "Central has not told the Pi what to show on this display.", "Central",
              ("link", "Open the Frame")),
-            ("Stairs", "Can't tell", re.compile(rf"Can't reach {silent.handle} since {TIME}: it stopped reporting\."),
-             "the Pi", ("link", "Open the Pi")),
+            ("Stairs", "Not showing", "No display is connected to its HDMI port.", "the display",
+             ("link", "Open the Frame")),
             ("Study", "Can't tell",
              re.compile(rf"Can't reach {dropped.handle} since {TIME}\. It may be off, or its network may be down\."),
              "the Pi", ("link", "Open the Pi")),
@@ -385,8 +386,8 @@ def test_every_fixture_faults_problem_names_its_part_with_since_and_one_fix(page
         _expect_tile(page, "Porch", "Needs a look", "notice",
                      "The photo library (Immich) this Frame's Scene reads needs a look.")
         # A link fix leads to the page that owns the setting.
-        expect(_card(page, "Stairs").get_by_role("link", name="Open the Pi", exact=True)).to_have_attribute(
-            "href", f"#/hardware/{silent.device_id}")
+        expect(_card(page, "Study").get_by_role("link", name="Open the Pi", exact=True)).to_have_attribute(
+            "href", f"#/hardware/{dropped.device_id}")
         expect(_card(page, "Kitchen").get_by_role("link", name="Open the Frame", exact=True)).to_have_attribute(
             "href", re.compile(r"^#/wall/frames/kitchen/"))
         expect(_card(page, "The house").get_by_role("link")).to_have_attribute("href", "#/photo-library")
@@ -804,15 +805,17 @@ def test_a_failed_home_read_shows_the_house_as_last_read_and_offers_no_action(pa
 def test_a_fault_while_the_display_is_off_on_purpose_says_when_it_will_matter(page, registry):
     """Finding F1: Hall's photo app is not running while every display is held off and off. That
     is not "Not showing" (nothing should be showing): Needs a look, the fault and its fix at once,
-    and that it won't show when its display is next due on. Kitchen, on the same Pi, is Resting."""
+    and that it won't show when its display is next due on. Kitchen, on another Pi, is Resting."""
     with home_server(registry) as (origin, house):
         house.hub()
-        pi = house.pi("10000000aaaa0001", ("kitchen", "Kitchen"), ("hall", "Hall"))
-        house.shows(pi, hall=False)
+        pis = {name: house.pi(serial, (name, name.capitalize()))
+               for name, serial in (("kitchen", "10000000aaaa0001"), ("hall", "10000000bbbb0002"))}
+        for pi in pis.values():
+            house.shows(pi)
         house.all_off()
-        for frame_id in ("kitchen", "hall"):
+        for frame_id, pi in pis.items():
             house.display_answers(pi, frame_id, PowerResult.CONFIRMED, Power.OFF)
-        house.verdict(pi, hall="app_absent")
+        house.verdict(pis["hall"], hall="app_absent")
         _open_home(page, origin)
         wont_show = re.compile(r"Won't show (at \d\d:\d\d|when its display is next due on)")
         _expect_tile(page, "Hall", "Needs a look", "notice", wont_show)

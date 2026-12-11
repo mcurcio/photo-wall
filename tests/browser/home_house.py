@@ -1,15 +1,16 @@
 """A house for Home's browser tests (decision 0036): Pis, Frames and the facts a Frame's status is
 composed from, each recorded through the store its owner records it with, never a raw status row.
 
-- A Pi (`House.pi`) is a seeded device with an enrolled Player, its Frames bound and positioned,
-  its session socket open (Central hears it), its fleet link held by Central's hub and read, its
-  Player stated running, its host line reporting and a Scene shown now on its Frames (`plays`: a picture is to play on each). Central clears every open socket when it starts (player_contact_store.py), so a
+- A Pi (`House.pi`) is a seeded device with a Player enrolled a while ago, its Frames bound and positioned,
+  its session socket open, its fleet link held by Central's hub and read, its Player stated running,
+  a picture on each bound port, its host line reporting and a Scene shown now on its Frames (`plays`: a
+  picture is to play on each). Central clears every open socket when it starts (player_contact_store.py), so a
   house is furnished after the server is up (`home_server`).
 - What the Pi says goes through Central's real link store: the Player line's Frame reports
   (`shows`), the Player's and the ports' statements behind a dark Frame (`verdict`), the host line's
   metrics (`host_reports`), the display line's Output report (`display_answers`).
 - What Central knows by itself goes through its owner: the hub's reachability and the worker's
-  heartbeat (`hub`), the Player's contact (`silent`), a power hold (`all_off`), a library
+  heartbeat (`hub`), a link that went (`unlinked`, `unreached`), a power hold (`all_off`), a library
   connection's contact (`library_unreachable`), a reboot's ask (`reboot_asked`).
 
 Central's clock is the registry's manual clock, set to the wall clock when the house is made: the
@@ -32,26 +33,22 @@ from support.devices import node_of, seed_device
 from support.frames import frame_create
 from support.house_time import UTC_HOUSE, set_house
 from support.node_statements import DARK, black_port, port_state
+from support.output_answers import carried_out, report_judges
 from support.photo_pools import fixture_connection, library_of, seed_source
 from support.pi_reboots import reboot_queue, run_queued
 from support.position import save_position
-from support.trial_bus import worker_trials
 from test_display_identity import NO_SERIAL
 from test_registry import enroll, hello
 
 from central.content_catalog.catalog import device_id_for_serial
-from central.coordination import Coordinator, OutputLossLedger
-from central.db import DatabaseTransactionClock, ProcessTransactionClock
+from central.coordination import Coordinator
+from central.db import ProcessTransactionClock
 from central.fleet.node_bus_presence import record_hub_reachable_in, record_presence_in
 from central.fleet.pi_reboot import REBOOT_ASKED_ACTION
 from central.fleet.player_restart import PLAYER_RESTART_KINDS, RestartPlayerHandler
 from central.infra.display_store import (
-    DOCUMENT_STREAM,
     REPORT_STREAM,
     REPORT_SUBJECT,
-    DisplayDocuments,
-    DisplayWakes,
-    OutputReportJudge,
 )
 from central.infra.events import link_action_in
 from central.infra.job_queue import pending_in
@@ -74,15 +71,8 @@ from contracts.layers import (
 from contracts.node_link import Pipe
 from contracts.node_observation import HostMetricsState, HostMetricV2, encode_host_metrics_state
 from contracts.node_output import (
-    InForce,
-    InForceKind,
-    OutputReport,
     Power,
-    PowerMethod,
     PowerResult,
-    decode_output_document,
-    encode_output_report,
-    output_document_key,
     output_report_key,
 )
 from contracts.node_player import (
@@ -126,6 +116,7 @@ _PLAYER_RECORDS = "RECORD_apps"
 _BOOT = "11111111-2222-3333-4444-555555555555"
 # The Player's runs in this boot of a Pi: the one it has, and the one a Restart starts.
 RUN, NEXT_RUN = f"{_BOOT}.1", f"{_BOOT}.2"
+ENROLLED_AGO = 3600.0
 
 
 def off_thread(call, *args, **kwargs):
@@ -180,12 +171,15 @@ class House:
 
     def pi(self, serial: str, *frames: tuple[str, str]) -> Pi:
         """A Pi whose box is `serial`, feeding each of `frames` (id, name) from HDMI-A-1, HDMI-A-2:
-        bound, positioned, heard by Central and linked to its hub."""
+        bound, positioned, linked to Central's hub and read, with a picture on each bound port."""
         device_id = device_id_for_serial(serial)
         with self.db.transaction() as conn:
             seed_device(conn, device_id, serial)
+        clock = self.registry.clock
+        clock.wall -= ENROLLED_AGO                           # a Player that just enrolled may say nothing yet
         player = enroll(self.registry, device_id=device_id, count=2)[0]
         hello(self.registry, player)
+        clock.wall += ENROLLED_AGO
         bound = {}
         for index, (frame_id, name) in enumerate(frames):
             output_id = f"HDMI-A-{index + 1}"
@@ -200,8 +194,10 @@ class House:
         self.host_reports(pi)
         self.node_says(pi, _BOOT)
         self.player_says(pi, PlayerWord.RUNNING, RUN)
+        for output_id in bound:
+            self.port_says(pi, port_state(output_id))
         off_thread(asyncio.run, PgLinkStores(self.db).store(serial, Pipe.FLEET).reached(
-            {state_stream(line): _EPOCH for line in (HOST_LINE, APPS_LINE)}))
+            {**{state_stream(line): _EPOCH for line in (HOST_LINE, APPS_LINE)}, REPORT_STREAM: _EPOCH}))
         if bound:
             self.plays(f"daily-{serial[-6:]}", *bound.values())
         return pi
@@ -238,7 +234,7 @@ class House:
             conn.execute("INSERT INTO procrastinate_workers (last_heartbeat) VALUES (now())")
 
     def silent(self, pi: Pi) -> None:
-        """The Pi's session socket closed now: past the silence limit Central has not heard it."""
+        """The Player's session socket closed now. It moves no Frame's word: its Node still states it."""
         with self.db.transaction() as conn:
             closed_in(conn, pi.player["player_id"], pi.player["authority_epoch"], self.registry.clock.utc())
 
@@ -311,9 +307,8 @@ class House:
     def verdict(self, pi: Pi, **dark: str) -> None:
         """What the Pi states that makes each named Frame dark with that code of the Player or its port
         (`verdict(pi, hall="app_absent")`, support/node_statements.py `DARK`); with none named, a picture
-        on every port, the Player left as it stated itself. The fault of a stopped Player is every
-        port's that is stated, so beside one the other ports state nothing and their Frames keep
-        showing: one card per fault here."""
+        on every port, the Player left as it stated itself. A stopped or frozen Player is the fault of
+        every Frame of the Pi: the ports not named keep what they stated."""
         players = [DARK[code][0] for code in dark.values() if DARK[code][0].wrong_since is not None]
         for player in players:
             self.player_says(pi, player.state, player.run, notes=player.notes, why_stopped=player.why_stopped,
@@ -349,16 +344,8 @@ class House:
         """The Pi's Output report for the Frame's standing Output document: what it carries out
         (`power`, by the timetable the document holds) and how the display answered (`result`)."""
         output_id = pi.output_of(frame_id)
-        source = DisplayDocuments(PgLinkStores(self.db), DisplayWakes(), times=DatabaseTransactionClock(),
-                                  trials=worker_trials(self.db)).source(pi.serial, Pipe.FLEET)
-        document = decode_output_document(
-            off_thread(asyncio.run, source.documents(DOCUMENT_STREAM))[output_document_key(output_id)])
-        report = OutputReport(output_id, True, NO_SERIAL, (), (PowerMethod.DDC_CI,), PowerMethod.DDC_CI, document.change,
-                              result, InForce(InForceKind.TIMETABLE, power, None, None, None), None,
-                              current_mode=(1920, 1080))
-        self._commit(pi, Pipe.FLEET, REPORT_STREAM, REPORT_SUBJECT + output_report_key(output_id),
-                     encode_output_report(report),
-                     {REPORT_STREAM: OutputReportJudge(DisplayWakes(), losses=OutputLossLedger())})
+        report = off_thread(asyncio.run, carried_out(self.db, pi.serial, output_id, NO_SERIAL, result, power))
+        self._commit(pi, Pipe.FLEET, REPORT_STREAM, REPORT_SUBJECT + output_report_key(output_id), report, report_judges())
 
     # --- Reboot the Pi against the fake Pi --------------------------------------------------------------
 
