@@ -1,7 +1,7 @@
 <!-- page-kind: decision -->
 # 0038 — The Node's API, and what each view shows
 
-**Date:** 2026-12-10 · **Page kind:** decision · **Status:** [steps 1 and 2](#as-built-steps-1-and-2), [3 and 4](#as-built-steps-3-and-4) and [5 and 6](#as-built-steps-5-and-6) built; N4 answered (the full build), N3 open. **Builds on:** [0037](0037-each-layer-states-itself.md), [0036](0036-home-frame-status-and-wall-actions.md), [0017](0017-node-redesign-r3.md).
+**Date:** 2026-12-10 · **Page kind:** decision · **Status:** [steps 1 and 2](#as-built-steps-1-and-2), [3 and 4](#as-built-steps-3-and-4), [5 and 6](#as-built-steps-5-and-6) and, but for what N3 holds, [7 and 8](#as-built-steps-7-and-8-what-n3-does-not-hold) built; N4 answered (the full build), N3 open. **Builds on:** [0037](0037-each-layer-states-itself.md), [0036](0036-home-frame-status-and-wall-actions.md), [0017](0017-node-redesign-r3.md).
 
 **Where am I:** [Domain](0037-each-layer-states-itself.md) (answered) › **System** › Service (skipped: one Central) › Module › Interfaces › Implementation.
 
@@ -37,7 +37,7 @@
 | A Player started with no screen connected never draws | it draws once a screen is connected |
 | A hot Node turns its Frames to Needs a look | they keep reading Showing; the Hardware menu entry says "1 needs you" |
 
-**Requirements** ([U1 and U6](../requirements.md#failure-visibility-and-recovery), yours): the card on a dark screen works with Central away and the Node's own bus stopped; the console names each cause, its source and its time. **One gap against U1** ("the console shows it at once"): some screens drop the HDMI signal when switched off, which looks like a pulled cable. For a screen the Node has seen do that, a cable pulled at night shows only on the Node's page ("Disconnected; this screen also does this when off") until the Frame is next due on. For any other, the Frame is to read Needs a look at once: **not built yet, it waits for step 7** (N3). Until then a cable that is out shows on Hardware alone.
+**Requirements** ([U1 and U6](../requirements.md#failure-visibility-and-recovery), yours): the card on a dark screen works with Central away and the Node's own bus stopped; the console names each cause, its source and its time. **One gap against U1** ("the console shows it at once") is left: some screens drop the HDMI signal when switched off, which looks like a pulled cable. For a screen the Node has seen do that, a cable pulled at night shows only on the Node's page ("Disconnected; this screen also does this when off") until the Frame is next due on. For any other, the Frame reads Needs a look at once, and Not showing by day ([built in step 7](#as-built-steps-7-and-8-what-n3-does-not-hold)).
 
 ## What you would see
 
@@ -283,7 +283,7 @@ At commit `063738d1`:
 
 The no-screen start is fixed after that commit: Weston's packaged configuration lets it start and stay up with none ([units](../display-host-backend.md#units-and-weston-incarnations)). With the same setting added by hand on the test Node, Weston stayed up, the Player read Running with no note, and the picture was up 0.8 s after the connector came on. The bench of the packaged fix is still to come (NOT RUN), and so is a true reboot.
 
-**Left for its step:** Frame views (7). Until Install gives a Node this release, its Player reads Can't tell and cannot be restarted from the console.
+Until Install gives a Node this release, its Player reads Can't tell and cannot be restarted from the console.
 
 ## As built, steps 3 and 4
 
@@ -400,19 +400,65 @@ Branch `feat/node-layers`, 2026-12-11. **Not tried on a Node yet (NOT RUN).**
 
 **What it costs.** The fleet host read, asked every 15 s, takes about three times as long as before: with 20 Nodes and 40 Frames 5.1 ms at best, 6.7 ms in the middle (it was 1.8 and 2.1 ms). That misses the cut's own limit of twice. The display line's store grows from 178,589 to 187,317 bytes, with no new memory line.
 
-**Under a new Central, a Node on an older release** loses the cause of a dark Frame: it reads "its picture is not on the screen". **A new Node under today's Central** reads Can't tell on Home while its photos keep playing. Both end when both sides run this release ([runbook](../runbook.md#a-node-on-an-older-release-and-the-deploy-order)).
+**Under a new Central, a Node on an older release** loses the cause of a dark Frame (since step 7 its Frames read Can't tell). **A new Node under today's Central** reads Can't tell on Home while its photos keep playing. Both end when both sides run this release ([runbook](../runbook.md#a-node-on-an-older-release-and-the-deploy-order)).
 
-**Waiting for a later step:**
+What waited here for steps 7 and 8 is built, or is listed under [steps 7 and 8](#as-built-steps-7-and-8-what-n3-does-not-hold).
 
-- **7, with N3:** every word, cause, fix and label of Home, the Frame's page, the Wall and Update the wall, "Pi" and "photo app" among them, and:
-  - the Releases refusal `not_deployable`, which still says "the Pi";
-  - **a photo that has not arrived:** Home reads "Getting ready · Preparing photos · 0 of 17" while the card on the same screen reads "The photo has not arrived yet", without an end. [0036](0036-home-frame-status-and-wall-actions.md)'s rule counts photos being prepared as Getting ready, and a download the Player keeps refusing or losing never counts as failed. U1 asks that the console and the card name the same cause;
-  - **a cable that is out:** Home keeps reading Showing, and so does Home Assistant's Showing, since the Player still presents its picture. Only Hardware and the Node's device in Home Assistant say Disconnected;
-  - **a Player that is starting up, and a port nobody can speak for:** the Frame keeps the cause it had ("its picture is not on the screen"), or reads "Can't reach its Pi" where the Node is reached and only the statement is missing. "Can't reach" belongs to a link that is down alone;
-  - what to do about a light meter that does not answer (`PiMeterAdvice`), which Home shows too;
-  - the console's own judge of heat and silence (`hostHealth.js`), which Home's "Pi fault" card and the Frame's page still read. Until then the two can briefly disagree about heat;
-  - a button on Home's Central cards: Central now has a place to send the reader to.
-- **8:** `players.retired_at` beside `devices.retired_at`. `output_losses`, `player_show_state`, `player_contacts` and `plan_offers` stay the Player's: they are its session's.
+## As built, steps 7 and 8 (what N3 does not hold)
+
+Built 2026-12-11 in [#165](https://github.com/mcurcio/photo-wall/pull/165). **NOT RUN on a Node.** N3 is open, so no cause or fix was removed from a Frame view, folded or linked, and no button or existing sentence there was reworded.
+
+**What changed**
+
+- **A Frame's word comes from what its Node, Player and port state.** Central reads no session and no health verdict for it any more. The changed rows are in [0036's amendment](0036-home-frame-status-and-wall-actions.md#amended-2026-12-11-a-frames-word-from-the-layers).
+- **A hot Node leaves its Frames alone.** They keep reading Showing; Hardware and Home's "Pi fault" card say it.
+- **A cable that is out counts.** The gap against U1 is closed, with the one exception named there.
+- **"The photo could not be drawn" is a real failure now:** the photo could not be decoded or had no room, or it was ready and allowed to start for more than 5 s and still was not drawn (`player/frame_black.py` `DRAWN_WITHIN_SECONDS`). One still being made ready "has not arrived".
+- **Update the wall** waits for what each Node states ([runbook](../runbook.md#releases-and-update-the-wall)).
+- **The console judges no heat and no silence.** Home's card and the Frame page's line repeat the Node's word at Central's severity.
+- **Home Assistant's Showing** uses the same rule as Central (`contracts/layers.py` `frame_showing`).
+- **A Node is retired in one place,** `devices.retired_at` (migration 137). `players.retired_at` is gone, and a Node whose Player alone was marked retired is retired. `output_losses`, `player_show_state`, `player_contacts` and `plan_offers` stay the Player's.
+- **The fleet host read is smaller:** no `thresholds`, no `bus_link`, no `boot`.
+
+**Departures:**
+
+1. 0036 read photos being prepared as Getting ready. That ends where the Player states that the photo has not arrived: the Frame reads Not showing, "The photo has not arrived on the Pi yet." U1 asks that the console and the card name the same cause. A design choice, not a ruling.
+2. "Can't reach its Pi" asks for the Node's link alone, not the Player's session. Silence decides no Frame's word.
+3. Three Display rows of [0037](0037-each-layer-states-itself.md) are not built: while it should be on, a Display that does not answer, is off by its own button, or shows another input. Their last answer comes only from around a power change, so it can be hours old. They wait for a timed check of each Display.
+
+**Choices (design choices, not requirements):**
+
+1. A cable that is out by day is Not showing; while the Display is meant to be off it is Needs a look.
+2. A screen seen to drop its signal when off reads Can't tell, not Disconnected, while it is meant to be off. One function (`cable_word`) says it for Hardware's count and for the Frame.
+3. A Player that is starting up makes its Frames Getting ready, also under Night off.
+4. A stopped Player is the Frame's cause even when its software could never be prepared; why is on the Node's page.
+5. A screen that has not heard from the Player is the Player's fault, no longer Central's.
+6. "Nothing to show" with no reason stated is Not showing, "for a reason this Central does not know".
+7. Update the wall waits for the Frames that were available when it sent the reboot, and pauses at once on a Player that has stopped or does not respond.
+8. Home's "Pi fault" card takes the Node's word and Central's severity.
+
+**What it costs:**
+
+- **A Node on an older release under this Central:** its Frames read Can't tell ("… has sent no report about this Frame") while their photos keep playing. Home adds "No Pi report: It has not reported its own health yet.", and Home Assistant's Showing is unknown.
+- **Home Assistant does not know when a Display is meant to be off,** so at night a screen that drops its signal reads not showing there.
+- No bus key and no wire version changed. The deploy order stands: every Node, then Central, then Galleria.
+
+**Waiting for N3:**
+
+- the link to the cause, and removing, folding or linking causes and fixes;
+- Restart and Reboot on Home and the Frame's page;
+- "Pi" and "photo app" there and on the Wall, and the words under Details;
+- whether a stopped Player's Frames share one card;
+- Home's cards of what the photo app could not prepare, and the advice for a light meter that does not answer;
+- a button on Home's Central cards: Central now has a page to open;
+- six codes nothing raises: the Pi not heard, throttled, low on storage, its clock in doubt, drawing without its graphics chip, and the photo app out of room;
+- "The Pi can't draw the picture: its graphics did not start." is also said of a photo that could not be drawn, whose graphics did start.
+
+**Waiting for something else:**
+
+- Identify: your answer ([runbook](../runbook.md#identify-an-output-and-bind-it));
+- the three Display rows: the timed check;
+- the release a Node runs is stated twice (`HostFactsState.base_tag`, `NodeState.version`), and Releases' "Running" still reads the first: a change of the wire.
 
 ## Costs and deferrals
 
@@ -421,7 +467,7 @@ Branch `feat/node-layers`, 2026-12-11. **Not tried on a Node yet (NOT RUN).**
 - **"1 needs you"** (on a phone, on More and inside it) is new in the design language.
 - **Deferred:** what to play still reaches the Player on its own connection to Central; naming a Node yourself; other hardware.
 
-**Next:** the module layer, starting with the first slice. Only what depends on N3 waits for you.
+**Next:** your answer to N3. Nothing else here waits for you.
 
 ---
 *History, 2026-12-10: first version, from the system design and the console design; revised after two reviews; N4 answered, each layer speaks for itself.*

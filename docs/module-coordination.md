@@ -20,7 +20,11 @@ Output and Frame rows, then media quota/reference lock. Registry's enrollment,
 binding, placement, calibration, Identify, profile, deletion and retirement
 writes serialize through the coordinator lock; equipment writes also take Runtime's
 lock before their row locks. Media grants take the coordinator lock before
-authorization and refuse a drained Player. No database transaction spans downloads,
+authorization and refuse a drained Player. A Player's session locks its Player's row alone
+(`FOR SHARE OF p`, `FOR UPDATE OF p`), never its Node's, though it reads there whether the Node is
+retired (`central/infra/node_players.py`): a retirement writes the Node's row, then raises the
+Player's `authority_epoch`, so the two never wait on each other in a ring and an open session ends
+at its next call. No database transaction spans downloads,
 decoder work or WebSocket sends. Configuration reads and offers validate current
 Player epoch and Frame generation while holding the same transaction's row locks.
 

@@ -595,8 +595,8 @@ The six status words are the domain's verdict on a Frame's live health ([0019 de
 | Word | Meaning | Severity | Order (worst first) |
 |---|---|---|---|
 | **Not showing** | Should be showing and isn't. One fix offered. | `alarm` | 1 |
-| **Can't tell** | No report since [time]. No guessing ([U6](requirements.md#failure-visibility-and-recovery)). | `unknown` | 2 |
-| **Needs a look** | Playing, but degraded: old photos, Immich unreachable, storage low. Can wait. | `notice` | 3 |
+| **Can't tell** | No report since [time], or Central cannot reach its Node. No guessing ([U6](requirements.md#failure-visibility-and-recovery)). | `unknown` | 2 |
+| **Needs a look** | Playing, but degraded: old photos, Immich unreachable. Or dark on purpose with something wrong, such as a cable that is out at night. Can wait. A Node that is hot or low on storage is Hardware's to say, never its Frames'. | `notice` | 3 |
 | **Getting ready** | Starting, updating or downloading. It will show photos by itself. | `notice` | 4 |
 | **Showing** | The Pi reports it is presenting what was planned. (It cannot see a display someone switched off with the remote.) | `ok` | 5 |
 | **Resting** | Dark on purpose: Night off, a hold (All off), a power test, or nothing is to play on the Frame now (no Scene targets it, or its Scene blacks it: "Nothing to show right now"). Nothing wrong. | `ok` | 5 |
@@ -618,7 +618,7 @@ The six status words are the domain's verdict on a Frame's live health ([0019 de
 
 ### Glossary
 
-The object labels (House, Wall, Frame, Display, Node, Photo source, Scene, Schedule) and their domain terms are the [object model](operator-console-design.md#2-the-object-model); new terms are [design §3](operator-console-design.md#3-new-terms). Home, the Frame's page, the Wall and Update the wall still say Pi, photo app and Restart app, until [0038](decisions/0038-the-node-api-and-what-each-view-shows.md#as-built-steps-5-and-6) step 7. This table adds the words for verbs, states and parts.
+The object labels (House, Wall, Frame, Display, Node, Photo source, Scene, Schedule) and their domain terms are the [object model](operator-console-design.md#2-the-object-model); new terms are [design §3](operator-console-design.md#3-new-terms). Home, the Frame's page and the Wall still say Pi, photo app and Restart app, until [N3](decisions/0038-the-node-api-and-what-each-view-shows.md#as-built-steps-7-and-8-what-n3-does-not-hold) is answered; Update the wall already says Node and Player. This table adds the words for verbs, states and parts.
 
 | UI says | Domain term (code) | Notes |
 |---|---|---|

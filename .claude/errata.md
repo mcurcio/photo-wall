@@ -7386,3 +7386,14 @@ Owner, 2026-10-17: "seems like a baseline feature. The render loop should not fi
 - E-NL-W-6 (files outside W's list): two docstrings of `contracts/node_observation.py` named the deleted `host_thresholds.py`; three sentences of `docs/player-architecture.md` linked it or `hostHealth.js`, which `check_docs` refuses, and only those links changed. Their prose, `docs/player-fleet-implementation-map.md`, `docs/runbook.md` ("Host Management silent") and `docs/operator-console-ddd.md` still describe the console's judge: for R.
 - E-NL-W-7 (for R's fold): `fleet_hosts_in` still serves `bus_link`, which the console no longer reads.
 - E-NL-W-8 ("this boot" on Releases): reads "this start", the Node's own word on every other page.
+
+## 2026-12-11, decision 0038 step 8, slice R (one retirement, the leftovers, the documents)
+
+- E-NL-R-1 (R.md acceptance 3): `git grep "retired_at" central | grep -i player` also finds `central/infra/frame_status_store.py` (the inventory's field), `central/infra/player_versions.py` (the Node's own row), the console and the migrations. None reads a Player's column.
+- E-NL-R-2 (R.md section 1, two constants): the inventory lists retired Players with their time, which neither constant gives, so `central/infra/node_players.py` has a third export, `every_player_in`.
+- E-NL-R-3 (R.md, "none writes `devices.retired_at` in its own SQL"): `node_link_latest` with `of_players=False` reads Nodes, not Players, so it keeps its own condition on `devices`.
+- E-NL-R-4 (the probe "the diagnostics without the join"): the first test stayed green, because the reports it is given leave retired Players out too. It now passes a report read before the retirement.
+- E-NL-R-5 (E-NL-W-7): the fleet host read loses `bus_link`, and `boot` with it: no page reads either. Update the wall reads the version a Node states.
+- E-NL-R-6 (R.md section 2, dead names): only `houseSentence` (`frame-status.ts`) had no reader. The public names of `node_layers.py`, `players.js`, `facts.js`, `reboot.ts` and `health.js` all have one. The unused codes of E-NL-7F-5 stay for N3; `software-renderer` and `app-resource-exhausted` are never raised either.
+- E-NL-R-7 (a sentence held by N3): "The Pi can't draw the picture: its graphics did not start." is also said of `frame_cannot_draw`, where only the photo could not be drawn. Not reworded; listed in 0038 under N3.
+- E-NL-R-8 (documents outside R.md's words): the runbook and `player-architecture.md` gave the Player's silence limit as 36.5 s in one place and 51 s in another. It is 51 s (`contracts/liveness.py`).

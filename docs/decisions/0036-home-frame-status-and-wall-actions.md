@@ -84,7 +84,7 @@ The `FrameReport` is read for status for the first time; today only the Position
 
 ### The decision table
 
-First match wins. A row names the word, and what the console says under it.
+First match wins. A row names the word, and what the console says under it. Rows 3, 4, 6 and 8 to 13, and three causes, were [amended on 2026-12-11](#amended-2026-12-11-a-frames-word-from-the-layers).
 
 | # | When | Word | Part |
 |---|---|---|---|
@@ -147,6 +147,36 @@ HomeView
 
 - **Transport.** The console has no push channel today; every view polls ([runbook](../runbook.md)). Home reads this document on the snapshot's 5 s cadence, at once after an action, and with `If-None-Match` on `change` so an unchanged wall costs no body. Nothing in the shape assumes polling: a push stream sends the same document. That stream is [3b-ii](../roadmap.md#3b-ii-the-live-map)'s, whose "within about 2 seconds" needs it.
 - **Finding F2:** the design language says every view updates by push and lists the polled exceptions. Home joins that list until 3b-ii.
+
+## Amended 2026-12-11: a Frame's word from the layers
+
+Built in [#165](https://github.com/mcurcio/photo-wall/pull/165) as step 7 of [0038](0038-the-node-api-and-what-each-view-shows.md#as-built-steps-7-and-8-what-n3-does-not-hold). The inputs are what the Node, its Player and its HDMI port state, no longer the photo app's session and the Pi's health verdict. These rows replace the ones above; the rest stand.
+
+**One rule changed:** "photos being prepared is Getting ready" ends where the Player states that the photo has not arrived. The card on the screen says so, and [U1](../requirements.md#failure-visibility-and-recovery) led to the console naming the same cause. It is a design choice, not the owner's ruling.
+
+| # | When, now | Word |
+|---|---|---|
+| 3 | As before, and also: its Player is starting up. An enrolment counts for 51 s, and only while nothing is said of the Frame yet | Getting ready |
+| 4 | Its Node's link is down, and that alone | Can't tell since then |
+| 6 | As before, and also: its display should be off and its port is Disconnected | Needs a look |
+| 8 | In this order: its Player has stopped; a dark code, by cause; its port is Disconnected | by cause; Not showing, the display's, **Open the Frame** |
+| 9 | As before, only while its Player is Running | Not showing |
+| 10 | Its running Player says the picture is not on screen: Getting ready within 51 s of an enrolment or while photos are being prepared | else Not showing |
+| 11 | As before, without the Pi's health: a hot Node leaves its Frames alone | Needs a look |
+| 11, 12 | Showing is one rule, shared with Home Assistant: the Player is Running and says it shows, and the port is not Disconnected (`contracts/layers.py` `frame_showing`) | — |
+| 13 | Nothing above; "since the last report" only while its Player is Running | Can't tell |
+
+**Disconnected** here leaves out a screen the Node has seen drop its signal when off, while it is meant to be off. Restart and Reboot are offered while the Node is online.
+
+| Cause | Word | Part | Fix |
+|---|---|---|---|
+| `frame_no_photo` | Not showing: "The photo has not arrived on the Pi yet." | pi | Open the Pi |
+| `frame_no_content` | unchanged | immich, or central | Open the Scene's Photo source |
+| `nothing_to_show` | Not showing, for a reason this Central does not know | pi | Open the Pi |
+| `screen_not_told` | Not showing | photo app | Open the Pi |
+| a port Disconnected | Not showing: "No display is connected to its HDMI port." | display | Open the Frame |
+
+Of the [as-built notes](#centrals-status) below, three no longer hold: "Row 4 stands aside for the Pi's own verdict", "A Pi's health", and the silence limit of row 4 in "O3's limits as built". "Never raised today" now lists six: `pi-not-heard`, `pi-throttled`, `pi-storage-low`, `pi-clock-in-doubt`, `software-renderer` and `app-resource-exhausted` (the last two are the Player's notes that leave the picture on the wall, and Hardware says them).
 
 ## The everyday actions
 
@@ -298,14 +328,14 @@ Added 2026-11-22, when slice 2 was built in [#158](https://github.com/mcurcio/ph
 - **"No library connection answers"** is read as: every connection needs a look, whatever its problem.
 - **A fourteenth row, before row 10: nothing is to play.** The table has no row for a Frame that is black on purpose with its display on: no Scene targets it now, or its Scene blacks it. Its Player then states no black cause (`player/frame_black.py`), so no verdict ever comes, and row 10 read it as a photo app failure for good. The build adds the fact the row needs, whether a picture is to play on the Frame now (the Runtime's visible Intent is media: `PgStatusReading.wanted`), and a row `nothing-wanted`: the report says no picture is on screen, no verdict and no impediment speak, and nothing is to play, so the Frame is **Resting** ("Nothing to show right now"). Row 10 now asks that a picture is to play. Found in review; the owner has not ruled on it, and design language §6's Resting says it.
 - **Row 3's install has a ceiling and starts at the restart.** As accepted, row 3 matched for as long as `devices.install` was set. Built: only the install's `restarting` step counts, for `REBOOT_ALLOWED_SECONDS` from when the step began (`devices.changed_at`, which only the install's own steps write while a Pi has one). While Central is `downloading` the release nothing has happened on the Pi, so the rows below speak, and a Pi that never came back from an install's restart reads Can't tell since it was last heard (row 4, U6). `ProgressStep` has no `install-downloading`.
-- **Row 4 stands aside for the Pi's own verdict.** "Heard" is the photo app's session socket, so a dead or frozen app goes silent too. While Central's hub holds the Pi's link and the Pi's verdict says the screen is dark, row 4 does not match and the verdict speaks (rows 6 and 8): a dead app stays "Not showing · photo app · Restart app" past the silence limit, with one `since` and one event. Not linked, or linked with no verdict, is row 4 as before.
+- **Row 4 stands aside for the Pi's own verdict.** (Superseded: [amended 2026-12-11](#amended-2026-12-11-a-frames-word-from-the-layers).) "Heard" is the photo app's session socket, so a dead or frozen app goes silent too. While Central's hub holds the Pi's link and the Pi's verdict says the screen is dark, row 4 does not match and the verdict speaks (rows 6 and 8): a dead app stays "Not showing · photo app · Restart app" past the silence limit, with one `since` and one event. Not linked, or linked with no verdict, is row 4 as before.
 - **Row 2 does not match a wall with no hub configured** (hub state `no_hub`). Such a wall falls to row 13 unless its Pis report.
 - **Since when.** A kept row's `since` stands while its key (word, setup step, row, problem code) stands. A new key begins at the time its row's own fact states when Central's clock has one (the hub's last change, when the Pi was last heard, the last report), else at now. Home never writes: between ticks it serves the fact's time or the read's time, and the row follows at the next tick, up to 60 s later. A health verdict, a Frame report, a presence change, a hold or an install does not wake the scheduler.
 - **Clocks.** Many inputs are stamped by the database's clock. The reading asks that clock for its own now, judges power and holds against it, and hands the policy each such time shifted by the whole-second difference to Central's clock (0 in deployment).
 - **Row 3's reboot** is in progress while it is asked and not yet run, or accepted and the Node has not yet said it is on another boot, for at most 600 s (`NODE_REBOOT_SECONDS`, `central/fleet/pi_reboot.py`). The ceiling is the builder's number, to tune. (Until [0038](0038-the-node-api-and-what-each-view-shows.md#as-built-steps-3-and-4) step 3 it read the host line's birth.)
 - **O3's limits as built:** row 4's silence limit is `contracts/liveness.py` `SILENT_AFTER_SECONDS` (51 s; what the console read from the inventory until now), exported to the console as a constant. Row 11's is `CONTINUATION_LIMIT_SECONDS` = 3600, compared between the Player's show time and Central's clock.
 - **Preparation per Frame** comes from a new `Coordinator.frame_plans_in`: the media layers not yet over in the Player's newest valid offer, and how many of them its readiness for that offer names prepared or failed. "Being prepared" is: some planned, not all prepared, none failed.
-- **A Pi's health:** "throttled" is any `_now` flag at its alarm in `contracts`' `HOST_METRIC_BANDS`, looked up in the store; "clock in doubt" is the kernel's `wall_clock` fact. No judge module was added on Central.
+- **A Pi's health:** (Superseded: [amended 2026-12-11](#amended-2026-12-11-a-frames-word-from-the-layers).) "throttled" is any `_now` flag at its alarm in `contracts`' `HOST_METRIC_BANDS`, looked up in the store; "clock in doubt" is the kernel's `wall_clock` fact. No judge module was added on Central.
 - **Row 7** names the two power results as problems in `frame_status` (`DISPLAY_PROBLEMS`); a test holds that set equal to what `why/explain.py`'s `is_resting` refuses.
 - **Planning codes:** four source codes (`source_missing`, `source_empty`, `source_not_ready`, `asset_preparation_failed`) map to source trouble (immich). Every other code, an unknown one among them, maps to a planning issue (central) with the Planner's code under Details.
 - **Restated vocabularies:** `PlayingKind` restates `central/why/model.py` `ContentKind`, and `HubState` and `InstallStep` are restated in `ports.py`, because those modules' imports reach `central.fleet`. A test holds each pair equal. So the package does not import `central.why` or `central.photo_library`, though the import rule above names them as read.
@@ -314,7 +344,7 @@ Added 2026-11-22, when slice 2 was built in [#158](https://github.com/mcurcio/ph
 - **A second read**, `GET /v1/operator/frames/{frame_id}/status`: the Frame's status and its newest 32 changes from the event log. No console page reads it yet.
 - **`Scheduler` takes `status=`** as a required keyword.
 - **Not surfaced:** Output interruptions and "No Panel listed at enrolment" have no row in the decision table, so `FrameStatus` does not carry them.
-- **Never raised today:** `pi-storage-low` (Central holds no such fact; it is only a boot stage's refusal), and `software-renderer` and `app-resource-exhausted` (the Pi's health line carries a code only for a dark Output). Their rows exist.
+- **Never raised today:** (Superseded: [amended 2026-12-11](#amended-2026-12-11-a-frames-word-from-the-layers).) `pi-storage-low` (Central holds no such fact; it is only a boot stage's refusal), and `software-renderer` and `app-resource-exhausted` (the Pi's health line carries a code only for a dark Output). Their rows exist.
 - **More modules than the map:** `central/infra/frame_report_store.py` (the Player line's Frame reports), migration 132, and `central/fleet/link_asks.py` (below).
 - **Tables:** migration 132 makes Central's 44, 48 with Procrastinate's four ([0034](0034-central-schema-consolidation.md#the-tables-after-each-migration)).
 

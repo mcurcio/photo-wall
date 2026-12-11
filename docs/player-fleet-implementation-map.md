@@ -72,25 +72,24 @@ The handoff records repaired standalone PID1 and packaged native/GTK evidence wi
 
 ### Fleet host health (batch 4, 2026-10-02)
 
-The console's host-health surfaces read one admin route; Host Management states its metrics and facts on its line of the Node bus ([0034](decisions/0034-central-schema-consolidation.md), S4a part 2; before it, an ingest route with intake caps, gone). The design, wordings and failure table are owned by [console DDD Part H](operator-console-ddd.md#63-contract-and-model-shapes); this section maps the code.
+The console's host-health surfaces read one admin route; Host Management states its metrics and facts on its line of the Node bus ([0034](decisions/0034-central-schema-consolidation.md), S4a part 2; before it, an ingest route with intake caps, gone). Its first design is [console DDD Part H](operator-console-ddd.md#63-contract-and-model-shapes) (history); what the pages say now is in the [runbook](runbook.md#host-health-on-home-and-the-frames-page), and this section maps the code.
 
-**One interval constant.** `HOST_METRICS_EVERY = 15` s (`contracts/node_state.py`) bounds how often Host Management puts its metrics, and the host-silence limit derives from it:
+**One interval constant.** `HOST_METRICS_EVERY = 15` s (`contracts/node_state.py`) bounds how often Host Management puts its metrics:
 
 | Derived | Where | Value |
 |---|---|---|
 | Node cadence: metrics put on the `host` line's `metrics` key only when a band of `HOST_METRIC_BANDS`, a flag, a count, the set of metrics or the fault changes, never more often than every interval; facts on the `facts` key when they change | `appliance/host/bus.py` `HostLine` | at most one put per 15 s |
-| Host-silence limit, 4 × interval, served as `host_silent_after_seconds` | `central/fleet/host_thresholds.py` `HOST_SILENT_AFTER_SECONDS` | 60 s |
 
 Central records each value through the link store (`node_states`, the newest per key); a restated value is a no-op. No intake cap, no coalescing and no `intake_full`: the bus carries only changes.
 
-**G12 · `GET /v1/operator/node/hosts`** (`central/fleet/node_observations.py` `fleet_hosts_in`), admin only, one read-only snapshot taking no fleet or device lock; retired and revoked devices are omitted. It serves `read_at` (the database's clock, the one every receipt here was stamped by), the numbers-only `thresholds` document, and per device:
+**G12 · `GET /v1/operator/node/hosts`** (`central/fleet/node_observations.py` `NodeObservations.fleet_hosts`), admin only, one read-only snapshot taking no fleet or device lock; retired and revoked devices are omitted. It serves `read_at` (the database's clock, the one every receipt here was stamped by), `central` (Central's own state), `needs_you` (the count), and per device `device_id`, `serial`, `name` and:
 
 - `host`: the newest metrics its host line states, with when Central recorded them (`received_at`).
 - `facts`: the newest facts its host line states, with `first_received_at` (when Central recorded these values).
-- `boot`: `{base_tag}` from the device's newest node boot offer, served by the console as a `claimed` fact.
-- `bus_link`: whether Central's hub holds the box's leaf, and the hub's reachability; the console reads a box silent only when the reachable hub does not hold its leaf and its newest receipt is older than the limit.
+- `layers`: the Node, its Player, its HDMI ports and their Displays, each as it states itself.
+- `needs_you`: what needs a person there, with Central's severity.
 
-No `previous_boot_received_at` (the line has no boots), no `intake_full` and no `preparation` (AppManager is gone).
+No limits, no hub link and no boot offer (gone in [0038](decisions/0038-the-node-api-and-what-each-view-shows.md#as-built-steps-7-and-8-what-n3-does-not-hold) steps 7 and 8): the Node judges its own health and nothing here judges its silence.
 
 The console polls G12 once, from the shell, every 15 s, and only while the node status read says `on`. It ages every receipt against `read_at` and never against the browser's clock.
 
