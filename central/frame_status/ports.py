@@ -79,23 +79,15 @@ class Picture:
 
 
 @dataclass(frozen=True, slots=True)
-class Reboot:
-    """The Pi's newest reboot (central/fleet/pi_reboot.py): when it was asked (None: an Install's),
-    its outcome's time (None: not run yet) and whether the host accepted it."""
-    asked_at: float | None
-    answered_at: float | None
-    delivered: bool | None
-
-
-@dataclass(frozen=True, slots=True)
 class OnTheWay:
     """Is something on the way for its Pi: an install's step (central/infra/player_versions.py) and
-    when that step began (Central's clock; None: not known), a reboot, and when Central recorded
-    the host's current birth (its last start; None: none)."""
+    when that step began (Central's clock; None: not known), how long its `restarting` step may
+    count, and whether a reboot is in progress (both central/fleet/pi_reboot.py's: NODE_REBOOT_SECONDS,
+    `reboots_under_way_in`)."""
     install: InstallStep | None = None
     install_since: float | None = None
-    reboot: Reboot | None = None
-    host_born_at: float | None = None
+    restart_allowed_seconds: float = 0.0
+    rebooting: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -386,5 +378,5 @@ def key_of(word: StatusWord | None, setup: SetupStep | None, because: Because, p
 __all__ = ["Dark", "DisplayPower", "FailingStep", "FrameFacts", "FrameStatusLog", "HearingFacts", "HouseFacts", "Hub",
            "HubState", "ImpedimentFacts", "InstallStep", "KeptStatus", "OnTheWay", "OnTheWayFacts", "OverrideFacts",
            "PiHealth", "PiHealthFacts", "PiHearing", "Picture", "PictureFacts", "PlanningFacts", "PlanningTrouble",
-           "PowerFacts", "Preparation", "Reboot", "SchedulerSteps", "ScreenFacts", "SetupFacts", "SourceFacts",
+           "PowerFacts", "Preparation", "SchedulerSteps", "ScreenFacts", "SetupFacts", "SourceFacts",
            "SourceTrouble", "StatusChange", "StatusKey", "StatusReading", "UnfilledNow", "facts_of", "key_of"]

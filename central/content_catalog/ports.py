@@ -120,7 +120,7 @@ class PlayerVersions(Protocol):
     def install(self, serial: str, version: str, *, by: Actor) -> InstallStarted:
         """Set the Pi `serial`'s version to `version` (its old one becomes its previous), download the
         release if it is not ready (a Prefetch in the same transaction), then restart that Pi onto it
-        once it is ready (a reboot command to its current host session); answers once the version is
+        once it is ready (a reboot asked of its Node, decision 0038); answers once the version is
         set. VersionRefused(UNKNOWN_PLAYER | UNKNOWN_VERSION | NOT_DEPLOYABLE) before any write."""
         ...
 
@@ -137,6 +137,6 @@ class PlayerVersions(Protocol):
 
     def advance_installs(self) -> None:
         """Move each running install on: a Pi `downloading` goes `restarting` once its version's
-        deployment is ready (and is sent a reboot); a Pi `restarting` has no install once its host
-        reports its version's base tag. Run by the worker at each FleetHub look."""
+        deployment is ready (and is sent a reboot); a Pi `restarting` has no install once its reboot
+        ended: its Node started again, or will not for it. Run by the worker at each FleetHub look."""
         ...

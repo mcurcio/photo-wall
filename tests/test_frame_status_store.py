@@ -21,6 +21,7 @@ import pytest
 from fastapi.testclient import TestClient
 from support.devices import seed_device
 from support.photo_pools import fixture_connection, library_of, seed_source
+from support.pi_reboots import BOOT
 from support.position import save_position
 from test_registry import ADMIN, enroll, frame, hello
 
@@ -28,7 +29,7 @@ from central.app import create_app
 from central.content_catalog.catalog import device_id_for_serial
 from central.coordination import Coordinator
 from central.db import DatabaseTransactionClock, ProcessTransactionClock
-from central.fleet.pi_reboot import REBOOT_ACTION, REBOOT_ASKED_ACTION
+from central.fleet.pi_reboot import NODE_REBOOT_SECONDS, REBOOT_ACTION, REBOOT_ASKED_ACTION
 from central.frame_status.model import (
     CheckNow,
     OverrideKind,
@@ -40,7 +41,7 @@ from central.frame_status.model import (
     StatusWord,
 )
 from central.frame_status.policy import frame_status, house_status
-from central.frame_status.ports import FailingStep, Hub, SourceTrouble, facts_of
+from central.frame_status.ports import FailingStep, Hub, OnTheWay, SourceTrouble, facts_of
 from central.frame_status.views import FrameStatusView, HomeView
 from central.home_routes import FRAME_STATUS, HOME, REBOOTS
 from central.infra.events import link_action_in
@@ -307,7 +308,7 @@ def test_a_deleted_frames_row_goes_with_it(registry):
 def test_the_reading_asks_each_owner_for_its_own_fact(registry):
     """One reading through real owners: Show now is a takeover on its Frame and names the Scene
     playing; a Scene whose Photo source does not exist leaves the Frame's plan unfilled and a
-    planning issue on it; All off is a power hold on every Frame; a reboot the host accepted is on
+    planning issue on it; All off is a power hold on every Frame; a reboot the Node accepted is on
     the way; the host's own throttled flag is its Pi's health."""
     _wall(registry)
     coordinator = Coordinator(registry.db, registry.clock)
@@ -319,9 +320,9 @@ def test_the_reading_asks_each_owner_for_its_own_fact(registry):
     PgPower(registry.db, times=DatabaseTransactionClock()).all_off(hold_id, by="console")
     device = device_id_for_serial(SERIAL)
     with registry.db.transaction() as conn:      # the ask and its outcome, as central/fleet/pi_reboot.py records them
-        link_action_in(conn, device, Pipe.FLEET, REBOOT_ASKED_ACTION, {"request_id": "r-1", "reason": "test", "by": "console"})
-        link_action_in(conn, device, Pipe.FLEET, REBOOT_ACTION,
-                       {"request_id": "r-1", "reason": "test", "by": "console", "delivered": True})
+        ask = {"request_id": "r-1", "reason": "test", "by": "console", "boot": BOOT, "version": None}
+        link_action_in(conn, device, Pipe.FLEET, REBOOT_ASKED_ACTION, ask)
+        link_action_in(conn, device, Pipe.FLEET, REBOOT_ACTION, {**ask, "delivered": True, "outcome": "accepted"})
     throttled = HostMetricsState((HostMetricV2("throttled_now", 1, "boolean"), HostMetricV2("soc_temperature", 91, "celsius")))
     _commit(registry, state_stream(HOST_LINE), state_prefix(HOST_LINE) + HOST_METRICS_KEY,
             encode_host_metrics_state(throttled), 1)
@@ -339,8 +340,8 @@ def test_the_reading_asks_each_owner_for_its_own_fact(registry):
         power = reading.power()["hall"]
         assert (power.wanted, power.because, power.resting) == (Power.OFF, "hold", False)   # the Pi has not answered
         (on_the_way,) = reading.on_the_way().values()
-        assert set(reading.on_the_way()) == {device} and on_the_way.install is None and on_the_way.host_born_at is None
-        assert on_the_way.reboot.delivered is True and on_the_way.reboot.asked_at <= on_the_way.reboot.answered_at
+        assert set(reading.on_the_way()) == {device} and on_the_way == OnTheWay(
+            restart_allowed_seconds=NODE_REBOOT_SECONDS, rebooting=True)
         health = reading.pi_health()[device]
         assert (health.throttled, health.clock_in_doubt) == (True, False)
         assert reading.hub() == Hub("no_hub") and reading.libraries() == ((), 0)

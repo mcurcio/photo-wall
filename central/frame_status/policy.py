@@ -59,9 +59,6 @@ from contracts.node_output import Power, PowerResult
 
 # Row 11: how long a Frame may play Central's continuation before it needs a look (O3: to tune).
 CONTINUATION_LIMIT_SECONDS: Final = 3600.0
-# Row 3: how long an asked or accepted reboot, or an install's restart, counts as in progress with
-# no new start of the host. Past it the rows below speak: a Pi that never came back is row 4's.
-REBOOT_ALLOWED_SECONDS: Final = 600.0
 
 _SETUP: Final[Mapping[Readiness, SetupStep]] = MappingProxyType({
     Readiness.UNBOUND: SetupStep.NEEDS_A_PI, Readiness.DISPLAY_CHANGED: SetupStep.DISPLAY_CHANGED,
@@ -202,36 +199,27 @@ def _central_cant_hear(facts: FrameFacts, house: HouseFacts, now: float) -> _Fou
         fix=_open(OpenPage.CENTRAL, None), doing=DoingCode.RECONNECTING, since=house.hub.since))
 
 
-def rebooting(facts: FrameFacts, now: float) -> bool:
-    """Whether a reboot of the Frame's Pi is in progress: asked and not yet run, or accepted by the
-    host and the host not started again since; in either case for REBOOT_ALLOWED_SECONDS at most."""
-    reboot = facts.on_the_way.reboot
-    if reboot is None:
-        return False
-    if reboot.answered_at is None:
-        return reboot.asked_at is not None and now - reboot.asked_at <= REBOOT_ALLOWED_SECONDS
-    born = facts.on_the_way.host_born_at
-    return (reboot.delivered is True and (born is None or born <= reboot.answered_at)
-            and now - reboot.answered_at <= REBOOT_ALLOWED_SECONDS)
+def rebooting(facts: FrameFacts) -> bool:
+    """Whether a reboot of the Frame's Pi is in progress, as its owner judged it."""
+    return facts.on_the_way.rebooting
 
 
 def installing(facts: FrameFacts, now: float) -> bool:
-    """Whether an install is restarting the Frame's Pi: its `restarting` step, for
-    REBOOT_ALLOWED_SECONDS at most from when the step began (a step with no known beginning is not
+    """Whether an install is restarting the Frame's Pi: its `restarting` step, for the
+    time its owner allows (`restart_allowed_seconds`) at most from when the step began (a step with no known beginning is not
     counted: it has no end either). `downloading` is Central fetching the release: nothing has
     happened on the Pi yet, so the rows below speak."""
     way = facts.on_the_way
     return (way.install == "restarting" and way.install_since is not None
-            and now - way.install_since <= REBOOT_ALLOWED_SECONDS)
+            and now - way.install_since <= way.restart_allowed_seconds)
 
 
 def _on_the_way(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | None:
-    """3: a reboot of its Pi or an install's restart is in progress (each for REBOOT_ALLOWED_SECONDS
-    at most), or the Pi enrolled and has not reported yet."""
+    """3: a reboot of its Pi or an install's restart is in progress (each for a limited time), or the Pi enrolled and has not reported yet."""
     hearing = facts.hearing
     if installing(facts, now):
         step = ProgressStep.INSTALL_RESTARTING
-    elif rebooting(facts, now):
+    elif rebooting(facts):
         step = ProgressStep.REBOOTING
     elif hearing is not None and hearing.heard_at is None and now - hearing.enrolled_at <= SILENT_AFTER_SECONDS:
         step = ProgressStep.STARTING
@@ -554,6 +542,6 @@ def house_status(frames: Sequence[FrameStatus], house: HouseFacts, now: float) -
     return HouseStatus(word=word, problems=tuple(problem for _, problem in sorted(ranked, key=lambda each: each[0])))
 
 
-__all__ = ["CAUSES", "CONTINUATION_LIMIT_SECONDS", "DISPLAY_PROBLEMS", "HOUSE_PROBLEM_WORDS", "REBOOT_ALLOWED_SECONDS",
-           "ROWS", "SOURCE_PLANNING_CODES", "UNKNOWN_CAUSE", "Cause", "CauseFix", "actions", "frame_status",
+__all__ = ["CAUSES", "CONTINUATION_LIMIT_SECONDS", "DISPLAY_PROBLEMS", "HOUSE_PROBLEM_WORDS", "ROWS",
+           "SOURCE_PLANNING_CODES", "UNKNOWN_CAUSE", "Cause", "CauseFix", "actions", "frame_status",
            "house_problems", "house_status", "installing", "preparing", "rebooting"]

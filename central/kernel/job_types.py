@@ -87,16 +87,19 @@ class PurgeFinishedJobs(Job[None], name="queue.purge_finished",
 
 class RebootPi(Job[None], name="node.reboot", delivery=Delivery(queue=QueueName.UPKEEP),
                queued_by=("device_id",)):
-    """Ask one Pi's host to reboot, over its fleet-pipe link (central/fleet/pi_reboot.py
-    `RebootPiHandler`), and record the ask in `events`. `request_id` names the ask (Install: a new
-    uuid4; S4c's operator reboot: the console's command id), `by` who asked. Queued once per Pi: a
-    second ask while one is queued is not queued (an Install coalesces). Never retried: a Pi with no
-    link now takes its version at its next boot."""
+    """Ask one Node to reboot, over its fleet-pipe link (central/fleet/pi_reboot.py `RebootPiHandler`;
+    decision 0038), and record the outcome in `events`. `request_id` names the ask (Install: a new
+    uuid4; a person's: the console's command id), `by` who asked, `boot` the Node's boot when it was
+    asked and `version` the one an Install's new boot must state (each "" for none: a job's field is
+    never null). Queued once per Node: a second ask while one is queued is not queued. Never retried:
+    a Node with no link now takes its version at its next boot."""
 
     request_id: str
     device_id: str
     reason: str
     by: Actor
+    boot: str
+    version: str
 
 
 class RestartPlayer(Job[None], name="node.player_restart", delivery=Delivery(queue=QueueName.UPKEEP),

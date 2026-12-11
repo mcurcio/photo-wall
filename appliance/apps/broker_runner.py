@@ -1,4 +1,7 @@
-"""Base-owned cold-start composition root from a protected exact boot handoff."""
+"""Base-owned cold-start composition root from a protected exact boot handoff. It starts before the
+Player's software is prepared, so someone speaks for the Player from the handoff on (decision 0038):
+Starting up while the Node's start goes on, Stopped when that failed, and started once it is done
+(`BrokerLoop._cold_start`)."""
 from __future__ import annotations
 
 import argparse
@@ -28,7 +31,9 @@ from appliance.feed_socket import FEED_READERS, FEEDS_GROUP, FeedListener
 from appliance.kernel.app_facts import APP_OBSERVATION_FAILED, PLAYER_STATED, PlayerStated
 from appliance.kernel.boot_store import BootStore
 from appliance.kernel.clock import boot_id, boottime_ms
+from appliance.kernel.node_start import NodeStart
 from contracts.app_environment import AppEnvironmentRefV2
+from contracts.layers import StartStepName
 from contracts.node_app_link import PROBE_SOCKET
 from contracts.node_player import PlayerState
 from contracts.strict_json import loads_object
@@ -44,6 +49,7 @@ RUN_RECORD = "player-run"  # the boot store's record of what outlives the broker
 # observes again after these waits, consecutive faults stepping through them; a clean observation
 # starts over. Short: such a fault is a moment between states, and the broker never exits over it.
 OBSERVATION_BACKOFF_MS: Final[tuple[int, ...]] = (1_000, 2_000, 5_000, 10_000)
+START_UNITS_SECONDS: Final = 5     # how often PID1's failed units are read while the start goes on
 LOG = logging.getLogger(__name__)
 
 
@@ -91,7 +97,8 @@ class PlayerStatement:
         self._keep(self.judge.kept)
         self._line(stated)
         run = self.judge.last_run
-        self.document = {"state": stated.state.value, "notes": [note.value for note in stated.notes],
+        self.document = {"state": stated.state.value,
+                         "why": None if stated.why_stopped is None else stated.why_stopped.value, "notes": [note.value for note in stated.notes],
                          "run": None if run is None else run.document(), "since_ms": self.judge.since_ms}
         return stated
 
@@ -113,7 +120,8 @@ def player_statement(store: BootStore, driver, record: EffectRecord | None, line
             LOG.warning("broker: the launch record cannot be read at the start", exc_info=True)
             found = None if runs.kept is None else runs.kept.run
     judge = PlayerJudge(boot=boot, version=version, restart=None if record is None else record.restart,
-                        found=found, kept=runs.kept)
+                        found=found, kept=runs.kept,
+                        could_not_start=record is not None and record.phase == "effect_unknown")
     return PlayerStatement(judge, line, runs.keep, clock)
 
 
@@ -139,18 +147,22 @@ class BrokerLoop:
     Player's judge what it found (the launch's run, the run found now, the journal's record, the
     run's open files and what the probe thread heard, `heard`), states the Player (`player`), and
     tells Display the current run (`display`, a `DisplayRuns`: sent only when it changed or Display's
-    controller is new). Nothing here kills or restarts the app by itself (issue #125). A person's
+    controller is new). Until the journal holds a record, each turn reads how far the Node's start got
+    (`start`) and makes the boot's one cold start (`command`) once it is done. Nothing here kills or
+    restarts the app by itself (issue #125). A person's
     Restart (decision 0036) is the one exception, and it is a person's: each turn hands the ask the
     bus method accepted (`asks`) to the broker once (`AppEffectBroker.restart`: one stop, one start,
     never repeated)."""
 
     def __init__(self, *, broker, store, driver, listener, probes: ProbeThread,
                  feeds: FeedListener, display: DisplayRuns, player: PlayerStatement,
-                 heard: queue.SimpleQueue[ProbeFact], asks: RestartAsks, record: EffectRecord | None = None,
+                 heard: queue.SimpleQueue[ProbeFact], asks: RestartAsks, command: ColdStart,
+                 start: NodeStart, record: EffectRecord | None = None,
                  clock: Callable[[], int] = boottime_ms, proc: Path = Path("/proc")):
         self.broker, self.store, self.driver = broker, store, driver
         self.listener, self.probes, self.feeds = listener, probes, feeds
         self.display, self.player, self.heard, self.asks = display, player, heard, asks
+        self.command, self.start = command, start
         self.record = record    # the journal's record, as the broker last answered it
         self.clock, self.proc = clock, proc
         self.sampled: tuple[AppRunKey, int] | None = None  # the run whose descriptors were sampled, and when
@@ -160,6 +172,8 @@ class BrokerLoop:
 
     def turn(self) -> None:
         self.probes.check()
+        if self.record is None:
+            self._cold_start()
         self._ask()
         self._reconcile()
         self.listener.serve_one()
@@ -175,6 +189,17 @@ class BrokerLoop:
             self.asks.current(CurrentPlayer(stated.boot, self.record is not None, stated.run))
         self._settle()
         self.feeds.serve()
+
+    def _cold_start(self) -> None:
+        """Start the Player once the Node's start is done. Until then it has nothing to start: say so
+        when that start failed. A cold start that cannot be made at all exits, as a failed store does."""
+        step = self.start.step()
+        if step is None:
+            return
+        if step.fault is not None:
+            self.player.judge.not_prepared()
+        elif step.step is StartStepName.DONE:
+            self.record = self.broker.cold_start(self.command)
 
     def _judge(self, run: AppRunKey | None) -> None:
         """Give the judge a known turn: what the launch started, what is found now (`run`), and the
@@ -335,17 +360,16 @@ def main() -> None:
     # the bus.
     session = apps_session(APPS_SLICE.digest, asks)
     player = player_statement(store, driver, record, BusPlayerLine(session).state,
-                              boot=kernel_boot_id, version=environment.deb_version)   # before the cold start: Starting up
+                              boot=kernel_boot_id, version=environment.deb_version)
     feeds = feed_listener(feed, player)
     try:
         session.start()
         probes.start()
-        if record is None:
-            record = broker.cold_start(ColdStart(UUID(value["operation_id"]), kernel_boot_id,
-                                                 UUID(value["offer_id"]), environment))
         loop = BrokerLoop(broker=broker, store=store, driver=driver, listener=listener, probes=probes,
                           feeds=feeds, display=DisplayRuns(), player=player, heard=heard, asks=asks,
-                          record=record)
+                          command=ColdStart(UUID(value["operation_id"]), kernel_boot_id, UUID(value["offer_id"]),
+                                            environment),
+                          start=NodeStart(units_every_s=START_UNITS_SECONDS), record=record)
         while True:
             loop.turn()
             time.sleep(0.1)

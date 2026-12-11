@@ -716,7 +716,7 @@ class Node:
         raise AssertionError("the Node bus never answered: " + str(self.work))
 
     def _host_birth(self, deadline, *, not_epoch=None):
-        """The host component's {"birth", "node", "base", "epoch"}, read with python3-nats and HostCore's
+        """The host component's {"birth", "node", "epoch"}, read with python3-nats and HostCore's
         nodeapi, once it is there (in an epoch other than `not_epoch`) before `deadline`."""
         last = ""
         while time.monotonic() < deadline:
@@ -765,10 +765,10 @@ class Node:
         born = self._host_birth(time.monotonic() + BUS_SECONDS)
         assert born["birth"]["component"] == "host", born
         assert born["birth"]["release_digest"] == host["base_tag"], born
-        assert born["base"] == {"base_tag": host["base_tag"]}, born
         boot = self.run("cat", "/proc/sys/kernel/random/boot_id").strip()
-        assert {key: born["node"][key] for key in ("serial", "version", "boot")} == {
-            "serial": SERIAL, "version": host["base_tag"], "boot": boot}, born
+        stated = {"serial": SERIAL, "version": host["base_tag"], "boot": boot,
+                  "start": {"step": "done", "failed": None}}
+        assert {key: born["node"][key] for key in stated} == stated, born
         shown = unit_properties_of(self, BUS_UNIT, "MemoryMax,MainPID,NRestarts")
         assert shown["MemoryMax"] == str(NODE_BUS_MEMORY_MAX), shown
         assert shown["NRestarts"] == "0", shown
@@ -792,8 +792,8 @@ class Node:
         again = self._bus_answers(deadline)
         assert again == before, again
         reborn = self._host_birth(deadline, not_epoch=born["epoch"])
-        assert {key: reborn[key] for key in ("birth", "node", "base")} == {
-            key: born[key] for key in ("birth", "node", "base")}, reborn
+        # What is `wrong` may change meanwhile (the bus is a part of the Node, and it was just killed).
+        assert reborn["birth"] == born["birth"] and {key: reborn["node"][key] for key in stated} == stated, reborn
         assert {unit: unit_properties_of(self, unit, "MainPID")["MainPID"] for unit in others} == pids
         (self.work / "bus.json").write_text(json.dumps(
             {"bus": before, "unit": shown, "restarted": after, "others": pids, "birth": born,
@@ -842,6 +842,21 @@ class Node:
         return json.loads(self.run("/usr/bin/python3", "-I", "-B", "/var/lib/node_pid1_bus_probe.py",
                                    "player", str(NODE_BUS_PORT)))["player"]
 
+    def states_a_refused_start(self, needed, room):
+        """Within BUS_SECONDS the Node states the storage step failed for want of `room`, and its Player
+        Stopped, not prepared, with no run started."""
+        self.copy_bus_probe()
+        failed = {"step": "storage", "failed": {"reason": "node_memory_class", "needed_bytes": needed, "room_bytes": room}}
+        deadline = time.monotonic() + BUS_SECONDS
+        while True:
+            node, player = self._host_birth(deadline)["node"], self.player_stated() or {}
+            if node["start"] == failed and player.get("state") == "stopped":
+                break
+            assert time.monotonic() < deadline, (node, player)
+            time.sleep(0.5)
+        assert "start_failed" in node["wrong"] and "part_stopped" not in node["wrong"], node
+        assert (player["why_stopped"], player["run"]) == ("not_prepared", None), player
+
     def stop_broker(self):
         """Stop the broker's unit: its stop step leaves the Player reading Can't tell, the same boot,
         run and version (decision 0038). Started again with a Player running, it finds that run and
@@ -849,7 +864,7 @@ class Node:
         broker = "photo-wall-app-broker.service"
         self.copy_bus_probe()
         before = self.player_stated()
-        left = {**before, "state": "cant_tell", "notes": []}
+        left = {**before, "state": "cant_tell", "why_stopped": None, "notes": []}
         self.run("systemctl", "stop", broker)
         assert self.player_stated() == left, (before, self.player_stated())
         if before["state"] == "running":
@@ -1345,10 +1360,10 @@ def unit_properties(node, unit):
 def test_node_pid1_refused(node_pid1_inputs, node_host, registry, tmp_path):
     """A board below the smallest memory class: the storage stage refuses with its numbers.
 
-    Prepare (Requires= storage) never runs, so neither does the broker
-    (Requires= prepare). Handoff runs independently and writes host.json and the bus's
-    environment, so Host Management and the Node bus run and Central reads the refusal in the host
-    line's facts `boot` report.
+    Prepare (Requires= storage) never runs, so no Player is started; the broker runs all the same and
+    states it Stopped, not prepared (decision 0038). Handoff runs independently and writes host.json,
+    cold.json and the bus's environment, so Host Management and the Node bus run: the Node states its
+    failed start with its numbers, and Central reads the refusal in the host line's facts `boot` report.
     """
     phase = "refused"
     components_dir, _, image = node_pid1_inputs
@@ -1359,15 +1374,13 @@ def test_node_pid1_refused(node_pid1_inputs, node_host, registry, tmp_path):
             node.boot(fixture, components_dir, scenario=phase)
             storage = unit_properties(node, "photo-wall-node-storage.service")
             assert storage["ActiveState"] == "failed" and storage["Result"] == "exit-code", storage
-            for unit in (
-                "photo-wall-node-prepare.service",
-                "photo-wall-app-broker.service",
-            ):
-                properties = unit_properties(node, unit)
-                # Never started: no main process was ever forked for it this boot.
-                assert properties["ActiveState"] == "inactive", (unit, properties)
-                assert properties["ExecMainStartTimestampMonotonic"] == "0", (unit, properties)
-            assert unit_properties(node, "photo-wall-host-core.service")["ActiveState"] == "active"
+            prepare = unit_properties(node, "photo-wall-node-prepare.service")
+            # Never started: no main process was ever forked for it this boot.
+            assert prepare["ActiveState"] == "inactive", prepare
+            assert prepare["ExecMainStartTimestampMonotonic"] == "0", prepare
+            for unit in ("photo-wall-host-core.service", "photo-wall-app-broker.service"):
+                assert unit_properties(node, unit)["ActiveState"] == "active", unit
+            node.states_a_refused_start(SMALLEST_CLASS_BYTES, REFUSED_TOTAL_BYTES)
             records = node.run(
                 "/usr/bin/python3",
                 "-c",

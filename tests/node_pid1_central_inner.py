@@ -101,8 +101,8 @@ if scenario == "refused":
     subprocess.run(["systemctl", "start", "photo-wall-node-handoff.service"], check=True)
     subprocess.run(["systemctl", "start", "photo-wall-bus.service"], check=True)
     # One transaction, as photo-wall-node.target pulls them in: storage refuses, so prepare
-    # (Requires= storage) and the broker (Requires= prepare) fail as
-    # dependencies without running; Host Management (After= handoff only) runs and reports.
+    # (Requires= storage) fails as a dependency without running; Host Management and the broker
+    # (After= handoff only) run and report.
     started = subprocess.run(
         [
             "systemctl",

@@ -33,7 +33,7 @@ from operator_harness import (
 )
 from playwright.sync_api import expect
 from support.frames import frame_create
-from support.pi_reboots import ask_reboot, reboot_queue, run_queued
+from support.pi_reboots import StatingNode, ask_reboot, reboot_queue, run_queued
 from test_fleet_attempts import BOOT_ID, DEVICE_ID, SERIAL
 from test_node_boot import cold_setup
 from test_node_fleet_hosts import on_line
@@ -356,8 +356,14 @@ OUTSTANDING = "Another reboot request for this Player is outstanding; close this
 
 
 def _node_server(registry):
-    reboot_queue(registry.db)   # the reboot route queues S4a's RebootPi
+    """Central's operator server, and the box's Node online and stating its boot: a reboot names it."""
+    _node_states(registry)
     return operator_server(registry.db, registry.clock)
+
+
+def _node_states(registry):
+    reboot_queue(registry.db)   # the reboot route queues RebootPi; the tables hold the worker's heartbeat too
+    StatingNode(registry.db, registry.clock, SERIAL, DEVICE_ID).states()
 
 
 def _asks(registry) -> int:
@@ -573,6 +579,7 @@ def test_a_reboot_the_pi_did_not_take_reads_not_delivered_and_may_be_asked_again
 def test_an_accepted_reboot_reads_in_the_reboots_section_with_its_details(page, registry):
     Box(registry)
     command = uuid4()
+    _node_states(registry)
     ask_reboot(registry.db, registry.clock, DEVICE_ID, command, reason="operator:fixture")
     run_queued(registry.db, DEVICE_ID, delivered=True)
     with _node_server(registry) as origin:

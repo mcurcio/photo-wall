@@ -53,6 +53,7 @@ from appliance.display_host.picture_list import FileOfferedCache
 from appliance.display_host.runner import document_feed
 from appliance.display_host.signal_range import DrmConnectorRanges, FileRangeRequests
 from appliance.host.bus import HOST_SLICE, host_session
+from appliance.host.reboot import RebootAsks
 from contracts.node_frame import decode_picture_operations
 from contracts.node_link import CENTRAL_WRITER, NODE_MAX_STREAMS, Pipe, account_id
 from contracts.node_output import (
@@ -174,7 +175,8 @@ def _births(store: FileLinkStore) -> int:
 def test_the_display_line_carries_centrals_output_document(tmp_path):
     hub = hub_server(tmp_path, [SERIAL])
     node = node_server(tmp_path, SERIAL, hub)
-    host = host_session(NodeState(serial=SERIAL, version="base-test", boot="6f1c2a5e-0d3b-4f0e-9a51-2b7c8d9e0f10"), url=node.client_url, reboot=lambda _reason: None)
+    state = NodeState(serial=SERIAL, version="base-test", boot="6f1c2a5e-0d3b-4f0e-9a51-2b7c8d9e0f10")
+    host = host_session(state, url=node.client_url, reboot=RebootAsks(boot=state.boot).ask, accepted=lambda: None)
     display = NodeSession(DISPLAY_COMPONENT, DISPLAY_SLICE,
                           Release(DISPLAY_VERSION, "sha256:display-test", {DISPLAY_COMPONENT: SCHEMA_MAJOR}),
                           url=node.client_url)

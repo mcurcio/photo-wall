@@ -156,7 +156,7 @@ class NodeBus:
         self._state_wakes = state_wakes
 
     def pi_reboot(self) -> PiReboot:
-        """A Pi's reboot over its fleet-pipe link (the worker's `RebootPi` handler's)."""
+        """A Node's reboot over its fleet-pipe link (the worker's `RebootPi` handler's)."""
         return BusPiReboot(self._fleet_links())
 
     def player_restart(self) -> PlayerRestarter:
@@ -245,10 +245,10 @@ def build_node_bus(dsn: str, env: Mapping[str, str]) -> NodeBus | None:
     Output's loss through `OutputLossLedger`), then its trial reports (`TrialReportJudge`); a console command in Central's API process wakes the
     documents through `DisplayWakes.listen`. A Pi's light meter on the host line is judged as it is
     recorded (`LightSensorJudge`; each Player's drawn report is read where its line is recorded), and
-    a recorded host base wakes the look that ends a Pi's install (`InstallEnds`);
+    a Node's recorded statement wakes the look that ends a Pi's install (`InstallEnds`);
     WALL carries the room-lights document (`RoomLightsWall`). Central's hub session serves its state
     and installPlayer (`PgPlayerVersions`, whose running installs move on at each FleetHub look) and
-    hands Home Assistant's states to `HomeAssistantListener`. `NodeBus.pi_reboot()` asks a Pi's host
+    hands Home Assistant's states to `HomeAssistantListener`. `NodeBus.pi_reboot()` asks a Node
     to reboot over the fleet pipe's links (the worker's `RebootPi` handler)."""
     hub_url = env.get(HUB_URL_ENV)
     if not hub_url:

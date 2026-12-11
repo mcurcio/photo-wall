@@ -32,8 +32,8 @@ from central.central_errors.views import FrameImpediment
 from central.db import Database, TransactionClock
 from central.displays.model import Readiness, live_test
 from central.fleet.node_bus_presence import HUB_REACHABILITY
-from central.fleet.node_observations import fleet_hosts_in, host_births_in
-from central.fleet.pi_reboot import newest_reboots_in
+from central.fleet.node_observations import fleet_hosts_in
+from central.fleet.pi_reboot import NODE_REBOOT_SECONDS, reboots_under_way_in
 from central.frame_status.model import (
     FrameStatus,
     Override,
@@ -43,7 +43,7 @@ from central.frame_status.model import (
     SetupStep,
     StatusWord,
 )
-from central.frame_status.policy import REBOOT_ALLOWED_SECONDS, frame_status, house_status
+from central.frame_status.policy import frame_status, house_status
 from central.frame_status.ports import (
     Dark,
     DisplayPower,
@@ -57,7 +57,6 @@ from central.frame_status.ports import (
     PiHearing,
     PlanningTrouble,
     Preparation,
-    Reboot,
     SourceTrouble,
     StatusChange,
     StatusKey,
@@ -283,13 +282,11 @@ class PgStatusReading:
 
     def on_the_way(self) -> Mapping[str, OnTheWay]:
         installs = installs_in(self._conn)
-        reboots = newest_reboots_in(self._conn, self._db_now - REBOOT_ALLOWED_SECONDS)
-        births = host_births_in(self._conn) if reboots else {}
+        reboots = reboots_under_way_in(self._conn)
         return {device_id: OnTheWay(
             install=(install := installs.get(device_id, (None, None)))[0], install_since=install[1],
-            reboot=None if (reboot := reboots.get(device_id)) is None else Reboot(
-                self._central(reboot.asked_at), self._central(reboot.answered_at), reboot.delivered),
-            host_born_at=self._central(births.get(device_id))) for device_id in {*installs, *reboots}}
+            restart_allowed_seconds=NODE_REBOOT_SECONDS, rebooting=device_id in reboots)
+            for device_id in {*installs, *reboots}}
 
     def preparation(self) -> Mapping[str, Preparation]:
         return {frame_id: Preparation(planned=plan.layers, prepared=plan.prepared, failed=plan.failed)

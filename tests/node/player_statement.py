@@ -6,9 +6,10 @@ from appliance.feed import Feed, answer_feed_read
 from appliance.kernel.app_facts import PLAYER_STATED
 
 
-def statement(state: str = "running", run: dict | None = None, *notes: str, since: int | None = None) -> dict:
-    """A PlayerStated document."""
-    return {"state": state, "notes": list(notes), "run": run, "since_ms": since}
+def statement(state: str = "running", run: dict | None = None, *notes: str, since: int | None = None,
+              why: str = "ended") -> dict:
+    """A PlayerStated document (`why` counts for a stopped Player alone)."""
+    return {"state": state, "why": why if state == "stopped" else None, "notes": list(notes), "run": run, "since_ms": since}
 
 
 class BrokerPages:

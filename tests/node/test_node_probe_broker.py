@@ -34,6 +34,8 @@ from contracts.node_protocol import NodeProcessIdentity
 FAST = ProbeTiming(period_ms=50, miss_limit=2, startup_ms=100)
 # Turns until the unanswered run is reported (the first pass is at 0), with a margin.
 DUE = FAST.startup_ms // FAST.period_ms + FAST.miss_limit + 2
+# A start of the Node nothing is read of: the loop makes no cold start.
+NO_NEWS = SimpleNamespace(step=lambda: None)
 LINUX = sys.platform.startswith("linux")
 BOOT = UUID("6f1c2a5e-0d3b-4f0e-9a51-2b7c8d9e0f10")
 
@@ -104,7 +106,7 @@ def test_root_and_the_judge_read_the_feed_by_cursor(listener):
         assert page["accepted"] and page["stream_gap"] is False
         assert [e["sequence"] for e in page["events"]] == list(range(1, 9))
         assert page["publisher_incarnation"] == str(feed.incarnation)
-        assert page[PLAYER_STATED] == {"state": "starting_up", "notes": [], "run": None, "since_ms": None}
+        assert page[PLAYER_STATED] == {"state": "starting_up", "why": None, "notes": [], "run": None, "since_ms": None}
         assert {e["audience"] for e in page["events"]} == {"node"}
     page = read(served, json.dumps({"after": 8, "incarnation": str(feed.incarnation)}).encode())
     assert [e["sequence"] for e in page["events"]] == [9, 10] and page["stream_gap"] is False
@@ -175,7 +177,7 @@ def loop_for(tmp_path, monkeypatch, *, running=None, listener=None):
     loop = BrokerLoop(broker=SimpleNamespace(reconcile=lambda **_: None), store=store, driver=driver,
                       listener=listener, probes=probes, feeds=SimpleNamespace(serve=lambda: None),
                       display=SimpleNamespace(tell=lambda run: True), player=player, heard=heard,
-                      asks=RestartAsks(None, boot=str(BOOT)), clock=lambda: loop.now)
+                      asks=RestartAsks(None, boot=str(BOOT)), command=None, start=NO_NEWS, clock=lambda: loop.now)
     loop.now, now, loop.said, loop.misses = 0, None, said, misses
     return loop, feed, driver, running, store
 
@@ -218,7 +220,7 @@ def test_an_unanswered_run_is_stated_not_responding_and_never_killed(tmp_path, m
         unanswered = loop.player.document["since_ms"]          # the first miss, however long it holds
         assert FAST.startup_ms <= unanswered <= DUE * FAST.period_ms
         assert answer_broker_feed(feed, loop.player, {"after": 0})[PLAYER_STATED] == {
-            "state": "not_responding", "notes": [], "run": AppRunKey.of(running).document(), "since_ms": unanswered}
+            "state": "not_responding", "why": None, "notes": [], "run": AppRunKey.of(running).document(), "since_ms": unanswered}
         assert driver.kills == [] and driver.calls == count
     finally:
         loop.probes.close()

@@ -51,6 +51,7 @@ from support.player_state import player_state
 from test_registry import ADMIN, enroll, frame, hello
 
 from appliance.host.host_runner import start_host_bus
+from appliance.host.reboot import RebootAsks
 from central.app import create_app
 from central.content_catalog.catalog import device_id_for_serial
 from central.infra.home_assistant.references import colour_temperature_sensor, light_reporter
@@ -191,8 +192,9 @@ def test_room_light_reaches_the_player_through_the_real_composition(registry, tm
             worker.start()
             stoppers.append(worker.stop)
             nonlocal host
-            host = start_host_bus(NodeState(serial=SERIAL, version="base-room-light", boot=str(uuid4())),
-                                  reboot=lambda _reason: None, url=node.client_url,
+            state = NodeState(serial=SERIAL, version="base-room-light", boot=str(uuid4()))
+            host = start_host_bus(state, reboot=RebootAsks(boot=state.boot).ask, accepted=lambda: None,
+                                  url=node.client_url,
                                   iio_root=light_sensor_root(tmp_path, LUX))
             followed = Player(tmp_path / "player", node.client_url)
             followed.start()

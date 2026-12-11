@@ -40,7 +40,6 @@ from central.frame_status.policy import (
     CAUSES,
     CONTINUATION_LIMIT_SECONDS,
     DISPLAY_PROBLEMS,
-    REBOOT_ALLOWED_SECONDS,
     ROWS,
     UNKNOWN_CAUSE,
     frame_status,
@@ -60,7 +59,6 @@ from central.frame_status.ports import (
     PiHearing,
     PlanningTrouble,
     Preparation,
-    Reboot,
     SourceTrouble,
     StatusKey,
     UnfilledNow,
@@ -108,7 +106,8 @@ def row(house: HouseFacts = REACHABLE, **changes) -> Row:
 # What makes each row true, on top of the Frame above.
 UNBOUND = {"readiness": Readiness.UNBOUND}
 HUB_DOWN = HouseFacts(hub=Hub("unreachable", NOW - 300))
-INSTALLING = {"on_the_way": OnTheWay(install="restarting", install_since=NOW - 30)}
+ALLOWED = 600.0
+INSTALLING = {"on_the_way": OnTheWay(install="restarting", install_since=NOW - 30, restart_allowed_seconds=ALLOWED)}
 SILENT = {"hearing": PiHearing(linked=True, linked_since=NOW - 500, heard_at=NOW - SILENT_AFTER_SECONDS - 1,
                                enrolled_at=NOW - 9000)}
 RESTING = {"power": OFF}
@@ -150,15 +149,9 @@ def test_row_3_something_on_the_way_is_getting_ready_with_its_step_and_row_2_win
     found = status(**INSTALLING)
     assert (found.word, found.because.row, found.problem) == (StatusWord.GETTING_READY, Row.ON_THE_WAY, None)
     assert found.progress.step is ProgressStep.INSTALL_RESTARTING
-    asked = OnTheWay(reboot=Reboot(asked_at=NOW - 10, answered_at=None, delivered=None))
-    assert status(on_the_way=asked).progress.step is ProgressStep.REBOOTING
-    accepted = Reboot(asked_at=NOW - 40, answered_at=NOW - 30, delivered=True)
-    assert status(on_the_way=OnTheWay(reboot=accepted, host_born_at=NOW - 900)).progress.step is ProgressStep.REBOOTING
-    # The host started again after it accepted, the host refused, or the time allowed has passed.
-    assert row(on_the_way=OnTheWay(reboot=accepted, host_born_at=NOW - 5)) is Row.SHOWING
-    assert row(on_the_way=OnTheWay(reboot=Reboot(NOW - 40, NOW - 30, False))) is Row.SHOWING
-    late = Reboot(NOW - REBOOT_ALLOWED_SECONDS - 40, NOW - REBOOT_ALLOWED_SECONDS - 1, True)
-    assert row(on_the_way=OnTheWay(reboot=late)) is Row.SHOWING
+    # Whether a reboot is in progress is its owner's rule (tests/test_pi_reboot_progress.py), taken as served.
+    assert status(on_the_way=OnTheWay(rebooting=True)).progress.step is ProgressStep.REBOOTING
+    assert row(on_the_way=OnTheWay(rebooting=False)) is Row.SHOWING
     enrolled = PiHearing(linked=None, linked_since=None, heard_at=None, enrolled_at=NOW - 5)
     assert status(hearing=enrolled, picture=None).progress.step is ProgressStep.STARTING
     assert row(HUB_DOWN, **INSTALLING) is Row.CENTRAL_CANT_HEAR
@@ -170,14 +163,16 @@ def test_row_3_an_install_is_on_the_way_only_while_it_restarts_the_pi_and_only_f
     downloading = OnTheWay(install="downloading", install_since=NOW - 30)
     assert row(on_the_way=downloading) is Row.SHOWING
     assert status(on_the_way=downloading, **APP_GONE).word is StatusWord.NOT_SHOWING
-    at_the_limit = OnTheWay(install="restarting", install_since=NOW - REBOOT_ALLOWED_SECONDS)
+    at_the_limit = OnTheWay(install="restarting", install_since=NOW - ALLOWED,
+                            restart_allowed_seconds=ALLOWED)
     assert row(on_the_way=at_the_limit) is Row.ON_THE_WAY
-    late = OnTheWay(install="restarting", install_since=NOW - REBOOT_ALLOWED_SECONDS - 1)
+    late = OnTheWay(install="restarting", install_since=NOW - ALLOWED - 1, restart_allowed_seconds=ALLOWED)
     assert row(on_the_way=late) is Row.SHOWING
-    assert row(on_the_way=OnTheWay(install="restarting")) is Row.SHOWING      # no beginning known: no end either
+    assert row(on_the_way=OnTheWay(install="restarting", restart_allowed_seconds=ALLOWED)) is Row.SHOWING      # no beginning known: no end either
     # The Pi never came back from the install's restart: Can't tell since last heard (U6), not Getting ready for days.
     gone = PiHearing(linked=False, linked_since=NOW - 86_000, heard_at=NOW - 86_400, enrolled_at=0)
-    lost = status(on_the_way=OnTheWay(install="restarting", install_since=NOW - 86_400), hearing=gone)
+    lost = status(on_the_way=OnTheWay(install="restarting", install_since=NOW - 86_400,
+                                        restart_allowed_seconds=ALLOWED), hearing=gone)
     assert (lost.word, lost.because.row, lost.since) == (StatusWord.CANT_TELL, Row.PI_NOT_HEARD, NOW - 86_400)
 
 

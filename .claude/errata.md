@@ -7264,3 +7264,15 @@ Owner, 2026-10-17: "seems like a baseline feature. The render loop should not fi
 - E-NL-R-6: `tests/test_migration_122.py` ran every migration and then read `picture_history.player_id`. It now stops before 123, the state it is about.
 - E-NL-R-7 (open, for CI's browser leg): `tests/browser/operator_harness.py` `report_presenting` seeds a Node with no serial, which `fleet_hosts_in` no longer lists. A browser test that wants such a Node on Hardware must give it one. The file was being edited by another session, so it was left.
 - E-NL-R-8 (open, files not R's): `contracts/node_output.py` `OutputBinding`'s docstring still says `frames.player_id/output_id`; `central/infra/light_sensor_judge.py` and `central/fleet/node_release_catalog.py` still join `players` until P (`tests/test_records_by_node.py` lists every remaining reader); AGENTS.md and `docs/` are the docs step's.
+
+## Node layers, slice N (the Node states its health and its start; Reboot and Install end on its boot), 2026-12-10
+
+- E-NL-N-1 (N.md's `OnTheWay`): it lists three fields and also says the restart limit is passed in by the store. There is a fourth, `restart_allowed_seconds`, because the pure module may not import `central.fleet`.
+- E-NL-N-2 (N.md's `start_step`): the page has `appliance/kernel/node_start.py` answer the contract's `StartStep`. `contracts/node_state.py` is pydantic, which the Node kernel may not reach (`tests/test_import_contracts.py`). The rule answers a stdlib `StartReached`; `appliance/host/node_health.py` `start_stated` turns it into `StartStep` for the one program that states it.
+- E-NL-N-3 (N.md's probe "`RebootAsks.ask` judges the boot before the request id"): no test can see that order, since both answer `already_done`. The probe run was: the request id not judged at all.
+- E-NL-N-4 (N.md does not say): Install of the version whose own reboot is still under way answers as it stands and asks no second reboot; an Install whose ask is no longer kept (a week old) has ended.
+- E-NL-N-5 (files the page does not list): `tests/node_pid1_bus_probe.py` read the host line's `base` key, which is gone; `central/infra/node_link_latest.py` named it in its docstring.
+- E-NL-N-6 (`tests/browser/home_house.py`): a Pi in the browser house must state itself as a Node, or Reboot is refused 409 `node_not_heard` (as for a Node on the released version). `House.pi` now does.
+- E-NL-N-7 (a deploy's one transient): a `RebootPi` job queued by the Central before this one lacks `boot` and `version`, does not decode, and fails; the ask reads not delivered. Ask again.
+- E-NL-N-8 (open, for K): `central/fleet/node_observations.py` `host_births_in` has no caller left.
+- E-NL-N-9 (open, for P): 0017, 0038, AGENTS.md and the runbook still name `HostBase`, "the release's base" on the host line, and `_running`.

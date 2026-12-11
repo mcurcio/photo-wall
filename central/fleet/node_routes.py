@@ -31,7 +31,12 @@ from central.fleet.node_boot import NodeBootConfig, NodeBootService
 from central.fleet.node_calibration import NodeCalibration, TrialBegin, TrialOperation
 from central.fleet.node_observations import NodeObservations
 from central.fleet.node_release_catalog import NodeReleaseCatalog
-from central.fleet.pi_reboot import OperatorReboots, parse_operator_reboot
+from central.fleet.pi_reboot import (
+    NodeRebootRefusal,
+    NodeRebootsView,
+    OperatorReboots,
+    parse_operator_reboot,
+)
 from central.fleet.player_restart import (
     PLAYER_RESTARTS_PATH,
     OperatorPlayerRestarts,
@@ -194,14 +199,20 @@ def mount_node_routes(app: FastAPI, *, db: Database, clock: Clock,
         return await invoke(lambda: trials.restore(frame_id, trial_id, entry_id=restore.entry_id,
                                                    expected_sequence=restore.expected_sequence, by=by))
 
+    @app.get("/v1/operator/node/devices/{device_id}/reboots", dependencies=[Depends(admin)],
+             response_model=NodeRebootsView)
+    async def reboot_progress(device_id: str) -> NodeRebootsView:
+        """The Node's newest reboot and its progress: asked, accepted, online again."""
+        return await invoke(reboots.newest, device_id)
+
     @app.post("/v1/operator/node/devices/{device_id}/reboots")
     async def reboot(device_id: str, request: Request, by: Actor = Depends(admin)):
-        """The operator's reboot over the bus (S4a's `RebootPi`): {"command_id", "reason"}."""
+        """Reboot (decision 0038): {"command_id", "reason"}; `NodeRebootRefusal` has each refusal."""
         raw = await body(request, MAX_REBOOT_BYTES)
         try:
             command = parse_operator_reboot(loads_object(raw, max_bytes=MAX_REBOOT_BYTES))
         except ValueError as exc:
-            raise NodeControlError("invalid_operator_reboot", 422) from exc
+            raise NodeControlError(NodeRebootRefusal.INVALID.value, 422) from exc
         return await invoke(lambda: reboots.request_operator_reboot(device_id, command, by=by))
 
     @app.post(PLAYER_RESTARTS_PATH)

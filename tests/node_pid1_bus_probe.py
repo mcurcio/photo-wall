@@ -5,8 +5,8 @@ and imported by the bus integration tests. Stdlib only at import.
 `info` prints {"server_name", "jetstream", "listen"}: the server's own INFO line from
 127.0.0.1:<port>, and every address listening on that TCP port in /proc/net/tcp and /proc/net/tcp6.
 
-`birth` prints {"birth", "node", "base", "epoch"}: the host component's `birth`, the Node's own
-statement (`node`) and `base` from its state bucket and that bucket's epoch, read with python3-nats and the `nodeapi` HostCore's launcher runs
+`birth` prints {"birth", "node", "epoch"}: the host component's `birth` and the Node's own statement
+(`node`) from its state bucket and that bucket's epoch, read with python3-nats and the `nodeapi` HostCore's launcher runs
 (its installed PATH first on sys.path, `host_core_path`), so it also proves the packages' copy
 imports on the Node's python3.
 
@@ -92,13 +92,13 @@ def listen_addresses(port: int, proc: Path = Path("/proc/net")) -> list[str]:
 
 
 async def host_state(client) -> dict:
-    """{"birth", "node", "base", "epoch"} of the host's state bucket through a connected nats-py `client`;
+    """{"birth", "node", "epoch"} of the host's state bucket through a connected nats-py `client`;
     raises nats.js.errors.NotFoundError while the bucket or a key is absent."""
     from nodeapi.epoch import stream_epoch
 
     jetstream = client.jetstream()
     bucket = await jetstream.key_value(HOST_STATE.removeprefix("KV_"))
-    values = {key: json.loads((await bucket.get(key)).value) for key in ("birth", "node", "base")}
+    values = {key: json.loads((await bucket.get(key)).value) for key in ("birth", "node")}
     return {**values, "epoch": await stream_epoch(jetstream, HOST_STATE)}
 
 

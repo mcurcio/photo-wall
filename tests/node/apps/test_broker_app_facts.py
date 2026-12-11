@@ -10,7 +10,7 @@ from uuid import uuid4
 import pytest
 from node.apps.test_app_descriptors import proc_tree
 from node.test_node_linux_adapters import store as boot_store
-from node.test_node_probe_broker import BOOT, statement
+from node.test_node_probe_broker import BOOT, NO_NEWS, statement
 from support.repo import REPO
 from test_node_boot import environment
 
@@ -53,7 +53,8 @@ def broker_loop(tmp_path, monkeypatch):
                       probes=probes, feeds=SimpleNamespace(serve=serve),
                       display=SimpleNamespace(tell=lambda run: told.append(run) or True),
                       player=statement(store, clock=lambda: state["ms"]), heard=queue.SimpleQueue(),
-                      asks=RestartAsks(None, boot=str(BOOT)), clock=lambda: state["ms"], proc=tmp_path / "proc")
+                      asks=RestartAsks(None, boot=str(BOOT)), command=None, start=NO_NEWS,
+                      clock=lambda: state["ms"], proc=tmp_path / "proc")
     loop.told, loop.pages = told, pages
     return loop, feed, state, store
 
@@ -78,7 +79,7 @@ def test_every_page_holds_the_statement_and_a_run_that_stays_so_changes_nothing(
     try:
         running = running_app(396, 1)
         run = AppRunKey.of(running).document()
-        assert loop.player.document == {"state": "starting_up", "notes": [], "run": None, "since_ms": None}
+        assert loop.player.document == {"state": "starting_up", "why": None, "notes": [], "run": None, "since_ms": None}
         state["running"], state["launch"] = running, Launch(1, None, 0, running)   # the record outlives the run
         loop.turn()
         loop.heard.put(Answered(AppRunKey.of(running)))
@@ -92,7 +93,7 @@ def test_every_page_holds_the_statement_and_a_run_that_stays_so_changes_nothing(
             state["ms"] = ms
             loop.turn()
         assert stated(loop) == [*up, ("stopped", [], run)]          # the run that ended, for the card
-        assert loop.pages[-1] == {"state": "stopped", "notes": [], "run": run, "since_ms": 120_000}
+        assert loop.pages[-1] == {"state": "stopped", "why": "ended", "notes": [], "run": run, "since_ms": 120_000}
         assert feed.read(0, incarnation=None).events == ()
     finally:
         store.close()
@@ -202,7 +203,7 @@ def test_an_unreadable_launch_record_keeps_the_run_and_when_it_ended(tmp_path, m
                                       (3000, None, True), (1000 + ENDED_WINDOW_MS, None, False)):
             state["running"], state["ms"], record["readable"] = current, ms, readable
             loop.turn()
-        dead = {"state": "stopped", "notes": [], "run": AppRunKey.of(running).document(), "since_ms": 1000}
+        dead = {"state": "stopped", "why": "ended", "notes": [], "run": AppRunKey.of(running).document(), "since_ms": 1000}
         assert loop.pages[-1] == dead
         state["ms"] = 600_000
         assert started_again(loop, state).document == dead

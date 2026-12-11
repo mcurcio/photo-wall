@@ -22,7 +22,7 @@ from appliance.apps.device_grants import DeviceGrant, player_device_grants
 from appliance.apps.environment import mounted_root
 from appliance.apps.lifecycle_storage import primitive, running_from
 from appliance.apps.stop_linux import STOP_TIMEOUT_SECONDS
-from appliance.kernel.app_facts import PLAYER_UID
+from appliance.kernel.app_facts import PLAYER_UID, PLAYER_UNIT
 from appliance.kernel.boot_store import BootStore
 from appliance.kernel.capacity import ROOT_IMAGES, line
 from appliance.kernel.clock import boottime_ms
@@ -40,7 +40,7 @@ from contracts.node_boot import APP_PACKAGE
 from contracts.node_protocol import NodeProcessIdentity
 
 LOG = logging.getLogger(__name__)
-UNIT = "photo-wall-node-player.service"
+UNIT = PLAYER_UNIT
 # pw-display's fixed id (the base's sysusers.d, debian/photo-wall-node.sysusers): the Player joins
 # it to traverse WAYLAND_DIRECTORY (0750) and connect to the socket.
 PW_DISPLAY_GID = 10005

@@ -9,7 +9,9 @@ The Player's word and notes are judged by the program that starts it (decision 0
 (`appliance.kernel.app_facts` PLAYER_STATED). This judge judges nothing about the Player: it maps the
 statement to the catalogue's codes (`_STATE_CODES`, `_NOTE_CODES`), raised the moment the statement
 says so and cleared the moment it no longer does, with no window of its own. `cannot_draw` maps to no
-code: the Output's own `frame_no_renderer` says it. Each condition names the launch's run, also once
+code: the Output's own `frame_no_renderer` says it; nor does a Player stopped because its software was
+never prepared (`not_prepared`): there was no run to lose, and the Output's own `screen_not_told` says the
+screen is dark. Each condition names the launch's run, also once
 that run has ended (None: the launch never named one). `app_absent` and `app_unresponsive` hold since
 the statement's `since_ms`; any other code, and a statement without one, since the judge first read it,
 while the code stands. The statement is whole on every page of the broker's feed and handed over on
@@ -85,7 +87,7 @@ from appliance.kernel.app_facts import (
     PlayerStated,
     run_document,
 )
-from contracts.layers import PlayerNote, PlayerWord
+from contracts.layers import PlayerNote, PlayerStopped, PlayerWord
 from contracts.node_app_link import FrameBlackCause
 from contracts.node_faults import FRAME_BLACK_CODES, Fault
 
@@ -100,7 +102,7 @@ SCREEN_NOT_TOLD = "screen_not_told"  # nothing_to_show's cause: Display holds no
 # The code of each cause Display states for an Output it hands to no run.
 _NOT_HANDED_OFF_CODES: Final = {NotHandedOff.NO_FRAME: NO_FRAME_PLACED, NotHandedOff.NO_RUN: SCREEN_NOT_TOLD}
 # The code of each word and note the Player's starter states. The words and notes absent here show
-# nothing: Starting up, Running, Can't tell, and `cannot_draw`, which the Output's own
+# nothing: Starting up, Running, Can't tell, a Player never prepared (`PlayerStopped`), and `cannot_draw`, which the Output's own
 # `frame_no_renderer` says.
 _STATE_CODES: Final = {PlayerWord.STOPPED: APP_ABSENT, PlayerWord.NOT_RESPONDING: APP_UNRESPONSIVE}
 _NOTE_CODES: Final = {PlayerNote.LOW_ON_OPEN_FILES: APP_RESOURCE_EXHAUSTED,
@@ -546,7 +548,8 @@ class HealthJudge:
     def _player(self, stated: PlayerStated, now: int) -> None:
         """Bring the Player's codes in line with its statement."""
         run, state = stated["run"], PlayerWord(stated["state"])
-        wanted = {_STATE_CODES[state]: state.value} if state in _STATE_CODES else {}
+        shows = state in _STATE_CODES and stated["why"] != PlayerStopped.NOT_PREPARED
+        wanted = {_STATE_CODES[state]: state.value} if shows else {}
         wanted |= {_NOTE_CODES[note]: note for note in stated["notes"] if note in _NOTE_CODES}
         for code, condition in list(self._open.items()):
             if code not in wanted:

@@ -30,6 +30,7 @@ from central.displays.views import LightView, PictureHistoryView
 from central.fleet.models import TrialRefusal
 from central.fleet.node_calibration import TrialBegin, TrialEdit, TrialStep
 from central.fleet.node_layers import NodeLayersView
+from central.fleet.pi_reboot import NODE_REBOOT_SECONDS
 from central.fleet.player_restart import (
     PLAYER_RESTART_SECONDS,
     PlayerRestartRefusal,
@@ -40,7 +41,7 @@ from central.fleet.position_views import PositionHistoryView, PositionRestore
 from central.frame_lighting.model import FrameLightingRefusal
 from central.frame_lighting.paper_profiles import PaperProfileRefusal
 from central.frame_lighting.views import PaperProfilesView, PaperProfileView
-from central.frame_status.policy import CONTINUATION_LIMIT_SECONDS, REBOOT_ALLOWED_SECONDS
+from central.frame_status.policy import CONTINUATION_LIMIT_SECONDS
 from central.frame_status.views import FrameStatusView, HomeView
 from central.home_routes import FRAME_STATUS, HOME, PLAYER_RESTARTS, REBOOTS
 from central.infra.home_assistant import references
@@ -132,7 +133,7 @@ CONSOLE_CONSTANTS: Final[Mapping[str, float | int | str]] = {
     "PLAYER_RESTARTS_PATH": PLAYER_RESTARTS,
     # How long a reboot counts as on its way (row 3), and after how long a Restart Player that has
     # not ended reads late: the console's progress waits by the same numbers.
-    "REBOOT_ALLOWED_SECONDS": REBOOT_ALLOWED_SECONDS, "PLAYER_RESTART_SECONDS": PLAYER_RESTART_SECONDS,
+    "REBOOT_ALLOWED_SECONDS": NODE_REBOOT_SECONDS, "PLAYER_RESTART_SECONDS": PLAYER_RESTART_SECONDS,
 }
 CONSOLE_REFUSALS: Final[tuple[type[StrEnum], ...]] = (   # each context's closed refusal enum
     RoomLightRefusal, FrameLightingRefusal, PaperProfileRefusal, ReportRefusal, DrawnReportRefusal, TrialRefusal,

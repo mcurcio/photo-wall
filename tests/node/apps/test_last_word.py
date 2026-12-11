@@ -11,7 +11,7 @@ from support.repo import REPO
 
 from appliance.apps import broker_runner
 from appliance.apps.last_word import LAST_WORD_SECONDS, cant_tell, write_last_word
-from contracts.layers import PlayerNote, PlayerRestartStep, PlayerWord
+from contracts.layers import PlayerNote, PlayerRestartStep, PlayerStopped, PlayerWord
 from contracts.node_player import LastRestart, PlayerState, decode_player_state, encode_player_state
 
 BOOT = "6f1c2a5e-0d3b-4f0e-9a51-2b7c8d9e0f10"
@@ -21,7 +21,8 @@ RESTART = LastRestart(request_id="r1", step=PlayerRestartStep.STARTED, new_run=f
 @pytest.mark.parametrize("stated", [
     PlayerState(state=PlayerWord.RUNNING, boot=BOOT, run=f"{BOOT}.2", version="0.60.0-1",
                 notes=(PlayerNote.LOW_ON_OPEN_FILES,), last_restart=RESTART),
-    PlayerState(state=PlayerWord.STOPPED, boot=BOOT, run=None, version="0.60.0-1", notes=(), last_restart=None),
+    PlayerState(state=PlayerWord.STOPPED, boot=BOOT, run=None, version="0.60.0-1", notes=(), last_restart=None,
+                why_stopped=PlayerStopped.NOT_PREPARED),
 ])
 def test_the_last_word_is_cant_tell_with_all_else_kept(stated):
     assert decode_player_state(cant_tell(encode_player_state(stated))) == PlayerState(

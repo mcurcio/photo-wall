@@ -54,6 +54,7 @@ from contracts.node_player import (
     PlayerState,
     encode_player_state,
 )
+from contracts.node_state import HOST_NODE_KEY, NodeState, encode_node_state
 from nodeapi.epoch import Token
 from nodeapi.pull import Batch, Read
 
@@ -289,6 +290,7 @@ def test_a_restart_needs_an_active_device_a_request_id_and_the_operator(node):
 
 def test_a_nodes_reboot_and_its_players_restart_are_queued_apart(node):
     """One pending copy per Node and per kind: a queued reboot does not hold Restart Player back."""
+    on_line(node.registry, SERIAL, HOST_NODE_KEY, encode_node_state(NodeState(serial=SERIAL, version="v1", boot=BOOT)), 1)
     queued = node.client.post(f"/v1/operator/node/devices/{node.device}/reboots", headers=HEADERS,
                               json={"command_id": str(uuid4()), "reason": "console/2026-11-22"})
     assert queued.status_code == 200, queued.text

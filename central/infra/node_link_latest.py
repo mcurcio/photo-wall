@@ -3,8 +3,8 @@
 "newest value of (line stream, key subject) per enrolled Player's device; a KV operation reads as
 removed; decode it or log it". Its readers: each Pi's health verdict (health_report_store.py),
 a Pi's light reading its word missed (light_sensor_judge.py) and what a Frame's Player said about
-Central's error (central_errors_store.py) and the base each Pi's host states, which ends its Install
-(player_versions.py: every enrolled Pi's device, a Player or not). Safe in read-only snapshots.
+Central's error (central_errors_store.py) and what each Node and its Player state
+(central/fleet/node_layers.py: every enrolled Pi's device, a Player or not). Safe in read-only snapshots.
 """
 from __future__ import annotations
 

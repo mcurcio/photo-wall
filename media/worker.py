@@ -350,7 +350,7 @@ async def _entry():
     # The one worker kind (design §10.5): every asset handler behind JobRuntime, in EVERY worker
     # process; only the legacy media loop is single-writer. Its boot checks run here, so a wiring
     # mistake fails before any job is claimed. The Node bus is built first: its fleet-pipe links
-    # are where `RebootPi` asks a Pi's host to reboot and `RestartPlayer` the Node to restart its
+    # are where `RebootPi` asks a Node to reboot and `RestartPlayer` one to restart its
     # Player (no hub deployed: no Pi is asked).
     bus = build_node_bus(dsn, os.environ)
     runtime = build_job_runtime(

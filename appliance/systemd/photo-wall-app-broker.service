@@ -3,8 +3,9 @@ Description=Photo Wall exact-root cold app effect broker
 ConditionPathExists=/run/photo-wall-node/cold.json
 After=photo-wall-display.service photo-wall-host-core.service
 
-After=photo-wall-node-handoff.service photo-wall-node-prepare.service
-Requires=photo-wall-node-prepare.service
+# Not after photo-wall-node-prepare.service: the broker states the Player while its software is being
+# prepared, and when that failed, and starts it once the boot stage records say it is done (decision 0038).
+After=photo-wall-node-handoff.service
 # A crash loop leaves the unit failed and reported, never a reboot: recovery is
 # operator-driven (no StartLimitAction).
 StartLimitIntervalSec=10min

@@ -9,9 +9,10 @@ turn's launch, current run and journal record. Pure: no I/O, no thread, no bus, 
 Which word, first match wins:
 
 - **starting_up** while a person's Restart has stopped the old run and not yet started the new one;
-- **stopped** when a start failed (at once), or the run has been gone ENDED_WINDOW_MS with no
-  restart in progress. Inside the window the last statement stands, so Display's own Weston restart
-  never shows;
+- **stopped** when the Node's start failed before there was a Player to start (`not_prepared`), a
+  start of it failed (at once), or the run has been gone ENDED_WINDOW_MS with no restart in progress.
+  Inside the window the last statement stands, so Display's own Weston restart never shows. Which of
+  the three it was is stated with it (`PlayerStopped`), in that order;
 - **starting_up** before this boot's first run;
 - **not_responding** once the run's missed probes have held UNANSWERED_WINDOW_MS. Pinned to the run:
   an answer after that changes nothing, only a new run does;
@@ -38,7 +39,7 @@ from uuid import UUID
 
 from appliance.apps.broker import EffectRecord, Restart
 from appliance.apps.probe import UNSEEN_INVOCATION, AppRunKey
-from contracts.layers import PlayerNote, PlayerRestartStep, PlayerWord
+from contracts.layers import PlayerNote, PlayerRestartStep, PlayerStopped, PlayerWord
 from contracts.node_player import LastRestart, PlayerState
 
 ENDED_WINDOW_MS: Final = 5000          # how long a run is gone before the Player is stopped
@@ -164,10 +165,11 @@ class PlayerJudge:
     broker's loop thread alone."""
 
     def __init__(self, *, boot: UUID, version: str, found: AppRunKey | None, restart: Restart | None,
-                 kept: KeptRun | None = None) -> None:
+                 kept: KeptRun | None = None, could_not_start: bool = False) -> None:
         """`found`: the run of this boot the broker finds at its own start (Can't tell until it
         answers or stops responding); None: the boot has not started one. `restart`: the journal's.
-        `kept`: what the broker before this one kept; if it is another run's, it is over."""
+        `kept`: what the broker before this one kept; if it is another run's, it is over.
+        `could_not_start`: the journal says the newest start failed."""
         self._boot, self._version = boot, version
         self._run = None if found is None else _Run(found, found=True)
         if found is not None and kept is not None and kept.run.app_epoch == found.app_epoch:
@@ -175,6 +177,8 @@ class PlayerJudge:
                              gone_ms=kept.gone_ms, missed_ms=kept.unanswered_ms,
                              not_responding=kept.unanswered_ms is not None, at_limit=kept.out_of_open_files)
         self._stopped = False        # the launch's run ended, or its start failed
+        self._could_not_start = could_not_start
+        self._not_prepared = False   # the Node's start failed, and no launch has named a run since
         self._restart = restart
         self._last_restart: LastRestart | None = None
         self._restarted()
@@ -200,6 +204,10 @@ class PlayerJudge:
         if run is None:
             return None
         return {PlayerWord.STOPPED: run.gone_ms, PlayerWord.NOT_RESPONDING: run.missed_ms}.get(self._word())
+
+    def not_prepared(self) -> None:
+        """The Node's start failed, so there is no Player to start: Stopped until a launch names a run."""
+        self._not_prepared = True
 
     def heard(self, fact: ProbeFact, now_ms: int) -> None:
         """What the probe thread heard of a run; of one that is not the launch's, nothing changes."""
@@ -236,6 +244,7 @@ class PlayerJudge:
         self._advance(now_ms)
         run = self._run
         if launched is not None:
+            self._not_prepared = False
             if run is None or launched.app_epoch != run.key.app_epoch:
                 run = self._run = _Run(launched)
                 self._stopped = False
@@ -243,6 +252,7 @@ class PlayerJudge:
                 run.key = launched   # the same launch, seen at last
         self._restart = None if record is None else record.restart
         self._restarted()
+        self._could_not_start = current is None and record is not None and record.phase == "effect_unknown"
         if current is not None:
             self._stopped = False
             if run is not None:
@@ -250,7 +260,7 @@ class PlayerJudge:
             return
         if run is not None and run.gone_ms is None:
             run.gone_ms = now_ms
-        if record is not None and record.phase == "effect_unknown":
+        if self._could_not_start:
             self._stopped = True     # the start failed: nothing starts it again
 
     def state(self, now_ms: int) -> PlayerState:
@@ -261,13 +271,20 @@ class PlayerJudge:
         run = None if word is PlayerWord.STOPPED or between else self._run
         return PlayerState(state=word, boot=str(self._boot), run=None if run is None else run_id(self._boot, run.key),
                            version=self._version, notes=() if run is None else run.notes(),
-                           last_restart=self._last_restart)
+                           last_restart=self._last_restart,
+                           why_stopped=self._why() if word is PlayerWord.STOPPED else None)
+
+    def _why(self) -> PlayerStopped:
+        """Why a Stopped Player has no run."""
+        if self._not_prepared:
+            return PlayerStopped.NOT_PREPARED
+        return PlayerStopped.COULD_NOT_START if self._could_not_start else PlayerStopped.ENDED
 
     def _word(self) -> PlayerWord:
         run = self._run
         if self._restart is not None and self._restart.step == "app_stopped":
             return PlayerWord.STARTING_UP
-        if self._stopped:
+        if self._stopped or self._not_prepared:
             return PlayerWord.STOPPED
         if run is None:
             return PlayerWord.STARTING_UP

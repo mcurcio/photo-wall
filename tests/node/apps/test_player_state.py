@@ -34,7 +34,7 @@ from appliance.apps.player_state import (
 )
 from appliance.apps.probe import UNSEEN_INVOCATION, AppRunKey
 from contracts.app_environment import AppEnvironmentRefV2
-from contracts.layers import PlayerNote, PlayerRestartStep, PlayerWord
+from contracts.layers import PlayerNote, PlayerRestartStep, PlayerStopped, PlayerWord
 from contracts.node_player import LastRestart, PlayerState
 
 BOOT = UUID("6f1c2a5e-0d3b-4f0e-9a51-2b7c8d9e0f10")
@@ -52,8 +52,10 @@ def record(phase: str, restart: Restart | None = None) -> EffectRecord:
 RUNNING = record("running")
 
 
-def judge(*, found: AppRunKey | None = None, restart: Restart | None = None, kept: KeptRun | None = None) -> PlayerJudge:
-    return PlayerJudge(boot=BOOT, version=VERSION, found=found, restart=restart, kept=kept)
+def judge(*, found: AppRunKey | None = None, restart: Restart | None = None, kept: KeptRun | None = None,
+          could_not_start: bool = False) -> PlayerJudge:
+    return PlayerJudge(boot=BOOT, version=VERSION, found=found, restart=restart, kept=kept,
+                       could_not_start=could_not_start)
 
 
 def up(subject: PlayerJudge, run: AppRunKey, now: int, what: EffectRecord = RUNNING) -> None:
@@ -113,6 +115,31 @@ def test_a_failed_start_is_stopped_at_once():
     unseen = AppRunKey(UNSEEN_INVOCATION, 0, 0, 1)
     gone(subject, unseen, 1, record("effect_unknown"))
     assert said(subject, 1) == (PlayerWord.STOPPED, None) and subject.last_run == unseen
+
+
+def test_a_stopped_player_says_why_and_any_other_says_nothing():
+    """Mutation probe: state `ended` for every stop -> the failed start and the failed preparation fail."""
+    subject = running()
+    assert subject.state(0).why_stopped is None
+    gone(subject, ONE, 0)
+    assert subject.state(ENDED_WINDOW_MS).why_stopped is PlayerStopped.ENDED
+    gone(subject, TWO, 6000, record("effect_unknown"))
+    assert subject.state(6000).why_stopped is PlayerStopped.COULD_NOT_START
+    # A broker that starts again says the same from the journal, before its first turn.
+    again = judge(found=TWO, kept=subject.kept, could_not_start=True)
+    assert again.state(6000 + ENDED_WINDOW_MS).why_stopped is PlayerStopped.COULD_NOT_START
+
+
+def test_a_player_never_prepared_is_stopped_until_a_launch_names_a_run():
+    subject = judge()
+    subject.not_prepared()
+    for now in (0, 100):
+        subject.turn(launched=None, current=None, record=None, now_ms=now)
+        stated = subject.state(now)
+        assert (stated.state, stated.why_stopped) == (PlayerWord.STOPPED, PlayerStopped.NOT_PREPARED)
+        assert subject.since_ms is None
+    up(subject, ONE, 200)                                      # the preparation was run again by hand
+    assert said(subject, 200) == (PlayerWord.STARTING_UP, f"{BOOT}.1")
 
 
 def test_missed_probes_read_not_responding_only_after_the_window():

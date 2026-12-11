@@ -33,6 +33,7 @@ from support.devices import seed_device
 from appliance.apps.last_word import write_last_word
 from appliance.apps.player_state import Answered
 from appliance.host.bus import host_session
+from appliance.host.reboot import RebootAsks
 from central.content_catalog.catalog import device_id_for_serial
 from central.fleet.player_restart import (
     PLAYER_RESTART_KINDS,
@@ -99,7 +100,7 @@ def test_a_nodes_player_is_read_and_restarted_and_never_read_from_an_ended_bus(r
 
     def host(boot: str, version: str):
         session = host_session(NodeState(serial=SERIAL, version=version, boot=boot), url=node.client_url,
-                               reboot=lambda reason: None)
+                               reboot=RebootAsks(boot=boot).ask, accepted=lambda: None)
         session.start()
         stoppers.append(lambda: asyncio.to_thread(session.stop))
         return session

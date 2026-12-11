@@ -11,7 +11,7 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from support.pi_reboots import reboot_queue
+from support.pi_reboots import StatingNode, reboot_queue
 from test_fleet_attempts import BOOT_ID, DEVICE_ID, SERIAL
 from test_node_boot import cold_setup
 from test_registry import enroll
@@ -30,11 +30,12 @@ from contracts.node_boot import NodeBootRequestV2
 def test_operator_node_browser(registry, tmp_path):
     if os.environ.get("PHOTO_WALL_NODE_BROWSER") != "1":
         pytest.skip("interactive local fixture only")
-    reboot_queue(registry.db)   # the reboot route queues S4a's RebootPi; no worker runs it here
+    reboot_queue(registry.db)   # the reboot route queues RebootPi; no worker runs it here
     boots, _ = cold_setup(registry)
     boots.offer(NodeBootRequestV2(SERIAL, BOOT_ID, "a" * 64))
     second = boots.offer(NodeBootRequestV2(SERIAL, uuid4(), "b" * 64))   # a later boot of the same box
     enroll(registry, count=1, device_id=DEVICE_ID)
+    StatingNode(registry.db, registry.clock, SERIAL, DEVICE_ID).states()   # a reboot names the Node's boot
     coordinator = Coordinator(registry.db, registry.clock)
     app = FastAPI()
     mount_node_routes(app, db=registry.db, clock=registry.clock, admin=lambda: None,

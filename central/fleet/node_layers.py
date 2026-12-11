@@ -9,16 +9,34 @@ version, a run or a note comes back when the Node states it again.
 """
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Collection
-from typing import Any
+from typing import Any, Final
 
 from central.fleet.node_bus_presence import BusLink, NodeReach, bus_links_in, node_reach
 from central.infra.node_link_latest import latest_values_in
 from contracts.layers import PlayerNote, PlayerWord, layer_word
 from contracts.models import Instant, Model
-from contracts.node_player import APPS_LINE, PLAYER_STATE_KEY, PlayerState, decode_player_state
-from contracts.node_state import HOST_LINE, HOST_NODE_KEY, BootId, NodeState, decode_node_state
+from contracts.node_player import (
+    APPS_LINE,
+    PLAYER_STATE_KEY,
+    PLAYER_STATE_RECORD,
+    PlayerState,
+    decode_player_state,
+)
+from contracts.node_state import (
+    HOST_LINE,
+    HOST_NODE_KEY,
+    HOST_NODE_RECORD,
+    BootId,
+    NodeState,
+    decode_node_state,
+)
 
+log = logging.getLogger(__name__)
+
+# A Node's statement and when Central recorded it (the database's clock).
+StatedNode = tuple[Instant, NodeState]
 # A Player's statement and when Central recorded it (the database's clock).
 StatedPlayer = tuple[Instant, PlayerState]
 
@@ -89,11 +107,60 @@ def kept_player_in(conn: Any, device_id: str) -> StatedPlayer | None:
 
 def heard_player_in(conn: Any, device_id: str) -> PlayerState | None:
     """The Player's statement while its Node is online; None when it is not, or states none."""
+    return _heard(conn, device_id, kept_player_in)
+
+
+def _heard[T](conn: Any, device_id: str, kept_in: Callable[[Any, str], tuple[float, T] | None]) -> T | None:
     if node_reach(bus_links_in(conn, [device_id])[device_id]) != "online":
         return None
-    kept = kept_player_in(conn, device_id)
+    kept = kept_in(conn, device_id)
     return None if kept is None else kept[1]
 
 
-__all__ = ["NodeLayerView", "NodeLayersView", "PlayerLayerView", "StatedPlayer", "heard_player_in", "kept_player_in",
-           "node_layers", "node_layers_in"]
+def kept_node_in(conn: Any, device_id: str) -> StatedNode | None:
+    """The Node's own statement as `kept_player_in` reads its Player's."""
+    return _stated_in(conn, HOST_LINE, HOST_NODE_KEY, decode_node_state, "node statement", device_id).get(device_id)
+
+
+def heard_node_in(conn: Any, device_id: str) -> NodeState | None:
+    """The Node's own statement as `heard_player_in` reads its Player's."""
+    return _heard(conn, device_id, kept_node_in)
+
+
+# The device's records of one layer's statements since a time (one `%s` each for the device, the
+# record's subject and the time).
+_STATEMENTS_SQL: Final = ("SELECT data, recorded_at FROM events WHERE kind = 'record' AND device_id = %s "
+                          "AND subject = %s AND recorded_at >= %s ORDER BY recorded_at, id")
+
+
+def _statements_in[T](conn: Any, device_id: str, since: float, subject: str, decode: Callable[[bytes], T],
+                      what: str, kept: tuple[float, T] | None) -> list[tuple[float, T]]:
+    """A layer's statements recorded since `since`, oldest first (one that does not decode is logged and
+    skipped), and the `kept` one when no record holds its value (its record was lost)."""
+    statements = []
+    for row in conn.execute(_STATEMENTS_SQL, (device_id, subject, since)).fetchall():
+        try:
+            statements.append((float(row["recorded_at"]), decode(bytes(row["data"] or b""))))
+        except ValueError:
+            log.warning("%s of %s not decoded", what, device_id)
+    if kept is not None and all(value != kept[1] for _, value in statements):
+        statements.append(kept)
+        statements.sort(key=lambda each: each[0])
+    return statements
+
+
+def player_statements_in(conn: Any, device_id: str, since: float) -> list[StatedPlayer]:
+    """What the Player stated since `since`, oldest first."""
+    return _statements_in(conn, device_id, since, f"{APPS_LINE}.{PLAYER_STATE_RECORD}", decode_player_state,
+                          "player statement", kept_player_in(conn, device_id))
+
+
+def node_statements_in(conn: Any, device_id: str, since: float) -> list[StatedNode]:
+    """What the Node stated of itself since `since`, oldest first."""
+    return _statements_in(conn, device_id, since, f"{HOST_LINE}.{HOST_NODE_RECORD}", decode_node_state,
+                          "node statement", kept_node_in(conn, device_id))
+
+
+__all__ = ["NodeLayerView", "NodeLayersView", "PlayerLayerView", "StatedNode", "StatedPlayer", "heard_node_in",
+           "heard_player_in", "kept_node_in", "kept_player_in", "node_layers", "node_layers_in", "node_statements_in",
+           "player_statements_in"]

@@ -24,7 +24,7 @@ from uuid import uuid4
 import pytest
 from node.apps.test_app_unit_settling import Unit
 from node.test_node_linux_adapters import store as boot_store
-from node.test_node_probe_broker import BOOT, FAST, loop_for, statement
+from node.test_node_probe_broker import BOOT, FAST, NO_NEWS, loop_for, statement
 from test_node_boot import environment
 
 from appliance.apps import process_linux as linux
@@ -79,7 +79,7 @@ class Wall:
                            clock=lambda: self.loop.now)
         loop = BrokerLoop(broker=old.broker, store=old.store, driver=old.driver, listener=old.listener,
                           probes=probes, feeds=old.feeds, display=old.display, player=player, heard=heard,
-                          asks=RestartAsks(record.restart, boot=str(BOOT)), record=record,
+                          asks=RestartAsks(record.restart, boot=str(BOOT)), command=None, start=NO_NEWS, record=record,
                           clock=lambda: self.loop.now)
         loop.now = old.now
         self.loop = loop

@@ -90,7 +90,8 @@ def test_a_start_no_launch_named_still_shows_its_card():
 
 
 @pytest.mark.parametrize("value", [
-    None, {}, {**statement("running", RUN), "why": "x"}, statement("asleep", RUN), statement("running", RUN, "sleepy"),
+    None, {}, {**statement("running", RUN), "why": "ended"}, {**statement("running", RUN), "more": "x"},
+    {**statement("stopped"), "why": None}, {**statement("stopped"), "why": "tired"}, statement("asleep", RUN), statement("running", RUN, "sleepy"),
     {**statement("stopped"), "run": {"pid": 1}}, {**statement("stopped"), "run": {**RUN, "pid": "1"}},
     {**statement("stopped"), "notes": "cannot_draw"}, *({**statement("stopped", RUN), "since_ms": since}
                                                         for since in (-1, 1.5, True, "0")), statement("running", RUN, "cannot_draw", "cannot_draw")])

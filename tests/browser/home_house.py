@@ -32,7 +32,7 @@ from support.devices import seed_device
 from support.frames import frame_create
 from support.house_time import UTC_HOUSE, set_house
 from support.photo_pools import fixture_connection, library_of, seed_source
-from support.pi_reboots import RecordingReboot, reboot_queue, run_queued
+from support.pi_reboots import reboot_queue, run_queued
 from support.position import save_position
 from support.trial_bus import worker_trials
 from test_display_identity import NO_SERIAL
@@ -92,12 +92,16 @@ from contracts.node_state import (
     FRAMES_KEY,
     HOST_LINE,
     HOST_METRICS_KEY,
+    HOST_NODE_KEY,
+    HOST_NODE_RECORD,
     PLAYER_LINE,
     Birth,
     FrameReport,
     FrameReports,
+    NodeState,
     encode_birth,
     encode_frame_reports,
+    encode_node_state,
 )
 from nodeapi.buffers import state_prefix, state_stream
 from nodeapi.epoch import Token
@@ -183,6 +187,7 @@ class House:
             record_presence_in(conn, {device_id: True}, self.registry.clock.utc())
         pi = Pi(serial, device_id, player, bound)
         self.host_reports(pi)
+        self.node_says(pi, _BOOT)
         self.player_says(pi, PlayerWord.RUNNING, RUN)
         off_thread(asyncio.run, PgLinkStores(self.db).store(serial, Pipe.FLEET).reached(
             {state_stream(line): _EPOCH for line in (HOST_LINE, APPS_LINE)}))
@@ -250,7 +255,8 @@ class House:
         """A reboot of the Pi asked and not yet run, as central/fleet/pi_reboot.py records the ask."""
         with self.db.transaction() as conn:
             link_action_in(conn, pi.device_id, Pipe.FLEET, REBOOT_ASKED_ACTION,
-                           {"request_id": str(uuid4()), "reason": "console/home", "by": "console"})
+                           {"request_id": str(uuid4()), "reason": "console/home", "by": "console",
+                            "boot": _BOOT, "version": None})
 
     def scene_reading(self, scene_id: str, source: str, *frame_ids: str) -> str:
         """A Scene of the fixture library connection's Photo source `source`, shown now on
@@ -326,13 +332,20 @@ class House:
     def run_reboot(self, pi: Pi, *, delivered: bool = True) -> str:
         """The worker runs the Pi's one queued `RebootPi` with the real handler (the Pi's host
         answers `delivered`), then finishes the job. The request's id."""
-        return run_queued(self.db, pi.device_id, delivered=delivered, pi=RecordingReboot()).request_id
+        return run_queued(self.db, pi.device_id, delivered=delivered).request_id
 
     def host_starts(self, pi: Pi) -> None:
-        """The Pi's host states its birth on its host line: it started (again)."""
+        """The Pi started (again): its host line's birth, and its Node's statement of another boot."""
         birth = Birth(component="host", version="1.0.0", pipe="fleet", release_digest="release",
                       schema_majors={"host": 1}, slice_digest="0" * 64)
         self._commit(pi, Pipe.FLEET, state_stream(HOST_LINE), state_prefix(HOST_LINE) + BIRTH_KEY, encode_birth(birth))
+        self.node_says(pi, str(uuid4()))
+
+    def node_says(self, pi: Pi, boot: str) -> None:
+        """The Node's statement of itself, nothing wrong, as its line carries it: a record, and the key."""
+        value = encode_node_state(NodeState(serial=pi.serial, version="v1.4.2", boot=boot, wrong=()))
+        self._commit(pi, Pipe.FLEET, "RECORD_host", f"{HOST_LINE}.{HOST_NODE_RECORD}", value)
+        self._commit(pi, Pipe.FLEET, state_stream(HOST_LINE), state_prefix(HOST_LINE) + HOST_NODE_KEY, value)
 
     # --- The Player, and its Restart against the fake Pi -----------------------------------------------
 

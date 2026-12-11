@@ -103,7 +103,7 @@ def catalog_instances() -> list[Job]:
                FetchLibraryThumbnail: FetchLibraryThumbnail(asset_id="asset-" + "34" * 32),
                PrepareMedia: PrepareMedia(key=MEDIA_KEY),
                RebootPi: RebootPi(request_id="9" * 32, device_id="device-" + "ab" * 32, reason="install:v2.0.0",
-                                  by="console"),
+                                  by="console", boot="11111111-2222-3333-4444-555555555555", version="v2.0.0"),
                RestartPlayer: RestartPlayer(request_id="8" * 32, device_id="device-" + "ab" * 32, by="console",
                                             boot="11111111-2222-3333-4444-555555555555", run="")}
     return [samples.get(job_type) or job_type() for job_type in CATALOG]

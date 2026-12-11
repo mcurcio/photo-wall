@@ -35,25 +35,29 @@ from uuid import UUID
 from central.actor import Actor
 from central.db import Database, DatabaseTransactionClock
 from central.fleet.device_fence import fence_in, standing_in
-from central.fleet.link_asks import Ask, AskKinds, asked_at_in, asks_in, queue_ask_in
+from central.fleet.link_asks import (
+    Ask,
+    AskKinds,
+    asked_at_in,
+    asked_too_long_ago_in,
+    asks_in,
+    outcome_in,
+    queue_ask_in,
+)
 from central.fleet.models import NodeControlError
-from central.fleet.node_layers import heard_player_in, kept_player_in
-from central.infra.events import link_action_in
+from central.fleet.node_layers import heard_player_in, player_statements_in
 from central.infra.node_links import NodeLinks
 from central.infra.transactions import PgTransactions, pg_connection
 from central.kernel.job_types import RestartPlayer
 from central.kernel.publishing import Publisher
 from contracts.layers import PlayerRestartOutcome, PlayerRestartStep, PlayerWord
 from contracts.models import Instant, Model
-from contracts.node_link import Pipe
 from contracts.node_player import (
     APPS_LINE,
     PLAYER_RESTART_METHOD,
-    PLAYER_STATE_RECORD,
     PlayerRestart,
     PlayerState,
     decode_player_restart_answer,
-    decode_player_state,
     encode_player_restart,
 )
 
@@ -71,7 +75,6 @@ PLAYER_RESTART_KINDS: Final = AskKinds(asked="player-restart-asked", outcome="pl
 # The newest restart is picked among this many: an outcome recorded after a newer ask (the worker
 # was still asking the Node when the next request was queued) must fold with its own ask first.
 _NEWEST_AMONG: Final = 4
-_RECORD_SUBJECT: Final = f"{APPS_LINE}.{PLAYER_STATE_RECORD}"
 _CLOCK: Final = DatabaseTransactionClock()
 
 
@@ -147,15 +150,12 @@ class RestartPlayerHandler:
         """Whether the request was asked more than PLAYER_RESTART_SECONDS ago, on the database's clock
         (the ask row's); a job with no ask row has no age."""
         with self._transactions.begin() as tx:
-            conn = pg_connection(tx)
-            asked_at = asked_at_in(conn, job.device_id, PLAYER_RESTART_KINDS, job.request_id)
-            return asked_at is not None and _CLOCK.now_in(conn) - asked_at > PLAYER_RESTART_SECONDS
+            return asked_too_long_ago_in(pg_connection(tx), job.device_id, PLAYER_RESTART_KINDS, job.request_id,
+                                         PLAYER_RESTART_SECONDS)
 
     def _record(self, job: RestartPlayer, outcome: PlayerRestartOutcome | None) -> None:
         with self._transactions.begin() as tx:
-            link_action_in(pg_connection(tx), job.device_id, Pipe.FLEET, PLAYER_RESTART_KINDS.outcome,
-                           {**_body(job), "delivered": outcome is not None,
-                            "outcome": None if outcome is None else outcome.value})
+            outcome_in(pg_connection(tx), job.device_id, PLAYER_RESTART_KINDS, _body(job), outcome)
 
 
 # -- the progress, worked out on read -----------------------------------------------------------
@@ -290,28 +290,6 @@ def restart_progress(ask: Ask, statements: Sequence[Stated], *, now: float) -> P
                              steps=tuple(RestartStepView(step=step, at=at) for step, at in times))
 
 
-# The device's records of the Player's statements since a time (one `%s` each for the device, the
-# record's subject and the time).
-_STATEMENTS_SQL: Final = ("SELECT data, recorded_at FROM events WHERE kind = 'record' AND device_id = %s "
-                          "AND subject = %s AND recorded_at >= %s ORDER BY recorded_at, id")
-
-
-def _statements_in(conn: Any, device_id: str, since: float) -> list[Stated]:
-    """The Player's statements recorded since `since`, oldest first (one that does not decode is
-    skipped), and the line's key when no record holds its value."""
-    statements = []
-    for row in conn.execute(_STATEMENTS_SQL, (device_id, _RECORD_SUBJECT, since)).fetchall():
-        try:
-            statements.append(Stated(float(row["recorded_at"]), decode_player_state(bytes(row["data"] or b""))))
-        except ValueError:
-            log.warning("player statement of %s not decoded", device_id)
-    kept = kept_player_in(conn, device_id)
-    if kept is not None and all(each.player != kept[1] for each in statements):
-        statements.append(Stated(*kept))
-        statements.sort(key=lambda each: each.at)
-    return statements
-
-
 @dataclass(frozen=True, slots=True)
 class OperatorPlayerRestart:
     """The operator's Restart Player body: {"request_id": UUID}, so a double tap is one request."""
@@ -358,9 +336,10 @@ class OperatorPlayerRestarts:
             job = RestartPlayer(request_id=request_id, device_id=device_id, by=by, boot=player.boot,
                                 run=player.run or "")
             queued = queue_ask_in(conn, self._publisher, job, PLAYER_RESTART_KINDS, device_id=device_id,
-                                  request_id=request_id, outstanding=PlayerRestartRefusal.OUTSTANDING.value,
-                                  body=_body(job))
-        return {"duplicate": not queued}
+                                  request_id=request_id, body=_body(job))
+            if queued == "outstanding":
+                raise NodeControlError(PlayerRestartRefusal.OUTSTANDING.value, 409)
+        return {"duplicate": queued == "duplicate"}
 
     def newest(self, device_id: str) -> PlayerRestartsView:
         """The Node's newest restart and its progress, under one read-only snapshot (no lock); 403
@@ -377,8 +356,8 @@ def newest_restart_in(conn: Any, device_id: str) -> PlayerRestartsView:
     if not asks:
         return PlayerRestartsView(restart=None)
     ask = asks[0]
-    return PlayerRestartsView(restart=restart_progress(ask, _statements_in(conn, device_id, ask.requested_at),
-                                                       now=_CLOCK.now_in(conn)))
+    statements = [Stated(at, player) for at, player in player_statements_in(conn, device_id, ask.requested_at)]
+    return PlayerRestartsView(restart=restart_progress(ask, statements, now=_CLOCK.now_in(conn)))
 
 
 __all__ = [

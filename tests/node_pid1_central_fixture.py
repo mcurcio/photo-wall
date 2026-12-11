@@ -40,6 +40,7 @@ from central.db import Database
 from central.fleet.node_boot import NodeDeployment
 from central.fleet.node_bus_hub import HUB_LISTENERS
 from central.fleet.node_bus_presence import bus_links_in
+from central.fleet.node_layers import kept_node_in
 from central.fleet.node_observations import host_facts_in
 from central.fleet.pi_reboot import RebootPiHandler, reboot_records_in
 from central.infra.asset_records import PgAssetRecords
@@ -57,10 +58,8 @@ from contracts.node_boot import NodeBaseRefV2, NodeBootRequestV2, encode_node_bo
 from contracts.node_observation import decode_host_metrics_state
 from contracts.node_state import (
     BIRTH_KEY,
-    HOST_BASE_KEY,
     HOST_LINE,
     HOST_METRICS_KEY,
-    decode_host_base,
 )
 from contracts.time import SystemClock
 from nodeapi.buffers import state_prefix, state_stream
@@ -310,7 +309,7 @@ def _central_fixture(registry, components_dir, extra_refs_and_archives, workdir,
     @app.get("/fixture/pi")
     def pi(request: Request):
         """The Pi as Central reads it: its presence on the hub (bus_links_in), the host line's
-        birth epoch and base, the devices row's version and install, its reboot records
+        birth epoch and the version its Node states, the devices row's version and install, its reboot records
         (reboot_records_in), its Outputs and the seeded Frame's binding."""
         authenticate(request)
         with registry.db.transaction() as conn:
@@ -318,29 +317,29 @@ def _central_fixture(registry, components_dir, extra_refs_and_archives, workdir,
             birth = conn.execute("SELECT epoch FROM node_states WHERE device_id=%s AND stream=%s AND subject=%s",
                                  (DEVICE_ID, state_stream(HOST_LINE), state_prefix(HOST_LINE) + BIRTH_KEY)
                                  ).fetchone()
-            [base_value] = latest_values_in(conn, HOST_LINE, HOST_BASE_KEY, device_id=DEVICE_ID,
-                                            of_players=False) or [None]
-            stated = None if base_value is None else base_value.decoded(decode_host_base, "host base")
+            stated = kept_node_in(conn, DEVICE_ID)
             device = conn.execute(
                 "SELECT d.install, r.tag FROM devices d LEFT JOIN node_releases r USING(deployment_id) "
                 "WHERE d.device_id=%s", (DEVICE_ID,)).fetchone()
             reboots = reboot_records_in(conn, DEVICE_ID)
-            outputs = conn.execute(
-                "SELECT o.player_id, o.output_id FROM outputs o JOIN players p ON p.id=o.player_id "
-                "WHERE p.device_id=%s AND p.retired_at IS NULL ORDER BY o.output_id", (DEVICE_ID,)).fetchall()
-            frame = conn.execute("SELECT generation, player_id, output_id FROM frames WHERE id=%s",
-                                 (FRAME_ID,)).fetchone()
+            inventory = registry.inventory_in(conn, registry.clock.utc())
+        players = {player.id for player in inventory.players
+                   if player.device_id == DEVICE_ID and player.retired_at is None}
+        outputs = sorted(output.output_id for output in inventory.outputs if output.player_id in players)
+        frame = next((each for each in inventory.frames if each.id == FRAME_ID), None)
+        [player_id] = players or {None}
         return {
             "linked": presence["linked"] is True,
             "host_epoch": None if birth is None else str(birth["epoch"]),
-            "base_tag": None if stated is None else stated.base_tag,
+            "base_tag": None if stated is None else stated[1].version,
             "version": None if device is None else device["tag"],
             "install": None if device is None else device["install"],
             "reboots": [{"request_id": record["command_id"], "reason": record["reason"], "by": record["by"],
                          "delivered": record["delivered"]} for record in reboots],
-            "output_ids": [row["output_id"] for row in outputs],
-            "outputs": [dict(row) for row in outputs],
-            "frame": None if frame is None else dict(frame),
+            "output_ids": outputs,
+            "outputs": [{"player_id": player_id, "output_id": output_id} for output_id in outputs],
+            "frame": None if frame is None else {"generation": frame.generation, "player_id": frame.player_id,
+                                                 "output_id": frame.output_id},
         }
 
     @app.get("/fixture/host")

@@ -185,7 +185,7 @@ def build_job_runtime(db: Database, clock: Clock, *, cache_root: Path,
     `thumbnails` is the media worker's library origin (R22): the thumbnail handler is Central's,
     its library half is injected, so Central imports no library client. `media_maker` is the
     media worker's `PrepareMedia` handler (media/media_maker.py), injected for the same reason.
-    `reboot` asks a Pi's host to reboot (`RebootPi`): the worker's Node bus links
+    `reboot` asks a Node to reboot (`RebootPi`): the worker's Node bus links
     (`NodeBus.pi_reboot()`), or `NoHubReboot` with no hub deployed. `player_restart` asks a Node
     to restart its Player (`RestartPlayer`) over the same links (`NodeBus.player_restart()`, or
     `NoHubPlayerRestart`).

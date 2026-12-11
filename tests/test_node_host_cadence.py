@@ -6,10 +6,10 @@ import json
 import subprocess
 import sys
 from pathlib import Path
-from types import SimpleNamespace
+
+from node.host.fake_host import host_runner
 
 from appliance.host.host_linux import LinuxHostSampler
-from appliance.host.host_runner import HostRunner
 from central.fleet.host_thresholds import HOST_SILENT_AFTER_SECONDS, thresholds_document
 from contracts.node_state import HOST_METRICS_EVERY
 
@@ -53,14 +53,9 @@ def test_the_runner_samples_every_tick_and_reads_its_facts_once_per_interval():
     """Every 2 s tick samples the metrics for the host line; the facts are read once per
     HOST_METRICS_EVERY on the runner's own monotonic clock (decision 0034: nothing is posted)."""
     clock, sampled, read = [100.0], [], []
-    runner = HostRunner(SimpleNamespace(metrics=lambda state: None, facts=lambda state: None),
-                        monotonic=lambda: clock[0])
-    runner.sampler = SimpleNamespace(
-        sample=lambda: sampled.append(clock[0]) or (("uptime", 1, "seconds"),), throttling=lambda: (),
-        supervision=lambda: (), memory_rows=lambda: (),
-        facts=lambda: read.append(clock[0]) or dict.fromkeys(("kernel_release", "interface",
-                                                              "link_state", "address")))
-    runner.watchdog_bootstatus = Path("/nonexistent/watchdog0/bootstatus")
+    runner = host_runner({}, monotonic=lambda: clock[0])
+    runner.sampler.sample = lambda: sampled.append(clock[0]) or (("uptime", 1, "seconds"),)
+    runner.sampler.facts = lambda: read.append(clock[0]) or {}
     while clock[0] < 160:
         runner.tick()
         clock[0] += 2
