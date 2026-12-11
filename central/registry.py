@@ -20,7 +20,7 @@ from pydantic import Field, StrictBool
 from central.actor import Actor
 from central.central_errors.ports import BoundOutput
 from central.db import Database
-from central.fleet.device_fence import claim_new_device, fence_in, retire_in, standing_in
+from central.fleet.device_fence import claim_new_device, fence_in, retire_in
 from central.fleet.models import TrialRefusal, TrialRefused
 from central.fleet.position_history import (
     created_record,
@@ -247,8 +247,6 @@ _CONTROL_FACTS = ("authority_epoch", "status", "issued_sequence", "pending_id", 
 
 
 class Registry:
-    IDENTIFY_OUTPUT_TTL_SECONDS = 15
-
     def __init__(self, db: Database, clock: Clock, *, lighting: FrameLightingCheck,
                  installation: InstallationSessions | None = None):
         """`lighting`: the Frame-lighting check every lighting write goes through (the composition
@@ -406,21 +404,6 @@ class Registry:
                 "offered_capabilities": list(request.capabilities)}, now)
             return selection
 
-    def control_selection(self, player_id: str, epoch: int) -> ControlSelection:
-        with self.db.transaction() as conn:
-            return self.control_selection_in(conn, player_id, epoch)
-
-    def control_selection_in(self, conn, player_id: str, epoch: int) -> ControlSelection:
-        """The epoch's negotiated selection, read under a caller-owned Coordination
-        transaction when issuing state. State is served only after the hello. A read: no row
-        lock."""
-        self._control_player(conn, player_id, epoch, lock=False)
-        row = self._control_session_in(conn, player_id)
-        if not row or row["authority_epoch"] != epoch or row["status"] != "negotiated":
-            raise RegistryError("control_negotiation_required")
-        return ControlSelection(authority_epoch=epoch, schema=SCHEMA,
-                                capabilities=tuple(row["capabilities"]))
-
     def issue_control_delivery_record(self, player_id: str, epoch: int,
                                       digest: str) -> dict:
         """Persist a challenge and sequence before sending either state transport."""
@@ -429,7 +412,8 @@ class Registry:
 
     def issue_control_delivery_record_in(self, conn, player_id: str, epoch: int,
                                          digest: str) -> dict:
-        """Issue under the caller's Coordinator lock, atomic with its projected state. The same
+        """Issue under the caller's Coordinator lock, atomic with its projected state, and only to a
+        session that has said hello (RegistryError control_negotiation_required). The same
         state again is the same delivery, read without a row lock or a write; only a new one
         row-locks the Player and is written."""
         for lock in (False, True):
@@ -437,7 +421,7 @@ class Registry:
             now = self.clock.utc()      # sampled after any wait for the row lock
             row = self._control_session_in(conn, player_id)
             if not row or row["authority_epoch"] != epoch or row["status"] != "negotiated":
-                raise RegistryError("control_protocol_mismatch")
+                raise RegistryError("control_negotiation_required")
             if (row["pending_id"] and row["pending_digest"] == digest
                     and row["pending_expires"] > now):
                 return ControlDelivery(delivery_id=row["pending_id"],
@@ -545,47 +529,6 @@ class Registry:
         if session is None or session["authority_epoch"] != row["authority_epoch"]:
             return None
         return {fact: session[fact] for fact in _CONTROL_FACTS}
-
-    def identify_output(self, device_id: str, output_id: str, *, by: Actor) -> dict:
-        """Ask one connected, unbound Output of a Node to identify itself briefly. The Node's Player
-        draws it: one request per Player, kept in its show state (`player_show_state.identify`, its
-        epoch inside it), which Coordination's delivery serves and clears once spent. RegistryError
-        unknown_or_retired_node 404; identify_unsupported 409 when the Node has no enrolled Player, or
-        one whose session does not offer it."""
-        now = self.clock.utc()
-        request_id = uuid.uuid4()
-        expires_at = now + self.IDENTIFY_OUTPUT_TTL_SECONDS
-        with self._equipment_write() as conn:
-            if standing_in(conn, device_id).kind == "unavailable":
-                raise RegistryError("unknown_or_retired_node", 404)
-            player = conn.execute(
-                f"SELECT p.id, p.authority_epoch, p.control_session FROM {ENROLLED_PLAYERS} "  # noqa: S608
-                "WHERE p.device_id=%s FOR UPDATE OF p", (device_id,),
-            ).fetchone()
-            session = None if player is None else player["control_session"]
-            if (session is None or session["authority_epoch"] != player["authority_epoch"]
-                    or session["status"] != "negotiated" or "identify_output" not in session["capabilities"]):
-                raise RegistryError("identify_unsupported")
-            observation = output_observation_in(conn, device_id, output_id, lock=True)
-            if observation is None:
-                raise RegistryError("unknown_output", 404)
-            if not observation.get("connected", False):
-                raise RegistryError("output_disconnected")
-            if conn.execute("SELECT 1 FROM frames WHERE device_id=%s AND output_id=%s",
-                            (device_id, output_id)).fetchone():
-                raise RegistryError("output_bound")
-            request = {"request_id": str(request_id), "output_id": output_id,
-                       "authority_epoch": player["authority_epoch"], "created_at": now,
-                       "expires_at": expires_at}
-            conn.execute(
-                "INSERT INTO player_show_state(player_id,authority_epoch,identify,created_at,"
-                "created_by,changed_at,changed_by) VALUES(%s,%s,%s,%s,%s,%s,%s) "
-                "ON CONFLICT(player_id) DO UPDATE SET identify=EXCLUDED.identify,"
-                "changed_at=EXCLUDED.changed_at,changed_by=EXCLUDED.changed_by",
-                (player["id"], player["authority_epoch"], Jsonb(request), now, by, now, by),
-            )
-        return {"request_id": str(request_id), "output_id": output_id,
-                "expires_at": expires_at}
 
     def create_frame(self, frame: FrameCreate, *, by: Actor) -> dict:
         """A new Frame at the default Position (`Calibration()`: the whole screen), showing videos as

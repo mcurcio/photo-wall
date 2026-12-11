@@ -21,7 +21,7 @@ from pydantic import Field, ValidationError
 from central.actor import Actor
 from central.cue_start import CueReadiness, grantable, starts_whole
 from central.db import Database, DatabaseTransactionClock
-from central.infra.display_store import frame_outputs_in, output_observation_in
+from central.infra.display_store import frame_outputs_in
 from central.infra.fit_settings_store import PgFitSettings
 from central.infra.node_players import ENROLLED_PLAYERS, NODE_S_PLAYER, player_of_node_in
 from central.infra.planning_outcome_store import PgPlanningOutcome
@@ -56,7 +56,6 @@ from contracts.continuation import continuation_source
 from contracts.models import (
     PREPARE_SECONDS,
     Commit,
-    IdentifyOutput,
     Layer,
     Model,
     Observation,
@@ -1025,38 +1024,6 @@ class Coordinator:
         Registry's issue of the same delivery), so it notifies no socket."""
         with self._transaction() as conn:
             config = self._configuration(conn, player_id, epoch, lock=False)
-            now = self.clock.utc()
-            identify = conn.execute(
-                "SELECT s.identify,p.device_id,p.authority_epoch AS current_epoch,"  # noqa: S608
-                "EXISTS(SELECT 1 FROM frames f WHERE f.device_id=p.device_id "
-                "AND f.output_id=s.identify->>'output_id') AS is_bound "
-                f"FROM player_show_state s JOIN ({ENROLLED_PLAYERS}) ON p.id=s.player_id "
-                "WHERE s.player_id=%s AND s.identify IS NOT NULL",
-                (player_id,),
-            ).fetchone()
-            identify_output = None
-            if identify:
-                request = identify["identify"]
-                remaining = request["expires_at"] - now
-                screen = output_observation_in(conn, identify["device_id"], request["output_id"])
-                connected = screen is not None and bool(screen.get("connected", False))
-                if (identify["current_epoch"] == epoch
-                        and request["authority_epoch"] == epoch and remaining > 0
-                        and connected and not identify["is_bound"]):
-                    identify_output = IdentifyOutput(
-                        request_id=request["request_id"],
-                        output_id=request["output_id"],
-                        authority_epoch=request["authority_epoch"],
-                        remaining_seconds=min(15.0, remaining),
-                    )
-                else:
-                    # Spent: cleared once, by the request id it named.
-                    conn.execute(
-                        "UPDATE player_show_state SET identify=NULL,changed_at=%s,"
-                        "changed_by='central' WHERE player_id=%s "
-                        "AND identify->>'request_id'=%s",
-                        (now, player_id, request["request_id"]),
-                    )
             plan = self._current_plan(conn, player_id, epoch)
             if plan and (
                 plan.valid_until <= self.clock.utc()
@@ -1113,7 +1080,6 @@ class Coordinator:
                 "plan": plan,
                 "commits": commits,
                 "revocations": revocations,
-                "identify_output": identify_output,
             }
             return finalize(conn, delivery) if finalize is not None else delivery
 

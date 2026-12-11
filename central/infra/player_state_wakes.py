@@ -4,8 +4,8 @@ under the fleet-wide Coordination lock). Event-driven, never a timer.
 
 The event: a transaction that holds the Coordination lock and wrote (`notify_if_written_in`, the
 last statement of the Coordinator's and the Registry's writing transactions). Everything a
-Player's state is projected from (its configuration, plan offers, grants, revocations, the
-Identify cue, its enrollment) is written under that lock, so its commit is the one moment a state
+Player's state is projected from (its configuration, plan offers, grants, revocations,
+its enrollment) is written under that lock, so its commit is the one moment a state
 can change. A transaction that wrote nothing (a read of an unchanged state) notifies nothing,
 so a delivery that wakes a socket never wakes it again. PostgreSQL sends the NOTIFY only when the
 transaction commits; one rolled back sends none. Every Central process hears it on its own LISTEN

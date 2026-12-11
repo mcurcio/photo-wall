@@ -381,9 +381,9 @@ def test_unbind_leaves_session_token_and_epoch_valid_unlike_retire(registry):
     assert rebound == {"generation": 3, "changed": True}
 
 
-def test_a_node_with_ports_and_no_player_is_listed_retired_and_refuses_identify(registry):
-    """Decision 0038, step 4: an HDMI port is the Node's, so it is listed, refused Identify in words
-    and retired with no Player enrolled. Mutation probe: `retire` ignores a bound port -> it retires."""
+def test_a_node_with_ports_and_no_player_is_listed_and_retired(registry):
+    """Decision 0038, step 4: an HDMI port is the Node's, so it is listed and retired with no
+    Player enrolled. Mutation probe: `retire` ignores a bound port -> it retires."""
     identity, _, request = enroll(registry)
     frame(registry)
     registry.bind("portrait", request.device_id, "HDMI-A-1", expected_generation=0, by="console")
@@ -395,9 +395,6 @@ def test_a_node_with_ports_and_no_player_is_listed_retired_and_refuses_identify(
     assert [(o.device_id, o.output_id) for o in inventory.outputs] == [
         (request.device_id, "HDMI-A-1"), (request.device_id, "HDMI-A-2")]
     assert inventory.frames[0].device_id == request.device_id
-    with pytest.raises(RegistryError, match="identify_unsupported") as refused:
-        registry.identify_output(request.device_id, "HDMI-A-2", by="console")
-    assert refused.value.status == 409
     with pytest.raises(RegistryError, match="node_bound"):
         registry.retire(request.device_id, by="console")
     registry.unbind("portrait", expected_generation=1, by="console")
@@ -409,14 +406,30 @@ def test_a_node_with_ports_and_no_player_is_listed_retired_and_refuses_identify(
         registry.bind("portrait", request.device_id, "HDMI-A-1", expected_generation=2, by="console")
 
 
+def test_a_screen_that_appeared_after_the_player_started_is_the_one_display_host_reports(registry):
+    """Decision 0038, issue #156: Display Host's report is what a screen is judged by once there is
+    one, not the enrollment's. Mutation probe: read the enrollment's alone -> the screen stays away."""
+    _, _, request = enroll(registry, report=False)
+    with registry.db.transaction() as conn:        # no cable at the Player's start
+        conn.execute("UPDATE outputs SET observation = observation || "
+                     "'{\"connected\": false, \"width_px\": 0, \"height_px\": 0}'::jsonb")
+
+    def screens():
+        return {row.output_id: (row.observation.connected, row.observation.width_px, row.observation.height_px,
+                                row.reported_at is not None) for row in registry.inventory().outputs}
+    assert screens() == {"HDMI-A-1": (False, 0, 0, False), "HDMI-A-2": (False, 0, 0, False)}
+    report_modes(registry, request.device_id, ("HDMI-A-2",), (2560, 1440))
+    assert screens() == {"HDMI-A-1": (False, 0, 0, False), "HDMI-A-2": (True, 2560, 1440, True)}
+    report_modes(registry, request.device_id, ("HDMI-A-2",), None)     # pulled out again
+    assert not screens()["HDMI-A-2"][0]
+
+
 def test_a_node_central_never_heard_of_is_refused_by_name(registry):
     unknown = "device-" + "0" * 64
     frame(registry)
     with pytest.raises(RegistryError, match="unknown_node") as refused:
         registry.retire(unknown, by="console")
     assert refused.value.status == 404
-    with pytest.raises(RegistryError, match="unknown_or_retired_node"):
-        registry.identify_output(unknown, "HDMI-A-1", by="console")
     with pytest.raises(RegistryError, match="unknown_or_retired_node"):
         registry.bind("portrait", unknown, "HDMI-A-1", expected_generation=0, by="console")
 

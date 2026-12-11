@@ -15,6 +15,7 @@ from test_registry import ADMIN, enroll, frame
 
 from central.app import create_app
 from central.player_control_protocol import project_state, state_digest
+from central.registry import RegistryError
 from contracts.models import (
     Layer,
     OutputBinding,
@@ -41,25 +42,18 @@ class _WireValue:
         return self.value
 
 
-def test_identify_countdown_does_not_churn_control_delivery_identity():
-    base = {"configuration": {}, "plan": None, "commits": [], "revocations": [],
-            "identify_output": {"request_id": "a", "output_id": "HDMI-A-1",
-                                "authority_epoch": 3, "remaining_seconds": 15.0},
-            "identify_expires_at": 115.0}
-    later = {**base, "identify_output": {**base["identify_output"],
-                                          "remaining_seconds": 14.5},
-             "identify_expires_at": 114.5}
-    changed = {**base, "identify_output": {**base["identify_output"],
-                                            "request_id": "b"}}
-    assert state_digest(base) == state_digest(later)
-    assert state_digest(base) != state_digest(changed)
+def test_a_delivery_is_named_by_its_state_alone():
+    """Its own id and sequence are no part of what it says."""
+    base = {"configuration": {}, "plan": None, "commits": [], "revocations": []}
+    assert state_digest(base) == state_digest({**base, "delivery_id": "1" * 32, "delivery_sequence": 4})
+    assert state_digest(base) != state_digest({**base, "commits": [{}]})
 
 
 def test_future_control_schema_offer_selects_highest_known_common():
     offer = ControlHello(authority_epoch=3, schemas=(1, 3, 2),
-                         capabilities=("identify_output", "future_capability"))
+                         capabilities=("future_capability",))
     assert select_control(offer) == ControlSelection(
-        authority_epoch=3, schema=2, capabilities=("identify_output",))
+        authority_epoch=3, schema=2, capabilities=())
     for schemas in ((3,), (1,)):
         assert select_control(ControlHello(authority_epoch=3, schemas=schemas,
                                            capabilities=())) is None
@@ -71,10 +65,9 @@ def test_future_control_schema_offer_selects_highest_known_common():
         ControlHello(authority_epoch=3, schemas=(2, 2), capabilities=())
 
 
-def test_state_before_hello_is_refused_and_identify_is_unsupported(registry):
-    """No state reaches a session that has not negotiated: the WebSocket closes; Identify needs
-    the negotiated capability. Mutation probe: serve an
-    unnegotiated epoch any envelope."""
+def test_state_before_hello_is_refused(registry):
+    """No state reaches a session that has not negotiated: the WebSocket closes. Mutation probe:
+    serve an unnegotiated epoch any envelope."""
     player, _, _ = enroll(registry)
     app = create_app(registry.db, registry.clock, ADMIN)
     headers = {"Authorization": "Bearer " + player["token"]}
@@ -83,12 +76,8 @@ def test_state_before_hello_is_refused_and_identify_is_unsupported(registry):
             with client.websocket_connect("/v1/player/session", headers=headers) as socket:
                 socket.receive_json()
         assert closed.value.code == 1008
-        refused = client.post(
-            f"/v1/operator/node/devices/{node_of(registry, player['player_id'])}/outputs/HDMI-A-2/identify",
-            headers={"Authorization": "Bearer " + ADMIN},
-        )
-        assert refused.status_code == 409
-        assert refused.json() == {"error": "identify_unsupported"}
+    with pytest.raises(RegistryError, match="control_negotiation_required"):
+        registry.issue_control_delivery_record(player["player_id"], player["authority_epoch"], "0" * 64)
 
 
 def test_hello_without_a_control_row_negotiates_the_current_epoch(registry):
@@ -100,12 +89,12 @@ def test_hello_without_a_control_row_negotiates_the_current_epoch(registry):
     app = create_app(registry.db, registry.clock, ADMIN)
     headers = {"Authorization": "Bearer " + player["token"]}
     offer = {"authority_epoch": player["authority_epoch"], "schemas": [2],
-             "capabilities": ["identify_output"]}
+             "capabilities": ["future_capability"]}
     with TestClient(app) as client:
         hello = client.post("/v1/player/hello", json=offer, headers=headers)
         assert hello.status_code == 200
         assert hello.json() == {"authority_epoch": player["authority_epoch"],
-                                "schema": 2, "capabilities": ["identify_output"]}
+                                "schema": 2, "capabilities": []}
         assert player_state(client, player["token"])["delivery_sequence"] == 1
         refused = client.post("/v1/player/hello", json={**offer, "schemas": [1]},
                               headers=headers)
@@ -120,7 +109,7 @@ def test_central_clock_on_the_state_never_makes_a_new_delivery(registry):
     app = create_app(registry.db, registry.clock, ADMIN)
     headers = {"Authorization": "Bearer " + player["token"]}
     offer = {"authority_epoch": player["authority_epoch"], "schemas": [2],
-             "capabilities": ["identify_output"]}
+             "capabilities": ["future_capability"]}
     with TestClient(app) as client:
         assert client.post("/v1/player/hello", json=offer, headers=headers).status_code == 200
         first = player_state(client, player["token"])
@@ -135,7 +124,7 @@ def test_a_refused_state_leaves_hello_open_and_new_epoch_can_negotiate(registry)
     player, key, request = enroll(registry)
     app = create_app(registry.db, registry.clock, ADMIN)
     offer = {"authority_epoch": player["authority_epoch"], "schemas": [2],
-             "capabilities": ["identify_output"]}
+             "capabilities": ["future_capability"]}
     with TestClient(app) as client:
         with pytest.raises(WebSocketDisconnect):
             player_state(client, player["token"])
@@ -148,7 +137,7 @@ def test_a_refused_state_leaves_hello_open_and_new_epoch_can_negotiate(registry)
         hello = client.post("/v1/player/hello", json=offer, headers=headers)
         assert hello.status_code == 200
         assert hello.json() == {"authority_epoch": newer["authority_epoch"],
-                                "schema": 2, "capabilities": ["identify_output"]}
+                                "schema": 2, "capabilities": []}
         assert client.post("/v1/player/hello", json=offer, headers=headers).json() == hello.json()
         conflict = client.post("/v1/player/hello", json={**offer, "capabilities": []},
                                headers=headers)
@@ -163,13 +152,12 @@ def test_v2_applied_ack_replays_exact_receipt_until_superseded_and_epoch_fenced(
     app = create_app(registry.db, registry.clock, ADMIN)
     headers = {"Authorization": "Bearer " + player["token"]}
     offer = {"authority_epoch": player["authority_epoch"], "schemas": [2],
-             "capabilities": ["identify_output"]}
+             "capabilities": ["future_capability"]}
     with TestClient(app) as client:
         assert client.post("/v1/player/hello", json=offer, headers=headers).status_code == 200
         state = player_state(client, player["token"])
         assert set(state) == {"configuration", "plan", "commits", "revocations",
-                              "identify_output", "identify_expires_at", "delivery_id",
-                              "delivery_sequence", "server_time"}
+                              "delivery_id", "delivery_sequence", "server_time"}
         assert state["delivery_sequence"] == 1
         State.model_validate(state)
         report = {"authority_epoch": player["authority_epoch"],
@@ -372,9 +360,7 @@ def test_every_session_is_sent_the_after_state_and_this_player_reads_it():
     """A plan layer's `after_end` reaches every negotiated session as sent; there is no
     down-converted yes/no flag. Mutation probe: drop `after_end` from the projection."""
     configuration, plan = after_end_plan()
-    selection = ControlSelection(authority_epoch=1, schema=2)
-    state = project_state({"configuration": configuration, "plan": plan, "commits": (),
-                           "revocations": (), "identify_output": None}, selection)
+    state = project_state({"configuration": configuration, "plan": plan, "commits": (), "revocations": ()})
     layers = state["plan"]["layers"]
     assert [layer["after_end"] for layer in layers] == [
         "keep_this_photo", "keep_nothing", "leave_as_is"]

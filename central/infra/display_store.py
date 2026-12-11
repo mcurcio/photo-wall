@@ -566,11 +566,10 @@ def _observed(row: Mapping[str, Any]) -> Mapping[str, Any]:
     return {**enrolled, **size, "connected": row["connected"]}
 
 
-def output_observation_in(conn: Any, device_id: str, output_id: str, *, lock: bool = False) -> Mapping[str, Any] | None:
-    """What is known of the Output's screen now (`_observed`; its row locked when `lock`); None when
-    no enrollment of the Node's Player named that Output."""
-    row = conn.execute(f"{_OBSERVED} AND o.device_id=%s AND o.output_id=%s {'FOR UPDATE' if lock else ''}",
-                       (device_id, output_id)).fetchone()
+def output_observation_in(conn: Any, device_id: str, output_id: str) -> Mapping[str, Any] | None:
+    """What is known of the Output's screen now (`_observed`); None when no enrollment of the Node's
+    Player named that Output."""
+    row = conn.execute(f"{_OBSERVED} AND o.device_id=%s AND o.output_id=%s", (device_id, output_id)).fetchone()
     return None if row is None else _observed(row)
 
 

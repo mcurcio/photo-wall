@@ -409,14 +409,7 @@ def create_app(
     def control_state(identity: dict) -> dict:
         # Projection and challenge issuance share one Coordination transaction.
         def finalize(conn, delivery: dict) -> dict:
-            selection = registry.control_selection_in(
-                conn, identity["id"], identity["authority_epoch"]
-            )
-            payload = project_state(delivery, selection)
-            cue = payload["identify_output"]
-            payload["identify_expires_at"] = (
-                clock.utc() + cue["remaining_seconds"] if cue else None
-            )
+            payload = project_state(delivery)
             digest = state_digest(payload)
             payload.update(registry.issue_control_delivery_record_in(
                 conn, identity["id"], identity["authority_epoch"], digest
@@ -826,10 +819,6 @@ def create_app(
     def retire(device_id: Identifier, by: Actor = Depends(admin)):
         registry.retire(device_id, by=by)
         return {"status": "retired"}
-
-    @app.post("/v1/operator/node/devices/{device_id}/outputs/{output_id}/identify")
-    def identify_output(device_id: Identifier, output_id: Identifier, by: Actor = Depends(admin)):
-        return registry.identify_output(device_id, output_id, by=by)
 
     @app.get("/v1/operator/runtime", dependencies=[Depends(admin)])
     def runtime_state():

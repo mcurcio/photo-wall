@@ -4,7 +4,6 @@ import ast
 import asyncio
 import base64
 import contextlib
-import copy
 import functools
 import hashlib
 import itertools
@@ -49,7 +48,6 @@ from contracts.models import (
 )
 from contracts.node_app_link import FrameNotDrawnV1, NodeFramesNotDrawnV1
 from contracts.node_state import FrameNotDrawn
-from contracts.player_control import ControlSelection
 from contracts.time import ManualClock
 from player import renderer_root
 from player.executor import AcquisitionStopped
@@ -71,7 +69,6 @@ from player.rendering import (
 from player.service import (
     MAX_JSON,
     BootContext,
-    IdentifyOutput,
     MainLoopLate,
     PlayerConfig,
     PlayerService,
@@ -464,10 +461,10 @@ def test_player_negotiates_before_state_and_acknowledges_ordered_v2(tmp_path):
     asyncio.run(check())
 
 
-def test_the_player_offers_no_capability_and_an_identify_cue_changes_nothing(tmp_path):
-    """s3-page decision 1: nothing shows on an Output without a Frame, so the hello offers no
-    `identify_output` (Central then refuses the console's Identify), and a cue in a State, even
-    under a selection that names it, reaches nothing."""
+def test_the_player_reads_the_state_of_a_central_older_or_newer_than_it(tmp_path):
+    """A Node is updated before Central, so a state may hold what this Player does not know: Identify's
+    two fields, removed on 2026-12-11, or anything newer. It reads what it knows and draws the same; what it
+    must have is still refused when missing. Mutation probe: remove `extra="ignore"` -> it refuses the state."""
     async def check():
         service, server = await rig(tmp_path)
         try:
@@ -475,24 +472,20 @@ def test_the_player_offers_no_capability_and_an_identify_cue_changes_nothing(tmp
             hello = json.loads(next(request.content for request in server.requests
                                     if request.url.path == "/v1/player/hello"))
             assert (hello["schemas"], hello["capabilities"]) == ([2], [])
-            service._control_selection = ControlSelection(
-                authority_epoch=service.registration.authority_epoch, schema=2,
-                capabilities=("identify_output",))
-            service.outputs = (OutputReport(output_id="hdmi2", width_px=1920,
-                                            height_px=1080, connected=True),)
             config = PlayerConfiguration(player_id=service.registration.player_id,
                 authority_epoch=service.registration.authority_epoch,
                 configuration_revision=2, bindings=(), enabled_outputs=())
-            plain = delivered(configuration=config, plan=None, commits=(), revocations=())
-            assert service._apply_state(plain) == "applied"
-            renderer = copy.deepcopy(vars(service.renderer))
-            cue = IdentifyOutput(request_id="identify-1", output_id="hdmi2",
-                authority_epoch=service.registration.authority_epoch, remaining_seconds=10)
-            cued = delivered(configuration=config, plan=None, commits=(), revocations=(),
-                             identify_output=cue, identify_expires_at=service.clock.utc() + 10)
-            assert service._apply_state(cued) == "applied"
-            service.tick_main()
-            assert vars(service.renderer) == renderer
+            known = delivered(configuration=config, plan=None, commits=(), revocations=()).model_dump(mode="json")
+            older = {**known, "identify_expires_at": service.clock.utc() + 10, "identify_output": {
+                "request_id": "identify-1", "output_id": "hdmi2", "authority_epoch": config.authority_epoch,
+                "remaining_seconds": 10}}
+            for sent in (known, {**known, "identify_output": None, "identify_expires_at": None}, older,
+                         {**known, "from_a_newer_central": {"any": "thing"}}):
+                assert service._state(sent) == service._state(known)
+            assert service._apply_state(service._state(older)) == "applied"
+            for needed in known:
+                with pytest.raises(ValueError):
+                    service._state({key: value for key, value in known.items() if key != needed})
         finally:
             await close(service)
     asyncio.run(check())

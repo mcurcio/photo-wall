@@ -36,7 +36,6 @@ from contracts.lut import LUT_BYTES, LUT_MEDIA_TYPE, LutRef
 from contracts.models import (
     MAX_VARIANT_BYTES,
     Commit,
-    IdentifyOutput,
     Instant,
     Layer,
     Model,
@@ -239,27 +238,19 @@ def load_config(path: Path) -> PlayerConfig:
 
 
 class State(Model):
+    # The Node is updated before Central, so this reads the `state` of a Central of another version:
+    # a field it does not know is left out, never a refusal.
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
     configuration: PlayerConfiguration
     plan: Plan | None
     commits: tuple[Commit, ...] = Field(max_length=1024)
     revocations: tuple[Revocation, ...] = Field(max_length=1024)
-    # Central's identify cue: read (the State's wire) and never acted on; the Player offers no
-    # `identify_output` capability (hello_protocol).
-    identify_output: IdentifyOutput | None = None
-    identify_expires_at: Instant | None = None
     delivery_id: str = Field(pattern=r"^[a-f0-9]{32}$")
     delivery_sequence: int = Field(ge=1, le=2**63 - 1)
     # Central's clock when it answered: a show-clock sample on every state (decision 0032), read
     # after Central's delivery digest, so a new reading never makes a new delivery.
     server_time: Instant
-
-    @model_validator(mode="after")
-    def coherent_identify(self):
-        if self.identify_expires_at is not None and self.identify_output is None:
-            raise ValueError("identify_expiry_without_request")
-        if self.identify_output is not None and self.identify_expires_at is None:
-            raise ValueError("identify_request_without_expiry")
-        return self
 
 
 class BootContext(Model):
@@ -810,7 +801,7 @@ class PlayerService:
         if self._hello_epoch == epoch:
             return
         # No capability: the Player shows nothing on an Output without a Frame (Display Host's
-        # curtain covers it), so it offers no identify (s3-page decision 1).
+        # curtain covers it).
         offer = ControlHello(authority_epoch=epoch, schemas=(2,), capabilities=())
         response = await self.request("POST", "/v1/player/hello",
                                       body=offer.model_dump(mode="json"))
