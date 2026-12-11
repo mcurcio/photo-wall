@@ -351,8 +351,8 @@ def test_a_bind_and_an_enrolment_take_the_nodes_row_first_as_the_report_judge_do
             writer = threading.Thread(target=run)
             writer.start()
             deadline = time.monotonic() + 10
-            while not judge.execute("SELECT 1 FROM pg_locks WHERE NOT granted AND locktype IN ('tuple', 'transactionid')"
-                                    ).fetchone():
+            while not judge.execute("SELECT 1 FROM pg_stat_activity WHERE %s = ANY(pg_blocking_pids(pid))",
+                                    (judge.info.backend_pid,)).fetchone():   # the writer waits on this judge
                 assert time.monotonic() < deadline, f"{name} never waited on the Node's row"
                 time.sleep(0.02)
             judge.execute(row_sql, {"device": device})    # not taken: the writer waits on the Node's row first
