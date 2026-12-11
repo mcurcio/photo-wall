@@ -408,8 +408,8 @@ class SystemdAppProcessDriver:
         previous = self.store.read("launch")
         self._await_unit_unloaded(previous)
         epoch = previous["epoch"] + 1 if previous else 1
-        # Read before the spawn: a Weston Display restarts on purpose in between costs one spare
-        # start (its mark names the Weston recorded here), never a missed one.
+        # Read before the spawn, and made the Weston the run is under once a look sees it
+        # (`_run_under`): a run cut short before any look stays the victim of the Weston up here.
         launch = {"environment": primitive(environment), "operation_id": str(operation_id),
                   "epoch": epoch, "running": None, "display": self.display_incarnation(),
                   "started_ms": boottime_ms()}
@@ -433,7 +433,22 @@ class SystemdAppProcessDriver:
             except (ValueError, FileNotFoundError):
                 observed = None
             if observed is not None:
-                self.store.write("launch", {**launch, "running": primitive(observed)})
+                display = self._run_under(observed, environment, operation_id, epoch, launch["display"])
+                self.store.write("launch", {**launch, "display": display, "running": primitive(observed)})
                 return observed
             time.sleep(0.05)
         raise ValueError("app_start_outcome_unknown")
+
+    def _run_under(self, observed: RunningApp, environment: AppEnvironmentRefV2, operation_id: UUID,
+                   epoch: int, at_spawn: str | None) -> str | None:
+        """The Weston incarnation the run `start` just saw is under: the one settled while the same
+        run is seen again (a run never outlives its Weston, StopPropagatedFrom=), else `at_spawn`.
+        A spawn that met a queued Weston restart (no Weston settled at the spawn: `at_spawn` None)
+        waits it out (After=; a restart job orders like a stop) and runs under the new Weston,
+        whose next purposeful restart must name this launch (`broker.taken_by_display`)."""
+        try:
+            display = self.display_incarnation()
+            again = self._observe(environment, operation_id, epoch)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return at_spawn
+        return display if display is not None and again == observed else at_spawn

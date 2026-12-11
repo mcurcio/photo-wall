@@ -263,8 +263,9 @@ def start_for_display(driver: AppProcessDriver, environment: AppEnvironmentRefV2
     driver.purposeful_restart(), exited_under=exited_under)` and `driver.unit_collected()` (the
     old unit not yet unloaded: the owner's next turn asks again). Otherwise `intent` runs, then
     `driver.start(environment, operation_id)`, whose identity must match
-    (ValueError("started_environment_mismatch")). A failed start raises; the owner records it and
-    never asks again (no retry: a person recovers)."""
+    (ValueError("started_environment_mismatch")). A failed start raises; the owner records it
+    (`AppEffectBroker._start_raised`) and never asks again for that Weston (no retry: a person
+    recovers); only a later purposeful restart that took the start's own run asks once more."""
     if not restarted_on_purpose(driver.launched(), driver.display_incarnation(),
                                 driver.purposeful_restart(), exited_under=exited_under):
         return None
@@ -325,13 +326,14 @@ class AppEffectBroker:
                 raise ValueError("cold_start_cannot_stop_healthy_app")
             if self.driver.verify(command.environment) is not True:
                 raise ValueError("environment_unverified")
+            before = self.driver.launched()
             record = EffectRecord(command, "intent_start")
             self.journal.put(record)
             try:
                 self.driver.select(command.environment)
                 running = _started(self.driver, command.environment, command.operation_id)
             except Exception:
-                record = replace(record, phase="effect_unknown", fault="start_outcome_unknown")
+                record = self._start_raised(record, before)
             else:
                 record = replace(record, phase="running", running=running)
             self.journal.put(record)
@@ -382,6 +384,34 @@ class AppEffectBroker:
         except (OSError, ValueError):
             return False
 
+    def _start_raised(self, intent: EffectRecord, before: Launch | None, **kept) -> EffectRecord:
+        """What a start that raised leaves, whatever its cause (cold start, `start_for_display`, a
+        person's restart), from `intent` (its journalled `intent_start`) and `before` (the launch
+        current before it), with `kept` (a restart's end) laid over it.
+
+        A start that launched a run no look saw (the driver wrote a launch other than `before`, the
+        launch is written before the spawn, and saw no run of it) left that run absent, and it is
+        judged as any absent run is, where the broker first found it absent: under the Weston up
+        now. Up and the launch's own: the start failed by itself, `effect_unknown` (could not
+        start), and nothing starts it again. Otherwise Display may have cut it short, as a
+        signal range restart queued while the run began does (StopPropagatedFrom= stops it with
+        its Weston): `exited` (fault `start_outcome_unknown`, `exited_under` that Weston, None
+        while none is up), which `reconcile` asks `start_for_display` about like any run that
+        exited, so a start Display's own restart took is that restart's one start, and no other.
+        A start that launched nothing, or a launch or Weston that cannot be read now, is
+        `effect_unknown`."""
+        unknown = replace(intent, phase="effect_unknown", fault="start_outcome_unknown", **kept)
+        try:
+            launch = self.driver.launched()
+            if launch is None or launch == before or launch.run is not None:
+                return unknown
+            under = self.driver.display_incarnation()
+        except Exception:
+            return unknown
+        if under is not None and _invocation(under) == _invocation(launch.display):
+            return unknown
+        return replace(intent, phase="exited", fault="start_outcome_unknown", exited_under=under, **kept)
+
     def _restart_turn(self, record: EffectRecord, running: RunningApp | None,
                       stopped: Callable[[EffectRecord], None]) -> EffectRecord | None:
         """One turn of a restart in flight (phase `stopping`): None while the stop is not seen done
@@ -393,6 +423,7 @@ class AppEffectBroker:
         if running is not None or not self.driver.unit_collected():
             return None
         command = record.command
+        before = self.driver.launched()
         intent = replace(record, phase="intent_start", running=None, fault=None, exited_under=None,
                          restart=replace(record.restart, step="app_stopped"))
         self.journal.put(intent)
@@ -400,8 +431,7 @@ class AppEffectBroker:
         try:
             started = _started(self.driver, command.environment, command.operation_id)
         except Exception:
-            return replace(intent, phase="effect_unknown", fault="start_outcome_unknown",
-                           restart=replace(record.restart, step="not_started"))
+            return self._start_raised(intent, before, restart=replace(record.restart, step="not_started"))
         return replace(intent, phase="running", running=started,
                        restart=replace(record.restart, step="app_started"))
 
@@ -412,9 +442,11 @@ class AppEffectBroker:
         Display's own Weston restart took starts again. A run that exited while its own Weston
         was up is `down` (fault `process_exited`) for the rest of the boot; only a person
         (Hardware > Reboot) recovers it. Nothing is paced or retried: a start that raised is
-        `effect_unknown`. A unit between states (AppUnitSettling) is an unknown turn: the record
-        stays as it is and the next turn observes again. Any other observation fault raises to
-        the loop (`broker_runner.BrokerLoop`), which reports it and observes again on a backoff.
+        `effect_unknown`, or `exited` when Display's own restart may have cut its run short
+        (`_start_raised`), and so belongs to that restart. A unit between states (AppUnitSettling)
+        is an unknown turn: the record stays as it is and the next turn observes again. Any other
+        observation fault raises to the loop (`broker_runner.BrokerLoop`), which reports it and
+        observes again on a backoff.
 
         A person's restart in flight (phase `stopping`, `restart`) is the turn's alone
         (`_restart_turn`, which tells `stopped` the old run is gone before the one start): the run
@@ -446,6 +478,7 @@ class AppEffectBroker:
                 exited_under = (record.exited_under if record.phase == "exited"
                                 else self.driver.display_incarnation())
                 command = record.command
+                before = self.driver.launched()
                 intent = replace(record, phase="intent_start", running=None, fault=None,
                                  exited_under=None)
                 try:
@@ -453,7 +486,7 @@ class AppEffectBroker:
                                                 command.operation_id, exited_under=exited_under,
                                                 intent=lambda: self.journal.put(intent))
                 except Exception:
-                    record = replace(intent, phase="effect_unknown", fault="start_outcome_unknown")
+                    record = self._start_raised(intent, before)
                 else:
                     if running is not None:
                         record = replace(intent, phase="running", running=running)
