@@ -49,11 +49,11 @@ export const DisconnectAll: Story = {
       onClose={() => undefined} finalFocus={() => null} />
   ),
 };
-/** Ended: "1 of 2 disconnected" with each Frame's result; only Close remains. */
+/** Ended: each Frame's result and how to go on with the one that was not; only Close remains. */
 export const DisconnectAllEnded: Story = {
   render: DisconnectAll.render,
   play: async () => {
     await userEvent.click(await screen.findByRole("button", { name: "Disconnect 2 Frames" }));
-    await screen.findByText("1 of 2 disconnected");
+    await screen.findByRole("dialog", { name: "Disconnected 1 of 2 Frames from Node 3f2a9c" });
   },
 };

@@ -70,6 +70,9 @@ export const CentralAway: Story = { args: { away: true } };
 // Its newest reboot.
 export const RebootAccepted: Story = { args: { reboot: reboot({ asked: AT, accepted: AT + 2 }) } };
 export const RebootLate: Story = { args: { reboot: reboot({ asked: AT, accepted: AT + 2 }, { state: "late" }) } };
+/** Its Node went to a release that never says which start it is on: nobody can tell. */
+export const RebootLateOlderRelease: Story = {
+  args: { ...stated(SILENT_NODE), reboot: reboot({ asked: AT, accepted: AT + 2 }, { ...INSTALL, state: "late" }) } };
 export const RebootNotPossible: Story = {
   args: { reboot: reboot({ asked: AT }, { state: "failed", failure: "reboot_not_possible" }) } };
 /** An Install the Node did not answer: it takes the version at its next power cycle. */

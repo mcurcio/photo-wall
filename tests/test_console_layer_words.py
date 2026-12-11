@@ -123,6 +123,9 @@ def test_a_node_says_how_it_is_or_why_nobody_can_tell():
     chips, _, [older] = node_says(node(**SILENT))
     assert chips == [("ok", "Online"), ("unknown", "Can't tell")] and older.startswith("It runs an older release")
     assert node_says(node(wrong="cant_tell"))[2] == ["The part of the Node that says how it is has stopped."]
+    # What is wrong and what to do about it: Details only names the parts.
+    assert node_says(node(wrong=["part_stopped"]))[2] == [
+        "Something it needs has stopped, and a reboot starts it again. Details names it."]
 
 
 def test_a_bad_words_colour_is_centrals_needs_you_and_grey_without_it():
@@ -179,8 +182,9 @@ def test_why_a_player_cannot_be_told_stands_in_the_nodes_section_unless_the_node
     for silent in (node(reach="offline"), node(reach="cant_tell"), node(**SILENT), failed(), node(start={"step": "handoff", "failed": None})):
         assert player_says(unknown, on=silent)[2] == ["See Node."]
     assert player_says(unknown)[2] == ["The Node has not said anything about its Player yet."]
-    assert player_says(player(state="cant_tell"))[2] == [
-        "The part of the Node that starts the Player has stopped, so nobody can say what the Player is doing."]
+    # The part that starts the Player states this too while it has only just found it: no part is said to have stopped.
+    assert player_says(player(state="cant_tell"))[2] == ["The Node cannot say what its Player is doing now."]
+    assert player_says(player(state="cant_tell"), on=node(wrong=["part_stopped"]))[2] == ["See Node."]
 
 
 def test_a_port_names_the_frame_it_feeds_and_never_how_the_frame_is():
@@ -193,7 +197,10 @@ def test_a_port_names_the_frame_it_feeds_and_never_how_the_frame_is():
     assert port_says(drops)[2] == ["This display also does this when it is switched off.", "Feeds Kitchen"]
     silent = port(state="cant_tell", picture_size=None)
     assert port_says(silent, on=node(reach="offline"))[2] == ["See Node.", "Feeds Kitchen"]
-    assert port_says(silent)[2] == ["The part of the Node that looks after its displays has stopped.", "Feeds Kitchen"]
+    # The Node says which of its parts stopped; nothing here guesses that one did.
+    assert port_says(silent, on=node(wrong=["part_stopped"]))[2] == ["See Node.", "Feeds Kitchen"]
+    assert port_says(silent)[2] == ["The Node has not said anything about this port yet.", "Feeds Kitchen"]
+    assert port_says({**silent, "since": NOW - 60})[2] == ["The Node cannot say what is on this port now.", "Feeds Kitchen"]
 
 
 @pytest.mark.parametrize(("layer", "reason", "line"), [
@@ -270,13 +277,82 @@ def test_each_of_centrals_faults_says_what_it_means_and_a_step_of_setting_up_is_
     frames = [{"id": "kitchen", "name": "Kitchen"}, {"id": "hall", "name": "Hall"}]
     fault = lambda code, severity="alarm", **more: {"state": "at_fault", "jobs": [],  # noqa: E731
                                                     "faults": [{"code": code, "severity": severity, **more}]}
-    assert central_says(fault("job_failing", job="planning"))[2] == ["Planning what to show keeps failing."]
+    again = "Central tries again by itself. If it goes on, restart Central where it runs; Details has the reason."
+    assert central_says(fault("job_failing", job="planning"))[2] == ["Planning what to show keeps failing.", again]
+    # Two of its jobs: what to do is said once.
+    both = {**fault("job_failing", job="planning")}
+    both["faults"].append({"code": "job_failing", "severity": "notice", "job": "measurement"})
+    assert central_says(both)[2] == ["Planning what to show keeps failing.", again, "Measuring photos keeps failing."]
     assert central_says(fault("no_instructions", frames=frames)) == (
-        [("alarm", "No instructions sent")], None, ["It has not told these Frames what to show: Kitchen Hall"])
+        [("alarm", "No instructions sent")], None, ["It has not told these Frames what to show: Kitchen Hall",
+         "Central sends them by itself once it can. If this stays, start its background service again where Central runs."])
     assert central_says(fault("planning_left_out", "notice", scene_id="s"))[2] == [
-        "Part of the coming hour could not be worked out. Open the Scene"]
-    assert central_says({**fault("hub_not_set_up", None), "state": "working"})[0] == [
-        ("ok", "Working"), ("todo", "Not set up to reach Nodes")]
+        "Part of the coming hour could not be worked out. Open the Scene", "Central plans it again by itself."]
+    # A step of setting up names the step, and nothing beside it says that all is well.
+    not_set_up = {**fault("hub_not_set_up", None), "state": "working"}
+    assert central_says(not_set_up) == ([("todo", "Not set up to reach Nodes")], None, [
+        "This Central has no connection to Nodes set up.",
+        "Set PHOTO_WALL_HUB_URL for Central's background service, then start it again."])
+    assert ask(("central", "centralWord", not_set_up, OK, True)) == [{"severity": "todo", "label": "Not set up"}]
+
+
+def test_every_fault_of_central_says_who_does_something_about_it():
+    """Finding of the end review: job_failing, no_instructions and others stated a fault and stopped there."""
+    [faults] = ask(("central", "FAULT_CODES"))
+    assert len(faults) == 8
+    for code in faults:
+        _, _, says = central_says({"state": "at_fault", "jobs": [], "faults": [{"code": code, "severity": "alarm"}]})
+        assert re.search(r"by itself|keeps trying|[Ss]tart|[Ss]et PHOTO_WALL", " ".join(says)), code
+
+
+def test_try_again_is_offered_only_for_a_central_that_did_not_answer():
+    away = {"status": "unavailable"}
+    assert ask(*(("central", "centralUnanswered", *given) for given in (
+        (None, {"status": "unreachable", "reason": None}), (None, OK), (WORKING, OK), (None, {**away, "reason": "database unavailable"}),
+        (None, {**away, "reason": "scheduler stale"}), (None, {**away, "reason": "scheduler starting"})))) == [
+            True, True, False, False, False, False]
+
+
+# Lines of the modules these pages import that still say "Pi" or "photo app", which keep their words until
+# step 7 (N3 is open). Each is drawn on Home or on a Frame's page alone; the two pages hand in their own.
+HOME_AND_FRAME_ONLY = {
+    "domain/hdmi-port.tsx": 2,             # the Frame's Hardware tab: Disconnect, and what else it costs
+    "domain/pi-actions.tsx": 3,            # Home's reboot dialog (a Node's page hands in `words`), "Open the Pi"
+    "domain/room-lights/model.ts": 3,      # Central's error on a Frame
+    "facts.js": 1,                         # who a reading is from, on the Frame's page
+    "health.js": 1,                        # the Frame's Hardware tab: the Panel
+    "players.js": 4,                       # Home's name for a Node, the Panel, and why Identify waits there
+}
+HOMES_WORDS = "domain/frame-status.ts"     # every word of it is Home's and the Frame's
+
+
+def _imported(start):
+    """Every module of the console the pages import, by path under src (stories and generated types apart)."""
+    seen, queue = set(), [SRC / each for each in start]
+    while queue:
+        module = queue.pop()
+        if module in seen or "generated" in module.parts:
+            continue
+        seen.add(module)
+        for target in re.findall(r'from "(\.[^"]+)"', module.read_text()):
+            path = (module.parent / target).resolve()
+            found = [path, *(path.with_name(path.name + suffix) for suffix in (".ts", ".tsx", ".js", ".jsx"))]
+            queue.extend([each for each in found if each.is_file()][:1])
+    return seen
+
+
+def test_no_sentence_hardware_or_a_nodes_page_can_show_uses_the_old_names():
+    """Not only at rest: every string of every module the two pages import (refusals, failures, dialogs).
+    `Raspberry Pi` is a kind of Node, as the Node states it."""
+    found = {}
+    for module in _imported(["pages/node-page.tsx", "pages/hardware-page.tsx"]):
+        name = str(module.relative_to(SRC.resolve()))
+        code = re.sub(r"/\*.*?\*/", "", module.read_text(), flags=re.S)
+        code = re.sub(r"(?m)(^|\s)//.*$", "", code).replace("Raspberry Pi", "")
+        lines = [line.strip() for line in code.splitlines() if re.search(r"\bPis?\b|[Pp]hoto app|Player app", line)]
+        if lines and name != HOMES_WORDS:
+            found[name] = lines
+    assert {name: len(lines) for name, lines in found.items()} == HOME_AND_FRAME_ONLY, found
 
 
 def test_the_top_bars_word_is_the_worst_of_the_same_state():

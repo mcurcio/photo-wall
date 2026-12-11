@@ -41,6 +41,7 @@ const steps = (value) => reboot.rebootSteps(value).map((step) => [step.label, st
 const each = (read) => Object.fromEntries(Object.entries(views).map(([name, value]) => [name, read(value)]));
 console.log(JSON.stringify({
   unserved: steps(null), steps: each(steps), words: each(reboot.rebootWords), outstanding: each(reboot.rebootOutstanding),
+  late: [reboot.rebootLate(true), reboot.rebootLate(false)],
   named: [reboot.rebootNamed({ reboot: views.done }, "c-1")?.state ?? null, reboot.rebootNamed({ reboot: views.done }, "c-2"),
     reboot.rebootNamed({ reboot: null }, "c-1"), reboot.rebootNamed(null, "c-1")],
 }));
@@ -88,6 +89,14 @@ def test_how_a_reboot_stands_in_a_few_words():
         "asked": "Asked", "accepted": "Accepted", "late": "Has not come back", "lateUnanswered": "Has not come back",
         "done": "Online again", "notDelivered": "The Node did not answer", "notPossible": "The Node could not reboot",
         "installNotDelivered": "The Node did not answer", "otherVersion": "Started on another version"}
+
+
+def test_a_late_reboot_of_a_node_that_never_names_its_start_cannot_be_told():
+    """Its Install took it to a release from before 0038: a link that is back is no proof that it
+    restarted (0038, choice 5), and "Has not come back" would be as wrong as "Online again"."""
+    untold, late = _run()["late"]
+    assert (untold["severity"], untold["label"]) == ("unknown", "Can't tell") and "does not say when it starts" in untold["why"]
+    assert late["label"] == "Has not come back"
 
 
 def test_only_an_unanswered_reboot_in_progress_is_outstanding():

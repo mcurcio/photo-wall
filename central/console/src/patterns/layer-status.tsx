@@ -1,10 +1,12 @@
 import * as React from "react";
 
 import type { Severity } from "../design/tokens";
+import { cn } from "../ui/cn";
 import { Disclosure } from "../ui/disclosure";
 import { Link } from "../ui/link";
 import { Section } from "../ui/section";
 import { Skeleton } from "../ui/skeleton";
+import { Buttons } from "../ui/stack";
 import { StatusChip } from "../ui/status-chip";
 
 export interface LayerChip {
@@ -33,24 +35,29 @@ export interface LayerStatusProps {
   /** The layer's one button. */
   action?: React.ReactNode;
   details?: React.ReactNode;
-  /** Its facts, a request in progress, a LayerStatus inside it. */
+  /** Its facts, a request in progress. */
   children?: React.ReactNode;
+  /** The LayerStatus of a part plugged into this one: drawn last, after everything that is this one's own. */
+  inside?: React.ReactNode;
   /** Not read yet: the heading over a skeleton. */
   loading?: boolean;
 }
 
-const Inside = React.createContext(false);
+/** The title of the LayerStatus around this one; null: none. */
+const Around = React.createContext<string | null>(null);
 
 /**
  * LayerStatus (design language §4): one part that states itself: what it is, its state in chips,
  * since when, why, the one thing to do about it, and its evidence under Details. Drawn the same for
- * every part, and inside another as a named group behind a rule. It judges nothing and knows no
+ * every part, and inside another as a named group behind a rule, quieter than the part it is in. Its
+ * Details are named for it ("Details of Display on HDMI 1"), since a page has one for each. It judges nothing and knows no
  * word: what it draws was stated by the part and worded in src/domain.
  */
 export function LayerStatus({
-  title, name, chips, receipt, says = [], action, details, children, loading = false,
+  title, name, chips, receipt, says = [], action, details, children, inside, loading = false,
 }: LayerStatusProps) {
-  const frame = React.useContext(Inside) ? "nested" : "plain";
+  const around = React.useContext(Around);
+  const frame = around === null ? "plain" : "nested";
   if (loading) {
     return (
       <Section title={title} frame={frame}>
@@ -61,21 +68,28 @@ export function LayerStatus({
   return (
     <Section title={title} frame={frame} beside={
       <>
-        {name !== undefined && <span className="text-base font-medium wrap-anywhere text-text">{name}</span>}
+        {name !== undefined && <span className={cn("font-medium wrap-anywhere text-text", around === null ? "text-base" : "text-sm")}>{name}</span>}
         {chips.map((chip) => <StatusChip key={chip.label} severity={chip.severity}>{chip.label}</StatusChip>)}
         {receipt !== undefined && <span className="text-sm text-muted">{receipt}</span>}
       </>
     }>
-      <Inside.Provider value={true}>
+      <Around.Provider value={title}>
         <div className="flex min-w-0 flex-col gap-2 text-sm text-text">
           {says.map((say) => <Say key={say.text} say={say} />)}
           {children}
           {action !== undefined && action !== null && action !== false && (
-            <div className="flex flex-wrap gap-3 max-md:flex-col">{action}</div>
+            <Buttons>{action}</Buttons>
           )}
-          {details !== undefined && <Disclosure summary="Details">{details}</Disclosure>}
+          {details !== undefined && (
+            <Disclosure summary={
+              <span>Details<span className="sr-only">{` of ${around === null ? title : `${title} on ${around}`}`}</span></span>
+            }>
+              {details}
+            </Disclosure>
+          )}
+          {inside}
         </div>
-      </Inside.Provider>
+      </Around.Provider>
     </Section>
   );
 }

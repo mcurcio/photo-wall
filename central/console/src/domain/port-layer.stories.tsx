@@ -46,8 +46,14 @@ export const Identifying: Story = { args: { feeds: null,
 /** The Node says why nothing is known of it. */
 export const SeeNode: Story = { args: { node: nodeLayer({ ...SILENT_NODE, reach: "offline" }),
   port: portLayer({ state: "cant_tell", since: null, picture_size: null, display: GONE }) } };
-/** The Node is well, and what looks after its displays is gone. */
-export const DisplaysNotSpokenFor: Story = {
+/** A part of the Node has stopped: its own section names it. */
+export const SeeNodePartStopped: Story = { args: { node: nodeLayer({ wrong: ["part_stopped"] }),
+  port: portLayer({ state: "cant_tell", picture_size: null, display: GONE }) } };
+/** The Node is well and has not spoken of this port yet. */
+export const NotStatedYet: Story = {
   args: { port: portLayer({ state: "cant_tell", since: null, picture_size: null, display: GONE }) } };
+/** The Node is well and cannot say what is on it now. */
+export const NodeCannotSay: Story = {
+  args: { port: portLayer({ state: "cant_tell", picture_size: null, display: GONE }) } };
 export const Phone: Story = { args: { port: portLayer({ state: "disconnected", picture_size: null, display: GONE }), needs: [OUT] },
   parameters: { phone: true } };

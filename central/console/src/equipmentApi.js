@@ -132,9 +132,9 @@ export function retireNode(deviceId) {
 
 // Identify's own words: a Display is what the operator checks.
 const IDENTIFY_UNKNOWN = "The outcome is unknown. Check the Display before trying again.";
-const IDENTIFY_UNSUPPORTED = "This Pi's photo app does not offer Identify yet.";
+const IDENTIFY_UNSUPPORTED = "This Node's Player does not offer Identify yet.";
 const IDENTIFY_CHANGED =
-  "This HDMI port changed or the Pi can no longer be asked. Read the page again before trying again.";
+  "This HDMI port changed or the Node can no longer be asked. Read the page again before trying again.";
 const IDENTIFY_REFUSED = "Central refused Identify. Read the page again and try again.";
 
 /**

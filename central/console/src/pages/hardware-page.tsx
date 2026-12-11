@@ -28,7 +28,7 @@ export function HardwarePage({ snapshot, bootFacts, hosts, health }: HardwarePag
           <CentralLayer central={now.state === "read" ? now.last.central : null} health={health}
             now={now.last?.read_at ?? null} loading={now.state === "loading"} onRetry={retry} />
         </div>
-        <HardwareList snapshot={snapshot} bootFacts={bootFacts} hosts={now} onRetry={retry} />
+        <HardwareList snapshot={snapshot} bootFacts={bootFacts} hosts={now} />
       </Stack>
     </HeadingLevel>
   );

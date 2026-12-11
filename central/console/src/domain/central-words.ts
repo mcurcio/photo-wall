@@ -20,6 +20,7 @@ export type { CentralHealth };
 const WORKING: LayerChip = { severity: "ok", label: "Working" };
 const STARTING: LayerWords = { chips: [{ severity: "notice", label: "Starting" }],
   says: [{ text: "It has just started. This takes a moment." }] };
+/** Central itself did not answer: the one state a person may try again. */
 const NO_ANSWER: LayerWords = { chips: [CANT_TELL_CHIP], says: [{ text: "Central did not answer." }] };
 const DATABASE_AWAY: LayerWords = { chips: [{ severity: "alarm", label: "Can't reach its database" }], says: [
   { text: "Nothing can be changed or planned until it is back. The Nodes carry on with what they have." },
@@ -39,24 +40,36 @@ export const JOB_WORDS: Record<JobName, string> = {
 const named = ({ frames }: CentralFaultView): LayerSay["links"] =>
   frames?.map((frame) => ({ text: frame.name, href: frameOverview(frame.id) }));
 
+/** The background service: the media worker's process, which also keeps the hub. */
+const SERVICE_AGAIN = "If this stays, start its background service again where Central runs.";
+
+/** Each fault: its chip, what it means, and who does something about it, Central by itself or a person. */
 const FAULTS: Record<CentralFaultCode, { label: string; says: (fault: CentralFaultView) => LayerSay[] }> = {
   not_planning: { label: "Not planning the show", says: () => [
     { text: "Its regular work has stopped. The Nodes carry on with what they have." }, { text: "Restart Central where it runs." }] },
   job_failing: { label: "Part of its work keeps failing", says: ({ job }) => [
-    { text: `${job == null ? "One of its regular jobs" : JOB_WORDS[job]} keeps failing.` }] },
+    { text: `${job == null ? "One of its regular jobs" : JOB_WORDS[job]} keeps failing.` },
+    { text: "Central tries again by itself. If it goes on, restart Central where it runs; Details has the reason." }] },
   background_stopped: { label: "Can't reach any Node", says: () => [
     { text: "Central's background service has stopped." }, { text: "Start it where Central runs." }] },
   nodes_unreachable: { label: "Can't reach any Node", says: () => [
-    { text: "The part of Central that talks to the Nodes is not answering. Central keeps trying." }] },
-  hub_not_set_up: { label: "Not set up to reach Nodes", says: () => [{ text: "This Central has no connection to Nodes set up." }] },
+    { text: "The part of Central that talks to the Nodes is not answering. Central keeps trying." }, { text: SERVICE_AGAIN }] },
+  hub_not_set_up: { label: "Not set up to reach Nodes", says: () => [
+    { text: "This Central has no connection to Nodes set up." },
+    { text: "Set PHOTO_WALL_HUB_URL for Central's background service, then start it again." }] },
   planning_left_out: { label: "Could not plan everything", says: ({ scene_id: scene }) => [
     { text: "Part of the coming hour could not be worked out.", links: scene == null ? undefined
-      : [{ text: "Open the Scene", href: formatRoute({ section: "scenes", id: scene, flow: "edit", step: "photos" }), onward: true }] }] },
+      : [{ text: "Open the Scene", href: formatRoute({ section: "scenes", id: scene, flow: "edit", step: "photos" }), onward: true }] },
+    { text: "Central plans it again by itself." }] },
   no_instructions: { label: "No instructions sent", says: (fault) => [
-    { text: "It has not told these Frames what to show:", links: named(fault) }] },
+    { text: "It has not told these Frames what to show:", links: named(fault) },
+    { text: `Central sends them by itself once it can. ${SERVICE_AGAIN}` }] },
   behind: { label: "Behind on instructions", says: (fault) => [
-    { text: `These Frames have carried on by themselves for over ${hoursWords(CONSTANTS.CONTINUATION_LIMIT_SECONDS)}:`, links: named(fault) }] },
+    { text: `These Frames have carried on by themselves for over ${hoursWords(CONSTANTS.CONTINUATION_LIMIT_SECONDS)}:`, links: named(fault) },
+    { text: `They follow Central again by themselves once its plan reaches them. ${SERVICE_AGAIN}` }] },
 };
+
+export const FAULT_CODES = Object.keys(FAULTS) as readonly CentralFaultCode[];
 
 /** Shown and not counted: the one fault Central gives no severity is a step of setting up. */
 const severityOf = (fault: CentralFaultView): Severity => fault.severity ?? "todo";
@@ -75,10 +88,16 @@ export function centralSays(central: CentralLayerView | null, health: CentralHea
     const severity = severityOf(fault);
     if (chips.get(label)?.severity !== "alarm") chips.set(label, { label, severity });
   }
-  // Nothing it lists needs a person: it works, or is still starting.
-  const lead = central.state === "at_fault" ? [] : central.state === "starting" ? STARTING.chips : [WORKING];
-  return { chips: [...lead, ...chips.values()], says: faults.flatMap((fault) => FAULTS[fault.code].says(fault)) };
+  // A step of setting up is no fault, and no "Working" either: only a start still going on leads it.
+  const lead = central.state === "starting" ? STARTING.chips : [];
+  // What to do is said once, whatever it is said of.
+  const says = new Map(faults.flatMap((fault) => FAULTS[fault.code].says(fault)).map((say) => [say.text, say]));
+  return { chips: [...lead, ...chips.values()], says: [...says.values()] };
 }
+
+/** Whether Central did not answer at all, rather than say through /healthz what is wrong with it. */
+export const centralUnanswered = (central: CentralLayerView | null, health: CentralHealth): boolean =>
+  centralSays(central, health) === NO_ANSWER;
 
 function withoutItsRead({ status, reason }: CentralHealth): LayerWords {
   if (status !== "unavailable") return NO_ANSWER;
@@ -100,5 +119,6 @@ export function centralWord(central: CentralLayerView | null, health: CentralHea
   const worst = (["alarm", "notice"] as const).find((severity) => chips.some((chip) => chip.severity === severity));
   if (chips[0] === STARTING.chips[0] && worst !== "alarm") return STARTING.chips[0] as LayerChip;
   if (worst !== undefined) return { severity: worst, label: "At fault" };
+  if (chips.some((chip) => chip.severity === "todo")) return { severity: "todo", label: "Not set up" };
   return chips[0] === CANT_TELL_CHIP ? CANT_TELL_CHIP : WORKING;
 }

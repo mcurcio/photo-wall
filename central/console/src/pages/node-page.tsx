@@ -16,6 +16,7 @@ import { type AskReboot, type PiAsk, PiProgress, type RebootWords } from "../dom
 import { piAsks, usePiAsks } from "../domain/pi-asks";
 import { type EnrolledPlayer, PlayerLayer } from "../domain/player-layer";
 import { type PortIdentify, PortLayer } from "../domain/port-layer";
+import { onAnOlderRelease } from "../domain/node-words";
 import { newestReboot } from "../domain/reboot";
 import { readDrawn, readRefusedReports, readRoomLights, removeSensor, saveSensor } from "../domain/room-lights/api";
 import { drawnOf, newId, piSensor, refusalWords, refusedOfPi, sensorOfPi } from "../domain/room-lights/model";
@@ -34,7 +35,7 @@ import { sinceTime } from "../timeWords.js";
 import { Button } from "../ui/button";
 import { Disclosure } from "../ui/disclosure";
 import { Boundary, HeadingLevel, Section } from "../ui/section";
-import { Stack } from "../ui/stack";
+import { Buttons, Stack } from "../ui/stack";
 
 /** How often the house's lights are read again while the page is shown. */
 const LIGHT_CADENCE_MS = 5000;
@@ -149,16 +150,18 @@ function KnownNode({ snapshot, refresh, askReboot, writes, releases, row, now, h
   const light = useLightRead(enrolled);
   const frames = [...row.feeds.values()];
   const mine = asks.filter((ask) => ask.deviceId === deviceId);
-  const asking = mine.some((ask) => ask.phase !== "ended");
+  const newest = newestReboot(device.read);
+  // Also one asked elsewhere: on another page, by another person or by an Install.
+  const asking = mine.some((ask) => ask.phase !== "ended") || newest?.state === "in_progress";
+  const words: RebootWords = { ...REBOOT_WORDS, untold: row.layers !== null && onAnOlderRelease(row.layers.node) };
   // Home shows the same request under the name it knows the hardware by.
   const ask = (kind: PiAsk["kind"]) => piAsks.begin({
     kind, deviceId, pi: row.record.name, frameIds: frames.map((frame) => frame.id), frameNames: frames.map((frame) => frame.name),
   });
   const progress = (kind: PiAsk["kind"]) => mine.filter((held) => held.kind === kind).map((held) => (
-    <PiProgress key={held.requestId} ask={{ ...held, pi: row.name }} askReboot={askReboot} words={REBOOT_WORDS} piHref={null}
+    <PiProgress key={held.requestId} ask={{ ...held, pi: row.name }} askReboot={askReboot} words={words} piHref={null}
       onChanged={changed} onRetry={retry} onClose={close} />
   ));
-  const newest = newestReboot(device.read);
   const [offer] = (device.read as { boot_claims?: BootClaim[] } | null)?.boot_claims ?? [];
   return (
     <HeadingLevel level={2}>
@@ -278,15 +281,15 @@ function DangerZone({ row, snapshot, writes, refresh, onDone, finalFocus }: {
         <Section title="Danger zone" frame="plain">
           {row.feeds.size > 0 ? (
             <Stack>
-              <p>
+              <Buttons>
                 <Button ref={disconnectRef} onClick={() => setDisconnecting(disconnectAllRequest(snapshot, name, deviceId))}>
                   {DISCONNECT_ALL}
                 </Button>
-              </p>
+              </Buttons>
               <Note>{RETIRE_LATER}</Note>
             </Stack>
           ) : (
-            <p><Button ref={retireRef} onClick={() => setRetiring(true)}>{RETIRE}</Button></p>
+            <Buttons><Button ref={retireRef} onClick={() => setRetiring(true)}>{RETIRE}</Button></Buttons>
           )}
         </Section>
       )}

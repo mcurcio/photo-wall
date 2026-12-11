@@ -144,14 +144,14 @@ def test_each_verb_words_its_own_answers():
         assert answers[verb]["thrown"] == {"outcome": "unknown", "code": None, "message": UNKNOWN}
     assert answers["retire"]["bound"] == {"outcome": "refused", "code": "node_bound",
                                           "message": "This Node still feeds a Frame. Disconnect every Frame first."}
-    # Identify words its own, in the console's terms: a Display, an HDMI port, the photo app.
+    # Identify words its own, in the console's terms: a Display, an HDMI port, the Node and its Player.
     unknown = "The outcome is unknown. Check the Display before trying again."
-    changed = ("This HDMI port changed or the Pi can no longer be asked. "
+    changed = ("This HDMI port changed or the Node can no longer be asked. "
                "Read the page again before trying again.")
     assert identify["gateway"]["message"] == unknown and identify["gateway"]["outcome"] == "unknown"
     assert identify["thrown"]["message"] == unknown
     assert identify["unsupported"] == {"outcome": "refused", "code": "identify_unsupported",
-                                       "message": "This Pi's photo app does not offer Identify yet."}
+                                       "message": "This Node's Player does not offer Identify yet."}
     assert identify["gone"]["message"] == changed
     assert identify["disconnected"]["message"] == changed
     assert identify["other"]["message"] == "Central refused Identify. Read the page again and try again."

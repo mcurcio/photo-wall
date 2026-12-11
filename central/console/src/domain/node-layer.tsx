@@ -12,9 +12,9 @@ import { Button } from "../ui/button";
 import { Disclosure } from "../ui/disclosure";
 import { Link } from "../ui/link";
 import { Stack } from "../ui/stack";
-import { ASK_LATE } from "./ask-steps";
 import { CENTRAL_AWAY, type LayerWords, CANT_TELL_CHIP } from "./layer-words";
 import { nodeSays, onAnOlderRelease } from "./node-words";
+import { RebootProblem } from "./reboot-problem";
 import { rebootAskedAt, rebootSteps, rebootWords } from "./reboot";
 
 /**
@@ -57,7 +57,7 @@ export interface NodeLayerProps {
   reboot?: NodeRebootView | null;
   /** This page shows that reboot's steps already (it was asked here): they are not drawn twice. */
   rebootShown?: boolean;
-  /** Something asked of this Node has not ended: the button waits. */
+  /** Something asked of this Node has not ended, whoever asked it: the button waits. */
   busy?: boolean;
   onReboot: () => void;
   /** A request in progress. */
@@ -88,7 +88,7 @@ export function NodeLayer({
           {next !== null && node.version !== null && next !== node.version && <p>{`Starts ${next} at its next reboot.`}</p>}
         </>
       )}
-      {current && reboot !== null && !rebootShown && rebootOpen(reboot, node.version) && <NodeReboot reboot={reboot} />}
+      {current && reboot !== null && !rebootShown && rebootOpen(reboot, node.version) && <NodeReboot reboot={reboot} untold={onAnOlderRelease(node)} />}
       {children}
     </LayerStatus>
   );
@@ -106,13 +106,14 @@ const asked = (reboot: NodeRebootView): string => {
 };
 
 /** The newest reboot's steps, whoever asked it: another page, another person or an Install. */
-function NodeReboot({ reboot }: { reboot: NodeRebootView }) {
+function NodeReboot({ reboot, untold }: { reboot: NodeRebootView; untold: boolean }) {
+  const ended = reboot.state === "failed" || reboot.state === "late";
   const title = reboot.version === null ? `Reboot asked${asked(reboot)}` : `Reboot for ${reboot.version}, asked${asked(reboot)}`;
   return (
     <Stack label={title}>
       <Note>{title}</Note>
-      <StepProgress label={title} steps={rebootSteps(reboot)} />
-      {reboot.state === "late" && <Note>{`${ASK_LATE}.`}</Note>}
+      <StepProgress label={title} steps={rebootSteps(reboot)} told={ended} />
+      {ended && <RebootProblem reboot={reboot} untold={untold} />}
     </Stack>
   );
 }
@@ -131,7 +132,7 @@ function NodeDetails({ layers, records, reboot, now }: {
       {node?.boot != null && <FactRow label="This start" tone="reported">{node.boot}</FactRow>}
       {node?.start?.failed != null && <FactRow label="Why its start stopped" tone="reported">{node.start.failed.reason}</FactRow>}
       {stopped !== null && <FactRow label="Parts that stopped" tone="reported">{stopped}</FactRow>}
-      {reboot !== null && <RebootFacts reboot={reboot} />}
+      {reboot !== null && <RebootFacts reboot={reboot} untold={node !== null && onAnOlderRelease(node)} />}
       {offer !== null && (
         <FactRow label="Last boot offer" tone="set">
           {[offer.offer_refusal == null ? `given for start ${offer.kernel_boot_id}`
@@ -178,10 +179,10 @@ function stoppedParts(host: object | null): string | null {
 }
 
 /** The newest reboot as Central recorded it. */
-function RebootFacts({ reboot }: { reboot: NodeRebootView }) {
+function RebootFacts({ reboot, untold }: { reboot: NodeRebootView; untold: boolean }) {
   return (
     <>
-      <FactRow label="Newest reboot" tone="set">{`${rebootWords(reboot)}, asked${asked(reboot)} by ${reboot.by}`}</FactRow>
+      <FactRow label="Newest reboot" tone="set">{`${rebootWords(reboot, untold)}, asked${asked(reboot)} by ${reboot.by}`}</FactRow>
       <FactRow label="Reason" tone="set">{reboot.reason}</FactRow>
       <FactRow label="Request" tone="set">{reboot.request_id}</FactRow>
     </>

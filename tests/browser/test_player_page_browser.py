@@ -86,7 +86,7 @@ def _node_reads(page):
 
 def _details(region):
     """Open a section's Details (its evidence) unless it is open; returns the section."""
-    toggle = region.get_by_role("button", name="Details", exact=True)
+    toggle = region.get_by_role("button", name=re.compile(r"^Details of ")).first
     if toggle.get_attribute("aria-expanded") != "true":
         toggle.click()
     expect(toggle).to_have_attribute("aria-expanded", "true")
@@ -247,7 +247,7 @@ def test_the_retired_list_bookmarks_land_on_home(page, registry):
 REBOOTS = f"**/v1/operator/node/devices/{DEVICE_ID}/reboots"
 SOON = 15_000                       # ms: the progress reads the Pi every 2 s, the page every 5 s
 TIME = r"\d\d:\d\d(:\d\d)?"         # a time of day as the console says it
-OUTSTANDING = "Another reboot request for this Player is outstanding; close this dialog and review it."
+OUTSTANDING = "Another reboot of this Node is already on its way."
 
 
 def _node_server(registry):
@@ -355,7 +355,7 @@ def _confirm(dialog):
             expect(dialog).to_have_count(0, timeout=1500)
             return
         except AssertionError:
-            expect(dialog.get_by_role("status")).to_contain_text("Still reading this Pi's state from Central.")
+            expect(dialog.get_by_role("status")).to_contain_text("Still reading this Node's state from Central.")
     raise AssertionError("the reboot dialog never took the request")
 
 
@@ -413,7 +413,7 @@ def test_a_lost_answer_is_retried_with_the_identical_body(page, registry):
                 expect(dialog.get_by_role("status")).to_have_text(lost, timeout=1500)
                 break
             except AssertionError:
-                expect(dialog.get_by_role("status")).to_contain_text("Still reading this Pi's state from Central.")
+                expect(dialog.get_by_role("status")).to_contain_text("Still reading this Node's state from Central.")
         expect(dialog.get_by_role("status")).to_have_text(lost, timeout=SOON)
         # Pressed again: the body frozen at the first press, which Central answers as already recorded.
         confirm.click()
@@ -454,13 +454,16 @@ def test_a_reboot_the_node_did_not_answer_says_so_and_may_be_asked_again(page, r
         expect(steps.get_by_role("listitem").nth(0)).to_have_text(re.compile(rf"Asked\s*{TIME}$"), timeout=SOON)
         run_queued(registry.db, DEVICE_ID, delivered=False)
         failed = progress.get_by_role("alert")
-        expect(failed).to_contain_text(f"{NAME}: Not back.", timeout=SOON)
+        expect(failed).to_contain_text(f"{NAME}: Not rebooted.", timeout=SOON)
         expect(failed).to_contain_text("The Node did not answer.")
+        expect(progress.get_by_text("The Node did not answer.")).to_have_count(1)     # said once
+        expect(progress.get_by_role("status")).to_have_count(0)
         expect(failed.get_by_role("link")).to_have_count(0)
         expect(steps.get_by_role("listitem").nth(2)).to_have_text(re.compile(r"Online again\s*Not yet$"))
         progress.get_by_role("button", name="Close", exact=True).click()
         expect(steps).to_have_count(0)
-        expect(_node(page)).to_contain_text("Stopped at “Accepted”: The Node did not answer.")
+        expect(_node(page).get_by_role("alert")).to_contain_text("The Node did not answer.")
+        expect(_node(page).get_by_text("The Node did not answer.")).to_have_count(1)
         expect(_reboot(page)).to_be_enabled()
 
 
@@ -501,7 +504,16 @@ def test_a_reboot_asked_elsewhere_shows_in_the_node_section_with_its_details(pag
         expect(steps.get_by_role("listitem").nth(1)).to_have_text(re.compile(rf"Accepted\s*{TIME}$"), timeout=SOON)
         expect(_details(_node(page))).to_contain_text(f"Request: {command}")
         expect(_node(page)).to_contain_text("Reason: operator:fixture")
-        # Accepted is a settled answer, so a new request may be made.
+        # Whoever asked it, the button waits until it has ended.
+        expect(_reboot(page)).to_be_disabled()
+        # Past Central's limit it reads as one asked here does: the card, and no line that still waits.
+        with registry.db.transaction() as conn:
+            conn.execute("UPDATE events SET recorded_at = recorded_at - %s WHERE device_id = %s AND kind = 'link-action'",
+                         (NODE_REBOOT_SECONDS + 1, DEVICE_ID))
+        late = _node(page).get_by_role("alert")
+        expect(late).to_contain_text("Has not come back", timeout=SOON)
+        expect(late).to_contain_text("The Node has not said it started again since it was asked to reboot.")
+        expect(_node(page)).not_to_contain_text("Waiting for")
         expect(_reboot(page)).to_be_enabled()
         node.states(NEXT_BOOT, wrong=())
         expect(steps).to_have_count(0, timeout=SOON)

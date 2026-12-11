@@ -191,7 +191,7 @@ def test_a_start_that_failed_at_the_handoff_is_said_once_and_its_reason_is_evide
         expect(node).to_contain_text("it stopped while taking over from the network start.")
         assert main.inner_text().count("it stopped while taking over") == 1
         assert not re.search(r"os:|node_|unit", main.inner_text())
-        node.get_by_role("button", name="Details", exact=True).click()
+        node.get_by_role("button", name="Details of Node", exact=True).click()
         expect(node).to_contain_text(reason)
 
 
@@ -239,6 +239,77 @@ def test_both_pages_fit_a_phone_with_the_count_on_more_and_pass_axe(page, regist
                 page.emulate_media(color_scheme=scheme)
                 violations = axe_violations(page, "main")
                 assert not violations, json.dumps({f"{path} {scheme}": violations}, indent=2)
+
+
+@pytest.mark.parametrize("width", [390, 360])
+def test_the_count_on_more_covers_neither_its_icon_nor_the_next_tab(page, registry, width):
+    """"9+", the widest there is, in the real shell. Mutation probe: draw it over the icon's corner -> fails."""
+    with home_server(registry) as (origin, house):
+        house.hub()
+        _well(house, house.pi(KITCHEN, ("kitchen", "Kitchen")))
+
+        def many(route):
+            answer = route.fetch()
+            route.fulfill(response=answer, json={**answer.json(), "needs_you": {"count": 12, "severity": "alarm"}})
+
+        page.route(HOSTS, many)
+        page.set_viewport_size({"width": width, "height": 800})
+        connect(page, origin, "hardware")
+        tab = more_tab(page)
+        expect(tab).to_have_accessible_name("More, 12 need you on Hardware", timeout=SOON)
+        outer, icon, pill = (found.bounding_box() for found in (
+            tab, tab.locator("svg").first, tab.locator("[data-severity]").filter(has_text="9+").first))
+        assert pill["x"] >= icon["x"] + icon["width"], (icon, pill)
+        assert pill["x"] + pill["width"] <= outer["x"] + outer["width"] and icon["x"] >= outer["x"], (outer, icon, pill)
+        assert pill["y"] >= outer["y"] and pill["y"] + pill["height"] <= outer["y"] + outer["height"], (outer, pill)
+
+
+def test_a_port_says_all_of_itself_before_the_display_in_it_and_each_details_is_named(page, registry):
+    """Mutation probe: draw the Display among the port's facts -> its Identify and Details follow it, fails."""
+    with home_server(registry) as (origin, house):
+        house.hub()
+        pi = house.pi(KITCHEN, ("kitchen", "Kitchen"))
+        _well(house, pi)
+        house.port_says(pi, port_state())
+        connect(page, origin, "hardware")
+        open_node(page, _name(KITCHEN))
+        port = _region(page, "HDMI 1")
+        own = port.get_by_role("button", name="Details of HDMI 1", exact=True)
+        display = port.get_by_role("group", name="Display", exact=True)
+        expect(display.get_by_role("button", name="Details of Display on HDMI 1", exact=True)).to_be_visible()
+        assert own.bounding_box()["y"] + own.bounding_box()["height"] <= display.bounding_box()["y"]
+        # What is inside never outweighs what it is in, and every part of the page has the same heading.
+        size = "(node) => parseFloat(getComputedStyle(node).fontSize)"
+        title = port.get_by_role("heading", name="HDMI 1", exact=True).evaluate(size)
+        assert display.locator("h3, span").evaluate_all(f"(all) => Math.max(...all.map({size}))") < title
+        titles = page.get_by_role("main").get_by_role("heading", level=2)
+        assert set(titles.evaluate_all(f"(all) => all.map({size})")) == {title}
+
+
+def test_on_a_phone_every_button_of_a_nodes_page_is_the_width_of_the_page(page, registry):
+    """The Light Sensor's and the Danger zone's too, by the one rule (ui/stack.tsx `Buttons`)."""
+    with home_server(registry) as (origin, house):
+        house.hub()
+        pi = house.pi(KITCHEN, ("kitchen", "Kitchen"))
+        _well(house, pi)
+        page.set_viewport_size(PHONE)
+        connect(page, origin)
+        visit(page, f"#/hardware/{pi.device_id}")
+        widths = {}
+        for name in ("Reboot the Node", "Add the Sensor", "Disconnect every Frame…"):
+            button = page.get_by_role("main").get_by_role("button", name=name, exact=True)
+            expect(button).to_be_visible(timeout=SOON)
+            widths[name] = button.bounding_box()["width"]
+        assert len(set(widths.values())) == 1 and min(widths.values()) >= PHONE["width"] - 80, widths
+
+
+def test_central_that_never_answered_says_so_once_with_one_button(page, registry):
+    page.route(HOSTS, lambda route: route.abort())
+    with operator_server(registry.db, registry.clock) as origin:
+        connect(page, origin, "hardware")
+        expect(hardware_list(page)).to_contain_text("The Nodes cannot be listed. See Central.")
+        expect(page.get_by_role("main").get_by_role("button", name="Try again", exact=True)).to_have_count(1)
+        expect(_region(page, "Central").get_by_role("button", name="Try again", exact=True)).to_be_visible()
 
 
 def test_no_node_yet_says_how_one_gets_here(page, registry):

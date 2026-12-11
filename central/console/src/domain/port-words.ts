@@ -9,7 +9,7 @@ import type { LayerSay } from "../patterns/layer-status.tsx";
 import type { FedFrame } from "./fed-frame.ts";
 import { CANT_TELL, type LayerWords, SEE_NODE } from "./layer-words.ts";
 import { badSeverity } from "./need-severity.ts";
-import { nodeExplains } from "./node-words.ts";
+import { unknownWhy } from "./node-words.ts";
 
 export const PORT_WORDS: Record<PortConnection, string> = {
   connected: "Connected",
@@ -17,8 +17,8 @@ export const PORT_WORDS: Record<PortConnection, string> = {
   cant_tell: CANT_TELL,
 };
 
-/** The part that states the ports and their Displays (appliance/display_host) is not speaking. */
-export const DISPLAYS_NOT_SPOKEN_FOR = "The part of the Node that looks after its displays has stopped.";
+/** The Node is well and says nothing of the port: which of its parts stopped is the Node's own to say. */
+const NOT_TOLD = { never: "The Node has not said anything about this port yet.", now: "The Node cannot say what is on this port now." };
 
 const SEE_PLAYER = "No picture: see Player.";
 
@@ -57,7 +57,7 @@ export function portSays(port: PortLayerView, context: PortContext): LayerWords 
   const listed = port.state === "disconnected" ? badSeverity(needs, "port", port.state, port.output_id) : "unknown";
   const dropsWhenOff = port.meant_off && port.display.drops_signal_when_off;
   const says: (LayerSay | null)[] = [
-    port.state === "cant_tell" ? (nodeExplains(context.node) ? SEE_NODE : { text: DISPLAYS_NOT_SPOKEN_FOR }) : null,
+    port.state === "cant_tell" ? unknownWhy(context.node, port.since !== null, NOT_TOLD) : null,
     port.state !== "disconnected" || feeds === null ? null
       : listed !== "unknown" ? { text: "Check the cable at both ends, and that the display has power." }
         : dropsWhenOff ? { text: "This display also does this when it is switched off." } : null,

@@ -64,12 +64,11 @@ export function PortLayer({ port, node, feeds, needs, now, away = false, identif
           aria-describedby={identify.reason === null ? undefined : reasonId} onClick={identify.onIdentify}>
           {IDENTIFY}
         </Button>
-      ) : undefined}>
+      ) : undefined}
+      inside={(feeds !== null || port.state === "connected")
+        ? <DisplayLayer port={port} feeds={feeds} needs={needs} away={away} /> : undefined}>
       {!away && identify !== undefined && identify.reason !== null && <p id={reasonId}>{identify.reason}</p>}
       {identify !== undefined && identify.said !== null && <p role={identify.said.tone}>{identify.said.text}</p>}
-      {(feeds !== null || port.state === "connected") && (
-        <DisplayLayer port={port} feeds={feeds} needs={needs} away={away} />
-      )}
     </LayerStatus>
   );
 }

@@ -18,9 +18,9 @@ export const RESTART_STEPS: Record<RestartStepName, string> = {
 
 /** Why a restart did not finish, in plain words naming the part. */
 export const RESTART_FAILURES: Record<RestartFailure, string> = {
-  not_delivered: "The request did not reach the Pi: it has no connection to Central, or it did not answer.",
-  another_in_progress: "The Pi was already restarting its Player for another request.",
-  player_not_prepared: "The Pi has no Player ready to start yet.",
+  not_delivered: "The request was not delivered: there is no connection to Central, or no answer came.",
+  another_in_progress: "The Player was already being restarted for another request.",
+  player_not_prepared: "There is no Player ready to start yet.",
   could_not_stop: "The Player could not be stopped, so nothing was started.",
   could_not_start: "The Player was stopped and could not be started again.",
   new_run_stopped: "The Player started again and then stopped.",
@@ -37,10 +37,10 @@ export const RESTART_LATE_WHY = "The Player has not said it is running since it 
 
 /** Why Central did not take a restart request, in plain words: every code Central can answer. */
 export const RESTART_REFUSALS: Record<PlayerRestartRefusal, string> = {
-  node_player_restart_outstanding: "Another restart of this Pi's Player is already on its way.",
-  node_player_not_heard: "Central does not hear this Pi's Player now, so it cannot be asked.",
-  node_device_unavailable: "Central does not know this Pi any more.",
-  node_player_restart_unavailable: "Central cannot send requests to Pis right now.",
+  node_player_restart_outstanding: "Another restart of this Player is already on its way.",
+  node_player_not_heard: "Central does not hear this Player now, so it cannot be asked.",
+  node_device_unavailable: "Central does not know it any more.",
+  node_player_restart_unavailable: "Central cannot send requests right now.",
   invalid_operator_player_restart: "Central could not read the request.",
 };
 

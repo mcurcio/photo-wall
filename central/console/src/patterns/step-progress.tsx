@@ -18,6 +18,8 @@ export interface StepProgressProps {
   /** What is in progress, the list's name ("Restarting the Player on Pi pw-3f2a"). */
   label: string;
   steps: readonly ProgressStepView[];
+  /** What came of it stands beside the steps (a ProblemCard that says why): no line here says it too. */
+  told?: boolean;
 }
 
 const MARK: Record<ProgressStepView["state"], Severity> = { done: "ok", current: "notice", waiting: "unknown", failed: "alarm" };
@@ -30,7 +32,7 @@ const WORDS: Record<ProgressStepView["state"], string> = { done: "Done", current
  * says it, so a screen reader hears each move once. Nothing is shown as done before its report: a
  * step with no time yet is "Now" or "Not yet". The person may leave and come back.
  */
-export function StepProgress({ label, steps }: StepProgressProps) {
+export function StepProgress({ label, steps, told = false }: StepProgressProps) {
   const current = steps.find((step) => step.state === "current" || step.state === "failed") ?? null;
   return (
     <div className="flex min-w-0 flex-col gap-1.5 text-sm text-text">
@@ -46,11 +48,11 @@ export function StepProgress({ label, steps }: StepProgressProps) {
           </li>
         ))}
       </ol>
-      <p role="status" className="m-0 text-xs text-muted">
+      {!told && <p role="status" className="m-0 text-xs text-muted">
         {current === null ? (steps.every((step) => step.state === "done") ? steps[steps.length - 1]?.note ?? "Finished." : "")
           : current.state === "failed" ? `Stopped at “${current.label}”${current.note !== undefined ? `: ${current.note}` : "."}`
             : `Waiting for “${current.label}”.`}
-      </p>
+      </p>}
     </div>
   );
 }

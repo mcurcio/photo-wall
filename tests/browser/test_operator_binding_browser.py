@@ -157,7 +157,7 @@ def _open_unbind(page, registry, frame_id="bound-1"):
 def _player_details(page):
     """The Player's section on the Node's page, its Details open."""
     player = page.get_by_role("region", name="Player", exact=True)
-    player.get_by_role("button", name="Details", exact=True).click()
+    player.get_by_role("button", name="Details of Player", exact=True).click()
     return player
 
 
@@ -223,12 +223,12 @@ def test_unbound_output_identify_requests_exact_output_and_explains_no_display(p
 
 
 @pytest.mark.parametrize("status, error, expected", [
-    (404, "unknown_output", "This HDMI port changed or the Pi can no longer be asked. "
+    (404, "unknown_output", "This HDMI port changed or the Node can no longer be asked. "
                             "Read the page again before trying again."),
-    (409, "output_disconnected", "This HDMI port changed or the Pi can no longer be asked. "
+    (409, "output_disconnected", "This HDMI port changed or the Node can no longer be asked. "
                                  "Read the page again before trying again."),
     # Console DDD §19: Central's identify_unsupported names its cause.
-    (409, "identify_unsupported", "This Pi's photo app does not offer Identify yet."),
+    (409, "identify_unsupported", "This Node's Player does not offer Identify yet."),
     (503, "server_unavailable", "The outcome is unknown. Check the Display before trying again."),
     (422, "something_else", "Central refused Identify. Read the page again and try again."),
 ])
@@ -759,7 +759,7 @@ def test_the_devices_serial_shows_in_the_chooser_and_on_the_pi_page(page, regist
         # The Node is named by its serial; the whole of it is under its Details.
         open_node(page, f"Node {SERIAL[-6:]}")
         node = page.get_by_role("region", name="Node", exact=True)
-        node.get_by_role("button", name="Details", exact=True).click()
+        node.get_by_role("button", name="Details of Node", exact=True).click()
         expect(node).to_contain_text(f"Serial: {SERIAL}")
 
 
@@ -794,7 +794,7 @@ def test_missing_boot_facts_do_not_show_a_fallback_serial_handle(page, registry)
         connect(page, origin, "hardware")
         listing = hardware_list(page)
         # Central never answered: no Node can be listed, and the page says so once.
-        expect(listing).to_contain_text("Central did not answer, so its Nodes cannot be listed.")
+        expect(listing).to_contain_text("The Nodes cannot be listed. See Central.")
         expect(listing.get_by_role("link")).to_have_count(0)
         # Central's own records stay on its page, under its device id, never a guessed serial.
         assert name == f"Node {registry.inventory().players[0].device_id}"
@@ -847,7 +847,7 @@ def test_a_401_from_the_boot_facts_read_does_not_log_the_operator_out(page, regi
             sign_in(page, origin)
         go(page, "hardware")
         listing = hardware_list(page)
-        expect(listing).to_contain_text("Central did not answer, so its Nodes cannot be listed.")
+        expect(listing).to_contain_text("The Nodes cannot be listed. See Central.")
         # The session is untouched: a refresh still authenticates and applies.
         page.get_by_role("button", name="Refresh", exact=True).click()
         expect(page.get_by_text(re.compile(r"updated [01] s ago"))).to_be_visible()
@@ -924,6 +924,9 @@ def test_unbind_all_lists_each_frame_and_its_live_runs(page, registry):
         ])
 
 
+STILL_FED = "Close this, see which Frames the Node still feeds, and disconnect those again."
+
+
 def test_unbind_all_reports_each_frame_and_never_resends_a_conflict(page, registry):
     player_id = _two_bound(registry)
     with operator_server(registry.db, registry.clock) as origin:
@@ -937,12 +940,14 @@ def test_unbind_all_reports_each_frame_and_never_resends_a_conflict(page, regist
         _poll_under_dialog(page)
 
         dialog.get_by_role("button", name="Disconnect 2 Frames", exact=True).click()
-        expect(dialog.get_by_role("status")).to_have_text("1 of 2 disconnected")
         expect(dialog).to_have_accessible_name(
             f"Disconnected 1 of 2 Frames from {node_name(registry, player_id)}")
         left, right = frame_name(registry, "left"), frame_name(registry, "right")
         expect(dialog.get_by_role("list", name="Result for each Frame").get_by_role("listitem")
                ).to_have_text([f"{left}: disconnected", f"{right}: changed since you opened this"])
+        # The count is the title's alone; what comes next is how to go on, read out with the results.
+        expect(dialog.get_by_role("status")).to_contain_text(STILL_FED)
+        expect(dialog).not_to_contain_text("1 of 2 disconnected")
         page.wait_for_timeout(300)
         assert len(sent) == 2
         # Only Close is left; at Close focus lands on the Danger zone's Disconnect every Frame
@@ -963,7 +968,7 @@ def test_unbind_all_stops_at_an_unknown_outcome(page, registry):
         page.route("**/v1/operator/frames/*/binding", lambda route: route.abort()
                    if route.request.method == "DELETE" else route.continue_())
         dialog.get_by_role("button", name="Disconnect 2 Frames", exact=True).click()
-        expect(dialog.get_by_role("status")).to_have_text("0 of 2 disconnected")
+        expect(dialog.get_by_role("status")).to_contain_text(STILL_FED)
         left, right = frame_name(registry, "left"), frame_name(registry, "right")
         expect(dialog.get_by_role("list", name="Result for each Frame").get_by_role("listitem")
                ).to_have_text([f"{left}: outcome unknown", f"{right}: not attempted"])
@@ -1018,6 +1023,6 @@ def test_the_fleet_pages_never_scroll_sideways_at_390_px(page, registry):
         assert_fits_width(page, "Hardware list")
         player = open_node(page, node_name(registry, identity["player_id"]))
         assert_fits_width(page, "Node's page")
-        for details in player.get_by_role("button", name="Details", exact=True).all():
+        for details in player.get_by_role("button", name=re.compile(r"^Details( of |$)")).all():
             details.click()
         assert_fits_width(page, "Node's page with every Details open")

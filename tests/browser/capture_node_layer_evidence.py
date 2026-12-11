@@ -17,7 +17,7 @@ import pytest
 from console_tasks import connect, hardware_list, open_node, visit
 from home_house import RUN, home_server
 from playwright.sync_api import expect
-from support.node_statements import display_state, port_out
+from support.node_statements import display_state, port_out, port_state
 
 from contracts.layers import DisplayWord, PlayerWord
 
@@ -54,8 +54,9 @@ def test_hardware_and_a_nodes_page(page, registry, scheme, size):
         for each in (pi, bad):
             house.shows(each)
             house.verdict(each)
-            for output_id in each.frames:
-                house.display_says(each, display_state(output_id))
+            for output_id in ("HDMI-A-1", "HDMI-A-2"):     # a Node states both of its ports, always
+                house.port_says(each, port_state(output_id) if output_id in each.frames else port_out(output_id))
+                house.display_says(each, display_state(output_id, DisplayWord.ON if output_id in each.frames else DisplayWord.CANT_TELL))
         house.port_says(bad, port_out())
         house.display_says(bad, display_state(word=DisplayWord.CANT_TELL))
         house.player_says(bad, PlayerWord.NOT_RESPONDING, RUN)
@@ -74,6 +75,9 @@ def test_a_reboot_on_its_page(page, registry, scheme):
         house.hub()
         pi = house.pi(SERIAL, ("kitchen", "Kitchen"))
         house.shows(pi)
+        house.port_says(pi, port_state())
+        house.display_says(pi, display_state())
+        house.port_says(pi, port_out("HDMI-A-2"))
         connect(page, origin)
         open_node(page, NAME)
         page.get_by_role("button", name="Reboot the Node", exact=True).click()
@@ -85,6 +89,6 @@ def test_a_reboot_on_its_page(page, registry, scheme):
         page.wait_for_timeout(2500)
         _shot(page, "reboot-asked", scheme)
         house.run_reboot(pi, delivered=False)
-        expect(page.get_by_role("main").get_by_role("alert")).to_contain_text("Not back", timeout=SOON)
+        expect(page.get_by_role("main").get_by_role("alert")).to_contain_text("Not rebooted", timeout=SOON)
         page.wait_for_timeout(5500)
         _shot(page, "reboot-not-delivered", scheme)

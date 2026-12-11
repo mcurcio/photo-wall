@@ -15,7 +15,8 @@ import { Inline, Stack } from "../ui/stack";
 import { ACTION_WORDS } from "./frame-status";
 import { ASK_LATE } from "./ask-steps";
 import { type PiAsk, piAsks } from "./pi-asks";
-import { REBOOT_LATE_WHY, rebootNamed, rebootSteps, rebootWords } from "./reboot";
+import { RebootProblem } from "./reboot-problem";
+import { rebootNamed, rebootSteps } from "./reboot";
 import { RESTART_FAILURES, RESTART_LATE_WHY, RESTART_REFUSALS, restartSteps } from "./restart-words";
 
 export type { PiAsk } from "./pi-asks";
@@ -57,7 +58,7 @@ type RestartRead = { ok: true; view: PlayerRestartsView } | { ok: false; error: 
 
 /** Why a request was not taken; a code this console does not know is never shown as it is. */
 function refusalWords(error: string): string {
-  if (error === "unreachable") return "Central did not answer. Nothing was asked of the Pi.";
+  if (error === "unreachable") return "Central did not answer. Nothing was asked.";
   return (RESTART_REFUSALS as Record<string, string | undefined>)[error] ?? "Central did not take the request.";
 }
 
@@ -137,6 +138,8 @@ export interface RebootWords {
   action: string;
   /** What it costs the Frames it feeds (none: empty). */
   cost: (frames: readonly string[]) => string;
+  /** Its Node cannot say whether it restarted (domain/reboot.ts `rebootLate`). */
+  untold?: boolean;
 }
 
 const HOME_WORDS: RebootWords = {
@@ -205,19 +208,8 @@ function RebootProgress({ ask, piHref, askReboot, words = HOME_WORDS, onChanged,
   return (
     <ProgressCard title={`Rebooting ${ask.pi}`} ask={ask} onClose={onClose} closable={state !== "in_progress"}
       steps={rebootSteps(reboot)}
-      problem={reboot !== null && state === "failed" ? (
-        <ProblemCard scope="action" variant="inline" subject={ask.pi} live
-          verdict={{ severity: "alarm", label: "Not back", receipt: null }}
-          what={`${rebootWords(reboot)}.`}
-          doing="Photo Wall does not try again by itself."
-          action={action} />
-      ) : state === "late" ? (
-        <ProblemCard scope="action" variant="inline" subject={ask.pi} live
-          verdict={{ severity: "notice", label: ASK_LATE, receipt: null }}
-          what={REBOOT_LATE_WHY}
-          doing="If it does, it still shows here. Photo Wall does not try again by itself."
-          action={action} />
-      ) : undefined} />
+      problem={reboot !== null && (state === "failed" || state === "late")
+        ? <RebootProblem reboot={reboot} subject={ask.pi} untold={words.untold} action={action} /> : undefined} />
   );
 }
 
@@ -237,7 +229,7 @@ function ProgressCard({ title, ask, steps, problem, closable, onClose }: Progres
   return (
     <Stack label={title}>
       <Note>{title}</Note>
-      <StepProgress label={title} steps={steps} />
+      <StepProgress label={title} steps={steps} told={problem !== undefined} />
       {problem}
       {closable && <Inline><Button variant="ghost" onClick={() => onClose(ask)}>Close</Button></Inline>}
     </Stack>

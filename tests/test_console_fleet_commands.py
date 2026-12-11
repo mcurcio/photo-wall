@@ -248,7 +248,7 @@ def test_send_reboot_judges_the_newest_read_at_call_time_and_refuses_without_a_p
     send = _run()["send"]
     # The dialog frozen at read 1000 meets a read at 1005 listing another outstanding request.
     assert send["staleDialog"] == {"outcome": "changed", "posts": 0,
-                                   "message": "Another reboot request for this Player is outstanding; close this dialog and review it."}
+                                   "message": "Another reboot of this Node is already on its way."}
     assert send["outOfDate"] == {"outcome": "changed", "posts": 0,
                                  "message": "This request is out of date; close and reopen."}
     assert send["deviceGone"]["posts"] == 0
@@ -262,7 +262,7 @@ def test_send_reboot_holds_one_post_in_flight_per_device():
     flight answers `changed` with no POST; another device is not held; the hold is released after an
     answer and after a failed request."""
     guard = _run()["guard"]
-    assert guard["second"] == {"outcome": "changed", "message": "A reboot for this Player is already being sent."}
+    assert guard["second"] == {"outcome": "changed", "message": "A reboot of this Node is already being sent."}
     assert guard["postsWhileInFlight"] == 2  # d-1 once, d-2 once; the second d-1 call sent nothing
     assert guard["first"]["outcome"] == "done" and guard["otherDevice"] == "done"
     assert guard["afterAnswer"] == "unknown" and guard["afterFailure"] == "done"
@@ -295,14 +295,14 @@ def test_ask_reboot_resends_a_lost_press_with_its_frozen_body_and_forgets_any_ot
     out = _run()
     ask = out["ask"]
     assert ask["unread"] == {"posts": 0, "reply": {
-        "refused": "Still reading this Pi's state from Central. Try again in a moment."}}
+        "refused": "Still reading this Node's state from Central. Try again in a moment."}}
     assert ask["lost"] == {"posts": 1, "reply": {"refused": "Central did not answer. Check this after the next refresh."}}
     # The identical body.
     assert ask["again"] == {"posts": 1, "reply": {"taken": True, "commandId": "c-ask"}}
     assert ask["forgotten"]["posts"] == 0
     # Another request outstanding is worded as Central's own 409 is.
     assert ask["forgotten"]["reply"] == {
-        "refused": "Another reboot request for this Player is outstanding; close this dialog and review it."}
+        "refused": "Another reboot of this Node is already on its way."}
     assert ask["done"] == {"posts": 1, "reply": {"taken": True, "commandId": "c-done"}}
     bodies = out["askBodies"]
     assert bodies[0] == bodies[1] and bodies[0]["command_id"] == "c-ask"
@@ -348,7 +348,7 @@ def test_reboot_answers_use_the_equipment_outcomes():
     assert results[1]["message"] == "Already recorded."
     assert results[4]["message"] == "Central could not read the request."
     assert results[5]["message"] == (
-        "Another reboot request for this Player is outstanding; close this dialog and review it.")
+        "Another reboot of this Node is already on its way.")
     # A Node that states no start is offline or on an older release (acceptance 8's 409).
     assert results[6]["message"] == ("Central has not heard which start this Node is on, so it cannot be asked: it is "
                                      "offline, or its release is older and needs an Install first.")

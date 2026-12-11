@@ -10,7 +10,7 @@ import type {
 import { shortfall } from "../health.js";
 import type { LayerChip, LayerSay } from "../patterns/layer-status.tsx";
 import { instantWords } from "../timeWords.js";
-import { CANT_TELL, CANT_TELL_CHIP, type LayerWords } from "./layer-words.ts";
+import { CANT_TELL, CANT_TELL_CHIP, type LayerWords, SEE_NODE } from "./layer-words.ts";
 import { badSeverity } from "./need-severity.ts";
 
 export type NodeReach = NodeLayerView["reach"];
@@ -42,7 +42,7 @@ const FAULT_SAYS: Record<Exclude<NodeFault, "start_failed">, string> = {
   low_power: "Low power: its power supply does not give enough. Use the one made for it, and check the cable.",
   storage_low: "Storage low: it is nearly out of room to work in. A reboot empties it.",
   clock_not_set: "Clock not set: it has no time from the network. Check that the network lets it reach a time server.",
-  part_stopped: "Part of its software stopped. Details names it.",
+  part_stopped: "Something it needs has stopped, and a reboot starts it again. Details names it.",
 };
 
 /** What the Node does in each step of its start; null once it is done. */
@@ -86,11 +86,17 @@ const startingLine = (start: StartStep | null): string | null =>
 /** Online, and it has said nothing of itself: it runs a release from before it could. */
 export const onAnOlderRelease = (node: NodeLayerView): boolean => node.reach === "online" && node.boot === null;
 
-/** Whether the Node's own section says why nothing else on it can be told: it is not reached, it runs
- * an older release, or its start has not got that far. */
+/** Whether the Node's own section says why another layer on it cannot be told: it is not reached, it runs
+ * an older release, its start has not got that far, or it lists a part that stopped. */
 export function nodeExplains(node: NodeLayerView): boolean {
-  return node.reach !== "online" || node.boot === null || (node.start !== null && node.start.step !== "done");
+  return node.reach !== "online" || node.boot === null || (node.start !== null && node.start.step !== "done")
+    || (node.wrong !== "cant_tell" && node.wrong.includes("part_stopped"));
 }
+
+/** Why a layer reads Can't tell: in the Node's section when that explains it, else what the Node's silence
+ * on it comes to. `stated`: it has spoken of the layer since this Central heard it. */
+export const unknownWhy = (node: NodeLayerView, stated: boolean, words: { never: string; now: string }): LayerSay =>
+  (nodeExplains(node) ? SEE_NODE : { text: stated ? words.now : words.never });
 
 export interface NodeContext {
   needs: readonly NeedsYou[];

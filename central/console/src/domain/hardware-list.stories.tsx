@@ -9,7 +9,7 @@ import {
 const meta = {
   title: "Domain/HardwareList",
   component: HardwareList,
-  args: { snapshot: SNAPSHOT, bootFacts: BOOT_FACTS, hosts: MIXED, onRetry: () => undefined },
+  args: { snapshot: SNAPSHOT, bootFacts: BOOT_FACTS, hosts: MIXED },
 } satisfies Meta<typeof HardwareList>;
 
 export default meta;
@@ -20,7 +20,7 @@ export const Mixed: Story = {};
 export const AllWell: Story = { args: { hosts: ALL_WELL, snapshot: snapshotOf("device-a", "device-b", "device-c") } };
 /** Central names its own fault above; every Node reads Can't tell, in grey. */
 export const CentralAtFault: Story = { args: { hosts: CENTRAL_AT_FAULT, snapshot: snapshotOf("device-a", "device-c") } };
-/** Central never answered: no row can be shown. */
+/** Central never answered: no row can be shown, and its own section says why. */
 export const CentralNoAnswer: Story = { args: { hosts: { state: "away", last: null } } };
 /** Central stopped answering: the rows stay, each one Can't tell, and one line says since when. */
 export const Stale: Story = { args: { hosts: STALE } };

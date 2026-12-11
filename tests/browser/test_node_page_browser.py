@@ -104,7 +104,7 @@ def _confirm_reboot(page):
             expect(dialog).to_have_count(0, timeout=1500)
             return
         except AssertionError:
-            expect(dialog.get_by_role("status")).to_contain_text("Still reading this Pi's state from Central.")
+            expect(dialog.get_by_role("status")).to_contain_text("Still reading this Node's state from Central.")
     raise AssertionError("the reboot dialog never took the request")
 
 
@@ -189,7 +189,7 @@ def test_every_action_on_the_nodes_page_is_offered_once_under_one_name(page, reg
         dialog.get_by_role("button", name="Disconnect 1 Frame", exact=True).click()
         # Ended, the dialog is its outcome: titled by what was done, the warnings gone, Close focused.
         dialog = page.get_by_role("dialog", name=f"Disconnected 1 of 1 Frame from {NAME}", exact=True)
-        expect(dialog.get_by_role("status")).to_have_text("1 of 1 disconnected", timeout=SOON)
+        expect(dialog.get_by_role("status")).to_have_text(re.compile(r": disconnected$"), timeout=SOON)
         expect(dialog.get_by_role("list", name="Result for each Frame").get_by_role("listitem")
                ).to_have_text(["Kitchen: disconnected"])
         expect(dialog.get_by_role("list", name="Frames to disconnect")).to_have_count(0)
@@ -273,7 +273,7 @@ def test_nothing_scrolls_sideways_at_390_px_and_each_dialog_keeps_its_buttons_in
         connect(page, origin)
         pi_page = open_node(page, NAME)
         _assert_fits(page, "the Node's page")
-        for details in pi_page.get_by_role("button", name="Details", exact=True).all():
+        for details in pi_page.get_by_role("button", name=re.compile(r"^Details( of |$)")).all():
             details.click()
         _assert_fits(page, "the Node's page with every Details open")
 

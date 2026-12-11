@@ -4,7 +4,6 @@ import { type EntityColumn, type EntityGroup, EntityList, type EntityRowBase } f
 import { EmptyState } from "../patterns/entity-page";
 import { Note } from "../patterns/fact-row";
 import type { LayerChip } from "../patterns/layer-status";
-import { ProblemCard } from "../patterns/problem-card";
 import { formatRoute } from "../routes.js";
 import { instantWords } from "../timeWords.js";
 import { Link } from "../ui/link";
@@ -18,6 +17,8 @@ import { type NodeRow, nodeRows } from "./nodes";
 import { PLAYER_WORDS } from "./player-words";
 
 const NONE = "—";
+/** Central's own section, above, says why and what to do. */
+const NOT_LISTED = "The Nodes cannot be listed. See Central.";
 const NO_NODES = "Connect one to a display and to this network, then power it on. It appears here by itself.";
 
 interface HardwareRow extends EntityRowBase {
@@ -80,7 +81,6 @@ export interface HardwareListProps {
   snapshot: object | null;
   bootFacts: object | null;
   hosts: HostsNow;
-  onRetry?: () => void;
 }
 
 /**
@@ -88,7 +88,7 @@ export interface HardwareListProps {
  * each worst first by what Central says a person is needed for, then Retired. A row says each layer's
  * word as its layer stated it; with Central away every chip is one Can't tell, and the rows stay.
  */
-export function HardwareList({ snapshot, bootFacts, hosts, onRetry }: HardwareListProps) {
+export function HardwareList({ snapshot, bootFacts, hosts }: HardwareListProps) {
   const away = hosts.state === "away";
   const now = hosts.last?.read_at ?? null;
   const rows = nodeRows(snapshot, bootFacts, hosts).map((node): HardwareRow => ({
@@ -103,11 +103,7 @@ export function HardwareList({ snapshot, bootFacts, hosts, onRetry }: HardwareLi
   ];
   if (away && hosts.last === null) {
     return (
-      <EntityList label="Nodes" columns={COLUMNS} groups={[]} empty={
-        <ProblemCard scope="central" verdict={{ ...CANT_TELL_CHIP, receipt: null }}
-          what="Central did not answer, so its Nodes cannot be listed." doing="The page tries again by itself."
-          action={onRetry === undefined ? undefined : { label: "Try again", onAction: onRetry }} />
-      } />
+      <EntityList label="Nodes" columns={COLUMNS} groups={[]} empty={NOT_LISTED} />
     );
   }
   return (

@@ -145,7 +145,7 @@ export function rebootRequest(target, newest, readAt, { commandId, reason = "", 
 /** What a press says when its frozen request may no longer be sent (§10). */
 export const REBOOT_STALE = "This request is out of date; close and reopen";
 /**
- * The one wording for "another reboot request for this Player is outstanding" (§16): the
+ * The one wording for "another reboot of this Node is already on its way" (§16): the
  * client-side refusal and Central's 409 `node_reboot_outstanding` are the same outcome.
  */
 export const REBOOT_OUTSTANDING = NODE_REBOOT_REFUSALS.node_reboot_outstanding;
@@ -170,7 +170,7 @@ export function rebootRefusal(request, nodeDevice) {
 
 /** Devices with a reboot POST in flight from this page (module state: one page, one send path). */
 const rebootsInFlight = new Set();
-const REBOOT_IN_FLIGHT_MESSAGE = "A reboot for this Player is already being sent.";
+const REBOOT_IN_FLIGHT_MESSAGE = "A reboot of this Node is already being sent.";
 
 /**
  * THE one send path for a reboot (§10): judge the frozen request on `node.latest()` — the
@@ -232,7 +232,7 @@ export function rebootResult(result) {
 }
 
 /** Why a press was not asked before the Pi's node read arrived. */
-const STILL_READING = "Still reading this Pi's state from Central. Try again in a moment.";
+const STILL_READING = "Still reading this Node's state from Central. Try again in a moment.";
 
 /**
  * The reboot request whose outcome is unknown, by device id (module memory beside

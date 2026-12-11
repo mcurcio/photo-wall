@@ -46,15 +46,15 @@ const TAB = cn(
   "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus",
 );
 
-/** A tab's icon over its word, its count a numeral on the icon's corner. With a count, what is
+/** A tab's icon over its word, its count a numeral beside the icon, so neither covers the other. With a count, what is
  * drawn is for the eye (a numeral may be "9+") and the tab's name is its hidden text, the count in words. */
 function TabFace({ tab }: { tab: BottomTab }) {
   return (
     <>
-      <span className="relative inline-flex">
+      <span className="inline-flex max-w-full items-center gap-1">
         <Icon name={tab.icon} size="tab" decorative />
         {tab.count !== undefined && (
-          <span aria-hidden="true" className="absolute -top-2 left-full -ml-2 inline-flex rounded-pill bg-surface whitespace-nowrap">
+          <span aria-hidden="true" className="inline-flex whitespace-nowrap">
             <StatusChip severity={tab.count.severity}>{tab.count.short}</StatusChip>
           </span>
         )}

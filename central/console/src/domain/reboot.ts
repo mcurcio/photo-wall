@@ -10,6 +10,7 @@ import type {
 } from "../generated/contract.ts";
 import type { ProgressStepView } from "../patterns/step-progress";
 import { ASK_LATE, askSteps, firstUndated } from "./ask-steps.ts";
+import { CANT_TELL } from "./layer-words.ts";
 
 /** Each step of a reboot, in order, as its line says it. */
 export const REBOOT_STEPS: Record<RebootStepName, string> = {
@@ -25,15 +26,28 @@ export const REBOOT_FAILURES: Record<RebootFailure, string> = {
   other_version: "Started on another version",
 };
 
-/** Why a late one (`ASK_LATE`) reads so. */
-export const REBOOT_LATE_WHY = "The Node has not said it started again since it was asked to reboot.";
+/** How a late one reads. `untold`: its Node is reached and runs a release that never says which start it
+ * is on, so nobody can tell whether it restarted (decision 0038, steps 5 and 6). */
+export const rebootLate = (untold: boolean): { severity: "notice" | "unknown"; label: string; why: string; doing: string } => (untold
+  ? { severity: "unknown", label: CANT_TELL, why: "The release this Node runs does not say when it starts again, so nobody can tell whether it did.",
+    doing: "Photo Wall does not try again by itself." }
+  : { severity: "notice", label: ASK_LATE, why: "The Node has not said it started again since it was asked to reboot.",
+    doing: "If it does, it still shows here. Photo Wall does not try again by itself." });
+
+/** A reboot that failed, as its request's result. On another version it did start again: what did not
+ * happen then is the Install. */
+export const REBOOT_FAILED: Record<RebootFailure, string> = {
+  not_delivered: "Not rebooted",
+  reboot_not_possible: "Not rebooted",
+  other_version: "Not installed",
+};
 
 /** An Install whose reboot was not delivered: nothing is lost, only later. */
 export const NEXT_POWER_CYCLE = "It takes this version at its next power cycle";
 
 /** Why Central did not take a reboot request: every code Central can answer. */
 export const NODE_REBOOT_REFUSALS: Record<NodeRebootRefusal, string> = {
-  node_reboot_outstanding: "Another reboot request for this Player is outstanding; close this dialog and review it",
+  node_reboot_outstanding: "Another reboot of this Node is already on its way",
   node_not_heard: "Central has not heard which start this Node is on, so it cannot be asked: it is offline, "
     + "or its release is older and needs an Install first",
   node_reboot_unavailable: "Central cannot send requests to Nodes right now",
@@ -63,9 +77,9 @@ export function rebootSteps(reboot: NodeRebootView | null): ProgressStepView[] {
 }
 
 /** How a reboot stands, in a few words: why it failed, that it has not come back, or its last step. */
-export function rebootWords(reboot: NodeRebootView): string {
+export function rebootWords(reboot: NodeRebootView, untold = false): string {
   if (reboot.failure !== null) return REBOOT_FAILURES[reboot.failure];
-  if (reboot.state === "late") return ASK_LATE;
+  if (reboot.state === "late") return rebootLate(untold).label;
   const reached = reboot.steps.filter((step) => step.at !== null);
   return REBOOT_STEPS[reached[reached.length - 1]?.step ?? "asked"];
 }

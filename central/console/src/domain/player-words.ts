@@ -8,9 +8,9 @@
 import type { NeedsYou, NodeLayersView, PlayerNote, PlayerStopped, PlayerWord } from "../generated/contract.ts";
 import type { LayerChip, LayerSay } from "../patterns/layer-status.tsx";
 import { instantWords } from "../timeWords.js";
-import { CANT_TELL, type LayerWords, SEE_NODE } from "./layer-words.ts";
+import { CANT_TELL, type LayerWords } from "./layer-words.ts";
 import { badSeverity } from "./need-severity.ts";
-import { nodeExplains } from "./node-words.ts";
+import { unknownWhy } from "./node-words.ts";
 
 export const RESTART_PLAYER = "Restart Player";
 
@@ -46,7 +46,7 @@ const NOTE_SAYS: Record<PlayerNote, string> = {
   cannot_draw: "Could not start drawing: it runs, and shows nothing.",
 };
 
-const STARTER_STOPPED = "The part of the Node that starts the Player has stopped, so nobody can say what the Player is doing.";
+const NOT_TOLD = { never: "The Node has not said anything about its Player yet.", now: "The Node cannot say what its Player is doing now." };
 
 /** The Player's section. `now`: when Central read it, on its own clock. */
 export function playerSays({ node, player }: NodeLayersView, { needs, now }: { needs: readonly NeedsYou[]; now: number | null }): LayerWords {
@@ -55,19 +55,12 @@ export function playerSays({ node, player }: NodeLayersView, { needs, now }: { n
   const why: LayerSay | null = player.state === "starting_up" ? { text: "It becomes Running by itself." }
     : player.state === "not_responding" ? { text: "It stopped answering, and nothing restarts it by itself." }
       : player.state === "stopped" ? { text: player.why_stopped === null ? "Nothing restarts it by itself." : STOPPED_SAYS[player.why_stopped] }
-        : player.state === "cant_tell" ? unknownWhy({ node, player }) : null;
+        : player.state === "cant_tell" ? unknownWhy(node, player.version !== null, NOT_TOLD) : null;
   return {
     chips: [state, ...player.notes.map((note) => ({ severity: badSeverity(needs, "player", note), label: PLAYER_NOTES[note] }))],
     receipt: player.since === null ? undefined : `Stated ${instantWords(player.since, now)}`,
     says: [...(why === null ? [] : [why]), ...player.notes.map((note) => ({ text: NOTE_SAYS[note] }))],
   };
-}
-
-/** Why it reads Can't tell: in the Node's section, unless the Node is well and only what speaks for
- * the Player is gone, or has not spoken yet. */
-function unknownWhy({ node, player }: Pick<NodeLayersView, "node" | "player">): LayerSay {
-  if (nodeExplains(node)) return SEE_NODE;
-  return { text: player.version !== null ? STARTER_STOPPED : "The Node has not said anything about its Player yet." };
 }
 
 /** Whether Restart Player can be asked: the Node is reached and says which Player it runs, or that it

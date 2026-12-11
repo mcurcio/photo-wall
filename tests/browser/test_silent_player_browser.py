@@ -43,6 +43,6 @@ def test_the_wall_marks_a_silent_players_frame_and_its_pages_show_the_apps_age_a
         inspector.get_by_role("link", name="See why on its page", exact=True).click()
         expect(page.get_by_role("heading", level=1, name=NAME, exact=True)).to_be_visible()
         player = page.get_by_role("region", name="Player", exact=True)
-        player.get_by_role("button", name="Details", exact=True).click()
+        player.get_by_role("button", name="Details of Player", exact=True).click()
         expect(player).to_contain_text(f"Last heard: {silent_for} s ago")
         expect(page.get_by_role("main")).not_to_contain_text("silent")

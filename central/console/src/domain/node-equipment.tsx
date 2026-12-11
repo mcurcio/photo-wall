@@ -86,6 +86,9 @@ export function disconnectAllAction(count: number): string {
   return `Disconnect ${count} ${count === 1 ? "Frame" : "Frames"}`;
 }
 
+/** Ended, and not every Frame was: this dialog resends nothing, so it says how to go on. */
+export const SOME_LEFT = "Close this, see which Frames the Node still feeds, and disconnect those again.";
+
 /** Under DISCONNECT_ALL while the Node feeds a Frame. */
 export const RETIRE_LATER = "Retire is offered once this Node feeds no Frame.";
 
@@ -136,8 +139,8 @@ export interface DisconnectAllDialogProps {
 /**
  * "Disconnect every Frame from <node>?", lists each Frame (port, live Scenes), confirm
  * `disconnectAllAction(n)` (danger); always ends, the dialog then its outcome: `{ title:
- * "Disconnected K of N Frames from <node>", ended: "K of N disconnected", each: { label: "Result for
- * each Frame", lines: ["<name>: <label>", …] } }`. A conflict is never resent; an
+ * "Disconnected K of N Frames from <node>", each: { label: "Result for each Frame", lines: ["<name>:
+ * <label>", …] }, ended: what to do about those it still feeds, if any }`. A conflict is never resent; an
  * unknown stops the rest.
  */
 export function DisconnectAllDialog({ request, writes, refresh, onClose, finalFocus }: DisconnectAllDialogProps): React.JSX.Element {
@@ -148,9 +151,9 @@ export function DisconnectAllDialog({ request, writes, refresh, onClose, finalFo
     const done = results.filter((result) => result.outcome === "done").length;
     return {
       title: `Disconnected ${done} of ${results.length} ${results.length === 1 ? "Frame" : "Frames"} from ${request.node}`,
-      ended: `${done} of ${results.length} disconnected`,
       each: { label: "Result for each Frame",
         lines: results.map((result) => `${named.get(result.frameId) ?? result.frameId}: ${result.label}`) },
+      ended: results.some((result) => result.outcome !== "done" && result.outcome !== "already") ? SOME_LEFT : undefined,
     };
   };
   const count = request.targets.length;

@@ -15,7 +15,7 @@ field of the real answer.
   refused says so with Retry and never as "requested"; one left for another page is still in
   progress on coming back; an older restart of the Pi is never read as this request's.
 - Reboot the Pi from a tile's menu: nothing is asked or claimed before the dialog is confirmed,
-  then Asked, Accepted, Online again; a Pi that did not take it reads Not back.
+  then Asked, Accepted, Online again; a Pi that did not take it reads Not rebooted.
 - Central not answering Home's read: the house as last read, Can't tell everywhere, no action offered.
 - A fault while the display is off on purpose says when it will matter (finding F1), and each
   wall says what plays now.
@@ -573,7 +573,7 @@ def test_a_restart_that_fails_says_not_restarted_with_retry_and_stops_saying_req
         expect(failed).to_contain_text("The Player could not be stopped, so nothing was started.")
         expect(failed).to_contain_text("Photo Wall does not try again by itself.")
         expect(_step(steps, "Stopped")).to_have_text(re.compile(r"Did not happen$"))
-        expect(progress.get_by_role("status")).to_contain_text("Stopped at “Stopped”")
+        expect(progress.get_by_role("status")).to_have_count(0)      # the card says why, once
         expect(page.get_by_role("main")).not_to_contain_text(re.compile(r"could_not_stop|node_player_restart"))
         # Ended, and not yet closed: nothing is waiting for the Pi, so no tile says so and the
         # menus offer what Central's `can` holds again.
@@ -614,13 +614,13 @@ def test_a_restart_central_refuses_stops_at_requested_and_says_why_in_words(page
         progress, steps = _restart_progress(page, pi)
         refused = progress.get_by_role("alert")
         expect(refused).to_contain_text(f"{pi.handle}: Not restarted.", timeout=SOON)
-        expect(refused).to_contain_text("Another restart of this Pi's Player is already on its way.")
+        expect(refused).to_contain_text("Another restart of this Player is already on its way.")
         expect(refused.get_by_role("button", name="Retry", exact=True)).to_be_visible()
         # The list agrees with the card: it stopped at its first step, and nothing is awaited.
         expect(steps.get_by_role("listitem")).to_have_text(
             [re.compile(r"Asked\s*Did not happen$"), re.compile(r"Stopped\s*Not yet$"),
              re.compile(r"Starting up\s*Not yet$"), re.compile(r"Running\s*Not yet$")])
-        expect(progress.get_by_role("status")).to_contain_text("Stopped at “Asked”")
+        expect(progress.get_by_role("status")).to_have_count(0)      # the card says why, once
         expect(progress).not_to_contain_text("Waiting for")
         expect(page.get_by_role("main")).not_to_contain_text("node_player_restart_outstanding")
         for name in ("Kitchen", "Hall"):
@@ -679,7 +679,7 @@ def _confirm_reboot(page, dialog):
             expect(dialog).to_have_count(0, timeout=1500)
             return
         except AssertionError:
-            expect(dialog.get_by_role("status")).to_contain_text("Still reading this Pi's state from Central.")
+            expect(dialog.get_by_role("status")).to_contain_text("Still reading this Node's state from Central.")
     raise AssertionError("the reboot dialog never took the request")
 
 
@@ -752,7 +752,7 @@ def test_a_reboot_the_pi_did_not_take_reads_not_back_with_a_link_to_the_pi(page,
         expect(_step(steps, "Asked")).to_have_text(re.compile(rf"{TIME}$"), timeout=SOON)
         house.run_reboot(pi, delivered=False)              # no link, or the host did not answer
         failed = progress.get_by_role("alert")
-        expect(failed).to_contain_text(f"{pi.handle}: Not back.", timeout=SOON)
+        expect(failed).to_contain_text(f"{pi.handle}: Not rebooted.", timeout=SOON)
         expect(failed).to_contain_text("The Node did not answer.")
         expect(failed.get_by_role("link", name="Open the Pi", exact=True)).to_have_attribute(
             "href", f"#/hardware/{pi.device_id}")

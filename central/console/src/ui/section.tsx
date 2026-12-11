@@ -8,7 +8,8 @@ export interface SectionProps {
   /** A new value (the section's next read) tries a failed section again. */
   resetKey?: unknown;
   /** `label` (default): a quiet small-caps label over a section of a page. `name`: the title is
-   * a thing's own name (a connection, a card), in sentence case as typed. */
+   * a thing's own name (a connection, a card), in sentence case as typed. A `plain` section is always
+   * named: it is one of the things its page lists, and reads as a list's heading does. */
   heading?: "label" | "name";
   /** On the title's line, after it: the state the section is about. */
   beside?: React.ReactNode;
@@ -84,9 +85,10 @@ export function Section({ title, resetKey, heading = "label", beside, frame = "c
   const level = React.useContext(Level) ?? 3;
   const Heading = useHeadingTag(3);
   const titled = (
-    <Heading className={cn("m-0", beside === undefined && "mb-2", heading === "name"
-      ? "text-base font-medium wrap-anywhere text-text"
-      : "text-sm font-normal tracking-wide text-muted uppercase")}>
+    <Heading className={cn("m-0", beside === undefined && "mb-2",
+      frame === "plain" ? "text-lg font-medium wrap-anywhere text-text"
+        : heading === "name" ? "text-base font-medium wrap-anywhere text-text"
+          : "text-sm font-normal tracking-wide text-muted uppercase")}>
       {title}
     </Heading>
   );

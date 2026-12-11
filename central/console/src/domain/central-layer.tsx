@@ -4,7 +4,7 @@ import { LayerStatus } from "../patterns/layer-status";
 import { instantWords } from "../timeWords.js";
 import { Button } from "../ui/button";
 import type { CentralHealth } from "./central-words";
-import { centralSays, JOB_WORDS } from "./central-words";
+import { centralSays, centralUnanswered, JOB_WORDS } from "./central-words";
 
 export interface CentralLayerProps {
   /** What Central states of itself; null: its read did not answer. */
@@ -13,7 +13,8 @@ export interface CentralLayerProps {
   health: CentralHealth;
   now: number | null;
   loading?: boolean;
-  /** Read again now; offered only while Central does not answer. */
+  /** Read again now; offered only when Central did not answer (a database that is away, or its regular
+   * work that stopped, is put right where Central runs). */
   onRetry?: () => void;
 }
 
@@ -28,7 +29,7 @@ export function CentralLayer({ central, health, now, loading = false, onRetry }:
   const said = centralSays(central, health);
   return (
     <LayerStatus title="Central" loading={loading} chips={said.chips} receipt={said.receipt} says={said.says}
-      action={central === null && onRetry !== undefined ? <Button onClick={onRetry}>Try again</Button> : undefined}
+      action={onRetry !== undefined && centralUnanswered(central, health) ? <Button onClick={onRetry}>Try again</Button> : undefined}
       details={jobs.length === 0 ? undefined : jobs.map((job) => <JobRow key={job.name} job={job} now={now} />)} />
   );
 }

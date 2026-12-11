@@ -71,7 +71,7 @@ def test_a_served_interruption_shows_on_the_output_row_and_no_tile_claims_the_fr
         open_node(page, NAME)
         for port, told in (("HDMI 1", True), ("HDMI 2", False)):
             section = page.get_by_role("region", name=port, exact=True)
-            for details in section.get_by_role("button", name="Details", exact=True).all():
+            for details in section.get_by_role("button", name=re.compile(r"^Details( of |$)")).all():
                 details.click()
             said = expect(section)
             (said.to_contain_text if told else said.not_to_contain_text)(
@@ -99,6 +99,6 @@ def test_a_frame_newly_bound_to_the_lost_output_shows_nothing(page, registry):
         open_node(page, NAME)
         port = page.get_by_role("region", name="HDMI 1", exact=True)
         expect(port).to_contain_text(f"Feeds {frame_name(registry, 'replacement')}")
-        for details in port.get_by_role("button", name="Details", exact=True).all():
+        for details in port.get_by_role("button", name=re.compile(r"^Details( of |$)")).all():
             details.click()
         expect(port).not_to_contain_text("lost this port")

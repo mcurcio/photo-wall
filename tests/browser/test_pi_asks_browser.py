@@ -72,7 +72,7 @@ def _confirm_reboot(page, name):
             expect(dialog).to_have_count(0, timeout=1500)
             return
         except AssertionError:
-            expect(dialog.get_by_role("status")).to_contain_text("Still reading this Pi's state from Central.")
+            expect(dialog.get_by_role("status")).to_contain_text("Still reading this Node's state from Central.")
     raise AssertionError("the reboot dialog never took the request")
 
 
@@ -178,7 +178,7 @@ def test_restart_player_is_offered_with_or_without_frames_and_while_it_is_stoppe
         connect(page, origin)
         open_node(page, PAGE_NAME)
         expect(_player(page)).to_contain_text("Running")
-        _player(page).get_by_role("button", name="Details", exact=True).click()
+        _player(page).get_by_role("button", name="Details of Player", exact=True).click()
         expect(_player(page)).to_contain_text("Software: 1.4.2")
         _restart(page).click()
         _asked_steps(page, PAGE_NAME)

@@ -5,7 +5,7 @@ import { FactRow, Note } from "../../patterns/fact-row";
 import { type Outcome, RemoveDialog } from "../../patterns/save-dialog";
 import { Button } from "../../ui/button";
 import { Field, TextInput } from "../../ui/field";
-import { Inline, Stack } from "../../ui/stack";
+import { Buttons, Inline, Stack } from "../../ui/stack";
 import { REFUSED_READING_WORDS, sensorReadingWords } from "./model";
 
 export interface NodeLightProps {
@@ -72,8 +72,10 @@ export function NodeLight({ sensor, refused, since, unread, note, onSaveSensor, 
         <Field label="Sensor name" help="As it is listed on House › Lights">
           <TextInput value={name} onChange={(next) => { setName(next); setProblem(null); }} disabled={busy} />
         </Field>
-        <Button disabled={busy} onClick={() => void save()}>{sensor === undefined ? "Add the Sensor" : "Rename the Sensor"}</Button>
-        {sensor !== undefined && <Button variant="ghost" disabled={busy} onClick={() => setRemoving(true)}>Remove the Sensor</Button>}
+        <Buttons>
+          <Button disabled={busy} onClick={() => void save()}>{sensor === undefined ? "Add the Sensor" : "Rename the Sensor"}</Button>
+          {sensor !== undefined && <Button variant="ghost" disabled={busy} onClick={() => setRemoving(true)}>Remove the Sensor</Button>}
+        </Buttons>
       </Inline>
       {problem !== null && <Note live>{problem}</Note>}
       {note !== null && <Note live>{note}</Note>}
