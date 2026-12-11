@@ -162,6 +162,25 @@ def test_a_pi_heard_only_on_its_line_is_served(registry):
     assert served["host"]["metrics"][0]["value"] == 50.0
 
 
+def test_the_offered_release_is_the_one_offered_at_the_newest_boot(registry):
+    """A Node offered two releases at two boots states the newer boot's in its sentence, never an
+    older one. Mutation probe: `ORDER BY device_id, created_at ASC` in `offered_releases_in` ->
+    the first release is served, fails."""
+    from dataclasses import replace
+
+    from test_node_boot import cold_setup, keep_version, publish_deployment, released
+
+    boots, first = cold_setup(registry, app=False)
+    assert Host(registry, boots).offer.base.tag == first.base.tag
+    newer = released(replace(first, base=replace(first.base, tag="v1.1.0", content_key="7" * 64,
+                                                  squashfs_sha256="8" * 64)))
+    publish_deployment(registry.db, newer, registry.clock, tag="v1.1.0")
+    registry.clock.advance(60)
+    keep_version(registry.db, SERIAL, newer.deployment_id, registry.clock.utc())   # Install, then a reboot
+    assert Host(registry, boots).offer.base.tag == "v1.1.0"
+    assert _device(hardware(registry).fleet_hosts())["layers"]["node"]["offered_release"] == "v1.1.0"
+
+
 def test_g12_omits_retired_boxes_and_lists_active_ones_without_a_boot(registry):
     boots = _rig(registry)
     Host(registry, boots)
