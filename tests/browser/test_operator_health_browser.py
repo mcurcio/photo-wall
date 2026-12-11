@@ -118,11 +118,11 @@ def test_a_presenting_frame_reads_showing_on_the_wall_and_on_its_page(page, regi
         expect(port).to_contain_text("Player app last reported 2 s ago")
 
         # Honesty: Showing is what the Pi reports it presents, never a claim about the panel. The
-        # one "connected" allowed is the Hardware tab's Panel record, worded as Central's record
-        # at the last enrollment (console DDD §19), never as liveness.
-        for claim in ("LIVE", "online", r"connected(?! at the Player app's last enrollment)"):
+        # one "connected" allowed is the Hardware tab's Panel, worded as what the Pi's Display Host
+        # reported and when (decision 0038), never as the photo app's liveness.
+        for claim in ("LIVE", "online", r"connected(?! now · first received)"):
             expect(page.get_by_text(re.compile(claim))).to_have_count(0)
-        expect(page.get_by_text(re.compile("Panel connected at the Player app's last enrollment"))
+        expect(page.get_by_text(re.compile("Display Host reported Panel connected now"))
                ).to_have_count(1)
 
 

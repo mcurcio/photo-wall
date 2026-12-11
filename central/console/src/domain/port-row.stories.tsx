@@ -4,14 +4,15 @@ import { fact } from "../facts.js";
 import { identifyRequested, portInterrupted, PortRow, type PortView } from "./hdmi-port";
 
 /** Domain/HdmiPort: one HDMI port as the Pi page lists it (read-only for its binding). */
-const ENROLLED = fact({ kind: "set", value: "No Panel listed at the Player app's last enrollment" });
+const NOW = fact({ kind: "reported", source: "Display Host", receipt: "first", value: "Panel connected now", receivedAt: 100, readAt: 220 });
 
 const FED: PortView = {
   outputId: "HDMI-A-1",
   port: "HDMI 1",
   state: "bound",
   display: "Display connected, 2560 × 1440",
-  enrolled: ENROLLED,
+  enrolled: NOW,
+  live: true,
   frame: { id: "living-left", name: "Living room left", href: "#/wall/frames/living-left/overview",
     chip: { severity: "ok", label: "Showing" } },
   interruption: null,
@@ -23,7 +24,8 @@ const FREE: PortView = {
   port: "HDMI 2",
   state: "free",
   display: "Display connected, 1920 × 1080",
-  enrolled: ENROLLED,
+  enrolled: NOW,
+  live: true,
   frame: null,
   interruption: null,
   identify: { offer: true },
@@ -45,7 +47,7 @@ export const Free: Story = { args: { view: FREE } };
 /** No display on the port: Identify waits, described by why. */
 export const NoDisplay: Story = {
   args: { view: { ...FREE, state: "no-display", display: "No display connected",
-    identify: { offer: false, reason: "Connect a display and restart the photo app" } } },
+    identify: { offer: false, reason: "Connect a display" } } },
 };
 /** The photo app lost this port: the sentence on the row, its evidence under Details. */
 export const Interrupted: Story = {

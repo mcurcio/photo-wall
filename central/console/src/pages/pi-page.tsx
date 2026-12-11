@@ -12,6 +12,7 @@ import {
 } from "../domain/pi-equipment";
 import { PiHeader } from "../domain/pi-header";
 import { PiConnection } from "../domain/pi-link";
+import { layersOf, PiPlayer } from "../domain/pi-player";
 import { PiSoftware, piVersion } from "../domain/pi-software";
 import type { RebootRecord } from "../domain/reboot";
 import { readDrawn, readRefusedReports, readRoomLights, removeSensor, saveSensor } from "../domain/room-lights/api";
@@ -80,8 +81,8 @@ type FramesSnapshot = { inventory?: { frames?: readonly { id: string; name?: str
 /**
  * One Pi's page (`#/hardware/<device-id>`), everything done to one Pi: the Pi
  * header (its name as the page's heading, its host verdict, its standing, the Frames it feeds, and
- * Restart app and Reboot the Pi: Home's flow and the console's one store of asks,
- * domain/pi-asks.ts), the ask in progress, then HDMI ports (each port read-only for its binding:
+ * Reboot the Pi: Home's flow and the console's one store of asks, domain/pi-asks.ts), the ask in
+ * progress, then Player (its state, and Restart Player, with or without Frames), HDMI ports (each port read-only for its binding:
  * a binding changes on the Frame page), Health, Light, Software, Reboots, Connection and the Danger
  * zone (Disconnect every Frame while it feeds one, else Retire). Node records are read only here,
  * never for a retired Pi. Each section sits behind its own error boundary.
@@ -140,12 +141,7 @@ export function PiPage({ deviceId, snapshot, bootFacts, hosts, refresh, askReboo
     frameNames: row.frames.map((frame) => named.get(frame.frameId) ?? frame.frameId),
   });
   const actions = retired ? undefined : (
-    <>
-      {player !== null && row.frames.length > 0 && (
-        <Button disabled={asking} onClick={() => ask("restart-app")}>{ACTION_WORDS["restart-app"]}</Button>
-      )}
       <Button disabled={asking} onClick={() => ask("reboot-pi")}>{ACTION_WORDS["reboot-pi"]}</Button>
-    </>
   );
   const feeds = player !== null && !retired && row.frames.length > 0;
   // The Pi's name is the page's h1, so its sections' titles are h2 (ui/section `HeadingLevel`).
@@ -163,6 +159,11 @@ export function PiPage({ deviceId, snapshot, bootFacts, hosts, refresh, askReboo
             onChanged={changed} onRetry={retry} onClose={close} />
         ))}
         {done !== null && <Note live>{done}</Note>}
+        {!retired && hosts !== null && (
+          <Section title="Player" resetKey={(hosts.read as { read_at?: number } | null)?.read_at}>
+            <PiPlayer layers={layersOf(hosts, deviceId)} busy={asking} onRestart={() => ask("restart-app")} />
+          </Section>
+        )}
         {!retired && (
           <Section title="HDMI ports" resetKey={(snapshot as { at?: unknown } | null)?.at}>
             {ports.length === 0 ? <Note>{NO_PORTS_YET}</Note> : (

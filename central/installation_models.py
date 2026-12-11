@@ -37,7 +37,10 @@ class PlayerInventory(Model):
 class OutputInventory(Model):
     player_id: Identifier
     output_id: Identifier
+    # What is known of its screen now: Display Host's report once there is one, else the enrollment's.
     observation: OutputReport
+    # When Central recorded the Display Host's report `observation` is taken from; None: the enrollment's.
+    reported_at: Instant | None = None
 
 
 # A Frame's or a wall's name (#92, #94): Frame names are unique ignoring case (migration 091's

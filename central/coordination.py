@@ -21,7 +21,7 @@ from pydantic import Field, ValidationError
 from central.actor import Actor
 from central.cue_start import CueReadiness, grantable, starts_whole
 from central.db import Database, DatabaseTransactionClock
-from central.infra.display_store import frame_outputs_in
+from central.infra.display_store import frame_outputs_in, output_observation_in
 from central.infra.fit_settings_store import PgFitSettings
 from central.infra.planning_outcome_store import PgPlanningOutcome
 from central.infra.player_state_wakes import notify_if_written_in
@@ -1025,12 +1025,10 @@ class Coordinator:
             config = self._configuration(conn, player_id, epoch, lock=False)
             now = self.clock.utc()
             identify = conn.execute(
-                "SELECT s.identify,p.authority_epoch AS current_epoch,p.retired_at,o.observation,"
+                "SELECT s.identify,p.authority_epoch AS current_epoch,p.retired_at,"
                 "EXISTS(SELECT 1 FROM frames f WHERE f.player_id=s.player_id "
                 "AND f.output_id=s.identify->>'output_id') AS is_bound "
                 "FROM player_show_state s JOIN players p ON p.id=s.player_id "
-                "LEFT JOIN outputs o ON o.player_id=s.player_id "
-                "AND o.output_id=s.identify->>'output_id' "
                 "WHERE s.player_id=%s AND s.identify IS NOT NULL",
                 (player_id,),
             ).fetchone()
@@ -1038,8 +1036,8 @@ class Coordinator:
             if identify:
                 request = identify["identify"]
                 remaining = request["expires_at"] - now
-                connected = bool(identify["observation"] and
-                                 identify["observation"].get("connected", False))
+                screen = output_observation_in(conn, player_id, request["output_id"])
+                connected = screen is not None and bool(screen.get("connected", False))
                 if (identify["retired_at"] is None and identify["current_epoch"] == epoch
                         and request["authority_epoch"] == epoch and remaining > 0
                         and connected and not identify["is_bound"]):

@@ -2,6 +2,7 @@
 
 from fastapi.testclient import TestClient
 from support.frames import frame_body
+from support.output_report import report_modes
 from support.player_state import player_state
 from test_registry import ADMIN, enroll, hello
 
@@ -56,8 +57,34 @@ def test_identify_output_is_delivered_over_the_socket_then_expires(registry):
         assert expired["delivery_sequence"] == state["delivery_sequence"] + 1
 
 
+def test_a_screen_that_appeared_after_the_player_started_is_offered_and_identified(registry):
+    """Decision 0038, issue #156: Display Host's report is what a screen is judged by once there is
+    one, not the enrollment's. Mutation probe: read the enrollment's alone -> Identify answers 409."""
+    player, _, request = enroll(registry, report=False)
+    with registry.db.transaction() as conn:        # no cable at the Player's start
+        conn.execute("UPDATE outputs SET observation = observation || "
+                     "'{\"connected\": false, \"width_px\": 0, \"height_px\": 0}'::jsonb")
+
+    def screens():
+        return {row.output_id: (row.observation.connected, row.observation.width_px, row.observation.height_px,
+                                row.reported_at is not None) for row in registry.inventory().outputs}
+    assert screens() == {"HDMI-A-1": (False, 0, 0, False), "HDMI-A-2": (False, 0, 0, False)}
+    report_modes(registry, request.device_id, ("HDMI-A-2",), (2560, 1440))
+    assert screens() == {"HDMI-A-1": (False, 0, 0, False), "HDMI-A-2": (True, 2560, 1440, True)}
+    with TestClient(create_app(registry.db, registry.clock, ADMIN)) as client:
+        negotiate(client, player)
+        url = f"/v1/operator/players/{player['player_id']}/outputs/HDMI-A-2/identify"
+        operator = {"Authorization": "Bearer " + ADMIN}
+        asked = client.post(url, headers=operator)
+        assert asked.status_code == 200, asked.text
+        assert player_state(client, player["token"])["identify_output"]["request_id"] == asked.json()["request_id"]
+        report_modes(registry, request.device_id, ("HDMI-A-2",), None)     # pulled out again
+        assert player_state(client, player["token"])["identify_output"] is None
+        assert client.post(url, headers=operator).json() == {"error": "output_disconnected"}
+
+
 def test_identify_output_supersedes_and_stops_when_bound_or_disconnected(registry):
-    player, _, _ = enroll(registry)
+    player, _, _ = enroll(registry, report=False)
     app = create_app(registry.db, registry.clock, ADMIN)
     operator = {"Authorization": "Bearer " + ADMIN}
     with TestClient(app) as client:

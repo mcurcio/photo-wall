@@ -46,6 +46,7 @@ from operator_harness import (
 from playwright.sync_api import expect
 from support.devices import seed_device
 from support.frames import frame_create
+from support.output_report import report_modes
 from test_registry import ADMIN, enroll
 
 from central.content_catalog.catalog import device_id_for_serial
@@ -162,10 +163,10 @@ def _binding_requests(page):
 
 
 def _disconnect_output(registry, player_id, output_id):
-    """Central's enrollment record lists no Panel on this Output (connected=false)."""
+    """The Pi's Display Host reports no Panel on this Output now."""
     with registry.db.transaction() as conn:
-        conn.execute("UPDATE outputs SET observation=jsonb_set(observation,'{connected}','false') "
-                     "WHERE player_id=%s AND output_id=%s", (player_id, output_id))
+        device_id = conn.execute("SELECT device_id FROM players WHERE id=%s", (player_id,)).fetchone()["device_id"]
+    report_modes(registry, device_id, (output_id,), None)
 
 
 def test_an_enrolled_player_appears_on_the_hardware_list(page, registry):
@@ -196,7 +197,7 @@ def test_unbound_output_identify_requests_exact_output_and_explains_no_display(p
         expect(identify).to_be_enabled()
         expect(no_display).to_be_disabled()
         expect(no_display).to_have_accessible_description(
-            "Connect a display and restart the photo app")
+            "Connect a display")
 
         gate = RequestGate(page, "**/v1/operator/players/*/outputs/*/identify")
         gate.holding = True
@@ -920,16 +921,13 @@ def test_the_pi_page_lists_each_port_with_its_state_and_offers_no_retire_while_i
             "href", "#/wall/frames/lobby-left/overview")
         first.get_by_role("button", name="Details", exact=True).click()
         expect(first).to_contain_text(
-            "Display at enrollment: Player app reported Panel connected at the Player app's last "
-            "enrollment (may be stale) · first received")
+            "Display now: Display Host reported Panel connected now · first received")
         expect(second).to_contain_text("No Frame yet")
         expect(second.get_by_role("link", name="Connect it from a Frame's Hardware tab", exact=True)
                ).to_have_attribute("href", "#/wall")
-        # connected=false is Central's own enrollment record, never worded as a Player app report.
         second.get_by_role("button", name="Details", exact=True).click()
         expect(second).to_contain_text(
-            "Display at enrollment: No Panel listed as connected at the Player app's last enrollment "
-            "(may be stale) · recorded")
+            "Display now: Display Host reported No Panel connected now · first received")
         # While it feeds a Frame: Disconnect every Frame, and Retire later.
         expect(_retire_opener(player)).to_have_count(0)
         expect(_danger(page).get_by_role("button", name="Disconnect every Frame…", exact=True)).to_be_visible()

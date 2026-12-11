@@ -1,11 +1,15 @@
 """Presence: whether Central's hub holds each Node's leaf, as FleetHub's last look that reached the
 hub saw it (E3d S4; 0017 Open item "Presence"; leaf state only, $SRV.PING deferred: E-E3D-CUT-8),
 and whether the hub's last look reached it at all. FleetHub writes both (`central.fleet.node_bus_hub`)
-and the operator reads serve them, through this module, the one owner of `node_bus_presence` and
-of the presence columns of `node_links` (linked, linked_changed_at; migration 119) and of
-`singletons` 'hub_reachability'. Each is written only when it changes (decision 0034, class A),
+and the operator reads serve them, through this module, the one owner of the presence columns of
+`node_links` (linked, linked_changed_at; migration 119) and of `singletons` 'hub_reachability'. Each is written only when it changes (decision 0034, class A),
 so how fresh the hub's state is comes from the worker's queue heartbeat (`worker_running_in`):
-Central's bus task runs in that process. It never gates anything, and it is free of nodeapi, so
+Central's bus task runs in that process.
+
+`node_reach` is the one judge of whether a Node is online to Central (decision 0038): a linked leaf is not
+enough, since what Central keeps may be an earlier start's until the Node's fleet link has read its
+bus (`reached_pipes`, written by central/infra/node_link_store.py). A Frame's status and the Position
+trial read `linked` alone. It never gates anything, and it is free of nodeapi, so
 Central's web process reads it without the bus client."""
 from __future__ import annotations
 
@@ -17,6 +21,7 @@ from pydantic import BaseModel, ConfigDict
 from central.db import DatabaseTransactionClock, TransactionClock
 from central.infra.runtime import worker_running_in
 from central.infra.singletons import Singleton
+from contracts.node_link import Pipe
 
 
 class HubReachability(BaseModel):
@@ -36,6 +41,18 @@ class BusLink(TypedDict):
     linked: bool | None          # node_links.linked; None never looked at
     changed_at: float | None     # node_links.linked_changed_at (the worker's clock); None never looked at
     hub: HubState
+    reached: bool                # the fleet link has read the Node's bus since it started (`reached_pipes`)
+
+
+NodeReach = Literal["online", "offline", "cant_tell"]
+
+
+def node_reach(link: BusLink) -> NodeReach:
+    """Central's own side down (no hub, its worker stopped, the hub unreachable) or the hub never
+    looked: `cant_tell`; linked and reached: `online`; else `offline`."""
+    if link["hub"] != "reachable" or link["linked"] is None:
+        return "cant_tell"
+    return "online" if link["linked"] and link["reached"] else "offline"
 
 
 def _hub_state_in(conn) -> HubState:
@@ -52,12 +69,15 @@ def bus_links_in(conn, device_ids: Collection[str]) -> dict[str, BusLink]:
     'hub_reachability' row → "no_hub"; `not worker_running_in(conn)` → "worker_stopped";
     reachable False → "unreachable"; else "reachable". Read-only."""
     hub = _hub_state_in(conn)
-    rows = {row["device_id"]: (row["linked"], row["linked_changed_at"])
-            for row in conn.execute("SELECT device_id,linked,linked_changed_at FROM node_links "
-                                    "WHERE device_id = ANY(%s)", (list(device_ids),)).fetchall()}
-    return {device_id: BusLink(linked=rows.get(device_id, (None, None))[0],
-                               changed_at=rows.get(device_id, (None, None))[1], hub=hub)
-            for device_id in device_ids}
+    rows = {row["device_id"]: (row["linked"], row["linked_changed_at"], row["reached"])
+            for row in conn.execute("SELECT device_id,linked,linked_changed_at,%s = ANY(reached_pipes) AS reached "
+                                    "FROM node_links WHERE device_id = ANY(%s)",
+                                    (Pipe.FLEET.value, list(device_ids))).fetchall()}
+    links = {}
+    for device_id in device_ids:
+        linked, changed_at, reached = rows.get(device_id, (None, None, False))
+        links[device_id] = BusLink(linked=linked, changed_at=changed_at, hub=hub, reached=reached)
+    return links
 
 
 def record_presence_in(conn, linked: Mapping[str, bool], now: float) -> None:
@@ -92,5 +112,5 @@ def record_hub_reachable_in(conn, reachable: bool, *, times: TransactionClock) -
     HUB_REACHABILITY.write_in(conn, HubReachability(reachable=reachable), by="central", times=times)
 
 
-__all__ = ["HUB_REACHABILITY", "BusLink", "HubReachability", "HubState", "bus_links_in",
-           "record_hub_reachable_in", "record_presence_in"]
+__all__ = ["HUB_REACHABILITY", "BusLink", "HubReachability", "HubState", "NodeReach", "bus_links_in",
+           "node_reach", "record_hub_reachable_in", "record_presence_in"]

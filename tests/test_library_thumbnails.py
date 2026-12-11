@@ -28,8 +28,8 @@ from test_media_worker import FakePreparer, worker_storage  # noqa: F401
 
 from central.app import create_app
 from central.content_wiring import build_job_runtime, build_library_thumbnails
-from central.fleet.app_restart import NoHubAppRestart
 from central.fleet.pi_reboot import NoHubReboot
+from central.fleet.player_restart import NoHubPlayerRestart
 from central.infra.job_queue import _deferrer, build_app
 from central.kernel.handling import OriginUnavailable, TerminalFailure
 from central.kernel.job_types import CATALOG, FetchLibraryThumbnail, FetchOsImage
@@ -288,7 +288,7 @@ def test_a_servable_thumbnail_answers_within_about_two_seconds_then_serves(route
         assert stat.S_IMODE(ensure_previews_directory(root).stat().st_mode) == 0o700
         runtime = build_job_runtime(registry.db, registry.clock, cache_root=root, env={},
                                     thumbnails=FakeOrigin(), media_maker=PrepareMediaStub(), reboot=NoHubReboot(),
-                                app_restart=NoHubAppRestart())
+                                player_restart=NoHubPlayerRestart())
         job = FetchLibraryThumbnail(asset_id=member.asset_id)
         assert asyncio.run(runtime._executor.execute(job, 0)) == "ok"
         served = client.get(_url(member.asset_id), headers=AUTH)
@@ -327,7 +327,7 @@ def test_a_purged_then_regenerated_thumbnail_serves_again_and_is_not_refetched(r
     origin = RegeneratingOrigin()
     runtime = build_job_runtime(registry.db, registry.clock, cache_root=root, env={},
                                 thumbnails=origin, media_maker=PrepareMediaStub(), reboot=NoHubReboot(),
-                                app_restart=NoHubAppRestart())
+                                player_restart=NoHubPlayerRestart())
     job = FetchLibraryThumbnail(asset_id=member.asset_id)
     previews = ensure_previews_directory(root)
     asyncio.run(build_library_thumbnails(registry.db, registry.clock, cache_root=root)
@@ -364,7 +364,7 @@ def test_a_fetch_for_a_retired_record_never_blocks_the_next_preview(route, regis
     member = SimpleNamespace(asset_id=asset_id)
     runtime = build_job_runtime(registry.db, registry.clock, cache_root=root, env={},
                                 thumbnails=FakeOrigin(), media_maker=PrepareMediaStub(), reboot=NoHubReboot(),
-                                app_restart=NoHubAppRestart())
+                                player_restart=NoHubPlayerRestart())
     thumbnails = build_library_thumbnails(registry.db, registry.clock, cache_root=root)
     job = FetchLibraryThumbnail(asset_id=member.asset_id)
     asyncio.run(thumbnails.prefetch([member.asset_id]))

@@ -25,11 +25,21 @@ from central.fleet.node_bus_presence import (
 )
 from central.fleet.node_observations import NodeObservations, host_facts_in
 from central.infra.node_link_store import PgLinkStores
+from contracts.layers import PlayerWord
 from contracts.node_boot import NodeBootRequestV2
 from contracts.node_host_facts import HostFactsState, encode_host_facts_state
 from contracts.node_link import Pipe
 from contracts.node_observation import HostMetricsState, HostMetricV2, encode_host_metrics_state
-from contracts.node_state import BIRTH_KEY, HOST_FACTS_KEY, HOST_LINE, HOST_METRICS_KEY
+from contracts.node_player import APPS_LINE, PLAYER_STATE_KEY, PlayerState, encode_player_state
+from contracts.node_state import (
+    BIRTH_KEY,
+    HOST_FACTS_KEY,
+    HOST_LINE,
+    HOST_METRICS_KEY,
+    HOST_NODE_KEY,
+    NodeState,
+    encode_node_state,
+)
 from nodeapi.buffers import state_prefix, state_stream
 from nodeapi.epoch import Token
 from nodeapi.pull import Batch, Read
@@ -43,15 +53,24 @@ class Host:
         self.offer = boots.offer(NodeBootRequestV2(SERIAL, boot_id or uuid4(), uuid4().hex + uuid4().hex))
 
 
-def on_line(registry, serial, key, value, seq):
-    """`serial`'s host line states `value` under `key`, recorded by Central's real link store as the
-    worker's fleet-pipe NodeLink records it."""
-    read = Read(Token("epoch", seq), state_prefix(HOST_LINE) + key, {}, value)
-    commit = PgLinkStores(registry.db, {}).store(serial, Pipe.FLEET).commit(
-        state_stream(HOST_LINE), Batch((read,), Token("epoch", seq), False))
-    # Its own thread, so a caller already inside an event loop (Playwright's) can call it.
+def _in_a_thread(work):
+    """Its own thread, so a caller already inside an event loop (Playwright's) can call it."""
     with ThreadPoolExecutor(1) as worker:
-        worker.submit(asyncio.run, commit).result()
+        worker.submit(asyncio.run, work).result()
+
+
+def reached(registry, serial, *lines, epoch="epoch"):
+    """Central's fleet link has read `serial`'s bus, whose `lines` have state buckets of `epoch`."""
+    _in_a_thread(PgLinkStores(registry.db, {}).store(serial, Pipe.FLEET).reached(
+        {state_stream(line): epoch for line in lines}))
+
+
+def on_line(registry, serial, key, value, seq, *, line=HOST_LINE):
+    """`serial`'s `line` (the host's unless named) states `value` under `key`, recorded by Central's real link store as the
+    worker's fleet-pipe NodeLink records it."""
+    read = Read(Token("epoch", seq), state_prefix(line) + key, {}, value)
+    _in_a_thread(PgLinkStores(registry.db, {}).store(serial, Pipe.FLEET).commit(
+        state_stream(line), Batch((read,), Token("epoch", seq), False)))
 
 
 def metrics_on_line(registry, serial, temperature, seq):
@@ -159,7 +178,10 @@ def test_g12_omits_retired_boxes_and_lists_active_ones_without_a_boot(registry):
     assert _device(read, spare_id) == {"device_id": spare_id, "serial": None, "host": None,
                                        "boot": None, "facts": None,
                                        "bus_link": {"linked": None, "changed_at": None,
-                                                    "hub": "no_hub"}}
+                                                    "hub": "no_hub", "reached": False},
+                                       "layers": {"node": {"reach": "cant_tell", "version": None, "boot": None},
+                                                  "player": {"state": "cant_tell", "notes": [], "version": None,
+                                                             "since": None}}}
 
 
 def test_g12_serves_each_boxs_own_bus_link_linked_unlinked_and_never_seen(registry):
@@ -175,12 +197,47 @@ def test_g12_serves_each_boxs_own_bus_link_linked_unlinked_and_never_seen(regist
         record_presence_in(conn, {unlinked_id: False}, 130.0)   # unchanged: not rewritten
         record_hub_reachable_in(conn, True, times=ProcessTransactionClock(registry.clock))
         conn.execute("INSERT INTO procrastinate_workers (last_heartbeat) VALUES (now())")
+    reached(registry, SERIAL, HOST_LINE)
     read = NodeObservations(registry.db).fleet_hosts()
-    assert _device(read)["bus_link"] == {"linked": True, "changed_at": 100.0, "hub": "reachable"}
+    assert _device(read)["bus_link"] == {"linked": True, "changed_at": 100.0, "hub": "reachable",
+                                         "reached": True}
     assert _device(read, unlinked_id)["bus_link"] == {"linked": False, "changed_at": 120.0,
-                                                      "hub": "reachable"}
+                                                      "hub": "reachable", "reached": False}
     assert _device(read, unseen_id)["bus_link"] == {"linked": None, "changed_at": None,
-                                                    "hub": "reachable"}
+                                                    "hub": "reachable", "reached": False}
+
+
+def test_g12_serves_each_nodes_layers_as_they_state_themselves(registry):
+    """Decision 0038: the Node's release and boot, and its Player's word, as they are on the Node's
+    bus now. A statement that does not decode counts as not stated; a bus that started anew drops what
+    the ended one stated."""
+    boots = _rig(registry)
+    Host(registry, boots)
+    boot = str(uuid4())
+    node = encode_node_state(NodeState(serial=SERIAL, version="v2.1.0", boot=boot))
+    player = PlayerState(state=PlayerWord.RUNNING, boot=boot, run=f"{boot}.1", version="2.1.0", notes=(),
+                         last_restart=None)
+    with registry.db.transaction() as conn:
+        record_presence_in(conn, {DEVICE_ID: True}, 100.0)
+        record_hub_reachable_in(conn, True, times=ProcessTransactionClock(registry.clock))
+        conn.execute("INSERT INTO procrastinate_workers (last_heartbeat) VALUES (now())")
+    on_line(registry, SERIAL, HOST_NODE_KEY, node, 1)
+    on_line(registry, SERIAL, PLAYER_STATE_KEY, encode_player_state(player), 1, line=APPS_LINE)
+    observations = NodeObservations(registry.db)
+    assert _device(observations.fleet_hosts())["layers"]["node"]["reach"] == "offline"   # not read yet
+    reached(registry, SERIAL, HOST_LINE, APPS_LINE)
+    read = observations.fleet_hosts()
+    layers = _device(read)["layers"]
+    assert layers["node"] == {"reach": "online", "version": "v2.1.0", "boot": boot}
+    assert (layers["player"]["state"], layers["player"]["version"]) == ("running", "2.1.0")
+    assert 0 <= read["read_at"] - layers["player"]["since"] < 60
+    on_line(registry, SERIAL, PLAYER_STATE_KEY, b"{}", 2, line=APPS_LINE)
+    layers = _device(observations.fleet_hosts())["layers"]
+    assert (layers["node"]["reach"], layers["player"]["state"]) == ("online", "cant_tell")
+    reached(registry, SERIAL, HOST_LINE, epoch="another")       # the bus started anew, no apps line yet
+    assert _device(observations.fleet_hosts())["layers"]["node"] == {"reach": "online", "version": None, "boot": None}
+    with registry.db.transaction() as conn:
+        assert conn.execute("SELECT count(*) AS n FROM node_states WHERE device_id=%s", (DEVICE_ID,)).fetchone()["n"] == 0
 
 
 def test_the_hubs_reachability_is_written_only_when_it_changes(registry):

@@ -9,6 +9,7 @@ from central.db import Database, DatabaseTransactionClock
 from central.fleet.device_fence import standing_in
 from central.fleet.host_thresholds import thresholds_document
 from central.fleet.node_bus_presence import bus_links_in
+from central.fleet.node_layers import node_layers_in
 from central.fleet.pi_reboot import reboot_records_in
 from central.infra.node_link_latest import latest_values_in
 from contracts.node_boot import parse_node_boot_offer
@@ -52,12 +53,14 @@ def host_facts_in(conn) -> dict[str, dict]:
 def fleet_hosts_in(conn) -> dict:
     """G12 inside the caller's transaction: every active box's serial (its claim at boot), the metrics
     and facts its host line states (decision 0034, S4a: `host` and `facts`, each with when Central
-    recorded it), Central's offer's base (`boot`), its presence on Central's hub (`bus_link`: the console's silence) and the numbers-only
-    thresholds; `read_at` is the database's clock, the clock every `received_at` here was stamped by
+    recorded it), Central's offer's base (`boot`), its presence on Central's hub (`bus_link`: the console's silence), its
+    layers in their own words (`layers`: `NodeLayersView`, the Node and its Player, decision 0038) and the
+    numbers-only thresholds; `read_at` is the database's clock, the clock every `received_at` here was stamped by
     (`bus_link.changed_at` is the worker's)."""
     read_at = _CLOCK.now_in(conn)
     rows = conn.execute(_FLEET_HOSTS_SQL).fetchall()
     bus_links = bus_links_in(conn, [row["device_id"] for row in rows])
+    layers = node_layers_in(conn, [row["device_id"] for row in rows])
     metrics = _line_values_in(conn, HOST_METRICS_KEY, decode_host_metrics_state, "host metrics")
     facts = _line_values_in(conn, HOST_FACTS_KEY, decode_host_facts_state, "host facts")
     devices = []
@@ -78,7 +81,8 @@ def fleet_hosts_in(conn) -> dict:
             boot = {"base_tag": parse_node_boot_offer(bytes(row["offer_payload"])).base.tag}
         devices.append({"device_id": row["device_id"], "serial": row["serial"], "host": host,
                         "boot": boot, "facts": stated,
-                        "bus_link": bus_links[row["device_id"]]})
+                        "bus_link": bus_links[row["device_id"]],
+                        "layers": layers[row["device_id"]].model_dump(mode="json")})
     return {"read_at": read_at, "thresholds": thresholds_document(), "devices": devices}
 
 

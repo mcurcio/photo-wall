@@ -523,6 +523,21 @@ class FileLinkStore:
         self._append([{"kind": "own", "stream": stream, "key": key, "digest": digest, "epoch": token.epoch,
                        "seq": token.seq}])
 
+    async def reached(self, epochs: Mapping[str, str]) -> None:
+        """One row per change: the epochs the pipe was reached in (the records of an earlier epoch
+        are raw, and stay)."""
+        if self.reach() != dict(epochs):
+            self._append([{"kind": "reach", "epochs": dict(epochs)}])
+
+    async def unreached(self) -> None:
+        if self.reach() is not None:
+            self._append([{"kind": "reach", "epochs": None}])
+
+    def reach(self) -> dict[str, str] | None:
+        """The epochs the pipe is reached in now; None while it is not."""
+        rows = self.rows("reach")
+        return rows[-1]["epochs"] if rows else None
+
     async def mark(self) -> int:
         return max((row["seq"] for row in self.rows("mark")), default=0)
 

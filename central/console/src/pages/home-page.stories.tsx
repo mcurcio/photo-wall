@@ -48,11 +48,11 @@ export const RestartInProgress: Story = {
     state: { kind: "ready", home: PROBLEMS, staleSince: null },
     requested: { "device-b": "Restart requested" },
     progress: (
-      <StepProgress label="Restarting the photo app on Pi 77c0d1" steps={[
-        { label: "Requested", state: "done", at: "21:10:02" },
-        { label: "App stopped", state: "done", at: "21:10:04" },
-        { label: "App started", state: "current" },
-        { label: "Showing", state: "waiting" },
+      <StepProgress label="Restarting the Player on Pi 77c0d1" steps={[
+        { label: "Asked", state: "done", at: "21:10:02" },
+        { label: "Stopped", state: "done", at: "21:10:04" },
+        { label: "Starting up", state: "current" },
+        { label: "Running", state: "waiting" },
       ]} />
     ),
   },

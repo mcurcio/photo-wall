@@ -22,7 +22,7 @@ type Story = StoryObj<typeof meta>;
 export const Bound: Story = {
   args: {
     verdict: { severity: "notice", label: "71 °C · warm", receipt: null },
-    actions: <><Button>Restart app</Button><Button>Reboot the Pi</Button></>,
+    actions: <Button>Reboot the Pi</Button>,
     feeds: [{ name: "lobby-left", href: "#/wall/frames/lobby-left/overview" }],
   },
 };

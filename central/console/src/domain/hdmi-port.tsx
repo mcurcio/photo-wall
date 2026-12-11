@@ -272,11 +272,13 @@ export interface PortView {
   /** "HDMI 1" */
   port: string;
   state: PortState;
-  /** The Display at the photo app's last start, in words: "Display connected, 2560 × 1440",
+  /** The Display now, as the Pi reports it (else at the photo app's last start), in words: "Display connected, 2560 × 1440",
    *  "No display connected", "Not reported". */
   display: string;
-  /** Central's record of that Display at enrollment, with its age: under the row's Details. */
+  /** Where that comes from, with its age: under the row's Details. */
   enrolled: Fact;
+  /** It is the Display now (the Pi's own report), not at the last enrollment. */
+  live: boolean;
   /** href: the Frame page's Overview (§2 D22). */
   frame: { id: string; name: string; href: string; chip: FrameChip | null } | null;
   /** On the row: `portInterrupted(<time>)`; under its Details: health.js `interruptionFor`'s fact. */
@@ -290,7 +292,7 @@ interface PortsSnapshot {
     read_at?: number;
     frames?: { id: string; name?: string | null }[];
     players?: { id: string; last_seen?: number | null }[];
-    outputs?: { player_id: string; output_id: string;
+    outputs?: { player_id: string; output_id: string; reported_at?: number | null;
       observation?: { connected?: boolean; width_px?: number; height_px?: number } | null }[];
   };
   home?: unknown;
@@ -298,7 +300,7 @@ interface PortsSnapshot {
 
 type Observation = NonNullable<NonNullable<PortsSnapshot["inventory"]>["outputs"]>[number]["observation"];
 
-/** The Display on a port as the photo app last reported it at its start, in words. */
+/** The Display on a port as it was last reported, in words. */
 function displayWords(observation: Observation | undefined): string {
   if (observation == null) return "Not reported";
   if (observation.connected !== true) return "No display connected";
@@ -321,20 +323,22 @@ export function portViews(snapshot: object | null, bootFacts: object | null, pla
   const read = snapshot as PortsSnapshot | null;
   const inventory = read?.inventory;
   const enrolledAt = (inventory?.players ?? []).find((player) => player.id === playerId)?.last_seen ?? null;
-  const observations = new Map((inventory?.outputs ?? [])
+  const outputs = new Map((inventory?.outputs ?? [])
     .filter((output) => output.player_id === playerId)
-    .map((output) => [output.output_id, output.observation] as const));
+    .map((output) => [output.output_id, output] as const));
   const names = new Map((inventory?.frames ?? []).map((frame) => [frame.id, frame.name || `Frame ${frame.id}`]));
   return (outputStates(snapshot, playerId) as { outputId: string; state: PortState; frameId: string | null }[])
     .map((entry) => {
       const frameId = entry.frameId;
+      const { observation = null, reported_at: reportedAt = null } = outputs.get(entry.outputId) ?? {};
       const lost = frameId === null ? null : interruptionFor(snapshot, frameId);
       return {
         outputId: entry.outputId,
         port: portName(entry.outputId),
         state: entry.state,
-        display: displayWords(observations.get(entry.outputId)),
-        enrolled: panelAtEnrollment(observations.get(entry.outputId) ?? null, inventory?.read_at ?? null, enrolledAt),
+        display: displayWords(observation),
+        enrolled: panelAtEnrollment(observation, inventory?.read_at ?? null, enrolledAt, reportedAt),
+        live: reportedAt !== null,
         frame: frameId === null ? null : {
           id: frameId,
           name: names.get(frameId) ?? `Frame ${frameId}`,
@@ -362,7 +366,8 @@ export interface PortRowProps {
 /**
  * One HDMI port as a group named by its port ("HDMI 1"): its Display, its Frame (link and chip) or
  * "No Frame yet" with CONNECT_FROM_A_FRAME (a link to the Wall), the interruption sentence,
- * Identify where offered (its reason as the button's description), and Details (enrolled, the
+ * Identify where offered (its reason as the button's description), and Details (where the Display's
+ * words come from, the
  * interruption's evidence). It changes no binding. Buttons wrap; nothing scrolls sideways at 390 px.
  */
 export function PortRow({ view, busy, identified, onIdentify }: PortRowProps): React.JSX.Element {
@@ -399,7 +404,7 @@ export function PortRow({ view, busy, identified, onIdentify }: PortRowProps): R
         <p role={identified.tone}>{identified.text}</p>
       )}
       <Disclosure summary="Details">
-        <FactLine label="Display at enrollment" fact={view.enrolled} />
+        <FactLine label={view.live ? "Display now" : "Display at enrollment"} fact={view.enrolled} />
         {view.interruption !== null && <FactLine label="The interruption" fact={view.interruption.evidence} />}
       </Disclosure>
     </div>

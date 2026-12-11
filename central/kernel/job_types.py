@@ -99,16 +99,19 @@ class RebootPi(Job[None], name="node.reboot", delivery=Delivery(queue=QueueName.
     by: Actor
 
 
-class RestartApp(Job[None], name="node.app_restart", delivery=Delivery(queue=QueueName.UPKEEP),
-                 queued_by=("device_id",)):
-    """Ask one Pi's app broker to restart the photo app, over its fleet-pipe link
-    (central/fleet/app_restart.py `RestartAppHandler`; decision 0036), and record the ask in
-    `events`. `request_id` names the request (the console's), `by` who asked. Queued once per Pi.
-    Never retried: a person's request is never repeated; a Pi with no link now is not asked again."""
+class RestartPlayer(Job[None], name="node.player_restart", delivery=Delivery(queue=QueueName.UPKEEP),
+                    queued_by=("device_id",)):
+    """Ask one Node to restart its Player, over its fleet-pipe link (central/fleet/player_restart.py
+    `RestartPlayerHandler`; decision 0038), and record the ask in `events`. `request_id` names the
+    request (the console's), `by` who asked, `boot` and `run` what the Player stated when they did (`run` is ""
+    for a stopped Player: a job's field is never null). Queued once per Node. Never retried: a person's request is never repeated; a Node
+    with no link now is not asked again."""
 
     request_id: str
     device_id: str
     by: Actor
+    boot: str
+    run: str
 
 
 AssetJob: TypeAlias = (FetchOsImage | FetchSealedEnvironment | FetchLibraryThumbnail
@@ -116,4 +119,4 @@ AssetJob: TypeAlias = (FetchOsImage | FetchSealedEnvironment | FetchLibraryThumb
 CATALOG: Final[tuple[type[Job[Any]], ...]] = (
     FetchOsImage, FetchSealedEnvironment, FetchLibraryThumbnail, PrepareMedia,
     SyncReleases, Prefetch, MaintainCache, RescueStalledJobs, PurgeFinishedJobs, RebootPi,
-    RestartApp)
+    RestartPlayer)

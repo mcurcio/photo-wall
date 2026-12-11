@@ -102,7 +102,9 @@ export function BindingFacet({ snapshot, bootFacts = null, frameId, onTab }) {
   const silentHref = liveness?.state === "silent" ? piHref(snapshot, frame.player_id) : null;
   const options = bound ? [] : bindableOutputs(snapshot);
   const playerHref = bound ? piHref(snapshot, frame.player_id) : null;
-  const observation = bound ? boundOutput(snapshot, frameId)?.observation ?? null : null;
+  const output = bound ? boundOutput(snapshot, frameId) : null;
+  const observation = output?.observation ?? null;
+  const reportedAt = output?.reported_at ?? null;   // the Pi's own report of the Display, once there is one
   const enrolledAt = bound
     ? (snapshot?.inventory?.players ?? []).find((player) => player.id === frame.player_id)?.last_seen ?? null
     : null;
@@ -181,12 +183,12 @@ export function BindingFacet({ snapshot, bootFacts = null, frameId, onTab }) {
               </>
             )}
           </FactRow>
-          <FactRow label="Display, when the Pi last started" tone="reported">{display}</FactRow>
+          <FactRow label={reportedAt === null ? "Display, when the Pi last started" : "Display now"} tone="reported">{display}</FactRow>
           <Disclosure summary="Details">
             <FactRow label="Player" tone="set">{frame.player_id}</FactRow>
             <FactRow label="Output" tone="set">{frame.output_id}</FactRow>
             <FactRow label="Player reports" tone="reported">{liveness?.label ?? "Player not in the inventory"}</FactRow>
-            <FactLine label="Panel" fact={panelAtEnrollment(observation, snapshot?.inventory?.read_at, enrolledAt)} />
+            <FactLine label="Panel" fact={panelAtEnrollment(observation, snapshot?.inventory?.read_at, enrolledAt, reportedAt)} />
           </Disclosure>
           {binding.taken === frameId && (
             <div role="status">

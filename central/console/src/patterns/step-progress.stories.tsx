@@ -6,12 +6,12 @@ const meta = {
   title: "Patterns/StepProgress",
   component: StepProgress,
   args: {
-    label: "Restarting the photo app on Pi pw-3f2a",
+    label: "Restarting the Player on Pi pw-3f2a",
     steps: [
-      { label: "Requested", state: "done", at: "21:04:07" },
-      { label: "App stopped", state: "done", at: "21:04:09" },
-      { label: "App started", state: "current" },
-      { label: "Showing", state: "waiting" },
+      { label: "Asked", state: "done", at: "21:04:07" },
+      { label: "Stopped", state: "done", at: "21:04:09" },
+      { label: "Starting up", state: "current" },
+      { label: "Running", state: "waiting" },
     ],
   },
 } satisfies Meta<typeof StepProgress>;
@@ -25,10 +25,10 @@ export const Running: Story = {};
 export const Finished: Story = {
   args: {
     steps: [
-      { label: "Requested", state: "done", at: "21:04:07" },
-      { label: "App stopped", state: "done", at: "21:04:09" },
-      { label: "App started", state: "done", at: "21:04:12" },
-      { label: "Showing", state: "done", at: "21:04:20" },
+      { label: "Asked", state: "done", at: "21:04:07" },
+      { label: "Stopped", state: "done", at: "21:04:09" },
+      { label: "Starting up", state: "done", at: "21:04:12" },
+      { label: "Running", state: "done", at: "21:04:20" },
     ],
   },
 };

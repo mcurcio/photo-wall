@@ -409,12 +409,12 @@ def test_hardware_keeps_the_frames_size_apart_from_the_panel_record(page, regist
         expect(port).to_contain_text("Fed by: Pi")
         expect(port).to_contain_text(f"Pi {player_id[-6:]} · HDMI 1")  # the port, not "HDMI-A-1"
         expect(port).not_to_contain_text(OUTPUT)
-        expect(port).to_contain_text("Display, when the Pi last started: Connected, 1,920 × 1,080")
+        expect(port).to_contain_text("Display now: Connected, 1,920 × 1,080")
         expect(port).not_to_contain_text("pixels")
         # Central's own words are under Details.
         port.get_by_role("button", name="Details", exact=True).click()
         expect(port).to_contain_text(
-            "Player app reported Panel connected at the Player app's last enrollment (may be stale)")
+            "Display Host reported Panel connected now")
 
 
 def test_a_rebound_frame_keeps_its_turn_whatever_its_readiness(page, registry):

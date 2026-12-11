@@ -276,7 +276,7 @@ def test_health_follows_reboot_from_the_fleet_host_read_and_link_keeps_only_the_
         connect(page, origin)
         pi = open_pi(page, NAME)
         sections = pi.locator("section[aria-label]").evaluate_all("(all) => all.map((s) => s.ariaLabel)")
-        assert sections == ["HDMI ports", "Health", "Light", "Software", "Reboots", "Connection", "Danger zone"], \
+        assert sections == ["Player", "HDMI ports", "Health", "Light", "Software", "Reboots", "Connection", "Danger zone"], \
             sections
         health = page.get_by_role("region", name="Health", exact=True)
         # Health's age is the database's clock less its host line's record (decision 0034).
@@ -487,9 +487,9 @@ def test_reboot_the_pi_confirms_naming_its_frames_and_a_recorded_reboot_is_reque
         expect(steps.get_by_role("listitem")).to_have_text(
             [re.compile(rf"Requested\s*{TIME}$"), re.compile(r"Accepted by the Pi\s*Now$"),
              re.compile(r"Showing again\s*Not yet$")], timeout=SOON)
-        # One ask of a Pi at a time: both header actions wait while it has not ended.
-        for action in ("Restart app", "Reboot the Pi"):
-            expect(_actions(page).get_by_role("button", name=action, exact=True)).to_be_disabled()
+        # One ask of a Pi at a time: the header's action waits while it has not ended (Restart Player
+        # waits too: tests/browser/test_pi_asks_browser.py; this Pi's Node says nothing of its Player).
+        expect(_actions(page).get_by_role("button", name="Reboot the Pi", exact=True)).to_be_disabled()
         row = _reboots(page).get_by_role("listitem").first
         expect(row).to_contain_text("Requested · delivery unknown", timeout=SOON)
         row.get_by_role("button", name="Details").click()

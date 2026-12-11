@@ -10,18 +10,6 @@ export interface AccessView {
 
 export type Action = "restart-app" | "reboot-pi";
 
-export interface AppRestartView {
-  by: string;
-  failure: RestartFailure | null;
-  request_id: string;
-  state: RestartState;
-  steps: RestartStepView[];
-}
-
-export interface AppRestartsView {
-  restart: AppRestartView | null;
-}
-
 export interface AtFull {
   kind: "at-full";
 }
@@ -36,6 +24,8 @@ export interface Because {
   row: Row;
   until?: number | null;
 }
+
+export type BootId = string;
 
 export interface BulbColour {
   kind: "its-bulb";
@@ -357,6 +347,17 @@ export interface MeasuredLight {
   sensor: SensorId;
 }
 
+export interface NodeLayerView {
+  boot: BootId | null;
+  reach: "online" | "offline" | "cant_tell";
+  version: string | null;
+}
+
+export interface NodeLayersView {
+  node: NodeLayerView;
+  player: PlayerLayerView;
+}
+
 export interface NotReported {
   kind: "not-reported";
 }
@@ -444,6 +445,27 @@ export interface PlayerDrawnView {
   state: "drawn" | "behind" | "not-following" | "not-reported";
 }
 
+export interface PlayerLayerView {
+  notes: PlayerNote[];
+  since: number | null;
+  state: PlayerWord;
+  version: string | null;
+}
+
+export type PlayerNote = "low_on_open_files" | "out_of_open_files" | "no_graphics_processor" | "cannot_draw";
+
+export interface PlayerRestartView {
+  by: string;
+  failure: RestartFailure | null;
+  request_id: string;
+  state: RestartStateName;
+  steps: RestartStepView[];
+}
+
+export interface PlayerRestartsView {
+  restart: PlayerRestartView | null;
+}
+
 export interface PlayerVersionView {
   chosen: boolean;
   install: ("downloading" | "restarting") | null;
@@ -454,6 +476,8 @@ export interface PlayerVersionView {
   serial: string;
   version: ReleaseTag | null;
 }
+
+export type PlayerWord = "starting_up" | "running" | "not_responding" | "stopped" | "cant_tell";
 
 export interface Playing {
   kind: "program" | "show-now" | "default-scene";
@@ -599,11 +623,11 @@ export interface RestartApp {
   kind: "restart-app";
 }
 
-export type RestartFailure = "not_delivered" | "in_flight" | "not_stopped" | "not_started" | "timed_out";
+export type RestartFailure = "not_delivered" | "another_in_progress" | "player_not_prepared" | "could_not_stop" | "could_not_start" | "new_run_stopped" | "new_run_not_responding" | "node_rebooted";
 
-export type RestartState = "in_progress" | "done" | "failed";
+export type RestartStateName = "in_progress" | "late" | "done" | "failed";
 
-export type RestartStepName = "requested" | "app_stopped" | "app_started" | "showing";
+export type RestartStepName = "asked" | "stopped" | "starting_up" | "running";
 
 export interface RestartStepView {
   at: number | null;
@@ -775,6 +799,11 @@ export const LIMITS = {
     lux: {
       exclusiveMinimum: 0,
       maximum: 200000,
+    },
+  },
+  BootId: {
+    value: {
+      pattern: "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
     },
   },
   BulbColour: {
@@ -1324,6 +1353,7 @@ export const LIMITS = {
 } as const;
 
 export const PATTERNS = {
+  BootId: "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
   ColourSensorId: "^[a-z0-9][a-z0-9-]{0,31}$",
   EntityId: "^[a-z0-9_]+\\.[a-z0-9_]+$",
   GrantId: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
@@ -1334,8 +1364,6 @@ export const PATTERNS = {
 } as const;
 
 export const CONSTANTS = {
-  APP_RESTARTS_PATH: "/v1/operator/node/devices/{device_id}/app-restarts",
-  APP_RESTART_SECONDS: 180,
   BEAM_DEGREES_MAX: 170,
   CENTRAL_LINE_MAX: 96,
   CLOSE_REACH_MM: 5000,
@@ -1361,6 +1389,8 @@ export const CONSTANTS = {
   PANEL_BLACK_MAX: 0.05,
   PANEL_BLACK_MIN: 1e-05,
   PI_SOURCE: "pi",
+  PLAYER_RESTARTS_PATH: "/v1/operator/node/devices/{device_id}/player-restarts",
+  PLAYER_RESTART_SECONDS: 180,
   REBOOTS_PATH: "/v1/operator/node/devices/{device_id}/reboots",
   REBOOT_ALLOWED_SECONDS: 600,
   ROOM_LIGHTS_MAX: 32,
@@ -1374,12 +1404,6 @@ export const CONSTANTS = {
 } as const;
 
 export const REFUSALS = {
-  AppRestartRefusal: [
-    "node_app_restart_outstanding",
-    "node_app_restart_unavailable",
-    "invalid_operator_app_restart",
-    "node_device_unavailable",
-  ],
   DrawnReportRefusal: [
     "room_lights_drawn_too_large",
     "room_lights_drawn_invalid",
@@ -1401,6 +1425,13 @@ export const REFUSALS = {
     "too_large",
     "unknown_paper_profile",
     "named_by_a_frame",
+  ],
+  PlayerRestartRefusal: [
+    "node_player_restart_outstanding",
+    "node_player_not_heard",
+    "node_player_restart_unavailable",
+    "invalid_operator_player_restart",
+    "node_device_unavailable",
   ],
   PositionRestoreRefusal: [
     "other_frame",
@@ -1442,10 +1473,10 @@ export const REFUSALS = {
     "calibration_trial_baseline_changed",
   ],
 } as const;
-export type AppRestartRefusal = (typeof REFUSALS)["AppRestartRefusal"][number];
 export type DrawnReportRefusal = (typeof REFUSALS)["DrawnReportRefusal"][number];
 export type FrameLightingRefusal = (typeof REFUSALS)["FrameLightingRefusal"][number];
 export type InstallRefusal = (typeof REFUSALS)["InstallRefusal"][number];
 export type PaperProfileRefusal = (typeof REFUSALS)["PaperProfileRefusal"][number];
+export type PlayerRestartRefusal = (typeof REFUSALS)["PlayerRestartRefusal"][number];
 export type RoomLightRefusal = (typeof REFUSALS)["RoomLightRefusal"][number];
 export type TrialRefusal = (typeof REFUSALS)["TrialRefusal"][number];

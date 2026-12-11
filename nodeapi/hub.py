@@ -133,6 +133,15 @@ class LinkStore(Protocol):
 
     async def wrote(self, stream: str, key: str, digest: str, token: Token) -> None: ...
 
+    async def reached(self, epochs: Mapping[str, str]) -> None: ...
+        # after every reconcile that succeeded: the pipe's streams now (stream -> epoch). One transaction:
+        # every state kept of this pipe whose stream is not listed or whose epoch differs is dropped, then
+        # the pipe is marked reached. Nothing is written when nothing changes.
+
+    async def unreached(self) -> None: ...
+        # when a link starts, loses its client, or fails to reconcile or to read: the pipe is not reached.
+        # Written only on a change. Never by a link asked to stop: `NodeLink.run`.
+
 
 class DocumentSource(Protocol):
     """Central's projection of one Node's desired documents, one source per (Node, pipe) link."""
@@ -263,25 +272,33 @@ class NodeLink:
     async def run(self, stop: asyncio.Event) -> None:
         """Reconcile, then drain every stream until `stop` or the client closes, asserting the pipe's
         desired buckets whenever the document source changes. Reconcile again when a batch was
-        `recreated`, a stream went absent, a new `birth` revision was drained, or the bus's stream
-        names changed. A store error propagates (Central's process is the thing that failed); a link
-        that is down is retried with backoff."""
+        `recreated`, a stream went absent, a new `birth` revision was drained, the bus's stream names
+        changed, or a read failed. A store error propagates (Central's process is the thing that
+        failed); a link that is down is retried with backoff.
+
+        The store is told when the Node is reached: never before this link's first reconcile, and not
+        between a read or a reconcile that failed and the next reconcile that succeeds, which names the
+        streams' epochs, so a state of a bus that has ended is never taken for the Node's. A link
+        asked to stop leaves the mark as it is: in a rolling deploy another worker's link holds the
+        same Node, and that Central's worker stopped is read from its own heartbeat."""
         delay = _BACKOFF[0]
+        await self._store.unreached()
         try:
             while not stop.is_set() and not self._client.is_closed:
                 try:
-                    await self.reconcile()
+                    epochs = await self.reconcile()
                 except (nats.errors.Error, asyncio.TimeoutError) as error:
                     log.info("reconcile: %r", error)
+                    await self._store.unreached()
                     await _pause(stop, delay)
                     delay = min(delay * 2, _BACKOFF[1])
                     continue
-                delay = _BACKOFF[0]
+                await self._store.reached(epochs)
                 if not self._readers:   # nothing attached yet: look again
                     await _pause(stop, _BACKOFF[1])
                     continue
-                again = asyncio.Event()
-                drains = [asyncio.create_task(self._follow(stream, reader, stop, again))
+                again, failed = asyncio.Event(), asyncio.Event()
+                drains = [asyncio.create_task(self._follow(stream, reader, stop, again, failed))
                           for stream, reader in self._readers.items()]
                 looking = asyncio.create_task(self._look(stop, again))
                 asserting = asyncio.create_task(self._assert_on_change())
@@ -295,6 +312,13 @@ class NodeLink:
                     for task in (*drains, looking, asserting):
                         task.cancel()
                     await asyncio.gather(drained, looking, asserting, return_exceptions=True)
+                if failed.is_set():   # a link whose reads fail while it reconciles never spins
+                    await _pause(stop, delay)
+                    delay = min(delay * 2, _BACKOFF[1])
+                else:
+                    delay = _BACKOFF[0]
+            if not stop.is_set():
+                await self._store.unreached()   # the client closed under the link
         finally:
             if not self._client.is_closed:
                 for reader in self._readers.values():
@@ -325,10 +349,13 @@ class NodeLink:
             except (nats.errors.Error, asyncio.TimeoutError) as error:   # the drains see the link down too
                 log.info("names: %r", error)
 
-    async def _follow(self, stream: str, reader: CursorReader, stop: asyncio.Event, again: asyncio.Event) -> None:
+    async def _follow(self, stream: str, reader: CursorReader, stop: asyncio.Event, again: asyncio.Event,
+                      failed: asyncio.Event) -> None:
         """Read and commit until `stop` or `again`; each read finishes with its commit, so a reader
-        never stands past what the store holds except across a store error."""
-        committed, delay = reader.cursor, _BACKOFF[0]
+        never stands past what the store holds except across a store error. A read that fails ends
+        the round (`failed`, and the Node is not reached): the link reconciles before it is trusted
+        again; the reader and its cursor are kept."""
+        committed = reader.cursor
         while not stop.is_set() and not again.is_set():
             try:
                 batch = await reader.read(DRAIN_BATCH, timeout=DRAIN_TIMEOUT_SECONDS)
@@ -336,13 +363,12 @@ class NodeLink:
                 again.set()
                 return
             except (nats.errors.Error, asyncio.TimeoutError) as error:
-                if self._client.is_closed:
-                    return
-                log.info("drain %s: %r", stream, error)
-                await _pause(stop, delay)
-                delay = min(delay * 2, _BACKOFF[1])
-                continue
-            delay = _BACKOFF[0]
+                if not self._client.is_closed:
+                    log.info("drain %s: %r", stream, error)
+                    await self._store.unreached()
+                failed.set()
+                again.set()
+                return
             if batch.items or batch.cursor != committed:
                 await self._store.commit(stream, batch)
                 committed = batch.cursor
@@ -418,8 +444,10 @@ async def run_link(url: str, serial: str, pipe: Pipe, store: LinkStore, document
     NodeLink(...).run(stop); connect again if the client closed; close the client on `stop`. The client
     reconnects forever. A store error propagates (Central's process is what failed); a hub that does not
     answer never raises out of here. Callers never see a nats type. `linked` is handed each NodeLink
-    while it runs (for `call`) and None once it ended."""
+    while it runs (for `call`) and None once it ended. The pipe is not reached until a link has read it,
+    so what an earlier process marked goes before the first connect."""
     delay = _BACKOFF[0]
+    await store.unreached()
     while not stop.is_set():
         try:
             client = await _connect(url, central_user(serial), inbox_prefix=CENTRAL_INBOX_PREFIX)

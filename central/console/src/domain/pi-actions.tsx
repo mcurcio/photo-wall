@@ -3,7 +3,7 @@ import type * as React from "react";
 
 import { callApi } from "../apiWrite.js";
 import { CONSTANTS } from "../generated/contract";
-import type { AppRestartsView, AppRestartView, FrameStatus } from "../generated/contract";
+import type { FrameStatus, PlayerRestartsView } from "../generated/contract";
 import { hostEpoch, useNodeDevice } from "../nodeRead.js";
 import { Note } from "../patterns/fact-row";
 import { type HistoryDay, HistoryList, type HistoryRow } from "../patterns/history-list";
@@ -17,18 +17,18 @@ import { Inline, Stack } from "../ui/stack";
 import { ACTION_WORDS, piReports } from "./frame-status";
 import { type PiAsk, piAsks } from "./pi-asks";
 import { REBOOT_WORDS, rebootBackAt, type RebootRecord, rebootState, rebootSteps } from "./reboot";
-import { RESTART_FAILURES, RESTART_ORDER, RESTART_REFUSALS, RESTART_STEPS } from "./restart-words";
+import { RESTART_FAILURES, RESTART_LATE, RESTART_LATE_WHY, RESTART_REFUSALS, restartSteps } from "./restart-words";
 
 export type { PiAsk } from "./pi-asks";
 
 /**
  * The two things the console asks of a Pi, from Home and from the Pi's own page (decision 0036,
- * G3): **Restart app** and **Reboot the Pi**, each acknowledged, never shown as done before the
+ * G3; 0038): **Restart Player** (Home's button says Restart app) and **Reboot the Pi**, each acknowledged, never shown as done before the
  * Pi's report, and drawn as `StepProgress` with Central's time for each step. Neither is ever
  * repeated by the console: a step that does not happen says so, with Retry as a new request a
  * person makes. And the reboots Central recorded for a Pi, as a history (`RebootHistory`).
  *
- * Restart app is Central's `app-restarts` route (central/fleet/app_restart.py): one POST with a
+ * Restart Player is Central's `player-restarts` route (central/fleet/player_restart.py): one POST with a
  * request id (a double tap is one request), then its progress read from the same address. Reboot
  * goes through the fleet's ONE send path (fleetCommands.js `askReboot`, handed in as `AskReboot`
  * by the routes: homeCommands.js, fleetRoutes.jsx), confirmed first: it blacks every Frame of the
@@ -50,36 +50,17 @@ export type RebootAnswer = { refused: string } | { taken: true; hostEpoch: strin
 /** Ask a Pi to reboot through the fleet's one send path (fleetCommands.js `askReboot`). */
 export type AskReboot = (request: { deviceId: string; requestId: string; node: NodeRead }) => Promise<RebootAnswer>;
 
-// --- Restart app.
+// --- Restart Player.
 
-const restartsPath = (deviceId: string) => CONSTANTS.APP_RESTARTS_PATH.replace("{device_id}", encodeURIComponent(deviceId));
+const restartsPath = (deviceId: string) => CONSTANTS.PLAYER_RESTARTS_PATH.replace("{device_id}", encodeURIComponent(deviceId));
 
 type Sent = { ok: true } | { ok: false; error: string };
-type RestartRead = { ok: true; view: AppRestartsView } | { ok: false; error: string };
+type RestartRead = { ok: true; view: PlayerRestartsView } | { ok: false; error: string };
 
 /** Why a request was not taken; a code this console does not know is never shown as it is. */
 function refusalWords(error: string): string {
   if (error === "unreachable") return "Central did not answer. Nothing was asked of the Pi.";
   return (RESTART_REFUSALS as Record<string, string | undefined>)[error] ?? "Central did not take the request.";
-}
-
-/** A restart's four steps for `StepProgress`: reported ones done with their time, the next one
- * awaited (or failed, where it stopped), the rest not yet. A request Central did not take
- * (`refusedNote`) stopped at its first step: nothing is awaited. */
-export function restartSteps(view: AppRestartView | null, failureNote: string | undefined, refusedNote?: string): ProgressStepView[] {
-  if (refusedNote !== undefined) {
-    return RESTART_ORDER.map((step, index) => (index === 0 ? { label: RESTART_STEPS[step], state: "failed", note: refusedNote }
-      : { label: RESTART_STEPS[step], state: "waiting" }));
-  }
-  const at = new Map((view?.steps ?? []).map((step) => [step.step, step.at]));
-  const next = RESTART_ORDER.find((step) => at.get(step) == null) ?? null;
-  return RESTART_ORDER.map((step) => {
-    const time = at.get(step) ?? null;
-    if (time !== null) return { label: RESTART_STEPS[step], state: "done", at: timeOfDay(time) };
-    if (step !== next) return { label: RESTART_STEPS[step], state: "waiting" };
-    return view?.state === "failed" ? { label: RESTART_STEPS[step], state: "failed", note: failureNote }
-      : { label: RESTART_STEPS[step], state: "current" };
-  });
 }
 
 // How often a request in progress is read again: often enough to see each step as it lands.
@@ -96,8 +77,9 @@ export interface PiProgressProps {
   onClose: (ask: PiAsk) => void;
 }
 
-/** Restart app in progress: the request sent once, then its four steps as Central records them.
- * Coming back to it (domain/pi-asks.ts) sends nothing again: it reads where the restart stands. */
+/** Restart Player in progress: the request sent once, then its four steps as Central records them. Past
+ * Central's limit it has not come back: the Pi can be asked again, and this one goes on being read,
+ * since a late answer still ends it. Coming back to it (domain/pi-asks.ts) sends nothing again: it reads where the restart stands. */
 function RestartProgress({ ask, onChanged, onRetry, onClose }: PiProgressProps) {
   const { deviceId, requestId, phase } = ask;
   useEffect(() => {
@@ -130,14 +112,20 @@ function RestartProgress({ ask, onChanged, onRetry, onClose }: PiProgressProps) 
   const failure = restart?.failure != null ? RESTART_FAILURES[restart.failure] : undefined;
   const refused = ask.refused !== null ? refusalWords(ask.refused) : null;
   return (
-    <ProgressCard title={`Restarting the photo app on ${ask.pi}`} ask={ask} onClose={onClose}
+    <ProgressCard title={`Restarting the Player on ${ask.pi}`} ask={ask} onClose={onClose}
       closable={refused !== null || state !== "in_progress"}
-      steps={restartSteps(restart, failure, refused ?? undefined)}
+      steps={restartSteps(restart, refused ?? undefined)}
       problem={refused !== null || state === "failed" ? (
         <ProblemCard scope="action" variant="inline" subject={ask.pi} live
           verdict={{ severity: "alarm", label: "Not restarted", receipt: null }}
           what={refused ?? failure ?? "The restart did not finish."}
           doing="Photo Wall does not try again by itself."
+          action={{ label: "Retry", onAction: () => onRetry(ask) }} />
+      ) : state === "late" ? (
+        <ProblemCard scope="action" variant="inline" subject={ask.pi} live
+          verdict={{ severity: "notice", label: RESTART_LATE, receipt: null }}
+          what={RESTART_LATE_WHY}
+          doing="If it does, it still shows here. Photo Wall does not try again by itself."
           action={{ label: "Retry", onAction: () => onRetry(ask) }} />
       ) : undefined} />
   );

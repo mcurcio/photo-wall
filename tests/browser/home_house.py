@@ -2,8 +2,8 @@
 composed from, each recorded through the store its owner records it with, never a raw status row.
 
 - A Pi (`House.pi`) is a seeded device with an enrolled Player, its Frames bound and positioned,
-  its session socket open (Central hears it), its fleet link held by Central's hub, its host
-  line reporting and a Scene shown now on its Frames (`plays`: a picture is to play on each). Central clears every open socket when it starts (player_contact_store.py), so a
+  its session socket open (Central hears it), its fleet link held by Central's hub and read, its
+  Player stated running, its host line reporting and a Scene shown now on its Frames (`plays`: a picture is to play on each). Central clears every open socket when it starts (player_contact_store.py), so a
   house is furnished after the server is up (`home_server`).
 - What the Pi says goes through Central's real link store: the Player line's Frame reports
   (`shows`), the health line's verdict (`verdict`), the host line's metrics (`host_reports`), the
@@ -41,9 +41,9 @@ from test_registry import enroll, hello
 from central.content_catalog.catalog import device_id_for_serial
 from central.coordination import Coordinator, OutputLossLedger
 from central.db import DatabaseTransactionClock, ProcessTransactionClock
-from central.fleet.app_restart import RestartAppHandler
 from central.fleet.node_bus_presence import record_hub_reachable_in, record_presence_in
 from central.fleet.pi_reboot import REBOOT_ASKED_ACTION
+from central.fleet.player_restart import PLAYER_RESTART_KINDS, RestartPlayerHandler
 from central.infra.display_store import (
     DOCUMENT_STREAM,
     REPORT_STREAM,
@@ -58,18 +58,10 @@ from central.infra.node_link_store import PgLinkStores
 from central.infra.player_contact_store import closed_in, opened_in
 from central.infra.power_store import PgPower
 from central.infra.transactions import PgTransactions
-from central.kernel.job_types import RestartApp
+from central.kernel.job_types import RestartPlayer
 from central.photo_library.model import ContactRefused, SourceQuery, Unreachable
 from central.runtime import Contribution, Scene
-from contracts.node_apps import (
-    APP_RESTART_KEY,
-    APP_RESTART_RECORD,
-    APPS_LINE,
-    AppRestartOutcome,
-    AppRestartState,
-    AppRestartStep,
-    encode_app_restart_state,
-)
+from contracts.layers import PlayerNote, PlayerRestartOutcome, PlayerRestartStep, PlayerWord
 from contracts.node_faults import catalogue_digest
 from contracts.node_health import HealthReport, OutputHealth, encode_health_report
 from contracts.node_link import Pipe
@@ -85,6 +77,15 @@ from contracts.node_output import (
     encode_output_report,
     output_document_key,
     output_report_key,
+)
+from contracts.node_player import (
+    APPS_LINE,
+    PLAYER_STATE_KEY,
+    PLAYER_STATE_RECORD,
+    LastRestart,
+    PlayerRestart,
+    PlayerState,
+    encode_player_state,
 )
 from contracts.node_state import (
     BIRTH_KEY,
@@ -104,7 +105,10 @@ from nodeapi.pull import Batch, Read
 
 _EPOCH = "0123456789abcdef"
 _SEQ = itertools.count(1)
-_RESTART_RECORDS = "RECORD_apps"
+_PLAYER_RECORDS = "RECORD_apps"
+_BOOT = "11111111-2222-3333-4444-555555555555"
+# The Player's runs in this boot of a Pi: the one it has, and the one a Restart starts.
+RUN, NEXT_RUN = f"{_BOOT}.1", f"{_BOOT}.2"
 # The Pi's own clock in a verdict (`OutputHealth.since`): evidence for Details, never Central's "since".
 PI_SINCE = "2026-11-22T08:10:00Z"
 
@@ -117,15 +121,15 @@ def off_thread(call, *args, **kwargs):
 
 
 class RecordingRestarter:
-    """The Pi's app broker as the worker's `RestartApp` job meets it (`AppRestarter`): it records
+    """The Pi's app broker as the worker's `RestartPlayer` job meets it (`PlayerRestarter`): it records
     each ask and answers `accepted`."""
 
     def __init__(self) -> None:
         self.asked: list[tuple[str, str]] = []
 
-    async def restart(self, device_id: str, request_id: str) -> AppRestartOutcome | None:
-        self.asked.append((device_id, request_id))
-        return AppRestartOutcome.ACCEPTED
+    async def restart(self, device_id: str, ask: PlayerRestart) -> PlayerRestartOutcome | None:
+        self.asked.append((device_id, ask.request_id))
+        return PlayerRestartOutcome.ACCEPTED
 
 
 @dataclass(frozen=True)
@@ -179,6 +183,9 @@ class House:
             record_presence_in(conn, {device_id: True}, self.registry.clock.utc())
         pi = Pi(serial, device_id, player, bound)
         self.host_reports(pi)
+        self.player_says(pi, PlayerWord.RUNNING, RUN)
+        off_thread(asyncio.run, PgLinkStores(self.db).store(serial, Pipe.FLEET).reached(
+            {state_stream(line): _EPOCH for line in (HOST_LINE, APPS_LINE)}))
         if bound:
             self.plays(f"daily-{serial[-6:]}", *bound.values())
         return pi
@@ -223,6 +230,11 @@ class House:
         """Central's hub no longer holds the Pi's link."""
         with self.db.transaction() as conn:
             record_presence_in(conn, {pi.device_id: False}, self.registry.clock.utc())
+
+    def unreached(self, pi: Pi) -> None:
+        """Central's hub no longer holds the Pi's fleet link, nor reads it."""
+        self.unlinked(pi)
+        off_thread(asyncio.run, PgLinkStores(self.db).store(pi.serial, Pipe.FLEET).unreached())
 
     def all_off(self) -> UUID:
         """All off: a power hold on every Frame there is now."""
@@ -322,25 +334,49 @@ class House:
                       schema_majors={"host": 1}, slice_digest="0" * 64)
         self._commit(pi, Pipe.FLEET, state_stream(HOST_LINE), state_prefix(HOST_LINE) + BIRTH_KEY, encode_birth(birth))
 
-    # --- Restart app against the fake Pi ---------------------------------------------------------------
+    # --- The Player, and its Restart against the fake Pi -----------------------------------------------
+
+    def player_says(self, pi: Pi, word: PlayerWord, run: str | None, restart: LastRestart | None = None,
+                    notes: tuple[PlayerNote, ...] = ()) -> None:
+        """The Player's statement as its line carries it: a record of the change, and the key."""
+        value = encode_player_state(PlayerState(state=word, boot=_BOOT, run=run, version="1.4.2", notes=notes,
+                                                last_restart=restart))
+        self._commit(pi, Pipe.FLEET, _PLAYER_RECORDS, f"{APPS_LINE}.{PLAYER_STATE_RECORD}", value)
+        self._commit(pi, Pipe.FLEET, state_stream(APPS_LINE), state_prefix(APPS_LINE) + PLAYER_STATE_KEY, value)
 
     def run_restart(self, pi: Pi) -> str:
-        """The worker runs the Pi's one queued `RestartApp` with the real handler (the broker
+        """The worker runs the Pi's one queued `RestartPlayer` with the real handler (the broker
         answers `accepted`), then finishes the job. The request's id."""
         with self.db.transaction() as conn:
-            [(job, status)] = pending_in(conn, RestartApp(request_id="x", device_id=pi.device_id, by="central"))
+            [(job, status)] = pending_in(conn, RestartPlayer(request_id="x", device_id=pi.device_id, by="central",
+                                                             boot=_BOOT, run=""))
         assert status == "todo"
-        off_thread(asyncio.run, RestartAppHandler(self.broker, PgTransactions(self.db)).handle(job))
+        off_thread(asyncio.run, RestartPlayerHandler(self.broker, PgTransactions(self.db)).handle(job))
         with self.db.transaction() as conn:
             conn.execute("UPDATE procrastinate_jobs SET status='succeeded' WHERE status='todo' "
                          "AND args->>'request_id'=%s", (job.request_id,))
         return job.request_id
 
-    def broker_states(self, pi: Pi, request_id: str, step: AppRestartStep) -> None:
-        """The broker's step of the restart as its line carries it: a record and the newest state."""
-        value = encode_app_restart_state(AppRestartState(request_id=request_id, step=step))
-        self._commit(pi, Pipe.FLEET, _RESTART_RECORDS, f"{APPS_LINE}.{APP_RESTART_RECORD}", value)
-        self._commit(pi, Pipe.FLEET, state_stream(APPS_LINE), state_prefix(APPS_LINE) + APP_RESTART_KEY, value)
+    def restart_reaches(self, pi: Pi, request_id: str, step: PlayerRestartStep) -> None:
+        """The Restart `request_id` got to `step`: the old run stopped, the new one starting up, or it
+        ended there (`could_not_stop`: the old run runs on)."""
+        started, unstopped = step is PlayerRestartStep.STARTED, step is PlayerRestartStep.COULD_NOT_STOP
+        word = (PlayerWord.RUNNING if unstopped else PlayerWord.STOPPED if step is PlayerRestartStep.COULD_NOT_START
+                else PlayerWord.STARTING_UP)
+        self.player_says(pi, word, RUN if unstopped else NEXT_RUN if started else None,
+                         LastRestart(request_id=request_id, step=step, new_run=NEXT_RUN if started else None))
+
+    def age_restart(self, pi: Pi, request_id: str, seconds: float) -> None:
+        """The Restart `request_id` was asked `seconds` earlier than it was."""
+        with self.db.transaction() as conn:
+            assert conn.execute("UPDATE events SET recorded_at=recorded_at-%s WHERE kind='link-action' AND device_id=%s "
+                                "AND body->>'kind'=%s AND body->'body'->>'request_id'=%s",
+                                (seconds, pi.device_id, PLAYER_RESTART_KINDS.asked, request_id)).rowcount == 1
+
+    def restart_done(self, pi: Pi, request_id: str) -> None:
+        """The run the Restart started answers."""
+        self.player_says(pi, PlayerWord.RUNNING, NEXT_RUN, LastRestart(
+            request_id=request_id, step=PlayerRestartStep.STARTED, new_run=NEXT_RUN))
 
 
 @contextmanager

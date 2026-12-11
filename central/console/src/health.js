@@ -150,6 +150,11 @@ export const NO_PANEL_AT_ENROLLMENT =
 /** The short form of {@link NO_PANEL_AT_ENROLLMENT}: a plan tile and an Output's state. */
 export const NO_PANEL_LISTED = "No Panel listed at the last enrollment";
 
+/** An Output's Panel as the Pi's Display Host reports it, once it does (`reported_at` on the row):
+ * now, not at an enrollment (decision 0038). */
+export const PANEL_NOW = "Panel connected now";
+export const NO_PANEL_NOW = "No Panel connected now";
+
 /**
  * What an Output-interrupted wording ends with when a live Run targets the Frame (R6: the
  * Run is not cancelled). With no live Run it is omitted: the console never claims a Run.
@@ -211,12 +216,13 @@ export function interruptionFor(snapshot, frameId) {
  * @typedef {"retired"|"bound"|"no-display"|"free"} OutputState
  * @typedef {{state: PlayerState, label: string}} PlayerStanding
  * @typedef {{playerId: string, outputId: string, state: OutputState,
- *            frameId: string|null, label: string}} OutputStanding
+ *            frameId: string|null, reported: boolean, label: string}} OutputStanding
+ *   `reported`: its Panel is Display Host's report, not the enrollment's
  */
 
 /**
- * Whether the Player app listed a Panel as connected on this Output at its last
- * enrollment (`observation.connected`). Fails closed: a missing row reads as no Panel.
+ * Whether a Panel is connected on this Output (`observation.connected`: Display Host's report once
+ * there is one, else what the Player app listed at its last enrollment). Fails closed: a missing row reads as no Panel.
  *
  * @param {object|null|undefined} output an OutputInventory row
  * @returns {boolean}
@@ -240,8 +246,8 @@ export function playersInOrder(snapshot) {
 /**
  * Each Output of a Player, ordered by output id, with its state (first match):
  * retired (its Player is retired), bound (a Frame is bound to it), no-display
- * (unbound, and no Panel listed at the Player app's last enrollment — a stale row
- * cannot be told from an empty connector), free.
+ * (unbound, and no Panel connected: now, by Display Host's report, or at the Player app's last
+ * enrollment, where a stale row cannot be told from an empty connector), free.
  *
  * @param {object|null} snapshot
  * @param {string} playerId
@@ -253,7 +259,7 @@ export function outputStates(snapshot, playerId) {
     .filter((output) => output.player_id === playerId)
     .sort((a, b) => (a.output_id < b.output_id ? -1 : a.output_id > b.output_id ? 1 : 0));
   return outputs.map((output) => {
-    const standing = { playerId, outputId: output.output_id, frameId: null };
+    const standing = { playerId, outputId: output.output_id, frameId: null, reported: output.reported_at != null };
     if (player?.retired_at != null) {
       return { ...standing, state: "retired", label: "Retired with its Player" };
     }
@@ -265,7 +271,7 @@ export function outputStates(snapshot, playerId) {
       return {
         ...standing,
         state: "no-display",
-        label: NO_PANEL_LISTED,
+        label: output.reported_at == null ? NO_PANEL_LISTED : NO_PANEL_NOW,
       };
     }
     return { ...standing, state: "free", label: "Free" };

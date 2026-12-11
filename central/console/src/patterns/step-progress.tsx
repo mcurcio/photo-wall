@@ -14,7 +14,7 @@ export interface ProgressStepView {
 }
 
 export interface StepProgressProps {
-  /** What is in progress, the list's name ("Restarting the photo app on Pi pw-3f2a"). */
+  /** What is in progress, the list's name ("Restarting the Player on Pi pw-3f2a"). */
   label: string;
   steps: readonly ProgressStepView[];
 }

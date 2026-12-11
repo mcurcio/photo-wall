@@ -158,7 +158,7 @@ Each is a route under `/v1/operator/`, asks for `operate`, carries a `request_id
 | Never show | `POST never-show`, `DELETE never-show/{photo}` | a new `never_show` list, read by the wall plan | Undo, **Show again** |
 | Pause | `POST pauses`, `DELETE pauses/{id}` | a new pause, beside the power hold | **Carry on** |
 | Show now | `POST activations` (extended) | the Runtime | **Back to normal** |
-| Restart app | `POST node/devices/{id}/app-restarts` | a job to the Pi's app broker | none |
+| Restart app | `POST node/devices/{id}/player-restarts` | a job to the Pi's app broker | none |
 
 ### Skip and Previous
 
@@ -213,7 +213,7 @@ Roadmap G3 asks for "Restart app with progress". Issue #125 removed every automa
 | `central/home_routes.py` | `GET /v1/operator/home` |
 | `central/wall_plan/never_show.py`, `infra/never_show_store.py` | The Never show rule and its list |
 | `central/pause/` (pure), `infra/pause_store.py` | The pause, its timetable for the Planner |
-| `appliance/apps/broker.py`, `central/fleet/app_restart.py` | The fourth start cause and its job |
+| `appliance/apps/broker.py`, `central/fleet/player_restart.py` | The fourth start cause and its job |
 | `central/console/src/domain/frame-status.ts` | The words for each code, the severity of each word, the chip; components only render |
 
 **Import rule:** `central.frame_status` is pure and points down. It reads the vocabularies of `displays`, `power`, `why`, `central_errors`, `photo_library` and `contracts`; none of them imports it. It imports no `central.infra`, database, `nodeapi`, coordination or Planner (a new import-linter contract, "Frame status is pure").
@@ -319,6 +319,8 @@ Added 2026-11-22, when slice 2 was built in [#158](https://github.com/mcurcio/ph
 - **Tables:** migration 132 makes Central's 44, 48 with Procrastinate's four ([0034](0034-central-schema-consolidation.md#the-tables-after-each-migration)).
 
 ### Restart app, as built
+
+**Replaced on 2026-12-10 by [0038, As built, steps 1 and 2](0038-the-node-api-and-what-each-view-shows.md#as-built-steps-1-and-2).** The request, its route (`…/player-restarts`), its steps (Asked, Stopped, Starting up, Running) and its end (the new Player is Running, not a Frame showing) are that record's; the names `app_restart.py`, `node_apps.py`, `app-restarts`, `AppRestartsView` and `APP_RESTART_SECONDS` below no longer exist. What still holds: it is a person's request asked once and never repeated, it asks for `operate`, its times are Central's, and Home's button says Restart app. The rest is kept as what slice 2 built.
 
 - **The broker had no bus line** ([0034](0034-central-schema-consolidation.md), S4c: "the broker says nothing to Central"). It now declares the `apps` store line that `contracts/node_link.py` already reserved (fleet pipe), using two of its three streams: a record buffer and a state bucket with one key. Wire names are in a new `contracts/node_apps.py`.
 - **Progress does not come from `app_started` and `app_exited`.** Those are node-feed facts that never reach Central, and a restart of an already dead app emits no `app_exited`. The broker states the restart's own steps on its line, each naming the request: `app_stopped`, `app_started`, or the failures `not_stopped` and `not_started`.

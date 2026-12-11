@@ -34,11 +34,11 @@ from central import cache_layout
 from central.content_wiring import build_release_services
 from central.coordination import OutputLossLedger
 from central.db import Database, DatabaseTransactionClock, PoolName
-from central.fleet.app_restart import AppRestarter, BusAppRestart
 from central.fleet.node_bus_hub import HUB_LISTENERS, FleetHub
 from central.fleet.node_calibration import NodeCalibration, TrialReportJudge
 from central.fleet.node_release_catalog import NodeReleaseCatalog
 from central.fleet.pi_reboot import BusPiReboot, PiReboot
+from central.fleet.player_restart import BusPlayerRestart, PlayerRestarter
 from central.frame_lighting.paper_profiles import LUT_RECIPE_ID
 from central.hub_api import central_state, hub_methods
 from central.infra.central_state import PgCentralStateReads, PgStateWakes
@@ -159,9 +159,9 @@ class NodeBus:
         """A Pi's reboot over its fleet-pipe link (the worker's `RebootPi` handler's)."""
         return BusPiReboot(self._fleet_links())
 
-    def app_restart(self) -> AppRestarter:
-        """A Pi's Restart app over its fleet-pipe link (the worker's `RestartApp` handler's)."""
-        return BusAppRestart(self._fleet_links())
+    def player_restart(self) -> PlayerRestarter:
+        """A Node's Restart Player over its fleet-pipe link (the worker's `RestartPlayer` handler's)."""
+        return BusPlayerRestart(self._fleet_links())
 
     def _fleet_links(self) -> NodeLinks:
         [fleet] = (links for links in self._links if links.pipe is Pipe.FLEET)

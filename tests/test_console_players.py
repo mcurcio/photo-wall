@@ -142,6 +142,8 @@ out.panel = [
   factText(players.panelAtEnrollment({ connected: false }, 160, 100)),
   players.panelAtEnrollment({ connected: false }, 160, 100).kind,
   factText(players.panelAtEnrollment(null, 160, 100)),
+  factText(players.panelAtEnrollment({ connected: true }, 160, 100, 130)),
+  factText(players.panelAtEnrollment({ connected: false }, 160, 100, 130)),
 ];
 // --- busLinkFact: the Node API link as Central's inference, or unknown; never throws.
 const link = (busLink, readAt) => {
@@ -344,6 +346,9 @@ def test_the_panel_at_enrollment_has_one_wording_and_its_true_truth_kind():
         "No Panel listed as connected at the Player app's last enrollment (may be stale) · recorded 1 min ago",
         "set",
         "Unknown: Central holds no Panel record from the Player app's last enrollment",
+        # Once the Pi's Display Host reports the Output, the words are its, and say now (decision 0038).
+        "Display Host reported Panel connected now · first received 30 s ago",
+        "Display Host reported No Panel connected now · first received 30 s ago",
     ]
 
 

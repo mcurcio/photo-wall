@@ -27,9 +27,14 @@ from pydantic import BaseModel, TypeAdapter
 from central.central_errors.views import CentralErrorsView, FrameImpedimentView
 from central.content_catalog.views import ReleasesView, VersionChoice
 from central.displays.views import LightView, PictureHistoryView
-from central.fleet.app_restart import APP_RESTART_SECONDS, AppRestartRefusal, AppRestartsView
 from central.fleet.models import TrialRefusal
 from central.fleet.node_calibration import TrialBegin, TrialEdit, TrialStep
+from central.fleet.node_layers import NodeLayersView
+from central.fleet.player_restart import (
+    PLAYER_RESTART_SECONDS,
+    PlayerRestartRefusal,
+    PlayerRestartsView,
+)
 from central.fleet.position_history import PositionRestoreRefusal
 from central.fleet.position_views import PositionHistoryView, PositionRestore
 from central.frame_lighting.model import FrameLightingRefusal
@@ -37,7 +42,7 @@ from central.frame_lighting.paper_profiles import PaperProfileRefusal
 from central.frame_lighting.views import PaperProfilesView, PaperProfileView
 from central.frame_status.policy import CONTINUATION_LIMIT_SECONDS, REBOOT_ALLOWED_SECONDS
 from central.frame_status.views import FrameStatusView, HomeView
-from central.home_routes import APP_RESTARTS, FRAME_STATUS, HOME, REBOOTS
+from central.home_routes import FRAME_STATUS, HOME, PLAYER_RESTARTS, REBOOTS
 from central.infra.home_assistant import references
 from central.infra.home_assistant.views import HomeAssistantStatesView
 from central.infra.light_sensor_judge import PI_SOURCE
@@ -101,7 +106,7 @@ CONSOLE_VIEWS: Final[tuple[type[BaseModel], ...]] = (    # answers the console r
     RoomLightsView, DrawnView, RefusedReportsView, PaperProfileView, PaperProfilesView,
     PositionHistoryView, PictureHistoryView, LightView, HomeAssistantStatesView, ReleasesView, InstallStarted,
     CentralErrorsView, FrameImpedimentView, SignInView, SessionView, LoggedOut, AccessView, HomeView, FrameStatusView,
-    AppRestartsView)
+    PlayerRestartsView, NodeLayersView)
 CONSOLE_ALIASES: Final[Mapping[str, object]] = {     # named types a view's fields take, by their name
     "Lux": Lux, "LightColour": LightColour, "Reading": Reading}
 # The seconds of each photo a Transition must leave free: the Player's preparation time
@@ -123,14 +128,15 @@ CONSOLE_CONSTANTS: Final[Mapping[str, float | int | str]] = {
     # console's own threshold until now), the continuation limit of its row 11, and where Home is
     # read and each of a Frame's actions asked.
     "SILENT_AFTER_SECONDS": SILENT_AFTER_SECONDS, "CONTINUATION_LIMIT_SECONDS": CONTINUATION_LIMIT_SECONDS,
-    "HOME_PATH": HOME, "FRAME_STATUS_PATH": FRAME_STATUS, "REBOOTS_PATH": REBOOTS, "APP_RESTARTS_PATH": APP_RESTARTS,
-    # How long a reboot counts as on its way (row 3), and after how long a Restart app that is not
-    # showing reads timed out: the console's progress waits by the same numbers.
-    "REBOOT_ALLOWED_SECONDS": REBOOT_ALLOWED_SECONDS, "APP_RESTART_SECONDS": APP_RESTART_SECONDS,
+    "HOME_PATH": HOME, "FRAME_STATUS_PATH": FRAME_STATUS, "REBOOTS_PATH": REBOOTS,
+    "PLAYER_RESTARTS_PATH": PLAYER_RESTARTS,
+    # How long a reboot counts as on its way (row 3), and after how long a Restart Player that has
+    # not ended reads late: the console's progress waits by the same numbers.
+    "REBOOT_ALLOWED_SECONDS": REBOOT_ALLOWED_SECONDS, "PLAYER_RESTART_SECONDS": PLAYER_RESTART_SECONDS,
 }
 CONSOLE_REFUSALS: Final[tuple[type[StrEnum], ...]] = (   # each context's closed refusal enum
     RoomLightRefusal, FrameLightingRefusal, PaperProfileRefusal, ReportRefusal, DrawnReportRefusal, TrialRefusal,
-    PositionRestoreRefusal, InstallRefusal, AppRestartRefusal,
+    PositionRestoreRefusal, InstallRefusal, PlayerRestartRefusal,
 )
 
 

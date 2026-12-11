@@ -52,8 +52,8 @@ from playwright.sync_api import expect
 from support.console_words import POWER, SCENE
 from test_registry import ADMIN
 
-from central.home_routes import APP_RESTARTS, HOME
-from contracts.node_apps import AppRestartStep
+from central.home_routes import HOME, PLAYER_RESTARTS
+from contracts.layers import PlayerRestartStep
 from contracts.node_output import Power, PowerResult
 
 pytestmark = pytest.mark.skipif(
@@ -478,10 +478,10 @@ def _step(steps, label):
 
 def test_restart_app_shows_each_step_as_the_pi_reports_it(page, registry):
     """The card's one fix asks Central once; the worker's job asks the Pi's broker once (a recording
-    broker here); each step shows when Central records the broker's statement, never before."""
+    broker here); each step shows when Central records the Player's statement, never before."""
     posts = []
     page.on("request", lambda request: posts.append(request.post_data_json)
-            if request.method == "POST" and request.url.endswith("/app-restarts") else None)
+            if request.method == "POST" and request.url.endswith("/player-restarts") else None)
     with home_server(registry) as (origin, house):
         house.hub()
         pi = house.pi("10000000aaaa0001", ("kitchen", "Kitchen"), ("hall", "Hall"))
@@ -492,13 +492,13 @@ def test_restart_app_shows_each_step_as_the_pi_reports_it(page, registry):
         assert _fixes(card) == [("button", "Restart app")]
         card.get_by_role("button", name="Restart app", exact=True).click()
 
-        steps = _main(page).get_by_role("list", name=f"Restarting the photo app on {pi.handle}", exact=True)
+        steps = _main(page).get_by_role("list", name=f"Restarting the Player on {pi.handle}", exact=True)
         expect(steps.get_by_role("listitem")).to_have_text(
-            [re.compile(rf"Requested\s*{TIME}$"), re.compile(r"App stopped\s*Now$"),
-             re.compile(r"App started\s*Not yet$"), re.compile(r"Showing\s*Not yet$")], timeout=SOON)
-        expect(_step(steps, "App stopped")).to_have_attribute("aria-current", "step")
-        progress = _main(page).get_by_role("group", name=f"Restarting the photo app on {pi.handle}", exact=True)
-        expect(progress.get_by_role("status")).to_have_text("Waiting for “App stopped”.")
+            [re.compile(rf"Asked\s*{TIME}$"), re.compile(r"Stopped\s*Now$"),
+             re.compile(r"Starting up\s*Not yet$"), re.compile(r"Running\s*Not yet$")], timeout=SOON)
+        expect(_step(steps, "Stopped")).to_have_attribute("aria-current", "step")
+        progress = _main(page).get_by_role("group", name=f"Restarting the Player on {pi.handle}", exact=True)
+        expect(progress.get_by_role("status")).to_have_text("Waiting for “Stopped”.")
         expect(progress.get_by_role("button", name="Close", exact=True)).to_have_count(0)   # not ended yet
         # Asked and not yet done: both of the Pi's Frames say so, and nothing more can be asked of it.
         for name in ("Kitchen", "Hall"):
@@ -509,19 +509,20 @@ def test_restart_app_shows_each_step_as_the_pi_reports_it(page, registry):
         request_id = house.run_restart(pi)             # the worker's job: the broker is asked once
         assert posts == [{"request_id": request_id}]
         assert house.broker.asked == [(pi.device_id, request_id)]
-        expect(_step(steps, "App stopped")).to_have_text(re.compile(r"Now$"))    # delivered is not stopped
+        expect(_step(steps, "Stopped")).to_have_text(re.compile(r"Now$"))    # delivered is not stopped
 
-        house.broker_states(pi, request_id, AppRestartStep.APP_STOPPED)
-        expect(_step(steps, "App stopped")).to_have_text(re.compile(rf"{TIME}$"), timeout=SOON)
-        expect(progress.get_by_role("status")).to_have_text("Waiting for “App started”.")
-        house.broker_states(pi, request_id, AppRestartStep.APP_STARTED)
-        expect(_step(steps, "App started")).to_have_text(re.compile(rf"{TIME}$"), timeout=SOON)
-        expect(progress.get_by_role("status")).to_have_text("Waiting for “Showing”.")
-        expect(_step(steps, "Showing")).to_have_text(re.compile(r"Now$"))        # started is not showing
+        house.restart_reaches(pi, request_id, PlayerRestartStep.STOPPED)
+        expect(_step(steps, "Stopped")).to_have_text(re.compile(rf"{TIME}$"), timeout=SOON)
+        expect(progress.get_by_role("status")).to_have_text("Waiting for “Starting up”.")
+        house.restart_reaches(pi, request_id, PlayerRestartStep.STARTED)
+        expect(_step(steps, "Starting up")).to_have_text(re.compile(rf"{TIME}$"), timeout=SOON)
+        expect(progress.get_by_role("status")).to_have_text("Waiting for “Running”.")
+        expect(_step(steps, "Running")).to_have_text(re.compile(r"Now$"))        # starting up is not running
 
+        house.restart_done(pi, request_id)             # its run answers; the wall's pictures are the Frames' matter
         house.verdict(pi)                              # the new run: nothing dark, both Frames presented
         house.shows(pi)
-        expect(_step(steps, "Showing")).to_have_text(re.compile(rf"{TIME}$"), timeout=SOON)
+        expect(_step(steps, "Running")).to_have_text(re.compile(rf"{TIME}$"), timeout=SOON)
         expect(progress.get_by_role("status")).to_have_text("Finished.")
         _expect_tile(page, "Hall", "Showing", "ok")
         expect(_house_word(page, "All good")).to_be_visible(timeout=SOON)
@@ -536,7 +537,7 @@ def test_restart_app_shows_each_step_as_the_pi_reports_it(page, registry):
 
 
 def _restart_progress(page, pi):
-    title = f"Restarting the photo app on {pi.handle}"
+    title = f"Restarting the Player on {pi.handle}"
     return (_main(page).get_by_role("group", name=title, exact=True),
             _main(page).get_by_role("list", name=title, exact=True))
 
@@ -555,7 +556,7 @@ def test_a_restart_that_fails_says_not_restarted_with_retry_and_stops_saying_req
     request a person makes; the tiles stop saying "requested" the moment it ended, before Close."""
     posts = []
     page.on("request", lambda request: posts.append(request.post_data_json["request_id"])
-            if request.method == "POST" and request.url.endswith("/app-restarts") else None)
+            if request.method == "POST" and request.url.endswith("/player-restarts") else None)
     with home_server(registry) as (origin, house):
         pi = _broken_hall(house)
         _open_home(page, origin)
@@ -563,15 +564,15 @@ def test_a_restart_that_fails_says_not_restarted_with_retry_and_stops_saying_req
         progress, steps = _restart_progress(page, pi)
         expect(_tile(page, "Hall")).to_contain_text("Restart requested — waiting for the Pi", timeout=SOON)
         request_id = house.run_restart(pi)
-        house.broker_states(pi, request_id, AppRestartStep.NOT_STOPPED)
+        house.restart_reaches(pi, request_id, PlayerRestartStep.COULD_NOT_STOP)
 
         failed = progress.get_by_role("alert")
         expect(failed).to_contain_text(f"{pi.handle}: Not restarted.", timeout=SOON)
-        expect(failed).to_contain_text("The Pi could not stop the photo app, so nothing was started.")
+        expect(failed).to_contain_text("The Player could not be stopped, so nothing was started.")
         expect(failed).to_contain_text("Photo Wall does not try again by itself.")
-        expect(_step(steps, "App stopped")).to_have_text(re.compile(r"Did not happen$"))
-        expect(progress.get_by_role("status")).to_contain_text("Stopped at “App stopped”")
-        expect(page.get_by_role("main")).not_to_contain_text(re.compile(r"not_stopped|node_app_restart"))
+        expect(_step(steps, "Stopped")).to_have_text(re.compile(r"Did not happen$"))
+        expect(progress.get_by_role("status")).to_contain_text("Stopped at “Stopped”")
+        expect(page.get_by_role("main")).not_to_contain_text(re.compile(r"could_not_stop|node_player_restart"))
         # Ended, and not yet closed: nothing is waiting for the Pi, so no tile says so and the
         # menus offer what Central's `can` holds again.
         for name in ("Kitchen", "Hall"):
@@ -581,15 +582,15 @@ def test_a_restart_that_fails_says_not_restarted_with_retry_and_stops_saying_req
 
         # Another restart of this Pi follows (another tab's): Central's read answers the newest
         # only, and its steps never become this request's, which stays as it ended.
-        other = page.request.post(origin + APP_RESTARTS.format(device_id=pi.device_id),
+        other = page.request.post(origin + PLAYER_RESTARTS.format(device_id=pi.device_id),
                                   headers={"Authorization": "Bearer " + ADMIN},
                                   data={"request_id": "11111111-2222-4333-8444-555555555555"})
         assert other.status == 200, other.text()
-        house.broker_states(pi, house.run_restart(pi), AppRestartStep.APP_STOPPED)
+        house.restart_reaches(pi, house.run_restart(pi), PlayerRestartStep.STOPPED)
         page.wait_for_timeout(5000)                     # past two reads of the progress
-        expect(failed).to_contain_text("The Pi could not stop the photo app, so nothing was started.")
-        expect(_step(steps, "App stopped")).to_have_text(re.compile(r"Did not happen$"))
-        house.broker_states(pi, "11111111-2222-4333-8444-555555555555", AppRestartStep.NOT_STARTED)   # and it ends
+        expect(failed).to_contain_text("The Player could not be stopped, so nothing was started.")
+        expect(_step(steps, "Stopped")).to_have_text(re.compile(r"Did not happen$"))
+        house.restart_reaches(pi, "11111111-2222-4333-8444-555555555555", PlayerRestartStep.COULD_NOT_START)   # and it ends
 
         failed.get_by_role("button", name="Retry", exact=True).click()
         expect(_tile(page, "Hall")).to_contain_text("Restart requested — waiting for the Pi", timeout=SOON)
@@ -603,7 +604,7 @@ def test_a_restart_central_refuses_stops_at_requested_and_says_why_in_words(page
     with home_server(registry) as (origin, house):
         pi = _broken_hall(house)
         _open_home(page, origin)
-        other = page.request.post(origin + APP_RESTARTS.format(device_id=pi.device_id),
+        other = page.request.post(origin + PLAYER_RESTARTS.format(device_id=pi.device_id),
                                   headers={"Authorization": "Bearer " + ADMIN},
                                   data={"request_id": "11111111-2222-4333-8444-555555555555"})
         assert other.status == 200, other.text()
@@ -611,15 +612,15 @@ def test_a_restart_central_refuses_stops_at_requested_and_says_why_in_words(page
         progress, steps = _restart_progress(page, pi)
         refused = progress.get_by_role("alert")
         expect(refused).to_contain_text(f"{pi.handle}: Not restarted.", timeout=SOON)
-        expect(refused).to_contain_text("Another restart of this Pi's photo app is already on its way.")
+        expect(refused).to_contain_text("Another restart of this Pi's Player is already on its way.")
         expect(refused.get_by_role("button", name="Retry", exact=True)).to_be_visible()
         # The list agrees with the card: it stopped at its first step, and nothing is awaited.
         expect(steps.get_by_role("listitem")).to_have_text(
-            [re.compile(r"Requested\s*Did not happen$"), re.compile(r"App stopped\s*Not yet$"),
-             re.compile(r"App started\s*Not yet$"), re.compile(r"Showing\s*Not yet$")])
-        expect(progress.get_by_role("status")).to_contain_text("Stopped at “Requested”")
+            [re.compile(r"Asked\s*Did not happen$"), re.compile(r"Stopped\s*Not yet$"),
+             re.compile(r"Starting up\s*Not yet$"), re.compile(r"Running\s*Not yet$")])
+        expect(progress.get_by_role("status")).to_contain_text("Stopped at “Asked”")
         expect(progress).not_to_contain_text("Waiting for")
-        expect(page.get_by_role("main")).not_to_contain_text("node_app_restart_outstanding")
+        expect(page.get_by_role("main")).not_to_contain_text("node_player_restart_outstanding")
         for name in ("Kitchen", "Hall"):
             expect(_tile(page, name)).not_to_contain_text("requested")
 
@@ -629,7 +630,7 @@ def test_a_restart_left_for_another_page_is_still_in_progress_on_coming_back(pag
     tiles' "requested" and the withheld action are all still there; nothing was asked again."""
     posts = []
     page.on("request", lambda request: posts.append(request.post_data_json["request_id"])
-            if request.method == "POST" and request.url.endswith("/app-restarts") else None)
+            if request.method == "POST" and request.url.endswith("/player-restarts") else None)
     with home_server(registry) as (origin, house):
         pi = _broken_hall(house)
         _open_home(page, origin)
@@ -640,11 +641,11 @@ def test_a_restart_left_for_another_page_is_still_in_progress_on_coming_back(pag
 
         visit(page, "#/schedule")
         expect(page.get_by_role("heading", level=1, name="Home", exact=True)).to_have_count(0)
-        house.broker_states(pi, request_id, AppRestartStep.APP_STOPPED)      # while Home is not shown
+        house.restart_reaches(pi, request_id, PlayerRestartStep.STOPPED)      # while Home is not shown
         visit(page, "#/home")
-        expect(_step(steps, "Requested")).to_have_text(re.compile(rf"{TIME}$"), timeout=SOON)
-        expect(_step(steps, "App stopped")).to_have_text(re.compile(rf"{TIME}$"), timeout=SOON)
-        expect(progress.get_by_role("status")).to_have_text("Waiting for “App started”.")
+        expect(_step(steps, "Asked")).to_have_text(re.compile(rf"{TIME}$"), timeout=SOON)
+        expect(_step(steps, "Stopped")).to_have_text(re.compile(rf"{TIME}$"), timeout=SOON)
+        expect(progress.get_by_role("status")).to_have_text("Waiting for “Starting up”.")
         for name in ("Kitchen", "Hall"):
             expect(_tile(page, name)).to_contain_text("Restart requested — waiting for the Pi")
             assert _menu_items(page, name) == MENU_LINKS

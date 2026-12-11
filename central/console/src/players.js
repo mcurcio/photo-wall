@@ -1,6 +1,6 @@
 import { fact, LAYER_NAMES } from "./facts.js";
 import {
-  ageAt, formatAge, NO_PANEL_AT_ENROLLMENT, outputStates, playerSerial, playersInOrder, playerStanding,
+  ageAt, formatAge, NO_PANEL_AT_ENROLLMENT, NO_PANEL_NOW, outputStates, PANEL_NOW, playerSerial, playersInOrder, playerStanding,
 } from "./health.js";
 import { frameForOutput } from "./join.js";
 import { formatRoute } from "./routes.js";
@@ -149,8 +149,9 @@ export function playersByDevice(snapshot, bootFacts) {
 }
 
 /**
- * The Panel on one Output as Central recorded it at the Player app's last enrollment, in ONE
- * wording for fleet and Wall (console DDD §19). Enrollment first marks every Output
+ * The Panel on one Output, in ONE wording for fleet and Wall (console DDD §19): as the Pi's Display
+ * Host reports it now, once it has (`reportedAt`; a `reported` fact with its first receipt, decision
+ * 0038); else as Central recorded it at the Player app's last enrollment. Enrollment first marks every Output
  * `connected=false`, then writes the Outputs the Player app listed (`registry.py`), so
  * `connected=false` is Central's own record (`set`), not a report; only `connected=true`
  * comes from the Player app (`reported`, first receipt). Both may be stale.
@@ -158,9 +159,16 @@ export function playersByDevice(snapshot, bootFacts) {
  * @param {object|null} observation the Output's served `observation`
  * @param {number|null} readAt the snapshot's `inventory.read_at`
  * @param {number|null} enrolledAt the Player's `last_seen` (Central's enrollment record)
+ * @param {number|null} [reportedAt] the Output's `reported_at`: when Central recorded the Display
+ *   Host's report `observation` is; null while it is the enrollment's
  * @returns {import("./facts.js").Fact}
  */
-export function panelAtEnrollment(observation, readAt, enrolledAt) {
+export function panelAtEnrollment(observation, readAt, enrolledAt, reportedAt = null) {
+  if (reportedAt != null && observation != null) {
+    return fact({ kind: "reported", source: LAYER_NAMES.display_host, receipt: "first",
+      value: observation.connected === true ? PANEL_NOW : NO_PANEL_NOW,
+      receivedAt: reportedAt, readAt, field: "reported_at" });
+  }
   if (observation?.connected === true) {
     return fact({ kind: "reported", source: LAYER_NAMES.player_runtime, receipt: "first",
       value: "Panel connected at the Player app's last enrollment (may be stale)",
@@ -194,7 +202,9 @@ export function identifyOffer(snapshot, playerId, outputId) {
     case "free":
       return { offer: true };
     case "no-display":
-      return { offer: false, reason: "Connect a display and restart the photo app" };
+      // Display Host sees a display as it is connected; without its report only a start of the app does.
+      return { offer: false, reason: output.reported ? "Connect a display"
+        : "Connect a display and restart the photo app" };
     default:
       return { absent: true };
   }

@@ -10,12 +10,13 @@
  */
 import { useSyncExternalStore } from "react";
 
-import type { AppRestartView } from "../generated/contract";
+import type { PlayerRestartView } from "../generated/contract";
 
 /**
  * How far a request got: `confirming` (a reboot, before its dialog is answered: nothing is sent),
  * `sending` (on its way to Central), `waiting` (Central took it; the Pi has not finished), `ended`
- * (finished, failed or refused: it stays listed, with its steps, until it is closed).
+ * (finished, failed, refused, or a restart that has not come back in time: it stays listed, with its
+ * steps, until it is closed).
  */
 export type AskPhase = "confirming" | "sending" | "waiting" | "ended";
 
@@ -41,7 +42,7 @@ export interface PiAsk {
   /** A restart: this request's own restart as Central last served it (null: not served yet).
    * Central's read answers a Pi's newest restart only, so once another request follows, this is
    * what is still known of this one. */
-  restart: AppRestartView | null;
+  restart: PlayerRestartView | null;
   /** A reboot: the host line's start the sent request was frozen with (fleetCommands.js
    * `FrozenRebootRequest.hostEpoch`, answered by `AskReboot`), null before sending or when not
    * served. Tells a Pi that feeds no Frame is back. */

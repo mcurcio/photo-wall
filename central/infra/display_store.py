@@ -541,18 +541,37 @@ def observe_outputs_in(conn: Any, player_id: str, observations: Mapping[str, Map
                      (player_id, output_id, Jsonb(dict(observation)), now, now))
 
 
+_OBSERVED: Final = ("SELECT player_id, output_id, observation, connected, display_report, display_reported_at "
+                    "FROM outputs WHERE observation IS NOT NULL ")
+
+
+def _observed(row: Mapping[str, Any]) -> Mapping[str, Any]:
+    """What is known of a screen on the Output now: Display Host's report once there is one (whether a
+    screen is connected, and the mode Weston runs), so a screen that appeared after the Player started
+    counts; else the enrollment's (a Player with no Display Host, as the demo's)."""
+    enrolled = row["observation"]
+    if row["display_report"] is None:
+        return enrolled
+    mode = row["display_report"].get("current_mode")
+    size = {} if mode is None else {"width_px": mode[0], "height_px": mode[1]}
+    return {**enrolled, **size, "connected": row["connected"]}
+
+
 def output_observation_in(conn: Any, player_id: str, output_id: str, *, lock: bool = False) -> Mapping[str, Any] | None:
-    """The Output's enrollment observation (its row locked when `lock`); None when the Player never
-    reported that Output at enrollment."""
-    row = conn.execute("SELECT observation FROM outputs WHERE player_id=%s AND output_id=%s "  # noqa: S608
-                       f"AND observation IS NOT NULL {'FOR UPDATE' if lock else ''}", (player_id, output_id)).fetchone()
-    return None if row is None else row["observation"]
+    """What is known of the Output's screen now (`_observed`; its row locked when `lock`); None when
+    the Player never reported that Output at enrollment."""
+    row = conn.execute(f"{_OBSERVED} AND player_id=%s AND output_id=%s {'FOR UPDATE' if lock else ''}",
+                       (player_id, output_id)).fetchone()
+    return None if row is None else _observed(row)
 
 
 def observed_outputs_in(conn: Any) -> list[Mapping[str, Any]]:
-    """Every Output a Player reported at enrollment (player_id, output_id, observation), ordered."""
-    return conn.execute("SELECT player_id, output_id, observation FROM outputs WHERE observation IS NOT NULL "
-                        "ORDER BY player_id, output_id").fetchall()
+    """Every Output a Player reported at enrollment, ordered: player_id, output_id, `observation` (what
+    is known of its screen now, `_observed`) and `reported_at`, when Central recorded Display Host's
+    report it is taken from (None: it is the enrollment's)."""
+    return [{"player_id": row["player_id"], "output_id": row["output_id"], "observation": _observed(row),
+             "reported_at": row["display_reported_at"]}
+            for row in conn.execute(_OBSERVED + "ORDER BY player_id, output_id").fetchall()]
 
 
 def _report_json(report: OutputReport) -> dict[str, Any]:

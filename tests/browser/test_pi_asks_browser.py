@@ -1,10 +1,10 @@
 """What the console asks of a Pi, from its own page and from Home (one-pi-page S1; decision 0036 G3).
 
-The Pi page's header offers Restart app (only when the Pi feeds a Frame) and Reboot the Pi, through
-Home's flow: Home's confirm dialog, the same steps, the one store of asks (domain/pi-asks.ts), so
+The Pi page offers Restart Player (its Player section: with or without Frames, while Central hears the
+Node; decision 0038) and Reboot the Pi (its header), through Home's flow: Home's confirm dialog, the same steps, the one store of asks (domain/pi-asks.ts), so
 one request of a Pi started on either page shows on the other and the Pi's buttons wait while it
 has not ended. Against Central's real routes and worker handlers, with the house of Home's tests
-(home_house.py): a recording broker for Restart app, the real reboot handler for Reboot the Pi.
+(home_house.py): a recording broker for the restart, the real reboot handler for Reboot the Pi.
 
 Every assertion is behavioural (role, text, what Central received).
 """
@@ -14,10 +14,11 @@ import re
 
 import pytest
 from console_tasks import connect, open_pi, visit
-from home_house import home_server
+from home_house import RUN, home_server
 from playwright.sync_api import expect
 
-from contracts.node_apps import AppRestartStep
+from central.fleet.player_restart import PLAYER_RESTART_SECONDS
+from contracts.layers import PlayerNote, PlayerRestartStep, PlayerWord
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("PHOTO_WALL_BROWSER_TESTS") != "1",
@@ -40,6 +41,14 @@ def _actions(page):
 
 def _button(page, words):
     return _actions(page).get_by_role("button", name=words, exact=True)
+
+
+def _player(page):
+    return page.get_by_role("region", name="Player", exact=True)
+
+
+def _restart(page):
+    return _player(page).get_by_role("button", name="Restart Player", exact=True)
 
 
 def _step(steps, label):
@@ -123,18 +132,18 @@ def test_one_ask_per_pi_across_home_and_its_page(page, registry):
             has_text=re.compile(r"Hall: "))
         expect(card).to_have_count(1, timeout=SOON)
         card.get_by_role("button", name="Restart app", exact=True).click()
-        restarting = f"Restarting the photo app on {pi.handle}"
+        restarting = f"Restarting the Player on {pi.handle}"
         expect(_main(page).get_by_role("list", name=restarting, exact=True)).to_be_visible(timeout=SOON)
 
         open_pi(page, PAGE_NAME)
         expect(_main(page).get_by_role("list", name=restarting, exact=True)).to_be_visible()
-        for words in ("Restart app", "Reboot the Pi"):
-            expect(_button(page, words)).to_be_disabled()
+        expect(_restart(page)).to_be_disabled()
+        expect(_button(page, "Reboot the Pi")).to_be_disabled()
 
         # The restart runs to its end and is put away here; the reverse: a reboot asked here shows on Home.
         request_id = house.run_restart(pi)
-        house.broker_states(pi, request_id, AppRestartStep.APP_STOPPED)
-        house.broker_states(pi, request_id, AppRestartStep.APP_STARTED)
+        house.restart_reaches(pi, request_id, PlayerRestartStep.STOPPED)
+        house.restart_done(pi, request_id)
         house.verdict(pi)
         house.shows(pi)
         progress = _main(page).get_by_role("group", name=restarting, exact=True)
@@ -150,27 +159,91 @@ def test_one_ask_per_pi_across_home_and_its_page(page, registry):
                 "Reboot requested — waiting for the Pi", timeout=SOON)
 
 
-def test_restart_app_from_its_page_sends_one_request_and_a_pi_feeding_no_frame_offers_none(page, registry):
+def _asked_steps(page, name):
+    steps = _main(page).get_by_role("list", name=f"Restarting the Player on {name}", exact=True)
+    expect(steps.get_by_role("listitem")).to_have_text(
+        [re.compile(rf"Asked\s*{TIME}$"), re.compile(r"Stopped\s*Now$"),
+         re.compile(r"Starting up\s*Not yet$"), re.compile(r"Running\s*Not yet$")], timeout=SOON)
+    return steps
+
+
+def test_restart_player_is_offered_with_or_without_frames_and_while_it_is_stopped(page, registry):
+    """Mutation probe: offer it only while the Pi feeds a Frame, or only while the Player runs -> the
+    spare Pi's stopped Player has no Restart Player, fails."""
     with home_server(registry) as (origin, house):
-        posts = _posts(page, "/app-restarts")
+        posts = _posts(page, "/player-restarts")
         house.hub()
         pi = house.pi(SERIAL, ("kitchen", "Kitchen"))
         spare = house.pi("10000000bbbb0002")
+        house.player_says(spare, PlayerWord.STOPPED, None)
         house.shows(pi)
         connect(page, origin)
         open_pi(page, PAGE_NAME)
-        _button(page, "Restart app").click()
-        steps = _main(page).get_by_role("list", name=f"Restarting the photo app on {PAGE_NAME}", exact=True)
-        expect(steps.get_by_role("listitem")).to_have_text(
-            [re.compile(rf"Requested\s*{TIME}$"), re.compile(r"App stopped\s*Now$"),
-             re.compile(r"App started\s*Not yet$"), re.compile(r"Showing\s*Not yet$")], timeout=SOON)
+        expect(_player(page)).to_contain_text("Running")
+        expect(_player(page)).to_contain_text("Software: 1.4.2")
+        _restart(page).click()
+        _asked_steps(page, PAGE_NAME)
         request_id = house.run_restart(pi)
         assert posts == [{"request_id": request_id}]
         assert house.broker.asked == [(pi.device_id, request_id)]
+        house.restart_done(pi, request_id)
 
         spare_name = f"Pi {spare.serial[-6:]}"
         open_pi(page, spare_name)
-        actions = page.get_by_role("group", name=f"Actions for {spare_name}", exact=True)
-        expect(actions.get_by_role("button", name="Reboot the Pi", exact=True)).to_be_visible()
-        expect(actions.get_by_role("button", name="Restart app", exact=True)).to_have_count(0)
-        assert posts == [{"request_id": request_id}]
+        expect(_player(page)).to_contain_text("Stopped")
+        _restart(page).click()
+        _asked_steps(page, spare_name)
+        started = house.run_restart(spare)
+        assert house.broker.asked == [(pi.device_id, request_id), (spare.device_id, started)]
+
+
+def test_the_players_word_and_notes_are_its_own_and_a_node_out_of_reach_reads_cant_tell(page, registry):
+    """Each word is the Node's statement as Central holds it; with the Node not reached nothing it
+    last said is shown, and Restart Player is not offered (decision 0038)."""
+    with home_server(registry) as (origin, house):
+        house.hub()
+        pi = house.pi(SERIAL, ("kitchen", "Kitchen"))
+        house.shows(pi)
+        house.player_says(pi, PlayerWord.NOT_RESPONDING, RUN,
+                          notes=(PlayerNote.OUT_OF_OPEN_FILES, PlayerNote.CANNOT_DRAW))
+        connect(page, origin)
+        open_pi(page, PAGE_NAME)
+        player = _player(page)
+        expect(player).to_contain_text("Not responding")
+        expect(player).to_contain_text("Out of open files")
+        expect(player).to_contain_text("Could not start drawing")
+        expect(_restart(page)).to_be_enabled()
+        player.get_by_role("button", name="Details", exact=True).click()
+        expect(player).to_contain_text("Online")
+
+        house.unreached(pi)
+        expect(player).to_contain_text("Can't tell", timeout=SOON)
+        expect(player).not_to_contain_text("Not responding")
+        expect(player).not_to_contain_text("Out of open files")
+        expect(_restart(page)).to_have_count(0)
+
+
+def test_a_restart_that_has_not_come_back_frees_the_pi_and_still_ends_when_it_does(page, registry):
+    """Past Central's limit the progress says so and Retry is offered; the Player's later word still
+    ends it. Mutation probe: stop reading once it is late -> it never finishes, fails."""
+    with home_server(registry) as (origin, house):
+        house.hub()
+        pi = house.pi(SERIAL, ("kitchen", "Kitchen"))
+        house.shows(pi)
+        connect(page, origin)
+        open_pi(page, PAGE_NAME)
+        _restart(page).click()
+        steps = _asked_steps(page, PAGE_NAME)
+        request_id = house.run_restart(pi)
+        house.restart_reaches(pi, request_id, PlayerRestartStep.STOPPED)
+        house.age_restart(pi, request_id, PLAYER_RESTART_SECONDS + 20)
+        progress = _main(page).get_by_role("group", name=f"Restarting the Player on {PAGE_NAME}", exact=True)
+        expect(progress.get_by_role("alert")).to_contain_text("Has not come back", timeout=SOON)
+        expect(progress.get_by_role("button", name="Retry", exact=True)).to_be_visible()
+        expect(_restart(page)).to_be_enabled()
+        expect(_button(page, "Reboot the Pi")).to_be_enabled()
+
+        house.restart_done(pi, request_id)
+        expect(_step(steps, "Running")).to_have_text(re.compile(rf"{TIME}$"), timeout=SOON)
+        expect(progress.get_by_role("status")).to_have_text("Finished.")
+        expect(progress.get_by_role("alert")).to_have_count(0)

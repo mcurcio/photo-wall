@@ -144,11 +144,12 @@ def test_registration_precedes_binding_proof_replay_and_token_rotation(registry)
 
 
 def test_registration_without_panels_and_observation_removal(registry):
-    identity, _, first = enroll(registry, count=0)
+    """A Player with no Display Host: the enrollment's own word is all there is of a screen."""
+    identity, _, first = enroll(registry, count=0, report=False)
     assert len(registry.inventory().players) == 1
     assert registry.inventory().outputs == ()
-    enroll(registry, count=2, device_id=first.device_id)
-    enroll(registry, count=1, device_id=first.device_id)
+    enroll(registry, count=2, device_id=first.device_id, report=False)
+    enroll(registry, count=1, device_id=first.device_id, report=False)
     observations = {o.output_id: o.observation for o in registry.inventory().outputs}
     assert observations["HDMI-A-1"].connected is True
     assert observations["HDMI-A-2"].connected is False

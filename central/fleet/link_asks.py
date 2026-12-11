@@ -1,5 +1,5 @@
 """An ask of one Pi over its fleet-pipe link, queued by the API process and run by the worker: what a
-Pi's reboot (central/fleet/pi_reboot.py) and Restart app (central/fleet/app_restart.py) share.
+Pi's reboot (central/fleet/pi_reboot.py) and Restart Player (central/fleet/player_restart.py) share.
 
 Only the worker holds the Pis' links (central/node_bus_wiring.py), so each ask is a job on Central's
 queue, one pending copy per Pi (the job type's `queued_by`). Two `events` rows tell its story, both

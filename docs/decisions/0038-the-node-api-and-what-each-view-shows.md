@@ -1,7 +1,7 @@
 <!-- page-kind: decision -->
 # 0038 — The Node's API, and what each view shows
 
-**Date:** 2026-12-10 · **Page kind:** decision · **Status:** not built; N4 answered (the full build), N3 open. **Builds on:** [0037](0037-each-layer-states-itself.md), [0036](0036-home-frame-status-and-wall-actions.md), [0017](0017-node-redesign-r3.md).
+**Date:** 2026-12-10 · **Page kind:** decision · **Status:** [steps 1 and 2 built](#as-built-steps-1-and-2); N4 answered (the full build), N3 open. **Builds on:** [0037](0037-each-layer-states-itself.md), [0036](0036-home-frame-status-and-wall-actions.md), [0017](0017-node-redesign-r3.md).
 
 **Where am I:** [Domain](0037-each-layer-states-itself.md) (answered) › **System** › Service (skipped: one Central) › Module › Interfaces › Implementation.
 
@@ -245,6 +245,30 @@ An Install stays Central's record of the wanted version, plus a Reboot.
 | | **Total** | | **82–115** |
 
 </details>
+
+## As built, steps 1 and 2
+
+Branch `feat/node-layers`, 2026-12-10. Nothing here is proven on a Node yet (the bench step is NOT RUN).
+
+**On the Node.** The app broker states the Player (key `player` on the `apps` line, each change also a record on `apps.record.player`); its unit's stop step leaves Can't tell. HostCore states the Node (key `node` on the `host` line: serial, version, boot). The Player draws on a screen that appears after it started. The contracts are `contracts/layers.py` (the closed words and the one reading rule), `contracts/node_player.py` and `contracts/node_state.py`.
+
+**In Central.**
+
+- **Reached.** A Node is reached once the worker has read its whole bus since it connected, not when its link is up. Migration 133 adds `node_links.reached_pipes`. A change of bus drops what the old one had said in the same transaction, so a reboot never shows the last boot's Running. An idle Node writes nothing.
+- **Reading.** `central/fleet/node_layers.py` reads both statements: a Node is Online, Offline (the hub is up and does not hold it) or Can't tell (the worker or the hub is down, or has not read it yet); a Player reads its own word only while the Node is Online.
+- **Restart Player.** `central/fleet/player_restart.py`, `POST` and `GET /v1/operator/node/devices/{id}/player-restarts`. The request carries the boot and the run stated at the press (409 `node_player_not_heard` when there is none). Its progress is folded on read from the Player's statements, and the first that ends it does: the new run's Running, Stopped or Not responding, a failed stop or start, or another boot. After 180 s it reads "Has not come back" and can still end.
+- **Where shown.** The Pi's page has a Player section; Home shares the restart's steps. No Frame word, cause or fix changed (N3 is open).
+- **HDMI ports** read Display Host's report once there is one, so a port whose screen appeared late is offered for a Frame with no restart of the Player.
+
+**Departures from the sketch above,** all additive:
+
+1. `PlayerState.boot`: a request names its boot and run from one statement, so no reader joins two.
+2. A note `out_of_open_files`: the card tells "ran out" from "running out".
+3. The restart's answer is one closed list of four outcomes instead of a `refused` object.
+4. Any new run reads Starting up until it first answers, not only the Node's boot and a person's Restart (Display's own Weston restart also starts one). A run the broker finds when it starts again reads Can't tell until it answers or misses.
+5. `NodeState` has no `kind`, `start` or `wrong` yet: step 3.
+
+**Left for their steps:** `HostBase` and the new Reboot (3), the health line and the Frame-black codes (5), the other Hardware pages' wording (6), Frame views (7). Until Install gives a Node this release, its Player reads Can't tell and cannot be restarted from the console.
 
 ## Costs and deferrals
 

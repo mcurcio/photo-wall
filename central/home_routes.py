@@ -11,7 +11,7 @@ with `If-None-Match` naming the document's current change, it answers 304 with n
 unchanged wall costs none. A store failure answers 500: never "all good".
 
 `ACTION_PATHS` names where the console asks each action a Frame's `can` offers (the routes'
-owners: central/fleet/node_routes.py, central/fleet/app_restart.py).
+owners: central/fleet/node_routes.py, central/fleet/player_restart.py).
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from typing import Any, Final, Protocol
 
 from fastapi import Depends, FastAPI, Request, Response
 
-from central.fleet.app_restart import APP_RESTARTS_PATH
+from central.fleet.player_restart import PLAYER_RESTARTS_PATH
 from central.frame_status.model import Action
 from central.frame_status.views import FrameStatusView, HomeView
 from central.operator_auth import OPERATOR_PREFIX
@@ -31,8 +31,8 @@ HOME: Final = OPERATOR_PREFIX + "home"
 FRAME_STATUS: Final = OPERATOR_PREFIX + "frames/{frame_id}/status"
 # Where each action is asked, `{device_id}` the Frame's Pi.
 REBOOTS: Final = OPERATOR_PREFIX + "node/devices/{device_id}/reboots"
-APP_RESTARTS: Final = APP_RESTARTS_PATH        # central/fleet/app_restart.py's, the address's one home
-ACTION_PATHS: Final[Mapping[Action, str]] = {Action.REBOOT_PI: REBOOTS, Action.RESTART_APP: APP_RESTARTS}
+PLAYER_RESTARTS: Final = PLAYER_RESTARTS_PATH  # central/fleet/player_restart.py's, the address's one home
+ACTION_PATHS: Final[Mapping[Action, str]] = {Action.REBOOT_PI: REBOOTS, Action.RESTART_APP: PLAYER_RESTARTS}
 
 
 class HomeQueries(Protocol):
@@ -79,4 +79,4 @@ def mount_home_routes(app: FastAPI, *, admin: Any, home: HomeQueries) -> None:
             raise RegistryError("unknown_frame", 404) from exc
 
 
-__all__ = ["ACTION_PATHS", "APP_RESTARTS", "FRAME_STATUS", "HOME", "REBOOTS", "HomeQueries", "etag", "mount_home_routes"]
+__all__ = ["ACTION_PATHS", "FRAME_STATUS", "HOME", "PLAYER_RESTARTS", "REBOOTS", "HomeQueries", "etag", "mount_home_routes"]

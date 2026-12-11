@@ -22,8 +22,8 @@ from central.content_wiring import (
     build_content_services,
     build_job_runtime,
 )
-from central.fleet.app_restart import NoHubAppRestart
 from central.fleet.pi_reboot import NoHubReboot
+from central.fleet.player_restart import NoHubPlayerRestart
 from central.infra.outcome_feed import OutcomeFeed
 from central.infra.queue_ops import QueueRescue
 from central.infra.runtime import JobRuntime
@@ -62,7 +62,7 @@ def test_build_job_runtime_passes_every_boot_check(tmp_path):
     # concurrency is a positive whole number.
     runtime = build_job_runtime(StubDatabase(), ManualClock(0.0), cache_root=tmp_path, env=ENV,
                                 thumbnails=NoLibrary(), media_maker=PrepareMediaStub(), reboot=NoHubReboot(),
-                                app_restart=NoHubAppRestart())
+                                player_restart=NoHubPlayerRestart())
     assert isinstance(runtime, JobRuntime)
     assert WORKER_CONCURRENCY == 6   # one worker over every queue: today's 2 per queue, summed
 
@@ -71,7 +71,7 @@ def test_the_job_runtime_owns_and_closes_its_queue_ops_pool(tmp_path):
     # No caller-held pool: `run()` closes it when the runtime ends (JobRuntime tests prove when).
     runtime = build_job_runtime(StubDatabase(), ManualClock(0.0), cache_root=tmp_path, env=ENV,
                                 thumbnails=NoLibrary(), media_maker=PrepareMediaStub(), reboot=NoHubReboot(),
-                                app_restart=NoHubAppRestart())
+                                player_restart=NoHubPlayerRestart())
     assert [type(owned) for owned in runtime._owned] == [QueueRescue]
     (start,) = runtime._on_start                       # the rescue at the worker's start
     assert start.__self__ is runtime._owned[0] and start.__name__ == "rescue_at_start"

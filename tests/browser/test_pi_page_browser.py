@@ -2,7 +2,7 @@
 words, under one name, accessible and never scrolling sideways on a phone.
 
 Against Central's real routes and worker handlers, with the house of Home's tests (home_house.py):
-a recording broker for Restart app, the real reboot handler for Reboot the Pi, the real Registry for
+a recording broker for Restart Player, the real reboot handler for Reboot the Pi, the real Registry for
 Disconnect every Frame and Retire. Every assertion is behavioural (role, text, focus, geometry).
 """
 
@@ -18,7 +18,7 @@ from test_fleet_attempts import DEVICE_ID
 from test_player_page_browser import Box
 from test_registry import enroll
 
-from contracts.node_apps import AppRestartStep
+from contracts.layers import PlayerRestartStep
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("PHOTO_WALL_BROWSER_TESTS") != "1",
@@ -117,7 +117,7 @@ def _confirm_reboot(page):
 
 
 def test_every_action_on_the_pi_page_is_offered_once_under_one_name(page, registry):
-    """Criteria 3, 12, 13, 14: one journey covers Identify, Restart app, Reboot's confirm, Save sensor
+    """Criteria 3, 12, 13, 14: one journey covers Identify, Restart Player, Reboot's confirm, Save sensor
     and Remove sensor, Disconnect every Frame, then Retire's confirm; one name throughout; no binding
     control outside the Danger zone; none of the bare words. Mutation probe: hide the Danger zone for
     a Pi feeding no Frame -> Retire is not found, fails."""
@@ -153,14 +153,14 @@ def test_every_action_on_the_pi_page_is_offered_once_under_one_name(page, regist
             "Identify requested for HDMI 2. Check the Display; this request expires in 15 seconds.")
         assert len(identify) == 1 and identify[0].endswith("/outputs/HDMI-A-2/identify")
 
-        # Restart app, run to its end and put away.
-        with page.expect_response(lambda r: r.url.endswith("/app-restarts") and r.request.method == "POST"):
-            _actions(page).get_by_role("button", name="Restart app", exact=True).click()
-        restarting = f"Restarting the photo app on {NAME}"
+        # Restart Player, run to its end and put away.
+        with page.expect_response(lambda r: r.url.endswith("/player-restarts") and r.request.method == "POST"):
+            _main(page).get_by_role("button", name="Restart Player", exact=True).click()
+        restarting = f"Restarting the Player on {NAME}"
         expect(_main(page).get_by_role("list", name=restarting, exact=True)).to_be_visible(timeout=SOON)
         request_id = house.run_restart(pi)
-        house.broker_states(pi, request_id, AppRestartStep.APP_STOPPED)
-        house.broker_states(pi, request_id, AppRestartStep.APP_STARTED)
+        house.restart_reaches(pi, request_id, PlayerRestartStep.STOPPED)
+        house.restart_done(pi, request_id)
         house.verdict(pi)
         house.shows(pi)
         progress = _main(page).get_by_role("group", name=restarting, exact=True)
