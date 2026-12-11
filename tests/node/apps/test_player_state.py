@@ -7,7 +7,8 @@ Mutation probes (each run, each failing a test here):
   test_a_run_that_answers_too_late_stays_not_responding;
 - state Stopped without the window -> test_a_run_gone_is_stopped_only_after_the_window;
 - drop the found run's Can't tell -> test_a_found_run_reads_cant_tell_until_it_answers;
-- state a note after its run ended -> test_notes_go_with_their_run.
+- state a note after its run ended -> test_notes_go_with_their_run;
+- judge a run Display's restart took as any gone run -> test_a_run_displays_own_restart_took_is_starting_up_however_long_it_takes.
 """
 from __future__ import annotations
 
@@ -94,7 +95,7 @@ def test_the_boot_reads_starting_up_until_the_first_answer():
 
 
 def test_a_run_gone_is_stopped_only_after_the_window():
-    """Within the window the last statement stands, so Display's own Weston restart never shows."""
+    """Within the window the last statement stands."""
     subject = running()
     gone(subject, ONE, 1000)
     assert said(subject, 1000 + ENDED_WINDOW_MS - 1) == (PlayerWord.RUNNING, f"{BOOT}.1")
@@ -102,10 +103,26 @@ def test_a_run_gone_is_stopped_only_after_the_window():
     assert subject.last_run == ONE                             # the card still names it
     relaunched = running()
     gone(relaunched, ONE, 1000)
-    up(relaunched, TWO, 1000 + ENDED_WINDOW_MS - 1)            # Display's restart took it, one start
+    up(relaunched, TWO, 1000 + ENDED_WINDOW_MS - 1)
     assert said(relaunched, 1000 + ENDED_WINDOW_MS + 1) == (PlayerWord.STARTING_UP, f"{BOOT}.2")
     up(relaunched, TWO, 1000 + 3 * ENDED_WINDOW_MS)
     assert said(relaunched, 1000 + 3 * ENDED_WINDOW_MS)[0] is PlayerWord.STARTING_UP
+
+
+def test_a_run_displays_own_restart_took_is_starting_up_however_long_it_takes():
+    """On a display not set to Automatic, Weston restarts once after a start and the Player with it
+    (the test Node, 2026-12-10: 5.5 s read Stopped). Nothing failed, so it is never Stopped; if that
+    Weston never comes, it is, since its run went."""
+    subject = running()
+    for now in (1000, 1000 + 4 * ENDED_WINDOW_MS):
+        subject.turn(launched=ONE, current=None, record=record("exited"), now_ms=now, display_restarting=True)
+        assert said(subject, now) == (PlayerWord.STARTING_UP, None) and subject.since_ms is None
+    up(subject, TWO, 30_000)
+    assert said(subject, 30_000) == (PlayerWord.STARTING_UP, f"{BOOT}.2")
+    given_up = running()
+    given_up.turn(launched=ONE, current=None, record=record("exited"), now_ms=1000, display_restarting=True)
+    gone(given_up, ONE, 60_000, record("exited"))
+    assert said(given_up, 60_000) == (PlayerWord.STOPPED, None) and given_up.since_ms == 1000
 
 
 def test_a_failed_start_is_stopped_at_once():

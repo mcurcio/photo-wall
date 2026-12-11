@@ -186,7 +186,19 @@ class SystemdAppProcessDriver:
     def purposeful_restart(self) -> PurposefulRestart | None:
         """Display's mark (PURPOSEFUL_RESTART, written by photo-wall-display-signal.service
         before it restarts Weston): a regular file, never a symlink, at most 64 bytes, its text
-        stripped. Anything else, absent included, is None; never raises."""
+        stripped. Anything else, absent included, is None; so is a mark whose display unit has failed
+        (its start limit: no Weston is coming). Never raises."""
+        mark = self._purposeful_mark()
+        return None if mark is None or self._display_failed() else mark
+
+    def _display_failed(self) -> bool:
+        """Whether PID1 gave the display unit up; one that cannot be read now is not known to be."""
+        try:
+            return systemctl_show(DISPLAY_UNIT, DISPLAY_PROPERTIES)["ActiveState"] == "failed"
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return False
+
+    def _purposeful_mark(self) -> PurposefulRestart | None:
         try:
             descriptor = os.open(self.purposeful, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         except OSError:

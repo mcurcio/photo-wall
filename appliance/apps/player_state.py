@@ -8,11 +8,13 @@ turn's launch, current run and journal record. Pure: no I/O, no thread, no bus, 
 
 Which word, first match wins:
 
-- **starting_up** while a person's Restart has stopped the old run and not yet started the new one;
+- **starting_up** while a person's Restart has stopped the old run and not yet started the new one,
+  or Display's own Weston restart has taken the run and the new one is still to be started
+  (`AppEffectBroker.display_restarting`): nothing has failed, however long that Weston takes;
 - **stopped** when the Node's start failed before there was a Player to start (`not_prepared`), a
   start of it failed (at once), or the run has been gone ENDED_WINDOW_MS with no restart in progress.
-  Inside the window the last statement stands, so Display's own Weston restart never shows. Which of
-  the three it was is stated with it (`PlayerStopped`), in that order;
+  Inside the window the last statement stands. Which of the three it was is stated with it
+  (`PlayerStopped`), in that order;
 - **starting_up** before this boot's first run;
 - **not_responding** once the run's missed probes have held UNANSWERED_WINDOW_MS. Pinned to the run:
   an answer after that changes nothing, only a new run does;
@@ -180,6 +182,7 @@ class PlayerJudge:
         self._could_not_start = could_not_start
         self._not_prepared = False   # the Node's start failed, and no launch has named a run since
         self._restart = restart
+        self._display_restarting = False   # Display's own restart took the run; the new one is to come
         self._last_restart: LastRestart | None = None
         self._restarted()
 
@@ -239,8 +242,9 @@ class PlayerJudge:
             known.relief_ms = now_ms
 
     def turn(self, *, launched: AppRunKey | None, current: AppRunKey | None, record: EffectRecord | None,
-             now_ms: int) -> None:
-        """A known turn: the launch's run, the run found now, the journal's record."""
+             now_ms: int, display_restarting: bool = False) -> None:
+        """A known turn: the launch's run, the run found now, the journal's record, and whether an
+        absent run is to be started again for Display (`AppEffectBroker.display_restarting`)."""
         self._advance(now_ms)
         run = self._run
         if launched is not None:
@@ -251,6 +255,7 @@ class PlayerJudge:
             elif run.key.invocation_id == UNSEEN_INVOCATION:
                 run.key = launched   # the same launch, seen at last
         self._restart = None if record is None else record.restart
+        self._display_restarting = display_restarting
         self._restarted()
         self._could_not_start = current is None and record is not None and record.phase == "effect_unknown"
         if current is not None:
@@ -267,8 +272,7 @@ class PlayerJudge:
         """The Player's statement now."""
         self._advance(now_ms)
         word = self._word()
-        between = self._restart is not None and self._restart.step == "app_stopped"
-        run = None if word is PlayerWord.STOPPED or between else self._run
+        run = None if word is PlayerWord.STOPPED or self._between_runs else self._run
         return PlayerState(state=word, boot=str(self._boot), run=None if run is None else run_id(self._boot, run.key),
                            version=self._version, notes=() if run is None else run.notes(),
                            last_restart=self._last_restart,
@@ -280,9 +284,14 @@ class PlayerJudge:
             return PlayerStopped.NOT_PREPARED
         return PlayerStopped.COULD_NOT_START if self._could_not_start else PlayerStopped.ENDED
 
+    @property
+    def _between_runs(self) -> bool:
+        """The old run is gone on purpose and the new one is still to be started."""
+        return self._display_restarting or (self._restart is not None and self._restart.step == "app_stopped")
+
     def _word(self) -> PlayerWord:
         run = self._run
-        if self._restart is not None and self._restart.step == "app_stopped":
+        if self._between_runs:
             return PlayerWord.STARTING_UP
         if self._stopped or self._not_prepared:
             return PlayerWord.STOPPED
@@ -303,7 +312,7 @@ class PlayerJudge:
             run.not_responding = True
         if run.relief_ms is not None and now_ms - run.relief_ms >= DESCRIPTOR_CLEAR_MS:
             run.pressure, run.relief_ms = False, None
-        restarting = self._restart is not None and self._restart.in_flight
+        restarting = self._display_restarting or (self._restart is not None and self._restart.in_flight)
         if run.gone_ms is not None and not restarting and now_ms - run.gone_ms >= ENDED_WINDOW_MS:
             self._stopped = True
 

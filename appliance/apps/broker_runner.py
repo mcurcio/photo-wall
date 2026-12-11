@@ -164,6 +164,7 @@ class BrokerLoop:
         self.display, self.player, self.heard, self.asks = display, player, heard, asks
         self.command, self.start = command, start
         self.record = record    # the journal's record, as the broker last answered it
+        self.display_restarting = False  # Display's own restart took the run (`_display_took_it`)
         self.clock, self.proc = clock, proc
         self.sampled: tuple[AppRunKey, int] | None = None  # the run whose descriptors were sampled, and when
         self.observation_fault: str | None = None  # the boot owner's last fault, until it clears
@@ -204,9 +205,23 @@ class BrokerLoop:
     def _judge(self, run: AppRunKey | None) -> None:
         """Give the judge a known turn: what the launch started, what is found now (`run`), and the
         run's open files when a sample is due."""
-        self.player.judge.turn(launched=self._launch_run(run), current=run, record=self.record, now_ms=self.clock())
+        self.display_restarting = run is None and self._display_took_it()
+        self.player.judge.turn(launched=self._launch_run(run), current=run, record=self.record, now_ms=self.clock(),
+                               display_restarting=self.display_restarting)
         if run is not None:
             self._sample(run)
+
+    def _display_took_it(self) -> bool:
+        """`AppEffectBroker.display_restarting` of an absent run; a launch record that cannot be read
+        this turn tells nothing, so the last answer stands."""
+        if self.record is None or self.record.phase != "exited":
+            return False
+        try:
+            return self.broker.display_restarting()
+        except (OSError, ValueError):
+            if self.store.failed:
+                raise
+            return self.display_restarting
 
     def _hear(self) -> None:
         """Give the judge what the probe thread heard since the last turn. After `_judge`, so what a

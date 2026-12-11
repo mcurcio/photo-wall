@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
+from dataclasses import replace
 from typing import get_args
 from uuid import UUID, uuid4
 
@@ -36,6 +37,7 @@ from appliance.apps.broker import (
     AppEffectBroker,
     ColdStart,
     EffectRecord,
+    PurposefulRestart,
     Restart,
     RestartStep,
     StartCause,
@@ -420,6 +422,24 @@ def test_the_loop_carries_one_ask_to_one_restart_and_states_each_step(restart_lo
     assert asks.ask(asking(THIRD, None)) is ACCEPTED         # a person starts it again
     loop.turn()
     assert (stops(driver), starts(driver)) == (1, 3)
+
+
+def test_displays_own_restart_is_stated_starting_up_until_the_new_run_answers(restart_loop):
+    """The signal range restart on the test Node, 2026-12-10: the Player was gone 5.5 s and read Stopped.
+    Mutation probe: never ask `display_restarting` in the loop -> "stopped" is stated."""
+    loop, driver = restart_loop
+    driver.launch = replace(driver.launch, display="a1" * 16)
+    driver.running, driver.display, driver.purposeful = None, None, PurposefulRestart("a1" * 16)
+    for _ in range(3):
+        loop.turn()
+        loop.now += ENDED_WINDOW_MS
+    driver.display = "b2" * 16                               # the new Weston is up
+    loop.turn()
+    loop.heard.put(Answered(AppRunKey.of(driver.running)))
+    loop.turn()
+    assert words(loop) == [("running", RUN_1, None, None), ("starting_up", None, None, None),
+                           ("starting_up", RUN_2, None, None), ("running", RUN_2, None, None)]
+    assert (stops(driver), starts(driver)) == (0, 2)
 
 
 def test_an_ask_the_broker_cannot_begin_is_over(restart_loop):

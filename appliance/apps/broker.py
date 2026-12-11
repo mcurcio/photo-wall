@@ -155,7 +155,8 @@ class AppProcessDriver(Protocol):
         ...
 
     def purposeful_restart(self) -> PurposefulRestart | None:
-        """Display's mark, or None when absent or malformed; never raises."""
+        """Display's mark, or None when absent or malformed, or when the display unit has failed: the
+        restart it names then brings no Weston. Never raises."""
         ...
 
 
@@ -228,23 +229,28 @@ def _invocation(value: str | None) -> str | None:
         return value
 
 
-def restarted_on_purpose(launch: Launch | None, display: str | None,
-                         purposeful: PurposefulRestart | None, *, exited_under: str | None) -> bool:
-    """PURE. The one rule for starting a run again within a boot: True iff the absent run is the
-    victim of Display's own Weston restart, not of its own failure. All of: `launch` is not None;
-    `display` (the Weston up now, `AppProcessDriver.display_incarnation`) is not None and differs
-    from `launch.display`; `purposeful` is not None and names `launch.display`; and the run's exit
-    was not first seen under its own Weston (`exited_under`, the incarnation up when the broker
-    first saw the run absent, None while none was up, is not `launch.display`). A run that died
-    while its Weston lived stays down whatever Display does later; a person recovers it.
+def taken_by_display(launch: Launch | None, purposeful: PurposefulRestart | None, *,
+                     exited_under: str | None) -> bool:
+    """PURE. Whether the absent run is the victim of Display's own Weston restart, not of its own
+    failure. All of: `launch` is not None; `purposeful` is not None and names `launch.display`; and
+    the run's exit was not first seen under its own Weston (`exited_under`, the incarnation up when
+    the broker first saw the run absent, None while none was up, is not `launch.display`). A run that
+    died while its Weston lived stays down whatever Display does later; a person recovers it.
 
     InvocationIDs compare as systemd's 32 hex digits, whether recorded as a UUID's text or not."""
-    if launch is None or display is None or purposeful is None:
+    if launch is None or purposeful is None:
         return False
     launched_under = _invocation(launch.display)
-    return (_invocation(display) != launched_under
-            and purposeful.restarted == launched_under
-            and _invocation(exited_under) != launched_under)
+    return purposeful.restarted == launched_under and _invocation(exited_under) != launched_under
+
+
+def restarted_on_purpose(launch: Launch | None, display: str | None,
+                         purposeful: PurposefulRestart | None, *, exited_under: str | None) -> bool:
+    """PURE. The one rule for starting a run again within a boot: Display's own restart took it
+    (`taken_by_display`) and is over, so `display` (the Weston up now,
+    `AppProcessDriver.display_incarnation`) is not None and differs from `launch.display`."""
+    return (launch is not None and display is not None and _invocation(display) != _invocation(launch.display)
+            and taken_by_display(launch, purposeful, exited_under=exited_under))
 
 
 def start_for_display(driver: AppProcessDriver, environment: AppEnvironmentRefV2,
@@ -359,6 +365,15 @@ class AppEffectBroker:
                 asked = replace(record, restart=Restart(request_id, "not_stopped"))
                 self.journal.put(asked)
             return asked
+
+    def display_restarting(self) -> bool:
+        """Whether the absent run was taken by Display's own Weston restart (`taken_by_display`) and is
+        still to be started for the new one (`start_for_display`): nothing has failed. Raises what
+        `driver.launched` does."""
+        with self._lock:
+            record = self.journal.current()
+            return record is not None and record.phase == "exited" and taken_by_display(
+                self.driver.launched(), self.driver.purposeful_restart(), exited_under=record.exited_under)
 
     def _collected(self) -> bool:
         """Whether nothing is left of the launch's run; a unit that cannot be read now is not."""
