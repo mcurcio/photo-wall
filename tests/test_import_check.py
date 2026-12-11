@@ -1,8 +1,12 @@
 """The construction-time import check (scripts/import_check.py, decision 0019) on tiny source and
 staged trees with a fake build root: each refusal kind, the owner's exemption list (an exempt
 upward edge and its ancestor package pass; any other upward edge is refused) and a clean pass.
-The real build runs it inside dpkg-buildpackage (debian/rules); tests/debs proves the packages."""
+The real build runs it inside dpkg-buildpackage (debian/rules); tests/debs proves the packages.
+The last tests run it over this repository, staged as debian/*.install says: every launcher's PATH,
+stage 1's path file and every sibling Depends, held before any package is built."""
 
+import re
+import shutil
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -373,3 +377,45 @@ def test_stage_1_reaching_a_third_party_import_is_refused(tmp_path):
     refusals = stage1(tmp_path, source={"appliance/netboot_init.py": "import lib.wire\n"})
     assert kinds(refusals) == {("photo-wall-netboot-init", "stage-1-third-party", "pydantic",
                                 "lib.wire")}
+
+
+# This repository's own packages. Only what needs the Debian build root is left to the package
+# build: which Debian package provides a third-party import, and the overlay's Wayland bindings,
+# which Meson generates (appliance/display_host/meson.build).
+GENERATED = "appliance.display_host.overlay.protocol"
+
+
+def stage_repository(staged: Path) -> Path:
+    """Every source file debian/*.install names, where dh_install puts it, less debian/rules'
+    CENTRAL_ONLY. A line of one word takes a build product (debian/tmp), which the source lacks."""
+    (excluded,) = re.findall(r"^CENTRAL_ONLY := (.+)$", (REPO / "debian/rules").read_text(), re.M)
+    central_only = frozenset(excluded.split())
+    for listing in sorted((REPO / "debian").glob("*.install")):
+        for line in listing.read_text().splitlines():
+            *sources, destination = line.split() or [""]
+            into = staged / listing.stem / destination
+            for pattern in sources:
+                found = sorted(REPO.glob(pattern))
+                assert found, f"{listing.name}: {pattern} names no file"
+                into.mkdir(parents=True, exist_ok=True)
+                for path in found:
+                    if path.is_dir():
+                        shutil.copytree(path, into / path.name)
+                    elif path.relative_to(REPO).as_posix() not in central_only:
+                        shutil.copyfile(path, into / path.name)
+    return staged
+
+
+def repository_refusals(staged: Path) -> list[str]:
+    refusals = import_check.check(repo=REPO, staged=staged, control=REPO / "debian/control",
+                                  pyproject=REPO / "pyproject.toml", owner=lambda root: None,
+                                  roots_of=lambda package: frozenset())
+    return [each.line() for each in refusals if each.kind != "unresolved-import"
+            and not (each.kind == "unowned-module" and f"{each.module}.".startswith(f"{GENERATED}."))]
+
+
+def test_the_repositorys_launchers_and_sibling_depends_are_what_its_modules_reach(tmp_path):
+    staged = stage_repository(tmp_path)
+    assert set(import_check.launchers(staged)) == {
+        path.parent.name for path in (REPO / "appliance/launchers").glob("*/__main__.py")}
+    assert repository_refusals(staged) == []
