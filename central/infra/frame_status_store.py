@@ -6,10 +6,11 @@ its owner's own read, the `frame_status` table, and Home's document.
   every answer is of the same committed state. It judges nothing: an owner's rule is called, never
   restated.
 - `PgFrameStatusLog` is the one repository of `frame_status` (migration 132) and the writer of its
-  records in Central's event log (central/infra/events.py, kind 'frame-status').
+  records in Central's event log (central/infra/events.py, kind 'frame-status'), kept a week for a person at
+  the database.
 - `PgFrameStatus` composes: `record` is the scheduler's `status` step, the table's one writer, and
-  writes only the Frames whose key changed (decision 0033); `home` is Home's read and `frame` the
-  Frame page's, each one read-only snapshot that never writes. A Home read that finds a key the
+  writes only the Frames whose key changed (decision 0033); `home` is Home's read, every page's one source
+  of a Frame's status: a read-only snapshot that never writes. A Home read that finds a key the
   step has not kept yet (a change only time brings: no commit woke the scheduler for it) wakes it.
 
 `now` is Central's clock (`contracts.time.Clock`), the clock every `since` is on. Many of the
@@ -37,7 +38,6 @@ from central.fleet.node_layers import HeardNode, heard_layers_in
 from central.fleet.nothing_drawn import port_shows
 from central.fleet.pi_reboot import NODE_REBOOT_SECONDS, reboots_under_way_in
 from central.frame_status.model import (
-    FrameStatus,
     Override,
     OverrideKind,
     ProblemCode,
@@ -45,11 +45,9 @@ from central.frame_status.model import (
     SetupStep,
     StatusWord,
 )
-from central.frame_status.policy import frame_status, house_status
+from central.frame_status.policy import Composed, frame_status, house_status
 from central.frame_status.ports import (
-    Dark,
     DisplayPower,
-    FailingStep,
     FrameStatusLog,
     Hub,
     KeptStatus,
@@ -59,26 +57,21 @@ from central.frame_status.ports import (
     PlanningTrouble,
     Preparation,
     SourceTrouble,
-    StatusChange,
     StatusKey,
-    UnfilledNow,
     facts_of,
-    key_of,
 )
 from central.frame_status.views import (
     FramePlace,
-    FrameStatusView,
     HomeView,
     NowNext,
     Playing,
-    StatusChangeView,
     Upcoming,
     WallView,
     home_view,
 )
 from central.infra.central_errors_store import impeded_reports_in
 from central.infra.display_store import power_facts_of_frames_in
-from central.infra.events import frame_status_in, frame_statuses_in
+from central.infra.events import frame_status_in
 from central.infra.frame_report_store import RecordedFrameReports, frame_reports_in
 from central.infra.photo_library_store import PgPhotoLibrary
 from central.infra.planning_outcome_store import PgPlanningOutcome
@@ -96,17 +89,12 @@ from central.why.explain import content_why
 from central.why.model import ContentRequest
 from contracts.fault_order import FaultLayer, NothingDrawn, shown_on_the_wall
 from contracts.layers import PlayerWord, PortConnection, PortReason, cable_word
-from contracts.node_output import Power, encode_set_time
+from contracts.node_output import Power
 from contracts.node_state import FrameReport, OutputId
 from contracts.time import Clock
 
 _BY: Final[Actor] = "scheduler"       # the status step is the scheduler's
 _TARGET: Final = "frame:"             # a planning issue's target and a Runtime target of a Frame
-RECENT_CHANGES: Final = 32            # the Frame page's recent changes
-
-
-class UnknownFrame(LookupError):
-    """No such Frame (the Frame page's read)."""
 
 
 class InventoryReader(Protocol):
@@ -127,7 +115,7 @@ class PgStatusReading:
 
     def __init__(self, conn: Any, now: float, *, times: TransactionClock, inventory: InventoryReader,
                  plans: PlanReader, runtime: Callable[[Any], Runtime],
-                 failing_steps: Callable[[], tuple[FailingStep, ...]]) -> None:
+                 failing_steps: Callable[[], tuple[float | None, ...]]) -> None:
         self._conn, self._now, self._times = conn, now, times
         self._inventory_in, self._plans_in, self._runtime_in = inventory, plans, runtime
         self._failing_steps = failing_steps
@@ -287,11 +275,9 @@ class PgStatusReading:
     def at_fault(self) -> Mapping[str, FaultLayer]:
         return {frame_id: found[0].layer for frame_id, found in self._nothing_drawn.items() if found}
 
-    def dark(self) -> Mapping[str, Dark]:
+    def dark(self) -> Mapping[str, str]:
         """What the wall shows for nothing drawn on each bound Frame's port, by the card's own rule."""
-        return {frame_id: Dark(code=shown.code,
-                               pi_since=None if shown.since is None else encode_set_time(int(shown.since)))
-                for frame_id, found in self._nothing_drawn.items() if (shown := shown_on_the_wall(found)) is not None}
+        return {frame_id: shown.code for frame_id, found in self._nothing_drawn.items() if (shown := shown_on_the_wall(found)) is not None}
 
     @cached_property
     def _reports(self) -> Mapping[str, RecordedFrameReports]:
@@ -308,13 +294,8 @@ class PgStatusReading:
         for frame, player in self.bound:
             report = self._report(frame, player)
             if report is not None:
-                found[frame.id] = Picture(showing=report.showing, continuing_since=report.continuing_since,
-                                          reported_at=self._central(self._reports[player.device_id].recorded_at))
+                found[frame.id] = Picture(showing=report.showing, continuing_since=report.continuing_since)
         return found
-
-    def reports_at(self) -> Mapping[str, float]:
-        return {frame.id: self._central(self._reports[player.device_id].recorded_at)
-                for frame, player in self.bound if player.device_id in self._reports}
 
     def impediments(self) -> Mapping[str, FrameImpediment]:
         reports = impeded_reports_in(self._conn)
@@ -342,9 +323,8 @@ class PgStatusReading:
                 PlanningTrouble(code=issue.code, scene_id=issue.scene_id, since=self._central(outcome.since)))
         return {frame_id: tuple(issues) for frame_id, issues in found.items()}
 
-    def unfilled(self) -> Mapping[str, tuple[UnfilledNow, ...]]:
-        return {frame_id: tuple(UnfilledNow(span.start, span.end) for span in plan.unfilled)
-                for frame_id, plan in self._plans.items() if plan.unfilled}
+    def unfilled(self) -> frozenset[str]:
+        return frozenset(frame_id for frame_id, plan in self._plans.items() if plan.unfilled)
 
     def wanted(self) -> frozenset[str]:
         """Each Frame whose visible Intent is media (central/runtime.py `RuntimeView.for_target`)."""
@@ -363,8 +343,7 @@ class PgStatusReading:
     @cached_property
     def _library(self) -> dict[str, SourceTrouble]:
         """Each connection that needs a look, by its ref."""
-        return {ref: SourceTrouble(connection_ref=ref, problem=health.problem.kind, since=self._central(health.since),
-                                   checked_at=self._central(health.checked_at))
+        return {ref: SourceTrouble(connection_ref=ref, since=self._central(health.since))
                 for ref, health in sorted(self._health.items()) if isinstance(health, NeedsALook)}
 
     def sources(self) -> Mapping[str, tuple[SourceTrouble, ...]]:
@@ -411,7 +390,7 @@ class PgStatusReading:
                      for run_id, frames in sorted(takeovers.items()))
         return tuple(found)
 
-    def failing_steps(self) -> tuple[FailingStep, ...]:
+    def failing_steps(self) -> tuple[float | None, ...]:
         return self._failing_steps()
 
     # --- Home's own reads (what plays; no input of the status) ------------------------------------
@@ -448,7 +427,7 @@ class PgStatusReading:
 
 
 class PgFrameStatusLog:
-    """`FrameStatusLog`: the one repository of `frame_status`, and the writer and reader of its
+    """`FrameStatusLog`: the one repository of `frame_status`, and the writer of its
     records in the event log."""
 
     def __init__(self, times: TransactionClock) -> None:
@@ -474,11 +453,6 @@ class PgFrameStatusLog:
         frame_status_in(conn, frame_id, {"word": word, "setup": setup, "row": key.row.value, "problem": problem,
                                          "since": since})
 
-    def recent_in(self, tx: Transaction, frame_id: str, limit: int) -> tuple[StatusChange, ...]:
-        return tuple(StatusChange(frame_id=frame_id, key=_key({**event.body, "because": event.body["row"]}),
-                                  since=float(event.body["since"]), recorded_at=event.recorded_at)
-                     for event in frame_statuses_in(pg_connection(tx), frame_id, limit))
-
 
 def _key(row: Mapping[str, Any]) -> StatusKey:
     """A kept row's key. Its vocabularies are code's: a value this Central no longer has fails here,
@@ -489,31 +463,27 @@ def _key(row: Mapping[str, Any]) -> StatusKey:
                      problem=None if row["problem"] is None else ProblemCode(row["problem"]))
 
 
-def _changed(statuses: Mapping[str, FrameStatus], kept: Mapping[str, KeptStatus]) -> dict[str, StatusKey]:
+def _changed(statuses: Mapping[str, Composed], kept: Mapping[str, KeptStatus]) -> dict[str, StatusKey]:
     """Each Frame's composed key that is not its kept row's, in the Frames' order."""
-    keys = {frame_id: key_of(status.word, status.setup, status.because,
-                             None if status.problem is None else status.problem.code)
-            for frame_id, status in sorted(statuses.items())}
-    return {frame_id: key for frame_id, key in keys.items()
-            if (held := kept.get(frame_id)) is None or held.key != key}
+    return {frame_id: composed.key for frame_id, composed in sorted(statuses.items())
+            if (held := kept.get(frame_id)) is None or held.key != composed.key}
 
 
 class PgFrameStatus:
-    """A Frame's status over one Database: the scheduler's `status` step, Home's read and the Frame
-    page's."""
+    """A Frame's status over one Database: the scheduler's `status` step and Home's read."""
 
     def __init__(self, db: Database, clock: Clock, *, times: TransactionClock, inventory: InventoryReader,
                  plans: PlanReader, runtime: Callable[[Any], Runtime], wake: Callable[[], None],
-                 failing_steps: Callable[[], tuple[FailingStep, ...]] = lambda: ()) -> None:
+                 failing_steps: Callable[[], tuple[float | None, ...]] = lambda: ()) -> None:
         """`inventory`: the Registry's `inventory_in`; `plans`: Coordination's `frame_plans_in`;
         `runtime`: the Runtime's `read_in`; `wake`: wakes the scheduler, whose `status` step keeps what
-        changed; `failing_steps`: the scheduler's steps failing now."""
+        changed; `failing_steps`: since when each of the scheduler's steps failing now fails."""
         self._db, self._clock, self._wake = db, clock, wake
         self._log: FrameStatusLog = PgFrameStatusLog(times)
         self._readers = {"times": times, "inventory": inventory, "plans": plans, "runtime": runtime,
                          "failing_steps": failing_steps}
 
-    def _composed(self, conn: Any) -> tuple[PgStatusReading, dict[str, FrameStatus], Mapping[str, KeptStatus], Any]:
+    def _composed(self, conn: Any) -> tuple[PgStatusReading, dict[str, Composed], Mapping[str, KeptStatus], Any]:
         """One reading of `conn`, every Frame's status composed against its kept row."""
         reading = PgStatusReading(conn, self._clock.utc(), **self._readers)
         frames, house = facts_of(reading)
@@ -531,7 +501,7 @@ class PgFrameStatus:
             tx = PgTransaction(conn)
             changed = _changed(statuses, kept)
             for frame_id, key in changed.items():
-                self._log.record_in(tx, frame_id, key, statuses[frame_id].since)
+                self._log.record_in(tx, frame_id, key, statuses[frame_id].status.since)
         return len(changed)
 
     def home(self) -> HomeView:
@@ -546,26 +516,12 @@ class PgFrameStatus:
                 frames = tuple(FramePlace(
                     frame_id=frame.id, name=frame.name, x_mm=frame.x_mm, y_mm=frame.y_mm, size_mm=frame.size_mm,
                     device_id=frame.device_id, playing=reading.playing(frame.id),
-                    status=statuses[frame.id]) for frame in reading.inventory.frames if frame.surface_id == wall.surface_id)
+                    status=statuses[frame.id].status) for frame in reading.inventory.frames if frame.surface_id == wall.surface_id)
                 walls.append(WallView(surface_id=wall.surface_id, name=wall.name, room=wall.room, frames=frames))
                 now_next.append(reading.now_next(wall.surface_id, tuple(frame.frame_id for frame in frames)))
             names = {frame.id: frame.name for frame in reading.inventory.frames}
-            return home_view(house=house_status(tuple(statuses.values()), house, reading.now, names), walls=tuple(walls),
+            return home_view(house=house_status(tuple(each.status for each in statuses.values()), house, reading.now, names), walls=tuple(walls),
                              overrides=reading.overrides(), now_next=tuple(now_next))
 
-    def frame(self, frame_id: str) -> FrameStatusView:
-        """The Frame page's status: the Frame's status now and its recent changes. UnknownFrame for
-        no such Frame."""
-        with self._db.read_snapshot() as conn:
-            _, statuses, _, _ = self._composed(conn)
-            if frame_id not in statuses:
-                raise UnknownFrame(frame_id)
-            recent = self._log.recent_in(PgTransaction(conn), frame_id, RECENT_CHANGES)
-        return FrameStatusView(status=statuses[frame_id], recent=tuple(
-            StatusChangeView(word=change.key.word, setup=change.key.setup, row=change.key.row,
-                             problem=change.key.problem, since=change.since, recorded_at=change.recorded_at)
-            for change in recent))
 
-
-__all__ = ["RECENT_CHANGES", "InventoryReader", "PgFrameStatus", "PgFrameStatusLog", "PgStatusReading", "PlanReader",
-           "UnknownFrame"]
+__all__ = ["InventoryReader", "PgFrameStatus", "PgFrameStatusLog", "PgStatusReading", "PlanReader"]

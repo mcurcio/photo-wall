@@ -18,7 +18,6 @@ from psycopg.types.json import Jsonb
 from pydantic import Field, StrictBool
 
 from central.actor import Actor
-from central.central_errors.ports import BoundOutput
 from central.db import Database
 from central.fleet.device_fence import claim_new_device, fence_in, retire_in
 from central.fleet.models import TrialRefusal, TrialRefused
@@ -48,7 +47,7 @@ from central.infra.output_wakes import notify_node_in
 from central.infra.player_state_wakes import notify_if_written_in
 from central.infra.position_history_store import record_created_in, write_position_in, write_turn_in
 from central.infra.power_store import forget_frame_in
-from central.infra.transactions import PgTransaction, pg_connection
+from central.infra.transactions import PgTransaction
 from central.installation_models import (
     FrameInventory,
     InstallationInventory,
@@ -60,7 +59,6 @@ from central.installation_models import (
 )
 from central.installation_ports import InstallationSessions
 from central.installation_repository import PostgresInstallationRepository
-from central.kernel.transactions import Transaction
 from central.transaction_locks import acquire_runtime_locks, holds_runtime_locks_in
 from contracts.display_turn import DisplayTurn
 from contracts.enrollment import Enrollment as Enrollment
@@ -754,16 +752,6 @@ class Registry:
             (frame_id,),
         ).fetchone()
         return "native_trial" if row["native"] else "not_admitted"
-
-    @staticmethod
-    def bound_output_within(tx: Transaction, frame_id: str) -> BoundOutput | None:
-        """central_errors.ports FrameOutputs: the Frame's bound Node (never a retired one:
-        `retire` refuses a bound one) and Output; None when unbound."""
-        row = pg_connection(tx).execute(
-            "SELECT output_id, device_id FROM frames WHERE id=%s", (frame_id,)).fetchone()
-        if row is None or row["device_id"] is None:
-            return None
-        return BoundOutput(device_id=row["device_id"], output_id=row["output_id"])
 
     def calibration_capability(self, frame_id: str) -> dict:
         with self.db.transaction() as conn:

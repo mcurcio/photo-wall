@@ -62,33 +62,29 @@ from central.db import DatabaseTransactionClock, ProcessTransactionClock
 from central.fleet.nothing_drawn import port_shows
 from central.fleet.pi_reboot import NODE_REBOOT_SECONDS, REBOOT_ACTION, REBOOT_ASKED_ACTION
 from central.frame_status.model import (
-    CheckNow,
+    CentralCause,
+    LibraryCause,
     NodeCause,
-    Open,
-    OpenPage,
     OverrideKind,
-    Part,
     ProblemCode,
     ProgressStep,
-    RebootPi,
-    RestartApp,
     Row,
+    SceneCause,
     SetupStep,
     StatusWord,
 )
 from central.frame_status.policy import CAUSES, frame_status, house_status
 from central.frame_status.ports import (
-    FailingStep,
     Hub,
     OnTheWay,
     Preparation,
     SourceTrouble,
     facts_of,
 )
-from central.frame_status.views import FrameStatusView, HomeView
-from central.home_routes import FRAME_STATUS, HOME, REBOOTS
+from central.frame_status.views import HomeView
+from central.home_routes import HOME
 from central.infra.events import link_action_in
-from central.infra.frame_status_store import PgFrameStatus, PgStatusReading, UnknownFrame
+from central.infra.frame_status_store import PgFrameStatus, PgStatusReading
 from central.infra.house_store import seed_house
 from central.infra.player_contact_store import closed_in, opened_in
 from central.infra.power_store import PgPower
@@ -108,7 +104,7 @@ from contracts.layers import (
 )
 from contracts.node_link import Pipe
 from contracts.node_observation import HostMetricsState, HostMetricV2, encode_host_metrics_state
-from contracts.node_output import Power, PowerResult, encode_set_time, output_report_key
+from contracts.node_output import Power, PowerResult, output_report_key
 from contracts.node_player import PlayerState
 from contracts.node_ports import PortState
 from contracts.node_state import HOST_LINE, HOST_METRICS_KEY
@@ -219,45 +215,37 @@ def test_a_changed_word_writes_one_row_and_one_event(registry):
     assert status.record() == 1
     assert (_rows(registry)["hall"]["problem"], _rows(registry)["hall"]["since"], len(_events(registry))) == (
         "app-absent", AT + 40, 4)
-    # The Frame page reads its recent changes from the event log, newest first.
-    recent = status.frame("hall").recent
-    assert [(change.word, change.problem, change.since) for change in recent] == [
-        (StatusWord.NOT_SHOWING, ProblemCode.APP_ABSENT, AT + 40),
-        (StatusWord.NOT_SHOWING, ProblemCode.PICTURE_NOT_ON_SCREEN, AT + 40), (StatusWord.SHOWING, None, AT)]
-    with pytest.raises(UnknownFrame):
-        status.frame("no-such-frame")
 
 
 PI = device_id_for_serial(SERIAL)
-# What each statement of a Node makes of the Frame: (word, row, the problem's part and code, fix, progress).
+# What each statement of a Node makes of the Frame: (word, row, its problem as kept, where its cause is stated, progress).
 NOT, LOOK, WAIT = StatusWord.NOT_SHOWING, StatusWord.NEEDS_A_LOOK, StatusWord.GETTING_READY
-RESTART, REBOOT = RestartApp(device_id=PI), RebootPi(device_id=PI)
-THE_FRAME, THE_PI = Open(page=OpenPage.FRAME, id="hall"), Open(page=OpenPage.PI, id=PI)
-THE_SCENE = Open(page=OpenPage.SCENE, id="evenings")
-SHOWN = (StatusWord.SHOWING, Row.SHOWING, None, None, None, None)
-NOT_ON_SCREEN = (NOT, Row.NOT_ON_SCREEN, Part.PHOTO_APP, ProblemCode.PICTURE_NOT_ON_SCREEN, RESTART, None)
-NO_INSTRUCTION = (NOT, Row.DARK, Part.CENTRAL, ProblemCode.NO_INSTRUCTION, THE_FRAME, None)
-NOT_TOLD = (NOT, Row.DARK, Part.PHOTO_APP, ProblemCode.APP_ABSENT, THE_PI, None)
-UNPLUGGED = (NOT, Row.DARK, Part.DISPLAY, ProblemCode.DISPLAY_DISCONNECTED, THE_FRAME, None)
-GONE = (NOT, Row.DARK, Part.PHOTO_APP, ProblemCode.APP_ABSENT, RESTART, None)
-FROZEN = (NOT, Row.DARK, Part.PHOTO_APP, ProblemCode.APP_UNRESPONSIVE, RESTART, None)
-NO_REPORT = (StatusWord.CANT_TELL, Row.NOTHING_KNOWN, Part.PI, ProblemCode.NO_REPORT, THE_PI, None)
-LINK_DOWN = (StatusWord.CANT_TELL, Row.PI_NOT_HEARD, Part.PI, ProblemCode.PI_NOT_LINKED, THE_PI, None)
-STARTING = (WAIT, Row.ON_THE_WAY, None, None, None, ProgressStep.STARTING)
+THE_NODE, THE_PLAYER, THE_PORT = (NodeCause(device_id=PI, part=part) for part in ("node", "player", PORT))
+SHOWN = (StatusWord.SHOWING, Row.SHOWING, None, None, None)
+NOT_ON_SCREEN = (NOT, Row.NOT_ON_SCREEN, ProblemCode.PICTURE_NOT_ON_SCREEN, None, None)
+PORT_STATES_NONE = (*NOT_ON_SCREEN[:3], THE_PORT, None)         # the port states no picture, and no reason yet
+NO_INSTRUCTION = (NOT, Row.DARK, ProblemCode.NO_INSTRUCTION, CentralCause(), None)
+NOT_TOLD = (NOT, Row.DARK, ProblemCode.APP_ABSENT, THE_PORT, None)
+UNPLUGGED = (NOT, Row.DARK, ProblemCode.DISPLAY_DISCONNECTED, THE_PORT, None)
+GONE = (NOT, Row.DARK, ProblemCode.APP_ABSENT, THE_PLAYER, None)
+FROZEN = (NOT, Row.DARK, ProblemCode.APP_UNRESPONSIVE, THE_PLAYER, None)
+NO_REPORT = (StatusWord.CANT_TELL, Row.NOTHING_KNOWN, ProblemCode.NO_REPORT, THE_NODE, None)
+LINK_DOWN = (StatusWord.CANT_TELL, Row.PI_NOT_HEARD, ProblemCode.PI_NOT_LINKED, THE_NODE, None)
+STARTING = (WAIT, Row.ON_THE_WAY, None, None, ProgressStep.STARTING)
 READS = {
     "app_absent": GONE,
     "app_unresponsive": FROZEN,
-    "app_descriptor_limit": (NOT, Row.DARK, Part.PHOTO_APP, ProblemCode.APP_DESCRIPTOR_LIMIT, RESTART, None),
-    "frame_no_renderer": (NOT, Row.DARK, Part.PI, ProblemCode.CANNOT_DRAW, REBOOT, None),
-    "frame_cannot_draw": (NOT, Row.DARK, Part.PI, ProblemCode.CANNOT_DRAW, REBOOT, None),
+    "app_descriptor_limit": (NOT, Row.DARK, ProblemCode.APP_DESCRIPTOR_LIMIT, THE_PLAYER, None),
+    "frame_no_renderer": (NOT, Row.DARK, ProblemCode.CANNOT_DRAW, THE_PLAYER, None),
+    "frame_cannot_draw": (NOT, Row.DARK, ProblemCode.CANNOT_DRAW, THE_PORT, None),
     "screen_not_told": NOT_TOLD,
     "no_frame_placed": NO_INSTRUCTION,
     "frame_no_plan": NO_INSTRUCTION,
-    "frame_no_time": (NOT, Row.DARK, Part.PI, ProblemCode.PI_CLOCK, THE_PI, None),
-    "frame_not_started": (WAIT, Row.DARK, None, None, None, ProgressStep.WAITING_TO_START),
-    "frame_no_photo": (NOT, Row.DARK, Part.PI, ProblemCode.PHOTO_NOT_ARRIVED, THE_PI, None),
-    "frame_no_content": (LOOK, Row.DARK, Part.CENTRAL, ProblemCode.NO_PHOTOS, THE_SCENE, None),  # its Source is missing
-    "nothing_to_show": (NOT, Row.DARK, Part.PI, ProblemCode.DARK_UNKNOWN, THE_PI, None),
+    "frame_no_time": (NOT, Row.DARK, ProblemCode.PI_CLOCK, THE_PORT, None),
+    "frame_not_started": (WAIT, Row.DARK, None, None, ProgressStep.WAITING_TO_START),
+    "frame_no_photo": (NOT, Row.DARK, ProblemCode.PHOTO_NOT_ARRIVED, THE_PORT, None),
+    "frame_no_content": (LOOK, Row.DARK, ProblemCode.NO_PHOTOS, SceneCause(scene_id="evenings"), None),
+    "nothing_to_show": (NOT, Row.DARK, ProblemCode.DARK_UNKNOWN, None, None),
 }
 # The two codes of the catalogue that never tint the wall.
 NEVER_DARK = {"software_renderer": PlayerNote.NO_GRAPHICS_PROCESSOR, "app_resource_exhausted": PlayerNote.LOW_ON_OPEN_FILES}
@@ -270,11 +258,18 @@ def _hall(registry):
     return _frame(_status(registry).home(), "hall")
 
 
+def _kept_problem(registry) -> ProblemCode | None:
+    """What is wrong with "hall", as the `status` step would keep it now."""
+    with registry.db.read_snapshot() as conn:
+        reading = PgStatusReading(conn, registry.clock.utc(), times=DatabaseTransactionClock(), inventory=registry.inventory_in,
+                                  plans=Coordinator.frame_plans_in, runtime=RuntimeStore.read_in, failing_steps=lambda: ())
+        frames, house = facts_of(reading)
+        return frame_status(frames["hall"], house, reading.now).key.problem
+
+
 def _reading_of(registry) -> tuple:
     hall = _hall(registry)
-    problem, progress = hall.problem, hall.progress
-    return (hall.word, hall.because.row, problem and problem.part, problem and problem.code, problem and problem.fix,
-            progress and progress.step)
+    return hall.word, hall.because.row, _kept_problem(registry), hall.cause_at, hall.progress and hall.progress.step
 
 
 def _playing_wall(registry) -> dict:
@@ -294,9 +289,6 @@ def test_a_dark_frame_reads_by_the_cause_the_wall_shows(registry, code):
     _playing_wall(registry)
     goes_dark(registry, SERIAL, code, frame_report("hall"))
     assert _reading_of(registry) == READS[code]
-    problem = _hall(registry).problem
-    if problem is not None:
-        assert (problem.evidence.layer, problem.evidence.detail, problem.evidence.pi_time) == ("health-verdict", code, SINCE)
 
 
 @pytest.mark.parametrize("code", sorted(NEVER_DARK))
@@ -307,8 +299,8 @@ def test_a_note_beside_a_drawn_picture_leaves_the_frame_showing(registry, code):
 
 
 @pytest.mark.parametrize(("player", "port", "reads"), [
-    # Off on purpose: nobody names a cause, and the Frame's report speaks.
-    (player_state(), black_port(why_nothing=PortReason.OFF_ON_PURPOSE, picture_due_since=None, nothing_since=None), NOT_ON_SCREEN),
+    # Off on purpose: no fault is named, the Frame's report speaks, and its port is where it stands.
+    (player_state(), black_port(why_nothing=PortReason.OFF_ON_PURPOSE, picture_due_since=None, nothing_since=None), PORT_STATES_NONE),
     (player_state(), port_out(), UNPLUGGED),
     (ENDED, port_out(), GONE),
     (NOT_ANSWERING, port_out(), FROZEN),
@@ -316,7 +308,7 @@ def test_a_note_beside_a_drawn_picture_leaves_the_frame_showing(registry, code):
     (player_state(PlayerWord.CANT_TELL), NO_PLAYER_THERE, NOT_TOLD),
     (player_state(PlayerWord.STOPPED, why_stopped=PlayerStopped.NOT_PREPARED), NO_PLAYER_THERE, GONE),
     # Within the allowed time nothing is said of it yet, whatever the statements hold.
-    (player_state(), black_port(why_nothing=PortReason.NO_PLAYER, picture_due_since=None, nothing_since=None), NOT_ON_SCREEN),
+    (player_state(), black_port(why_nothing=PortReason.NO_PLAYER, picture_due_since=None, nothing_since=None), PORT_STATES_NONE),
     # The display controller is down: the Player's own word stands.
     (ENDED, UNKNOWN_PORT, GONE),
     (NOT_ANSWERING, UNKNOWN_PORT, FROZEN),
@@ -377,10 +369,10 @@ def test_a_cable_out_while_the_display_is_meant_off_needs_a_look_unless_that_dis
     port_says(registry, SERIAL, port_out())
     display_says(registry, SERIAL, display_state(word=DisplayWord.CANT_TELL))
     hall = _hall(registry)
-    assert (hall.word, hall.because.row, hall.problem.part, hall.problem.code) == (
-        LOOK, Row.WONT_SHOW, Part.DISPLAY, ProblemCode.DISPLAY_DISCONNECTED)
+    assert (hall.word, hall.because.row, _kept_problem(registry)) == (
+        LOOK, Row.WONT_SHOW, ProblemCode.DISPLAY_DISCONNECTED)
     display_says(registry, SERIAL, display_state(word=DisplayWord.CANT_TELL, drops_signal_when_off=True))
-    assert _hall(registry).problem is None
+    assert _kept_problem(registry) is None
     _turned_off(registry)
     assert (_hall(registry).word, _hall(registry).because.row) == (StatusWord.RESTING, Row.RESTING)
     display_says(registry, SERIAL, display_state(word=DisplayWord.CANT_TELL))
@@ -407,7 +399,7 @@ def test_a_restart_reads_getting_ready_and_never_names_central_or_the_link(regis
         hall = _hall(registry)
         seen.append(hall.word)
         assert hall.because.row is not Row.PI_NOT_HEARD
-        assert hall.problem is None or hall.problem.part is not Part.CENTRAL, hall.problem
+        assert hall.cause_at != CentralCause(), hall
 
     starting = player_state(PlayerWord.STARTING_UP)
     for step in (lambda: player_says(registry, SERIAL, starting), lambda: port_says(registry, SERIAL, black_port(nothing_since=None)),
@@ -436,7 +428,7 @@ def test_a_link_that_went_is_said_at_once_and_nothing_said_before_it_is_read(reg
     player_says(registry, SERIAL, ENDED)
     on_the_hub(registry, SERIAL, linked=False, at=AT - 20)
     hall = _hall(registry)
-    assert (_reading_of(registry), hall.since, hall.problem.since) == (LINK_DOWN, AT, AT)
+    assert (_reading_of(registry), hall.since) == (LINK_DOWN, AT)
 
 
 def test_a_node_whose_bus_could_not_be_read_is_out_of_reach_at_once_though_its_link_is_up(registry):
@@ -481,8 +473,8 @@ def test_a_picture_not_on_screen_leads_to_the_layer_that_explains_it_first(regis
     player_says(registry, SERIAL, player)
     port_says(registry, SERIAL, port)
     frames_say(registry, SERIAL, frame_report("hall", showing=False))
-    assert _reading_of(registry) == NOT_ON_SCREEN
-    assert _hall(registry).cause_at == (None if part is None else NodeCause(device_id=PI, part=part))
+    place = None if part is None else NodeCause(device_id=PI, part=part)
+    assert _reading_of(registry) == (NOT, Row.NOT_ON_SCREEN, ProblemCode.PICTURE_NOT_ON_SCREEN, place, None)
 
 
 def test_reports_that_keep_coming_never_move_since_when_nobody_can_tell(registry):
@@ -497,7 +489,7 @@ def test_reports_that_keep_coming_never_move_since_when_nobody_can_tell(registry
         registry.clock.advance(13)
         frames_say(registry, SERIAL, frame_report("cellar", "HDMI-A-2"))
         seen.append(_frame(status.home(), "hall"))
-    assert {(each.because.row, each.since, each.problem.since) for each in seen} == {(Row.NOTHING_KNOWN, AT, AT)}
+    assert {(each.because.row, each.since) for each in seen} == {(Row.NOTHING_KNOWN, AT)}
     # Its Node goes: the same word for another cause, kept, with the same since.
     on_the_hub(registry, SERIAL, linked=False, at=AT + 39)
     assert status.record() == 1 and len(_events(registry)) == 3
@@ -514,7 +506,6 @@ def test_home_wakes_the_scheduler_once_for_a_change_not_kept_yet_and_never_write
     assert (len(woken), _rows(registry)) == (1, {})
     status.record()
     status.home()
-    status.frame("hall")
     assert len(woken) == 1
 
 
@@ -537,7 +528,7 @@ def test_the_nodes_own_faults_are_never_its_frames(registry):
     assert _reading_of(registry) == SHOWN
 
 
-def test_a_photo_that_has_not_arrived_is_said_with_the_cards_own_code_and_time(registry, monkeypatch):
+def test_a_photo_that_has_not_arrived_is_said_with_the_cards_own_code(registry, monkeypatch):
     """Acceptance 7: before the Player's time is up, Getting ready 0 of 17; once it states it, what the card
     says, also while none of the 17 is prepared."""
     _playing_wall(registry)
@@ -547,12 +538,11 @@ def test_a_photo_that_has_not_arrived_is_said_with_the_cards_own_code_and_time(r
     assert (hall.word, hall.progress.step, hall.progress.done, hall.progress.total) == (
         WAIT, ProgressStep.PREPARING_PHOTOS, 0, 17)
     goes_dark(registry, SERIAL, "frame_no_photo", frame_report("hall"))
-    hall = _hall(registry)
-    assert (_reading_of(registry), hall.problem.evidence.pi_time) == (READS["frame_no_photo"], SINCE)
+    assert _reading_of(registry) == READS["frame_no_photo"]
     player, _ = DARK["frame_no_photo"]
     card = shown_on_the_wall(port_shows(player, black_port(), frame_report(
         "hall", showing=False, not_drawn=PlayerReason.PHOTO_NOT_ARRIVED)))
-    assert (card.code, encode_set_time(int(card.since))) == (hall.problem.evidence.detail, hall.problem.evidence.pi_time)
+    assert card.code == "frame_no_photo"
 
 
 def test_a_node_that_states_no_player_is_cant_tell(registry):
@@ -560,7 +550,6 @@ def test_a_node_that_states_no_player_is_cant_tell(registry):
     _wall(registry, player=None)
     frames_say(registry, SERIAL, frame_report("hall"))
     assert _reading_of(registry) == NO_REPORT
-    assert _hall(registry).problem.evidence.at is not None
 
 
 def test_home_asks_no_more_of_the_database_than_it_did(registry, monkeypatch):
@@ -584,7 +573,7 @@ def test_a_black_frame_no_scene_targets_is_resting_and_one_a_scene_targets_is_no
     status = _status(registry)
     home = status.home()
     hall = _frame(home, "hall")
-    assert (hall.word, hall.because.row, hall.problem) == (StatusWord.RESTING, Row.NOTHING_WANTED, None)
+    assert (hall.word, hall.because.row, hall.cause_at) == (StatusWord.RESTING, Row.NOTHING_WANTED, None)
     assert (home.house.word, home.house.problems) == ("all-good", ())
     status.record()
     assert (_rows(registry)["hall"]["word"], _rows(registry)["hall"]["because"]) == ("resting", "nothing-wanted")
@@ -596,8 +585,7 @@ def test_a_black_frame_no_scene_targets_is_resting_and_one_a_scene_targets_is_no
     registry.clock.advance(1)
     _plays(registry)                                 # admitted later, so it wins the Frame
     wanted = _frame(status.home(), "hall")
-    assert (wanted.word, wanted.because.row, wanted.problem.code) == (
-        StatusWord.NOT_SHOWING, Row.NOT_ON_SCREEN, ProblemCode.PICTURE_NOT_ON_SCREEN)
+    assert (wanted.word, wanted.because.row) == (StatusWord.NOT_SHOWING, Row.NOT_ON_SCREEN)
 
 
 def test_since_survives_a_central_restart(registry):
@@ -624,7 +612,6 @@ def test_home_composes_between_ticks_and_the_row_follows_at_the_next(registry):
     went = AT + 60
     found = _frame(status.home(), "hall")
     assert (found.word, found.because.row, found.since) == (StatusWord.CANT_TELL, Row.PI_NOT_HEARD, went)
-    assert (found.problem.part, found.problem.code, found.problem.since) == (Part.PI, ProblemCode.PI_NOT_LINKED, went)
     assert _rows(registry)["hall"]["word"] == "showing"
     assert status.record() == 1
     assert (_rows(registry)["hall"]["word"], _rows(registry)["hall"]["since"]) == ("cant-tell", went)
@@ -637,7 +624,6 @@ def test_home_is_one_document_with_a_change_number_and_a_conditional_read(regist
     _plays(registry)
     frames_say(registry, SERIAL, frame_report("hall"))
     app = create_app(registry.db, registry.clock, ADMIN, run_scheduler=False)
-    assert REBOOTS in {route.path for route in app.routes}      # the reboot `can` offers is asked at a real route
     with TestClient(app) as client:
         headers = {"Authorization": "Bearer " + ADMIN}
         assert client.get(HOME).status_code in (401, 403)
@@ -649,8 +635,8 @@ def test_home_is_one_document_with_a_change_number_and_a_conditional_read(regist
         (wall,) = home.walls
         assert [place.frame_id for place in wall.frames] == ["hall", "spare"]
         hall, spare = (place.status for place in wall.frames)
-        assert (hall.word, hall.because.row, hall.problem) == (StatusWord.SHOWING, Row.SHOWING, None)
-        assert (spare.word, spare.setup, spare.can) == (None, SetupStep.NEEDS_A_PI, ())
+        assert (hall.word, hall.because.row, hall.cause_at) == (StatusWord.SHOWING, Row.SHOWING, None)
+        assert (spare.word, spare.setup) == (None, SetupStep.NEEDS_A_PI)
         assert wall.frames[0].device_id == device_id_for_serial(SERIAL) and wall.frames[1].device_id is None
         assert [each.surface_id for each in home.now_next] == [wall.surface_id]
         # Unchanged: no body. The tag names the document, so a stale one is answered in full.
@@ -662,21 +648,18 @@ def test_home_is_one_document_with_a_change_number_and_a_conditional_read(regist
         after = HomeView.model_validate(changed.json())
         assert changed.status_code == 200 and after.change != home.change
         assert after.house.word == StatusWord.NOT_SHOWING
-        assert [(problem.frame_id, problem.part, problem.code) for problem in after.house.problems] == [
-            ("hall", Part.PHOTO_APP, ProblemCode.PICTURE_NOT_ON_SCREEN)]
-        page = client.get(FRAME_STATUS.format(frame_id="hall"), headers=headers)
-        assert FrameStatusView.model_validate(page.json()).status.word is StatusWord.NOT_SHOWING
-        missing = client.get(FRAME_STATUS.format(frame_id="no-such-frame"), headers=headers)
-        assert (missing.status_code, missing.json()) == (404, {"error": "unknown_frame"})
+        assert (after.house.problems, after.house.frames) == ((), ("hall",))
+        # What a Frame serves: its word, since when and where the cause is stated, never the cause.
+        assert set(changed.json()["walls"][0]["frames"][0]["status"]) == {
+            "frame_id", "word", "setup", "since", "because", "progress", "override", "cause_at"}
 
 
 def test_a_failing_scheduler_step_is_a_house_problem_home_serves_itself(registry):
     _wall(registry)
     frames_say(registry, SERIAL, frame_report("hall"))
-    home = _status(registry, lambda: (FailingStep("status", 990.0),)).home()
+    home = _status(registry, lambda: (990.0,)).home()
     assert home.house.word == StatusWord.NEEDS_A_LOOK
-    assert [(problem.frame_id, problem.code, problem.since, problem.evidence.detail) for problem in home.house.problems] == [
-        (None, ProblemCode.SCHEDULER_FAILING, 990, "status")]
+    assert [(problem.code, problem.since) for problem in home.house.problems] == [(ProblemCode.SCHEDULER_FAILING, 990)]
 
 
 def test_a_deleted_frames_row_goes_with_it(registry):
@@ -711,7 +694,7 @@ def test_the_reading_asks_each_owner_for_its_own_fact(registry):
         assert reading.pis() == {"hall": device}
         assert reading.playing_scenes() == {"hall": "evenings"}
         assert [issue.code for issue in reading.planning()["hall"]] == ["no_eligible_candidates", "source_missing"]
-        assert set(reading.unfilled()) == {"hall"} and reading.preparation()["hall"].planned == 0
+        assert reading.unfilled() == {"hall"} and reading.preparation()["hall"].planned == 0
         takeover = next(each for each in reading.overrides() if each.kind is OverrideKind.TAKEOVER)
         assert (takeover.frame_ids, takeover.name, takeover.until) == (("hall",), "evenings", None)
         hold = next(each for each in reading.overrides() if each.kind is OverrideKind.POWER_HOLD)
@@ -738,7 +721,7 @@ def test_the_reading_asks_each_owner_for_its_own_fact(registry):
 
 def test_a_playing_scenes_connection_that_needs_a_look_is_its_frames_and_alone_the_houses(registry):
     """The photo library's own health, for the connection the Frame's playing Scene reads: Needs a
-    look on the Frame, with Check now; when no connection answers, one house problem instead."""
+    look on the Frame, led to Settings; when no connection answers, one house problem instead."""
     _wall(registry)
     frames_say(registry, SERIAL, frame_report("hall"))
     library, times = library_of(registry), ProcessTransactionClock(registry.clock)
@@ -754,11 +737,13 @@ def test_a_playing_scenes_connection_that_needs_a_look_is_its_frames_and_alone_t
     with registry.db.read_snapshot() as conn:
         reading = PgStatusReading(conn, registry.clock.utc(), times=times, inventory=registry.inventory_in,
                                   plans=Coordinator.frame_plans_in, runtime=RuntimeStore.read_in, failing_steps=lambda: ())
-        trouble = SourceTrouble(connection, "unreachable", since=AT, checked_at=AT)
+        trouble = SourceTrouble(connection, since=AT)
         assert reading.sources() == {"hall": (trouble,)} and reading.libraries() == ((trouble,), 1)
         frames, house = facts_of(reading)
-        hall = frame_status(frames["hall"], house, reading.now)
-        assert (hall.word, hall.problem.part, hall.problem.code, hall.problem.fix, hall.problem.since) == (
-            StatusWord.NEEDS_A_LOOK, Part.IMMICH, ProblemCode.LIBRARY_NEEDS_A_LOOK, CheckNow(connection_ref=connection), AT)
-        (problem,) = house_status((hall,), house, reading.now, {"hall": "Hall"}).problems
-        assert (problem.frame_id, problem.code, problem.explains) == (None, ProblemCode.NO_LIBRARY_ANSWERS, ("hall",))
+        composed = frame_status(frames["hall"], house, reading.now)
+        assert (composed.status.word, composed.key.problem, composed.status.cause_at) == (
+            StatusWord.NEEDS_A_LOOK, ProblemCode.LIBRARY_NEEDS_A_LOOK, LibraryCause())
+        told = house_status((composed.status,), house, reading.now, {"hall": "Hall"})
+        assert [(problem.code, problem.since, problem.explains) for problem in told.problems] == [
+            (ProblemCode.NO_LIBRARY_ANSWERS, AT, ("hall",))]
+        assert told.frames == ()

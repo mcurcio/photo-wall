@@ -32,6 +32,7 @@ from central.fleet.node_calibration import NodeCalibration, TrialBegin, TrialOpe
 from central.fleet.node_observations import NodeObservations
 from central.fleet.node_release_catalog import NodeReleaseCatalog
 from central.fleet.pi_reboot import (
+    NODE_REBOOTS_PATH,
     NodeRebootRefusal,
     NodeRebootsView,
     OperatorReboots,
@@ -202,13 +203,13 @@ def mount_node_routes(app: FastAPI, *, db: Database, clock: Clock,
         return await invoke(lambda: trials.restore(frame_id, trial_id, entry_id=restore.entry_id,
                                                    expected_sequence=restore.expected_sequence, by=by))
 
-    @app.get("/v1/operator/node/devices/{device_id}/reboots", dependencies=[Depends(admin)],
+    @app.get(NODE_REBOOTS_PATH, dependencies=[Depends(admin)],
              response_model=NodeRebootsView)
     async def reboot_progress(device_id: str) -> NodeRebootsView:
         """The Node's newest reboot and its progress: asked, accepted, online again."""
         return await invoke(reboots.newest, device_id)
 
-    @app.post("/v1/operator/node/devices/{device_id}/reboots")
+    @app.post(NODE_REBOOTS_PATH)
     async def reboot(device_id: str, request: Request, by: Actor = Depends(admin)):
         """Reboot (decision 0038): {"command_id", "reason"}; `NodeRebootRefusal` has each refusal."""
         raw = await body(request, MAX_REBOOT_BYTES)

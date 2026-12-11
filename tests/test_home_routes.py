@@ -10,9 +10,9 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from central.frame_status.model import Action, HouseStatus
+from central.frame_status.model import HouseStatus
 from central.frame_status.views import HomeView, home_view
-from central.home_routes import ACTION_PATHS, HOME, etag, mount_home_routes
+from central.home_routes import HOME, etag, mount_home_routes
 
 
 class Home:
@@ -25,9 +25,6 @@ class Home:
     def home(self) -> HomeView:
         self.reads += 1
         return self.view
-
-    def frame(self, frame_id: str):
-        raise LookupError(frame_id)
 
 
 def _client(home: Home, asked: list[str]) -> TestClient:
@@ -66,8 +63,3 @@ def test_the_change_number_is_of_the_document_alone():
     other = home_view(house=HouseStatus(word="resting"), walls=(), overrides=(), now_next=())
     assert first == again and first.change != other.change
     assert 0 <= first.change < 2 ** 53
-
-
-def test_every_action_a_frame_can_offer_has_the_path_it_is_asked_at():
-    assert set(ACTION_PATHS) == set(Action)
-    assert all("{device_id}" in path and path.startswith("/v1/operator/") for path in ACTION_PATHS.values())

@@ -71,6 +71,8 @@ NODE_REBOOT_CALL_SECONDS: Final = 5.0   # how long the Node has to answer `reboo
 # The one limit of a reboot. Not ended this long after it was asked, it reads `late` (it changes words
 # only: a later statement still ends it), and a job the worker reaches later than this is not asked.
 NODE_REBOOT_SECONDS: Final = 600.0
+# Where a reboot is asked (POST) and its progress read (GET): the one home of the address.
+NODE_REBOOTS_PATH: Final = "/v1/operator/node/devices/{device_id}/reboots"
 REBOOT_ACTION: Final = "reboot"    # the `events` link action's kind
 REBOOT_ASKED_ACTION: Final = "reboot-asked"   # the ask's, written with its job
 REBOOT_KINDS: Final = AskKinds(asked=REBOOT_ASKED_ACTION, outcome=REBOOT_ACTION)
@@ -374,7 +376,7 @@ class OperatorReboots:
 
 
 __all__ = [
-    "NODE_REBOOT_SECONDS", "REASON_MAX", "REBOOT_ACTION", "REBOOT_ASKED_ACTION", "BusPiReboot", "NoHubReboot",
+    "NODE_REBOOTS_PATH", "NODE_REBOOT_SECONDS", "REASON_MAX", "REBOOT_ACTION", "REBOOT_ASKED_ACTION", "BusPiReboot", "NoHubReboot",
     "NodeRebootRefusal", "NodeRebootView", "NodeRebootsView", "OperatorReboot", "OperatorReboots", "PiReboot",
     "RebootFailure", "RebootPiHandler", "RebootStateName", "RebootStepName", "RebootStepView", "StatedNode",
     "newest_reboot_in", "parse_operator_reboot", "queue_reboot_in", "reboot_in", "reboot_progress",

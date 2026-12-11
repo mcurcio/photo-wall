@@ -65,7 +65,7 @@ from contracts.node_player import (
 log = logging.getLogger(__name__)
 
 # Where Restart Player is asked (POST) and its progress read (GET): the one home of the address
-# (central/fleet/node_routes.py mounts it; central/home_routes.py names it for a Frame's `can`).
+# (central/fleet/node_routes.py mounts it).
 PLAYER_RESTARTS_PATH: Final = "/v1/operator/node/devices/{device_id}/player-restarts"
 PLAYER_RESTART_CALL_SECONDS: Final = 5.0          # how long the Node has to answer `restart`
 # Not ended this long after it was asked, a restart reads `late`: the old run's stop may take its whole

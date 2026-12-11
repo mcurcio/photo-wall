@@ -8,8 +8,6 @@ export interface AccessView {
   session_cap_days?: number;
 }
 
-export type Action = "restart-app" | "reboot-pi";
-
 export interface AtFull {
   kind: "at-full";
 }
@@ -35,11 +33,6 @@ export interface BulbColour {
 export interface Calibration {
   fit?: PositionBox;
   revision?: number;
-}
-
-export interface CarryOn {
-  kind: "carry-on";
-  pause_id: string;
 }
 
 export type CausePlace = NodeCause | CentralCause | SceneCause | LibraryCause | LightsCause;
@@ -84,11 +77,6 @@ export type CentralWord = "working" | "starting" | "at_fault";
 export interface CentralWords {
   line1: CentralLine;
   line2: CentralLine;
-}
-
-export interface CheckNow {
-  connection_ref: string;
-  kind: "check-now";
 }
 
 export interface CloseLight {
@@ -169,8 +157,6 @@ export interface DisplayRefView {
 
 export type DisplayWord = "on" | "off" | "another_input" | "not_responding" | "cant_tell";
 
-export type DoingCode = "reconnecting" | "keeps-playing";
-
 export type DoubtReason = "cant-read" | "cant-tell" | "link-closed";
 
 export interface DoubtView {
@@ -184,15 +170,6 @@ export interface DrawnView {
 
 export type EntityId = string;
 
-export interface Evidence {
-  at?: number | null;
-  detail?: string | null;
-  layer: EvidenceLayer;
-  pi_time?: string | null;
-}
-
-export type EvidenceLayer = "hub" | "presence" | "health-verdict" | "frame-report" | "power-report" | "impediment" | "plan" | "library" | "host" | "scheduler";
-
 export interface FarLight {
   from_degrees: number;
   kind: "far";
@@ -205,8 +182,6 @@ export interface FarLight {
 
 export type FaultLayer = "node" | "player" | "port" | "display" | "frame";
 
-export type Fix = RestartApp | RebootPi | ResumeSchedule | CarryOn | CheckNow | Open;
-
 export interface FixedEntry {
   colour: KelvinColour;
   kind: "fixed";
@@ -218,22 +193,6 @@ export interface FixedLight {
   name: string;
 }
 
-export interface FrameClear {
-  kind: "clear";
-}
-
-export interface FrameImpeded {
-  by: Impeded;
-  kind: "impeded";
-}
-
-export type FrameImpediment = FrameNotReported | FrameClear | FrameImpeded;
-
-export interface FrameImpedimentView {
-  frame_id: string;
-  impediment: FrameImpediment;
-}
-
 export interface FrameLighting {
   lights: (WashLight | FarLight | CloseLight)[];
   mat_depth_mm: number;
@@ -243,10 +202,6 @@ export interface FrameLighting {
 export interface FrameNamed {
   id: string;
   name: string;
-}
-
-export interface FrameNotReported {
-  kind: "not-reported";
 }
 
 export interface FramePlace {
@@ -267,20 +222,13 @@ export interface FrameRefView {
 
 export interface FrameStatus {
   because: Because;
-  can?: Action[];
   cause_at?: CausePlace | null;
   frame_id: string;
   override?: Override | null;
-  problem?: Problem | null;
   progress?: Progress | null;
   setup: SetupStep | null;
   since: number;
   word: StatusWord | null;
-}
-
-export interface FrameStatusView {
-  recent: StatusChangeView[];
-  status: FrameStatus;
 }
 
 export interface FrameTurnChange {
@@ -299,8 +247,6 @@ export interface GalleriaView {
   update: boolean;
   version: string | null;
 }
-
-export type GrantId = string;
 
 export interface HeardColourSensorView {
   entity: EntityId;
@@ -343,18 +289,12 @@ export interface HomeView {
   walls: WallView[];
 }
 
+export type HouseProblemCode = "hub-unreachable" | "worker-stopped" | "scheduler-failing" | "planning-issue" | "no-library-answers" | "source-trouble";
+
 export interface HouseStatus {
   frames?: string[];
   problems?: Problem[];
   word: StatusWord | "all-good";
-}
-
-export interface Impeded {
-  frame_id: string;
-  grant_id: GrantId;
-  lights: RoomLightId[];
-  output_id: OutputId;
-  words: CentralWords;
 }
 
 export interface InstallStarted {
@@ -494,14 +434,6 @@ export interface NowNext {
   surface_id: string;
 }
 
-export interface Open {
-  id?: string | null;
-  kind: "open";
-  page: OpenPage;
-}
-
-export type OpenPage = "frame" | "pi" | "scene" | "library" | "central";
-
 export type OutputId = string;
 
 export interface Override {
@@ -534,8 +466,6 @@ export interface PaperProfileView {
 export interface PaperProfilesView {
   paper_profiles: PaperProfileView[];
 }
-
-export type Part = "display" | "pi" | "photo app" | "network" | "central" | "immich";
 
 export type PictureEntryKind = "kept-done" | "kept-copied" | "kept-unrecorded" | "sent-draft" | "sent-back" | "sent-kept";
 
@@ -688,17 +618,10 @@ export type PowerResult = "confirmed" | "signal-stopped" | "did-not-answer" | "n
 
 export interface Problem {
   cause_at?: CausePlace | null;
-  code: ProblemCode;
-  doing?: DoingCode | null;
-  evidence: Evidence;
+  code: HouseProblemCode;
   explains?: string[];
-  fix?: Fix | null;
-  frame_id?: string | null;
-  part: Part;
   since: number;
 }
-
-export type ProblemCode = "hub-unreachable" | "worker-stopped" | "scheduler-failing" | "no-instruction" | "central-blacks" | "no-photo-placed" | "planning-issue" | "continuing-past-limit" | "pi-not-linked" | "pi-not-heard" | "no-report" | "cannot-draw" | "software-renderer" | "pi-clock" | "photo-not-arrived" | "pi-throttled" | "pi-storage-low" | "pi-clock-in-doubt" | "dark-unknown" | "app-absent" | "app-unresponsive" | "app-resource-exhausted" | "app-descriptor-limit" | "picture-not-on-screen" | "display-disconnected" | "display-did-not-answer" | "display-another-input" | "no-photos" | "source-trouble" | "library-needs-a-look" | "no-library-answers";
 
 export interface Progress {
   done?: number | null;
@@ -718,11 +641,6 @@ export interface ProviderView {
 export type Reading = Measured | Unavailable;
 
 export type RebootFailure = "not_delivered" | "reboot_not_possible" | "other_version";
-
-export interface RebootPi {
-  device_id: string;
-  kind: "reboot-pi";
-}
 
 export type RebootStateName = "in_progress" | "late" | "done" | "failed";
 
@@ -790,11 +708,6 @@ export interface ReporterRef {
   source: string;
 }
 
-export interface RestartApp {
-  device_id: string;
-  kind: "restart-app";
-}
-
 export type RestartFailure = "not_delivered" | "another_in_progress" | "player_not_prepared" | "could_not_stop" | "could_not_start" | "new_run_stopped" | "new_run_not_responding" | "node_rebooted";
 
 export type RestartStateName = "in_progress" | "late" | "done" | "failed";
@@ -804,11 +717,6 @@ export type RestartStepName = "asked" | "stopped" | "starting_up" | "running";
 export interface RestartStepView {
   at: number | null;
   step: RestartStepName;
-}
-
-export interface ResumeSchedule {
-  hold_id: string;
-  kind: "resume-schedule";
 }
 
 export interface RgbColour {
@@ -918,15 +826,6 @@ export type StartStepName = "handoff" | "storage" | "prepare_player" | "done";
 
 export type StatedKelvin = number;
 
-export interface StatusChangeView {
-  problem: ProblemCode | null;
-  recorded_at: number;
-  row: Row;
-  setup: SetupStep | null;
-  since: number;
-  word: StatusWord | null;
-}
-
 export type StatusWord = "not-showing" | "cant-tell" | "needs-a-look" | "getting-ready" | "showing" | "resting";
 
 export type TestPattern = "white" | "grey-ramp" | "black-level" | "target-pre-software" | "target-post-software";
@@ -1010,11 +909,6 @@ export const LIMITS = {
       minimum: 1,
     },
   },
-  CarryOn: {
-    pause_id: {
-      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
-    },
-  },
   CentralLine: {
     value: {
       maxLength: 96,
@@ -1029,11 +923,6 @@ export const LIMITS = {
     line2: {
       maxLength: 96,
       minLength: 1,
-    },
-  },
-  CheckNow: {
-    connection_ref: {
-      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
     },
   },
   CloseLight: {
@@ -1137,11 +1026,6 @@ export const LIMITS = {
       minLength: 1,
     },
   },
-  FrameImpedimentView: {
-    frame_id: {
-      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
-    },
-  },
   FrameLighting: {
     lights: {
       maxItems: 4,
@@ -1178,11 +1062,6 @@ export const LIMITS = {
       minimum: 0,
     },
   },
-  GrantId: {
-    value: {
-      pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
-    },
-  },
   HeardColourSensorView: {
     entity: {
       maxLength: 255,
@@ -1205,21 +1084,6 @@ export const LIMITS = {
     change: {
       integer: true,
       minimum: 0,
-    },
-  },
-  Impeded: {
-    frame_id: {
-      pattern: "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
-    },
-    grant_id: {
-      pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
-    },
-    lights: {
-      maxItems: 4,
-      minItems: 1,
-    },
-    output_id: {
-      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$",
     },
   },
   InstallStarted: {
@@ -1383,11 +1247,6 @@ export const LIMITS = {
       minimum: 1,
     },
   },
-  RebootPi: {
-    device_id: {
-      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
-    },
-  },
   RefusedReportView: {
     source: {
       pattern: "^[a-z][a-z0-9-]{0,31}$",
@@ -1422,16 +1281,6 @@ export const LIMITS = {
     },
     source: {
       pattern: "^[a-z][a-z0-9-]{0,31}$",
-    },
-  },
-  RestartApp: {
-    device_id: {
-      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
-    },
-  },
-  ResumeSchedule: {
-    hold_id: {
-      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
     },
   },
   RgbColour: {
@@ -1590,7 +1439,6 @@ export const PATTERNS = {
   BootId: "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
   ColourSensorId: "^[a-z0-9][a-z0-9-]{0,31}$",
   EntityId: "^[a-z0-9_]+\\.[a-z0-9_]+$",
-  GrantId: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
   OutputId: "^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$",
   ReleaseTag: "^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$",
   RoomLightId: "^[a-z0-9][a-z0-9-]{0,31}$",
@@ -1604,7 +1452,6 @@ export const CONSTANTS = {
   COLOUR_SENSORS_MAX: 32,
   CONTINUATION_LIMIT_SECONDS: 3600,
   FRAME_LIGHTS_MAX: 4,
-  FRAME_STATUS_PATH: "/v1/operator/frames/{frame_id}/status",
   GLOSS_INK: 2.3,
   HOME_ASSISTANT_SOURCE: "home-assistant",
   HOME_PATH: "/v1/operator/home",
@@ -1632,7 +1479,6 @@ export const CONSTANTS = {
   ROOM_LIGHT_NAME_MAX: 64,
   SENSORS_MAX: 32,
   SHEET_WHITENESS: 0.9,
-  SILENT_AFTER_SECONDS: 51,
   TRANSITION_FREE_SECONDS: 5,
   WHITENESS_MIN: 0.5,
 } as const;

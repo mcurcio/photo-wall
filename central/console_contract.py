@@ -24,7 +24,7 @@ from typing import Final
 
 from pydantic import BaseModel, TypeAdapter
 
-from central.central_errors.views import CentralErrorsView, FrameImpedimentView
+from central.central_errors.views import CentralErrorsView
 from central.content_catalog.views import ReleasesView, VersionChoice
 from central.displays.views import LightView, PictureHistoryView
 from central.fleet.central_layer import (
@@ -44,9 +44,15 @@ from central.fleet.needs_you import (
 )
 from central.fleet.node_calibration import TrialBegin, TrialEdit, TrialStep
 from central.fleet.node_layers import NodeLayersView
-from central.fleet.pi_reboot import NODE_REBOOT_SECONDS, NodeRebootRefusal, NodeRebootsView
+from central.fleet.pi_reboot import (
+    NODE_REBOOT_SECONDS,
+    NODE_REBOOTS_PATH,
+    NodeRebootRefusal,
+    NodeRebootsView,
+)
 from central.fleet.player_restart import (
     PLAYER_RESTART_SECONDS,
+    PLAYER_RESTARTS_PATH,
     PlayerRestartRefusal,
     PlayerRestartsView,
 )
@@ -56,8 +62,8 @@ from central.frame_lighting.model import FrameLightingRefusal
 from central.frame_lighting.paper_profiles import PaperProfileRefusal
 from central.frame_lighting.views import PaperProfilesView, PaperProfileView
 from central.frame_status.policy import CONTINUATION_LIMIT_SECONDS
-from central.frame_status.views import FrameStatusView, HomeView
-from central.home_routes import FRAME_STATUS, HOME, PLAYER_RESTARTS, REBOOTS
+from central.frame_status.views import HomeView
+from central.home_routes import HOME
 from central.infra.home_assistant import references
 from central.infra.home_assistant.views import HomeAssistantStatesView
 from central.infra.light_sensor_judge import PI_SOURCE
@@ -96,7 +102,6 @@ from contracts.kelvin import (
     KELVIN_TABLE_MIN,
     KELVIN_TABLE_STEP,
 )
-from contracts.liveness import SILENT_AFTER_SECONDS
 from contracts.models import PREPARE_SECONDS
 from contracts.node_picture import (
     MATCHED_LUX_MAX,
@@ -120,7 +125,7 @@ CONSOLE_BODIES: Final[tuple[type[BaseModel], ...]] = (   # bodies the console se
 CONSOLE_VIEWS: Final[tuple[type[BaseModel], ...]] = (    # answers the console reads
     RoomLightsView, DrawnView, RefusedReportsView, PaperProfileView, PaperProfilesView,
     PositionHistoryView, PictureHistoryView, LightView, HomeAssistantStatesView, ReleasesView, InstallStarted,
-    CentralErrorsView, FrameImpedimentView, SignInView, SessionView, LoggedOut, AccessView, HomeView, FrameStatusView,
+    CentralErrorsView, SignInView, SessionView, LoggedOut, AccessView, HomeView,
     PlayerRestartsView, NodeLayersView, NodeRebootsView,
     NodeNeed, PlayerNeed, PortNeed, DisplayNeed, NeedsYouCount, FrameNamed, CentralJobView, CentralFaultView, CentralLayerView)
 CONSOLE_ALIASES: Final[Mapping[str, object]] = {     # named types a view's fields take, by their name
@@ -140,15 +145,12 @@ CONSOLE_CONSTANTS: Final[Mapping[str, float | int | str]] = {
     "MATCHED_LUX_MIN": MATCHED_LUX_MIN, "MATCHED_LUX_MAX": MATCHED_LUX_MAX, "PANEL_BLACK_MIN": PANEL_BLACK_MIN,
     "PANEL_BLACK_MAX": PANEL_BLACK_MAX, "CENTRAL_LINE_MAX": CENTRAL_LINE_MAX,
     "TRANSITION_FREE_SECONDS": TRANSITION_FREE_SECONDS,
-    # A Frame's status (decision 0036): the silence limit of its row 4, Central's one number (the
-    # console's own threshold until now), the continuation limit of its row 11, and where Home is
-    # read and each of a Frame's actions asked.
-    "SILENT_AFTER_SECONDS": SILENT_AFTER_SECONDS, "CONTINUATION_LIMIT_SECONDS": CONTINUATION_LIMIT_SECONDS,
-    "HOME_PATH": HOME, "FRAME_STATUS_PATH": FRAME_STATUS, "REBOOTS_PATH": REBOOTS,
-    "PLAYER_RESTARTS_PATH": PLAYER_RESTARTS,
-    # After how long a Reboot (row 3) and a Restart Player that have not ended read late: Central
-    # judges both, the console only says how long.
+    # How long a Frame may carry on by itself before Central says it is behind, and where Home is read.
+    "CONTINUATION_LIMIT_SECONDS": CONTINUATION_LIMIT_SECONDS, "HOME_PATH": HOME,
+    # Where a Node's reboot and its Player's restart are asked (its page alone asks them), and after how long
+    # one that has not ended reads late: Central judges both, the console only says how long.
     "NODE_REBOOT_SECONDS": NODE_REBOOT_SECONDS, "PLAYER_RESTART_SECONDS": PLAYER_RESTART_SECONDS,
+    "REBOOTS_PATH": NODE_REBOOTS_PATH, "PLAYER_RESTARTS_PATH": PLAYER_RESTARTS_PATH,
 }
 CONSOLE_REFUSALS: Final[tuple[type[StrEnum], ...]] = (   # each context's closed refusal enum
     RoomLightRefusal, FrameLightingRefusal, PaperProfileRefusal, ReportRefusal, DrawnReportRefusal, TrialRefusal,

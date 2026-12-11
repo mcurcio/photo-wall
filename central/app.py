@@ -39,7 +39,6 @@ from central.fleet.leaf_bridge import mount_bus_bridges
 from central.fleet.node_boot import NodeBootConfig
 from central.fleet.node_routes import mount_node_routes
 from central.frame_lighting.paper_profiles import LUT_RECIPE_ID
-from central.frame_status.ports import FailingStep
 from central.home_assistant_routes import mount_home_assistant_routes
 from central.home_routes import mount_home_routes
 from central.house_routes import mount_house_routes
@@ -937,7 +936,7 @@ def create_app(
     mount_home_assistant_routes(app, admin=admin, settings=PgHomeAssistantSettings(db, version))
     mount_central_error_routes(app, admin=admin, errors=PgCentralErrors(db, house_lock, {
         home_assistant_references.SOURCE: HomeAssistantAdvice(room_lights.galleria_birth, version),
-        PI_SOURCE: PiMeterAdvice()}, registry))
+        PI_SOURCE: PiMeterAdvice()}))
     pictures = PgPictureSessions(db)
     mount_picture_routes(app, admin=admin, queries=pictures, commands=pictures)
     mount_tuning_history_routes(app, admin=admin, queries=PgTuningHistory(db))
@@ -953,9 +952,8 @@ def create_app(
     frame_status = PgFrameStatus(
         db, clock, times=media_times, inventory=registry.inventory_in,
         plans=lambda conn, now: coordinator.frame_plans_in(conn, now), runtime=RuntimeStore.read_in,
-        wake=scheduler_wakes.wake, failing_steps=lambda: tuple(FailingStep(step, health.since) for step, health
-                                    in sorted(app.state.scheduler.health().steps.items())
-                                    if health.status == "failing"))
+        wake=scheduler_wakes.wake, failing_steps=lambda: tuple(
+            health.since for health in app.state.scheduler.health().steps.values() if health.status == "failing"))
     mount_home_routes(app, admin=admin, home=frame_status)
     app.state.scheduler = Scheduler(coordinator, media_application.request_measurements, clock,
                                     status=frame_status.record, retentions=retentions)
