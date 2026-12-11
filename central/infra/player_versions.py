@@ -29,7 +29,11 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from central.actor import Actor
-from central.content_catalog.boot_policy import newest_first, newest_ready_stable
+from central.content_catalog.boot_policy import (
+    install_restarting,
+    newest_first,
+    newest_ready_stable,
+)
 from central.content_catalog.catalog import device_id_for_serial
 from central.content_catalog.deployment import parse_node_deployment
 from central.content_catalog.ports import StableDeployment, VersionRefused
@@ -39,6 +43,7 @@ from central.fleet.models import FleetError
 from central.fleet.node_bus_hub import enrolled_devices_in
 from central.fleet.node_layers import heard_node_in
 from central.fleet.pi_reboot import (
+    NODE_REBOOT_SECONDS,
     REASON_MAX,
     RebootStateName,
     queue_reboot_in,
@@ -133,6 +138,13 @@ def installs_in(conn: Any) -> dict[str, tuple[InstallProgress, float]]:
     return {row["device_id"]: (row["install"], float(row["changed_at"])) for row in conn.execute(
         "SELECT device_id, install, changed_at FROM devices WHERE install IS NOT NULL AND retired_at IS NULL"
     ).fetchall()}
+
+
+def installs_restarting_in(conn: Any, now: float) -> frozenset[str]:
+    """The devices an install is restarting at `now` (Central's clock, the one its steps are stamped
+    by), in the caller's transaction: each a reboot, so for as long as one may take."""
+    return frozenset(device_id for device_id, (install, since) in installs_in(conn).items()
+                     if install_restarting(install, since, now, allowed=NODE_REBOOT_SECONDS))
 
 
 def _tags_by_deployment(deployments: Mapping[str, UUID]) -> dict[UUID, str]:

@@ -61,11 +61,11 @@ class PiHearing:
 
 @dataclass(frozen=True, slots=True)
 class Dark:
-    """What the Pi says about the Frame's screen (central/fleet/frame_dark.py): its card's
-    catalogue code (contracts/node_faults.py) and since when on the Pi's own clock (a set time,
-    never compared with Central's)."""
+    """Why nothing is on the Frame's screen, as its Node's statements say (central/fleet/nothing_drawn.py):
+    the one the wall shows, by its catalogue code (contracts/node_faults.py), and since when on the Pi's
+    own clock (a set time, never compared with Central's; None: the statement does not say)."""
     code: str
-    pi_since: str
+    pi_since: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -212,7 +212,7 @@ class HearingFacts(Protocol):
 
 class ScreenFacts(Protocol):
     def dark(self) -> Mapping[str, Dark]:
-        """Each Frame whose Pi's verdict says its screen is dark."""
+        """Each Frame whose screen its Pi's statements say is dark."""
         ...
 
 

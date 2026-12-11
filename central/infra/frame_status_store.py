@@ -32,7 +32,9 @@ from central.central_errors.views import FrameImpediment
 from central.db import Database, TransactionClock
 from central.displays.model import Readiness, live_test
 from central.fleet.node_bus_presence import HUB_REACHABILITY
+from central.fleet.node_layers import kept_players_in, kept_ports_in
 from central.fleet.node_observations import fleet_hosts_in
+from central.fleet.nothing_drawn import port_shows
 from central.fleet.pi_reboot import NODE_REBOOT_SECONDS, reboots_under_way_in
 from central.frame_status.model import (
     FrameStatus,
@@ -78,23 +80,26 @@ from central.frame_status.views import (
 from central.infra.central_errors_store import impeded_reports_in
 from central.infra.display_store import power_facts_of_frames_in
 from central.infra.events import frame_status_in, frame_statuses_in
-from central.infra.frame_report_store import frame_reports_in
+from central.infra.frame_report_store import RecordedFrameReports, frame_reports_in
 from central.infra.photo_library_store import PgPhotoLibrary
 from central.infra.planning_outcome_store import PgPlanningOutcome
 from central.infra.player_contact_store import player_reports_in
 from central.infra.player_versions import installs_in
 from central.infra.power_store import power_policy_in
 from central.infra.transactions import PgTransaction, pg_connection
+from central.infra.why_store import frame_power
 from central.installation_models import FrameInventory, InstallationInventory, PlayerInventory
 from central.kernel.transactions import Transaction
 from central.photo_library.model import NeedsALook
 from central.power.model import PowerPolicy
-from central.power.timetable import frame_timetable, hold_in_force
+from central.power.timetable import hold_in_force
 from central.runtime import OperatorProjection, Program, Runtime, Scene
-from central.why.explain import content_why, power_why
+from central.why.explain import content_why
 from central.why.model import ContentRequest
+from contracts.fault_order import shown_on_the_wall
 from contracts.node_observation import HOST_METRIC_BANDS
-from contracts.node_output import Power
+from contracts.node_output import Power, encode_set_time
+from contracts.node_state import FrameReport
 from contracts.time import Clock
 
 _BY: Final[Actor] = "scheduler"       # the status step is the scheduler's
@@ -158,7 +163,7 @@ class PgStatusReading:
 
     @cached_property
     def inventory(self) -> InstallationInventory:
-        """The Registry's inventory: every Frame with its readiness, binding and dark verdict."""
+        """The Registry's inventory: every Frame with its readiness, and binding."""
         return self._inventory_in(self._conn, self._now)
 
     @cached_property
@@ -217,16 +222,16 @@ class PgStatusReading:
         return {frame.id: player.device_id for frame, player in self.bound}
 
     def power(self) -> Mapping[str, DisplayPower]:
-        """`power_why` (central/why/explain.py) of each bound Frame's timetable and power facts."""
+        """`frame_power` (central/infra/why_store.py) of each bound Frame."""
         facts, house, found = power_facts_of_frames_in(self._conn), self.runtime.house, {}
         for frame in self.inventory.frames:
             held = facts.get(frame.id)
-            if held is None or not held.bound:
+            if held is None:
                 continue
             now = self._db_now       # the timetable, the holds and the test are the database's clock's
-            timetable = frame_timetable(frame.id, self._policy, house, now)
-            why = power_why(timetable=timetable, hold=hold_in_force(frame.id, self._policy, now),
-                            test=held.test, document=held.document, report=held.report, house=house, now=now)
+            why, timetable = frame_power(frame.id, held, self._policy, house, now)
+            if why is None or timetable is None:
+                continue
             test = live_test(held.test, now)
             due_on = (test.ends_at if test is not None and test.power is Power.OFF else
                       next((change.at for change in timetable.changes if change.at > now and change.power is Power.ON), None))
@@ -253,28 +258,40 @@ class PgStatusReading:
         return found
 
     def dark(self) -> Mapping[str, Dark]:
-        return {frame.id: Dark(code=frame.dark.code, pi_since=frame.dark.since)
-                for frame in self.inventory.frames if frame.dark is not None}
+        """What the wall shows for nothing drawn on each bound Frame's port (central/fleet/nothing_drawn.py),
+        from what its Node last stated, reached now or not: whether Central hears the Node is `hearing`'s."""
+        players, ports, found = kept_players_in(self._conn), kept_ports_in(self._conn), {}
+        for frame, player in self.bound:
+            _, stated = players.get(player.device_id, (None, None))
+            _, port = ports.get(player.device_id, {}).get(frame.output_id, (None, None))
+            shown = shown_on_the_wall(port_shows(stated, port, self._report(frame, player)))
+            if shown is not None:
+                found[frame.id] = Dark(code=shown.code,
+                                       pi_since=None if shown.since is None else encode_set_time(int(shown.since)))
+        return found
 
     @cached_property
-    def _reports(self) -> Mapping[str, Any]:
+    def _reports(self) -> Mapping[str, RecordedFrameReports]:
+        """Each Node's Player's Frame reports, by device id."""
         return frame_reports_in(self._conn)
+
+    def _report(self, frame: FrameInventory, player: PlayerInventory) -> FrameReport | None:
+        """The Player's report of the Frame as it is bound now (central/infra/frame_report_store.py `of`)."""
+        recorded = self._reports.get(player.device_id)
+        return None if recorded is None else recorded.of(frame.id, frame.generation, frame.output_id)
 
     def pictures(self) -> Mapping[str, Picture]:
         found = {}
         for frame, player in self.bound:
-            recorded = self._reports.get(player.id)
-            report = None if recorded is None else next(
-                (each for each in recorded.reports.frames if (each.frame_id, each.generation, each.output_id)
-                 == (frame.id, frame.generation, frame.output_id)), None)
+            report = self._report(frame, player)
             if report is not None:
                 found[frame.id] = Picture(showing=report.showing, continuing_since=report.continuing_since,
-                                          reported_at=self._central(recorded.recorded_at))
+                                          reported_at=self._central(self._reports[player.device_id].recorded_at))
         return found
 
     def reports_at(self) -> Mapping[str, float]:
-        return {frame.id: self._central(self._reports[player.id].recorded_at) for frame, player in self.bound
-                if player.id in self._reports}
+        return {frame.id: self._central(self._reports[player.device_id].recorded_at)
+                for frame, player in self.bound if player.device_id in self._reports}
 
     def impediments(self) -> Mapping[str, FrameImpediment]:
         reports = impeded_reports_in(self._conn)

@@ -3,14 +3,35 @@ reading rule over what the Node and its Player state, and whether the Node is re
 
 Mutation probes: serve `why_stopped` or `start` of an offline Node, or read `node_wrong` with
 `reached=True` -> an offline Node still says what was wrong with it, fails; read `linked` alone as reached -> a Node Central has not read since its bus started
-shows its earlier run's Running, fails; serve an offline Player's notes -> fails."""
+shows its earlier run's Running, fails; serve an offline Player's notes -> fails; give
+`no_picture` for a port with a picture on it -> fails."""
 from __future__ import annotations
 
 import pytest
+from support.node_statements import (
+    SINCE,
+    black_port,
+    display_state,
+    frame_report,
+    port_out,
+    port_state,
+)
 
 from central.fleet.node_bus_presence import BusLink, node_reach
-from central.fleet.node_layers import node_layers
-from contracts.layers import NodeFault, PlayerNote, PlayerStopped, PlayerWord, StartStepName
+from central.fleet.node_layers import NodeLayersView, NoPictureView, PortFrame, node_layers
+from contracts.fault_order import FaultLayer
+from contracts.layers import (
+    DisplayWord,
+    NodeFault,
+    PlayerNote,
+    PlayerReason,
+    PlayerStopped,
+    PlayerWord,
+    PortPicture,
+    PortReason,
+    StartStepName,
+)
+from contracts.node_output import PowerResult
 from contracts.node_player import PlayerState
 from contracts.node_state import NodeState, StartFailure, StartStep
 
@@ -19,13 +40,21 @@ FAILED = StartStep(step=StartStepName.PREPARE_PLAYER,
                    failed=StartFailure(reason="player_preparer.no_room", needed_bytes=3 * 10**9, room_bytes=2 * 10**9))
 NODE = NodeState(serial="c0ffee02", version="v1.2.3", boot=BOOT, kind="Raspberry Pi 5", start=FAILED,
                  wrong=(NodeFault.TOO_HOT, NodeFault.START_FAILED))
-SILENT = {"version": None, "boot": None, "kind": None, "start": None, "wrong": "cant_tell"}
+SILENT = {"version": None, "boot": None, "kind": None, "start": None, "wrong": "cant_tell", "since": None}
 RUNNING = PlayerState(state=PlayerWord.RUNNING, boot=BOOT, run=f"{BOOT}.3", version="1.2.3+g1",
                       notes=(PlayerNote.LOW_ON_OPEN_FILES,), last_restart=None)
 
 
 def link(*, linked: bool | None = True, reached: bool = True, hub: str = "reachable") -> BusLink:
     return BusLink(linked=linked, changed_at=5.0, hub=hub, reached=reached)
+
+
+def read(bus: BusLink, node: NodeState | None = NODE, player: PlayerState | None = None, *, ports=(), displays=(),
+         frames=None, known=()) -> NodeLayersView:
+    """`node_layers` of statements Central recorded at 6 (the Node), 7 (the Player), 8 (a port) and 9 (a Display)."""
+    return node_layers(bus, None if node is None else (6.0, node), None if player is None else (7.0, player),
+                       {port.output_id: (8.0, port) for port in ports},
+                       {display.output_id: (9.0, display) for display in displays}, frames or {}, known)
 
 
 @pytest.mark.parametrize(("bus", "reach"), [
@@ -49,28 +78,30 @@ def stopped(why: PlayerStopped | None) -> PlayerState:
 
 
 def test_an_online_node_and_its_player_read_as_they_stated():
-    view = node_layers(link(), NODE, (7.0, RUNNING))
+    view = read(link(), NODE, RUNNING)
     assert view.model_dump(mode="json") == {
         "node": {"reach": "online", "version": "v1.2.3", "boot": BOOT, "kind": "Raspberry Pi 5",
                  "start": {"step": "prepare_player", "failed": {
                      "reason": "player_preparer.no_room", "needed_bytes": 3 * 10**9, "room_bytes": 2 * 10**9}},
-                 "wrong": ["too_hot", "start_failed"]},
+                 "wrong": ["too_hot", "start_failed"], "since": 6.0, "last_heard": None},
         "player": {"state": "running", "why_stopped": None, "notes": ["low_on_open_files"], "version": "1.2.3+g1",
-                   "since": 7.0}}
+                   "since": 7.0},
+        "ports": []}
 
 
 @pytest.mark.parametrize("bus", [link(reached=False), link(linked=False), link(hub="worker_stopped")])
 def test_nothing_stated_is_shown_for_a_node_that_is_not_reached(bus):
     for player in (RUNNING, stopped(PlayerStopped.NOT_PREPARED)):
-        view = node_layers(bus, NODE, (7.0, player)).model_dump(mode="json")
-        assert view["node"] == {"reach": node_reach(bus), **SILENT}
+        view = read(bus, NODE, player).model_dump(mode="json")
+        assert view["node"] == {"reach": node_reach(bus), **SILENT,
+                                "last_heard": 5.0 if node_reach(bus) == "offline" and not bus["linked"] else None}
         assert view["player"] == {"state": "cant_tell", "why_stopped": None, "notes": [], "version": None, "since": None}
 
 
 def test_an_online_node_whose_layers_state_nothing_reads_cant_tell():
     """An older release, or a statement that did not decode: online, and the rest is not known."""
-    view = node_layers(link(), None, None).model_dump(mode="json")
-    assert view["node"] == {"reach": "online", **SILENT}
+    view = read(link(), None).model_dump(mode="json")
+    assert view["node"] == {"reach": "online", **SILENT, "last_heard": None}
     assert view["player"]["state"] == "cant_tell" and view["player"]["since"] is None
 
 
@@ -78,17 +109,82 @@ def test_an_online_node_whose_layers_state_nothing_reads_cant_tell():
 def test_each_stated_word_is_read_as_stated(word):
     run = RUNNING.run if word in (PlayerWord.RUNNING, PlayerWord.NOT_RESPONDING) else None
     stated = PlayerState(state=word, boot=BOOT, run=run, version="1.2.3", notes=(), last_restart=None)
-    assert node_layers(link(), NODE, (7.0, stated)).player.state is word
+    assert read(link(), NODE, stated).player.state is word
 
 
 def test_a_healthy_node_states_no_fault_and_one_that_cannot_judge_itself_reads_cant_tell():
     healthy = NodeState(serial="c0ffee02", version="v1.2.3", boot=BOOT, wrong=())
     unsure = NodeState(serial="c0ffee02", version="v1.2.3", boot=BOOT)
-    assert node_layers(link(), healthy, None).node.wrong == ()
-    assert node_layers(link(), unsure, None).node.wrong == "cant_tell"
+    assert read(link(), healthy).node.wrong == ()
+    assert read(link(), unsure).node.wrong == "cant_tell"
 
 
 @pytest.mark.parametrize("why", [*PlayerStopped, None])
 def test_a_stopped_player_reads_why_as_stated(why):
-    view = node_layers(link(), NODE, (7.0, stopped(why))).player
+    view = read(link(), NODE, stopped(why)).player
     assert (view.state, view.why_stopped) == (PlayerWord.STOPPED, why)
+
+
+PORT, OTHER = "HDMI-A-1", "HDMI-A-2"
+
+
+def test_each_port_and_its_display_read_as_they_stated():
+    hung = port_state(picture_size=(2560, 1440))
+    view = read(link(), NODE, RUNNING, ports=(hung, port_out(OTHER)), frames={PORT: PortFrame("hall", "Hall", True, None)},
+                displays=(display_state(last_power_change=PowerResult.CONFIRMED, drops_signal_when_off=True),), known=(OTHER,))
+    first, second = view.model_dump(mode="json")["ports"]
+    assert first == {
+        "output_id": PORT, "state": "connected", "picture_size": [2560, 1440], "no_picture": None, "meant_off": True,
+        "since": 8.0,
+        "display": {"state": "on", "last_answered": SINCE, "drops_signal_when_off": True, "last_power_change": "confirmed",
+                    "identity": {"maker": "XYM", "product": 5475, "name": "MNN", "serial": "42"}, "since": 9.0}}
+    # Nothing on it: no reason is given, its connection is the reason; its Display states nothing.
+    assert second == {
+        "output_id": OTHER, "state": "disconnected", "picture_size": None, "no_picture": None, "meant_off": False,
+        "since": 8.0,
+        "display": {"state": "cant_tell", "last_answered": None, "drops_signal_when_off": False, "last_power_change": None,
+                    "identity": None, "since": None}}
+
+
+@pytest.mark.parametrize("bus", [link(linked=False), link(reached=False), link(hub="unreachable")])
+def test_a_node_not_reached_lists_the_ports_central_knows_and_says_nothing_of_them(bus):
+    """Which Frame Central placed there and which display it was are Central's own: they stay."""
+    [port] = read(bus, NODE, RUNNING, ports=(black_port(),), displays=(display_state(word=DisplayWord.OFF, drops_signal_when_off=True),),
+                  frames={PORT: PortFrame("hall", "Hall", True, None)}, known=(PORT,)).ports
+    assert port.model_dump(mode="json") == {
+        "output_id": PORT, "state": "cant_tell", "picture_size": None, "no_picture": None, "meant_off": True, "since": None,
+        "display": {"state": "cant_tell", "last_answered": None, "drops_signal_when_off": False, "last_power_change": None,
+                    "identity": {"maker": "XYM", "product": 5475, "name": "MNN", "serial": "42"}, "since": None}}
+
+
+def test_an_older_release_that_states_no_port_still_lists_them():
+    ports = read(link(), None, known=(OTHER, PORT)).ports
+    assert [(port.output_id, port.state, port.display.state) for port in ports] == [
+        (PORT, "cant_tell", "cant_tell"), (OTHER, "cant_tell", "cant_tell")]
+
+
+@pytest.mark.parametrize(("player", "port", "not_drawn", "says"), [
+    (RUNNING, port_state(), None, None),
+    (RUNNING, port_out(), None, None),
+    # The last picture still stands on it: the Player's own word says the rest.
+    (stopped(PlayerStopped.ENDED), port_state(), None, None),
+    (RUNNING, black_port(picture=PortPicture.CANT_TELL, nothing_since=None), None, None),
+    (RUNNING, black_port(why_nothing=PortReason.OFF_ON_PURPOSE, picture_due_since=None, nothing_since=None), None,
+     (FaultLayer.PORT, PortReason.OFF_ON_PURPOSE, False)),
+    (RUNNING, black_port(why_nothing=PortReason.NO_PLAYER, picture_due_since=None, nothing_since=None), None,
+     (FaultLayer.PORT, PortReason.NO_PLAYER, False)),                # said at once, and not yet on the wall
+    (RUNNING, black_port(why_nothing=PortReason.NO_FRAME_PLACED), None, (FaultLayer.PORT, PortReason.NO_FRAME_PLACED, True)),
+    (stopped(PlayerStopped.ENDED), black_port(why_nothing=PortReason.NO_PLAYER), None,
+     (FaultLayer.PLAYER, PlayerWord.STOPPED, True)),                 # the Player before the port
+    # It never had software to start: its own word comes first, and the wall names the port's reason.
+    (stopped(PlayerStopped.NOT_PREPARED), black_port(why_nothing=PortReason.NO_PLAYER), None,
+     (FaultLayer.PLAYER, PlayerWord.STOPPED, False)),
+    (RUNNING, black_port(), PlayerReason.NO_PLAN, (FaultLayer.FRAME, PlayerReason.NO_PLAN, True)),
+    (RUNNING, black_port(), None, (FaultLayer.PORT, None, True)),    # nobody on the Node says why
+    (None, black_port(), PlayerReason.NO_PLAN, (FaultLayer.PORT, None, True)),
+    (RUNNING, black_port(picture_due_since=None, nothing_since=None), None, None),
+])
+def test_a_connected_port_that_draws_nothing_says_why_once_in_the_order_of_fault(player, port, not_drawn, says):
+    frame = PortFrame("hall", "Hall", False, frame_report("hall", showing=False, not_drawn=not_drawn))
+    [view] = read(link(), NODE, player, ports=(port,), frames={PORT: frame}).ports
+    assert view.no_picture == (None if says is None else NoPictureView(layer=says[0], reason=says[1], overdue=says[2]))

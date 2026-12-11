@@ -41,6 +41,7 @@ from central.fleet.link_asks import (
     asked_at_in,
     asked_too_long_ago_in,
     asks_in,
+    devices_asked_in,
     outcome_in,
     queue_ask_in,
 )
@@ -359,9 +360,21 @@ def newest_restart_in(conn: Any, device_id: str) -> PlayerRestartsView:
     return PlayerRestartsView(restart=restart_progress(ask, statements, now=_CLOCK.now_in(conn)))
 
 
+def restarts_under_way_in(conn: Any) -> frozenset[str]:
+    """The devices whose Player's newest restart is in progress now, in the caller's transaction
+    (Hardware, central/fleet/node_observations.py). One asked longer ago than PLAYER_RESTART_SECONDS is
+    late at best, so only the devices asked since are read: central/fleet/pi_reboot.py
+    `reboots_under_way_in`'s twin."""
+    newest = {device_id: newest_restart_in(conn, device_id).restart
+              for device_id in devices_asked_in(conn, PLAYER_RESTART_KINDS, PLAYER_RESTART_SECONDS)}
+    return frozenset(device_id for device_id, restart in newest.items()
+                     if restart is not None and restart.state is RestartStateName.IN_PROGRESS)
+
+
 __all__ = [
     "PLAYER_RESTARTS_PATH", "PLAYER_RESTART_KINDS", "PLAYER_RESTART_SECONDS", "BusPlayerRestart", "NoHubPlayerRestart",
     "OperatorPlayerRestart", "OperatorPlayerRestarts", "PlayerRestartRefusal", "PlayerRestartView", "PlayerRestarter",
     "PlayerRestartsView", "RestartFailure", "RestartPlayerHandler", "RestartStateName", "RestartStepName",
     "RestartStepView", "Stated", "newest_restart_in", "parse_operator_player_restart", "restart_progress",
+    "restarts_under_way_in",
 ]

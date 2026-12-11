@@ -55,20 +55,22 @@ def node_reach(link: BusLink) -> NodeReach:
     return "online" if link["linked"] and link["reached"] else "offline"
 
 
-def _hub_state_in(conn) -> HubState:
+def hub_state_in(conn) -> tuple[HubState, float | None]:
+    """How Central's side stands to every Node now, judged as `bus_links_in` says, and when the hub's
+    reachability last changed (None: no hub)."""
     stored = HUB_REACHABILITY.read_in(conn)
     if stored is None:
-        return "no_hub"
+        return "no_hub", None
     if not worker_running_in(conn):
-        return "worker_stopped"
-    return "reachable" if stored.value.reachable else "unreachable"
+        return "worker_stopped", stored.changed_at
+    return "reachable" if stored.value.reachable else "unreachable", stored.changed_at
 
 
 def bus_links_in(conn, device_ids: Collection[str]) -> dict[str, BusLink]:
     """Each device's presence row and the hub's state, judged in this order: no
     'hub_reachability' row → "no_hub"; `not worker_running_in(conn)` → "worker_stopped";
     reachable False → "unreachable"; else "reachable". Read-only."""
-    hub = _hub_state_in(conn)
+    hub, _ = hub_state_in(conn)
     rows = {row["device_id"]: (row["linked"], row["linked_changed_at"], row["reached"])
             for row in conn.execute("SELECT device_id,linked,linked_changed_at,%s = ANY(reached_pipes) AS reached "
                                     "FROM node_links WHERE device_id = ANY(%s)",
@@ -113,4 +115,4 @@ def record_hub_reachable_in(conn, reachable: bool, *, times: TransactionClock) -
 
 
 __all__ = ["HUB_REACHABILITY", "BusLink", "HubReachability", "HubState", "NodeReach", "bus_links_in",
-           "node_reach", "record_hub_reachable_in", "record_presence_in"]
+           "hub_state_in", "node_reach", "record_hub_reachable_in", "record_presence_in"]

@@ -46,7 +46,34 @@ export interface CentralErrorsView {
   in_doubt: SourceAttentionView[];
 }
 
+export type CentralFaultCode = "not_planning" | "job_failing" | "background_stopped" | "nodes_unreachable" | "hub_not_set_up" | "planning_left_out" | "no_instructions" | "behind";
+
+export interface CentralFaultView {
+  code: CentralFaultCode;
+  frames?: FrameNamed[];
+  job?: JobName | null;
+  scene_id?: string | null;
+  severity: NeedSeverity | null;
+  since?: number | null;
+}
+
+export interface CentralJobView {
+  last_success: number | null;
+  name: JobName;
+  reason: string | null;
+  since: number | null;
+  state: "ok" | "failing" | "skipped";
+}
+
+export interface CentralLayerView {
+  faults: CentralFaultView[];
+  jobs: CentralJobView[];
+  state: CentralWord;
+}
+
 export type CentralLine = string;
+
+export type CentralWord = "working" | "starting" | "at_fault";
 
 export interface CentralWords {
   line1: CentralLine;
@@ -106,10 +133,35 @@ export interface Dimmer {
   on: boolean;
 }
 
+export interface DisplayIdentityView {
+  maker: string;
+  name: string;
+  product: number;
+  serial: string | null;
+}
+
+export interface DisplayLayerView {
+  drops_signal_when_off: boolean;
+  identity: DisplayIdentityView | null;
+  last_answered: string | null;
+  last_power_change: PowerResult | null;
+  since: number | null;
+  state: DisplayWord;
+}
+
+export interface DisplayNeed {
+  layer: "display";
+  output_id: OutputId;
+  severity: NeedSeverity;
+  word: "off" | "another_input" | "not_responding";
+}
+
 export interface DisplayRefView {
   id: string;
   name: string;
 }
+
+export type DisplayWord = "on" | "off" | "another_input" | "not_responding" | "cant_tell";
 
 export type DoingCode = "reconnecting" | "keeps-playing";
 
@@ -145,6 +197,8 @@ export interface FarLight {
   steep_degrees: number;
 }
 
+export type FaultLayer = "node" | "player" | "port" | "display" | "frame";
+
 export type Fix = RestartApp | RebootPi | ResumeSchedule | CarryOn | CheckNow | Open;
 
 export interface FixedEntry {
@@ -178,6 +232,11 @@ export interface FrameLighting {
   lights: (WashLight | FarLight | CloseLight)[];
   mat_depth_mm: number;
   paper: Paper;
+}
+
+export interface FrameNamed {
+  id: string;
+  name: string;
 }
 
 export interface FrameNotReported {
@@ -297,6 +356,8 @@ export interface InstallStarted {
   version: ReleaseTag;
 }
 
+export type JobName = "runtime" | "planning" | "settle" | "status" | "measurement" | "node-retention" | "operator-session-retention";
+
 export interface KelvinColour {
   kelvin: StatedKelvin;
   kind: "kelvin";
@@ -346,12 +407,29 @@ export interface MeasuredLight {
   sensor: SensorId;
 }
 
+export type NeedSeverity = "alarm" | "notice";
+
+export type NeedsYou = NodeNeed | PlayerNeed | PortNeed | DisplayNeed;
+
+export interface NeedsYouCount {
+  count: number;
+  severity: NeedSeverity | null;
+}
+
+export interface NoPictureView {
+  layer: FaultLayer;
+  overdue: boolean;
+  reason: PlayerWord | PlayerNote | PortReason | PlayerReason | null;
+}
+
 export type NodeFault = "too_hot" | "low_power" | "storage_low" | "clock_not_set" | "start_failed" | "part_stopped";
 
 export interface NodeLayerView {
   boot: BootId | null;
   kind: string | null;
+  last_heard: number | null;
   reach: "online" | "offline" | "cant_tell";
+  since: number | null;
   start: StartStep | null;
   version: string | null;
   wrong: NodeFault[] | "cant_tell";
@@ -360,6 +438,13 @@ export interface NodeLayerView {
 export interface NodeLayersView {
   node: NodeLayerView;
   player: PlayerLayerView;
+  ports: PortLayerView[];
+}
+
+export interface NodeNeed {
+  layer: "node";
+  severity: NeedSeverity;
+  word: "offline" | NodeFault;
 }
 
 export interface NodeRebootView {
@@ -471,7 +556,15 @@ export interface PlayerLayerView {
   why_stopped: PlayerStopped | null;
 }
 
+export interface PlayerNeed {
+  layer: "player";
+  severity: NeedSeverity;
+  word: ("stopped" | "not_responding") | PlayerNote;
+}
+
 export type PlayerNote = "low_on_open_files" | "out_of_open_files" | "no_graphics_processor" | "cannot_draw";
+
+export type PlayerReason = "no_plan" | "no_time" | "photo_not_arrived" | "photo_cannot_be_drawn" | "waiting_to_start" | "no_photo_for_it" | "player_cannot_draw";
 
 export interface PlayerRestartView {
   by: string;
@@ -507,6 +600,27 @@ export interface Playing {
   scene_id: string;
   until?: number | null;
 }
+
+export type PortConnection = "connected" | "disconnected" | "cant_tell";
+
+export interface PortLayerView {
+  display: DisplayLayerView;
+  meant_off: boolean;
+  no_picture: NoPictureView | null;
+  output_id: OutputId;
+  picture_size: [number, number] | null;
+  since: number | null;
+  state: PortConnection;
+}
+
+export interface PortNeed {
+  layer: "port";
+  output_id: OutputId;
+  severity: NeedSeverity;
+  word: "disconnected";
+}
+
+export type PortReason = "off_on_purpose" | "no_frame_placed" | "no_player";
 
 export interface PositionBox {
   height?: number;
@@ -546,6 +660,8 @@ export interface PositionRestore {
 export type PositionRestoreRefusal = "other_frame" | "made_for_other_turn" | "made_for_other_display";
 
 export type Power = "on" | "off";
+
+export type PowerResult = "confirmed" | "signal-stopped" | "did-not-answer" | "not-supported" | "another-input";
 
 export interface Problem {
   code: ProblemCode;
@@ -951,6 +1067,11 @@ export const LIMITS = {
       minimum: 0,
     },
   },
+  DisplayNeed: {
+    output_id: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$",
+    },
+  },
   EntityId: {
     value: {
       maxLength: 255,
@@ -1000,6 +1121,11 @@ export const LIMITS = {
       maximum: 20,
       minimum: 0,
       multipleOf: 0.5,
+    },
+  },
+  FrameNamed: {
+    id: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
     },
   },
   FramePlace: {
@@ -1119,6 +1245,12 @@ export const LIMITS = {
       pattern: "^[a-z0-9][a-z0-9-]{0,31}$",
     },
   },
+  NeedsYouCount: {
+    count: {
+      integer: true,
+      minimum: 0,
+    },
+  },
   NowNext: {
     surface_id: {
       pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
@@ -1175,6 +1307,16 @@ export const LIMITS = {
   Playing: {
     scene_id: {
       pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+    },
+  },
+  PortLayerView: {
+    output_id: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$",
+    },
+  },
+  PortNeed: {
+    output_id: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$",
     },
   },
   PositionBox: {

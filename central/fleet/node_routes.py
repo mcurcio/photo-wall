@@ -51,6 +51,7 @@ from central.infra.frame_lighting_store import PgFrameLighting
 from central.infra.player_versions import PgPlayerVersions
 from central.registry import Registry
 from central.request_body import capped_body
+from central.scheduler import SchedulerFacts
 from contracts.central_api import InstallRefusal, InstallStarted
 from contracts.node_boot import MAX_NODE_BOOT_BYTES, encode_node_boot_offer, parse_node_boot_request
 from contracts.node_link import SERIAL_PATTERN
@@ -84,11 +85,13 @@ def _trial_body[T](adapter: TypeAdapter[T], raw: bytes) -> T:
 def mount_node_routes(app: FastAPI, *, db: Database, clock: Clock,
                       admin: Callable[..., None], config: NodeBootConfig,
                       times: TransactionClock, content: ContentServices | None = None,
-                      operate: Callable[..., None] | None = None) -> None:
+                      operate: Callable[..., None] | None = None,
+                      scheduler: Callable[[], SchedulerFacts]) -> None:
     """`operate`: the dependency an everyday action asks for (decision 0036; central/operator_auth.py
-    `OperatorAuth.operate`), `admin` where the caller has none."""
+    `OperatorAuth.operate`), `admin` where the caller has none. `scheduler`: how Central's scheduler
+    stands now, for Central's own state on the fleet host read."""
     operate = admin if operate is None else operate
-    observations = NodeObservations(db)
+    observations = NodeObservations(db, scheduler)
     bytes_reader = OfferByteReader(content.reader if content else None)
     reboots = OperatorReboots(db, content.publisher if content else None)
     player_restarts = OperatorPlayerRestarts(db, content.publisher if content else None)

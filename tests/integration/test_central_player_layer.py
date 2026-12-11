@@ -85,7 +85,9 @@ def test_a_nodes_player_is_read_and_restarted_and_never_read_from_an_ended_bus(r
     async def reads(reach: str, word: str, what: str, seconds: float = SECONDS) -> dict:
         async def said():
             now = await layers()
-            return now if (now["node"]["reach"], now["player"]["state"]) == (reach, word) else None
+            # Each line is read by itself: a Node online has stated itself too before it is compared.
+            stated = now["node"]["boot"] is not None or reach != "online"
+            return now if stated and (now["node"]["reach"], now["player"]["state"]) == (reach, word) else None
         return await until(said, seconds, what)
 
     async def restart() -> dict:
@@ -116,7 +118,8 @@ def test_a_nodes_player_is_read_and_restarted_and_never_read_from_an_ended_bus(r
         said = await reads("online", "running", "Central reads the Node and its Player", FIRST_SECONDS)
         # This Node's program states neither its kind, its start nor its health, so it reads as it says.
         assert said["node"] == {"reach": "online", "version": "v2.0.0", "boot": str(BOOT), "kind": None, "start": None,
-                                "wrong": "cant_tell"}
+                                "wrong": "cant_tell", "since": said["node"]["since"], "last_heard": None}
+        assert said["node"]["since"] is not None
         assert (said["player"]["version"], said["player"]["notes"]) == ("1.0", [])
         request_id = str(uuid4())
         answer = await asyncio.to_thread(central.call, "POST", PLAYER_RESTARTS_PATH.format(device_id=DEVICE),

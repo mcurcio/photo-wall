@@ -21,8 +21,9 @@ key ("node-retention": node records and events, central/infra/node_record_retent
 RETENTION_EVERY from the loop's start, each in whole bounded batches in their own transactions
 outside the coordinator's locks (central/infra/batched_retention.py).
 
-Each step's health is its own facet (`StepHealth`), logged when it changes, not every tick; /healthz
-reads them with when the loop means to tick next (central/app.py)."""
+Each step's health is its own facet (`StepHealth`), logged when it changes, not every tick. How the
+whole scheduler stands is `scheduler_status`, from those and when the loop means to tick next: the
+one judge, read by /healthz (central/app.py) and by Central's own state (central/fleet/central_layer.py)."""
 
 from __future__ import annotations
 
@@ -33,6 +34,7 @@ import math
 import traceback
 from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, field
+from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal, Protocol
 
@@ -47,6 +49,29 @@ LOG = logging.getLogger("central.scheduler")
 SCHEDULER_IDLE_SECONDS: Final = 60.0   # the longest rest between ticks: bounds a missed wake
 SCHEDULER_MIN_SECONDS: Final = 1.0     # the shortest: a failing step's retry, and a burst of wakes
 RETENTION_EVERY: Final = 300.0         # how often the retention steps run, off the tick
+SCHEDULER_MAX_AGE: Final = 10.0        # how late a due tick may be before the loop reads stale
+
+
+class JobName(StrEnum):
+    """Every step the scheduler runs, by the name its facet goes by."""
+    RUNTIME = "runtime"
+    PLANNING = "planning"
+    SETTLE = "settle"
+    STATUS = "status"
+    MEASUREMENT = "measurement"
+    NODE_RETENTION = "node-retention"
+    OPERATOR_SESSION_RETENTION = "operator-session-retention"
+
+
+class SchedulerStatus(StrEnum):
+    """How the scheduler stands. DEGRADED: it ticks, and a step fails. STARTING: no tick has completed
+    yet. STALE: a due tick is late. STOPPED: the loop has ended. DISABLED: this process runs none."""
+    OK = "ok"
+    DEGRADED = "degraded"
+    STARTING = "starting"
+    STALE = "stale"
+    STOPPED = "stopped"
+    DISABLED = "disabled"
 
 _OWN_PACKAGES = ("central", "media", "contracts", "nodeapi")
 
@@ -83,9 +108,48 @@ class SchedulerHealth:
     """Each step's facet, when the last tick completed and when the loop means to tick next (both
     on the clock's monotonic time; `due_monotonic` None until the loop rests once)."""
 
-    steps: dict[str, StepHealth] = field(default_factory=dict)
+    steps: dict[JobName, StepHealth] = field(default_factory=dict)
     last_tick_monotonic: float | None = None
     due_monotonic: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class LoopFacts:
+    """The loop around the scheduler (central/app.py): whether this process runs one, whether it runs
+    now, and whether it has ended."""
+    enabled: bool
+    running: bool
+    stopped: bool
+
+
+@dataclass(frozen=True, slots=True)
+class SchedulerFacts:
+    """The scheduler as another reader takes it: how it stands, each step's facet, and Central's clock
+    then (the clock the facets are stamped by)."""
+    status: SchedulerStatus
+    steps: Mapping[JobName, StepHealth]
+    now: float
+
+
+def scheduler_status(loop: LoopFacts, health: SchedulerHealth, monotonic: float | None) -> SchedulerStatus:
+    """PURE. The one judge of the scheduler at `monotonic` of the clock its ticks are timed by (None: that
+    clock could not be read). The loop rests until its next tick is due: it is stale once that tick is
+    late by more than SCHEDULER_MAX_AGE, never merely for resting."""
+    if not loop.enabled:
+        return SchedulerStatus.DISABLED
+    if loop.stopped:
+        return SchedulerStatus.STOPPED
+    last, due = health.last_tick_monotonic, health.due_monotonic
+    if last is None:
+        return SchedulerStatus.STARTING
+    if not loop.running:
+        return SchedulerStatus.STOPPED
+    resting = 0.0 if due is None else max(0.0, due - last)
+    if monotonic is None or not 0 <= monotonic - last <= SCHEDULER_MAX_AGE + resting:
+        return SchedulerStatus.STALE
+    if any(step.status == "failing" for step in health.steps.values()):
+        return SchedulerStatus.DEGRADED
+    return SchedulerStatus.OK
 
 
 class Scheduler:
@@ -96,12 +160,12 @@ class Scheduler:
 
     def __init__(self, coordinator, measurements: Callable[[Sequence[MeasureRequest]], object],
                  clock: Clock, *, status: Callable[[], object],
-                 retentions: Mapping[str, Callable[[], object]]) -> None:
+                 retentions: Mapping[JobName, Callable[[], object]]) -> None:
         self.coordinator = coordinator
         self.status = status
         self.measurements, self.clock = measurements, clock
         self.retentions = dict(retentions)
-        self._steps: dict[str, StepHealth] = {}
+        self._steps: dict[JobName, StepHealth] = {}
         self._last_tick_monotonic: float | None = None
         self._due_monotonic: float | None = None
 
@@ -111,17 +175,17 @@ class Scheduler:
         SCHEDULER_MIN_SECONDS on when a step failed."""
         failing = False
 
-        def run(step: str, call: Callable[[], object]) -> None:
+        def run(step: JobName, call: Callable[[], object]) -> None:
             nonlocal failing
             failing = not self._run(step, call) or failing
 
         advance = self._coordinate()
-        run("status", self.status)
+        run(JobName.STATUS, self.status)
         if advance is not None and advance.projection is not None:
             projection = advance.projection
-            run("measurement", lambda: self.measurements(projection.measurements))
+            run(JobName.MEASUREMENT, lambda: self.measurements(projection.measurements))
         else:
-            self._skipped("measurement", "planning failed")
+            self._skipped(JobName.MEASUREMENT, "planning failed")
         self._last_tick_monotonic = self.clock.monotonic()
         now = self.clock.utc()
         if failing or advance is None or advance.failures:
@@ -142,7 +206,7 @@ class Scheduler:
     def _coordinate(self) -> Advance | None:
         """The coordinator's tick, each of its steps its own facet; one that raises past its
         own step handling (it should not) fails all three."""
-        steps = ("runtime", "planning", "settle")
+        steps = (JobName.RUNTIME, JobName.PLANNING, JobName.SETTLE)
         try:
             advance = self.coordinator.advance()
         except Exception as exc:
@@ -163,7 +227,7 @@ class Scheduler:
                                last_tick_monotonic=self._last_tick_monotonic,
                                due_monotonic=self._due_monotonic)
 
-    def _run(self, step: str, call: Callable[[], object]) -> bool:
+    def _run(self, step: JobName, call: Callable[[], object]) -> bool:
         """Run one step; its facet is failing while it raises, ok once it runs through. True when
         it ran through."""
         try:
@@ -174,7 +238,7 @@ class Scheduler:
         self._succeeded(step)
         return True
 
-    def _failed(self, step: str, reason: str) -> None:
+    def _failed(self, step: JobName, reason: str) -> None:
         previous = self._steps.get(step)
         failing = previous is not None and previous.status == "failing"
         if not failing or previous.reason != reason:
@@ -183,14 +247,14 @@ class Scheduler:
             status="failing", since=previous.since if failing else self.clock.utc(),
             last_success=previous.last_success if previous else None, reason=reason)
 
-    def _skipped(self, step: str, reason: str) -> None:
+    def _skipped(self, step: JobName, reason: str) -> None:
         previous = self._steps.get(step)
         skipped = previous is not None and previous.status == "skipped"
         self._steps[step] = StepHealth(
             status="skipped", since=previous.since if skipped else self.clock.utc(),
             last_success=previous.last_success if previous else None, reason=reason)
 
-    def _succeeded(self, step: str) -> None:
+    def _succeeded(self, step: JobName) -> None:
         previous = self._steps.get(step)
         if previous is not None and previous.status == "failing":
             LOG.warning("scheduler step %s recovered", step)

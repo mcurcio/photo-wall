@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 from support.devices import node_of, seed_device
+from support.node_statements import hardware
 from test_fleet_attempts import DEVICE_ID, SERIAL
 from test_node_boot import cold_setup
 from test_registry import ADMIN, enroll
@@ -23,7 +24,7 @@ from central.fleet.node_bus_presence import (
     record_hub_reachable_in,
     record_presence_in,
 )
-from central.fleet.node_observations import NodeObservations, host_facts_in
+from central.fleet.node_observations import host_facts_in
 from central.infra.node_link_store import PgLinkStores
 from contracts.layers import NodeFault, PlayerWord, StartStepName
 from contracts.node_boot import NodeBootRequestV2
@@ -97,7 +98,7 @@ def _device(read, device_id=DEVICE_ID):
 def test_g12_serves_what_the_host_line_states(registry):
     """Criterion 4. Mutation probe: serve no metrics from the line -> `host` stays None, fails."""
     boots = _rig(registry)
-    observations = NodeObservations(registry.db)
+    observations = hardware(registry)
     Host(registry, boots)
     served = _device(observations.fleet_hosts())
     assert served["host"] is None and served["facts"] is None
@@ -139,7 +140,7 @@ def test_the_device_read_states_the_host_line_and_nothing_of_the_old_path(regist
     line start: a Node's start is its own statement's. Mutation probe: serve `sessions` again -> the
     key set differs, fails."""
     boots = _rig(registry)
-    observations = NodeObservations(registry.db)
+    observations = hardware(registry)
     Host(registry, boots)
     assert observations.status(DEVICE_ID)["host"] is None   # nothing stated yet
     on_line(registry, SERIAL, BIRTH_KEY, b"{}", 1)
@@ -161,7 +162,7 @@ def test_a_pi_heard_only_on_its_line_is_served(registry):
     boots = _rig(registry)
     Host(registry, boots)
     metrics_on_line(registry, SERIAL, 50.0, 1)
-    served = _device(NodeObservations(registry.db).fleet_hosts())
+    served = _device(hardware(registry).fleet_hosts())
     assert served["host"]["metrics"][0]["value"] == 50.0
 
 
@@ -175,17 +176,20 @@ def test_g12_omits_retired_boxes_and_lists_active_ones_without_a_boot(registry):
     retired_id = "device-" + "f" * 64
     retired = enroll(registry, count=1, device_id=retired_id)[0]["player_id"]
     registry.retire(node_of(registry, retired), by="console")
-    read = NodeObservations(registry.db).fleet_hosts()
+    read = hardware(registry).fleet_hosts()
     assert _device(read, retired_id) is None
     assert _device(read)["serial"] == SERIAL  # the box's claim at boot, for the console's names
     assert _device(read, spare_id) == {"device_id": spare_id, "serial": "spare-e", "host": None,
                                        "boot": None, "facts": None,
                                        "bus_link": {"linked": None, "changed_at": None,
                                                     "hub": "no_hub", "reached": False},
+                                       "name": "Node pare-e", "needs_you": [],
                                        "layers": {"node": {"reach": "cant_tell", "version": None, "boot": None,
-                                                           "kind": None, "start": None, "wrong": "cant_tell"},
+                                                           "kind": None, "start": None, "wrong": "cant_tell",
+                                                           "since": None, "last_heard": None},
                                                   "player": {"state": "cant_tell", "why_stopped": None, "notes": [],
-                                                             "version": None, "since": None}}}
+                                                             "version": None, "since": None},
+                                                  "ports": []}}
 
 
 def test_g12_serves_each_boxs_own_bus_link_linked_unlinked_and_never_seen(registry):
@@ -202,7 +206,7 @@ def test_g12_serves_each_boxs_own_bus_link_linked_unlinked_and_never_seen(regist
         record_hub_reachable_in(conn, True, times=ProcessTransactionClock(registry.clock))
         conn.execute("INSERT INTO procrastinate_workers (last_heartbeat) VALUES (now())")
     reached(registry, SERIAL, HOST_LINE)
-    read = NodeObservations(registry.db).fleet_hosts()
+    read = hardware(registry).fleet_hosts()
     assert _device(read)["bus_link"] == {"linked": True, "changed_at": 100.0, "hub": "reachable",
                                          "reached": True}
     assert _device(read, unlinked_id)["bus_link"] == {"linked": False, "changed_at": 120.0,
@@ -228,14 +232,16 @@ def test_g12_serves_each_nodes_layers_as_they_state_themselves(registry):
         conn.execute("INSERT INTO procrastinate_workers (last_heartbeat) VALUES (now())")
     on_line(registry, SERIAL, HOST_NODE_KEY, node, 1)
     on_line(registry, SERIAL, PLAYER_STATE_KEY, encode_player_state(player), 1, line=APPS_LINE)
-    observations = NodeObservations(registry.db)
+    observations = hardware(registry)
     assert _device(observations.fleet_hosts())["layers"]["node"]["reach"] == "offline"   # not read yet
     reached(registry, SERIAL, HOST_LINE, APPS_LINE)
     read = observations.fleet_hosts()
     layers = _device(read)["layers"]
     assert layers["node"] == {
         "reach": "online", "version": "v2.1.0", "boot": boot, "kind": "Raspberry Pi 5",
-        "start": {"step": "done", "failed": None}, "wrong": ["low_power"]}
+        "start": {"step": "done", "failed": None}, "wrong": ["low_power"], "since": layers["node"]["since"],
+        "last_heard": None}
+    assert 0 <= read["read_at"] - layers["node"]["since"] < 60
     assert (layers["player"]["state"], layers["player"]["version"]) == ("running", "2.1.0")
     assert 0 <= read["read_at"] - layers["player"]["since"] < 60
     on_line(registry, SERIAL, PLAYER_STATE_KEY, b"{}", 2, line=APPS_LINE)
@@ -243,7 +249,8 @@ def test_g12_serves_each_nodes_layers_as_they_state_themselves(registry):
     assert (layers["node"]["reach"], layers["player"]["state"]) == ("online", "cant_tell")
     reached(registry, SERIAL, HOST_LINE, epoch="another")       # the bus started anew, no apps line yet
     assert _device(observations.fleet_hosts())["layers"]["node"] == {
-        "reach": "online", "version": None, "boot": None, "kind": None, "start": None, "wrong": "cant_tell"}
+        "reach": "online", "version": None, "boot": None, "kind": None, "start": None, "wrong": "cant_tell",
+        "since": None, "last_heard": None}
     with registry.db.transaction() as conn:
         assert conn.execute("SELECT count(*) AS n FROM node_states WHERE device_id=%s", (DEVICE_ID,)).fetchone()["n"] == 0
 
@@ -290,7 +297,7 @@ def test_a_held_device_fence_does_not_block_g12(registry):
     try:
         assert held.wait(10)
         started = time.monotonic()
-        read = NodeObservations(registry.db).fleet_hosts()
+        read = hardware(registry).fleet_hosts()
         assert time.monotonic() - started < 2
         assert _device(read)["host"] is not None
     finally:

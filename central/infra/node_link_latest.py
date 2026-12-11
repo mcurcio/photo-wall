@@ -1,21 +1,25 @@
-"""The newest value a Node's line stated under one state key, read from what Central already records
+"""The newest value a Node's line stated under a state key, read from what Central already records
 (node_states, migration 119: one row per key, the newest the link store stored): the one home of
 "newest value of (line stream, key subject) per enrolled Player's device; a KV operation reads as
-removed; decode it or log it". Its readers: each Pi's health verdict (health_report_store.py),
-a Pi's light reading its word missed (light_sensor_judge.py) and what a Frame's Player said about
-Central's error (central_errors_store.py) and what each Node and its Player state
-(central/fleet/node_layers.py: every enrolled Pi's device, a Player or not). Safe in read-only snapshots.
+removed; decode it or log it". Its readers: a Pi's light reading its word missed
+(light_sensor_judge.py), what a Frame's Player said about Central's error (central_errors_store.py),
+each Player's Frame reports (frame_report_store.py) and what each Node, its Player, its ports and
+their Displays state (central/fleet/node_layers.py: every enrolled Pi's device, a Player or not).
+Safe in read-only snapshots.
 """
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from typing import Any
 
 from nodeapi.buffers import state_prefix, state_stream
 
 log = logging.getLogger(__name__)
+
+
+StateKey = tuple[str, str]     # a line and a key of its state bucket
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,25 +44,47 @@ class LatestValue:
             return None
 
 
-def latest_values_in(conn: Any, line: str, key: str, *, device_id: str | None = None,
-                     of_players: bool = True) -> tuple[LatestValue, ...]:
-    """The newest record of `line`'s state `key` for every enrolled (not retired) Player's device, or
-    only `device_id`'s, in the caller's transaction (node_states holds one row per key). With
-    `of_players=False`, for every enrolled (not retired) device, its Player's id when it has one."""
+def latest_by_key_in(conn: Any, keys: Collection[StateKey], *, device_id: str | None = None,
+                     of_players: bool = True) -> dict[StateKey, tuple[LatestValue, ...]]:
+    """(line, key) -> the newest record of that line's state key for every enrolled (not retired) Player's
+    device, or only `device_id`'s, for each of `keys`, in the caller's transaction and one statement
+    (node_states holds one row per key). With `of_players=False`, for every enrolled (not retired)
+    device, its Player's id when it has one."""
     enrolled = ("JOIN players p ON p.device_id = s.device_id AND p.retired_at IS NULL" if of_players else
                 "JOIN devices d ON d.device_id = s.device_id AND d.retired_at IS NULL"
                 " LEFT JOIN players p ON p.device_id = s.device_id AND p.retired_at IS NULL")
+    subjects = {state_prefix(line) + key: (line, key) for line, key in keys}
     rows = conn.execute(
-        "SELECT p.id AS player_id, s.device_id, s.seq, s.recorded_at, s.data, s.removed"
+        "SELECT p.id AS player_id, s.device_id, s.subject, s.seq, s.recorded_at, s.data, s.removed"
         f" FROM node_states s {enrolled}"
-        " WHERE s.stream=%(stream)s AND s.subject=%(subject)s"
+        " WHERE s.stream = ANY(%(streams)s) AND s.subject = ANY(%(subjects)s)"     # a subject names its line
         " AND (%(device)s::text IS NULL OR s.device_id = %(device)s)"
         " ORDER BY s.device_id",
-        {"stream": state_stream(line), "subject": state_prefix(line) + key, "device": device_id}).fetchall()
-    return tuple(LatestValue(player_id=row["player_id"], device_id=row["device_id"], seq=int(row["seq"]),
-                             recorded_at=float(row["recorded_at"]),
-                             removed=bool(row["removed"]),
-                             data=bytes(row["data"] or b"")) for row in rows)
+        {"streams": list({state_stream(line) for line, _ in subjects.values()}), "subjects": list(subjects),
+         "device": device_id}).fetchall()
+    found: dict[StateKey, list[LatestValue]] = {key: [] for key in keys}
+    for row in rows:
+        found[subjects[row["subject"]]].append(LatestValue(
+            player_id=row["player_id"], device_id=row["device_id"], seq=int(row["seq"]),
+            recorded_at=float(row["recorded_at"]), removed=bool(row["removed"]), data=bytes(row["data"] or b"")))
+    return {key: tuple(values) for key, values in found.items()}
 
 
-__all__ = ["LatestValue", "latest_values_in"]
+def latest_values_in(conn: Any, line: str, key: str, *, device_id: str | None = None,
+                     of_players: bool = True) -> tuple[LatestValue, ...]:
+    """`latest_by_key_in` for one key."""
+    return latest_by_key_in(conn, ((line, key),), device_id=device_id, of_players=of_players)[line, key]
+
+
+def stated_values[T](values: Iterable[LatestValue], decode: Callable[[bytes], T], what: str) -> dict[str, tuple[float, T]]:
+    """device id -> (when Central recorded it, the value) of one key's newest values: one that was
+    removed, or that does not decode (logged), is absent."""
+    found = {}
+    for latest in values:
+        value = latest.decoded(decode, what)
+        if value is not None:
+            found[latest.device_id] = (latest.recorded_at, value)
+    return found
+
+
+__all__ = ["LatestValue", "StateKey", "latest_by_key_in", "latest_values_in", "stated_values"]

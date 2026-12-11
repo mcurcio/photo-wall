@@ -32,11 +32,11 @@ class TuningHistoryQueries(Protocol):
         HistoryRefused("unknown_frame", 404)."""
         ...
 
-    def sent_picture_entry(self, player_id: str, output_id: str, picture_change: int) -> PictureEntryView:
-        """The sent picture entry of one port's picture change (picture_history's sent key; the
+    def sent_picture_entry(self, device_id: str, output_id: str, picture_change: int) -> PictureEntryView:
+        """The sent picture entry of one picture change of a Node's port (picture_history's sent key; the
         calibration target's QR names it, decision 0026): what Central sent that port then, in the
         picture history's entry shape. HistoryRefused("unknown_entry", 404) when the port has no
-        such entry (never sent, trimmed, an unknown player or port, or a change below 1)."""
+        such entry (never sent, trimmed, an unknown Node or port, or a change below 1)."""
         ...
 
 

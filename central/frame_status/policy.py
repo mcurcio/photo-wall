@@ -4,7 +4,7 @@ module only chooses which fact speaks first and what it means for the Frame.
 
 - **The decision table** is `ROWS`, in order; the first row that matches wins (`frame_status`).
   The record's thirteen rows, and one it lacked: a black Frame nothing is to play on (`_nothing_wanted`).
-- **The cause table** is `CAUSES`: every code of contracts/node_faults.py (every `FrameBlackCause`
+- **The cause table** is `CAUSES`: every code of contracts/node_faults.py (every `PlayerReason`'s
   among them) to a word, a part and a fix. A test holds it exhaustive.
 - **Since when**: a Frame's status keeps the `since` of its kept row while its key (word, setup
   step, row, problem code) stands; a new key begins at the time its row's own fact states (the
@@ -23,6 +23,7 @@ from types import MappingProxyType
 from typing import Final
 
 from central.central_errors.views import FrameImpeded
+from central.content_catalog.boot_policy import install_restarting
 from central.displays.model import Readiness
 from central.frame_status.model import (
     ALL_GOOD,
@@ -52,9 +53,9 @@ from central.frame_status.model import (
     StatusWord,
 )
 from central.frame_status.ports import FrameFacts, HouseFacts, KeptStatus, PlanningTrouble, key_of
+from contracts.layers import PlayerReason
 from contracts.liveness import SILENT_AFTER_SECONDS
-from contracts.node_app_link import FrameBlackCause
-from contracts.node_faults import FRAME_BLACK_CODES
+from contracts.node_faults import PLAYER_REASON_CODES
 from contracts.node_output import Power, PowerResult
 
 # Row 11: how long a Frame may play Central's continuation before it needs a look (O3: to tune).
@@ -98,10 +99,6 @@ class Cause:
     progress: ProgressStep | None = None
 
 
-def _frame(cause: FrameBlackCause) -> str:
-    return FRAME_BLACK_CODES[cause]
-
-
 _NO_PHOTO: Final = Cause(StatusWord.NEEDS_A_LOOK, Part.IMMICH, ProblemCode.NO_PHOTOS, CauseFix.OPEN_PHOTO_SOURCE,
                          preparing=True)
 _NO_INSTRUCTION: Final = Cause(StatusWord.NOT_SHOWING, Part.CENTRAL, ProblemCode.NO_INSTRUCTION, CauseFix.OPEN_FRAME)
@@ -112,17 +109,17 @@ CAUSES: Final[Mapping[str, Cause]] = MappingProxyType({
                                     CauseFix.RESTART_APP),
     "app_descriptor_limit": Cause(StatusWord.NOT_SHOWING, Part.PHOTO_APP, ProblemCode.APP_DESCRIPTOR_LIMIT,
                                   CauseFix.RESTART_APP),
-    _frame(FrameBlackCause.NO_RENDERER): Cause(StatusWord.NOT_SHOWING, Part.PI, ProblemCode.CANNOT_DRAW, CauseFix.REBOOT_PI),
-    _frame(FrameBlackCause.CANNOT_DRAW): Cause(StatusWord.NOT_SHOWING, Part.PI, ProblemCode.CANNOT_DRAW, CauseFix.REBOOT_PI),
+    PLAYER_REASON_CODES[PlayerReason.PLAYER_CANNOT_DRAW]: Cause(StatusWord.NOT_SHOWING, Part.PI, ProblemCode.CANNOT_DRAW, CauseFix.REBOOT_PI),
+    PLAYER_REASON_CODES[PlayerReason.PHOTO_CANNOT_BE_DRAWN]: Cause(StatusWord.NOT_SHOWING, Part.PI, ProblemCode.CANNOT_DRAW, CauseFix.REBOOT_PI),
     # Not dark: the Frame shows, drawn without the graphics processor.
     "software_renderer": Cause(StatusWord.NEEDS_A_LOOK, Part.PI, ProblemCode.SOFTWARE_RENDERER, CauseFix.REBOOT_PI),
     "screen_not_told": _NO_INSTRUCTION,
     "no_frame_placed": _NO_INSTRUCTION,
-    _frame(FrameBlackCause.NO_PLAN): _NO_INSTRUCTION,
-    _frame(FrameBlackCause.NO_TIME): Cause(StatusWord.NOT_SHOWING, Part.PI, ProblemCode.PI_CLOCK, CauseFix.OPEN_PI),
-    _frame(FrameBlackCause.NOT_STARTED): Cause(StatusWord.GETTING_READY, progress=ProgressStep.WAITING_TO_START),
-    _frame(FrameBlackCause.NO_PHOTO): _NO_PHOTO,
-    _frame(FrameBlackCause.NO_CONTENT): _NO_PHOTO,
+    PLAYER_REASON_CODES[PlayerReason.NO_PLAN]: _NO_INSTRUCTION,
+    PLAYER_REASON_CODES[PlayerReason.NO_TIME]: Cause(StatusWord.NOT_SHOWING, Part.PI, ProblemCode.PI_CLOCK, CauseFix.OPEN_PI),
+    PLAYER_REASON_CODES[PlayerReason.WAITING_TO_START]: Cause(StatusWord.GETTING_READY, progress=ProgressStep.WAITING_TO_START),
+    PLAYER_REASON_CODES[PlayerReason.PHOTO_NOT_ARRIVED]: _NO_PHOTO,
+    PLAYER_REASON_CODES[PlayerReason.NO_PHOTO_FOR_IT]: _NO_PHOTO,
     "nothing_to_show": _NO_PHOTO,
 })
 # A dark code this Central's table lacks (a newer Pi's): dark all the same.
@@ -205,13 +202,10 @@ def rebooting(facts: FrameFacts) -> bool:
 
 
 def installing(facts: FrameFacts, now: float) -> bool:
-    """Whether an install is restarting the Frame's Pi: its `restarting` step, for the
-    time its owner allows (`restart_allowed_seconds`) at most from when the step began (a step with no known beginning is not
-    counted: it has no end either). `downloading` is Central fetching the release: nothing has
-    happened on the Pi yet, so the rows below speak."""
+    """Whether an install is restarting the Frame's Pi, by its owner's rule (central/content_catalog/
+    boot_policy.py `install_restarting`). While it is still downloading, the rows below speak."""
     way = facts.on_the_way
-    return (way.install == "restarting" and way.install_since is not None
-            and now - way.install_since <= way.restart_allowed_seconds)
+    return install_restarting(way.install, way.install_since, now, allowed=way.restart_allowed_seconds)
 
 
 def _on_the_way(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | None:
@@ -233,9 +227,9 @@ def _pi_not_heard(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | 
     cannot tell a dead Pi from a pulled cable, so it says when it last heard.
 
     "Heard" is the photo app's session (central/infra/player_contact_store.py), so a dead or
-    frozen app is silent too. While Central's hub holds the Pi's link and the Pi's own verdict says
+    frozen app is silent too. While Central's hub holds the Pi's link and the Pi's own statements say
     its screen is dark, Central does hear the Pi and the Pi names the cause: this row stands aside
-    and the verdict speaks (rows 6 and 8), so a dead app stays "Not showing: photo app"."""
+    and that speaks (rows 6 and 8), so a dead app stays "Not showing: photo app"."""
     hearing = facts.hearing
     if hearing is not None and hearing.linked is True and facts.dark is not None:
         return None
@@ -304,7 +298,7 @@ def preparing(facts: FrameFacts) -> bool:
 
 
 def _dark(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | None:
-    """8: the Pi's verdict says dark, by cause (`CAUSES`)."""
+    """8: the Pi's statements say dark, by cause (`CAUSES`)."""
     if facts.dark is None:
         return None
     cause = CAUSES.get(facts.dark.code, UNKNOWN_CAUSE)
@@ -334,7 +328,7 @@ def _central_blacks(facts: FrameFacts, house: HouseFacts, now: float) -> _Found 
 
 
 def _nothing_wanted(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | None:
-    """10, as built: the Frame report says no picture is on screen, the Pi's verdict names nothing
+    """10, as built: the Frame report says no picture is on screen, the Pi's statements name nothing
     wrong, and nothing is to play on the Frame now (no Scene targets it, or its Scene blacks it):
     dark on purpose, so Resting."""
     if facts.picture is None or facts.picture.showing or facts.wanted:
@@ -343,7 +337,7 @@ def _nothing_wanted(facts: FrameFacts, house: HouseFacts, now: float) -> _Found 
 
 
 def _not_on_screen(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | None:
-    """10: the Frame report says its picture is not on screen while one is to play, with no verdict yet."""
+    """10: the Frame report says its picture is not on screen while one is to play, with no cause stated yet."""
     if facts.picture is None or facts.picture.showing or not facts.wanted:
         return None
     return _Found(StatusWord.NOT_SHOWING, Because(row=Row.NOT_ON_SCREEN), trouble=_Trouble(

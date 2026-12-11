@@ -5,12 +5,17 @@ scheduler's `status` step keeps since when each Frame's word began, in `frame_st
 A tick that changes nothing writes nothing; a changed word writes one row and one record in
 Central's event log; `since` survives a Central restart; Home's read never writes.
 
-The facts are recorded as Central records them: the Player line's Frame reports and the health
-line's verdict through the real link store, the Player's contact through its own store.
+The facts are recorded as Central records them: what the Node, its Player and its ports state through
+the real link store (support/node_statements.py), the Player's contact through its own store.
+
+A dark Frame's cause comes from those statements (decision 0038, step 5). `READS_AS_BEFORE` is what
+Central at 5fca4f08 read from the health judge's verdict with the same code, written out: no word, cause
+or fix of a Frame moved with its facts.
 
 Mutation probes: make `record` keep every Frame on every tick (drop the key comparison) -> the
 unchanged tick writes a row and an event; stamp `since` with the tick's time on every write of an
-unchanged key -> `since` moves after the restart.
+unchanged key -> `since` moves after the restart; `dark` takes the Frame's report whatever its generation
+-> an earlier binding's reason names the cause; `kept_players_in` reads only a reached Node -> the fence fails.
 """
 from __future__ import annotations
 
@@ -20,6 +25,20 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from support.devices import node_of, seed_device
+from support.node_statements import (
+    DARK,
+    black_port,
+    frame_report,
+    frames_say,
+    goes_dark,
+    on_the_hub,
+    player_says,
+    player_state,
+    port_out,
+    port_says,
+    port_state,
+    says,
+)
 from support.photo_pools import fixture_connection, library_of, seed_source
 from support.pi_reboots import BOOT
 from support.position import save_position
@@ -32,21 +51,24 @@ from central.db import DatabaseTransactionClock, ProcessTransactionClock
 from central.fleet.pi_reboot import NODE_REBOOT_SECONDS, REBOOT_ACTION, REBOOT_ASKED_ACTION
 from central.frame_status.model import (
     CheckNow,
+    Open,
+    OpenPage,
     OverrideKind,
     Part,
     ProblemCode,
     ProgressStep,
+    RebootPi,
+    RestartApp,
     Row,
     SetupStep,
     StatusWord,
 )
-from central.frame_status.policy import frame_status, house_status
+from central.frame_status.policy import CAUSES, frame_status, house_status
 from central.frame_status.ports import FailingStep, Hub, OnTheWay, SourceTrouble, facts_of
 from central.frame_status.views import FrameStatusView, HomeView
 from central.home_routes import FRAME_STATUS, HOME, REBOOTS
 from central.infra.events import link_action_in
 from central.infra.frame_status_store import PgFrameStatus, PgStatusReading, UnknownFrame
-from central.infra.health_report_store import HEALTH_REPORT_SUBJECT, HEALTH_STATE_STREAM
 from central.infra.house_store import seed_house
 from central.infra.node_link_store import PgLinkStores
 from central.infra.player_contact_store import closed_in, opened_in
@@ -54,9 +76,8 @@ from central.infra.power_store import PgPower
 from central.photo_library.model import ContactRefused, SourceQuery, Unreachable
 from central.runtime import Contribution, Scene
 from central.runtime_store import RuntimeStore
+from contracts.layers import PlayerNote, PlayerReason, PlayerStopped, PlayerWord, PortReason
 from contracts.liveness import SILENT_AFTER_SECONDS
-from contracts.node_faults import catalogue_digest
-from contracts.node_health import HealthReport, OutputHealth, encode_health_report
 from contracts.node_link import Pipe
 from contracts.node_observation import HostMetricsState, HostMetricV2, encode_host_metrics_state
 from contracts.node_output import Power
@@ -176,9 +197,9 @@ def test_a_changed_word_writes_one_row_and_one_event(registry):
     assert len(events) == 3 and events[-1] == {
         "frame_id": "hall", "word": "not-showing", "setup": None, "row": "not-on-screen",
         "problem": "picture-not-on-screen", "since": 1040}
-    # The same word for another problem is a change too: the Pi's verdict now says why.
-    verdict = HealthReport(catalogue_digest(), (OutputHealth("HDMI-A-1", True, "app_absent", SINCE),))
-    _commit(registry, HEALTH_STATE_STREAM, HEALTH_REPORT_SUBJECT, encode_health_report(verdict), 1)
+    # The same word for another problem is a change too: the Player's statement now says why.
+    player_says(registry, SERIAL, player_state(PlayerWord.STOPPED, why_stopped=PlayerStopped.ENDED, wrong_since=SINCE))
+    port_says(registry, SERIAL, black_port())
     registry.clock.advance(5)
     assert status.record() == 1
     assert (_rows(registry)["hall"]["problem"], _rows(registry)["hall"]["since"], len(_events(registry))) == (
@@ -190,6 +211,110 @@ def test_a_changed_word_writes_one_row_and_one_event(registry):
         (StatusWord.NOT_SHOWING, ProblemCode.PICTURE_NOT_ON_SCREEN, 1040), (StatusWord.SHOWING, None, 1000)]
     with pytest.raises(UnknownFrame):
         status.frame("no-such-frame")
+
+
+PI = device_id_for_serial(SERIAL)
+# What each statement of a Node makes of the Frame: (word, row, the problem's part and code, fix,
+# progress), as 5fca4f08 read the verdict with that code.
+NOT, LOOK, WAIT = StatusWord.NOT_SHOWING, StatusWord.NEEDS_A_LOOK, StatusWord.GETTING_READY
+RESTART, REBOOT = RestartApp(device_id=PI), RebootPi(device_id=PI)
+THE_FRAME, THE_PI = Open(page=OpenPage.FRAME, id="hall"), Open(page=OpenPage.PI, id=PI)
+THE_SCENE = Open(page=OpenPage.SCENE, id="evenings")
+NOT_ON_SCREEN = (NOT, Row.NOT_ON_SCREEN, Part.PHOTO_APP, ProblemCode.PICTURE_NOT_ON_SCREEN, RESTART, None)
+NO_INSTRUCTION = (NOT, Row.DARK, Part.CENTRAL, ProblemCode.NO_INSTRUCTION, THE_FRAME, None)
+NO_PHOTOS = (LOOK, Row.DARK, Part.CENTRAL, ProblemCode.NO_PHOTOS, THE_SCENE, None)   # this Scene's Source is missing
+READS_AS_BEFORE = {
+    "app_absent": (NOT, Row.DARK, Part.PHOTO_APP, ProblemCode.APP_ABSENT, RESTART, None),
+    "app_unresponsive": (NOT, Row.DARK, Part.PHOTO_APP, ProblemCode.APP_UNRESPONSIVE, RESTART, None),
+    "app_descriptor_limit": (NOT, Row.DARK, Part.PHOTO_APP, ProblemCode.APP_DESCRIPTOR_LIMIT, RESTART, None),
+    "frame_no_renderer": (NOT, Row.DARK, Part.PI, ProblemCode.CANNOT_DRAW, REBOOT, None),
+    "frame_cannot_draw": (NOT, Row.DARK, Part.PI, ProblemCode.CANNOT_DRAW, REBOOT, None),
+    "screen_not_told": NO_INSTRUCTION,
+    "no_frame_placed": NO_INSTRUCTION,
+    "frame_no_plan": NO_INSTRUCTION,
+    "frame_no_time": (NOT, Row.DARK, Part.PI, ProblemCode.PI_CLOCK, THE_PI, None),
+    "frame_not_started": (WAIT, Row.DARK, None, None, None, ProgressStep.WAITING_TO_START),
+    "frame_no_photo": NO_PHOTOS,
+    "frame_no_content": NO_PHOTOS,
+    "nothing_to_show": NO_PHOTOS,
+}
+# The two codes of the catalogue that never tinted the wall: the judge named no Output dark for them.
+NEVER_DARK = {"software_renderer": PlayerNote.NO_GRAPHICS_PROCESSOR, "app_resource_exhausted": PlayerNote.LOW_ON_OPEN_FILES}
+
+
+def _reading_of(registry) -> tuple:
+    hall = _frame(_status(registry).home(), "hall")
+    problem, progress = hall.problem, hall.progress
+    return (hall.word, hall.because.row, problem and problem.part, problem and problem.code, problem and problem.fix,
+            progress and progress.step)
+
+
+def _heard_wall(registry) -> None:
+    """`_wall` with a Scene on "hall" and the Node's leaf on Central's hub; Central has not read its bus
+    since it started, so what it states below is what Central keeps, not what it hears now."""
+    _wall(registry)
+    _plays(registry)
+    on_the_hub(registry, SERIAL)
+
+
+def test_every_code_the_wall_shows_is_held_to_its_reading_before():
+    assert set(READS_AS_BEFORE) == set(DARK) == set(CAUSES) - set(NEVER_DARK)
+
+
+@pytest.mark.parametrize("code", sorted(READS_AS_BEFORE))
+def test_a_frame_reads_what_it_read_when_the_health_judge_said_why(registry, code):
+    _heard_wall(registry)
+    goes_dark(registry, SERIAL, code, frame_report("hall"))
+    assert _reading_of(registry) == READS_AS_BEFORE[code]
+    problem = _frame(_status(registry).home(), "hall").problem
+    if problem is not None:
+        assert (problem.evidence.layer, problem.evidence.detail, problem.evidence.pi_time) == ("health-verdict", code, SINCE)
+
+
+@pytest.mark.parametrize("code", sorted(NEVER_DARK))
+def test_a_note_beside_a_drawn_picture_leaves_the_frame_showing(registry, code):
+    _heard_wall(registry)
+    player_says(registry, SERIAL, player_state(notes=(NEVER_DARK[code],)))
+    port_says(registry, SERIAL, port_state())
+    frames_say(registry, SERIAL, frame_report("hall"))
+    assert _reading_of(registry) == (StatusWord.SHOWING, Row.SHOWING, None, None, None, None)
+
+
+@pytest.mark.parametrize(("player", "port", "reads"), [
+    # Off on purpose, and the cable out: the judge named nothing, the Frame's report spoke.
+    (player_state(), black_port(why_nothing=PortReason.OFF_ON_PURPOSE, picture_due_since=None, nothing_since=None), NOT_ON_SCREEN),
+    (player_state(), port_out(), NOT_ON_SCREEN),
+    (player_state(PlayerWord.STOPPED, why_stopped=PlayerStopped.ENDED, wrong_since=SINCE), port_out(), NOT_ON_SCREEN),
+    # Nobody knows what the Player does, or it never had software to start: the port has heard of none.
+    (player_state(PlayerWord.CANT_TELL), black_port(why_nothing=PortReason.NO_PLAYER), NO_INSTRUCTION),
+    (player_state(PlayerWord.STOPPED, why_stopped=PlayerStopped.NOT_PREPARED), black_port(why_nothing=PortReason.NO_PLAYER),
+     NO_INSTRUCTION),
+    # Within the allowed time nothing is said of it yet, whatever the statements hold.
+    (player_state(), black_port(why_nothing=PortReason.NO_PLAYER, picture_due_since=None, nothing_since=None), NOT_ON_SCREEN),
+], ids=["off", "unplugged", "unplugged-and-stopped", "unknown-player", "never-prepared", "not-yet"])
+def test_a_frame_no_code_spoke_for_reads_as_before_too(registry, player, port, reads):
+    _heard_wall(registry)
+    player_says(registry, SERIAL, player)
+    port_says(registry, SERIAL, port)
+    frames_say(registry, SERIAL, frame_report("hall", showing=False))
+    assert _reading_of(registry) == reads
+
+
+def test_only_what_is_said_of_the_frame_as_it_is_placed_now_names_its_cause(registry):
+    """Another port's darkness, a reason stated for an earlier binding, and a statement that does not
+    decode are none of this Frame's cause."""
+    _heard_wall(registry)
+    goes_dark(registry, SERIAL, "app_absent", frame_report("cellar", "HDMI-A-2"))
+    player_says(registry, SERIAL, player_state())
+    frames_say(registry, SERIAL, frame_report("hall", showing=False))
+    assert _reading_of(registry) == NOT_ON_SCREEN
+    port_says(registry, SERIAL, black_port())
+    frames_say(registry, SERIAL, frame_report("hall", showing=False, generation=2, not_drawn=PlayerReason.NO_PLAN))
+    assert _reading_of(registry)[3:5] == (ProblemCode.NO_PHOTOS, THE_SCENE)       # nothing_to_show: nobody says why
+    frames_say(registry, SERIAL, frame_report("hall", showing=False, not_drawn=PlayerReason.NO_PLAN))
+    assert _reading_of(registry) == NO_INSTRUCTION
+    says(registry, SERIAL, "display", "port-HDMI-A-1", b"not a statement")
+    assert _reading_of(registry) == NOT_ON_SCREEN
 
 
 def test_a_black_frame_no_scene_targets_is_resting_and_one_a_scene_targets_is_not_showing(registry):

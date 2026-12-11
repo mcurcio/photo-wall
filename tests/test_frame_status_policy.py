@@ -4,7 +4,7 @@ facts. No database, no clock but the `now` handed in.
 One test per row of the decision table, in order: the row's own facts give the row, and with the
 row above it also true the row above wins (where the two can hold together; rows 5, 6 and 7 split
 one condition, the display wanted off, and each says which side it is). Then the cause table,
-exhaustive over contracts/node_faults.py and `FrameBlackCause`; every problem's part; "since
+exhaustive over contracts/node_faults.py and `PlayerReason`; every problem's part; "since
 when"; the house word; a house problem replacing the Frame problems it explains.
 
 Mutation probes: swap two adjacent rows of `ROWS` (rows 3 and 4, or 11 and 12) -> that row's
@@ -66,9 +66,9 @@ from central.frame_status.ports import (
 from central.frame_status.views import PlayingKind
 from central.why.explain import is_resting
 from central.why.model import ContentKind
+from contracts.layers import PlayerReason
 from contracts.liveness import SILENT_AFTER_SECONDS
-from contracts.node_app_link import FrameBlackCause
-from contracts.node_faults import FAULTS, FRAME_BLACK_CODES
+from contracts.node_faults import FAULTS, PLAYER_REASON_CODES
 from contracts.node_impeded import Impeded
 from contracts.node_output import InForceKind, Power, PowerResult
 from contracts.room_light import CentralWords
@@ -219,7 +219,7 @@ def test_row_5_a_display_off_on_purpose_is_resting_and_row_4_wins_over_it():
     assert (found.word, found.because.row, found.problem) == (StatusWord.RESTING, Row.RESTING, None)
     assert (found.because.power, found.because.until) == ("night-off", NOW + 3600)
     # A cause that ends by itself is not something wrong: still Resting.
-    assert row(**RESTING, dark=Dark(FRAME_BLACK_CODES[FrameBlackCause.NOT_STARTED], "t")) is Row.RESTING
+    assert row(**RESTING, dark=Dark(PLAYER_REASON_CODES[PlayerReason.WAITING_TO_START], "t")) is Row.RESTING
     assert row(**RESTING, **SILENT) is Row.PI_NOT_HEARD
 
 
@@ -350,7 +350,7 @@ def test_row_13_nothing_known_is_cant_tell_since_the_last_report_part_pi():
 def test_the_cause_table_has_a_row_for_every_fault_code_and_every_frame_black_cause():
     """A new code without a row fails here. Mutation probe: drop any row of CAUSES."""
     assert set(CAUSES) == set(FAULTS)
-    assert {FRAME_BLACK_CODES[cause] for cause in FrameBlackCause} <= set(CAUSES)
+    assert {PLAYER_REASON_CODES[reason] for reason in PlayerReason} <= set(CAUSES)
 
 
 EXPECTED = {

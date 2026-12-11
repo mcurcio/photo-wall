@@ -7,7 +7,7 @@ contract, `central/tuning_history/ports.py` TuningHistoryQueries. One route per 
 | GET | /v1/operator/displays/{display_id}/picture-history | before (ISO 8601 with zone, exclusive), limit (1..500, default 100) | PictureHistoryView | 404 unknown_display, 422 bad_time, bad_range |
 | GET | /v1/operator/frames/{frame_id}/position-history | before, limit (as above) | PositionHistoryView | 404 unknown_frame, 422 bad_time, bad_range |
 | GET | /v1/operator/frames/{frame_id}/tuning-snapshot | at (ISO 8601 with zone, required) | TuningSnapshotView | 404 unknown_frame, 422 bad_time |
-| GET | /v1/operator/players/{player_id}/outputs/{output_id}/picture-changes/{picture_change} | none | PictureEntryView | 404 unknown_entry |
+| GET | /v1/operator/node/devices/{device_id}/outputs/{output_id}/picture-changes/{picture_change} | none | PictureEntryView | 404 unknown_entry |
 
 Every route takes the operator `admin` dependency. `before`, `limit` and `at` are read as text and
 judged by central/tuning_history/bounds.py (`history_page`, `utc_instant`); `picture_change` is read
@@ -70,10 +70,10 @@ def mount_tuning_history_routes(app: FastAPI, *, admin: Any, queries: TuningHist
             raise HistoryRefused("bad_time", 422)
         return queries.snapshot_at(frame_id, utc_instant(at))
 
-    @app.get(OPERATOR_PREFIX + "players/{player_id}/outputs/{output_id}/picture-changes/{picture_change}",
+    @app.get(OPERATOR_PREFIX + "node/devices/{device_id}/outputs/{output_id}/picture-changes/{picture_change}",
              dependencies=[Depends(admin)], response_model=PictureEntryView)
-    def sent_picture_entry(player_id: str, output_id: str, picture_change: str) -> PictureEntryView:
-        return queries.sent_picture_entry(player_id, output_id, _picture_change(picture_change))
+    def sent_picture_entry(device_id: str, output_id: str, picture_change: str) -> PictureEntryView:
+        return queries.sent_picture_entry(device_id, output_id, _picture_change(picture_change))
 
 
 __all__ = ["mount_tuning_history_routes"]

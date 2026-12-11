@@ -6,11 +6,13 @@ import { PiNode } from "./pi-node";
 /** Domain/PiNode: the Node itself on the Pi page, in the words its own layer states. */
 const AT = 1_791_900_000;
 const BOOT = "11111111-2222-3333-4444-555555555555";
-const SILENT = { version: null, boot: null, kind: null, start: null, wrong: "cant_tell" } as const;
+const SILENT = { version: null, boot: null, kind: null, start: null, wrong: "cant_tell", since: null } as const;
 
 const says = (node: Partial<NodeLayerView> = {}): NodeLayersView => ({
-  node: { reach: "online", version: "v2.1.0", boot: BOOT, kind: "Raspberry Pi 5", start: { step: "done", failed: null }, wrong: [], ...node },
+  node: { reach: "online", version: "v2.1.0", boot: BOOT, kind: "Raspberry Pi 5", start: { step: "done", failed: null }, wrong: [],
+    since: AT, last_heard: null, ...node },
   player: { state: "running", why_stopped: null, notes: [], version: "2.1.0", since: AT },
+  ports: [],
 });
 
 const reboot = (times: Partial<Record<RebootStepName, number>>, extra: Partial<NodeRebootView> = {}): NodeRebootView => ({

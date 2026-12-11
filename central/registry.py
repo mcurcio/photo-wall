@@ -21,7 +21,6 @@ from central.actor import Actor
 from central.central_errors.ports import BoundOutput
 from central.db import Database
 from central.fleet.device_fence import claim_new_device, fence_in, retire_in, standing_in
-from central.fleet.frame_dark import frame_dark
 from central.fleet.models import TrialRefusal, TrialRefused
 from central.fleet.position_history import (
     created_record,
@@ -44,7 +43,6 @@ from central.infra.display_store import (
     output_observation_in,
     resolve_output,
 )
-from central.infra.health_report_store import health_reports_in
 from central.infra.node_players import NODE_S_PLAYER
 from central.infra.output_wakes import notify_node_in
 from central.infra.player_state_wakes import notify_if_written_in
@@ -78,7 +76,6 @@ from contracts.models import (
     TargetIdentifier,
     frame_size_mm,
 )
-from contracts.node_health import HealthReport
 from contracts.node_picture import UPGRADE_DISPLAY_LIGHT
 from contracts.player_control import (
     SCHEMA,
@@ -93,17 +90,15 @@ from contracts.player_control import (
 from contracts.time import Clock
 
 
-def _frame_inventory(row: Mapping[str, Any], health: Mapping[str, HealthReport]) -> FrameInventory:
+def _frame_inventory(row: Mapping[str, Any]) -> FrameInventory:
     """One Frame's inventory row from a frames row selected with POSITION_COLUMNS and SCREEN_COLUMNS:
     its readiness, its screen, the Display's size and the Frame's size on the wall
-    (`frame_size_mm` of its box and that size, as its screen hangs; None when no size is known), and
-    whether its bound Output is dark by its Node's newest health verdict (`health`, by device id)."""
+    (`frame_size_mm` of its box and that size, as its screen hangs; None when no size is known)."""
     display_mm = frame_display_mm(row)
     return FrameInventory.model_validate(
         {**{key: value for key, value in row.items() if key not in (*POSITION_FACTS, *SCREEN_FACTS)},
          "generation": row["generation"], "readiness": frame_readiness(row), "screen_px": frame_screen_px(row), "display_mm": display_mm,
-         "size_mm": frame_size_mm(Calibration.model_validate(row["calibration"]).fit, display_mm, row["turn"]),
-         "dark": frame_dark(health.get(row["device_id"]), row["output_id"])})
+         "size_mm": frame_size_mm(Calibration.model_validate(row["calibration"]).fit, display_mm, row["turn"])})
 
 
 class RegistryError(Exception):
@@ -907,11 +902,10 @@ class Registry:
                               "f.calibration,f.lighting,f.turn,f.configuration_revision,"
                               f"f.device_id,f.output_id,{POSITION_COLUMNS},{SCREEN_COLUMNS} FROM frames f "
                               f"{SCREEN_JOIN} ORDER BY f.id").fetchall()
-        health = health_reports_in(conn)
         return InstallationInventory(
             players=tuple(PlayerInventory.model_validate(row) for row in players),
             outputs=tuple(OutputInventory.model_validate(row) for row in outputs),
-            frames=tuple(_frame_inventory(row, health) for row in frames),
+            frames=tuple(_frame_inventory(row) for row in frames),
             walls=tuple(WallInventory.model_validate(row) for row in conn.execute(
                 "SELECT surface_id, name, room FROM walls ORDER BY surface_id").fetchall()),
         )

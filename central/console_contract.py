@@ -27,7 +27,21 @@ from pydantic import BaseModel, TypeAdapter
 from central.central_errors.views import CentralErrorsView, FrameImpedimentView
 from central.content_catalog.views import ReleasesView, VersionChoice
 from central.displays.views import LightView, PictureHistoryView
+from central.fleet.central_layer import (
+    CentralFaultView,
+    CentralJobView,
+    CentralLayerView,
+    FrameNamed,
+)
 from central.fleet.models import TrialRefusal
+from central.fleet.needs_you import (
+    DisplayNeed,
+    NeedsYou,
+    NeedsYouCount,
+    NodeNeed,
+    PlayerNeed,
+    PortNeed,
+)
 from central.fleet.node_calibration import TrialBegin, TrialEdit, TrialStep
 from central.fleet.node_layers import NodeLayersView
 from central.fleet.pi_reboot import NODE_REBOOT_SECONDS, NodeRebootRefusal, NodeRebootsView
@@ -107,9 +121,10 @@ CONSOLE_VIEWS: Final[tuple[type[BaseModel], ...]] = (    # answers the console r
     RoomLightsView, DrawnView, RefusedReportsView, PaperProfileView, PaperProfilesView,
     PositionHistoryView, PictureHistoryView, LightView, HomeAssistantStatesView, ReleasesView, InstallStarted,
     CentralErrorsView, FrameImpedimentView, SignInView, SessionView, LoggedOut, AccessView, HomeView, FrameStatusView,
-    PlayerRestartsView, NodeLayersView, NodeRebootsView)
+    PlayerRestartsView, NodeLayersView, NodeRebootsView,
+    NodeNeed, PlayerNeed, PortNeed, DisplayNeed, NeedsYouCount, FrameNamed, CentralJobView, CentralFaultView, CentralLayerView)
 CONSOLE_ALIASES: Final[Mapping[str, object]] = {     # named types a view's fields take, by their name
-    "Lux": Lux, "LightColour": LightColour, "Reading": Reading}
+    "Lux": Lux, "LightColour": LightColour, "Reading": Reading, "NeedsYou": NeedsYou}
 # The seconds of each photo a Transition must leave free: the Player's preparation time
 # (`Scene.check_transition` refuses a fade longer than each photo's seconds less this).
 TRANSITION_FREE_SECONDS: Final = PREPARE_SECONDS

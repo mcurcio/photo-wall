@@ -52,6 +52,9 @@ class Ask:
 # When one device's ask of `request_id` was recorded (one `%s` each for the device, the ask's kind and the id).
 _ASKED_SQL: Final = ("SELECT recorded_at FROM events WHERE kind = 'link-action' AND device_id = %s "
                      "AND body->>'kind' = %s AND body->'body'->>'request_id' = %s ORDER BY recorded_at LIMIT 1")
+# The devices asked since a time (one `%s` each for the ask's kind and the time).
+_ASKED_SINCE_SQL: Final = ("SELECT DISTINCT device_id FROM events WHERE kind = 'link-action' AND body->>'kind' = %s "
+                           "AND recorded_at >= %s")
 # How an ask left `queue_ask_in`.
 Queued = Literal["queued", "duplicate", "outstanding"]
 
@@ -89,6 +92,12 @@ def queue_ask_in(conn: Any, publisher: Publisher, job: Job[Any], kinds: AskKinds
         return "outstanding"
     link_action_in(conn, device_id, Pipe.FLEET, kinds.asked, body)
     return "queued"
+
+
+def devices_asked_in(conn: Any, kinds: AskKinds, seconds: float) -> tuple[str, ...]:
+    """The devices an ask of `kinds` was made of within the last `seconds` (the database's clock)."""
+    rows = conn.execute(_ASKED_SINCE_SQL, (kinds.asked, _CLOCK.now_in(conn) - seconds)).fetchall()
+    return tuple(row["device_id"] for row in rows)
 
 
 def asked_too_long_ago_in(conn: Any, device_id: str, kinds: AskKinds, request_id: str, seconds: float) -> bool:
@@ -134,5 +143,6 @@ def _folded(rows: Iterable[Mapping[str, Any]], kinds: AskKinds) -> list[Ask]:
             for request_id, ask in listed]
 
 
-__all__ = ["Ask", "AskKinds", "Queued", "ask_in", "asked_at_in", "asked_too_long_ago_in", "asks_in", "outcome_in",
+__all__ = ["Ask", "AskKinds", "Queued", "ask_in", "asked_at_in", "asked_too_long_ago_in", "asks_in", "devices_asked_in",
+           "outcome_in",
            "queue_ask_in"]

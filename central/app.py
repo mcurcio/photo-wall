@@ -108,7 +108,15 @@ from central.room_light.model import RoomLightRefusal
 from central.room_light_routes import mount_room_light_routes
 from central.runtime import RuntimeConflict, Scene, SceneInUse, SceneOnWall, SceneWriteRefused
 from central.runtime_store import RuntimeStore
-from central.scheduler import Scheduler
+from central.scheduler import SCHEDULER_MAX_AGE as SCHEDULER_MAX_AGE
+from central.scheduler import (
+    JobName,
+    LoopFacts,
+    Scheduler,
+    SchedulerFacts,
+    SchedulerStatus,
+    scheduler_status,
+)
 from central.scheduler import run_scheduler as run_scheduler_until_cancelled
 from central.source_names import SourceInUse, SourceNameService
 from central.tuning_history_routes import mount_tuning_history_routes
@@ -129,8 +137,6 @@ from contracts.player_control import ControlAck, ControlHello
 from contracts.time import Clock, SystemClock
 
 LOG = logging.getLogger("central.app")
-
-SCHEDULER_MAX_AGE = 10.0
 
 
 class Challenge(Model):
@@ -292,6 +298,17 @@ def create_app(
     # (central/infra/player_state_wakes.py), heard on one LISTEN against a real database.
     player_state_wakes = PlayerStateWakes()
 
+    def scheduler_facts() -> SchedulerFacts:
+        """How the scheduler stands now (central/scheduler.py `scheduler_status`)."""
+        health = app.state.scheduler.health()
+        try:
+            monotonic = clock.monotonic()
+        except Exception:
+            monotonic = None
+        loop = LoopFacts(enabled=scheduler_loop["enabled"], running=scheduler_loop["running"],
+                         stopped=scheduler_loop["stopped"])
+        return SchedulerFacts(scheduler_status(loop, health, monotonic), health.steps, clock.utc())
+
     async def run_scheduler_loop():
         scheduler_loop.update(running=True, stopped=False)
         try:
@@ -361,7 +378,7 @@ def create_app(
     # The operator principal: token mode (pass A: bearer or signed session cookie) or, when the
     # deployment configures an identity provider, provider mode (decision 0035). The key derives
     # from the token here, once, so a wrong-length or unencodable token fails at construction.
-    retentions = {"node-retention": NodeRecordRetention(db.transaction).prune}
+    retentions = {JobName.NODE_RETENTION: NodeRecordRetention(db.transaction).prune}
     provider_access = None
     if oidc is not None:
         provider_access = (
@@ -372,7 +389,7 @@ def create_app(
                 PgOperatorSessions(db, clock), PgOperators(db, clock), clock),
             AesGcmTransactionSeal(oidc.client_secret))
         # Sessions past their hard end, off the tick like every retention.
-        retentions["operator-session-retention"] = SessionRetention(db.transaction, clock).prune
+        retentions[JobName.OPERATOR_SESSION_RETENTION] = SessionRetention(db.transaction, clock).prune
     operator_auth = OperatorAuth(admin_token, clock, provider=provider_access)
     app.state.operator_auth = operator_auth
     admin = operator_auth.admin
@@ -466,36 +483,15 @@ def create_app(
         scheduler: dict = {"enabled": scheduler_loop["enabled"],
                            "running": scheduler_loop["running"],
                            "last_tick": scheduler_loop["last_tick"]}
-        serving = database
-        degraded = False
+        facts = scheduler_facts()
+        degraded = any(step.status == "failing" for step in facts.steps.values())
         if scheduler_loop["enabled"]:
-            ticks = app.state.scheduler.health()
             scheduler["steps"] = {
                 name: {"status": step.status, "since": step.since, "reason": step.reason}
-                for name, step in sorted(ticks.steps.items())}
-            degraded = any(step.status == "failing" for step in ticks.steps.values())
-            if scheduler_loop["stopped"]:
-                status = "stopped"
-            elif ticks.last_tick_monotonic is None:
-                status = "starting"
-            elif not scheduler_loop["running"]:
-                status = "stopped"
-            else:
-                # The loop rests until its next tick is due: it is stale once that tick is late
-                # by more than SCHEDULER_MAX_AGE, never merely for resting.
-                due = ticks.due_monotonic
-                resting = 0.0 if due is None else max(0.0, due - ticks.last_tick_monotonic)
-                allowance = SCHEDULER_MAX_AGE + resting
-                try:
-                    age = clock.monotonic() - ticks.last_tick_monotonic
-                except Exception:
-                    age = allowance + 1
-                status = ("stale" if not 0 <= age <= allowance
-                          else "degraded" if degraded else "ok")
-            scheduler["status"] = status
-            serving = database and status in ("ok", "degraded")
-        else:
-            scheduler["status"] = "disabled"
+                for name, step in sorted(facts.steps.items())}
+        scheduler["status"] = facts.status
+        serving = database and facts.status in (
+            SchedulerStatus.OK, SchedulerStatus.DEGRADED, SchedulerStatus.DISABLED)
         return JSONResponse(
             {
                 "status": ("degraded" if degraded else "ok") if serving else "unavailable",
@@ -955,7 +951,7 @@ def create_app(
     if content is not None:
         mount_content_routes(app, content)
     mount_node_routes(app, db=db, clock=clock, admin=admin, operate=operator_auth.operate, config=node_boot,
-                      times=media_times, content=content)
+                      times=media_times, content=content, scheduler=scheduler_facts)
     # A Frame's status (decision 0036): Home's read, and the scheduler's `status` step, which keeps
     # since when each word began. It reads the scheduler's own failing steps, so it is built first.
     frame_status = PgFrameStatus(

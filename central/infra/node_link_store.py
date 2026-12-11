@@ -228,16 +228,19 @@ class PgLinkStore:
 
     async def reached(self, epochs: Mapping[str, str]) -> None:
         """The pipe's streams now (stream -> epoch): the states kept of this pipe's lines whose stream
-        is not there or whose epoch differs are dropped, then the pipe is in `node_links.reached_pipes`.
+        is not there or whose epoch differs are dropped, and every state of a line the Node's store no
+        longer has (nothing would ever read or replace it); the other pipe's are kept. Then the pipe is
+        in `node_links.reached_pipes`.
         The mark is read first, so a Node already reached costs no write (decision 0033)."""
         lines = [state_stream(line.name) for line in STORE_LINES.values() if line.pipe is self._pipe]
+        every = [state_stream(line.name) for line in STORE_LINES.values()]
 
         def body(conn) -> None:
             conn.execute(
-                "DELETE FROM node_states s WHERE s.device_id=%s AND s.stream = ANY(%s) AND NOT EXISTS ("
-                "SELECT 1 FROM unnest(%s::text[], %s::text[]) AS now_there(stream, epoch)"
-                " WHERE now_there.stream = s.stream AND now_there.epoch = s.epoch)",
-                (self._device_id, lines, list(epochs), list(epochs.values())))
+                "DELETE FROM node_states s WHERE s.device_id=%s AND (s.stream <> ALL(%s) OR (s.stream = ANY(%s)"
+                " AND NOT EXISTS (SELECT 1 FROM unnest(%s::text[], %s::text[]) AS now_there(stream, epoch)"
+                " WHERE now_there.stream = s.stream AND now_there.epoch = s.epoch)))",
+                (self._device_id, every, lines, list(epochs), list(epochs.values())))
             if conn.execute("SELECT 1 FROM node_links WHERE device_id=%s AND %s = ANY(reached_pipes)",
                             (self._device_id, self._pipe.value)).fetchone() is not None:
                 return

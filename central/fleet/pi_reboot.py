@@ -43,6 +43,7 @@ from central.fleet.link_asks import (
     asked_at_in,
     asked_too_long_ago_in,
     asks_in,
+    devices_asked_in,
     outcome_in,
     queue_ask_in,
 )
@@ -298,17 +299,12 @@ def reboot_in(conn: Any, device_id: str, request_id: str) -> NodeRebootView | No
     return None if ask is None else _progress_in(conn, device_id, ask)
 
 
-# The devices a reboot was asked of since a time (one `%s` each for the ask's kind and the time).
-_ASKED_SINCE_SQL: Final = ("SELECT DISTINCT device_id FROM events WHERE kind = 'link-action' AND body->>'kind' = %s "
-                           "AND recorded_at >= %s")
-
-
 def reboots_under_way_in(conn: Any) -> frozenset[str]:
     """The devices whose newest reboot is in progress now, in the caller's transaction, without the
     queue's read (a Frame's status, central/infra/frame_status_store.py). One asked longer ago than
     NODE_REBOOT_SECONDS is late at best, so only the devices asked since are read."""
-    asked = conn.execute(_ASKED_SINCE_SQL, (REBOOT_ASKED_ACTION, _CLOCK.now_in(conn) - NODE_REBOOT_SECONDS)).fetchall()
-    newest = {row["device_id"]: newest_reboot_in(conn, row["device_id"]).reboot for row in asked}
+    newest = {device_id: newest_reboot_in(conn, device_id).reboot
+              for device_id in devices_asked_in(conn, REBOOT_KINDS, NODE_REBOOT_SECONDS)}
     return frozenset(device_id for device_id, reboot in newest.items()
                      if reboot is not None and reboot.state is RebootStateName.IN_PROGRESS)
 

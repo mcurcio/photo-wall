@@ -29,6 +29,7 @@ from central.fleet.node_bus_accounts import HubListeners
 from central.fleet.node_bus_hub import FleetHub
 from central.fleet.node_observations import NodeObservations
 from central.infra.node_link_store import PgWallMarks
+from central.scheduler import SchedulerFacts, SchedulerStatus
 from nodeapi.buffers import KeyTable
 
 SERIAL = "serial-presence-1"
@@ -81,7 +82,7 @@ def test_the_console_reads_whether_a_node_is_linked(database, tmp_path):
     node = node_server(tmp_path, SERIAL, hub)
     fleet = FleetHub(database, hub.client_url, config_path, listeners, WALL_TABLE,
                      PgWallMarks(database, lambda: None), [])
-    hosts = NodeObservations(database)
+    hosts = NodeObservations(database, lambda: SchedulerFacts(SchedulerStatus.OK, {}, 0.0))
 
     def hardware_read() -> dict:
         """The fleet host read, the Hardware pages' one source of the link (E-CDS-FIX-10)."""

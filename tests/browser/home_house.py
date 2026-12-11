@@ -6,8 +6,8 @@ composed from, each recorded through the store its owner records it with, never 
   Player stated running, its host line reporting and a Scene shown now on its Frames (`plays`: a picture is to play on each). Central clears every open socket when it starts (player_contact_store.py), so a
   house is furnished after the server is up (`home_server`).
 - What the Pi says goes through Central's real link store: the Player line's Frame reports
-  (`shows`), the health line's verdict (`verdict`), the host line's metrics (`host_reports`), the
-  display line's Output report (`display_answers`).
+  (`shows`), the Player's and the ports' statements behind a dark Frame (`verdict`), the host line's
+  metrics (`host_reports`), the display line's Output report (`display_answers`).
 - What Central knows by itself goes through its owner: the hub's reachability and the worker's
   heartbeat (`hub`), the Player's contact (`silent`), a power hold (`all_off`), a library
   connection's contact (`library_unreachable`), a reboot's ask (`reboot_asked`).
@@ -31,6 +31,7 @@ from operator_harness import operator_server
 from support.devices import node_of, seed_device
 from support.frames import frame_create
 from support.house_time import UTC_HOUSE, set_house
+from support.node_statements import DARK, black_port, port_state
 from support.photo_pools import fixture_connection, library_of, seed_source
 from support.pi_reboots import reboot_queue, run_queued
 from support.position import save_position
@@ -47,12 +48,12 @@ from central.fleet.player_restart import PLAYER_RESTART_KINDS, RestartPlayerHand
 from central.infra.display_store import (
     DOCUMENT_STREAM,
     REPORT_STREAM,
+    REPORT_SUBJECT,
     DisplayDocuments,
     DisplayWakes,
     OutputReportJudge,
 )
 from central.infra.events import link_action_in
-from central.infra.health_report_store import HEALTH_REPORT_SUBJECT, HEALTH_STATE_STREAM
 from central.infra.job_queue import pending_in
 from central.infra.node_link_store import PgLinkStores
 from central.infra.player_contact_store import closed_in, opened_in
@@ -66,10 +67,9 @@ from contracts.layers import (
     PlayerRestartOutcome,
     PlayerRestartStep,
     PlayerWord,
+    PortReason,
     StartStepName,
 )
-from contracts.node_faults import catalogue_digest
-from contracts.node_health import HealthReport, OutputHealth, encode_health_report
 from contracts.node_link import Pipe
 from contracts.node_observation import HostMetricsState, HostMetricV2, encode_host_metrics_state
 from contracts.node_output import (
@@ -93,6 +93,7 @@ from contracts.node_player import (
     PlayerState,
     encode_player_state,
 )
+from contracts.node_ports import encode_port_state, port_state_key
 from contracts.node_state import (
     FRAMES_KEY,
     HOST_LINE,
@@ -117,8 +118,6 @@ _PLAYER_RECORDS = "RECORD_apps"
 _BOOT = "11111111-2222-3333-4444-555555555555"
 # The Player's runs in this boot of a Pi: the one it has, and the one a Restart starts.
 RUN, NEXT_RUN = f"{_BOOT}.1", f"{_BOOT}.2"
-# The Pi's own clock in a verdict (`OutputHealth.since`): evidence for Details, never Central's "since".
-PI_SINCE = "2026-11-22T08:10:00Z"
 
 
 def off_thread(call, *args, **kwargs):
@@ -302,12 +301,25 @@ class House:
                      encode_frame_reports(reports))
 
     def verdict(self, pi: Pi, **dark: str) -> None:
-        """The Pi's health verdict: each named Frame's Output dark with that code
-        (`verdict(pi, hall="app_absent")`), the rest not dark."""
-        outputs = tuple(OutputHealth(output_id, frame_id in dark, dark.get(frame_id), PI_SINCE if frame_id in dark else None)
-                        for output_id, frame_id in pi.frames.items())
-        self._commit(pi, Pipe.FLEET, HEALTH_STATE_STREAM, HEALTH_REPORT_SUBJECT,
-                     encode_health_report(HealthReport(catalogue_digest(), outputs)))
+        """What the Pi states that makes each named Frame dark with that code of the Player or its port
+        (`verdict(pi, hall="app_absent")`, support/node_statements.py `DARK`); with none named, a picture
+        on every port, the Player left as it stated itself. The fault of a stopped Player is every
+        port's that is stated, so beside one the other ports state nothing and their Frames keep
+        showing: one card per fault here."""
+        players = [DARK[code][0] for code in dark.values() if DARK[code][0].wrong_since is not None]
+        for player in players:
+            self.player_says(pi, player.state, player.run, notes=player.notes, why_stopped=player.why_stopped,
+                             wrong_since=player.wrong_since)
+        for output_id, frame_id in pi.frames.items():
+            if frame_id in dark:
+                reason = DARK[dark[frame_id]][1]
+                assert reason is None or isinstance(reason, PortReason), "a Frame's own reason is its report's (`shows`)"
+                state = black_port(output_id, why_nothing=reason)
+            elif players:
+                continue
+            else:
+                state = port_state(output_id)
+            self._commit(pi, Pipe.FLEET, REPORT_STREAM, REPORT_SUBJECT + port_state_key(output_id), encode_port_state(state))
 
     def host_reports(self, pi: Pi, *, throttled: bool = False) -> None:
         """The Pi's host metrics on its host line: cool and at full speed, or `throttled` now."""
@@ -327,7 +339,7 @@ class House:
         report = OutputReport(output_id, True, NO_SERIAL, (), (PowerMethod.DDC_CI,), PowerMethod.DDC_CI, document.change,
                               result, InForce(InForceKind.TIMETABLE, power, None, None, None), None,
                               current_mode=(1920, 1080))
-        self._commit(pi, Pipe.FLEET, REPORT_STREAM, "$KV.state_display." + output_report_key(output_id),
+        self._commit(pi, Pipe.FLEET, REPORT_STREAM, REPORT_SUBJECT + output_report_key(output_id),
                      encode_output_report(report),
                      {REPORT_STREAM: OutputReportJudge(DisplayWakes(), losses=OutputLossLedger())})
 
@@ -352,10 +364,10 @@ class House:
     # --- The Player, and its Restart against the fake Pi -----------------------------------------------
 
     def player_says(self, pi: Pi, word: PlayerWord, run: str | None, restart: LastRestart | None = None,
-                    notes: tuple[PlayerNote, ...] = ()) -> None:
+                    notes: tuple[PlayerNote, ...] = (), **more) -> None:
         """The Player's statement as its line carries it: a record of the change, and the key."""
         value = encode_player_state(PlayerState(state=word, boot=_BOOT, run=run, version="1.4.2", notes=notes,
-                                                last_restart=restart))
+                                                last_restart=restart, **more))
         self._commit(pi, Pipe.FLEET, _PLAYER_RECORDS, f"{APPS_LINE}.{PLAYER_STATE_RECORD}", value)
         self._commit(pi, Pipe.FLEET, state_stream(APPS_LINE), state_prefix(APPS_LINE) + PLAYER_STATE_KEY, value)
 
