@@ -3,7 +3,8 @@
 Each case ends its `with operator_server(...)` block the way any test may, with a request the test
 routed still being answered, and remembers nothing about it. Mutation probe: `operator_server`
 stopping without `stop_requests_to` -> the route handler's `route.fetch()` runs against a server
-that is down, and the first three cases fail every time.
+that is down, and the first three cases fail every time. `page_traffic.py` without `keep_refusing`
+-> the two cases that end their routes after the stop fail with "Route is already handled!".
 """
 
 import os
@@ -22,6 +23,14 @@ ASK = """(path) => {
     window.answer = null;
     fetch(path).then((r) => { window.answer = r.status; }, () => { window.answer = "refused"; });
 }"""
+
+# Many requests, a few each millisecond, so some are on their way whatever the test does next.
+ASK_MANY = """([path, count]) => {
+    window.answers = [];
+    for (let i = 0; i < count; i++) setTimeout(() => fetch(path).then(
+        (r) => window.answers.push(r.status), () => window.answers.push("refused")), i / 4);
+}"""
+MANY = 40
 
 
 def _wait_for(page, seen):
@@ -89,6 +98,28 @@ def test_a_handler_that_falls_back_as_the_server_stops_starts_no_other(page, reg
         _wait_for(page, started)
     assert _answer(page) == "refused"
     assert fetched == []
+
+
+@pytest.mark.parametrize("end", [
+    pytest.param(lambda page: page.unroute("**" + READ), id="unroute"),
+    pytest.param(lambda page: page.unroute_all(behavior="ignoreErrors"), id="unroute_all"),
+])
+def test_a_route_ended_after_the_server_stopped_leaves_every_request_refused(page, registry, end):
+    """The page still asks when the test ends its routes, as a fixture's teardown would."""
+    handled = []
+
+    def through(route):
+        handled.append(route.request.url)
+        route.fulfill(response=route.fetch())
+
+    with operator_server(registry.db, registry.clock) as origin:
+        page.goto(origin + "/console")
+        page.route("**" + READ, through)
+    page.evaluate(ASK_MANY, [READ, MANY])
+    end(page)
+    page.wait_for_function("(count) => window.answers.length === count", arg=MANY, timeout=5_000)
+    assert page.evaluate("() => window.answers") == ["refused"] * MANY
+    assert handled == []
 
 
 def test_a_request_held_without_an_answer_does_not_hold_the_server(page, registry):

@@ -150,8 +150,7 @@ class LightingSessions(FakeSessions):
 
 @pytest.fixture
 def sessions(page, registry):
-    yield LightingSessions(page, registry)
-    page.unroute_all(behavior="ignoreErrors")
+    return LightingSessions(page, registry)
 
 
 def lighting_group(page):

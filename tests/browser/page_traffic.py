@@ -8,7 +8,10 @@ all). So a server asks here first, `stop_requests_to(origin)`, while it still an
 
 - from then on each request a page sends to that origin is refused in the browser, as a stopped
   server would, and reaches no route handler of the test;
-- the route handlers already running end, answered by the server.
+- the route handlers already running end, answered by the server;
+- a test may still `unroute` or `unroute_all`: the refusals stay, so the page's interception never
+  goes off. Playwright lets every request go on when it turns a page's interception off, and
+  refusing one of those afterwards fails: "Route is already handled!".
 
 The `context` each test gets is watched by tests/browser/conftest.py and every server of the harness
 stops this way (`operator_harness.operator_server`), so no test does anything about it.
@@ -54,10 +57,35 @@ class _Traffic:
 
     def _follow(self, target):
         """Every handler `target.route` registers from now on is followed (`unroute` finds it by
-        the test's own handler)."""
-        route, unroute = target.route, target.unroute
-        target.route = lambda url, handler, **options: route(url, self._handler(handler), **options)
-        target.unroute = lambda url, handler=None: unroute(url, handler and self._handler(handler))
+        the test's own handler), and ends without ending the refusals."""
+        route, unroute, unroute_all = target.route, target.unroute, target.unroute_all
+        registered = []     # (url, the test's handler)
+
+        def follow_route(url, handler, **options):
+            registered.append((url, handler))
+            return route(url, self._handler(handler), **options)
+
+        def keep_refusing():
+            """On `target` itself, before its last handler goes: each has its own interception."""
+            for origin in self._stopped:
+                route(origin + "/**", _refuse)
+
+        def end_route(url, handler=None):
+            keep_refusing()
+            unroute(url, handler and self._handler(handler))
+
+        def end_every_route(**options):
+            if self._stopped:
+                # One by one, since Playwright's own `unroute_all` takes the refusals too. `options`
+                # say what becomes of running handlers: with interception on, they end as usual.
+                keep_refusing()
+                for url, handler in registered:
+                    unroute(url, self._handler(handler))
+            else:
+                unroute_all(**options)
+            registered.clear()
+
+        target.route, target.unroute, target.unroute_all = follow_route, end_route, end_every_route
 
     def _handler(self, handler):
         if handler not in self._followed:
