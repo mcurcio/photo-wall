@@ -136,12 +136,10 @@ questions, each answered once: liveness is the lease (above); the hold is asked 
   the lease and the handoff are untouched. **Hold return** lowers the slate.
 - **Event `hold`** on every change and when the handoff completes:
   `{"event":"hold","output":<OutputKey>,"holding":bool,"evidence":"picture_plane"|"display_drawing"|null}`.
-  The controller keeps it (`weston.py` `HoldFact`, `domain.py` `DisplayHost.hold`) and puts
-  `holding` and the in-force `power` in each display feed snapshot, from which the health judge
-  raises `nothing_to_show`; with them, the run the Output is offered to while none is admitted
-  (`offered`) and why it is handed to no run (`not_handed_off`: `no_frame`, `no_run`;
-  `handoff.py` `not_handed_off`), from which the judge names the cause (`no_frame_placed`,
-  `screen_not_told`).
+  The controller keeps it (`weston.py` `HoldFact`, `domain.py` `DisplayHost.hold`) and
+  states from it, with the power in force and why the Output is handed to no run
+  (`handoff_cause.py` `NotHandedOff`), whether a picture is drawn on the port and, when not, why
+  ([below](#what-the-controller-states-of-each-port-and-display)).
 
 CI: `tests/native_display_smoke.py` (a picture plane holds; a ground-only app loses the screen to
 the slate and keeps its grant on ping answers; Display's drawing takes the slate off),
@@ -358,6 +356,37 @@ The candidate hash covers the scope, never the whole admitted Surface. A control
 time a lease once more from the document's redelivery (at most the 110 s hard lease; Central
 clears the document at its own deadline).
 
+### What the controller states of each port and Display
+
+Two statements per HDMI connector the kernel lists, on the `display` line
+([0038](decisions/0038-the-node-api-and-what-each-view-shows.md#as-built-steps-5-and-6);
+[`contracts/node_ports.py`](../contracts/node_ports.py)): `port-<output>` and `display-<output>`,
+put at each attach and on each change, each change also a record. They are worked out on the main
+loop's pass: [`layer_statements.py`](../appliance/display_host/layer_statements.py) gathers the
+facts from their owners, and the rules are pure, in
+[`layer_states.py`](../appliance/display_host/layer_states.py).
+
+- **The port** is Connected, Disconnected or Can't tell, with the picture size Weston runs and
+  whether a picture is drawn: the Output is handed to a run and held (above). When nothing is drawn
+  it says why where it knows: off on purpose, no Frame placed, no Player's run. It keeps since when
+  a picture has been due and since when nothing has been drawn, and states each only once it has
+  lasted `FIRST_PHOTO_WINDOW_MS` (120 s).
+- **The Display** is judged by its own last answer alone (CEC or DDC/CI, when its power was last
+  asked; nothing is asked for the statement). One that has answered before and does not now is Not
+  responding; one that never did is Can't tell.
+- **Kept over a restart of the controller,** which follows Weston's
+  ([`port_memory.py`](../appliance/display_host/port_memory.py), one JSON file in RAM): the port's
+  two times, so a Weston crash does not hide a card for two minutes, and which displays leave their
+  port when switched off, so that one is not reported as a fault.
+- **The same port words go into the display feed's snapshot,** from which the card on the dark
+  screen is chosen ([Player architecture](player-architecture.md#the-debug-overlay)), so the card
+  needs no bus.
+- **The stop step** ([`last_word.py`](../appliance/display_host/last_word.py), the unit's
+  `ExecStopPost=`, after a crash too) rewrites both statements as Can't tell. The line's other keys
+  answer Central's documents and stand.
+- A time is kept on the Node's running clock and stated as a set time of its wall clock; it is
+  stated anew only when the wall clock is stepped ([`contracts/since_clock.py`](../contracts/since_clock.py)).
+
 ### Grant events
 
 The shell delivers candidate/admitted/revoked grant events over the custom
@@ -513,7 +542,7 @@ CI proves the op in `tests/native_display_smoke.py` and the controller's use of 
 
 The overlay client (`overlay/client.py`) is the private client's per-Output health layer, above the
 app and below the black picture. **With the tint off it is unmapped**: a tint-off page commits a
-NULL buffer, and the judge hears it presented once the compositor has processed that commit (a
+NULL buffer, and the health judge hears it presented once the compositor has processed that commit (a
 `wl_display.sync` after it). Nothing of the health layer covers the Player's pictures, so they stay
 on display planes ([0029](decisions/0029-render-planes.md)); a mapped transparent layer over them,
 as before, made Weston composite the whole screen. **With the tint on** it shows one whole-Output

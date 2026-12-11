@@ -1,7 +1,7 @@
 <!-- page-kind: decision -->
 # 0038 — The Node's API, and what each view shows
 
-**Date:** 2026-12-10 · **Page kind:** decision · **Status:** [steps 1 and 2](#as-built-steps-1-and-2) and [3 and 4](#as-built-steps-3-and-4) built; N4 answered (the full build), N3 open. **Builds on:** [0037](0037-each-layer-states-itself.md), [0036](0036-home-frame-status-and-wall-actions.md), [0017](0017-node-redesign-r3.md).
+**Date:** 2026-12-10 · **Page kind:** decision · **Status:** [steps 1 and 2](#as-built-steps-1-and-2), [3 and 4](#as-built-steps-3-and-4) and [5 and 6](#as-built-steps-5-and-6) built; N4 answered (the full build), N3 open. **Builds on:** [0037](0037-each-layer-states-itself.md), [0036](0036-home-frame-status-and-wall-actions.md), [0017](0017-node-redesign-r3.md).
 
 **Where am I:** [Domain](0037-each-layer-states-itself.md) (answered) › **System** › Service (skipped: one Central) › Module › Interfaces › Implementation.
 
@@ -283,7 +283,7 @@ At commit `063738d1`:
 
 The no-screen start is fixed after that commit: Weston's packaged configuration lets it start and stay up with none ([units](../display-host-backend.md#units-and-weston-incarnations)). With the same setting added by hand on the test Node, Weston stayed up, the Player read Running with no note, and the picture was up 0.8 s after the connector came on. The bench of the packaged fix is still to come (NOT RUN), and so is a true reboot.
 
-**Left for their steps:** the health line and the Frame-black codes (5), the other Hardware pages' wording (6), Frame views (7). Until Install gives a Node this release, its Player reads Can't tell and cannot be restarted from the console.
+**Left for its step:** Frame views (7). Until Install gives a Node this release, its Player reads Can't tell and cannot be restarted from the console.
 
 ## As built, steps 3 and 4
 
@@ -331,7 +331,7 @@ Branch `feat/node-layers`, 2026-12-10; tried on the test Node the same day, and 
 
 ### Found on the test Node, steps 3 and 4
 
-Fixed after the try, each held by a test; the fixes themselves have not been on the Node (NOT RUN):
+Fixed after the try, each held by a test, and tried again on the test Node at `5fca4f08` (2026-12-11):
 
 | Found | Now |
 |---|---|
@@ -344,17 +344,72 @@ Fixed after the try, each held by a test; the fixes themselves have not been on 
 
 **Identify** on a free port is still refused: the Player has not offered it since [0029](0029-render-planes.md), where whether it moves to Display Host's page or its button goes is open for you. It is not part of this delivery, so no check here expects it to work.
 
-**A Node still on the released version** states none of this: what its page and each ask then say, and the order to deploy, are in the [runbook](../runbook.md#a-node-on-an-older-release-and-the-deploy-order).
+**A Node still on the released version** states none of this: what its page and each ask then say, and the order to deploy, are in the [runbook](../runbook.md#a-node-on-an-older-release-and-the-deploy-order). That order worked twice on the test Node on 2026-12-11 (builds `f230db6d` and `5fca4f08`) against a Central run on the owner's network. Two limits of that try: the Node did not netboot this branch's own base image, and no production data was used.
+
+## As built, steps 5 and 6
+
+Branch `feat/node-layers`, 2026-12-11. **Not tried on a Node yet (NOT RUN).**
+
+**On the Node (step 5).**
+
+| Key on the Node's bus | Who writes it | What it says |
+|---|---|---|
+| `port-<output>` on the `display` line, each change also a record | the display controller; once it has stopped, its unit's stop step (Can't tell) | the HDMI port: connected or not, the picture size, whether a picture is drawn and, when not, why |
+| `display-<output>` on the same line, each change also a record | the same two | the Display: its own last answer, when it was last asked, its name |
+| `frames` on the Player's line, now with `not_drawn` | the Player | why a Frame something is wanted on is not drawn. The line's major is 2 |
+| `player` on the `apps` line, now with `wrong_since` | the app broker and its stop step | since when the Player has been stopped, not responding or out of open files |
+| the `health` line | **gone** | it carried one verdict over all the layers |
+
+- **The card on a dark screen** is chosen from the same statements, taken on the Node itself, so it works with Central away and the bus stopped. One rule, `contracts/fault_order.py`, chooses for the card, for a port's line on the Node's page and for a dark Frame's cause: the Node, its Player, the port, the Display, then the Player's reason for the Frame.
+- **Home and the Frame's page** keep every word, cause and fix they had (N3 is open); a test holds each code to what it read before.
+
+**In Central and the console (step 6).**
+
+- **Who needs a person** is one answer, `needs_you`, worked out in `central/fleet/needs_you.py` and served with the fleet host read. A chip's colour, the list's order and the menu's count all come from it.
+- **Central states itself** (`central/fleet/central_layer.py`): above the Nodes on Hardware, and on the Central mark in the top bar.
+- **Hardware** lists Nodes worst first, with a chip per thing to know. **A Node's page** has one section per layer, each with its own word, its one fix and its Details: Node, Player, each HDMI port with its Display inside, Light Sensor, Danger zone. The Health, Software and Connection sections are gone; their values stand under Details with no verdict.
+- **The menu** says "1 needs you" beside Hardware, and the number is on More on a phone.
+- **Home Assistant** has one device per Node: the Node, its Player, its HDMI ports and their Displays ([runbook](../runbook.md#room-lights-and-home-assistant)).
+
+**Departures from the sketch above:**
+
+1. A seventh reason for a Frame not drawn, `player_cannot_draw`: the card has had it since 0031.
+2. A Display states one word (`on`, `off`, `another_input`, `not_responding`, `cant_tell`), always with when it last answered.
+3. The times a fault counts from are stated only once they have lasted the allowed 120 s, by the layer that states them. No reader keeps a window.
+4. `output-<output>` stays beside the two new keys: it answers Central's document, the others are the layers. "A display is connected" stands in two keys of one writer.
+5. The calibration code names the Node by its serial (`PWCT3`), not by its device id: a longer text makes the code's squares smaller in a photo.
+
+**Choices (design choices, not requirements):**
+
+1. The port's times are kept over a restart of the display controller, so a Weston crash does not hide a card for two minutes.
+2. The Player's reason for a Frame counts only while the Player is Running.
+3. While the display controller is stopped, its ports read Can't tell and no Frame has a cause from them. A restart of Weston shows this for a few seconds.
+4. A Display is Not responding only if it has answered before; one that never answers is Can't tell.
+5. "This display drops its signal when it is off" is learned per display and forgotten at a reboot.
+6. Every HDMI connector the kernel lists is stated, so one never plugged into reads Disconnected.
+7. The count is of Nodes and Central, not of faults: a Node that is hot and whose cable is out is 1.
+8. Central counts in it. A job that keeps failing is an alarm only for showing, planning and settling.
+9. A reboot, an Install or a restart under way keeps the Node's Offline and the Player's Stopped out of the count.
+10. Home Assistant keeps each device's identifier and each entity's id, so no automation breaks; the device's name and model change.
+
+**No migration.** The old health line's rows go when Central next reaches the Node.
+
+**What it costs.** The fleet host read, asked every 15 s, takes about three times as long as before: with 20 Nodes and 40 Frames 5.1 ms at best, 6.7 ms in the middle (it was 1.8 and 2.1 ms). That misses the cut's own limit of twice. The display line's store grows from 178,589 to 187,317 bytes, with no new memory line.
+
+**Under a new Central, a Node on an older release** loses the cause of a dark Frame: it reads "its picture is not on the screen". **A new Node under today's Central** reads Can't tell on Home while its photos keep playing. Both end when both sides run this release ([runbook](../runbook.md#a-node-on-an-older-release-and-the-deploy-order)).
 
 **Waiting for a later step:**
 
-- **5:** the health line and the Frame-black codes; a port with no screen since the start; the calibration code's Player id and its picture-changes address.
-- **6 or 7:** the host facts and the Health section's own judgement; "Pi" to "Node" on the other Hardware pages; Reboot's words on Home; a Retire button for a Node with no Player.
+- **7, with N3:** every word, cause, fix and label of Home, the Frame's page, the Wall and Update the wall, "Pi" and "photo app" among them, and:
+  - the sentences Home and the Node's page share, which still say "the Pi" on both: the eight of a failed request (`restart-words.ts`, `reboot.ts`, `pi-actions.tsx`), "Another reboot request for this Player is outstanding…" (`reboot.ts`), the two of `fleetCommands.js` (a reboot already being sent, still reading its state), the Releases refusal `not_deployable`, and the answers to Identify;
+  - what to do about a light meter that does not answer (`PiMeterAdvice`), which Home shows too;
+  - the console's own judge of heat and silence (`hostHealth.js`), which Home's "Pi fault" card and the Frame's page still read. Until then the two can briefly disagree about heat;
+  - a button on Home's Central cards: Central now has a place to send the reader to.
 - **8:** `players.retired_at` beside `devices.retired_at`. `output_losses`, `player_show_state`, `player_contacts` and `plan_offers` stay the Player's: they are its session's.
 
 ## Costs and deferrals
 
-- **The day it ships,** an old Node refuses the new Reboot. The order to try: new version on every Node from today's Central, then update Central. It is untested: if it fails, each Node must be given the new version, then switched off and on by hand.
+- **The day it ships,** an old Node refuses the new Reboot. The order: new version on every Node from today's Central, then update Central, then Galleria. It worked twice on the test Node ([limits](#found-on-the-test-node-steps-3-and-4)); if it fails, each Node must be given the new version, then switched off and on by hand.
 - **A part of the Node that hangs without stopping** keeps its last word until it is restarted.
 - **"1 needs you"** (on a phone, on More and inside it) is new in the design language.
 - **Deferred:** what to play still reaches the Player on its own connection to Central; naming a Node yourself; other hardware.

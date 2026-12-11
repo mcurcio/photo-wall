@@ -7337,3 +7337,23 @@ Owner, 2026-10-17: "seems like a baseline feature. The render loop should not fi
 - E-NL-5N-7 (a scene on a knife's edge): `test_a_screen_found_with_squares_too_small_gives_their_size` needs one marker of the screen board to be found by chance, and that changes with the QR. It is photographed from 3.7 m now, where every code tried gives it. The reader is unchanged.
 - E-NL-5N-8 (files outside the page's list): `tests/test_player_link_guards.py` gave the Player no boot context at all, which `set_node` at its start now needs; `tests/test_calibration_target_reader.py` as above.
 - E-NL-5N-9 (for the docs step): `docs/player-architecture.md` links `appliance/health/judge.py` and `bus.py`, which are gone, so `check_docs` is red until H. The user's description "Photo Wall health judge" (`debian/photo-wall-node.sysusers`), the `health-judge` launcher and the `health.sock` names stand: the process still exists and now only chooses the card.
+
+## Slice H of 0038 steps 5 and 6: the Hardware pages, the words, the contract leftovers, the docs (2026-12-11)
+
+- E-NL-H-1 (UX.md section 7, `LayerStatusProps`): a sentence may name several Frames ("It has not told these Frames what to show: Kitchen, Hall."), so `says` holds `links`, an array, each with `onward` for the trailing arrow, not one `link`.
+- E-NL-H-2 (H.md's signatures): `portSays` and `displaySays` also take Central's `needs_you`, since the chip's colour is its answer; that lookup is `need-severity.ts`, apart from `needs-you.ts`, which names every layer's words and would be a cycle. `ui/section.tsx` gains a frame (plain, nested) and exports its `Boundary`, so a layer still fails alone.
+- E-NL-H-3 (UX.md 4.4, "when last asked, 07:00"): a Display may have been asked days ago, so the day stands too ("when last asked, Tue 07:00"). One that does not answer has no last answer to show: it reads when Central first heard it did not.
+- E-NL-H-4 (UX.md 4.4, "This display has no way to say whether it is on."): false for a display never asked yet. Before its first power change it reads "This display has not been asked yet: it is, when its power next changes."
+- E-NL-H-5 (H.md, "delete `catalogue_digest` if unread"): the card's `status` answer carries it (`appliance/health/runner.py`), so it stays. `Fault.display_affecting` is read by the digest and tests only, and the rows `software_renderer` and `app_resource_exhausted` by Central's cause table only: kept, for the review to judge.
+- E-NL-H-6 (UX.md 4.6, "this run" of the Player): no read serves it, so it is not shown.
+- E-NL-H-7 (UX.md 9.1 against H.md's fence): `reboot.ts`'s "Another reboot request for this Player is outstanding" and `fleetCommands.js`'s two sentences are also shown by Home or Update the wall, so they are left for step 7, with the eight of 9.2, the Releases refusal `not_deployable`, Identify's answers and `PiMeterAdvice`. 0038 lists them.
+- E-NL-H-8 (found by a test, a regression of this slice before it landed): the shell dropped its host read under the sign-in screen, which took the Node's page away with an open dialog in it. It keeps the last read now.
+- E-NL-H-9 (a consequence of UX.md 4.2): Restart Player is not offered while the Player is Starting up, so one that hangs in its start has Reboot alone (or Retry on a restart that came late).
+- E-NL-H-10 (a consequence of UX.md 4.7): Identify is not offered on a Node with no Player enrolled, where step 4 offered it with a worded refusal.
+- E-NL-H-11 (H.md acceptance 1, "with no edit but imports"): one Home browser test is edited: on a phone the More tab's accessible name now holds the count, as UX.md section 6 asks. No Home word changes.
+- E-NL-H-12 (UX.md section 6, the More tab's name): with `aria-label` "More, 12 need you on Hardware" over a drawn "9+", axe finds a name that does not hold what is drawn (`label-content-name-mismatch`). The name is the tab's own hidden text instead, and the drawn word and numeral are for the eye.
+- E-NL-H-13 (UX.md section 5, "Open the Scene"): it opens the Scene at its photos step, where a planning fault is put right.
+- E-NL-H-14 (H.md, dead scripts): `tests/browser/capture_app_operations_evidence.py` and `capture_pr45_evidence.py` showed only pages that are gone; deleted.
+- E-NL-H-15 (a Node with no serial, a demo Player's): the fleet host read leaves it out (0038 choice 8), so its page, reached from a Frame, has only Can't tell and says so.
+- E-NL-H-16 (README, "No picture" on an older Node): H.md asks for "Pi" to "Node" in the runbook's Hardware parts only; the parts about Home, the Wall, power and calibration keep "Pi".
+- E-NL-5N-9 and E-NL-C-8 (the docs' half) resolved.

@@ -53,7 +53,7 @@ A design language (tokens) and a catalog of primitives, patterns and domain comp
 |---|---|---|---|
 | Pages | `pages/` | compositions per route | domain components and patterns |
 | Domain components | `domain/` | one domain's model rendered through patterns (FactLine, PiHeader, WallPlan) | one domain's model |
-| Patterns | `patterns/` | recurring layouts (EntityList, EntityPage, FocusFilter, LinkToOwner, HealthBadge) | plain data and links, no console model |
+| Patterns | `patterns/` | recurring layouts (EntityList, EntityPage, LayerStatus, LinkToOwner, HealthBadge) | plain data and links, no console model |
 | Primitives | `ui/` | Button, Table, StatusChip, Dialog (shadcn output on Base UI) | no Photo Wall concept |
 | Tokens | `design/` | `tokens.css` and its TypeScript module: the only place a raw value lives | nothing |
 

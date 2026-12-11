@@ -1,6 +1,6 @@
 ---
 name: display-control
-description: Operate a Photo Wall Pi's displays by hand over SSH - read a display's EDID (identity, and its size from the base block, never a detailed timing), map HDMI ports to CEC devices and DDC/CI buses, turn a display off and on with cec-ctl or ddcutil, ask a display for the picture list (`getvcp <codes> --terse`, `capabilities`) and read and set its picture settings (brightness VCP 10, contrast VCP 12, colour preset 14, gains…), and read what the display controller did. Read the HDMI signal range (Broadcast RGB, is_limited_range, the AVI InfoFrame) and whether a display honours it (the EDID's quantization-selectable bit). Use it for the 1b bench step (Test off and on), the display-tuning bench steps (Full and Limited on a TV, the time without photos per change), the 1c and picture-split bench steps (display and Photo Wall brightness from the console read back, which codes a display answers, the time of an ask, power during an ask, Cover on the test monitor, write timing), to diagnose "Display didn't answer", "The display did not take it", "Checking what this display offers" that never clears or a power method that never answers, or to probe a new display's support. Also, when the owner sends a photo of a Frame while tuning, read the picture and Position values Central sent it at that time (configuration snapshots); when he AirDrops a photo of the calibration targets, read it with the reader script and tell him what to change. Read the debug overlay on a Pi: the health judge's verdict (why a Frame is dark, since when), the hold and the Frame region the overlay draws in, and what Central recorded. See what the compositor shows without a person looking: capture the Outputs as a PNG (weston-screenshooter) and read Weston's state (weston-debug: scene-graph, drm-backend). The rules (what the controller does, what Central decides) live in the docs it links; this is the runbook and its traps.
+description: Operate a Photo Wall Pi's displays by hand over SSH - read a display's EDID (identity, and its size from the base block, never a detailed timing), map HDMI ports to CEC devices and DDC/CI buses, turn a display off and on with cec-ctl or ddcutil, ask a display for the picture list (`getvcp <codes> --terse`, `capabilities`) and read and set its picture settings (brightness VCP 10, contrast VCP 12, colour preset 14, gains…), and read what the display controller did. Read the HDMI signal range (Broadcast RGB, is_limited_range, the AVI InfoFrame) and whether a display honours it (the EDID's quantization-selectable bit). Use it for the 1b bench step (Test off and on), the display-tuning bench steps (Full and Limited on a TV, the time without photos per change), the 1c and picture-split bench steps (display and Photo Wall brightness from the console read back, which codes a display answers, the time of an ask, power during an ask, Cover on the test monitor, write timing), to diagnose "Display didn't answer", "The display did not take it", "Checking what this display offers" that never clears or a power method that never answers, or to probe a new display's support. Also, when the owner sends a photo of a Frame while tuning, read the picture and Position values Central sent it at that time (configuration snapshots); when he AirDrops a photo of the calibration targets, read it with the reader script and tell him what to change. Read the debug overlay on a Pi: which card shows and whose word it is (why a Frame is dark, since when), the hold and the Frame region the overlay draws in, and what Central recorded. See what the compositor shows without a person looking: capture the Outputs as a PNG (weston-screenshooter) and read Weston's state (weston-debug: scene-graph, drm-backend). The rules (what the controller does, what Central decides) live in the docs it links; this is the runbook and its traps.
 ---
 
 # display-control
@@ -384,8 +384,8 @@ The rules are in [Player architecture › The debug overlay](../../../docs/playe
 this is how to read them on a live Pi. Read before any reboot: the journal and the judge's state
 are in RAM, and nothing restarts a dead Player on its own, so what you see is the failure itself.
 
-**The health judge's verdict** (`status` on `health.sock` answers uid 0 only, one SOCK_SEQPACKET
-request; the same read the node-pid1 `dark` leg makes):
+**Which card shows, and whose word it is** (`status` on `health.sock` answers uid 0 only, one
+SOCK_SEQPACKET request; the same read the node-pid1 `dark` leg makes):
 
 ```sh
 sudo /usr/bin/python3 -I -c 'import json,socket
@@ -394,32 +394,38 @@ s.connect("/run/photo-wall-health/health.sock");s.send(b"{\"op\":\"status\"}")
 print(json.dumps(json.loads(s.recv(1<<20)),indent=1))'
 ```
 
-- `verdict.outputs[]`: per connected Output its `underlay` (`live`, `held` for a frozen admitted
-  run, `slate` for none admitted), the raised `codes`, the `card` (the first by `CARD_PRECEDENCE`:
-  `app_absent`, `app_unresponsive`, `app_descriptor_limit`, the seven `frame_*` codes, `no_frame_placed`, `screen_not_told`, `nothing_to_show`) and `card_age_ms`.
+- `ports[]`: per connected port its `card` (the code, null for none), whose statement it is (`layer`:
+  `player`, `port` or `frame`, the Player's reason for the Frame), the `reason` that part gave, and
+  `since_ms` on the boot clock. The first true one is named, in that order
+  ([`contracts/fault_order.py`](../../../contracts/fault_order.py)); the program judges nothing itself.
 - `overlay.instructions[]`: what the overlay client is told to draw: `tint` and the two lines
-  exactly as on the wall (line 1 "... · since HH:MM" on the Pi's clock and zone). `overlay.clients`
+  exactly as on the wall (line 1 "... · since HH:MM" on the Node's clock and zone). `overlay.clients`
   0 means the overlay client is not connected: the shell's amber should cover the whole Output.
-- The Player's own word, from which the judge takes `app_absent`, `app_unresponsive` and the open-file
-  codes, is the broker's statement on the Node's bus: key `player` of bucket `state_apps`
-  (`starting_up`, `running`, `not_responding`, `stopped`, `cant_tell`, its `notes`, `run` and
-  `last_restart`; contracts/node_player.py). `cant_tell` means the broker is stopped, or has just
-  started and not heard the run yet.
-- `verdict.conditions[]` and `ring`: each condition's state (`pending`, `raised`) and age, and the
-  recent transitions; `feeds` the read position on the broker and display feeds.
+- `presented[]`: what the overlay client last said it drew, and how long ago. `feeds`: the read
+  position on the broker's and the display controller's feeds. `catalogue` tells two releases' codes apart.
+
+**What each part states of itself,** the card's sources and Central's alike, on the Node's bus
+(Central keeps the newest, SQL below):
+
+| Part | Bucket, key | Holds |
+|---|---|---|
+| Player | `state_apps`, `player` (`contracts/node_player.py`) | `starting_up`, `running`, `not_responding`, `stopped`, `cant_tell`; `notes`, `why_stopped`, `wrong_since`, `run`, `last_restart`. `cant_tell`: the broker is stopped, or has just started and not heard the run yet |
+| HDMI port | `state_display`, `port-<output>` (`contracts/node_ports.py` `PortState`) | `connection`, the picture size, `picture` (drawn or nothing) and why nothing, `picture_due_since` and `nothing_since`, both null until they have lasted 120 s |
+| Display | `state_display`, `display-<output>` (`DisplayState`) | `on`, `off`, `another_input`, `not_responding`, `cant_tell`, with when it last answered. It is asked only around a power change |
+| Player, per Frame | the Player's line, `frames`, `not_drawn` | why a Frame something is wanted on is not drawn |
+
+A part whose program stopped reads `cant_tell`: its unit's stop step wrote that.
 
 **The hold and the slate.** The shell's `hold` events and the slate reasons reach the controller's
-journal only as events it acts on; read the judge's view instead: `holding` is in every display
-feed snapshot, and a released Output with `holding` false shows the slate ("Waiting for a
-picture") and, after 120 s, `nothing_to_show`. The snapshot's `not_handed_off` says why an
-Output is handed to no run, and the card names it: `no_frame_placed` (`no_frame`: its Output
-document binds no Frame; bind one in the console) or `screen_not_told` (`no_run`: Display holds
-no current run, the broker's `DisplayRuns.tell` failed: the broker's journal says "Display was
-not told the current run"). `offered` is the run an Output is offered to before its first
-picture. A pattern or calibration target holds the Output (the `picture` op's `drawing`), so a
+journal only as events it acts on; read the port's statement instead: `picture` is `nothing` while
+no run is handed the Output or its run shows no picture there, when the slate stands ("Waiting for a
+picture") and, after 120 s, a card: `no_frame_placed` (its Output document binds no Frame; bind one
+in the console), `screen_not_told` (Display holds no current run, the broker's `DisplayRuns.tell`
+failed: the broker's journal says "Display was not told the current run"), or `nothing_to_show`
+when no part says why. A pattern or calibration target holds the Output (the `picture` op's `drawing`), so a
 Frame on a test pattern never reads dark.
 
-**A black Frame with its Player alive** (0031). The Player states which of its Frames are black while content is wanted, and why, on the probe channel (feed fact `app_frames_black`, one cause per Output); the judge turns each into a code after 120 s, and the card says it. Read the card's code, then the cause behind it: `frame_no_plan` (no plan from Central: Central's planning and the Player's link), `frame_no_time` (no usable reading of Central's time: the probe `GET /v1/player/time`; the Pi's own clock is irrelevant to this), `frame_no_photo` (the photo's bytes are not on the Pi: the Player's cache and Central's media), `frame_cannot_draw` (secured but not prepared or drawn: the Player's journal for decode and capacity), `frame_not_started` (prepared, Central has not granted the start: the group in Central's coordination), `frame_no_content` (the Plan's `unfilled` span: the Scene's planning outcome on the console), `frame_no_renderer` (the Player could not make its renderer at start: its journal's "the renderer could not be made" and fault `native_initialization`; only a reboot retries). Deliberate black (Night off, a hold, a black layer, a kept photo, a pattern, Central's room-light card) never produces one. The Pi's wall clock is `timedatectl` and `timedatectl timesync-status` (systemd-timesyncd, runbook: the Pi's clock and its time client); a wrong wall clock does not stop photos but makes the card's "since" wrong.
+**A black Frame with its Player alive** (0031). The Player states which of its Frames are black while content is wanted, and why, on the probe channel (the broker passes it on with the Player's statement) and in its own `frames`; the card names it once the port's picture has been due for 120 s. Read the card's code, then the cause behind it: `frame_no_plan` (no plan from Central: Central's planning and the Player's link), `frame_no_time` (no usable reading of Central's time: the probe `GET /v1/player/time`; the Pi's own clock is irrelevant to this), `frame_no_photo` (the photo's bytes are not on the Pi: the Player's cache and Central's media), `frame_cannot_draw` (secured but not prepared or drawn: the Player's journal for decode and capacity), `frame_not_started` (prepared, Central has not granted the start: the group in Central's coordination), `frame_no_content` (the Plan's `unfilled` span: the Scene's planning outcome on the console), `frame_no_renderer` (the Player could not make its renderer at start: its journal's "the renderer could not be made" and fault `native_initialization`; only a reboot retries). Deliberate black (Night off, a hold, a black layer, a kept photo, a pattern, Central's room-light card) never produces one. The Pi's wall clock is `timedatectl` and `timedatectl timesync-status` (systemd-timesyncd, runbook: the Pi's clock and its time client); a wrong wall clock does not stop photos but makes the card's "since" wrong.
 
 **The Frame region.** The Pi computes none; it draws where Central placed the Frame. Central sends
 `region-<port>` beside `picture-<port>` with its own change number. On Central's database (the
@@ -442,21 +448,22 @@ sudo journalctl -b --no-pager -u photo-wall-display-controller.service | grep -i
 # "region for HDMI-A-1 not taken by the shell; sent again when it announces the Output"
 ```
 
-**What Central recorded.** Central keeps each Pi's newest verdict in `node_states` (one row per state
-key, [0034](../../../docs/decisions/0034-central-schema-consolidation.md)); the Frame page's Player status
-reads it ("Dark since 08:10 · ..."):
+**What Central recorded.** Central keeps the newest value each part stated, in `node_states` (one row
+per state key, [0034](../../../docs/decisions/0034-central-schema-consolidation.md)); a dark Frame's
+cause and the Node's page read it:
 
 ```sql
-SELECT to_timestamp(recorded_at) AS recorded, seq, convert_from(data, 'UTF8') AS verdict
+SELECT stream, subject, to_timestamp(recorded_at) AS recorded, seq, convert_from(data, 'UTF8') AS stated
 FROM node_states
-WHERE device_id = '<device id>' AND stream = 'KV_state_health' AND subject = '$KV.state_health.verdict';
+WHERE device_id = '<device id>' AND stream IN ('KV_state_host', 'KV_state_apps', 'KV_state_display')
+ORDER BY stream, subject;
 ```
 
 **Whether the Player stayed down, and why.** `systemctl show photo-wall-node-player.service -p
 ActiveState,InvocationID,ExecMainStatus` and `journalctl -b -u photo-wall-app-broker.service`: the
 broker records a run that exited under its own Weston as `down` (fault `process_exited`) and
 starts nothing until a person reboots; only Display's own Weston restart (a signal range change)
-starts it again. Recover with the Pi's page › **Reboot the Pi** (or Home's **Reboot the Pi**).
+starts it again. Recover with **Restart Player** or **Reboot the Node** on the Node's page (Home's **Restart app** and **Reboot the Pi**).
 
 ## Seeing what the compositor shows
 
