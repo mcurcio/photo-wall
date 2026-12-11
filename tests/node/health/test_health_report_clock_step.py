@@ -6,7 +6,7 @@ from __future__ import annotations
 import datetime
 from uuid import uuid4
 
-from node.player_statement import stated
+from node.player_statement import statement
 
 from appliance.apps.probe import SHIPPED_TIMING, AppRunKey
 from appliance.display_host.overlay.instruction import PULSE_DEADLINE_MS
@@ -37,7 +37,7 @@ def _raised() -> tuple[runner.HealthRunner, _Sink, list[int], list[int]]:
                         pulse_deadline_ms=PULSE_DEADLINE_MS, catalogue=FAULTS)
     judge.observe_outputs([{"output_id": "HDMI-A-1", "connected": True, "admitted": RUN,
                             "offered": RUN, "holding": True, "not_handed_off": None, "power": "on"}], 0)
-    judge.observe(stated("stopped", RUN), OPENED_MS)
+    judge.observe_player(statement("stopped", RUN), OPENED_MS)
     boot, wall = [RAISED_MS], [FLOOR_WALL_MS]
     sink = _Sink()
     card = runner.CardClock(wall=lambda: wall[0], zone=lambda: datetime.UTC)

@@ -17,7 +17,12 @@ from test_node_boot import environment
 from appliance import feed_socket
 from appliance.apps import broker_runner
 from appliance.apps.broker import RunningApp
-from appliance.apps.broker_runner import BrokerLoop, PlayerStatement
+from appliance.apps.broker_runner import (
+    BrokerLoop,
+    PlayerStatement,
+    answer_broker_feed,
+    player_statement,
+)
 from appliance.apps.player_state import PlayerJudge, Unanswered
 from appliance.apps.probe import AppRunKey, ProbeTiming
 from appliance.apps.probe_channel import ProbeThread
@@ -37,9 +42,13 @@ def monotonic_ms():
     return time.monotonic_ns() // 1_000_000
 
 
-def statement(feed, *, clock=lambda: 0, line=lambda stated: None) -> PlayerStatement:
-    """The Player's statement over a real judge of BOOT that has found no run."""
-    return PlayerStatement(PlayerJudge(boot=BOOT, version="1.0", found=None, restart=None), line, feed, clock)
+def statement(store=None, *, driver=None, record=None, clock=lambda: 0, line=lambda stated: None) -> PlayerStatement:
+    """The Player's statement as the broker begins it, over a real judge of BOOT (no `store`: nothing
+    is kept). By default no run was started yet."""
+    if store is None:
+        return PlayerStatement(PlayerJudge(boot=BOOT, version="1.0", found=None, restart=None), line,
+                               lambda kept: None, clock)
+    return player_statement(store, driver, record, line, boot=BOOT, version="1.0", clock=clock)
 
 
 # -- the feed socket (the kernel listener's own tests: tests/test_feed_socket.py) -----------
@@ -51,7 +60,7 @@ def listener(tmp_path):
     directory.mkdir(mode=0o750)
     feed = Feed(512)
     readers = {"uid": 0}
-    served = broker_runner.feed_listener(feed, statement(Feed(8)), directory / "feed.sock",
+    served = broker_runner.feed_listener(feed, statement(), directory / "feed.sock",
                                          owner_uid=os.getuid(), group=os.getgid(), peer=lambda connection: readers["uid"],
                                          kind=socket.SOCK_SEQPACKET if LINUX else socket.SOCK_STREAM)
     yield served, feed, readers
@@ -95,7 +104,7 @@ def test_root_and_the_judge_read_the_feed_by_cursor(listener):
         assert page["accepted"] and page["stream_gap"] is False
         assert [e["sequence"] for e in page["events"]] == list(range(1, 9))
         assert page["publisher_incarnation"] == str(feed.incarnation)
-        assert page[PLAYER_STATED] == {"state": "starting_up", "notes": [], "run": None}
+        assert page[PLAYER_STATED] == {"state": "starting_up", "notes": [], "run": None, "since_ms": None}
         assert {e["audience"] for e in page["events"]} == {"node"}
     page = read(served, json.dumps({"after": 8, "incarnation": str(feed.incarnation)}).encode())
     assert [e["sequence"] for e in page["events"]] == [9, 10] and page["stream_gap"] is False
@@ -161,7 +170,7 @@ def loop_for(tmp_path, monkeypatch, *, running=None, listener=None):
     probes.check = lambda: None  # alive by construction: the test runs its passes
     driver = Driver(running)
     listener = listener or SimpleNamespace(serve_one=lambda: None)
-    player = statement(feed, clock=lambda: loop.now if now is None else now[0],
+    player = statement(store, clock=lambda: loop.now if now is None else now[0],
                        line=lambda stated: said.append(stated) if stated not in said[-1:] else None)
     loop = BrokerLoop(broker=SimpleNamespace(reconcile=lambda **_: None), store=store, driver=driver,
                       listener=listener, probes=probes, feeds=SimpleNamespace(serve=lambda: None),
@@ -185,10 +194,11 @@ def test_each_turn_asks_the_driver_once_and_publishes(tmp_path, monkeypatch):
     loop, feed, driver, running, store = loop_for(tmp_path, monkeypatch)
     try:
         assert not {"online", "session", "links"} & set(vars(loop))
+        assert loop.player.document["run"] is None
         turns(loop, 3)
         assert driver.calls == 3
-        stated = [event.value for event in feed.read(0, incarnation=None).events if event.kind == PLAYER_STATED]
-        assert [each["run"] for each in stated] == [None, AppRunKey.of(running).document()]
+        assert loop.player.document["run"] == AppRunKey.of(running).document()
+        assert feed.read(0, incarnation=None).events == ()     # never an event: every page carries it
     finally:
         loop.probes.close()
         store.close()
@@ -205,9 +215,10 @@ def test_an_unanswered_run_is_stated_not_responding_and_never_killed(tmp_path, m
         turns(loop, count)
         assert set(loop.misses) == {Unanswered(AppRunKey.of(running))}
         assert [stated.state.value for stated in loop.said] == ["starting_up", "starting_up", "not_responding"]
-        events = feed.read(0, incarnation=None, limit=512).events
-        assert {event.kind for event in events} == {PLAYER_STATED} and all(e.audience == "node" for e in events)
-        assert events[-1].value == {"state": "not_responding", "notes": [], "run": AppRunKey.of(running).document()}
+        unanswered = loop.player.document["since_ms"]          # the first miss, however long it holds
+        assert FAST.startup_ms <= unanswered <= DUE * FAST.period_ms
+        assert answer_broker_feed(feed, loop.player, {"after": 0})[PLAYER_STATED] == {
+            "state": "not_responding", "notes": [], "run": AppRunKey.of(running).document(), "since_ms": unanswered}
         assert driver.kills == [] and driver.calls == count
     finally:
         loop.probes.close()

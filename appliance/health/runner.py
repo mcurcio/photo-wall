@@ -4,8 +4,9 @@ Every 500 ms it drains two node feeds by cursor, one request per connection, rep
 page comes back full (at most 32 reads per feed a turn), and hands each fact to the pure judge
 with this node's boot clock: the app broker's feed (`/run/photo-wall-app-feed/feed.sock`) and
 the display feed (`/run/photo-wall-display-feed/feed.sock`), whose every page carries Display's
-`outputs` snapshot. After a gap or a new incarnation of the broker feed the judge takes the Player's
-statement its page carries once caught up (`BrokerFeedReader`); a display feed gap needs nothing (the page's snapshot replaces the Output
+`outputs` snapshot, as every page of the broker's carries the Player's statement (`BrokerFeedReader`:
+the judge takes it from every page that caught up, so a judge or broker that starts again loses
+nothing). A gap in either feed needs nothing more (a display page's snapshot replaces the Output
 set). An unreadable feed (including Display's `response_bound`) leaves the verdict as
 it was and is counted.
 
@@ -167,14 +168,11 @@ class FeedReader:
 
 
 class BrokerFeedReader(FeedReader):
-    """The broker's feed: its facts, and every page's statement of the Player (PLAYER_STATED, current
-    at the reply). After a gap or a new incarnation, once the reader has caught up (the page reached
-    the feed's latest, so the statement and the facts read agree), the page's statement stands for
-    the ones it may have missed (`appliance.kernel.app_facts`)."""
-
-    def __init__(self, *args, **kwargs) -> None:
-        super().__init__(*args, **kwargs)
-        self.owed = False  # a gap's statement not yet taken
+    """The broker's feed: its facts, then the Player's statement every page carries whole
+    (PLAYER_STATED, current at the reply), handed to the judge on every page that reached the feed's
+    latest (so the statement and the facts read agree; a page behind it is followed by one that
+    does). It is never a one-time event, so a judge or broker that starts again loses nothing, the
+    time the Player died or froze included (issue #137; `appliance.kernel.app_facts`)."""
 
     def _check(self, page: dict) -> None:
         player_stated(page.get(PLAYER_STATED))
@@ -182,11 +180,8 @@ class BrokerFeedReader(FeedReader):
     def _take(self, judge: HealthJudge, page: dict, events: tuple[FeedEvent, ...],
               resnapshot: bool, clock: Callable[[], int]) -> None:
         super()._take(judge, page, events, resnapshot, clock)
-        self.owed = self.owed or resnapshot
-        if not self.owed or self.cursor.after != page.get("latest"):
-            return
-        self.owed = False
-        judge.observe(FeedEvent(self.cursor.after, PLAYER_STATED, page[PLAYER_STATED], "node"), clock())
+        if self.cursor.after == page.get("latest"):
+            judge.observe_player(player_stated(page[PLAYER_STATED]), clock())
 
 
 class DisplayFeedReader(FeedReader):

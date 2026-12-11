@@ -1,7 +1,8 @@
 """The health judge: node facts in, one sequenced verdict out. Pure (no I/O, no clock of its own).
 
-The caller passes every fact with the judge's own observation time (`now_ms`, one node clock);
-facts carry no time the judge compares.
+The caller passes every fact with the judge's own observation time (`now_ms`, one node clock, the
+boot clock); facts carry no time the judge compares, but for the one the broker keeps on that same
+clock: since when the Player has been stopped or not responding (the statement's `since_ms`).
 
 The Player's word and notes are judged by the program that starts it (decision 0038;
 `appliance.apps.player_state`), which hands its statement to this judge and to the bus alike
@@ -9,9 +10,12 @@ The Player's word and notes are judged by the program that starts it (decision 0
 statement to the catalogue's codes (`_STATE_CODES`, `_NOTE_CODES`), raised the moment the statement
 says so and cleared the moment it no longer does, with no window of its own. `cannot_draw` maps to no
 code: the Output's own `frame_no_renderer` says it. Each condition names the launch's run, also once
-that run has ended (None: the launch never named one), and keeps its since while its code stands. A
-feed gap changes nothing: the reader hands the judge the statement the broker's page carries
-(`appliance.health.runner.BrokerFeedReader`), complete when read.
+that run has ended (None: the launch never named one). `app_absent` and `app_unresponsive` hold since
+the statement's `since_ms`; any other code, and a statement without one, since the judge first read it,
+while the code stands. The statement is whole on every page of the broker's feed and handed over on
+every read (`appliance.health.runner.BrokerFeedReader`, `observe_player`), so a repeat changes nothing,
+and a feed gap, or a judge or broker that starts again, brings the card back with its first time
+(issue #137).
 
 `nothing_to_show` (display-affecting, issue #123) is per Output, in its own map keyed by the
 Output's name: a connected Output whose power in force is not off (Display's snapshot `power`:
@@ -77,10 +81,8 @@ from appliance.display_host.overlay.instruction import (
 from appliance.feed import FeedEvent
 from appliance.kernel.app_facts import (
     APP_FRAMES_BLACK,
-    PLAYER_STATED,
     RUN_FIELDS,
     PlayerStated,
-    player_stated,
     run_document,
 )
 from contracts.layers import PlayerNote, PlayerWord
@@ -315,13 +317,14 @@ class HealthJudge:
     def observe(self, event: FeedEvent, now_ms: int) -> None:
         now = self._tick(now_ms)
         value = event.value if isinstance(event.value, dict) else {}
-        if event.kind == PLAYER_STATED:
-            try:
-                self._player(player_stated(event.value), now)
-            except ValueError:
-                pass  # malformed: ignored, as any malformed fact is
-        elif event.kind == APP_FRAMES_BLACK and (run := run_document(value.get("run"))) is not None:
+        if event.kind == APP_FRAMES_BLACK and (run := run_document(value.get("run"))) is not None:
             self._frames_black(run, value.get("frames"), now)
+        self._advance(now)
+
+    def observe_player(self, stated: PlayerStated, now_ms: int) -> None:
+        """The Player as its starter states it now (a `player_stated` document), on every read."""
+        now = self._tick(now_ms)
+        self._player(stated, now)
         self._advance(now)
 
     def observe_outputs(self, snapshot: object, now_ms: int) -> None:
@@ -550,11 +553,16 @@ class HealthJudge:
                 del self._open[code]
                 self._record(code, condition.run, "cleared", state.value, now)
         for code, reason in wanted.items():
+            dated = stated["since_ms"] if code == _STATE_CODES.get(state) else None
+            since = None if dated is None else min(dated, now)
             condition = self._open.get(code)
             if condition is None:
-                self._open[code] = _Open(run, now, raised=True)
+                self._open[code] = _Open(run, now if since is None else since, raised=True)
                 self._record(code, run, "raised", reason, now)
-            elif condition.run != run:  # still so, now as another run
+                continue
+            if since is not None:
+                condition.since_ms = since
+            if condition.run != run:  # still so, now as another run
                 condition.run = run
                 self._record(code, run, "raised", "run_changed", now)
         if run is not None:

@@ -145,23 +145,14 @@ HEALTH_STATUS = """import json,socket
 s=socket.socket(socket.AF_UNIX,socket.SOCK_SEQPACKET);s.settimeout(5)
 s.connect('/run/photo-wall-health/health.sock');s.send(b'{"op":"status"}')
 print(s.recv(1<<20).decode())"""
-# The broker's node feed (uid 0 may read it): `latest` prints the newest sequence; `after N` every
-# statement of the Player after N, page by page.
-BROKER_FEED = """import json,socket,sys
-def read(after):
- s=socket.socket(socket.AF_UNIX,socket.SOCK_SEQPACKET);s.settimeout(5)
- s.connect('/run/photo-wall-app-feed/feed.sock')
- s.send(json.dumps({'op':'events','after':after,'incarnation':None}).encode())
- page=json.loads(s.recv(1<<17));s.close();assert page['accepted'],page;return page
-if sys.argv[1]=='latest':
- print(json.dumps({'latest':read(0)['latest']}));raise SystemExit
-after=int(sys.argv[2]);seen=[]
-while True:
- page=read(after);events=page['events']
- seen+=[e['value'] for e in events if e['kind']=='player_stated']
- if not events:break
- after=events[-1]['sequence']
-print(json.dumps(seen))"""
+# The Player's statement, as every page of the broker's node feed carries it (uid 0 may read it;
+# `appliance.kernel.app_facts` PLAYER_STATED).
+BROKER_STATEMENT = """import json,socket
+s=socket.socket(socket.AF_UNIX,socket.SOCK_SEQPACKET);s.settimeout(5)
+s.connect('/run/photo-wall-app-feed/feed.sock')
+s.send(json.dumps({'op':'events','after':0,'incarnation':None,'limit':1}).encode())
+page=json.loads(s.recv(1<<17));s.close();assert page['accepted'],page
+print(json.dumps(page['player_stated']))"""
 CONTROL_SOCKET = str(RUNTIME / "control.sock")
 # The controller's journal must never hold these: its connect to a control.sock not yet bound
 # (started before Weston's READY=1), or a sandbox set up on a vanished runtime directory.
@@ -574,23 +565,19 @@ class Node:
             {"instruction": instruction, "verdict": status["verdict"]}, sort_keys=True))
         return instruction
 
-    def feed_latest(self):
-        return json.loads(self.run("/usr/bin/python3", "-I", "-c", BROKER_FEED, "latest"))["latest"]
-
-    def other_runs_stated(self, sequence, epoch):
-        """The broker feed's statements of the Player after `sequence` that name another run than
-        launch `epoch`'s."""
-        said = json.loads(self.run("/usr/bin/python3", "-I", "-c", BROKER_FEED, "after", str(sequence)))
-        return [each for each in said if each["run"] is not None and each["run"]["app_epoch"] != epoch]
+    def stated_run(self):
+        """The launch's run as the broker's feed states it to the health judge, ended or not."""
+        return json.loads(self.run("/usr/bin/python3", "-I", "-c", BROKER_STATEMENT))["run"]
 
     def stays_dark(self, signal, code, line, name, *, then=None):
         """`signal` to the Player's main process: the card (`code`, `line`, its time) shows
         within CARD_SECONDS, and until STAYS_DARK_SECONDS after the signal no new Player run, no
-        new launch epoch and no statement of another run (`then` runs once the card shows)."""
+        new launch epoch and no other run in the broker's statement (`then` runs once the card
+        shows)."""
         before = unit_properties_of(self, PLAYER_UNIT, "ActiveState,MainPID,InvocationID")
         epoch = json.loads(self.run("cat", BROKER_LAUNCH))["epoch"]
         assert before["MainPID"] not in ("", "0"), before
-        mark = self.feed_latest()
+        mark = self.stated_run()
         self.run("/usr/bin/python3", "-I", "-c", "import os,signal,sys;"
                  "os.kill(int(sys.argv[1]),getattr(signal,sys.argv[2]))", before["MainPID"], signal)
         since = time.monotonic()
@@ -598,8 +585,8 @@ class Node:
         if then is not None:
             then()
         self.player_stays_down(before, epoch, since + STAYS_DARK_SECONDS, name)
-        others = self.other_runs_stated(mark, epoch)
-        assert others == [], ("another run stated after the signal", name, others)
+        stated = self.stated_run()
+        assert stated == mark, ("another run after the signal", name, mark, stated)
         return instruction
 
     def at_open_file_limit(self, name):
@@ -1432,7 +1419,7 @@ def test_node_pid1_dark(node_pid1_inputs, node_host, registry, tmp_path):
     of its MainPID). Each time the debug overlay's card on Virtual-1 shows within CARD_SECONDS,
     naming the cause (app_descriptor_limit, then app_unresponsive, then app_absent) and the
     Pi-clock time it began; after the signals, for STAYS_DARK_SECONDS nothing starts the Player
-    again: no new InvocationID, the same launch epoch, no statement of another run. After the kill a
+    again: no new InvocationID, the same launch epoch, no other run in the broker's statement. After the kill a
     crashed Weston starts nothing either. On main (943e8e71) running out of open files is
     pressure only (no tint), the broker kills the frozen Player at K = 35 s and relaunches a dead
     one within about 2 s, so each case fails there.

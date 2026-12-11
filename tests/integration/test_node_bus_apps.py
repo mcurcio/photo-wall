@@ -75,7 +75,7 @@ class Broker:
         self.loop.asks = RestartAsks(self.loop.record.restart, boot=str(BOOT))
         self.session = apps_session("digest", self.loop.asks, url=url)
         judge = PlayerJudge(boot=BOOT, version="1.0", found=found, restart=self.loop.record.restart)
-        self.loop.player = PlayerStatement(judge, BusPlayerLine(self.session).state, self.loop.probes.feed,
+        self.loop.player = PlayerStatement(judge, BusPlayerLine(self.session).state, lambda kept: None,
                                            lambda: self.loop.now)
         self.session.start()
 

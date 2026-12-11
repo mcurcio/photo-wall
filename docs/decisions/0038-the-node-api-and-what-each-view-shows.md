@@ -265,7 +265,7 @@ Branch `feat/node-layers`, 2026-12-10. Nothing here is proven on a Node yet (the
 1. `PlayerState.boot`: a request names its boot and run from one statement, so no reader joins two.
 2. A note `out_of_open_files`: the card tells "ran out" from "running out".
 3. The restart's answer is one closed list of four outcomes instead of a `refused` object.
-4. Any new run reads Starting up until it first answers, not only the Node's boot and a person's Restart (Display's own Weston restart also starts one). A run the broker finds when it starts again reads Can't tell until it answers or misses.
+4. Any new run reads Starting up until it first answers, not only the Node's boot and a person's Restart (Display's own Weston restart also starts one). A run the broker finds when it starts again reads Can't tell until it answers or misses, unless the broker before it had found that run gone or not responding: that is kept for the boot, so a dead or frozen Player's card and its time outlive a restart of the broker (issue #137).
 5. `NodeState` has no `kind`, `start` or `wrong` yet: step 3.
 
 **Left for their steps:** `HostBase` and the new Reboot (3), the health line and the Frame-black codes (5), the other Hardware pages' wording (6), Frame views (7). Until Install gives a Node this release, its Player reads Can't tell and cannot be restarted from the console.

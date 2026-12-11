@@ -17,7 +17,7 @@ from appliance.apps.descriptors import DESCRIPTOR_SAMPLE_MS, descriptor_use
 from appliance.apps.display_runs import DisplayRuns
 from appliance.apps.last_word import write_last_word
 from appliance.apps.lifecycle_storage import FileEffectJournal
-from appliance.apps.player_state import PlayerJudge, ProbeFact
+from appliance.apps.player_state import KeptRun, PlayerJudge, ProbeFact
 from appliance.apps.probe import AppRunKey
 from appliance.apps.probe_channel import ProbeThread
 from appliance.apps.probe_listener import ProbeListener
@@ -39,6 +39,7 @@ from contracts.strict_json import loads_object
 FEED_CAPACITY = 512
 FEED_SOCKET = Path("/run/photo-wall-app-feed/feed.sock")
 MAX_FEED_REPLY = 65536  # a reader's receive buffer (the health judge's MAX_FEED_REPLY)
+RUN_RECORD = "player-run"  # the boot store's record of what outlives the broker of a run (`RunRecord`)
 # After an observation fault (the driver could not tell the app's state), the boot's owner
 # observes again after these waits, consecutive faults stepping through them; a clean observation
 # starts over. Short: such a fault is a moment between states, and the broker never exits over it.
@@ -46,32 +47,79 @@ OBSERVATION_BACKOFF_MS: Final[tuple[int, ...]] = (1_000, 2_000, 5_000, 10_000)
 LOG = logging.getLogger(__name__)
 
 
+class RunRecord:
+    """The judge's `KeptRun` in the broker's boot store (RUN_RECORD), written when it changes, so a
+    broker that starts again within the boot states a dead or frozen Player as the one before it did,
+    since the same time (issue #137)."""
+
+    def __init__(self, store: BootStore) -> None:
+        self._store = store
+        self.kept: KeptRun | None = None     # what the store holds; None: nothing, or nothing readable
+        try:
+            record = store.read(RUN_RECORD)
+            self.kept = None if record is None else KeptRun.of_document(record)
+        except ValueError as error:
+            # The record only spares a reader the wait: one that cannot be read never stops the
+            # broker, nor the app's cold start. The first known turn writes it again (a run gone
+            # before this start is then timed from that turn).
+            LOG.warning("broker: the kept run cannot be read (%s); starting without it", error)
+
+    def keep(self, kept: KeptRun | None) -> None:
+        """A failed write poisons the store, which the effect journal shares, and the broker exits
+        as on any failed boot store write: effects never follow uncertain storage."""
+        if kept is not None and kept != self.kept:
+            self._store.write(RUN_RECORD, kept.document())
+            self.kept = kept
+
+
 class PlayerStatement:
     """What the judge says of the Player, handed to both readers: the bus line (`line`, every time;
-    it drops what it already said) and the node feed, as a PLAYER_STATED fact on each change and as
-    `document`, every page's key. Stated once when made, so neither reader ever finds nothing."""
+    it drops what it already said) and the node feed, whose every page carries `document`. What must
+    outlive this broker goes to `keep` first (`RunRecord.keep`). Stated once when made, so neither
+    reader ever finds nothing."""
 
-    def __init__(self, judge: PlayerJudge, line: Callable[[PlayerState], None], feed: Feed,
-                 clock: Callable[[], int] = boottime_ms) -> None:
-        self.judge, self._line, self._feed, self._clock = judge, line, feed, clock
-        self.document: PlayerStated | None = None
+    document: PlayerStated
+
+    def __init__(self, judge: PlayerJudge, line: Callable[[PlayerState], None],
+                 keep: Callable[[KeptRun | None], None], clock: Callable[[], int] = boottime_ms) -> None:
+        self.judge, self._line, self._keep, self._clock = judge, line, keep, clock
         self.state()
 
     def state(self) -> PlayerState:
         """State the Player now."""
         stated = self.judge.state(self._clock())
+        self._keep(self.judge.kept)
         self._line(stated)
         run = self.judge.last_run
-        document: PlayerStated = {"state": stated.state.value, "notes": [note.value for note in stated.notes],
-                                  "run": None if run is None else run.document()}
-        if document != self.document:
-            self.document = document
-            self._feed.append(PLAYER_STATED, document)
+        self.document = {"state": stated.state.value, "notes": [note.value for note in stated.notes],
+                         "run": None if run is None else run.document(), "since_ms": self.judge.since_ms}
         return stated
 
 
+def player_statement(store: BootStore, driver, record: EffectRecord | None, line: Callable[[PlayerState], None],
+                     *, boot: UUID, version: str, clock: Callable[[], int] = boottime_ms) -> PlayerStatement:
+    """The Player's statement as a broker begins it. One that started again within the boot goes on
+    from the journal (`record`), the launch's run and what the broker before it kept of that run. A
+    launch record that cannot be read is no news: the run is the kept one's."""
+    runs = RunRecord(store)
+    found = None
+    if record is not None:
+        try:
+            launch = driver.launched()
+            found = None if launch is None else AppRunKey.of_launch(launch)
+        except (OSError, ValueError):
+            if store.failed:
+                raise
+            LOG.warning("broker: the launch record cannot be read at the start", exc_info=True)
+            found = None if runs.kept is None else runs.kept.run
+    judge = PlayerJudge(boot=boot, version=version, restart=None if record is None else record.restart,
+                        found=found, kept=runs.kept)
+    return PlayerStatement(judge, line, runs.keep, clock)
+
+
 def answer_broker_feed(feed: Feed, player: PlayerStatement, request: dict) -> dict:
-    """The feed's `events` answer and the Player as stated at the reply (PLAYER_STATED)."""
+    """The feed's `events` answer and the Player as stated at the reply (PLAYER_STATED), on every
+    read: the one place a feed reader learns of the Player."""
     return {**answer_feed_read(feed, request), PLAYER_STATED: player.document}
 
 
@@ -214,7 +262,8 @@ class BrokerLoop:
     def _launch_run(self, run: AppRunKey | None) -> AppRunKey | None:
         """The run the current launch started: `run` (the turn's current run) when there is one,
         else the driver's launch record's (`AppRunKey.of_launch`); None with no launch, or when
-        the record cannot be read this turn."""
+        the record cannot be read this turn, which tells the judge nothing: the run it knows, and
+        since when it is gone, stand."""
         if run is not None:
             return run
         try:
@@ -278,18 +327,15 @@ def main() -> None:
     heard: queue.SimpleQueue[ProbeFact] = queue.SimpleQueue()
     probes = ProbeThread(feed, heard=heard.put)
     listener = ProbeListener(driver, Path(PROBE_SOCKET), probes=probes)
-    # A broker that started again within this boot goes on from the journal: the run it finds, and
-    # the newest ask, which it serves no second time.
+    # A broker that started again within this boot goes on from the journal, its newest ask, which
+    # it serves no second time, included.
     record = broker.journal.current()
-    newest = None if record is None else record.restart
-    launch = None if record is None else driver.launched()
-    asks = RestartAsks(newest, boot=str(kernel_boot_id))
+    asks = RestartAsks(None if record is None else record.restart, boot=str(kernel_boot_id))
     # The apps line's session: it connects on its own thread forever, so the broker never waits on
     # the bus.
     session = apps_session(APPS_SLICE.digest, asks)
-    judge = PlayerJudge(boot=kernel_boot_id, version=environment.deb_version, restart=newest,
-                        found=None if launch is None else AppRunKey.of_launch(launch))
-    player = PlayerStatement(judge, BusPlayerLine(session).state, feed)   # says Starting up before the cold start
+    player = player_statement(store, driver, record, BusPlayerLine(session).state,
+                              boot=kernel_boot_id, version=environment.deb_version)   # before the cold start: Starting up
     feeds = feed_listener(feed, player)
     try:
         session.start()

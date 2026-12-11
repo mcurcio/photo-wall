@@ -10,7 +10,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from node.player_statement import stated
+from node.player_statement import statement
 from support.frame_outputs import frame_output_of
 from support.house_time import UTC_HOUSE
 from support.packet_pair import packet_pair
@@ -207,7 +207,7 @@ def test_a_new_run_clears_the_old_runs_card():
     on_wall(subject)
     subject.observe(report((OUTPUT, "no_plan")), 0)
     assert cards(subject, WINDOW) == {OUTPUT: "Photos paused — no plan from Central"}
-    subject.observe(stated("starting_up", OTHER), WINDOW + 1)
+    subject.observe_player(statement("starting_up", OTHER), WINDOW + 1)
     assert cards(subject, WINDOW + 1) == {OUTPUT: None}
     assert transitions(subject)[-1] == ("frame_no_plan", "cleared", "released")
 
@@ -217,7 +217,7 @@ def test_a_dead_player_replaces_the_card_with_app_absent():
     on_wall(subject)
     subject.observe(report((OUTPUT, "no_plan")), 0)
     assert black_card(subject, WINDOW)[0] == "frame_no_plan"
-    subject.observe(stated("stopped", RUN), WINDOW + 1)
+    subject.observe_player(statement("stopped", RUN), WINDOW + 1)
     assert black_card(subject, WINDOW + 1)[0] == APP_ABSENT
     assert ("frame_no_plan", "cleared", "released") in transitions(subject)   # its run says no more
 

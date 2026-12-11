@@ -17,7 +17,7 @@ from __future__ import annotations
 import pytest
 from node.display.test_display_handoff import BOOT, BOUND, INCARNATION, Shell
 from node.health.test_frame_black_card import FAST, RUN_KEY, WINDOW, Wall
-from node.player_statement import stated
+from node.player_statement import statement
 
 from appliance.apps.display_runs import DisplayRuns
 from appliance.display_host.overlay.instruction import PULSE_DEADLINE_MS
@@ -60,7 +60,7 @@ class Screen:
 def judge() -> HealthJudge:
     subject = HealthJudge(period_ms=FAST.period_ms, miss_limit=FAST.miss_limit, startup_ms=FAST.startup_ms,
                           pulse_deadline_ms=PULSE_DEADLINE_MS, catalogue=FAULTS)
-    subject.observe(stated("running", RUN_KEY.document()), 0)
+    subject.observe_player(statement("running", RUN_KEY.document()), 0)
     return subject
 
 

@@ -4,7 +4,7 @@ Green before and after D2. Since issue #123 the judge reads the power in force f
 snapshot, only to keep `nothing_to_show` from opening while it is off; a blip raises nothing."""
 from uuid import uuid4
 
-from node.player_statement import stated
+from node.player_statement import statement
 
 from appliance.apps.probe import SHIPPED_TIMING, AppRunKey
 from appliance.display_host.overlay.instruction import PULSE_DEADLINE_MS
@@ -35,7 +35,7 @@ def display_affecting(subject: HealthJudge, now: int) -> list[str]:
 def started() -> HealthJudge:
     subject = judge()
     outputs(subject, 0, connected=True)
-    subject.observe(stated("running", RUN), 0)
+    subject.observe_player(statement("running", RUN), 0)
     return subject
 
 

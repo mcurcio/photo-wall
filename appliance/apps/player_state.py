@@ -21,6 +21,12 @@ Which word, first match wins:
 
 A run has one name in a boot, its epoch: the launch record's `UNSEEN_INVOCATION` and the run a later
 turn saw of that launch are one run.
+
+What this broker knows of the launch's run that the next one could not find out by itself (`KeptRun`:
+since when it is gone or not responding, and that it ran out of open files) is kept in the broker's
+boot store (`appliance.apps.broker_runner.RunRecord`), so a broker that starts again within the boot
+states a dead or frozen Player as it was, since the same time (issue #137). All else of a run is
+heard anew: a found run with nothing kept against it is Can't tell.
 """
 from __future__ import annotations
 
@@ -107,6 +113,31 @@ def descriptor_at_limit(open_descriptors: int, soft_limit: int) -> bool:
     return open_descriptors + DESCRIPTOR_LIMIT_HEADROOM >= soft_limit
 
 
+@dataclass(frozen=True, slots=True)
+class KeptRun:
+    """What outlives the broker of the launch's run: facts that stand until another run starts, or,
+    of `gone_ms`, until a turn finds the run current again. Times are the Node's boot clock's."""
+    run: AppRunKey
+    gone_ms: int | None = None           # known turns have found it not current since
+    unanswered_ms: int | None = None     # it is not responding: its probes have gone unanswered since
+    out_of_open_files: bool = False
+
+    def document(self) -> dict:
+        return {"run": self.run.document(), "gone_ms": self.gone_ms, "unanswered_ms": self.unanswered_ms,
+                "out_of_open_files": self.out_of_open_files}
+
+    @classmethod
+    def of_document(cls, document: object) -> KeptRun:
+        """`document()` read back; ValueError for anything else."""
+        if (type(document) is not dict or set(document) != {"run", "gone_ms", "unanswered_ms", "out_of_open_files"}
+                or type(document["out_of_open_files"]) is not bool
+                or any(value is not None and (type(value) is not int or value < 0)
+                       for value in (document["gone_ms"], document["unanswered_ms"]))):
+            raise ValueError("kept_run")
+        return cls(AppRunKey.of_document(document["run"]), document["gone_ms"], document["unanswered_ms"],
+                   document["out_of_open_files"])
+
+
 @dataclass(slots=True)
 class _Run:
     """What is known of the launch's run; dropped with it."""
@@ -132,11 +163,17 @@ class PlayerJudge:
     """The one judge of the Player's word and notes (this module's docstring). Called on the
     broker's loop thread alone."""
 
-    def __init__(self, *, boot: UUID, version: str, found: AppRunKey | None, restart: Restart | None) -> None:
+    def __init__(self, *, boot: UUID, version: str, found: AppRunKey | None, restart: Restart | None,
+                 kept: KeptRun | None = None) -> None:
         """`found`: the run of this boot the broker finds at its own start (Can't tell until it
-        answers or stops responding); None: the boot has not started one. `restart`: the journal's."""
+        answers or stops responding); None: the boot has not started one. `restart`: the journal's.
+        `kept`: what the broker before this one kept; if it is another run's, it is over."""
         self._boot, self._version = boot, version
         self._run = None if found is None else _Run(found, found=True)
+        if found is not None and kept is not None and kept.run.app_epoch == found.app_epoch:
+            self._run = _Run(kept.run if found.invocation_id == UNSEEN_INVOCATION else found, found=True,
+                             gone_ms=kept.gone_ms, missed_ms=kept.unanswered_ms,
+                             not_responding=kept.unanswered_ms is not None, at_limit=kept.out_of_open_files)
         self._stopped = False        # the launch's run ended, or its start failed
         self._restart = restart
         self._last_restart: LastRestart | None = None
@@ -147,6 +184,23 @@ class PlayerJudge:
         """The launch's run, ended or not."""
         return None if self._run is None else self._run.key
 
+    @property
+    def kept(self) -> KeptRun | None:
+        """What the next broker of this boot must know of the launch's run; None: there is none yet."""
+        run = self._run
+        return None if run is None else KeptRun(
+            run.key, run.gone_ms, run.missed_ms if run.not_responding else None, run.at_limit)
+
+    @property
+    def since_ms(self) -> int | None:
+        """When the evidence of the word last stated began: a Stopped Player's run was first found
+        gone, a Not responding one's probes first went unanswered. None for any other word, and for a
+        start that failed before any launch named a run."""
+        run = self._run
+        if run is None:
+            return None
+        return {PlayerWord.STOPPED: run.gone_ms, PlayerWord.NOT_RESPONDING: run.missed_ms}.get(self._word())
+
     def heard(self, fact: ProbeFact, now_ms: int) -> None:
         """What the probe thread heard of a run; of one that is not the launch's, nothing changes."""
         self._advance(now_ms)        # an answer past the window is too late to withdraw it
@@ -155,7 +209,9 @@ class PlayerJudge:
             return
         match fact:
             case Answered():
-                run.answered, run.missed_ms = True, None
+                run.answered = True
+                if not run.not_responding:
+                    run.missed_ms = None
             case Unanswered():
                 run.missed_ms = now_ms if run.missed_ms is None else run.missed_ms
             case RendererNamed(renderer=renderer):
@@ -250,5 +306,5 @@ class PlayerJudge:
 
 
 __all__ = ["DESCRIPTOR_CLEAR_MS", "DESCRIPTOR_LIMIT_HEADROOM", "ENDED_WINDOW_MS", "RESOURCE_PRESSURE_PERCENT",
-           "UNANSWERED_WINDOW_MS", "Answered", "CannotDraw", "PlayerJudge", "ProbeFact", "RendererNamed",
+           "UNANSWERED_WINDOW_MS", "Answered", "CannotDraw", "KeptRun", "PlayerJudge", "ProbeFact", "RendererNamed",
            "Unanswered", "descriptor_at_limit", "descriptor_pressure", "run_id", "software_renderer"]

@@ -5,11 +5,14 @@ The broker (`appliance.apps.broker_runner.BrokerLoop`) writes them and the judge
 live here, the lowest layer both reach. Stdlib and contracts/layers.py only.
 
 - PLAYER_STATED: the Player as the broker states it on its bus line (`appliance.apps.player_state`
-  judges it; contracts/node_player.py `PlayerState`): its word, its notes and the launch's run, kept
-  once the run has ended so a reader can tell which run a card is about. A fact on each change, and
-  a key of every page of the broker's feed, current at the reply, so a reader whose read had a gap
-  (the ring's eviction, a new broker incarnation) takes it from the page. The judge maps it to a
-  card and judges nothing about the Player (decision 0038).
+  judges it; contracts/node_player.py `PlayerState`): its word, its notes, the launch's run, kept
+  once the run has ended so a reader can tell which run a card is about, and since when the Player
+  has been stopped or not responding (`since_ms`, on the Node's boot clock
+  `appliance.kernel.clock.boottime_ms`, the clock the judge reads). A key of every page of the
+  broker's feed, whole and current at the reply, and never a one-time event: a reader that starts
+  again, or whose read had a gap, takes the truth from its next page, that time included, and a
+  broker that starts again states a dead or frozen run as before (issue #137). The judge maps it to
+  a card and judges nothing about the Player (decision 0038).
 - `app_observation_failed`: the broker could not observe the app's unit (a driver fault, say a
   unit failed with its main process still set); reported once per reason while it lasts, and the
   broker observes again on a backoff (`appliance.apps.broker_runner.OBSERVATION_BACKOFF_MS`),
@@ -31,7 +34,7 @@ from contracts.layers import PlayerNote, PlayerWord
 APP_OBSERVATION_FAILED: Final = "app_observation_failed"
 APP_FRAMES_BLACK: Final = "app_frames_black"
 APP_RUN_OP: Final = "app_run"       # the broker's current run, on Display's ingress
-PLAYER_STATED: Final = "player_stated"  # the Player as stated: a fact on each change, and a key of every page
+PLAYER_STATED: Final = "player_stated"  # the Player as stated: a key of every page
 PLAYER_UID: Final = 10004           # the Player's uid (debian sysusers pw-player): its unit's User=, Display's grant
 
 
@@ -64,18 +67,22 @@ class AppRunOp(TypedDict):
 
 
 class PlayerStated(TypedDict):
-    """PLAYER_STATED: a contracts/layers.py PlayerWord value, its PlayerNote values, and the launch's
-    last run, also once it has ended (None before the boot's first launch)."""
+    """PLAYER_STATED: a contracts/layers.py PlayerWord value, its PlayerNote values, the launch's
+    last run, also once it has ended (None before the boot's first launch), and the boot-clock ms
+    at which the evidence of Stopped or Not responding began (None for any other word, or unknown)."""
 
     state: str
     notes: list[str]
     run: RunDocument | None
+    since_ms: int | None
 
 
 def player_stated(value: object) -> PlayerStated:
     """`value` as a PlayerStated; ValueError("player_stated") for anything else."""
-    if (type(value) is not dict or set(value) != {"state", "notes", "run"} or type(value["notes"]) is not list
-            or (value["run"] is not None and run_document(value["run"]) is None)):
+    if (type(value) is not dict or set(value) != {"state", "notes", "run", "since_ms"}
+            or type(value["notes"]) is not list
+            or (value["run"] is not None and run_document(value["run"]) is None)
+            or (value["since_ms"] is not None and (type(value["since_ms"]) is not int or value["since_ms"] < 0))):
         raise ValueError("player_stated")
     try:
         PlayerWord(value["state"])
@@ -84,7 +91,8 @@ def player_stated(value: object) -> PlayerStated:
         raise ValueError("player_stated") from None
     if len(set(notes)) != len(notes):
         raise ValueError("player_stated")
-    return {"state": value["state"], "notes": list(value["notes"]), "run": value["run"]}
+    return {"state": value["state"], "notes": list(value["notes"]), "run": value["run"],
+            "since_ms": value["since_ms"]}
 
 
 class AppObservationFailedValue(TypedDict):

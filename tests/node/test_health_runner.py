@@ -116,7 +116,7 @@ def test_a_turn_reads_at_most_32_pages_and_resumes_next_turn():
     assert reader.cursor.after == 300 and reader.gaps == 0
 
 
-def test_a_statement_on_the_feed_raises_its_condition():
+def test_the_pages_statement_raises_its_condition():
     feed = Feed(512)
     reader = local_reader(feed)
     clock = Clock()
@@ -125,6 +125,7 @@ def test_a_statement_on_the_feed_raises_its_condition():
     health.turn()
     reader.broker.state("not_responding", RUN)
     health.turn()
+    health.turn()  # the same statement again: nothing changes
     clock.now = 5000
     status = health.answer("status")
     assert [(c["code"], c["state"], c["run"]) for c in status["verdict"]["conditions"]] == [
@@ -132,7 +133,7 @@ def test_a_statement_on_the_feed_raises_its_condition():
     assert [(entry["state"], entry["reason"], entry["age_ms"]) for entry in status["ring"]] == [
         ("raised", "not_responding", 5000)]
     assert status["catalogue"] == catalogue_digest()
-    assert status["feeds"]["broker"]["after"] == 2
+    assert status["feeds"]["broker"]["after"] == 1
 
 
 def conditions(health):
@@ -158,10 +159,27 @@ def test_a_gap_or_a_new_publisher_takes_the_pages_statement():
         feed.append("probe_channel", {"run": RUN, "state": "open"})
     health.turn()
     assert reader.gaps == 2 and conditions(health) == [(APP_ABSENT, NEXT_RUN)]
-    reader.broker = BrokerPages(Feed(8))  # the broker restarted: a new incarnation, its Can't tell lapped
-    reader.broker.document = {"state": "cant_tell", "notes": [], "run": NEXT_RUN}
+    reader.broker = BrokerPages(Feed(8))  # the broker restarted: a new incarnation
+    reader.broker.state("cant_tell", NEXT_RUN)
     health.turn()
     assert conditions(health) == [] and reader.cursor.incarnation == reader.broker.feed.incarnation
+
+
+def test_the_statement_is_taken_once_the_reader_has_caught_up_with_the_facts():
+    """A page behind the feed's latest carries the statement current at the reply (run B, a black
+    Frame's report of it still on a later page) while its events are still run A's: the judge takes
+    the facts as they happened and then the statement, once. Mutation probe: take the statement from
+    every page -> the judge is told three times."""
+    feed = Feed(64)
+    for index in range(2 * 8 + 3):  # three pages of eight at most
+        feed.append("probe_channel", {"run": RUN, "state": "open"})
+    reader, taken = local_reader(feed), []
+    reader.broker.state("running", NEXT_RUN)
+    health = HealthRunner(runner.shipped_judge(), (reader,), clock=Clock())
+    observe = health.judge.observe_player
+    health.judge.observe_player = lambda stated, now: (taken.append((reader.cursor.after, stated["run"])), observe(stated, now))
+    health.turn()
+    assert reader.calls == 3 and taken == [(2 * 8 + 3, NEXT_RUN)]
 
 
 def test_a_page_without_a_statement_is_a_counted_failure():
@@ -185,7 +203,7 @@ def test_an_unreadable_feed_leaves_the_verdict_and_cursor_as_they_were(failure):
 
     reader._read = broken
     health.turn()
-    assert health.judge.verdict(0) == before and reader.cursor.after == 1
+    assert health.judge.verdict(0) == before and before.conditions
     assert reader.failures == 1 and reader.document()["last_failure"]
 
 
@@ -203,7 +221,7 @@ def test_the_reader_drains_the_brokers_real_feed_socket(tmp_path):
     feed = Feed(512)
     for _ in range(20):
         feed.append("probe_channel", {"run": RUN, "state": "open"})
-    player = statement(feed)
+    player = statement()
     listener = feed_listener(feed, player, directory / "feed.sock", owner_uid=os.getuid(),
                              group=os.getgid(),
                              peer=lambda connection: 10006, kind=KIND)
@@ -223,7 +241,7 @@ def test_the_reader_drains_the_brokers_real_feed_socket(tmp_path):
         stop.set()
         thread.join()
         listener.close()
-    assert reader.cursor.after == 21 and reader.reads == 3 and reader.failures == 0
+    assert reader.cursor.after == 20 and reader.reads == 3 and reader.failures == 0
     assert reader.cursor.incarnation == feed.incarnation
 
 

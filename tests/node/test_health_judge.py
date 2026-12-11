@@ -5,7 +5,7 @@ from types import MappingProxyType
 from uuid import uuid4
 
 import pytest
-from node.player_statement import stated
+from node.player_statement import statement
 
 from appliance.apps.probe import SHIPPED_TIMING, AppRunKey
 from appliance.display_host.overlay.instruction import (
@@ -57,7 +57,7 @@ def fact(kind, run=RUN, **value):
 
 
 def unresponsive(run=RUN):
-    return stated("not_responding", run)
+    return statement("not_responding", run)
 
 
 def project(judge, now):
@@ -144,14 +144,14 @@ def test_a_catalogue_without_the_code_or_with_a_misnamed_row_is_refused():
 def test_a_healthy_run_has_no_condition():
     judge = HealthJudge(**timing())
     for now in range(0, 60000, 2000):
-        judge.observe(stated("running", RUN), now)
+        judge.observe_player(statement("running", RUN), now)
     assert judge.verdict(60000) == judge.verdict(60000)
     assert judge.verdict(60000).conditions == () and judge.verdict(60000).sequence == 0
 
 
 def raised_judge():
     judge = HealthJudge(**timing())
-    judge.observe(unresponsive(), 0)
+    judge.observe_player(unresponsive(), 0)
     assert states(judge, 0) == [(APP_UNRESPONSIVE, "raised")]
     return judge
 
@@ -178,8 +178,8 @@ def test_other_facts_are_never_a_fault(event):
 def test_the_transition_ring_is_bounded_and_counts_what_it_drops():
     judge = HealthJudge(**timing())
     for index in range(RING_CAPACITY):  # raised + cleared per round
-        judge.observe(unresponsive(), 10 * index)
-        judge.observe(stated("running", RUN), 10 * index + 1)
+        judge.observe_player(unresponsive(), 10 * index)
+        judge.observe_player(statement("running", RUN), 10 * index + 1)
     assert len(judge.transitions()) == RING_CAPACITY and judge.ring_dropped == RING_CAPACITY
     assert judge.transitions()[-1].sequence == judge.verdict(10 * RING_CAPACITY).sequence
     assert judge.verdict(0).sequence == 2 * RING_CAPACITY
@@ -187,7 +187,7 @@ def test_the_transition_ring_is_bounded_and_counts_what_it_drops():
 
 def test_the_judge_clock_never_runs_backwards():
     judge = HealthJudge(**timing())
-    judge.observe(unresponsive(), 5000)
+    judge.observe_player(unresponsive(), 5000)
     assert [condition.age_ms for condition in judge.verdict(0).conditions] == [0]
     with pytest.raises(ValueError, match="^judge_clock$"):
         judge.verdict(1.5)
@@ -229,7 +229,7 @@ def test_each_connected_output_of_the_snapshot_is_live_or_slate_while_healthy():
 def test_the_admitted_unresponsive_run_is_held_and_every_output_shows_the_code():
     judge = HealthJudge(**timing())
     judge.observe_outputs([output(), output("HDMI-A-2", None), output("HDMI-A-3", NEXT_RUN)], 0)
-    judge.observe(unresponsive(), 0)
+    judge.observe_player(unresponsive(), 0)
     raised = (APP_UNRESPONSIVE,)
     assert underlays(judge, 0) == [("HDMI-A-2", "slate", raised),
                                    ("HDMI-A-3", "live", raised),
@@ -246,7 +246,7 @@ def test_after_the_run_is_gone_the_slate_keeps_the_card_until_the_player_is_stat
     assert underlays(judge, 30_001) == [("Virtual-1", "slate", (APP_UNRESPONSIVE,))]
     assert cards(judge, 30_001) == [("Virtual-1", True, (
         f"{LINE} · since 07:17", "app_unresponsive · Output Virtual-1"))]
-    judge.observe(stated("stopped", RUN), 60_000)
+    judge.observe_player(statement("stopped", RUN), 60_000)
     absent = FAULTS[APP_ABSENT].household_line
     assert cards(judge, 60_000) == [("Virtual-1", True, (
         f"{absent} · since 07:18", "app_absent · Output Virtual-1"))]
@@ -258,12 +258,12 @@ def test_the_serial_bumps_on_every_change_of_an_outputs_card_and_only_then():
     healthy = project(judge, 0)
     assert project(judge, 1) == healthy  # unchanged: same serials
     assert len({i.serial for i in healthy}) == 2
-    judge.observe(unresponsive(), 2)
+    judge.observe_player(unresponsive(), 2)
     tinted = project(judge, 2)
     assert len(tinted) == 2
     assert all(new.tint and new.serial > max(i.serial for i in healthy) for new in tinted)
     assert project(judge, 600_002) == tinted  # the card's time does not move
-    judge.observe(stated("starting_up", NEXT_RUN), 600_003)
+    judge.observe_player(statement("starting_up", NEXT_RUN), 600_003)
     cleared = project(judge, 600_003)
     # HDMI-A-2, on with nothing admitted for ten minutes, still has nothing to show.
     assert [(i.tint, i.lines[1]) for i in cleared] == [
@@ -376,7 +376,7 @@ def test_the_card_time_is_hours_and_minutes_in_the_pis_zone():
 def test_the_card_says_when_its_evidence_began():
     judge = HealthJudge(**timing())
     judge.observe_outputs([output()], 0)
-    judge.observe(unresponsive(), 120_000)  # 07:19 on the wall clock
+    judge.observe_player(unresponsive(), 120_000)  # 07:19 on the wall clock
     [instruction] = project(judge, 120_000 + 3_600_000)  # an hour later
     assert instruction.lines[0] == f"{LINE} · since 07:19"
     [moved] = judge.instructions(120_000 + 3_600_000,
@@ -508,10 +508,10 @@ def test_out_of_open_files_tints_at_once_and_low_on_them_does_not():
     once. Mutation probe: app_descriptor_limit not display-affecting -> no tint at the limit."""
     judge = HealthJudge(**timing())
     judge.observe_outputs([output()], 0)
-    judge.observe(stated("running", RUN, "low_on_open_files"), 60_000)
+    judge.observe_player(statement("running", RUN, "low_on_open_files"), 60_000)
     assert underlays(judge, 60_000) == [("Virtual-1", "live", (APP_RESOURCE_EXHAUSTED,))]
     assert cards(judge, 60_000) == [("Virtual-1", False, OFF)]
-    judge.observe(stated("running", RUN, "low_on_open_files", "out_of_open_files"), 120_000)  # 07:19
+    judge.observe_player(statement("running", RUN, "low_on_open_files", "out_of_open_files"), 120_000)  # 07:19
     assert underlays(judge, 120_000) == [
         ("Virtual-1", "live", (APP_DESCRIPTOR_LIMIT, APP_RESOURCE_EXHAUSTED))]
     assert cards(judge, 120_000) == [("Virtual-1", True, (
@@ -523,8 +523,8 @@ def test_a_run_cause_comes_before_the_limit_and_the_frame_showing_nothing():
     CARD_PRECEDENCE), its time when that evidence began."""
     judge = HealthJudge(**timing())
     judge.observe_outputs([output(holding=False)], 0)
-    judge.observe(stated("running", RUN, "low_on_open_files", "out_of_open_files"), 1000)
-    judge.observe(stated("not_responding", RUN, "low_on_open_files", "out_of_open_files"), 60_000)
+    judge.observe_player(statement("running", RUN, "low_on_open_files", "out_of_open_files"), 1000)
+    judge.observe_player(statement("not_responding", RUN, "low_on_open_files", "out_of_open_files"), 60_000)
     judge.observe_outputs([output(holding=False)], WINDOW)
     [verdict] = judge.verdict(WINDOW).outputs
     assert verdict.codes == (APP_DESCRIPTOR_LIMIT, APP_RESOURCE_EXHAUSTED, APP_UNRESPONSIVE,

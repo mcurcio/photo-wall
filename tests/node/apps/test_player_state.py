@@ -23,6 +23,7 @@ from appliance.apps.player_state import (
     UNANSWERED_WINDOW_MS,
     Answered,
     CannotDraw,
+    KeptRun,
     PlayerJudge,
     RendererNamed,
     Unanswered,
@@ -51,8 +52,8 @@ def record(phase: str, restart: Restart | None = None) -> EffectRecord:
 RUNNING = record("running")
 
 
-def judge(*, found: AppRunKey | None = None, restart: Restart | None = None) -> PlayerJudge:
-    return PlayerJudge(boot=BOOT, version=VERSION, found=found, restart=restart)
+def judge(*, found: AppRunKey | None = None, restart: Restart | None = None, kept: KeptRun | None = None) -> PlayerJudge:
+    return PlayerJudge(boot=BOOT, version=VERSION, found=found, restart=restart, kept=kept)
 
 
 def up(subject: PlayerJudge, run: AppRunKey, now: int, what: EffectRecord = RUNNING) -> None:
@@ -170,6 +171,70 @@ def test_a_found_run_reads_cant_tell_until_it_answers():
     dead = judge(found=ONE)
     gone(dead, ONE, 0, record("down"))
     assert said(dead, ENDED_WINDOW_MS) == (PlayerWord.STOPPED, None)
+
+
+# -- what the next broker goes on from (issue #137) ---------------------------------------------
+
+
+def test_a_broker_started_again_over_a_dead_player_states_it_stopped_at_once_since_it_died():
+    """No window is waited again, even while the broker cannot observe the app yet. Mutation probe:
+    ignore `kept` -> Can't tell."""
+    dead = running()
+    gone(dead, ONE, 1000)
+    assert dead.kept == KeptRun(ONE, gone_ms=1000) and dead.since_ms is None    # inside the window
+    assert said(dead, 1000 + ENDED_WINDOW_MS)[0] is PlayerWord.STOPPED and dead.since_ms == 1000
+    again = judge(found=AppRunKey(UNSEEN_INVOCATION, 0, 0, ONE.app_epoch), kept=dead.kept)
+    assert said(again, 600_000) == (PlayerWord.STOPPED, None)
+    assert (again.since_ms, again.last_run) == (1000, ONE)                      # named as it was seen
+    gone(again, ONE, 600_100, record("down"))
+    assert said(again, 600_100) == (PlayerWord.STOPPED, None) and again.kept == dead.kept
+
+
+def test_a_broker_started_again_over_a_frozen_player_keeps_it_not_responding():
+    """Pinned to the run across the broker's own restart too: the probes' budget is not waited
+    again, and a late answer changes nothing; only another run does. Mutation probe: keep no
+    `unanswered_ms` -> Can't tell."""
+    frozen = running()
+    frozen.heard(Unanswered(ONE), 1000)
+    assert frozen.kept == KeptRun(ONE)                          # inside the window: an answer still counts
+    assert said(frozen, 1000 + UNANSWERED_WINDOW_MS)[0] is PlayerWord.NOT_RESPONDING
+    frozen.heard(Answered(ONE), 8000)
+    assert frozen.since_ms == 1000 and frozen.kept == KeptRun(ONE, unanswered_ms=1000)
+    again = judge(found=ONE, kept=frozen.kept)
+    for now in (600_000, 700_000):
+        assert said(again, now) == (PlayerWord.NOT_RESPONDING, f"{BOOT}.1") and again.since_ms == 1000
+        up(again, ONE, now)
+        again.heard(Answered(ONE), now)
+    up(again, TWO, 800_000)
+    assert said(again, 800_000)[0] is PlayerWord.STARTING_UP and again.since_ms is None
+    assert again.kept == KeptRun(TWO)
+
+
+def test_a_run_out_of_open_files_stays_so_across_a_broker_restart():
+    """The note is pinned to its run; a sample below the limit does not end it."""
+    full = running()
+    full.descriptors(ONE, 1024, 1024, 0)
+    again = judge(found=ONE, kept=full.kept)
+    up(again, ONE, 1000)
+    again.descriptors(ONE, 10, 1024, 1000)
+    assert again.state(1000).notes == (PlayerNote.OUT_OF_OPEN_FILES,)
+
+
+def test_what_was_kept_of_another_run_is_over():
+    again = judge(found=TWO, kept=KeptRun(ONE, gone_ms=0, unanswered_ms=0, out_of_open_files=True))
+    assert said(again, 600_000) == (PlayerWord.CANT_TELL, f"{BOOT}.2")
+    assert again.kept == KeptRun(TWO) and again.state(600_000).notes == ()
+
+
+def test_a_run_found_current_again_takes_its_end_back():
+    """One turn that briefly finds no current run, then the same run again: it is not gone, so no
+    reader, nor a broker that starts again, is told it is. Mutation probe: keep `gone_ms` while the
+    run is current -> Stopped."""
+    subject = running()
+    gone(subject, ONE, 1000)
+    up(subject, ONE, 2000)
+    assert subject.kept == KeptRun(ONE)
+    assert said(subject, 1000 + 2 * ENDED_WINDOW_MS)[0] is PlayerWord.RUNNING
 
 
 def test_a_fact_about_another_run_changes_nothing():
