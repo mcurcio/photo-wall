@@ -68,7 +68,7 @@ from central.fleet.position_history import (
 from central.frame_lighting.ports import FrameLightingCheck
 from central.infra.display_store import REPORT_STREAM, REPORT_SUBJECT
 from central.infra.node_link_latest import latest_values_in
-from central.infra.node_players import NODE_S_PLAYER, player_of_node_in
+from central.infra.node_players import NODE_S_PLAYER
 from central.infra.output_wakes import notify_node_in
 from central.infra.position_history_store import (
     frame_made_for_in,
@@ -204,14 +204,10 @@ class NodeCalibration:
         self.inactivity_seconds, self.hard_seconds = inactivity_seconds, hard_seconds
 
     @staticmethod
-    def _view(conn: Any, row) -> dict:
-        """A trial row as the routes answer it: its Node named by its Player, its audit fields left out."""
-        return {
-            "player_id": player_of_node_in(conn, row["device_id"]),
-            **{key: str(value) if isinstance(value, UUID) else value
-               for key, value in row.items()
-               if key not in ("device_id", "created_by", "changed_at", "changed_by")},
-        }
+    def _view(row) -> dict:
+        """A trial row as the routes answer it, its audit fields left out."""
+        return {key: str(value) if isinstance(value, UUID) else value
+                for key, value in row.items() if key not in ("created_by", "changed_at", "changed_by")}
 
     def begin(self, frame_id: str, body: TrialBegin, *, by: Actor) -> dict:
         """A new trial for the Frame, at the saved calibration or at `body.calibration`, the
@@ -280,7 +276,7 @@ class NodeCalibration:
             ),
         ).fetchone()
         notify_node_in(conn, bound.device_id)
-        return self._view(conn, row)
+        return self._view(row)
 
     def operate(self, frame_id: str, trial_id: UUID, body: TrialOperation, *, by: Actor) -> dict:
         """One operation on the trial; `edit` and `renew` carry the whole draft (`TrialEdit`)."""
@@ -295,7 +291,7 @@ class NodeCalibration:
                 (trial_id, frame_id),
             ).fetchone()
             if terminal is not None and terminal["state"] != "active":
-                return self._view(conn, terminal)  # Exact saved/ended retry needs no binding read.
+                return self._view(terminal)  # Exact saved/ended retry needs no binding read.
             bound = None
             try:
                 bound = bound_frame_in(conn, frame_id)
@@ -318,7 +314,7 @@ class NodeCalibration:
                     ).fetchone()
                     notify_node_in(conn, row["device_id"])
             if operation == "status" or row["state"] != "active":
-                return self._view(conn, row)
+                return self._view(row)
             if operation == "keepalive":
                 # Slides only the idle deadline, never past the hard one; the candidate, its
                 # sequence and its presentation are unchanged, so Save stays as it was.
@@ -328,7 +324,7 @@ class NodeCalibration:
                     (now, self._touched(row, now), now, by, trial_id),
                 ).fetchone()
                 notify_node_in(conn, row["device_id"])
-                return self._view(conn, row)
+                return self._view(row)
             try:
                 sequence = next_sequence(row["sequence"], expected_sequence)
             except StaleSequence:
@@ -381,7 +377,7 @@ class NodeCalibration:
                     (Jsonb(committed.model_dump(mode="json")), Jsonb(row["lighting"]), now, by, trial_id),
                 ).fetchone()
             notify_node_in(conn, row["device_id"])
-            return self._view(conn, row)
+            return self._view(row)
 
     def restore(self, frame_id: str, trial_id: UUID, *, entry_id: UUID, expected_sequence: int,
                 by: Actor) -> dict:
@@ -432,7 +428,7 @@ class NodeCalibration:
             lighting = self.lighting.fitted_within(PgTransaction(conn), lighting)
             row = self._edited_in(conn, row, sequence, calibration, lighting, now, restored_from=entry_id, by=by)
             notify_node_in(conn, row["device_id"])
-            return self._view(conn, row)
+            return self._view(row)
 
     def _edited_in(self, conn, row, sequence: int, calibration: Calibration, lighting: FrameLighting,
                    now: float, *,

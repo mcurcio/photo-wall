@@ -77,7 +77,7 @@ def test_the_fixture_offers_installs_records_the_reboot_and_takes_central_away(r
             time.sleep(0.25)
         assert [(r["reason"], r["delivered"]) for r in pi["reboots"]] == [(f"install:{tag}", False)], pi
         assert pi["version"] == tag and pi["linked"] is False, pi
-        assert pi["frame"] == {"generation": 0, "player_id": None, "output_id": None}, pi
+        assert pi["frame"] == {"generation": 0, "device_id": None, "output_id": None}, pi
         assert _call(fixture, "GET", "/fixture/host") == (200, {"facts": None, "metrics": []})
 
         offer = encode_node_boot_request(NodeBootRequestV2(SERIAL, uuid4(), "a" * 64))

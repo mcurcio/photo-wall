@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from pydantic import TypeAdapter
+from support.devices import node_of
 from support.position import LIGHTING
 from support.trial_bus import (
     DEVICE,
@@ -120,7 +121,7 @@ def test_the_player_takes_the_envelope_and_its_terminal_expiry_holds(registry):
     trial = trial_document(registry, trials).trial
     with registry.db.transaction() as conn:
         config = PostgresInstallationRepository(registry.clock).configuration_in(
-            conn, row["player_id"], row["authority_epoch"])["bindings"][0]
+            conn, registry.inventory().players[0].id, row["authority_epoch"])["bindings"][0]
     admitted = Surface(OutputKey(uuid4(), uuid4(), config.output_id, 1, 1), NodeProcessIdentity(100, 5, uuid4()), 42,
                        config.generation, config.configuration_revision, config.frame_id)
     calibration = Calibration(revision=config.calibration.revision,
@@ -184,7 +185,7 @@ def test_a_rebind_invalidates_the_trial_and_the_document_carries_none_at_once(re
     trials = trials_of(registry)
     trial_id = UUID(begin(trials, FRAME)["trial_id"])
     registry.unbind(FRAME, expected_generation=1, by="console")
-    registry.bind(FRAME, player["player_id"], "HDMI-A-1", expected_generation=2, by="console")
+    registry.bind(FRAME, node_of(registry, player["player_id"]), "HDMI-A-1", expected_generation=2, by="console")
     assert trial_document(registry, trials).trial is None
     assert operate(trials, FRAME, trial_id, operation="status", expected_sequence=1)["state"] == "invalidated"
 
@@ -252,7 +253,7 @@ def test_a_frame_whose_player_never_booted_a_node_is_not_admitted(registry):
     identity, _, _ = enroll(registry)
     frame(registry, "plain")
     assert registry.calibration_capability("plain")["mode"] == "not_admitted"
-    registry.bind("plain", identity["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind("plain", node_of(registry, identity["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
     assert registry.calibration_capability("plain")["mode"] == "not_admitted"
 
 

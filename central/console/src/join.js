@@ -16,10 +16,10 @@ import { SCHEDULE } from "./showWords.js";
  *     player protocol (contracts/models.py:19). A predecessor review asserted the
  *     object shape; that premise was checked and refuted — the object join returns
  *     empty on every tile. The correct join is `entry.target === "frame:" + frameId`.
- *  2. The bound-output join is on the COMPOUND key (player_id AND output_id).
- *     The outputs primary key is `(player_id, output_id)` (001_registry.sql:20) and
- *     `output_id` (e.g. "hdmi0") repeats across players, so joining on output_id
- *     alone resolves the wrong player's port.
+ *  2. The bound-output join is on the COMPOUND key (device_id AND output_id): a Frame and an
+ *     HDMI port meet on the Node and its port (decision 0038, step 4). `output_id` (e.g.
+ *     "HDMI-A-1") repeats across Nodes, so joining on output_id alone resolves the wrong
+ *     Node's port.
  *
  * The fact built from this is Central's Runtime projection (`planned`, console DDD §35),
  * never confirmed playback — there is no execution/render readback in
@@ -216,14 +216,13 @@ export function explainPrecedence(runtime, frameId) {
 
 /** A frame is bound when both halves of its compound binding key are set. */
 export function isBound(frame) {
-  return frame != null && frame.player_id != null && frame.output_id != null;
+  return frame != null && frame.device_id != null && frame.output_id != null;
 }
 
 /**
  * The OutputInventory row serving a frame, resolved on the COMPOUND key
- * (player_id AND output_id). This is the ONE copy of the compound-key join rule
- * (outputs PK is `(player_id, output_id)`, 001_registry.sql:20; `output_id`
- * repeats across players so output_id alone resolves the wrong player's port).
+ * (device_id AND output_id). This is the ONE copy of the compound-key join rule
+ * (`output_id` repeats across Nodes, so alone it resolves the wrong Node's port).
  * Both health.js (the Panel at enrollment) and the Binding facet's Panel facts
  * read the bound output through here, so the rule lives in exactly one place.
  *
@@ -244,7 +243,7 @@ export function boundOutput(snapshot, frameId) {
   return (
     outputs.find(
       (candidate) =>
-        candidate.player_id === frame.player_id &&
+        candidate.device_id === frame.device_id &&
         candidate.output_id === frame.output_id,
     ) ?? null
   );
@@ -252,18 +251,18 @@ export function boundOutput(snapshot, frameId) {
 
 /**
  * The Frame an Output serves: the reverse of {@link boundOutput}, on the same
- * COMPOUND key (player_id AND output_id). Null when no Frame is bound to it.
+ * COMPOUND key (device_id AND output_id). Null when no Frame is bound to it.
  *
  * @param {{inventory?: {frames?: Array<object>}}} snapshot
- * @param {string} playerId
+ * @param {string} deviceId the Node's
  * @param {string} outputId
  * @returns {object|null} the FrameInventory row, or null
  */
-export function frameForOutput(snapshot, playerId, outputId) {
+export function frameForOutput(snapshot, deviceId, outputId) {
   const frames = snapshot?.inventory?.frames ?? [];
   return (
     frames.find(
-      (frame) => isBound(frame) && frame.player_id === playerId && frame.output_id === outputId,
+      (frame) => isBound(frame) && frame.device_id === deviceId && frame.output_id === outputId,
     ) ?? null
   );
 }

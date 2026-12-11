@@ -6,7 +6,7 @@ from uuid import UUID
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from psycopg.types.json import Jsonb
-from support.devices import seed_device
+from support.devices import node_of, seed_device
 from support.frames import frame_create
 
 from central.content_catalog.catalog import device_id_for_serial
@@ -36,8 +36,8 @@ def _seed_player(registry, *, offered: bool) -> None:
 
 def test_retiring_a_player_never_offered_retires_its_node_once(registry) -> None:
     _seed_player(registry, offered=False)
-    registry.retire(PLAYER_ID, by="console")
-    registry.retire(PLAYER_ID, by="console")
+    registry.retire(node_of(registry, PLAYER_ID), by="console")
+    registry.retire(node_of(registry, PLAYER_ID), by="console")
     with registry.db.transaction() as conn:
         device = conn.execute("SELECT retired_at,generation,created_by,changed_by FROM devices "
                               "WHERE device_id=%s", (DEVICE_ID,)).fetchone()
@@ -49,7 +49,7 @@ def test_retiring_a_player_never_offered_retires_its_node_once(registry) -> None
 
 def test_retired_canonical_device_refuses_new_app_enrollment(registry) -> None:
     _seed_player(registry, offered=True)
-    registry.retire(PLAYER_ID, by="console")
+    registry.retire(node_of(registry, PLAYER_ID), by="console")
     key = Ed25519PrivateKey.generate()
     public = key.public_key().public_bytes_raw().hex()
     nonce = registry.challenge(public)["nonce"]
@@ -72,9 +72,9 @@ def test_a_bound_retirement_refusal_leaves_the_node_as_it_was(registry) -> None:
                      (DEVICE_ID, "HDMI-A-1", Jsonb({"output_id": "HDMI-A-1",
                                                     "width_px": 1920, "height_px": 1080})))
     registry.create_frame(frame_create("lifecycle-frame"), by="console")
-    registry.bind("lifecycle-frame", PLAYER_ID, "HDMI-A-1", expected_generation=0, by="console")
-    with pytest.raises(RegistryError, match="player_bound"):
-        registry.retire(PLAYER_ID, by="console")
+    registry.bind("lifecycle-frame", node_of(registry, PLAYER_ID), "HDMI-A-1", expected_generation=0, by="console")
+    with pytest.raises(RegistryError, match="node_bound"):
+        registry.retire(node_of(registry, PLAYER_ID), by="console")
     with registry.db.transaction() as conn:
         assert conn.execute("SELECT retired_at,generation FROM devices WHERE device_id=%s",
                             (DEVICE_ID,)).fetchone() == {"retired_at": None, "generation": 1}

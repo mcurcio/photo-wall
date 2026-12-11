@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from psycopg.types.json import Jsonb
+from support.devices import node_of
 from support.house_time import UTC_HOUSE, set_house, window_program
 from support.position import PORTRAIT_ON_WIDE, save_position
 from test_operator_session import MARK, ORIGIN, signed_in
@@ -37,7 +38,7 @@ def players(registry, count):
     for index in range(count):
         player, _, _ = enroll(registry)
         frame(registry, f"frame-{index}")
-        registry.bind(f"frame-{index}", player["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+        registry.bind(f"frame-{index}", node_of(registry, player["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
         save_position(registry, f"frame-{index}", PORTRAIT_ON_WIDE)
         enrolled.append(player)
     return enrolled
@@ -224,11 +225,11 @@ def test_the_production_runtime_plans_after_seventeen_hours(registry, wall):
     registry.clock.advance(snapshot["now"] - registry.clock.utc())
     hourly, _, _ = enroll(registry)
     frame(registry, "my-frame")
-    registry.bind("my-frame", hourly["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind("my-frame", node_of(registry, hourly["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
     save_position(registry, "my-frame", PORTRAIT_ON_WIDE)
     good, _, _ = enroll(registry)
     frame(registry, "good")
-    registry.bind("good", good["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind("good", node_of(registry, good["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
     save_position(registry, "good", PORTRAIT_ON_WIDE)
     runtime = Runtime.restore(snapshot, house=UTC_HOUSE)
     runtime.set_scene(scene("good-scene", "good", 30))

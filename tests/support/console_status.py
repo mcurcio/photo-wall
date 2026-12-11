@@ -16,6 +16,6 @@ const frameProblem = (frame_id, part, code, { since = 900, fix = null, doing = n
 // Home's document holding `statuses` on one wall.
 const homeOf = (statuses, problems = []) => ({ change: 1, house: { word: "all-good", problems },
   walls: [{ surface_id: "wall", name: "Wall", room: null, frames: statuses.map((status) => ({
-    frame_id: status.frame_id, name: status.frame_id, x_mm: 0, y_mm: 0, size_mm: null, player_id: null,
+    frame_id: status.frame_id, name: status.frame_id, x_mm: 0, y_mm: 0, size_mm: null,
     device_id: null, playing: null, status })) }], overrides: [], now_next: [] });
 """

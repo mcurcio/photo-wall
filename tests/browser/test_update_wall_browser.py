@@ -25,6 +25,7 @@ import pytest
 from console_tasks import connect, visit
 from operator_harness import operator_server, reload_after, report_readiness, run_page_clock
 from playwright.sync_api import expect
+from support.devices import node_of
 from support.frames import frame_create
 from test_registry import enroll
 from test_releases_browser import _catalog
@@ -85,7 +86,7 @@ class Fleet:
         return {"read_at": 1_759_363_300, "default": "v9.0.0",
                 "releases": [release("v9.0.0", self.base, self.target_app, self.readiness),
                              release(OLD, self.old_base, OLD_APP, {})],
-                "players": [{"serial": device, "player_id": _ENROLLED.get(device, (None, None, None))[2], "name": device, "version": entry["version"],
+                "players": [{"serial": device, "device_id": device, "name": device, "version": entry["version"],
                              "chosen": True, "previous": entry["previous"], "install": None,
                              "running": entry["running"]}
                             for device, entry in self.players.items()]}
@@ -164,7 +165,7 @@ def _add_player(registry, index):
     player_id = enrolled["player_id"]
     frame = f"frame-{index}"
     registry.create_frame(frame_create(frame, x_mm=100 + 500 * index, y_mm=100), by="console")
-    registry.bind(frame, player_id, "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind(frame, node_of(registry, player_id), "HDMI-A-1", expected_generation=0, by="console")
     report_readiness(registry, player_id)
     device = next(p.device_id for p in registry.inventory().players if p.id == player_id)
     _ENROLLED[device] = (registry, key, player_id)

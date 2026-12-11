@@ -17,7 +17,7 @@ import pytest
 from console_tasks import connect, open_frame, open_pi, player_name
 from operator_harness import operator_server
 from playwright.sync_api import expect
-from support.devices import seed_device
+from support.devices import node_of, seed_device
 from test_console_frame_page_browser import DEVICE, FRAME, _seed
 from test_frame_picture_browser import _off_thread
 
@@ -73,7 +73,7 @@ def test_a_pis_refused_readings_show_on_its_hardware_page_and_no_other_pis(page,
     shows in its Light section with why; another Pi's and Home Assistant's do not."""
     player_id = _seed(registry)
     lights = PgRoomLights(registry.db, PgHouseLock())
-    _off_thread(lambda: lights.record_refused(PI_SOURCE, player_id, ReportRefusal.UNREADABLE))
+    _off_thread(lambda: lights.record_refused(PI_SOURCE, node_of(registry, player_id), ReportRefusal.UNREADABLE))
     _off_thread(lambda: lights.record_refused(PI_SOURCE, "another-pi", ReportRefusal.OUT_OF_RANGE))
     _off_thread(lambda: lights.record_refused("home-assistant", "photowall/light/x", ReportRefusal.OUT_OF_RANGE))
     with operator_server(registry.db, registry.clock) as origin:

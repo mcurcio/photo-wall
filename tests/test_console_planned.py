@@ -115,8 +115,8 @@ const why = (frames) => media.whyNothingNew({
   runtime: { programs: runtime.programs, current: { runs: runtime.current.runs,
     contributions: [{ ...intent("a", "xmas", "r-prog", "r-prog"), kind: "media", asset_refs: ["x"] }] } },
   inventory: { frames }, media: {} }, "a")[0];
-out.intended = why([{ id: "a", player_id: "p", output_id: "o" }]);
-out.intendedUnbound = why([{ id: "a", player_id: null, output_id: null }]);
+out.intended = why([{ id: "a", device_id: "p", output_id: "o" }]);
+out.intendedUnbound = why([{ id: "a", device_id: null, output_id: null }]);
 
 // Zoned clock times (TZ=America/Los_Angeles, en-US): every clock time names its zone.
 const winter = Date.UTC(2027, 0, 12, 2, 0, 0) / 1000;  // 18:00 PST on 11 Jan

@@ -46,7 +46,7 @@ class PlayerVersionView(Model):
     before the last change, an install's progress, and the base tag its host last reported (`running`,
     Central's record; None: not reported this boot)."""
     serial: Serial
-    player_id: Identifier | None
+    device_id: Identifier
     name: Name
     version: ReleaseTag | None
     chosen: bool

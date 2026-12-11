@@ -28,19 +28,19 @@ import { answerUnknown, CHANGED_MESSAGE, UNKNOWN_MESSAGE } from "./sendOutcome.j
 // the equipment writes' own.
 export const ALREADY_MESSAGE = "Already done.";
 
-const GONE_PLAYER = "That Player is no longer available. Choose another.";
+const GONE_NODE = "That Player is no longer available. Choose another.";
 
 const BIND_MESSAGES = {
   binding_generation_conflict: "This Frame changed — reload and review its binding.",
   output_already_bound: "That output was just bound elsewhere. Choose another.",
-  unknown_or_retired_player: GONE_PLAYER,
-  unknown_output: GONE_PLAYER,
+  unknown_or_retired_node: GONE_NODE,
+  unknown_output: GONE_NODE,
   unknown_frame: "This frame no longer exists.",
 };
 
 const RETIRE_MESSAGES = {
-  player_bound: "This Pi still feeds a Frame. Disconnect every Frame first.",
-  unknown_player: "This Pi is no longer known to Central.",
+  node_bound: "This Pi still feeds a Frame. Disconnect every Frame first.",
+  unknown_node: "This Pi is no longer known to Central.",
 };
 
 /**
@@ -78,21 +78,21 @@ async function send(path, init, { codes, already, refused }) {
 
 /**
  * Bind an Output to a Frame: PUT /v1/operator/frames/{id}/binding with the
- * explicit (player, output) the operator chose and the Frame generation they
+ * explicit Node and port the operator chose and the Frame generation they
  * saw when they chose it (the server's optimistic fence, central/registry.py).
  *
  * @param {string} frameId
- * @param {string} playerId
+ * @param {string} deviceId
  * @param {string} outputId
  * @param {number} expectedGeneration captured when the operator chose
  * @returns {Promise<EquipmentAnswer>}
  */
-export function bind(frameId, playerId, outputId, expectedGeneration) {
+export function bind(frameId, deviceId, outputId, expectedGeneration) {
   return send(
     `/v1/operator/frames/${frameId}/binding`,
     {
       method: "PUT",
-      body: { player_id: playerId, output_id: outputId, expected_generation: expectedGeneration },
+      body: { device_id: deviceId, output_id: outputId, expected_generation: expectedGeneration },
     },
     { codes: BIND_MESSAGES, already: new Set(), refused: "Bind failed — please retry." },
   );
@@ -115,16 +115,16 @@ export function unbind(frameId, expectedGeneration) {
 }
 
 /**
- * Retire a Player: POST /v1/operator/players/{id}/retire (no body). Permanent:
+ * Retire a Node: POST /v1/operator/node/devices/{id}/retire (no body). Permanent:
  * a retired serial is refused at enrollment. Central refuses (409
- * player_bound) while any of its Outputs is bound; retiring twice is a no-op.
+ * node_bound) while any of its Outputs is bound; retiring twice is a no-op.
  *
- * @param {string} playerId
+ * @param {string} deviceId
  * @returns {Promise<EquipmentAnswer>}
  */
-export function retirePlayer(playerId) {
+export function retireNode(deviceId) {
   return send(
-    `/v1/operator/players/${playerId}/retire`,
+    `/v1/operator/node/devices/${encodeURIComponent(deviceId)}/retire`,
     { method: "POST" },
     { codes: RETIRE_MESSAGES, already: new Set(), refused: "Retire failed — please retry." },
   );
@@ -138,23 +138,23 @@ const IDENTIFY_CHANGED =
 const IDENTIFY_REFUSED = "Central refused Identify. Read the page again and try again.";
 
 /**
- * Ask a Player app to briefly identify one connected, unbound Output (console DDD §19;
+ * Ask a Node to briefly identify one connected, unbound Output, which its Player app draws (console DDD §19;
  * players.js `identifyOffer` decides where it is offered). Acceptance means Central queued
  * the request, not that anything was observed on the Display. The caller owns the success
  * wording (domain/hdmi-port.tsx `identifyRequested`) and never claims output.
- * `identify_unsupported` names its cause: Central has not negotiated Identify with this Player
+ * `identify_unsupported` names its cause: no Player app is enrolled on the Node, or Central has not negotiated Identify with this Player
  * app's current enrollment (no schema-2 control session on the current epoch offering
  * `identify_output`).
  *
- * @param {string} playerId
+ * @param {string} deviceId
  * @param {string} outputId
  * @returns {Promise<EquipmentAnswer>}
  */
-export async function identifyOutput(playerId, outputId) {
+export async function identifyOutput(deviceId, outputId) {
   let result;
   try {
     result = await apiWrite(
-      `/v1/operator/players/${encodeURIComponent(playerId)}/outputs/${encodeURIComponent(outputId)}/identify`,
+      `/v1/operator/node/devices/${encodeURIComponent(deviceId)}/outputs/${encodeURIComponent(outputId)}/identify`,
       { method: "POST" },
     );
   } catch {
@@ -220,5 +220,5 @@ export async function unbindSequence(targets) {
  * @type {Readonly<import("./domain/equipment.ts").PortWrites & import("./domain/equipment.ts").PiWrites>}
  */
 export const equipmentWrites = Object.freeze({
-  bind, unbind, identify: identifyOutput, unbindAll: unbindSequence, retire: retirePlayer,
+  bind, unbind, identify: identifyOutput, unbindAll: unbindSequence, retire: retireNode,
 });

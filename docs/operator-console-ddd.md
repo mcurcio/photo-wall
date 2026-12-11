@@ -59,14 +59,14 @@ flowchart LR
 
 | Console word | Domain meaning | Not to be confused with |
 |---|---|---|
-| **Player** | One replaceable box. The console keys it by its fleet **device** identity (`device-` + sha256 of `pi:<normalized serial>`, `contracts/equipment.py`) because a box exists from its first netboot. Its Registry enrollment (`player_id`, `authority_epoch`) is a fact on the Player, not its name. | The Player app process (one enrollment epoch) |
+| **Player** | One replaceable box. The console keys it by its fleet **device** identity (`device-` + sha256 of `pi:<normalized serial>`, `contracts/equipment.py`) because a box exists from its first netboot. Its Registry enrollment (`player_id`, `authority_epoch`) is a fact on the Player, not its name. Since [0038](decisions/0038-the-node-api-and-what-each-view-shows.md#as-built-steps-3-and-4) the box is the **Node** and the Player is the software on it: HDMI ports and Bindings are the Node's. | The Player app process (one enrollment epoch) |
 | **Player app** | Player Runtime (L2): enrolls per process start; reports readiness. | The box |
 | **Host Management** | HostCore (L0): host samples and the reboot path. | Player app liveness |
 | **App Manager / App Effect Broker** | App Lifecycle (L1): prepares and switches app environments. | Maintenance requests (a V1-lane record nothing executes; not shown, §31) |
 | **Display Host** | L1.5: owns final scanout. Reports `presented_to_compositor`, `withdrawn` or `invalidated` per Output. | Panel pixels, which no layer observes |
 | **Output** | A connector on a Player (HDMI). | Panel |
 | **Panel** | The display hardware at a Frame. Requirements say Panel; the console stops saying "Display" for it. | Display Host |
-| **Binding** | The Output-to-Frame assignment Central has set. The Frame is its root: every bind carries the Frame's generation. Worded "Bound to Frame X", never "shows". | Presentation |
+| **Binding** | The assignment Central has set of a Node's Output to a Frame (`frames.device_id`, `output_id`). The Frame is its root: every bind carries the Frame's generation. Worded "Bound to Frame X", never "shows". | Presentation |
 | **Standing** | Not enrolled, Unbound, Bound or Retired (replaces "Pending", "New" and "In service"). | Liveness |
 | **Boot path** | One supported path: the **node offer** (`/v2/node/boot-offers`), the only boot offer ([0019](decisions/0019-debian-packaging-with-debhelper.md) removed the V1 offer and the `photowall.node=v2` switch, and with them the deprecated-path line of §25 and G5). | A Player attribute: there is none |
 | **Boot selection** | The fleet-wide boot policy: the one deployment Central offers every node-path boot from now on, with its revision (§25). | A per-Player choice: there is none (R17) |
@@ -598,6 +598,8 @@ Pass 3 needs no backend. It renames the Frame's "Commissioning" facet to **Calib
 | Now-showing | unchanged until pass 4 | — |
 
 **Removed:** the two capability-gated placeholders ("Panel color correction", "Display power and parameters"), together with `capability.js` and `GatedArea.jsx`. No served capability exists for either; a control arrives with its served read, as a feature proposal. This also removes every T1/T2 tier word from console source and from the [console UX design](operator-console-ux-design.md).
+
+**Superseded by [0038](decisions/0038-the-node-api-and-what-each-view-shows.md) (2026-12-10):** a port's connection and size come from the Node's Display Host once it has reported, and the enrollment's wording below is left for a Player with no Display Host; Identify is offered by that report and asked of the Node (`POST /v1/operator/node/devices/{device_id}/outputs/{output_id}/identify`; a Node with no enrolled Player answers `identify_unsupported`).
 
 **The Panel at enrollment, one wording.** `connected=false` is Central's own record: enrollment first marks every Output `connected=false`, then writes the Outputs the Player app listed (`registry.py:185-190`). Everywhere, fleet and Wall, it reads **"No Panel listed as connected at the Player app's last enrollment (may be stale)"** (`set`). `connected=true` reads "Panel connected at the Player app's last enrollment (may be stale)" (`reported`, first). One function, `panelAtEnrollment`, which R0 introduces, renders both. The `connected=false` wording lives once, as `NO_PANEL_AT_ENROLLMENT` in `health.js` (which `players.js` imports, so no second module cycle forms); its short form, on a plan tile and an Output's state, is "No Panel listed at the last enrollment". A connected record keeps its resolution line under the Binding facet: "Output resolution at that enrollment: W × H".
 

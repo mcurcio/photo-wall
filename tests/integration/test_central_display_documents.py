@@ -22,6 +22,7 @@ from __future__ import annotations
 import asyncio
 
 from integration.bus_servers import hub_server, leaf_connections, node_server, until
+from support.devices import node_of
 from support.frames import frame_create
 from support.trial_bus import worker_trials
 from test_display_identity import enroll_pi
@@ -87,7 +88,7 @@ def test_a_nodes_output_documents_and_reports_cross_the_display_line(database, t
     with database.transaction() as conn:   # one enrolled Output only: HDMI-A-2 has no `outputs` row
         conn.execute("DELETE FROM outputs WHERE device_id=(SELECT device_id FROM players WHERE id=%s) AND output_id='HDMI-A-2'", (player,))
     registry.create_frame(frame_create("kitchen"), by="console")
-    registry.bind("kitchen", player, "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind("kitchen", node_of(registry, player), "HDMI-A-1", expected_generation=0, by="console")
     hub = hub_server(tmp_path, [SERIAL])
     node = node_server(tmp_path, SERIAL, hub)
     display = NodeSession(DISPLAY_COMPONENT, DISPLAY_SLICE,
@@ -225,7 +226,7 @@ def test_a_position_trial_crosses_the_display_line_and_its_presentation_lets_sav
     registry = Registry(database, ManualClock(1000), lighting=PgFrameLighting(LUT_RECIPE_ID))
     player = enroll_pi(registry, SERIAL)
     registry.create_frame(frame_create("kitchen"), by="console")
-    registry.bind("kitchen", player, "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind("kitchen", node_of(registry, player), "HDMI-A-1", expected_generation=0, by="console")
     save_position(registry, "kitchen", PORTRAIT_ON_WIDE)
     device = device_id_for_serial(SERIAL)
     with database.transaction() as conn:   # Central's hub holds the Pi's fleet link (FleetHub's look)

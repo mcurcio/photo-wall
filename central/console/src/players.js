@@ -1,9 +1,12 @@
 import { fact, LAYER_NAMES } from "./facts.js";
 import {
-  ageAt, formatAge, NO_PANEL_AT_ENROLLMENT, NO_PANEL_NOW, outputStates, PANEL_NOW, playerSerial, playersInOrder, playerStanding,
+  ageAt, formatAge, NO_PANEL_AT_ENROLLMENT, NO_PANEL_NOW, outputStates, PANEL_NOW, piHandle, playerSerial, playersInOrder, playerStanding,
 } from "./health.js";
 import { frameForOutput } from "./join.js";
 import { formatRoute } from "./routes.js";
+
+// The handle's one definition lives with the Output wording that uses it (health.js).
+export { piHandle };
 
 /**
  * The Players list's read model (console DDD §9, Q1 = A: one home per box): one row per
@@ -33,20 +36,22 @@ export const BOOT_FACTS_UNAVAILABLE = "Boot records unavailable";
 
 export const RETIRED_NOT_READ = "Not read: this Pi is retired";
 
-// A handle is this many trailing characters of the serial or device id (as health.js handles).
-const HANDLE_LENGTH = 6;
-
 /**
- * A box's handle, what Retire asks the person to type: the last six characters of its serial
- * (the box's claim), or of its device id when Central holds no serial for it. Its name
- * ({@link playerName}) always ends with it.
+ * The enrolled Player on a Node, for what is the Player's own (its liveness, its epoch, its
+ * readiness, its id): never a retired one; null when the Node has none.
  *
- * @param {string} deviceId
- * @param {string|null} serial
- * @returns {string}
+ * @param {object|null} snapshot
+ * @param {string|null|undefined} deviceId
+ * @returns {{id: string, authority_epoch: number, last_seen: number}|null} the Registry Player row
  */
-export function piHandle(deviceId, serial) {
-  return (serial || deviceId).slice(-HANDLE_LENGTH);
+export function playerOfNode(snapshot, deviceId) {
+  return (snapshot?.inventory?.players ?? [])
+    .find((player) => player.device_id === deviceId && player.retired_at == null) ?? null;
+}
+
+/** Whether the snapshot lists a Player, retired or not, on this Node. */
+function listed(snapshot, deviceId) {
+  return (snapshot?.inventory?.players ?? []).some((player) => player.device_id === deviceId);
 }
 
 /**
@@ -63,41 +68,35 @@ export function playerName(deviceId, serial) {
 }
 
 /**
- * A Registry Player's name by its id (`playerName` of its box, its serial from the boot records
- * when given), or its id when the snapshot holds no such Player.
+ * A Node's name by its device id (`playerName`, its serial from the boot records when given), or
+ * the id as it is when the snapshot lists no Player on it.
  *
  * @param {object|null} snapshot
- * @param {string} playerId
+ * @param {string} deviceId
  * @param {{devices?: Map<string, object>}|null} [bootFacts]
  * @returns {string}
  */
-export function playerNameById(snapshot, playerId, bootFacts = null) {
-  const player = (snapshot?.inventory?.players ?? []).find((candidate) => candidate.id === playerId);
-  return typeof player?.device_id === "string"
-    ? playerName(player.device_id, playerSerial(snapshot, bootFacts, playerId) ?? player.serial ?? null)
-    : playerId;
+export function playerNameById(snapshot, deviceId, bootFacts = null) {
+  return listed(snapshot, deviceId) ? playerName(deviceId, playerSerial(bootFacts, deviceId)) : deviceId;
 }
 
 /**
- * The Pi page's address (`#/hardware/<device-id>`) of a Registry Player, or null when the snapshot
- * does not list it. A link only: it reads nothing.
+ * The Pi page's address (`#/hardware/<device-id>`), or null when the snapshot lists no Player on
+ * the Node. A link only: it reads nothing.
  *
  * @param {object|null} snapshot
- * @param {string} playerId
+ * @param {string} deviceId
  * @returns {string|null}
  */
-export function piHref(snapshot, playerId) {
-  const player = (snapshot?.inventory?.players ?? []).find((candidate) => candidate.id === playerId);
-  return typeof player?.device_id === "string"
-    ? formatRoute({ section: "hardware", id: player.device_id })
-    : null;
+export function piHref(snapshot, deviceId) {
+  return listed(snapshot, deviceId) ? formatRoute({ section: "hardware", id: deviceId }) : null;
 }
 
-/** The Frames bound to a Player's Outputs, by output id. */
-function boundFrames(snapshot, playerId) {
+/** The Frames bound to a Node's Outputs, by output id. */
+function boundFrames(snapshot, deviceId) {
   return (snapshot?.inventory?.outputs ?? [])
-    .filter((output) => output.player_id === playerId)
-    .map((output) => ({ output, frame: frameForOutput(snapshot, playerId, output.output_id) }))
+    .filter((output) => output.device_id === deviceId)
+    .map((output) => ({ output, frame: frameForOutput(snapshot, deviceId, output.output_id) }))
     .filter(({ frame }) => frame !== null)
     .map(({ output, frame }) => ({ frameId: frame.id, outputId: output.output_id }))
     .sort((a, b) => (a.outputId < b.outputId ? -1 : a.outputId > b.outputId ? 1 : 0));
@@ -117,8 +116,8 @@ export function playersByDevice(snapshot, bootFacts) {
   for (const player of playersInOrder(snapshot)) {
     if (seen.has(player.device_id)) continue;
     seen.add(player.device_id);
-    const standing = playerStanding(snapshot, player.id);
-    const serial = playerSerial(snapshot, bootFacts, player.id);
+    const standing = playerStanding(snapshot, player.device_id);
+    const serial = playerSerial(bootFacts, player.device_id);
     rows.push(Object.freeze({
       deviceId: player.device_id,
       player,
@@ -127,7 +126,7 @@ export function playersByDevice(snapshot, bootFacts) {
       name: playerName(player.device_id, serial),
       handle: piHandle(player.device_id, serial),
       serial,
-      frames: boundFrames(snapshot, player.id),
+      frames: boundFrames(snapshot, player.device_id),
     }));
   }
   const unenrolled = [...(bootFacts?.devices?.values() ?? [])]
@@ -142,7 +141,7 @@ export function playersByDevice(snapshot, bootFacts) {
       name: playerName(row.device_id, row.serial || null),
       handle: piHandle(row.device_id, row.serial || null),
       serial: row.serial || null,
-      frames: [],
+      frames: boundFrames(snapshot, row.device_id),
     }));
   }
   return rows;
@@ -184,20 +183,20 @@ export function panelAtEnrollment(observation, readAt, enrolledAt, reportedAt = 
 /**
  * Whether the console offers Identify on one HDMI port (console DDD §19), the one rule every
  * home uses (domain/hdmi-port.tsx: the Frame page's chooser and a Pi's HDMI ports). Central
- * identifies any connected, unbound Output of an active Player (`registry.py`
+ * identifies any connected, unbound Output of an active Node (`registry.py`
  * `identify_output`), whatever the Player's standing, so a Bound Player's free second Output
  * is offered. A port that feeds a Frame is not offered at all: its Frame
  * already says which display it is. Whether the Player app offered the capability at enrollment
  * is not served; a refusal names it (equipmentApi.js `identifyOutput`).
  *
  * @param {object|null} snapshot
- * @param {string} playerId
+ * @param {string} deviceId
  * @param {string} outputId
  * @returns {{offer: true}|{offer: false, reason: string}|{absent: true}} absent for a port that
- *   feeds a Frame, a retired Player, or a Player or Output the snapshot does not list
+ *   feeds a Frame, a retired Node, or an Output the snapshot does not list
  */
-export function identifyOffer(snapshot, playerId, outputId) {
-  const output = outputStates(snapshot, playerId).find((entry) => entry.outputId === outputId);
+export function identifyOffer(snapshot, deviceId, outputId) {
+  const output = outputStates(snapshot, deviceId).find((entry) => entry.outputId === outputId);
   switch (output?.state) {
     case "free":
       return { offer: true };

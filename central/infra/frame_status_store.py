@@ -163,13 +163,14 @@ class PgStatusReading:
 
     @cached_property
     def _players(self) -> dict[str, PlayerInventory]:
-        return {player.id: player for player in self.inventory.players if player.retired_at is None}
+        """Each enrolled Player, by its Node's device id."""
+        return {player.device_id: player for player in self.inventory.players if player.retired_at is None}
 
     @cached_property
     def bound(self) -> tuple[tuple[FrameInventory, PlayerInventory], ...]:
-        """Each Frame bound to an enrolled Player, with that Player."""
-        return tuple((frame, self._players[frame.player_id]) for frame in self.inventory.frames
-                     if frame.player_id in self._players)
+        """Each Frame bound to a Node with an enrolled Player, with that Player."""
+        return tuple((frame, self._players[frame.device_id]) for frame in self.inventory.frames
+                     if frame.device_id in self._players)
 
     @cached_property
     def _hosts(self) -> dict[str, dict]:
@@ -507,12 +508,11 @@ class PgFrameStatus:
         """Home's document, from one read-only snapshot."""
         with self._db.read_snapshot() as conn:
             reading, statuses, _, house = self._composed(conn)
-            devices = reading.pis()
             walls, now_next = [], []
             for wall in reading.inventory.walls:
                 frames = tuple(FramePlace(
                     frame_id=frame.id, name=frame.name, x_mm=frame.x_mm, y_mm=frame.y_mm, size_mm=frame.size_mm,
-                    player_id=frame.player_id, device_id=devices.get(frame.id), playing=reading.playing(frame.id),
+                    device_id=frame.device_id, playing=reading.playing(frame.id),
                     status=statuses[frame.id]) for frame in reading.inventory.frames if frame.surface_id == wall.surface_id)
                 walls.append(WallView(surface_id=wall.surface_id, name=wall.name, room=wall.room, frames=frames))
                 now_next.append(reading.now_next(wall.surface_id, tuple(frame.frame_id for frame in frames)))

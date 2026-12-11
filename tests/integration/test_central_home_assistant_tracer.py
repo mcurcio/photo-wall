@@ -35,7 +35,7 @@ from integration.home_assistant_rig import (
     worker,
 )
 from integration.room_light_rig import HomeAssistant
-from support.devices import seed_device
+from support.devices import node_of, seed_device
 from test_registry import enroll, frame, hello
 
 from central.content_catalog.catalog import device_id_for_serial
@@ -82,8 +82,8 @@ def test_a_home_assistant_light_reaches_its_frame_read_through_the_pis_door(regi
     async def run() -> None:
         # The Frame, bound twice (generation 2); the light its lighting views becomes light.test's.
         frame(registry, FRAME)
-        registry.bind(FRAME, player["player_id"], "HDMI-A-2", expected_generation=0, by="console")
-        registry.bind(FRAME, player["player_id"], "HDMI-A-1", expected_generation=1, by="console")
+        registry.bind(FRAME, node_of(registry, player["player_id"]), "HDMI-A-2", expected_generation=0, by="console")
+        registry.bind(FRAME, node_of(registry, player["player_id"]), "HDMI-A-1", expected_generation=1, by="console")
         bindings = await asyncio.to_thread(central_bindings, central, player)
         [(frame_id, generation, [light])] = [
             (b.frame_id, b.generation, [frame_light.light for frame_light in b.lighting.lights]) for b in bindings]

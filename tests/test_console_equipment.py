@@ -48,7 +48,7 @@ const replies = {
   notBound: answer(404, "not_bound"),
   unknownFrame: answer(404, "unknown_frame"),
   taken: answer(409, "output_already_bound"),
-  bound: answer(409, "player_bound"),
+  bound: answer(409, "node_bound"),
   unsupported: answer(409, "identify_unsupported"),
   gone: answer(404, "unknown_output"),
   disconnected: answer(409, "output_disconnected"),
@@ -57,10 +57,10 @@ const replies = {
   thrown,
 };
 const verbs = {
-  bind: () => api.bind("f-1", "p-1", "HDMI-A-1", 4),
+  bind: () => api.bind("f-1", "device-1", "HDMI-A-1", 4),
   unbind: () => api.unbind("f-1", 4),
-  retire: () => api.retirePlayer("p-1"),
-  identify: () => api.identifyOutput("p-1", "HDMI-A-1"),
+  retire: () => api.retireNode("device-1"),
+  identify: () => api.identifyOutput("device-1", "HDMI-A-1"),
 };
 out.answers = {};
 for (const [verb, call] of Object.entries(verbs)) {
@@ -76,7 +76,7 @@ out.port = {
   keys: Object.keys(api.equipmentWrites).sort(),
   same: api.equipmentWrites.bind === api.bind && api.equipmentWrites.unbind === api.unbind
     && api.equipmentWrites.identify === api.identifyOutput
-    && api.equipmentWrites.unbindAll === api.unbindSequence && api.equipmentWrites.retire === api.retirePlayer,
+    && api.equipmentWrites.unbindAll === api.unbindSequence && api.equipmentWrites.retire === api.retireNode,
 };
 
 // --- Disconnect every Frame: one fenced unbind per Frame, in order; a conflict is skipped and never
@@ -142,7 +142,7 @@ def test_each_verb_words_its_own_answers():
     for verb in ("bind", "unbind", "retire"):
         assert answers[verb]["gateway"] == {"outcome": "unknown", "code": None, "message": UNKNOWN}
         assert answers[verb]["thrown"] == {"outcome": "unknown", "code": None, "message": UNKNOWN}
-    assert answers["retire"]["bound"] == {"outcome": "refused", "code": "player_bound",
+    assert answers["retire"]["bound"] == {"outcome": "refused", "code": "node_bound",
                                           "message": "This Pi still feeds a Frame. Disconnect every Frame first."}
     # Identify words its own, in the console's terms: a Display, an HDMI port, the photo app.
     unknown = "The outcome is unknown. Check the Display before trying again."
@@ -162,7 +162,7 @@ def test_the_write_port_is_the_one_implementation_and_sends_the_captured_generat
     assert out["port"] == {"frozen": True, "keys": ["bind", "identify", "retire", "unbind", "unbindAll"],
                            "same": True}
     assert out["sent"] == [{"url": "/v1/operator/frames/f-1/binding", "method": "PUT",
-                            "body": {"player_id": "p-1", "output_id": "HDMI-A-1", "expected_generation": 4}}]
+                            "body": {"device_id": "device-1", "output_id": "HDMI-A-1", "expected_generation": 4}}]
 
 
 # --- One home for Identify's words and for the Disconnect (S2 criteria 8 and 10, S3 criterion 17):

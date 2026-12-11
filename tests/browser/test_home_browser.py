@@ -50,6 +50,7 @@ from operator_harness import (
 )
 from playwright.sync_api import expect
 from support.console_words import POWER, SCENE
+from support.devices import node_of
 from test_registry import ADMIN
 
 from central.home_routes import HOME, PLAYER_RESTARTS
@@ -831,7 +832,7 @@ def test_each_wall_says_what_plays_now_and_a_frame_nothing_plays_on_is_resting(p
         pi = house.pi("10000000aaaa0001", ("kitchen", "Kitchen"))
         idle = house.pi("10000000bbbb0002")                 # a Pi with no Frame yet
         house.frame("porch", "Porch")
-        registry.bind("porch", idle.player["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+        registry.bind("porch", node_of(registry, idle.player["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
         house.position("porch")
         idle = house.feeds(idle, "porch")
         house.shows(pi)

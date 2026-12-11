@@ -41,10 +41,10 @@ class ReadinessDiagnostic(Model):
     layer_end: Instant
 
 
-def _snapshot_bindings(frames: tuple[FrameInventory, ...], player_id: str):
-    """Build current binding facts from the caller's same-snapshot Frame inventory."""
+def _snapshot_bindings(frames: tuple[FrameInventory, ...], device_id: str):
+    """A Node's current binding facts, from the caller's same-snapshot Frame inventory."""
     owned = sorted(
-        (frame for frame in frames if frame.player_id == player_id and frame.output_id is not None),
+        (frame for frame in frames if frame.device_id == device_id and frame.output_id is not None),
         key=lambda frame: frame.output_id,
     )
     bindings = tuple(
@@ -81,7 +81,7 @@ def project_readiness_diagnostics(
     says nothing of the Player's.
     """
     rows = conn.execute(
-        "SELECT p.id AS player_id,p.authority_epoch,s.readiness_sequence AS sequence,"
+        "SELECT p.id AS player_id,p.device_id,p.authority_epoch,s.readiness_sequence AS sequence,"
         "s.readiness_received_at AS received_at,s.readiness,"
         "s.configuration_revision AS config_revision,s.configuration,"
         "o.revision AS offer_revision,o.plan_id AS offer_plan_id,o.valid_until,o.manifest "
@@ -123,7 +123,7 @@ def project_readiness_diagnostics(
             continue
 
         if row["player_id"] not in binding_cache:
-            binding_cache[row["player_id"]] = _snapshot_bindings(frames, row["player_id"])
+            binding_cache[row["player_id"]] = _snapshot_bindings(frames, row["device_id"])
         current_bindings, enabled_outputs, current_frames = binding_cache[row["player_id"]]
         configuration = PlayerConfiguration.model_validate(row["configuration"])
         if (

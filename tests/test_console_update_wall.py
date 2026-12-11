@@ -37,7 +37,7 @@ const releases = [release("v2.0.0", "v1.0.0", NEW_APP), release("v2.1.0", "v1.0.
 const OLD = release("v1.0.0", "v1.0.0", OLD_APP);
 // A release whose upload Central refused.
 const REJECTED = release("v4.0.0", null, null, { problem: "node_release_invalid", readiness: null });
-const version = (serial, on, previous) => ({ serial, player_id: `p-${serial}`, name: serial, version: on, chosen: true,
+const version = (serial, on, previous) => ({ serial, device_id: `dev-${serial}`, name: serial, version: on, chosen: true,
   previous, install: null, running: null });
 // `on`: the release every Player boots next (the target once Put on the wall gave it to them).
 const readOf = ({ on = "v1.0.0", previous = null, rows = releases } = {}) => ({ read_at: 1000, default: "v2.0.0",
@@ -85,8 +85,8 @@ const snapshotOf = ({ interrupted = [], silent = [], failing = [] } = {}) => ({
     read_at: 1000, silent_after_seconds: 30, socket_keepalive_seconds: 10,
     players: [player("p-c"), player("p-a"), player("p-b"), player("p-gone", null, { retired_at: 5 })]
       .map((p) => (silent.includes(p.id) ? { ...p, last_report_at: 100 } : p)),
-    outputs: ["p-a", "p-b", "p-c", "p-gone"].map((id) => ({ player_id: id, output_id: "HDMI-A-1", observation: { connected: true } })),
-    frames: ["p-a", "p-b", "p-c"].map((id) => ({ id: `f-${id}`, player_id: id, output_id: "HDMI-A-1", readiness: "ready" })),
+    outputs: ["p-a", "p-b", "p-c", "p-gone"].map((id) => ({ device_id: `dev-${id}`, output_id: "HDMI-A-1", observation: { connected: true } })),
+    frames: ["p-a", "p-b", "p-c"].map((id) => ({ id: `f-${id}`, device_id: `dev-${id}`, output_id: "HDMI-A-1", readiness: "ready" })),
   },
   outputInterruptions: interrupted.map((id) => ({ frame_id: `f-${id}`, cause_layer: "app_effect_broker", interrupted_at: 990 })),
   readinessDiagnostics: failing.map((id) => ({ player_id: id, frame_id: `f-${id}`, output_id: "HDMI-A-1",
@@ -98,7 +98,7 @@ const snapshotOf = ({ interrupted = [], silent = [], failing = [] } = {}) => ({
     word: silent.includes(id) ? "cant-tell" : interrupted.includes(id) ? "not-showing" : "showing", setup: null } })) }] },
 });
 const boot = new Map([["dev-p-a", { serial: "SER-AAA" }], ["dev-p-b", { serial: "SER-BBB" }], ["dev-p-c", { serial: "SER-CCC" }]]);
-out.plan = uw.keepPlan(snapshotOf(), { devices: boot }).map((entry) => entry.playerId);
+out.plan = uw.keepPlan(snapshotOf(), { devices: boot }).map((entry) => entry.deviceId);
 
 // --- keepRow: every row of the Keep table. Central says when this page's reboot is done (decision 0038).
 const reboot = (id, state = "in_progress", extra = {}) => ({ request_id: id, reason: "console/2026-10-02", by: "console",
@@ -123,9 +123,9 @@ const PRE_PREVIOUS = readOf({ rows: [...releases, PRE], previous: PRE.version })
 out.identifies = { identified: T.baseIdentifies, shared: SHARED.baseIdentifies,
   noBase: uw.baseIdentifiesTarget(readOf(), { release: { version: "v9.0.0", base_tag: null } }),
   prerelease: uw.baseIdentifiesTarget(PRE_READ, T), prereleasePrevious: uw.baseIdentifiesTarget(PRE_PREVIOUS, T),
-  running: [uw.runningBase({ players: [{ player_id: "p-a", running: "v3.0.0" }] }, "p-a"),
-    uw.runningBase({ players: [{ player_id: "p-a", running: null }] }, "p-a"), uw.runningBase(null, "p-a")] };
-const keepValue = (input) => uw.keepRow({ node: node(), snapshot: snapshotOf(), playerId: "p-a", target: T,
+  running: [uw.runningBase({ players: [{ device_id: "dev-p-a", running: "v3.0.0" }] }, "dev-p-a"),
+    uw.runningBase({ players: [{ device_id: "dev-p-a", running: null }] }, "dev-p-a"), uw.runningBase(null, "dev-p-a")] };
+const keepValue = (input) => uw.keepRow({ node: node(), snapshot: snapshotOf(), deviceId: "dev-p-a", target: T,
   sent: null, waitedMs: 0, skipped: false, ...input });
 const keep = (input) => {
   const value = keepValue(input);
@@ -184,7 +184,7 @@ out.unreadPlan = uw.journeyStep({ releases: readOf({ on: "v2.0.0" }), rows: null
   held({ rolling: true })).step;
 
 // --- nextReboot: at most one in flight.
-const rows = (...states) => states.map((state, index) => ({ playerId: `p-${index}`, state, label: state, pause: null }));
+const rows = (...states) => states.map((state, index) => ({ deviceId: `dev-${index}`, state, label: state, pause: null }));
 out.next = {
   first: uw.nextReboot(rows("waiting", "waiting", "waiting")),
   afterRejoined: uw.nextReboot(rows("rejoined", "waiting", "waiting")),
@@ -197,9 +197,9 @@ out.next = {
   none: uw.nextReboot(rows("rejoined", "skipped")),
 };
 out.pause = {
-  stall: uw.keepPause([{ playerId: "p-0", state: "rejoined", pause: null },
-    { playerId: "p-1", state: "not_rejoined", label: "x", pause: "stalled" }]),
-  cannot: uw.keepPause([{ playerId: "p-0", state: "cannot_reboot", label: "Cannot reboot: no session", pause: null }]),
+  stall: uw.keepPause([{ deviceId: "dev-0", state: "rejoined", pause: null },
+    { deviceId: "dev-1", state: "not_rejoined", label: "x", pause: "stalled" }]),
+  cannot: uw.keepPause([{ deviceId: "dev-0", state: "cannot_reboot", label: "Cannot reboot: no session", pause: null }]),
   none: uw.keepPause(rows("rejoined", "waiting")),
 };
 out.count = uw.keepCount(rows("rejoined", "waiting", "rejoining"));
@@ -215,29 +215,29 @@ out.readiness = {
   state: failingRow.state, label: failingRow.label, pause: failingRow.pause, basis: failingRow.evidence.basis,
   anotherPlayersFailure: otherFailing.state,
   staleFailing: staleFailing.state,
-  next: uw.nextReboot([failingRow, { playerId: "p-b", state: "waiting", label: "Waiting", pause: null }]),
+  next: uw.nextReboot([failingRow, { deviceId: "dev-p-b", state: "waiting", label: "Waiting", pause: null }]),
   paused: uw.keepPause([failingRow]),
   rejoinedBasis: evidenceOf({ sent: sent(), node: node({ newest: DONE }) }).basis,
 };
 
 // --- The frozen rollout: only the Players a confirmation named are ever rebooted.
-const entry = (id) => ({ playerId: id, deviceId: `dev-${id}`, name: id, frames: [] });
+const entry = (id) => ({ deviceId: `dev-${id}`, name: id, frames: [] });
 const livePlan = [entry("p-a"), entry("p-b"), entry("p-c")];
-const frozen = uw.freezeRollout([entry("p-b"), entry("p-c"), entry("p-x")], new Set(["p-x"]));
+const frozen = uw.freezeRollout([entry("p-b"), entry("p-c"), entry("p-x")], new Set(["dev-p-x"]));
 const members = (skipped) => uw.rolloutMembers(livePlan, frozen, new Set(skipped))
-  .map(({ entry: e, member }) => `${e.playerId}:${member}`);
+  .map(({ entry: e, member }) => `${e.deviceId}:${member}`);
 const memberRows = uw.rolloutMembers(livePlan, frozen, new Set()).map(({ entry: e, member }) => (member === "planned"
-  ? { playerId: e.playerId, state: "rejoined", label: "Rejoined", pause: null }
-  : uw.keepRow({ node: node(), snapshot: snapshotOf(), playerId: e.playerId, target: T, sent: null,
+  ? { deviceId: e.deviceId, state: "rejoined", label: "Rejoined", pause: null }
+  : uw.keepRow({ node: node(), snapshot: snapshotOf(), deviceId: e.deviceId, target: T, sent: null,
     waitedMs: 0, skipped: member === "skipped", outside: member === "outside" })));
 out.rollout = {
-  frozen: frozen.map((e) => e.playerId),
+  frozen: frozen.map((e) => e.deviceId),
   isFrozen: Object.isFrozen(frozen) && Object.isFrozen(frozen[0]),
-  unfrozen: uw.rolloutMembers(livePlan, null, new Set(["p-b"])).map(({ entry: e, member }) => `${e.playerId}:${member}`),
+  unfrozen: uw.rolloutMembers(livePlan, null, new Set(["dev-p-b"])).map(({ entry: e, member }) => `${e.deviceId}:${member}`),
   // p-a enrolled after the confirmation: outside. Skipped later: skipped.
   members: members([]),
-  skippedLater: members(["p-c"]),
-  outsideSkipped: members(["p-a"]),
+  skippedLater: members(["dev-p-c"]),
+  outsideSkipped: members(["dev-p-a"]),
   states: memberRows.map((value) => value.state),
   outsideLabel: memberRows[2].label,
   next: uw.nextReboot(memberRows),
@@ -305,7 +305,7 @@ def test_put_on_the_wall_is_one_confirmation_naming_the_reboot_cost():
 
 
 def test_the_keep_plan_lists_the_players_by_name_and_skips_retired():
-    assert _run()["plan"] == ["p-a", "p-b", "p-c"]
+    assert _run()["plan"] == ["dev-p-a", "dev-p-b", "dev-p-c"]
 
 
 WAITING = ("Waiting · unknown whether it booted this release (another release a Player may run has the same base, "
@@ -368,12 +368,12 @@ def test_a_selected_target_with_an_unread_plan_reads_reading_never_done():
 def test_next_reboot_holds_while_any_earlier_row_is_unsettled():
     out = _run()
     assert out["next"] == {
-        "first": "p-0", "afterRejoined": "p-1", "afterSkipped": "p-2", "heldByRebooting": None,
+        "first": "dev-0", "afterRejoined": "dev-1", "afterSkipped": "dev-2", "heldByRebooting": None,
         "heldByRejoining": None, "heldByNotRejoined": None, "heldByCannot": None, "heldByReading": None,
         "none": None,
     }
-    assert out["pause"] == {"stall": {"playerId": "p-1", "reason": "stalled"},
-                            "cannot": {"playerId": "p-0", "reason": "Cannot reboot: no session"},
+    assert out["pause"] == {"stall": {"deviceId": "dev-1", "reason": "stalled"},
+                            "cannot": {"deviceId": "dev-0", "reason": "Cannot reboot: no session"},
                             "none": None}
     assert out["count"] == "1 of 3 Players on this release"
 
@@ -411,7 +411,7 @@ def test_a_current_readiness_failure_is_not_rejoined_and_holds_the_rollout():
     assert readiness["pause"] == f"it reports a readiness failure on a bound Output: {DECODE[:-1]}"
     assert "current readiness failure" in readiness["basis"]
     assert readiness["next"] is None
-    assert readiness["paused"] == {"playerId": "p-a", "reason": readiness["pause"]}
+    assert readiness["paused"] == {"deviceId": "dev-p-a", "reason": readiness["pause"]}
     # The Rejoined basis names what was checked, and says what it does not prove.
     assert "no current readiness failure" in readiness["rejoinedBasis"]
     assert "not proof it is showing its assignment" in readiness["rejoinedBasis"]
@@ -420,11 +420,11 @@ def test_a_current_readiness_failure_is_not_rejoined_and_holds_the_rollout():
 
 def test_only_the_frozen_rollout_is_rebooted_a_later_player_is_not_in_it():
     rollout = _run()["rollout"]
-    assert rollout["frozen"] == ["p-b", "p-c"] and rollout["isFrozen"] is True
-    assert rollout["unfrozen"] == ["p-a:planned", "p-b:skipped", "p-c:planned"]
-    assert rollout["members"] == ["p-b:planned", "p-c:planned", "p-a:outside"]
-    assert rollout["skippedLater"] == ["p-b:planned", "p-c:skipped", "p-a:outside"]
-    assert rollout["outsideSkipped"] == ["p-b:planned", "p-c:planned", "p-a:skipped"]
+    assert rollout["frozen"] == ["dev-p-b", "dev-p-c"] and rollout["isFrozen"] is True
+    assert rollout["unfrozen"] == ["dev-p-a:planned", "dev-p-b:skipped", "dev-p-c:planned"]
+    assert rollout["members"] == ["dev-p-b:planned", "dev-p-c:planned", "dev-p-a:outside"]
+    assert rollout["skippedLater"] == ["dev-p-b:planned", "dev-p-c:skipped", "dev-p-a:outside"]
+    assert rollout["outsideSkipped"] == ["dev-p-b:planned", "dev-p-c:planned", "dev-p-a:skipped"]
     assert rollout["states"] == ["rejoined", "rejoined", "not_in_rollout"]
     assert rollout["outsideLabel"] == "Not in this rollout: no confirmation named it; this page never reboots it"
     assert rollout["next"] is None

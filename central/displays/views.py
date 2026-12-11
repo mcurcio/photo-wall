@@ -77,7 +77,7 @@ class FrameDisplayView(Model):
     """GET /v1/operator/frames/{frame_id}/display: the Hardware tab's Display and display-changed card."""
     frame_id: Identifier
     readiness: Readiness
-    player_id: Identifier | None
+    device_id: Identifier | None
     output_id: Identifier | None
     display: DisplayView | None                   # the Display last seen on the bound Output; None: none yet
     position_display: DisplayView | None          # the Display the latest Position commit names; differs when changed
@@ -121,7 +121,7 @@ class FramePowerView(Model):
     """GET /v1/operator/frames/{frame_id}/power: the Power tab."""
     frame_id: Identifier
     status: PowerStatus
-    player_id: Identifier | None
+    device_id: Identifier | None
     output_id: Identifier | None
     display_id: UUID | None                       # the Display last seen on the bound Output
     power_method: PowerMethod | None              # its setting; None = best detected

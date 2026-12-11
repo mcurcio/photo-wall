@@ -11,6 +11,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 
 import pytest
 from fastapi.testclient import TestClient
+from support.devices import node_of
 from test_fleet_attempts import BOOT_ID, DEVICE_ID, SERIAL
 from test_node_boot import publish_deployment
 from test_registry import ADMIN, enroll, frame
@@ -79,14 +80,14 @@ def test_retirement_waits_for_an_open_act_then_refuses_every_act(registry):
     player, _, _ = enroll(registry, device_id=DEVICE_ID)
     with ThreadPoolExecutor(1) as pool:
         with _Held(registry):
-            retiring = pool.submit(registry.retire, player["player_id"], by="console")
+            retiring = pool.submit(registry.retire, node_of(registry, player["player_id"]), by="console")
             time.sleep(0.5)
             assert not retiring.done()
         retiring.result(10)
         with pytest.raises(NodeControlError) as refused:
             _act(registry)
         assert (refused.value.code, refused.value.status) == ("node_device_unavailable", 403)
-    registry.retire(player["player_id"], by="console")     # retiring a retired device changes nothing
+    registry.retire(node_of(registry, player["player_id"]), by="console")     # retiring a retired device changes nothing
     with registry.db.transaction() as conn:
         assert conn.execute("SELECT generation FROM devices WHERE device_id=%s",
                             (DEVICE_ID,)).fetchone()["generation"] == 2
@@ -164,9 +165,9 @@ def test_a_bind_waits_out_a_retirement_in_flight_and_is_refused(registry):
     with ThreadPoolExecutor(1) as pool:
         with registry.db.transaction() as retiring:
             retire_in(fence_in(retiring, DEVICE_ID, "change"), 1000.0, by="console")
-            binding = pool.submit(registry.bind, "portrait", player, "HDMI-A-1", expected_generation=0, by="console")
+            binding = pool.submit(registry.bind, "portrait", node_of(registry, player), "HDMI-A-1", expected_generation=0, by="console")
             with pytest.raises(FutureTimeout):
                 binding.result(timeout=0.5)
-        with pytest.raises(RegistryError, match="unknown_or_retired_player"):
+        with pytest.raises(RegistryError, match="unknown_or_retired_node"):
             binding.result(timeout=10)
-    assert registry.inventory().frames[0].player_id is None
+    assert registry.inventory().frames[0].device_id is None

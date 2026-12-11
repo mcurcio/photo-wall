@@ -118,7 +118,6 @@ export const installWords = (install: NonNullable<PlayerVersionView["install"]>,
 export interface PlayerVersionRow {
   serial: string;
   name: string;
-  playerId: string | null;
   /** The release it boots next: "v1.2.0", "v1.2.0 · newest ready" (none chosen), or why none. */
   version: string;
   /** The version it booted before its last change, or null. */
@@ -137,7 +136,6 @@ export function playerRows(view: ReleasesView): PlayerVersionRow[] {
     return {
       serial: player.serial,
       name: player.name,
-      playerId: player.player_id,
       version: next === null ? "No release is ready to boot" : player.chosen ? next : `${next} · newest ready`,
       previous: player.previous,
       install: player.install === null ? null : installWords(player.install, next ?? "a release"),

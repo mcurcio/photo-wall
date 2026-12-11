@@ -21,6 +21,7 @@ import pytest
 from console_tasks import connect, open_frame, open_pi, visit
 from operator_harness import operator_server, report_readiness
 from playwright.sync_api import expect
+from support.devices import node_of
 from support.frames import frame_create
 
 pytestmark = pytest.mark.skipif(
@@ -50,7 +51,7 @@ def _box(registry):
 
     box = Box(registry)
     registry.create_frame(frame_create("lobby", x_mm=100, y_mm=100), by="console")
-    registry.bind("lobby", box.player_id, "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind("lobby", node_of(registry, box.player_id), "HDMI-A-1", expected_generation=0, by="console")
     report_readiness(registry, box.player_id)
     box.display_exchange()
     registry.clock.advance(30)
@@ -69,7 +70,7 @@ def _frame(registry):
 
     identity, _key, _request = enroll(registry, count=1, device_id="device-pr45-pi")
     registry.create_frame(frame_create("lobby", x_mm=100, y_mm=100), by="console")
-    registry.bind("lobby", identity["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind("lobby", node_of(registry, identity["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
 
 
 def _journey(page, origin, registry):

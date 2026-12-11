@@ -1,6 +1,7 @@
 """Current-authority readiness projection against real PostgreSQL state."""
 
 from psycopg.types.json import Jsonb
+from support.devices import node_of
 from support.frames import frame_create
 from support.player_state import heard_in
 from support.position import PORTRAIT_ON_WIDE, save_position
@@ -20,7 +21,7 @@ def _seed(registry):
         frame_id = f"diagnostic-frame-{index}"
         registry.create_frame(frame_create(frame_id), by="console")
         output_id = f"HDMI-A-{index + 1}"
-        registry.bind(frame_id, player_id, output_id, expected_generation=0, by="console")
+        registry.bind(frame_id, node_of(registry, player_id), output_id, expected_generation=0, by="console")
         save_position(registry, frame_id, PORTRAIT_ON_WIDE)
     bindings = tuple(registry.configuration_for(player_id, epoch)["bindings"])
     Coordinator(registry.db, registry.clock).configuration(player_id, epoch)

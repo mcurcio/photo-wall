@@ -19,7 +19,7 @@ function status(frameId: string, over: Partial<FrameStatus> = {}): FrameStatus {
 function place(frameId: string, name: string, x: number, y: number, size: [number, number] | null, device: string | null,
   over: Partial<FrameStatus> = {}, playing: FramePlace["playing"] = EVENINGS): FramePlace {
   return { frame_id: frameId, name, x_mm: x, y_mm: y, size_mm: size, device_id: device,
-    player_id: device === null ? null : `player-${device}`, playing, status: status(frameId, over) };
+    playing, status: status(frameId, over) };
 }
 
 const RESTING: Partial<FrameStatus> = { word: "resting", since: at(21, 0), because: { row: "resting", power: "night-off", until: at(7, 0, 23) } };

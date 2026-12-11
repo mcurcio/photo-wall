@@ -18,7 +18,7 @@ import uuid
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
-from support.devices import seed_device
+from support.devices import node_of, seed_device
 from support.frames import frame_create
 from support.trial_bus import worker_trials
 
@@ -91,7 +91,7 @@ def _generation(registry, frame_id: str) -> int:
 
 
 def _bind(registry, frame_id: str, player_id: str, output_id: str) -> None:
-    registry.bind(frame_id, player_id, output_id, expected_generation=_generation(registry, frame_id), by="console")
+    registry.bind(frame_id, node_of(registry, player_id), output_id, expected_generation=_generation(registry, frame_id), by="console")
 
 
 def _unbind(registry, frame_id: str) -> None:
@@ -282,7 +282,7 @@ def test_the_hardware_tab_reads_the_display_on_a_frames_output(registry):
         response = client.get(f"/v1/operator/frames/{frame}/display", headers=AUTH)
         assert response.status_code == 200
         body = response.json()
-        assert (body["player_id"], body["output_id"], body["connected"]) == (pi, "HDMI-A-1", True)
+        assert (body["device_id"], body["output_id"], body["connected"]) == (node_of(registry, pi), "HDMI-A-1", True)
         assert {key: body["display"][key] for key in ("maker", "product", "name", "serial", "tied_to_frame")} == {
             "maker": "XYM", "product": 5475, "name": "MNN", "serial": None, "tied_to_frame": True}
         assert client.get(f"/v1/operator/frames/{frame}/display").status_code == 401

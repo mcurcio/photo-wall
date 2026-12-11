@@ -26,14 +26,14 @@ import {
   portName,
 } from "./health.js";
 import { boundOutput } from "./join.js";
-import { BOOT_FACTS_UNAVAILABLE, identifyOffer, panelAtEnrollment, piHref } from "./players.js";
+import { BOOT_FACTS_UNAVAILABLE, identifyOffer, panelAtEnrollment, piHref, playerOfNode } from "./players.js";
 import { pixelSize } from "./timeWords.js";
 import { useSnapshot } from "./useSnapshot.js";
 
 /** Whether `snapshot` still offers a chosen HDMI port: it is still a free one (health.js `bindableOutputs`). */
 function stillOffered(choice, snapshot) {
   return bindableOutputs(snapshot).some(
-    (option) => option.playerId === choice.playerId && option.outputId === choice.outputId,
+    (option) => option.deviceId === choice.deviceId && option.outputId === choice.outputId,
   );
 }
 
@@ -43,7 +43,7 @@ function stillOffered(choice, snapshot) {
  * words (Player, Output, Panel, enrollment) are under Details.
  *
  * Read state comes straight from the Frame's FrameInventory row
- * (`player_id`/`output_id`); the console never invents a Player or Output that
+ * (`device_id`/`output_id`); the console never invents a Player or Output that
  * the inventory does not carry (design R1). A bound Frame also shows when Central
  * last accepted a report from its Player app (health.js `playerLiveness`), links the Player to its home
  * (the Pi page) and shows the Panel at the Player app's last enrollment (players.js
@@ -96,18 +96,17 @@ export function BindingFacet({ snapshot, bootFacts = null, frameId, onTab }) {
   const frames = snapshot?.inventory?.frames ?? [];
   const frame = frames.find((candidate) => candidate.id === frameId);
   const bound = isBound(frame);
-  const liveness = bound ? playerLiveness(snapshot, frame.player_id) : null;
+  const player = bound ? playerOfNode(snapshot, frame.device_id) : null;
+  const liveness = player === null ? null : playerLiveness(snapshot, player.id);
   // A silent Player app links to its box's Pi page, which reads its node layers; the
   // Wall itself makes no node read.
-  const silentHref = liveness?.state === "silent" ? piHref(snapshot, frame.player_id) : null;
+  const silentHref = liveness?.state === "silent" ? piHref(snapshot, frame.device_id) : null;
   const options = bound ? [] : bindableOutputs(snapshot);
-  const playerHref = bound ? piHref(snapshot, frame.player_id) : null;
+  const playerHref = bound ? piHref(snapshot, frame.device_id) : null;
   const output = bound ? boundOutput(snapshot, frameId) : null;
   const observation = output?.observation ?? null;
   const reportedAt = output?.reported_at ?? null;   // the Pi's own report of the Display, once there is one
-  const enrolledAt = bound
-    ? (snapshot?.inventory?.players ?? []).find((player) => player.id === frame.player_id)?.last_seen ?? null
-    : null;
+  const enrolledAt = player?.last_seen ?? null;
 
   // A snapshot that shows the Frame bound (another operator's bind) clears the choice silently.
   const { choice, choose } = binding;
@@ -123,9 +122,9 @@ export function BindingFacet({ snapshot, bootFacts = null, frameId, onTab }) {
     setDone(null);
     choose({
       frameId,
-      playerId: option.playerId,
+      deviceId: option.deviceId,
       outputId: option.outputId,
-      label: outputLabel(snapshot, bootFacts, option.playerId, option.outputId, { port: true }),
+      label: outputLabel(snapshot, bootFacts, option.deviceId, option.outputId, { port: true }),
       generation: frame.generation,
     });
   };
@@ -170,8 +169,8 @@ export function BindingFacet({ snapshot, bootFacts = null, frameId, onTab }) {
         <>
           <FactRow label="Fed by" tone="set">
             {playerHref === null
-              ? `Pi ${playerHandle(snapshot, bootFacts, frame.player_id)}`
-              : <Link href={playerHref}>{`Pi ${playerHandle(snapshot, bootFacts, frame.player_id)}`}</Link>}
+              ? `Pi ${playerHandle(bootFacts, frame.device_id)}`
+              : <Link href={playerHref}>{`Pi ${playerHandle(bootFacts, frame.device_id)}`}</Link>}
             {` · ${portName(frame.output_id)}`}
           </FactRow>
           <FactRow label="The Pi" tone="reported">
@@ -185,7 +184,7 @@ export function BindingFacet({ snapshot, bootFacts = null, frameId, onTab }) {
           </FactRow>
           <FactRow label={reportedAt === null ? "Display, when the Pi last started" : "Display now"} tone="reported">{display}</FactRow>
           <Disclosure summary="Details">
-            <FactRow label="Player" tone="set">{frame.player_id}</FactRow>
+            <FactRow label="Player" tone="set">{player?.id ?? "Not known to Photo Wall"}</FactRow>
             <FactRow label="Output" tone="set">{frame.output_id}</FactRow>
             <FactRow label="Player reports" tone="reported">{liveness?.label ?? "Player not in the inventory"}</FactRow>
             <FactLine label="Panel" fact={panelAtEnrollment(observation, snapshot?.inventory?.read_at, enrolledAt, reportedAt)} />
@@ -227,13 +226,13 @@ export function BindingFacet({ snapshot, bootFacts = null, frameId, onTab }) {
               options.map((option, index) => {
                 const livenessId = `${ids}-liveness-${index}`;
                 const identifyReasonId = `${ids}-identify-${index}`;
-                const identify = identifyOffer(snapshot, option.playerId, option.outputId);
+                const identify = identifyOffer(snapshot, option.deviceId, option.outputId);
                 const selected =
                   choice !== null &&
-                  choice.playerId === option.playerId &&
+                  choice.deviceId === option.deviceId &&
                   choice.outputId === option.outputId;
                 return (
-                  <div key={`${option.playerId}/${option.outputId}`} className="chooser__option">
+                  <div key={`${option.deviceId}/${option.outputId}`} className="chooser__option">
                     <label className="chooser__label">
                       <input
                         type="radio"
@@ -242,10 +241,10 @@ export function BindingFacet({ snapshot, bootFacts = null, frameId, onTab }) {
                         onChange={() => pick(option)}
                         aria-describedby={livenessId}
                       />
-                      {outputLabel(snapshot, bootFacts, option.playerId, option.outputId, { port: true })}
+                      {outputLabel(snapshot, bootFacts, option.deviceId, option.outputId, { port: true })}
                     </label>
                     <span id={livenessId} className="chooser__liveness">
-                      {playerLiveness(snapshot, option.playerId)?.label}
+                      {playerLiveness(snapshot, playerOfNode(snapshot, option.deviceId)?.id)?.label}
                     </span>
                     {identify.absent !== true && (
                       <span className="chooser__identify">
@@ -253,7 +252,7 @@ export function BindingFacet({ snapshot, bootFacts = null, frameId, onTab }) {
                           type="button"
                           disabled={!identify.offer || busy}
                           aria-describedby={identify.offer ? undefined : identifyReasonId}
-                          onClick={() => identifier.identify(option.playerId, option.outputId)}
+                          onClick={() => identifier.identify(option.deviceId, option.outputId)}
                         >
                           {IDENTIFY}<span className="visually-hidden">{` ${portName(option.outputId)}`}</span>
                         </button>

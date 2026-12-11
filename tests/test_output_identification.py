@@ -1,6 +1,7 @@
 """Central persistence, eligibility and delivery for output identification."""
 
 from fastapi.testclient import TestClient
+from support.devices import node_of
 from support.frames import frame_body
 from support.output_report import report_modes
 from support.player_state import player_state
@@ -27,7 +28,7 @@ def test_identify_output_is_delivered_over_the_socket_then_expires(registry):
     with TestClient(app) as client:
         negotiate(client, player)
         accepted = client.post(
-            f"/v1/operator/players/{player['player_id']}/outputs/HDMI-A-2/identify",
+            f"/v1/operator/node/devices/{node_of(registry, player['player_id'])}/outputs/HDMI-A-2/identify",
             headers=operator,
         )
         assert accepted.status_code == 200
@@ -73,7 +74,7 @@ def test_a_screen_that_appeared_after_the_player_started_is_offered_and_identifi
     assert screens() == {"HDMI-A-1": (False, 0, 0, False), "HDMI-A-2": (True, 2560, 1440, True)}
     with TestClient(create_app(registry.db, registry.clock, ADMIN)) as client:
         negotiate(client, player)
-        url = f"/v1/operator/players/{player['player_id']}/outputs/HDMI-A-2/identify"
+        url = f"/v1/operator/node/devices/{node_of(registry, player['player_id'])}/outputs/HDMI-A-2/identify"
         operator = {"Authorization": "Bearer " + ADMIN}
         asked = client.post(url, headers=operator)
         assert asked.status_code == 200, asked.text
@@ -90,15 +91,15 @@ def test_identify_output_supersedes_and_stops_when_bound_or_disconnected(registr
     with TestClient(app) as client:
         negotiate(client, player)
         unauthorized = client.post(
-            f"/v1/operator/players/{player['player_id']}/outputs/HDMI-A-1/identify")
+            f"/v1/operator/node/devices/{node_of(registry, player['player_id'])}/outputs/HDMI-A-1/identify")
         assert unauthorized.status_code == 401
         unknown = client.post(
-            f"/v1/operator/players/{player['player_id']}/outputs/HDMI-A-9/identify",
+            f"/v1/operator/node/devices/{node_of(registry, player['player_id'])}/outputs/HDMI-A-9/identify",
             headers=operator,
         )
         assert unknown.status_code == 404
 
-        url = f"/v1/operator/players/{player['player_id']}/outputs"
+        url = f"/v1/operator/node/devices/{node_of(registry, player['player_id'])}/outputs"
         first = client.post(f"{url}/HDMI-A-1/identify", headers=operator).json()
         second = client.post(f"{url}/HDMI-A-2/identify", headers=operator).json()
         assert first["request_id"] != second["request_id"]
@@ -117,7 +118,7 @@ def test_identify_output_supersedes_and_stops_when_bound_or_disconnected(registr
         active = client.post(f"{url}/HDMI-A-1/identify", headers=operator)
         assert active.status_code == 200
         assert client.put("/v1/operator/frames/portrait/binding", headers=operator, json={
-            "player_id": player["player_id"], "output_id": "HDMI-A-1", "expected_generation": 0,
+            "device_id": node_of(registry, player["player_id"]), "output_id": "HDMI-A-1", "expected_generation": 0,
         }).status_code == 200
         assert player_state(client, player["token"])["identify_output"] is None
         bound = client.post(f"{url}/HDMI-A-1/identify", headers=operator)
@@ -129,7 +130,7 @@ def test_identify_output_epoch_is_fenced_by_reenrollment(registry):
     registry.control_hello(player["player_id"], ControlHello(
         authority_epoch=player["authority_epoch"], schemas=(2,),
         capabilities=("identify_output",)))
-    registry.identify_output(player["player_id"], "HDMI-A-2", by="console")
+    registry.identify_output(node_of(registry, player["player_id"]), "HDMI-A-2", by="console")
     current, _, _ = enroll(registry, key=key, device_id=request.device_id)
     hello(registry, current, ("identify_output",))
     app = create_app(registry.db, registry.clock, ADMIN)
@@ -138,11 +139,11 @@ def test_identify_output_epoch_is_fenced_by_reenrollment(registry):
         assert state["identify_output"] is None
 
         retired = client.post(
-            f"/v1/operator/players/{player['player_id']}/retire",
+            f"/v1/operator/node/devices/{node_of(registry, player['player_id'])}/retire",
             headers={"Authorization": "Bearer " + ADMIN},
         )
         assert retired.status_code == 200
         assert client.post(
-            f"/v1/operator/players/{player['player_id']}/outputs/HDMI-A-2/identify",
+            f"/v1/operator/node/devices/{node_of(registry, player['player_id'])}/outputs/HDMI-A-2/identify",
             headers={"Authorization": "Bearer " + ADMIN},
-        ).json() == {"error": "unknown_or_retired_player"}
+        ).json() == {"error": "unknown_or_retired_node"}

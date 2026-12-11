@@ -19,6 +19,7 @@ from threading import Event
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
+from support.devices import node_of
 from support.frames import frame_create
 from support.house_time import window_program
 
@@ -157,7 +158,7 @@ def test_delete_bound_frame_is_refused_409_frame_bound(registry):
     # store guard returns a clean 409 instead. (Mutation probe 1 targets this.)
     identity = enroll(registry)
     _frame(registry)
-    registry.bind("portrait", identity["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind("portrait", node_of(registry, identity["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
     with TestClient(create_app(registry.db, registry.clock, ADMIN, run_scheduler=False)) as client:
         response = client.delete("/v1/operator/frames/portrait", headers=AUTH)
     assert response.status_code == 409

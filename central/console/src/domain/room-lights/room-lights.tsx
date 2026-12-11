@@ -28,7 +28,7 @@ export interface RoomLightsProps {
    * the pickers' choices. */
   heard: readonly HeardEntityView[];
   /** A Pi's name by its player id. */
-  piName: (playerId: string) => string;
+  piName: (deviceId: string) => string;
   /** Central's time in words. */
   since: (epochSeconds: number) => string;
   /** The last change's words, until the next. */

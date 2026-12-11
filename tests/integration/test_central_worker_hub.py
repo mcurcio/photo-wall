@@ -25,7 +25,7 @@ import urllib.request
 
 import nats
 from integration.bus_servers import BusServer, line_slices, node_server, until
-from support.devices import seed_device
+from support.devices import node_of, seed_device
 
 from central.content_catalog.catalog import device_id_for_serial
 from central.db import Database
@@ -193,7 +193,7 @@ def test_the_worker_keeps_the_hub_and_records_a_node(database, tmp_path, monkeyp
 
             async def drawn():
                 players = (await asyncio.to_thread(lights.drawn)).players
-                return [(each.player_id, each.state) for each in players] == [(player["player_id"], "drawn")]
+                return [(each.device_id, each.state) for each in players] == [(device_id_for_serial(SERIAL), "drawn")]
             await until(drawn, 10, "the Player's drawn report reaches House > Lights")
 
             # C2: Central's state on its hub follows the registry within a look.
@@ -204,7 +204,7 @@ def test_the_worker_keeps_the_hub_and_records_a_node(database, tmp_path, monkeyp
                 listed = await until(installation, 10, "Central lists the installation on its hub")
                 assert [(each.id, each.driven_by) for each in listed.frames] == [("hall", None)]
                 assert [(each.serial, each.address) for each in listed.players] == [(SERIAL, None)]
-                bound = await asyncio.to_thread(registry.bind, "hall", player["player_id"], "HDMI-A-1",
+                bound = await asyncio.to_thread(registry.bind, "hall", node_of(registry, player["player_id"]), "HDMI-A-1",
                                                 expected_generation=0, by="console")
 
                 async def driven():

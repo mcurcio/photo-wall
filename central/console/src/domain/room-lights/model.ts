@@ -206,31 +206,31 @@ export function smartColourSensor(name: string, entity: string): ColourSensor {
   return { name, at: { source: CONSTANTS.HOME_ASSISTANT_SOURCE, address: entity } };
 }
 
-/** The Pi a Sensor is wired to (its player id), or null for a Sensor another source reports. */
+/** The Pi a Sensor is wired to (its device id), or null for a Sensor another source reports. */
 export function piOf(sensor: Sensor | ColourSensor): string | null {
   return sensor.at.source === CONSTANTS.PI_SOURCE ? sensor.at.address : null;
 }
 
 /** Where a Sensor is, in light terms: "Wired to Player …1a2b3c" (`piName` names the Pi), or "In the
  * smart home" for one the house's other systems report. */
-export function whereWords(sensor: Sensor | ColourSensor, piName: (playerId: string) => string): string {
+export function whereWords(sensor: Sensor | ColourSensor, piName: (deviceId: string) => string): string {
   const pi = piOf(sensor);
   return pi === null ? "In the smart home" : `Wired to ${piName(pi)}`;
 }
 
-/** The Sensor wired to `playerId`, if any. */
-export function sensorOfPi(sensors: readonly SensorView[], playerId: string): SensorView | undefined {
-  return sensors.find((sensor) => piOf(sensor.sensor) === playerId);
+/** The Sensor wired to Pi `deviceId`, if any. */
+export function sensorOfPi(sensors: readonly SensorView[], deviceId: string): SensorView | undefined {
+  return sensors.find((sensor) => piOf(sensor.sensor) === deviceId);
 }
 
-/** A Sensor named `name`, wired to Pi `playerId`: the one place the console builds a Pi's reference. */
-export function piSensor(name: string, playerId: string): Sensor {
-  return { name, at: { source: CONSTANTS.PI_SOURCE, address: playerId } };
+/** A Sensor named `name`, wired to Pi `deviceId`: the one place the console builds a Pi's reference. */
+export function piSensor(name: string, deviceId: string): Sensor {
+  return { name, at: { source: CONSTANTS.PI_SOURCE, address: deviceId } };
 }
 
-/** The one refusal log's entries about Pi `playerId`'s Sensor, newest first as Central lists them. */
-export function refusedOfPi(refused: readonly RefusedReportView[], playerId: string): RefusedReportView[] {
-  return refused.filter((each) => each.source === CONSTANTS.PI_SOURCE && each.address === playerId);
+/** The one refusal log's entries about Pi `deviceId`'s Sensor, newest first as Central lists them. */
+export function refusedOfPi(refused: readonly RefusedReportView[], deviceId: string): RefusedReportView[] {
+  return refused.filter((each) => each.source === CONSTANTS.PI_SOURCE && each.address === deviceId);
 }
 
 /** Why a Pi's reading was not recorded, in words: every code Central has (a code without words fails
@@ -297,9 +297,9 @@ export const DRAWN_WORDS: Record<PlayerDrawnView["state"], string> = {
   "not-reported": "Not reported: it has not said which of the house's lights it draws with.",
 };
 
-/** The drawn state Central judged for `playerId` (none: Central has no word of it). */
-export function drawnOf(players: readonly PlayerDrawnView[], playerId: string): PlayerDrawnView | undefined {
-  return players.find((player) => player.player_id === playerId);
+/** The drawn state Central judged for the Player on Pi `deviceId` (none: Central has no word of it). */
+export function drawnOf(players: readonly PlayerDrawnView[], deviceId: string): PlayerDrawnView | undefined {
+  return players.find((player) => player.device_id === deviceId);
 }
 
 /** The smart home's entities a light, a Sensor or a colour sensor may be reported by (Home

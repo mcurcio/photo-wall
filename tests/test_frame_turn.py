@@ -12,6 +12,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+from support.devices import node_of
 from support.frames import frame_create
 from support.position import PORTRAIT_ON_WIDE, save_position
 from support.trial_bus import worker_trials
@@ -126,7 +127,7 @@ def test_the_same_turn_writes_nothing(registry):
 def test_a_turn_raises_the_generation_and_needs_the_position_checked(registry):
     player = enroll_pi(registry, SERIAL)
     _frame(registry)
-    registry.bind("kitchen", player, "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind("kitchen", node_of(registry, player), "HDMI-A-1", expected_generation=0, by="console")
     save_position(registry, "kitchen", PORTRAIT_ON_WIDE)
     ready = _inventory_frame(registry)
     assert (ready.readiness, ready.turn) == (Readiness.READY, 0)
@@ -138,7 +139,7 @@ def test_a_turn_raises_the_generation_and_needs_the_position_checked(registry):
     frame = _inventory_frame(registry)
     assert (frame.turn, frame.generation, frame.readiness) == (90, ready.generation + 1, Readiness.POSITION_NEEDED)
     assert _revision(registry) == revision + 1
-    assert frame.calibration == ready.calibration and frame.player_id == player   # never the Position or binding
+    assert frame.calibration == ready.calibration and frame.device_id == node_of(registry, player)   # never the Position or binding
     # The Position history: the turn is a kept entry made for the new turn, and the Save before it,
     # made for the screen hung the other way, can no longer be restored.
     with registry.db.transaction() as conn:
@@ -172,7 +173,7 @@ def test_the_route_turns_the_frame_and_refuses_a_bool(registry):
 def test_the_bound_outputs_document_carries_the_turn_and_an_unbound_one_zero(registry):
     player = enroll_pi(registry, SERIAL)
     _frame(registry)
-    registry.bind("kitchen", player, "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind("kitchen", node_of(registry, player), "HDMI-A-1", expected_generation=0, by="console")
     first = _documents(registry)
     bound, unbound = output_document_key("HDMI-A-1"), output_document_key("HDMI-A-2")
     assert (first[bound].turn, first[unbound].turn) == (0, 0)

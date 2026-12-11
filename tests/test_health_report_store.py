@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import asyncio
 
-from support.devices import seed_device
+from support.devices import node_of, seed_device
 from test_registry import enroll, frame
 
 from central.content_catalog.catalog import device_id_for_serial
@@ -50,7 +50,7 @@ def test_a_recorded_verdict_makes_only_the_bound_outputs_frame_dark(registry):
     identity = enroll(registry, device_id=device, count=2)[0]
     frame(registry, "hearth")
     frame(registry, "spare")
-    registry.bind("hearth", identity["player_id"], "HDMI-A-2", expected_generation=0, by="console")
+    registry.bind("hearth", node_of(registry, identity["player_id"]), "HDMI-A-2", expected_generation=0, by="console")
     assert _dark(registry, "hearth") is None            # no verdict yet
 
     # The other Output is dark; the Frame's own is lit: the Frame is not dark.

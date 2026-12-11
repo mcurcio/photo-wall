@@ -31,6 +31,7 @@ from console_tasks import (
 )
 from operator_harness import SNAPSHOT, RequestGate, operator_server, sign_in
 from playwright.sync_api import expect
+from support.devices import node_of
 from support.frames import frame_create
 from test_operator_showrunner_browser import SCENE_ID, SOURCE, VALID_FRAME, _seed, _seed_source
 from test_player_page_browser import NAME, Box, _node_server
@@ -340,7 +341,7 @@ def test_the_house_word_focuses_homes_heading(page, registry):
     # where every problem is listed.
     identity, _key, _request = enroll(registry, count=1)
     _frame(registry, "dark")
-    registry.bind("dark", identity["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind("dark", node_of(registry, identity["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
     registry.clock.advance(240)
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, "schedule")

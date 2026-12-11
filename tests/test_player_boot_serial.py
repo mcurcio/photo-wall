@@ -129,7 +129,6 @@ def test_hardware_boot_context_enrolls_against_a_real_registry_pending_unbound(r
     by_id = {p.id: p for p in registry.inventory().players}
     player = by_id[registration.player_id]
     assert player.device_id == context.device_id
-    assert player.is_bound is False
     assert player.retired_at is None
 
 

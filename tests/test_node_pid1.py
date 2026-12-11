@@ -1130,14 +1130,14 @@ def bind_and_hand_off(fixture, node, name):
         time.sleep(0.5)
     [output] = outputs
     frame = pi["frame"]
-    if frame["player_id"] is None:
+    if frame["device_id"] is None:
         bound = operator(fixture, "PUT", f"/v1/operator/frames/{fixture['frame_id']}/binding",
-                         {"player_id": output["player_id"], "output_id": output["output_id"],
+                         {"device_id": output["device_id"], "output_id": output["output_id"],
                           "expected_generation": frame["generation"]})
         frame = pi_of(fixture, node.work)["frame"]
     else:
         bound = None
-        assert (frame["player_id"], frame["output_id"]) == (output["player_id"], output["output_id"]), pi
+        assert (frame["device_id"], frame["output_id"]) == (output["device_id"], output["output_id"]), pi
     document = node.output_document(DARK_OUTPUT, until=lambda found: found["binding"] is not None
                                     and (found["binding"]["frame_id"], found["binding"]["generation"])
                                     == (fixture["frame_id"], frame["generation"]), seconds=deadline - time.monotonic())

@@ -40,6 +40,7 @@ from operator_harness import (
     tile_status,
 )
 from playwright.sync_api import expect
+from support.devices import node_of
 from support.frames import frame_create
 from support.position import PORTRAIT_ON_WIDE, save_position
 from test_registry import ADMIN, enroll
@@ -65,7 +66,7 @@ def _bound_frame(registry, frame_id=FRAME, *, x_mm=100, commissioned=True):
     """A placed frame bound to a fresh Player's connected HDMI-A-1; returns the Player id."""
     identity, _key, _request = enroll(registry, count=1)
     registry.create_frame(frame_create(frame_id, x_mm=x_mm, y_mm=100), by="console")
-    registry.bind(frame_id, identity["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind(frame_id, node_of(registry, identity["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
     if commissioned:
         save_position(registry, frame_id, PORTRAIT_ON_WIDE)
     return identity["player_id"]
@@ -338,7 +339,7 @@ def test_a_poll_in_flight_when_a_bind_completes_is_dropped_and_polling_continues
         writes = RequestGate(page, "**/v1/operator/frames/*/binding")
         reads = RequestGate(page, SNAPSHOT)
         writes.holding = True
-        handle = identity["player_id"][-6:]
+        handle = node_of(registry, identity["player_id"])[-6:]
         inspector.get_by_role("radio", name=f"{handle} · HDMI 1 · Free", exact=True).check()
         inspector.get_by_role("button", name=f"Connect Frame {FRAME}", exact=True).click()
         writes.wait_held()

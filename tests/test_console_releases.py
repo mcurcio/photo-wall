@@ -40,7 +40,7 @@ const APP = "9f8e7d".padEnd(64, "0");
 const release = (version, extra = {}) => ({ version, stable: true, problem: null, base_tag: version,
   app_environment_sha256: APP, in_window: true, readiness: "ready", readiness_reason: null, missing_bytes: 0,
   discovered_at: 700, ...extra });
-const player = (serial, name, extra = {}) => ({ serial, player_id: `p-${serial}`, name, version: "v2.0.0", chosen: true,
+const player = (serial, name, extra = {}) => ({ serial, device_id: `device-${serial}`, name, version: "v2.0.0", chosen: true,
   previous: "v1.0.0", install: null, running: "v2.0.0", ...extra });
 const view = (extra = {}) => ({ read_at: 1000, default: "v2.0.0",
   releases: [release("v3.0.0", { stable: false, readiness: "not_downloaded", missing_bytes: 1200000000 }),
@@ -169,7 +169,7 @@ def test_each_release_lists_its_readiness_and_the_players_that_boot_it_next(out)
 
 def test_each_player_says_its_version_newest_ready_when_none_is_chosen_its_install_and_what_it_runs(out):
     hall, lobby, stairs = out["players"]
-    assert hall == {"serial": "S1", "name": "Hall", "playerId": "p-S1", "version": "v2.0.0", "previous": "v1.0.0",
+    assert hall == {"serial": "S1", "name": "Hall", "version": "v2.0.0", "previous": "v1.0.0",
                     "install": None, "running": "Base v2.0.0"}
     assert lobby["version"] == "v2.0.0 · newest ready"
     assert lobby["previous"] is None and lobby["running"] == "Not reported on this boot"

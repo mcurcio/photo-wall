@@ -215,7 +215,7 @@ export function interruptionFor(snapshot, frameId) {
  * @typedef {"retired"|"unbound"|"bound"} PlayerState
  * @typedef {"retired"|"bound"|"no-display"|"free"} OutputState
  * @typedef {{state: PlayerState, label: string}} PlayerStanding
- * @typedef {{playerId: string, outputId: string, state: OutputState,
+ * @typedef {{deviceId: string, outputId: string, state: OutputState,
  *            frameId: string|null, reported: boolean, label: string}} OutputStanding
  *   `reported`: its Panel is Display Host's report, not the enrollment's
  */
@@ -231,8 +231,10 @@ export function displayDetected(output) {
   return output?.observation?.connected === true;
 }
 
-function findPlayer(snapshot, playerId) {
-  return (snapshot?.inventory?.players ?? []).find((player) => player.id === playerId) ?? null;
+/** The Player that enrolled on a Node, retired or not: what its standing and its ports' are read
+ * from. Everything else asks players.js `playerOfNode`, which leaves a retired one out. */
+function enrolledOn(snapshot, deviceId) {
+  return (snapshot?.inventory?.players ?? []).find((player) => player.device_id === deviceId) ?? null;
 }
 
 /** Players by registration, then id: the one Player order every list uses. */
@@ -244,26 +246,26 @@ export function playersInOrder(snapshot) {
 }
 
 /**
- * Each Output of a Player, ordered by output id, with its state (first match):
+ * Each Output of a Node, ordered by output id, with its state (first match):
  * retired (its Player is retired), bound (a Frame is bound to it), no-display
  * (unbound, and no Panel connected: now, by Display Host's report, or at the Player app's last
  * enrollment, where a stale row cannot be told from an empty connector), free.
  *
  * @param {object|null} snapshot
- * @param {string} playerId
+ * @param {string} deviceId
  * @returns {OutputStanding[]}
  */
-export function outputStates(snapshot, playerId) {
-  const player = findPlayer(snapshot, playerId);
+export function outputStates(snapshot, deviceId) {
+  const player = enrolledOn(snapshot, deviceId);
   const outputs = (snapshot?.inventory?.outputs ?? [])
-    .filter((output) => output.player_id === playerId)
+    .filter((output) => output.device_id === deviceId)
     .sort((a, b) => (a.output_id < b.output_id ? -1 : a.output_id > b.output_id ? 1 : 0));
   return outputs.map((output) => {
-    const standing = { playerId, outputId: output.output_id, frameId: null, reported: output.reported_at != null };
+    const standing = { deviceId, outputId: output.output_id, frameId: null, reported: output.reported_at != null };
     if (player?.retired_at != null) {
       return { ...standing, state: "retired", label: "Retired with its Player" };
     }
-    const frame = frameForOutput(snapshot, playerId, output.output_id);
+    const frame = frameForOutput(snapshot, deviceId, output.output_id);
     if (frame !== null) {
       return { ...standing, state: "bound", frameId: frame.id, label: `Bound to Frame ${frame.id}` };
     }
@@ -279,7 +281,7 @@ export function outputStates(snapshot, playerId) {
 }
 
 /**
- * A Player's standing (first match): retired (`retired_at` set), unbound (no
+ * The standing of the Player on a Node (first match): retired (`retired_at` set), unbound (no
  * Output bound — the store's pending queue), bound (at least one Output bound).
  * The label states the fact in the owner's words: "Retired 3 days ago",
  * "Feeds no Frame · enrolled 16 min ago", "Feeds 1 Frame · HDMI 2 free", "Feeds 2 Frames".
@@ -287,11 +289,11 @@ export function outputStates(snapshot, playerId) {
  * so no standing here; players.js calls it "Seen at boot, not enrolled".
  *
  * @param {object|null} snapshot
- * @param {string} playerId
- * @returns {PlayerStanding|null} null when the Player is not in the inventory
+ * @param {string} deviceId
+ * @returns {PlayerStanding|null} null when no Player on it is in the inventory
  */
-export function playerStanding(snapshot, playerId) {
-  const player = findPlayer(snapshot, playerId);
+export function playerStanding(snapshot, deviceId) {
+  const player = enrolledOn(snapshot, deviceId);
   if (player === null) {
     return null;
   }
@@ -303,7 +305,7 @@ export function playerStanding(snapshot, playerId) {
       label: Number.isNaN(age) ? "Retired" : `Retired ${formatAge(age)} ago`,
     };
   }
-  const outputs = outputStates(snapshot, playerId);
+  const outputs = outputStates(snapshot, deviceId);
   if (!outputs.some((output) => output.state === "bound")) {
     const age = ageAt(readAt, player.registered_at);
     return {
@@ -332,40 +334,47 @@ export function playerStanding(snapshot, playerId) {
  */
 export function bindableOutputs(snapshot) {
   return playersInOrder(snapshot).flatMap((player) =>
-    outputStates(snapshot, player.id).filter((output) => output.state === "free"),
+    outputStates(snapshot, player.device_id).filter((output) => output.state === "free"),
   );
 }
 
-// A handle is this many trailing characters of the serial (or the Player id).
+// A handle is this many trailing characters of the serial or device id.
 const HANDLE_LENGTH = 6;
 
 /**
- * A short handle for a Player: the last six characters of the last known
- * serial for its `device_id` (boot facts), or else of the Player id. Without a
- * serial it is a hash suffix and proves nothing physical; even with one, the
- * serial is the Player's claim. Callers capture it when a dialog opens.
+ * A box's handle, what Retire asks the person to type: the last six characters of its serial
+ * (the box's claim), or of its device id when Central holds no serial for it. Its name
+ * (players.js `playerName`) always ends with it.
  *
- * @param {object|null} snapshot
- * @param {{devices?: Map<string, object>}|null} bootFacts
- * @param {string} playerId
+ * @param {string} deviceId
+ * @param {string|null} serial
  * @returns {string}
  */
-export function playerHandle(snapshot, bootFacts, playerId) {
-  return (playerSerial(snapshot, bootFacts, playerId) ?? playerId).slice(-HANDLE_LENGTH);
+export function piHandle(deviceId, serial) {
+  return (serial || deviceId).slice(-HANDLE_LENGTH);
 }
 
 /**
- * The last known serial for a Player, joined on `device_id` (never on the
- * Player id): null without a netboot record.
+ * {@link piHandle} of a Node, its serial the last one known (boot facts). Without a serial it is a
+ * hash suffix and proves nothing physical. Callers capture it when a dialog opens.
  *
- * @param {object|null} snapshot
  * @param {{devices?: Map<string, object>}|null} bootFacts
- * @param {string} playerId
+ * @param {string} deviceId
+ * @returns {string}
+ */
+export function playerHandle(bootFacts, deviceId) {
+  return piHandle(deviceId, playerSerial(bootFacts, deviceId));
+}
+
+/**
+ * The last known serial of a Node: null without a netboot record.
+ *
+ * @param {{devices?: Map<string, object>}|null} bootFacts
+ * @param {string} deviceId
  * @returns {string|null}
  */
-export function playerSerial(snapshot, bootFacts, playerId) {
-  const player = findPlayer(snapshot, playerId);
-  return (player && bootFacts?.devices?.get(player.device_id)?.serial) || null;
+export function playerSerial(bootFacts, deviceId) {
+  return bootFacts?.devices?.get(deviceId)?.serial || null;
 }
 
 /**
@@ -387,15 +396,15 @@ export function portName(outputId) {
  *
  * @param {object|null} snapshot
  * @param {{devices?: Map<string, object>}|null} bootFacts
- * @param {string} playerId
+ * @param {string} deviceId
  * @param {string} outputId
  * @param {{port?: boolean}} [options]
  * @returns {string}
  */
-export function outputLabel(snapshot, bootFacts, playerId, outputId, { port = false } = {}) {
-  const handle = playerHandle(snapshot, bootFacts, playerId);
+export function outputLabel(snapshot, bootFacts, deviceId, outputId, { port = false } = {}) {
+  const handle = playerHandle(bootFacts, deviceId);
   const name = port ? portName(outputId) : outputId;
-  const standing = outputStates(snapshot, playerId).find((output) => output.outputId === outputId);
+  const standing = outputStates(snapshot, deviceId).find((output) => output.outputId === outputId);
   return standing === undefined
     ? `${handle} · ${name}`
     : `${handle} · ${name} · ${standing.label}`;

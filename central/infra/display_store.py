@@ -49,9 +49,8 @@ Display (`model.adopts`) on the Frame bound where it is recorded.
 `resolve_output` is what `Registry.bind` calls in its own transaction: a binding can turn the
 identity recorded on the Output (pending, or tied to another Frame) into a Display.
 
-A port is the Node's, its Player's or no Player's (decision 0038, step 4): it is recorded when the
-Node reports it and keyed by `device_id`; a view that names the Player takes it from the one join
-(central/infra/node_players.py).
+A port is the Node's, Player or no Player (decision 0038, step 4): it is recorded when the Node
+reports it, keyed by `device_id`, and every view of it names the Node.
 
 Ordering. Both the judge and the document source first lock the Node's `devices` row (the judge
 `FOR NO KEY UPDATE`, the source `FOR SHARE`), so a source woken by the judge (`DisplayWakes`, from
@@ -177,7 +176,7 @@ from central.house_time.calculator import day_start, house_date
 from central.infra.house_store import house_time_in
 from central.infra.listen import listen
 from central.infra.node_link_store import PgLinkStores
-from central.infra.node_players import NODE_S_PLAYER, NODE_S_PLAYER_OR_RETIRED
+from central.infra.node_players import NODE_S_PLAYER
 from central.infra.output_wakes import (
     OUTPUT_DOCUMENTS_CHANNEL,
     notify_node_in,
@@ -553,11 +552,6 @@ def observe_outputs_in(conn: Any, device_id: str, observations: Mapping[str, Map
 
 _OBSERVED: Final = ("SELECT o.device_id, o.output_id, o.observation, o.connected, o.display_report, "
                     "o.display_reported_at FROM outputs o WHERE o.observation IS NOT NULL ")
-# The same with the Node's Player, which the inventory names (`player_id`), a retired one included.
-_OBSERVED_WITH_PLAYER: Final = (
-    "SELECT o.device_id, p.id AS player_id, o.output_id, o.observation, o.connected, o.display_report, "
-    f"o.display_reported_at FROM outputs o {NODE_S_PLAYER_OR_RETIRED.format(table='o')} "
-    "WHERE o.observation IS NOT NULL ORDER BY p.id, o.output_id")
 
 
 def _observed(row: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -581,12 +575,12 @@ def output_observation_in(conn: Any, device_id: str, output_id: str, *, lock: bo
 
 
 def observed_outputs_in(conn: Any) -> list[Mapping[str, Any]]:
-    """Every Output a Player reported at enrollment, ordered by it: device_id, player_id,
-    output_id, `observation` (what is known of its screen now, `_observed`) and `reported_at`, when Central recorded Display Host's
+    """Every Output a Player reported at enrollment, ordered by its Node: device_id, output_id,
+    `observation` (what is known of its screen now, `_observed`) and `reported_at`, when Central recorded Display Host's
     report it is taken from (None: it is the enrollment's)."""
-    return [{"device_id": row["device_id"], "player_id": row["player_id"], "output_id": row["output_id"],
+    return [{"device_id": row["device_id"], "output_id": row["output_id"],
              "observation": _observed(row), "reported_at": row["display_reported_at"]}
-            for row in conn.execute(_OBSERVED_WITH_PLAYER).fetchall()]
+            for row in conn.execute(f"{_OBSERVED} ORDER BY o.device_id, o.output_id").fetchall()]
 
 
 def _report_json(report: OutputReport) -> dict[str, Any]:
@@ -1147,10 +1141,6 @@ def _display_view(row: Mapping[str, Any]) -> DisplayView:
         size_mm=_size_mm(row["width_mm"], row["height_mm"]))
 
 
-# After a frames row `f`, the bound Node's Player (`p`), which the Frame's views still name.
-_FRAME_S_PLAYER: Final = NODE_S_PLAYER.format(table="f")
-
-
 class PgDisplayQueries:
     """`DisplayQueries` over PostgreSQL."""
 
@@ -1159,9 +1149,9 @@ class PgDisplayQueries:
 
     def frame_display(self, frame_id: str) -> FrameDisplayView:
         with self._db.transaction() as conn:
-            frame = conn.execute(f"SELECT {POSITION_COLUMNS}, p.id AS player_id, f.output_id, seen.connected, "  # noqa: S608
+            frame = conn.execute(f"SELECT {POSITION_COLUMNS}, f.device_id, f.output_id, seen.connected, "  # noqa: S608
                                  f"seen.display_reported_at AS reported_at FROM frames f "
-                                 f"{_FRAME_S_PLAYER} {SEEN_DISPLAY_JOIN} WHERE f.id=%s", (frame_id,)).fetchone()
+                                 f"{SEEN_DISPLAY_JOIN} WHERE f.id=%s", (frame_id,)).fetchone()
             if frame is None:
                 raise DisplayRefused("unknown_frame", 404)
             displays = {row["id"]: row for row in conn.execute(
@@ -1169,7 +1159,7 @@ class PgDisplayQueries:
                 ([i for i in (frame["seen_display_id"], frame["position_display_id"]) if i is not None],)).fetchall()}
         display, position_display = displays.get(frame["seen_display_id"]), displays.get(frame["position_display_id"])
         return FrameDisplayView(
-            frame_id=frame_id, readiness=frame_readiness(frame), player_id=frame["player_id"],
+            frame_id=frame_id, readiness=frame_readiness(frame), device_id=frame["device_id"],
             output_id=frame["output_id"], display=None if display is None else _display_view(display),
             position_display=None if position_display is None else _display_view(position_display),
             connected=frame["connected"], reported_at=frame["reported_at"])
@@ -1177,10 +1167,10 @@ class PgDisplayQueries:
     def frame_power(self, frame_id: str) -> FramePowerView:
         with self._db.transaction() as conn:
             frame = conn.execute(
-                f"SELECT f.device_id, p.id AS player_id, f.output_id, seen.display_id, seen.display_report AS report, "  # noqa: S608
+                f"SELECT f.device_id, f.output_id, seen.display_id, seen.display_report AS report, "  # noqa: S608
                 f"d.power_method, d.switch_input_on_power_on, d.never_off_on_other_input, seen.document, "
                 f"{_TEST_COLUMNS} FROM frames f "
-                f"{_FRAME_S_PLAYER} {SEEN_DISPLAY_JOIN} "
+                f"{SEEN_DISPLAY_JOIN} "
                 f"LEFT JOIN displays d ON d.id=seen.display_id "
                 f"LEFT JOIN power_requests r ON r.frame_id=f.id AND r.reason='{_CONSOLE_TEST}' WHERE f.id=%s",
                 (frame_id,)).fetchone()
@@ -1198,7 +1188,7 @@ class PgDisplayQueries:
                               report=report, now=now)
         settings = _settings(frame) or DEFAULT_SETTINGS
         return FramePowerView(
-            frame_id=frame_id, status=status, player_id=frame["player_id"], output_id=frame["output_id"],
+            frame_id=frame_id, status=status, device_id=frame["device_id"], output_id=frame["output_id"],
             display_id=frame["display_id"], power_method=settings.power_method,
             switch_input_on_power_on=settings.switch_input_on_power_on,
             never_off_on_other_input=settings.never_off_on_other_input,

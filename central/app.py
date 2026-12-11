@@ -58,7 +58,7 @@ from central.infra.home_assistant import references as home_assistant_references
 from central.infra.home_assistant.advice import HomeAssistantAdvice
 from central.infra.home_assistant.settings import PgHomeAssistantSettings
 from central.infra.house_store import PgHouse, seed_house
-from central.infra.light_sensor_judge import PI_SOURCE, PiMeterAdvice, is_player
+from central.infra.light_sensor_judge import PI_SOURCE, PiMeterAdvice, is_node
 from central.infra.node_record_retention import NodeRecordRetention
 from central.infra.oidc_provider import OidcProvider
 from central.infra.operator_session_store import PgOperators, PgOperatorSessions, SessionRetention
@@ -138,7 +138,7 @@ class Challenge(Model):
 
 
 class BindingRequest(Model):
-    player_id: Identifier
+    device_id: Identifier
     output_id: Identifier
     expected_generation: int = Field(ge=0)
 
@@ -190,7 +190,7 @@ class ReportSourceForms:
 
 
 REPORT_SOURCES: Final = ReportSourceForms({home_assistant_references.SOURCE: home_assistant_references.is_entity,
-                                           PI_SOURCE: is_player},
+                                           PI_SOURCE: is_node},
                                           colour=frozenset({home_assistant_references.SOURCE}))
 
 
@@ -809,7 +809,7 @@ def create_app(
     def bind(frame_id: Identifier, binding: BindingRequest, by: Actor = Depends(admin)):
         return registry.bind(
             frame_id,
-            binding.player_id,
+            binding.device_id,
             binding.output_id,
             expected_generation=binding.expected_generation,
             by=by,
@@ -819,14 +819,14 @@ def create_app(
     def unbind(frame_id: Identifier, request: UnbindRequest, by: Actor = Depends(admin)):
         return registry.unbind(frame_id, expected_generation=request.expected_generation, by=by)
 
-    @app.post("/v1/operator/players/{player_id}/retire")
-    def retire(player_id: Identifier, by: Actor = Depends(admin)):
-        registry.retire(player_id, by=by)
+    @app.post("/v1/operator/node/devices/{device_id}/retire")
+    def retire(device_id: Identifier, by: Actor = Depends(admin)):
+        registry.retire(device_id, by=by)
         return {"status": "retired"}
 
-    @app.post("/v1/operator/players/{player_id}/outputs/{output_id}/identify")
-    def identify_output(player_id: Identifier, output_id: Identifier, by: Actor = Depends(admin)):
-        return registry.identify_output(player_id, output_id, by=by)
+    @app.post("/v1/operator/node/devices/{device_id}/outputs/{output_id}/identify")
+    def identify_output(device_id: Identifier, output_id: Identifier, by: Actor = Depends(admin)):
+        return registry.identify_output(device_id, output_id, by=by)
 
     @app.get("/v1/operator/runtime", dependencies=[Depends(admin)])
     def runtime_state():

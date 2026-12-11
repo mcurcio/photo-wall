@@ -229,7 +229,7 @@ _FRAME_ID_LONGEST: Final = 96                   # a Frame id's longest token (th
 
 @dataclass(frozen=True)
 class OutputBinding:
-    """The Frame bound to the Output as Central's Registry holds it (frames.player_id/output_id):
+    """The Frame bound to the Output as Central's Registry holds it (frames.device_id/output_id):
     its id, its generation (frames.generation: bind, unbind, a turn and a new screen size raise it)
     and its configuration revision (frames.configuration_revision: a Position Save raises it). The
     Display Host hands the Output to the Player for exactly this Frame (decision 0034, S4b)."""

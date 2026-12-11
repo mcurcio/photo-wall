@@ -18,6 +18,7 @@ import pytest
 from console_tasks import connect, current_hash, go, hardware_list, open_pi, player_name, visit
 from operator_harness import operator_server
 from playwright.sync_api import expect
+from support.devices import node_of
 from test_fleet_attempts import SERIAL
 from test_host_health_browser import THRESHOLDS, _frames_with_players, _row, _stub
 from test_player_page_browser import NAME, Box, _node_server
@@ -47,7 +48,7 @@ def _fleet(registry):
         device_ids=["device-a-ok", "device-c-alarm", "device-b-notice"])
     spare_identity, _, spare_request = enroll(registry, count=1)
     retired_identity, _, retired_request = enroll(registry, count=1)
-    registry.retire(retired_identity["player_id"], by="console")
+    registry.retire(node_of(registry, retired_identity["player_id"]), by="console")
     names = {"ok": ok_name, "alarm": alarm_name, "notice": notice_name,
              "spare": player_name(registry, spare_identity["player_id"]),
              "retired": player_name(registry, retired_identity["player_id"])}

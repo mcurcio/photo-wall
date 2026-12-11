@@ -9,7 +9,7 @@ const TEST = { request_id: "5b7f0c1e-2d4a-4f6b-9c8e-1a2b3c4d5e6f", power: "off" 
 const IDLE: FramePowerView = {
   frame_id: "lobby",
   status: "idle",
-  player_id: "player-a",
+  device_id: "device-a",
   output_id: "HDMI-A-1",
   display_id: "8b9e4f2d-1c3a-4b5e-8f7d-2a6c9e0b1d34",
   ...DEFAULT_SETTINGS,
@@ -87,5 +87,5 @@ export const NoDisplayYet: Story = {
 };
 /** No Pi and HDMI port feeds this Frame. */
 export const Unbound: Story = {
-  args: { view: { ...IDLE, status: "unbound", player_id: null, output_id: null, display_id: null, in_force: null } },
+  args: { view: { ...IDLE, status: "unbound", device_id: null, output_id: null, display_id: null, in_force: null } },
 };

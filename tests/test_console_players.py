@@ -71,13 +71,13 @@ const snapshot = { inventory: {
       retired_at: 900 },
   ],
   outputs: [
-    { player_id: "p-b", output_id: "HDMI-A-2", observation: { connected: true } },
-    { player_id: "p-b", output_id: "HDMI-A-1", observation: { connected: true } },
-    { player_id: "p-a", output_id: "HDMI-A-1", observation: { connected: true } },
+    { device_id: "device-b", output_id: "HDMI-A-2", observation: { connected: true } },
+    { device_id: "device-b", output_id: "HDMI-A-1", observation: { connected: true } },
+    { device_id: "device-a", output_id: "HDMI-A-1", observation: { connected: true } },
   ],
   frames: [
-    { id: "lobby", player_id: "p-b", output_id: "HDMI-A-1", generation: 1 },
-    { id: "hall", player_id: null, output_id: null, generation: 0 },
+    { id: "lobby", device_id: "device-b", output_id: "HDMI-A-1", generation: 1 },
+    { id: "hall", device_id: null, output_id: null, generation: 0 },
   ],
 } };
 const bootFacts = { loaded: true, unavailable: false, devices: new Map([
@@ -154,21 +154,32 @@ out.busLink = [
 const health = await import(new URL("./health.js", process.argv[2]).href);
 const fed = (outputs, frames) => ({ inventory: { read_at: 1000,
   players: [{ id: "p-1", device_id: "device-1", registered_at: 40, last_seen: 40, retired_at: null }],
-  outputs: outputs.map((id) => ({ player_id: "p-1", output_id: id, observation: { connected: true } })),
-  frames: frames.map(([id, output]) => ({ id, player_id: "p-1", output_id: output, generation: 1 })) } });
+  outputs: outputs.map((id) => ({ device_id: "device-1", output_id: id, observation: { connected: true } })),
+  frames: frames.map(([id, output]) => ({ id, device_id: "device-1", output_id: output, generation: 1 })) } });
 out.standing = [
-  health.playerStanding(fed(["HDMI-A-1", "HDMI-A-2"], [["a", "HDMI-A-1"], ["b", "HDMI-A-2"]]), "p-1").label,
-  health.playerStanding(fed(["HDMI-A-1", "HDMI-A-2", "HDMI-A-3"], [["a", "HDMI-A-1"]]), "p-1").label,
-  health.playerStanding(fed(["HDMI-A-1"], []), "p-1").label,
+  health.playerStanding(fed(["HDMI-A-1", "HDMI-A-2"], [["a", "HDMI-A-1"], ["b", "HDMI-A-2"]]), "device-1").label,
+  health.playerStanding(fed(["HDMI-A-1", "HDMI-A-2", "HDMI-A-3"], [["a", "HDMI-A-1"]]), "device-1").label,
+  health.playerStanding(fed(["HDMI-A-1"], []), "device-1").label,
 ];
 // A retired Pi's age is read from its own `retired_at` on Central's read; without either, no age.
 const retired = (retiredAt, readAt) => ({ inventory: { read_at: readAt, players: [{ id: "p-1", device_id: "device-1",
   registered_at: 40, last_seen: 40, retired_at: retiredAt }], outputs: [], frames: [] } });
 out.retired = [
-  health.playerStanding(retired(1000 - 3 * 86400, 1000), "p-1").label,
-  health.playerStanding(retired(900, null), "p-1").label,
+  health.playerStanding(retired(1000 - 3 * 86400, 1000), "device-1").label,
+  health.playerStanding(retired(900, null), "device-1").label,
 ];
-out.href = [players.piHref(fed([], []), "p-1"), players.piHref(fed([], []), "p-2")];
+out.href = [players.piHref(fed([], []), "device-1"), players.piHref(fed([], []), "p-1")];
+// --- playerOfNode: the enrolled Player on a Node, for what is the Player's own (decision 0038, step 4).
+out.playerOfNode = ["device-a", "device-r", "device-z", null].map(
+  (id) => players.playerOfNode(snapshot, id)?.id ?? null);
+// Two Nodes with a port of one name: each Frame is on its own Node's.
+const { boundOutput, frameForOutput } = await import(new URL("./join.js", process.argv[2]).href);
+out.join = [frameForOutput(snapshot, "device-a", "HDMI-A-1"), frameForOutput(snapshot, "device-b", "HDMI-A-1")?.id,
+  boundOutput(snapshot, "lobby").device_id];
+// A Node with ports and no enrolled Player: its ports read as any other's.
+const alone = { inventory: { read_at: 1000, players: [], frames: [],
+  outputs: [{ device_id: "device-n", output_id: "HDMI-A-1", observation: { connected: true } }] } };
+out.alone = [health.outputStates(alone, "device-n")[0].state, players.identifyOffer(alone, "device-n", "HDMI-A-1")];
 console.log(JSON.stringify(out));
 """
 
@@ -345,3 +356,16 @@ def test_the_node_api_link_reads_as_centrals_inference_or_unknown():
         ["unknown", "Unknown: Central's read time is not served"],
         ["unknown", "Unknown: the hub's state is not served"],
     ]
+
+
+def test_the_players_own_facts_are_found_through_its_node_never_a_retired_players():
+    assert _run()["playerOfNode"] == ["p-a", None, None, None]
+
+
+def test_a_frame_and_a_port_meet_on_the_node_and_the_port():
+    """Mutation: join on the port's name alone, and the other Node's HDMI 1 takes the Frame."""
+    assert _run()["join"] == [None, "lobby", "device-b"]
+
+
+def test_a_node_with_ports_and_no_enrolled_player_is_shown_and_offers_identify():
+    assert _run()["alone"] == ["free", {"offer": True}]

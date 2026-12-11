@@ -38,7 +38,7 @@ export interface DisplayView {
 export interface FrameDisplayView {
   frame_id: string;
   readiness: Readiness;
-  player_id: string | null;
+  device_id: string | null;
   output_id: string | null;
   display: DisplayView | null;
   position_display: DisplayView | null;
@@ -152,7 +152,7 @@ export function FrameDisplay({ frameId }: { frameId: string }) {
         details={<Note>{`Photo Wall's answer: ${read.error}`}</Note>}
       />
     );
-  } else if (read.view.player_id === null) {
+  } else if (read.view.device_id === null) {
     body = <Note>No Pi feeds this Frame yet, so no display is known.</Note>;
   } else if (read.view.display === null) {
     body = <Note>The Pi has not reported a display on this HDMI port yet.</Note>;

@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
-from support.devices import seed_device
+from support.devices import node_of, seed_device
 from test_fleet_attempts import DEVICE_ID, SERIAL
 from test_node_boot import cold_setup
 from test_registry import ADMIN, enroll
@@ -174,7 +174,7 @@ def test_g12_omits_retired_boxes_and_lists_active_ones_without_a_boot(registry):
         seed_device(conn, spare_id, "spare-e")
     retired_id = "device-" + "f" * 64
     retired = enroll(registry, count=1, device_id=retired_id)[0]["player_id"]
-    registry.retire(retired, by="console")
+    registry.retire(node_of(registry, retired), by="console")
     read = NodeObservations(registry.db).fleet_hosts()
     assert _device(read, retired_id) is None
     assert _device(read)["serial"] == SERIAL  # the box's claim at boot, for the console's names

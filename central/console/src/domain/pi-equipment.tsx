@@ -28,7 +28,7 @@ export interface RetireDialogProps {
   pi: string;
   /** What the person types (players.js `piHandle`, the row's `handle`). */
   handle: string;
-  playerId: string;
+  deviceId: string;
   /** Its ports in words, which leave the set a Frame can be connected to. */
   ports: readonly string[];
   writes: Pick<PiWrites, "retire">;
@@ -44,12 +44,12 @@ export interface RetireDialogProps {
  * replace a Pi, disconnect its Frames instead."; outcomes by `dialogOutcome`.
  */
 export function RetireDialog({
-  pi, handle, playerId, ports, writes, refresh, onClose, finalFocus,
+  pi, handle, deviceId, ports, writes, refresh, onClose, finalFocus,
 }: RetireDialogProps): React.JSX.Element {
   const [typed, setTyped] = useState("");
   const taken = useRef(false);
   const send = async () => {
-    const answer = await writes.retire(playerId);
+    const answer = await writes.retire(deviceId);
     taken.current = answer.outcome === "done";
     await reread(refresh);
     return dialogOutcome(answer);
@@ -92,24 +92,23 @@ export const RETIRE_LATER = "Retire is offered once this Pi feeds no Frame.";
 
 export interface DisconnectAllRequest {
   pi: string;
-  playerId: string;
+  deviceId: string;
   targets: readonly { frameId: string; name: string; generation: number; port: string; scenes: readonly string[] }[];
 }
 
 interface EquipmentSnapshot {
   inventory?: {
     frames?: { id: string; name?: string | null; generation: number }[];
-    players?: { id: string; device_id?: string | null }[];
   };
   runtime?: unknown;
 }
 
 /** Captured when the dialog opens: each bound port's Frame with its generation and live Scenes. */
-export function disconnectAllRequest(snapshot: object | null, bootFacts: object | null, playerId: string): DisconnectAllRequest {
+export function disconnectAllRequest(snapshot: object | null, bootFacts: object | null, deviceId: string): DisconnectAllRequest {
   const read = snapshot as EquipmentSnapshot | null;
   const frames = read?.inventory?.frames ?? [];
-  const pi = playerNameById(snapshot, playerId, bootFacts as never);
-  const targets = (outputStates(snapshot, playerId) as { outputId: string; state: string; frameId: string | null }[])
+  const pi = playerNameById(snapshot, deviceId, bootFacts as never);
+  const targets = (outputStates(snapshot, deviceId) as { outputId: string; state: string; frameId: string | null }[])
     .filter((entry) => entry.state === "bound" && entry.frameId !== null)
     .flatMap((entry) => {
       const frame = frames.find((candidate) => candidate.id === entry.frameId);
@@ -123,7 +122,7 @@ export function disconnectAllRequest(snapshot: object | null, bootFacts: object 
         scenes: Object.freeze([...new Set(runs.map((run) => run.scene_id))]),
       })];
     });
-  return Object.freeze({ pi, playerId, targets: Object.freeze(targets) });
+  return Object.freeze({ pi, deviceId, targets: Object.freeze(targets) });
 }
 
 export interface DisconnectAllDialogProps {

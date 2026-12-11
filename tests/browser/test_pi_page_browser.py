@@ -14,6 +14,7 @@ import pytest
 from console_tasks import axe_violations, connect, open_pi, visit
 from home_house import home_server
 from playwright.sync_api import expect
+from support.devices import node_of
 from test_fleet_attempts import DEVICE_ID
 from test_player_page_browser import Box
 from test_registry import enroll
@@ -127,7 +128,7 @@ def test_every_action_on_the_pi_page_is_offered_once_under_one_name(page, regist
         house.host_starts(pi)
         house.shows(pi)
         identify = []
-        page.route("**/v1/operator/players/*/outputs/*/identify", lambda route: (
+        page.route("**/v1/operator/node/devices/*/outputs/*/identify", lambda route: (
             identify.append(route.request.url),
             route.fulfill(status=202, content_type="application/json", body=json.dumps({
                 "request_id": "synthetic-request", "output_id": "HDMI-A-2",
@@ -230,7 +231,7 @@ def test_the_pi_page_passes_axe_for_each_standing_and_names_each_identify_apart(
     box.host_sample()
     _, _, spare_request = enroll(registry, count=2)
     gone, _, gone_request = enroll(registry, count=1)
-    registry.retire(gone["player_id"], by="console")
+    registry.retire(node_of(registry, gone["player_id"]), by="console")
     with home_server(registry) as (origin, house):
         house.hub()
         pi = house.pi(SERIAL, ("kitchen", "Kitchen"))
@@ -247,6 +248,25 @@ def test_the_pi_page_passes_axe_for_each_standing_and_names_each_identify_apart(
                 names = [_ports(page).get_by_role("group", name=port, exact=True).get_by_role("button").first
                          .get_attribute("aria-label") for port in ("HDMI 1", "HDMI 2")]
                 assert names == ["Identify HDMI 1", "Identify HDMI 2"], names
+
+
+def test_a_node_with_ports_and_no_player_is_shown_and_identify_is_refused_in_words(page, registry):
+    """Decision 0038, step 4: the HDMI ports are the Node's, so its page lists them with no Player
+    enrolled; Identify needs the Player, and Central's refusal is worded. Mutation probe: the page
+    reads its ports through its Player -> no port is listed, fails."""
+    with home_server(registry) as (origin, house):
+        house.hub()
+        pi = house.pi(SERIAL)
+        house.host_starts(pi)
+        with registry.db.transaction() as conn:
+            conn.execute("DELETE FROM player_show_state WHERE player_id=%s", (pi.player["player_id"],))
+            conn.execute("DELETE FROM players WHERE id=%s", (pi.player["player_id"],))
+        connect(page, origin)
+        visit(page, f"#/hardware/{pi.device_id}")
+        expect(page.get_by_role("heading", level=1, name=NAME, exact=True)).to_be_visible()
+        port = _ports(page).get_by_role("group", name="HDMI 1", exact=True)
+        port.get_by_role("button", name="Identify HDMI 1", exact=True).click()
+        expect(port.get_by_role("alert")).to_have_text("This Pi's photo app does not offer Identify yet.")
 
 
 def test_nothing_scrolls_sideways_at_390_px_and_each_dialog_keeps_its_buttons_in_view(page, registry):

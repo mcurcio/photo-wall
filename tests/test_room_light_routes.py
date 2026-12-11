@@ -9,7 +9,7 @@ from importlib.metadata import PackageNotFoundError
 
 import pytest
 from fastapi.testclient import TestClient
-from support.devices import seed_device
+from support.devices import node_of, seed_device
 from test_registry import ADMIN, enroll
 
 from central.app import create_app
@@ -43,6 +43,7 @@ from nodeapi.pull import Batch, Read
 AUTH = {"Authorization": "Bearer " + ADMIN}
 LIGHTS = "/v1/operator/house/lights"
 SENSORS = "/v1/operator/house/sensors"
+PI = device_id_for_serial("route-meter")
 COLOUR_SENSORS = "/v1/operator/house/colour-sensors"
 SKY = {"name": "Sky", "at": {"source": "home-assistant", "address": "sensor.sun_sky_color_temperature"}}
 WHITE = {"kind": "typed", "kelvin": 4000}
@@ -70,12 +71,12 @@ def test_house_lights_refuse_with_one_vocabulary_at_its_status(registry):
                 (f"{LIGHTS}/y", _reported("light.y", source="zigbee"), 422, "unknown_address"),
                 (f"{LIGHTS}/y", {"kind": "measured", "name": "Y", "sensor": "nope", "colour": WHITE}, 404,
                  "unknown_sensor"),
-                (f"{SENSORS}/m", {"name": "M", "at": {"source": "pi", "address": "not a player"}}, 422, "unknown_address")):
+                (f"{SENSORS}/m", {"name": "M", "at": {"source": "pi", "address": "p-" + "a" * 32}}, 422, "unknown_address")):   # a Player's id is no Node's
             answer = client.put(path, headers=AUTH, json=body)
             assert (answer.status_code, answer.json()) == (status, {"error": code}), path
-        assert client.put(f"{SENSORS}/m", headers=AUTH, json={"name": "M", "at": {"source": "pi", "address": "p-1"}}
+        assert client.put(f"{SENSORS}/m", headers=AUTH, json={"name": "M", "at": {"source": "pi", "address": PI}}
                           ).status_code == 200
-        second = client.put(f"{SENSORS}/n", headers=AUTH, json={"name": "N", "at": {"source": "pi", "address": "p-1"}})
+        second = client.put(f"{SENSORS}/n", headers=AUTH, json={"name": "N", "at": {"source": "pi", "address": PI}})
         assert (second.status_code, second.json()) == (409, {"error": "reference_taken"})   # a second Sensor on one Pi
         measured = client.put(f"{LIGHTS}/w", headers=AUTH,
                               json={"kind": "measured", "name": "W", "sensor": "m", "colour": WHITE})
@@ -164,7 +165,7 @@ def test_a_players_drawn_report_is_judged_against_the_document_now(registry):
         assert client.get(f"{LIGHTS}/drawn", headers=AUTH).json() == {"players": []}
         put_drawn(registry, RoomLightsDrawn(drawn=now, following=True), 1)     # as its line records it
         [drawn] = client.get(f"{LIGHTS}/drawn", headers=AUTH).json()["players"]
-        assert (drawn["player_id"], drawn["state"]) == (player["player_id"], "drawn")
+        assert (drawn["device_id"], drawn["state"]) == (node_of(registry, player["player_id"]), "drawn")
         assert client.put(f"{LIGHTS}/x", headers=AUTH, json={"kind": "fixed", "name": "X", "colour": WHITE}
                           ).status_code == 200
         assert client.get(f"{LIGHTS}/drawn", headers=AUTH).json()["players"][0]["state"] == "behind"
@@ -182,7 +183,7 @@ def test_colour_sensors_and_the_lights_that_follow_them(registry):
     with _client(registry) as client:
         unknown = client.put(f"{LIGHTS}/daylight", headers=AUTH, json=follows)
         assert (unknown.status_code, unknown.json()) == (404, {"error": "unknown_colour_sensor"})
-        for body in ({"name": "Pi", "at": {"source": "pi", "address": "p-1"}},                 # a Pi's light meter
+        for body in ({"name": "Pi", "at": {"source": "pi", "address": PI}},                 # a Pi's light meter
                      {"name": "Bad", "at": {"source": "home-assistant", "address": "Not An Entity"}},
                      {"name": "Zig", "at": {"source": "zigbee", "address": "sensor.k"}}):
             refused = client.put(f"{COLOUR_SENSORS}/c", headers=AUTH, json=body)

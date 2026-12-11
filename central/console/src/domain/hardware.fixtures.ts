@@ -25,15 +25,15 @@ export const SNAPSHOT = {
   inventory: {
     read_at: 1000,
     frames: [
-      { id: "lobby-left", player_id: "p-a", output_id: "HDMI-A-1" },
-      { id: "lobby-right", player_id: "p-b", output_id: "HDMI-A-1" },
+      { id: "lobby-left", device_id: "device-a", output_id: "HDMI-A-1" },
+      { id: "lobby-right", device_id: "device-b", output_id: "HDMI-A-1" },
     ],
     players: [player("p-a", "device-a", 1), player("p-b", "device-b", 2), player("p-c", "device-c", 3),
       player("p-r", "device-r", 4, 500)],
     outputs: [
-      { player_id: "p-a", output_id: "HDMI-A-1", observation: { connected: true } },
-      { player_id: "p-b", output_id: "HDMI-A-1", observation: { connected: true } },
-      { player_id: "p-c", output_id: "HDMI-A-1", observation: { connected: true } },
+      { device_id: "device-a", output_id: "HDMI-A-1", observation: { connected: true } },
+      { device_id: "device-b", output_id: "HDMI-A-1", observation: { connected: true } },
+      { device_id: "device-c", output_id: "HDMI-A-1", observation: { connected: true } },
     ],
   },
 };

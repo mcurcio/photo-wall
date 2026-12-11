@@ -19,8 +19,8 @@ import type { HostsRead } from "./hosts-read";
  */
 
 /** This Pi's row of the Releases read, by Registry Player id; null when not listed or not read. */
-export function piVersion(read: ReleasesView | null, playerId: string): PlayerVersionView | null {
-  return read?.players.find((player) => player.player_id === playerId) ?? null;
+export function piVersion(read: ReleasesView | null, deviceId: string): PlayerVersionView | null {
+  return read?.players.find((player) => player.device_id === deviceId) ?? null;
 }
 
 /** The Releases read as the page holds it: its view (null until one arrives) and whether the last

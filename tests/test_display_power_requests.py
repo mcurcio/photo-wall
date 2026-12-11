@@ -22,6 +22,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
+from support.devices import node_of
 from support.house_time import LONDON, set_house
 from support.trial_bus import worker_trials
 from test_display_identity import ADMIN, AUTH, NO_SERIAL, _bind, _frame, _report, enroll_pi
@@ -203,8 +204,8 @@ def test_the_power_tab_waits_for_the_report_on_the_change_carrying_the_test(regi
         before = _projected(registry).change
         _answer(registry, before, PowerResult.CONFIRMED, ON_BY_TIMETABLE)
         idle = power()
-        assert (idle["status"], idle["test"], idle["result"], idle["player_id"], idle["output_id"]) == (
-            "idle", None, "confirmed", player, "HDMI-A-1")   # the timetable underneath, answered
+        assert (idle["status"], idle["test"], idle["result"], idle["device_id"], idle["output_id"]) == (
+            "idle", None, "confirmed", node_of(registry, player), "HDMI-A-1")   # the timetable underneath, answered
         assert idle["in_force"] == {"kind": "timetable", "power": "on", "request_id": None,
                                     "remaining_seconds": None, "since": None}
 

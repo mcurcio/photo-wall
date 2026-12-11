@@ -188,7 +188,6 @@ export interface FramePlace {
   device_id?: string | null;
   frame_id: string;
   name: string;
-  player_id?: string | null;
   playing?: Playing | null;
   size_mm: [number, number] | null;
   status: FrameStatus;
@@ -459,7 +458,7 @@ export interface PictureValuesView {
 }
 
 export interface PlayerDrawnView {
-  player_id: string;
+  device_id: string;
   reported_at: number | null;
   state: "drawn" | "behind" | "not-following" | "not-reported";
 }
@@ -490,9 +489,9 @@ export type PlayerStopped = "ended" | "could_not_start" | "not_prepared";
 
 export interface PlayerVersionView {
   chosen: boolean;
+  device_id: string;
   install: ("downloading" | "restarting") | null;
   name: string;
-  player_id: string | null;
   previous: ReleaseTag | null;
   running: string | null;
   serial: string;
@@ -1157,11 +1156,14 @@ export const LIMITS = {
     },
   },
   PlayerDrawnView: {
-    player_id: {
+    device_id: {
       pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
     },
   },
   PlayerVersionView: {
+    device_id: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+    },
     name: {
       maxLength: 128,
       minLength: 1,

@@ -15,6 +15,7 @@ import psycopg
 import pytest
 from psycopg.rows import dict_row
 from support.database import waiting_backends
+from support.devices import node_of
 from support.output_report import report_modes
 from test_registry import enroll, frame
 
@@ -30,7 +31,7 @@ def _bound(registry, frame_id="lost-frame", output_id=OUTPUT):
     """An enrolled Node whose Outputs report connected, with `frame_id` bound to `output_id`."""
     player, _, _ = enroll(registry, device_id=DEVICE, size=MODE)
     frame(registry, frame_id)
-    registry.bind(frame_id, player["player_id"], output_id, expected_generation=0, by="console")
+    registry.bind(frame_id, node_of(registry, player["player_id"]), output_id, expected_generation=0, by="console")
     return player["player_id"]
 
 
@@ -106,7 +107,7 @@ def test_a_rebind_while_disconnected_leaves_no_loss_behind(registry):
     _disconnect(registry)
     registry.unbind("lost-frame", expected_generation=1, by="console")
     frame(registry, "replacement")
-    registry.bind("replacement", player_id, OUTPUT, expected_generation=0, by="console")
+    registry.bind("replacement", node_of(registry, player_id), OUTPUT, expected_generation=0, by="console")
     assert [row["frame_id"] for row in _losses(registry)] == ["lost-frame"]
     assert _served(registry) == []   # the replacement inherits nothing
     _connect(registry)

@@ -4,7 +4,7 @@ import type * as React from "react";
 import { clock, type Fact } from "../facts.js";
 import { interruptionFor, outputStates, portName } from "../health.js";
 import { liveRunsFor } from "../join.js";
-import { identifyOffer, panelAtEnrollment, playerNameById } from "../players.js";
+import { identifyOffer, panelAtEnrollment, playerNameById, playerOfNode } from "../players.js";
 import { SaveDialog } from "../patterns/save-dialog";
 import { formatRoute } from "../routes.js";
 import { Button } from "../ui/button";
@@ -29,7 +29,7 @@ import { type FrameChip, frameChip, frameStatusIn } from "./frame-status";
 
 export interface BindChoice {
   frameId: string;
-  playerId: string;
+  deviceId: string;
   outputId: string;
   /** The Frame's generation when chosen; never re-read at send time. */
   generation: number;
@@ -98,7 +98,7 @@ export function useBind({ writes, refresh, snapshot, offered }: UseBindOptions):
     sending.current = chosen;
     setSaid(null);
     setBusy(true);
-    const answer = await writes.bind(chosen.frameId, chosen.playerId, chosen.outputId, chosen.generation);
+    const answer = await writes.bind(chosen.frameId, chosen.deviceId, chosen.outputId, chosen.generation);
     // One policy for the bind verb: an attempt spends the choice and its captured generation,
     // whatever the answer; the person chooses again against the fresh snapshot.
     setChoice(null);
@@ -118,7 +118,7 @@ export function useBind({ writes, refresh, snapshot, offered }: UseBindOptions):
 
 export interface Identified { outputId: string; tone: "status" | "alert"; text: string }
 export interface Identify {
-  identify(playerId: string, outputId: string): Promise<void>;
+  identify(deviceId: string, outputId: string): Promise<void>;
   busy: boolean;
   said: Identified | null;
 }
@@ -142,12 +142,12 @@ export function useIdentify({ writes, refresh }: {
   const [said, setSaid] = useState<Identified | null>(null);
   const sending = useRef(false);
 
-  const identify = async (playerId: string, outputId: string) => {
+  const identify = async (deviceId: string, outputId: string) => {
     if (sending.current) return;
     sending.current = true;
     setBusy(true);
     setSaid(null);
-    const answer = await writes.identify(playerId, outputId);
+    const answer = await writes.identify(deviceId, outputId);
     await reread(refresh);
     sending.current = false;
     setBusy(false);
@@ -179,13 +179,11 @@ interface InventoryFrame {
   id: string;
   name?: string | null;
   generation: number;
-  player_id: string | null;
+  device_id: string | null;
   output_id: string | null;
 }
 
-interface InventoryPlayer { id: string; device_id?: string | null }
-
-interface Inventory { inventory?: { frames?: InventoryFrame[]; players?: InventoryPlayer[] }; runtime?: unknown }
+interface Inventory { inventory?: { frames?: InventoryFrame[] }; runtime?: unknown }
 
 const frameName = (frame: InventoryFrame) => frame.name || `Frame ${frame.id}`;
 
@@ -194,9 +192,9 @@ export function disconnectRequest(snapshot: object | null, bootFacts: object | n
   const read = snapshot as Inventory | null;
   const frames = read?.inventory?.frames ?? [];
   const frame = frames.find((candidate) => candidate.id === frameId);
-  if (frame == null || frame.player_id == null || frame.output_id == null) return null;
-  const playerId = frame.player_id;
-  const pi = playerNameById(snapshot, playerId, bootFacts);
+  if (frame == null || frame.device_id == null || frame.output_id == null) return null;
+  const deviceId = frame.device_id;
+  const pi = playerNameById(snapshot, deviceId, bootFacts);
   const runs = liveRunsFor(read?.runtime as Parameters<typeof liveRunsFor>[0], frameId) as { scene_id: string }[];
   return Object.freeze({
     frameId,
@@ -206,7 +204,7 @@ export function disconnectRequest(snapshot: object | null, bootFacts: object | n
     port: portName(frame.output_id),
     scenes: Object.freeze([...new Set(runs.map((run) => run.scene_id))]),
     others: Object.freeze(frames
-      .filter((candidate) => candidate.id !== frameId && candidate.player_id === playerId)
+      .filter((candidate) => candidate.id !== frameId && candidate.device_id === deviceId)
       .map(frameName)),
   });
 }
@@ -291,8 +289,7 @@ interface PortsSnapshot {
   inventory?: {
     read_at?: number;
     frames?: { id: string; name?: string | null }[];
-    players?: { id: string; last_seen?: number | null }[];
-    outputs?: { player_id: string; output_id: string; reported_at?: number | null;
+    outputs?: { device_id: string; output_id: string; reported_at?: number | null;
       observation?: { connected?: boolean; width_px?: number; height_px?: number } | null }[];
   };
   home?: unknown;
@@ -318,16 +315,16 @@ export function portInterrupted(time: string): string {
 export const CONNECT_FROM_A_FRAME = "Connect it from a Frame's Hardware tab";
 
 /** One view per port the photo app reported for this Pi, in port order (health.js `outputStates`). */
-export function portViews(snapshot: object | null, bootFacts: object | null, playerId: string): PortView[] {
+export function portViews(snapshot: object | null, bootFacts: object | null, deviceId: string): PortView[] {
   void bootFacts; // the port's words name no serial; kept for the frozen signature's callers
   const read = snapshot as PortsSnapshot | null;
   const inventory = read?.inventory;
-  const enrolledAt = (inventory?.players ?? []).find((player) => player.id === playerId)?.last_seen ?? null;
+  const enrolledAt = playerOfNode(snapshot, deviceId)?.last_seen ?? null;
   const outputs = new Map((inventory?.outputs ?? [])
-    .filter((output) => output.player_id === playerId)
+    .filter((output) => output.device_id === deviceId)
     .map((output) => [output.output_id, output] as const));
   const names = new Map((inventory?.frames ?? []).map((frame) => [frame.id, frame.name || `Frame ${frame.id}`]));
-  return (outputStates(snapshot, playerId) as { outputId: string; state: PortState; frameId: string | null }[])
+  return (outputStates(snapshot, deviceId) as { outputId: string; state: PortState; frameId: string | null }[])
     .map((entry) => {
       const frameId = entry.frameId;
       const { observation = null, reported_at: reportedAt = null } = outputs.get(entry.outputId) ?? {};
@@ -349,7 +346,7 @@ export function portViews(snapshot: object | null, bootFacts: object | null, pla
           sentence: portInterrupted(lost.at === null ? "an unrecorded time" : clock(lost.at)),
           evidence: lost.fact,
         },
-        identify: identifyOffer(snapshot, playerId, entry.outputId),
+        identify: identifyOffer(snapshot, deviceId, entry.outputId),
       };
     });
 }

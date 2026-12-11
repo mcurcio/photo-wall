@@ -24,6 +24,7 @@ from contracts.photo_crop import CENTRED
 from media.library_client import FetchedRendition
 from media.media_maker import MediaMaker
 from media.prepare import BuildIdentity, PreparedMedia
+from support.devices import node_of
 from support.position import PORTRAIT_ON_WIDE, save_position
 
 BUILD = BuildIdentity(
@@ -48,7 +49,7 @@ def offer(registry, repository: MediaRepository, variant: Variant, player_id: st
           secured: bool = False, frame_id: str = "portrait", epoch: int = 1) -> Plan:
     """Bind the enrolled `player_id`'s HDMI-A-1 to `frame_id` and offer (or, `secured`, lock) it
     one layer that shows `variant`: the offer (or lock) is its pin (decision 0034)."""
-    registry.bind(frame_id, player_id, "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind(frame_id, node_of(registry, player_id), "HDMI-A-1", expected_generation=0, by="console")
     save_position(registry, frame_id, PORTRAIT_ON_WIDE)
     binding = registry.bindings_for(player_id, epoch)[0]
     layer = Layer(assignment_id="assignment", run_id="run", output_id=binding.output_id,

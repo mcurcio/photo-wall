@@ -28,6 +28,7 @@ from console_tasks import (
 )
 from operator_harness import assert_fits_width, operator_server, report_presenting, report_readiness
 from playwright.sync_api import expect
+from support.devices import node_of
 from support.frames import frame_create
 from support.position import save_position
 from test_registry import enroll
@@ -50,7 +51,7 @@ def _players(registry, *, bound=True):
     spare_identity, _, spare_request = enroll(registry, count=1)
     registry.create_frame(frame_create(FRAME, x_mm=100, y_mm=100), by="console")
     if bound:
-        registry.bind(FRAME, bound_identity["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+        registry.bind(FRAME, node_of(registry, bound_identity["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
     return ((bound_request.device_id, player_name(registry, bound_identity["player_id"])),
             (spare_request.device_id, player_name(registry, spare_identity["player_id"])))
 
@@ -314,7 +315,7 @@ def test_spares_are_never_alarms_and_retired_boxes_sort_below_healthy_players(pa
     ((spare, spare_name),) = _enrolled(registry, 1)
     retired_identity, _, _ = enroll(registry, count=1)
     retired_name = player_name(registry, retired_identity["player_id"])
-    registry.retire(retired_identity["player_id"], by="console")
+    registry.retire(node_of(registry, retired_identity["player_id"]), by="console")
     _stub(page, {"read_at": 1000.0, "thresholds": THRESHOLDS,
                  "devices": [_row(bound, 999.0, 50), _row(spare, 100.0, 95, off_hub=False)]})
     with operator_server(registry.db, registry.clock) as origin:
@@ -447,7 +448,7 @@ def _frames_with_players(registry, frame_ids, device_ids=None, *, positioned=Fal
     for index, frame_id in enumerate(frame_ids):
         identity, _, request = enroll(registry, count=1, device_id=device_ids[index] if device_ids else None)
         registry.create_frame(frame_create(frame_id, x_mm=100 + 400 * index, y_mm=100), by="console")
-        registry.bind(frame_id, identity["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+        registry.bind(frame_id, node_of(registry, identity["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
         if positioned:
             save_position(registry, frame_id)
         boxes.append((identity["player_id"], request.device_id, player_name(registry, identity["player_id"])))

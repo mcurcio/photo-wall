@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from support.devices import node_of
 from support.position import LIGHTING
 
 from contracts.models import Calibration, PositionBox
@@ -1506,8 +1507,8 @@ def test_a_demo_frame_has_its_players_screen_and_is_ready(registry):
     from scripts.demo_wall import DEMO_OPENING_PX, position_demo_frame
     identity, _, request = enroll(registry, count=1, report=False)
     registry.create_frame(frame_create("demo-frame-1"), by="console")
-    registry.bind("demo-frame-1", identity["player_id"], "HDMI-A-1", expected_generation=0, by="console")
-    output = next(item for item in registry.inventory().outputs if item.player_id == identity["player_id"])
+    registry.bind("demo-frame-1", node_of(registry, identity["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
+    output = next(item for item in registry.inventory().outputs if item.device_id == request.device_id)
     position_demo_frame(registry, "demo-frame-1", request.device_id, output.model_dump(mode="json"))
     with registry.db.transaction() as conn:
         shown = next(item for item in frame_outputs_in(conn) if item.frame_id == "demo-frame-1")

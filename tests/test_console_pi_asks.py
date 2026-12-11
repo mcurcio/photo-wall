@@ -15,7 +15,7 @@ SRC = Path(__file__).parents[1] / "central/console/src"
 SCRIPT = r"""
 const { piAsks } = await import(process.argv[1]);
 const out = {};
-const ask = (deviceId) => ({ kind: "reboot-pi", deviceId, playerId: null, pi: `Pi ${deviceId}`, frameIds: [],
+const ask = (deviceId) => ({ kind: "reboot-pi", deviceId, pi: `Pi ${deviceId}`, frameIds: [],
   frameNames: [] });
 const of = (deviceId) => piAsks.get().find((each) => each.deviceId === deviceId);
 

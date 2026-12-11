@@ -21,6 +21,7 @@ import pytest
 from console_tasks import connect, open_pi, player_name
 from operator_harness import operator_server
 from playwright.sync_api import expect
+from support.devices import node_of
 from support.frames import frame_create
 from test_host_health_browser import N1_THRESHOLDS, _n1_row
 from test_registry import enroll
@@ -51,7 +52,7 @@ def _bound(registry):
     """One enrolled Player driving Frame lobby: its device id and name."""
     enrolled, _, request = enroll(registry, count=1)
     registry.create_frame(frame_create("lobby", x_mm=100, y_mm=100), by="console")
-    registry.bind("lobby", enrolled["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind("lobby", node_of(registry, enrolled["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
     return request.device_id, player_name(registry, enrolled["player_id"])
 
 

@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from uuid import UUID, uuid4
 
 from operator_harness import operator_server
-from support.devices import seed_device
+from support.devices import node_of, seed_device
 from support.frames import frame_create
 from support.house_time import UTC_HOUSE, set_house
 from support.photo_pools import fixture_connection, library_of, seed_source
@@ -183,7 +183,7 @@ class House:
         for index, (frame_id, name) in enumerate(frames):
             output_id = f"HDMI-A-{index + 1}"
             self.frame(frame_id, name)
-            self.registry.bind(frame_id, player["player_id"], output_id, expected_generation=0, by="console")
+            self.registry.bind(frame_id, node_of(self.registry, player["player_id"]), output_id, expected_generation=0, by="console")
             save_position(self.registry, frame_id)
             bound[output_id] = frame_id
         with self.db.transaction() as conn:

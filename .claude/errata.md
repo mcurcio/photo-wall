@@ -7284,3 +7284,15 @@ Owner, 2026-10-17: "seems like a baseline feature. The render loop should not fi
 - E-NL-K-3 (K.md's probe "the third step keyed on the Frames"): the console holds no rule for it any more, so the probe was run where the rule is, `central/fleet/pi_reboot.py` `_progress_in`. Likewise "the late limit hard-coded" was run on both sides.
 - E-NL-K-4 (E-NL-N-8 resolved): `host_births_in` is deleted.
 - E-NL-K-5 (open, for P): design-language.md (`RebootHistory`, `PiProgress`, `PiPlayer`), the runbook (`reboot_commands`), 0036, the glossary and AGENTS.md still describe the old Reboots section and "back" by the Frames or the host line's start.
+
+## Node layers, slice P (the API and the console by Node), 2026-12-10
+
+- E-NL-P-1 (P.md on the setup document): it says a light's `at`. The document holds a reported light's `light.reporter`; only Sensors and colour sensors have `at`. Migration 136 moves all three.
+- E-NL-P-2 (P.md's `is_node`): "or a known device id for a demo" is not needed. A demo's device id already has the one form, `device-` and 64 hex, so the check is that form alone.
+- E-NL-P-3 (files the page does not list): `central/readiness_diagnostics.py` matched the inventory's Frames by `player_id`, so every readiness failure would have raised; it matches by the Node now. `central/fleet/node_calibration.py`'s trial view carries `device_id` (supersedes E-NL-R-2). `.claude/skills/display-control/SKILL.md` and the runbook had SQL over `outputs.player_id`, gone since migration 134.
+- E-NL-P-4 (migration 136 leaves the event log): refusals of a Pi's light sensor recorded before it keep the Player's id, so the Pi's page does not list them. They go after a week.
+- E-NL-P-5 (the handle of a Node with no serial): the Frame page's port names ended with the Player id's last six; they now end with the device id's, as the Pi's name and Retire's typed handle already did. Only a Player that never netbooted (a demo, a test) shows it.
+- E-NL-P-6 (open, N3's words): `PiMeterAdvice` says "… on Player <id>", and the id is now the Node's. The page keeps the sentence; step 6 or 7 words it.
+- E-NL-P-7 (open, step 6): Central retires a Node with no Player, but the Pi's page offers its Danger zone only with a Player enrolled.
+- E-NL-P-8 (open, not P's; red at 93f9a637 and in CI's db leg before this slice): `tests/integration/test_central_player_layer.py` expects the Node layer without `kind`, `start` and `wrong`, and `tests/integration/test_central_leaf_bridge.py` expects an Install to answer `restarting` where Central now answers `downloading`. The first is a test's expectation from before slice N; the second's cause was not worked out. Both fail the same way on an export of 93f9a637.
+- E-NL-B-1, E-NL-C-4, E-NL-N-9, E-NL-K-5 and E-NL-R-8 resolved in the docs, `contracts/node_output.py` and `tests/test_records_by_node.py`. E-NL-R-7: the browser tests that seed such a Node pass; none needs it on Hardware.

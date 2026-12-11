@@ -55,14 +55,12 @@ class NodeReleaseCatalog:
                     tx, jobs.get(deployment, frozenset()), wanted=deployment in wanted.deployments)
                 releases.append(_release(row, deployment, deployment in window, readiness))
             versions = pi_versions_in(conn, self.clock, self.readiness)
-            players = {row["device_id"]: row["id"] for row in conn.execute(
-                "SELECT id, device_id FROM players WHERE retired_at IS NULL").fetchall()}
             facts = host_facts_in(conn)
         running = {device_id: each.get("base_tag") for device_id, each in facts.items()}
         return ReleasesView(
             read_at=read_at, releases=tuple(releases),
             players=tuple(PlayerVersionView(
-                serial=pi.serial, player_id=players.get(pi.device_id), name=pi.serial, version=pi.version,
+                serial=pi.serial, device_id=pi.device_id, name=pi.serial, version=pi.version,
                 chosen=pi.chosen, previous=pi.previous, install=pi.install, running=running.get(pi.device_id))
                 for pi in versions.pis),
             default=None if versions.default is None else versions.default.tag)

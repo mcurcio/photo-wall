@@ -1,6 +1,6 @@
 # 0037 — Node, Player, HDMI port, Display and Frame: each layer states itself
 
-**Date:** 2026-12-10 · **Page kind:** decision · **Status:** not built; every question here is answered, and you asked for the full build. **Next layer:** [0038](0038-the-node-api-and-what-each-view-shows.md). **Builds on:** [0017](0017-node-redesign-r3.md) C3, [0036](0036-home-frame-status-and-wall-actions.md).
+**Date:** 2026-12-10 · **Page kind:** decision · **Status:** being built: [steps 1 to 4 of 0038](0038-the-node-api-and-what-each-view-shows.md#as-built-steps-3-and-4); every question here is answered, and you asked for the full build. **Next layer:** [0038](0038-the-node-api-and-what-each-view-shows.md). **Builds on:** [0017](0017-node-redesign-r3.md) C3, [0036](0036-home-frame-status-and-wall-actions.md).
 
 **Where am I:** **Domain** › System › Service (skipped: one Central) › Module › Interfaces › Implementation.
 

@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 
 from fastapi.testclient import TestClient
-from support.devices import seed_device
+from support.devices import node_of, seed_device
 from test_registry import ADMIN, enroll, frame, hello
 
 from central.app import create_app
@@ -176,10 +176,10 @@ def test_an_unreadable_report_of_a_named_reference_never_heard_and_of_one_nothin
 def test_a_closed_link_doubts_every_reference_of_its_source_with_facts(registry):
     """Mutation probe: record_link_closed marking another source -> the Pi's reading is doubted."""
     lights = _house(registry)
-    lights.save_sensor("meter", Sensor(name="Meter", at=SensorRef(source=PI_SOURCE, address="p-hall")), by="console")
+    lights.save_sensor("meter", Sensor(name="Meter", at=SensorRef(source=PI_SOURCE, address="device-" + "a" * 64)), by="console")
     lights.save_room_light("window", MeasuredLight(name="Window", sensor="meter", colour=WHITE), by="console")
     lights.record_light_state(FAMILY, OFF)
-    lights.record_reading(SensorRef(source=PI_SOURCE, address="p-hall"), Measured(lux=12.0))
+    lights.record_reading(SensorRef(source=PI_SOURCE, address="device-" + "a" * 64), Measured(lux=12.0))
     assert lights.record_link_closed(HA) == "recorded"
     assert lights.record_link_closed(HA) == "unchanged"
     document = lights.current()
@@ -207,9 +207,9 @@ def _record(registry, stream: str, subject: str, value: bytes, seq: int, judges=
 
 
 def test_a_pi_s_unreadable_reading_doubts_its_sensor_without_rolling_back_the_host_line(registry):
-    player = _pi(registry)
+    _pi(registry)
     lights = PgRoomLights(registry.db, PgHouseLock())
-    lights.save_sensor("meter", Sensor(name="Meter", at=SensorRef(source=PI_SOURCE, address=player["player_id"])), by="console")
+    lights.save_sensor("meter", Sensor(name="Meter", at=SensorRef(source=PI_SOURCE, address=device_id_for_serial(SERIAL))), by="console")
     lights.save_room_light("window", MeasuredLight(name="Window", sensor="meter", colour=WHITE), by="console")
     _record(registry, HOST_STATE_STREAM, state_prefix("host") + LIGHT_SENSOR_KEY, b"not a reading", 1,
             {HOST_STATE_STREAM: LightSensorJudge(lights)})
@@ -241,7 +241,7 @@ def test_needs_attention_and_the_frame_page_read_what_central_keeps(registry):
 
     player = _pi(registry)
     hello(registry, player)
-    registry.bind("hall", player["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind("hall", node_of(registry, player["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
     assert errors.impeded("hall").impediment == FrameNotReported()
     entry = Impeded(frame_id="hall", output_id="HDMI-A-1", grant_id=GRANT, lights=("room",),
                     words=lights.current().lights["family"].doubt)

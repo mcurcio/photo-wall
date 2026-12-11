@@ -16,7 +16,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from support.devices import seed_device
+from support.devices import node_of, seed_device
 from support.output_report import report_modes
 from support.trial_bus import documents_in, trials_of
 from test_display_identity import SERIAL_DISPLAY, _report, _seen, enroll_pi
@@ -62,10 +62,10 @@ def test_a_nodes_ports_are_recorded_before_its_player_enrols_and_are_there_for_i
 
     player = enroll_pi(registry, SERIAL)
     frame(registry)
-    registry.bind("portrait", player, PORT, expected_generation=0, by="console")
+    registry.bind("portrait", node_of(registry, player), PORT, expected_generation=0, by="console")
     assert _seen(registry, player, PORT)["display_id"] == recorded["display_id"]
     [bound] = registry.inventory().frames
-    assert (bound.player_id, bound.output_id, bound.screen_px) == (player, PORT, (1920, 1080))
+    assert (bound.device_id, bound.output_id, bound.screen_px) == (DEVICE, PORT, (1920, 1080))
     with registry.db.transaction() as conn:
         assert conn.execute("SELECT picture_report FROM outputs WHERE device_id=%s AND output_id=%s",
                             (DEVICE, PORT)).fetchone()["picture_report"] == recorded["picture_report"]
@@ -87,16 +87,16 @@ def test_a_node_with_no_player_is_woken_for_a_change_every_timetable_follows(reg
 def test_a_demo_player_enrols_binds_shows_and_retires_and_is_never_hardware(registry):
     identity, _, _ = enroll(registry, device_id=DEMO, report=False)
     frame(registry)
-    registry.bind("portrait", identity["player_id"], PORT, expected_generation=0, by="console")
+    registry.bind("portrait", node_of(registry, identity["player_id"]), PORT, expected_generation=0, by="console")
     report_modes(registry, DEMO, (PORT,), (1920, 1080))
     [binding] = registry.bindings_for(identity["player_id"], identity["authority_epoch"], include_unvalidated=True)
     assert (binding.frame_id, binding.output_id) == ("portrait", PORT)
     assert _hosts(registry) == {}
     registry.unbind("portrait", expected_generation=1, by="console")
-    registry.retire(identity["player_id"], by="console")
+    registry.retire(node_of(registry, identity["player_id"]), by="console")
     inventory = registry.inventory()
     assert [(player.id, player.retired_at is not None) for player in inventory.players] == [(identity["player_id"], True)]
-    assert {output.player_id for output in inventory.outputs} == {identity["player_id"]}   # still listed, as its own
+    assert {output.device_id for output in inventory.outputs} == {DEMO}   # still listed, as its own
     assert _hosts(registry) == {}
 
 
@@ -120,7 +120,7 @@ def test_a_node_whose_player_enrolled_first_gets_its_serial_at_its_first_boot_of
 def _losses(registry) -> list[tuple[str, str]]:
     """(Frame, Player) of every loss that fences a binding now."""
     with registry.db.transaction() as conn:
-        return [(loss.frame_id, loss.player_id) for loss in Coordinator.output_interruptions_in(conn)]
+        return [(loss.frame_id, loss.device_id) for loss in Coordinator.output_interruptions_in(conn)]
 
 
 @pytest.mark.db
@@ -130,8 +130,8 @@ def test_a_loss_is_the_session_of_the_node_that_lost_the_screen(registry):
     for name in ("one", "two"):
         player, _, _ = enroll(registry, device_id=f"node-{name}", size=(1920, 1080))
         frame(registry, name)
-        registry.bind(name, player["player_id"], PORT, expected_generation=0, by="console")
-    lost = [("two", player["player_id"])]
+        registry.bind(name, node_of(registry, player["player_id"]), PORT, expected_generation=0, by="console")
+    lost = [("two", "node-two")]
     report_modes(registry, "node-two", (PORT,), None)
     assert _losses(registry) == lost
     report_modes(registry, "node-one", (PORT,), None)
@@ -143,13 +143,11 @@ def test_a_loss_is_the_session_of_the_node_that_lost_the_screen(registry):
 # a Frame joins its Player in central/infra/node_players.py alone.
 _PLAYERS_READ = {
     "central/coordination.py": (3, "a Player's show state, its losses' session, its offer and readiness"),
-    "central/fleet/node_release_catalog.py": (1, "which Player each Node of a release has: the API's, until step 4's P"),
-    "central/infra/light_sensor_judge.py": (1, "the sensor's address is its Player: until step 4's P"),
     "central/infra/node_link_latest.py": (2, "what an enrolled Player's line states"),
     "central/infra/player_contact_store.py": (1, "when the Player was last heard"),
     "central/installation_repository.py": (3, "the Player's session"),
     "central/readiness_diagnostics.py": (1, "the Player's readiness"),
-    "central/registry.py": (9, "the Player's enrolment, control session and retirement"),
+    "central/registry.py": (8, "the Player's enrolment, control session and retirement"),
 }
 
 

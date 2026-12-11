@@ -36,6 +36,7 @@ from operator_harness import (
 from playwright.sync_api import expect
 from support.console_words import SCENE as SCENE_WORDS
 from support.console_words import SCHEDULE
+from support.devices import node_of
 from support.frames import frame_create
 from support.house_time import window_program
 from test_display_identity import MODE, SERIAL_DISPLAY, _bind, enroll_pi
@@ -106,8 +107,8 @@ def _seed_now_showing(registry):
     registry.create_frame(frame_create(OFFLINE, x_mm=600, y_mm=100), by="console")
     # Compound-key bindings: same player, different outputs. frameHealth() must
     # resolve each frame to its OWN (player_id, output_id) port.
-    registry.bind(SHOWING, player_id, "HDMI-A-1", expected_generation=0, by="console")
-    registry.bind(OFFLINE, player_id, "HDMI-A-2", expected_generation=0, by="console")
+    registry.bind(SHOWING, node_of(registry, player_id), "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind(OFFLINE, node_of(registry, player_id), "HDMI-A-2", expected_generation=0, by="console")
 
     # A looping Scene targeting frame:SHOWING, activated at the current (frozen)
     # clock so the projected RunView is in body phase and visible[] carries the
@@ -589,7 +590,7 @@ def _seed_bound(registry):
     identity, _key, _request = enroll(registry, count=1)
     player_id = identity["player_id"]
     registry.create_frame(frame_create(BOUND, x_mm=100, y_mm=100), by="console")
-    registry.bind(BOUND, player_id, "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind(BOUND, node_of(registry, player_id), "HDMI-A-1", expected_generation=0, by="console")
     return player_id
 
 

@@ -53,6 +53,7 @@ from operator_harness import (
 )
 from photo_seed import connected, library_of
 from playwright.sync_api import expect
+from support.devices import node_of
 from support.frames import frame_create
 from support.position import PORTRAIT_ON_WIDE, save_position
 from test_operator_showrunner_browser import (
@@ -102,7 +103,7 @@ def _bound_commissioned(registry, frame_id, *, x_mm=100, commissioned=True):
     """A placed frame bound to a fresh, heard Player's HDMI-A-1."""
     identity, _key, _request = enroll(registry, count=1)
     _frame(registry, frame_id, x_mm=x_mm)
-    registry.bind(frame_id, identity["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind(frame_id, node_of(registry, identity["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
     if commissioned:
         save_position(registry, frame_id, PORTRAIT_ON_WIDE)
     report_readiness(registry, identity["player_id"])
@@ -283,7 +284,7 @@ def test_back_and_forward_move_between_sections(page, registry):
 def test_the_poll_keeps_running_across_sections(page, registry):
     identity, _key, _request = enroll(registry, count=1)
     _frame(registry, "first")
-    registry.bind("first", identity["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind("first", node_of(registry, identity["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
     save_position(registry, "first", PORTRAIT_ON_WIDE)
     reads = []
     legacy_reads = []

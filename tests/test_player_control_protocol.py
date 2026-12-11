@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from starlette.websockets import WebSocketDisconnect
+from support.devices import node_of
 from support.player_state import player_state
 from support.position import LIGHTING
 from test_registry import ADMIN, enroll, frame
@@ -83,7 +84,7 @@ def test_state_before_hello_is_refused_and_identify_is_unsupported(registry):
                 socket.receive_json()
         assert closed.value.code == 1008
         refused = client.post(
-            f"/v1/operator/players/{player['player_id']}/outputs/HDMI-A-2/identify",
+            f"/v1/operator/node/devices/{node_of(registry, player['player_id'])}/outputs/HDMI-A-2/identify",
             headers={"Authorization": "Bearer " + ADMIN},
         )
         assert refused.status_code == 409
@@ -210,7 +211,7 @@ def test_v2_applied_ack_replays_exact_receipt_until_superseded_and_epoch_fenced(
                            headers=headers).json() == accepted
         # A real change is a new delivery, and the old receipt is no longer current.
         frame(registry, "changed")
-        registry.bind("changed", player["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+        registry.bind("changed", node_of(registry, player["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
         assert player_state(client, player["token"])["delivery_id"] != state[
             "delivery_id"]
         assert client.post("/v1/player/control-acks", json=report, headers=headers).json() == {

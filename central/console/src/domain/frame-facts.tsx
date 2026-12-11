@@ -28,7 +28,7 @@ interface Frame {
   screen_px?: [number, number] | null;
   /** The Display seen there's own size in millimetres (its EDID's); null when none is stated. */
   display_mm?: [number, number] | null;
-  player_id?: string | null;
+  device_id?: string | null;
   output_id?: string | null;
 }
 

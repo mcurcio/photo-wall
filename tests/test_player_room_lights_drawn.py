@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 
 import httpx
+from support.devices import node_of
 from test_executor import binding
 from test_player_service import TRUST, Server, boot_context, close, immediate, rig
 from uplink_fakes import finding
@@ -213,7 +214,7 @@ def test_central_judges_the_newest_drawn_value_on_the_line_by_its_age_on_read(re
     put_drawn(registry, RoomLightsDrawn(drawn="0" * 64, following=True), 1)
     put_drawn(registry, RoomLightsDrawn(drawn=now, following=True), 2)          # the newest value wins
     [drawn] = lights.drawn().players
-    assert (drawn.player_id, drawn.state) == (player["player_id"], "drawn")
+    assert (drawn.device_id, drawn.state) == (node_of(registry, player["player_id"]), "drawn")
     with registry.db.transaction() as conn:
         conn.execute("UPDATE node_states SET recorded_at = recorded_at - %s", (ROOM_LIGHTS_DRAWN_LEASE_SECONDS + 1,))
     assert lights.drawn().players[0].state == "not-reported"                    # stale

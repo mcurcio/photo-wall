@@ -18,7 +18,7 @@ const meta = {
   title: "Domain/PiSoftware",
   component: PiSoftware,
   args: {
-    version: { serial: "10000000a1b2c3", player_id: "p-a", name: "10000000a1b2c3", version: "v1.4.2",
+    version: { serial: "10000000a1b2c3", device_id: "device-a", name: "10000000a1b2c3", version: "v1.4.2",
       chosen: true, previous: "v1.4.1", install: null, running: "v1.4.2" },
     releases: { read: { players: [] } as never, failed: false }, node: NODE, snapshot: HEARD, playerId: "p-a", hosts: HOSTS, deviceId: "device-a",
   },

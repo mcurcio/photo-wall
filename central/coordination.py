@@ -1126,7 +1126,7 @@ class Coordinator:
         generation or another Frame on the same Output is therefore not served: a reader can
         never attach it to whatever Frame is bound there now. Read-only; takes no lock."""
         rows = conn.execute(
-            "SELECT l.frame_id,l.player_id,l.output_id,l.binding_generation,"
+            "SELECT l.frame_id,p.device_id,l.output_id,l.binding_generation,"
             "l.cause_layer,l.interrupted_at FROM output_losses l "
             "JOIN players p ON p.id=l.player_id AND p.authority_epoch=l.authority_epoch "
             "JOIN frames f ON f.id=l.frame_id AND f.generation=l.binding_generation "

@@ -34,7 +34,7 @@ export interface PowerSettings {
 export interface FramePowerView extends PowerSettings {
   frame_id: string;
   status: "unbound" | "idle" | "waiting" | "answered";
-  player_id: string | null;
+  device_id: string | null;
   output_id: string | null;
   display_id: string | null;
   answers: PowerMethod[];

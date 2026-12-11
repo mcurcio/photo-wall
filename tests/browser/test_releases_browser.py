@@ -60,7 +60,7 @@ def _release(version, **extra):
 
 
 def _player(serial, name, **extra):
-    return {"serial": serial, "player_id": f"player-{serial}", "name": name, "version": "v9.0.0", "chosen": True,
+    return {"serial": serial, "device_id": f"device-{serial}", "name": name, "version": "v9.0.0", "chosen": True,
             "previous": "v8.0.0", "install": None, "running": "v9.0.0", **extra}
 
 

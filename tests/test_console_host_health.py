@@ -51,13 +51,13 @@ out.oldHubUnknown = view(row({ host: sample(880, [temp(95)]), bus_link: { ...OFF
 out.oldNoLink = view(row({ host: sample(880, [temp(95)]), bus_link: undefined }), read([]));
 out.clockStep = view(row({ host: sample(1010, [temp(50)]) }), read([]));
 
-const snapshot = { inventory: { read_at: 1000, frames: [{ id: "lobby-left", player_id: "p-a",
+const snapshot = { inventory: { read_at: 1000, frames: [{ id: "lobby-left", device_id: "device-a",
     output_id: "HDMI-A-1" }],
   players: [
     { id: "p-a", device_id: "device-a", registered_at: 1, last_seen: 1, retired_at: null },
     { id: "p-b", device_id: "device-b", registered_at: 2, last_seen: 2, retired_at: null }],
-  outputs: [{ player_id: "p-a", output_id: "HDMI-A-1", observation: { connected: true } },
-            { player_id: "p-b", output_id: "HDMI-A-1", observation: { connected: true } }] } };
+  outputs: [{ device_id: "device-a", output_id: "HDMI-A-1", observation: { connected: true } },
+            { device_id: "device-b", output_id: "HDMI-A-1", observation: { connected: true } }] } };
 const silentBoth = read([row({ host: sample(880, [temp(95)]) }),
                          row({ device_id: "device-b", host: sample(880, [temp(95)]) })]);
 out.incidents = hostIncidents(snapshot, silentBoth).map(({ key, text, frames, hardwareHref }) =>
@@ -558,11 +558,11 @@ out.memcgOn = pick(row({}, [memcg(1)]), "memory_limits");
 out.memcgUnreported = pick(row({}), "memory_limits");
 
 // One cause, one incident: a failed prepare stage whose unit failed too raises only the stage.
-const snapshot = { inventory: { read_at: 1000, frames: [{ id: "lobby-left", player_id: "p-a",
+const snapshot = { inventory: { read_at: 1000, frames: [{ id: "lobby-left", device_id: "device-a",
     output_id: "HDMI-A-1" }],
   players: [{ id: "p-a", device_id: "device-a", registered_at: 1, last_seen: 1, retired_at: null },
             { id: "p-b", device_id: "device-b", registered_at: 2, last_seen: 2, retired_at: null }],
-  outputs: [{ player_id: "p-a", output_id: "HDMI-A-1", observation: { connected: true } }] } };
+  outputs: [{ device_id: "device-a", output_id: "HDMI-A-1", observation: { connected: true } }] } };
 const failing = boot([...done.slice(0, 2), stage("prepare", "failed", "os:ENOSPC")],
   ["photo-wall-node-prepare.service"]);
 const incidents = (report, metrics = []) => hostIncidents(snapshot,

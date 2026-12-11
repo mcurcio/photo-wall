@@ -58,6 +58,7 @@ from playwright.sync_api import expect
 from public_media import MediaCache, public_photo, publish_photo, request_photo
 from schedule_page import card, remove_button, remove_dialog, said
 from support.console_words import SCHEDULE, scene_words, schedule
+from support.devices import node_of
 from support.frames import Screen, frame_create
 from support.house_time import UTC_HOUSE, set_house, window_program
 from support.photo_pools import FIXTURE_CONNECTION, fixture_connection
@@ -178,11 +179,11 @@ def _seed(registry):
 
     # VALID_FRAME: bind (generation 0->1, position needed) then commit
     # (ready, revision 2).
-    registry.bind(VALID_FRAME, id_a["player_id"], OUTPUT, expected_generation=0, by="console")
+    registry.bind(VALID_FRAME, node_of(registry, id_a["player_id"]), OUTPUT, expected_generation=0, by="console")
     save_position(registry, VALID_FRAME)
 
     # INVALID_FRAME: bind only -> it still needs its position.
-    registry.bind(INVALID_FRAME, id_b["player_id"], OUTPUT, expected_generation=0, by="console")
+    registry.bind(INVALID_FRAME, node_of(registry, id_b["player_id"]), OUTPUT, expected_generation=0, by="console")
     # A Program's windows are on the house clock: UTC, so the test clock's instants read plainly.
     set_house(registry.db, UTC_HOUSE)
     return id_a["player_id"], id_b["player_id"]

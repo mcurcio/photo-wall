@@ -46,7 +46,7 @@ from integration.room_light_rig import (
     Worker,
     light_sensor_root,
 )
-from support.devices import seed_device
+from support.devices import node_of, seed_device
 from support.player_state import player_state
 from test_registry import ADMIN, enroll, frame, hello
 
@@ -139,7 +139,7 @@ def test_room_light_reaches_the_player_through_the_real_composition(registry, tm
     player, _, _ = enroll(registry, device_id=device_id)
     hello(registry, player)
     frame(registry, "hall")
-    registry.bind("hall", player["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind("hall", node_of(registry, player["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
     player_headers = {"Authorization": "Bearer " + player["token"]}
 
     hub = hub_server(tmp_path, [SERIAL])
@@ -255,7 +255,7 @@ def test_room_light_reaches_the_player_through_the_real_composition(registry, tm
             await until(reading_recorded, SECONDS, "Central records the Pi's light reading")
             await asyncio.to_thread(host.meter.stop)   # no new reading from here on
             await asyncio.to_thread(call, "PUT", f"{HOUSE_SENSORS}/hall-meter", json=Sensor(
-                name="Hall meter", at=SensorRef(source=PI_SOURCE, address=player["player_id"])))
+                name="Hall meter", at=SensorRef(source=PI_SOURCE, address=device_id_for_serial(SERIAL))))
             await asyncio.to_thread(call, "PUT", f"{HOUSE_LIGHTS}/window", json=MeasuredLight(
                 name="Window", sensor="hall-meter", colour=TypedColour(kelvin=6500)))
             window = MeasuredEntry(colour=KelvinColour(kelvin=6500), state=Measured(lux=LUX), doubt=None)

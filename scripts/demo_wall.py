@@ -1008,20 +1008,19 @@ def operator_action(action: str):
         return before
     if action == "start":
         inventory = request("GET", "/v1/operator/inventory")
-        outputs = sorted(inventory["outputs"], key=lambda output: (output["player_id"], output["output_id"]))
+        outputs = sorted(inventory["outputs"], key=lambda output: (output["device_id"], output["output_id"]))
         expected = 1 if os.environ["DEMO_SCENARIO"] == "baseline" else 3
         require(len(outputs) == expected, "players_not_registered")
         frames = []
         database = Database(os.environ["PHOTO_WALL_DATABASE_URL"], application_name="photo-wall-demo")
         registry = Registry(database, SystemClock(), lighting=PgFrameLighting(LUT_RECIPE_ID))
-        devices = {player["id"]: player["device_id"] for player in inventory["players"]}
         try:
             for index, output in enumerate(outputs):
                 frame = "demo-frame-" + str(index + 1)
                 request("POST", "/v1/operator/frames", {"id": frame, "video": True})
                 request("PUT", "/v1/operator/frames/" + frame + "/binding", {
-                    "player_id": output["player_id"], "output_id": output["output_id"], "expected_generation": 0})
-                position_demo_frame(registry, frame, devices[output["player_id"]], output)
+                    "device_id": output["device_id"], "output_id": output["output_id"], "expected_generation": 0})
+                position_demo_frame(registry, frame, output["device_id"], output)
                 frames.append(frame)
         finally:
             database.close()

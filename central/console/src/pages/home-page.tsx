@@ -103,9 +103,9 @@ export function HomePage({
   const changed = useCallback(() => { void refresh().catch(() => {}); }, [refresh]);
 
   const places = useMemo(() => framePlaces(home), [home]);
-  const pis = useMemo(() => Object.fromEntries(places.flatMap((place) => (place.device_id == null || place.player_id == null ? []
-    : [[place.device_id, playerName(place.device_id, playerSerial(snapshot, bootFacts, place.player_id))] as const]))),
-  [places, snapshot, bootFacts]);
+  const pis = useMemo(() => Object.fromEntries(places.flatMap((place) => (place.device_id == null ? []
+    : [[place.device_id, playerName(place.device_id, playerSerial(bootFacts, place.device_id))] as const]))),
+  [places, bootFacts]);
   const names = useMemo(() => Object.fromEntries(places.map((place) => [place.frame_id, place.name])), [places]);
 
   const state: HomeState = snapshot === null ? { kind: "loading" }
@@ -116,7 +116,7 @@ export function HomePage({
   const ask = (kind: PiAsk["kind"], deviceId: string) => {
     const fed = places.filter((place) => place.device_id === deviceId);
     piAsks.begin({
-      kind, deviceId, playerId: fed[0]?.player_id ?? null, pi: pis[deviceId] ?? "its Pi",
+      kind, deviceId, pi: pis[deviceId] ?? "its Pi",
       frameIds: fed.map((place) => place.frame_id), frameNames: fed.map((place) => place.name),
     });
   };

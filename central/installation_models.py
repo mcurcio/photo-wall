@@ -24,10 +24,6 @@ class PlayerInventory(Model):
     last_seen: Instant
     retired_at: Instant | None = None
     health: dict[str, JsonValue]
-    # The operator's pending queue is retired_at is None and is_bound is False.
-    # Defaulted (not always present on the wire, e.g. older fixtures/probes) rather than
-    # required, so this addition does not break existing inventory consumers.
-    is_bound: bool = False
     # When Central last heard from this Player on its current authority epoch (Central's clock;
     # the read time while its session socket is open); None until it has. Enrollment is not
     # contact: see last_seen.
@@ -35,7 +31,7 @@ class PlayerInventory(Model):
 
 
 class OutputInventory(Model):
-    player_id: Identifier
+    device_id: Identifier                      # the Node whose HDMI port it is
     output_id: Identifier
     # What is known of its screen now: Display Host's report once there is one, else the enrollment's.
     observation: OutputReport
@@ -89,7 +85,7 @@ class FrameInventory(Model):
     readiness: Readiness                      # worked out (central/displays/model.py), never stored
     turn: ExactTurn                           # how the Frame's screen hangs (frames.turn; render redesign S2)
     configuration_revision: int = Field(ge=1)
-    player_id: Identifier | None = None
+    device_id: Identifier | None = None       # the Node and its port the Frame is bound to; None: unbound
     output_id: Identifier | None = None
     screen_px: tuple[Pixels, Pixels] | None    # the bound Output's screen (central/displays/model.py `screen_px`); None: unbound or unknown
     display_mm: tuple[int, int] | None         # the Display seen there's size (its EDID's); None: none seen, or none stated
@@ -136,13 +132,13 @@ class OutputInterruption(Model):
     """An unresolved Output loss that fences a Frame's CURRENT Binding (console DDD §16).
 
     Served only when the loss matches the Player's current authority epoch and the Frame's
-    current Binding (same Frame, Player, Output and binding generation): the exact key Runtime
+    current Binding (same Frame, Node, Output and binding generation): the exact key Runtime
     fences on. `cause_layer` is the owner of the node producer that reported the loss;
     `interrupted_at` is when Central recorded it (Central's clock). Central records only the
     losses it could link, so the absence of a row says nothing about the Output."""
 
     frame_id: Identifier
-    player_id: Identifier
+    device_id: Identifier
     output_id: Identifier
     binding_generation: int = Field(ge=0, strict=True)
     cause_layer: Owner

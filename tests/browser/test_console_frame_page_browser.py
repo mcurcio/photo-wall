@@ -24,6 +24,7 @@ import pytest
 from console_tasks import frame_heading, frame_name, go, open_frame, visit
 from operator_harness import operator_server, sign_in
 from playwright.sync_api import expect
+from support.devices import node_of
 from support.frames import frame_create
 from support.position import save_position
 from test_display_identity import MODE, NO_SERIAL, _report, enroll_pi
@@ -43,7 +44,7 @@ pytestmark = pytest.mark.skipif(
 
 FRAME = "hall-frame"
 OUTPUT = "HDMI-A-1"
-DEVICE = "device-frame-page-pi"  # its Player id ends "d89500"
+DEVICE = "device-" + "0" * 58 + "d89500"   # its handle is its last six
 # The fake's idle window: shorter than Central's 5 s, so a page that stopped keeping its session
 # would see it end within the test.
 IDLE_SECONDS = 1.5
@@ -83,11 +84,11 @@ def _seed(registry, portrait=False, turn=0):
     Player's id.
     The Frame hangs at `turn` (set before the Save, so the Frame is ready), which the Hardware tab's
     Frame size reads."""
-    # A fixed device id gives a fixed Player id: the page shows its last six hex digits, and a
+    # A fixed device id: the page shows its last six hex digits, and a
     # random one could hold the digits a Hardware tab check reads.
     identity, _key, _request = enroll(registry, count=1, device_id=DEVICE)
     registry.create_frame(frame_create(FRAME, x_mm=100, y_mm=100), by="console")
-    registry.bind(FRAME, identity["player_id"], OUTPUT, expected_generation=0, by="console")
+    registry.bind(FRAME, node_of(registry, identity["player_id"]), OUTPUT, expected_generation=0, by="console")
     if turn:
         registry.turn_frame(FRAME, turn, expected_generation=1, by="console")
     if not portrait:
@@ -404,7 +405,7 @@ def test_hardware_keeps_the_frames_size_apart_from_the_panel_record(page, regist
         expect(port.get_by_role("link", name=re.compile(r"^Pi "))).to_have_attribute(
             "href", re.compile(r"^#/hardware/device-"))
         expect(port).to_contain_text("Fed by: Pi")
-        expect(port).to_contain_text(f"Pi {player_id[-6:]} · HDMI 1")  # the port, not "HDMI-A-1"
+        expect(port).to_contain_text(f"Pi {node_of(registry, player_id)[-6:]} · HDMI 1")  # the port, not "HDMI-A-1"
         expect(port).not_to_contain_text(OUTPUT)
         expect(port).to_contain_text("Display now: Connected, 1,920 × 1,080")
         expect(port).not_to_contain_text("pixels")
@@ -420,7 +421,7 @@ def test_a_rebound_frame_keeps_its_turn_whatever_its_readiness(page, registry):
     screen as it hangs there; hung upright again, the same box is another shape."""
     player_id = _seed(registry, portrait=True, turn=90)
     registry.unbind(FRAME, expected_generation=2, by="console")
-    registry.bind(FRAME, player_id, OUTPUT, expected_generation=3, by="console")
+    registry.bind(FRAME, node_of(registry, player_id), OUTPUT, expected_generation=3, by="console")
     stored = next(frame for frame in registry.inventory().frames if frame.id == FRAME)
     assert stored.readiness is not Readiness.READY
     with operator_server(registry.db, registry.clock) as origin:
@@ -678,7 +679,7 @@ def test_the_frames_physical_size_is_its_share_of_the_displays_own_size(page, re
     screen is 95 x 54 cm, half its width and height 48 x 27 cm."""
     player = enroll_pi(registry, "pi-frame-size")
     registry.create_frame(frame_create(FRAME, x_mm=100, y_mm=100), by="console")
-    registry.bind(FRAME, player, OUTPUT, expected_generation=0, by="console")
+    registry.bind(FRAME, node_of(registry, player), OUTPUT, expected_generation=0, by="console")
     report = OutputReport(OUTPUT, True, NO_SERIAL, MODE, (), None, None, None, None, (950, 540))
     with ThreadPoolExecutor(1) as pool:  # the report's commit runs its own event loop, off Playwright's
         pool.submit(_report, registry, "pi-frame-size", OUTPUT, NO_SERIAL, data=encode_output_report(report)).result()
@@ -704,7 +705,7 @@ def test_a_frame_turned_a_quarter_draws_a_portrait_screen_and_its_draft_is_in_fr
     so a 10 px step across is 10/1080 of its width, and Fill the screen is its whole width and height."""
     identity, _key, _request = enroll(registry, count=1, device_id=DEVICE)
     registry.create_frame(frame_create(FRAME, x_mm=100, y_mm=100), by="console")
-    registry.bind(FRAME, identity["player_id"], OUTPUT, expected_generation=0, by="console")
+    registry.bind(FRAME, node_of(registry, identity["player_id"]), OUTPUT, expected_generation=0, by="console")
     generation = next(frame for frame in registry.inventory().frames if frame.id == FRAME).generation
     registry.turn_frame(FRAME, 90, expected_generation=generation, by="console")
     save_position(registry, FRAME, Calibration(fit=_centred(0.5, 9 / 16, (1080, 1920))), expected_revision=1)

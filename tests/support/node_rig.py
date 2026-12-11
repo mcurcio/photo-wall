@@ -15,6 +15,7 @@ from central.coordination import Coordinator
 from central.runtime import Contribution, Scene
 from contracts.node_protocol import NodeProcessIdentity, OutputKey, SurfaceFact
 from contracts.player_control import ControlAck, ControlHello
+from support.devices import node_of
 from support.position import PORTRAIT_ON_WIDE, save_position
 
 
@@ -28,7 +29,7 @@ def rig(registry):
     player, key, _ = enroll(registry, device_id=DEVICE_ID)
     for index in range(2):
         frame(registry, f"node-f{index}")
-        registry.bind(f"node-f{index}", player["player_id"], f"HDMI-A-{index+1}", expected_generation=0, by="console")
+        registry.bind(f"node-f{index}", node_of(registry, player["player_id"]), f"HDMI-A-{index+1}", expected_generation=0, by="console")
         save_position(registry, f"node-f{index}", PORTRAIT_ON_WIDE)
     coordinator = Coordinator(registry.db, registry.clock)
     coordinator.runtime.command("set_scene", Scene(scene_id="node-scene", loop=True, cycle_seconds=60,

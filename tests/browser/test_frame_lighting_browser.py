@@ -60,7 +60,7 @@ def put(page, origin, path, body):
 
 
 def room_lights(page, origin, *, daylight_on=None):
-    """The bookshelf spotlight (a light that reports itself), and with `daylight_on` (a Player id) a
+    """The bookshelf spotlight (a light that reports itself), and with `daylight_on` (a device id) a
     Sensor wired to that Pi reading READING lux and the daylight it measures. Waits for the
     signed-in shell first: the writes ride its session cookie."""
     expect(page.get_by_role("navigation", name="Sections", exact=True)).to_be_visible()
@@ -71,11 +71,11 @@ def room_lights(page, origin, *, daylight_on=None):
         put(page, origin, "/v1/operator/house/lights/daylight", DAYLIGHT)
 
 
-def record_reading(registry, player_id, lux):
+def record_reading(registry, device_id, lux):
     """The Pi's wired Sensor reads `lux`, through Central's reporting port (kept only while a Sensor
     names the Pi)."""
     lights = PgRoomLights(registry.db, PgHouseLock())
-    _off_thread(lambda: lights.record_reading(SensorRef(source=PI, address=player_id), Measured(lux=lux)))
+    _off_thread(lambda: lights.record_reading(SensorRef(source=PI, address=device_id), Measured(lux=lux)))
 
 
 def saved_lighting(registry):
@@ -244,11 +244,12 @@ def test_a_light_a_sensor_measures_is_read_at_the_sensors_reading(page, registry
     measuring, 250, sends that instead, and Done keeps it.
 
     Mutation: AtFull for every light -> the first reference is at-full."""
-    player_id = _seed(registry)
+    _seed(registry)
+    device_id = registry.inventory().frames[0].device_id
     with operator_server(registry.db, registry.clock) as origin:
         sign_in(page, origin)
-        room_lights(page, origin, daylight_on=player_id)
-        record_reading(registry, player_id, READING)   # kept once its Sensor names the Pi (decision 0034)
+        room_lights(page, origin, daylight_on=device_id)
+        record_reading(registry, device_id, READING)   # kept once its Sensor names the Pi (decision 0034)
         open_frame(page, FRAME, "lighting")
         expect(_bar(page).get_by_role("status")).to_have_text(PRESENTED)
         light = add_close_light(page, "Daylight")

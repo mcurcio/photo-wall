@@ -55,7 +55,7 @@ interface Frame {
   name?: string;
   surface_id: string;
   generation?: number;
-  player_id?: string | null;
+  device_id?: string | null;
   output_id?: string | null;
   calibration?: { revision?: number; fit?: object };
   /** How the Frame's screen hangs (Central's `turn`; set on the Hardware tab). */
@@ -197,7 +197,7 @@ export function FramePage({ snapshot, bootFacts, hosts, frameId, tab, onTab, foc
   // The Frame's status is Central's one answer (Home's read, domain/frame-status.ts), Resting
   // included: never worked out here.
   const health = frameChip(frameStatusIn(snapshot as HomeHeld | null, frameId));
-  const piHref = isBound(frame) ? piPageHref(snapshot, frame.player_id as string) : null;
+  const piHref = isBound(frame) ? piPageHref(snapshot, frame.device_id as string) : null;
   return (
     <EntityPage header={
       <FramePageHeader name={frame.name ?? frameId} chip={health} wall={walls.size > 1 ? frame.surface_id : null}
@@ -239,7 +239,7 @@ export function FramePage({ snapshot, bootFacts, hosts, frameId, tab, onTab, foc
               return line === undefined ? null : colourLineSaid(line, colourSensorNames(rooms), (at) => sinceTime(at));
             }}
             drawn={isBound(frame) && drawn !== null
-              ? <DrawnLine drawn={drawnOf(drawn.players, frame.player_id as string)} /> : undefined} />
+              ? <DrawnLine drawn={drawnOf(drawn.players, frame.device_id as string)} /> : undefined} />
         )}
         {session && (
           // The Frame's Position history (its fit and its lighting), with Restore into the draft.

@@ -131,14 +131,14 @@ export function PiPage({ deviceId, snapshot, bootFacts, hosts, refresh, askReboo
     );
   }
   const player = row.player as { id: string } | null;
-  const ports = player === null || retired ? [] : portViews(snapshot, bootFacts, player.id);
+  const ports = retired ? [] : portViews(snapshot, bootFacts, deviceId);
   const fed = ports.flatMap((view) => (view.frame === null ? [] : [view.frame]));
   const named = new Map(((snapshot as FramesSnapshot)?.inventory?.frames ?? [])
     .map((frame) => [frame.id, frame.name ?? frame.id] as const));
   const mine = asks.filter((ask) => ask.deviceId === deviceId);
   const asking = mine.some((ask) => ask.phase !== "ended");
   const ask = (kind: PiAsk["kind"]) => piAsks.begin({
-    kind, deviceId, playerId: player?.id ?? null, pi: row.name,
+    kind, deviceId, pi: row.name,
     frameIds: row.frames.map((frame) => frame.frameId),
     frameNames: row.frames.map((frame) => named.get(frame.frameId) ?? frame.frameId),
   });
@@ -181,7 +181,7 @@ export function PiPage({ deviceId, snapshot, bootFacts, hosts, refresh, askReboo
                 {ports.map((view) => (
                   <PortRow key={view.outputId} view={view} busy={identifier.busy}
                     identified={identifier.said?.outputId === view.outputId ? identifier.said : null}
-                    onIdentify={() => { if (player !== null) void identifier.identify(player.id, view.outputId); }} />
+                    onIdentify={() => void identifier.identify(deviceId, view.outputId)} />
                 ))}
               </Stack>
             )}
@@ -194,17 +194,17 @@ export function PiPage({ deviceId, snapshot, bootFacts, hosts, refresh, askReboo
         )}
         {enrolled && player !== null && (
           <Section title="Light">
-            <PiLight key={player.id} sensor={light.rooms === null ? undefined : sensorOfPi(light.rooms.sensors, player.id)}
-              drawn={light.drawn === null ? undefined : drawnOf(light.drawn.players, player.id)}
-              refused={light.refused === null ? [] : refusedOfPi(light.refused.refused, player.id)}
+            <PiLight key={deviceId} sensor={light.rooms === null ? undefined : sensorOfPi(light.rooms.sensors, deviceId)}
+              drawn={light.drawn === null ? undefined : drawnOf(light.drawn.players, deviceId)}
+              refused={light.refused === null ? [] : refusedOfPi(light.refused.refused, deviceId)}
               since={(at) => sinceTime(at)} unread={light.failed}
               note={lightNote}
               onSaveSensor={async (name) => {
                 const sensors = light.rooms?.sensors ?? [];
-                const known = sensorOfPi(sensors, player.id);
+                const known = sensorOfPi(sensors, deviceId);
                 const target = known !== undefined ? { id: known.id } : newId(name, sensors.map((each) => each.id));
                 if ("problem" in target) return target.problem;
-                return settle(saveSensor(target.id, piSensor(name, player.id)), `Saved ${name}.`,
+                return settle(saveSensor(target.id, piSensor(name, deviceId)), `Saved ${name}.`,
                   (answer) => refusalWords("Not saved", answer.error));
               }}
               onRemoveSensor={(sensor: SensorView) => settle(removeSensor(sensor.id), `Removed ${sensor.sensor.name}.`,
@@ -213,7 +213,7 @@ export function PiPage({ deviceId, snapshot, bootFacts, hosts, refresh, askReboo
         )}
         {enrolled && player !== null && (
           <Section title="Software" resetKey={node.readAt}>
-            <PiSoftware version={piVersion(releases.read, player.id)} releases={releases} node={node}
+            <PiSoftware version={piVersion(releases.read, deviceId)} releases={releases} node={node}
               snapshot={snapshot} playerId={player.id} hosts={hosts} deviceId={deviceId} />
           </Section>
         )}
@@ -227,7 +227,7 @@ export function PiPage({ deviceId, snapshot, bootFacts, hosts, refresh, askReboo
               <Stack>
                 <p>
                   <Button ref={disconnectRef}
-                    onClick={() => setDisconnecting(disconnectAllRequest(snapshot, bootFacts, player.id))}>
+                    onClick={() => setDisconnecting(disconnectAllRequest(snapshot, bootFacts, deviceId))}>
                     {DISCONNECT_ALL}
                   </Button>
                 </p>
@@ -239,7 +239,7 @@ export function PiPage({ deviceId, snapshot, bootFacts, hosts, refresh, askReboo
           </Section>
         )}
         {retiring && player !== null && (
-          <RetireDialog pi={row.name} handle={row.handle} playerId={player.id}
+          <RetireDialog pi={row.name} handle={row.handle} deviceId={deviceId}
             ports={ports.map((view) => view.port)} writes={writes} refresh={refresh}
             finalFocus={() => nameRef.current}
             onClose={(taken) => {

@@ -3,7 +3,7 @@ import { rebootOffer, rebootTarget } from "./fleetCommands.js";
 import { frameStatusIn, piReports } from "./domain/frame-status.ts";
 import { newestReboot, rebootFailure, rebootNamed, rebootWords } from "./domain/reboot.ts";
 import { outputStates, playerLiveness } from "./health.js";
-import { playersByDevice } from "./players.js";
+import { playerOfNode, playersByDevice } from "./players.js";
 import { readinessRecoveryForFrame } from "./readinessRecovery.js";
 import { bootsNext, deployable, downloadSize, readinessLine, wallOn } from "./domain/releases/model";
 import { WALL_SCOPE } from "./releases.js";
@@ -47,7 +47,7 @@ import { WALL_SCOPE } from "./releases.js";
  *   `deployable`: false when Central refused the release's upload (`release.problem` says why);
  *   `baseIdentifies`: `baseIdentifiesTarget` on the read the target came from
  * @typedef {{step: StepName, target?: Target}} Step
- * @typedef {{playerId: string, deviceId: string, name: string,
+ * @typedef {{deviceId: string, name: string,
  *            frames: Array<{frameId: string, outputId: string}>}} PlanEntry
  * @typedef {{request: import("./fleetCommands.js").FrozenRebootRequest, atMs: number,
  *            epoch: number|null, reboot: import("./generated/contract").NodeRebootView|null}} SentReboot
@@ -59,7 +59,7 @@ import { WALL_SCOPE } from "./releases.js";
  * @typedef {{entry: PlanEntry, member: "planned"|"skipped"|"outside"}} RolloutMember
  *   `planned`: the rollout reboots it; `skipped`: the operator skipped it; `outside`: no
  *   confirmation named it (it appeared after the rollout was frozen)
- * @typedef {{playerId: string, state: RowName, label: string, pause: string|null,
+ * @typedef {{deviceId: string, state: RowName, label: string, pause: string|null,
  *            evidence?: import("./facts.js").Fact}} RowState
  *   `evidence`: the page's inference behind an on-the-release or Not rejoined row, as a
  *   `derived` fact naming its basis (rule 2: an inference never reads as device truth)
@@ -103,11 +103,11 @@ export function baseIdentifiesTarget(read, target) {
  * The base a Player's host reports running, from the release read (`running`), or null.
  *
  * @param {import("./generated/contract").ReleasesView|null} read
- * @param {string} playerId
+ * @param {string} deviceId
  * @returns {string|null}
  */
-export function runningBase(read, playerId) {
-  const running = (read?.players ?? []).find((player) => player.player_id === playerId)?.running;
+export function runningBase(read, deviceId) {
+  const running = (read?.players ?? []).find((player) => player.device_id === deviceId)?.running;
   return typeof running === "string" ? running : null;
 }
 
@@ -205,7 +205,7 @@ export function journeyStep(reads, choices, held) {
 export function keepPlan(snapshot, bootFacts) {
   return playersByDevice(snapshot, bootFacts)
     .filter((row) => row.player !== null && row.standing !== "retired")
-    .map((row) => ({ playerId: row.player.id, deviceId: row.deviceId, name: row.name, frames: row.frames }))
+    .map((row) => ({ deviceId: row.deviceId, name: row.name, frames: row.frames }))
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 
@@ -218,7 +218,7 @@ export function keepPlan(snapshot, bootFacts) {
  * @returns {ReadonlyArray<PlanEntry>}
  */
 export function freezeRollout(plan, skipped) {
-  return Object.freeze(plan.filter((entry) => !skipped.has(entry.playerId)).map((entry) => Object.freeze({ ...entry })));
+  return Object.freeze(plan.filter((entry) => !skipped.has(entry.deviceId)).map((entry) => Object.freeze({ ...entry })));
 }
 
 /**
@@ -234,32 +234,32 @@ export function freezeRollout(plan, skipped) {
  * @returns {RolloutMember[]}
  */
 export function rolloutMembers(plan, frozen, skipped) {
-  const member = (entry, inside) => ({ entry, member: skipped.has(entry.playerId) ? "skipped" : inside ? "planned" : "outside" });
+  const member = (entry, inside) => ({ entry, member: skipped.has(entry.deviceId) ? "skipped" : inside ? "planned" : "outside" });
   if (frozen === null) return plan.map((entry) => member(entry, true));
-  const ids = new Set(frozen.map((entry) => entry.playerId));
+  const ids = new Set(frozen.map((entry) => entry.deviceId));
   return [...frozen.map((entry) => member(entry, true)),
-    ...plan.filter((entry) => !ids.has(entry.playerId)).map((entry) => member(entry, false))];
+    ...plan.filter((entry) => !ids.has(entry.deviceId)).map((entry) => member(entry, false))];
 }
 
 /**
- * The Player's authority epoch in the snapshot, or null. Central's own counter: the Player app
+ * The authority epoch of the Node's Player in the snapshot, or null. Central's own counter: the Player app
  * enrolls with a new one on every boot, so a later epoch than the one a reboot was sent on
  * proves the snapshot was read after the new boot's enrollment (counters, never clocks).
  */
-export function playerEpoch(snapshot, playerId) {
-  const epoch = (snapshot?.inventory?.players ?? []).find((player) => player.id === playerId)?.authority_epoch;
+export function playerEpoch(snapshot, deviceId) {
+  const epoch = playerOfNode(snapshot, deviceId)?.authority_epoch;
   return Number.isInteger(epoch) ? epoch : null;
 }
 
 /** The Frames this Player's bound Outputs show, from the snapshot. */
-function boundFrames(snapshot, playerId) {
-  return outputStates(snapshot, playerId).filter((output) => output.state === "bound").map((output) => output.frameId);
+function boundFrames(snapshot, deviceId) {
+  return outputStates(snapshot, deviceId).filter((output) => output.state === "bound").map((output) => output.frameId);
 }
 
 /** Whether every bound Output's Frame is live (a recent accepted report, nothing interrupted). */
-function outputsLive(snapshot, playerId) {
-  const heard = playerLiveness(snapshot, playerId)?.state === "heard";
-  return boundFrames(snapshot, playerId).every((frameId) => {
+function outputsLive(snapshot, deviceId) {
+  const heard = playerLiveness(snapshot, playerOfNode(snapshot, deviceId)?.id)?.state === "heard";
+  return boundFrames(snapshot, deviceId).every((frameId) => {
     const status = frameStatusIn(snapshot, frameId);
     return piReports(status) || (heard && SETUP_KEPT.has(status?.setup));
   });
@@ -269,17 +269,17 @@ function outputsLive(snapshot, playerId) {
  * The recovery words of every current readiness failure Central serves for this Player's bound
  * Frames (`readinessDiagnostics`, current assignments only), deduplicated; none: empty.
  */
-function readinessFailures(snapshot, playerId) {
-  return [...new Set(boundFrames(snapshot, playerId).flatMap((frameId) => readinessRecoveryForFrame(snapshot, frameId)))];
+function readinessFailures(snapshot, deviceId) {
+  return [...new Set(boundFrames(snapshot, deviceId).flatMap((frameId) => readinessRecoveryForFrame(snapshot, frameId)))];
 }
 
-const row = (playerId, state, label, extra = {}) => Object.freeze({ playerId, state, label, pause: null, ...extra });
+const row = (deviceId, state, label, extra = {}) => Object.freeze({ deviceId, state, label, pause: null, ...extra });
 
 /**
  * One Player's Keep row (§25a Keep table), from its newest node read, the snapshot, the target,
  * the base its host reports running and the reboot this page sent it in this rollout.
  *
- * @param {{node: import("./nodeRead.js").NodeDevice, snapshot: object|null, playerId: string,
+ * @param {{node: import("./nodeRead.js").NodeDevice, snapshot: object|null, deviceId: string,
  *          target: Target, running?: string|null, sent: SentReboot|null, waitedMs: number,
  *          skipped: boolean, outside?: boolean}} input
  *   `running`: `runningBase` of the release read
@@ -290,15 +290,15 @@ const row = (playerId, state, label, extra = {}) => Object.freeze({ playerId, st
  *   stalls too
  * @returns {RowState}
  */
-export function keepRow({ node, snapshot, playerId, target, running = null, sent, waitedMs, skipped,
+export function keepRow({ node, snapshot, deviceId, target, running = null, sent, waitedMs, skipped,
   outside = false }) {
-  if (skipped) return row(playerId, "skipped", "Skipped");
+  if (skipped) return row(deviceId, "skipped", "Skipped");
   if (outside) {
-    return row(playerId, "not_in_rollout", "Not in this rollout: no confirmation named it; this page never reboots it");
+    return row(deviceId, "not_in_rollout", "Not in this rollout: no confirmation named it; this page never reboots it");
   }
   if (node?.read == null) {
-    if (node?.error == null) return row(playerId, "reading", "Reading its node records…");
-    return row(playerId, "cannot_reboot", `Cannot reboot: ${rebootTarget(node).reason}`);
+    if (node?.error == null) return row(deviceId, "reading", "Reading its node records…");
+    return row(deviceId, "cannot_reboot", `Cannot reboot: ${rebootTarget(node).reason}`);
   }
   // Back when Central says this page's own reboot is done (central/fleet/pi_reboot.py).
   const own = sent == null ? null : rebootNamed(node.read, sent.request.body.command_id) ?? sent.reboot;
@@ -311,49 +311,49 @@ export function keepRow({ node, snapshot, playerId, target, running = null, sent
     const evidence = (value, more) => ({ evidence: fact({ kind: "derived", value, basis: `${basis}${more}` }) });
     // After this page's reboot, the snapshot judges the new boot only once it lists the Player
     // app's new enrollment: an older snapshot's liveness and readiness describe the old boot.
-    const epoch = playerEpoch(snapshot, playerId);
+    const epoch = playerEpoch(snapshot, deviceId);
     const fresh = sent == null || (epoch !== null && sent.epoch !== null && epoch > sent.epoch);
     // A current readiness failure is the new boot failing to show its assignment: never
     // Rejoined, and rolling stops here with its recovery words.
-    const failures = fresh ? readinessFailures(snapshot, playerId) : [];
+    const failures = fresh ? readinessFailures(snapshot, deviceId) : [];
     if (failures.length > 0) {
       const words = failures.map((text) => text.replace(/\.$/, "")).join("; ");
-      return row(playerId, "not_rejoined", `Not rejoined: it reports a readiness failure. ${failures.join(" ")}`, {
+      return row(deviceId, "not_rejoined", `Not rejoined: it reports a readiness failure. ${failures.join(" ")}`, {
         pause: `it reports a readiness failure on a bound Output: ${words}`,
         ...evidence("Not rejoined", "; Central serves a current readiness failure for a Frame it drives") });
     }
-    if (fresh && outputsLive(snapshot, playerId)) {
-      return row(playerId, "rejoined", "Rejoined", evidence("On this release and rejoined",
+    if (fresh && outputsLive(snapshot, deviceId)) {
+      return row(deviceId, "rejoined", "Rejoined", evidence("On this release and rejoined",
         "; every bound Output's Frame has a recent accepted report, no interruption and no current readiness "
           + "failure (Central serves no per-Output playback commitment, so this is not proof it is showing its "
           + "assignment)"));
     }
     if (stalled) {
-      return row(playerId, "not_rejoined", "Not rejoined after 10 minutes", {
+      return row(deviceId, "not_rejoined", "Not rejoined after 10 minutes", {
         pause: "This Player has not rejoined after 10 minutes",
         ...evidence("Not rejoined", "; 10 minutes of this page's own time without rejoining") });
     }
-    return row(playerId, "rejoining", !fresh
+    return row(deviceId, "rejoining", !fresh
       ? "Rejoining: Central's snapshot does not list the Player app's enrollment on the new boot yet"
       : "Rejoining: a bound Output's Frame is not live yet", evidence("On this release", ""));
   }
   if (sent != null) {
     const failure = own === null ? null : rebootFailure(own);
-    if (failure !== null) return row(playerId, "rebooting", failure, { pause: failure });
+    if (failure !== null) return row(deviceId, "rebooting", failure, { pause: failure });
     if (stalled) {
-      return row(playerId, "not_rejoined", "Not rejoined after 10 minutes", {
+      return row(deviceId, "not_rejoined", "Not rejoined after 10 minutes", {
         pause: "This Player has not come back on a new boot after 10 minutes",
         evidence: fact({ kind: "derived", value: "Not rejoined",
           basis: "the Node has not started again after 10 minutes of this page's own time since its reboot" }) });
     }
-    return row(playerId, "rebooting", own === null ? "Reboot sent by this page; Central has not listed it yet"
+    return row(deviceId, "rebooting", own === null ? "Reboot sent by this page; Central has not listed it yet"
       : `Rebooting: ${rebootWords(own)}`);
   }
   const reboot = rebootTarget(node);
-  if (!reboot.available) return row(playerId, "cannot_reboot", `Cannot reboot: ${reboot.reason}`);
+  if (!reboot.available) return row(deviceId, "cannot_reboot", `Cannot reboot: ${reboot.reason}`);
   const offer = rebootOffer(reboot, newestReboot(node.read), node.readAt, null);
-  if (offer.offer !== "new") return row(playerId, "rebooting", `Rebooting: ${offer.reason}`);
-  return row(playerId, "waiting", target.baseIdentifies ? "Waiting"
+  if (offer.offer !== "new") return row(deviceId, "rebooting", `Rebooting: ${offer.reason}`);
+  return row(deviceId, "waiting", target.baseIdentifies ? "Waiting"
     : "Waiting · unknown whether it booted this release (another release a Player may run has the same base, so "
       + "it cannot be recognised by its base); this page reboots it to make sure");
 }
@@ -369,7 +369,7 @@ export function keepRow({ node, snapshot, playerId, target, running = null, sent
 export function nextReboot(rows) {
   for (const entry of rows) {
     if (SETTLED.has(entry.state)) continue;
-    return entry.state === "waiting" ? entry.playerId : null;
+    return entry.state === "waiting" ? entry.deviceId : null;
   }
   return null;
 }
@@ -379,13 +379,13 @@ export function nextReboot(rows) {
  * its reason when it cannot be rebooted.
  *
  * @param {RowState[]} rows
- * @returns {{playerId: string, reason: string}|null}
+ * @returns {{deviceId: string, reason: string}|null}
  */
 export function keepPause(rows) {
   const first = rows.find((entry) => !SETTLED.has(entry.state));
   if (first === undefined) return null;
-  if (first.pause !== null) return { playerId: first.playerId, reason: first.pause };
-  if (first.state === "cannot_reboot") return { playerId: first.playerId, reason: first.label };
+  if (first.pause !== null) return { deviceId: first.deviceId, reason: first.pause };
+  if (first.state === "cannot_reboot") return { deviceId: first.deviceId, reason: first.label };
   return null;
 }
 

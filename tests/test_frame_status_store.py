@@ -19,7 +19,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from support.devices import seed_device
+from support.devices import node_of, seed_device
 from support.photo_pools import fixture_connection, library_of, seed_source
 from support.pi_reboots import BOOT
 from support.position import save_position
@@ -110,7 +110,7 @@ def _wall(registry) -> dict:
     hello(registry, player)
     frame(registry, "hall")
     frame(registry, "spare")
-    registry.bind("hall", player["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind("hall", node_of(registry, player["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
     save_position(registry, "hall")
     with registry.db.transaction() as conn:
         opened_in(conn, player["player_id"], player["authority_epoch"], registry.clock.utc())

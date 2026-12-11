@@ -56,14 +56,13 @@ class NowNext(Model):
 
 class FramePlace(Model):
     """One Frame on its Wall: its name, where it hangs (its top-left, millimetres) and its size as
-    it hangs (None: not known), its Pi (its Player's id and device; None: none), what plays on it
+    it hangs (None: not known), its Node (None: none), what plays on it
     and its status."""
     frame_id: Identifier
     name: str
     x_mm: float
     y_mm: float
     size_mm: tuple[float, float] | None
-    player_id: Identifier | None = None
     device_id: Identifier | None = None
     playing: Playing | None = None
     status: FrameStatus

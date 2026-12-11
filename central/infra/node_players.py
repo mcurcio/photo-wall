@@ -12,8 +12,6 @@ from typing import Any, Final
 # After a table or alias holding a Node's `device_id`, `.format(table=<it>)` joins the Node's
 # enrolled (not retired) Player as `p`; all NULL when it has none.
 NODE_S_PLAYER: Final = "LEFT JOIN players p ON p.device_id = {table}.device_id AND p.retired_at IS NULL"
-# The same, its retired Player included: the inventory lists a retired Player's ports under it.
-NODE_S_PLAYER_OR_RETIRED: Final = "LEFT JOIN players p ON p.device_id = {table}.device_id"
 
 
 def player_of_node_in(conn: Any, device_id: str) -> str | None:
@@ -28,4 +26,4 @@ def node_of_player_in(conn: Any, player_id: str) -> str | None:
     return None if row is None else row["device_id"]
 
 
-__all__ = ["NODE_S_PLAYER", "NODE_S_PLAYER_OR_RETIRED", "node_of_player_in", "player_of_node_in"]
+__all__ = ["NODE_S_PLAYER", "node_of_player_in", "player_of_node_in"]

@@ -24,6 +24,7 @@ import pytest
 import tls_fixture as tls
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from pydantic import ValidationError
+from support.devices import node_of
 from support.position import PORTRAIT_ON_WIDE, save_position
 from test_executor import binding, layer
 from test_plane_renderer import FakeDevice, FakeFitter, FakePatterns, FakeStill, Ports
@@ -2347,7 +2348,7 @@ def test_real_central_http_media_commit_outage_rejoin_and_renewal(registry, tmp_
             socket_task = asyncio.create_task(service._websocket_loop())
             await until(lambda: service._configuration is not None)
             assert service._plan is None
-            registry.bind("portrait", registered.player_id, "HDMI-A-1", expected_generation=0, by="console")
+            registry.bind("portrait", node_of(registry, registered.player_id), "HDMI-A-1", expected_generation=0, by="console")
             save_position(registry, "portrait", PORTRAIT_ON_WIDE)
             schedule(app.state.coordinator, ["portrait"], starts=1000, media=True)
             await until(lambda: service._plan is not None and service._plan.layers)

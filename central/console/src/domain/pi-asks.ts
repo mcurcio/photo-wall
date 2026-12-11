@@ -24,7 +24,6 @@ export type AskPhase = "confirming" | "sending" | "waiting" | "ended";
 export interface PiAsk {
   kind: "restart-app" | "reboot-pi";
   deviceId: string;
-  playerId: string | null;
   /** The Pi in words: players.js `playerName` of the Pi ("Pi 3f2a9c") when it was asked; a page
    * shows it by the name it reads now (its serial may arrive after the press). */
   pi: string;

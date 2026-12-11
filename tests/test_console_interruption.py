@@ -33,17 +33,17 @@ const base = (interruptions, { silent = false, connected = true, runtime = LIVE,
     players: [{ id: "p-1", device_id: "device-1", authority_epoch: 2, registered_at: 10,
       last_seen: 10, retired_at: null, last_report_at: silent ? 900 : 995 }],
     outputs: [
-      { player_id: "p-1", output_id: "HDMI-A-1", observation: { connected } },
-      { player_id: "p-1", output_id: "HDMI-A-2", observation: { connected: true } },
+      { device_id: "device-1", output_id: "HDMI-A-1", observation: { connected } },
+      { device_id: "device-1", output_id: "HDMI-A-2", observation: { connected: true } },
     ],
     frames: [
-      { id: "lobby", player_id: "p-1", output_id: "HDMI-A-1", generation: 3, readiness: "ready" },
-      { id: "hall", player_id: "p-1", output_id: "HDMI-A-2", generation: 1, readiness: "ready" },
-      { id: "spare", player_id: null, output_id: null, generation: 0, readiness: "unbound" },
+      { id: "lobby", device_id: "device-1", output_id: "HDMI-A-1", generation: 3, readiness: "ready" },
+      { id: "hall", device_id: "device-1", output_id: "HDMI-A-2", generation: 1, readiness: "ready" },
+      { id: "spare", device_id: null, output_id: null, generation: 0, readiness: "unbound" },
     ],
   },
 });
-const row = { frame_id: "lobby", player_id: "p-1", output_id: "HDMI-A-1", binding_generation: 3,
+const row = { frame_id: "lobby", device_id: "device-1", output_id: "HDMI-A-1", binding_generation: 3,
   cause_layer: "display_host", interrupted_at: 940 };
 
 const served = base([row]);

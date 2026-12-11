@@ -17,6 +17,7 @@ import pytest
 from console_tasks import connect, frame_name, go, open_pi
 from operator_harness import operator_server, tile_health
 from playwright.sync_api import expect
+from support.devices import node_of
 from support.node_rig import rig
 from support.output_report import report_modes
 from support.player_state import heard_in
@@ -84,7 +85,7 @@ def test_a_frame_newly_bound_to_the_lost_output_shows_nothing(page, registry):
     registry.unbind(LOST, expected_generation=old.binding_generation, by="console")
     frame(registry, "replacement")
     registry.place_frame("replacement", FramePlacement(x_mm=1100, y_mm=100), by="console")
-    registry.bind("replacement", player_id, old.output.output_id, expected_generation=0, by="console")
+    registry.bind("replacement", node_of(registry, player_id), old.output.output_id, expected_generation=0, by="console")
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, "wall")
         replacement = tile_health(page, "replacement")

@@ -38,7 +38,7 @@ from contracts.node_state import (
 from nodeapi.buffers import state_prefix, state_stream
 from nodeapi.epoch import Token
 from nodeapi.pull import Read
-from support.devices import seed_device
+from support.devices import node_of, seed_device
 from support.position import PORTRAIT_ON_WIDE, save_position
 
 SERIAL = "abcdef1234567890"                     # the Pi's box, as the fleet tests' rig names it
@@ -62,7 +62,7 @@ def bound_node(registry, *, device_id: str = DEVICE, frames: tuple[str, ...] = (
     player, _, _ = enroll(registry, count=max(2, len(frames)), device_id=device_id)
     for index, frame_id in enumerate(frames):
         frame(registry, frame_id)
-        registry.bind(frame_id, player["player_id"], f"HDMI-A-{index + 1}", expected_generation=0, by="console")
+        registry.bind(frame_id, node_of(registry, player["player_id"]), f"HDMI-A-{index + 1}", expected_generation=0, by="console")
         save_position(registry, frame_id, PORTRAIT_ON_WIDE)
     with registry.db.transaction() as conn:
         seed_device(conn, device_id, SERIAL if device_id == DEVICE else None)

@@ -13,6 +13,7 @@ state.
 """
 
 from fastapi.testclient import TestClient
+from support.devices import node_of
 from support.frames import frame_create
 from support.player_state import heard_in
 from support.position import PORTRAIT_ON_WIDE, save_position
@@ -51,7 +52,7 @@ class Incident:
         self.player_id = identity["player_id"]
         if bound:
             registry.create_frame(frame_create(FRAME, x_mm=100, y_mm=100), by="console")
-            registry.bind(FRAME, self.player_id, OUTPUT, expected_generation=0, by="console")
+            registry.bind(FRAME, node_of(registry, self.player_id), OUTPUT, expected_generation=0, by="console")
             save_position(registry, FRAME, PORTRAIT_ON_WIDE)
         self.host_sample()
         self.coordinator = Coordinator(registry.db, registry.clock)
@@ -106,11 +107,11 @@ def test_a_bound_player_that_stops_reporting_reads_silent_while_its_host_reports
     incident = Incident(registry)
     inventory = _reads_silent_while_its_host_reports(registry, incident)
     frame = next(entry for entry in inventory["frames"] if entry["id"] == FRAME)
-    assert (frame["player_id"], frame["output_id"]) == (incident.player_id, OUTPUT)
+    assert (frame["device_id"], frame["output_id"]) == (DEVICE_ID, OUTPUT)
 
 
 def test_an_unbound_player_that_stops_reporting_reads_silent_while_its_host_reports(registry):
     """U4: Central tells a silent Player from an unobserved host whether or not it is bound."""
     incident = Incident(registry, bound=False)
     inventory = _reads_silent_while_its_host_reports(registry, incident)
-    assert all(frame["player_id"] != incident.player_id for frame in inventory["frames"])
+    assert all(frame["device_id"] != DEVICE_ID for frame in inventory["frames"])

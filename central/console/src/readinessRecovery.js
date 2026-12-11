@@ -1,5 +1,6 @@
 import { frameStatusIn, piSilent } from "./domain/frame-status.ts";
 import { ageAt, formatAge, playerLiveness } from "./health.js";
+import { playerOfNode } from "./players.js";
 
 /** Plain operator recovery wording for the photo app's readiness failure codes. Home draws these, so
  * they name the photo app and the Pi, never the Player (decision 0036, Copy). */
@@ -58,8 +59,9 @@ export function readinessReportForFrame(snapshot, frameId) {
 
 /** Whether the Frame's Pi is live by Central's record, within its silence limit (no Pi: not live). */
 function heardFrame(snapshot, frameId) {
-  const playerId = (snapshot?.inventory?.frames ?? []).find((frame) => frame.id === frameId)?.player_id;
-  return playerId != null && playerLiveness(snapshot, playerId)?.state === "heard";
+  const deviceId = (snapshot?.inventory?.frames ?? []).find((frame) => frame.id === frameId)?.device_id;
+  const player = playerOfNode(snapshot, deviceId);
+  return player !== null && playerLiveness(snapshot, player.id)?.state === "heard";
 }
 
 /** Frames with a current accepted readiness failure, ordered by Frame id. */

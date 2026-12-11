@@ -19,9 +19,9 @@ export type EquipmentAnswer =
 
 /** The writes a Pi's HDMI port takes (equipmentApi.js `equipmentWrites` is the one implementation). */
 export interface PortWrites {
-  bind(frameId: string, playerId: string, outputId: string, expectedGeneration: number): Promise<EquipmentAnswer>;
+  bind(frameId: string, deviceId: string, outputId: string, expectedGeneration: number): Promise<EquipmentAnswer>;
   unbind(frameId: string, expectedGeneration: number): Promise<EquipmentAnswer>;
-  identify(playerId: string, outputId: string): Promise<EquipmentAnswer>;
+  identify(deviceId: string, outputId: string): Promise<EquipmentAnswer>;
 }
 
 /** One Frame's result in a Disconnect every Frame sequence: its answer, or not attempted after an unknown. */
@@ -32,7 +32,7 @@ export interface SequenceResult { frameId: string; outcome: SequenceOutcome; lab
 export interface PiWrites extends Pick<PortWrites, "identify"> {
   /** One fenced unbind per target, in order; an unknown outcome stops the rest (equipmentApi.js `unbindSequence`). */
   unbindAll(targets: readonly { frameId: string; generation: number }[]): Promise<readonly SequenceResult[]>;
-  retire(playerId: string): Promise<EquipmentAnswer>;
+  retire(deviceId: string): Promise<EquipmentAnswer>;
 }
 
 /**

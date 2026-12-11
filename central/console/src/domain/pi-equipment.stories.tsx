@@ -15,7 +15,7 @@ const WRITES: Pick<PiWrites, "retire" | "unbindAll"> = {
 
 const REQUEST: DisconnectAllRequest = {
   pi: "Pi 3f2a9c",
-  playerId: "player-1",
+  deviceId: "device-1",
   targets: [
     { frameId: "living-left", name: "Living room left", generation: 3, port: "HDMI 1", scenes: ["Morning light"] },
     { frameId: "hall", name: "Hall", generation: 1, port: "HDMI 2", scenes: [] },
@@ -26,7 +26,7 @@ const meta = {
   title: "Domain/PiEquipment",
   component: RetireDialog,
   args: {
-    pi: "Pi 3f2a9c", handle: "3f2a9c", playerId: "player-1", ports: ["HDMI 1", "HDMI 2"],
+    pi: "Pi 3f2a9c", handle: "3f2a9c", deviceId: "device-1", ports: ["HDMI 1", "HDMI 2"],
     writes: WRITES, refresh: async () => undefined, onClose: () => undefined, finalFocus: () => null,
   },
 } satisfies Meta<typeof RetireDialog>;

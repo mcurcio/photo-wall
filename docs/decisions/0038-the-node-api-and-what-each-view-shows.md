@@ -1,7 +1,7 @@
 <!-- page-kind: decision -->
 # 0038 — The Node's API, and what each view shows
 
-**Date:** 2026-12-10 · **Page kind:** decision · **Status:** [steps 1 and 2 built](#as-built-steps-1-and-2); N4 answered (the full build), N3 open. **Builds on:** [0037](0037-each-layer-states-itself.md), [0036](0036-home-frame-status-and-wall-actions.md), [0017](0017-node-redesign-r3.md).
+**Date:** 2026-12-10 · **Page kind:** decision · **Status:** [steps 1 and 2](#as-built-steps-1-and-2) and [3 and 4](#as-built-steps-3-and-4) built; N4 answered (the full build), N3 open. **Builds on:** [0037](0037-each-layer-states-itself.md), [0036](0036-home-frame-status-and-wall-actions.md), [0017](0017-node-redesign-r3.md).
 
 **Where am I:** [Domain](0037-each-layer-states-itself.md) (answered) › **System** › Service (skipped: one Central) › Module › Interfaces › Implementation.
 
@@ -266,7 +266,7 @@ Branch `feat/node-layers`, 2026-12-10; tried on the test Node 2026-12-11 ([below
 2. A note `out_of_open_files`: the card tells "ran out" from "running out".
 3. The restart's answer is one closed list of four outcomes instead of a `refused` object.
 4. Any new run reads Starting up until it first answers, not only the Node's boot and a person's Restart (Display's own Weston restart also starts one). A run the broker finds when it starts again reads Can't tell until it answers or misses, unless the broker before it had found that run gone or not responding: that is kept for the boot, so a dead or frozen Player's card and its time outlive a restart of the broker (issue #137).
-5. `NodeState` has no `kind`, `start` or `wrong` yet: step 3.
+5. `NodeState` had no `kind`, `start` or `wrong` yet: [step 3](#as-built-steps-3-and-4).
 
 ### On the test Node, 2026-12-11
 
@@ -283,7 +283,59 @@ At commit `063738d1`:
 
 The no-screen start is fixed after that commit: Weston's packaged configuration lets it start and stay up with none ([units](../display-host-backend.md#units-and-weston-incarnations)). With the same setting added by hand on the test Node, Weston stayed up, the Player read Running with no note, and the picture was up 0.8 s after the connector came on. The bench of the packaged fix is still to come (NOT RUN), and so is a true reboot.
 
-**Left for their steps:** `HostBase` and the new Reboot (3), the health line and the Frame-black codes (5), the other Hardware pages' wording (6), Frame views (7). Until Install gives a Node this release, its Player reads Can't tell and cannot be restarted from the console.
+**Left for their steps:** the health line and the Frame-black codes (5), the other Hardware pages' wording (6), Frame views (7). Until Install gives a Node this release, its Player reads Can't tell and cannot be restarted from the console.
+
+## As built, steps 3 and 4
+
+Branch `feat/node-layers`, 2026-12-10. Not yet tried on the test Node (NOT RUN).
+
+**Step 3, on the Node.**
+
+- **Its health.** HostCore states what is wrong with the Node beside its serial, kind, version and boot: too hot, low power, storage low, clock not set, start failed, a part of its software stopped; none is Healthy. One judge, `appliance/host/node_health.py`; its unit's stop step leaves Can't tell. Each change is also a record on `host.record.node`.
+- **Its start.** The step it is at (handoff, storage, prepare the Player, done) and, when one failed, why, with the bytes needed and the room there was. The Player's program starts once the start is done, and says Stopped, not prepared, when it failed.
+- **Reboot.** The ask names the boot it ends and is carried out at most once on it. `HostBase` and the old Reboot are gone.
+
+**Step 3, in Central.**
+
+- **A Reboot and an Install end on the Node's next boot,** by its own statement alone (`central/fleet/pi_reboot.py`): asked, accepted, online again. No Frame and no Player is part of it. Migration 135 ties an Install to the reboot that carries it.
+- **The Node's page** has a Node section, and its newest reboot with its steps. The list of earlier reboots is gone from the page; they stay a week in Central's event log.
+- **Home and the Frame's page** keep every word, cause and fix they had (N3 is open).
+
+**Step 4, in Central.**
+
+- **Records.** Ports, Frames, picture history and Position trials hang off the Node (migration 134). A port is recorded with no Player enrolled. `central/infra/node_players.py` is the one join to a Player.
+- **The API.** A Frame is bound to a Node's port (`PUT /v1/operator/frames/{id}/binding` with `device_id`, `output_id`, `expected_generation`); Retire and Identify are `POST /v1/operator/node/devices/{device_id}/retire` and `…/outputs/{output_id}/identify`. Refusals name the Node: `unknown_node`, `unknown_or_retired_node`, `node_bound`. Identify on a Node with no Player answers `identify_unsupported`. The old addresses are gone.
+- **The console** joins a Frame and a port on the Node and the port, in one place (`join.js`). What is the Player's own (last heard, its enrolment) is found through `playerOfNode`.
+- **A light sensor wired to a Node** is addressed by the Node, not its Player (migration 136).
+
+**Departures from the sketch above:**
+
+1. `kind` and `start` may be null: the hardware or the stage records do not say.
+2. The reboot's answer is one closed list of four outcomes, as the Player's restart is.
+3. `PlayerState.why_stopped` (ended, could not start, not prepared), so "its software could not be prepared" is the Player's own sentence and no reader joins two statements.
+4. `failed.reason` is the stage record's fault token; the two sizes are as sketched.
+
+**Choices (design choices, not requirements):**
+
+1. Storage low is under 64 MiB free on `/run`, clear over 128 MiB. To check against the test Node: a healthy one must not say it.
+2. Low power clears after 60 s without it; the clock has 120 s after power-on; too hot is the existing 80 °C band, and clears under 75 °C.
+3. The app broker no longer requires the prepare step, so it can say Starting up and Stopped. The card on a dark screen keeps its codes.
+4. A start that fails at handoff has no one to speak for the Player: Can't tell.
+5. One limit for a reboot and an Install, 600 s: past it they read late, and the Node's later word still ends them.
+6. An Install whose reboot was not delivered ends at once and keeps the version. While another reboot is queued, the Install waits.
+7. Reboot is refused at the press while Central does not hear the Node.
+8. A demo Player's Node has no serial and is left out of Hardware.
+9. The inventory lists only ports an enrolment named, though Central records the others.
+10. A retired Node and its Player are retired in one transaction; a Node with no Player can be retired by the API.
+11. File and job names keep `pi_reboot` and `RebootPi`: step 6 changes words, not these.
+
+**A Node still on the released version** states none of this: what its page and each ask then say, and the order to deploy, are in the [runbook](../runbook.md#a-node-on-an-older-release-and-the-deploy-order).
+
+**Waiting for a later step:**
+
+- **5:** the health line and the Frame-black codes; a port with no screen since the start; the calibration code's Player id and its picture-changes address.
+- **6 or 7:** the host facts and the Health section's own judgement; "Pi" to "Node" on the other Hardware pages; Reboot's words on Home; a Retire button for a Node with no Player.
+- **8:** `players.retired_at` beside `devices.retired_at`. `output_losses`, `player_show_state`, `player_contacts` and `plan_offers` stay the Player's: they are its session's.
 
 ## Costs and deferrals
 

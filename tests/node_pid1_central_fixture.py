@@ -325,11 +325,8 @@ def _central_fixture(registry, components_dir, extra_refs_and_archives, workdir,
                 "WHERE d.device_id=%s", (DEVICE_ID,)).fetchone()
             reboots = asks_in(conn, DEVICE_ID, REBOOT_KINDS, 64)
             inventory = registry.inventory_in(conn, registry.clock.utc())
-        players = {player.id for player in inventory.players
-                   if player.device_id == DEVICE_ID and player.retired_at is None}
-        outputs = sorted(output.output_id for output in inventory.outputs if output.player_id in players)
+        outputs = sorted(output.output_id for output in inventory.outputs if output.device_id == DEVICE_ID)
         frame = next((each for each in inventory.frames if each.id == FRAME_ID), None)
-        [player_id] = players or {None}
         return {
             "linked": presence["linked"] is True,
             "host_epoch": None if birth is None else str(birth["epoch"]),
@@ -340,8 +337,8 @@ def _central_fixture(registry, components_dir, extra_refs_and_archives, workdir,
                          "delivered": None if ask.outcome is None
                          else ask.outcome.get("outcome") == NodeRebootOutcome.ACCEPTED} for ask in reboots],
             "output_ids": outputs,
-            "outputs": [{"player_id": player_id, "output_id": output_id} for output_id in outputs],
-            "frame": None if frame is None else {"generation": frame.generation, "player_id": frame.player_id,
+            "outputs": [{"device_id": DEVICE_ID, "output_id": output_id} for output_id in outputs],
+            "frame": None if frame is None else {"generation": frame.generation, "device_id": frame.device_id,
                                                  "output_id": frame.output_id},
         }
 

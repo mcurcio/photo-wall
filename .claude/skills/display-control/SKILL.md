@@ -426,7 +426,7 @@ Frame on a test pattern never reads dark.
 number rises only when the rectangle's digest changes):
 
 ```sql
-SELECT player_id, output_id, region_change, region_digest FROM outputs ORDER BY player_id, output_id;
+SELECT device_id, output_id, region_change, region_digest FROM outputs ORDER BY device_id, output_id;
 ```
 
 The rectangle itself is `central/displays/model.py` `frame_region`: the Frame's Position box placed

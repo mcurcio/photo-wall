@@ -29,23 +29,23 @@ const snapshot = { inventory: {
   read_at: 1000, silent_after_seconds: 30, socket_keepalive_seconds: 10,
   players: [player("p-bound"), player("p-retired", { retired_at: 900 })],
   outputs: [
-    { player_id: "p-bound", output_id: "HDMI-A-1", observation: { connected: true } },
-    { player_id: "p-bound", output_id: "HDMI-A-2", observation: { connected: true } },
-    { player_id: "p-bound", output_id: "HDMI-A-3", observation: { connected: false } },
-    { player_id: "p-retired", output_id: "HDMI-A-1", observation: { connected: true } },
+    { device_id: "device-p-bound", output_id: "HDMI-A-1", observation: { connected: true } },
+    { device_id: "device-p-bound", output_id: "HDMI-A-2", observation: { connected: true } },
+    { device_id: "device-p-bound", output_id: "HDMI-A-3", observation: { connected: false } },
+    { device_id: "device-p-retired", output_id: "HDMI-A-1", observation: { connected: true } },
   ],
   frames: [
-    { id: "lobby", player_id: "p-bound", output_id: "HDMI-A-1", readiness: "position-needed" },
-    { id: "spare", player_id: null, output_id: null, readiness: "unbound" },
+    { id: "lobby", device_id: "device-p-bound", output_id: "HDMI-A-1", readiness: "position-needed" },
+    { id: "spare", device_id: null, output_id: null, readiness: "unbound" },
   ],
 } };
 // --- identifyOffer: one rule for every home of Identify (domain/hdmi-port.tsx).
 out.identify = [
-  players.identifyOffer(snapshot, "p-bound", "HDMI-A-2"),  // a Bound Player's free second Output
-  players.identifyOffer(snapshot, "p-bound", "HDMI-A-1"),  // bound to a Frame
-  players.identifyOffer(snapshot, "p-bound", "HDMI-A-3"),  // no Panel listed at enrollment
-  players.identifyOffer(snapshot, "p-retired", "HDMI-A-1"),  // Player retired
-  players.identifyOffer(snapshot, "p-bound", "HDMI-A-9"),  // not listed
+  players.identifyOffer(snapshot, "device-p-bound", "HDMI-A-2"),  // a Bound Player's free second Output
+  players.identifyOffer(snapshot, "device-p-bound", "HDMI-A-1"),  // bound to a Frame
+  players.identifyOffer(snapshot, "device-p-bound", "HDMI-A-3"),  // no Panel listed at enrollment
+  players.identifyOffer(snapshot, "device-p-retired", "HDMI-A-1"),  // Player retired
+  players.identifyOffer(snapshot, "device-p-bound", "HDMI-A-9"),  // not listed
   players.identifyOffer(snapshot, "nobody", "HDMI-A-1"),
 ];
 // --- enrolledFact: Central's enrollment record, a `set` fact with Central's age.

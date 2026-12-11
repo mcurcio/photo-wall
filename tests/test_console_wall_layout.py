@@ -64,9 +64,9 @@ const { wallUnfinished } = await import(process.argv[2]);
 const player = (id, extra = {}) => ({ id, device_id: `device-${id}`, authority_epoch: 1,
   registered_at: 10, last_seen: 900, retired_at: null, last_report_at: 995, ...extra });
 const frame = (id, extra = {}) => ({ id, surface_id: "wall", x_mm: 10, y_mm: 10,
-  size_mm: null, player_id: null, output_id: null, readiness: "unbound",
+  size_mm: null, device_id: null, output_id: null, readiness: "unbound",
   ...extra });
-const output = (player_id, output_id) => ({ player_id, output_id,
+const output = (player, output_id) => ({ device_id: `device-${player}`, output_id,
   observation: { connected: true } });
 // Central's status of each Frame, as Home's read serves it: the silent Pi's Frame has a problem
 // naming its Pi; the Frames still in setup have a step and no word.
@@ -82,10 +82,10 @@ const snapshot = { home: homeOf(statuses, [silent.problem]), inventory: {
     output("raw", "HDMI-A-1")],
   frames: [
     frame("unbound"),
-    frame("dark", { player_id: "silent", output_id: "HDMI-A-1", readiness: "ready" }),
-    frame("ok", { player_id: "heard", output_id: "HDMI-A-1", readiness: "ready" }),
-    frame("raw", { player_id: "raw", output_id: "HDMI-A-1", readiness: "position-needed" }),
-    frame("moved", { player_id: "heard", output_id: "HDMI-A-2", readiness: "display-changed" }),
+    frame("dark", { device_id: "device-silent", output_id: "HDMI-A-1", readiness: "ready" }),
+    frame("ok", { device_id: "device-heard", output_id: "HDMI-A-1", readiness: "ready" }),
+    frame("raw", { device_id: "device-raw", output_id: "HDMI-A-1", readiness: "position-needed" }),
+    frame("moved", { device_id: "device-heard", output_id: "HDMI-A-2", readiness: "display-changed" }),
     frame("origin", { x_mm: 0, y_mm: 0 }),
   ],
 } };

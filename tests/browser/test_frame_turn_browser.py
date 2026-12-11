@@ -14,6 +14,7 @@ import pytest
 from console_tasks import open_frame
 from operator_harness import operator_server, sign_in
 from playwright.sync_api import expect
+from support.devices import node_of
 from support.frames import frame_create
 from support.position import PORTRAIT_ON_WIDE, save_position
 from test_console_frame_page_browser import FakeSessions
@@ -38,7 +39,7 @@ def _seed(registry):
     """A portrait Frame bound to a 1920 x 1080 Output, hung upright, its Position saved (ready)."""
     identity, _key, _request = enroll(registry, count=1, device_id=DEVICE)
     registry.create_frame(frame_create(FRAME, x_mm=100, y_mm=100), by="console")
-    registry.bind(FRAME, identity["player_id"], OUTPUT, expected_generation=0, by="console")
+    registry.bind(FRAME, node_of(registry, identity["player_id"]), OUTPUT, expected_generation=0, by="console")
     save_position(registry, FRAME, PORTRAIT_ON_WIDE)
 
 

@@ -71,11 +71,11 @@ function Steps({ step }) {
 function KeepProbe({ entry, active, register, onRead }) {
   const node = useNodeDevice(entry.deviceId, { cadenceMs: active ? KEEP_ACTIVE_MS : KEEP_IDLE_MS });
   useEffect(() => {
-    register(entry.playerId, node);
+    register(entry.deviceId, node);
   });
   useEffect(() => {
-    onRead(entry.playerId, { read: node.read, readAt: node.readAt, error: node.error });
-  }, [entry.playerId, node.read, node.readAt, node.error, onRead]);
+    onRead(entry.deviceId, { read: node.read, readAt: node.readAt, error: node.error });
+  }, [entry.deviceId, node.read, node.readAt, node.error, onRead]);
   return null;
 }
 
@@ -96,7 +96,7 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, navigate, say, message 
   const rollingRef = useRef(false);
   rollingRef.current = rolling;
   const rollingSince = useRef(/** @type {number|null} */ (null));
-  const [pause, setPause] = useState(/** @type {{reason: string, playerId?: string}|null} */ (null));
+  const [pause, setPause] = useState(/** @type {{reason: string, deviceId?: string}|null} */ (null));
   // Skips are the operator's choices, so they live in the URL (§25a); the rollout a
   // confirmation named is frozen here, and rolling reboots only its Players.
   const skipped = new Set(skippedIds);
@@ -113,22 +113,22 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, navigate, say, message 
   // starts (only on that read showing every Player on the target, §6.5).
   const [pendingPut, setPendingPut] = useState(
     /** @type {{named: ReadonlyArray<import("./updateWall.js").PlanEntry>, after: number}|null} */ (null));
-  const register = useCallback((playerId, node) => hooksRef.current.set(playerId, node), []);
-  const onRead = useCallback((playerId, value) => {
+  const register = useCallback((deviceId, node) => hooksRef.current.set(deviceId, node), []);
+  const onRead = useCallback((deviceId, value) => {
     // What Central last said of this page's own reboot: a later one of the same Node replaces it in the read.
-    const sent = sentRef.current.get(playerId);
+    const sent = sentRef.current.get(deviceId);
     const own = sent === undefined ? null : rebootNamed(value.read, sent.request.body.command_id);
-    if (own !== null) sentRef.current.set(playerId, { ...sent, reboot: own });
-    setProbeReads((previous) => ({ ...previous, [playerId]: value }));
+    if (own !== null) sentRef.current.set(deviceId, { ...sent, reboot: own });
+    setProbeReads((previous) => ({ ...previous, [deviceId]: value }));
   }, []);
 
   const nowMs = performance.now();
   // No rows until the snapshot the plan comes from is read: no completion is claimed from no reads.
   const members = rolloutMembers(plan, frozen, skipped);
   const rows = selected && snapshot != null ? members.map(({ entry, member }) => {
-    const sent = sentRef.current.get(entry.playerId) ?? null;
-    return keepRow({ node: probeReads[entry.playerId] ?? NOT_READ, snapshot, playerId: entry.playerId, target,
-      running: runningBase(read, entry.playerId), sent, skipped: member === "skipped", outside: member === "outside",
+    const sent = sentRef.current.get(entry.deviceId) ?? null;
+    return keepRow({ node: probeReads[entry.deviceId] ?? NOT_READ, snapshot, deviceId: entry.deviceId, target,
+      running: runningBase(read, entry.deviceId), sent, skipped: member === "skipped", outside: member === "outside",
       waitedMs: sent !== null ? nowMs - sent.atMs : rolling && rollingSince.current !== null ? nowMs - rollingSince.current : 0 });
   }) : null;
   const step = journeyStep({ releases: read, rows }, { tag }, { rolling });
@@ -148,10 +148,10 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, navigate, say, message 
   }, [stop]);
 
   // The one reboot this page sends next (updateWall.js `nextReboot`), through `sendReboot`.
-  const rebootNext = async (playerId) => {
+  const rebootNext = async (deviceId) => {
     // Only a Player of the frozen rollout: nothing else is ever rebooted by this page.
-    const entry = frozenRef.current?.find((candidate) => candidate.playerId === playerId);
-    const node = hooksRef.current.get(playerId);
+    const entry = frozenRef.current?.find((candidate) => candidate.deviceId === deviceId);
+    const node = hooksRef.current.get(deviceId);
     if (entry === undefined || node === undefined) return;
     sendingRef.current = true;
     try {
@@ -159,16 +159,16 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, navigate, say, message 
       const request = rebootRequest(rebootTarget(latest), newestReboot(latest.read),
         latest.readAt, { commandId: crypto.randomUUID(), reason: "update-wall" });
       if ("refused" in request) {
-        stop(`${entry.name}: ${request.refused}`, { playerId });
+        stop(`${entry.name}: ${request.refused}`, { deviceId });
         return;
       }
-      const epoch = playerEpoch(snapshot, playerId);
+      const epoch = playerEpoch(snapshot, deviceId);
       const result = await sendReboot(entry.deviceId, request, node);
       if (heldReboot(request, result) !== null) {
-        sentRef.current.set(playerId, { request, atMs: performance.now(), epoch, reboot: null });
+        sentRef.current.set(deviceId, { request, atMs: performance.now(), epoch, reboot: null });
         setSentVersion((version) => version + 1);
       }
-      if (result.outcome !== "done" && result.outcome !== "already") stop(`${entry.name}: ${result.message}`, { playerId });
+      if (result.outcome !== "done" && result.outcome !== "already") stop(`${entry.name}: ${result.message}`, { deviceId });
       void node.refresh();
     } finally {
       sendingRef.current = false;
@@ -176,7 +176,7 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, navigate, say, message 
   };
 
   const waiting = target === null || !target.deployable ? null : downloadWait(target);
-  const rowsKey = rows === null ? "" : rows.map((entry) => `${entry.playerId}:${entry.state}:${entry.pause ?? ""}`).join("|");
+  const rowsKey = rows === null ? "" : rows.map((entry) => `${entry.deviceId}:${entry.state}:${entry.pause ?? ""}`).join("|");
   useEffect(() => {
     if (step.step !== "keeping" || rows === null) return;
     if (frozenRef.current === null) {
@@ -185,7 +185,7 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, navigate, say, message 
     }
     const why = keepPause(rows);
     if (why !== null) {
-      stop(`${members.find(({ entry }) => entry.playerId === why.playerId)?.entry.name ?? "A Player"}: ${why.reason}`, why);
+      stop(`${members.find(({ entry }) => entry.deviceId === why.deviceId)?.entry.name ?? "A Player"}: ${why.reason}`, why);
       return;
     }
     // The first reboot waits for Central's download (§6.5); the rows stay Waiting meanwhile.
@@ -210,7 +210,7 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, navigate, say, message 
     }
     const named = freezeRollout(plan, skipped);
     open(event ?? null, {
-      key: `journey-resume-${named.map((entry) => entry.playerId).join(",")}`,
+      key: `journey-resume-${named.map((entry) => entry.deviceId).join(",")}`,
       title: "Reboot these Players one at a time?",
       body: (
         <>
@@ -228,20 +228,20 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, navigate, say, message 
       },
     });
   };
-  const retry = (playerId) => {
-    sentRef.current.delete(playerId); // re-derived from Central's reads; its outstanding fence still holds
+  const retry = (deviceId) => {
+    sentRef.current.delete(deviceId); // re-derived from Central's reads; its outstanding fence still holds
     setSentVersion((version) => version + 1);
     resume();
   };
   // A skip replaces the URL (no history step); its hashchange is dispatched synchronously, so
   // the new route lands in the same render as a resume below.
-  const skip = (playerId) => {
-    if (!skipped.has(playerId)) navigate(routeOf({ skipped: [...skipped, playerId] }), { replace: true });
-    if (pause?.playerId === playerId) resume();
+  const skip = (deviceId) => {
+    if (!skipped.has(deviceId)) navigate(routeOf({ skipped: [...skipped, deviceId] }), { replace: true });
+    if (pause?.deviceId === deviceId) resume();
   };
   // Choose: the operator may skip any Player before Keep sends anything, and take it back.
-  const toggleSkip = (playerId) => navigate(routeOf({
-    skipped: skipped.has(playerId) ? [...skipped].filter((id) => id !== playerId) : [...skipped, playerId],
+  const toggleSkip = (deviceId) => navigate(routeOf({
+    skipped: skipped.has(deviceId) ? [...skipped].filter((id) => id !== deviceId) : [...skipped, deviceId],
   }), { replace: true });
 
   // A lost Put answer settles on the first read started after it: rolling starts only when
@@ -388,7 +388,7 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, navigate, say, message 
         </SectionBoundary>
       )}
       {selected && members.map(({ entry }, index) => (
-        <KeepProbe key={entry.playerId} entry={entry} register={register} onRead={onRead}
+        <KeepProbe key={entry.deviceId} entry={entry} register={register} onRead={onRead}
           active={rows !== null && rows.findIndex((candidate) => !rowSettled(candidate)) === index} />
       ))}
     </>
@@ -400,11 +400,11 @@ const planLine = (entry) => `${entry.name}${entry.frames.length === 0 ? " (drive
 
 /** The Keep plan named in the Keep confirmation, in reboot order, the skipped ones apart. */
 function PlanNames({ plan, skipped }) {
-  const kept = plan.filter((entry) => !skipped.has(entry.playerId));
-  const left = plan.filter((entry) => skipped.has(entry.playerId));
+  const kept = plan.filter((entry) => !skipped.has(entry.deviceId));
+  const left = plan.filter((entry) => skipped.has(entry.deviceId));
   return (
     <>
-      <ol aria-label="Players this page reboots">{kept.map((entry) => <li key={entry.playerId}>{planLine(entry)}</li>)}</ol>
+      <ol aria-label="Players this page reboots">{kept.map((entry) => <li key={entry.deviceId}>{planLine(entry)}</li>)}</ol>
       {left.length > 0 && <p>{`Skipped: ${left.map((entry) => entry.name).join(", ")}.`}</p>}
     </>
   );
@@ -416,11 +416,11 @@ function PlanChoice({ plan, skipped, onToggle }) {
   return (
     <ol className="player__commands" aria-label="Players this page reboots, in order">
       {plan.map((entry) => {
-        const out = skipped.has(entry.playerId);
+        const out = skipped.has(entry.deviceId);
         return (
-          <li key={entry.playerId} className="player__command">
+          <li key={entry.deviceId} className="player__command">
             <p>{`${planLine(entry)}${out ? " · Skipped" : ""}`}</p>
-            <button type="button" onClick={() => onToggle(entry.playerId)}>
+            <button type="button" onClick={() => onToggle(entry.deviceId)}>
               {out ? `Include ${entry.name}` : `Skip ${entry.name}`}
             </button>
           </li>
@@ -436,20 +436,20 @@ function KeepRows({ members, rows, snapshot, pause, sent, onSkip, onRetry }) {
     <ul className="player__commands" aria-label="Players to keep it on">
       {members.map(({ entry }, index) => {
         const row = rows[index];
-        const href = piHref(snapshot, entry.playerId);
+        const href = piHref(snapshot, entry.deviceId);
         return (
-          <li key={entry.playerId} className="player__command" aria-label={entry.name}>
+          <li key={entry.deviceId} className="player__command" aria-label={entry.name}>
             <p>{href === null ? entry.name : <a href={href}>{entry.name}</a>}</p>
             <p className="player__state">{row.label}</p>
             {row.evidence !== undefined && <FactLine label="Evidence" fact={row.evidence} />}
-            {onSkip && row.state === "waiting" && !sent.has(entry.playerId) && (
-              <button type="button" onClick={() => onSkip(entry.playerId)}>{`Skip ${entry.name}`}</button>
+            {onSkip && row.state === "waiting" && !sent.has(entry.deviceId) && (
+              <button type="button" onClick={() => onSkip(entry.deviceId)}>{`Skip ${entry.name}`}</button>
             )}
-            {onRetry && pause?.playerId === entry.playerId && (
+            {onRetry && pause?.deviceId === entry.deviceId && (
               <>
-                <button type="button" onClick={() => onRetry(entry.playerId)}>{`Retry ${entry.name}`}</button>
+                <button type="button" onClick={() => onRetry(entry.deviceId)}>{`Retry ${entry.name}`}</button>
                 {row.state !== "skipped" && (
-                  <button type="button" onClick={() => onSkip(entry.playerId)}>{`Skip ${entry.name}`}</button>
+                  <button type="button" onClick={() => onSkip(entry.deviceId)}>{`Skip ${entry.name}`}</button>
                 )}
               </>
             )}
