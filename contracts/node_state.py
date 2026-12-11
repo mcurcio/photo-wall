@@ -27,7 +27,10 @@ A key's subject is nodeapi.buffers `state_prefix(line) + key`, in the line's sta
   both from what it records (central/fleet/node_observations.py `fleet_hosts_in`).
 - The Player's own line (0017 E7/E8, pulled into #106; the Player declares it):
   `frames`, `FrameReports`: per Frame it draws, the binding generation it draws, its Output,
-  whether it is showing and the light on the Frame at its centre as last drawn;
+  whether it is showing, the light on the Frame at its centre as last drawn, and why it draws
+  nothing there (`FrameNotDrawn`). A Player that stops leaves its last value, and the next run writes
+  its own as soon as it is on the bus: a reader takes a reason only while the Player is stated Running
+  (contracts/fault_order.py);
   `room-lights-drawn`, contracts/room_light.py `RoomLightsDrawn`: what the Player last drew its
   Frames with, repeated at least every ROOM_LIGHTS_DRAWN_REPEAT_SECONDS so Central judges it by age;
   `impeded`, contracts/node_impeded.py `ImpededFrames`: which of its Frames Central's doubt blacks now
@@ -44,10 +47,18 @@ from typing import Annotated, Final, Literal, Self
 from pydantic import Field, model_validator
 
 from contracts.identifiers import Instant, TargetIdentifier
-from contracts.layers import CANT_TELL, NodeFault, NodeRebootOutcome, NodeWrong, StartStepName
+from contracts.layers import (
+    CANT_TELL,
+    NodeFault,
+    NodeRebootOutcome,
+    NodeWrong,
+    PlayerReason,
+    StartStepName,
+)
 from contracts.node_host_facts import MAX_HOST_FACTS_BYTES
 from contracts.node_link import SERIAL_PATTERN
 from contracts.node_observation import MAX_OBSERVATION_BYTES
+from contracts.node_output import SET_TIME_PATTERN
 from contracts.room_light import Lux
 from contracts.wire_codec import encode
 from contracts.wire_model import Model, decoded
@@ -79,6 +90,9 @@ OutputId = Annotated[str, Field(pattern=rf"^{OUTPUT_ID_PATTERN}$", title="Output
 # One start of the Node: the kernel's boot id, equal or different, never ordered.
 BootId = Annotated[str, Field(pattern=r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", title="BootId")]
 
+# A moment on the Node's own clock (contracts/node_output.py `encode_set_time`): shown to people, and
+# compared only with another of the same Node.
+SetTime = Annotated[str, Field(pattern=rf"^{SET_TIME_PATTERN}$", title="SetTime")]
 
 # A request's name: Central's is the console's request id (a UUID's text).
 RequestId = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", title="RequestId")]
@@ -158,6 +172,14 @@ class NodeRebootAnswer(Model):
     outcome: NodeRebootOutcome
 
 
+class FrameNotDrawn(Model):
+    """Why the Player draws nothing on a Frame something is wanted on, and since when. Stated once that
+    has lasted the allowed time (contracts/node_faults.py FIRST_PHOTO_WINDOW_MS), so a healthy start
+    states none; another reason for the same darkness keeps its `since`."""
+    reason: PlayerReason
+    since: SetTime
+
+
 class FrameReport(Model):
     """One Frame as its Player draws it: the binding `generation` it draws (it counts only while it
     equals Central's), the HDMI port, whether its picture is on screen, the light on the Frame at
@@ -165,13 +187,21 @@ class FrameReport(Model):
     since when (show time) it has been playing Central's continuation (decision 0032: the slots
     past the plan's layers, with no planned layer between; None while it draws a planned layer or
     nothing). Worded for people as "playing Central's continuation since 14:02": the Player's own
-    fact, never a statement that Central is down."""
+    fact, never a statement that Central is down. `not_drawn` (decision 0038, step 5): why it draws
+    nothing there; None while it draws, or is dark on purpose."""
     frame_id: TargetIdentifier
     generation: int = Field(ge=1)
     output_id: OutputId
     showing: bool
     light_lux: Lux | None
     continuing_since: Instant | None = None    # show time; None: not playing a continuation
+    not_drawn: FrameNotDrawn | None = None
+
+    @model_validator(mode="after")
+    def _a_frame_shown_is_drawn(self) -> Self:
+        if self.showing and self.not_drawn is not None:
+            raise ValueError("frame_report_not_drawn")
+        return self
 
 
 class FrameReports(Model):
@@ -234,8 +264,8 @@ __all__ = [
     "HOST_FACTS_KEY", "HOST_LINE", "HOST_METRICS_BYTES", "HOST_METRICS_EVERY", "HOST_METRICS_KEY",
     "HOST_NODE_BYTES", "HOST_NODE_KEY", "HOST_NODE_RECORD", "HOST_REBOOT_METHOD", "NODE_REBOOT_BYTES",
     "OUTPUT_ID_PATTERN", "PLAYER_COMPONENT", "PLAYER_LINE", "PLAYER_SCHEMA_MAJOR", "ROOM_LIGHTS_DRAWN_KEY", "Birth",
-    "BootId", "FrameReport", "FrameReports", "NodeReboot", "NodeRebootAnswer", "NodeState", "OutputId", "RequestId",
-    "StartFailure", "StartStep", "decode_birth", "decode_frame_reports", "decode_node_reboot",
+    "BootId", "FrameNotDrawn", "FrameReport", "FrameReports", "NodeReboot", "NodeRebootAnswer", "NodeState", "OutputId",
+    "RequestId", "SetTime", "StartFailure", "StartStep", "decode_birth", "decode_frame_reports", "decode_node_reboot",
     "decode_node_reboot_answer", "decode_node_state", "encode_birth", "encode_frame_reports", "encode_node_reboot",
     "encode_node_reboot_answer", "encode_node_state",
 ]

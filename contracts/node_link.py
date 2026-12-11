@@ -271,3 +271,14 @@ def bus_server_name(serial: str) -> str:
     """The Node bus's server name (node-bus.conf `server_name`, written by the handoff stage), which
     every client's INFO carries: a read through a Pi's door checks it before it trusts a value."""
     return node_user(serial)
+
+
+NODE_NAME_CHARACTERS: Final = 6
+
+
+def node_name(serial: str) -> str:
+    """What every page and Home Assistant call a Node until a person can name one: "Node " and the last
+    NODE_NAME_CHARACTERS characters of its serial ("Node 28d0c1"). ValueError("node_link_serial")."""
+    if type(serial) is not str or not _SERIAL.fullmatch(serial):
+        raise ValueError("node_link_serial")
+    return "Node " + serial[-NODE_NAME_CHARACTERS:]

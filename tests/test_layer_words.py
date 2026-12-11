@@ -12,6 +12,7 @@ import pytest
 from contracts import layers, node_player, node_state
 from contracts.layers import (
     CANT_TELL,
+    DisplayWord,
     NodeFault,
     NodeRebootOutcome,
     PlayerNote,
@@ -19,6 +20,8 @@ from contracts.layers import (
     PlayerRestartStep,
     PlayerStopped,
     PlayerWord,
+    PortConnection,
+    PortPicture,
     StartStepName,
     layer_word,
     node_wrong,
@@ -28,7 +31,7 @@ from contracts.node_state import NodeReboot, NodeRebootAnswer, NodeState, StartF
 
 BOOT = "0b9f3f4e-6f0e-4a53-9a0d-2c7f5f0e9b11"
 RUN = f"{BOOT}.{10**19 - 1}"          # the longest a run's name gets
-WORDS = (PlayerWord,)                 # every layer's vocabulary: a new layer is added here
+WORDS = (PlayerWord, PortConnection, PortPicture, DisplayWord)   # every layer's vocabulary: a new layer is added here
 
 
 @pytest.mark.parametrize("words", WORDS)
@@ -71,6 +74,18 @@ def test_a_word_names_a_run_exactly_when_it_is_about_one(word) -> None:
         else:
             with pytest.raises(ValueError, match="player_state_run"):
                 PlayerState(**player(state=word, run=run))
+
+
+def test_wrong_since_is_said_of_a_fault_alone() -> None:
+    at = "2026-12-10T21:04:00Z"
+    for changes in ({"state": PlayerWord.STOPPED, "run": None}, {"state": PlayerWord.NOT_RESPONDING},
+                    {"notes": (PlayerNote.OUT_OF_OPEN_FILES,)}):
+        state = PlayerState(**player(wrong_since=at, **changes))
+        assert node_player.decode_player_state(node_player.encode_player_state(state)) == state
+    for changes in ({}, {"notes": (PlayerNote.LOW_ON_OPEN_FILES,)}, {"state": PlayerWord.STARTING_UP},
+                    {"state": PlayerWord.CANT_TELL}):
+        with pytest.raises(ValueError, match="player_state_wrong_since"):
+            PlayerState(**player(wrong_since=at, **changes))
 
 
 def test_notes_are_the_runs_and_have_one_order() -> None:

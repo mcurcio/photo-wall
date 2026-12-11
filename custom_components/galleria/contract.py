@@ -60,6 +60,16 @@ APPS_STATE_PREFIX: Final = '$KV.state_apps.'
 PLAYER_STATE_KEY: Final = 'player'
 PLAYER_STATE_BYTES: Final = 1024
 PLAYER_WORDS: Final = ('starting_up', 'running', 'not_responding', 'stopped', 'cant_tell')
+DISPLAY_STATE_STREAM: Final = 'KV_state_display'
+DISPLAY_STATE_PREFIX: Final = '$KV.state_display.'
+PORT_STATE_KEYS: Final = {'HDMI-A-1': 'port-HDMI-A-1', 'HDMI-A-2': 'port-HDMI-A-2'}
+DISPLAY_STATE_KEYS: Final = {'HDMI-A-1': 'display-HDMI-A-1', 'HDMI-A-2': 'display-HDMI-A-2'}
+PORT_STATE_BYTES: Final = 512
+DISPLAY_STATE_BYTES: Final = 1024
+PORT_CONNECTIONS: Final = ('connected', 'disconnected', 'cant_tell')
+DISPLAY_WORDS: Final = ('on', 'off', 'another_input', 'not_responding', 'cant_tell')
+NODE_FAULTS: Final = ('too_hot', 'low_power', 'storage_low', 'clock_not_set', 'start_failed', 'part_stopped')
+NODE_NAME_CHARACTERS: Final = 6
 CANT_TELL: Final = 'cant_tell'
 LIGHT_SENSOR_KEY: Final = 'light-sensor'
 LIGHT_SENSOR_BYTES: Final = 64
@@ -100,6 +110,25 @@ class Dimmer(TypedDict):
     brightness: float
 
 
+class DisplayIdentity(TypedDict):
+    maker: str
+    product: int
+    name: str
+    serial: str | None
+
+
+class DisplayState(TypedDict):
+    output_id: str
+    state: DisplayWord
+    last_answered: str | None
+    identity: DisplayIdentity | None
+    drops_signal_when_off: bool
+    last_power_change: PowerResult | None
+
+
+type DisplayWord = Literal['on', 'off', 'another_input', 'not_responding', 'cant_tell']
+
+
 class DrivenBy(TypedDict):
     serial: str
     output_id: str
@@ -117,6 +146,11 @@ class FrameListing(TypedDict):
     driven_by: DrivenBy | None
 
 
+class FrameNotDrawn(TypedDict):
+    reason: PlayerReason
+    since: str
+
+
 class FrameReport(TypedDict):
     frame_id: str
     generation: int
@@ -124,6 +158,7 @@ class FrameReport(TypedDict):
     showing: bool
     light_lux: float | None
     continuing_since: float | None
+    not_drawn: FrameNotDrawn | None
 
 
 class FrameReports(TypedDict):
@@ -273,6 +308,9 @@ class PlayerListing(TypedDict):
 type PlayerNote = Literal['low_on_open_files', 'out_of_open_files', 'no_graphics_processor', 'cannot_draw']
 
 
+type PlayerReason = Literal['no_plan', 'no_time', 'photo_not_arrived', 'photo_cannot_be_drawn', 'waiting_to_start', 'no_photo_for_it', 'player_cannot_draw']
+
+
 type PlayerRestartStep = Literal['stopped', 'started', 'could_not_stop', 'could_not_start']
 
 
@@ -284,12 +322,35 @@ class PlayerState(TypedDict):
     notes: list[PlayerNote]
     last_restart: LastRestart | None
     why_stopped: PlayerStopped | None
+    wrong_since: str | None
 
 
 type PlayerStopped = Literal['ended', 'could_not_start', 'not_prepared']
 
 
 type PlayerWord = Literal['starting_up', 'running', 'not_responding', 'stopped', 'cant_tell']
+
+
+type PortConnection = Literal['connected', 'disconnected', 'cant_tell']
+
+
+type PortPicture = Literal['drawn', 'nothing', 'cant_tell']
+
+
+type PortReason = Literal['off_on_purpose', 'no_frame_placed', 'no_player']
+
+
+class PortState(TypedDict):
+    output_id: str
+    connection: PortConnection
+    picture_size: list[int] | None
+    picture: PortPicture
+    why_nothing: PortReason | None
+    picture_due_since: str | None
+    nothing_since: str | None
+
+
+type PowerResult = Literal['confirmed', 'signal-stopped', 'did-not-answer', 'not-supported', 'another-input']
 
 
 class ReleaseListing(TypedDict):
@@ -384,6 +445,31 @@ _SCHEMAS: Final[dict[str, Any]] = {'Birth': {'additionalProperties': False,
                            'on': {'type': 'boolean'}},
             'required': ['on', 'brightness'],
             'type': 'object'},
+ 'DisplayIdentity': {'additionalProperties': False,
+                     'properties': {'maker': {'type': 'string'},
+                                    'name': {'type': 'string'},
+                                    'product': {'type': 'integer'},
+                                    'serial': {'anyOf': [{'type': 'string'}, {'type': 'null'}]}},
+                     'required': ['maker', 'product', 'name', 'serial'],
+                     'type': 'object'},
+ 'DisplayState': {'additionalProperties': False,
+                  'properties': {'drops_signal_when_off': {'type': 'boolean'},
+                                 'identity': {'anyOf': [{'$ref': 'DisplayIdentity'}, {'type': 'null'}]},
+                                 'last_answered': {'anyOf': [{'pattern': '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$',
+                                                              'type': 'string'},
+                                                             {'type': 'null'}]},
+                                 'last_power_change': {'anyOf': [{'$ref': 'PowerResult'}, {'type': 'null'}]},
+                                 'output_id': {'pattern': '^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$',
+                                               'type': 'string'},
+                                 'state': {'$ref': 'DisplayWord'}},
+                  'required': ['output_id',
+                               'state',
+                               'last_answered',
+                               'identity',
+                               'drops_signal_when_off',
+                               'last_power_change'],
+                  'type': 'object'},
+ 'DisplayWord': {'enum': ['on', 'off', 'another_input', 'not_responding', 'cant_tell'], 'type': 'string'},
  'DrivenBy': {'additionalProperties': False,
               'properties': {'generation': {'minimum': 1, 'type': 'integer'},
                              'output_id': {'pattern': '^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$',
@@ -402,6 +488,12 @@ _SCHEMAS: Final[dict[str, Any]] = {'Birth': {'additionalProperties': False,
                                  'name': {'maxLength': 128, 'minLength': 1, 'type': 'string'}},
                   'required': ['id', 'name', 'driven_by'],
                   'type': 'object'},
+ 'FrameNotDrawn': {'additionalProperties': False,
+                   'properties': {'reason': {'$ref': 'PlayerReason'},
+                                  'since': {'pattern': '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$',
+                                            'type': 'string'}},
+                   'required': ['reason', 'since'],
+                   'type': 'object'},
  'FrameReport': {'additionalProperties': False,
                  'properties': {'continuing_since': {'anyOf': [{'type': 'number'}, {'type': 'null'}]},
                                 'frame_id': {'pattern': '^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$',
@@ -409,6 +501,7 @@ _SCHEMAS: Final[dict[str, Any]] = {'Birth': {'additionalProperties': False,
                                 'generation': {'minimum': 1, 'type': 'integer'},
                                 'light_lux': {'anyOf': [{'maximum': 200000.0, 'minimum': 0, 'type': 'number'},
                                                         {'type': 'null'}]},
+                                'not_drawn': {'anyOf': [{'$ref': 'FrameNotDrawn'}, {'type': 'null'}]},
                                 'output_id': {'pattern': '^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$',
                                               'type': 'string'},
                                 'showing': {'type': 'boolean'}},
@@ -620,6 +713,14 @@ _SCHEMAS: Final[dict[str, Any]] = {'Birth': {'additionalProperties': False,
                    'type': 'object'},
  'PlayerNote': {'enum': ['low_on_open_files', 'out_of_open_files', 'no_graphics_processor', 'cannot_draw'],
                 'type': 'string'},
+ 'PlayerReason': {'enum': ['no_plan',
+                           'no_time',
+                           'photo_not_arrived',
+                           'photo_cannot_be_drawn',
+                           'waiting_to_start',
+                           'no_photo_for_it',
+                           'player_cannot_draw'],
+                  'type': 'string'},
  'PlayerRestartStep': {'enum': ['stopped', 'started', 'could_not_stop', 'could_not_start'], 'type': 'string'},
  'PlayerState': {'additionalProperties': False,
                  'properties': {'boot': {'pattern': '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$',
@@ -631,12 +732,44 @@ _SCHEMAS: Final[dict[str, Any]] = {'Birth': {'additionalProperties': False,
                                                   {'type': 'null'}]},
                                 'state': {'$ref': 'PlayerWord'},
                                 'version': {'maxLength': 128, 'minLength': 1, 'type': 'string'},
-                                'why_stopped': {'anyOf': [{'$ref': 'PlayerStopped'}, {'type': 'null'}]}},
+                                'why_stopped': {'anyOf': [{'$ref': 'PlayerStopped'}, {'type': 'null'}]},
+                                'wrong_since': {'anyOf': [{'pattern': '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$',
+                                                           'type': 'string'},
+                                                          {'type': 'null'}]}},
                  'required': ['state', 'boot', 'run', 'version', 'notes', 'last_restart'],
                  'type': 'object'},
  'PlayerStopped': {'enum': ['ended', 'could_not_start', 'not_prepared'], 'type': 'string'},
  'PlayerWord': {'enum': ['starting_up', 'running', 'not_responding', 'stopped', 'cant_tell'],
                 'type': 'string'},
+ 'PortConnection': {'enum': ['connected', 'disconnected', 'cant_tell'], 'type': 'string'},
+ 'PortPicture': {'enum': ['drawn', 'nothing', 'cant_tell'], 'type': 'string'},
+ 'PortReason': {'enum': ['off_on_purpose', 'no_frame_placed', 'no_player'], 'type': 'string'},
+ 'PortState': {'additionalProperties': False,
+               'properties': {'connection': {'$ref': 'PortConnection'},
+                              'nothing_since': {'anyOf': [{'pattern': '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$',
+                                                           'type': 'string'},
+                                                          {'type': 'null'}]},
+                              'output_id': {'pattern': '^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$',
+                                            'type': 'string'},
+                              'picture': {'$ref': 'PortPicture'},
+                              'picture_due_since': {'anyOf': [{'pattern': '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$',
+                                                               'type': 'string'},
+                                                              {'type': 'null'}]},
+                              'picture_size': {'anyOf': [{'maxItems': 2,
+                                                          'minItems': 2,
+                                                          'prefixItems': [{'maximum': 16384,
+                                                                           'minimum': 1,
+                                                                           'type': 'integer'},
+                                                                          {'maximum': 16384,
+                                                                           'minimum': 1,
+                                                                           'type': 'integer'}],
+                                                          'type': 'array'},
+                                                         {'type': 'null'}]},
+                              'why_nothing': {'anyOf': [{'$ref': 'PortReason'}, {'type': 'null'}]}},
+               'required': ['output_id', 'connection', 'picture_size', 'picture', 'why_nothing'],
+               'type': 'object'},
+ 'PowerResult': {'enum': ['confirmed', 'signal-stopped', 'did-not-answer', 'not-supported', 'another-input'],
+                 'type': 'string'},
  'ReleaseListing': {'additionalProperties': False,
                     'properties': {'readiness': {'enum': ['ready', 'downloading', 'not_downloaded', 'failed'],
                                                  'type': 'string'},
@@ -885,6 +1018,16 @@ def decode_player_state(raw: bytes) -> PlayerState:
     return _decoded("PlayerState", raw, PLAYER_STATE_BYTES, "player_state")
 
 
+def decode_port_state(raw: bytes) -> PortState:
+    """ValueError("port_state") for anything but a PortState (the schema's checks only)."""
+    return _decoded("PortState", raw, PORT_STATE_BYTES, "port_state")
+
+
+def decode_display_state(raw: bytes) -> DisplayState:
+    """ValueError("display_state") for anything but a DisplayState (the schema's checks only)."""
+    return _decoded("DisplayState", raw, DISPLAY_STATE_BYTES, "display_state")
+
+
 def layer_word(stated: str | None, *, reached: bool) -> str:
     """contracts/layers.py `layer_word`, the one reading rule: CANT_TELL while the Node is not reached
     or nothing is stated, else the word as stated."""
@@ -907,3 +1050,11 @@ def bus_server_name(serial: str) -> str:
     if type(serial) is not str or not re.fullmatch(SERIAL_PATTERN, serial):
         raise ValueError("node_link_serial")
     return "node-N" + hashlib.sha256(serial.encode()).hexdigest()[:24]
+
+
+def node_name(serial: str) -> str:
+    """What people call a Node: "Node " and the last characters of its serial. ValueError("node_link_serial")
+    for a serial outside SERIAL_PATTERN."""
+    if type(serial) is not str or not re.fullmatch(SERIAL_PATTERN, serial):
+        raise ValueError("node_link_serial")
+    return "Node " + serial[-NODE_NAME_CHARACTERS:]

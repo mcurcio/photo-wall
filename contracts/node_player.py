@@ -36,7 +36,7 @@ from contracts.layers import (
     PlayerStopped,
     PlayerWord,
 )
-from contracts.node_state import BootId, RequestId
+from contracts.node_state import BootId, RequestId, SetTime
 from contracts.wire_codec import encode
 from contracts.wire_model import Model, decoded
 
@@ -74,7 +74,9 @@ class PlayerState(Model):
     `not_responding`, never while `stopped`; while `starting_up` it is the new run once spawned.
     `version` is the Player software's own (contracts/app_environment.py `deb_version`). `notes` are
     the run's, each at most once, in `PlayerNote` order; a stopped Player has none. `why_stopped` is set
-    only while `stopped` (None there: its writer does not say)."""
+    only while `stopped` (None there: its writer does not say). `wrong_since` is when the fault that keeps
+    photos off the wall began, on the Node's clock: the run was found gone, its probes went unanswered
+    or it reached its limit of open files; never set while there is none (None with one: not known)."""
     state: PlayerWord
     boot: BootId
     run: RunId | None
@@ -82,6 +84,7 @@ class PlayerState(Model):
     notes: tuple[PlayerNote, ...] = Field(max_length=len(PlayerNote))
     last_restart: LastRestart | None
     why_stopped: PlayerStopped | None = None
+    wrong_since: SetTime | None = None
 
     @model_validator(mode="after")
     def _the_word_and_its_run_agree(self) -> Self:
@@ -92,6 +95,9 @@ class PlayerState(Model):
             raise ValueError("player_state_notes")
         if self.why_stopped is not None and self.state is not PlayerWord.STOPPED:
             raise ValueError("player_state_why_stopped")
+        if (self.wrong_since is not None and self.state not in (PlayerWord.STOPPED, PlayerWord.NOT_RESPONDING)
+                and PlayerNote.OUT_OF_OPEN_FILES not in self.notes):
+            raise ValueError("player_state_wrong_since")
         return self
 
 

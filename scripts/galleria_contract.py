@@ -18,15 +18,16 @@ What the file holds:
   A value must carry every field, defaulted ones too: every writer of these values writes canonical
   JSON of a whole model (contracts/wire_codec.py), so the copy is stricter than pydantic only for a
   value no writer makes.
-- The codecs the integration uses, named as their `contracts` twins, `layer_word` and `bus_server_name`,
+- The codecs the integration uses, named as their `contracts` twins, `layer_word`, `bus_server_name` and `node_name`,
   from a template the check test binds to their twins (contracts.layers.layer_word,
-  contracts.node_link.bus_server_name).
+  contracts.node_link.bus_server_name and node_name).
 
 The copy checks schemas, not what a schema cannot say: `PlayerState`'s cross-field rules (its word and
 `run` agree; its notes are in order and need a run; only a stopped one says why) are `contracts`' alone,
 as are `LastRestart`'s (`new_run` is set exactly when its step is `started`) and `NodeState`'s (its
 faults are in order and agree with its start), so a value that breaks them and meets the
-schema decodes here.
+schema decodes here. So are `PortState`'s, `DisplayState`'s and `FrameReport`'s (a reason only where
+nothing is drawn; a state only of a display that answered).
 
 The same contracts always write the same text.
 
@@ -50,7 +51,9 @@ from contracts import (
     home_assistant,
     layers,
     node_link,
+    node_output,
     node_player,
+    node_ports,
     node_state,
     room_light,
 )
@@ -68,6 +71,11 @@ _SCALARS: Final = {"string": "str", "integer": "int", "number": "float", "boolea
 
 Schema = Mapping[str, Any]
 
+DISPLAY_LINE: Final = "display"   # contracts.node_link.STORE_LINES["display"]
+# The ports of a real Node, in their number's order (contracts/node_output.py OUTPUT_IDS holds the
+# software tier's virtual ones too, which no Home Assistant reads).
+HDMI_PORTS: Final = tuple(output for output in node_output.OUTPUT_IDS if output.startswith("HDMI-"))
+
 # Every wire value Galleria reads or writes, under the name its TypedDict takes. The two private
 # wrappers are the bucket's and the method's whole value ({"state": ...}, {"answer": ...}).
 ROOTS: Final[tuple[tuple[str, Any], ...]] = (
@@ -79,6 +87,8 @@ ROOTS: Final[tuple[tuple[str, Any], ...]] = (
     ("Birth", node_state.Birth),
     ("NodeState", node_state.NodeState),
     ("PlayerState", node_player.PlayerState),
+    ("PortState", node_ports.PortState),
+    ("DisplayState", node_ports.DisplayState),
     ("FrameReports", node_state.FrameReports),
     ("LightSensorReading", room_light.LightSensorReading),
 )
@@ -134,6 +144,16 @@ def constants() -> dict[str, object]:
         "PLAYER_STATE_KEY": node_player.PLAYER_STATE_KEY,
         "PLAYER_STATE_BYTES": node_player.PLAYER_STATE_BYTES,
         "PLAYER_WORDS": tuple(word.value for word in layers.PlayerWord),
+        "DISPLAY_STATE_STREAM": state_stream(DISPLAY_LINE),
+        "DISPLAY_STATE_PREFIX": state_prefix(DISPLAY_LINE),
+        "PORT_STATE_KEYS": {output: node_ports.port_state_key(output) for output in HDMI_PORTS},
+        "DISPLAY_STATE_KEYS": {output: node_ports.display_state_key(output) for output in HDMI_PORTS},
+        "PORT_STATE_BYTES": node_ports.PORT_STATE_BYTES,
+        "DISPLAY_STATE_BYTES": node_ports.DISPLAY_STATE_BYTES,
+        "PORT_CONNECTIONS": tuple(word.value for word in layers.PortConnection),
+        "DISPLAY_WORDS": tuple(word.value for word in layers.DisplayWord),
+        "NODE_FAULTS": tuple(fault.value for fault in layers.NodeFault),
+        "NODE_NAME_CHARACTERS": node_link.NODE_NAME_CHARACTERS,
         "CANT_TELL": layers.CANT_TELL,
         "LIGHT_SENSOR_KEY": room_light.LIGHT_SENSOR_KEY,
         "LIGHT_SENSOR_BYTES": room_light.LIGHT_SENSOR_BYTES,
@@ -445,6 +465,16 @@ def decode_player_state(raw: bytes) -> PlayerState:
     return _decoded("PlayerState", raw, PLAYER_STATE_BYTES, "player_state")
 
 
+def decode_port_state(raw: bytes) -> PortState:
+    """ValueError("port_state") for anything but a PortState (the schema's checks only)."""
+    return _decoded("PortState", raw, PORT_STATE_BYTES, "port_state")
+
+
+def decode_display_state(raw: bytes) -> DisplayState:
+    """ValueError("display_state") for anything but a DisplayState (the schema's checks only)."""
+    return _decoded("DisplayState", raw, DISPLAY_STATE_BYTES, "display_state")
+
+
 def layer_word(stated: str | None, *, reached: bool) -> str:
     """contracts/layers.py `layer_word`, the one reading rule: CANT_TELL while the Node is not reached
     or nothing is stated, else the word as stated."""
@@ -467,6 +497,14 @@ def bus_server_name(serial: str) -> str:
     if type(serial) is not str or not re.fullmatch(SERIAL_PATTERN, serial):
         raise ValueError("node_link_serial")
     return "node-N" + hashlib.sha256(serial.encode()).hexdigest()[:24]
+
+
+def node_name(serial: str) -> str:
+    """What people call a Node: "Node " and the last characters of its serial. ValueError("node_link_serial")
+    for a serial outside SERIAL_PATTERN."""
+    if type(serial) is not str or not re.fullmatch(SERIAL_PATTERN, serial):
+        raise ValueError("node_link_serial")
+    return "Node " + serial[-NODE_NAME_CHARACTERS:]
 '''
 
 

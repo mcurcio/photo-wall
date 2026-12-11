@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Final
 
+from contracts.layers import PlayerReason
 from contracts.node_app_link import FrameBlackCause
 
 MAX_HOUSEHOLD_LINE = 96  # one overlay card line (Display's bound)
@@ -40,6 +41,17 @@ _FRAME_BLACK_LINES: Final[Mapping[FrameBlackCause, str]] = MappingProxyType({
 })
 FRAME_BLACK_CODES: Final[Mapping[FrameBlackCause, str]] = MappingProxyType(
     {cause: f"frame_{cause.value}" for cause in FrameBlackCause})
+# The same rows under the words the Player states (contracts/layers.py `PlayerReason`, decision 0038
+# step 5). The codes are the card's second line and Central's Details, so they stay as they are.
+PLAYER_REASON_CODES: Final[Mapping[PlayerReason, str]] = MappingProxyType({
+    PlayerReason.NO_PLAN: "frame_no_plan",
+    PlayerReason.NO_TIME: "frame_no_time",
+    PlayerReason.PHOTO_NOT_ARRIVED: "frame_no_photo",
+    PlayerReason.PHOTO_CANNOT_BE_DRAWN: "frame_cannot_draw",
+    PlayerReason.WAITING_TO_START: "frame_not_started",
+    PlayerReason.NO_PHOTO_FOR_IT: "frame_no_content",
+    PlayerReason.PLAYER_CANNOT_DRAW: "frame_no_renderer",
+})
 
 
 def _duration(value: object) -> bool:
@@ -124,5 +136,5 @@ def catalogue_digest() -> str:
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
-__all__ = ["FAULTS", "FIRST_PHOTO_WINDOW_MS", "FRAME_BLACK_CODES", "MAX_HOUSEHOLD_LINE", "Fault",
-           "catalogue_digest"]
+__all__ = ["FAULTS", "FIRST_PHOTO_WINDOW_MS", "FRAME_BLACK_CODES", "MAX_HOUSEHOLD_LINE", "PLAYER_REASON_CODES",
+           "Fault", "catalogue_digest"]

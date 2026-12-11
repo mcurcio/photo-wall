@@ -13,7 +13,7 @@ import pytest
 
 from contracts import central_api as c
 from contracts import home_assistant as h
-from contracts import layers, node_link, node_player, node_state
+from contracts import layers, node_link, node_output, node_player, node_ports, node_state
 from contracts import room_light as r
 from scripts import galleria_contract
 
@@ -76,7 +76,9 @@ BIRTH = node_state.Birth(component="player", version="1.0.0", pipe="show", relea
 FRAME_REPORTS = node_state.FrameReports(frames=(
     node_state.FrameReport(frame_id="frame-1", generation=3, output_id="HDMI-A-1", showing=True, light_lux=41.0,
                            continuing_since=1731700000.5),
-    node_state.FrameReport(frame_id="frame-2", generation=1, output_id="HDMI-A-2", showing=False, light_lux=None)))
+    node_state.FrameReport(frame_id="frame-2", generation=1, output_id="HDMI-A-2", showing=False, light_lux=None,
+                           not_drawn=node_state.FrameNotDrawn(reason=layers.PlayerReason.NO_TIME,
+                                                              since="2026-12-10T21:04:00Z"))))
 ANSWERS = (c.InstallStarted(serial="75628d0c", version=_TAG, install="downloading"),
            c.InstallRefused(refusal=c.InstallRefusal.UNKNOWN_VERSION))
 
@@ -105,7 +107,22 @@ PLAYER_STATES = (
                             notes=(), last_restart=node_player.LastRestart(
                                 request_id="ask-2", step=layers.PlayerRestartStep.COULD_NOT_START, new_run=None)),
     node_player.PlayerState(state=layers.PlayerWord.STOPPED, boot=NODE.boot, run=None, version="1.0.0",
-                            notes=(), last_restart=None, why_stopped=layers.PlayerStopped.NOT_PREPARED),
+                            notes=(), last_restart=None, why_stopped=layers.PlayerStopped.NOT_PREPARED,
+                            wrong_since="2026-12-10T21:04:00Z"),
+)
+PORT_STATES = (
+    node_ports.PortState(output_id="HDMI-A-1", connection=layers.PortConnection.CONNECTED, picture_size=(2560, 1440),
+                         picture=layers.PortPicture.NOTHING, why_nothing=layers.PortReason.NO_PLAYER,
+                         picture_due_since="2026-12-10T21:04:00Z", nothing_since="2026-12-10T21:04:00Z"),
+    node_ports.PortState(output_id="HDMI-A-2", connection=layers.PortConnection.DISCONNECTED, picture_size=None,
+                         picture=layers.PortPicture.NOTHING, why_nothing=None),
+)
+DISPLAY_STATES = (
+    node_ports.DisplayState(output_id="HDMI-A-1", state=layers.DisplayWord.ON, last_answered="2026-12-10T21:04:00Z",
+                            identity=node_output.DisplayIdentity("XYM", 5475, "MNN", None),
+                            drops_signal_when_off=True, last_power_change=node_output.PowerResult.CONFIRMED),
+    node_ports.DisplayState(output_id="HDMI-A-2", state=layers.DisplayWord.CANT_TELL, last_answered=None, identity=None,
+                            drops_signal_when_off=False, last_power_change=None),
 )
 
 
@@ -181,7 +198,32 @@ def test_player_state_round_trips(state: node_player.PlayerState) -> None:
     assert set(decoded) == _fields("PlayerState")
 
 
+@pytest.mark.parametrize("state", PORT_STATES, ids=lambda state: state.output_id)
+def test_port_state_round_trips(state: node_ports.PortState) -> None:
+    decoded = contract.decode_port_state(node_ports.encode_port_state(state))
+    assert decoded == state.model_dump(mode="json")
+    assert set(decoded) == _fields("PortState")
+
+
+@pytest.mark.parametrize("state", DISPLAY_STATES, ids=lambda state: state.output_id)
+def test_display_state_round_trips(state: node_ports.DisplayState) -> None:
+    decoded = contract.decode_display_state(node_ports.encode_display_state(state))
+    assert decoded == state.model_dump(mode="json")
+    assert set(decoded) == _fields("DisplayState")
+
+
+@pytest.mark.parametrize("serial", ["10000000f328d0c1", "aa11", "x" * 128])
+def test_node_name_is_the_node_links(serial: str) -> None:
+    assert contract.node_name(serial) == node_link.node_name(serial)
+
+
 def test_the_words_and_keys_are_the_layers() -> None:
+    assert contract.NODE_FAULTS == tuple(fault.value for fault in layers.NodeFault)
+    assert contract.PORT_CONNECTIONS == tuple(word.value for word in layers.PortConnection)
+    assert contract.DISPLAY_WORDS == tuple(word.value for word in layers.DisplayWord)
+    assert contract.PORT_STATE_KEYS == {output: node_ports.port_state_key(output) for output in ("HDMI-A-1", "HDMI-A-2")}
+    assert contract.DISPLAY_STATE_KEYS == {
+        output: node_ports.display_state_key(output) for output in ("HDMI-A-1", "HDMI-A-2")}
     assert contract.PLAYER_WORDS == tuple(word.value for word in layers.PlayerWord)
     assert contract.CANT_TELL == layers.CANT_TELL
     assert (contract.HOST_NODE_KEY, contract.HOST_NODE_BYTES) == (node_state.HOST_NODE_KEY, node_state.HOST_NODE_BYTES)

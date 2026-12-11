@@ -136,12 +136,12 @@ def player_state(word: str = "running", notes: tuple[str, ...] = ()) -> dict[str
     """A Player's statement as its starter writes it: a run while it answers, none while stopped or starting."""
     run = f"{BOOT}.1" if word in ("running", "not_responding") else None
     return {"state": word, "boot": BOOT, "run": run, "version": "1.0.0", "notes": list(notes), "last_restart": None,
-            "why_stopped": None}
+            "why_stopped": None, "wrong_since": None}
 
 
 def frame_report(frame_id: str, generation: int, showing: bool = True, lux: float | None = 41.0) -> dict[str, Any]:
     return {"frame_id": frame_id, "generation": generation, "output_id": "HDMI-A-1", "showing": showing,
-            "light_lux": lux}
+            "light_lux": lux, "continuing_since": None, "not_drawn": None}
 
 
 class FakePis:

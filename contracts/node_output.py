@@ -58,7 +58,7 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any, Final, Literal
+from typing import Any, ClassVar, Final, Literal
 
 from contracts.display_turn import DisplayTurn, is_turn
 from contracts.node_protocol import token
@@ -283,6 +283,8 @@ class DisplayIdentity:
     product: int
     name: str
     serial: str | None
+    # As a field of a pydantic model (contracts/node_ports.py) it takes exactly these fields.
+    __pydantic_config__: ClassVar = {"extra": "forbid"}
 
     def __post_init__(self) -> None:
         """ValueError("display_identity") unless maker matches [A-Z]{3}, 0 <= product <= 65535,

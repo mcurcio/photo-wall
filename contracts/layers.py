@@ -2,7 +2,10 @@
 every reader reads them by (decision 0038). Stdlib only, so every side imports it: the Node's programs
 that state and that draw the card, Central, and the generator of Galleria's copy.
 The Node's own words are here too (`NodeFault`, `StartStepName`), stated by HostCore (`host/node`,
-contracts/node_state.py); `node_wrong` is their reading rule, as `layer_word` is the Player's.
+contracts/node_state.py); `node_wrong` is their reading rule, as `layer_word` is every other layer's.
+So are the HDMI port's and its Display's (stated by the display controller, contracts/node_ports.py)
+and why a Frame is not drawn (`PlayerReason`, stated by the Player, contracts/node_state.py
+`FrameNotDrawn`). Which of them explains a screen with nothing on it is contracts/fault_order.py's.
 
 Each layer has one writer, and its statement is complete when read: a reader never joins two
 statements to learn one layer's health. The Player's is written by the program that starts it (the
@@ -108,6 +111,52 @@ class NodeRebootOutcome(StrEnum):
     REBOOT_NOT_POSSIBLE = "reboot_not_possible"
 
 
+class PortConnection(StrEnum):
+    """Whether a screen is on the HDMI port, as the Node's kernel and compositor see it. A port with
+    nothing on it since the start is DISCONNECTED. CANT_TELL: the display controller has stopped."""
+    CONNECTED = "connected"
+    DISCONNECTED = "disconnected"
+    CANT_TELL = "cant_tell"
+
+
+class PortPicture(StrEnum):
+    """Whether anything is drawn on the port, by what the compositor shows there. NOTHING: no picture
+    plane and no drawing of Display's own, or the power in force on it is off."""
+    DRAWN = "drawn"
+    NOTHING = "nothing"
+    CANT_TELL = "cant_tell"
+
+
+class PortReason(StrEnum):
+    """Why nothing is drawn, as far as the port's own program knows. A cable out is its connection,
+    never repeated here. NO_PLAYER: the display controller has not heard which Player draws."""
+    OFF_ON_PURPOSE = "off_on_purpose"
+    NO_FRAME_PLACED = "no_frame_placed"
+    NO_PLAYER = "no_player"
+
+
+class PlayerReason(StrEnum):
+    """Why the Player draws nothing on a Frame something is wanted on (player/frame_black.py)."""
+    NO_PLAN = "no_plan"
+    NO_TIME = "no_time"
+    PHOTO_NOT_ARRIVED = "photo_not_arrived"
+    PHOTO_CANNOT_BE_DRAWN = "photo_cannot_be_drawn"
+    WAITING_TO_START = "waiting_to_start"
+    NO_PHOTO_FOR_IT = "no_photo_for_it"
+    PLAYER_CANNOT_DRAW = "player_cannot_draw"   # its renderer could not be made: it draws nothing at all
+
+
+class DisplayWord(StrEnum):
+    """The Display's state, by its own last answer. A Display is asked only around a power change, so
+    ON is what it said then. NOT_RESPONDING: it did not answer, and it has answered before.
+    CANT_TELL: never asked, unable to say, not connected, or the display controller has stopped."""
+    ON = "on"
+    OFF = "off"
+    ANOTHER_INPUT = "another_input"
+    NOT_RESPONDING = "not_responding"
+    CANT_TELL = "cant_tell"
+
+
 # What is wrong with a Node as it states it: its faults (none: healthy), or `cant_tell`.
 NodeWrong = tuple[NodeFault, ...] | Literal["cant_tell"]
 
@@ -128,5 +177,6 @@ def layer_word[W: StrEnum](words: type[W], stated: W | None, *, reached: bool) -
     return stated
 
 
-__all__ = ["CANT_TELL", "NodeFault", "NodeRebootOutcome", "NodeWrong", "PlayerNote", "PlayerRestartOutcome",
-           "PlayerRestartStep", "PlayerStopped", "PlayerWord", "StartStepName", "layer_word", "node_wrong"]
+__all__ = ["CANT_TELL", "DisplayWord", "NodeFault", "NodeRebootOutcome", "NodeWrong", "PlayerNote", "PlayerReason",
+           "PlayerRestartOutcome", "PlayerRestartStep", "PlayerStopped", "PlayerWord", "PortConnection", "PortPicture",
+           "PortReason", "StartStepName", "layer_word", "node_wrong"]
