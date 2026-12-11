@@ -346,8 +346,9 @@ async def test_a_frame_reads_only_the_report_carrying_its_binding_s_generation(
         hass: HomeAssistant, entry: MockConfigEntry, pis: FakePis) -> None:
     assert state_of(hass, "binary_sensor", "galleria_frame_frame-1_showing").state == STATE_ON
     assert float(state_of(hass, "sensor", "galleria_frame_frame-1_light").state) == 41.0
-    # frame-2: Pi p2 reports generation 2, Central's binding is generation 1
-    assert state_of(hass, "binary_sensor", "galleria_frame_frame-2_showing").state == STATE_UNAVAILABLE
+    # frame-2: Pi p2 reports generation 2, Central's binding is generation 1: its Player runs, so nobody can
+    # tell whether the Frame shows, and the Node is read, so the sensor is there
+    assert state_of(hass, "binary_sensor", "galleria_frame_frame-2_showing").state == STATE_UNKNOWN
     assert state_of(hass, "sensor", "galleria_frame_frame-2_light").state == STATE_UNAVAILABLE
     # frame-3: no Pi drives it
     assert state_of(hass, "sensor", "galleria_frame_frame-3_light").state == STATE_UNAVAILABLE
@@ -391,6 +392,20 @@ async def test_showing_with_a_statement_that_is_missing_or_cannot_be_read(
     pis.set("p1", **changes)
     await read_all(hass, entry)
     assert state_of(hass, "binary_sensor", "galleria_frame_frame-1_showing").state == reads
+
+
+@pytest.mark.parametrize("frames", [(), "not_yet_written", "unreadable"])
+@pytest.mark.parametrize(("player", "reads"), [
+    ("starting_up", STATE_OFF), ("stopped", STATE_OFF), ("not_responding", STATE_OFF), ("running", STATE_UNKNOWN)])
+async def test_showing_without_a_report_follows_what_the_node_states(
+        hass: HomeAssistant, entry: MockConfigEntry, pis: FakePis, frames: Any, player: str, reads: str) -> None:
+    """A Node that is booting, or whose Player stopped before it wrote its line, has no Frame report: the
+    Frame is not showing all the same while its Player starts up, stopped or does not answer, as Home says
+    (contracts/layers.py `frame_showing`). Fix round: it read unavailable."""
+    pis.set("p1", player=player_state(player), frames=frames)
+    await read_all(hass, entry)
+    assert state_of(hass, "binary_sensor", "galleria_frame_frame-1_showing").state == reads
+    assert state_of(hass, "sensor", "galleria_frame_frame-1_light").state == STATE_UNAVAILABLE
 
 
 # ---- I5: a Pi that cannot be read ----

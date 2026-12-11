@@ -18,7 +18,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
-from .contract import FrameReport, node_name
+from .contract import DrivenBy, FrameReport, node_name
 from .coordinator import (
     CentralCoordinator,
     GalleriaConfigEntry,
@@ -116,21 +116,29 @@ class FrameEntity(CentralEntity):
     def _pi_read(self, serial: str) -> None:
         self.async_write_ha_state()
 
-    def reported(self) -> tuple[PiReading, FrameReport] | None:
-        """The read of the Node that drives this Frame and its report in it, at the binding's generation;
-        None else. With Central away the Node is the one Central last named (only Central changes a binding): the
-        coordinator keeps its last successful listing while Home Assistant runs, never across a
-        restart."""
+    def driver(self) -> tuple[PiReading, DrivenBy] | None:
+        """The read of the Node that drives this Frame, with Central's binding (its HDMI port and
+        generation); None while no Node drives it or that Node cannot be read. With Central away the Node
+        is the one Central last named (only Central changes a binding): the coordinator keeps its last
+        successful listing while Home Assistant runs, never across a restart."""
         snapshot = self.coordinator.data
         frame = snapshot.frames().get(self.frame_id) if snapshot else None
         driven_by = frame["driven_by"] if frame else None
         reader = self.runtime.pis.get(driven_by["serial"]) if driven_by else None
         if reader is None or not reader.last_update_success or reader.data is None:
             return None
-        frames = reader.data.frames
+        return reader.data, driven_by
+
+    def reported(self) -> tuple[PiReading, FrameReport] | None:
+        """`driver`'s read and the Frame's report in it, at the binding's generation; None else."""
+        found = self.driver()
+        if found is None:
+            return None
+        reading, driven_by = found
+        frames = reading.frames
         if isinstance(frames, str) and frames in READ_ERRORS:
             return None
-        return next(((reader.data, report) for report in frames if report["frame_id"] == self.frame_id
+        return next(((reading, report) for report in frames if report["frame_id"] == self.frame_id
                      and report["generation"] == driven_by["generation"]), None)
 
     def report(self) -> FrameReport | None:
