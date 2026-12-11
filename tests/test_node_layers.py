@@ -168,6 +168,9 @@ def test_an_older_release_that_states_no_port_still_lists_them():
     (RUNNING, port_out(), None, None),
     # The last picture still stands on it: the Player's own word says the rest.
     (stopped(PlayerStopped.ENDED), port_state(), None, None),
+    # Its black ground stands, so the port says drawn; the Player says the Frame's photo is not there.
+    (RUNNING, port_state(picture_due_since=SINCE), PlayerReason.PHOTO_NOT_ARRIVED, (FaultLayer.FRAME, PlayerReason.PHOTO_NOT_ARRIVED, True)),
+    (stopped(PlayerStopped.ENDED), port_state(), PlayerReason.PHOTO_NOT_ARRIVED, None),     # a run that ended says no more
     (RUNNING, black_port(picture=PortPicture.CANT_TELL, nothing_since=None), None, None),
     (RUNNING, black_port(why_nothing=PortReason.OFF_ON_PURPOSE, picture_due_since=None, nothing_since=None), None,
      (FaultLayer.PORT, PortReason.OFF_ON_PURPOSE, False)),

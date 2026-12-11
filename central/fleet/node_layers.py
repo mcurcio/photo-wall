@@ -138,7 +138,7 @@ class DisplayLayerView(Model):
 
 
 class PortLayerView(Model):
-    """One HDMI port. `no_picture` None: drawn, not connected, or not known. `meant_off`: Central wants
+    """One HDMI port. `no_picture` None: a picture is on it, not connected, or not known. `meant_off`: Central wants
     the Display there off now (False with no Frame on the port)."""
     output_id: OutputId
     state: PortConnection
@@ -202,11 +202,15 @@ def _port(output_id: str, online: bool, port: StatedPort | None, display: Stated
 
 
 def _no_picture(player: PlayerState | None, port: PortState | None, frame: PortFrame | None) -> NoPictureView | None:
-    """The first explanation for a port that draws nothing. A fault that leaves the last picture
-    standing is its own layer's word, never a reason here."""
-    if port is None or port.picture is not PortPicture.NOTHING:
+    """The first explanation for a port with no picture: it states that it draws nothing, or the Player
+    states a reason for the Frame there. The Player draws a black ground where it has no photo, so the
+    port alone reads drawn then. A fault that leaves the last picture standing is its own layer's word,
+    never a reason here."""
+    if port is None:
         return None
     found = port_shows(player, port, None if frame is None else frame.report)
+    if port.picture is not PortPicture.NOTHING and all(one.layer is not FaultLayer.FRAME for one in found):
+        return None
     return NoPictureView(layer=found[0].layer, reason=found[0].reason, overdue=found[0].code is not None) if found else None
 
 

@@ -96,7 +96,7 @@ from central.power.timetable import hold_in_force
 from central.runtime import OperatorProjection, Program, Runtime, Scene
 from central.why.explain import content_why
 from central.why.model import ContentRequest
-from contracts.fault_order import shown_on_the_wall
+from contracts.fault_order import frame_cause
 from contracts.node_observation import HOST_METRIC_BANDS
 from contracts.node_output import Power, encode_set_time
 from contracts.node_state import FrameReport
@@ -264,7 +264,7 @@ class PgStatusReading:
         for frame, player in self.bound:
             _, stated = players.get(player.device_id, (None, None))
             _, port = ports.get(player.device_id, {}).get(frame.output_id, (None, None))
-            shown = shown_on_the_wall(port_shows(stated, port, self._report(frame, player)))
+            shown = frame_cause(port_shows(stated, port, self._report(frame, player)))
             if shown is not None:
                 found[frame.id] = Dark(code=shown.code,
                                        pi_since=None if shown.since is None else encode_set_time(int(shown.since)))

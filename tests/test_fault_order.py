@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import ast
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,7 @@ from contracts.fault_order import (
     NothingDrawn,
     PlayerSays,
     PortSays,
+    frame_cause,
     nothing_drawn,
     shown_on_the_wall,
 )
@@ -32,6 +34,7 @@ from contracts.layers import (
 from contracts.node_faults import FAULTS, PLAYER_REASON_CODES
 
 RUNNING = PlayerSays(PlayerWord.RUNNING, None, (), None)
+UNKNOWN = PortSays(PortConnection.CANT_TELL, PortPicture.CANT_TELL, None, None, None)
 
 
 def port(why: PortReason | None = None, *, picture: PortPicture = PortPicture.NOTHING, due: int | None = 10,
@@ -78,8 +81,9 @@ def test_the_order_is_node_player_port_display_then_the_frame() -> None:
      port(picture=PortPicture.DRAWN, nothing=None), None, (None, None)),
     (PlayerSays(PlayerWord.STARTING_UP, None, (), None), port(nothing=None), None, (None, None)),
     # What the last run said of the Frame is not the new one's: it counts only while the Player runs.
-    (PlayerSays(PlayerWord.STARTING_UP, None, (), None), port(), FrameSays(PlayerReason.NO_TIME, 5),
-     ("nothing_to_show", 20)),
+    # The Player is the explanation then, so nobody is said to know why; a reason the port gives still stands.
+    (PlayerSays(PlayerWord.STARTING_UP, None, (), None), port(), FrameSays(PlayerReason.NO_TIME, 5), (None, None)),
+    (PlayerSays(PlayerWord.STARTING_UP, None, (), None), port(PortReason.NO_PLAYER), None, ("screen_not_told", 20)),
     (PlayerSays(PlayerWord.CANT_TELL, None, (), None), port(nothing=None), FrameSays(PlayerReason.NO_TIME, 5),
      (None, None)),
     (None, port(), FrameSays(PlayerReason.NO_TIME, 5), ("nothing_to_show", 20)),
@@ -91,9 +95,29 @@ def test_what_the_wall_shows(player, at, frame, shows) -> None:
 
 @pytest.mark.parametrize("player", [RUNNING, PlayerSays(PlayerWord.STOPPED, PlayerStopped.ENDED, (), 7)])
 @pytest.mark.parametrize("at", [None, port(connection=PortConnection.DISCONNECTED),
-                                port(connection=PortConnection.CANT_TELL, picture=PortPicture.CANT_TELL)])
-def test_a_port_not_known_connected_shows_nothing(player, at) -> None:
+                                replace(UNKNOWN, connection=PortConnection.DISCONNECTED)])
+def test_a_port_not_stated_or_disconnected_shows_nothing(player, at) -> None:
     assert nothing_drawn(player, at, FrameSays(PlayerReason.NO_PLAN, 1)) == ()
+
+
+@pytest.mark.parametrize(("player", "shows"), [
+    (RUNNING, (None, None)), (None, (None, None)),
+    (PlayerSays(PlayerWord.STARTING_UP, None, (), None), (None, None)),
+    (PlayerSays(PlayerWord.STOPPED, PlayerStopped.ENDED, (), 7), ("app_absent", 7)),
+    (PlayerSays(PlayerWord.NOT_RESPONDING, None, (), 7), ("app_unresponsive", 7)),
+])
+def test_a_dead_player_is_the_cause_also_while_nobody_speaks_for_the_port(player, shows) -> None:
+    """The display controller is down: the port says nothing, and the Player's own word still stands."""
+    assert wall(player, UNKNOWN, FrameSays(PlayerReason.NO_PLAN, 1)) == shows
+
+
+def test_a_frames_cause_is_the_cards_but_for_a_player_starting_up() -> None:
+    """Home's words wait for N3: until then a Frame there reads what it read (decision 0038, step 7)."""
+    found = nothing_drawn(PlayerSays(PlayerWord.STARTING_UP, None, (), None), port(), None)
+    cause = frame_cause(found)
+    assert cause is not None and cause.code == "nothing_to_show" and shown_on_the_wall(found) is None
+    ended = nothing_drawn(PlayerSays(PlayerWord.STOPPED, PlayerStopped.ENDED, (), 7), port(), None)
+    assert frame_cause(ended) == shown_on_the_wall(ended)
 
 
 def test_the_first_explanation_may_be_one_the_wall_does_not_show_yet() -> None:

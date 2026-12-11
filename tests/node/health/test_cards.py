@@ -182,6 +182,22 @@ def test_a_player_being_restarted_for_a_person_shows_no_card():
     assert node.at(2 * ENDED_WINDOW_MS).card() is None
 
 
+def test_a_restart_on_a_port_long_dark_shows_no_card_until_the_new_run_answers():
+    """Nobody is said to know why: the Player is starting, and the next card waits for its word."""
+    node = playing(DARK).at(WINDOW)
+    assert node.card() == ("nothing_to_show", "07:17")
+    node.record = replace(RUNNING, restart=Restart("0b0f6d6e-2f0f-4d53-9d0b-1c7f8a5e0001", "app_stopped"))
+    node.ends()
+    assert node.card() is None
+    node.record = RUNNING
+    up(node.player.judge, TWO, node.now)
+    node.run, node.gone = TWO, False
+    node.read()
+    assert node.player.document["state"] == "starting_up" and node.card() is None
+    node.heard(Answered(TWO))
+    assert node.card() == ("nothing_to_show", "07:17")                   # it runs, and the port is still dark
+
+
 # -- nothing drawn: after the window ------------------------------------------------------------------
 
 

@@ -27,6 +27,7 @@ from fastapi.testclient import TestClient
 from support.devices import node_of, seed_device
 from support.node_statements import (
     DARK,
+    UNKNOWN_PORT,
     black_port,
     frame_report,
     frames_say,
@@ -291,7 +292,13 @@ def test_a_note_beside_a_drawn_picture_leaves_the_frame_showing(registry, code):
      NO_INSTRUCTION),
     # Within the allowed time nothing is said of it yet, whatever the statements hold.
     (player_state(), black_port(why_nothing=PortReason.NO_PLAYER, picture_due_since=None, nothing_since=None), NOT_ON_SCREEN),
-], ids=["off", "unplugged", "unplugged-and-stopped", "unknown-player", "never-prepared", "not-yet"])
+    # The display controller is down: the judge's last verdict stood, and its Player's death was in it.
+    (player_state(PlayerWord.STOPPED, why_stopped=PlayerStopped.ENDED, wrong_since=SINCE), UNKNOWN_PORT, READS_AS_BEFORE["app_absent"]),
+    (player_state(PlayerWord.NOT_RESPONDING, wrong_since=SINCE), UNKNOWN_PORT, READS_AS_BEFORE["app_unresponsive"]),
+    # A new run on a port long dark: the card says nothing then, Home what it said (step 7).
+    (player_state(PlayerWord.STARTING_UP), black_port(), NO_PHOTOS),
+], ids=["off", "unplugged", "unplugged-and-stopped", "unknown-player", "never-prepared", "not-yet", "unspoken-for-and-stopped",
+        "unspoken-for-and-frozen", "starting-up"])
 def test_a_frame_no_code_spoke_for_reads_as_before_too(registry, player, port, reads):
     _heard_wall(registry)
     player_says(registry, SERIAL, player)

@@ -146,6 +146,11 @@ def port_out(output_id: str = PORT) -> PortState:
                       picture=PortPicture.NOTHING, picture_due_since=None)
 
 
+# What the display controller's stop step leaves of a port once nobody speaks for it.
+UNKNOWN_PORT: Final = port_state(connection=PortConnection.CANT_TELL, picture_size=None, picture=PortPicture.CANT_TELL,
+                                 picture_due_since=None)
+
+
 def display_state(output_id: str = PORT, word: DisplayWord = DisplayWord.ON, **changes: Any) -> DisplayState:
     return DisplayState(**{"output_id": output_id, "state": word, "identity": MNN, "drops_signal_when_off": False,
                            "last_answered": None if word is DisplayWord.CANT_TELL else SINCE,
