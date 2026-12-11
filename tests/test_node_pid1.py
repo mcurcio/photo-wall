@@ -871,7 +871,7 @@ class Node:
         broker = "photo-wall-app-broker.service"
         self.copy_bus_probe()
         before = self.player_stated()
-        left = {**before, "state": "cant_tell", "why_stopped": None, "notes": []}
+        left = {**before, "state": "cant_tell", "why_stopped": None, "wrong_since": None, "notes": []}
         self.run("systemctl", "stop", broker)
         assert self.player_stated() == left, (before, self.player_stated())
         if before["state"] == "running":
