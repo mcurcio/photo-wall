@@ -48,10 +48,12 @@ class Pid1:
         self.ticks: dict[int, int] = {}
         self.spawns: list[str | None] = []      # the Weston up (settled) at each spawn
         self.on_spawn = lambda: None
+        self.on_display = lambda: None          # runs as the display unit is read, before its answer
         self.pid = 400
 
     def show(self, unit, properties=linux.APP_PROPERTIES):
         if unit == linux.DISPLAY_UNIT:
+            self.on_display()
             return {key: self.display[key] for key in properties}
         return dict(self.player)
 
@@ -76,10 +78,22 @@ class Pid1:
     def restart_on_purpose(self, then: str) -> None:
         """photo-wall-display-signal.service: the mark names the Weston up now, the restart is queued,
         and Weston's stop is propagated to the Player, which --collect unloads."""
+        self.queue_restart(then)
+        self.player_dies()
+
+    def queue_restart(self, then: str) -> None:
+        """The mark written and the restart queued; the Player still runs until Weston stops."""
         self.mark.write_text(UUID(self.display["InvocationID"]).hex + "\n")
         self.display["Job"], self.next_weston = "restart", then
-        self.player = dict(GONE)
-        self.ticks.clear()
+
+    def weston_crashes(self, then: str | None) -> None:
+        """Weston dies by itself (no mark), taking the Player with it; `then` is the Weston PID1
+        brings up again, None while none is up."""
+        if then is None:
+            self.display.update(ActiveState="failed", InvocationID="", Job="")
+        else:
+            self.weston_up(then)
+        self.player_dies()
 
     def weston_up(self, invocation: str) -> None:
         self.display.update(ActiveState="active", InvocationID=invocation, Job="")
@@ -87,6 +101,13 @@ class Pid1:
     def player_dies(self) -> None:
         self.player = dict(GONE)
         self.ticks.clear()
+
+    def once(self, effect) -> None:
+        """`effect` at the next read of the display unit, and only then."""
+        def fire() -> None:
+            self.on_display = lambda: None
+            effect()
+        self.on_display = fire
 
 
 @pytest.fixture
@@ -171,7 +192,8 @@ def test_a_start_after_a_queued_restart_is_recorded_under_the_weston_it_runs_und
 def test_a_start_that_fails_under_its_own_weston_stays_down_whatever_display_does_later(booting):
     """The class fix starts nothing else: a Player that dies at once while its Weston lives could
     not start, and a later purposeful restart of that Weston does not start it (issue #125).
-    Mutation probe: drop the own-Weston test in `_start_raised` -> a second spawn under WESTON_2."""
+    Mutation probe: drop the `taken_by_display` test in `_start_raised` -> a second spawn under
+    WESTON_2."""
     loop, pid1, _store = booting
     pid1.on_spawn = pid1.player_dies
     turns(loop, 3)
@@ -200,3 +222,76 @@ def test_a_start_for_display_cut_short_by_the_next_restart_belongs_to_that_one(b
     pid1.weston_up(WESTON_3)
     turns(loop)
     assert pid1.spawns == [WESTON_1, WESTON_2, WESTON_3] and loop.record.phase == "running"
+
+
+@pytest.mark.parametrize("comes_back", [None, WESTON_2], ids=["weston-down", "new-weston"])
+def test_a_cold_start_cut_short_by_westons_own_crash_could_not_start(booting, comes_back):
+    """Weston dies by itself as the cold start spawns (no mark: Display restarted nothing), so its
+    Player goes with it before the start's look. Nothing starts it again (issue #125), and the
+    Player says at once that it could not start, which tells a person to act, never Starting up.
+    Mutation probe: judge a start cut short `exited` without `taken_by_display` in
+    `AppEffectBroker._start_raised` -> `exited`, Starting up."""
+    loop, pid1, _store = booting
+    pid1.on_spawn = lambda: pid1.weston_crashes(then=comes_back)
+    turns(loop, 1)
+    pid1.on_spawn = lambda: None
+    assert loop.record.phase == "effect_unknown"
+    assert (loop.said[-1].state, loop.said[-1].why_stopped) == (PlayerWord.STOPPED, PlayerStopped.COULD_NOT_START)
+    pid1.weston_up(WESTON_3)
+    turns(loop)
+    assert pid1.spawns == [WESTON_1] and loop.said[-1].state is PlayerWord.STOPPED
+
+
+def test_a_persons_restart_cut_short_by_displays_restart_starts_once_under_the_new_weston(booting):
+    """A person's Restart whose one start a signal range change cuts short belongs to that range
+    change: started once under the new Weston, and the restart itself is not repeated.
+    Mutation probe: let `_restart_turn` answer `effect_unknown` for a start that raised -> no third
+    spawn, the Player Stopped."""
+    loop, pid1, _store = booting
+    turns(loop, 2)
+    loop.broker.restart("asked-once")
+    pid1.player_dies()                                               # the stop is done
+    pid1.on_spawn = lambda: pid1.restart_on_purpose(then=WESTON_2)
+    turns(loop, 1)
+    pid1.on_spawn = lambda: None
+    assert pid1.spawns == [WESTON_1, WESTON_1]
+    assert loop.record.restart.step == "not_started" and loop.said[-1].state is PlayerWord.STARTING_UP
+    pid1.weston_up(WESTON_2)
+    turns(loop)
+    assert pid1.spawns == [WESTON_1, WESTON_1, WESTON_2] and loop.record.phase == "running"
+    assert PlayerWord.STOPPED not in {stated.state for stated in loop.said}
+
+
+def test_a_restart_queued_after_the_starts_first_look_keeps_the_weston_read_at_the_spawn(booting):
+    """The restart is queued after the start's first look while the run still lives: the second look
+    finds no settled Weston and the same run, so the launch keeps the Weston read at the spawn, the one
+    the mark names, and the range change starts the Player once under the new Weston.
+    Mutation probe: drop `display is not None` in `SystemdAppProcessDriver._run_under` -> the launch
+    names no Weston, and the Player is never started again."""
+    loop, pid1, store = booting
+    pid1.on_spawn = lambda: (pid1.once(lambda: pid1.queue_restart(then=WESTON_2)),
+                             setattr(pid1, "on_spawn", lambda: None))
+    turns(loop, 1)
+    assert store.read("launch")["display"] == WESTON_1 and loop.record.phase == "running"
+    pid1.player_dies()                                               # Weston stops, the Player with it
+    turns(loop, 2)
+    pid1.weston_up(WESTON_2)
+    turns(loop)
+    assert pid1.spawns == [WESTON_1, WESTON_2] and loop.record.phase == "running"
+
+
+def test_a_weston_restarted_between_the_starts_two_looks_is_not_the_runs(booting):
+    """Display's restart runs whole between the start's two looks: the run is gone and a new Weston is
+    settled, so the run was never under it; the launch keeps the Weston read at the spawn, and the
+    Player is started once under the new one.
+    Mutation probe: drop `again == observed` in `_run_under` -> the launch names WESTON_2, the mark
+    names WESTON_1, and the Player is never started again."""
+    loop, pid1, store = booting
+
+    def restarted_whole() -> None:
+        pid1.restart_on_purpose(then=WESTON_2)
+        pid1.weston_up(WESTON_2)
+    pid1.on_spawn = lambda: (pid1.once(restarted_whole), setattr(pid1, "on_spawn", lambda: None))
+    turns(loop)
+    assert pid1.spawns == [WESTON_1, WESTON_2] and loop.record.phase == "running"
+    assert store.read("launch")["display"] == WESTON_2

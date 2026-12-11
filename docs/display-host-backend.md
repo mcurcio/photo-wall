@@ -195,7 +195,8 @@ unit ever starts it (`BindsTo=`, `Requires=`, `Requisite=` and `PartOf=` would e
 a restart of Weston into a restart of the Player; the broker is its one owner). The broker
 judges Weston up only while the display unit is active with no job pending, so a restart
 in progress never counts as the Player's own exit. Each launch records the display's
-`InvocationID`. No automatic restarts ([Player architecture](player-architecture.md#processes-and-supervision),
+`InvocationID`, the one the run is seen under once the start looks at it (a spawn that met
+a queued Weston restart waits it out and runs under the new Weston). No automatic restarts ([Player architecture](player-architecture.md#processes-and-supervision),
 issue #125): one rule, `start_for_display` ([`broker.py`](../appliance/apps/broker.py)),
 serves whichever launch is current, and it starts the same environment again under the same
 operation only when Display restarted Weston on purpose under that launch. Before its restart,
@@ -203,7 +204,10 @@ operation only when Display restarted Weston on purpose under that launch. Befor
 `/run/photo-wall-display-restart/restarted` (`display_paths.py` `PURPOSEFUL_RESTART`, written to
 `restarted.partial`, then renamed); the run starts again only when that mark names the launch's
 Weston, a newer incarnation is up, and the run was not first seen absent under its own Weston.
-Until PID1 has unloaded the old unit nothing starts, and the next turn asks again. A Weston
+Until PID1 has unloaded the old unit nothing starts, and the next turn asks again. A start whose
+run Display's restart stopped before the start saw it (the restart queued as the run began) is
+judged the same way, so it is that restart's one start; any other start whose run no look saw
+(a Weston crash in the spawn, a launch that names no Weston) could not start. A Weston
 crash, or a Player that died while its Weston lived, starts nothing: the Player stays down under
 the debug overlay's card until a person reboots. The node-pid1 success scenario runs three signal
 range restarts under a linked Player (each starts it again), then crashes the Player and then

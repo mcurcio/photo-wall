@@ -392,23 +392,26 @@ class AppEffectBroker:
         A start that launched a run no look saw (the driver wrote a launch other than `before`, the
         launch is written before the spawn, and saw no run of it) left that run absent, and it is
         judged as any absent run is, where the broker first found it absent: under the Weston up
-        now. Up and the launch's own: the start failed by itself, `effect_unknown` (could not
-        start), and nothing starts it again. Otherwise Display may have cut it short, as a
-        signal range restart queued while the run began does (StopPropagatedFrom= stops it with
-        its Weston): `exited` (fault `start_outcome_unknown`, `exited_under` that Weston, None
-        while none is up), which `reconcile` asks `start_for_display` about like any run that
-        exited, so a start Display's own restart took is that restart's one start, and no other.
-        A start that launched nothing, or a launch or Weston that cannot be read now, is
-        `effect_unknown`."""
+        now. Only Display's own restart taking it (`taken_by_display`: its mark names the launch's
+        Weston, written before that restart is queued, so it is there now, and the run was not
+        found gone under that Weston) makes it `exited` (fault `start_outcome_unknown`,
+        `exited_under` that Weston, None while none is up), as a signal range restart queued while
+        the run began does (StopPropagatedFrom= stops it with its Weston); `reconcile` asks
+        `start_for_display` about it like any run that exited, so a start Display's own restart
+        took is that restart's one start, and no other. Anything else is `effect_unknown` (could
+        not start), and nothing starts it again: a run gone under its own Weston, one Weston's own
+        crash took, a launch that names no Weston, a start that launched nothing, or a launch,
+        Weston or mark that cannot be read now."""
         unknown = replace(intent, phase="effect_unknown", fault="start_outcome_unknown", **kept)
         try:
             launch = self.driver.launched()
             if launch is None or launch == before or launch.run is not None:
                 return unknown
             under = self.driver.display_incarnation()
+            taken = taken_by_display(launch, self.driver.purposeful_restart(), exited_under=under)
         except Exception:
             return unknown
-        if under is not None and _invocation(under) == _invocation(launch.display):
+        if not taken:
             return unknown
         return replace(intent, phase="exited", fault="start_outcome_unknown", exited_under=under, **kept)
 
@@ -442,8 +445,8 @@ class AppEffectBroker:
         Display's own Weston restart took starts again. A run that exited while its own Weston
         was up is `down` (fault `process_exited`) for the rest of the boot; only a person
         (Hardware > Reboot) recovers it. Nothing is paced or retried: a start that raised is
-        `effect_unknown`, or `exited` when Display's own restart may have cut its run short
-        (`_start_raised`), and so belongs to that restart. A unit between states (AppUnitSettling)
+        `effect_unknown`, or `exited` when Display's own restart took its run (`_start_raised`),
+        and so belongs to that restart. A unit between states (AppUnitSettling)
         is an unknown turn: the record stays as it is and the next turn observes again. Any other
         observation fault raises to the loop (`broker_runner.BrokerLoop`), which reports it and
         observes again on a backoff.
