@@ -287,7 +287,7 @@ The no-screen start is fixed after that commit: Weston's packaged configuration 
 
 ## As built, steps 3 and 4
 
-Branch `feat/node-layers`, 2026-12-10. Not yet tried on the test Node (NOT RUN).
+Branch `feat/node-layers`, 2026-12-10; tried on the test Node the same day, and [what that found](#found-on-the-test-node-steps-3-and-4) is fixed after it.
 
 **Step 3, on the Node.**
 
@@ -321,13 +321,28 @@ Branch `feat/node-layers`, 2026-12-10. Not yet tried on the test Node (NOT RUN).
 2. Low power clears after 60 s without it; the clock has 120 s after power-on; too hot is the existing 80 °C band, and clears under 75 °C.
 3. The app broker no longer requires the prepare step, so it can say Starting up and Stopped. The card on a dark screen keeps its codes.
 4. A start that fails at handoff has no one to speak for the Player: Can't tell.
-5. One limit for a reboot and an Install, 600 s: past it they read late, and the Node's later word still ends them.
+5. One limit for a reboot and an Install, 600 s: past it a reboot reads late, and the Node's later word still ends it. An Install is over then, and keeps its version: a release from before a Node stated its boot never says it started.
 6. An Install whose reboot was not delivered ends at once and keeps the version. While another reboot is queued, the Install waits.
 7. Reboot is refused at the press while Central does not hear the Node.
 8. A demo Player's Node has no serial and is left out of Hardware.
 9. The inventory lists only ports an enrolment named, though Central records the others.
 10. A retired Node and its Player are retired in one transaction; a Node with no Player can be retired by the API.
 11. File and job names keep `pi_reboot` and `RebootPi`: step 6 changes words, not these.
+
+### Found on the test Node, steps 3 and 4
+
+Fixed after the try, each held by a test; the fixes themselves have not been on the Node (NOT RUN):
+
+| Found | Now |
+|---|---|
+| "needs 0.2 GB, has 0.2 GB" for a Player image that did not fit | sizes in MB when GB would hide the difference: "needs 221 MB, has 159 MB" |
+| After the deploy, a reboot the old Central had delivered read "The Node did not answer" | a reboot asked before an ask named its boot is left out: how it ended was not recorded |
+| An Install of an older release read "restarting" for ever | it ends at the limit ([choice 5](#as-built-steps-3-and-4)) |
+| A display not set to Automatic makes Display restart Weston once after a start; the Player read Stopped for 5.5 s | it reads Starting up until its new run answers. **Its second run on such a display is expected;** if Weston never comes back, the Player reads Stopped |
+| A start that failed at handoff blamed an older release for the silent Player, and showed a raw token | "The Node could not start fully, so it cannot tell what its Player is doing", and plain words for each handoff fault |
+| A Node back on another version read "Online again: Did not happen" | Online again has its time, and the sentence says "Started on another version" |
+
+**Identify** on a free port is still refused: the Player has not offered it since [0029](0029-render-planes.md), where whether it moves to Display Host's page or its button goes is open for you. It is not part of this delivery, so no check here expects it to work.
 
 **A Node still on the released version** states none of this: what its page and each ask then say, and the order to deploy, are in the [runbook](../runbook.md#a-node-on-an-older-release-and-the-deploy-order).
 

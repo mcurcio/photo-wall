@@ -7296,3 +7296,12 @@ Owner, 2026-10-17: "seems like a baseline feature. The render loop should not fi
 - E-NL-P-7 (open, step 6): Central retires a Node with no Player, but the Pi's page offers its Danger zone only with a Player enrolled.
 - E-NL-P-8 (open, not P's; red at 93f9a637 and in CI's db leg before this slice): `tests/integration/test_central_player_layer.py` expects the Node layer without `kind`, `start` and `wrong`, and `tests/integration/test_central_leaf_bridge.py` expects an Install to answer `restarting` where Central now answers `downloading`. The first is a test's expectation from before slice N; the second's cause was not worked out. Both fail the same way on an export of 93f9a637.
 - E-NL-B-1, E-NL-C-4, E-NL-N-9, E-NL-K-5 and E-NL-R-8 resolved in the docs, `contracts/node_output.py` and `tests/test_records_by_node.py`. E-NL-R-7: the browser tests that seed such a Node pass; none needs it on Hardware.
+
+## Node layers, the fixes after the bench of steps 3 and 4, 2026-12-10
+
+- E-NL-F-1 (E-NL-P-8's first resolved): `tests/integration/test_central_player_layer.py` expected the Node layer without `kind`, `start` and `wrong`. The view is as 0038 has it; the test was from before slice N.
+- E-NL-F-2 (supersedes a choice of slice N): `tests/test_player_versions.py` held that an Install is not over while its reboot is late. A release from before the Node stated its boot never ends it, so a rollback read "restarting" for ever. An Install is now over at the limit; its reboot goes on being read. No Frame's word moves: `installing` (`central/frame_status/policy.py`) already had the same limit.
+- E-NL-F-3 (E-NL-N-7 changes): a reboot asked by the Central before this one is not shown at all, so one queued at the deploy no longer reads not delivered. The runbook says so.
+- E-NL-F-4 (a comment that was not true): `contracts/node_faults.py` said Display's own Weston restart is never stated Stopped. It was, past 5 s. The Player's judge is now told of that restart (`AppEffectBroker.display_restarting`).
+- E-NL-F-5 (the Health section too): `hostHealth.js` worded the same two sizes as "needs 0.2 GB, room 0.2 GB"; both use `health.js` `shortfall` now.
+- E-NL-F-6 (open, the owner's): Identify is drawn on a free port and always refused (`identify_unsupported`), since 68cbc17e, on main. 0029 and the roadmap (B2) leave to the owner whether it moves to Display Host's page or its button goes, so neither was done here. The bench must not expect it to work until then.
