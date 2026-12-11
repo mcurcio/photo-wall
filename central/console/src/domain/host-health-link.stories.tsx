@@ -1,22 +1,21 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
+import { BOOT_FACTS, hostsDocument, layers, snapshotOf } from "./hardware.fixtures";
+import type { ServedNode } from "./hosts-read";
 import { HostHealthLink } from "./host-health-link";
+
+const node: ServedNode = { device_id: "device-a", name: "Node 3f2a9a", layers: layers({ node: { wrong: ["too_hot"] } }),
+  needs_you: [{ layer: "node", word: "too_hot", severity: "alarm" }], host: null, facts: null };
 
 /** Domain/HostHealthLink: a Frame's host link, as the Frame page's Overview shows it. */
 const meta = {
   title: "Domain/HostHealthLink",
   component: HostHealthLink,
   args: {
-    frameId: "lobby-right",
-    snapshot: { inventory: { read_at: 1000,
-      frames: [{ id: "lobby-right", device_id: "device-b", output_id: "HDMI-A-1" }],
-      players: [{ id: "p-b", device_id: "device-b", registered_at: 2, last_seen: 900, retired_at: null, authority_epoch: 3 }],
-      outputs: [{ device_id: "device-b", output_id: "HDMI-A-1", observation: { connected: true } }] } },
-    hosts: { failed: false, error: null, read: { read_at: 1000,
-      thresholds: { host_silent_after_seconds: 60, metrics: [{ name: "soc_temperature", unit: "celsius", notice_at: 75, alarm_at: 80 }] },
-      devices: [{ device_id: "device-b", bus_link: { linked: false, changed_at: 400, hub: "reachable" },
-        host: { received_at: 999, fault_code: null,
-          metrics: [{ name: "soc_temperature", value: 82, unit: "celsius", source: "host_sampler" }] } }] } },
+    frameId: "kitchen",
+    snapshot: snapshotOf("device-a"),
+    bootFacts: BOOT_FACTS,
+    hosts: { failed: false, error: null, read: hostsDocument([node]) },
   },
 } satisfies Meta<typeof HostHealthLink>;
 

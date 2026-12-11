@@ -1,19 +1,10 @@
-"""Host-health tracer, node and derivation side (console DDD §63, bead T1): the sampler's
-`soc_temperature` (omitted when unreadable, never zero), Host Management's sampling and its facts
-read on its own monotonic clock, and Central's cap and silence limit derived from the one contract
-constant. No database."""
-import json
-import subprocess
-import sys
-from pathlib import Path
-
+"""Host Management's cadence (console DDD §63, bead T1): the sampler's
+`soc_temperature` (omitted when unreadable, never zero), and its facts read on its own
+monotonic clock. No database."""
 from node.host.fake_host import host_runner
 
 from appliance.host.host_linux import LinuxHostSampler
-from central.fleet.host_thresholds import HOST_SILENT_AFTER_SECONDS, thresholds_document
 from contracts.node_state import HOST_METRICS_EVERY
-
-ROOT = Path(__file__).parents[1]
 
 
 def _proc(tmp_path):
@@ -62,29 +53,3 @@ def test_the_runner_samples_every_tick_and_reads_its_facts_once_per_interval():
     assert len(sampled) == 30
     assert read[0] == 100.0 and len(read) == 60 // HOST_METRICS_EVERY
     assert all(later - earlier >= HOST_METRICS_EVERY for earlier, later in zip(read, read[1:]))
-
-
-def test_the_silence_limit_derives_from_the_one_constant():
-    interval = HOST_METRICS_EVERY
-    assert HOST_SILENT_AFTER_SECONDS == 4 * interval == 60
-    assert thresholds_document()["host_silent_after_seconds"] == HOST_SILENT_AFTER_SECONDS
-    # Change the constant before anything derives from it: the limit moves with it.
-    probe = ("import json, contracts.node_state as c\n"
-             "c.HOST_METRICS_EVERY = 7\n"
-             "from central.fleet.host_thresholds import thresholds_document\n"
-             "print(json.dumps(thresholds_document()['host_silent_after_seconds']))\n")
-    out = subprocess.run([sys.executable, "-c", probe], cwd=ROOT, capture_output=True, text=True,
-                         check=True, timeout=60).stdout
-    assert json.loads(out) == 28
-
-
-def test_the_thresholds_document_is_numbers_only():
-    document = thresholds_document()
-    assert set(document) == {"host_silent_after_seconds", "metrics"}
-    for metric in document["metrics"]:
-        assert set(metric) == {"name", "unit", "notice_at", "alarm_at"}
-        # A band a metric does not have is null (a flag is an alarm now, a notice occurred).
-        assert all(type(metric[key]) in (int, float, type(None)) for key in ("notice_at", "alarm_at"))
-        assert any(type(metric[key]) in (int, float) for key in ("notice_at", "alarm_at"))
-    document["metrics"].clear()
-    assert thresholds_document()["metrics"], "the served table is a fresh copy"

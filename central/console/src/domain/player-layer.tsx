@@ -3,13 +3,12 @@ import type * as React from "react";
 import { factText } from "../facts.js";
 import type { NeedsYou, NodeLayersView, PlayerDrawnView } from "../generated/contract";
 import { ageAt, formatAge } from "../health.js";
-import { hostRow } from "../hostHealth.js";
 import { FactRow } from "../patterns/fact-row";
 import { LayerStatus } from "../patterns/layer-status";
 import { enrolledFact } from "../players.js";
 import { Button } from "../ui/button";
 import { Stack } from "../ui/stack";
-import type { HostsRead } from "./hosts-read";
+import { type HostsRead, servedNode } from "./hosts-read";
 import { CANT_TELL_CHIP, CENTRAL_AWAY, type LayerWords, SEE_NODE } from "./layer-words";
 import { playerSays, RESTART_PLAYER, restartOffered } from "./player-words";
 import { DrawnLine } from "./room-lights/drawn-line";
@@ -22,8 +21,7 @@ import { DrawnLine } from "./room-lights/drawn-line";
 
 /** The Node's layers as the fleet host read serves them; null while it holds none of this Node. */
 export function layersOf(hosts: HostsRead, deviceId: string): NodeLayersView | null {
-  const row = hostRow(hosts.read, deviceId) as { layers?: NodeLayersView } | null;
-  return row?.layers ?? null;
+  return servedNode(hosts.read, deviceId)?.layers ?? null;
 }
 
 /** The Player as Central's Registry holds it: its enrollment and when it was last heard. */

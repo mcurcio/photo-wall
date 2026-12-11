@@ -1,4 +1,4 @@
-"""The console's Releases page, by version per Pi (Q2 A, 2026-10-16): its read and its bodies.
+"""The console's Releases page, by version per Node (Q2 A, 2026-10-16): its read and its bodies.
 
 | Method | Path | Body | Answer | Refusals ({"error": code}) |
 |---|---|---|---|---|
@@ -6,9 +6,9 @@
 | PUT | /v1/operator/releases/wall | VersionChoice | ReleasesView | 404 unknown_version, 409 not_deployable |
 | POST | /v1/operator/players/{serial}/install | VersionChoice | contracts.central_api InstallStarted | 404 unknown_player, 404 unknown_version, 409 not_deployable |
 
-Update the wall (PUT .../wall) sets every Pi's version and restarts none: the console's rollout
+Update the wall (PUT .../wall) sets every Node's version and restarts none: the console's rollout
 reboots each Player in turn. Install (POST .../install) is Central's `installPlayer`, the same service
-Home Assistant's door calls: it sets that one Pi's version, downloads it, then restarts that Pi.
+Home Assistant's door calls: it sets that one Node's version, downloads it, then restarts that Node.
 Each route takes the operator `admin` dependency; the routes are central/fleet/node_routes.py's.
 """
 from __future__ import annotations
@@ -41,7 +41,7 @@ class ReleaseView(Model):
 
 
 class PlayerVersionView(Model):
-    """One enrolled Pi's version: what it boots next (`version`, None: no release is ready to boot),
+    """One enrolled Node's version: what it boots next (`version`, None: no release is ready to boot),
     whether Central keeps one for it (`chosen`; False: the newest ready stable release), its version
     before the last change, an install's progress, and the base tag its host last reported (`running`,
     Central's record; None: not reported this boot)."""
@@ -56,8 +56,8 @@ class PlayerVersionView(Model):
 
 
 class ReleasesView(Model):
-    """The Releases page: every observed release, every enrolled Pi's version, and `default`, the
-    release a Pi with no version boots (the newest ready stable release; None: none is ready)."""
+    """The Releases page: every observed release, every enrolled Node's version, and `default`, the
+    release a Node with no version boots (the newest ready stable release; None: none is ready)."""
     read_at: Instant
     releases: tuple[ReleaseView, ...]
     players: tuple[PlayerVersionView, ...]

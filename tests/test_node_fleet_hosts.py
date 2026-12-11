@@ -18,7 +18,6 @@ from test_registry import ADMIN, enroll
 from central.app import create_app
 from central.db import ProcessTransactionClock
 from central.fleet.device_fence import fence_in
-from central.fleet.host_thresholds import HOST_SILENT_AFTER_SECONDS, thresholds_document
 from central.fleet.node_bus_presence import (
     HUB_REACHABILITY,
     record_hub_reachable_in,
@@ -122,10 +121,8 @@ def test_g12_serves_what_the_host_line_states(registry):
     assert served["boot"]["base_tag"]
     # read_at is the database's clock, the one every receipt here was stamped by.
     assert 0 <= read["read_at"] - served["host"]["received_at"] < 60
-    assert read["thresholds"] == thresholds_document()
-    assert read["thresholds"]["host_silent_after_seconds"] == HOST_SILENT_AFTER_SECONDS
-    assert read["thresholds"]["metrics"][0] == {"name": "soc_temperature", "unit": "celsius",
-                                                "notice_at": 75, "alarm_at": 80}
+    # No limit is served: the Node judges itself (decision 0038), and the console judges nothing.
+    assert "thresholds" not in read
     # A newer value replaces it; the Releases page and Central's state read the same facts.
     metrics_on_line(registry, SERIAL, 40.0, 3)
     assert _device(observations.fleet_hosts())["host"]["metrics"][0]["value"] == 40.0

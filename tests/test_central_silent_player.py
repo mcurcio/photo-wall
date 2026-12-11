@@ -96,10 +96,10 @@ def _reads_silent_while_its_host_reports(registry, incident):
     assert inventory["silent_after_seconds"] == SILENT_AFTER_SECONDS
     assert inventory["read_at"] == incident.read_at
     assert inventory["read_at"] - player["last_report_at"] > inventory["silent_after_seconds"]
-    # Host Management reads current against Central's own served host-silence limit.
+    # The Node still states its numbers: what is silent is its Player.
     device = next(entry for entry in hosts["devices"] if entry["device_id"] == DEVICE_ID)
     assert device["host"] is not None
-    assert hosts["read_at"] - device["host"]["received_at"] <= hosts["thresholds"]["host_silent_after_seconds"]
+    assert hosts["read_at"] - device["host"]["received_at"] <= SILENT_AFTER_SECONDS
     return inventory
 
 

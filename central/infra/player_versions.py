@@ -1,23 +1,23 @@
-"""A version per Pi over PostgreSQL (Q2 A, 2026-10-16: "No stored wall-wide release; Central keeps only
+"""A version per Node over PostgreSQL (Q2 A, 2026-10-16: "No stored wall-wide release; Central keeps only
 a version per Pi"): `PgPlayerVersions` implements central/content_catalog/ports.py PlayerVersions,
-the one writer and reader of each Pi's version (its `devices` row's version columns, migration 121).
+the one writer and reader of each Node's version (its `devices` row's version columns, migration 121).
 
-A Pi's version is a release tag naming one deployment (its `node_releases` row's). A Pi with no version yet is offered the newest ready stable release
-(`boot_policy.newest_ready_stable`) at its first boot, and that offer records it as the Pi's version
-(decided once, where the first offer is made): after that a Pi's version changes only through Install
+A Node's version is a release tag naming one deployment (its `node_releases` row's). A Node with no version yet is offered the newest ready stable release
+(`boot_policy.newest_ready_stable`) at its first boot, and that offer records it as the Node's version
+(decided once, where the first offer is made): after that a Node's version changes only through Install
 or Update the wall, never because a newer release became ready (0010: no auto-advance), and the keep
-set holds the release it runs. Install sets one Pi's version (its old one becomes its previous), queues the
+set holds the release it runs. Install sets one Node's version (its old one becomes its previous), queues the
 download (a Prefetch in the same transaction: the version is now part of the keep set,
-`boot_policy.kept`), and reboots that Pi once the release is ready: at once when it already is, else at
+`boot_policy.kept`), and reboots that Node once the release is ready: at once when it already is, else at
 the worker's next `advance_installs` after it is. The reboot (central/fleet/pi_reboot.py
 `queue_reboot_in`) is queued in the transaction that sets `install = 'restarting'` and names it
-(`install_request_id`), so an Install that rolls back queues none; while another reboot of the Pi is
+(`install_request_id`), so an Install that rolls back queues none; while another reboot of the Node is
 queued, the install stays `downloading` until the next look. It ends with its reboot (decision 0038), by
 what the Node states of itself alone: started again on the version, on another one (the reboot then says
 `other_version`), or never to start again for it (not delivered, not possible); or without a word from it
 past the reboot's one limit (`late`: an older release states no boot, so nothing else would end it). The
-version stays in each case: the Pi's next boot offer carries it. `InstallEnds` wakes the look that ends it when a Node's
-statement is recorded. Update the wall sets every enrolled Pi's version in one transaction and restarts
+version stays in each case: the Node's next boot offer carries it. `InstallEnds` wakes the look that ends it when a Node's
+statement is recorded. Update the wall sets every enrolled Node's version in one transaction and restarts
 none (the console's rollout does).
 """
 from __future__ import annotations
@@ -80,7 +80,7 @@ _ENDED = frozenset({RebootStateName.DONE, RebootStateName.FAILED, RebootStateNam
 
 @dataclass(frozen=True, slots=True)
 class PiVersionRow:
-    """One enrolled Pi's version as Central keeps it: its serial and device, the release tag it boots
+    """One enrolled Node's version as Central keeps it: its serial and device, the release tag it boots
     next (None: no release is ready), whether Central keeps one for it, its previous tag, an install's
     progress, and the deployment its version names (None: none)."""
     serial: str
@@ -94,13 +94,13 @@ class PiVersionRow:
 
 @dataclass(frozen=True, slots=True)
 class PiVersions:
-    """Every enrolled Pi's version, and the release a Pi with no version boots (None: none ready)."""
+    """Every enrolled Node's version, and the release a Node with no version boots (None: none ready)."""
     pis: tuple[PiVersionRow, ...]
     default: StableDeployment | None
 
 
 def default_deployment_in(conn: Any, clock: Clock, readiness: AssetReadiness) -> StableDeployment | None:
-    """The release a Pi with no version boots: the newest ready stable release
+    """The release a Node with no version boots: the newest ready stable release
     (`boot_policy.newest_ready_stable`, readiness asked lazily, newest first)."""
     tx = PgTransaction(conn)
     return newest_ready_stable((row, readiness.readiness(tx, row.jobs, wanted=True))
@@ -108,7 +108,7 @@ def default_deployment_in(conn: Any, clock: Clock, readiness: AssetReadiness) ->
 
 
 def pi_versions_in(conn: Any, clock: Clock, readiness: AssetReadiness) -> PiVersions:
-    """Every enrolled Pi's version, read in the caller's transaction (the ONE read: the hub's
+    """Every enrolled Node's version, read in the caller's transaction (the ONE read: the hub's
     `versions`, the console's Releases page and Update the wall answer from it)."""
     tags = _tags_by_deployment(tag_deployments_in(conn))
     default = default_deployment_in(conn, clock, readiness)
@@ -130,9 +130,9 @@ def pi_versions_in(conn: Any, clock: Clock, readiness: AssetReadiness) -> PiVers
 
 
 def installs_in(conn: Any) -> dict[str, tuple[InstallProgress, float]]:
-    """device id -> the progress of the install on that Pi now and when that step began, for every
-    Pi with one, in the caller's transaction: the `install` column and the row's `changed_at`
-    (Central's clock; while a Pi has an install, only the install's own steps write its row: `_set_in`
+    """device id -> the progress of the install on that Node now and when that step began, for every
+    Node with one, in the caller's transaction: the `install` column and the row's `changed_at`
+    (Central's clock; while a Node has an install, only the install's own steps write its row: `_set_in`
     and `advance_installs`), with none of `pi_versions_in`'s release reads (a Frame's status,
     central/infra/frame_status_store.py)."""
     return {row["device_id"]: (row["install"], float(row["changed_at"])) for row in conn.execute(
@@ -209,7 +209,7 @@ class PgPlayerVersions:
         return self.versions()
 
     def boot_deployment_in(self, tx: Any, serial: str) -> str | None:
-        """The deployment `serial`'s boot is offered. A Pi with no version yet gets the newest ready
+        """The deployment `serial`'s boot is offered. A Node with no version yet gets the newest ready
         stable release, recorded here as its version in the offer's own transaction."""
         conn = pg_connection(tx)
         device_id = device_id_for_serial(serial)
@@ -236,13 +236,13 @@ class PgPlayerVersions:
             ).fetchall()]
         for device_id in pis:
             try:
-                with self._db.transaction() as conn:      # one per Pi: a transaction holds one device fence
+                with self._db.transaction() as conn:      # one per Node: a transaction holds one device fence
                     self._advance_in(conn, device_id)
             except FleetError as busy:                    # its fence is held: the next look moves it on
                 log.info("install on %s: %s, left to the next look", device_id, busy.code)
 
     def _advance_in(self, conn: Any, device_id: str) -> None:
-        """Move one Pi's install on, if it can."""
+        """Move one Node's install on, if it can."""
         if fence_in(conn, device_id, "act").standing().kind != "active":
             return
         row = conn.execute("SELECT deployment_id, install, install_request_id FROM devices WHERE device_id=%s FOR UPDATE",
@@ -262,7 +262,7 @@ class PgPlayerVersions:
 
     def _set_in(self, conn: Any, device_id: str, deployment: UUID, install: InstallProgress | None,
                 by: Actor, *, request_id: str | None = None) -> None:
-        """Set one Pi's version; its old one becomes its previous when it differs (a Pi that never
+        """Set one Node's version; its old one becomes its previous when it differs (a Node that never
         booted has none: its first offer records its version); the download is queued in the same
         transaction."""
         conn.execute(
@@ -282,7 +282,7 @@ class PgPlayerVersions:
         return self._readiness.readiness(PgTransaction(conn), jobs, wanted=True).state == "ready"
 
     def _restarting(self, conn: Any, device_id: str, request_id: str | None) -> bool:
-        """Whether the reboot that carries the Pi's install is still under way (None: it has none)."""
+        """Whether the reboot that carries the Node's install is still under way (None: it has none)."""
         return request_id is not None and not self._ended(conn, device_id, request_id)
 
     def _ended(self, conn: Any, device_id: str, request_id: str) -> bool:
@@ -292,8 +292,8 @@ class PgPlayerVersions:
         return reboot is None or reboot.state in _ENDED
 
     def _reboot(self, conn: Any, device_id: str, deployment: UUID, by: Actor) -> str | None:
-        """Queue the Pi's reboot onto `deployment` in the caller's transaction: its request id, or
-        None while another reboot of the Pi is queued (or with no publisher: tests). It names the boot the
+        """Queue the Node's reboot onto `deployment` in the caller's transaction: its request id, or
+        None while another reboot of the Node is queued (or with no publisher: tests). It names the boot the
         Node states now and the version its next must, the deployment's base's tag; a Node Central does not
         hear names none, so it is not asked and takes its version at its next boot."""
         if self._publisher is None:
@@ -312,7 +312,7 @@ _HOST_NODE_SUBJECT = state_prefix(HOST_LINE) + HOST_NODE_KEY
 
 
 class InstallEnds:
-    """A RecordJudge for the host line's state bucket: when a Pi whose install is `restarting` has a
+    """A RecordJudge for the host line's state bucket: when a Node whose install is `restarting` has a
     new statement of its Node recorded (`node`), the commit that records it sends `notify_releases_in`,
     so the worker's next FleetHub look (its `advance_installs`) ends the install as soon as the Node
     states its new boot, not at the look's ceiling."""

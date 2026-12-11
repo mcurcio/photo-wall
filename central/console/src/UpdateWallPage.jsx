@@ -12,6 +12,7 @@ import { sendWallVersion, useReleaseRead, WALL_SCOPE, wallSettled, wallVersionWo
 import { formatRoute } from "./routes.js";
 import { SectionBoundary } from "./SectionBoundary.jsx";
 import {
+  availableFrames,
   downloadWait,
   freezeRollout,
   journeyStep,
@@ -21,36 +22,35 @@ import {
   keepPlan,
   keepRow,
   nextReboot,
-  playerEpoch,
   putConfirmation,
   rolloutMembers,
   rowSettled,
-  runningBase,
   SELECT_ALONE,
+  statedLayers,
 } from "./updateWall.js";
 
 // The verbs' homes (Part E §25): this page is their client, never their replacement.
 const RELEASES = formatRoute({ section: "releases" });
 const KEEP_ACTIVE_MS = 5000;
 const KEEP_IDLE_MS = 15000;
+const HOSTS_COMING_BACK_MS = 5000;
 const NOT_READ = Object.freeze({ read: null, readAt: null, error: null });
 
 /** The steps in the order the operator meets them (§25a). */
 const STEP_LABELS = Object.freeze([["choose", "Choose"], ["keeping", "Put on the wall"], ["done", "Done"]]);
 const STEP_OF = Object.freeze({ paused: "keeping" });
 
-const pausedWords = (version) => "Paused means this page sends no more reboots. Every Player already boots "
-  + `${version} from its next boot: any Player that restarts for any reason, a power cut included, boots it then.`;
+const pausedWords = (version) => "Paused means this page sends no more reboots. Every Node already starts "
+  + `${version} from its next start on: any Node that restarts for any reason, a power cut included, starts it then.`;
 // The Put confirmation carries WALL_SCOPE; Choose and Paused, which do not render it, carry `KEEP_SCOPE`.
-const KEEP_SCOPE = `These are the Players this console knows. ${WALL_SCOPE}`;
-const PUT_UNKNOWN = "Outcome unknown: Central did not answer. The next read of the Players' versions decides; "
-  + "rebooting starts only if it shows every Player on this release.";
+const KEEP_SCOPE = `These are the Nodes this console knows. ${WALL_SCOPE}`;
+const PUT_UNKNOWN = "Outcome unknown: Central did not answer. The next read of the Nodes' versions decides; "
+  + "rebooting starts only if it shows every Node on this release.";
 const HIDDEN = "the tab was hidden; this page sends no reboots while it is not shown";
-const KEEP_THEN = "When you confirm, this page reboots these Players one at a time, each after the "
-  + "previous one rejoins:";
-const COUNT_FACT = fact({ kind: "derived", value: "each Rejoined row is this page's judgement",
-  basis: "the Node started again since this page's reboot, or a running base that identifies this release, "
-    + "and every bound Output's Frame live with no current readiness failure; see each row's Evidence" });
+const KEEP_THEN = "When you confirm, this page reboots these Nodes one at a time, each after the "
+  + "previous one is back:";
+const COUNT_FACT = fact({ kind: "set", value: "each Node that states this release's version, on another start if this page "
+  + "rebooted it, and its Player running, with its Frames as available as before" });
 
 /** The step strip: where the journey is, re-derived from the reads on every render. */
 function Steps({ step }) {
@@ -65,7 +65,7 @@ function Steps({ step }) {
 }
 
 /**
- * One Keep row's node read: mounted per planned Player while the target is selected, each its
+ * One Keep row's node read: mounted per planned Node while the target is selected, each its
  * own polled read (5 s for the active row, 15 s otherwise), reported up to the page.
  */
 function KeepProbe({ entry, active, register, onRead }) {
@@ -83,7 +83,7 @@ function KeepProbe({ entry, active, register, onRead }) {
  * The journey for one target release. Its memory is only what Central cannot serve
  * (updateWall.js); everything else is derived on each render.
  */
-function Journey({ tag, skippedIds, snapshot, bootFacts, navigate, say, message }) {
+function Journey({ tag, skippedIds, snapshot, bootFacts, hosts, navigate, say, message }) {
   const releases = useReleaseRead();
   const { open, confirmation } = useConfirm(null);
   const read = releases.read;
@@ -98,7 +98,7 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, navigate, say, message 
   const rollingSince = useRef(/** @type {number|null} */ (null));
   const [pause, setPause] = useState(/** @type {{reason: string, deviceId?: string}|null} */ (null));
   // Skips are the operator's choices, so they live in the URL (§25a); the rollout a
-  // confirmation named is frozen here, and rolling reboots only its Players.
+  // confirmation named is frozen here, and rolling reboots only its Nodes.
   const skipped = new Set(skippedIds);
   const [frozen, setFrozen] = useState(/** @type {ReadonlyArray<import("./updateWall.js").PlanEntry>|null} */ (null));
   const frozenRef = useRef(frozen);
@@ -110,7 +110,7 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, navigate, say, message 
   const hooksRef = useRef(new Map());
   const [probeReads, setProbeReads] = useState(/** @type {Record<string, object>} */ ({}));
   // A Put whose answer was lost: the first read started after it settles whether rolling
-  // starts (only on that read showing every Player on the target, §6.5).
+  // starts (only on that read showing every Node on the target, §6.5).
   const [pendingPut, setPendingPut] = useState(
     /** @type {{named: ReadonlyArray<import("./updateWall.js").PlanEntry>, after: number}|null} */ (null));
   const register = useCallback((deviceId, node) => hooksRef.current.set(deviceId, node), []);
@@ -127,11 +127,24 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, navigate, say, message 
   const members = rolloutMembers(plan, frozen, skipped);
   const rows = selected && snapshot != null ? members.map(({ entry, member }) => {
     const sent = sentRef.current.get(entry.deviceId) ?? null;
-    return keepRow({ node: probeReads[entry.deviceId] ?? NOT_READ, snapshot, deviceId: entry.deviceId, target,
-      running: runningBase(read, entry.deviceId), sent, skipped: member === "skipped", outside: member === "outside",
+    return keepRow({ node: probeReads[entry.deviceId] ?? NOT_READ, layers: statedLayers(hosts, entry.deviceId), snapshot,
+      deviceId: entry.deviceId, target, sent, skipped: member === "skipped", outside: member === "outside",
       waitedMs: sent !== null ? nowMs - sent.atMs : rolling && rollingSince.current !== null ? nowMs - rollingSince.current : 0 });
   }) : null;
   const step = journeyStep({ releases: read, rows }, { tag }, { rolling });
+
+  // A Node coming back is known by the shell's fleet host read: it is read now and then every 5 s until
+  // the Node is back, rather than at its own pace.
+  const comingBack = rows !== null && rows.some((entry) => entry.state === "coming_back");
+  const refreshHosts = hosts?.refresh;
+  useEffect(() => {
+    if (!comingBack || refreshHosts === undefined) return undefined;
+    void refreshHosts();
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") void refreshHosts();
+    }, HOSTS_COMING_BACK_MS);
+    return () => clearInterval(timer);
+  }, [comingBack, refreshHosts]);
 
   const stop = useCallback((reason, extra = {}) => {
     setRolling(false);
@@ -149,7 +162,7 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, navigate, say, message 
 
   // The one reboot this page sends next (updateWall.js `nextReboot`), through `sendReboot`.
   const rebootNext = async (deviceId) => {
-    // Only a Player of the frozen rollout: nothing else is ever rebooted by this page.
+    // Only a Node of the frozen rollout: nothing else is ever rebooted by this page.
     const entry = frozenRef.current?.find((candidate) => candidate.deviceId === deviceId);
     const node = hooksRef.current.get(deviceId);
     if (entry === undefined || node === undefined) return;
@@ -162,10 +175,12 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, navigate, say, message 
         stop(`${entry.name}: ${request.refused}`, { deviceId });
         return;
       }
-      const epoch = playerEpoch(snapshot, deviceId);
+      // What it states and which of its Frames are available now: what it is held to when it is back.
+      const boot = statedLayers(hosts, deviceId)?.node.boot ?? null;
+      const available = Object.freeze(availableFrames(snapshot, deviceId));
       const result = await sendReboot(entry.deviceId, request, node);
       if (heldReboot(request, result) !== null) {
-        sentRef.current.set(deviceId, { request, atMs: performance.now(), epoch, reboot: null });
+        sentRef.current.set(deviceId, { request, atMs: performance.now(), boot, available, reboot: null });
         setSentVersion((version) => version + 1);
       }
       if (result.outcome !== "done" && result.outcome !== "already") stop(`${entry.name}: ${result.message}`, { deviceId });
@@ -180,12 +195,13 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, navigate, say, message 
   useEffect(() => {
     if (step.step !== "keeping" || rows === null) return;
     if (frozenRef.current === null) {
-      stop("no confirmation has named the Players to reboot");
+      stop("no confirmation has named the Nodes to reboot");
       return;
     }
     const why = keepPause(rows);
     if (why !== null) {
-      stop(`${members.find(({ entry }) => entry.deviceId === why.deviceId)?.entry.name ?? "A Player"}: ${why.reason}`, why);
+      stop(`${members.find(({ entry }) => entry.deviceId === why.deviceId)?.entry.name ?? "A Node"}: ${why.reason}`,
+        { deviceId: why.deviceId });
       return;
     }
     // The first reboot waits for Central's download (§6.5); the rows stay Waiting meanwhile.
@@ -202,7 +218,7 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, navigate, say, message 
     setRolling(true);
   };
   // Rolling starts only over a frozen rollout. Without one (a reload, or a target put on
-  // elsewhere), Resume first confirms, naming the Players it will reboot, in order.
+  // elsewhere), Resume first confirms, naming the Nodes it will reboot, in order.
   const resume = (event) => {
     if (frozenRef.current !== null) {
       start();
@@ -211,12 +227,12 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, navigate, say, message 
     const named = freezeRollout(plan, skipped);
     open(event ?? null, {
       key: `journey-resume-${named.map((entry) => entry.deviceId).join(",")}`,
-      title: "Reboot these Players one at a time?",
+      title: "Reboot these Nodes one at a time?",
       body: (
         <>
           <p>{KEEP_THEN}</p>
           <PlanNames plan={plan} skipped={skipped} />
-          <p>A Player not named here is never rebooted by this page.</p>
+          <p>A Node not named here is never rebooted by this page.</p>
         </>
       ),
       confirmLabel: "Reboot one at a time",
@@ -239,13 +255,13 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, navigate, say, message 
     if (!skipped.has(deviceId)) navigate(routeOf({ skipped: [...skipped, deviceId] }), { replace: true });
     if (pause?.deviceId === deviceId) resume();
   };
-  // Choose: the operator may skip any Player before Keep sends anything, and take it back.
+  // Choose: the operator may skip any Node before Keep sends anything, and take it back.
   const toggleSkip = (deviceId) => navigate(routeOf({
     skipped: skipped.has(deviceId) ? [...skipped].filter((id) => id !== deviceId) : [...skipped, deviceId],
   }), { replace: true });
 
   // A lost Put answer settles on the first read started after it: rolling starts only when
-  // that read shows every Player on the target; anything else forgets it.
+  // that read shows every Node on the target; anything else forgets it.
   useEffect(() => {
     if (pendingPut === null || releases.seq <= pendingPut.after || releases.read === null) return;
     if (wallSettled(tag, releases.read).outcome === "done") {
@@ -256,11 +272,11 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, navigate, say, message 
     setPendingPut(null);
   }, [pendingPut, releases.seq, releases.read]);
 
-  // Put vX on the wall (§6.5, R7): ONE confirmation naming the reboot cost, then every Player's
+  // Put vX on the wall (§6.5, R7): ONE confirmation naming the reboot cost, then every Node's
   // version through its one send function. Rolling starts on a done outcome, holds on unknown
   // until the next read settles it, and never starts on changed or refused.
   const onPut = (event) => {
-    // The rollout this confirmation names, frozen as named: a Player that appears later is
+    // The rollout this confirmation names, frozen as named: a Node that appears later is
     // never rebooted.
     const named = freezeRollout(plan, skipped);
     const dialog = putConfirmation(target);
@@ -291,17 +307,17 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, navigate, say, message 
     });
   };
 
-  // Undo (§6.5): every Player back on the version they all booted before, no reboot. Its own
+  // Undo (§6.5): every Node back on the version they all started before, no reboot. Its own
   // Update the wall then offers the reboots.
   const onUndo = (event) => {
     const previous = wallPrevious(read);
     if (previous === null) {
-      say("Undo unavailable: the Players did not all boot one release before.");
+      say("Undo unavailable: the Nodes did not all start one release before.");
       return;
     }
     open(event, {
       key: `journey-undo-${previous}`,
-      title: `Put release ${previous} back on every Player?`,
+      title: `Put release ${previous} back on every Node?`,
       body: (
         <>
           <p>{WALL_SCOPE}</p>
@@ -395,7 +411,7 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, navigate, say, message 
   );
 }
 
-const planLine = (entry) => `${entry.name}${entry.frames.length === 0 ? " (drives no Frame)"
+const planLine = (entry) => `${entry.name}${entry.frames.length === 0 ? " (feeds no Frame)"
   : ` (Frames ${entry.frames.map((frame) => frame.frameId).join(", ")})`}`;
 
 /** The Keep plan named in the Keep confirmation, in reboot order, the skipped ones apart. */
@@ -404,17 +420,17 @@ function PlanNames({ plan, skipped }) {
   const left = plan.filter((entry) => skipped.has(entry.deviceId));
   return (
     <>
-      <ol aria-label="Players this page reboots">{kept.map((entry) => <li key={entry.deviceId}>{planLine(entry)}</li>)}</ol>
+      <ol aria-label="Nodes this page reboots">{kept.map((entry) => <li key={entry.deviceId}>{planLine(entry)}</li>)}</ol>
       {left.length > 0 && <p>{`Skipped: ${left.map((entry) => entry.name).join(", ")}.`}</p>}
     </>
   );
 }
 
-/** Choose: the Keep plan before anything is sent, each Player with Skip (or Include again). */
+/** Choose: the Keep plan before anything is sent, each Node with Skip (or Include again). */
 function PlanChoice({ plan, skipped, onToggle }) {
-  if (plan.length === 0) return <p className="roster__note">This console knows no Player to reboot.</p>;
+  if (plan.length === 0) return <p className="roster__note">This console knows no Node to reboot.</p>;
   return (
-    <ol className="player__commands" aria-label="Players this page reboots, in order">
+    <ol className="player__commands" aria-label="Nodes this page reboots, in order">
       {plan.map((entry) => {
         const out = skipped.has(entry.deviceId);
         return (
@@ -430,10 +446,10 @@ function PlanChoice({ plan, skipped, onToggle }) {
   );
 }
 
-/** The Keep plan, one row per Player: its state, a link to its home, and Skip or Retry. */
+/** The Keep plan, one row per Node: its state, a link to its home, and Skip or Retry. */
 function KeepRows({ members, rows, snapshot, pause, sent, onSkip, onRetry }) {
   return (
-    <ul className="player__commands" aria-label="Players to keep it on">
+    <ul className="player__commands" aria-label="Nodes to keep it on">
       {members.map(({ entry }, index) => {
         const row = rows[index];
         const href = piHref(snapshot, entry.deviceId);
@@ -462,13 +478,13 @@ function KeepRows({ members, rows, snapshot, pause, sent, onSkip, onRetry }) {
 
 /**
  * Fleet › Releases › Update the wall (Part E §25a, bead NU1):
- * `#/releases/update/<tag>[/skip/<player>…]`.
+ * `#/releases/update/<tag>[/skip/<device>…]`.
  * A client of the verbs' homes that adds no Central state and no verb.
  *
  * @param {{tag: string, skipped: string[], snapshot: object|null,
- *          bootFacts: object|null, navigate: (route: import("./routes.js").Route) => void}} props
+ *          bootFacts: object|null, hosts: import("./domain/hosts-read.ts").HostsRead|null, navigate: (route: import("./routes.js").Route) => void}} props
  */
-export function UpdateWallPage({ tag, skipped, snapshot, bootFacts, navigate }) {
+export function UpdateWallPage({ tag, skipped, snapshot, bootFacts, hosts, navigate }) {
   const [message, setMessage] = useState(/** @type {string|null} */ (null));
   return (
     <div className="player">
@@ -476,7 +492,7 @@ export function UpdateWallPage({ tag, skipped, snapshot, bootFacts, navigate }) 
         <p><a href={RELEASES}>Releases</a></p>
         <h2 className="player__name">{`Update the wall with release ${tag}`}</h2>
       </header>
-      <Journey tag={tag} skippedIds={skipped} snapshot={snapshot} bootFacts={bootFacts} navigate={navigate}
+      <Journey tag={tag} skippedIds={skipped} snapshot={snapshot} bootFacts={bootFacts} hosts={hosts} navigate={navigate}
         say={setMessage} message={message} />
     </div>
   );

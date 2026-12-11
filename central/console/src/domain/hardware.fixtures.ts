@@ -67,7 +67,7 @@ export const WORKING: CentralLayerView = {
 };
 
 const node = (serial: string, stated: NodeLayersView, needs: readonly NeedsYou[] = []): ServedNode & { serial: string } => ({
-  device_id: `device-${serial.slice(-1)}`, serial, name: `Node ${serial.slice(-6)}`, layers: stated, needs_you: needs,
+  device_id: `device-${serial.slice(-1)}`, serial, name: `Node ${serial.slice(-6)}`, layers: stated, needs_you: needs, host: null, facts: null,
 });
 
 const NOT_RESPONDING: NeedsYou = { layer: "player", word: "not_responding", severity: "alarm" };

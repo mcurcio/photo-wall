@@ -21,7 +21,7 @@ from contracts.central_api import InstallRefusal, InstallStarted, Versions
 
 @dataclass(frozen=True, slots=True)
 class FleetDesiredAssets:
-    """Exact content keys of every Pi's version and previous version; plus `window`, the
+    """Exact content keys of every Node's version and previous version; plus `window`, the
     fetch jobs of the window's node deployments (the newest stable releases), newest release
     first, which are desired too but fetched in the background (a file may be in both)."""
 
@@ -84,7 +84,7 @@ class StoredEtag:
 class ReleaseRecords(Protocol):
     def fleet_desired_assets(self, tx: Transaction) -> FleetDesiredAssets:
         """Digest roots of the wanted node deployments (`central/infra/node_releases.py`
-        `wanted_deployments`: every Pi's version and previous, and the window as `window`)."""
+        `wanted_deployments`: every Node's version and previous, and the window as `window`)."""
         ...
 
     def load_etag(self, tx: Transaction) -> StoredEtag | None:
@@ -103,40 +103,40 @@ class VersionRefused(Exception):
 
 
 class PlayerVersions(Protocol):
-    """A version per Pi (Q2 A, 2026-10-16: "No stored wall-wide release; Central keeps only a version
-    per Pi"). The one writer and reader of each Pi's version; the boot offer, the console's Releases
+    """A version per Node (Q2 A, 2026-10-16: "No stored wall-wide release; Central keeps only a version
+    per Pi"). The one writer and reader of each Node's version; the boot offer, the console's Releases
     routes and Central's hub method all call it. `central/infra/player_versions.py` implements it.
 
-    A Pi's version is a release tag naming one deployment. A Pi with none boots the newest ready
+    A Node's version is a release tag naming one deployment. A Node with none boots the newest ready
     stable release (`boot_policy.newest_ready_stable`); once set, a version changes only by these
     writers ("upgrades are always your choice"). Central keeps downloaded the newest WINDOW_SIZE
-    stable releases plus every Pi's version and previous version (`boot_policy.kept`)."""
+    stable releases plus every Node's version and previous version (`boot_policy.kept`)."""
 
     def versions(self) -> Versions:
-        """What each enrolled Pi is to boot now, whether Central keeps one for it, and an install's
+        """What each enrolled Node is to boot now, whether Central keeps one for it, and an install's
         progress."""
         ...
 
     def install(self, serial: str, version: str, *, by: Actor) -> InstallStarted:
-        """Set the Pi `serial`'s version to `version` (its old one becomes its previous), download the
-        release if it is not ready (a Prefetch in the same transaction), then restart that Pi onto it
+        """Set the Node `serial`'s version to `version` (its old one becomes its previous), download the
+        release if it is not ready (a Prefetch in the same transaction), then restart that Node onto it
         once it is ready (a reboot asked of its Node, decision 0038); answers once the version is
         set. VersionRefused(UNKNOWN_PLAYER | UNKNOWN_VERSION | NOT_DEPLOYABLE) before any write."""
         ...
 
     def set_wall_version(self, version: str, *, by: Actor) -> Versions:
-        """Update the wall: set every enrolled Pi's version to `version` in one transaction (each old
-        one becomes its previous) and download it; restarts no Pi (the console's rollout does).
+        """Update the wall: set every enrolled Node's version to `version` in one transaction (each old
+        one becomes its previous) and download it; restarts no Node (the console's rollout does).
         VersionRefused(UNKNOWN_VERSION | NOT_DEPLOYABLE) before any write."""
         ...
 
     def boot_deployment_in(self, tx: Transaction, serial: str) -> str | None:
-        """Inside the boot offer's transaction: the deployment id the Pi `serial` boots now (its
+        """Inside the boot offer's transaction: the deployment id the Node `serial` boots now (its
         version's, else the newest ready stable release's); None when no release is ready."""
         ...
 
     def advance_installs(self) -> None:
-        """Move each running install on: a Pi `downloading` goes `restarting` once its version's
-        deployment is ready (and is sent a reboot); a Pi `restarting` has no install once its reboot
+        """Move each running install on: a Node `downloading` goes `restarting` once its version's
+        deployment is ready (and is sent a reboot); a Node `restarting` has no install once its reboot
         ended: its Node started again, or will not for it. Run by the worker at each FleetHub look."""
         ...

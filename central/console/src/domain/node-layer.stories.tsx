@@ -21,7 +21,7 @@ const meta = {
   component: NodeLayer,
   args: {
     ...stated({}), now: AT, onReboot: () => undefined,
-    records: { serial: "100000003f2a9c", deviceId: "device-a", host: null, offer: null },
+    records: { serial: "100000003f2a9c", deviceId: "device-a", node: null, offer: null },
   },
 } satisfies Meta<typeof NodeLayer>;
 

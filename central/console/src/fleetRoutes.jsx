@@ -55,11 +55,11 @@ export const fleetRoutes = Object.freeze(
     {
       section: "releases",
       label: "Releases",
-      render: ({ snapshot, bootFacts, route, navigate }) =>
+      render: ({ snapshot, bootFacts, hosts, route, navigate }) =>
         route.flow === "update" ? (
           <UpdateWallPage key={route.id} tag={route.id}
             skipped={route.skipped ?? []} snapshot={snapshot}
-            bootFacts={bootFacts} navigate={navigate} />
+            bootFacts={bootFacts} hosts={hosts} navigate={navigate} />
         ) : (
           <ReleasesPage />
         ),

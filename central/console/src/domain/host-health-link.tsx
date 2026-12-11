@@ -1,9 +1,9 @@
 import type { Severity } from "../design/tokens";
-import { hostChip, judgeHost } from "../hostHealth.js";
 import { OwnerLinks } from "../patterns/link-to-owner";
 import { playersByDevice } from "../players.js";
 import { formatRoute } from "../routes.js";
-import type { HostsRead } from "./hosts-read";
+import { type HostsRead, servedNode } from "./hosts-read";
+import { nodeChip } from "./node-health";
 
 export interface HostHealthLinkProps {
   snapshot: object | null;
@@ -12,7 +12,7 @@ export interface HostHealthLinkProps {
   hosts: HostsRead | null;
 }
 
-/** A Frame's Pi's host health: the classifier's chip, and the Pi's Hardware page. */
+/** A Frame's Pi's own health: Central's word for it, and the Pi's Hardware page. */
 export interface FrameHost {
   text: string;
   severity: Severity;
@@ -20,28 +20,26 @@ export interface FrameHost {
 }
 
 /**
- * The bound Pi's worst host item from the one classifier (hostHealth.js `classifyHost`), "pi-07 ·
- * throttled now", "pi-07 · Host Management silent 3 min", else its receipt, and the Pi's Hardware
- * page, where host health is judged and explained. Null for an unbound Frame, and while the
- * shell's fleet host read is skipped (sign-in not confirmed) or has not
- * loaded. A failed read says so rather than judging the last good values: "pi-07 · host health
- * not read".
+ * The bound Pi's own health as Central states it (domain/node-health.ts `nodeChip`): "Pi 3f2a9c · too
+ * hot", "Pi 3f2a9c · healthy", and its Hardware page, which explains it. Null for an unbound Frame, and
+ * while the shell's fleet host read is skipped (sign-in not confirmed) or has not loaded. A read that
+ * failed, or does not list the Pi, says so: "Pi 3f2a9c · host health not read".
  */
 export function frameHost({ snapshot, bootFacts = null, frameId, hosts }: HostHealthLinkProps): FrameHost | null {
   if (hosts === null || (hosts.read === null && !hosts.failed)) return null;
-  const player = playersByDevice(snapshot, bootFacts as never).find((row) =>
+  const pi = playersByDevice(snapshot, bootFacts as never).find((row) =>
     row.frames.some((entry) => entry.frameId === frameId));
-  if (player === undefined) return null;
-  const chip = hosts.failed
-    ? { text: `${player.name} · host health not read`, severity: "unknown" as const }
-    : hostChip(player.name, judgeHost(hosts, player.deviceId).health);
-  return { text: chip.text, severity: chip.severity, href: formatRoute({ section: "hardware", id: player.deviceId }) };
+  if (pi === undefined) return null;
+  const node = hosts.failed ? null : servedNode(hosts.read, pi.deviceId);
+  const { text, severity } = node === null ? { text: "host health not read", severity: "unknown" as const } : nodeChip(node);
+  return { text: `${pi.name} · ${text.charAt(0).toLowerCase()}${text.slice(1)}`, severity,
+    href: formatRoute({ section: "hardware", id: pi.deviceId }) };
 }
 
 /**
  * A Frame's host link (console DDD §61-§62, design rule H1): ONE read-only link naming
- * {@link frameHost}'s chip, leading to the Pi's Hardware page. Wall side only (R4): the Frame
- * page's Overview shows it under Details. Nothing renders when there is no chip.
+ * {@link frameHost}'s words, leading to the Pi's Hardware page. Wall side only (R4): the Frame
+ * page's Overview shows it under Details. Nothing renders when there is nothing to say.
  */
 export function HostHealthLink(props: HostHealthLinkProps) {
   const host = frameHost(props);

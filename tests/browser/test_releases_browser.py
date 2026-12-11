@@ -4,8 +4,8 @@ Central serves the console, the session and Check GitHub releases now. Its Relea
 Install (GET /v1/operator/releases, POST /v1/operator/players/{serial}/install) are the central
 lane's; until they land here, `Releases` serves them from memory with the contract's shapes
 (ReleasesView, VersionChoice, InstallStarted, InstallRefusal). It proves: every release is listed
-with its readiness, Rejected and pre-release facts and the Players that boot it next; one row per
-Player with its version, "newest ready" (the default) when Central keeps none for it, its previous,
+with its readiness, Rejected and pre-release facts and the Nodes that start it next; one row per
+Node with its version, "newest ready" (the default) when Central keeps none for it, its previous,
 an install's progress and what its host reported running; Install on one Player sends exactly one
 POST for that Player's serial with the chosen version and shows the install's progress; each
 refusal reads its own sentence; Check GitHub releases now sends one POST while unanswered and
@@ -144,7 +144,7 @@ def test_releases_lists_each_release_and_one_row_per_player_with_the_default(pag
         expect(hall).to_contain_text("Running: Base v9.0.0")
         lobby = _node_row(page, "Node -LOBBY")
         expect(lobby).to_contain_text("Node -LOBBY · starts v9.0.0 · newest ready")
-        expect(lobby).to_contain_text("Running: Not reported on this boot")
+        expect(lobby).to_contain_text("Running: Not reported on this start")
         expect(lobby).not_to_contain_text("Previous:")
         expect(_node_row(page, "Node STAIRS")).to_contain_text("Node STAIRS · starts v8.0.0")
         # No wall-wide selection is left anywhere on the page.
@@ -177,7 +177,7 @@ def test_install_sends_exactly_one_post_for_that_player_and_shows_its_progress(p
 @pytest.mark.parametrize(("status", "code", "words"), [
     (404, "unknown_player", "Central does not know this Node."),
     (404, "unknown_version", "Central's list of releases has no such release."),
-    (409, "not_deployable", "Central cannot put this release on a Player: its upload was refused."),
+    (409, "not_deployable", "Central cannot put this release on a Node: its upload was refused."),
 ])
 def test_each_install_refusal_reads_its_own_sentence(page, registry, status, code, words):
     with operator_server(registry.db, registry.clock) as origin:

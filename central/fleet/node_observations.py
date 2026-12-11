@@ -8,7 +8,6 @@ from typing import Final
 from central.db import Database, DatabaseTransactionClock
 from central.fleet.central_layer import CentralFacts, central_layer
 from central.fleet.device_fence import standing_in
-from central.fleet.host_thresholds import thresholds_document
 from central.fleet.needs_you import needs_you, needs_you_count
 from central.fleet.node_bus_presence import bus_links_in, hub_state_in
 from central.fleet.node_layers import node_layers_in, port_frames_in
@@ -50,9 +49,8 @@ def host_facts_in(conn) -> dict[str, dict]:
 def fleet_hosts_in(conn) -> dict:
     """G12 inside the caller's transaction: every active box's serial (its claim at boot), the metrics
     and facts its host line states (decision 0034, S4a: `host` and `facts`, each with when Central
-    recorded it), Central's offer's base (`boot`), its presence on Central's hub (`bus_link`: the console's
-    silence) and the numbers-only thresholds; `read_at` is the database's clock, the clock every
-    `received_at` here was stamped by (`bus_link.changed_at` is the worker's). A Frame's status reads
+    recorded it), Central's offer's base (`boot`) and its presence on Central's hub (`bus_link`);
+    `read_at` is the database's clock, the clock every `received_at` here was stamped by (`bus_link.changed_at` is the worker's). A Frame's status reads
     this at every tick, so what only Hardware shows is `NodeObservations.fleet_hosts`'s to add."""
     read_at = _CLOCK.now_in(conn)
     rows = conn.execute(_FLEET_HOSTS_SQL).fetchall()
@@ -79,7 +77,7 @@ def fleet_hosts_in(conn) -> dict:
         devices.append({"device_id": row["device_id"], "serial": row["serial"], "host": host,
                         "boot": boot, "facts": stated,
                         "bus_link": bus_links[row["device_id"]]})
-    return {"read_at": read_at, "thresholds": thresholds_document(), "devices": devices}
+    return {"read_at": read_at, "devices": devices}
 
 
 def host_line_in(conn, device_id: str) -> dict | None:

@@ -3,15 +3,16 @@ import type * as React from "react";
 
 import { type FixView, framePlaces, type HomeHeld } from "../domain/frame-status";
 import { HomeBoard, type HomeState } from "../domain/home-board";
-import { type HostIncident, piFaultView, readinessView } from "../domain/home-reports";
+import { piFaultView, readinessView } from "../domain/home-reports";
+import { type HostsRead, servedNode } from "../domain/hosts-read";
 import { LibraryHealthCard } from "../domain/library-health-card";
 import { type PiAsk, PiProgress, REQUESTED_WORDS, type AskReboot } from "../domain/pi-actions";
+import { nodeTroubles } from "../domain/node-health";
 import { piAsks, usePiAsks, waitingAsks } from "../domain/pi-asks";
 import { SourcesInDoubt, type SourcesRead, sourcesToShow } from "../domain/room-lights/sources-in-doubt";
 import type { Action, FramePlace, Override } from "../generated/contract";
 import { playerSerial } from "../health.js";
-import { hostIncidents } from "../hostHealth.js";
-import { playerName } from "../players.js";
+import { playerName, playersByDevice } from "../players.js";
 import { Note } from "../patterns/fact-row";
 import { ProblemCard } from "../patterns/problem-card";
 import { formatRoute, isPlainClick } from "../routes.js";
@@ -56,7 +57,7 @@ export interface HomePageProps {
   refresh: () => Promise<unknown>;
   commands: HomeCommands;
   /** The shell's fleet host read and boot facts: the Pis' own faults, and their names. */
-  hosts: { read: object | null; failed: boolean } | null;
+  hosts: Pick<HostsRead, "read" | "failed"> | null;
   bootFacts: object | null;
   /** The photo library connections, read by the route (null: not read yet). */
   library: { connections: readonly React.ComponentProps<typeof LibraryHealthCard>["connection"][] | null } | null;
@@ -162,17 +163,19 @@ export function HomePage({
   }));
   const checked = new Set(problems.flatMap((problem) => (problem.fix?.kind === "check-now" ? [problem.fix.connection_ref] : [])));
   const hostsRead = hosts === null || hosts.failed ? null : hosts.read;
-  const incidents = (hostIncidents(snapshot, hostsRead, bootFacts) as readonly HostIncident[])
-    .filter((incident) => !pisNamed.has(incident.deviceId))
-    .map((incident) => ({ incident, view: piFaultView(incident, pis[incident.deviceId] ?? null,
-      incident.frames.map((frameId) => names[frameId] ?? frameId)) }));
+  // A Node that feeds no Frame raises none, and neither does a read that failed.
+  const faults = playersByDevice(snapshot, bootFacts as never).flatMap(({ deviceId, frames }) => {
+    const node = frames.length === 0 || pisNamed.has(deviceId) ? null : servedNode(hostsRead, deviceId);
+    return (node === null ? [] : nodeTroubles(node)).map((trouble) => ({ deviceId,
+      view: piFaultView(trouble, pis[deviceId] ?? null, frames.map(({ frameId }) => names[frameId] ?? frameId)) }));
+  });
   const looks = (library?.connections ?? []).filter((connection) => connection.health.state === "needs_a_look"
     && !checked.has(connection.connection_ref));
-  const more = incidents.length > 0 || sourcesToShow(sources) || looks.length > 0 || readiness.length > 0 ? (
+  const more = faults.length > 0 || sourcesToShow(sources) || looks.length > 0 || readiness.length > 0 ? (
     <>
-      {incidents.map(({ incident, view }) => (
+      {faults.map(({ deviceId, view }) => (
         <ProblemCard key={view.key} scope="setup" subject={view.subject} verdict={view.verdict} what={view.what} doing={null}
-          action={{ label: "Open the Pi", href: incident.hardwareHref }}
+          action={{ label: "Open the Pi", href: formatRoute({ section: "hardware", id: deviceId }) }}
           details={view.details === null ? undefined : <Note>{view.details}</Note>} />
       ))}
       <SourcesInDoubt read={sources} names={lightNames} since={(at) => sinceTime(at)} frameLink={frameLink}

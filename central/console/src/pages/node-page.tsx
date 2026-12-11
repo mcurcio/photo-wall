@@ -4,7 +4,7 @@ import type { PiWrites } from "../domain/equipment";
 import type { FedFrame } from "../domain/fed-frame";
 import { cantTellSince } from "../domain/hardware-list";
 import { useIdentify } from "../domain/hdmi-port";
-import { type HostsRead, hostsNow } from "../domain/hosts-read";
+import { type HostsRead, hostsNow, servedNode } from "../domain/hosts-read";
 import {
   DISCONNECT_ALL, DisconnectAllDialog, type DisconnectAllRequest, disconnectAllRequest, RETIRE, RETIRE_LATER,
   RetireDialog,
@@ -23,7 +23,6 @@ import { drawnOf, newId, piSensor, refusalWords, refusedOfPi, sensorOfPi } from 
 import { NodeLight } from "../domain/room-lights/node-light";
 import type { DrawnView, RefusedReportsView, ReleasesView, RoomLightsView, SensorView } from "../generated/contract";
 import { interruptionFor, portName } from "../health.js";
-import { hostRow } from "../hostHealth.js";
 import { useNodeDevice } from "../nodeRead.js";
 import { EmptyState, EntityPage } from "../patterns/entity-page";
 import { Note } from "../patterns/fact-row";
@@ -180,7 +179,7 @@ function KnownNode({ snapshot, refresh, askReboot, writes, releases, row, now, h
           <>
             <Boundary resetKey={readAt}>
               <NodeLayer needs={row.needs} now={readAt} away={away} busy={asking} layers={row.layers}
-                records={{ serial: row.record.serial, deviceId, host: hostRow(now.last, deviceId), offer: offer ?? null }}
+                records={{ serial: row.record.serial, deviceId, node: servedNode(now.last, deviceId), offer: offer ?? null }}
                 next={releases?.players.find((each) => each.device_id === deviceId)?.version ?? null}
                 reboot={newest} rebootShown={mine.some((held) => held.requestId === newest?.request_id)}
                 onReboot={() => ask("reboot-pi")}>

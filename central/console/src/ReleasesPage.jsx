@@ -12,9 +12,6 @@ import { formatRoute } from "./routes.js";
 import { SectionBoundary } from "./SectionBoundary.jsx";
 import { UNKNOWN_MESSAGE } from "./sendOutcome.js";
 
-/** How this page names what an Install waits for (`readinessLine`). */
-const STARTS = "Node that starts";
-
 /** "Release read as of <time>", whether its last refresh failed, or why it has no answer. */
 function ReadLine({ releases }) {
   // role=status with aria-busy while a read is in flight: busy clears only once the read is
@@ -147,7 +144,7 @@ function ReleaseRecords() {
         <>
           <p>{`Only ${row.name} changes: it restarts onto ${version}, and every Frame it drives is blank while it `
             + "restarts. Every other Node keeps its own version."}</p>
-          <p>{readinessLine(release, STARTS)}</p>
+          <p>{readinessLine(release)}</p>
         </>
       ),
       confirmLabel: "Install and restart",

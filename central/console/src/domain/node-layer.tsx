@@ -2,7 +2,6 @@ import type * as React from "react";
 
 import { words } from "../facts.js";
 import type { NeedsYou, NodeLayersView, NodeRebootView } from "../generated/contract";
-import { readings } from "../hostHealth.js";
 import { FactGroup, FactRow, Note } from "../patterns/fact-row";
 import { LayerStatus } from "../patterns/layer-status";
 import { StepProgress } from "../patterns/step-progress";
@@ -13,6 +12,8 @@ import { Disclosure } from "../ui/disclosure";
 import { Link } from "../ui/link";
 import { Stack } from "../ui/stack";
 import { CENTRAL_AWAY, type LayerWords, CANT_TELL_CHIP } from "./layer-words";
+import type { ServedNode } from "./hosts-read";
+import { readings } from "./node-readings";
 import { nodeSays, onAnOlderRelease } from "./node-words";
 import { RebootProblem } from "./reboot-problem";
 import { rebootAskedAt, rebootSteps, rebootWords } from "./reboot";
@@ -34,8 +35,8 @@ const NOT_SERVED: LayerWords = { chips: [CANT_TELL_CHIP],
 export interface NodeRecords {
   serial: string | null;
   deviceId: string;
-  /** Its row of the fleet host read: its readings and the parts that stopped. */
-  host: object | null;
+  /** As Central serves it: its readings and the parts that stopped. */
+  node: ServedNode | null;
   /** The newest boot offer, from its own read. */
   offer: BootClaim | null;
 }
@@ -123,8 +124,8 @@ function NodeDetails({ layers, records, reboot, now }: {
   layers: NodeLayersView | null; records: NodeRecords; reboot: NodeRebootView | null; now: number | null;
 }) {
   const node = layers?.node ?? null;
-  const { statedAt, values, every } = readings(records.host);
-  const stopped = stoppedParts(records.host);
+  const { statedAt, values, every } = readings(records.node);
+  const stopped = stoppedParts(records.node);
   const offer = records.offer;
   return (
     <Stack>
@@ -169,9 +170,8 @@ export function NodeIdentity({ serial, deviceId }: { serial: string | null; devi
 }
 
 /** The units the Node lists as stopped, by name; null: none, or not stated. */
-function stoppedParts(host: object | null): string | null {
-  const boot = (host as { facts?: { boot?: { failed_units?: string[] | null; failed_units_more?: number | null } | null } | null } | null)
-    ?.facts?.boot;
+function stoppedParts(node: ServedNode | null): string | null {
+  const boot = node?.facts?.boot;
   const units = boot?.failed_units ?? [];
   const more = boot?.failed_units_more ?? 0;
   if (units.length === 0 && more === 0) return null;

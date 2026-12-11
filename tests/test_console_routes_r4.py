@@ -33,7 +33,7 @@ an error, not a skip. The self-tests below give both small synthetic sources.
 S1 (console design system) by the same scan and bundler, over every module of the catalog
 layers: imports point down only, `pages -> domain -> patterns -> ui -> design`, and the
 design, primitive and pattern layers import no console module outside the layers (no
-model: `facts`, `health`, `hostHealth`, `join`, `players`, `routes`). TypeScript's type-only
+model: `facts`, `health`, `join`, `players`, `routes`). TypeScript's type-only
 imports count too. The legacy modules at the top of src/ may import any layer.
 
 The round trip runs routes.js itself under Node (a pure module, no React), which the console
@@ -108,9 +108,9 @@ SHARED_WITH_SHOW = {
     # Central's word are read from it, decision 0038.)
     # (A Frame's status in words, domain/frame-status.ts, is the shell's own since decision 0036:
     # its top bar says the house word.)
-    # The one host classifier and the Pis' names: Home's list of a Pi's own faults (the neutral
-    # table), the Hardware pages and the Frame page's host chip. Words and judgements, no write.
-    "hostHealth.js",
+    # What Central states of a Node's own health (Home's list, the Frame page's line) and the Pis'
+    # names. Words, no write.
+    "node-health.ts",
     "players.js",
     # Display power's one copy home (Night off, holds, Resting, the power line): the week page and
     # the Frame page's Why, Power tab and status chip. Words only.
@@ -135,11 +135,11 @@ SHARED_WITH_SHOW = {
 # Every write path reaches `apiWrite.js`, so a closure that holds none of these holds no write.
 WRITE_MODULES = {"apiWrite.js", "framesApi.js", "ConfirmAction.jsx", "useMutate.js",
                  "equipmentApi.js"}
-# G1's list modules (console DDD §49): the Wall's To finish list and model, the one host
-# classifier, the Overview host chip, and the one module that words a Frame's status. Needs
+# G1's list modules (console DDD §49): the Wall's To finish list and model, Central's
+# statements of a Node's own health, the Overview host chip, and the one module that words a Frame's status. Needs
 # attention's three (its page, its list and the strip) went when Home took their place (decision
 # 0036); Home itself is a page, and its writes are its own.
-G1_LIST_MODULES = ["WallUnfinished.jsx", "unfinished.js", "hostHealth.js", "domain/host-health-link.tsx",
+G1_LIST_MODULES = ["WallUnfinished.jsx", "unfinished.js", "domain/node-health.ts", "domain/host-health-link.tsx",
                    "domain/frame-status.ts"]
 # The shell's own page-level modules, besides the route tables and every `*Page.jsx`.
 SHELL_PAGES = {"main.jsx", "App.jsx", "Shell.jsx"}
@@ -586,13 +586,11 @@ def test_the_modules_shared_with_the_show_side_are_declared_and_control_nothing(
     assert not (SHARED_WITH_SHOW | _catalog(graph)) & DISPLAY_CONTROLS
 
 
-@pytest.mark.parametrize("table", ["show", "fleet", "neutral"])
+@pytest.mark.parametrize("table", ["show", "neutral"])
 def test_readiness_guidance_is_shared_without_reaching_display_controls(graph, table):
     modules = reachable(graph, TABLES[table])
     # Home (the neutral table) words a report on its own problem card: the mapping, not the notice.
-    # The fleet table reaches the mapping through Update the wall (updateWall.js); the Pi page shows no
-    # readiness per port (one-pi-page §2 D5), so neither it nor Home reaches the notice.
-    shared = {"readinessRecovery.js"} if table in ("neutral", "fleet") else {"ReadinessNotice.jsx", "readinessRecovery.js"}
+    shared = {"readinessRecovery.js"} if table == "neutral" else {"ReadinessNotice.jsx", "readinessRecovery.js"}
     assert shared <= modules
     assert not modules & DISPLAY_CONTROLS
 
@@ -625,16 +623,16 @@ def test_g1_list_modules_are_in_the_graph_and_the_homes_do_reach_writes(graph):
     assert "framesApi.js" in reachable(graph, "LayoutEditor.jsx")
 
 
-def test_g1_catches_the_classifier_reaching_the_polling_hook(tmp_path):
-    # A mutation of the guarded files, in a copy: the classifier importing its lookup from the
+def test_g1_catches_a_list_module_reaching_the_polling_hook(tmp_path):
+    # A mutation of the guarded files, in a copy: the lookup's module importing the
     # polling hook again (as batch 4 first did) puts the write primitive in the closure of
     # every list that reads it, and the check names it.
     src = tmp_path / "src"
     shutil.copytree(SRC, src)
     assert not g1_forbidden(scan_closure(src / "domain/host-health-link.tsx", tmp_path))
-    classifier = src / "hostHealth.js"
-    classifier.write_text('import { useFleetHosts } from "./fleetHosts.js";\n' + classifier.read_text())
-    for name in ("hostHealth.js", "domain/host-health-link.tsx"):
+    lookup = src / "domain/hosts-read.ts"
+    lookup.write_text('import { useFleetHosts } from "../fleetHosts.js";\n' + lookup.read_text())
+    for name in ("domain/hosts-read.ts", "domain/host-health-link.tsx"):
         assert "apiWrite.js" in g1_forbidden(scan_closure(src / name, tmp_path)), name
 
 
@@ -802,7 +800,7 @@ def test_routes_parse_format_and_round_trip():
 LAYERS = ("pages", "domain", "patterns", "ui", "design")
 # Layers that know no Photo Wall concept: they import no console module outside the layers.
 MODEL_FREE = {"patterns", "ui", "design"}
-MODELS = {"facts.js", "health.js", "hostHealth.js", "join.js", "players.js", "routes.js"}
+MODELS = {"facts.js", "health.js", "join.js", "players.js", "routes.js"}
 # What a page or a domain component may import from outside the catalog: the models, the node
 # read and the one polled read (hooks, no markup), the one request function, Central's generated
 # contract, the one time formatter and the copy homes (no markup). Anything else that renders markup
