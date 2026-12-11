@@ -11,6 +11,7 @@ from contracts import node_link, node_ports, node_state
 from contracts.layers import DisplayWord, PlayerReason, PortConnection, PortPicture, PortReason
 from contracts.node_output import OUTPUT_IDS, DisplayIdentity, PowerResult
 from contracts.node_ports import DisplayState, PortState
+from contracts.wire_model import Model
 
 AT = "2026-12-10T21:04:00Z"
 LONGEST = DisplayIdentity("XYM", 65535, "\U0001f600" * 13, "\U0001f600" * 32)
@@ -87,6 +88,29 @@ def test_a_frame_shown_states_no_reason() -> None:
     assert node_state.decode_frame_reports(node_state.encode_frame_reports(reports)) == reports
     with pytest.raises(ValidationError, match="frame_report_not_drawn"):
         node_state.FrameReport(showing=True, **said)
+
+
+class _FrameReportBefore0038(Model):
+    """A Frame report as a Central before decision 0038 reads it (origin/main, closed to unknown
+    fields): a Player's report must still decode there while the Frame is drawn."""
+    frame_id: str
+    generation: int
+    output_id: str
+    showing: bool
+    light_lux: float | None
+    continuing_since: float | None = None
+
+
+class _FrameReportsBefore0038(Model):
+    frames: tuple[_FrameReportBefore0038, ...]
+
+
+def test_a_frame_with_no_reason_reads_under_a_central_from_before_the_reason() -> None:
+    drawn = node_state.FrameReport(frame_id="hall", generation=1, output_id="HDMI-A-1", showing=True, light_lux=None)
+    raw = node_state.encode_frame_reports(node_state.FrameReports(frames=(drawn,)))
+    assert b"not_drawn" not in raw
+    assert node_state.decode_frame_reports(raw).frames == (drawn,)
+    assert _FrameReportsBefore0038.model_validate_json(raw, strict=True).frames[0].showing
 
 
 def test_a_node_is_called_by_the_end_of_its_serial() -> None:

@@ -175,8 +175,9 @@ def test_home_assistant_state_round_trips_both_ways(state: Any) -> None:
 def test_pi_reads_round_trip() -> None:
     reading = r.LightSensorReading(reading=r.Measured(lux=3.5))
     assert contract.decode_birth(node_state.encode_birth(BIRTH)) == BIRTH.model_dump(mode="json")
-    assert contract.decode_frame_reports(node_state.encode_frame_reports(FRAME_REPORTS)) == (
-        FRAME_REPORTS.model_dump(mode="json"))
+    stated = FRAME_REPORTS.model_dump(mode="json")
+    stated["frames"][0].pop("not_drawn")    # left out while None (contracts/node_state.py encode_frame_reports)
+    assert contract.decode_frame_reports(node_state.encode_frame_reports(FRAME_REPORTS)) == stated
     assert contract.decode_light_sensor(r.encode_light_sensor(reading)) == reading.model_dump(mode="json")
     unavailable = r.LightSensorReading(reading=r.Unavailable())
     assert contract.decode_light_sensor(r.encode_light_sensor(unavailable)) == {"reading": {"kind": "unavailable"}}

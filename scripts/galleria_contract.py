@@ -361,7 +361,8 @@ def _bounded(schema: dict[str, Any], value: object) -> bool:
             return False
         if "properties" in schema:
             fields = schema["properties"]
-            return set(value) == set(fields) and all(_valid(fields[name], item) for name, item in value.items())
+            return (set(schema.get("required", ())) <= set(value) <= set(fields)
+                    and all(_valid(fields[name], item) for name, item in value.items()))
         if "patternProperties" in schema:
             return all(any(re.search(pattern, key) and _valid(item_schema, item)
                            for pattern, item_schema in schema["patternProperties"].items())

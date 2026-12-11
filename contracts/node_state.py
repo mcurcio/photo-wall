@@ -251,8 +251,14 @@ def decode_node_reboot_answer(raw: bytes) -> NodeRebootAnswer:
 
 
 def encode_frame_reports(reports: FrameReports) -> bytes:
-    """Canonical JSON of at most FRAME_REPORTS_BYTES; ValueError("frame_reports_too_large") past it."""
-    return encode(reports.model_dump(mode="json"), FRAME_REPORTS_BYTES, "frame_reports_too_large")
+    """Canonical JSON of at most FRAME_REPORTS_BYTES; ValueError("frame_reports_too_large") past it.
+    A report with no `not_drawn` leaves the key out, so a Central from before decision 0038 (whose
+    FrameReport is closed to unknown fields) still reads every drawn Frame."""
+    body = reports.model_dump(mode="json")
+    for frame in body["frames"]:
+        if frame["not_drawn"] is None:
+            del frame["not_drawn"]
+    return encode(body, FRAME_REPORTS_BYTES, "frame_reports_too_large")
 
 
 def decode_frame_reports(raw: bytes) -> FrameReports:
