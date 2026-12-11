@@ -587,9 +587,9 @@ def test_a_scenes_photos_step_says_what_the_last_planning_pass_could_not_do_with
     """Mutation probe: drop the `scene_id` filter -> `morning`, `other` and the unsaved Scene fail."""
     _require_node()
 
-    def issue(code, frame=None, scene="evening", source=None, run="r1"):
+    def issue(code, frame=None, scene="evening", source=None, run="r1", reason=None):
         return {"code": code, "target": frame and f"frame:{frame}", "scene_id": scene, "run_id": run,
-                "source_ref": source, "reason": None}
+                "source_ref": source, "reason": reason}
 
     snapshot = {
         "readAt": 1_791_902_400,
@@ -598,8 +598,10 @@ def test_a_scenes_photos_step_says_what_the_last_planning_pass_could_not_do_with
             issue("no_photo_free", "f1"), issue("no_photo_free", "f1", run="r2"),  # two showings, one trouble
             issue("no_eligible_candidates", "f2"), issue("authored_no_eligible_alternative", "f3"),
             issue("asset_preparation_failed", "f1", source="holidays"), issue("asset_preparation_failed", "f2", source="holidays"),
-            issue("source_empty", "f1", source="holidays"), issue("plan_shortened"),
-            issue("no_eligible_candidates", "f1", scene="morning")]},
+            issue("source_empty", "f1", source="holidays"), issue("plan_shortened", scene=None),  # names no Scene
+            issue("no_eligible_candidates", "f1", scene="morning"),
+            issue("intent_refused", reason="Its Frames have no common size"), issue("frame_unbound", "f2"),
+            issue("intent_refused", scene="morning"), issue("lock_stale_authority", scene="morning")]},
     }
     result = subprocess.run(
         ["node", "--input-type=module", "-e", PHOTO_LINES_SCRIPT, "--", f"{SRC.as_uri()}/", json.dumps(snapshot)],
@@ -611,8 +613,11 @@ def test_a_scenes_photos_step_says_what_the_last_planning_pass_could_not_do_with
         "Hall: no photo fits it.",
         "Kitchen: every photo that fits is on another Frame, or is not prepared yet.",
         "A photo of holidays could not be prepared.",
+        "Central could not plan it: Its Frames have no common size.",
+        "Hall: no HDMI port feeds it, so Central plans nothing for it.",
     ]
-    assert said["morning"] == ["Kitchen: no photo fits it."]
+    assert said["morning"] == ["Kitchen: no photo fits it.", "Central could not plan it.",
+                               "Part of it could not be planned."]
     assert said["another"] == said["unsaved"] == said["unread"] == []
     assert said["from"] == "From the last planning pass, the same since Tue 14:00."
     assert said["fromUnknown"] == "From the last planning pass."

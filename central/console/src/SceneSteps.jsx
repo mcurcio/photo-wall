@@ -100,6 +100,22 @@ export function KindStep({ value, patch, problems }) {
 }
 
 /**
+ * What the last planning pass could not do with a saved Scene (domain/scene-photo-lines.ts `scenePhotoLines`)
+ * and whose word that is; nothing when it did all. Drawn above the Photos step's cards, and under the notice
+ * of a Scene that can't be edited here (SceneFlow.jsx), so Find the cause lands where the cause is said.
+ *
+ * @param {{lines?: ReadonlyArray<string>, linesFrom?: string}} props
+ */
+export function SceneTroubles({ lines = [], linesFrom }) {
+  return lines.length === 0 ? null : (
+    <Section title="What could not be shown" frame="nested">
+      <ul aria-label="What could not be shown">{lines.map((line) => <li key={line}>{line}</li>)}</ul>
+      <Note>{linesFrom}</Note>
+    </Section>
+  );
+}
+
+/**
  * Step 2, Photos (Scene editor › What, #36): the Photo sources the Scene plays, at least one,
  * as one list of cards (SourcePicker.jsx), each chosen by its checkbox (any of them: the Scene
  * plays the photos of all of them, C3). The last card, "New Photo source", opens the Photo
@@ -126,12 +142,7 @@ export function PhotosStep({ value, patch, problems, sources, onNewSource, sourc
         A Photo source asks Immich for photos; Photo Wall shows them and never changes anything there.
         {several ? " Choose one or more: the Scene plays the photos of every one chosen." : " Choose the one to pick from."}
       </p>
-      {lines.length > 0 && (
-        <Section title="What could not be shown" frame="nested">
-          <ul aria-label="What could not be shown">{lines.map((line) => <li key={line}>{line}</li>)}</ul>
-          <Note>{linesFrom}</Note>
-        </Section>
-      )}
+      <SceneTroubles lines={lines} linesFrom={linesFrom} />
       <SourcePicker
         id={problems.idFor("source")}
         reason={problems.reasonFor("source")}

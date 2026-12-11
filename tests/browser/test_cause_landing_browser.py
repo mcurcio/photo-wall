@@ -444,6 +444,25 @@ def test_a_scenes_photos_step_says_which_frame_got_no_photo(page, registry):
         assert said.bounding_box()["y"] < sources.bounding_box()["y"]
 
 
+def test_a_scene_central_refused_says_why_where_open_the_scene_lands(page, registry):
+    """Finding of the fix round: the refusal's reason was served and drawn nowhere."""
+    with home_server(registry) as (origin, house):
+        _house(house)
+        _scene(house)
+
+        def refused(body):
+            body["planning"] = {"since": body["read_at"] - 60, "issues": [
+                {"code": "intent_refused", "target": None, "scene_id": SCENE, "run_id": "r", "source_ref": None,
+                 "reason": "Its Frames have no common size"}]}
+
+        _snapshot(page, refused)
+        connect(page, origin)
+        visit(page, f"#/scenes/{SCENE}/edit/photos")
+        said = page.get_by_role("list", name="What could not be shown", exact=True)
+        expect(said).to_have_text("Central could not plan it: Its Frames have no common size.")
+        expect(said).to_be_in_viewport(ratio=1)
+
+
 def test_every_reason_a_port_is_dark_is_worded(page, registry):
     """No code a Node states leaves the port's section without a "No picture" or the way to whoever says."""
     with home_server(registry) as (origin, house):

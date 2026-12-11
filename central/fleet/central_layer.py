@@ -1,8 +1,8 @@
 """Central's own state on Hardware (decision 0038, step 6): whether Central itself works, in the words
 of its own domain, beside the Nodes that state theirs. Pure. It restates nothing: the scheduler is
 judged by central/scheduler.py `scheduler_status`, the hub by central/fleet/node_bus_presence.py, what
-planning left out by the planning outcome, and a port without its instructions by the Node's own
-statements as central/fleet/node_layers.py reads them. A fault's code and its severity are this module's.
+planning left out by the planning outcome (Central's own issues alone: central/planning_codes.py), and a
+port without its instructions by the Node's own statements as central/fleet/node_layers.py reads them. A fault's code and its severity are this module's.
 
 What Central cannot say of itself (it does not answer, or its database is gone) is not here: the
 console reads that from no answer, or from /healthz. The photo library and Home Assistant have their
@@ -18,7 +18,8 @@ from typing import Final, Literal
 from central.fleet.needs_you import NeedSeverity
 from central.fleet.node_bus_presence import HubState
 from central.fleet.node_layers import NodeLayersView, NoPictureView, PortFrame
-from central.planning_outcome import PlanningOutcomeView
+from central.planning_codes import centrals_own
+from central.planning_outcome import PlanningIssue, PlanningOutcomeView
 from central.scheduler import JobName, SchedulerFacts, SchedulerStatus
 from contracts.fault_order import FaultLayer
 from contracts.layers import PlayerReason, PortReason
@@ -49,13 +50,15 @@ class FrameNamed(Model):
 
 
 class CentralFaultView(Model):
-    """One fault. `severity` None: shown, and nobody is needed for it. `since` on Central's clock."""
+    """One fault. `severity` None: shown, and nobody is needed for it. `since` on Central's clock.
+    `issues`: for `planning_left_out`, each of Central's own planning issues, for Details."""
     code: CentralFaultCode
     severity: NeedSeverity | None
     job: JobName | None = None
     scene_id: Identifier | None = None
     frames: tuple[FrameNamed, ...] = ()
     since: Instant | None = None
+    issues: tuple[PlanningIssue, ...] = ()
 
 
 class CentralJobView(Model):
@@ -131,9 +134,12 @@ def _hub(facts: CentralFacts) -> Iterator[CentralFaultView]:
 
 
 def _planning(outcome: PlanningOutcomeView) -> Iterator[CentralFaultView]:
-    if outcome.issues or outcome.dropped:
+    """Only what Central could not work out of itself (central/planning_codes.py `centrals_own`): a Scene's
+    photo or Source trouble is the Scene's to state, and Central still works."""
+    own = [issue for issue in outcome.issues if centrals_own(issue.code)]
+    if own or outcome.dropped:
         yield CentralFaultView(code=CentralFaultCode.PLANNING_LEFT_OUT, severity=NeedSeverity.NOTICE, since=outcome.since,
-                               scene_id=next((issue.scene_id for issue in outcome.issues if issue.scene_id), None))
+                               scene_id=next((issue.scene_id for issue in own if issue.scene_id), None), issues=tuple(own))
 
 
 def _instructions(facts: CentralFacts, continuation_limit: float) -> Iterator[CentralFaultView]:

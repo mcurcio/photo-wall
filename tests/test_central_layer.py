@@ -25,6 +25,7 @@ from central.fleet.central_layer import (
 )
 from central.fleet.node_bus_presence import BusLink
 from central.fleet.node_layers import PortFrame, node_layers
+from central.planning_codes import SCENE_PLANNING_CODES
 from central.planning_outcome import PlanningIssue, PlanningOutcomeView
 from central.scheduler import (
     SCHEDULER_MAX_AGE,
@@ -103,11 +104,23 @@ def test_what_stands_between_central_and_the_nodes(hub, fault, state):
 
 @pytest.mark.parametrize(("outcome", "scene"), [
     (PlanningOutcomeView(issues=(PlanningIssue(code="frame_time_unfilled", target="frame:hall"),
-                                 PlanningIssue(code="source_empty", scene_id="evenings")), since=50.0), {"scene_id": "evenings"}),
+                                 PlanningIssue(code="source_empty", scene_id="mornings"),
+                                 PlanningIssue(code="intent_refused", scene_id="evenings")), since=50.0),
+     {"scene_id": "evenings"}),
+    (PlanningOutcomeView(issues=(PlanningIssue(code="plan_shortened"),), since=50.0), {}),
     (PlanningOutcomeView(dropped=2, since=50.0), {}),
 ])
 def test_what_planning_left_out_is_one_fault_with_the_first_scene_an_issue_names(outcome, scene):
-    assert faults(central(planning=outcome)) == [{"code": "planning_left_out", "severity": "notice", "since": 50.0, **scene}]
+    own = [issue.model_dump(mode="json") for issue in outcome.issues if issue.code not in SCENE_PLANNING_CODES]
+    assert faults(central(planning=outcome)) == [{"code": "planning_left_out", "severity": "notice", "since": 50.0, **scene,
+                                                  **({"issues": own} if own else {})}]
+
+
+@pytest.mark.parametrize("code", sorted(SCENE_PLANNING_CODES))
+def test_a_scene_s_photo_or_source_trouble_leaves_central_working(code):
+    """The Scene's Photos step and the Source's card state it (central/planning_codes.py): Central works."""
+    view = central(planning=PlanningOutcomeView(issues=(PlanningIssue(code=code, scene_id="evenings"),), since=50.0))
+    assert (view.state, faults(view)) == (CentralWord.WORKING, [])
 
 
 def test_frames_their_node_was_not_told_of_are_named_once_the_wall_says_so():

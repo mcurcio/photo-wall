@@ -56,6 +56,7 @@ from central.frame_status.model import (
     StatusWord,
 )
 from central.frame_status.ports import FrameFacts, HouseFacts, KeptStatus, StatusKey
+from central.planning_codes import SOURCE_PLANNING_CODES, centrals_own
 from contracts.fault_order import FaultLayer
 from contracts.layers import PlayerReason, PlayerWord, PortConnection, PortReason, frame_showing
 from contracts.liveness import SILENT_AFTER_SECONDS
@@ -75,16 +76,6 @@ _HUB_PROBLEMS: Final[Mapping[str, ProblemCode]] = MappingProxyType({
 DISPLAY_PROBLEMS: Final[Mapping[PowerResult, ProblemCode]] = MappingProxyType({
     PowerResult.DID_NOT_ANSWER: ProblemCode.DISPLAY_DID_NOT_ANSWER,
     PowerResult.ANOTHER_INPUT: ProblemCode.DISPLAY_ANOTHER_INPUT})
-# Row 11: the Planner's codes that say a Scene's Photo source could not be read; every other code,
-# one this Central does not know among them, is a planning issue.
-SOURCE_PLANNING_CODES: Final[frozenset[str]] = frozenset({
-    "source_missing", "source_empty", "source_not_ready", "asset_preparation_failed"})
-# The Planner's codes that say no photo could be placed (its `_UNFILLED_CODES`' values, held equal by a
-# test): the Scene's Photos step says why.
-PHOTO_PLANNING_CODES: Final[frozenset[str]] = frozenset({
-    "no_eligible_candidates", "no_photo_free", "authored_no_eligible_alternative"})
-
-
 class StatedBy(StrEnum):
     """Who states a problem: the Frame's Node (of itself, of its Player, of the Frame's HDMI port or its
     Display), Central, the Scene's Photos step, the photo library or the room lights."""
@@ -414,8 +405,8 @@ def _trouble_while_showing(facts: FrameFacts, now: float) -> _Trouble | None:
         return _Trouble(ProblemCode.NO_PHOTO_PLACED)
     if facts.planning:
         issue = facts.planning[0]
-        scene_says = issue.code in SOURCE_PLANNING_CODES | PHOTO_PLANNING_CODES
-        return _Trouble(_planning_problem(issue.code), stated_by=StatedBy.SCENE if scene_says else StatedBy.CENTRAL,
+        return _Trouble(_planning_problem(issue.code),
+                        stated_by=StatedBy.CENTRAL if centrals_own(issue.code) else StatedBy.SCENE,
                         scene_id=issue.scene_id)
     if facts.sources:
         return _Trouble(ProblemCode.LIBRARY_NEEDS_A_LOOK)
@@ -527,10 +518,12 @@ def house_problems(house: HouseFacts, frames: Sequence[FrameStatus], now: float)
     if house.failing_steps:
         found.append(Problem(code=ProblemCode.SCHEDULER_FAILING, since=_earliest(house.failing_steps, now),
                              cause_at=_place(STATED_BY[ProblemCode.SCHEDULER_FAILING])))
-    for code in sorted({each.code for each in house.planning}):
-        issues = [each for each in house.planning if each.code == code]
-        scene = next((each.scene_id for each in issues if each.scene_id is not None), None)
-        found.append(Problem(code=_planning_problem(code), since=_earliest([each.since for each in issues], now),
+    # One trouble is one card: the Planner's codes grouped by the problem they make and the place it leads to.
+    grouped: dict[tuple[ProblemCode, str | None], list[float]] = {}
+    for each in house.planning:
+        grouped.setdefault((_planning_problem(each.code), each.scene_id), []).append(each.since)
+    for (code, scene), sinces in sorted(grouped.items(), key=lambda item: (item[0][0].value, item[0][1] or "")):
+        found.append(Problem(code=code, since=_earliest(sinces, now),
                              cause_at=_place(StatedBy.SCENE, scene_id=scene)))        # no Scene named: Central says it
     return tuple(found)
 
@@ -560,5 +553,5 @@ def house_status(frames: Sequence[FrameStatus], house: HouseFacts, now: float,
 
 
 __all__ = ["CAUSES", "CONTINUATION_LIMIT_SECONDS", "DISPLAY_PROBLEMS", "HOUSE_PROBLEM_WORDS", "NEEDS_ATTENTION",
-           "PHOTO_PLANNING_CODES", "ROWS", "SOURCE_PLANNING_CODES", "STATED_BY", "UNKNOWN_CAUSE", "Cause", "Composed",
+           "ROWS", "STATED_BY", "UNKNOWN_CAUSE", "Cause", "Composed",
            "StatedBy", "cause_at", "frame_status", "house_problems", "house_status", "installing", "preparing", "rebooting"]

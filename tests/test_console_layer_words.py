@@ -331,13 +331,28 @@ def test_each_of_centrals_faults_says_what_it_means_and_a_step_of_setting_up_is_
         [("alarm", "No instructions sent")], None, ["It has not told these Frames what to show: Kitchen Hall",
          "Central sends them by itself once it can. If this stays, start its background service again where Central runs."])
     assert central_says(fault("planning_left_out", "notice", scene_id="s"))[2] == [
-        "Part of the coming hour could not be worked out. Open the Scene", "Central plans it again by itself."]
+        "Part of the coming hour could not be worked out. Open the Scene",
+        "Details says why. Central tries again by itself at each plan; a Scene it refused stays refused until it is changed."]
     # A step of setting up names the step, and nothing beside it says that all is well.
     not_set_up = {**fault("hub_not_set_up", None), "state": "working"}
     assert central_says(not_set_up) == ([("todo", "Not set up to reach Nodes")], None, [
         "This Central has no connection to Nodes set up.",
         "Set PHOTO_WALL_HUB_URL for Central's background service, then start it again."])
     assert ask(("central", "centralWord", not_set_up, OK, True)) == [{"severity": "todo", "label": "Not set up"}]
+
+
+def test_centrals_details_name_each_planning_issue_with_its_reason():
+    """Finding of the fix round: the refusal's reason was served and drawn nowhere."""
+    issue = lambda code, **more: {"code": code, **more}  # noqa: E731
+    words = ask(*(("central", "planningIssueWords", each) for each in (
+        issue("intent_refused", scene_id="s", reason="Its Frames have no common size."),
+        issue("intent_refused"), issue("plan_shortened", reason="slots"), issue("something_new"))))
+    href = "#/scenes/s/edit/photos"
+    assert [(each["text"], [link["href"] for link in each.get("links") or []]) for each in words] == [
+        ("A Scene could not be planned: Its Frames have no common size.", [href]),
+        ("A Scene could not be planned.", []),
+        ("The coming hour was cut short to keep planning within its limits.", []),
+        ("Part of it could not be planned.", [])]
 
 
 def test_every_fault_of_central_says_who_does_something_about_it():

@@ -1,10 +1,10 @@
 import type { CentralJobView, CentralLayerView } from "../generated/contract";
 import { FactRow } from "../patterns/fact-row";
-import { LayerStatus } from "../patterns/layer-status";
+import { LayerStatus, Say } from "../patterns/layer-status";
 import { instantWords } from "../timeWords.js";
 import { Button } from "../ui/button";
 import type { CentralHealth } from "./central-words";
-import { centralSays, centralUnanswered, JOB_WORDS } from "./central-words";
+import { centralSays, centralUnanswered, JOB_WORDS, planningIssueWords } from "./central-words";
 
 export interface CentralLayerProps {
   /** What Central states of itself; null: its read did not answer. */
@@ -26,11 +26,19 @@ const JOB_STATES: Record<CentralJobView["state"], string> = {
  * tell, and this is why. */
 export function CentralLayer({ central, health, now, loading = false, onRetry }: CentralLayerProps) {
   const jobs = central?.jobs ?? [];
+  // What Central could not work out of itself, each with its reason (the fault names only the first Scene).
+  const issues = (central?.faults ?? []).flatMap((fault) => fault.issues ?? []).map(planningIssueWords);
   const said = centralSays(central, health);
   return (
     <LayerStatus title="Central" loading={loading} chips={said.chips} receipt={said.receipt} says={said.says}
       action={onRetry !== undefined && centralUnanswered(central, health) ? <Button onClick={onRetry}>Try again</Button> : undefined}
-      details={jobs.length === 0 ? undefined : jobs.map((job) => <JobRow key={job.name} job={job} now={now} />)} />
+      details={jobs.length === 0 && issues.length === 0 ? undefined : (
+        <>
+          {[...new Map(issues.map((say) => [`${say.text}${say.links?.[0]?.href ?? ""}`, say])).entries()].map(([key, say]) => (
+            <Say key={key} say={say} />))}
+          {jobs.map((job) => <JobRow key={job.name} job={job} now={now} />)}
+        </>
+      )} />
   );
 }
 

@@ -96,7 +96,8 @@ export function LayerStatus({
   );
 }
 
-function Say({ say: { text, links = [] } }: { say: LayerSay }) {
+/** One sentence of a layer with its links; also drawn in a layer's Details (domain/central-layer.tsx). */
+export function Say({ say: { text, links = [] } }: { say: LayerSay }) {
   return (
     <p className="m-0 min-w-0 wrap-anywhere">
       {text}

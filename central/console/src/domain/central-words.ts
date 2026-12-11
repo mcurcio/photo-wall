@@ -7,7 +7,7 @@
  */
 import type { Severity } from "../design/tokens";
 import { CONSTANTS } from "../generated/contract.ts";
-import type { CentralFaultCode, CentralFaultView, CentralLayerView, JobName } from "../generated/contract.ts";
+import type { CentralFaultCode, CentralFaultView, CentralLayerView, JobName, PlanningIssue } from "../generated/contract.ts";
 import type { LayerChip, LayerSay } from "../patterns/layer-status.tsx";
 import { formatRoute } from "../routes.js";
 import { hoursWords } from "../timeWords.js";
@@ -37,6 +37,24 @@ export const JOB_WORDS: Record<JobName, string> = {
   "operator-session-retention": "Clearing old records",
 };
 
+const sceneHref = (scene: string): string => formatRoute({ section: "scenes", id: scene, flow: "edit", step: "photos" });
+
+/** What Central could not work out of itself, one issue (central/planning_codes.py `centrals_own`), for
+ * Details: a refused Scene with the reason the Planner words, a cut plan, else one plain line. */
+const PLANNING_LINES: Readonly<Record<string, string>> = {
+  intent_refused: "A Scene could not be planned",
+  plan_shortened: "The coming hour was cut short to keep planning within its limits",
+  frame_unbound: "A Scene names a Frame that no HDMI port feeds",
+  lock_stale_authority: "A photo kept for a Scene that has stopped is still held",
+  lock_outside_projection: "A photo kept for a Scene that has stopped is still held",
+  lock_expired: "A photo kept for a Scene that has stopped is still held",
+};
+export function planningIssueWords({ code, scene_id: scene, reason }: PlanningIssue): LayerSay {
+  const lead = Object.hasOwn(PLANNING_LINES, code) ? PLANNING_LINES[code] : "Part of it could not be planned";
+  const why = code === "intent_refused" && reason ? `: ${reason.replace(/\.$/, "")}.` : ".";
+  return { text: `${lead}${why}`, links: scene == null ? undefined : [{ text: "Open the Scene", href: sceneHref(scene), onward: true }] };
+}
+
 const named = ({ frames }: CentralFaultView): LayerSay["links"] =>
   frames?.map((frame) => ({ text: frame.name, href: frameOverview(frame.id) }));
 
@@ -59,8 +77,8 @@ const FAULTS: Record<CentralFaultCode, { label: string; says: (fault: CentralFau
     { text: "Set PHOTO_WALL_HUB_URL for Central's background service, then start it again." }] },
   planning_left_out: { label: "Could not plan everything", says: ({ scene_id: scene }) => [
     { text: "Part of the coming hour could not be worked out.", links: scene == null ? undefined
-      : [{ text: "Open the Scene", href: formatRoute({ section: "scenes", id: scene, flow: "edit", step: "photos" }), onward: true }] },
-    { text: "Central plans it again by itself." }] },
+      : [{ text: "Open the Scene", href: sceneHref(scene), onward: true }] },
+    { text: "Details says why. Central tries again by itself at each plan; a Scene it refused stays refused until it is changed." }] },
   no_instructions: { label: "No instructions sent", says: (fault) => [
     { text: "It has not told these Frames what to show:", links: named(fault) },
     { text: `Central sends them by itself once it can. ${SERVICE_AGAIN}` }] },

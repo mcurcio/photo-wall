@@ -145,7 +145,7 @@ export function HomeBoard(props: HomeBoardProps) {
       {(staleSince !== null || problems.length > 0 || more != null) && (
         <Stack label="The house's problems">
           {staleSince !== null && <CentralDidNotAnswer since={instantWords(staleSince, now)} />}
-          {problems.map((problem) => <HouseProblem key={problem.code} problem={problem} now={now} />)}
+          {problems.map((problem) => <HouseProblem key={`${problem.code} ${JSON.stringify(problem.cause_at)}`} problem={problem} now={now} />)}
           {more}
         </Stack>
       )}

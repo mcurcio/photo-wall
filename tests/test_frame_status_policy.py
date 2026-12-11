@@ -46,7 +46,6 @@ from central.frame_status.policy import (
     DISPLAY_PROBLEMS,
     HOUSE_PROBLEM_WORDS,
     NEEDS_ATTENTION,
-    PHOTO_PLANNING_CODES,
     ROWS,
     STATED_BY,
     UNKNOWN_CAUSE,
@@ -72,6 +71,7 @@ from central.frame_status.ports import (
 )
 from central.frame_status.views import PlayingKind
 from central.planner import _UNFILLED_CODES
+from central.planning_codes import PHOTO_PLANNING_CODES
 from central.why.explain import is_resting
 from central.why.model import ContentKind
 from contracts.fault_order import _PORT_CODES, FaultLayer
@@ -699,6 +699,11 @@ def test_a_failing_scheduler_and_a_planning_issue_naming_no_frame_are_house_prob
     unnamed = HouseFacts(hub=Hub("reachable"), planning=(PlanningTrouble("source_empty", None, NOW),))
     (problem,) = house_status((), unnamed, NOW, NAMES).problems
     assert (problem.code, problem.cause_at) == (ProblemCode.SOURCE_TROUBLE, CENTRAL)
+    # Two of the Planner's codes that make one problem at one place are one card, with the earliest since.
+    two = HouseFacts(hub=Hub("reachable"), planning=(PlanningTrouble("plan_shortened", None, NOW - 5),
+                                                     PlanningTrouble("lock_outside_projection", None, NOW - 30)))
+    assert [(each.code, each.since, each.cause_at) for each in house_status((), two, NOW, NAMES).problems] == [
+        (ProblemCode.PLANNING_ISSUE, NOW - 30, CENTRAL)]
 
 
 def test_every_house_problem_speaks_a_word_for_the_house():

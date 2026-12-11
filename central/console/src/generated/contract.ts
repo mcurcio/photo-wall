@@ -50,6 +50,7 @@ export type CentralFaultCode = "not_planning" | "job_failing" | "background_stop
 export interface CentralFaultView {
   code: CentralFaultCode;
   frames?: FrameNamed[];
+  issues?: PlanningIssue[];
   job?: JobName | null;
   scene_id?: string | null;
   severity: NeedSeverity | null;
@@ -493,6 +494,15 @@ export interface PictureValuesView {
   light: LightView | null;
   signal_range: SignalRange;
   software: SoftwarePictureView;
+}
+
+export interface PlanningIssue {
+  code: string;
+  reason?: string | null;
+  run_id?: string | null;
+  scene_id?: string | null;
+  source_ref?: string | null;
+  target?: string | null;
 }
 
 export interface PlayerDrawnView {

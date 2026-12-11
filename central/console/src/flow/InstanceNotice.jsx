@@ -8,7 +8,8 @@ import { scene as sceneWords } from "../showWords.js";
  *  - `blocked`: "Unsaved draft for X: Resume or Discard", then "Discarding it opens
  *    Y." with Resume and Discard (a typed or Back URL never replaces a dirty draft);
  *  - `missing`: "Y: This <noun> no longer exists.";
- *  - `unavailable`: "Y can't be edited here: <reason>".
+ *  - `unavailable`: "Y can't be edited here: <reason>", then `detail` (what the section can still say
+ *    of it, such as a Scene's planning trouble).
  *
  * The last two link back to the section, and open with the target's name (capitalised:
  * it may be "an unknown Scene", routes.js `routeIdName`). Nothing renders for any other
@@ -16,7 +17,7 @@ import { scene as sceneWords } from "../showWords.js";
  * `busy` (the draft's write in flight) Discard is disabled.
  *
  * @param {{place: import("./instance.js").Place, draftName: string, targetName: string,
- *          noun: string, unavailableReason?: string, sectionHref: string,
+ *          noun: string, unavailableReason?: string, detail?: React.ReactNode, sectionHref: string,
  *          sectionLabel: string, busy?: boolean, onResume: () => void,
  *          onDiscard: () => void}} props
  */
@@ -26,6 +27,7 @@ export function InstanceNotice({
   targetName,
   noun,
   unavailableReason = "",
+  detail = null,
   sectionHref,
   sectionLabel,
   busy = false,
@@ -59,6 +61,7 @@ export function InstanceNotice({
           ? `${named}: This ${noun} no longer exists.`
           : `${named} can't be edited here: ${unavailableReason}`}
       </p>
+      {place === "unavailable" && detail}
       <a href={sectionHref}>{`Back to ${sectionLabel}`}</a>
     </div>
   );
