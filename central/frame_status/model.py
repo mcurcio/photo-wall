@@ -15,6 +15,7 @@ from central.power.model import PowerBecause
 from contracts.identifiers import Identifier
 from contracts.models import Instant, Model
 from contracts.node_output import Power
+from contracts.node_state import OutputId
 
 
 class StatusWord(StrEnum):
@@ -199,6 +200,41 @@ class Evidence(Model):
     pi_time: Annotated[str, Field(min_length=1, max_length=64)] | None = None
 
 
+class NodeCause(Model):
+    """A Node states it: in the Node's own section of its page, its Player's, or an HDMI port's (its
+    Display's line is inside it)."""
+    kind: Literal["node"] = "node"
+    device_id: Identifier
+    part: Literal["node", "player"] | OutputId
+
+
+class CentralCause(Model):
+    """Central states it of itself, on Hardware."""
+    kind: Literal["central"] = "central"
+
+
+class SceneCause(Model):
+    """The Photos step of a Scene says it."""
+    kind: Literal["scene"] = "scene"
+    scene_id: Identifier
+
+
+class LibraryCause(Model):
+    """A photo library's connection, in Settings."""
+    kind: Literal["library"] = "library"
+
+
+class LightsCause(Model):
+    """A room light in doubt, on House › Lights."""
+    kind: Literal["lights"] = "lights"
+
+
+# Where a cause is stated: what the console's Find the cause opens (owner, 2026-12-11, N3 = A). Closed; None in its
+# place: nobody states a cause.
+CausePlace = Annotated[NodeCause | CentralCause | SceneCause | LibraryCause | LightsCause,
+                       Field(discriminator="kind", title="CausePlace")]
+
+
 class Problem(Model):
     """One thing wrong: the part that failed, what, since when, what Photo Wall is doing about it
     and the one fix. `frame_id` is the Frame it is on; a house problem has none, and `explains`
@@ -211,6 +247,7 @@ class Problem(Model):
     evidence: Evidence
     frame_id: Identifier | None = None
     explains: tuple[Identifier, ...] = ()
+    cause_at: CausePlace | None = None
 
 
 class ProgressStep(StrEnum):
@@ -259,7 +296,9 @@ class Action(StrEnum):
 class FrameStatus(Model):
     """One Frame's status. `word` is None while the Frame is in setup (`setup` says which step);
     `since` is when this word began; `because` the row that matched; `problem` is present for Not
-    showing, Can't tell and Needs a look; `progress` for Getting ready; `can` is sorted."""
+    showing, Can't tell and Needs a look; `progress` for Getting ready; `can` is sorted. `cause_at` is
+    where the cause of such a word is stated: the first layer, in the one order of fault, that states
+    something wrong or cannot tell (None: nobody states one, or the word needs none)."""
     frame_id: Identifier
     word: StatusWord | None
     setup: SetupStep | None
@@ -269,16 +308,21 @@ class FrameStatus(Model):
     progress: Progress | None = None
     override: Override | None = None
     can: tuple[Action, ...] = ()
+    cause_at: CausePlace | None = None
 
 
 class HouseStatus(Model):
     """The house word and Home's problems, worst first: each house problem (no Frame), then each
-    Frame's problem no house problem explains."""
+    Frame's problem no house problem explains. `frames`: the Frames that need a look (Not showing,
+    Can't tell, Needs a look) and that no house problem explains, in the order Home lists them: the
+    worst word first, then the longest, then by name."""
     word: HouseWord
     problems: tuple[Problem, ...] = ()
+    frames: tuple[Identifier, ...] = ()
 
 
-__all__ = ["ALL_GOOD", "GOOD", "WORST_FIRST", "Action", "Because", "CarryOn", "CheckNow", "DoingCode", "Evidence",
-           "EvidenceLayer", "Fix", "FrameStatus", "HouseStatus", "HouseWord", "Open", "OpenPage", "Override",
-           "OverrideKind", "Part", "Problem", "ProblemCode", "Progress", "ProgressStep", "RebootPi", "RestartApp",
-           "ResumeSchedule", "Row", "SetupStep", "StatusWord"]
+__all__ = ["ALL_GOOD", "GOOD", "WORST_FIRST", "Action", "Because", "CarryOn", "CausePlace", "CentralCause",
+           "CheckNow", "DoingCode", "Evidence", "EvidenceLayer", "Fix", "FrameStatus", "HouseStatus", "HouseWord",
+           "LibraryCause", "LightsCause", "NodeCause", "Open", "OpenPage", "Override", "OverrideKind", "Part",
+           "Problem", "ProblemCode", "Progress", "ProgressStep", "RebootPi", "RestartApp", "ResumeSchedule", "Row",
+           "SceneCause", "SetupStep", "StatusWord"]

@@ -42,6 +42,12 @@ export interface CarryOn {
   pause_id: string;
 }
 
+export type CausePlace = NodeCause | CentralCause | SceneCause | LibraryCause | LightsCause;
+
+export interface CentralCause {
+  kind: "central";
+}
+
 export interface CentralErrorsView {
   in_doubt: SourceAttentionView[];
 }
@@ -262,6 +268,7 @@ export interface FrameRefView {
 export interface FrameStatus {
   because: Because;
   can?: Action[];
+  cause_at?: CausePlace | null;
   frame_id: string;
   override?: Override | null;
   problem?: Problem | null;
@@ -337,6 +344,7 @@ export interface HomeView {
 }
 
 export interface HouseStatus {
+  frames?: string[];
   problems?: Problem[];
   word: StatusWord | "all-good";
 }
@@ -363,11 +371,19 @@ export interface KelvinColour {
   kind: "kelvin";
 }
 
+export interface LibraryCause {
+  kind: "library";
+}
+
 export type LightColour = KelvinColour | RgbColour;
 
 export interface LightView {
   black: number;
   matched_lux: number;
+}
+
+export interface LightsCause {
+  kind: "lights";
 }
 
 export interface LoggedOut {
@@ -420,6 +436,13 @@ export interface NoPictureView {
   layer: FaultLayer;
   overdue: boolean;
   reason: PlayerWord | PlayerNote | PortReason | PlayerReason | null;
+  since?: string | null;
+}
+
+export interface NodeCause {
+  device_id: string;
+  kind: "node";
+  part: ("node" | "player") | OutputId;
 }
 
 export type NodeFault = "too_hot" | "low_power" | "storage_low" | "clock_not_set" | "start_failed" | "part_stopped";
@@ -664,6 +687,7 @@ export type Power = "on" | "off";
 export type PowerResult = "confirmed" | "signal-stopped" | "did-not-answer" | "not-supported" | "another-input";
 
 export interface Problem {
+  cause_at?: CausePlace | null;
   code: ProblemCode;
   doing?: DoingCode | null;
   evidence: Evidence;
@@ -813,6 +837,11 @@ export interface RoomLightsView {
 }
 
 export type Row = "setup" | "central-cant-hear" | "on-the-way" | "pi-not-heard" | "resting" | "wont-show" | "display-stayed-on" | "dark" | "central-blacks" | "nothing-wanted" | "not-on-screen" | "showing-with-trouble" | "showing" | "nothing-known";
+
+export interface SceneCause {
+  kind: "scene";
+  scene_id: string;
+}
 
 export interface SensedColour {
   kind: "colour-sensor";
@@ -1251,6 +1280,11 @@ export const LIMITS = {
       minimum: 0,
     },
   },
+  NodeCause: {
+    device_id: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+    },
+  },
   NowNext: {
     surface_id: {
       pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
@@ -1414,6 +1448,11 @@ export const LIMITS = {
   RoomLightView: {
     id: {
       pattern: "^[a-z0-9][a-z0-9-]{0,31}$",
+    },
+  },
+  SceneCause: {
+    scene_id: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
     },
   },
   SensedColour: {

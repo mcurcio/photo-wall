@@ -112,10 +112,12 @@ class NoPictureView(Model):
     """Why nothing is drawn on a connected port: the first explanation in the one order of fault
     (contracts/fault_order.py), also before the wall shows it. `layer` says whose statement it is and
     `reason` is that layer's own word for it (None: nothing on the Node says why). `overdue`: it has
-    lasted the allowed time, so the wall shows it."""
+    lasted the allowed time, so the wall shows it. `since`: from when there was no picture, by the Node's
+    own clock, as its card shows it (a set time, never compared with another clock; None: not stated)."""
     layer: FaultLayer
     reason: PlayerWord | PlayerNote | PortReason | PlayerReason | None
     overdue: bool
+    since: str | None = None
 
 
 class DisplayIdentityView(Model):
