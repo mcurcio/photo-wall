@@ -37,7 +37,7 @@
 | A Player started with no screen connected never draws | it draws once a screen is connected |
 | A hot Node turns its Frames to Needs a look | they keep reading Showing; the Hardware menu entry says "1 needs you" |
 
-**Requirements** ([U1 and U6](../requirements.md#failure-visibility-and-recovery), yours): the card on a dark screen works with Central away and the Node's own bus stopped; the console names each cause, its source and its time. **One gap against U1** ("the console shows it at once"): some screens drop the HDMI signal when switched off, which looks like a pulled cable. For a screen the Node has seen do that, a cable pulled at night shows only on the Node's page ("Disconnected; this screen also does this when off") until the Frame is next due on. For any other, the Frame reads Needs a look at once.
+**Requirements** ([U1 and U6](../requirements.md#failure-visibility-and-recovery), yours): the card on a dark screen works with Central away and the Node's own bus stopped; the console names each cause, its source and its time. **One gap against U1** ("the console shows it at once"): some screens drop the HDMI signal when switched off, which looks like a pulled cable. For a screen the Node has seen do that, a cable pulled at night shows only on the Node's page ("Disconnected; this screen also does this when off") until the Frame is next due on. For any other, the Frame is to read Needs a look at once: **not built yet, it waits for step 7** (N3). Until then a cable that is out shows on Hardware alone.
 
 ## What you would see
 
@@ -383,14 +383,18 @@ Branch `feat/node-layers`, 2026-12-11. **Not tried on a Node yet (NOT RUN).**
 
 1. The port's times are kept over a restart of the display controller, so a Weston crash does not hide a card for two minutes.
 2. The Player's reason for a Frame counts only while the Player is Running.
-3. While the display controller is stopped, its ports read Can't tell and no Frame has a cause from them. A restart of Weston shows this for a few seconds.
+3. While the display controller is stopped, its ports read Can't tell and no Frame has a cause from them; a Player that has stopped or does not answer is still its Frames' cause, since that is the Player's own word. A restart of Weston shows this for a few seconds.
 4. A Display is Not responding only if it has answered before; one that never answers is Can't tell.
 5. "This display drops its signal when it is off" is learned per display and forgotten at a reboot.
 6. Every HDMI connector the kernel lists is stated, so one never plugged into reads Disconnected.
 7. The count is of Nodes and Central, not of faults: a Node that is hot and whose cable is out is 1.
 8. Central counts in it. A job that keeps failing is an alarm only for showing, planning and settling.
 9. A reboot, an Install or a restart under way keeps the Node's Offline and the Player's Stopped out of the count.
-10. Home Assistant keeps each device's identifier and each entity's id, so no automation breaks; the device's name and model change.
+10. While a Player is Starting up, the card does not say that nothing is to be shown: the start is the reason, and the card waits for what the new run says.
+11. A port the Player draws a black ground on, because the Frame has no photo, says why on the Node's page. The port's own word stays "drawn".
+12. A reboot that is late on a Node whose release never names its start reads Can't tell, not "Has not come back": nobody can tell whether it restarted (choice 5 of steps 3 and 4 stands).
+13. What a *request* to a Node or its Player answered (a reboot, a restart, Identify) is worded once for Home and the Node's page, with no "Pi" and no "photo app" in it, and says why once. These are not a Frame's words, so N3 does not hold them; Home's buttons, titles and dialogs keep theirs.
+14. Home Assistant keeps each device's identifier and each entity's id, so no automation breaks; the device's name and model change.
 
 **No migration.** The old health line's rows go when Central next reaches the Node.
 
@@ -401,7 +405,10 @@ Branch `feat/node-layers`, 2026-12-11. **Not tried on a Node yet (NOT RUN).**
 **Waiting for a later step:**
 
 - **7, with N3:** every word, cause, fix and label of Home, the Frame's page, the Wall and Update the wall, "Pi" and "photo app" among them, and:
-  - the sentences Home and the Node's page share, which still say "the Pi" on both: the eight of a failed request (`restart-words.ts`, `reboot.ts`, `pi-actions.tsx`), "Another reboot request for this Player is outstanding…" (`reboot.ts`), the two of `fleetCommands.js` (a reboot already being sent, still reading its state), the Releases refusal `not_deployable`, and the answers to Identify;
+  - the Releases refusal `not_deployable`, which still says "the Pi";
+  - **a photo that has not arrived:** Home reads "Getting ready · Preparing photos · 0 of 17" while the card on the same screen reads "The photo has not arrived yet", without an end. [0036](0036-home-frame-status-and-wall-actions.md)'s rule counts photos being prepared as Getting ready, and a download the Player keeps refusing or losing never counts as failed. U1 asks that the console and the card name the same cause;
+  - **a cable that is out:** Home keeps reading Showing, and so does Home Assistant's Showing, since the Player still presents its picture. Only Hardware and the Node's device in Home Assistant say Disconnected;
+  - **a Player that is starting up, and a port nobody can speak for:** the Frame keeps the cause it had ("its picture is not on the screen"), or reads "Can't reach its Pi" where the Node is reached and only the statement is missing. "Can't reach" belongs to a link that is down alone;
   - what to do about a light meter that does not answer (`PiMeterAdvice`), which Home shows too;
   - the console's own judge of heat and silence (`hostHealth.js`), which Home's "Pi fault" card and the Frame's page still read. Until then the two can briefly disagree about heat;
   - a button on Home's Central cards: Central now has a place to send the reader to.

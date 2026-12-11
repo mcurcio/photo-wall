@@ -470,7 +470,7 @@ A Node says what is wrong with it, how far its start got and which boot it is on
 - its health, start and version read Can't tell, and the Node section says why;
 - **Reboot the Pi** is refused at once: there is no boot to name (409 `node_not_heard`);
 - **Install** keeps the version, says "The Node did not answer. It takes this version at its next power cycle", and ends. Switch the Node off and on;
-- **going back to such a release** from this one works, but the Node never says it started again: after 10 minutes the install ends and keeps the version, and the Node section goes on saying the reboot "Has not come back". Releases' **Running** line tells which version it is on;
+- **going back to such a release** from this one works, but the Node never says it started again. For those 10 minutes Home reads "Getting ready: Restarting with new Pi software" for its Frames, though its photos may play again long before; then the install ends and keeps the version, and the Node section says it can't tell whether the Node restarted. Releases' **Running** line tells which version it is on;
 - its Frames, pictures and Positions are not affected, and its photos keep playing;
 
 - **its HDMI ports and its Displays** read Can't tell on its page, and it is not counted in "needs you". A dark Frame there loses its cause: it reads "its picture is not on the screen", and the card on the screen still names it;
@@ -608,11 +608,11 @@ The **Hardware** section (`#/hardware`) shows each physical box (a **Node**, "No
 | Can't tell, "Central did not answer." | the console gets no answer | wait, or check that Central runs |
 | Can't reach its database | nothing can be changed or planned; the Nodes carry on with what they have | check the database where Central runs |
 | Not planning the show | its regular work has stopped | restart Central |
-| Part of its work keeps failing | the sentence names the job; Details has the reason and since when | read Central's logs |
+| Part of its work keeps failing | the sentence names the job; Details has the reason and since when. Central tries again by itself | if it goes on, restart Central, and read its logs |
 | Can't reach any Node | its background service has stopped, or its [hub](#the-node-bus-and-centrals-hub) does not answer | start the worker; the hub comes back by itself |
-| Not set up to reach Nodes | no hub is configured; not counted | [set one up](#the-node-bus-and-centrals-hub) |
-| Could not plan everything | part of the coming hour could not be worked out | **Open the Scene** when it names one |
-| No instructions sent, Behind on instructions | it names the Frames | wait; if it stays, read Central's logs |
+| Not set up to reach Nodes | no hub is configured; not counted | set `PHOTO_WALL_HUB_URL` for the worker and start it again ([the hub](#the-node-bus-and-centrals-hub)) |
+| Could not plan everything | part of the coming hour could not be worked out | nothing: Central plans it again; **Open the Scene** when it names one |
+| No instructions sent, Behind on instructions | it names the Frames | wait; if it stays, start the worker again, and read its logs |
 
 **The Nodes** are in three groups, worst first: **Feeds a Frame**, **Feeds no Frame**, **Retired**. A row is the Node's reach (Online, Offline, Can't tell), one chip per thing to know ("Too hot", "Player: Not responding", "HDMI 1: Disconnected"), the Frames it feeds and the version it runs. A quiet row is one chip. A spare that is offline, or a port with no Frame and no cable, is grey and not counted. On a phone each row is a card. A new Node appears by itself.
 
@@ -620,12 +620,12 @@ The **Hardware** section (`#/hardware`) shows each physical box (a **Node**, "No
 
 - **Node**: Online, Offline or Can't tell; Healthy, how far its start got, or what is wrong, each with what to do (Too hot, Low power, Storage low, Clock not set, Could not start fully, Part of its software stopped); its kind, its version and the one it starts next; **Reboot the Node**, and the newest reboot or Install with its steps. A start that failed names the step and, when storage was short, the two numbers ([a failed preparation](#a-failed-preparation)). Details: serial, device id, this start, the software parts that stopped, the last boot offer, and every reading as a plain value, with no verdict on it.
 - **Player**: its state in one of [five words](#restart-app), its notes, and **Restart Player**, with or without Frames and while it is Stopped. It is not offered while the Player is Starting up, while Central does not reach the Node, or while the Node has said nothing of its Player. Details: its software version, this run, its enrollment, when Central last heard it, the house's lights.
-- **HDMI 1, HDMI 2**: Connected with the picture size, Disconnected, or Can't tell; the Frame it feeds, as a link; and, when nothing is drawn, one line that says why. A free port links to the Wall ("Connect it from a Frame's Hardware tab") and offers [Identify](#identify-an-output-and-bind-it).
+- **HDMI 1, HDMI 2**: Connected with the picture size, Disconnected, or Can't tell; the Frame it feeds, as a link; and, when there is no picture, one line that says why. Can't tell sends you to the Node's section when a part of it has stopped; otherwise the Node has said nothing of the port yet. A free port links to the Wall ("Connect it from a Frame's Hardware tab") and offers [Identify](#identify-an-output-and-bind-it).
 - **Display**, inside its port: On, Off, On another input, Not responding or Can't tell, always "when last asked": a display is asked only around a power change, so one switched off by its own button stays On here until the next. Details: make, model, serial, its last answer and its last power change.
 - **Light Sensor**: the light meter wired to the Node ([room lights](#room-lights-and-home-assistant)).
 - **Danger zone**: a Node that feeds a Frame offers **Disconnect every Frame…**, with "Retire is offered once this Node feeds no Frame."; any other offers **Retire Node…**, also one that never ran a Player (see [Confirmation dialogs](#confirmation-dialogs)).
 
-While a reboot, an Install or a restart is under way both buttons wait, and the same request shows on Home. A failed ask is a card: "Not restarted" with Retry, or "Not back". When Central stops answering, every state reads Can't tell with one line saying since when; the Frame links, the Sensor and the Danger zone stay, since they are Central's own records. A retired Node shows its name, when it was retired and its identifiers.
+While a reboot, an Install or a restart is under way both buttons wait, and the same request shows on Home. A failed ask is a card: "Not restarted" with Retry, or "Not rebooted", and says why once. Both buttons wait also for a reboot asked on another page, by another person or by an Install. When Central stops answering, every state reads Can't tell with one line saying since when; the Frame links, the Sensor and the Danger zone stay, since they are Central's own records. A retired Node shows its name, when it was retired and its identifiers.
 
 The page and the list read `GET /v1/operator/node/hosts`, which the console sends every 15 s while the tab is visible; the page also reads its Node's reboots every 5 s.
 
@@ -694,7 +694,7 @@ Open the Frame's page, open its **Hardware** tab, and choose a Pi and HDMI port 
 **Disconnect** (the Frame's Hardware tab), **Disconnect every Frame…** and **Retire Node…** (a Node's page, Danger zone), and Delete frame each open a confirmation dialog. It names the target, says what will happen, and records what you saw when you opened it; the write uses exactly that, never a later refresh. Its confirm repeats the verb and the object ("Disconnect Kitchen", "Disconnect 2 Frames", "Retire Node 3f2a9c").
 
 - **Disconnect** ("Disconnect Kitchen from Pi 3f2a9c?") is a plain confirm, not a danger one, and says what it loses: the Frame goes dark at once on its HDMI port; its position is kept but must be checked again once it is connected; the Scenes on it now are planned again without it and do not resume where they were if it is connected again; the Pi's other Frames are planned again too. There is no Undo: connecting again cannot put back what the Scenes were showing.
-- **Disconnect every Frame…** (a Pi that feeds a Frame) opens "Disconnect every Frame from Pi 3f2a9c?", disconnects each Frame in turn and ends with "K of N disconnected" and a result for each Frame. A Frame that changed or was already disconnected is skipped and the rest continue; an unknown outcome stops the sequence, and the remaining Frames are marked not attempted. Nothing is resent.
+- **Disconnect every Frame…** (a Pi that feeds a Frame) opens "Disconnect every Frame from Pi 3f2a9c?", disconnects each Frame in turn and ends as "Disconnected K of N Frames from Pi 3f2a9c" with a result for each Frame and, when some were not, how to go on. A Frame that changed or was already disconnected is skipped and the rest continue; an unknown outcome stops the sequence, and the remaining Frames are marked not attempted. Nothing is resent.
 - **Delete frame** lists live Runs; the delete is refused until they finish.
 - **Retire Pi…** (a Pi that feeds no Frame) requires typing the Pi's short handle (the last six characters of its reported serial, or of its id when there is no boot record; case does not matter): its confirm stays disabled until the handle is typed. It is the only dialog that asks you to type.
 
