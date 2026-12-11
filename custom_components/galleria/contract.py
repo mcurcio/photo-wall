@@ -54,7 +54,7 @@ PLAYER_STATE_PREFIX: Final = '$KV.state_player.'
 BIRTH_KEY: Final = 'birth'
 BIRTH_BYTES: Final = 4096
 HOST_NODE_KEY: Final = 'node'
-HOST_NODE_BYTES: Final = 512
+HOST_NODE_BYTES: Final = 1024
 APPS_STATE_STREAM: Final = 'KV_state_apps'
 APPS_STATE_PREFIX: Final = '$KV.state_apps.'
 PLAYER_STATE_KEY: Final = 'player'
@@ -242,10 +242,16 @@ class MeasuredEntry(TypedDict):
     doubt: CentralWords | None
 
 
+type NodeFault = Literal['too_hot', 'low_power', 'storage_low', 'clock_not_set', 'start_failed', 'part_stopped']
+
+
 class NodeState(TypedDict):
     serial: str
     version: str
     boot: str
+    kind: str | None
+    start: StartStep | None
+    wrong: list[NodeFault] | Literal['cant_tell']
 
 
 class NotReported(TypedDict):
@@ -277,6 +283,10 @@ class PlayerState(TypedDict):
     version: str
     notes: list[PlayerNote]
     last_restart: LastRestart | None
+    why_stopped: PlayerStopped | None
+
+
+type PlayerStopped = Literal['ended', 'could_not_start', 'not_prepared']
 
 
 type PlayerWord = Literal['starting_up', 'running', 'not_responding', 'stopped', 'cant_tell']
@@ -313,6 +323,20 @@ class RoomLightListing(TypedDict):
 class RoomLightsListing(TypedDict):
     change: int
     lights: list[RoomLightListing]
+
+
+class StartFailure(TypedDict):
+    reason: str
+    needed_bytes: int | None
+    room_bytes: int | None
+
+
+class StartStep(TypedDict):
+    step: StartStepName
+    failed: StartFailure | None
+
+
+type StartStepName = Literal['handoff', 'storage', 'prepare_player', 'done']
 
 
 class StatesEpoch(TypedDict):
@@ -555,11 +579,23 @@ _SCHEMAS: Final[dict[str, Any]] = {'Birth': {'additionalProperties': False,
                                   'state': {'oneOf': [{'$ref': 'Measured'}, {'$ref': 'NotReported'}]}},
                    'required': ['colour', 'state', 'doubt'],
                    'type': 'object'},
+ 'NodeFault': {'enum': ['too_hot',
+                        'low_power',
+                        'storage_low',
+                        'clock_not_set',
+                        'start_failed',
+                        'part_stopped'],
+               'type': 'string'},
  'NodeState': {'additionalProperties': False,
                'properties': {'boot': {'pattern': '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$',
                                        'type': 'string'},
+                              'kind': {'anyOf': [{'maxLength': 64, 'minLength': 1, 'type': 'string'},
+                                                 {'type': 'null'}]},
                               'serial': {'pattern': '^[A-Za-z0-9:_.-]{1,128}$', 'type': 'string'},
-                              'version': {'maxLength': 128, 'minLength': 1, 'type': 'string'}},
+                              'start': {'anyOf': [{'$ref': 'StartStep'}, {'type': 'null'}]},
+                              'version': {'maxLength': 128, 'minLength': 1, 'type': 'string'},
+                              'wrong': {'anyOf': [{'items': {'$ref': 'NodeFault'}, 'type': 'array'},
+                                                  {'const': 'cant_tell', 'type': 'string'}]}},
                'required': ['serial', 'version', 'boot'],
                'type': 'object'},
  'NotReported': {'additionalProperties': False,
@@ -594,9 +630,11 @@ _SCHEMAS: Final[dict[str, Any]] = {'Birth': {'additionalProperties': False,
                                                    'type': 'string'},
                                                   {'type': 'null'}]},
                                 'state': {'$ref': 'PlayerWord'},
-                                'version': {'maxLength': 128, 'minLength': 1, 'type': 'string'}},
+                                'version': {'maxLength': 128, 'minLength': 1, 'type': 'string'},
+                                'why_stopped': {'anyOf': [{'$ref': 'PlayerStopped'}, {'type': 'null'}]}},
                  'required': ['state', 'boot', 'run', 'version', 'notes', 'last_restart'],
                  'type': 'object'},
+ 'PlayerStopped': {'enum': ['ended', 'could_not_start', 'not_prepared'], 'type': 'string'},
  'PlayerWord': {'enum': ['starting_up', 'running', 'not_responding', 'stopped', 'cant_tell'],
                 'type': 'string'},
  'ReleaseListing': {'additionalProperties': False,
@@ -646,6 +684,25 @@ _SCHEMAS: Final[dict[str, Any]] = {'Birth': {'additionalProperties': False,
                                                  'type': 'array'}},
                        'required': ['change', 'lights'],
                        'type': 'object'},
+ 'StartFailure': {'additionalProperties': False,
+                  'properties': {'needed_bytes': {'anyOf': [{'exclusiveMaximum': 9223372036854775808,
+                                                             'minimum': 0,
+                                                             'type': 'integer'},
+                                                            {'type': 'null'}]},
+                                 'reason': {'pattern': '^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,63}$',
+                                            'type': 'string'},
+                                 'room_bytes': {'anyOf': [{'exclusiveMaximum': 9223372036854775808,
+                                                           'minimum': 0,
+                                                           'type': 'integer'},
+                                                          {'type': 'null'}]}},
+                  'required': ['reason', 'needed_bytes', 'room_bytes'],
+                  'type': 'object'},
+ 'StartStep': {'additionalProperties': False,
+               'properties': {'failed': {'anyOf': [{'$ref': 'StartFailure'}, {'type': 'null'}]},
+                              'step': {'$ref': 'StartStepName'}},
+               'required': ['step', 'failed'],
+               'type': 'object'},
+ 'StartStepName': {'enum': ['handoff', 'storage', 'prepare_player', 'done'], 'type': 'string'},
  'StatesEpoch': {'additionalProperties': False,
                  'properties': {'epoch': {'pattern': '^[0-9a-f]{32}$', 'type': 'string'}},
                  'required': ['epoch'],

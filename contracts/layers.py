@@ -1,6 +1,8 @@
 """The words each layer of the node stack states about itself on the Node's NATS API, and the one rule
 every reader reads them by (decision 0038). Stdlib only, so every side imports it: the Node's programs
 that state and that draw the card, Central, and the generator of Galleria's copy.
+The Node's own words are here too (`NodeFault`, `StartStepName`), stated by HostCore (`host/node`,
+contracts/node_state.py); `node_wrong` is their reading rule, as `layer_word` is the Player's.
 
 Each layer has one writer, and its statement is complete when read: a reader never joins two
 statements to learn one layer's health. The Player's is written by the program that starts it (the
@@ -15,7 +17,7 @@ bus started (central/fleet/node_bus_presence.py), Home Assistant's is its one re
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Final
+from typing import Final, Literal
 
 CANT_TELL: Final = "cant_tell"   # the member every layer's words hold
 
@@ -26,7 +28,8 @@ class PlayerWord(StrEnum):
     STARTING_UP: the Node boots, or a Restart has stopped the old run, until the new run first
     answers. RUNNING: the run answers, screen or no screen. NOT_RESPONDING: the run has not answered
     for the allowed time; it stays so until a new run starts, even if the old one answers again.
-    STOPPED: the run ended, or could not start. CANT_TELL: the program that starts it has stopped,
+    STOPPED: the run ended, could not start, or its software could not be prepared (`PlayerStopped`
+    says which). CANT_TELL: the program that starts it has stopped,
     or started anew and has not heard from the run it found.
     """
     STARTING_UP = "starting_up"
@@ -34,6 +37,15 @@ class PlayerWord(StrEnum):
     NOT_RESPONDING = "not_responding"
     STOPPED = "stopped"
     CANT_TELL = "cant_tell"
+
+
+class PlayerStopped(StrEnum):
+    """Why a stopped Player has no run. ENDED: the newest run ended. COULD_NOT_START: the start of one
+    failed. NOT_PREPARED: the Node's start failed before there was anything to start (what failed, and
+    its numbers, are the Node's to state: `NodeState.start`)."""
+    ENDED = "ended"
+    COULD_NOT_START = "could_not_start"
+    NOT_PREPARED = "not_prepared"
 
 
 class PlayerNote(StrEnum):
@@ -65,6 +77,49 @@ class PlayerRestartOutcome(StrEnum):
     PLAYER_NOT_PREPARED = "player_not_prepared"
 
 
+class NodeFault(StrEnum):
+    """What is wrong with the Node, in the order it states them. START_FAILED: `NodeState.start` says
+    which step, why and its numbers. PART_STOPPED: a part of the Node's own software is down (never
+    the Player: that is the Player's to state)."""
+    TOO_HOT = "too_hot"
+    LOW_POWER = "low_power"
+    STORAGE_LOW = "storage_low"
+    CLOCK_NOT_SET = "clock_not_set"
+    START_FAILED = "start_failed"
+    PART_STOPPED = "part_stopped"
+
+
+class StartStepName(StrEnum):
+    """How far the Node's start got: the step it is in, or DONE. The order is the order of the start."""
+    HANDOFF = "handoff"
+    STORAGE = "storage"
+    PREPARE_PLAYER = "prepare_player"
+    DONE = "done"
+
+
+class NodeRebootOutcome(StrEnum):
+    """The answer to a Reboot, given before the Node goes down. ACCEPTED: this ask reboots it.
+    ALREADY_DONE: this ask was served on this boot, or names a boot that is no longer the current one;
+    nothing is done. Refused, nothing done: ALREADY_REBOOTING (another ask's reboot is under way),
+    REBOOT_NOT_POSSIBLE (a reboot asked on this boot could not be begun)."""
+    ACCEPTED = "accepted"
+    ALREADY_DONE = "already_done"
+    ALREADY_REBOOTING = "already_rebooting"
+    REBOOT_NOT_POSSIBLE = "reboot_not_possible"
+
+
+# What is wrong with a Node as it states it: its faults (none: healthy), or `cant_tell`.
+NodeWrong = tuple[NodeFault, ...] | Literal["cant_tell"]
+
+
+def node_wrong(stated: NodeWrong | None, *, reached: bool) -> NodeWrong:
+    """The Node's faults as a reader shows them: `cant_tell` while the Node is not reached or states
+    nothing (`stated` None), else as stated."""
+    if not reached or stated is None:
+        return CANT_TELL
+    return stated
+
+
 def layer_word[W: StrEnum](words: type[W], stated: W | None, *, reached: bool) -> W:
     """The word a reader shows for a layer whose vocabulary is `words`: `cant_tell` while the Node is
     not reached or nothing is stated (`stated` None), else the word as stated."""
@@ -73,4 +128,5 @@ def layer_word[W: StrEnum](words: type[W], stated: W | None, *, reached: bool) -
     return stated
 
 
-__all__ = ["CANT_TELL", "PlayerNote", "PlayerRestartOutcome", "PlayerRestartStep", "PlayerWord", "layer_word"]
+__all__ = ["CANT_TELL", "NodeFault", "NodeRebootOutcome", "NodeWrong", "PlayerNote", "PlayerRestartOutcome",
+           "PlayerRestartStep", "PlayerStopped", "PlayerWord", "StartStepName", "layer_word", "node_wrong"]

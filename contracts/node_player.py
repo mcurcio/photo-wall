@@ -29,8 +29,14 @@ from typing import Annotated, Final, Self
 
 from pydantic import Field, model_validator
 
-from contracts.layers import PlayerNote, PlayerRestartOutcome, PlayerRestartStep, PlayerWord
-from contracts.node_state import BootId
+from contracts.layers import (
+    PlayerNote,
+    PlayerRestartOutcome,
+    PlayerRestartStep,
+    PlayerStopped,
+    PlayerWord,
+)
+from contracts.node_state import BootId, RequestId
 from contracts.wire_codec import encode
 from contracts.wire_model import Model, decoded
 
@@ -43,8 +49,6 @@ PLAYER_STATE_BYTES: Final = 1024                  # the largest state value or r
 PLAYER_RESTART_METHOD: Final = "restart"          # the broker's bus method: PlayerRestart in, PlayerRestartAnswer out
 PLAYER_RESTART_BYTES: Final = 512                 # the largest ask or answer
 
-# A request's name: Central's is the console's request id (a UUID's text).
-RequestId = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", title="RequestId")]
 # One start of the Player: its boot and the number of the start in it. Equal or different, never
 # ordered, and never taken apart by a reader.
 RunId = Annotated[str, Field(pattern=r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.[1-9][0-9]{0,18}$",
@@ -69,13 +73,15 @@ class PlayerState(Model):
     """The Player layer's statement. `run` is the current run: always set while `running` or
     `not_responding`, never while `stopped`; while `starting_up` it is the new run once spawned.
     `version` is the Player software's own (contracts/app_environment.py `deb_version`). `notes` are
-    the run's, each at most once, in `PlayerNote` order; a stopped Player has none."""
+    the run's, each at most once, in `PlayerNote` order; a stopped Player has none. `why_stopped` is set
+    only while `stopped` (None there: its writer does not say)."""
     state: PlayerWord
     boot: BootId
     run: RunId | None
     version: Annotated[str, Field(min_length=1, max_length=128)]
     notes: tuple[PlayerNote, ...] = Field(max_length=len(PlayerNote))
     last_restart: LastRestart | None
+    why_stopped: PlayerStopped | None = None
 
     @model_validator(mode="after")
     def _the_word_and_its_run_agree(self) -> Self:
@@ -84,6 +90,8 @@ class PlayerState(Model):
             raise ValueError("player_state_run")
         if self.notes != tuple(note for note in PlayerNote if note in self.notes) or (self.notes and self.run is None):
             raise ValueError("player_state_notes")
+        if self.why_stopped is not None and self.state is not PlayerWord.STOPPED:
+            raise ValueError("player_state_why_stopped")
         return self
 
 

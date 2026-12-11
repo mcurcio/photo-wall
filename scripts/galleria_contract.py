@@ -22,9 +22,10 @@ What the file holds:
   from a template the check test binds to their twins (contracts.layers.layer_word,
   contracts.node_link.bus_server_name).
 
-The copy checks schemas, not what a schema cannot say: `PlayerState`'s two cross-field rules (its word
-and `run` agree; its notes are in order and need a run) are `contracts`' alone, as is `LastRestart`'s
-(`new_run` is set exactly when its step is `started`), so a value that breaks them and meets the
+The copy checks schemas, not what a schema cannot say: `PlayerState`'s cross-field rules (its word and
+`run` agree; its notes are in order and need a run; only a stopped one says why) are `contracts`' alone,
+as are `LastRestart`'s (`new_run` is set exactly when its step is `started`) and `NodeState`'s (its
+faults are in order and agree with its start), so a value that breaks them and meets the
 schema decodes here.
 
 The same contracts always write the same text.

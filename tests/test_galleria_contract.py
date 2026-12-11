@@ -82,6 +82,17 @@ ANSWERS = (c.InstallStarted(serial="75628d0c", version=_TAG, install="downloadin
 
 
 NODE = node_state.NodeState(serial="75628d0c", version=_TAG, boot="0123abcd-0123-4abc-8abc-0123456789ab")
+NODE_STATES = (
+    NODE,
+    NODE.model_copy(update={"kind": "Raspberry Pi 5", "wrong": (), "start": node_state.StartStep(
+        step=layers.StartStepName.DONE, failed=None)}),
+    node_state.NodeState(serial="75628d0c", version=_TAG, boot=NODE.boot, kind="Raspberry Pi 5",
+                         wrong=(layers.NodeFault.TOO_HOT, layers.NodeFault.START_FAILED),
+                         start=node_state.StartStep(
+                             step=layers.StartStepName.PREPARE_PLAYER,
+                             failed=node_state.StartFailure(reason="node_storage_capacity", needed_bytes=3 << 30,
+                                                            room_bytes=2 << 30))),
+)
 RUN = "0123abcd-0123-4abc-8abc-0123456789ab.1"
 PLAYER_STATES = (
     node_player.PlayerState(state=layers.PlayerWord.STARTING_UP, boot=NODE.boot, run=None, version="1.0.0",
@@ -93,6 +104,8 @@ PLAYER_STATES = (
     node_player.PlayerState(state=layers.PlayerWord.STOPPED, boot=NODE.boot, run=None, version="1.0.0",
                             notes=(), last_restart=node_player.LastRestart(
                                 request_id="ask-2", step=layers.PlayerRestartStep.COULD_NOT_START, new_run=None)),
+    node_player.PlayerState(state=layers.PlayerWord.STOPPED, boot=NODE.boot, run=None, version="1.0.0",
+                            notes=(), last_restart=None, why_stopped=layers.PlayerStopped.NOT_PREPARED),
 )
 
 
@@ -145,8 +158,6 @@ def test_home_assistant_state_round_trips_both_ways(state: Any) -> None:
 def test_pi_reads_round_trip() -> None:
     reading = r.LightSensorReading(reading=r.Measured(lux=3.5))
     assert contract.decode_birth(node_state.encode_birth(BIRTH)) == BIRTH.model_dump(mode="json")
-    assert contract.decode_node_state(node_state.encode_node_state(NODE)) == NODE.model_dump(mode="json")
-    assert set(NODE.model_dump()) == _fields("NodeState")
     assert contract.decode_frame_reports(node_state.encode_frame_reports(FRAME_REPORTS)) == (
         FRAME_REPORTS.model_dump(mode="json"))
     assert contract.decode_light_sensor(r.encode_light_sensor(reading)) == reading.model_dump(mode="json")
@@ -156,7 +167,14 @@ def test_pi_reads_round_trip() -> None:
     assert set(FRAME_REPORTS.frames[0].model_dump()) == _fields("FrameReport")
 
 
-@pytest.mark.parametrize("state", PLAYER_STATES, ids=lambda state: state.state.value)
+@pytest.mark.parametrize("state", NODE_STATES)
+def test_node_state_round_trips(state: node_state.NodeState) -> None:
+    decoded = contract.decode_node_state(node_state.encode_node_state(state))
+    assert decoded == state.model_dump(mode="json")
+    assert set(decoded) == _fields("NodeState")
+
+
+@pytest.mark.parametrize("state", PLAYER_STATES, ids=lambda state: f"{state.state.value}-{state.why_stopped}")
 def test_player_state_round_trips(state: node_player.PlayerState) -> None:
     decoded = contract.decode_player_state(node_player.encode_player_state(state))
     assert decoded == state.model_dump(mode="json")

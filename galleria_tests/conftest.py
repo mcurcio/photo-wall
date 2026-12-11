@@ -128,13 +128,15 @@ BOOT = "0123abcd-0123-4abc-8abc-0123456789ab"
 
 
 def node_state(version: str = "v0.34.0", serial: str = "p1") -> dict[str, Any]:
-    return {"serial": serial, "version": version, "boot": BOOT}
+    return {"serial": serial, "version": version, "boot": BOOT, "kind": "Raspberry Pi 5",
+            "start": {"step": "done", "failed": None}, "wrong": []}
 
 
 def player_state(word: str = "running", notes: tuple[str, ...] = ()) -> dict[str, Any]:
     """A Player's statement as its starter writes it: a run while it answers, none while stopped or starting."""
     run = f"{BOOT}.1" if word in ("running", "not_responding") else None
-    return {"state": word, "boot": BOOT, "run": run, "version": "1.0.0", "notes": list(notes), "last_restart": None}
+    return {"state": word, "boot": BOOT, "run": run, "version": "1.0.0", "notes": list(notes), "last_restart": None,
+            "why_stopped": None}
 
 
 def frame_report(frame_id: str, generation: int, showing: bool = True, lux: float | None = 41.0) -> dict[str, Any]:
