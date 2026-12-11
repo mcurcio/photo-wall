@@ -102,7 +102,6 @@ def test_choosing_top_to_the_right_turns_the_frame_and_the_position_tab_follows(
         upright = history.get_by_role("listitem", name=re.compile(r"Created$"))
         expect(upright.get_by_role("button", name="Restore", exact=True)).to_have_accessible_description(
             re.compile(r"^Made when the screen hung upright\. Turn the screen back on the Hardware tab to restore it\."))
-        page.unroute_all(behavior="ignoreErrors")
 
 
 def test_a_choice_against_a_stale_generation_is_refused_and_changes_nothing(page, registry):

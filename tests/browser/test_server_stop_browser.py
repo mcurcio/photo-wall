@@ -1,0 +1,117 @@
+"""How a browser test's server stops (tests/browser/page_traffic.py): no page still talks to it.
+
+Each case ends its `with operator_server(...)` block the way any test may, with a request the test
+routed still being answered, and remembers nothing about it. Mutation probe: `operator_server`
+stopping without `stop_requests_to` -> the route handler's `route.fetch()` runs against a server
+that is down, and the first three cases fail every time.
+"""
+
+import os
+
+import pytest
+from operator_harness import RequestGate, operator_server
+
+pytestmark = pytest.mark.skipif(
+    os.environ.get("PHOTO_WALL_BROWSER_TESTS") != "1",
+    reason="set PHOTO_WALL_BROWSER_TESTS=1 and install Playwright Chromium",
+)
+
+READ = "/healthz?from=the-test"     # a read the console itself never makes
+# The page asks and nobody waits for the answer, as a poll that fires when the test is done.
+ASK = """(path) => {
+    window.answer = null;
+    fetch(path).then((r) => { window.answer = r.status; }, () => { window.answer = "refused"; });
+}"""
+
+
+def _wait_for(page, seen):
+    while not seen:
+        page.wait_for_timeout(10)
+
+
+def _answer(page):
+    """What the page's last ASK got; fails when it never got one."""
+    return page.wait_for_function("() => window.answer", timeout=5_000).json_value()
+
+
+def test_a_slow_route_handler_ends_before_its_server_stops(page, registry):
+    started, ended = [], []
+
+    def slow(route):
+        started.append(route.request.url)
+        page.wait_for_timeout(300)          # the test's block ends while this handler is here
+        response = route.fetch()
+        route.fulfill(response=response)
+        ended.append(response.status)
+
+    with operator_server(registry.db, registry.clock) as origin:
+        page.goto(origin + "/console")
+        page.route("**" + READ, slow)
+        page.evaluate(ASK, READ)
+        _wait_for(page, started)
+        assert not ended
+    assert ended == [200]
+    assert _answer(page) == 200
+
+
+def test_a_request_after_the_server_stopped_reaches_no_route_handler(page, registry):
+    handled = []
+
+    def through(route):
+        handled.append(route.request.url)
+        route.fulfill(response=route.fetch())
+
+    with operator_server(registry.db, registry.clock) as origin:
+        page.goto(origin + "/console")
+        page.route("**" + READ, through)
+    page.evaluate(ASK, READ)
+    assert _answer(page) == "refused"
+    assert handled == []
+
+
+def test_a_handler_that_falls_back_as_the_server_stops_starts_no_other(page, registry):
+    started, fetched = [], []
+
+    def through(route):
+        fetched.append(route.fetch().status)
+        route.fulfill(status=200, body="")
+
+    def slow(route):
+        started.append(route.request.url)
+        page.wait_for_timeout(300)
+        route.fallback()
+
+    with operator_server(registry.db, registry.clock) as origin:
+        page.goto(origin + "/console")
+        page.route("**" + READ, through)
+        page.route("**" + READ, slow)
+        page.evaluate(ASK, READ)
+        _wait_for(page, started)
+    assert _answer(page) == "refused"
+    assert fetched == []
+
+
+def test_a_request_held_without_an_answer_does_not_hold_the_server(page, registry):
+    with operator_server(registry.db, registry.clock) as origin:
+        page.goto(origin + "/console")
+        gate = RequestGate(page, "**" + READ)
+        gate.holding = True
+        page.evaluate(ASK, READ)
+        gate.wait_held()
+    assert len(gate.held) == 1
+
+
+def test_a_page_moves_on_to_the_next_server(page, registry):
+    seen = []
+
+    def through(route):
+        seen.append(route.request.url)
+        route.fulfill(response=route.fetch())
+
+    page.route("**" + READ, through)
+    for served in (1, 2):
+        with operator_server(registry.db, registry.clock) as origin:
+            page.goto(origin + "/console")
+            page.evaluate(ASK, READ)
+            assert _answer(page) == 200
+        assert len(seen) == served

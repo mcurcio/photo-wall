@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from page_traffic import watched
 from support.shards import in_shard, shard
 from test_registry import enroll
 
@@ -106,6 +107,13 @@ def installation(registry):
     first, _, _ = enroll(registry, count=2)
     second, _, _ = enroll(registry, count=1)
     return registry, first["player_id"], second["player_id"]
+
+
+@pytest.fixture(autouse=True)
+def page_traffic(context):
+    """Every page's requests end before the server they ask stops (page_traffic.py)."""
+    with watched(context):
+        yield
 
 
 @pytest.fixture(autouse=True)

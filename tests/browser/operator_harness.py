@@ -14,6 +14,7 @@ from contextlib import contextmanager
 
 import uvicorn
 from operator_provider_fake import OWNER, FakeProvider
+from page_traffic import stop_requests_to
 from playwright.sync_api import expect
 from support.devices import seed_device
 from support.player_state import heard_in
@@ -48,7 +49,8 @@ _IDLE_CONNECTION_SECONDS = 600
 
 @contextmanager
 def operator_server(db, clock, *, cache_root=None, media_queue=None, admin_token=ADMIN, oidc=None):
-    """Run the production app on an ephemeral loopback listener with real lifespan.
+    """Run the production app on an ephemeral loopback listener with real lifespan. It stops once
+    no page asks it anything more and every route handler has ended (page_traffic.py).
 
     `oidc`: the identity provider's settings (decision 0035; `provider_server` below); None is
     token mode."""
@@ -74,7 +76,10 @@ def operator_server(db, clock, *, cache_root=None, media_queue=None, admin_token
         while not server.started and thread.is_alive() and time.monotonic() < deadline:
             time.sleep(.01)
         assert server.started, "operator server did not start"
-        yield origin
+        try:
+            yield origin
+        finally:
+            stop_requests_to(origin)
     finally:
         server.should_exit = True
         thread.join(timeout=10)

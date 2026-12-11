@@ -253,17 +253,14 @@ class FakeSessions:
 
 @pytest.fixture
 def sessions(page, registry):
-    """The fake Central's session routes on `page`, taken off before the registry closes (the
-    page's last requests, as it unloads, then fail as they would against a stopped server)."""
-    yield FakeSessions(page, registry)
-    page.unroute_all(behavior="ignoreErrors")
+    """The fake Central's session routes on `page`; they end with the server (page_traffic.py)."""
+    return FakeSessions(page, registry)
 
 
 @pytest.fixture
 def handovers(page, registry):
     """The fake Central with a short served window, so the page hands over while it is open."""
-    yield FakeSessions(page, registry, window=SHORT_WINDOW)
-    page.unroute_all(behavior="ignoreErrors")
+    return FakeSessions(page, registry, window=SHORT_WINDOW)
 
 
 def _bar(page):

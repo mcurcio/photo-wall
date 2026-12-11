@@ -1,0 +1,92 @@
+"""What a browser test's pages ask of a test server, ended before that server stops.
+
+The console polls, so a test's block often ends with a request on its way. A request a test routed
+runs Python (`page.route`'s handler), and its `route.fetch()` against a server that is stopping
+fails: "read ECONNRESET" or "connect ECONNREFUSED", which Playwright raises from whatever call comes
+next (`Tracing.stop` at teardown, or the next test's `Tracing.start`: one connection serves them
+all). So a server asks here first, `stop_requests_to(origin)`, while it still answers:
+
+- from then on each request a page sends to that origin is refused in the browser, as a stopped
+  server would, and reaches no route handler of the test;
+- the route handlers already running end, answered by the server.
+
+The `context` each test gets is watched by tests/browser/conftest.py and every server of the harness
+stops this way (`operator_harness.operator_server`), so no test does anything about it.
+"""
+
+import functools
+import time
+from contextlib import contextmanager
+
+# How long a running route handler may take to end once its server is asked to stop. The server
+# still answers it, so only a handler that waits for something else ever takes this long.
+HANDLER_SECONDS = 10
+
+_watched = []
+
+
+def stop_requests_to(origin):
+    """No page asks `origin` anything more, and no route handler is still running."""
+    for traffic in _watched:
+        traffic.stop_requests_to(origin)
+
+
+@contextmanager
+def watched(context):
+    """Follow the route handlers of `context` and of every page it opens."""
+    traffic = _Traffic(context)
+    _watched.append(traffic)
+    try:
+        yield
+    finally:
+        _watched.remove(traffic)
+
+
+class _Traffic:
+    def __init__(self, context):
+        self._context = context
+        self._stopped = set()   # the origins whose servers have stopped, or are about to
+        self._running = []      # the URL each running route handler is answering
+        self._followed = {}     # a test's handler -> the one Playwright calls in its place
+        for target in (context, *context.pages):
+            self._follow(target)
+        context.on("page", self._follow)
+
+    def _follow(self, target):
+        """Every handler `target.route` registers from now on is followed (`unroute` finds it by
+        the test's own handler)."""
+        route, unroute = target.route, target.unroute
+        target.route = lambda url, handler, **options: route(url, self._handler(handler), **options)
+        target.unroute = lambda url, handler=None: unroute(url, handler and self._handler(handler))
+
+    def _handler(self, handler):
+        if handler not in self._followed:
+            # `updated=()`: Playwright keeps its own wrapper in a handler's __dict__.
+            @functools.wraps(handler, updated=())
+            def follow(route, *request):
+                url = route.request.url
+                if any(url.startswith(origin + "/") for origin in self._stopped):
+                    _refuse(route)
+                    return
+                self._running.append(url)
+                try:
+                    handler(route, *request)
+                finally:
+                    self._running.remove(url)
+
+            self._followed[handler] = follow
+        return self._followed[handler]
+
+    def stop_requests_to(self, origin):
+        self._stopped.add(origin)
+        if self._context.is_closed():
+            return
+        self._context.route(origin + "/**", _refuse)
+        deadline = time.monotonic() + HANDLER_SECONDS
+        while self._running:
+            assert time.monotonic() < deadline, f"route handlers did not end: {self._running}"
+            self._context.cookies()     # any exchange with the browser lets the handlers run on
+
+
+def _refuse(route):
+    route.abort("connectionrefused")
