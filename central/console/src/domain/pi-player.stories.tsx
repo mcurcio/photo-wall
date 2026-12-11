@@ -34,7 +34,8 @@ export const StoppedNotPrepared: Story = { args: { layers: said({ state: "stoppe
 export const Offline: Story = { args: { layers: {
   node: { reach: "offline", version: null, boot: null, kind: null, start: null, wrong: "cant_tell" }, player: unsaid } } };
 /** A Node on an older release: reached, and it says nothing about its Player. */
-export const OlderRelease: Story = { args: { layers: said(unsaid) } };
+export const OlderRelease: Story = { args: { layers: {
+  node: { reach: "online", version: null, boot: null, kind: null, start: null, wrong: "cant_tell" }, player: unsaid } } };
 /** A Node whose start failed before anything could speak for its Player. */
 export const NodeNotStarted: Story = { args: { layers: { player: unsaid, node: { ...said().node, wrong: ["start_failed"],
   start: { step: "handoff", failed: { reason: "node_measured_base_abi_mismatch", needed_bytes: null, room_bytes: null } } } } } };
