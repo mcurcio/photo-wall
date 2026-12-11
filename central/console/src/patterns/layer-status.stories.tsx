@@ -30,7 +30,7 @@ export const Nested: Story = {
   args: {
     title: "HDMI 1", chips: [{ severity: "ok", label: "Connected" }], receipt: "2560 × 1440", details: undefined,
     says: [{ text: "Feeds", links: [{ text: "Kitchen", href: "#/wall/frames/kitchen/overview" }] }],
-    children: (
+    inside: (
       <LayerStatus title="Display" name="MNN" chips={[{ severity: "ok", label: "On" }]} receipt="when last asked, Tue 07:00" />
     ),
   },

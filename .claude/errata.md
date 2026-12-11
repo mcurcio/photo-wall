@@ -7357,3 +7357,14 @@ Owner, 2026-10-17: "seems like a baseline feature. The render loop should not fi
 - E-NL-H-15 (a Node with no serial, a demo Player's): the fleet host read leaves it out (0038 choice 8), so its page, reached from a Frame, has only Can't tell and says so.
 - E-NL-H-16 (README, "No picture" on an older Node): H.md asks for "Pi" to "Node" in the runbook's Hardware parts only; the parts about Home, the Wall, power and calibration keep "Pi".
 - E-NL-5N-9 and E-NL-C-8 (the docs' half) resolved.
+
+## Node layers, the end review's findings for steps 5 and 6, fixed (2026-12-11)
+
+- E-NL-F-1 (E-NL-H-7 and the "waiting" list of 0038): the answers to a *request* (the eight of 9.2, a reboot already on its way or being sent, "still reading", Identify's two) were left for step 7 with the Frame words. They are not a Frame's word, cause, fix or label, so N3 does not fence them. They are worded once for both pages now, without "Pi"; "Not back" reads "Not rebooted". A test reads every string the two pages can reach, not only what stands at rest. `not_deployable` and `PiMeterAdvice` still wait.
+- E-NL-F-2 (the card's rule as the Frame's cause): with the Player starting up the card must not say "nothing to show", but a Frame without that cause would read "Can't reach its Pi", which is worse and changes a Home word. `fault_order.py` has `frame_cause` beside `shown_on_the_wall` until step 7; they differ in that case alone.
+- E-NL-F-3 (0038 steps 5 and 6, choice 3): against main it was a regression. The old judge kept its last verdict while the display controller was down, so a stopped Player named its Frames' cause. The Player's own word does again.
+- E-NL-F-4 (0038, "For any other, the Frame reads Needs a look at once"): not built; Home and Home Assistant read Showing with the cable out. Said there now, for step 7.
+- E-NL-F-5 (0036 against U1): "Getting ready · 0 of 17" beside a card that names a photo that has not arrived. A Frame word, so step 7's; recorded in 0038.
+- E-NL-F-6 (0038 steps 3 and 4, choice 5): the 10 minutes after going back to an older release stand. The page now says nobody can tell, and the runbook says what Home reads meanwhile.
+- E-NL-F-7 (UX.md section 5, the top bar "says the same word"): with no hub set up, the section reads "Not set up to reach Nodes" without the green "Working", so the mark in the top bar reads "Central: Not set up".
+- E-NL-F-8 (UX.md 4.2, the starter's sentence): `cant_tell` with a version is also what a starter says that has just found a run, so "the part that starts the Player has stopped" could be false. Same class as the port's sentence; both name no stopped part now.

@@ -39,7 +39,7 @@ export const CannotDraw: Story = { args: stated({ notes: ["cannot_draw"] }, need
 export const LightsBehind: Story = { args: { drawn: { device_id: "device-a", state: "behind", reported_at: AT } } };
 /** The Node is not reached, or on an older release: it says why. */
 export const SeeNode: Story = { args: { needs: [], layers: { node: layers({ node: SILENT_NODE }).node, player: SILENT_PLAYER, ports: [] } } };
-/** The Node is well; what starts the Player is gone. */
+/** The Node is well, and what starts the Player cannot say what it does now. */
 export const StarterStopped: Story = { args: stated({ ...SILENT_PLAYER, version: "0.52.0" }) };
 /** At phone width. */
 export const Phone: Story = { args: stated({ notes: ["cannot_draw"] }, need("cannot_draw")), parameters: { phone: true } };
