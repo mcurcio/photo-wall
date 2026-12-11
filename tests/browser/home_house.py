@@ -71,7 +71,7 @@ from contracts.layers import (
     StartStepName,
 )
 from contracts.node_impeded import IMPEDED_KEY, Impeded, ImpededFrames, encode_impeded
-from contracts.node_link import Pipe
+from contracts.node_link import STORE_LINES, Pipe
 from contracts.node_observation import HostMetricsState, HostMetricV2, encode_host_metrics_state
 from contracts.node_output import (
     Power,
@@ -202,6 +202,9 @@ class House:
             self.port_says(pi, port_state(output_id))
         off_thread(asyncio.run, PgLinkStores(self.db).store(serial, Pipe.FLEET).reached(
             {**{state_stream(line): _EPOCH for line in (HOST_LINE, APPS_LINE)}, REPORT_STREAM: _EPOCH}))
+        # The show link has read the Player's line too: only then do its Frame reports count.
+        off_thread(asyncio.run, PgLinkStores(self.db).store(serial, Pipe.SHOW).reached(
+            {state_stream(line.name): _EPOCH for line in STORE_LINES.values() if line.pipe is Pipe.SHOW}))
         if bound:
             self.plays(f"daily-{serial[-6:]}", *bound.values())
         return pi

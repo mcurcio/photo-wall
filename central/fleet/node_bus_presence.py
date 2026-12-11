@@ -9,7 +9,9 @@ Central's bus task runs in that process.
 `node_reach` is the one judge of whether a Node is online to Central (decision 0038): a linked leaf is not
 enough, since what Central keeps may be an earlier start's until the Node's fleet link has read its
 bus (`reached_pipes`, written by central/infra/node_link_store.py). A Frame's status asks it too, and
-says it cannot reach the Node whenever it is `offline`; the Position trial reads `linked` alone. It never
+says it cannot reach the Node whenever it is `offline`; the Position trial reads `linked` alone. The same
+rule per pipe: a Player's Frame reports, on the show pipe, count only once that pipe has been read since
+the Node started (`frames_read`), so an earlier start's report is never a word for now. It never
 gates anything, and it asks nothing of the bus, so Central's web process reads it without a connection to
 it. Each write here wakes the scheduler (central/infra/node_statement_wakes.py), which keeps every Frame's
 status."""
@@ -45,6 +47,7 @@ class BusLink(TypedDict):
     changed_at: float | None     # node_links.linked_changed_at (the worker's clock); None never looked at
     hub: HubState
     reached: bool                # the fleet link has read the Node's bus since it started (`reached_pipes`)
+    frames_read: bool            # the show link has too: the Player's line, with its Frame reports
 
 
 NodeReach = Literal["online", "offline", "cant_tell"]
@@ -74,14 +77,14 @@ def bus_links_in(conn, device_ids: Collection[str]) -> dict[str, BusLink]:
     'hub_reachability' row → "no_hub"; `not worker_running_in(conn)` → "worker_stopped";
     reachable False → "unreachable"; else "reachable". Read-only."""
     hub, _ = hub_state_in(conn)
-    rows = {row["device_id"]: (row["linked"], row["linked_changed_at"], row["reached"])
-            for row in conn.execute("SELECT device_id,linked,linked_changed_at,%s = ANY(reached_pipes) AS reached "
-                                    "FROM node_links WHERE device_id = ANY(%s)",
-                                    (Pipe.FLEET.value, list(device_ids))).fetchall()}
+    rows = {row["device_id"]: (row["linked"], row["linked_changed_at"], row["reached"], row["frames_read"])
+            for row in conn.execute("SELECT device_id,linked,linked_changed_at,%s = ANY(reached_pipes) AS reached,"
+                                    "%s = ANY(reached_pipes) AS frames_read FROM node_links WHERE device_id = ANY(%s)",
+                                    (Pipe.FLEET.value, Pipe.SHOW.value, list(device_ids))).fetchall()}
     links = {}
     for device_id in device_ids:
-        linked, changed_at, reached = rows.get(device_id, (None, None, False))
-        links[device_id] = BusLink(linked=linked, changed_at=changed_at, hub=hub, reached=reached)
+        linked, changed_at, reached, frames_read = rows.get(device_id, (None, None, False, False))
+        links[device_id] = BusLink(linked=linked, changed_at=changed_at, hub=hub, reached=reached, frames_read=frames_read)
     return links
 
 

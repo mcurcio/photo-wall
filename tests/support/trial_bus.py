@@ -95,7 +95,7 @@ def online(registry, device_id: str) -> None:
         record_hub_reachable_in(conn, True, times=ProcessTransactionClock(registry.clock))
         conn.execute("INSERT INTO procrastinate_workers (last_heartbeat) VALUES (now())")
         record_presence_in(conn, {device_id: True}, now)
-        conn.execute("UPDATE node_links SET reached_pipes=%s WHERE device_id=%s", ([Pipe.FLEET.value], device_id))
+        conn.execute("UPDATE node_links SET reached_pipes=%s WHERE device_id=%s", ([Pipe.FLEET.value, Pipe.SHOW.value], device_id))
         _states(conn, device_id, APPS_LINE, PLAYER_STATE_KEY, encode_player_state(player_state()), now)
         for row in conn.execute("SELECT DISTINCT output_id FROM frames WHERE device_id=%s", (device_id,)).fetchall():
             _states(conn, device_id, "display", port_state_key(row["output_id"]),

@@ -433,6 +433,19 @@ def test_a_link_that_went_is_said_at_once_and_nothing_said_before_it_is_read(reg
     assert (_reading_of(registry), hall.since) == (LINK_DOWN, AT)
 
 
+def test_a_frame_report_counts_only_once_the_pipe_that_carries_it_has_been_read(registry):
+    """A rebooted Node whose fleet link has read its bus while its show link (the Player's line, with
+    `frames`) has not: what an earlier start reported is no word for now, so the Frame is never Showing on
+    it (central/fleet/node_bus_presence.py `BusLink.frames_read`)."""
+    _playing_wall(registry)
+    with registry.db.transaction() as conn:
+        conn.execute("UPDATE node_links SET reached_pipes=%s", ([Pipe.FLEET.value],))
+    word, row, *_ = _reading_of(registry)
+    assert (word, row) == (StatusWord.CANT_TELL, Row.NOTHING_KNOWN)
+    read_by_central(registry, SERIAL)
+    assert _reading_of(registry) == SHOWN
+
+
 def test_a_node_whose_bus_could_not_be_read_is_out_of_reach_at_once_though_its_link_is_up(registry):
     """Bench finding: for up to a minute the Frame read "has reported nothing" while the Node's page said
     Offline. The Node's reach is one judge's (central/fleet/node_bus_presence.py), also here."""

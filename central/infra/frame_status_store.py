@@ -290,7 +290,11 @@ class PgStatusReading:
         return frame_reports_in(self._conn)
 
     def _report(self, frame: FrameInventory, player: PlayerInventory) -> FrameReport | None:
-        """The Player's report of the Frame as it is bound now (central/infra/frame_report_store.py `of`)."""
+        """The Player's report of the Frame as it is bound now (central/infra/frame_report_store.py `of`), once
+        the pipe that carries it has been read since the Node started (node_bus_presence.py `frames_read`)."""
+        link = self._links.get(player.device_id)
+        if link is None or not link["frames_read"]:
+            return None
         recorded = self._reports.get(player.device_id)
         return None if recorded is None else recorded.of(frame.id, frame.generation, frame.output_id)
 

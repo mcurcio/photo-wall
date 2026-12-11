@@ -203,9 +203,9 @@ def test_each_nodes_own_link_reads_linked_unlinked_and_never_seen(registry):
     with registry.db.transaction() as conn:
         links = bus_links_in(conn, (DEVICE_ID, unlinked_id, unseen_id))
     assert links == {
-        DEVICE_ID: {"linked": True, "changed_at": 100.0, "hub": "reachable", "reached": True},
-        unlinked_id: {"linked": False, "changed_at": 120.0, "hub": "reachable", "reached": False},
-        unseen_id: {"linked": None, "changed_at": None, "hub": "reachable", "reached": False}}
+        DEVICE_ID: {"linked": True, "changed_at": 100.0, "hub": "reachable", "reached": True, "frames_read": False},
+        unlinked_id: {"linked": False, "changed_at": 120.0, "hub": "reachable", "reached": False, "frames_read": False},
+        unseen_id: {"linked": None, "changed_at": None, "hub": "reachable", "reached": False, "frames_read": False}}
     read = hardware(registry).fleet_hosts()
     assert [_device(read, each)["layers"]["node"]["reach"] for each in links] == ["online", "offline", "cant_tell"]
 
