@@ -438,7 +438,7 @@ Built in [#86](https://github.com/mcurcio/photo-wall/pull/86). Every time they s
 | `HoldLastsControl` | domain | **A hold lasts** (#90) beside All off and All on: until each Frame's next change, or until I resume; saved when chosen, for holds pressed from then on | (in Pages/Week) |
 | `NightOffEditor` | domain | Night off's Rules: off and on as a clock time or sunrise/sunset ± minutes (#80, #81; sun choices disabled with "Set the house location" linking to Settings › House while no location is set), days, which Frames (#82: every current Frame ticked, or "All Frames"), "Turn displays off" or "Show black" (#83); a note while Night off waits for the house's timezone (Settings › House never saved) | Default, SunAndChosenFrames, WaitsForZone |
 | `FrameWhy` | domain | Why is this playing? on the Frame page's Overview (E6): the winner and what it beat ("Evenings is playing; it beat the Default Scene (lower priority)", "… admitted earlier", "… kept out by a protected Scene") and the power line ("Resting: Night off until 07:00", "Held off by the console until 23:00", "Display didn't answer", never Resting, "Turning off" until the Node carries the off out, and "Not heard from the Node") | Resting, DidNotAnswer, NotHeard, Unreachable, AdmittedEarlier, KeptOut, TurningOff |
-| `FramePageHeader` | pages | The Frame page's header: its name (Rename), its status chip with since when, `FindTheCause` when it needs a look, "Fed by Node 3f2a9c · HDMI 1" as a link, its wall when the house has more than one; with Central's last read failed, Can't tell since that read and no link | Showing, Resting, NotShowing, CantTell, CauseNotKnown, NeedsANode, Phone |
+| `FramePageHeader` | pages | The Frame page's header: its name (Rename), its status chip with since when, `FindTheCause` when it needs a look, "Fed by Node 3f2a9c, HDMI 1" as a link, its wall when the house has more than one; with Central's last read failed, Can't tell since that read and no link | Showing, Resting, NotShowing, CantTell, CauseNotKnown, NeedsANode, Phone |
 
 ### Members for the print look and room light
 
@@ -625,7 +625,7 @@ The object labels (House, Wall, Frame, Display, Node, Photo source, Scene, Sched
 |---|---|---|
 | Playing now | Run (active) | |
 | Show now | Activation request (overlay Run) | |
-| Fed by Node 3f2a9c · HDMI 1 | Binding of a Player Output | |
+| Fed by Node 3f2a9c, HDMI 1 | Binding of a Player Output | |
 | HDMI port | Output | |
 | Position | Calibration (geometry) | |
 | Picture | Calibration (photometric), display settings | |
@@ -729,7 +729,7 @@ Every journey step in the [roadmap](roadmap.md#the-journey), one row per home (p
 | C1 Wall layout | Frames › wall layout | T6 | WallTile, Field (size in house units) | Autosave | overlaps flagged | EmptyState "Add your first Frame" |
 | C2 Rooms and groups | Frames › Groups | T2 | EntityList, TargetPicker | Autosave | member count | rooms make groups by themselves |
 | C3 Copy settings | Frame page › Picture | T3 + QuickActionSheet | TargetPicker, AckBadge per Frame | Action + Undo | per Frame: requested → acknowledged | a display that refuses a value: that Frame's row says so |
-| C4 Two displays per Node | Frame page › Hardware | T3 | SettingRow, LinkToOwner (as built: the Node's page has a section per HDMI port, `PortLayer`, read-only for the connection, and links a free port to the Wall), `DisconnectDialog` | Autosave; Disconnect is a plain confirm, not Undo: what it loses cannot be put back by connecting again (the Frame goes dark at once and its Scenes are planned again without it, so what they showed on it does not resume), and an Undo would race the new plan | "Fed by Node 3f2a9c · HDMI 2" | port in use: the picker shows by which Frame |
+| C4 Two displays per Node | Frame page › Hardware | T3 | SettingRow, LinkToOwner (as built: the Node's page has a section per HDMI port, `PortLayer`, read-only for the connection, and links a free port to the Wall), `DisconnectDialog` | Autosave; Disconnect is a plain confirm, not Undo: what it loses cannot be put back by connecting again (the Frame goes dark at once and its Scenes are planned again without it, so what they showed on it does not resume), and an Undo would race the new plan | "Fed by Node 3f2a9c, HDMI 2" | port in use: the picker shows by which Frame |
 | C5 Span | Frames › wall layout | T6 | WallTile | Autosave | deferred ([roadmap](roadmap.md#deferred-and-what-that-costs)) | none |
 | D1 Pick photos | Photo source editor › Include | T4 (`EditorPage`) | IncludeExcludePicker, MultiToggle, MediaGrid, SaveBar, Sheet | Save | live count and thumbnails at each photo's ratio | "No photos match all of these: …" naming every choice the query makes, each with a Clear (per-choice counts are not built: each would be one more Immich search) |
 | D2 Exclude | Photo source editor › Exclude | T4 | IncludeExcludePicker, SettingRow | Save | the pool beside the form is read again from the top | Leave out albums, people and tags (none by default) and Leave out screenshots (on by default); one fixed line, not a switch: "Archived, hidden and locked photos are never included." |

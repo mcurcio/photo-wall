@@ -47,7 +47,7 @@
 | View | It shows | It stops showing |
 |---|---|---|
 | **Home** (Wall and Show now: the word alone) | one row per Frame; the house word; one card for a trouble of the whole house (Central, the photo library, a room light), as today | Pi and photo app messages, Restart, Reboot |
-| **A Frame's page** | its word, what plays and why; on its setting tabs, whether each setting took | its Pi's health and last contact. "Fed by Node 3f2a9c · HDMI 1" stays, as a link |
+| **A Frame's page** | its word, what plays and why; on its setting tabs, whether each setting took | its Pi's health and last contact. "Fed by Node 3f2a9c, HDMI 1" stays, as a link |
 | **Hardware** | each Node's state, and any layer at fault on it; **Central's own state**, which has no page today | Frame states |
 | **A Node's page** | every layer, each with its state and its fix | Frame states; the names stay, as links |
 | **Releases, Update the wall** | each Node's version and progress; the next Node waits until this one's Frames are as available as before | readiness messages |
@@ -453,7 +453,7 @@ Built 2026-12-11 in [#165](https://github.com/mcurcio/photo-wall/pull/165). **NO
 **What you see**
 
 - **Home** lists each Frame that needs a look on one line: its name, its word, since when, and **Find the cause**. Two Frames of one Node are two rows with the same link. A trouble of the whole house (Central, a photo library, a room light) is one card with one link, and the Frames it explains have no row.
-- **A Frame's page** says the same in its header. "Fed by Node 3f2a9c · HDMI 1" is a link.
+- **A Frame's page** says the same in its header. "Fed by Node 3f2a9c, HDMI 1" is a link.
 - **The fix is two presses away:** Find the cause, then the button. The link opens the Node's page at the part at fault, Hardware (Central), the Scene's Photos step, Settings › Photo library or House › Lights, and that place says what to do.
 - **"cause not known"** stands in the link's place when nothing states a cause.
 - **Restart Player and Reboot the Node** are on the Node's page alone. So is everything the Node says of its own health.

@@ -100,7 +100,7 @@ Pattern: signage consoles put screens, playlists and schedule at the top and set
 
 One home for one spot on the wall, and the page every Home tile, Frames row and Pi port links to.
 
-**Header:** the Frame name (editable inline), its Wall and room, the status word, a live view of what the Pi is presenting (labelled as that, never "on screen"), what is playing and until when, and the button **Skip**. As built: the name, the word and since when, **Find the cause** when it needs a look, and "Fed by Node 3f2a9c · HDMI 1" as a link.
+**Header:** the Frame name (editable inline), its Wall and room, the status word, a live view of what the Pi is presenting (labelled as that, never "on screen"), what is playing and until when, and the button **Skip**. As built: the name, the word and since when, **Find the cause** when it needs a look, and "Fed by Node 3f2a9c, HDMI 1" as a link.
 
 | Tab | What it holds |
 |---|---|
