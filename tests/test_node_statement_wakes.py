@@ -167,6 +167,17 @@ def test_a_frame_report_wakes_by_what_it_says_never_by_the_light_on_the_wall(reg
     assert heard.since() == 1                       # nothing is kept beside one that could not be read
 
 
+def test_a_dark_frame_whose_reason_alone_changes_wakes_once(registry, node, heard):
+    """The photo has not arrived, then it cannot be drawn: the Frame stays dark, and its cause moves."""
+    judges = _judges(registry)
+    says(registry, SERIAL, *FRAMES, _frames(frame_report("hall", showing=False, not_drawn=PlayerReason.PHOTO_NOT_ARRIVED)),
+         judges)
+    assert heard.since() == 1
+    says(registry, SERIAL, *FRAMES,
+         _frames(frame_report("hall", showing=False, not_drawn=PlayerReason.PHOTO_CANNOT_BE_DRAWN)), judges)
+    assert heard.since() == 1
+
+
 def test_a_commit_that_is_rolled_back_wakes_nobody_and_its_retry_does(registry, node, heard):
     """The memory of the last value only keeps quiet: it never swallows the wake of a commit tried again."""
     class Fails:

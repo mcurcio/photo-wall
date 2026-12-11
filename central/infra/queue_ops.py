@@ -54,12 +54,15 @@ _PERIODIC_KWARG: Final = "timestamp"
 @dataclass(frozen=True, slots=True)
 class StalledJob:
     """A `doing` row of a dead worker: a typed `job` at its `attempt`, or (`job` None) a media
-    app's task, re-published from its `row` as it stands."""
+    app's task, re-published from its `row` as it stands. `unreadable`: a task of ours this code
+    cannot decode (written by an earlier release, before its job changed shape): only closed, never
+    copied, so no change of a job's shape leaves a row `doing` for ever."""
 
     id: int
     job: Job[Any] | None
     attempt: int
     row: QueueRow | None = None
+    unreadable: bool = False
 
 
 class QueueRescue:
@@ -84,8 +87,8 @@ class QueueRescue:
         failed = rescued = 0
         for stalled in await self.stalled():
             logger.warning("rescuing stalled job %s (%s, attempt %s)", stalled.id,
-                           stalled.row.task_name if stalled.job is None
-                           else type(stalled.job).job_name, stalled.attempt)
+                           type(stalled.job).job_name if stalled.job is not None
+                           else stalled.row.task_name if stalled.row is not None else "?", stalled.attempt)
             try:
                 await self.republish(stalled)
                 await self.close(stalled)
@@ -130,8 +133,9 @@ class QueueRescue:
                 continue
             try:
                 job, attempt = decode(row.task_name, row.task_kwargs)
-            except (KeyError, ValueError) as error:  # a row our code cannot have written
-                logger.error("stalled job %s is undecodable: %s", row.id, error)
+            except (KeyError, ValueError) as error:  # an earlier release's shape: closed, never copied
+                logger.error("stalled job %s is undecodable, closing it: %s", row.id, error)
+                found.append(StalledJob(row.id, None, 0, row, unreadable=True))
                 continue
             found.append(StalledJob(row.id, job, attempt))
         return found
@@ -139,13 +143,14 @@ class QueueRescue:
     async def republish(self, stalled: StalledJob) -> None:
         """A new copy: a typed job at the SAME attempt (a dead worker is not the job's failure);
         a media task as it stands, from attempt 0 (`defer_job_async` cannot carry `attempts`),
-        an already queued copy absorbing it. A media periodic task's row gets no copy."""
+        an already queued copy absorbing it. A media periodic task's row, and a row this code
+        cannot read, get no copy."""
         app = await self._opened()
         if stalled.job is not None:
             await defer_async(app, stalled.job, attempt=stalled.attempt)
             return
         row = stalled.row
-        if row is None or _PERIODIC_KWARG in row.task_kwargs:
+        if stalled.unreadable or row is None or _PERIODIC_KWARG in row.task_kwargs:
             return
         try:
             await app.job_manager.defer_job_async(QueueRow(

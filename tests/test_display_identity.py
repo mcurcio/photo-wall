@@ -14,7 +14,11 @@ from __future__ import annotations
 import asyncio
 import base64
 import itertools
+import threading
+import time
 import uuid
+
+import psycopg
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
@@ -78,6 +82,16 @@ def enroll_pi(registry, serial: str) -> str:
                          signature=base64.b64encode(key.sign(enrollment_message(
                              nonce, outputs, device_id, boot_id))).decode())
     return registry.enroll(request)["player_id"]
+
+
+def _enrolment(registry, device_id: str) -> Enrollment:
+    key = Ed25519PrivateKey.generate()
+    public = key.public_key().public_bytes_raw().hex()
+    boot_id = str(uuid.uuid4())
+    nonce = registry.challenge(public)["nonce"]
+    outputs = tuple(OutputReport(output_id=f"HDMI-A-{i + 1}", width_px=1920, height_px=1080) for i in range(2))
+    return Enrollment(public_key=public, nonce=nonce, outputs=outputs, device_id=device_id, boot_id=boot_id,
+                      signature=base64.b64encode(key.sign(enrollment_message(nonce, outputs, device_id, boot_id))).decode())
 
 
 def _frame(registry, frame_id: str) -> str:
@@ -308,3 +322,41 @@ def test_an_unchanged_output_report_writes_nothing(registry):
                            "WHERE device_id=%s AND output_id='HDMI-A-1'", (device_id,))
     assert (row["connected"], row["display_reported_at"], row["changed_at"], row["changed_by"]) == (
         False, 5000.0, 5000.0, "node")
+
+
+def test_a_bind_and_an_enrolment_take_the_nodes_row_first_as_the_report_judge_does(registry):
+    """Two-session: while a judge holds the Node's `devices` row (central/infra/node_players.py
+    `hold_node_in`), a bind that moves a Frame to the Node's other port, and an enrolment, wait on that row
+    before taking `frames` or `players`, so neither can lock them in the judge's opposite order (it ended
+    in DeadlockDetected). Mutation probe: drop `hold_node_in` from Registry.bind or Registry.enroll ->
+    it never waits on the Node's row."""
+    pi = enroll_pi(registry, "pi-a")
+    device = node_of(registry, pi)
+    _bind(registry, _frame(registry, "hall"), pi, "HDMI-A-1")
+    generation = _generation(registry, "hall")
+    for name, write, row_sql in (
+            ("bind", lambda: registry.bind("hall", device, "HDMI-A-2", expected_generation=generation, by="console"),
+             "SELECT 1 FROM frames WHERE id='hall' FOR UPDATE NOWAIT"),
+            ("enrol", lambda: registry.enroll(_enrolment(registry, device)),
+             "SELECT 1 FROM players WHERE device_id=%(device)s FOR UPDATE NOWAIT")):
+        outcome: dict[str, object] = {}
+
+        def run(write=write, outcome=outcome) -> None:
+            try:
+                outcome["answer"] = write()
+            except Exception as error:   # noqa: BLE001 - reported below
+                outcome["error"] = error
+
+        with psycopg.connect(registry.db.dsn) as judge:
+            judge.execute("SELECT 1 FROM devices WHERE device_id=%s FOR NO KEY UPDATE", (device,))
+            writer = threading.Thread(target=run)
+            writer.start()
+            deadline = time.monotonic() + 10
+            while not judge.execute("SELECT 1 FROM pg_locks WHERE NOT granted AND locktype IN ('tuple', 'transactionid')"
+                                    ).fetchone():
+                assert time.monotonic() < deadline, f"{name} never waited on the Node's row"
+                time.sleep(0.02)
+            judge.execute(row_sql, {"device": device})    # not taken: the writer waits on the Node's row first
+            judge.rollback()
+        writer.join(10)
+        assert "error" not in outcome, (name, outcome)

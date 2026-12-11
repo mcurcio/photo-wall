@@ -8,10 +8,14 @@ port or a Frame and must name the Player, or has a Player and needs its ports, a
 The one home of "enrolled and not retired": a Node is retired, and its Player with it, in
 `devices.retired_at` alone (step 8). A reader that takes a row lock locks the Player's row and never
 the Node's (`FOR UPDATE OF p`, `FOR SHARE OF p`): a retirement writes the Node's row first.
+
+A writer of a Node's ports and Frames (the Output report judge, a bind, an enrolment) holds the Node's
+row first (`hold_node_in`), after the Node's fence and before `frames`, `players` or `outputs`, so two
+of them take those rows one after the other and never in opposite orders.
 """
 from __future__ import annotations
 
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 _PLAYERS: Final = "players p JOIN devices node ON node.device_id = p.device_id"
 # After FROM, or in brackets after JOIN: every Player whose Node is not retired, as `p`.
@@ -39,4 +43,12 @@ def node_of_player_in(conn: Any, player_id: str) -> str | None:
     return None if row is None else row["device_id"]
 
 
-__all__ = ["ENROLLED_PLAYERS", "NODE_S_PLAYER", "every_player_in", "node_of_player_in", "player_of_node_in"]
+def hold_node_in(conn: Any, device_id: str, lock: Literal["FOR NO KEY UPDATE", "FOR SHARE"] = "FOR NO KEY UPDATE") -> bool:
+    """Whether the Node is known and not retired, its `devices` row held (`lock`) when it is: the first row
+    lock of every writer of its ports and Frames (module docstring)."""
+    return conn.execute(f"SELECT 1 FROM devices WHERE device_id=%s AND retired_at IS NULL {lock}",  # noqa: S608
+                        (device_id,)).fetchone() is not None
+
+
+__all__ = ["ENROLLED_PLAYERS", "NODE_S_PLAYER", "every_player_in", "hold_node_in", "node_of_player_in",
+           "player_of_node_in"]

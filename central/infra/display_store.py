@@ -69,7 +69,7 @@ import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Any, Final, Literal
+from typing import Any, Final
 from uuid import UUID
 
 from psycopg.types.json import Jsonb
@@ -176,7 +176,7 @@ from central.house_time.calculator import day_start, house_date
 from central.infra.house_store import house_time_in
 from central.infra.listen import listen
 from central.infra.node_link_store import PgLinkStores
-from central.infra.node_players import NODE_S_PLAYER
+from central.infra.node_players import NODE_S_PLAYER, hold_node_in
 from central.infra.output_wakes import (
     OUTPUT_DOCUMENTS_CHANNEL,
     notify_node_in,
@@ -586,12 +586,6 @@ def _report_json(report: OutputReport) -> dict[str, Any]:
     return json.loads(encode_output_report(report))
 
 
-def _hold_node(conn: Any, device_id: str, lock: Literal["FOR NO KEY UPDATE", "FOR SHARE"]) -> bool:
-    """Whether the Node is known and not retired, its `devices` row held (`lock`) when it is."""
-    return conn.execute(f"SELECT 1 FROM devices WHERE device_id=%s AND retired_at IS NULL {lock}",  # noqa: S608
-                        (device_id,)).fetchone() is not None
-
-
 # --- The Display's picture (decision 0022, the picture split, slice S2; migration 092) -----------
 
 def write_picture(conn: Any, display_id: UUID, record: PictureRecord, *, by: Actor) -> None:
@@ -736,7 +730,7 @@ class OutputReportJudge:
             return
         if _losses_due(conn, device_id, reports):
             acquire_runtime_locks(conn)
-        if not _hold_node(conn, device_id, "FOR NO KEY UPDATE"):
+        if not hold_node_in(conn, device_id):
             log.info("output reports of %s: unknown or retired", device_id)
             return
         now = _CLOCK.now_in(conn)
@@ -1007,7 +1001,7 @@ def output_documents(conn: Any, device_id: str, now: float, *, trials: TrialProj
     lease on the Pi. A Node with no Player is served too (its ports are unbound); a retired one gets
     nothing. Lock order: the Node's `devices` row (FOR SHARE), then `frames` (every trial
     projected first, `record_sent_in` appending), then `outputs`."""
-    if not _hold_node(conn, device_id, "FOR SHARE"):
+    if not hold_node_in(conn, device_id, "FOR SHARE"):
         return {}
     house = house_time_in(conn)
     policy = power_policy_in(conn, now)

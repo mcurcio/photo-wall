@@ -32,6 +32,7 @@ from central.kernel.job_types import (
     RESCUE_EVERY,
     FetchOsImage,
     PurgeFinishedJobs,
+    RebootPi,
     RescueStalledJobs,
     SyncReleases,
 )
@@ -152,6 +153,25 @@ def test_stalled_returns_our_typed_jobs_with_their_attempt_and_every_media_task(
     assert found == [StalledJob(1, None, 0, media), StalledJob(2, ours, 2),
                      StalledJob(4, SyncReleases(), 0)]
     assert manager.calls == [("get_stalled_jobs", {"seconds_since_heartbeat": 30.0})]
+
+
+def test_a_stalled_row_of_a_shape_this_code_cannot_read_is_closed_and_never_copied(monkeypatch):
+    """A `node.reboot` row an earlier Central wrote (before `boot` and `version`), left `doing` by a worker
+    killed at the deploy: it is closed failed, so it cannot stand forever in front of the Node's Reboot and
+    Install (central/infra/job_queue.py `pending_in`). Mutation probe: skip it as before -> it stays `doing`."""
+    before = {"request_id": "r", "device_id": "d", "reason": "operator", "by": "console", "attempt": 0}
+    manager = FakeJobManager([row(6, task_name(RebootPi), before, queue="photo-wall-upkeep")])
+    admin = admin_with(monkeypatch, manager)
+    deferred = []
+
+    async def defer_async(app, job, *, attempt, schedule_at=None):
+        deferred.append(job)
+        return True
+
+    monkeypatch.setattr(queue_ops, "defer_async", defer_async)
+    assert asyncio.run(admin.rescue()) == 1
+    assert deferred == []
+    assert manager.calls[-1] == ("finish", {"job_id": 6, "status": Status.FAILED, "delete_job": False})
 
 
 def test_close_finishes_the_row_failed_and_republish_keeps_the_attempt(monkeypatch):

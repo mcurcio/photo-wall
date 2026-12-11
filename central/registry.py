@@ -42,7 +42,12 @@ from central.infra.display_store import (
     output_observation_in,
     resolve_output,
 )
-from central.infra.node_players import ENROLLED_PLAYERS, NODE_S_PLAYER, every_player_in
+from central.infra.node_players import (
+    ENROLLED_PLAYERS,
+    NODE_S_PLAYER,
+    every_player_in,
+    hold_node_in,
+)
 from central.infra.output_wakes import notify_node_in
 from central.infra.player_state_wakes import notify_if_written_in
 from central.infra.position_history_store import record_created_in, write_position_in, write_turn_in
@@ -305,6 +310,7 @@ class Registry:
             claim_new_device(conn, device_id=request.device_id, serial=None, now=now)
             if fenced.standing().kind == "unavailable":
                 raise RegistryError("retired_device", 403)
+            hold_node_in(conn, request.device_id)    # the first row lock, as the report judge's (node_players.py)
             old = conn.execute("SELECT 1 FROM players WHERE device_id=%s FOR UPDATE",
                                (request.device_id,)).fetchone()
             if old:
@@ -597,6 +603,7 @@ class Registry:
             with self._equipment_write() as conn:
                 if fence_in(conn, device_id, "act").standing().kind == "unavailable":
                     raise RegistryError("unknown_or_retired_node", 404)
+                hold_node_in(conn, device_id)    # the first row lock, as the report judge's (node_players.py)
                 frame = conn.execute("SELECT * FROM frames WHERE id=%s FOR UPDATE",
                                      (frame_id,)).fetchone()
                 if not frame:

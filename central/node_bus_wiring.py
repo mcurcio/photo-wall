@@ -241,7 +241,8 @@ async def serve_hub(url: str, stop: asyncio.Event, **session: object) -> None:
 
 def record_judges(wakes: DisplayWakes, room_lights: PgRoomLights) -> Mapping[str, RecordJudge]:
     """Who reads each line's state as the link store records it, in the same commit, by stream. The output
-    judge first: it takes Coordination and Runtime when a loss is due, then `players` and `outputs`; the
+    judge first: it takes Coordination and Runtime when a loss is due, then the Node's `devices` row
+    (central/infra/node_players.py `hold_node_in`, as a bind and an enrolment do) and `outputs`; the
     trial judge locks only `frame_trials` rows, last."""
     judges = {REPORT_STREAM: (OutputReportJudge(wakes, losses=OutputLossLedger()), TrialReportJudge()),
               HOST_STATE_STREAM: (LightSensorJudge(room_lights), InstallEnds())}
