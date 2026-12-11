@@ -20,11 +20,9 @@ import {
   bindableOutputs,
   isBound,
   playerLiveness,
-  playerSerial,
-  portName,
 } from "./health.js";
 import { boundOutput } from "./join.js";
-import { BOOT_FACTS_UNAVAILABLE, nodeName, panelAtEnrollment, piHref, playerOfNode } from "./players.js";
+import { BOOT_FACTS_UNAVAILABLE, fedBy, panelAtEnrollment, playerOfNode } from "./players.js";
 import { pixelSize } from "./timeWords.js";
 import { useSnapshot } from "./useSnapshot.js";
 
@@ -84,9 +82,7 @@ export function BindingFacet({ snapshot, bootFacts = null, hosts = null, frameId
   const player = bound ? playerOfNode(snapshot, frame.device_id) : null;
   const liveness = player === null ? null : playerLiveness(snapshot, player.id);
   const options = bound ? [] : bindableOutputs(snapshot);
-  const nodeHref = bound ? piHref(snapshot, frame.device_id, frame.output_id) : null;
-  const fedBy = bound
-    ? `${nodeName(frame.device_id, playerSerial(bootFacts, frame.device_id))}, ${portName(frame.output_id)}` : null;
+  const feed = fedBy(snapshot, bootFacts, frame);
   const output = bound ? boundOutput(snapshot, frameId) : null;
   const observation = output?.observation ?? null;
   const reportedAt = output?.reported_at ?? null;   // the Node's own report of the Display, once there is one
@@ -147,7 +143,7 @@ export function BindingFacet({ snapshot, bootFacts = null, hosts = null, frameId
       {bound ? (
         <>
           <FactRow label="Fed by" tone="set">
-            {nodeHref === null ? fedBy : <Link href={nodeHref}>{fedBy}</Link>}
+            {feed?.href == null ? feed?.name : <Link href={feed.href}>{feed.name}</Link>}
           </FactRow>
           <FactRow label={reportedAt === null ? "Display, when the Node last started" : "Display now"} tone="reported">{display}</FactRow>
           <Disclosure summary="Details">

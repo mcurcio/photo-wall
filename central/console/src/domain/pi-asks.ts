@@ -1,9 +1,8 @@
 /**
- * What the console has asked of the Pis and has not put away yet (decision 0036; design language
+ * What the console has asked of the Nodes and has not put away yet (decision 0036; design language
  * §5, Feedback timing: "the person may leave and come back"): one small store outside the pages, so
- * a request in progress outlives the page that started it, and Home and the Pi's own page show the
- * same request (one at a time per Pi, whichever page asked it). It holds what was asked and how far
- * the console knows it got; Central holds the request itself, and nothing here asks a Pi anything.
+ * a request in progress outlives the Node's page that started it (one at a time per Node). It holds what was asked and how far
+ * the console knows it got; Central holds the request itself, and nothing here asks a Node anything.
  *
  * Pure but for its one list; `usePiAsks` is a page's read of it. A reload of the page forgets
  * it, as it forgets every other thing in progress in the console.
@@ -14,18 +13,17 @@ import type { NodeRebootView, PlayerRestartView } from "../generated/contract";
 
 /**
  * How far a request got: `confirming` (a reboot, before its dialog is answered: nothing is sent),
- * `sending` (on its way to Central), `waiting` (Central took it; the Pi has not finished), `ended`
+ * `sending` (on its way to Central), `waiting` (Central took it; the Node has not finished), `ended`
  * (finished, failed, refused, or one that has not come back in time: it stays listed, with its
  * steps, until it is closed).
  */
 export type AskPhase = "confirming" | "sending" | "waiting" | "ended";
 
-/** One thing asked of a Pi (from Home or its own page): which, of which Pi, for which Frames (by name). */
+/** One thing asked of a Node: which, of which Node, for which Frames (by name). */
 export interface PiAsk {
   kind: "restart-app" | "reboot-pi";
   deviceId: string;
-  /** The Pi in words: players.js `playerName` of the Pi ("Pi 3f2a9c") when it was asked; a page
-   * shows it by the name it reads now (its serial may arrive after the press). */
+  /** The Node by its name when it was asked ("Node 3f2a9c"); the page shows it by the name it reads now. */
   pi: string;
   /** Its Frames: their ids, and their names for the words. */
   frameIds: readonly string[];
@@ -70,7 +68,7 @@ export const piAsks = {
     return () => { listeners.delete(listener); };
   },
   get: (): readonly PiAsk[] => held,
-  /** Begin a request of a Pi. One at a time per Pi: nothing while it has one that has not ended;
+  /** Begin a request of a Node. One at a time per Node: nothing while it has one that has not ended;
    * one that ended is replaced. */
   begin(ask: NewAsk): void {
     if (held.some((each) => each.deviceId === ask.deviceId && each.phase !== "ended")) return;
@@ -114,14 +112,8 @@ export const piAsks = {
   },
 };
 
-/** The console's asks of the Pis, read as the store changes. The page that reads them drops, when
- * it goes, a reboot whose dialog was never answered (`dropUnsent`). Home and the Pi page. */
+/** The console's asks of the Nodes, read as the store changes. The page that reads them drops, when
+ * it goes, a reboot whose dialog was never answered (`dropUnsent`). */
 export function usePiAsks(): readonly PiAsk[] {
   return useSyncExternalStore(piAsks.subscribe, piAsks.get);
-}
-
-/** What each Pi's tiles say while its request waits for the Pi, by device id: only a request
- * Central took and the Pi has not finished (never one not sent yet, nor one that ended). */
-export function waitingAsks(asks: readonly PiAsk[]): PiAsk[] {
-  return asks.filter((ask) => ask.phase === "waiting");
 }

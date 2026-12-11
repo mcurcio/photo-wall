@@ -1,6 +1,7 @@
 import type * as React from "react";
 
 import { Button } from "../ui/button";
+import { useHeadingTag } from "../ui/section";
 
 /** What is over the schedule: a display power hold, Show now on top, or a Frame holding its photo. */
 export type OverrideBannerKind = "power-hold" | "takeover" | "pause";
@@ -26,11 +27,12 @@ export interface OverrideBannerProps {
  * override is not a problem.
  */
 export function OverrideBanner({ kind, label, title, action, children }: OverrideBannerProps) {
+  const Heading = useHeadingTag(3);
   return (
     <section aria-label={label} data-kind={kind}
       className="flex min-w-0 flex-col gap-2 rounded-card border-2 border-line-input bg-surface-sunken px-4 py-3">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <h3 className="m-0 min-w-0 text-base font-medium wrap-anywhere text-text">{title}</h3>
+        <Heading className="m-0 min-w-0 text-base font-medium wrap-anywhere text-text">{title}</Heading>
         {action !== undefined && (
           <Button className="shrink-0" disabled={action.busy} onClick={action.onAction}>{action.label}</Button>
         )}

@@ -6,9 +6,9 @@ import { auditRef, frozen } from "./frozenRequest.js";
 import { nodeUnknown } from "./nodeRead.js";
 
 /**
- * The fleet's command on one box (console DDD §10-§11, bead B2): Reboot the Pi, as pure functions
+ * The fleet's command on one box (console DDD §10-§11, bead B2): Reboot the Node, as pure functions
  * from the node read (nodeRead.js) to the request the console sends, and `askReboot`, the one way
- * Home and the Pi page ask it (domain/pi-actions.tsx `AskReboot`). A reboot in words is
+ * Home and the Node's page ask it (domain/pi-actions.tsx `AskReboot`). A reboot in words is
  * domain/reboot.ts's, how it stands Central's.
  *
  * REBOOT (decision 0038). Central queues the reboot as one job that asks the Node over its link
@@ -17,7 +17,7 @@ import { nodeUnknown } from "./nodeRead.js";
  * body at the first press (command id, reason); a retry re-sends that frozen body unchanged,
  * so Central answers it as a duplicate.
  *
- * ONE SEND RULE (§10, §16). A new command id may be sent only when no reboot of this Pi is
+ * ONE SEND RULE (§10, §16). A new command id may be sent only when no reboot of this Node is
  * OUTSTANDING: the Node's newest reboot, as Central serves it, is in progress and not yet
  * answered (domain/reboot.ts `rebootOutstanding`). Central's own refusal (`node_reboot_outstanding`)
  * has the last word. The request the page itself holds (`heldReboot`) counts as outstanding until a read shows it or
@@ -53,7 +53,7 @@ const isGeneration = (value) => Number.isInteger(value) && value >= 1;
 
 /**
  * Whether this box may be asked to reboot, from the node read shown, or why not. Central
- * serves the device read only for an active device; it asks the Pi over its link.
+ * serves the device read only for an active device; it asks the Node over its link.
  *
  * @param {import("./nodeRead.js").NodeDevice|null} nodeDevice
  * @returns {RebootTarget}
@@ -231,22 +231,22 @@ export function rebootResult(result) {
   return { outcome: CHANGED_CODES.has(code) ? "changed" : "refused", message: refusal, retryable: false };
 }
 
-/** Why a press was not asked before the Pi's node read arrived. */
+/** Why a press was not asked before the Node's node read arrived. */
 const STILL_READING = "Still reading this Node's state from Central. Try again in a moment.";
 
 /**
  * The reboot request whose outcome is unknown, by device id (module memory beside
  * `rebootsInFlight`: one console, one send path). While a read may still show it queued
- * (`rebootRefusal` lets it be re-sent), every press for that Pi, from any ask, re-sends that same
+ * (`rebootRefusal` lets it be re-sent), every press for that Node, from any ask, re-sends that same
  * body, so Central answers "already" rather than taking a second reboot. Any other outcome, or a
  * read that settles it or outlives its retry window, forgets it.
  */
 const heldReboots = new Map();
 
 /**
- * Ask a Pi to reboot (domain/pi-actions.tsx `AskReboot`): build the request from `node.latest()`
+ * Ask a Node to reboot (domain/pi-actions.tsx `AskReboot`): build the request from `node.latest()`
  * with `requestId` as its command id and send it through `sendReboot`. While an earlier press for
- * the same Pi has an unknown outcome and may still be queued (`heldReboots`), that press's frozen
+ * the same Node has an unknown outcome and may still be queued (`heldReboots`), that press's frozen
  * body is sent instead, whatever ask presses: a cancelled dialog and a new press never make a
  * second request. Taken: `{taken: true, commandId}` of the request sent (its command id
  * is the earlier press's when that one was re-sent); else `{refused: <words>}`.

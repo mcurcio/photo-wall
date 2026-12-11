@@ -34,7 +34,7 @@ pytestmark = pytest.mark.skipif(
     reason="set PHOTO_WALL_BROWSER_TESTS=1 and install Playwright Chromium",
 )
 
-WAITING = "Waiting for the Pi"
+WAITING = "Waiting for the Frame"
 
 
 def _off_thread(call, *args, **kwargs):
@@ -53,7 +53,7 @@ def _reported(registry, for_change: int, result: PowerResult, in_force: InForce 
 
 
 def _seen_frame(registry) -> str:
-    """A bound Frame whose Pi reported a no-serial display and answered the standing document."""
+    """A bound Frame whose Node reported a no-serial display and answered the standing document."""
     frame, _ = _bound_frame(registry)
     _off_thread(_recorded, registry, SERIAL, "HDMI-A-1", NO_SERIAL)
     _reported(registry, _change(registry), PowerResult.CONFIRMED, InForce(InForceKind.TIMETABLE, Power.ON, None, None, None))
@@ -148,7 +148,7 @@ def test_an_unbound_frame_asks_which_pi_and_hdmi_port_feeds_it(page, registry):
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, "wall")
         power = _power(open_frame(page, frame, "power"))
-        expect(power).to_contain_text("Choose which Pi and HDMI port feeds this Frame")
+        expect(power).to_contain_text("Choose which Node and HDMI port feeds this Frame")
         expect(power.get_by_role("button", name="Test: turn off", exact=True)).to_have_count(0)
         power.get_by_role("link", name="Choose on the Hardware tab", exact=True).click()
         assert current_hash(page).endswith(f"/frames/{frame}/hardware")

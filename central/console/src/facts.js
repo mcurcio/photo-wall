@@ -48,7 +48,7 @@ export const LAYER_NAMES = Object.freeze({
   app_manager: "App Manager",
   app_effect_broker: "App Effect Broker",
   display_host: "Display Host",
-  player_runtime: "Player app",
+  player_runtime: "Player",
 });
 
 /** A served code in words: `node_offer_superseded` -> "node offer superseded". */

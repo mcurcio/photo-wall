@@ -19,8 +19,10 @@ from pathlib import Path
 from typing import get_args
 
 import pytest
+from support.console_status import STATUS_JS
 from support.console_words import SCENE, scene_words, schedule
 
+from central.frame_status.model import HouseProblemCode
 from central.runtime import Transition, TransitionStyle
 from central.wall_plan.fit_settings import FIT_SETTING_RANGES
 from central.wall_plan.selection import (
@@ -542,70 +544,34 @@ def test_hand_offs():
     assert out["none"] == {"next": None, "settled": False}
 
 
-PLANNING_SCRIPT = r"""
+HOUSE_SCRIPT = STATUS_JS + r"""
 const status = await import(process.argv[1]);
 const time = await import(process.argv[2]);
 time.setHouseClock({ zone: "UTC", clock: "24h" });
-// Central's house problems as Home's read serves them (central/frame_status/policy.py
-// `house_problems`): no Frame, the scheduler's failing steps or the Planner's code under Details.
-const house = (code, part, { since, detail, fix = { kind: "open", page: "central", id: null }, layer } = {}) => ({
-  part, code, since, doing: null, fix, evidence: { layer, detail, at: null, pi_time: null }, frame_id: null, explains: [] });
-const view = (problem) => {
-  const said = status.problemView(problem, null, null, { pi: null, now: 15 * 3600 });
-  return { subject: said.subject, label: said.verdict.label, since: said.since, what: said.what,
-    fix: said.fix === null ? null : [said.fix.label, said.fix.href ?? null], details: Object.fromEntries(said.details) };
+const view = (code) => {
+  const { verdict, since, what } = status.houseProblemView(houseProblem(code, { since: 14 * 3600 + 3 * 60 }), 15 * 3600);
+  return [verdict.label, since, what];
 };
-const out = {
-  failing: view(house("scheduler-failing", "central", { since: 14 * 3600 + 3 * 60, detail: "planning", layer: "scheduler" })),
-  steps: view(house("scheduler-failing", "central", { since: 14 * 3600, detail: "measurement,settle", layer: "scheduler" })),
-  refused: view(house("planning-issue", "central", { since: 14 * 3600, detail: "intent_refused", layer: "plan",
-    fix: { kind: "open", page: "scene", id: "s" } })),
-  source: view(house("source-trouble", "immich", { since: 14 * 3600, detail: "source_missing", layer: "plan" })),
-  hub: view(house("hub-unreachable", "central", { since: 14 * 3600, detail: "unreachable", layer: "hub" })),
-};
-console.log(JSON.stringify(out));
+console.log(JSON.stringify(Object.fromEntries(Object.keys(status.HOUSE_PROBLEM_LINES).map((code) => [code, view(code)]))));
 """
 
 
-def _house_problems():
+def test_every_trouble_of_the_whole_house_is_one_plain_sentence_with_its_word_and_since_when():
+    """Central's own trouble stands on its own, with no Frame silent (composed by Central,
+    tests/test_frame_status_policy.py). The hub or the worker down is Can't tell, never Needs a look; what is
+    behind it and what to do are the page its one link opens. Mutation probe: drop "scheduler-failing" from
+    frame-status.ts's words: the typecheck fails, and this test with it."""
     _require_node()
     result = subprocess.run(
-        ["node", "--input-type=module", "-e", PLANNING_SCRIPT, "--",
+        ["node", "--input-type=module", "-e", HOUSE_SCRIPT, "--",
          (SRC / "domain/frame-status.ts").as_uri(), (SRC / "timeWords.js").as_uri()],
         capture_output=True, text=True, timeout=30, check=True, env={**os.environ, "TZ": "UTC"})
-    return json.loads(result.stdout)
-
-
-def test_planning_failing_and_a_refused_scene_are_house_problems_without_silent_frames():
-    """Central's own trouble stands on its own, with no Frame silent (decision 0036: the Needs
-    attention page's planning rows are Home's house problems, composed by Central,
-    tests/test_frame_status_policy.py). The console words each: who (the house), the word, since
-    when, the failing part in plain words, and a link to the Scene a refused pass names.
-    Mutation probe: drop "scheduler-failing" from frame-status.ts's words (the typecheck fails,
-    and this test with it)."""
-    out = _house_problems()
-    assert out["failing"] == {
-        "subject": "The house", "label": "Needs a look", "since": "14:03", "fix": None,
-        "what": "Central is not keeping the show up to date: one of its regular jobs keeps failing.",
-        "details": {"Failing part": "Central", "Evidence from": "Central's scheduler",
-                    "Code": "scheduler-failing (planning)"}}
-    assert out["refused"]["what"] == "Central could not work out part of what to show next."
-    assert out["refused"]["fix"] == ["Open the Scene's Photo source", "#/scenes/s/edit/photos"]
-    assert out["refused"]["details"]["Code"] == "planning-issue (intent_refused)"
-
-
-def test_every_failing_scheduler_step_a_source_and_the_hub_are_worded_as_house_problems():
-    """Each scheduler step that fails is named under Details of the one house problem (Central
-    lists them; a skipped step is not a failure there), a Photo source the pass could not read
-    names Immich, and Central's hub down is Can't tell, never Needs a look. None has a fix
-    button: the console has no page for Central's own health (0036, As built)."""
-    out = _house_problems()
-    assert out["steps"]["details"]["Code"] == "scheduler-failing (measurement,settle)"
-    assert (out["steps"]["label"], out["steps"]["fix"]) == ("Needs a look", None)
-    assert (out["source"]["label"], out["source"]["details"]["Failing part"]) == ("Needs a look", "Immich")
-    assert out["source"]["what"] == "A Photo source this Frame's Scene uses could not be read from Immich."
-    assert (out["hub"]["label"], out["hub"]["fix"]) == ("Can't tell", None)
-    assert out["hub"]["what"].startswith("Central can't hear any Pi")
+    said = json.loads(result.stdout)
+    assert set(said) == set(get_args(get_args(HouseProblemCode)[0]))
+    assert {each[1] for each in said.values()} == {"14:03"}
+    assert {code for code, each in said.items() if each[0] == "Can't tell"} == {"hub-unreachable", "worker-stopped"}
+    assert {each[0] for each in said.values()} == {"Can't tell", "Needs a look"}
+    assert said["hub-unreachable"][2].startswith("Central can't reach any Node")
 
 
 PHOTO_LINES_SCRIPT = r"""

@@ -147,8 +147,7 @@ def test_tile_shows_the_planned_fact_frame_health_and_never_claims_live(page, re
         expect(showing).not_to_contain_text("Ending (outro)")
         # Its Position was never checked: setup, in Central's words (decision 0036, row 1).
         expect(tile_health(page, SHOWING)).to_have_text("Check its Position")
-        expect(tile_health(page, SHOWING)).to_have_accessible_name(
-            "Check its Position · Check where the picture sits on its display")
+        expect(tile_health(page, SHOWING)).to_have_accessible_name("Check its Position")
 
         # The second frame shares the Player and resolves to its own port and its own status
         # (compound-key join). Its bound output reported no display at the last enrollment; since
@@ -224,7 +223,7 @@ def test_an_unbound_frames_planned_fact_says_central_sends_it_no_layers(page, re
         page.get_by_role("button", name="Frame spare-frame", exact=True).click()
         expect(frame_heading(page, frame_name(registry, "spare-frame"))).to_be_visible()
         inspector = visible_page(page)
-        expect(inspector).to_contain_text("No Pi feeds this Frame yet, so Photo Wall sends it nothing.")
+        expect(inspector).to_contain_text("No Node feeds this Frame yet, so Photo Wall sends it nothing.")
         inspector.get_by_role("region", name="Now", exact=True).get_by_role(
             "button", name="Details", exact=True).click()
         expect(inspector).to_contain_text(planned)
@@ -241,7 +240,7 @@ def test_the_frame_page_guides_content_authoring_from_its_frame(page, registry):
         expect(inspector.get_by_role("tab", name="Overview", exact=True)).to_have_attribute(
             "aria-selected", "true")
 
-        expect(inspector).to_contain_text("No Pi feeds this Frame yet, so Photo Wall sends it nothing.")
+        expect(inspector).to_contain_text("No Node feeds this Frame yet, so Photo Wall sends it nothing.")
         inspector.get_by_role("region", name="Now", exact=True).get_by_role(
             "button", name="Details", exact=True).click()
         expect(inspector).to_contain_text(NOTHING_PLANNED)
@@ -898,9 +897,9 @@ def test_to_finish_lists_each_frames_missing_step_with_its_link(page, registry):
         listing = page.get_by_role("list", name="To finish", exact=True)
         expect(listing.get_by_role("listitem")).to_have_text([
             f"{ORIGIN} · not on the plan Edit layout",
-            f"{ORIGIN} · needs a Player Hardware",
-            f"{PLACED} · needs a Player Hardware",
-            f"{OTHER_SURFACE} · needs a Player Hardware",
+            f"{ORIGIN} · needs a Node Hardware",
+            f"{PLACED} · needs a Node Hardware",
+            f"{OTHER_SURFACE} · needs a Node Hardware",
         ])
         listing.get_by_role("link", name=f"Hardware: {PLACED}", exact=True).click()
         expect(page.get_by_role("tab", name="Hardware", exact=True)).to_have_attribute(

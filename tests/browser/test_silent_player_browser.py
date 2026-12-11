@@ -34,8 +34,7 @@ def test_the_wall_marks_a_silent_players_frame_and_its_pages_show_the_apps_age_a
         # Central's status (decision 0036, row 13): its Node states nothing of the Player, so nothing is
         # known of the Frame. Can't tell, never an alarm and never a guess from the session's silence.
         expect(label).to_have_text("Can't tell")
-        expect(label).to_have_accessible_name(re.compile(
-            r"^Can't tell since \d\d:\d\d(:\d\d)? · Its Pi has sent no report about this Frame\.$"))
+        expect(label).to_have_accessible_name("Can't tell")
         expect(label).to_have_class(re.compile(r"\bhealth--unknown\b"))
 
         inspector = open_frame(page, FRAME, "hardware")

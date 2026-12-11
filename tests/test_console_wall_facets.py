@@ -115,13 +115,13 @@ def test_a_frame_in_setup_says_its_step_and_opens_where_it_is_done_and_the_panel
     out = _run()
     assert out["setup"] == [
         {"severity": "todo", "label": "Check its Position", "tab": "position",
-         "line": "Check its Position · Check where the picture sits on its display"},
+         "line": "Check its Position: Check where the picture sits on its display."},
         # Another display on the Frame's port: the Hardware tab's card resolves it (confirm the
         # Frame profile, then Position), so it is worded as such and opens Hardware (1b K1).
         {"severity": "todo", "label": "Display changed", "tab": "hardware",
-         "line": "Display changed · Another display is on its HDMI port: confirm it"},
-        {"severity": "todo", "label": "Needs a Pi", "tab": "hardware",
-         "line": "Needs a Pi · Choose which Pi and HDMI port feeds this Frame"},
+         "line": "Display changed: Another display is on its HDMI port: confirm it."},
+        {"severity": "todo", "label": "Needs a Node", "tab": "hardware",
+         "line": "Needs a Node: Choose which Node and HDMI port feeds this Frame."},
     ]
     # The Panel-at-enrollment record is no status any more (it has no row in Central's decision
     # table, decision 0036); the Hardware page still words it in the one way panelAtEnrollment does.

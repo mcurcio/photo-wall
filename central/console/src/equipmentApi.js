@@ -4,7 +4,7 @@ import { answerUnknown, CHANGED_MESSAGE, UNKNOWN_MESSAGE } from "./sendOutcome.j
 /**
  * The one equipment write module (slice 2 §6): bind, unbind and retire,
  * each with its words. Every write goes through {@link apiWrite} (the write fence) and
- * answers ONE shape, domain/equipment.ts `EquipmentAnswer`, so the Frame page's Hardware, the Pi
+ * answers ONE shape, domain/equipment.ts `EquipmentAnswer`, so the Frame page's Hardware, the Node
  * pages and the confirmation dialogs read the same outcomes:
  *
  *  - "done":    2xx. It carries no words: the success sentence is the caller's.

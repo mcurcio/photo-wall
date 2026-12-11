@@ -102,10 +102,20 @@ def bottom_tabs(page):
     return page.get_by_role("navigation", name="Main", exact=True)
 
 
-def home_problems(page):
-    """Home's one list of what is wrong (decision 0036, "What Home replaces"): the group
-    "Problems", absent while nothing is."""
-    return page.get_by_role("main").get_by_role("group", name="Problems", exact=True)
+def house_problems(page):
+    """Home's cards for a trouble of the whole house (decision 0038, N3 = A); none while there is none."""
+    return page.get_by_role("main").get_by_role("group", name="The house's problems", exact=True).get_by_role("group")
+
+
+def look_rows(page):
+    """Home's rows, one per Frame that needs a look: its name, its word, since when and Find the cause."""
+    return page.get_by_role("main").get_by_role("list", name="Frames that need a look", exact=True).get_by_role("listitem")
+
+
+def cause_link(scope, name):
+    """Find the cause for the Frame `name` (its name follows for a screen reader alone, so a browser may put a
+    space before the colon)."""
+    return scope.get_by_role("link", name=re.compile(rf"^Find the cause ?: {re.escape(name)}$"))
 
 
 def house_word(page):
@@ -154,15 +164,6 @@ def visible_page(page):
     return page.locator("main > section:not([hidden])")
 
 
-def player_name(registry, player_id, serial=None):
-    """A Pi's one name (players.js `playerName`, one-pi-page §2 D18): "Pi <last six of its
-    serial>" when its box netbooted with `serial`, else "Pi <device id>"."""
-    if serial:
-        return f"Pi {serial[-6:]}"
-    device_id = next(p.device_id for p in registry.inventory().players if p.id == player_id)
-    return f"Pi {device_id}"
-
-
 def frame_name(registry, frame_id):
     """A Frame's name (#94), its page's heading: Central names a new Frame "Frame N" until it is
     renamed."""
@@ -178,9 +179,12 @@ def frame_heading(page, name=None):
 
 
 def node_name(registry, player_id, serial=None):
-    """A Node's one name on Hardware and its own page (contracts/node_link.py `node_name`): "Node <last
-    six of its serial>", else "Node <device id>"; the same characters as `player_name`'s."""
-    return player_name(registry, player_id, serial).replace("Pi ", "Node ", 1)
+    """A Node's one name on every page (contracts/node_link.py `node_name`): "Node <last six of its
+    serial>" when its box netbooted with `serial`, else "Node <device id>"."""
+    if serial:
+        return f"Node {serial[-6:]}"
+    device_id = next(p.device_id for p in registry.inventory().players if p.id == player_id)
+    return f"Node {device_id}"
 
 
 def port_choice(scope, node, port="HDMI 1"):

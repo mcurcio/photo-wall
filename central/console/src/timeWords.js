@@ -161,7 +161,7 @@ export function minuteTime(epochSeconds) {
 }
 
 /**
- * A time of day with its seconds and no zone, "21:04:07": when the Pi acknowledged a live
+ * A time of day with its seconds and no zone, "21:04:07": when the Node acknowledged a live
  * change (Central's time of it), or when this browser saved or left one.
  *
  * @param {number} epochSeconds

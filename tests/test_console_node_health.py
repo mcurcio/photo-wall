@@ -1,13 +1,8 @@
-"""What the console says of a Node's own health outside its page (decision 0038, step 7), run under Node:
-domain/hosts-read.ts `servedNode`, domain/node-readings.ts (the numbers a Node last stated, unjudged)
-and domain/node-health.ts (Home's cards, worded by domain/home-reports.ts `piFaultView`, and the Frame
-page's one line). Every word and every severity is Central's as it serves them; the console judges no
-temperature and no silence. And useSnapshot.js `readHealth`. Without Node it skips on a developer
+"""What the console reads of a Node's own health (decision 0038), run under Node: domain/hosts-read.ts
+`servedNode` and domain/node-readings.ts, the numbers a Node last stated, unjudged (its words are
+tests/test_console_layer_words.py's); and useSnapshot.js `readHealth`. Without Node it skips on a developer
 machine, but FAILS where the checks are meant to run in full. The browser half, over Central's real read,
 is tests/browser/test_host_health_browser.py.
-
-Mutation probes: work a severity out of the word instead of reading `needs_you` -> the severity case
-fails; list a trouble for a Node Central cannot tell of -> the reach case fails.
 """
 import json
 import subprocess
@@ -20,9 +15,9 @@ from test_console_routes_r4 import ESBUILD, _require_esbuild
 SRC = Path(__file__).parents[1] / "central/console/src"
 
 SCRIPT = r"""
-const { read, readings, health, reports } = await import(process.argv[1]);
+const { read, readings } = await import(process.argv[1]);
 const asks = JSON.parse(process.argv[2]);
-const modules = { ...read, ...readings, ...health, ...reports };
+const modules = { ...read, ...readings };
 console.log(JSON.stringify(asks.map(([name, ...given]) => modules[name](...given) ?? null)));
 """
 
@@ -34,7 +29,7 @@ def ask(tmp_path_factory):
     folder = tmp_path_factory.mktemp("node-health")
     entry = folder / "entry.js"
     entry.write_text("".join(f'export * as {name} from "{SRC / "domain" / module}";\n' for name, module in (
-        ("read", "hosts-read.ts"), ("readings", "node-readings.ts"), ("health", "node-health.ts"), ("reports", "home-reports.ts"))))
+        ("read", "hosts-read.ts"), ("readings", "node-readings.ts"))))
     bundle = folder / "entry.mjs"
     subprocess.run([str(ESBUILD), str(entry), "--bundle", "--format=esm", "--platform=node", f"--outfile={bundle}",
                     "--log-level=error"], check=True, timeout=60)
@@ -47,18 +42,11 @@ def ask(tmp_path_factory):
     return run
 
 
-def need(word, severity):
-    return {"layer": "node", "word": word, "severity": severity}
-
-
-def served(*needs, host=None, facts=None, **stated):
+def served(host=None, facts=None):
     node = {"reach": "online", "version": "v1", "boot": "b", "kind": None, "start": {"step": "done", "failed": None},
-            "wrong": [], "since": 700, "last_heard": None, **stated}
+            "wrong": [], "since": 700, "last_heard": None}
     return {"device_id": "device-a", "name": "Node 3f2a9c", "layers": {"node": node, "player": None, "ports": []},
-            "needs_you": list(needs), "host": host, "facts": facts}
-
-
-SILENT = {"version": None, "boot": None, "start": None, "wrong": "cant_tell"}
+            "needs_you": [], "host": host, "facts": facts}
 
 
 def test_a_node_is_found_in_the_read_by_its_device_or_is_not_there(ask):
@@ -91,50 +79,6 @@ def test_a_nodes_readings_are_what_it_stated_with_no_verdict(ask):
     # Stated twice: nobody can tell which holds.
     assert [value["text"] for value in doubled["values"]] == ["95 °C", "1.2 GB free in /run", "1000 Mb/s"]
     assert unstated == nothing == {"statedAt": None, "values": [], "every": []}
-
-
-def cards(ask, node, names=("Kitchen",)):
-    [troubles] = ask(("nodeTroubles", node))
-    views = ask(*(("piFaultView", trouble, "Pi 3f2a9c", names) for trouble in troubles)) if troubles else []
-    return [(view["verdict"]["severity"], view["verdict"]["label"], view["what"], view["details"]) for view in views]
-
-
-def test_home_says_what_central_states_of_a_node_and_nothing_of_one_that_is_well(ask):
-    assert cards(ask, served()) == []
-    assert cards(ask, served(need("too_hot", "alarm"), wrong=["too_hot"])) == [
-        ("alarm", "Pi fault", "It reports: too hot. It feeds Kitchen.", "Node 3f2a9c: Too hot")]
-    assert cards(ask, served(need("low_power", "notice"), need("part_stopped", "alarm"), wrong=["low_power", "part_stopped"])) == [
-        ("notice", "Pi fault", "It reports: low power. It feeds Kitchen.", "Node 3f2a9c: Low power"),
-        ("alarm", "Pi fault", "It reports: part of its software stopped. It feeds Kitchen.", "Node 3f2a9c: Part of its software stopped")]
-    assert cards(ask, served(need("offline", "alarm"), **SILENT, reach="offline", last_heard=600)) == [
-        ("alarm", "Pi fault", "It has stopped reporting its own health. It feeds Kitchen.", "Node 3f2a9c: Offline")]
-    # Online and silent on its health: a release from before it spoke, or the part that says so has stopped.
-    assert [card[:3] for card in cards(ask, served(**SILENT), names=())] == [
-        ("unknown", "No Pi report", "It has not reported its own health yet.")]
-    assert [card[:3] for card in cards(ask, served(wrong="cant_tell"), names=())] == [
-        ("unknown", "No Pi report", "It has stopped reporting its own health.")]
-
-
-def test_a_node_central_cannot_tell_of_or_that_nobody_misses_raises_nothing(ask):
-    """Central's own trouble is Home's house problem; Offline while it reboots is not a person's."""
-    assert cards(ask, served(**SILENT, reach="cant_tell")) == []
-    assert cards(ask, served(**SILENT, reach="offline")) == []
-
-
-def test_the_severity_is_centrals_never_the_words(ask):
-    assert [card[0] for card in cards(ask, served(need("too_hot", "notice"), wrong=["too_hot"]))] == ["notice"]
-    assert [card[0] for card in cards(ask, served(need("storage_low", "alarm"), wrong=["storage_low"]))] == ["alarm"]
-
-
-def test_the_frame_pages_line_is_the_worst_word_else_healthy(ask):
-    both = served(need("low_power", "notice"), need("too_hot", "alarm"), wrong=["low_power", "too_hot"])
-    assert ask(*(("nodeChip", node) for node in (
-        served(), both, served(need("offline", "alarm"), **SILENT, reach="offline"), served(**SILENT), served(wrong="cant_tell"),
-        # Never "Healthy" for one Central does not reach.
-        served(**SILENT, reach="offline"), served(**SILENT, reach="cant_tell")))) == [
-            {"text": "Healthy", "severity": "ok"}, {"text": "Too hot", "severity": "alarm"}, {"text": "Offline", "severity": "alarm"},
-            {"text": "Can't tell", "severity": "unknown"}, {"text": "Can't tell", "severity": "unknown"},
-            {"text": "Offline", "severity": "unknown"}, {"text": "Can't tell", "severity": "unknown"}]
 
 
 HEALTH_SCRIPT = r"""

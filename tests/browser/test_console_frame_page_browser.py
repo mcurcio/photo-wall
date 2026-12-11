@@ -51,8 +51,8 @@ IDLE_SECONDS = 1.5
 # A served hard window just over the page's RENEW_BEFORE_S (15 s): the page hands each session
 # over about a second after it begins, so a test sees several handovers while the tab is open.
 SHORT_WINDOW = 16
-PRESENTED = re.compile(r"^Presented by the Pi · \d\d:\d\d:\d\d$")
-WAITING = "Previewing — waiting for the Pi"
+PRESENTED = re.compile(r"^Presented · \d\d:\d\d:\d\d$")
+WAITING = "Sent, waiting for the Frame"
 OVERTAKEN = "Someone saved a different position for this Frame meanwhile"
 # The saved picture: half the 1920 x 1080 screen's width and height (960 x 540 px at (SAVED_X, 270));
 # and one saved elsewhere, its left edge ELSEWHERE_X in.
@@ -327,7 +327,7 @@ def test_one_click_on_a_wall_tile_opens_the_frame_page_and_its_position_is_kept_
         expect(_move(page)).to_have_value(_left(SAVED_X + 10))
         expect(bar.get_by_role("status")).to_have_text(WAITING)
         expect(done).to_be_disabled()
-        expect(bar).to_contain_text("Done is offered once the Pi presents your latest change.")
+        expect(bar).to_contain_text("Done is offered once the Frame presents your latest change.")
 
         fake.shown = True  # the Pi's next exchange shows it
         expect(bar.get_by_role("status")).to_have_text(PRESENTED)
@@ -362,7 +362,7 @@ def test_every_tab_speaks_plain_words(page, registry, sessions):
         for tab in ("overview", "position", "picture", "power", "hardware"):
             frame = open_frame(page, FRAME, tab)
             expect(frame).not_to_contain_text(re.compile(
-                r"SDR gain|lease|trial|acknowledg|claimed|derived|\bRun\b|\bPanel\b|\bPlayer\b|\blayer\b|"
+                r"SDR gain|\bleases?\b|trial|acknowledg|claimed|derived|\bRun\b|\bPanel\b|\bPlayer\b|\blayer\b|"
                 r"Surface|enrollment|Unbind", re.I))
 
 
@@ -373,8 +373,8 @@ def test_a_pi_that_did_not_start_from_photo_wall_says_so_and_offers_no_controls(
         sign_in(page, origin)
         frame = open_frame(page, FRAME, "position")
         expect(frame.get_by_role("status")).to_contain_text(
-            "This Frame's Pi did not start from Photo Wall")
-        expect(frame.get_by_role("link", name="Open the Pi's page", exact=True)).to_have_attribute(
+            "This Frame's Node did not start from Photo Wall")
+        expect(frame.get_by_role("link", name="Open the Node's page", exact=True)).to_have_attribute(
             "href", re.compile(r"^#/hardware/device-"))
         expect(frame.get_by_role("group", name="Picture position")).to_have_count(0)
         expect(frame.get_by_role("button", name="Done")).to_have_count(0)
@@ -387,7 +387,7 @@ def test_an_unbound_frame_is_sent_to_its_hardware_tab(page, registry):
         for tab in ("position", "picture"):
             frame = open_frame(page, FRAME, tab)
             expect(frame.get_by_role("status")).to_have_text(
-                "Choose which Pi and HDMI output feed this Frame first (Hardware tab).")
+                "Choose which Node and HDMI port feed this Frame first (Hardware tab).")
 
 
 def test_hardware_keeps_the_frames_size_apart_from_the_panel_record(page, registry):
@@ -437,7 +437,7 @@ def test_a_rebound_frame_keeps_its_turn_whatever_its_readiness(page, registry):
 
 
 def _fit_sent(sessions):
-    """The fit the fake Central last took (what the Pi was sent to show)."""
+    """The fit the fake Central last took (what the Node was sent to show)."""
     return sessions.row["calibration"]["fit"]
 
 
@@ -601,6 +601,7 @@ def test_on_a_phone_a_small_turned_box_keeps_its_corners_only_and_moves_from_its
         for width, height in _corner_sizes(editor):
             assert width >= 22 and height >= 22, _corner_sizes(editor)
         left, top, width, height = _values(frame)
+        editor.evaluate("node => node.scrollIntoView({ block: 'center' })")      # clear of the fixed bottom bar
         picture = editor.get_by_role("img", name="Picture", exact=True).bounding_box()
         x, y = picture["x"] + picture["width"] / 2, picture["y"] + picture["height"] / 2
         page.mouse.move(x, y)
@@ -915,7 +916,7 @@ def test_a_passing_refusal_keeps_the_session_and_clears_itself(page, registry, s
         frame = open_frame(page, FRAME, "position")
         expect(_bar(page).get_by_role("status")).to_have_text(PRESENTED)
         sessions.fail["keepalive"] = (409, "trial_display_unavailable")
-        expect(frame.get_by_role("alert")).to_contain_text("This Frame's Pi is not connected to Photo Wall")
+        expect(frame.get_by_role("alert")).to_contain_text("This Frame can't be reached. Photo Wall keeps trying.")
         expect(frame.get_by_role("alert")).to_have_count(0)
         page.wait_for_timeout(IDLE_SECONDS * 2 * 1000)
         assert sessions.count("begin") == 1, sessions.sent

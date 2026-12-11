@@ -31,12 +31,12 @@ import { WallUnfinished } from "./WallUnfinished.jsx";
  * EDIT LAYOUT (#/wall/layout) is LayoutEditor.jsx, which owns every Plan and tray write;
  * its Done returns to the daily face.
  *
- * @param {{snapshot: object, bootFacts: object|null, route: Route,
+ * @param {{snapshot: object, refreshFailed: boolean, bootFacts: object|null, route: Route,
  *          hosts?: import("./fleetHosts.js").FleetHosts|null,
  *          navigate: (route: Route, options?: {replace?: boolean}) => void,
  *          memory: WallMemory}} props
  */
-export function WallPage({ snapshot, bootFacts, hosts = null, route, navigate, memory }) {
+export function WallPage({ snapshot, refreshFailed, bootFacts, hosts = null, route, navigate, memory }) {
   const frames = snapshot?.inventory?.frames ?? [];
   // Surfaces present in the snapshot, sorted for a deterministic default. A new
   // installation has no Frames to derive one from, but the first drag still
@@ -57,6 +57,7 @@ export function WallPage({ snapshot, bootFacts, hosts = null, route, navigate, m
       <FramePage
         key={frameId}
         snapshot={snapshot}
+        refreshFailed={refreshFailed}
         bootFacts={bootFacts}
         hosts={hosts}
         frameId={frameId}

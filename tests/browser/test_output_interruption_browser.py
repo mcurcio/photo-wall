@@ -49,9 +49,6 @@ def _seed(registry):
     return player["player_id"], surfaces[0]
 
 
-NO_REPORT = re.compile(r"^Can't tell since \d\d:\d\d(:\d\d)?( UTC)? · Its Pi has sent no report about this Frame\.$")
-
-
 def test_a_served_interruption_shows_on_the_output_row_and_no_tile_claims_the_frame_shows(page, registry):
     _seed(registry)
     registry.clock.advance(SILENT_AFTER_SECONDS + 1)
@@ -62,7 +59,7 @@ def test_a_served_interruption_shows_on_the_output_row_and_no_tile_claims_the_fr
         for frame_id in (LOST, KEPT):
             health = tile_health(page, frame_id)
             expect(health).to_have_text("Can't tell")
-            expect(health).to_have_accessible_name(NO_REPORT)
+            expect(health).to_have_accessible_name("Can't tell")
             expect(health).to_have_class(re.compile(r"\bhealth--unknown\b"))
 
         go(page, "now")

@@ -30,8 +30,8 @@ import { apiWrite } from "./apiWrite.js";
  * @typedef {import("./generated/contract").LightView} DisplayLightView   The Display's light,
  *   Central's shape (central/displays/views.py `LightView`).
  * @typedef {{session_id: string, sequence: number, idle_until: number}} PictureSessionView
- * @typedef {"auto"|"full"|"limited"} SignalRange   Which numbers the Pi's HDMI signal uses for black
- *   and white (display tuning): Auto the Pi's choice, Full 0-255, Limited 16-235.
+ * @typedef {"auto"|"full"|"limited"} SignalRange   Which numbers the Node's HDMI signal uses for black
+ *   and white (display tuning): Auto the Node's choice, Full 0-255, Limited 16-235.
  * @typedef {"applied"|"unsupported"|"failed"} SignalResult
  * @typedef {"white"|"grey-ramp"|"black-level"|"target-pre-software"|"target-post-software"} TestPattern
  *   The two targets are the screen target (calibration targets, decision 0026): drawn raw, through no
@@ -39,18 +39,18 @@ import { apiWrite } from "./apiWrite.js";
  * @typedef {"letter"|"a4"|"4x6"} PaperSize   The paper the paper target is printed on (4x6: a 4 x 6 in
  *   photo print, carrying fewer squares of the same size).
  * @typedef {"waiting"|"shown"|"ended"} TestPatternState
- * @typedef {{in_force: SignalRange, result: SignalResult, answered: boolean}} SignalView   The Pi's
+ * @typedef {{in_force: SignalRange, result: SignalResult, answered: boolean}} SignalView   The Node's
  *   answer: the range its connector holds, what it made of the wanted one, and whether that answer
  *   is for the latest change.
  * @typedef {{pattern: TestPattern, state: TestPatternState}} TestPatternView   The live session's
- *   test pattern: waiting for the Pi, shown, or ended (the Pi took it off at its bound).
+ *   test pattern: waiting for the Node, shown, or ended (the Node took it off at its bound).
  * @typedef {{frame_id: string, status: "no-display"|"waiting"|"shown", display_id: string|null,
  *            connected: boolean|null, offered_known: boolean, hardware: HardwareSettingView[],
  *            software: SoftwarePictureView, light: DisplayLightView, session: PictureSessionView|null,
  *            signal_range: SignalRange, signal: SignalView|null, test_pattern: TestPatternView|null,
  *            test_pattern_seconds: number}} FramePictureView
  *   `signal_range` is the session's while one is live, else the stored one; `signal` null: no answer
- *   since the Pi's picture controller started; `test_pattern_seconds`: how long the Pi keeps a test
+ *   since the Node's picture controller started; `test_pattern_seconds`: how long the Node keeps a test
  *   pattern up.
  * @typedef {{sequence: number}} PictureSequence
  * @typedef {"copied"|"no-display"|"same-display"|"session-open"} CopyOutcome
@@ -181,7 +181,7 @@ export function keepPictureAlive(sessionId) {
 }
 
 /**
- * Done: store the session's values (POST …/done); refused until the Pi shows the latest change.
+ * Done: store the session's values (POST …/done); refused until the Node shows the latest change.
  *
  * @param {string} sessionId
  * @returns {Promise<{ok: true, done: null}|{ok: false, error: string}>}

@@ -25,7 +25,7 @@ export const Inline: Story = {};
 export const WithDetails: Story = {
   args: {
     verdict: { severity: "notice", label: "Retrying", receipt: null },
-    what: "This Frame's Pi is not connected to Photo Wall. Check that it is on.",
+    what: "This Frame's Node is not connected to Photo Wall. Check that it is on.",
     doing: "Photo Wall keeps trying.",
     details: <Note>Photo Wall&apos;s answer: trial_display_unavailable</Note>,
   },
@@ -38,7 +38,7 @@ export const SetupCard: Story = {
     subject: "Display",
     variant: "card",
     verdict: { severity: "todo", label: "Check the Display", receipt: null },
-    what: "The Pi reports another display on this port than the Position was set on.",
+    what: "The Node reports another display on this port than the Position was set on.",
     action: { label: "Check the Position", onAction: () => {} },
   },
 };

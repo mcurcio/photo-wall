@@ -17,6 +17,10 @@ export interface EntityHeaderProps {
   links?: readonly Pick<OwnerLink, "text" | "href">[];
   /** The entity's one status, drawn by HealthBadge right under the title; absent: none. */
   status?: Verdict | null;
+  /** Since when it has that status, already worded: "since 21:04". */
+  since?: string;
+  /** The one way on from that status (a link, or plain words in its place), beside it; on a phone a line of its own. */
+  way?: React.ReactNode;
   /** Its two or three header actions (Buttons), laid out by the header in a row that wraps, after
    * the identity facts; never moved to a menu on a phone. */
   actions?: React.ReactNode;
@@ -25,11 +29,11 @@ export interface EntityHeaderProps {
 }
 
 /**
- * EntityHeader: an entity page's name, its way back, its status, its identity, its actions and its
+ * EntityHeader: an entity page's name, its way back, its status with since when and the one way on from it, its identity, its actions and its
  * other pages. One layout for every object page's header (design language §4).
  */
 export function EntityHeader({
-  title, level = 2, headingRef, back, links = [], status = null, actions, children,
+  title, level = 2, headingRef, back, links = [], status = null, since, way, actions, children,
 }: EntityHeaderProps) {
   const Heading = level === 1 ? "h1" : "h2";
   return (
@@ -43,7 +47,13 @@ export function EntityHeader({
         className={cn("m-0 font-medium text-text wrap-anywhere", level === 1 ? "text-2xl" : "text-xl")}>
         {title}
       </Heading>
-      {status !== null && <HealthBadge verdict={status} />}
+      {status !== null && (
+        <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+          <HealthBadge verdict={status} />
+          {since !== undefined && <span className="text-muted">{since}</span>}
+          {way !== undefined && <div className="narrow:basis-full">{way}</div>}
+        </div>
+      )}
       {children}
       {actions !== undefined && actions !== null && actions !== false && (
         <div role="group" aria-label={`Actions for ${title}`} className="mt-2 flex min-w-0 flex-wrap items-center gap-3">

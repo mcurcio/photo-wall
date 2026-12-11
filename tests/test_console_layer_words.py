@@ -357,18 +357,6 @@ def test_try_again_is_offered_only_for_a_central_that_did_not_answer():
             True, True, False, False, False, False]
 
 
-# Lines of the modules these pages import that still say "Pi" or "photo app", which keep their words until
-# step 7 (N3 is open). Each is drawn on Home or on a Frame's page alone; the two pages hand in their own.
-HOME_AND_FRAME_ONLY = {
-    "domain/pi-actions.tsx": 3,            # Home's reboot dialog (a Node's page hands in `words`), "Open the Pi"
-    "domain/room-lights/model.ts": 3,      # Central's error on a Frame
-    "facts.js": 1,                         # who a reading is from, on the Frame's page
-    "health.js": 1,                        # the Frame's Hardware tab: the Panel
-    "players.js": 3,                       # Home's name for a Node, and the Panel
-}
-HOMES_WORDS = "domain/frame-status.ts"     # every word of it is Home's and the Frame's
-
-
 def _imported(start):
     """Every module of the console the pages import, by path under src (stories and generated types apart)."""
     seen, queue = set(), [SRC / each for each in start]
@@ -393,9 +381,9 @@ def test_no_sentence_hardware_or_a_nodes_page_can_show_uses_the_old_names():
         code = re.sub(r"/\*.*?\*/", "", module.read_text(), flags=re.S)
         code = re.sub(r"(?m)(^|\s)//.*$", "", code).replace("Raspberry Pi", "")
         lines = [line.strip() for line in code.splitlines() if re.search(r"\bPis?\b|[Pp]hoto app|Player app", line)]
-        if lines and name != HOMES_WORDS:
+        if lines:
             found[name] = lines
-    assert {name: len(lines) for name, lines in found.items()} == HOME_AND_FRAME_ONLY, found
+    assert found == {}
 
 
 def test_the_top_bars_word_is_the_worst_of_the_same_state():

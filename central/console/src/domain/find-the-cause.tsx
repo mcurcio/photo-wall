@@ -21,6 +21,15 @@ export function causeHref(at: CausePlace): string {
   }
 }
 
+/** The same page named in words, where a card says where it leads. */
+export const CAUSE_PAGE_WORDS: Record<CausePlace["kind"], string> = {
+  node: "See the Node",
+  central: "See Central",
+  scene: "Open the Scene's photos",
+  library: "Open Settings › Photo library",
+  lights: "Open House › Lights",
+};
+
 export interface FindTheCauseProps {
   /** Where Central says the cause is stated; null: nobody knows it. */
   at: CausePlace | null;

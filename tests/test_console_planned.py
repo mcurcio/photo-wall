@@ -243,7 +243,7 @@ DISPLAY_FORMATTERS = re.compile(r"toLocaleTimeString|toLocaleString|toLocaleDate
 RETIRED_WORDS = ("Scheduled:", "Intended scene", "Now showing", "Central's plan",
                  "Why each frame shows what it does", "meant to show", "No Scene is intended",
                  "No contributions target",
-                 # Liveness names its layer, the Player app, in its one `reported` wording
+                 # Liveness names its layer, the Player, in its one `reported` wording
                  # (health.js `livenessFact`): never "Player silent" or "last heard".
                  "Player silent", "last heard", "Last heard")
 

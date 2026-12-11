@@ -14,12 +14,20 @@ import os
 from pathlib import Path
 
 import pytest
-from console_tasks import connect, hardware_list, open_node, visit
+from console_tasks import (
+    cause_link,
+    connect,
+    hardware_list,
+    look_rows,
+    open_frame,
+    open_node,
+    visit,
+)
 from home_house import RUN, home_server
 from playwright.sync_api import expect
-from support.node_statements import display_state, port_out, port_state
+from support.node_statements import black_port, display_state, frame_report, port_out, port_state
 
-from contracts.layers import DisplayWord, PlayerWord
+from contracts.layers import DisplayWord, PlayerReason, PlayerWord
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("PHOTO_WALL_BROWSER_TESTS") != "1",
@@ -92,3 +100,27 @@ def test_a_reboot_on_its_page(page, registry, scheme):
         expect(page.get_by_role("main").get_by_role("alert")).to_contain_text("Not rebooted", timeout=SOON)
         page.wait_for_timeout(5500)
         _shot(page, "reboot-not-delivered", scheme)
+
+
+@pytest.mark.parametrize("size", ["wide", "phone"])
+def test_home_a_frames_page_and_where_find_the_cause_lands(page, registry, scheme, size):
+    """Two troubled Frames: Home, the Frame's header, and the port its link lands on."""
+    page.set_viewport_size({"width": 390, "height": 844} if size == "phone" else {"width": 1280, "height": 900})
+    with home_server(registry) as (origin, house):
+        house.hub()
+        pi, away = house.pi(SERIAL, ("kitchen", "Kitchen"), ("hall", "Hall")), house.pi("10000000bbbb0002", ("stairs", "Stairs"))
+        house.shows(pi)
+        house.shows(away)
+        house.reports(pi, frame_report("kitchen", showing=False, not_drawn=PlayerReason.PHOTO_CANNOT_BE_DRAWN),
+                      frame_report("hall", "HDMI-A-2"))
+        house.port_says(pi, black_port())
+        house.display_says(pi, display_state())
+        house.unreached(away)
+        connect(page, origin, "home")
+        expect(look_rows(page)).to_have_count(2, timeout=SOON)
+        _shot(page, f"home-{size}", scheme)
+        open_frame(page, "kitchen", "overview")
+        _shot(page, f"frame-{size}", scheme)
+        cause_link(page.get_by_role("main"), "Kitchen").click()
+        expect(page.get_by_role("heading", name="HDMI 1", exact=True)).to_be_focused(timeout=SOON)
+        _shot(page, f"cause-{size}", scheme)

@@ -6,7 +6,7 @@ const meta = {
   title: "Patterns/StepProgress",
   component: StepProgress,
   args: {
-    label: "Restarting the Player on Pi pw-3f2a",
+    label: "Restarting the Player on Node pw-3f2a",
     steps: [
       { label: "Asked", state: "done", at: "21:04:07" },
       { label: "Stopped", state: "done", at: "21:04:09" },
@@ -35,10 +35,10 @@ export const Finished: Story = {
 /** A step that did not happen by its deadline: where it stopped, and why in plain words. */
 export const FailedStep: Story = {
   args: {
-    label: "Rebooting Pi pw-3f2a",
+    label: "Rebooting Node pw-3f2a",
     steps: [
       { label: "Requested", state: "done", at: "21:04:07" },
-      { label: "Restarting", state: "failed", note: "no report from the Pi by 21:14." },
+      { label: "Restarting", state: "failed", note: "no report from the Node by 21:14." },
       { label: "Showing again", state: "waiting" },
     ],
   },

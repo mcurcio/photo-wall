@@ -9,7 +9,7 @@ const BAND: Record<PlayerDrawnView["state"], Severity | null> = {
 };
 
 /**
- * DrawnLine: whether a Pi draws its Frames with the house's lights as they are now, as Central
+ * DrawnLine: whether a Node draws its Frames with the house's lights as they are now, as Central
  * judged its last report ("Behind", "Not following", "Not reported"). `drawn` undefined: Central
  * has no report of it yet, said as not reported.
  */

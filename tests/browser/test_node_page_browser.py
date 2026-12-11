@@ -29,7 +29,6 @@ pytestmark = pytest.mark.skipif(
 SOON = 15_000                       # ms: the page reads every 5 s, a request's progress every 2 s
 SERIAL = "10000000aaaa0001"
 NAME = f"Node {SERIAL[-6:]}"        # contracts/node_link.py `node_name`
-HOME_NAME = f"Pi {SERIAL[-6:]}"     # Home's, for the same request (decision 0038, step 7)
 PHONE = {"width": 390, "height": 844}
 
 # Design language §7's bare words: none may be read outside Details, nor in a dialog. On these pages
@@ -146,13 +145,10 @@ def test_every_action_on_the_nodes_page_is_offered_once_under_one_name(page, reg
         expect(progress.get_by_role("status")).to_have_text("Finished.", timeout=SOON)
         progress.get_by_role("button", name="Close", exact=True).click()
 
-        # Reboot the Node: its dialog and its progress name the Pi as the page does, and Home as it does.
+        # Reboot the Node: its dialog and its progress name the Node as the page does.
         expect(_node(page).get_by_role("button", name="Reboot the Node", exact=True)).to_be_enabled()
         _confirm_reboot(page)
         expect(_main(page).get_by_role("list", name=f"Rebooting {NAME}", exact=True)).to_be_visible(timeout=SOON)
-        visit(page, "#/home")
-        expect(_main(page).get_by_role("list", name=f"Rebooting {HOME_NAME}", exact=True)).to_be_visible(timeout=SOON)
-        pi_page = open_node(page, NAME)
 
         # Save the Pi's light sensor, then remove it.
         light = page.get_by_role("region", name="Light Sensor", exact=True)

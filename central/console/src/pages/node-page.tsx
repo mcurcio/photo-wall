@@ -163,7 +163,7 @@ function KnownNode({ snapshot, refresh, askReboot, writes, releases, row, part, 
   const { deviceId, retired } = row;
   const device = useNodeDevice(deviceId, { skip: retired });
   const nameRef = useRef<HTMLHeadingElement | null>(null);
-  // One ask per Node across the console: Home's and this page's are the same store.
+  // What was asked outlives the page: it is kept outside it.
   const asks = usePiAsks();
   // A reboot whose dialog was left open is not a request: it goes when this page does.
   useEffect(() => () => piAsks.dropUnsent(), []);
@@ -196,12 +196,11 @@ function KnownNode({ snapshot, refresh, askReboot, writes, releases, row, part, 
   // Also one asked elsewhere: on another page, by another person or by an Install.
   const asking = mine.some((ask) => ask.phase !== "ended") || newest?.state === "in_progress";
   const words: RebootWords = { ...REBOOT_WORDS, untold: row.layers !== null && onAnOlderRelease(row.layers.node) };
-  // Home shows the same request under the name it knows the hardware by.
   const ask = (kind: PiAsk["kind"]) => piAsks.begin({
     kind, deviceId, pi: row.record.name, frameIds: frames.map((frame) => frame.id), frameNames: frames.map((frame) => frame.name),
   });
   const progress = (kind: PiAsk["kind"]) => mine.filter((held) => held.kind === kind).map((held) => (
-    <PiProgress key={held.requestId} ask={{ ...held, pi: row.name }} askReboot={askReboot} words={words} piHref={null}
+    <PiProgress key={held.requestId} ask={{ ...held, pi: row.name }} askReboot={askReboot} words={words}
       onChanged={changed} onRetry={retry} onClose={close} />
   ));
   const [offer] = (device.read as { boot_claims?: BootClaim[] } | null)?.boot_claims ?? [];

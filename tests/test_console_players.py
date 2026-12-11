@@ -192,18 +192,18 @@ def test_players_by_device_has_one_row_per_box_including_boxes_seen_only_at_boot
     out = _run()
     assert out["rows"] == [
         {"deviceId": "device-a", "player": "p-a", "standing": "unbound",
-         "standingLabel": "Feeds no Frame · enrolled 16 min ago", "name": "Pi ffee42",
+         "standingLabel": "Feeds no Frame · enrolled 16 min ago", "name": "Node ffee42",
          "frames": []},
         {"deviceId": "device-b", "player": "p-b", "standing": "bound",
-         "standingLabel": "Feeds 1 Frame · HDMI 2 free", "name": "Pi device-b",
+         "standingLabel": "Feeds 1 Frame · HDMI 2 free", "name": "Node device-b",
          "frames": [{"frameId": "lobby", "outputId": "HDMI-A-1"}]},
         {"deviceId": "device-r", "player": "p-r", "standing": "retired",
-         "standingLabel": "Retired 1 min ago", "name": "Pi device-r", "frames": []},
+         "standingLabel": "Retired 1 min ago", "name": "Node device-r", "frames": []},
         {"deviceId": "device-y", "player": None, "standing": "not-enrolled",
-         "standingLabel": "Seen at boot, not enrolled", "name": "Pi device-y",
+         "standingLabel": "Seen at boot, not enrolled", "name": "Node device-y",
          "frames": []},
         {"deviceId": "device-z", "player": None, "standing": "not-enrolled",
-         "standingLabel": "Seen at boot, not enrolled", "name": "Pi ffee99",
+         "standingLabel": "Seen at boot, not enrolled", "name": "Node ffee99",
          "frames": []},
     ]
     # Without boot facts the enrolled boxes remain; nothing is invented.
@@ -241,11 +241,11 @@ def test_no_console_string_words_central_intent_as_device_truth():
 
 def test_the_panel_at_enrollment_has_one_wording_and_its_true_truth_kind():
     assert _run()["panel"] == [
-        "Player app reported Panel connected at the Player app's last enrollment (may be stale) "
+        "Player reported Panel connected at the Player's last enrollment (may be stale) "
         "· first received 1 min ago",
-        "No Panel listed as connected at the Player app's last enrollment (may be stale) · recorded 1 min ago",
+        "No Panel listed as connected at the Player's last enrollment (may be stale) · recorded 1 min ago",
         "set",
-        "Unknown: Central holds no Panel record from the Player app's last enrollment",
+        "Unknown: Central holds no Panel record from the Player's last enrollment",
         # Once the Pi's Display Host reports the Output, the words are its, and say now (decision 0038).
         "Display Host reported Panel connected now · first received 30 s ago",
         "Display Host reported No Panel connected now · first received 30 s ago",

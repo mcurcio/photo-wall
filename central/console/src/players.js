@@ -1,6 +1,6 @@
 import { fact, LAYER_NAMES } from "./facts.js";
 import {
-  ageAt, formatAge, NO_PANEL_AT_ENROLLMENT, NO_PANEL_NOW, PANEL_NOW, piHandle, playerSerial, playersInOrder, playerStanding,
+  ageAt, formatAge, NO_PANEL_AT_ENROLLMENT, NO_PANEL_NOW, PANEL_NOW, piHandle, playerSerial, playersInOrder, playerStanding, portName,
 } from "./health.js";
 import { frameForOutput } from "./join.js";
 import { formatRoute } from "./routes.js";
@@ -55,19 +55,6 @@ function listed(snapshot, deviceId) {
 }
 
 /**
- * A box's name, the one every page, dialog and progress title reads:
- * "Pi <its handle>" (the last six of its serial), or "Pi <device id>" when Central holds no
- * serial for it; either way it ends with {@link piHandle}.
- *
- * @param {string} deviceId
- * @param {string|null} serial
- * @returns {string}
- */
-export function playerName(deviceId, serial) {
-  return `Pi ${serial ? piHandle(deviceId, serial) : deviceId}`;
-}
-
-/**
  * A Node's page's address (`#/hardware/<device-id>[/<part>]`), or null when the snapshot lists no
  * Player on the Node. A link only: it reads nothing.
  *
@@ -82,8 +69,7 @@ export function piHref(snapshot, deviceId, part) {
 
 /**
  * The Node's name as Hardware and Releases say it, "Node 3f2a9c": the name Central serves
- * (contracts/node_link.py `node_name`), for a Node its host read does not hold. Home, the Frame page
- * and the Wall say {@link playerName}; both end with the same characters.
+ * (contracts/node_link.py `node_name`), for a Node its host read does not hold. It ends with {@link piHandle}.
  *
  * @param {string} deviceId
  * @param {string|null} serial
@@ -91,6 +77,23 @@ export function piHref(snapshot, deviceId, part) {
  */
 export function nodeName(deviceId, serial) {
   return `Node ${serial ? piHandle(deviceId, serial) : deviceId}`;
+}
+
+/**
+ * What feeds a Frame, "Node 3f2a9c, HDMI 1", and that port's place on the Node's page (null: the snapshot
+ * lists no Player there); null for a Frame no Node feeds.
+ *
+ * @param {object|null} snapshot
+ * @param {{devices?: Map<string, object>}|null} bootFacts
+ * @param {{device_id?: string|null, output_id?: string|null}|null|undefined} frame
+ * @returns {{name: string, href: string|null}|null}
+ */
+export function fedBy(snapshot, bootFacts, frame) {
+  if (frame?.device_id == null || frame.output_id == null) return null;
+  return {
+    name: `${nodeName(frame.device_id, playerSerial(bootFacts, frame.device_id))}, ${portName(frame.output_id)}`,
+    href: piHref(snapshot, frame.device_id, frame.output_id),
+  };
 }
 
 /** The Frames bound to a Node's Outputs, by output id. */
@@ -124,7 +127,7 @@ export function playersByDevice(snapshot, bootFacts) {
       player,
       standing: standing.state,
       standingLabel: standing.label,
-      name: playerName(player.device_id, serial),
+      name: nodeName(player.device_id, serial),
       handle: piHandle(player.device_id, serial),
       serial,
       frames: boundFrames(snapshot, player.device_id),
@@ -139,7 +142,7 @@ export function playersByDevice(snapshot, bootFacts) {
       player: null,
       standing: "not-enrolled",
       standingLabel: "Seen at boot, not enrolled",
-      name: playerName(row.device_id, row.serial || null),
+      name: nodeName(row.device_id, row.serial || null),
       handle: piHandle(row.device_id, row.serial || null),
       serial: row.serial || null,
       frames: boundFrames(snapshot, row.device_id),
@@ -149,12 +152,12 @@ export function playersByDevice(snapshot, bootFacts) {
 }
 
 /**
- * The Panel on one Output, in ONE wording for fleet and Wall (console DDD §19): as the Pi's Display
+ * The Panel on one Output, in ONE wording for fleet and Wall (console DDD §19): as the Node's Display
  * Host reports it now, once it has (`reportedAt`; a `reported` fact with its first receipt, decision
- * 0038); else as Central recorded it at the Player app's last enrollment. Enrollment first marks every Output
- * `connected=false`, then writes the Outputs the Player app listed (`registry.py`), so
+ * 0038); else as Central recorded it at the Player's last enrollment. Enrollment first marks every Output
+ * `connected=false`, then writes the Outputs the Player listed (`registry.py`), so
  * `connected=false` is Central's own record (`set`), not a report; only `connected=true`
- * comes from the Player app (`reported`, first receipt). Both may be stale.
+ * comes from the Player (`reported`, first receipt). Both may be stale.
  *
  * @param {object|null} observation the Output's served `observation`
  * @param {number|null} readAt the snapshot's `inventory.read_at`
@@ -171,18 +174,18 @@ export function panelAtEnrollment(observation, readAt, enrolledAt, reportedAt = 
   }
   if (observation?.connected === true) {
     return fact({ kind: "reported", source: LAYER_NAMES.player_runtime, receipt: "first",
-      value: "Panel connected at the Player app's last enrollment (may be stale)",
+      value: "Panel connected at the Player's last enrollment (may be stale)",
       receivedAt: enrolledAt, readAt, field: "last_seen" });
   }
   if (observation?.connected === false) {
     return fact({ kind: "set", value: NO_PANEL_AT_ENROLLMENT,
       receivedAt: enrolledAt, readAt });
   }
-  return fact({ kind: "unknown", why: "Central holds no Panel record from the Player app's last enrollment" });
+  return fact({ kind: "unknown", why: "Central holds no Panel record from the Player's last enrollment" });
 }
 
 /**
- * When the Player app last enrolled, as Central recorded it (console DDD §19, R3): a `set`
+ * When the Player last enrolled, as Central recorded it (console DDD §19, R3): a `set`
  * fact, because `last_seen` is Central's enrollment record, not a report. The age is Central's
  * read time minus Central's record time.
  *

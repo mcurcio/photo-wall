@@ -13,7 +13,7 @@ type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
 
-/** The Pi has not presented the latest change yet: Keep waits, and says so. */
+/** The Frame has not presented the latest change yet: Keep waits, and says so. */
 export const KeepBlocked: Story = {
-  args: { keepBlocked: "Keep is offered once the Pi presents your latest change." },
+  args: { keepBlocked: "Keep is offered once the Frame presents your latest change." },
 };

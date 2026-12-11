@@ -74,7 +74,7 @@ const SESSION: PictureSession = {
 const meta = {
   title: "Domain/FramePicture",
   component: FramePicture,
-  args: { frameId: "lobby", piHref: "#/hardware/device-a", session: SESSION, otherFrames: ["hall", "stairs"] },
+  args: { frameId: "lobby", session: SESSION, otherFrames: ["hall", "stairs"] },
 } satisfies Meta<typeof FramePicture>;
 
 export default meta;
@@ -82,11 +82,11 @@ type Story = StoryObj<typeof meta>;
 
 /** Display brightness 46 % (117 of 255), colour preset "6500 K", matched light 1000 lx: nothing changed yet. */
 export const Shown: Story = {};
-/** A display brightness change the Pi has not shown yet: Done waits. */
+/** A display brightness change the Node has not shown yet: Done waits. */
 export const Waiting: Story = {
   args: { session: { ...SESSION, phase: "waiting", dirty: true, latest: 1, draft: { ...SESSION.draft, hardware: { "10": 75 }, software: {} } } },
 };
-/** The Pi showed the latest change: Done is offered. */
+/** The Node showed the latest change: Done is offered. */
 export const ChangeShown: Story = {
   args: {
     session: {
@@ -108,7 +108,7 @@ export const NotTaken: Story = {
 export const AsTheDisplayHasIt: Story = {
   args: { session: { ...SESSION, view: { ...VIEW, hardware: [{ ...BRIGHTNESS, value: null, result: null }, CONTRAST, { ...PRESET, value: null, result: null }, MODE] } } },
 };
-/** The Pi has not finished asking the display what it offers: a value set here shows alone. */
+/** The Node has not finished asking the display what it offers: a value set here shows alone. */
 export const Checking: Story = {
   args: {
     session: {
@@ -119,12 +119,12 @@ export const Checking: Story = {
 };
 /** The display is not connected: what it offered at its last check is kept, and the values apply when it is. */
 export const NotConnected: Story = { args: { session: { ...SESSION, view: { ...VIEW, connected: false } } } };
-/** The Pi has not reported a display on this port: no session. */
+/** The Node has not reported a display on this port: no session. */
 export const NoDisplay: Story = {
   args: {
     session: {
       ...SESSION, view: { ...VIEW, status: "no-display", display_id: null }, phase: "idle", latest: null,
-      unavailable: { words: "The Pi has not reported a display on this HDMI port yet, so its picture waits until it does.",
+      unavailable: { words: "The Node has not reported a display on this HDMI port yet, so its picture waits until it does.",
         code: "no_display" },
     },
   },
@@ -162,7 +162,7 @@ export const ReadOnly: Story = {
     },
   },
 };
-/** The Pi's re-read found another value than the one set here: someone used the display's buttons. */
+/** The Node's re-read found another value than the one set here: someone used the display's buttons. */
 export const ChangedOnTheButtons: Story = {
   args: {
     session: {
@@ -183,7 +183,7 @@ export const PhotoWallMatchedLight: Story = {
       session={{ ...SESSION, dirty: true, phase: "waiting", draft: { ...SESSION.draft, light: { light: { matched_lux: 600, black: 0.0003 } } } }} />
   ),
 };
-/** No session (the Pi is not connected, or someone else is adjusting): the values in force, nothing can change. */
+/** No session (the Node is not connected, or someone else is adjusting): the values in force, nothing can change. */
 export const PhotoWallNoSession: Story = {
   render: () => (
     <PhotoWallSettings view={{ ...VIEW, light: { matched_lux: 450, black: 0.0005 } }}
@@ -192,21 +192,21 @@ export const PhotoWallNoSession: Story = {
 };
 
 /** The words are the view's: a pure check the catalogue runs before any story renders (the minutes
- * come from `test_pattern_seconds`, the range the Pi still sends from its answer). */
+ * come from `test_pattern_seconds`, the range the Node still sends from its answer). */
 const checks: [string, string][] = [
   [panelBlackWords(0.0003), "0.03 %"],
   [panelBlackWords(0.00001), "0.001 %"],
   [testPatternWords({ pattern: "white", state: "ended" }, 600), "Taken off after 10 min. Choose it again to show it."],
   [testPatternWords({ pattern: "white", state: "ended" }, 300), "Taken off after 5 min. Choose it again to show it."],
   [testPatternWords({ pattern: "grey-ramp", state: "waiting" }, 600),
-    "Waiting for the Pi: it shows once the Player draws this Frame."],
-  [signalWords("full", { in_force: "full", result: "applied", answered: true }), "The Pi sends Full."],
+    "Waiting for the Frame: it shows once the Player draws this Frame."],
+  [signalWords("full", { in_force: "full", result: "applied", answered: true }), "The Node sends Full."],
   [signalWords("full", { in_force: "limited", result: "failed", answered: true }),
-    "The Pi could not change it: the display still gets Limited."],
+    "The Node could not change it: the display still gets Limited."],
   [signalWords("full", { in_force: "auto", result: "applied", answered: false }),
-    "Waiting for the Pi: a change restarts the picture on every display of this Pi."],
-  [signalWords("full", null), "Waiting for the Pi: a change restarts the picture on every display of this Pi."],
-  [signalWords("auto", null), "The Pi chooses: Limited for TV modes."],
+    "Waiting for the Frame: a change restarts the picture on every display of this Node."],
+  [signalWords("full", null), "Waiting for the Frame: a change restarts the picture on every display of this Node."],
+  [signalWords("auto", null), "The Node chooses: Limited for TV modes."],
   [signalWords("full", { in_force: "auto", result: "unsupported", answered: true }),
     "This display's connection has no signal range setting."],
 ];
@@ -219,9 +219,9 @@ const pattern = (test_pattern: View["test_pattern"], drafted?: keyof typeof PATT
     session={{ ...SESSION, latest: 1,
       draft: { ...SESSION.draft, pattern: drafted === undefined ? {} : { pattern: drafted } } }} />
 );
-/** White on every Frame of this display: the paper line, and the Pi shows it. */
+/** White on every Frame of this display: the paper line, and the Node shows it. */
 export const TestPatternWhiteShown: Story = { render: () => pattern({ pattern: "white", state: "shown" }, "white") };
-/** The Grey ramp chosen; the Pi has not shown it yet. */
+/** The Grey ramp chosen; the Node has not shown it yet. */
 export const TestPatternGreyRampWaiting: Story = {
   render: () => pattern({ pattern: "grey-ramp", state: "waiting" }, "grey-ramp"),
 };
@@ -230,30 +230,30 @@ export const TestPatternBlackLevelShown: Story = {
   render: () => pattern({ pattern: "black-level", state: "shown" }, "black-level"),
 };
 /** The screen target drawn raw, judging the display's own settings: where the paper goes, and the paper
- * target's print links (Letter, A4); the Pi shows it. */
+ * target's print links (Letter, A4); the Node shows it. */
 export const TestPatternTargetPreSoftwareShown: Story = {
   render: () => pattern({ pattern: "target-pre-software", state: "shown" }, "target-pre-software"),
 };
-/** The screen target through Photo Wall's settings, chosen in this visit; the Pi has not shown it yet. */
+/** The screen target through Photo Wall's settings, chosen in this visit; the Node has not shown it yet. */
 export const TestPatternTargetPostSoftwareWaiting: Story = {
   render: () => pattern({ pattern: "target-post-software", state: "waiting" }, "target-post-software"),
 };
-/** The Pi took the pattern off at its bound: Off, and the words to choose it again. */
+/** The Node took the pattern off at its bound: Off, and the words to choose it again. */
 export const TestPatternEnded: Story = { render: () => pattern({ pattern: "white", state: "ended" }, "white") };
 
 const signal = (view: Partial<View>, range?: "auto" | "full" | "limited") => (
   <SignalSettings view={{ ...VIEW, ...view }} ready
     session={{ ...SESSION, latest: 1, draft: { ...SESSION.draft, signal: range === undefined ? {} : { range } } }} />
 );
-/** Full kept, and the Pi sends it. */
+/** Full kept, and the Node sends it. */
 export const SignalFullApplied: Story = {
   render: () => signal({ signal_range: "full", signal: { in_force: "full", result: "applied", answered: true } }),
 };
-/** Full chosen in this visit: waiting for the Pi, whose change restarts every display's picture. */
+/** Full chosen in this visit: waiting for the Node, whose change restarts every display's picture. */
 export const SignalFullRestarting: Story = {
   render: () => signal({ signal_range: "full", signal: { in_force: "auto", result: "applied", answered: false } }, "full"),
 };
-/** The Pi could not change it: the range the display still gets. */
+/** The Node could not change it: the range the display still gets. */
 export const SignalFailed: Story = {
   render: () => signal({ signal_range: "full", signal: { in_force: "limited", result: "failed", answered: true } }, "full"),
 };

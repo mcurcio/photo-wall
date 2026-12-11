@@ -47,7 +47,7 @@ export const KeptOut: Story = {
   args: { read: { ok: true, why: { ...WHY, content: { winner: SHOW_NOW,
     beat: [{ request: EVENINGS, because: "kept-out-by-protected-frames" }] } }, zone: "Europe/London" } },
 };
-/** Central wants the display off and the Pi has not carried it out yet: not Resting. */
+/** Central wants the display off and the Node has not carried it out yet: not Resting. */
 export const TurningOff: Story = {
   args: { read: { ok: true, why: { ...WHY, power: { ...WHY.power!, pi_says: { kind: "timetable", power: "on" },
     result: null, resting: false } }, zone: "Europe/London" } },

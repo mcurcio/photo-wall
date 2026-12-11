@@ -512,18 +512,6 @@ label {
   max-width: 100%;
 }
 
-.readiness-notice {
-  min-width: 0;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
-
-.readiness-notice p,
-.readiness-notice ul {
-  margin-top: 2px;
-  margin-bottom: 2px;
-}
-
 .showrunner__region {
   min-width: 0;
   padding: 16px;
@@ -1869,7 +1857,7 @@ label {
   border-left: 2px solid var(--color-line);
 }
 
-/* The Releases and Update the wall pages (legacy, outside the catalog; the Pi page draws none of
+/* The Releases and Update the wall pages (legacy, outside the catalog; the Node's page draws none of
    these): one section per aggregate part, each with its own read time (SectionBoundary.jsx). */
 .player {
   display: flex;

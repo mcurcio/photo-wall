@@ -16,9 +16,10 @@ export const wallRoutes = Object.freeze(
     {
       section: "wall",
       label: "Wall",
-      render: ({ snapshot, bootFacts, route, navigate, wall, hosts }) => (
+      render: ({ snapshot, refreshFailed, bootFacts, route, navigate, wall, hosts }) => (
         <WallPage
           snapshot={snapshot}
+          refreshFailed={refreshFailed}
           bootFacts={bootFacts}
           hosts={hosts}
           route={route}

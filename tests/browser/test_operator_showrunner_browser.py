@@ -1071,7 +1071,7 @@ def test_the_target_picker_groups_by_surface_with_health_in_the_description(page
         wall = form.get_by_role("group", name="Frames on wall", exact=True)
         picked = lobby.get_by_role("checkbox", name=f"Target frame {LOBBY_FRAME}", exact=True)
         expect(picked).to_have_accessible_name(f"Target frame {LOBBY_FRAME}")
-        expect(picked).to_have_accessible_description("Needs a Pi")
+        expect(picked).to_have_accessible_description("Needs a Node")
         valid = wall.get_by_role("checkbox", name=f"Target frame {VALID_FRAME}", exact=True)
         expect(valid).to_have_accessible_name(f"Target frame {VALID_FRAME}")
         # A Pi enrolled that has not reported yet is "Getting ready" (design language §6), as on

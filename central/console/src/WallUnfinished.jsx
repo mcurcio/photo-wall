@@ -6,7 +6,7 @@ import { wallUnfinished } from "./unfinished.js";
 // Each step's wording and the name of the mode or Frame page tab that fixes it (console DDD §62).
 const STEPS = Object.freeze({
   place: { text: "not on the plan", link: "Edit layout" },
-  bind: { text: "needs a Player", link: "Hardware" },
+  bind: { text: "needs a Node", link: "Hardware" },
   display: { text: "display changed", link: "Hardware" },
   calibrate: { text: "needs calibration", link: "Position" },
 });

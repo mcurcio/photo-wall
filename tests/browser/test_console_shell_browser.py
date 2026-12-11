@@ -31,8 +31,8 @@ from console_tasks import (
     frame_heading,
     frame_name,
     go,
-    home_problems,
     house_word,
+    look_rows,
     more_tab,
     scene_continue,
     scene_form,
@@ -424,10 +424,10 @@ def test_no_show_fleet_or_neutral_route_holds_display_controls(page, registry):
 # --- Home's tiles lead to the Frame page.
 
 
-def test_home_links_each_frame_to_the_tab_showing_its_cause(page, registry):
-    # Decision 0036 ("What Home replaces"): Home is the one list of what is wrong. A silent Pi is
-    # a problem whose cause shows on the Frame page's Hardware tab; an unbound Frame and one
-    # whose Position is not checked are setup, on a `todo` chip, never a problem.
+def test_home_lists_the_frame_that_needs_a_look_and_its_tile_opens_its_page(page, registry):
+    # Home is the one list of what needs a look. A Node nothing was heard of is
+    # a row whose cause is that Node's to say; an unbound Frame and one
+    # whose Position is not checked are setup, on a `todo` chip, never a row.
     _bound_commissioned(registry, "silent", x_mm=900)
     registry.clock.advance(240)
     _frame(registry, "no-player", x_mm=100)
@@ -439,22 +439,20 @@ def test_home_links_each_frame_to_the_tab_showing_its_cause(page, registry):
         _expect_on(page, "home")
 
         name = frame_name(registry, "silent")
-        # One Frame problem (a Pi's own host faults are listed after it, and are not Frame problems).
-        problems = home_problems(page).get_by_role("group").filter(has_text=": Can't tell since")
-        expect(problems).to_have_count(1)
-        expect(problems).to_contain_text(f"{name}: Can't tell since")
+        expect(look_rows(page)).to_have_count(1)
+        expect(look_rows(page)).to_contain_text(re.compile(rf"^{re.escape(name)}\W*Can't tell\s*since "))
         tiles = page.get_by_role("region", name="Wall 1", exact=True)
-        for frame_id, setup in (("no-player", "Needs a Pi"), ("to-commission", "Check its Position")):
+        for frame_id, setup in (("no-player", "Needs a Node"), ("to-commission", "Check its Position")):
             expect(tiles.get_by_role("group", name=frame_name(registry, frame_id), exact=True)).to_contain_text(setup)
         tile = tiles.get_by_role("group", name=name, exact=True).get_by_role("link", name=name, exact=True)
-        expect(tile).to_have_attribute("href", "#/wall/frames/silent/hardware")
+        expect(tile).to_have_attribute("href", "#/wall/frames/silent/overview")
         tile.click()
 
         _expect_on(page, "wall")
-        expect(page.get_by_role("tab", name="Hardware", exact=True)).to_have_attribute(
+        expect(page.get_by_role("tab", name="Overview", exact=True)).to_have_attribute(
             "aria-selected", "true")
         expect(frame_heading(page, name)).to_be_focused()
-        assert current_hash(page) == "#/wall/frames/silent/hardware"
+        assert current_hash(page) == "#/wall/frames/silent/overview"
 
 
 # --- The drawer below 768 px, opened by the bottom tabs' More.

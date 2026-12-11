@@ -53,11 +53,13 @@ from central.infra.display_store import (
 from central.infra.events import link_action_in
 from central.infra.job_queue import pending_in
 from central.infra.node_link_store import PgLinkStores
+from central.infra.planning_outcome_store import PgPlanningOutcome
 from central.infra.player_contact_store import closed_in, opened_in
 from central.infra.power_store import PgPower
 from central.infra.transactions import PgTransactions
 from central.kernel.job_types import RestartPlayer
 from central.photo_library.model import ContactRefused, SourceQuery, Unreachable
+from central.planner import Diagnostic, Projection
 from central.runtime import Contribution, Scene
 from contracts.layers import (
     NodeFault,
@@ -68,6 +70,7 @@ from contracts.layers import (
     PortReason,
     StartStepName,
 )
+from contracts.node_impeded import IMPEDED_KEY, Impeded, ImpededFrames, encode_impeded
 from contracts.node_link import Pipe
 from contracts.node_observation import HostMetricsState, HostMetricV2, encode_host_metrics_state
 from contracts.node_output import (
@@ -106,6 +109,7 @@ from contracts.node_state import (
     encode_frame_reports,
     encode_node_state,
 )
+from contracts.room_light import CentralWords
 from nodeapi.buffers import state_prefix, state_stream
 from nodeapi.epoch import Token
 from nodeapi.pull import Batch, Read
@@ -148,8 +152,8 @@ class Pi:
 
     @property
     def handle(self) -> str:
-        """The Pi as the console names it: "Pi <last six of its serial>" (health.js `playerHandle`)."""
-        return f"Pi {self.serial[-6:]}"
+        """The Node as the console names it: "Node <last six of its serial>" (players.js `nodeName`)."""
+        return f"Node {self.serial[-6:]}"
 
     def output_of(self, frame_id: str) -> str:
         return next(output for output, each in self.frames.items() if each == frame_id)
@@ -278,6 +282,13 @@ class House:
         coordinator.runtime.command("activate", scene_id, f"now-{scene_id}", self.registry.clock.utc(), by="console")
         return connection
 
+    def planned(self, *issues: Diagnostic) -> None:
+        """What Central's last planning pass could not do (nothing plans here)."""
+        now = self.registry.clock.utc()
+        with self.db.transaction() as conn:
+            PgPlanningOutcome(self.times).record_in(conn, Projection(
+                now=now, horizon_end=now, valid_until=now, players=(), acquisitions=(), diagnostics=issues, selections=()))
+
     def library_unreachable(self, connection: str) -> None:
         """The library connection's newest contact was refused: Immich did not answer."""
         library = library_of(self.registry)
@@ -297,12 +308,21 @@ class House:
         with self.db.transaction() as conn:
             generations = {row["id"]: row["generation"] for row in conn.execute(
                 "SELECT id, generation FROM frames WHERE id = ANY(%s)", (list(pi.frames.values()),)).fetchall()}
-        reports = FrameReports(frames=tuple(
+        self.reports(pi, *(
             FrameReport(frame_id=frame_id, generation=generations[frame_id], output_id=output_id,
                         showing=showing.get(frame_id, True), light_lux=None)
             for output_id, frame_id in pi.frames.items()))
+
+    def reports(self, pi: Pi, *reports: FrameReport) -> None:
+        """The Player's Frame reports as given."""
         self._commit(pi, Pipe.SHOW, state_stream(PLAYER_LINE), state_prefix(PLAYER_LINE) + FRAMES_KEY,
-                     encode_frame_reports(reports))
+                     encode_frame_reports(FrameReports(frames=reports)))
+
+    def impeded(self, pi: Pi, frame_id: str, light: str) -> None:
+        """The Player says that Central's doubt of the room light `light` blacks the Frame."""
+        self._commit(pi, Pipe.SHOW, state_stream(PLAYER_LINE), state_prefix(PLAYER_LINE) + IMPEDED_KEY, encode_impeded(
+            ImpededFrames(frames=(Impeded(frame_id=frame_id, output_id=pi.output_of(frame_id), grant_id=str(uuid4()),
+                                          lights=(light,), words=CentralWords(line1="In doubt", line2="See Home")),))))
 
     def verdict(self, pi: Pi, **dark: str) -> None:
         """What the Pi states that makes each named Frame dark with that code of the Player or its port

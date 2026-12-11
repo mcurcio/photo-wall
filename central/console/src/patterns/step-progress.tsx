@@ -9,13 +9,13 @@ export interface ProgressStepView {
   state: "done" | "current" | "waiting" | "failed";
   /** When it happened, already worded ("21:04:07"); null: no time is known. */
   at?: string | null;
-  /** A failed step's plain reason ("No answer from the Pi by 21:14"); on the last step, done, what came
+  /** A failed step's plain reason ("No answer from the Node by 21:14"); on the last step, done, what came
    * of it when that is not what was asked, said in place of "Finished.". */
   note?: string;
 }
 
 export interface StepProgressProps {
-  /** What is in progress, the list's name ("Restarting the Player on Pi pw-3f2a"). */
+  /** What is in progress, the list's name ("Restarting the Player on Node pw-3f2a"). */
   label: string;
   steps: readonly ProgressStepView[];
   /** What came of it stands beside the steps (a ProblemCard that says why): no line here says it too. */

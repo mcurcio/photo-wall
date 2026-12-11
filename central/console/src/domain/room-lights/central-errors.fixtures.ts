@@ -1,4 +1,4 @@
-import type { CentralErrorsView, FrameImpedimentView, SourceAttentionView } from "../../generated/contract";
+import type { CentralErrorsView, SourceAttentionView } from "../../generated/contract";
 
 /* Central's errors as Central serves them, for the catalogue's stories: tonight's case (Photo Wall
  * can't read Family Room Lights from an older Galleria, the living room's Frame black under Central's
@@ -41,24 +41,3 @@ export const LIGHT_NAMES: Readonly<Record<string, string>> = {
   daylight: "Daylight (windows)",
   "hall-lamp": "Hall lamp",
 };
-
-export const IMPEDED: FrameImpedimentView = {
-  frame_id: "living-room",
-  impediment: {
-    kind: "impeded",
-    by: {
-      frame_id: "living-room",
-      output_id: "HDMI-A-1",
-      grant_id: "3f0c2a52-6a1e-4c0b-9a51-2d3c1f6b7e10",
-      lights: ["family-room-lights"],
-      words: {
-        line1: "Photo Wall can't read Family Room Lights · since 29 Oct 18:05",
-        line2: "Its last word: off (26 Oct 15:35) · see Home in Photo Wall",
-      },
-    },
-  },
-};
-
-export const CLEAR: FrameImpedimentView = { frame_id: "living-room", impediment: { kind: "clear" } };
-
-export const NOT_REPORTED: FrameImpedimentView = { frame_id: "living-room", impediment: { kind: "not-reported" } };

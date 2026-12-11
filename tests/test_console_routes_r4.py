@@ -11,7 +11,7 @@ through `wallRoutes.jsx`. The browser half (tests/browser/test_console_shell_bro
 visits every sample path.
 
 G1 (console DDD §49) by the same graph: the worklists (Needs attention, the Wall's To finish
-list), the one host classifier they read and the Overview host chip import models, never a page
+list), a Node's own words and Find the cause import models, never a page
 module (a route table, the shell or a `*Page.jsx`) and never a write module (`WRITE_MODULES`),
 followed transitively. A worklist only links; the write lives in the home it links to.
 
@@ -82,8 +82,6 @@ SHARED_WITH_SHOW = {
     "framesApi.js",
     "projection.js",
     "routeSamples.json",  # every route table's sample paths
-    "ReadinessNotice.jsx",  # shared read-only Player failure explanation
-    "readinessRecovery.js",  # plain-language failure mapping; no controls
     "useMutate.js",  # refresh after a write
     "sourceNames.js",  # a Source's plain name: the Show side's lists and the Frame page's Photos
     # The Fit board (follow-ups C1): one read of how a selection fits the Frames, hosted by the
@@ -105,10 +103,9 @@ SHARED_WITH_SHOW = {
     # Central's word are read from it, decision 0038.)
     # (A Frame's status in words, domain/frame-status.ts, is the shell's own since decision 0036:
     # its top bar says the house word.)
-    # What Central states of a Node's own health (Home's list, the Frame page's line) and the Pis'
-    # names. Words, no write.
-    "node-health.ts",
+    # The Nodes' names and their pages' addresses. Words, no write.
     "players.js",
+    "find-the-cause.tsx",  # the one link from a Frame to its cause: Home's rows and cards, the Frame's page
     # Display power's one copy home (Night off, holds, Resting, the power line): the week page and
     # the Frame page's Why, Power tab and status chip. Words only.
     "powerWords.js",
@@ -133,11 +130,11 @@ SHARED_WITH_SHOW = {
 WRITE_MODULES = {"apiWrite.js", "framesApi.js", "ConfirmAction.jsx", "useMutate.js",
                  "equipmentApi.js"}
 # G1's list modules (console DDD §49): the Wall's To finish list and model, Central's
-# statements of a Node's own health, the Overview host chip, and the one module that words a Frame's status. Needs
+# statements of a Node's own health, Find the cause, and the one module that words a Frame's status. Needs
 # attention's three (its page, its list and the strip) went when Home took their place (decision
 # 0036); Home itself is a page, and its writes are its own.
-G1_LIST_MODULES = ["WallUnfinished.jsx", "unfinished.js", "domain/node-health.ts", "domain/host-health-link.tsx",
-                   "domain/frame-status.ts"]
+G1_LIST_MODULES = ["WallUnfinished.jsx", "unfinished.js", "domain/node-words.ts", "domain/port-choice.ts",
+                   "domain/frame-status.ts", "domain/find-the-cause.tsx"]
 # The shell's own page-level modules, besides the route tables and every `*Page.jsx`.
 SHELL_PAGES = {"main.jsx", "App.jsx", "Shell.jsx"}
 # sceneTargets.js is not listed: since S1 join.js reads a Run's origin from showState.js, which
@@ -550,7 +547,7 @@ def _wall_only(graph):
 @pytest.mark.parametrize("table", ["show", "fleet", "neutral"])
 def test_show_fleet_and_neutral_routes_never_reach_the_wall_only_closure(graph, table):
     modules = reachable(graph, TABLES[table])
-    assert "health.js" in modules  # the walk reached past the table itself
+    assert "routes.js" in modules  # the walk reached past the table itself
     assert not modules & _wall_only(graph), sorted(modules & _wall_only(graph))
     naming = sorted(module.name for module in graph
                     if module.name in modules and CALIBRATION_ROUTE in module.read_text())
@@ -581,15 +578,6 @@ def test_the_modules_shared_with_the_show_side_are_declared_and_control_nothing(
              | reachable(graph, TABLES["settings"]) | reachable(graph, TABLES["neutral"]))
     assert wall & shown - _catalog(graph) == SHARED_WITH_SHOW
     assert not (SHARED_WITH_SHOW | _catalog(graph)) & DISPLAY_CONTROLS
-
-
-@pytest.mark.parametrize("table", ["show", "neutral"])
-def test_readiness_guidance_is_shared_without_reaching_display_controls(graph, table):
-    modules = reachable(graph, TABLES[table])
-    # Home (the neutral table) words a report on its own problem card: the mapping, not the notice.
-    shared = {"readinessRecovery.js"} if table == "neutral" else {"ReadinessNotice.jsx", "readinessRecovery.js"}
-    assert shared <= modules
-    assert not modules & DISPLAY_CONTROLS
 
 
 def test_the_wall_routes_do_reach_display_controls(graph):
@@ -626,10 +614,10 @@ def test_g1_catches_a_list_module_reaching_the_polling_hook(tmp_path):
     # every list that reads it, and the check names it.
     src = tmp_path / "src"
     shutil.copytree(SRC, src)
-    assert not g1_forbidden(scan_closure(src / "domain/host-health-link.tsx", tmp_path))
+    assert not g1_forbidden(scan_closure(src / "domain/port-choice.ts", tmp_path))
     lookup = src / "domain/hosts-read.ts"
     lookup.write_text('import { useFleetHosts } from "../fleetHosts.js";\n' + lookup.read_text())
-    for name in ("domain/hosts-read.ts", "domain/host-health-link.tsx"):
+    for name in ("domain/hosts-read.ts", "domain/port-choice.ts"):
         assert "apiWrite.js" in g1_forbidden(scan_closure(src / name, tmp_path)), name
 
 
@@ -817,8 +805,7 @@ PAGE_IMPORTS = MODELS | {"nodeRead.js", "polledRead.js", "apiWrite.js", "contrac
 LEGACY_MARKUP: set[str] = set()
 # The Frame page's modules, each with the legacy modules it alone may import, until they move
 # to the catalog: the page composes the bind chooser and the live adjustment (a hook); the
-# Overview the two read-only explanations the Now page shares, the readiness report and the
-# Frame id rule; the Frame profile its write and refresh-after-write; the live adjustment's
+# Overview the read-only explanation the Now page shares and the Frame id rule; the Frame profile its write and refresh-after-write; the live adjustment's
 # view the hook's type. No other page or domain module may import any of them.
 FRAME_PAGE_IMPORTS = {
     "frame-page.tsx": {"BindingFacet.jsx", "liveAdjustment.js", "pictureSession.js", "framesApi.js", "useMutate.js"},
@@ -828,8 +815,7 @@ FRAME_PAGE_IMPORTS = {
     # The Position as a box (frame box run fb-4): its pixels, moves and words, the editor's and
     # History's one home, by the same rule.
     "position-box.ts": {"placement.js"},
-    "frame-overview.tsx": {"PrecedenceExplanation.jsx", "ReadinessNotice.jsx", "readinessRecovery.js",
-                           "frameIds.js"},
+    "frame-overview.tsx": {"PrecedenceExplanation.jsx", "frameIds.js"},
     # The Hardware tab's Frame facts (frame box run fb-11, fb-14): the Shows videos write and
     # refresh-after-write, and the box's size on the Display (placement.js).
     "frame-facts.tsx": {"framesApi.js", "useMutate.js"},

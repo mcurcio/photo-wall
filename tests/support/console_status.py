@@ -6,15 +6,13 @@ needs Central's own composition uses tests/test_frame_status_policy.py instead.
 
 STATUS_JS = r"""
 // A FrameStatus as Central serves it: `word` (null with `setup`), `row` of the decision table.
-const frameStatus = (frame_id, word, { setup = null, row = word ?? "setup", since = 900, problem = null,
-  progress = null, power = null, until = null, can = [] } = {}) => ({
-  frame_id, word, setup, since, because: { row, power, until }, problem, progress, override: null, can });
-// A Frame problem as Central serves it.
-const frameProblem = (frame_id, part, code, { since = 900, fix = null, doing = null, detail = null,
-  pi_time = null, layer = "health-verdict" } = {}) => ({
-  part, code, since, doing, fix, evidence: { layer, detail, at: null, pi_time }, frame_id, explains: [] });
-// Home's document holding `statuses` on one wall.
-const homeOf = (statuses, problems = []) => ({ change: 1, house: { word: "all-good", problems },
+const frameStatus = (frame_id, word, { setup = null, row = word ?? "setup", since = 900,
+  progress = null, power = null, until = null, cause_at = null } = {}) => ({
+  frame_id, word, setup, since, because: { row, power, until }, progress, override: null, cause_at });
+// A trouble of the whole house as Central serves it.
+const houseProblem = (code, { since = 900, cause_at = null, explains = [] } = {}) => ({ code, since, cause_at, explains });
+// Home's document holding `statuses` on one wall, and the ids of the Frames it lists, in Central's order.
+const homeOf = (statuses, problems = [], frames = []) => ({ change: 1, house: { word: "all-good", problems, frames },
   walls: [{ surface_id: "wall", name: "Wall", room: null, frames: statuses.map((status) => ({
     frame_id: status.frame_id, name: status.frame_id, x_mm: 0, y_mm: 0, size_mm: null,
     device_id: null, playing: null, status })) }], overrides: [], now_next: [] });

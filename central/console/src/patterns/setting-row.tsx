@@ -4,11 +4,11 @@ import { Button } from "../ui/button";
 import { Field } from "../ui/field";
 
 /** Where an equipment setting takes effect (design language P2), in the words the row shows. */
-export type ActsOn = "display-hardware" | "pi";
+export type ActsOn = "display-hardware" | "node";
 
 const ACTS_ON_WORDS: Record<ActsOn, string> = {
   "display-hardware": "On the display",
-  pi: "On the Pi",
+  node: "On the Node",
 };
 
 interface SettingRowBase {

@@ -1,4 +1,6 @@
-"""Where "Find the cause" lands (decision 0038, N3): a Node's page opens at the part its address names,
+"""Find the cause (decision 0038; owner's answer N3 = A, 2026-12-11): followed from Home for every cause a Frame has,
+to the page that says it, in the window, on a wide screen and a phone (`CAUSES`, held whole against Central's codes
+by tests/test_frame_status_policy.py); and the fix within two presses. A Node's page opens at the part its address names,
 once, and each place a Frame's cause is stated says the cause and what to do about it, in the window.
 
 Against Central's real routes, with what each Node states through Central's link store (home_house.py);
@@ -10,19 +12,25 @@ import os
 import re
 
 import pytest
-from console_tasks import connect, visit
-from home_house import home_server
+from console_tasks import cause_link, connect, house_problems, look_rows, visit
+from home_house import RUN, home_server
 from playwright.sync_api import expect
-from support.node_statements import DARK, black_port, display_state, frame_report, port_state
+from support.node_statements import (
+    DARK,
+    black_port,
+    display_state,
+    frame_report,
+    port_out,
+    port_state,
+)
 from test_central_error_console_browser import UPDATE_GALLERIA, _serve
 
 from central.coordination import Coordinator
+from central.frame_status.policy import CONTINUATION_LIMIT_SECONDS
+from central.planner import Diagnostic
 from central.runtime import Contribution, Scene
-from contracts.layers import DisplayWord, PlayerReason, PortReason
-from contracts.node_link import Pipe
+from contracts.layers import DisplayWord, PlayerNote, PlayerReason, PlayerWord, PortReason
 from contracts.node_output import Power, PowerResult
-from contracts.node_state import FRAMES_KEY, PLAYER_LINE, FrameReports, encode_frame_reports
-from nodeapi.buffers import state_prefix, state_stream
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("PHOTO_WALL_BROWSER_TESTS") != "1",
@@ -67,9 +75,7 @@ def _house(house):
 def _player_says_why(house, pi, reason):
     """Kitchen is dark, with the Player's `reason`."""
     house.port_says(pi, black_port())
-    reports = FrameReports(frames=(frame_report("kitchen", showing=False, not_drawn=reason),
-                                   frame_report("hall", "HDMI-A-2")))
-    house._commit(pi, Pipe.SHOW, state_stream(PLAYER_LINE), state_prefix(PLAYER_LINE) + FRAMES_KEY, encode_frame_reports(reports))
+    house.reports(pi, frame_report("kitchen", showing=False, not_drawn=reason), frame_report("hall", "HDMI-A-2"))
 
 
 def _snapshot(page, change):
@@ -83,6 +89,180 @@ def _snapshot(page, change):
 
     page.route("**/v1/operator/snapshot", altered)
 
+
+# --- Every cause, from Home to the words that say it --------------------------------------------------
+
+SCENE = "evening"
+
+
+def _scene(house):
+    """A Scene on both Frames the console can edit, its one Photo source no longer saved."""
+    Coordinator(house.db, house.registry.clock).runtime.command("set_scene", Scene(
+        scene_id=SCENE, loop=True, cycle_seconds=60, contributions=tuple(
+            Contribution(target=f"frame:{frame_id}", role=frame_id, kind="media", source_refs=("daily:1",))
+            for frame_id in ("kitchen", "hall"))), by="console")
+
+
+def _planned(code, **more):
+    def set_up(house, pi, page):
+        _scene(house)
+        house.planned(Diagnostic(code=code, scene_id=SCENE, **more))
+    return set_up
+
+
+def _dark(code):
+    return lambda house, pi, page: house.verdict(pi, kitchen=code)
+
+
+def _says(reason):
+    return lambda house, pi, page: _player_says_why(house, pi, reason)
+
+
+def _cannot_draw(house, pi, page):
+    house.player_says(pi, PlayerWord.RUNNING, RUN, notes=(PlayerNote.CANNOT_DRAW,))
+    _player_says_why(house, pi, PlayerReason.PLAYER_CANNOT_DRAW)
+
+
+def _display(result):
+    def set_up(house, pi, page):
+        house.all_off()
+        house.resume("hall")
+        house.display_answers(pi, "kitchen", result, Power.OFF)
+        house.display_says(pi, display_state(word=DisplayWord.CANT_TELL if result is PowerResult.DID_NOT_ANSWER
+                                             else DisplayWord.ANOTHER_INPUT, last_power_change=result))
+    return set_up
+
+
+def _behind(house, pi, page):
+    since = house.registry.clock.utc() - 2 * CONTINUATION_LIMIT_SECONDS
+    house.reports(pi, frame_report("kitchen", continuing_since=since), frame_report("hall", "HDMI-A-2"))
+
+
+def _light_in_doubt(house, pi, page):
+    house.impeded(pi, "kitchen", "family-room-lights")
+    _serve(page, errors={"in_doubt": [{"source": "home-assistant", "address": "light.family_room", "lights": ["family-room-lights"],
+                                       "doubt": {"reason": "cant-read", "since": 1_791_000_000}, "frames": ["kitchen"],
+                                       "what_to_do": UPDATE_GALLERIA}]})
+
+
+# The cause, what brings it about, where Home leads (the Node's parts by their name), and what stands there.
+CAUSES = {
+    "the Node offline": (lambda house, pi, page: house.unreached(pi), "node", r"Offline$"),
+    "the Player untold": (lambda house, pi, page: house.player_says(pi, PlayerWord.CANT_TELL, None), "player", r"Can't tell$"),
+    "the Player stopped": (_dark("app_absent"), "player", r"Stopped$"),
+    "the Player not responding": (_dark("app_unresponsive"), "player", r"Not responding$"),
+    "out of open files": (_dark("app_descriptor_limit"), "player", r"Out of open files"),
+    "could not start drawing": (_cannot_draw, "player", r"Could not start drawing"),
+    "the port not reached": (_dark("screen_not_told"), "HDMI-A-1", r"the Player has not reached this port"),
+    "a photo not drawn": (_says(PlayerReason.PHOTO_CANNOT_BE_DRAWN), "HDMI-A-1", r"the Player could not draw the photo"),
+    "a photo not arrived": (_says(PlayerReason.PHOTO_NOT_ARRIVED), "HDMI-A-1", r"the photo has not arrived"),
+    "no time": (_says(PlayerReason.NO_TIME), "HDMI-A-1", r"the Player has no time from Central"),
+    "the display unplugged": (lambda house, pi, page: house.port_says(pi, port_out()), "HDMI-A-1", r"Disconnected$"),
+    "another input": (_display(PowerResult.ANOTHER_INPUT), "HDMI-A-1", r"On another input"),
+    "a display that did not answer": (_display(PowerResult.DID_NOT_ANSWER), "HDMI-A-1",
+                                      r"It did not answer when it was asked to turn off"),
+    "no instruction": (_dark("no_frame_placed"), "#/hardware", r"No instructions sent"),
+    "a plan cut short": (_planned("intent_refused", target="frame:kitchen"), "#/hardware", r"Could not plan everything"),
+    "played past the limit": (_behind, "#/hardware", r"Behind on instructions"),
+    "a light in doubt": (_light_in_doubt, "#/lights", r"Family Room Lights: Can't read since"),
+    "no photo fits": (_planned("no_eligible_candidates", target="frame:kitchen"), f"#/scenes/{SCENE}/edit/photos",
+                      r"Kitchen: no photo fits it"),
+    "no photo free": (_planned("no_photo_free", target="frame:kitchen"), f"#/scenes/{SCENE}/edit/photos",
+                      r"Kitchen: every photo that fits is on another Frame"),
+    "a photo not prepared": (_planned("asset_preparation_failed", target="frame:kitchen", source_ref="daily"),
+                             f"#/scenes/{SCENE}/edit/photos", r"A photo of daily could not be prepared"),
+    "a Photo source gone": (_planned("source_missing", target="frame:kitchen", source_ref="daily"),
+                            f"#/scenes/{SCENE}/edit/photos", r"\(no longer saved\)"),
+}
+
+
+@pytest.mark.parametrize("cause", CAUSES)
+def test_find_the_cause_leads_from_home_to_the_words_that_say_it(page, registry, cause):
+    """Mutation probe: serve a part of another layer (central/frame_status/policy.py `STATED_BY`) -> that row fails."""
+    set_up, where, words = CAUSES[cause]
+    page.emulate_media(reduced_motion="reduce")
+    with home_server(registry) as (origin, house):
+        pi = _house(house)
+        set_up(house, pi, page)
+        connect(page, origin, "home")
+        for size in ({"width": 1280, "height": 800}, {"width": 390, "height": 844}):
+            page.set_viewport_size(size)
+            visit(page, "#/home")
+            link = cause_link(page.get_by_role("main"), "Kitchen")
+            href = where if where.startswith("#") else f"#/hardware/{pi.device_id}/{where}"
+            expect(link).to_have_attribute("href", href, timeout=SOON)
+            link.click()
+            scope = page.get_by_role("main")
+            if where in PARTS:
+                _assert_landed(page, PARTS[where])
+                scope = _region(page, PARTS[where])
+            expect(scope.get_by_text(re.compile(words)).filter(visible=True).first).to_be_in_viewport(ratio=1, timeout=SOON)
+
+
+@pytest.mark.parametrize(("set_up", "words"), [
+    (lambda house: house.hub(reachable=False), "Can't reach any Node"),
+    (lambda house: house.planned(Diagnostic(code="intent_refused")), "Could not plan everything"),
+], ids=["hub", "plan"])
+def test_a_house_cards_one_link_leads_to_central(page, registry, set_up, words):
+    with home_server(registry) as (origin, house):
+        _house(house)
+        set_up(house)
+        connect(page, origin, "home")
+        expect(look_rows(page)).to_have_count(0)
+        house_problems(page).get_by_role("link", name="See Central", exact=True).click(timeout=SOON)
+        expect(page.get_by_role("region", name="Central", exact=True).get_by_text(words)).to_be_in_viewport()
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_the_fix_is_two_presses_from_home(page, registry, size):
+    """The moment of truth: Find the cause, then the button there, without a scroll."""
+    page.set_viewport_size(size)
+    with home_server(registry) as (origin, house):
+        pi = _house(house)
+        house.verdict(pi, kitchen="app_absent")
+        connect(page, origin, "home")
+        cause_link(page.get_by_role("main"), "Kitchen").click(timeout=SOON)                                    # 1
+        restart = _region(page, "Player").get_by_role("button", name="Restart Player", exact=True)
+        expect(restart).to_be_in_viewport(ratio=1)
+        with page.expect_response(lambda each: each.url.endswith("/player-restarts") and each.request.method == "POST") as sent:
+            restart.click()                                                                                    # 2
+        assert sent.value.status == 200
+        request_id = house.run_restart(pi)
+        house.restart_done(pi, request_id)
+        house.verdict(pi)
+
+        # A photo that cannot be drawn: the port says so, and its link lands on the same button.
+        _player_says_why(house, pi, PlayerReason.PHOTO_CANNOT_BE_DRAWN)
+        visit(page, "#/home")
+        cause_link(page.get_by_role("main"), "Kitchen").click(timeout=SOON)                                    # 1
+        _region(page, "HDMI 1").get_by_role("link", name="See Player", exact=True).click()                     # 2
+        expect(restart).to_be_in_viewport(ratio=1)
+
+        # Offline: what to do is in the window (there is nothing to press).
+        house.unreached(pi)
+        visit(page, "#/home")
+        link = cause_link(page.get_by_role("main"), "Kitchen")
+        expect(link).to_have_attribute("href", f"#/hardware/{pi.device_id}/node", timeout=SOON)
+        link.click()
+        expect(_region(page, "Node").get_by_text("Check that it has power and that its network is up.")).to_be_in_viewport(
+            ratio=1, timeout=2 * SOON)
+
+
+def test_a_photo_source_gone_is_changed_where_the_link_lands(page, registry):
+    with home_server(registry) as (origin, house):
+        _house(house)
+        _scene(house)
+        house.planned(Diagnostic(code="source_missing", target="frame:kitchen", scene_id=SCENE, source_ref="daily"))
+        connect(page, origin, "home")
+        cause_link(page.get_by_role("main"), "Kitchen").click(timeout=SOON)                                    # 1
+        gone = page.get_by_role("article", name="daily (no longer saved)", exact=True)
+        choose = gone.get_by_role("checkbox", name="Choose daily", exact=True)
+        expect(choose).to_be_in_viewport(ratio=1)
+        choose.click()                                                                                         # 2
+        expect(gone).to_have_count(0)
+
+
+# --- How each place opens, and what it says ---------------------------------------------------------------
 
 @pytest.mark.parametrize("size", SIZES)
 def test_a_nodes_page_opens_at_the_part_its_address_names_once(page, registry, size):
@@ -241,22 +421,18 @@ def test_a_scenes_photos_step_says_which_frame_got_no_photo(page, registry):
     """Gap 2, of this Scene alone, above the Photo sources."""
     with home_server(registry) as (origin, house):
         _house(house)
-        scene = "evening"
-        Coordinator(house.db, house.registry.clock).runtime.command("set_scene", Scene(
-            scene_id=scene, loop=True, cycle_seconds=60, contributions=tuple(
-                Contribution(target=f"frame:{frame_id}", role=frame_id, kind="media", source_refs=("daily:1",))
-                for frame_id in ("kitchen", "hall"))), by="console")
+        _scene(house)
 
         def unplanned(body):
             body["planning"] = {"since": body["read_at"] - 60, "issues": [
-                {"code": "no_eligible_candidates", "target": "frame:kitchen", "scene_id": scene, "run_id": "r",
+                {"code": "no_eligible_candidates", "target": "frame:kitchen", "scene_id": SCENE, "run_id": "r",
                  "source_ref": None, "reason": None},
                 {"code": "no_photo_free", "target": "frame:hall", "scene_id": "another", "run_id": "r",
                  "source_ref": None, "reason": None}]}
 
         _snapshot(page, unplanned)
         connect(page, origin)
-        visit(page, f"#/scenes/{scene}/edit/photos")
+        visit(page, f"#/scenes/{SCENE}/edit/photos")
         said = page.get_by_role("list", name="What could not be shown", exact=True)
         expect(said).to_have_text("Kitchen: no photo fits it.")
         expect(said).to_be_in_viewport(ratio=1)

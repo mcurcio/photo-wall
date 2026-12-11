@@ -44,7 +44,7 @@ const FRAMES = ["Living room left", "Living room right", "Hall", "Landing", "Kit
  */
 export const Ended: Story = {
   args: {
-    title: "Disconnect every Frame of Pi 3f2a9c?",
+    title: "Disconnect every Frame of Node 3f2a9c?",
     action: "Disconnect 16 Frames",
     danger: true,
     onSave: async () => ({
@@ -65,8 +65,8 @@ export const Ended: Story = {
 /** A confirm that waits for its form (Retire's typed handle, not typed yet): the danger confirm is disabled. */
 export const Typed: Story = {
   args: {
-    title: "Retire Pi 3f2a9c?",
-    action: "Retire Pi 3f2a9c",
+    title: "Retire Node 3f2a9c?",
+    action: "Retire Node 3f2a9c",
     danger: true,
     ready: false,
     children: ({ busy }) => (

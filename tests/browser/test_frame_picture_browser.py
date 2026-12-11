@@ -49,8 +49,8 @@ pytestmark = pytest.mark.skipif(
 
 FRAME = "kitchen"
 SERIAL = "pi-picture"
-PRESENTED = "Presented by the Pi"
-WAITING = "Previewing — waiting for the Pi"
+PRESENTED = "Presented"
+WAITING = "Sent, waiting for the Frame"
 DISPLAY = "Display (hardware)"
 PHOTO_WALL = "Photo Wall (software)"
 AS_IT_HAS_IT = "As the display has it"
@@ -244,7 +244,7 @@ def test_dragging_sends_at_most_two_edits_a_second_and_the_last_where_it_stops(p
 
 
 def test_done_waits_until_the_pi_shows_the_latest_change_then_keeps_both_groups(page, registry):
-    """Mutation: offer Done before `shown` -> Done is enabled while the Pi holds its echo back."""
+    """Mutation: offer Done before `shown` -> Done is enabled while the Node holds its echo back."""
     _seen(registry)
     _store(registry, hardware_picture='{"10": 50}')
     with FakePi(registry) as pi, operator_server(registry.db, registry.clock) as origin:
@@ -518,17 +518,17 @@ def test_an_unbound_frame_is_sent_to_its_hardware_tab(page, registry):
         connect(page, origin, "wall")
         open_frame(page, FRAME, "picture")
         expect(_picture_tab(page).get_by_role("status")).to_have_text(
-            "Choose which Pi and HDMI output feed this Frame first (Hardware tab).")
+            "Choose which Node and HDMI port feed this Frame first (Hardware tab).")
 
 
 TEST_PATTERN = "Test pattern"
 SIGNAL = "Signal range"
-RESTARTING = "Waiting for the Pi: a change restarts the picture on every display of this Pi."
-SHOWN = "The Pi reports it shown on every Frame of this display."
+RESTARTING = "Waiting for the Frame: a change restarts the picture on every display of this Node."
+SHOWN = "The Player reports it shown on every Frame of this display."
 PAPER = ("Tape a sheet of white paper beside the Frame and match its white, then type the lux the meter reads as "
          "Matched light.")
 READING = ("Switch Signal range between Full and Limited. Black darker on Full with every step visible: keep Full. "
-           "Steps vanish into black on Full: choose Limited. No change: the display follows the Pi, the glow is its "
+           "Steps vanish into black on Full: choose Limited. No change: the display follows the Node, the glow is its "
            "backlight; keep Full, it keeps all 256 steps.")
 
 
@@ -554,7 +554,7 @@ def _sequence(registry):
 def test_full_says_the_restart_until_the_pi_answers_and_done_waits_for_that_answer(page, registry):
     """Acceptance 1 and 2: choosing Full sends exactly one signal-range-edit with the session's
     sequence; while the Pi presents the change but has not answered its signal, the group says it
-    waits for the Pi, whose change restarts every display's picture, and Done stays disabled; once it answers, "The Pi sends Full." and
+    waits for the Pi, whose change restarts every display's picture, and Done stays disabled; once it answers, "The Node sends Full." and
     Done keeps Full.
 
     Mutations: send "Full" capitalised -> Central's 422, nothing in the document; let the session
@@ -567,7 +567,7 @@ def test_full_says_the_restart_until_the_pi_answers_and_done_waits_for_that_answ
         done = bar.get_by_role("button", name="Done", exact=True)
         expect(bar.get_by_role("status")).to_have_text(PRESENTED)
         expect(_choice(page, SIGNAL, "Auto")).to_be_checked()
-        expect(_group(page, SIGNAL)).to_contain_text("The Pi chooses: Limited for TV modes.")
+        expect(_group(page, SIGNAL)).to_contain_text("The Node chooses: Limited for TV modes.")
         edits = _edits(page, "signal-range-edits")
         sequence = _off_thread(_sequence, registry)
 
@@ -581,7 +581,7 @@ def test_full_says_the_restart_until_the_pi_answers_and_done_waits_for_that_answ
         assert _display(registry)["signal_range"] == "auto"  # not kept yet
 
         pi.signalling = True
-        expect(_group(page, SIGNAL)).to_contain_text("The Pi sends Full.")
+        expect(_group(page, SIGNAL)).to_contain_text("The Node sends Full.")
         expect(bar.get_by_role("status")).to_have_text(PRESENTED)
         expect(done).to_be_enabled()
         done.click()
@@ -599,7 +599,7 @@ def test_revert_puts_the_stored_signal_range_back(page, registry):
         bar = _bar(page)
         expect(bar.get_by_role("status")).to_have_text(PRESENTED)
         _choice(page, SIGNAL, "Full").click()
-        expect(_group(page, SIGNAL)).to_contain_text("The Pi sends Full.")
+        expect(_group(page, SIGNAL)).to_contain_text("The Node sends Full.")
         expect(bar.get_by_role("status")).to_have_text(PRESENTED)
         bar.get_by_role("button", name="Revert", exact=True).click()
         expect(_choice(page, SIGNAL, "Auto")).to_be_checked()
@@ -625,7 +625,7 @@ def test_white_shows_the_paper_line_and_off_sends_null(page, registry):
         expect(_bar(page).get_by_role("status")).to_have_text(PRESENTED)
         group = _group(page, TEST_PATTERN)
         expect(_shown_pattern(page)).to_have_value("off")
-        expect(group).to_contain_text("Choose Off or leave this page; the Pi takes it off by itself after 10 min.")
+        expect(group).to_contain_text("Choose Off or leave this page; the Node takes it off by itself after 10 min.")
         edits = _edits(page, "test-pattern-edits")
         _show(page, "White")
         expect(group).to_contain_text(PAPER)
@@ -641,7 +641,7 @@ def test_white_shows_the_paper_line_and_off_sends_null(page, registry):
 
 
 def test_black_level_says_how_to_read_it_and_once_ended_is_asked_for_again(page, registry):
-    """Acceptance 4: the Black level shows the reading line; when the Pi takes it off at its bound
+    """Acceptance 4: the Black level shows the reading line; when the Node takes it off at its bound
     the group says so (minutes from the view) and shows Off; choosing it again sends a new edit.
 
     Mutation: drop the reading line -> its text is not found."""
@@ -805,7 +805,7 @@ def test_a_failed_signal_says_what_the_display_still_gets_and_unsupported_says_s
     """Acceptance 5: a failed answer names the range the display still gets (the connector kept
     Auto: what the Pi chooses); an output with no range setting says the connection has none.
 
-    Mutation: read signal.result "failed" as applied -> "The Pi chooses" alone, the assertion fails."""
+    Mutation: read signal.result "failed" as applied -> "The Node chooses" alone, the assertion fails."""
     _seen(registry)
     with FakePi(registry) as pi, operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, "wall")
@@ -813,7 +813,7 @@ def test_a_failed_signal_says_what_the_display_still_gets_and_unsupported_says_s
         expect(_bar(page).get_by_role("status")).to_have_text(PRESENTED)
         pi.signal_result = SignalResult.FAILED
         _choice(page, SIGNAL, "Full").click()
-        expect(_group(page, SIGNAL)).to_contain_text("The Pi could not change it: the display still gets what the Pi chooses.")
+        expect(_group(page, SIGNAL)).to_contain_text("The Node could not change it: the display still gets what the Node chooses.")
         expect(_bar(page).get_by_role("status")).to_have_text(PRESENTED)
 
         pi.signal_result = SignalResult.UNSUPPORTED

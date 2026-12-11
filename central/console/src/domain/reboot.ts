@@ -3,7 +3,7 @@
  * does not take the request, an exhaustive `Record` over the generated contract, so a code Central adds
  * (central/fleet/pi_reboot.py) and this module does not word fails the typecheck. Central judges how a
  * reboot stands (`NodeRebootView.state`), by the Node's own statements alone; nothing here works that
- * out, and no Frame is part of it. Home, the Pi page and Update the wall read these. Pure.
+ * out, and no Frame is part of it. Home, the Node's page and Update the wall read these. Pure.
  */
 import type {
   NodeRebootRefusal, NodeRebootView, RebootFailure, RebootStepName,

@@ -203,7 +203,7 @@ export function FrameLighting({ lighting, onChange, rooms, profiles, colourOf, d
   return (
     <Stack>
       <Note>
-        The Pi lights the picture as these lights fall on a print in this place, live as the room&apos;s lights
+        The Player lights the picture as these lights fall on a print in this place, live as the room&apos;s lights
         change. Measure each with a phone light meter at the Frame.
       </Note>
       <Field label="Mat depth" help="How far the mat's inner edge stands in front of the picture">

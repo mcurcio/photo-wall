@@ -1757,9 +1757,9 @@ def test_every_player_failure_code_has_console_recovery_wording():
     """A code the console does not know falls back to the generic wording silently, so the
     operator would never read a new code's recovery. (main_loop_late is a health fault, never a
     readiness failure code: E-G8-8 decision.)"""
-    source = (Path(__file__).resolve().parents[1] / "central/console/src/readinessRecovery.js"
+    source = (Path(__file__).resolve().parents[1] / "central/console/src/domain/readiness-words.ts"
               ).read_text()
-    table = source[source.index("const RECOVERY"):source.index("});")]
+    table = source[source.index("const CODES"):source.index("} as const;")]
     known = set(re.findall(r"^  ([a-z_]+):", table, re.MULTILINE))
     codes = _player_failure_codes()
     assert {"capacity", "decode", "download", "integrity"} <= codes

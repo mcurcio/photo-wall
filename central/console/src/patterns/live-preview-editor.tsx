@@ -9,7 +9,7 @@ export interface LivePreviewEditorProps {
   label: string;
   /** The number of the change last made; null while no live session shows the changes. */
   latestRevision: number | null;
-  /** The newest change the Pi acknowledged presenting, and when (already worded). */
+  /** The newest change the Frame acknowledged presenting, and when (already worded). */
   ack: { revision: number; at: string | null } | null;
   /** The changes differ from the saved values. */
   dirty: boolean;
@@ -33,7 +33,7 @@ export interface LivePreviewEditorProps {
   problem?: React.ReactNode;
   /** The problem in one sentence, also said in the bar on a phone (where the bar may cover the card). */
   problemLine?: string;
-  /** The last change was refused, so the Pi still presents the one before: the acknowledgement says so. */
+  /** The last change was refused, so the Frame still presents the one before: the acknowledgement says so. */
   lastRefused?: boolean;
   /** Done cannot keep what is drafted (Central refused it): Done is not offered and these words say why. */
   doneBlocked?: string;
@@ -43,7 +43,7 @@ export interface LivePreviewEditorProps {
 
 /**
  * LivePreviewEditor (design language §4): a tab that changes what a physical display shows.
- * Every change goes to the display as it is made; the bar at the bottom says whether the Pi has
+ * Every change goes to the display as it is made; the bar at the bottom says whether the Frame has
  * acknowledged presenting the latest change, and holds **Done** and **Revert**. Done is enabled
  * only when the acknowledged change is the latest one (`ack.revision === latestRevision`): a
  * page cannot pass an enabled flag. With no change, Done is offered only while the saved values
@@ -86,7 +86,7 @@ export function LivePreviewEditor({
   const canDone = keeping && acknowledged && !busy && doneBlocked === undefined;
   const why = doneBlocked !== undefined ? doneBlocked
     : !keeping ? "No changes to keep."
-      : !acknowledged ? "Done is offered once the Pi presents your latest change."
+      : !acknowledged ? "Done is offered once the Frame presents your latest change."
         : dirty ? null : unconfirmed ?? null;
   return (
     <div className="flex min-w-0 flex-col gap-4">

@@ -39,7 +39,7 @@ export const Full: Story = {
   tags: WHOLE,
   args: { lighting: { ...LIVING_ROOM, lights: [...LIVING_ROOM.lights, UPGRADED.lights[0]] } },
 };
-/** While Done or Revert runs, or the Pi stopped taking changes: nothing can change. */
+/** While Done or Revert runs, or the Node stopped taking changes: nothing can change. */
 export const Disabled: Story = { tags: WHOLE, args: { lighting: LIVING_ROOM, disabled: true } };
 
 /** The reference each room light takes: a pure check the catalogue runs before any story renders. */

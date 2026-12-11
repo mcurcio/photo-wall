@@ -156,5 +156,5 @@ def test_after_power(page, registry, scheme):
         _shot(page, "after-power-did-not-answer", scheme)
 
         power = _power(open_frame(page, unbound, "power"))
-        expect(power).to_contain_text("Choose which Pi and HDMI port feeds this Frame")
+        expect(power).to_contain_text("Choose which Node and HDMI port feeds this Frame")
         _shot(page, "after-power-unbound", scheme)
