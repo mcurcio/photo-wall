@@ -99,6 +99,7 @@ const PROBLEM_WORDS: Record<ProblemCode, (pi: string, since: string) => string> 
   "cannot-draw": () => "The Pi can't draw the picture: its graphics did not start.",
   "software-renderer": () => "The Pi is drawing without its graphics chip, so pictures may stutter.",
   "pi-clock": () => "The Pi has no time from Central yet, so it can't start the show.",
+  "photo-not-arrived": () => "The photo has not arrived on the Pi yet.",
   "pi-throttled": () => "The Pi is slowed down right now: it is too hot or short of power.",
   "pi-storage-low": () => "The Pi is nearly out of storage.",
   "pi-clock-in-doubt": () => "The Pi's own clock is not set.",
@@ -110,6 +111,7 @@ const PROBLEM_WORDS: Record<ProblemCode, (pi: string, since: string) => string> 
   "app-descriptor-limit": () => "The photo app ran out of open files.",
   "picture-not-on-screen": () => "The photo app reports it is not presenting this Frame's picture.",
   // the display
+  "display-disconnected": () => "No display is connected to its HDMI port.",
   "display-did-not-answer": () => "The display did not answer when it was asked to turn off.",
   "display-another-input": () => "The display shows another input, so it was left on.",
   // Immich

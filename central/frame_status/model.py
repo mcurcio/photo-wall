@@ -98,6 +98,7 @@ class ProblemCode(StrEnum):
     CANNOT_DRAW = "cannot-draw"
     SOFTWARE_RENDERER = "software-renderer"
     PI_CLOCK = "pi-clock"                        # the Pi has no time from Central
+    PHOTO_NOT_ARRIVED = "photo-not-arrived"      # the Player has waited past its 120 s for the photo
     PI_THROTTLED = "pi-throttled"
     PI_STORAGE_LOW = "pi-storage-low"
     PI_CLOCK_IN_DOUBT = "pi-clock-in-doubt"
@@ -109,6 +110,7 @@ class ProblemCode(StrEnum):
     APP_DESCRIPTOR_LIMIT = "app-descriptor-limit"
     PICTURE_NOT_ON_SCREEN = "picture-not-on-screen"
     # display
+    DISPLAY_DISCONNECTED = "display-disconnected"  # the Node states no screen on the Frame's HDMI port
     DISPLAY_DID_NOT_ANSWER = "display-did-not-answer"
     DISPLAY_ANOTHER_INPUT = "display-another-input"
     # immich

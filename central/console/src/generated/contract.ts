@@ -674,7 +674,7 @@ export interface Problem {
   since: number;
 }
 
-export type ProblemCode = "hub-unreachable" | "worker-stopped" | "scheduler-failing" | "no-instruction" | "central-blacks" | "no-photo-placed" | "planning-issue" | "continuing-past-limit" | "pi-not-linked" | "pi-not-heard" | "no-report" | "cannot-draw" | "software-renderer" | "pi-clock" | "pi-throttled" | "pi-storage-low" | "pi-clock-in-doubt" | "dark-unknown" | "app-absent" | "app-unresponsive" | "app-resource-exhausted" | "app-descriptor-limit" | "picture-not-on-screen" | "display-did-not-answer" | "display-another-input" | "no-photos" | "source-trouble" | "library-needs-a-look" | "no-library-answers";
+export type ProblemCode = "hub-unreachable" | "worker-stopped" | "scheduler-failing" | "no-instruction" | "central-blacks" | "no-photo-placed" | "planning-issue" | "continuing-past-limit" | "pi-not-linked" | "pi-not-heard" | "no-report" | "cannot-draw" | "software-renderer" | "pi-clock" | "photo-not-arrived" | "pi-throttled" | "pi-storage-low" | "pi-clock-in-doubt" | "dark-unknown" | "app-absent" | "app-unresponsive" | "app-resource-exhausted" | "app-descriptor-limit" | "picture-not-on-screen" | "display-disconnected" | "display-did-not-answer" | "display-another-input" | "no-photos" | "source-trouble" | "library-needs-a-look" | "no-library-answers";
 
 export interface Progress {
   done?: number | null;
