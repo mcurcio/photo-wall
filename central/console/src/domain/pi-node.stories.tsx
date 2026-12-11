@@ -37,12 +37,16 @@ export const LowPower: Story = { args: { layers: says({ wrong: ["low_power"] }) 
 export const StorageLow: Story = { args: { layers: says({ wrong: ["storage_low"] }) } };
 export const ClockNotSet: Story = { args: { layers: says({ wrong: ["clock_not_set"] }) } };
 export const PartStopped: Story = { args: { layers: says({ wrong: ["part_stopped"] }) } };
-/** Its start failed for want of room: the numbers. */
+/** Its start failed for want of room, a Player's image short of it: the numbers, told apart. */
 export const StartFailed: Story = { args: { layers: says({ wrong: ["start_failed"],
-  start: { step: "prepare_player", failed: { reason: "player_preparer.no_room", needed_bytes: 3e9, room_bytes: 2e9 } } }) } };
+  start: { step: "prepare_player", failed: { reason: "player_preparer.no_room", needed_bytes: 220_688_384, room_bytes: 159_383_552 } } }) } };
 /** Its start failed and gives no numbers: the reason as given, beside another fault. */
 export const StartFailedReason: Story = { args: { layers: says({ wrong: ["clock_not_set", "start_failed"],
   start: { step: "storage", failed: { reason: "storage.not_mounted", needed_bytes: null, room_bytes: null } } }) } };
+
+/** Its first step refused the base system: plain words, not the token. */
+export const StartFailedHandoff: Story = { args: { layers: says({ wrong: ["start_failed"],
+  start: { step: "handoff", failed: { reason: "node_measured_base_abi_mismatch", needed_bytes: null, room_bytes: null } } }) } };
 
 // Each step of its start.
 export const StartingHandoff: Story = { args: { layers: says({ start: { step: "handoff", failed: null } }) } };

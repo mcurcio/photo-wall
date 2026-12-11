@@ -9,7 +9,8 @@ export interface ProgressStepView {
   state: "done" | "current" | "waiting" | "failed";
   /** When it happened, already worded ("21:04:07"); null: no time is known. */
   at?: string | null;
-  /** A failed step's plain reason ("No answer from the Pi by 21:14"). */
+  /** A failed step's plain reason ("No answer from the Pi by 21:14"); on the last step, done, what came
+   * of it when that is not what was asked, said in place of "Finished.". */
   note?: string;
 }
 
@@ -46,7 +47,7 @@ export function StepProgress({ label, steps }: StepProgressProps) {
         ))}
       </ol>
       <p role="status" className="m-0 text-xs text-muted">
-        {current === null ? (steps.every((step) => step.state === "done") ? "Finished." : "")
+        {current === null ? (steps.every((step) => step.state === "done") ? steps[steps.length - 1]?.note ?? "Finished." : "")
           : current.state === "failed" ? `Stopped at “${current.label}”${current.note !== undefined ? `: ${current.note}` : "."}`
             : `Waiting for “${current.label}”.`}
       </p>

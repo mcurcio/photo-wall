@@ -6,7 +6,7 @@
  */
 import type { Severity } from "../design/tokens";
 import type { NodeFault, NodeLayersView, NodeLayerView, StartStep, StartStepName } from "../generated/contract.ts";
-import { gigabytes } from "../health.js";
+import { shortfall } from "../health.js";
 
 export type NodeReach = NodeLayerView["reach"];
 
@@ -50,6 +50,17 @@ export const START_STEPS: Record<StartStepName, string | null> = {
   done: null,
 };
 
+/** Why its first step failed, by the fault token the Node gives (appliance/boot/node_bootstrap.py
+ * `materialize_handoff`, what it refuses once the Node can speak; appliance/kernel/node_start.py
+ * UNIT_FAILED). A token this does not word (an `os:` error) is shown as given. */
+export const START_FAULTS: Readonly<Record<string, string>> = {
+  node_measured_base_abi_mismatch: "the base system it started is not the one its release is made for",
+  node_measured_graphics_abi_mismatch: "its display software is not the one its release is made for",
+  node_base_marker_invalid: "its base system does not say what it is",
+  node_base_marker_ownership: "what its base system says of itself cannot be trusted",
+  unit_failed: "the step stopped without saying why",
+};
+
 /** The start while it is not done: what it is doing, or why it stopped, with its numbers when it
  * gives them; null for one that is done or not known. */
 export function startLine(start: StartStep | null): string | null {
@@ -57,8 +68,8 @@ export function startLine(start: StartStep | null): string | null {
   const { failed } = start;
   if (failed !== null) {
     const { needed_bytes: needed, room_bytes: room, reason } = failed;
-    const why = needed !== null && room !== null ? `needs ${gigabytes(needed)} GB, has ${gigabytes(room)} GB`
-      : reason;
+    const [needs, has] = needed !== null && room !== null ? shortfall(needed, room) : [null, null];
+    const why = needs !== null ? `needs ${needs}, has ${has}` : START_FAULTS[reason] ?? reason;
     return `${NODE_FAULTS.start_failed}: ${why}`;
   }
   const step = START_STEPS[start.step];

@@ -50,9 +50,13 @@ export function playerUnknown({ node, player }: NodeLayersView): string | null {
   if (player.state !== "cant_tell") return null;
   if (node.reach === "offline") return "Central does not reach the Node, so it cannot tell what its Player is doing.";
   if (node.reach === "cant_tell") return "Central cannot tell whether it reaches the Node.";
-  return player.version === null
-    ? "The Node has not said anything about its Player. A Pi on an older release does once a newer one is installed."
-    : "What starts the Player on the Node is not speaking for it now.";
+  if (player.version !== null) return "What starts the Player on the Node is not speaking for it now.";
+  if (node.boot === null) {
+    return "The Node has not said anything about its Player. A Pi on an older release does once a newer one is installed.";
+  }
+  // It speaks for itself. A start that failed at its first step leaves nothing to speak for the Player.
+  return node.start?.failed != null ? "The Node could not start fully, so it cannot tell what its Player is doing."
+    : "The Node has not said anything about its Player yet.";
 }
 
 /** Whether Restart Player can be asked: the Node is reached and has said which Player it runs (or

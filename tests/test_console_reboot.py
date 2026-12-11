@@ -5,8 +5,8 @@ reboot stands is Central's judgement (tests/test_pi_reboot_progress.py); the con
 Home's and the Pi page's progress, the Node section and Update the wall's rows all read these. Without
 Node it skips on a developer machine, but FAILS where the checks are meant to run in full.
 
-Mutation probes: word a failure by the first step with no time alone -> another version reads
-finished, fails; compare a time with CONSTANTS.NODE_REBOOT_SECONDS in the console -> the source scan
+Mutation probes: stop another version at its last step -> "Online again" reads as not happened,
+fails; compare a time with CONSTANTS.NODE_REBOOT_SECONDS in the console -> the source scan
 fails.
 """
 
@@ -79,8 +79,8 @@ def test_a_reboot_that_failed_stops_at_the_step_that_did_not_happen_and_says_why
     # An Install that did not reach the Node loses nothing.
     assert steps["installNotDelivered"][1] == [
         "Accepted", "failed", None, "The Node did not answer. It takes this version at its next power cycle."]
-    # It started again, but not on the version it was to take.
-    assert steps["otherVersion"] == [ASKED, ACCEPTED, ["Online again", "failed", None, "Started on another version."]]
+    # It started again, so every step happened; what came of it is said once, beside them.
+    assert steps["otherVersion"] == [ASKED, ACCEPTED, ["Online again", "done", "01:01:40", "Started on another version."]]
 
 
 def test_how_a_reboot_stands_in_a_few_words():

@@ -1,5 +1,5 @@
 import { fact, factText, LAYER_NAMES } from "./facts.js";
-import { formatAge, gigabytes } from "./health.js";
+import { formatAge, gigabytes, shortfall } from "./health.js";
 import { playersByDevice } from "./players.js";
 import { formatRoute } from "./routes.js";
 
@@ -122,11 +122,10 @@ function readBootPreparation(boot) {
     const at = `boot preparation ${stopped.state} at ${stopped.stage}`;
     const numbers = isNumber(stopped.required_bytes) && isNumber(stopped.room_bytes);
     if (stopped.state === "refused" && numbers) {
-      const needs = gigabytes(stopped.required_bytes);
-      const room = gigabytes(stopped.room_bytes);
+      const [needs, room] = shortfall(stopped.required_bytes, stopped.room_bytes);
       return { band: "alarm", text: stopped.fault === "node_memory_class"
-        ? `${at}: needs ${needs} GB of memory, the box has ${room} GB`
-        : `${at}: needs ${needs} GB, room ${room} GB` };
+        ? `${at}: needs ${needs} of memory, the box has ${room}`
+        : `${at}: needs ${needs}, room ${room}` };
     }
     return { band: "alarm", text: typeof stopped.fault === "string" ? `${at} (${stopped.fault})` : at };
   }

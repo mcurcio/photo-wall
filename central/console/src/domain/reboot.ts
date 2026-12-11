@@ -49,14 +49,17 @@ export function rebootFailure({ failure, version }: NodeRebootView): string | nu
 }
 
 /** A reboot's three steps for `StepProgress`. Not served yet (null): the ask itself is awaited. One
- * that started on another version stopped at its last step; any other failed where Central has no time. */
+ * that started on another version took every step, and its last says what came of it; any other failed
+ * where Central has no time. */
 export function rebootSteps(reboot: NodeRebootView | null): ProgressStepView[] {
   if (reboot === null) return askSteps(REBOOT_STEPS, [], null);
   const why = rebootFailure(reboot);
-  return askSteps(REBOOT_STEPS, reboot.steps, why === null ? null : {
-    step: reboot.failure === "other_version" ? "online_again" : firstUndated(REBOOT_STEPS, reboot.steps),
-    note: `${why}.`,
-  });
+  if (reboot.failure === "other_version") {
+    return askSteps(REBOOT_STEPS, reboot.steps, null)
+      .map((step, index, steps) => (index === steps.length - 1 ? { ...step, note: `${why}.` } : step));
+  }
+  return askSteps(REBOOT_STEPS, reboot.steps,
+    why === null ? null : { step: firstUndated(REBOOT_STEPS, reboot.steps), note: `${why}.` });
 }
 
 /** How a reboot stands, in a few words: why it failed, that it has not come back, or its last step. */

@@ -640,7 +640,9 @@ def test_an_install_that_starts_another_version_says_so(page, registry):
         connect(page, origin)
         open_pi(page, NAME)
         expect(_node(page)).to_contain_text("Reboot for v2.2.0, asked", timeout=SOON)
-        expect(_node(page)).to_contain_text("Stopped at “Online again”: Started on another version.")
+        expect(_node(page)).to_contain_text("Started on another version.")
+        for word in ("Did not happen", "Finished.", "Stopped at"):   # it is online again, and not as asked
+            expect(_node(page)).not_to_contain_text(word)
         node.states(str(uuid4()), "v2.2.0", wrong=())      # it took it at a later start: nothing is left to say
         expect(_node(page)).not_to_contain_text("Started on another version.", timeout=2 * SOON)   # the fleet host read
 

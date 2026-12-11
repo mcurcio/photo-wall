@@ -13,7 +13,7 @@ SRC = Path(__file__).parents[1] / "central/console/src"
 SCRIPT = r"""
 const words = await import(process.argv[1]);
 const restart = await import(process.argv[2]);
-const layers = (reach, state, version = null) => ({ node: { reach, version: null, boot: null },
+const layers = (reach, state, version = null, node = {}) => ({ node: { reach, version: null, boot: null, start: null, ...node },
   player: { state, notes: [], version, since: null } });
 const out = {};
 out.offered = [
@@ -23,6 +23,8 @@ out.offered = [
 out.unknown = [
   layers("online", "running", "1.0"), layers("offline", "cant_tell"), layers("cant_tell", "cant_tell"),
   layers("online", "cant_tell"), layers("online", "cant_tell", "1.0"),
+  layers("online", "cant_tell", null, { boot: "b", start: { step: "handoff", failed: { reason: "x", needed_bytes: null, room_bytes: null } } }),
+  layers("online", "cant_tell", null, { boot: "b", start: { step: "handoff", failed: null } }),
 ].map(words.playerUnknown);
 const view = (state, failure, at) => ({ request_id: "r", by: "console", state, failure,
   steps: Object.keys(restart.RESTART_STEPS).map((step, index) => ({ step, at: at[index] ?? null })) });
@@ -56,11 +58,14 @@ def test_restart_player_is_offered_for_any_player_the_node_speaks_of_and_never_f
 
 
 def test_cant_tell_says_why_and_only_cant_tell_does():
-    running, offline, central_side, nothing_said, nobody_speaks = _run()["unknown"]
+    running, offline, central_side, nothing_said, nobody_speaks, not_started, not_yet = _run()["unknown"]
     assert running is None
     assert offline.startswith("Central does not reach the Node")
     assert central_side == "Central cannot tell whether it reaches the Node."
     assert "older release" in nothing_said and "older release" not in nobody_speaks
+    # A Node that speaks for itself is not on an older release, whatever it says of its Player.
+    assert not_started == "The Node could not start fully, so it cannot tell what its Player is doing."
+    assert not_yet == "The Node has not said anything about its Player yet."
 
 
 def test_a_restarts_steps_show_what_was_reported_and_where_it_stopped():

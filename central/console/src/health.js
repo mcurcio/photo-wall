@@ -56,6 +56,21 @@ export function gigabytes(bytes) {
 }
 
 /**
+ * What something needs and the smaller room there is, in one unit that tells them apart: GB, or MB
+ * when the need is under 1 GB or both read the same in GB. In MB the need is rounded up and the room
+ * down, so a shortfall never reads as two equal sizes.
+ *
+ * @param {number} needed bytes
+ * @param {number} room bytes, less than `needed`
+ * @returns {[string, string]} "221 MB" and "159 MB"
+ */
+export function shortfall(needed, room) {
+  const [needs, has] = [gigabytes(needed), gigabytes(room)];
+  return needed >= 1e9 && needs !== has ? [`${needs} GB`, `${has} GB`]
+    : [`${Math.ceil(needed / 1e6)} MB`, `${Math.floor(room / 1e6)} MB`];
+}
+
+/**
  * The Player app's liveness, aged against the snapshot's `read_at`. Its label is the one
  * `reported` fact of the Player app layer (`livenessFact`), so the Wall, the Frame page,
  * Home, Binding and the Pi page name the same layer in the same words.
