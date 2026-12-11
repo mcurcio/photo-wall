@@ -168,14 +168,14 @@ def test_g12_omits_retired_boxes_and_lists_active_ones_without_a_boot(registry):
     metrics_on_line(registry, SERIAL, 50.0, 1)
     spare_id = "device-" + "e" * 64
     with registry.db.transaction() as conn:
-        seed_device(conn, spare_id, None)
+        seed_device(conn, spare_id, "spare-e")
     retired_id = "device-" + "f" * 64
     retired = enroll(registry, count=1, device_id=retired_id)[0]["player_id"]
     registry.retire(retired, by="console")
     read = NodeObservations(registry.db).fleet_hosts()
     assert _device(read, retired_id) is None
     assert _device(read)["serial"] == SERIAL  # the box's claim at boot, for the console's names
-    assert _device(read, spare_id) == {"device_id": spare_id, "serial": None, "host": None,
+    assert _device(read, spare_id) == {"device_id": spare_id, "serial": "spare-e", "host": None,
                                        "boot": None, "facts": None,
                                        "bus_link": {"linked": None, "changed_at": None,
                                                     "hub": "no_hub", "reached": False},
@@ -189,8 +189,8 @@ def test_g12_serves_each_boxs_own_bus_link_linked_unlinked_and_never_seen(regist
     Host(registry, boots)
     unlinked_id, unseen_id = "device-" + "d" * 64, "device-" + "e" * 64
     with registry.db.transaction() as conn:
-        for device_id in (unlinked_id, unseen_id):
-            seed_device(conn, device_id, None)
+        for device_id, serial in ((unlinked_id, "unlinked-d"), (unseen_id, "unseen-e")):
+            seed_device(conn, device_id, serial)
         record_presence_in(conn, {DEVICE_ID: True}, 100.0)
         record_presence_in(conn, {unlinked_id: True}, 110.0)
         record_presence_in(conn, {unlinked_id: False}, 120.0)

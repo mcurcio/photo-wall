@@ -16,8 +16,10 @@ back would forget the held fence while PostgreSQL keeps its lock. Reads take no 
 
 Lock order: Coordination -> Runtime -> device fence -> devices insert. The release writer's lock is taken alone.
 
-Every writer of `devices.retired_at` and `devices.generation` holds `change` (`retire_in` here;
-the device row an offer inserts); `act` holders therefore read both without row locks.
+Every writer of `devices.retired_at` and `devices.generation` holds `change` (`retire_in` here),
+but a Node's first row (`claim_new_device`), which an offer inserts under `change` and an enrolment
+under `act`: either way no other fence holder has read it, for there was none. `act` holders
+therefore read both without row locks.
 """
 
 from __future__ import annotations
@@ -46,10 +48,10 @@ def device_key(device_id: str) -> int:
 
 @dataclass(frozen=True, slots=True)
 class Standing:
-    """A device's standing: `active` at a generation, `unrecorded` (no devices row: a Compose or
-    demo Player never offered), or `unavailable` (retired or revoked)."""
+    """A device's standing: `active` at a generation, or `unavailable` (retired, or never recorded:
+    an enrolment and a first boot offer record it first, `claim_new_device`)."""
 
-    kind: Literal["active", "unrecorded", "unavailable"]
+    kind: Literal["active", "unavailable"]
     generation: int | None = None
 
     def active_generation(self) -> int:
@@ -63,9 +65,7 @@ def standing_in(conn: Any, device_id: str) -> Standing:
     one READ ONLY snapshot."""
     row = conn.execute("SELECT retired_at,generation FROM devices WHERE device_id=%s",
                        (device_id,)).fetchone()
-    if row is None:
-        return Standing("unrecorded")
-    if row["retired_at"] is not None:
+    if row is None or row["retired_at"] is not None:
         return Standing("unavailable")
     return Standing("active", row["generation"])
 
@@ -108,15 +108,24 @@ def fence_in(conn: Any, device_id: str, strength: Strength) -> FencedTransaction
     return FencedTransaction(conn, device_id, strength)
 
 
+def claim_new_device(conn: Any, *, device_id: str, serial: str | None, now: float) -> None:
+    """Record a Node heard from for the first time, at generation 1 with its audit fields (by `node`),
+    under its fence: a boot offer names its `serial`, an enrolment (None) does not. A known Node
+    only has a missing serial filled in (its Player enrolled first); one that is set never changes."""
+    known = conn.execute("SELECT serial FROM devices WHERE device_id=%s", (device_id,)).fetchone()
+    if known is None:
+        conn.execute("INSERT INTO devices(device_id,serial,first_seen,last_seen,generation,created_at,created_by,"
+                     "changed_at,changed_by) VALUES(%s,%s,%s,%s,1,%s,'node',%s,'node') ON CONFLICT(device_id) DO NOTHING",
+                     (device_id, serial, now, now, now, now))
+    elif known["serial"] is None and serial is not None:
+        conn.execute("UPDATE devices SET serial=%s,changed_at=%s,changed_by='node' WHERE device_id=%s AND serial IS NULL",
+                     (serial, now, device_id))
+
+
 def retire_in(fenced: FencedTransaction, now: float, *, by: Actor) -> None:
     """The one generation bump: one UPDATE sets generation+1 and retired_at where the device is not
-    retired. A row-less Player's tombstone is inserted at generation 1 first (then bumped); retiring
-    a retired device changes nothing."""
+    retired; retiring a retired device changes nothing."""
     if fenced.strength != "change":
         raise RuntimeError("device_fence_change_required")
-    conn, device_id = fenced.conn, fenced.device_id
-    conn.execute("INSERT INTO devices(device_id,first_seen,last_seen,generation,created_at,created_by,"
-                 "changed_at,changed_by) VALUES(%s,%s,%s,1,%s,%s,%s,%s) ON CONFLICT(device_id) DO NOTHING",
-                 (device_id, now, now, now, by, now, by))
-    conn.execute("UPDATE devices SET generation=generation+1,retired_at=%s,changed_at=%s,changed_by=%s "
-                 "WHERE device_id=%s AND retired_at IS NULL", (now, now, by, device_id))
+    fenced.conn.execute("UPDATE devices SET generation=generation+1,retired_at=%s,changed_at=%s,changed_by=%s "
+                        "WHERE device_id=%s AND retired_at IS NULL", (now, now, by, fenced.device_id))

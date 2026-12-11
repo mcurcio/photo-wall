@@ -19,15 +19,15 @@ from contracts.node_state import BIRTH_KEY, HOST_FACTS_KEY, HOST_LINE, HOST_METR
 from contracts.wire_codec import plain
 from nodeapi.buffers import state_prefix, state_stream
 
-# G12 (console DDD §63), one statement per read: every active device in its current generation and its
-# newest boot offer that carried an offer (Central's offer: its base tag). The host's metrics and
+# G12 (console DDD §63), one statement per read: every active Node that a boot offer gave a serial (a demo
+# Player's has none: it is no hardware) in its current generation and its newest boot offer that carried an offer (Central's offer: its base tag). The host's metrics and
 # facts are its line's (`fleet_hosts_in`).
 _FLEET_HOSTS_SQL = (
     "SELECT d.device_id,d.serial,co.offer_payload FROM devices d "
     "LEFT JOIN LATERAL (SELECT offer_payload FROM node_boot_offers WHERE device_id=d.device_id "
     "AND device_generation=d.generation AND offer_payload IS NOT NULL "
     "ORDER BY created_at DESC,offer_id DESC LIMIT 1) co ON true "
-    "WHERE d.retired_at IS NULL ORDER BY d.device_id")
+    "WHERE d.retired_at IS NULL AND d.serial IS NOT NULL ORDER BY d.device_id")
 _CLOCK: Final = DatabaseTransactionClock()
 
 

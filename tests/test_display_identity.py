@@ -116,7 +116,7 @@ def _seen(registry, player_id: str, output_id: str) -> dict:
         return conn.execute(
             "SELECT o.connected, o.display_identity AS identity, o.display_id, d.serial, d.frame_id, d.power_method, "
             "d.switch_input_on_power_on, d.never_off_on_other_input, d.modes FROM outputs o "
-            "LEFT JOIN displays d ON d.id=o.display_id WHERE o.player_id=%s AND o.output_id=%s",
+            "LEFT JOIN displays d ON d.id=o.display_id WHERE o.device_id=(SELECT device_id FROM players WHERE id=%s) AND o.output_id=%s",
             (player_id, output_id)).fetchone()
 
 
@@ -293,18 +293,18 @@ def test_an_unchanged_output_report_writes_nothing(registry):
     again, the report a port last stated takes no transaction id (neither a write nor a row lock);
     a changed one is recorded, stamped by the Pi. Mutation probe: write the Output row unconditionally
     in `record_report` -> a transaction id is taken and this fails."""
-    player = enroll_pi(registry, "pi-quiet")
+    player, device_id = enroll_pi(registry, "pi-quiet"), device_id_for_serial("pi-quiet")
     _bind(registry, _frame(registry, "quiet"), player, "HDMI-A-1")
     _report(registry, "pi-quiet", "HDMI-A-1", SERIAL_DISPLAY)
     report = WireReport("HDMI-A-1", True, SERIAL_DISPLAY, MODE, (), None, None, None, None, None, None)
     with registry.db.transaction() as conn:
-        record_report(conn, player, report, 5000.0)
+        record_report(conn, device_id, report, 5000.0)
         assert conn.execute("SELECT pg_current_xact_id_if_assigned() AS xid").fetchone()["xid"] is None
     changed = WireReport("HDMI-A-1", False, None, (), (), None, None, None, None, None, None)
     with registry.db.transaction() as conn:
-        record_report(conn, player, changed, 5000.0)
+        record_report(conn, device_id, changed, 5000.0)
         assert conn.execute("SELECT pg_current_xact_id_if_assigned() AS xid").fetchone()["xid"] is not None
     [row] = _sql(registry, "SELECT connected, display_reported_at, changed_at, changed_by FROM outputs "
-                           "WHERE player_id=%s AND output_id='HDMI-A-1'", (player,))
+                           "WHERE device_id=%s AND output_id='HDMI-A-1'", (device_id,))
     assert (row["connected"], row["display_reported_at"], row["changed_at"], row["changed_by"]) == (
         False, 5000.0, 5000.0, "node")

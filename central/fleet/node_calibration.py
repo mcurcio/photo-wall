@@ -68,7 +68,8 @@ from central.fleet.position_history import (
 from central.frame_lighting.ports import FrameLightingCheck
 from central.infra.display_store import REPORT_STREAM, REPORT_SUBJECT
 from central.infra.node_link_latest import latest_values_in
-from central.infra.output_wakes import notify_nodes_in
+from central.infra.node_players import NODE_S_PLAYER, player_of_node_in
+from central.infra.output_wakes import notify_node_in
 from central.infra.position_history_store import (
     frame_made_for_in,
     position_entry_in,
@@ -122,8 +123,7 @@ TrialOperation = Annotated[TrialEdit | TrialStep, Field(discriminator="operation
 @dataclass(frozen=True)
 class BoundFrame:
     """The Frame's binding as its trial needs it."""
-    player_id: str
-    authority_epoch: int
+    authority_epoch: int              # its Node's Player's session
     device_id: str
     scope: TrialScope
     calibration: Calibration          # the binding's saved Position
@@ -132,17 +132,17 @@ class BoundFrame:
 
 def bound_frame_in(conn: Any, frame_id: str) -> BoundFrame:
     """The Frame's binding as the trial needs it, refused in this order: FRAME_UNBOUND (no binding, or
-    its Player retired or on no Node); the device fence (`fence_in(conn, device_id, "act")`);
+    no Player enrolled on its Node); the device fence (`fence_in(conn, device_id, "act")`);
     DISPLAY_UNAVAILABLE (Central's hub does not hold the Pi's fleet link); CURRENT_OUTPUT_REQUIRED (the
     Output's report does not say it is connected); ADMITTED_SURFACE_REQUIRED (the Player's `frames`
     report on its line does not show this Frame at this generation on this Output). No Node lock: no
     exchange orders against it any more."""
     row = conn.execute(
-        "SELECT f.player_id, f.output_id, f.generation, f.configuration_revision, f.calibration, f.lighting, "
-        "p.authority_epoch, p.device_id, o.connected FROM frames f JOIN players p ON p.id=f.player_id "
-        "LEFT JOIN outputs o ON o.player_id=f.player_id AND o.output_id=f.output_id "
-        "WHERE f.id=%s AND p.retired_at IS NULL", (frame_id,)).fetchone()
-    if row is None or row["device_id"] is None or row["output_id"] not in OUTPUT_IDS:
+        "SELECT f.device_id, f.output_id, f.generation, f.configuration_revision, f.calibration, f.lighting, "  # noqa: S608
+        f"p.authority_epoch, o.connected FROM frames f {NODE_S_PLAYER.format(table='f')} "
+        "LEFT JOIN outputs o ON o.device_id=f.device_id AND o.output_id=f.output_id "
+        "WHERE f.id=%s", (frame_id,)).fetchone()
+    if row is None or row["authority_epoch"] is None or row["output_id"] not in OUTPUT_IDS:
         raise TrialRefused(TrialRefusal.FRAME_UNBOUND)
     device_id = row["device_id"]
     fence_in(conn, device_id, "act")
@@ -152,7 +152,7 @@ def bound_frame_in(conn: Any, frame_id: str) -> BoundFrame:
         raise TrialRefused(TrialRefusal.CURRENT_OUTPUT_REQUIRED)
     if not _drawn(conn, device_id, frame_id, row["generation"], row["output_id"]):
         raise TrialRefused(TrialRefusal.ADMITTED_SURFACE_REQUIRED)
-    return BoundFrame(row["player_id"], row["authority_epoch"], device_id,
+    return BoundFrame(row["authority_epoch"], device_id,
                       TrialScope(row["output_id"], frame_id, row["generation"], row["configuration_revision"]),
                       Calibration.model_validate(row["calibration"]), FrameLighting.model_validate(row["lighting"]))
 
@@ -181,13 +181,7 @@ def _scope(row) -> TrialScope:
 def _current(row, bound: BoundFrame | None) -> bool:
     """Whether the trial row is for the Frame's binding now."""
     return (bound is not None and _scope(row) == bound.scope
-            and (row["player_id"], row["authority_epoch"]) == (bound.player_id, bound.authority_epoch))
-
-
-def _wake_in(conn: Any, player_id: str) -> None:
-    """Wake the document source of the trial's Node in the caller's transaction, so it rewrites the
-    Output's trial document."""
-    notify_nodes_in(conn, "SELECT device_id FROM players WHERE id=%s AND device_id IS NOT NULL", (player_id,))
+            and (row["device_id"], row["authority_epoch"]) == (bound.device_id, bound.authority_epoch))
 
 
 class NodeCalibration:
@@ -210,11 +204,13 @@ class NodeCalibration:
         self.inactivity_seconds, self.hard_seconds = inactivity_seconds, hard_seconds
 
     @staticmethod
-    def _view(row) -> dict:
+    def _view(conn: Any, row) -> dict:
+        """A trial row as the routes answer it: its Node named by its Player, its audit fields left out."""
         return {
-            key: str(value) if isinstance(value, UUID) else value
-            for key, value in row.items()
-            if key not in ("created_by", "changed_at", "changed_by")
+            "player_id": player_of_node_in(conn, row["device_id"]),
+            **{key: str(value) if isinstance(value, UUID) else value
+               for key, value in row.items()
+               if key not in ("device_id", "created_by", "changed_at", "changed_by")},
         }
 
     def begin(self, frame_id: str, body: TrialBegin, *, by: Actor) -> dict:
@@ -270,21 +266,21 @@ class NodeCalibration:
         payload = canonical(calibration.model_dump(mode="json"))
         sha = candidate_hash(trial_id, generation, 1, bound.scope, payload, lighting)
         row = conn.execute(
-            "INSERT INTO frame_trials(trial_id,frame_id,generation,player_id,authority_epoch,output_id,"
+            "INSERT INTO frame_trials(trial_id,frame_id,generation,device_id,authority_epoch,output_id,"
             "binding_generation,configuration_revision,calibration_revision,sequence,calibration,lighting,"
             "candidate_sha256,state,created_at,touched_at,expires_at,hard_expires_at,session_id,restored_from,"
             "created_by,changed_at,changed_by) "
             "VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,1,%s,%s,%s,'active',%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *",
             (
-                trial_id, frame_id, generation, bound.player_id, bound.authority_epoch, bound.scope.output_id,
+                trial_id, frame_id, generation, bound.device_id, bound.authority_epoch, bound.scope.output_id,
                 bound.scope.binding_generation, bound.scope.config_revision, calibration.revision,
                 Jsonb(calibration.model_dump(mode="json")), Jsonb(lighting.model_dump(mode="json")), sha,
                 now, now, now + self.inactivity_seconds, now + self.hard_seconds, session_id, restored_from,
                 by, now, by,
             ),
         ).fetchone()
-        _wake_in(conn, bound.player_id)
-        return self._view(row)
+        notify_node_in(conn, bound.device_id)
+        return self._view(conn, row)
 
     def operate(self, frame_id: str, trial_id: UUID, body: TrialOperation, *, by: Actor) -> dict:
         """One operation on the trial; `edit` and `renew` carry the whole draft (`TrialEdit`)."""
@@ -299,7 +295,7 @@ class NodeCalibration:
                 (trial_id, frame_id),
             ).fetchone()
             if terminal is not None and terminal["state"] != "active":
-                return self._view(terminal)  # Exact saved/ended retry needs no binding read.
+                return self._view(conn, terminal)  # Exact saved/ended retry needs no binding read.
             bound = None
             try:
                 bound = bound_frame_in(conn, frame_id)
@@ -320,9 +316,9 @@ class NodeCalibration:
                         "UPDATE frame_trials SET state=%s,changed_at=%s,changed_by=%s WHERE trial_id=%s RETURNING *",
                         (ended, now, by, trial_id),
                     ).fetchone()
-                    _wake_in(conn, row["player_id"])
+                    notify_node_in(conn, row["device_id"])
             if operation == "status" or row["state"] != "active":
-                return self._view(row)
+                return self._view(conn, row)
             if operation == "keepalive":
                 # Slides only the idle deadline, never past the hard one; the candidate, its
                 # sequence and its presentation are unchanged, so Save stays as it was.
@@ -331,8 +327,8 @@ class NodeCalibration:
                     "WHERE trial_id=%s RETURNING *",
                     (now, self._touched(row, now), now, by, trial_id),
                 ).fetchone()
-                _wake_in(conn, row["player_id"])
-                return self._view(row)
+                notify_node_in(conn, row["device_id"])
+                return self._view(conn, row)
             try:
                 sequence = next_sequence(row["sequence"], expected_sequence)
             except StaleSequence:
@@ -367,7 +363,7 @@ class NodeCalibration:
                 committed = self.registry.commit_calibration_trial_in(
                     conn,
                     frame_id=frame_id,
-                    player_id=row["player_id"],
+                    device_id=row["device_id"],
                     authority_epoch=row["authority_epoch"],
                     output_id=row["output_id"],
                     binding_generation=row["binding_generation"],
@@ -384,8 +380,8 @@ class NodeCalibration:
                     "changed_at=%s,changed_by=%s WHERE trial_id=%s RETURNING *",
                     (Jsonb(committed.model_dump(mode="json")), Jsonb(row["lighting"]), now, by, trial_id),
                 ).fetchone()
-            _wake_in(conn, row["player_id"])
-            return self._view(row)
+            notify_node_in(conn, row["device_id"])
+            return self._view(conn, row)
 
     def restore(self, frame_id: str, trial_id: UUID, *, entry_id: UUID, expected_sequence: int,
                 by: Actor) -> dict:
@@ -435,8 +431,8 @@ class NodeCalibration:
             # through the same check as an edit's, so Save never keeps lighting that adds nothing.
             lighting = self.lighting.fitted_within(PgTransaction(conn), lighting)
             row = self._edited_in(conn, row, sequence, calibration, lighting, now, restored_from=entry_id, by=by)
-            _wake_in(conn, row["player_id"])
-            return self._view(row)
+            notify_node_in(conn, row["device_id"])
+            return self._view(conn, row)
 
     def _edited_in(self, conn, row, sequence: int, calibration: Calibration, lighting: FrameLighting,
                    now: float, *,
@@ -483,17 +479,17 @@ class NodeCalibration:
         Records the sent Position entry (`record_sent_in(..., by="central")`) when what it hands
         differs. Never marks a trial expired or invalidated, and locks no trial row."""
         frame = conn.execute(
-            "SELECT f.player_id, f.output_id, f.generation, f.configuration_revision, f.calibration, f.lighting, "
-            "p.authority_epoch FROM frames f JOIN players p ON p.id=f.player_id WHERE f.id=%s",
+            "SELECT f.device_id, f.output_id, f.generation, f.configuration_revision, f.calibration, f.lighting, "  # noqa: S608
+            f"p.authority_epoch FROM frames f {NODE_S_PLAYER.format(table='f')} WHERE f.id=%s",
             (frame_id,)).fetchone()
-        if frame is None:
+        if frame is None or frame["device_id"] is None:
             return None
         saved = position_values(Calibration.model_validate(frame["calibration"]),
                                 FrameLighting.model_validate(frame["lighting"]))
         row = conn.execute("SELECT * FROM frame_trials WHERE frame_id=%s AND state='active'", (frame_id,)).fetchone()
         if (row is None or not _lease(row).live(now)
-                or (row["player_id"], row["authority_epoch"], row["output_id"], row["binding_generation"],
-                    row["configuration_revision"]) != (frame["player_id"], frame["authority_epoch"],
+                or (row["device_id"], row["authority_epoch"], row["output_id"], row["binding_generation"],
+                    row["configuration_revision"]) != (frame["device_id"], frame["authority_epoch"],
                                                        frame["output_id"], frame["generation"],
                                                        frame["configuration_revision"])):
             record_sent_in(conn, frame_id, trial=None, saved=saved, by="central")
@@ -514,8 +510,8 @@ class NodeCalibration:
         active trial on the Node's Frames."""
         return conn.execute(
             "SELECT min(d.at) AS at FROM frame_trials t JOIN frames f ON f.id=t.frame_id "
-            "JOIN players p ON p.id=f.player_id CROSS JOIN LATERAL (VALUES (t.expires_at), (t.hard_expires_at)) d(at) "
-            "WHERE p.device_id=%s AND p.retired_at IS NULL AND t.state='active' AND d.at > %s",
+            "CROSS JOIN LATERAL (VALUES (t.expires_at), (t.hard_expires_at)) d(at) "
+            "WHERE f.device_id=%s AND t.state='active' AND d.at > %s",
             (device_id, now)).fetchone()["at"]
 
 
@@ -559,9 +555,9 @@ class TrialReportJudge:
     def _judge_in(self, conn: Any, device_id: str, report: TrialReport) -> None:
         row = conn.execute(
             "SELECT t.trial_id, t.generation, t.sequence, t.candidate_sha256, t.presented_sequence, "
-            "t.presented_sha256 FROM players p JOIN frames f ON f.player_id=p.id "
+            "t.presented_sha256 FROM frames f "
             "JOIN frame_trials t ON t.frame_id=f.id AND t.state='active' "
-            "WHERE p.device_id=%s AND p.retired_at IS NULL AND f.output_id=%s FOR UPDATE OF t",
+            "WHERE f.device_id=%s AND f.output_id=%s FOR UPDATE OF t",
             (device_id, report.output_id)).fetchone()
         if row is None:
             return

@@ -111,7 +111,7 @@ def test_picture_documents_and_reports_cross_the_display_line_on_their_own_keys(
 
     def offered() -> bool:
         with database.transaction() as conn:
-            return conn.execute("SELECT 1 FROM outputs WHERE player_id=%s AND output_id='HDMI-A-1' "
+            return conn.execute("SELECT 1 FROM outputs WHERE device_id=(SELECT device_id FROM players WHERE id=%s) AND output_id='HDMI-A-1' "
                                 "AND picture_report->'offered' IS NOT NULL "
                                 "AND picture_report->'offered' <> 'null'::jsonb",
                                 (player,)).fetchone() is not None

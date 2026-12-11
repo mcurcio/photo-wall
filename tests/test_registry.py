@@ -18,6 +18,8 @@ from support.position import PORTRAIT_ON_WIDE, save_position
 
 from central.app import create_app
 from central.db import Database
+from central.fleet.device_fence import fence_in
+from central.infra.node_players import node_of_player_in
 from central.infra.player_contact_store import player_reports_in
 from central.installation_models import InstallationInventory
 from central.registry import (
@@ -330,9 +332,9 @@ def test_retire_route_answers_409_player_bound_for_a_bound_player(registry):
 
 
 def test_retire_waiting_on_a_bind_in_flight_sees_it_and_refuses(registry):
-    """The retire race is closed by the Player row lock both verbs take first, under READ
-    COMMITTED (central/db.py sets no isolation): the binding check is a new statement after
-    the lock wait, so it sees the bind that committed during it. Under REPEATABLE READ the
+    """The retire race is closed by the Node's fence both verbs take first (bind acts, retire
+    changes), under READ COMMITTED (central/db.py sets no isolation): the binding check is a new
+    statement after the lock wait, so it sees the bind that committed during it. Under REPEATABLE READ the
     check's snapshot would predate the wait and this test fails."""
     identity, _, _ = enroll(registry)
     frame(registry)
@@ -340,10 +342,11 @@ def test_retire_waiting_on_a_bind_in_flight_sees_it_and_refuses(registry):
     pool = ThreadPoolExecutor(1)
     try:
         with registry.db.transaction() as holder:
-            # A bind in flight: the Player row lock first (as Registry.bind), then its row.
-            holder.execute("SELECT 1 FROM players WHERE id=%s FOR UPDATE", (player_id,))
-            holder.execute("UPDATE frames SET player_id=%s, output_id=%s WHERE id=%s",
-                           (player_id, "HDMI-A-1", "portrait"))
+            # A bind in flight: the Node's fence first (as Registry.bind), then its row.
+            device_id = node_of_player_in(holder, player_id)
+            fence_in(holder, device_id, "act")
+            holder.execute("UPDATE frames SET device_id=%s, output_id=%s WHERE id=%s",
+                           (device_id, "HDMI-A-1", "portrait"))
             retiring = pool.submit(registry.retire, player_id, by="console")
             blocker = holder.info.backend_pid
             deadline = time.monotonic() + 5
@@ -355,7 +358,7 @@ def test_retire_waiting_on_a_bind_in_flight_sees_it_and_refuses(registry):
                 if waiting:
                     break
                 assert not retiring.done(), retiring.exception()
-                assert time.monotonic() < deadline, "retire never waited on the Player lock"
+                assert time.monotonic() < deadline, "retire never waited on the Node's fence"
                 time.sleep(.02)
         # The bind committed while retire waited: retire must see it.
         with pytest.raises(RegistryError, match="player_bound"):

@@ -7,17 +7,19 @@ timeout. Only a change to the generation (a boot offer, retirement) is exclusive
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 
 import pytest
 from fastapi.testclient import TestClient
 from test_fleet_attempts import BOOT_ID, DEVICE_ID, SERIAL
 from test_node_boot import publish_deployment
-from test_registry import ADMIN, enroll
+from test_registry import ADMIN, enroll, frame
 
 from central.app import create_app
 from central.fleet.device_fence import fence_in, retire_in
 from central.fleet.models import FleetError, NodeControlError
 from central.fleet.node_boot import parse_node_deployment
+from central.registry import RegistryError
 from contracts.node_boot import NodeBootRequestV2
 
 
@@ -146,9 +148,25 @@ def test_a_transaction_fences_its_one_device_again_but_never_upgrades_or_fences_
         with pytest.raises(RuntimeError, match="device_fence_held"):
             fence_in(conn, "another-device", "act")
         conn.commit()                                  # the fence ends with its transaction
-        assert fence_in(conn, "another-device", "change").standing().kind == "unrecorded"
+        assert fence_in(conn, "another-device", "change").standing().kind == "unavailable"   # never recorded
         with pytest.raises(RuntimeError, match="device_fence_held"):
             fence_in(conn, DEVICE_ID, "act")
         conn.commit()
         fence_in(conn, DEVICE_ID, "change")
         assert fence_in(conn, DEVICE_ID, "act").generation() == 1
+
+
+def test_a_bind_waits_out_a_retirement_in_flight_and_is_refused(registry):
+    """A bind acts under its Node's fence, which retirement changes under: it waits, and its check is
+    a new statement after the wait. Mutation probe: `bind` takes no fence -> it answers at once."""
+    player = enroll(registry, device_id=DEVICE_ID)[0]["player_id"]
+    frame(registry)
+    with ThreadPoolExecutor(1) as pool:
+        with registry.db.transaction() as retiring:
+            retire_in(fence_in(retiring, DEVICE_ID, "change"), 1000.0, by="console")
+            binding = pool.submit(registry.bind, "portrait", player, "HDMI-A-1", expected_generation=0, by="console")
+            with pytest.raises(FutureTimeout):
+                binding.result(timeout=0.5)
+        with pytest.raises(RegistryError, match="unknown_or_retired_player"):
+            binding.result(timeout=10)
+    assert registry.inventory().frames[0].player_id is None

@@ -107,7 +107,7 @@ def test_identify_output_supersedes_and_stops_when_bound_or_disconnected(registr
 
         with registry.db.transaction() as conn:
             conn.execute("UPDATE outputs SET observation=jsonb_set(observation,'{connected}', 'false') "
-                         "WHERE player_id=%s AND output_id='HDMI-A-2'", (player["player_id"],))
+                         "WHERE device_id=(SELECT device_id FROM players WHERE id=%s) AND output_id='HDMI-A-2'", (player["player_id"],))
         assert player_state(client, player["token"])["identify_output"] is None
         disconnected = client.post(f"{url}/HDMI-A-2/identify", headers=operator)
         assert disconnected.status_code == 409

@@ -75,8 +75,7 @@ def draw(registry, device_id: str = DEVICE, frames: tuple[str, ...] | None = Non
     """The Player's `frames` report: each of `frames` (default every Frame bound to the Pi's Player)
     at its binding's generation, as Central's link records it (`node_states`)."""
     with registry.db.transaction() as conn:
-        rows = conn.execute("SELECT f.id, f.generation, f.output_id FROM frames f JOIN players p ON p.id=f.player_id "
-                            "WHERE p.device_id=%s ORDER BY f.id", (device_id,)).fetchall()
+        rows = conn.execute("SELECT id, generation, output_id FROM frames WHERE device_id=%s ORDER BY id", (device_id,)).fetchall()
         reports = FrameReports(frames=tuple(
             FrameReport(frame_id=row["id"], generation=row["generation"], output_id=row["output_id"], showing=True,
                         light_lux=None)

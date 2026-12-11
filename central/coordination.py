@@ -23,6 +23,7 @@ from central.cue_start import CueReadiness, grantable, starts_whole
 from central.db import Database, DatabaseTransactionClock
 from central.infra.display_store import frame_outputs_in, output_observation_in
 from central.infra.fit_settings_store import PgFitSettings
+from central.infra.node_players import NODE_S_PLAYER, player_of_node_in
 from central.infra.planning_outcome_store import PgPlanningOutcome
 from central.infra.player_state_wakes import notify_if_written_in
 from central.infra.shown_history_store import PgShownHistory
@@ -213,19 +214,20 @@ class OutputLossLedger:
     transaction, which holds Coordination then Runtime (`acquire_runtime_locks`) before any row lock
     of its own; ValueError("output_loss_runtime_locks_required") otherwise."""
 
-    def lost_in(self, conn: Any, *, player_id: str, output_id: str, cause_layer: Literal["display_host"],
+    def lost_in(self, conn: Any, *, device_id: str, output_id: str, cause_layer: Literal["display_host"],
                 cause_kind: Literal["output_disconnected"], detail: Mapping[str, object], at: float) -> bool:
-        """One unresolved `output_losses` row for the Frame bound to (player_id, output_id) now (its
-        generation and configuration revision, the player's authority epoch), and every
-        execution_commits row of an offer layer on that exact binding marked invalid. False, writing
-        nothing, when no Frame is bound there or that binding's loss is already unresolved."""
+        """One unresolved `output_losses` row for the Frame bound to (device_id, output_id) now (its
+        generation and configuration revision, and the session of the Node's Player it is kept under),
+        and every execution_commits row of an offer layer on that exact binding marked invalid. False,
+        writing nothing, when no Frame is bound there or that binding's loss is already unresolved."""
         _require_runtime_locks(conn)
         bound = conn.execute(
-            "SELECT f.id AS frame_id,f.generation,f.configuration_revision,p.authority_epoch FROM frames f "
-            "JOIN players p ON p.id=f.player_id WHERE f.player_id=%s AND f.output_id=%s",
-            (player_id, output_id)).fetchone()
+            "SELECT f.id AS frame_id,f.generation,f.configuration_revision,p.id AS player_id,"  # noqa: S608
+            f"p.authority_epoch FROM frames f {NODE_S_PLAYER.format(table='f')} "
+            "WHERE f.device_id=%s AND f.output_id=%s AND p.id IS NOT NULL", (device_id, output_id)).fetchone()
         if bound is None:
             return False
+        player_id = bound["player_id"]
         key = (player_id, bound["authority_epoch"], output_id, bound["frame_id"], bound["generation"])
         existing = conn.execute("SELECT resolved_at FROM output_losses WHERE player_id=%s AND authority_epoch=%s "
                                 "AND output_id=%s AND frame_id=%s AND binding_generation=%s", key).fetchone()
@@ -253,14 +255,14 @@ class OutputLossLedger:
                              (at, player_id, bound["authority_epoch"], row["revision"], assignments))
         return True
 
-    def restored_in(self, conn: Any, *, player_id: str, output_id: str, at: float) -> bool:
-        """Resolve every unresolved loss of (player_id, output_id), whatever Frame or generation it
+    def restored_in(self, conn: Any, *, device_id: str, output_id: str, at: float) -> bool:
+        """Resolve every unresolved loss of (device_id, output_id), whatever Frame or generation it
         names (a rebind while disconnected leaves none behind); False when there was none."""
         _require_runtime_locks(conn)
         return bool(conn.execute(
             "UPDATE output_losses SET resolved_at=%s,changed_at=%s,changed_by='node' "
             "WHERE player_id=%s AND output_id=%s AND resolved_at IS NULL RETURNING frame_id",
-            (at, at, player_id, output_id)).fetchall())
+            (at, at, player_of_node_in(conn, device_id), output_id)).fetchall())
 
 
 def _require_runtime_locks(conn: Any) -> None:
@@ -1025,8 +1027,8 @@ class Coordinator:
             config = self._configuration(conn, player_id, epoch, lock=False)
             now = self.clock.utc()
             identify = conn.execute(
-                "SELECT s.identify,p.authority_epoch AS current_epoch,p.retired_at,"
-                "EXISTS(SELECT 1 FROM frames f WHERE f.player_id=s.player_id "
+                "SELECT s.identify,p.device_id,p.authority_epoch AS current_epoch,p.retired_at,"
+                "EXISTS(SELECT 1 FROM frames f WHERE f.device_id=p.device_id "
                 "AND f.output_id=s.identify->>'output_id') AS is_bound "
                 "FROM player_show_state s JOIN players p ON p.id=s.player_id "
                 "WHERE s.player_id=%s AND s.identify IS NOT NULL",
@@ -1036,7 +1038,7 @@ class Coordinator:
             if identify:
                 request = identify["identify"]
                 remaining = request["expires_at"] - now
-                screen = output_observation_in(conn, player_id, request["output_id"])
+                screen = output_observation_in(conn, identify["device_id"], request["output_id"])
                 connected = screen is not None and bool(screen.get("connected", False))
                 if (identify["retired_at"] is None and identify["current_epoch"] == epoch
                         and request["authority_epoch"] == epoch and remaining > 0
@@ -1128,7 +1130,7 @@ class Coordinator:
             "l.cause_layer,l.interrupted_at FROM output_losses l "
             "JOIN players p ON p.id=l.player_id AND p.authority_epoch=l.authority_epoch "
             "JOIN frames f ON f.id=l.frame_id AND f.generation=l.binding_generation "
-            "AND f.player_id=l.player_id AND f.output_id=l.output_id "
+            "AND f.device_id=p.device_id AND f.output_id=l.output_id "
             "WHERE l.resolved_at IS NULL ORDER BY l.frame_id"
         ).fetchall()
         return tuple(OutputInterruption.model_validate(dict(row)) for row in rows)

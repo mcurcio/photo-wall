@@ -53,7 +53,7 @@ from contracts.node_picture import HardwareResult, WriteResult
 
 
 def _sent_rows(registry, output_id: str = "HDMI-A-1") -> list[dict]:
-    return _sql(registry, "SELECT id, player_id, output_id, picture_change, display_id, frame_id, entry_kind AS kind, at, by, session_id, restored_from, picture, test_pattern FROM picture_history WHERE kind='sent' AND output_id=%s "
+    return _sql(registry, "SELECT id, device_id, output_id, picture_change, display_id, frame_id, entry_kind AS kind, at, by, session_id, restored_from, picture, test_pattern FROM picture_history WHERE kind='sent' AND output_id=%s "
                           "ORDER BY picture_change",
                 (output_id,))
 
@@ -86,7 +86,8 @@ def test_each_edit_of_a_live_session_is_a_sent_draft_entry(registry):
     assert _kinds(registry) == [(1, "sent-kept", None, None), (2, "sent-draft", sid, None),
                                 (3, "sent-draft", sid, None)]
     rows = _sent_rows(registry)
-    assert {(row["display_id"], row["frame_id"], row["player_id"]) for row in rows} == {(display_id, "kitchen", player)}
+    assert {(row["display_id"], row["frame_id"], row["device_id"]) for row in rows} == {
+        (display_id, "kitchen", device_id_for_serial(SERIAL))}
     assert [row["picture"]["software_contrast_percent"] for row in rows] == [100, 90, 100]
 
 
@@ -164,10 +165,10 @@ def test_one_entry_per_picture_change(registry):
     assert len(_sent_rows(registry)) == 1
     record = PictureRecord(PictureEntryKind.SENT_KEPT, default_picture(), None, None, None)
     with registry.db.transaction() as conn:
-        append_sent_in(conn, Port(player, "HDMI-A-1"), 1, display_id=display_id, frame_id="kitchen", record=record,
+        append_sent_in(conn, Port(device_id_for_serial(SERIAL), "HDMI-A-1"), 1, display_id=display_id, frame_id="kitchen", record=record,
                        by="central")
         with pytest.raises(ValueError, match="picture_history_kind"):
-            append_sent_in(conn, Port(player, "HDMI-A-1"), 2, display_id=display_id, frame_id="kitchen",
+            append_sent_in(conn, Port(device_id_for_serial(SERIAL), "HDMI-A-1"), 2, display_id=display_id, frame_id="kitchen",
                            record=PictureRecord(PictureEntryKind.KEPT_DONE, default_picture(), uuid4(), None, None),
                            by="central")
     assert len(_sent_rows(registry)) == 1
@@ -196,7 +197,7 @@ def test_copy_onto_a_seen_display_is_sent_as_its_kept_values(registry):
         assert client.post("/v1/operator/frames/a/picture-copies", headers=AUTH,
                            json={"to_frames": ["b"]}).json()[0]["outcome"] == "copied"
     _picture(registry, "pi-b")
-    rows = _sql(registry, "SELECT id, player_id, output_id, picture_change, display_id, frame_id, entry_kind AS kind, at, by, session_id, restored_from, picture, test_pattern FROM picture_history WHERE kind='sent' AND player_id=%s "
+    rows = _sql(registry, "SELECT id, device_id, output_id, picture_change, display_id, frame_id, entry_kind AS kind, at, by, session_id, restored_from, picture, test_pattern FROM picture_history WHERE kind='sent' AND device_id=(SELECT device_id FROM players WHERE id=%s) "
                           "ORDER BY picture_change", (pi_b,))
     assert [(row["picture_change"], row["kind"], row["frame_id"], row["picture"]["software_contrast_percent"])
             for row in rows] == [(1, "sent-kept", "b", 100), (2, "sent-kept", "b", 130)]

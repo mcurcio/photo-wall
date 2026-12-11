@@ -26,7 +26,7 @@ from central.content_catalog.deployment import (
 )
 from central.content_catalog.ports import PlayerVersions
 from central.db import Database
-from central.fleet.device_fence import fence_in, standing_in
+from central.fleet.device_fence import claim_new_device, fence_in, standing_in
 from central.fleet.models import NodeControlError, OfferAsset
 from central.infra.transactions import PgTransaction
 from contracts.node_boot import (
@@ -45,16 +45,6 @@ NODE_AUDIENCE: Final = "photo-wall"
 # The offer's policy revision (contracts/node_boot.py): a wall-wide selection's revision once; with a
 # version per Pi there is no such revision, and the field stays on the wire at 1.
 OFFER_POLICY_REVISION: Final = 1
-
-
-def claim_new_device(conn, *, device_id: str, serial: str, now: float) -> None:
-    """Insert the device for a serial seen for the first time, at generation 1 with its audit
-    fields (by "node"); a known device is a no-op. No quota."""
-    if conn.execute("SELECT 1 FROM devices WHERE device_id=%s", (device_id,)).fetchone():
-        return
-    conn.execute("INSERT INTO devices(device_id,serial,first_seen,last_seen,generation,created_at,created_by,"
-                 "changed_at,changed_by) VALUES(%s,%s,%s,%s,1,%s,'node',%s,'node') ON CONFLICT(device_id) DO NOTHING",
-                 (device_id, serial, now, now, now, now))
 
 
 @dataclass(frozen=True, slots=True)

@@ -85,7 +85,7 @@ def test_a_nodes_output_documents_and_reports_cross_the_display_line(database, t
     registry = Registry(database, ManualClock(1000), lighting=PgFrameLighting(LUT_RECIPE_ID))
     player = enroll_pi(registry, SERIAL)
     with database.transaction() as conn:   # one enrolled Output only: HDMI-A-2 has no `outputs` row
-        conn.execute("DELETE FROM outputs WHERE player_id=%s AND output_id='HDMI-A-2'", (player,))
+        conn.execute("DELETE FROM outputs WHERE device_id=(SELECT device_id FROM players WHERE id=%s) AND output_id='HDMI-A-2'", (player,))
     registry.create_frame(frame_create("kitchen"), by="console")
     registry.bind("kitchen", player, "HDMI-A-1", expected_generation=0, by="console")
     hub = hub_server(tmp_path, [SERIAL])
@@ -139,7 +139,7 @@ def test_a_nodes_output_documents_and_reports_cross_the_display_line(database, t
             async def judged():
                 found = rows("SELECT o.connected, d.frame_id, d.width_mm, d.height_mm FROM outputs o "
                              "JOIN displays d "
-                             "ON d.id=o.display_id WHERE o.player_id=%s AND o.output_id='HDMI-A-1'", (player,))
+                             "ON d.id=o.display_id WHERE o.device_id=(SELECT device_id FROM players WHERE id=%s) AND o.output_id='HDMI-A-1'", (player,))
                 return found or None
             [seen] = await until(judged, SECONDS, "the report judged onto the Output row")
             assert (seen["connected"], seen["frame_id"]) == (True, "kitchen")
@@ -268,7 +268,7 @@ def test_a_position_trial_crosses_the_display_line_and_its_presentation_lets_sav
 
             async def connected():
                 with database.transaction() as conn:
-                    return conn.execute("SELECT connected FROM outputs WHERE player_id=%s AND output_id='HDMI-A-1'",
+                    return conn.execute("SELECT connected FROM outputs WHERE device_id=(SELECT device_id FROM players WHERE id=%s) AND output_id='HDMI-A-1'",
                                         (player,)).fetchone()["connected"] is True
             await until(connected, SECONDS, "the Output's report judged connected")
 

@@ -21,6 +21,7 @@ from central.displays.views import (
 from central.fleet import position_history
 from central.fleet.position_history import MadeFor, PositionEntry, position_values
 from central.fleet.position_views import PositionEntryView, PositionHistoryView, position_entry_view
+from central.infra.node_players import node_of_player_in
 from central.infra.picture_columns import PICTURE_COLUMNS, stored_picture
 from central.infra.picture_history_store import (
     latest_kept_at_in,
@@ -95,9 +96,10 @@ class PgTuningHistory:
 
     def sent_picture_entry(self, player_id: str, output_id: str, picture_change: int) -> PictureEntryView:
         """HistoryRefused("unknown_entry", 404). The sent entry under picture_history's port key
-        (`sent_entry_in`), answered as the picture history answers it."""
+        (`sent_entry_in`) of the Player's Node, answered as the picture history answers it."""
         with self._db.transaction() as conn:
-            entry = sent_entry_in(conn, Port(player_id, output_id), picture_change)
+            device_id = node_of_player_in(conn, player_id)
+            entry = None if device_id is None else sent_entry_in(conn, Port(device_id, output_id), picture_change)
             if entry is None:
                 raise HistoryRefused("unknown_entry", 404)
             return _picture_views_in(conn, (entry,))[0]

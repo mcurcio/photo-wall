@@ -109,7 +109,7 @@ def _see_display(registry, frame_id: str = "node-f0") -> UUID:
                    "VALUES (%s, 'SAM', 1, 'Samsung QN43Q8F', %s, 1000.0, 0.0003, 0, 'node', 0, 'node')",
          (display, display.hex))
     _sql(registry, "UPDATE outputs o SET connected=true, display_id=%s, display_report='{}', display_reported_at=0 "
-                   "FROM frames f WHERE f.id=%s AND o.player_id=f.player_id AND o.output_id=f.output_id",
+                   "FROM frames f WHERE f.id=%s AND o.device_id=f.device_id AND o.output_id=f.output_id",
          (display, frame_id))
     _sql(registry, "UPDATE frames SET position_display_id=%s WHERE id=%s", (display, frame_id))
     return display

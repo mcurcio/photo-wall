@@ -152,14 +152,14 @@ class OutputLosses(Protocol):
     Output report, with Coordination then Runtime held (`transaction_locks.acquire_runtime_locks`).
     `conn` is the caller's transaction."""
 
-    def lost_in(self, conn: Any, *, player_id: str, output_id: str, cause_layer: Literal["display_host"],
+    def lost_in(self, conn: Any, *, device_id: str, output_id: str, cause_layer: Literal["display_host"],
                 cause_kind: Literal["output_disconnected"], detail: Mapping[str, object], at: float) -> bool:
-        """One unresolved loss for the Frame bound to (player_id, output_id) now; False, writing
+        """One unresolved loss for the Frame bound to (device_id, output_id) now; False, writing
         nothing, when no Frame is bound there or that binding's loss is already unresolved."""
         ...
 
-    def restored_in(self, conn: Any, *, player_id: str, output_id: str, at: float) -> bool:
-        """Every unresolved loss of (player_id, output_id) resolved, whatever Frame or binding
+    def restored_in(self, conn: Any, *, device_id: str, output_id: str, at: float) -> bool:
+        """Every unresolved loss of (device_id, output_id) resolved, whatever Frame or binding
         generation it names; False when there was none."""
         ...
 

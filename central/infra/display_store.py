@@ -49,10 +49,14 @@ Display (`model.adopts`) on the Frame bound where it is recorded.
 `resolve_output` is what `Registry.bind` calls in its own transaction: a binding can turn the
 identity recorded on the Output (pending, or tied to another Frame) into a Display.
 
-Ordering. Both the judge and the document source first lock the Node's player row (the judge
+A port is the Node's, its Player's or no Player's (decision 0038, step 4): it is recorded when the
+Node reports it and keyed by `device_id`; a view that names the Player takes it from the one join
+(central/infra/node_players.py).
+
+Ordering. Both the judge and the document source first lock the Node's `devices` row (the judge
 `FOR NO KEY UPDATE`, the source `FOR SHARE`), so a source woken by the judge (`DisplayWakes`, from
 the judge's worker thread) reads only after the judge's transaction committed: a wake is never
-read ahead of its facts. `Registry.bind` holds the same row `FOR UPDATE`.
+read ahead of its facts.
 """
 from __future__ import annotations
 
@@ -66,7 +70,7 @@ import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Any, Final
+from typing import Any, Final, Literal
 from uuid import UUID
 
 from psycopg.types.json import Jsonb
@@ -173,7 +177,12 @@ from central.house_time.calculator import day_start, house_date
 from central.infra.house_store import house_time_in
 from central.infra.listen import listen
 from central.infra.node_link_store import PgLinkStores
-from central.infra.output_wakes import OUTPUT_DOCUMENTS_CHANNEL, notify_nodes_in
+from central.infra.node_players import NODE_S_PLAYER, NODE_S_PLAYER_OR_RETIRED
+from central.infra.output_wakes import (
+    OUTPUT_DOCUMENTS_CHANNEL,
+    notify_node_in,
+    notify_nodes_in,
+)
 from central.infra.picture_columns import (
     PICTURE_COLUMNS,
     PICTURE_FIELDS,
@@ -247,19 +256,19 @@ _CONSOLE_TEST: Final = "console-test"            # power_requests.reason of 1b's
 
 # --- Readiness facts -----------------------------------------------------------------------------
 
-# A frames row `f` (its binding: `f.player_id`, `f.output_id`) and this join give POSITION_COLUMNS.
-SEEN_DISPLAY_JOIN: Final = ("LEFT JOIN outputs seen ON seen.player_id=f.player_id "
+# A frames row `f` (its binding: `f.device_id`, `f.output_id`) and this join give POSITION_COLUMNS.
+SEEN_DISPLAY_JOIN: Final = ("LEFT JOIN outputs seen ON seen.device_id=f.device_id "
                             "AND seen.output_id=f.output_id")
 POSITION_FACTS: Final = ("bound", "generation", "position_generation", "position_display_id",
                          "seen_display_id")
-POSITION_COLUMNS: Final = ("f.player_id IS NOT NULL AS bound, f.generation, f.position_generation, "
+POSITION_COLUMNS: Final = ("f.device_id IS NOT NULL AS bound, f.generation, f.position_generation, "
                            "f.position_display_id, seen.display_id AS seen_display_id")
 
 
 def frame_outputs_in(conn: Any) -> tuple[FrameOutput, ...]:
     """Every Frame's FrameOutput, ordered by frame id, in the caller's transaction (follow-ups
     2026-10-11, slice A1; frame box run fb-8): frames LEFT JOIN outputs on its binding
-    (player_id, output_id) and the Display seen there; `display_px` is `model.screen_px` of the
+    (device_id, output_id) and the Display seen there; `display_px` is `model.screen_px` of the
     Output report's `current_mode` (outputs.display_report) and that Display's modes; `turn` is `f.turn`; `output_px` is `contracts.models.frame_output` at that
     turn; `video` is `f.video`; `size_mm` is `contracts.models.frame_size_mm` of the Position's box
     and the seen Display's size (`frame_display_mm`). The one read of Frame outputs: the media
@@ -335,18 +344,18 @@ def commit_position(conn: Any, frame_id: str, *, now: float, by: Actor) -> None:
     """A Position commit, in the committing transaction: it is made at the Frame's current
     generation, against the Display last seen on its bound Output (NULL when none)."""
     conn.execute("UPDATE frames f SET position_generation=f.generation, position_display_id=("
-                 "SELECT seen.display_id FROM outputs seen WHERE seen.player_id=f.player_id "
+                 "SELECT seen.display_id FROM outputs seen WHERE seen.device_id=f.device_id "
                  "AND seen.output_id=f.output_id), changed_at=%s, changed_by=%s "
                  "WHERE f.id=%s", (now, by, frame_id))
 
 
-def _adopt(conn: Any, player_id: str, output_id: str, seen_before: UUID | None, display_id: UUID, *,
+def _adopt(conn: Any, device_id: str, output_id: str, seen_before: UUID | None, display_id: UUID, *,
            now: float) -> None:
     """The Frame bound to this Output takes `display_id`, newly recorded there, as its Position's
     Display when `model.adopts` says so (a first sighting, and its Position commit names none)."""
     frame = conn.execute(f"SELECT f.id, {POSITION_COLUMNS} FROM frames f "  # noqa: S608
-                         f"{SEEN_DISPLAY_JOIN} WHERE f.player_id=%s AND f.output_id=%s FOR NO KEY UPDATE OF f",
-                         (player_id, output_id)).fetchone()
+                         f"{SEEN_DISPLAY_JOIN} WHERE f.device_id=%s AND f.output_id=%s FOR NO KEY UPDATE OF f",
+                         (device_id, output_id)).fetchone()
     if frame is not None and adopts(frame_position(frame), seen_before, display_id):
         conn.execute("UPDATE frames SET position_display_id=%s, changed_at=%s, changed_by='node' WHERE id=%s",
                      (display_id, now, frame["id"]))
@@ -368,7 +377,7 @@ def _modes_json(modes: tuple[DisplayMode, ...]) -> Jsonb:
                    "preferred": mode.preferred} for mode in modes])
 
 
-def _recognise(conn: Any, player_id: str, output_id: str, identity: DisplayIdentity,
+def _recognise(conn: Any, device_id: str, output_id: str, identity: DisplayIdentity,
                modes: tuple[DisplayMode, ...], size_mm: tuple[int, int] | None, *, before: DisplayIdentity | None, recorded: UUID | None,
                now: float, by: Actor, present: bool = True) -> UUID | None:
     """The Display `identity` is on this Output, by the model's rules: a serial another connected
@@ -378,17 +387,18 @@ def _recognise(conn: Any, player_id: str, output_id: str, identity: DisplayIdent
     Node reports and those of a Node Central's hub holds now (presence): a dead or switched-off Pi
     never says it was unplugged, so its last rows are not a sighting. `present` False (the identity
     last recorded on a disconnected Output) is no sighting at all: it marks nothing shared."""
-    sighting = Sighting(player_id, output_id, identity)
+    sighting = Sighting(device_id, output_id, identity)
     others: tuple[Sighting, ...] = ()
     if identity.serial is not None and present:
         rows = conn.execute(
-            "SELECT o.player_id, o.output_id, o.display_identity FROM outputs o JOIN players p ON p.id=o.player_id "
-            "LEFT JOIN node_links n ON n.device_id=p.device_id "
-            "WHERE p.retired_at IS NULL AND o.connected AND (o.player_id=%s OR n.linked) "
+            "SELECT o.device_id, o.output_id, o.display_identity FROM outputs o "
+            "JOIN devices d ON d.device_id=o.device_id "
+            "LEFT JOIN node_links n ON n.device_id=o.device_id "
+            "WHERE d.retired_at IS NULL AND o.connected AND (o.device_id=%s OR n.linked) "
             "AND o.display_identity->>'maker'=%s AND (o.display_identity->>'product')::int=%s "
             "AND o.display_identity->>'serial'=%s",
-            (player_id, identity.maker, identity.product, identity.serial)).fetchall()
-        others = tuple(Sighting(row["player_id"], row["output_id"], _identity(row["display_identity"]))
+            (device_id, identity.maker, identity.product, identity.serial)).fetchall()
+        others = tuple(Sighting(row["device_id"], row["output_id"], _identity(row["display_identity"]))
                        for row in rows)
         if not serial_usable(sighting, others, ()):   # reported elsewhere at once: never usable again
             conn.execute("UPDATE displays SET shared_serial=TRUE, changed_at=%s, changed_by=%s WHERE maker=%s "
@@ -398,8 +408,8 @@ def _recognise(conn: Any, player_id: str, output_id: str, identity: DisplayIdent
     shared = {(row["maker"], row["product"], row["serial"]) for row in conn.execute(
         "SELECT maker, product, serial FROM displays WHERE maker=%s AND product=%s AND shared_serial",
         (identity.maker, identity.product)).fetchall()}
-    bound = conn.execute("SELECT id AS frame_id FROM frames WHERE player_id=%s AND output_id=%s",
-                         (player_id, output_id)).fetchone()
+    bound = conn.execute("SELECT id AS frame_id FROM frames WHERE device_id=%s AND output_id=%s",
+                         (device_id, output_id)).fetchone()
     key = display_key(identity, serial_counts=serial_usable(sighting, others, shared),
                       bound_frame_id=None if bound is None else bound["frame_id"])
     if key is None:
@@ -413,8 +423,8 @@ def _rekey_shared(conn: Any, identity: DisplayIdentity, now: float, *, by: Actor
     bound Frame's Position commit that named the serial's Display names the new one. The same
     monitor on the same port is not a display change, whichever port reported first."""
     rows = conn.execute(
-        "SELECT o.player_id, o.output_id, o.display_identity, o.display_id, o.display_report, f.id AS frame_id "
-        "FROM outputs o JOIN displays d ON d.id=o.display_id LEFT JOIN frames f ON f.player_id=o.player_id "
+        "SELECT o.device_id, o.output_id, o.display_identity, o.display_id, o.display_report, f.id AS frame_id "
+        "FROM outputs o JOIN displays d ON d.id=o.display_id LEFT JOIN frames f ON f.device_id=o.device_id "
         "AND f.output_id=o.output_id WHERE d.maker=%s AND d.product=%s AND d.serial=%s FOR UPDATE OF o",
         (identity.maker, identity.product, identity.serial)).fetchall()
     for row in rows:
@@ -422,7 +432,7 @@ def _rekey_shared(conn: Any, identity: DisplayIdentity, now: float, *, by: Actor
         key = display_key(held, serial_counts=False, bound_frame_id=row["frame_id"])
         modes, size_mm = _sighted(row["display_report"])
         display_id = None if key is None else _display_for(conn, key, held, modes, size_mm, now, by=by)
-        _set_seen_display(conn, row["player_id"], row["output_id"], display_id, now, by=by)
+        _set_seen_display(conn, row["device_id"], row["output_id"], display_id, now, by=by)
         if display_id is not None:
             conn.execute("UPDATE frames SET position_display_id=%s, changed_at=%s, changed_by=%s "
                          "WHERE id=%s AND position_display_id=%s",
@@ -462,87 +472,92 @@ def _display_for(conn: Any, key: DisplayKey, identity: DisplayIdentity, modes: t
     return row["id"]
 
 
-def _seen_in(conn: Any, player_id: str, output_id: str, lock: str = "") -> Mapping[str, Any] | None:
+def _seen_in(conn: Any, device_id: str, output_id: str, lock: str = "") -> Mapping[str, Any] | None:
     """The Output's recorded Display facts (`display_identity`, `display_id`, `display_report`,
     `connected`); None when the Output has no row."""
     return conn.execute("SELECT display_identity, display_id, display_report, connected FROM outputs "  # noqa: S608
-                        f"WHERE player_id=%s AND output_id=%s {lock}", (player_id, output_id)).fetchone()
+                        f"WHERE device_id=%s AND output_id=%s {lock}", (device_id, output_id)).fetchone()
 
 
-def _set_seen_display(conn: Any, player_id: str, output_id: str, display_id: UUID | None, now: float,
+def _set_seen_display(conn: Any, device_id: str, output_id: str, display_id: UUID | None, now: float,
                       *, by: Actor) -> None:
     """The Display recorded on the Output, written only when it differs."""
-    conn.execute("UPDATE outputs SET display_id=%s, changed_at=%s, changed_by=%s WHERE player_id=%s "
+    conn.execute("UPDATE outputs SET display_id=%s, changed_at=%s, changed_by=%s WHERE device_id=%s "
                  "AND output_id=%s AND display_id IS DISTINCT FROM %s",
-                 (display_id, now, by, player_id, output_id, display_id))
+                 (display_id, now, by, device_id, output_id, display_id))
 
 
-def record_report(conn: Any, player_id: str, report: OutputReport, now: float) -> None:
+def record_report(conn: Any, device_id: str, report: OutputReport, now: float) -> None:
     """Record `report` on its Output: the latest report and connection always; the identity and the
     Display only from a readable identity (None, an unplug or a blip, keeps both). A report equal to
     the one recorded is no new sighting and writes nothing (it neither locks nor stamps the row)."""
     stored = _report_json(report)
-    row = _seen_in(conn, player_id, report.output_id)
+    row = _seen_in(conn, device_id, report.output_id)
     if row is not None and row["display_report"] == stored:
         return
-    row = _seen_in(conn, player_id, report.output_id, "FOR UPDATE")
+    row = _seen_in(conn, device_id, report.output_id, "FOR UPDATE")
     before = None if row is None else _identity(row["display_identity"])
     seen_before = display_id = None if row is None else row["display_id"]
     if report.identity is not None:
-        display_id = _recognise(conn, player_id, report.output_id, report.identity, report.modes,
+        display_id = _recognise(conn, device_id, report.output_id, report.identity, report.modes,
                                 report.size_mm, before=before, recorded=display_id, now=now, by="node")
     if display_id is not None and display_id != seen_before:   # a Display newly recorded here
-        _adopt(conn, player_id, report.output_id, seen_before, display_id, now=now)
+        _adopt(conn, device_id, report.output_id, seen_before, display_id, now=now)
     identity = report.identity or before
     conn.execute(
-        "INSERT INTO outputs(player_id, output_id, connected, display_identity, display_id, display_report, "
+        "INSERT INTO outputs(device_id, output_id, connected, display_identity, display_id, display_report, "
         "display_reported_at, created_at, created_by, changed_at, changed_by) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'node', %s, 'node') ON CONFLICT (player_id, output_id) DO UPDATE SET "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'node', %s, 'node') ON CONFLICT (device_id, output_id) DO UPDATE SET "
         "connected=EXCLUDED.connected, display_identity=EXCLUDED.display_identity, display_id=EXCLUDED.display_id, "
         "display_report=EXCLUDED.display_report, display_reported_at=EXCLUDED.display_reported_at, "
         "changed_at=EXCLUDED.changed_at, changed_by=EXCLUDED.changed_by",
-        (player_id, report.output_id, report.connected, None if identity is None else _identity_json(identity),
+        (device_id, report.output_id, report.connected, None if identity is None else _identity_json(identity),
          display_id, Jsonb(stored), now, now, now))
 
 
-def resolve_output(conn: Any, player_id: str, output_id: str) -> None:
+def resolve_output(conn: Any, device_id: str, output_id: str) -> None:
     """After a bind of this Output, in the binding's transaction: the identity recorded on it is
     recognised again under the new binding (a pending identity resolves; a display tied to another
     Frame starts over on this one), whether or not it is connected now: a display switched off at
     the bind is the same display when it comes back, so the Position commit made meanwhile names the
     Display it will be seen as. A disconnected Output's identity is no sighting (it marks no serial
     shared). Times are PostgreSQL's, as the judge's; the write is Central's own (`central`)."""
-    row = _seen_in(conn, player_id, output_id, "FOR UPDATE")
+    row = _seen_in(conn, device_id, output_id, "FOR UPDATE")
     identity = None if row is None else _identity(row["display_identity"])
     if identity is None:
         return
     modes, size_mm = _sighted(row["display_report"])
     now = _CLOCK.now_in(conn)
-    display_id = _recognise(conn, player_id, output_id, identity, modes, size_mm, before=identity,
+    display_id = _recognise(conn, device_id, output_id, identity, modes, size_mm, before=identity,
                             recorded=row["display_id"], now=now, by="central", present=row["connected"])
-    _set_seen_display(conn, player_id, output_id, display_id, now, by="central")
+    _set_seen_display(conn, device_id, output_id, display_id, now, by="central")
 
 
-# --- The Registry's Output facts: the Pi's observation at enrollment ------------------------------
+# --- The Registry's Output facts: the Player's observation at enrollment --------------------------
 
-def observe_outputs_in(conn: Any, player_id: str, observations: Mapping[str, Mapping[str, Any]],
+def observe_outputs_in(conn: Any, device_id: str, observations: Mapping[str, Mapping[str, Any]],
                        now: float) -> None:
-    """Enrollment's observation of the Player's Outputs (output id -> observation), by the Player
+    """Enrollment's observation of its Node's Outputs (output id -> observation), by the Player
     (`node`): every Output it no longer reports is disconnected, each one it reports is recorded.
     A row is written only when its observation changes."""
     conn.execute("UPDATE outputs SET observation=jsonb_set(observation, '{connected}', 'false'), changed_at=%s, "
-                 "changed_by='node' WHERE player_id=%s AND observation IS NOT NULL AND NOT output_id=ANY(%s) "
-                 "AND observation->'connected' IS DISTINCT FROM 'false'::jsonb", (now, player_id, list(observations)))
+                 "changed_by='node' WHERE device_id=%s AND observation IS NOT NULL AND NOT output_id=ANY(%s) "
+                 "AND observation->'connected' IS DISTINCT FROM 'false'::jsonb", (now, device_id, list(observations)))
     for output_id, observation in observations.items():
-        conn.execute("INSERT INTO outputs(player_id, output_id, observation, created_at, created_by, changed_at, "
-                     "changed_by) VALUES (%s, %s, %s, %s, 'node', %s, 'node') ON CONFLICT (player_id, output_id) "
+        conn.execute("INSERT INTO outputs(device_id, output_id, observation, created_at, created_by, changed_at, "
+                     "changed_by) VALUES (%s, %s, %s, %s, 'node', %s, 'node') ON CONFLICT (device_id, output_id) "
                      "DO UPDATE SET observation=EXCLUDED.observation, changed_at=EXCLUDED.changed_at, "
                      "changed_by=EXCLUDED.changed_by WHERE outputs.observation IS DISTINCT FROM EXCLUDED.observation",
-                     (player_id, output_id, Jsonb(dict(observation)), now, now))
+                     (device_id, output_id, Jsonb(dict(observation)), now, now))
 
 
-_OBSERVED: Final = ("SELECT player_id, output_id, observation, connected, display_report, display_reported_at "
-                    "FROM outputs WHERE observation IS NOT NULL ")
+_OBSERVED: Final = ("SELECT o.device_id, o.output_id, o.observation, o.connected, o.display_report, "
+                    "o.display_reported_at FROM outputs o WHERE o.observation IS NOT NULL ")
+# The same with the Node's Player, which the inventory names (`player_id`), a retired one included.
+_OBSERVED_WITH_PLAYER: Final = (
+    "SELECT o.device_id, p.id AS player_id, o.output_id, o.observation, o.connected, o.display_report, "
+    f"o.display_reported_at FROM outputs o {NODE_S_PLAYER_OR_RETIRED.format(table='o')} "
+    "WHERE o.observation IS NOT NULL ORDER BY p.id, o.output_id")
 
 
 def _observed(row: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -557,32 +572,31 @@ def _observed(row: Mapping[str, Any]) -> Mapping[str, Any]:
     return {**enrolled, **size, "connected": row["connected"]}
 
 
-def output_observation_in(conn: Any, player_id: str, output_id: str, *, lock: bool = False) -> Mapping[str, Any] | None:
+def output_observation_in(conn: Any, device_id: str, output_id: str, *, lock: bool = False) -> Mapping[str, Any] | None:
     """What is known of the Output's screen now (`_observed`; its row locked when `lock`); None when
-    the Player never reported that Output at enrollment."""
-    row = conn.execute(f"{_OBSERVED} AND player_id=%s AND output_id=%s {'FOR UPDATE' if lock else ''}",
-                       (player_id, output_id)).fetchone()
+    no enrollment of the Node's Player named that Output."""
+    row = conn.execute(f"{_OBSERVED} AND o.device_id=%s AND o.output_id=%s {'FOR UPDATE' if lock else ''}",
+                       (device_id, output_id)).fetchone()
     return None if row is None else _observed(row)
 
 
 def observed_outputs_in(conn: Any) -> list[Mapping[str, Any]]:
-    """Every Output a Player reported at enrollment, ordered: player_id, output_id, `observation` (what
-    is known of its screen now, `_observed`) and `reported_at`, when Central recorded Display Host's
+    """Every Output a Player reported at enrollment, ordered by it: device_id, player_id,
+    output_id, `observation` (what is known of its screen now, `_observed`) and `reported_at`, when Central recorded Display Host's
     report it is taken from (None: it is the enrollment's)."""
-    return [{"player_id": row["player_id"], "output_id": row["output_id"], "observation": _observed(row),
-             "reported_at": row["display_reported_at"]}
-            for row in conn.execute(_OBSERVED + "ORDER BY player_id, output_id").fetchall()]
+    return [{"device_id": row["device_id"], "player_id": row["player_id"], "output_id": row["output_id"],
+             "observation": _observed(row), "reported_at": row["display_reported_at"]}
+            for row in conn.execute(_OBSERVED_WITH_PLAYER).fetchall()]
 
 
 def _report_json(report: OutputReport) -> dict[str, Any]:
     return json.loads(encode_output_report(report))
 
 
-def _player_of(conn: Any, device_id: str, lock: str) -> str | None:
-    """The Node's non-retired player, its row locked (`lock`); None when it has none."""
-    row = conn.execute(f"SELECT id FROM players WHERE device_id=%s AND retired_at IS NULL {lock}",  # noqa: S608
-                       (device_id,)).fetchone()
-    return None if row is None else row["id"]
+def _hold_node(conn: Any, device_id: str, lock: Literal["FOR NO KEY UPDATE", "FOR SHARE"]) -> bool:
+    """Whether the Node is known and not retired, its `devices` row held (`lock`) when it is."""
+    return conn.execute(f"SELECT 1 FROM devices WHERE device_id=%s AND retired_at IS NULL {lock}",  # noqa: S608
+                        (device_id,)).fetchone() is not None
 
 
 # --- The Display's picture (decision 0022, the picture split, slice S2; migration 092) -----------
@@ -650,30 +664,30 @@ def _write_session(conn: Any, session: PictureSession, now: float, *, by: Actor)
                  "WHERE id=%s", (Jsonb(_session_json(session)), now, by, session.display_id))
 
 
-def record_picture_report(conn: Any, player_id: str, report: PictureReport, now: float) -> None:
+def record_picture_report(conn: Any, device_id: str, report: PictureReport, now: float) -> None:
     """Record `report` as its Output's latest picture report (`outputs.picture_report`), as
     `hardware.kept_report` of the one recorded before (a "not known yet" never replaces a known list
     for the same display, nor while none is connected); then the session on the Display recorded on
     that Output, if any, keeps the befores the report brings (`picture.with_befores`), and an ended
     one goes once the report answers the document that puts the display back
     (`picture.restore_answered`). The Output row is written only when the kept report differs from
-    the one recorded. Locks after the player row (the judge's): the Output row, then the session row
+    the one recorded. Locks after the Node's `devices` row (the judge's): the Output row, then the session row
     and its Display."""
-    previous = conn.execute("SELECT picture_report FROM outputs WHERE player_id=%s AND output_id=%s FOR UPDATE",
-                            (player_id, report.output_id)).fetchone()
+    previous = conn.execute("SELECT picture_report FROM outputs WHERE device_id=%s AND output_id=%s FOR UPDATE",
+                            (device_id, report.output_id)).fetchone()
     report = kept_report(None if previous is None else _stored_picture_report(previous), report)
     stored = json.loads(encode_picture_report(report))
     if previous is None or previous["picture_report"] != stored:
         conn.execute(
-            "INSERT INTO outputs(player_id, output_id, picture_report, picture_reported_at, created_at, created_by, "
-            "changed_at, changed_by) VALUES (%s, %s, %s, %s, %s, 'node', %s, 'node') ON CONFLICT (player_id, output_id) "
+            "INSERT INTO outputs(device_id, output_id, picture_report, picture_reported_at, created_at, created_by, "
+            "changed_at, changed_by) VALUES (%s, %s, %s, %s, %s, 'node', %s, 'node') ON CONFLICT (device_id, output_id) "
             "DO UPDATE SET picture_report=EXCLUDED.picture_report, picture_reported_at=EXCLUDED.picture_reported_at, "
             "changed_at=EXCLUDED.changed_at, changed_by=EXCLUDED.changed_by",
-            (player_id, report.output_id, Jsonb(stored), now, now, now))
+            (device_id, report.output_id, Jsonb(stored), now, now, now))
     row = conn.execute(f"SELECT {_SESSION_COLUMNS}, {PICTURE_COLUMNS}, o.picture_document "  # noqa: S608
                        "FROM outputs o JOIN displays d ON d.id=o.display_id "
-                       "WHERE o.player_id=%s AND o.output_id=%s AND d.picture_session IS NOT NULL FOR UPDATE OF d",
-                       (player_id, report.output_id)).fetchone()
+                       "WHERE o.device_id=%s AND o.output_id=%s AND d.picture_session IS NOT NULL FOR UPDATE OF d",
+                       (device_id, report.output_id)).fetchone()
     session = None if row is None else picture_session(row)
     if session is not None:
         kept = with_befores(session, report)
@@ -682,8 +696,8 @@ def record_picture_report(conn: Any, player_id: str, report: PictureReport, now:
         session = kept
     display = conn.execute(f"SELECT d.id AS d_id, {PICTURE_COLUMNS}, d.hardware_restore, "  # noqa: S608
                            "o.picture_document FROM outputs o JOIN displays d ON d.id=o.display_id "
-                           "WHERE o.player_id=%s AND o.output_id=%s FOR UPDATE OF d",
-                           (player_id, report.output_id)).fetchone()
+                           "WHERE o.device_id=%s AND o.output_id=%s FOR UPDATE OF d",
+                           (device_id, report.output_id)).fetchone()
     if display is None:
         return
     stored, restore = stored_picture(display), dict(display["hardware_restore"])
@@ -703,8 +717,8 @@ class OutputReportJudge:
     """`RecordJudge` for REPORT_STREAM: each newly recorded `output-…` report is recorded on its
     Output (`record_report`), and each `picture-…` report as its Output's picture report
     (`record_picture_report`), in the commit that records it; a record that is not a valid report
-    for its key is logged with its coordinates and skipped. A Node with no player yet is only
-    recorded. `wakes` tells this process's document source that the Node's facts changed.
+    for its key is logged with its coordinates and skipped. A Node's ports are recorded
+    with a Player enrolled on it or none; a retired Node's are not. `wakes` tells this process's document source that the Node's facts changed.
 
     An Output report is also the one judge of an Output's loss (decision 0034, S4b part 2): one
     turning a bound Output's `connected` from True to False is a loss (`losses.lost_in`), one turning
@@ -713,7 +727,7 @@ class OutputReportJudge:
     connected) is neither. Lock order: what is due is decided unlocked (`outputs.connected` has this
     judge as its only writer and a Node's stream is judged serially, so the unlocked read is
     authoritative); only when a loss or a restore is due are Coordination then Runtime taken, before
-    this judge's first row lock (the Node's `players` row). Every other report takes neither advisory
+    this judge's first row lock (the Node's `devices` row). Every other report takes neither advisory
     lock (issue #127)."""
 
     def __init__(self, wakes: DisplayWakes, *, losses: OutputLosses) -> None:
@@ -727,26 +741,24 @@ class OutputReportJudge:
                         if report is not None)
         if not reports:
             return
-        unlocked = _player_of(conn, device_id, "")
-        if unlocked is not None and _losses_due(conn, unlocked, reports):
+        if _losses_due(conn, device_id, reports):
             acquire_runtime_locks(conn)
-        player_id = _player_of(conn, device_id, "FOR NO KEY UPDATE")
-        if player_id is None:
-            log.info("output reports of %s: no enrolled player", device_id)
+        if not _hold_node(conn, device_id, "FOR NO KEY UPDATE"):
+            log.info("output reports of %s: unknown or retired", device_id)
             return
         now = _CLOCK.now_in(conn)
         for report in reports:
             if isinstance(report, OutputReport):
-                change = _connection_change(conn, player_id, report)
-                record_report(conn, player_id, report, now)
+                change = _connection_change(conn, device_id, report)
+                record_report(conn, device_id, report, now)
                 if change == "lost":
-                    self._losses.lost_in(conn, player_id=player_id, output_id=report.output_id,
+                    self._losses.lost_in(conn, device_id=device_id, output_id=report.output_id,
                                          cause_layer="display_host", cause_kind="output_disconnected",
                                          detail={"cause": "output_disconnected"}, at=now)
                 elif change == "restored":
-                    self._losses.restored_in(conn, player_id=player_id, output_id=report.output_id, at=now)
+                    self._losses.restored_in(conn, device_id=device_id, output_id=report.output_id, at=now)
             else:
-                record_picture_report(conn, player_id, report, now)
+                record_picture_report(conn, device_id, report, now)
         self._wakes.wake(device_id)
 
     @staticmethod
@@ -762,16 +774,17 @@ class OutputReportJudge:
             return None
 
 
-def _connection_change(conn: Any, player_id: str, report: OutputReport) -> str | None:
+def _connection_change(conn: Any, device_id: str, report: OutputReport) -> str | None:
     """What `report` does to its Output's loss, from the connection recorded before it: "lost" (True
     -> False, a Frame bound there), "restored" (False or NULL -> True, a loss of that Output
     unresolved), else None. Read without a lock: `record_report` is `outputs.connected`'s only
     writer and the Node's stream is judged serially."""
     row = conn.execute(
-        "SELECT o.connected, EXISTS (SELECT 1 FROM frames f WHERE f.player_id=o.player_id "
+        "SELECT o.connected, EXISTS (SELECT 1 FROM frames f WHERE f.device_id=o.device_id "  # noqa: S608
         "AND f.output_id=o.output_id) AS bound, EXISTS (SELECT 1 FROM output_losses l "
-        "WHERE l.player_id=o.player_id AND l.output_id=o.output_id AND l.resolved_at IS NULL) AS lost "
-        "FROM outputs o WHERE o.player_id=%s AND o.output_id=%s", (player_id, report.output_id)).fetchone()
+        "WHERE l.player_id=p.id AND l.output_id=o.output_id AND l.resolved_at IS NULL) AS lost "
+        f"FROM outputs o {NODE_S_PLAYER.format(table='o')} WHERE o.device_id=%s AND o.output_id=%s",
+        (device_id, report.output_id)).fetchone()
     before = None if row is None else row["connected"]
     if before is True and not report.connected and row["bound"]:
         return "lost"
@@ -780,7 +793,7 @@ def _connection_change(conn: Any, player_id: str, report: OutputReport) -> str |
     return None
 
 
-def _losses_due(conn: Any, player_id: str, reports: tuple[OutputReport | PictureReport, ...]) -> bool:
+def _losses_due(conn: Any, device_id: str, reports: tuple[OutputReport | PictureReport, ...]) -> bool:
     """Whether any Output report of the batch, taken in order, loses or restores an Output: each
     report's change judged against the connection the batch's earlier reports left."""
     connected: dict[str, bool | None] = {}
@@ -788,7 +801,7 @@ def _losses_due(conn: Any, player_id: str, reports: tuple[OutputReport | Picture
         if not isinstance(report, OutputReport):
             continue
         if report.output_id not in connected:
-            if _connection_change(conn, player_id, report) is not None:
+            if _connection_change(conn, device_id, report) is not None:
                 return True
         elif connected[report.output_id] is not report.connected and (
                 report.connected or connected[report.output_id] is True):
@@ -943,12 +956,10 @@ def _until_next_deadline(conn: Any, device_id: str, now: float, *, trials: Trial
     does not changes no document), and the next house midnight (the horizon moves), which always
     comes."""
     row = conn.execute(
-        "SELECT least((SELECT min(r.ends_at) FROM players p JOIN frames f ON f.player_id=p.id "
-        "JOIN power_requests r ON r.frame_id=f.id WHERE p.device_id=%(device)s "
-        "AND p.retired_at IS NULL AND r.ends_at > %(now)s), "
-        "(SELECT min((d.picture_session->>'idle_until')::float8) FROM players p JOIN outputs o "
-        "ON o.player_id=p.id JOIN displays d ON d.id=o.display_id WHERE p.device_id=%(device)s "
-        "AND p.retired_at IS NULL AND (d.picture_session->>'idle_until')::float8 > %(now)s)) AS deadline",
+        "SELECT least((SELECT min(r.ends_at) FROM frames f "
+        "JOIN power_requests r ON r.frame_id=f.id WHERE f.device_id=%(device)s AND r.ends_at > %(now)s), "
+        "(SELECT min((d.picture_session->>'idle_until')::float8) FROM outputs o "
+        "JOIN displays d ON d.id=o.display_id WHERE o.device_id=%(device)s AND (d.picture_session->>'idle_until')::float8 > %(now)s)) AS deadline",
         {"device": device_id, "now": now}).fetchone()
     deadlines = [] if row["deadline"] is None else [row["deadline"]]
     trial = trials.next_deadline_in(conn, device_id=device_id, now=now)
@@ -966,8 +977,7 @@ def _until_next_deadline(conn: Any, device_id: str, now: float, *, trials: Trial
 
 def _bound_frames(conn: Any, device_id: str) -> tuple[str, ...]:
     return tuple(row["frame_id"] for row in conn.execute(
-        "SELECT f.id AS frame_id FROM players p JOIN frames f ON f.player_id=p.id "
-        "WHERE p.device_id=%s AND p.retired_at IS NULL ORDER BY f.id", (device_id,)).fetchall())
+        "SELECT id AS frame_id FROM frames WHERE device_id=%s ORDER BY id", (device_id,)).fetchall())
 
 
 def _power_test(row: Mapping[str, Any]) -> PowerTest | None:
@@ -1001,10 +1011,10 @@ def output_documents(conn: Any, device_id: str, now: float, *, trials: TrialProj
     `_trial_digest` differs (the trial's identity, sequence, candidate and Central's deadlines,
     never its durations); on a rise it is encoded with the leases' durations from `now` and kept in
     `outputs.trial_document`, which is served unchanged between rises, so a wake never re-arms a
-    lease on the Pi. Lock order: the Node's `players` row (FOR SHARE), then `frames` (every trial
+    lease on the Pi. A Node with no Player is served too (its ports are unbound); a retired one gets
+    nothing. Lock order: the Node's `devices` row (FOR SHARE), then `frames` (every trial
     projected first, `record_sent_in` appending), then `outputs`."""
-    player_id = _player_of(conn, device_id, "FOR SHARE")
-    if player_id is None:
+    if not _hold_node(conn, device_id, "FOR SHARE"):
         return {}
     house = house_time_in(conn)
     policy = power_policy_in(conn, now)
@@ -1016,9 +1026,9 @@ def output_documents(conn: Any, device_id: str, now: float, *, trials: TrialProj
         "seen.trial_change, seen.trial_digest, seen.trial_document, "
         f"seen.picture_digest, COALESCE(f.turn, 0) AS turn, {_TEST_COLUMNS}, {SCREEN_COLUMNS} "
         "FROM outputs seen LEFT JOIN displays d ON d.id=seen.display_id "
-        "LEFT JOIN frames f ON f.player_id=seen.player_id AND f.output_id=seen.output_id "
-        f"{_TEST_JOIN} WHERE seen.player_id=%(player)s ORDER BY seen.output_id",
-        {"player": player_id}).fetchall()
+        "LEFT JOIN frames f ON f.device_id=seen.device_id AND f.output_id=seen.output_id "
+        f"{_TEST_JOIN} WHERE seen.device_id=%(device)s ORDER BY seen.output_id",
+        {"device": device_id}).fetchall()
     in_force = {row["frame_id"]: trials.trial_in(conn, frame_id=row["frame_id"], now=now)
                 for row in rows if row["frame_id"] is not None and row["output_id"] in OUTPUT_IDS}
     documents: dict[str, bytes] = {}
@@ -1038,8 +1048,8 @@ def output_documents(conn: Any, device_id: str, now: float, *, trials: TrialProj
         if change != row["document_change"]:
             conn.execute(
                 "UPDATE outputs SET document_change=%s, document_digest=%s, document=%s, changed_at=%s, "
-                "changed_by='central' WHERE player_id=%s AND output_id=%s",
-                (change, digest, Jsonb(_document_json(document)), now, player_id, output_id))
+                "changed_by='central' WHERE device_id=%s AND output_id=%s",
+                (change, digest, Jsonb(_document_json(document)), now, device_id, output_id))
         documents[output_document_key(output_id)] = encode_output_document(document)
 
         region = None if row["frame_id"] is None else frame_region(
@@ -1048,7 +1058,7 @@ def output_documents(conn: Any, device_id: str, now: float, *, trials: TrialProj
         region_change = (row["region_change"] or 0) + (row["region_digest"] != digest)
         if region_change != row["region_change"]:
             conn.execute("UPDATE outputs SET region_change=%s, region_digest=%s, changed_at=%s, changed_by='central' "
-                         "WHERE player_id=%s AND output_id=%s", (region_change, digest, now, player_id, output_id))
+                         "WHERE device_id=%s AND output_id=%s", (region_change, digest, now, device_id, output_id))
         documents[region_document_key(output_id)] = encode_region_document(
             FrameRegionDocument(output_id, region_change, region))
 
@@ -1059,8 +1069,8 @@ def output_documents(conn: Any, device_id: str, now: float, *, trials: TrialProj
             stored = json.loads(encode_trial_document(
                 TrialDocument(output_id, trial_change, None if trial is None else trial.trial)))
             conn.execute("UPDATE outputs SET trial_change=%s, trial_digest=%s, trial_document=%s, changed_at=%s, "
-                         "changed_by='central' WHERE player_id=%s AND output_id=%s",
-                         (trial_change, digest, Jsonb(stored), now, player_id, output_id))
+                         "changed_by='central' WHERE device_id=%s AND output_id=%s",
+                         (trial_change, digest, Jsonb(stored), now, device_id, output_id))
         else:
             stored = row["trial_document"]
         # The stored document's canonical bytes, the same on every read between rises.
@@ -1075,11 +1085,11 @@ def output_documents(conn: Any, device_id: str, now: float, *, trials: TrialProj
         if picture_change != row["picture_change"]:
             conn.execute(
                 "UPDATE outputs SET picture_change=%s, picture_digest=%s, picture_document=%s, changed_at=%s, "
-                "changed_by='central' WHERE player_id=%s AND output_id=%s",
-                (picture_change, digest, Jsonb(json.loads(encode_picture_document(wanted))), now, player_id,
+                "changed_by='central' WHERE device_id=%s AND output_id=%s",
+                (picture_change, digest, Jsonb(json.loads(encode_picture_document(wanted))), now, device_id,
                  output_id))
             if not _no_display(row):
-                port = Port(player_id, output_id)
+                port = Port(device_id, output_id)
                 append_sent_in(conn, port, picture_change, display_id=row["d_id"], frame_id=row["frame_id"], by="central",
                                record=sent_record(session=picture_session(row), now=now,
                                                   previous=latest_sent_in(conn, port), picture=picture,
@@ -1137,6 +1147,10 @@ def _display_view(row: Mapping[str, Any]) -> DisplayView:
         size_mm=_size_mm(row["width_mm"], row["height_mm"]))
 
 
+# After a frames row `f`, the bound Node's Player (`p`), which the Frame's views still name.
+_FRAME_S_PLAYER: Final = NODE_S_PLAYER.format(table="f")
+
+
 class PgDisplayQueries:
     """`DisplayQueries` over PostgreSQL."""
 
@@ -1145,9 +1159,9 @@ class PgDisplayQueries:
 
     def frame_display(self, frame_id: str) -> FrameDisplayView:
         with self._db.transaction() as conn:
-            frame = conn.execute(f"SELECT {POSITION_COLUMNS}, f.player_id, f.output_id, seen.connected, "  # noqa: S608
+            frame = conn.execute(f"SELECT {POSITION_COLUMNS}, p.id AS player_id, f.output_id, seen.connected, "  # noqa: S608
                                  f"seen.display_reported_at AS reported_at FROM frames f "
-                                 f"{SEEN_DISPLAY_JOIN} WHERE f.id=%s", (frame_id,)).fetchone()
+                                 f"{_FRAME_S_PLAYER} {SEEN_DISPLAY_JOIN} WHERE f.id=%s", (frame_id,)).fetchone()
             if frame is None:
                 raise DisplayRefused("unknown_frame", 404)
             displays = {row["id"]: row for row in conn.execute(
@@ -1163,10 +1177,10 @@ class PgDisplayQueries:
     def frame_power(self, frame_id: str) -> FramePowerView:
         with self._db.transaction() as conn:
             frame = conn.execute(
-                f"SELECT f.player_id, f.output_id, p.device_id, seen.display_id, seen.display_report AS report, "  # noqa: S608
+                f"SELECT f.device_id, p.id AS player_id, f.output_id, seen.display_id, seen.display_report AS report, "  # noqa: S608
                 f"d.power_method, d.switch_input_on_power_on, d.never_off_on_other_input, seen.document, "
                 f"{_TEST_COLUMNS} FROM frames f "
-                f"LEFT JOIN players p ON p.id=f.player_id {SEEN_DISPLAY_JOIN} "
+                f"{_FRAME_S_PLAYER} {SEEN_DISPLAY_JOIN} "
                 f"LEFT JOIN displays d ON d.id=seen.display_id "
                 f"LEFT JOIN power_requests r ON r.frame_id=f.id AND r.reason='{_CONSOLE_TEST}' WHERE f.id=%s",
                 (frame_id,)).fetchone()
@@ -1180,7 +1194,7 @@ class PgDisplayQueries:
         live = live_test(test, now)
         linked = None if presence is None else presence["linked"]
         document, report = _stored_document(frame), _stored_report(frame)
-        status = power_status(bound=frame["player_id"] is not None, test=test, document=document,
+        status = power_status(bound=frame["device_id"] is not None, test=test, document=document,
                               report=report, now=now)
         settings = _settings(frame) or DEFAULT_SETTINGS
         return FramePowerView(
@@ -1214,13 +1228,13 @@ class FramePowerFacts:
 def power_facts_in(conn: Any, frame_id: str) -> FramePowerFacts | None:
     """The Frame's power facts in the caller's transaction; None for an unknown Frame."""
     frame = conn.execute(
-        f"SELECT f.player_id, seen.display_report AS report, seen.document, {_TEST_COLUMNS} FROM frames f "  # noqa: S608
+        f"SELECT f.device_id, seen.display_report AS report, seen.document, {_TEST_COLUMNS} FROM frames f "  # noqa: S608
         f"{SEEN_DISPLAY_JOIN} "
         f"LEFT JOIN power_requests r ON r.frame_id=f.id AND r.reason='{_CONSOLE_TEST}' WHERE f.id=%s",
         (frame_id,)).fetchone()
     if frame is None:
         return None
-    return FramePowerFacts(bound=frame["player_id"] is not None, test=_power_test(frame),
+    return FramePowerFacts(bound=frame["device_id"] is not None, test=_power_test(frame),
                            document=_stored_document(frame), report=_stored_report(frame))
 
 
@@ -1228,10 +1242,10 @@ def power_facts_of_frames_in(conn: Any) -> dict[str, FramePowerFacts]:
     """Every Frame's power facts by Frame id, in the caller's transaction: `power_facts_in`'s read
     for the whole wall in one statement (a Frame's status, central/infra/frame_status_store.py)."""
     rows = conn.execute(
-        f"SELECT f.id, f.player_id, seen.display_report AS report, seen.document, {_TEST_COLUMNS} FROM frames f "  # noqa: S608
+        f"SELECT f.id, f.device_id, seen.display_report AS report, seen.document, {_TEST_COLUMNS} FROM frames f "  # noqa: S608
         f"{SEEN_DISPLAY_JOIN} "
         f"LEFT JOIN power_requests r ON r.frame_id=f.id AND r.reason='{_CONSOLE_TEST}'").fetchall()
-    return {row["id"]: FramePowerFacts(bound=row["player_id"] is not None, test=_power_test(row),
+    return {row["id"]: FramePowerFacts(bound=row["device_id"] is not None, test=_power_test(row),
                                        document=_stored_document(row), report=_stored_report(row))
             for row in rows}
 
@@ -1251,11 +1265,11 @@ class PgDisplayCommands:
     def request_power_test(self, frame_id: str, *, by: Actor) -> PowerTestAccepted:
         request_id = uuid.uuid4()
         with self._db.transaction() as conn:
-            frame = conn.execute("SELECT player_id FROM frames WHERE id=%s FOR NO KEY UPDATE",
+            frame = conn.execute("SELECT device_id FROM frames WHERE id=%s FOR NO KEY UPDATE",
                                  (frame_id,)).fetchone()
             if frame is None:
                 raise DisplayRefused("unknown_frame", 404)
-            if frame["player_id"] is None:
+            if frame["device_id"] is None:
                 raise DisplayRefused("frame_unbound", 409)
             now = _CLOCK.now_in(conn)
             conn.execute(
@@ -1266,19 +1280,19 @@ class PgDisplayCommands:
                 "created_by=EXCLUDED.created_by, changed_at=EXCLUDED.changed_at, changed_by=EXCLUDED.changed_by",
                 (request_id, frame_id, Power.OFF.value, _CONSOLE_TEST, TEST_SECONDS, now,
                  now + TEST_SECONDS, by, now, by))
-            notify_nodes_in(conn, "SELECT device_id FROM players WHERE id=%s", (frame["player_id"],))
+            notify_node_in(conn, frame["device_id"])
         return PowerTestAccepted(request_id=request_id, for_seconds=TEST_SECONDS)
 
     def end_power_test(self, frame_id: str) -> None:
         with self._db.transaction() as conn:
-            frame = conn.execute("SELECT player_id FROM frames WHERE id=%s FOR NO KEY UPDATE",
+            frame = conn.execute("SELECT device_id FROM frames WHERE id=%s FOR NO KEY UPDATE",
                                  (frame_id,)).fetchone()
             if frame is None:
                 raise DisplayRefused("unknown_frame", 404)
             ended = conn.execute("DELETE FROM power_requests WHERE frame_id=%s AND reason=%s RETURNING id",
                                  (frame_id, _CONSOLE_TEST)).fetchone()
-            if ended is not None and frame["player_id"] is not None:
-                notify_nodes_in(conn, "SELECT device_id FROM players WHERE id=%s", (frame["player_id"],))
+            if ended is not None and frame["device_id"] is not None:
+                notify_node_in(conn, frame["device_id"])
 
     def set_power_settings(self, display_id: UUID, settings: DisplayPowerSettings, *,
                            by: Actor) -> DisplayPowerSettings:
@@ -1307,7 +1321,7 @@ _PICTURE_FACTS: Final = (
 # A Frame `f` with its binding, the Display last seen on its Output, that Display's open session
 # and the Output's picture facts.
 _PICTURE_FRAME: Final = (
-    f"SELECT f.id AS frame_id, f.player_id, seen.display_id, seen.connected, {_PICTURE_FACTS}, "  # noqa: S608
+    f"SELECT f.id AS frame_id, f.device_id, seen.display_id, seen.connected, {_PICTURE_FACTS}, "  # noqa: S608
     f"d.id AS d_id, {PICTURE_COLUMNS}, {_SESSION_COLUMNS} FROM frames f "
     f"{SEEN_DISPLAY_JOIN} LEFT JOIN displays d ON d.id=seen.display_id")
 
@@ -1318,8 +1332,7 @@ _PICTURE_SESSION: Final = (
     "LEFT JOIN frames f ON f.id=d.picture_session->>'frame_id' "
     f"{SEEN_DISPLAY_JOIN} WHERE d.picture_session->>'id'=%s FOR UPDATE OF d")
 
-_NODES_SEEING: Final = ("SELECT DISTINCT p.device_id FROM outputs o JOIN players p ON p.id=o.player_id "
-                        "WHERE o.display_id=%s")
+_NODES_SEEING: Final = "SELECT DISTINCT device_id FROM outputs WHERE display_id=%s"
 
 
 def _stored_document(row: Mapping[str, Any]) -> OutputDocument | None:
@@ -1399,7 +1412,7 @@ class PgPictureSessions:
         offered = _offered(row)
         answered = report is not None and hardware_answered(picture.hardware, document, report)
         live = session is not None and session.lease.live(now)
-        status = picture_status(bound=row["player_id"] is not None and row["display_id"] is not None,
+        status = picture_status(bound=row["device_id"] is not None and row["display_id"] is not None,
                                 picture=picture, document=document, report=report)
         signal = None if report is None or report.signal is None else SignalView(
             in_force=report.signal.in_force, result=report.signal.result,
@@ -1423,7 +1436,7 @@ class PgPictureSessions:
             frame = conn.execute(_PICTURE_FRAME + " WHERE f.id=%s FOR NO KEY UPDATE OF f", (frame_id,)).fetchone()
             if frame is None:
                 raise DisplayRefused("unknown_frame", 404)
-            if frame["player_id"] is None:
+            if frame["device_id"] is None:
                 raise DisplayRefused("frame_unbound", 409)
             display_id = frame["display_id"]
             if display_id is None:

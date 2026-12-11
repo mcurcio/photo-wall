@@ -67,7 +67,7 @@ def test_a_recorded_verdict_makes_only_the_bound_outputs_frame_dark(registry):
         "app_descriptor_limit", FAULTS["app_descriptor_limit"].household_line, SINCE)
     assert _dark(registry, "spare") is None
     with registry.db.transaction() as conn:
-        assert set(health_reports_in(conn)) == {identity["player_id"]}
+        assert set(health_reports_in(conn)) == {device}
 
     # A newer value that does not decode reads as no verdict: never the older one.
     _commit(registry, b"not a verdict", 3)
