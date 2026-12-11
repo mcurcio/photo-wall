@@ -1,15 +1,18 @@
 <!-- page-kind: decision -->
 # 0038 — The Node's API, and what each view shows
 
-**Date:** 2026-12-10 · **Page kind:** decision · **Status:** [steps 1 and 2](#as-built-steps-1-and-2), [3 and 4](#as-built-steps-3-and-4), [5 and 6](#as-built-steps-5-and-6) and, but for what N3 holds, [7 and 8](#as-built-steps-7-and-8-what-n3-does-not-hold) built; N4 answered (the full build), N3 open. **Builds on:** [0037](0037-each-layer-states-itself.md), [0036](0036-home-frame-status-and-wall-actions.md), [0017](0017-node-redesign-r3.md).
+**Date:** 2026-12-10 · **Page kind:** decision · **Status:** [steps 1 and 2](#as-built-steps-1-and-2), [3 and 4](#as-built-steps-3-and-4), [5 and 6](#as-built-steps-5-and-6), [7 and 8](#as-built-steps-7-and-8-what-n3-does-not-hold) and [the last part](#as-built-the-last-part) built; every question answered. The last part has **not been tried on a Node**. **Builds on:** [0037](0037-each-layer-states-itself.md), [0036](0036-home-frame-status-and-wall-actions.md), [0017](0017-node-redesign-r3.md).
 
 **Where am I:** [Domain](0037-each-layer-states-itself.md) (answered) › **System** › Service (skipped: one Central) › Module › Interfaces › Implementation.
 
 **Your words, 2026-12-10, guidance:** "correct -- each layer has state, reported by the NATS system. the UI should note each layer state _where is matters_. If I am looking at Frames, then I dont need to know if the node or player is online, because I only care about whether the Frame is available." And on this page: "I want the full build." "A small correction to the wording here: "each layer of the node stack states its own health on its NATS API"."
 
-| You are asked, for general guidance | Recommended | Its cost |
+**Nothing is asked here any more.** Both answers are general guidance, 2026-12-11:
+
+| You were asked | Your answer, whole | So |
 |---|---|---|
-| [N3](#when-something-is-wrong-with-a-frame): should Frame views also show the cause and the fix? | no: the Frame's word, and one link to the cause | one more press to reach a fix |
+| [N3](#when-something-is-wrong-with-a-frame): "should Home and the Frame's page show only its word and a link to the cause, or the cause and its fix as well?" (A was "The word and a link") | "1. A" | a Frame view says the word and **Find the cause**; the fix is one press further away |
+| Whether the Identify button moves to the display controller's page or goes ([0029](0029-render-planes.md#what-it-gives-up-costs-and-defers)) | "2. Remove" | the button, its route and its request are gone, and nothing replaces them |
 
 ## The whole thing in one picture
 
@@ -43,14 +46,12 @@
 
 | View | It shows | It stops showing |
 |---|---|---|
-| **Home** (Wall and Show now: the word alone) | one row per Frame; the house word; one card for a trouble of the whole house (Central, the photo library, a room light), as today | Pi and photo app messages, Restart, Reboot † |
+| **Home** (Wall and Show now: the word alone) | one row per Frame; the house word; one card for a trouble of the whole house (Central, the photo library, a room light), as today | Pi and photo app messages, Restart, Reboot |
 | **A Frame's page** | its word, what plays and why; on its setting tabs, whether each setting took | its Pi's health and last contact. "Fed by Node 3f2a9c · HDMI 1" stays, as a link |
 | **Hardware** | each Node's state, and any layer at fault on it; **Central's own state**, which has no page today | Frame states |
 | **A Node's page** | every layer, each with its state and its fix | Frame states; the names stay, as links |
 | **Releases, Update the wall** | each Node's version and progress; the next Node waits until this one's Frames are as available as before | readiness messages |
 | **The card on a dark screen** | its cause, as today | — |
-
-† Only if N3 is "the word and a link".
 
 ### When something is wrong with a Frame
 
@@ -63,9 +64,9 @@
                                      Display  ● On
 ```
 
-**If you pick the link, Find the cause** (a new term: this link) opens the page of whatever is at fault: a Node's layer, Central, a Scene's Photo source, the photo library, or House › Lights. It would stand beside Not showing, Can't tell and Needs a look; when nobody knows the cause, "cause not known". Getting ready keeps its progress.
+**Find the cause** (a new term: this link) opens the page of whatever is at fault: a Node's layer, Central, a Scene's Photo source, the photo library, or House › Lights. It stands beside Not showing, Can't tell and Needs a look; when nobody knows the cause, "cause not known". Getting ready keeps its progress.
 
-**N3 · general guidance. When something is wrong with a Frame, should Home and the Frame's page show only its word and a link to the cause, or the cause and its fix as well?** Home shows both today, as you accepted on 2026-11-22 ([0036](0036-home-frame-status-and-wall-actions.md)). Your answer sets those two views only.
+**N3 · general guidance · answered 2026-12-11: "1. A", the word and a link.** When something is wrong with a Frame, should Home and the Frame's page show only its word and a link to the cause, or the cause and its fix as well? Home showed both, as you accepted on 2026-11-22 ([0036](0036-home-frame-status-and-wall-actions.md)). Your answer sets those two views only.
 
 | | Gives | Costs | You would see |
 |---|---|---|---|
@@ -102,7 +103,7 @@
 
 **Canonical shape**
 
-- **Domain:** [0037](0037-each-layer-states-itself.md)'s layers. Central joins them on Hardware as one more thing that states itself. [0036](0036-home-frame-status-and-wall-actions.md) is amended: a Node's own health no longer changes a Frame's word; and, if N3 is "the word and a link", hardware causes and fixes leave Frame views.
+- **Domain:** [0037](0037-each-layer-states-itself.md)'s layers. Central joins them on Hardware as one more thing that states itself. [0036](0036-home-frame-status-and-wall-actions.md) is amended: a Node's own health no longer changes a Frame's word, and hardware causes and fixes leave Frame views.
 - **Patterns:** a last word left for readers when the writer dies ([MQTT will message](https://docs.oasis-open.org/mqtt/mqtt/v5.0/mqtt-v5.0.html), here by a [systemd stop step](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html#ExecStopPost=)); a boot identity ([Kubernetes nodes](https://kubernetes.io/docs/reference/node/node-status/)); an ask that names what it ends ([compare-and-swap](https://en.wikipedia.org/wiki/Compare-and-swap)).
 - **Rejected: one document per Node,** put together by one program: it speaks for layers not its own, and silences them all when it stops. **Rejected: the Player writing "Running" on the bus itself,** its starter only when it falls silent: two writers of one word, and after a bus restart the older could win.
 
@@ -240,7 +241,7 @@ An Install stays Central's record of the wanted version, plus a Reboot.
 | 4 | Central's records: ports and Frames hang off the Node (beside 3) | Hardware and Player no longer equated | 12–16 |
 | 5 | HDMI port and Display apart; the port and the Player each say why a screen is dark | each layer states its own health | 12–18 |
 | 6 | Hardware pages, Central's own state, "1 needs you", Home Assistant, the words | each layer's state where it matters | 10–14 |
-| 7 | Frame views, Update the wall; **what they show of a cause and its fix waits for N3** | Frames say only whether they are available | 10–15 |
+| 7 | Frame views, Update the wall; what they show of a cause and its fix waited for N3 ([the last part](#as-built-the-last-part)) | Frames say only whether they are available | 10–15 |
 | 8 | Delete the old judges; docs, review, the test Node | Central a mere consumer | 8–11 |
 | | **Total** | | **82–115** |
 
@@ -257,7 +258,7 @@ Branch `feat/node-layers`, 2026-12-10; tried on the test Node 2026-12-11 ([below
 - **Reached.** A Node is reached once the worker has read its whole bus since it connected, not when its link is up. Migration 133 adds `node_links.reached_pipes`. A change of bus drops what the old one had said in the same transaction, so a reboot never shows the last boot's Running. An idle Node writes nothing.
 - **Reading.** `central/fleet/node_layers.py` reads both statements: a Node is Online, Offline (the hub is up and does not hold it) or Can't tell (the worker or the hub is down, or has not read it yet); a Player reads its own word only while the Node is Online.
 - **Restart Player.** `central/fleet/player_restart.py`, `POST` and `GET /v1/operator/node/devices/{id}/player-restarts`. The request carries the boot and the run stated at the press (409 `node_player_not_heard` when there is none). Its progress is folded on read from the Player's statements, and the first that ends it does: the new run's Running, Stopped or Not responding, a failed stop or start, or another boot. After 180 s it reads "Has not come back" and can still end.
-- **Where shown.** The Pi's page has a Player section; Home shares the restart's steps. No Frame word, cause or fix changed (N3 is open).
+- **Where shown.** The Pi's page has a Player section; Home shares the restart's steps. No Frame word, cause or fix changed (N3 was open).
 - **HDMI ports** read Display Host's report once there is one, so a port whose screen appeared late is offered for a Frame with no restart of the Player.
 
 **Departures from the sketch above,** all additive:
@@ -299,7 +300,7 @@ Branch `feat/node-layers`, 2026-12-10; tried on the test Node the same day, and 
 
 - **A Reboot and an Install end on the Node's next boot,** by its own statement alone (`central/fleet/pi_reboot.py`): asked, accepted, online again. No Frame and no Player is part of it. Migration 135 ties an Install to the reboot that carries it.
 - **The Node's page** has a Node section, and its newest reboot with its steps. The list of earlier reboots is gone from the page; they stay a week in Central's event log.
-- **Home and the Frame's page** keep every word, cause and fix they had (N3 is open).
+- **Home and the Frame's page** kept every word, cause and fix they had (N3 was open).
 
 **Step 4, in Central.**
 
@@ -342,7 +343,7 @@ Fixed after the try, each held by a test, and tried again on the test Node at `5
 | A start that failed at handoff blamed an older release for the silent Player, and showed a raw token | "The Node could not start fully, so it cannot tell what its Player is doing", and plain words for each handoff fault |
 | A Node back on another version read "Online again: Did not happen" | Online again has its time, and the sentence says "Started on another version" |
 
-**Identify** on a free port is still refused: the Player has not offered it since [0029](0029-render-planes.md), where whether it moves to Display Host's page or its button goes is open for you. It is not part of this delivery, so no check here expects it to work.
+**Identify** on a free port was refused in this try: the Player had not offered it since [0029](0029-render-planes.md). You have since had it [removed](#as-built-the-last-part).
 
 **A Node still on the released version** states none of this: what its page and each ask then say, and the order to deploy, are in the [runbook](../runbook.md#a-node-on-an-older-release-and-the-deploy-order). That order worked twice on the test Node on 2026-12-11 (builds `f230db6d` and `5fca4f08`) against a Central run on the owner's network. Two limits of that try: the Node did not netboot this branch's own base image, and no production data was used.
 
@@ -361,7 +362,7 @@ Branch `feat/node-layers`, 2026-12-11. **Not tried on a Node yet (NOT RUN).**
 | the `health` line | **gone** | it carried one verdict over all the layers |
 
 - **The card on a dark screen** is chosen from the same statements, taken on the Node itself, so it works with Central away and the bus stopped. One rule, `contracts/fault_order.py`, chooses for the card, for a port's line on the Node's page and for a dark Frame's cause: the Node, its Player, the port, the Display, then the Player's reason for the Frame.
-- **Home and the Frame's page** keep every word, cause and fix they had (N3 is open); a test holds each code to what it read before.
+- **Home and the Frame's page** kept every word, cause and fix they had (N3 was open); a test holds each code to what it read before.
 
 **In Central and the console (step 6).**
 
@@ -393,7 +394,7 @@ Branch `feat/node-layers`, 2026-12-11. **Not tried on a Node yet (NOT RUN).**
 10. While a Player is Starting up, the card does not say that nothing is to be shown: the start is the reason, and the card waits for what the new run says.
 11. A port the Player draws a black ground on, because the Frame has no photo, says why on the Node's page. The port's own word stays "drawn".
 12. A reboot that is late on a Node whose release never names its start reads Can't tell, not "Has not come back": nobody can tell whether it restarted (choice 5 of steps 3 and 4 stands).
-13. What a *request* to a Node or its Player answered (a reboot, a restart, Identify) is worded once for Home and the Node's page, with no "Pi" and no "photo app" in it, and says why once. These are not a Frame's words, so N3 does not hold them; Home's buttons, titles and dialogs keep theirs.
+13. What a *request* to a Node or its Player answered (a reboot, a restart) is worded once, with no "Pi" and no "photo app" in it, and says why once. (Home asks neither any more: [the last part](#as-built-the-last-part).)
 14. Home Assistant keeps each device's identifier and each entity's id, so no automation breaks; the device's name and model change.
 
 **No migration.** The old health line's rows go when Central next reaches the Node.
@@ -406,7 +407,7 @@ What waited here for steps 7 and 8 is built, or is listed under [steps 7 and 8](
 
 ## As built, steps 7 and 8 (what N3 does not hold)
 
-Built 2026-12-11 in [#165](https://github.com/mcurcio/photo-wall/pull/165). **NOT RUN on a Node.** N3 is open, so no cause or fix was removed from a Frame view, folded or linked, and no button or existing sentence there was reworded.
+Built 2026-12-11 in [#165](https://github.com/mcurcio/photo-wall/pull/165). **NOT RUN on a Node.** N3 was open, so this part removed, folded and linked nothing in a Frame view. What it says of Home's cards and buttons is replaced by [the last part](#as-built-the-last-part).
 
 **What changed**
 
@@ -443,22 +444,54 @@ Built 2026-12-11 in [#165](https://github.com/mcurcio/photo-wall/pull/165). **NO
 - **Home Assistant does not know when a Display is meant to be off,** so at night a screen that drops its signal reads not showing there.
 - No bus key and no wire version changed. The deploy order stands: every Node, then Central, then Galleria.
 
-**Waiting for N3:**
+What waited here for N3 and for your word on Identify is built: next section. What still waits is [listed there](#what-still-waits).
 
-- the link to the cause, and removing, folding or linking causes and fixes;
-- Restart and Reboot on Home and the Frame's page;
-- "Pi" and "photo app" there and on the Wall, and the words under Details;
-- whether a stopped Player's Frames share one card;
-- Home's cards of what the photo app could not prepare, and the advice for a light meter that does not answer;
-- a button on Home's Central cards: Central now has a page to open;
-- six codes nothing raises: the Pi not heard, throttled, low on storage, its clock in doubt, drawing without its graphics chip, and the photo app out of room;
-- "The Pi can't draw the picture: its graphics did not start." is also said of a photo that could not be drawn, whose graphics did start.
+## As built, the last part
 
-**Waiting for something else:**
+Built 2026-12-11 in [#165](https://github.com/mcurcio/photo-wall/pull/165). **NOT RUN on a Node,** and no production data was read.
 
-- Identify: your answer ([runbook](../runbook.md#identify-an-output-and-bind-it));
-- the three Display rows: the timed check;
-- the release a Node runs is stated twice (`HostFactsState.base_tag`, `NodeState.version`), and Releases' "Running" still reads the first: a change of the wire.
+**What you see**
+
+- **Home** lists each Frame that needs a look on one line: its name, its word, since when, and **Find the cause**. Two Frames of one Node are two rows with the same link. A trouble of the whole house (Central, a photo library, a room light) is one card with one link, and the Frames it explains have no row.
+- **A Frame's page** says the same in its header. "Fed by Node 3f2a9c · HDMI 1" is a link.
+- **The fix is two presses away:** Find the cause, then the button. The link opens the Node's page at the part at fault, Hardware (Central), the Scene's Photos step, Settings › Photo library or House › Lights, and that place says what to do.
+- **"cause not known"** stands in the link's place when nothing states a cause.
+- **Restart Player and Reboot the Node** are on the Node's page alone. So is everything the Node says of its own health.
+- **Identify is gone** from the console, Central, the wire and the Player.
+
+**How**
+
+- **Central names the place, never the cause.** A Frame's status carries `cause_at` (a Node and its part, Central, a Scene, the library, the lights, or nothing) and no problem, fix or action. The console turns the place into an address in one function (`domain/find-the-cause.tsx` `causeHref`).
+- **One rule chooses it:** the first layer, in the one order of fault, that states something wrong or cannot tell.
+- **Since** is when the Frame's *word* began. Another cause under the same word does not move it.
+- **Central records the change when the Node's statement arrives.** The commit that stored it wakes the scheduler (`central/infra/node_statement_wakes.py`), so Home's time no longer creeps forward between two ticks.
+- **Can't tell comes at once** when Central cannot reach the Node, and a Node notices a dead link within 15 s: its bus asks every 5 s and closes at the third silence ([0017](0017-node-redesign-r3.md), C19).
+- **Migrations:** 138 drops the Identify request; 139 clears the six retired causes from kept rows.
+- **Gone:** six causes nothing raised, `can`, the console's words for causes and fixes, Home's cards from the Player's and the Node's other reads, and the routes `…/frames/{id}/status`, `…/frames/{id}/central-error` and `…/outputs/{id}/identify`.
+
+**Choices (design choices, not requirements):**
+
+1. The time is Central's, at the moment it recorded the statement. Taking the layer's own time was rejected: it is the Node's clock.
+2. A dark port's own time, on the Node's page, is the Node's ("by the Node's clock"). The two can differ by seconds, and the page says why.
+3. Showing means one thing everywhere: the picture is on the screen now. A screen off on purpose is not Showing in Home Assistant either; Home reads Resting.
+4. 15 s is above the 10 s write stall the bus already allows, so a slow link is not cut.
+5. The release a Node runs is read from the Node's own statement everywhere.
+6. The Player's connection keeps its list of abilities, now empty: it is where a later ability is named, not Identify's.
+7. The console lists library cards of its own only for a library no house card and no Frame's row already leads to.
+
+**What it costs**
+
+- **One more press to a fix,** which you picked, and no hint on Home of what the fix will be.
+- **Without Identify,** two new Nodes on one shelf are told apart by plugging in one at a time, or by the Display's make, model and serial ([runbook](../runbook.md#bind-an-hdmi-port-to-a-frame)).
+- **A Node on an older release** reads Can't tell for its Frames; Find the cause opens its page, which says so and links to Releases.
+- **A Scene the console cannot edit** (child Scenes, see-through photos, settings per Frame) has no Photos step, so its Find the cause opens a page that does not name the cause.
+- **On a phone** (390 × 844) three troubled rows end at 577 px, and the first wall starts at 705 px.
+
+### What still waits
+
+- **A Display that does not answer, was switched off by its own button, or shows another input, all while it should be on:** its Frame reads Showing until a timed check of each Display exists. You were offered that check and did not pick it.
+- **The release a Node runs is still stated twice on the wire** (`HostFactsState.base_tag`, `NodeState.version`). Nothing in this Central reads the first; the Central before it ends an Install by it, and Nodes are updated first, so it leaves in the next delivery.
+- **A Node's name on the screen of a free port.** Nobody asked for it, and it changes the Node's software.
 
 ## Costs and deferrals
 
@@ -467,7 +500,7 @@ Built 2026-12-11 in [#165](https://github.com/mcurcio/photo-wall/pull/165). **NO
 - **"1 needs you"** (on a phone, on More and inside it) is new in the design language.
 - **Deferred:** what to play still reaches the Player on its own connection to Central; naming a Node yourself; other hardware.
 
-**Next:** your answer to N3. Nothing else here waits for you.
+**Next:** a try on the test Node. Nothing here waits for an answer from you.
 
 ---
 *History, 2026-12-10: first version, from the system design and the console design; revised after two reviews; N4 answered, each layer speaks for itself.*

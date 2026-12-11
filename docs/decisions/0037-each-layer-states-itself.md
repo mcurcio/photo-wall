@@ -1,10 +1,10 @@
 # 0037 — Node, Player, HDMI port, Display and Frame: each layer states itself
 
-**Date:** 2026-12-10 · **Page kind:** decision · **Status:** being built: [0038](0038-the-node-api-and-what-each-view-shows.md#as-built-steps-7-and-8-what-n3-does-not-hold), but for what N3 holds; every question here is answered, and you asked for the full build. **Next layer:** [0038](0038-the-node-api-and-what-each-view-shows.md). **Builds on:** [0017](0017-node-redesign-r3.md) C3, [0036](0036-home-frame-status-and-wall-actions.md).
+**Date:** 2026-12-10 · **Page kind:** decision · **Status:** built, not yet tried whole on a Node: [0038](0038-the-node-api-and-what-each-view-shows.md#as-built-the-last-part); every question is answered, and you asked for the full build. **Next layer:** [0038](0038-the-node-api-and-what-each-view-shows.md). **Builds on:** [0017](0017-node-redesign-r3.md) C3, [0036](0036-home-frame-status-and-wall-actions.md).
 
 **Where am I:** **Domain** › System › Service (skipped: one Central) › Module › Interfaces › Implementation.
 
-**Nothing is asked here.** This design stands on your sentence: **"each layer of the node stack states its own health on its NATS API"**. N3 is open, on [0038](0038-the-node-api-and-what-each-view-shows.md).
+**Nothing is asked here.** This design stands on your sentence: **"each layer of the node stack states its own health on its NATS API"**. N3, on [0038](0038-the-node-api-and-what-each-view-shows.md), was answered 2026-12-11: "1. A", the word and a link.
 
 | Your words, 2026-12-10, all guidance | Taken as |
 |---|---|
@@ -30,7 +30,7 @@
 
 **Changed since your last look:** your last two answers; who speaks for each layer; the Player or the port, not a third program, says why a Frame is dark.
 
-**Requirements:** no answer above was called a rule. [U1 and U6](../requirements.md#failure-visibility-and-recovery) (yours, 2026-09-27) hold: never dark by failure; Central says when it last heard and "does not infer a cause"; [0038](0038-the-node-api-and-what-each-view-shows.md#the-whole-thing-in-one-picture) states one gap against U1. The [Installation model](../requirements.md#installation-model), where "Player" means the box, quotes no owner sentence and is rewritten.
+**Requirements:** no answer above was called a rule. [U1 and U6](../requirements.md#failure-visibility-and-recovery) (yours, 2026-09-27) hold: never dark by failure; Central says when it last heard and "does not infer a cause"; [0038](0038-the-node-api-and-what-each-view-shows.md#the-whole-thing-in-one-picture) states one gap against U1, and U6's "detailed, named cause with source and time" is met one press from Home, on the page Find the cause opens. The [Installation model](../requirements.md#installation-model), where "Player" means the box, quotes no owner sentence and is rewritten.
 
 ## The hardware's name
 
@@ -81,7 +81,7 @@ A Node now states its serial; today its facts never carry it. The design languag
 | The Player froze | Online | **Not responding** | Connected | On | Not showing |
 | Central cannot reach the Node | **Offline** | Can't tell | Can't tell | Can't tell | Can't tell |
 
-\* A row 0036's tables gain. Bold marks the layer behind the Frame's word. Whether a Frame view also names that layer is [N3](0038-the-node-api-and-what-each-view-shows.md#when-something-is-wrong-with-a-frame), open.
+\* A row 0036's tables gain. Bold marks the layer behind the Frame's word. Whether a Frame view also names that layer was [N3](0038-the-node-api-and-what-each-view-shows.md#when-something-is-wrong-with-a-frame): it does not, it links to it.
 
 - **A silent Display is "Needs a look"** because the Player is drawing and nobody knows whether the screen is lit.
 - **Which layer is at fault** Central takes in one order: a Node it cannot reach or that could not start, the Player, the port, the Display, and only then the Player's reason for that Frame ("the photo has not arrived"). The card uses the same order.

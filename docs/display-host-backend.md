@@ -40,7 +40,7 @@ The page (with the health card, the debug overlay; [Player architecture](player-
 shows bounded predefined status text, the physical Output ID and actual
 pixel dimensions, `Frame binding unconfirmed`, and, since 1c, brightness with where it
 acts (the controller's line, sent with the `picture` op below; nothing when it has none).
-Registry binding-name/freshness adoption and Identify/calibration overlays remain
+Registry binding-name/freshness adoption and calibration overlays remain
 separate integration work. App pixels cannot set these diagnostic strings.
 
 ## Authority and presentation evidence

@@ -23,7 +23,7 @@ The console is cut by feature domain, not by box. Each domain is a bounded conte
 
 | Domain | The one question | Facts it owns | Actions it owns |
 |---|---|---|---|
-| **Wall setup** | Is every Frame placed, bound to an Output and calibrated? | placement, Binding, calibration, Frame profile, setup state, free Outputs | Edit layout, Bind, Unbind, Identify Panel, Calibrate |
+| **Wall setup** | Is every Frame placed, bound to an Output and calibrated? | placement, Binding, calibration, Frame profile, setup state, free Outputs | Edit layout, Bind, Unbind, Calibrate (Identify Panel was removed on 2026-12-11) |
 | **Screens** | What is each Frame presenting now, and why? | live health, the Run on top, Why, what Display Host reports | none |
 | **Now** | Which Runs are active, and is media flowing? | Runs and Activations, media pipeline | Show now, finish and cancel a Run |
 | **Show creating** | What will the show be? | Scenes, Programs, Sources | create, edit, delete |

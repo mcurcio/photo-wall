@@ -7422,3 +7422,17 @@ Owner, 2026-10-17: "seems like a baseline feature. The render loop should not fi
 - E-NL-S2-9 (UX.md section 4, the Scene's Photos step; NOT covered): a Scene the console cannot edit (child Scenes, see-through photos, settings per Frame) has no Photos step. Find the cause opens "can't be edited here" there, which names no cause. Left for the review to judge.
 - E-NL-S2-10 (section 4, `NoPlayerReached`): the story is `PlayerNotReached`, the name UX.md gives; its two baselines are deleted.
 - E-NL-S2-11 (section 3, against decision 0028): House › Lights names no integration, and a browser test held the whole page to it. What to do about a light in doubt is Central's advice, which does ("Update Galleria in Home Assistant (HACS)…"). The test now holds everything but those cards.
+
+## 2026-12-11 — Slice S3 of N3 (the word, Find the cause, and the old causes gone), from `slices-m5/S3.md`
+
+- E-NL-S3-1 (S3.md section 2, `HouseProblemCode`): it is a titled `Literal` over `ProblemCode`, not a second enum: the generated contract needs a name for it, and a second list of codes would be a second home.
+- E-NL-S3-2 (section 2, what goes): `BoundOutput`, `FrameOutputs` and `Registry.bound_output_within` had no reader left once `GET …/frames/{id}/central-error` and `…/status` went. Deleted with them.
+- E-NL-S3-3 (section 2, `ACTION_PATHS`): the reboots' address had to keep one home, so `NODE_REBOOTS_PATH` is the fleet's (`central/fleet/pi_reboot.py`), as the restarts' already was.
+- E-NL-S3-4 (section 3, the words to move): the restart's and the reboot's words already stood in `domain/player-words.ts` and `domain/node-layer.tsx`; nothing was moved.
+- E-NL-S3-5 (section 4, library cards): "a library no house card and no row leads to" can only be seen with two libraries, one of them used by no Frame in trouble; the test makes two.
+- E-NL-S3-6 (section 5, strings): the setup code `needs-a-pi` keeps its name (a wire code; its words are "Needs a Node"). "Restart it" in `showNowModel.js` is about a Scene, so the word test allows that one by name.
+- E-NL-S3-7 (files the page does not list): new `domain/frame-not-reached.tsx`; `OverrideBanner`'s heading level follows its place; `Note` wraps anywhere, since a long Node name overflowed the Frame's header at 390 px; `RebootProblem`'s `action` had no user and is gone.
+- E-NL-S3-8 (section 6, stories): the page's RoomLights/InDoubt is S2's `Domain/CentralErrors/OnHouseLights`, already there.
+- E-NL-S3-9 (the checks): typecheck and lint do not see an undefined name in a `.js` file. `players.js` used `portName` without importing it and every Frame page crashed; only the browser tests found it.
+- E-NL-S3-10 (section 7, UX.md against E-NL-S2-9): still NOT covered: a Scene the console cannot edit has no Photos step, so its Find the cause names no cause. 0038 lists it under what it costs.
+- E-NL-S3-11 (section 7, files the page does not list): `README.md` described the old Home, Frame health words and Pi page; `docs/evidence/2026-09-29-output-identification.md` gives the command of a deleted test, so it has a note and is otherwise as it was. `domain/pi-asks.ts` still names its kinds `restart-app` and `reboot-pi`: names in the code, seen by nobody.

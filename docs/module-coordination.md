@@ -17,7 +17,7 @@ rolls back the whole change. Schema migration and runtime locks use distinct key
 `Coordinator` serializes plan/readiness/commit changes under a second transaction
 lock. Lock order is coordinator, runtime (when needed), current Player rows,
 Output and Frame rows, then media quota/reference lock. Registry's enrollment,
-binding, placement, calibration, Identify, profile, deletion and retirement
+binding, placement, calibration, profile, deletion and retirement
 writes serialize through the coordinator lock; equipment writes also take Runtime's
 lock before their row locks. Media grants take the coordinator lock before
 authorization and refuse a drained Player. A Player's session locks its Player's row alone
@@ -159,8 +159,8 @@ cannot be retroactively revoked; Players independently reject invalid readiness
 and use compatible fallback. Observations are evidence, not execution authority.
 
 A Player's show state is one row, `player_show_state` (decision 0034), written only
-by Coordination: its last configuration, its readiness, the request to identify an
-Output, and the mark of its observations. A Player numbers its observations once per
+by Coordination: its last configuration, its readiness, and the
+mark of its observations. A Player numbers its observations once per
 change, in order, within its epoch; one at or below the mark is a repeat (Central
 took it, then its answer was lost), answered and not written. A "presented"
 observation is shown history (`shown_photos`); Central keeps no other log of them.

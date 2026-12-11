@@ -416,7 +416,7 @@ print(json.dumps(json.loads(s.recv(1<<20)),indent=1))'
 
 A part whose program stopped reads `cant_tell`: its unit's stop step wrote that.
 
-**Reading a Frame's cause as Central does** (`central/frame_status/policy.py`; 0036's amendment). Take the first that is wrong: the Node's link (`node_links`), the Player (`player` above: `stopped` is the cause whatever else is said; `starting_up` is no fault), then why the port draws nothing (`port-<output>`), then the Player's reason for that Frame (`frames.not_drawn`, only while it is `running`), then a port `disconnected`. A display's own state is no cause: it is a last answer. A port `disconnected` while its display is meant to be off counts unless `display-<output>` says the screen drops its signal when off. The Frame's word and its changes: `GET /v1/operator/frames/<frame id>/status`.
+**Reading a Frame's cause as Central does** (`central/frame_status/policy.py`; 0036's amendment). Take the first that is wrong: the Node's link (`node_links`), the Player (`player` above: `stopped` is the cause whatever else is said; `starting_up` is no fault), then why the port draws nothing (`port-<output>`), then the Player's reason for that Frame (`frames.not_drawn`, only while it is `running`), then a port `disconnected`. A display's own state is no cause: it is a last answer. A port `disconnected` while its display is meant to be off counts unless `display-<output>` says the screen drops its signal when off. The Frame's word: `GET /v1/operator/home`, with `cause_at`, the place that states the cause. Its changes, with Central's code for the cause: the `frame-status` rows of `events`.
 
 **The hold and the slate.** The shell's `hold` events and the slate reasons reach the controller's
 journal only as events it acts on; read the port's statement instead: `picture` is `nothing` while
@@ -465,7 +465,7 @@ ORDER BY stream, subject;
 ActiveState,InvocationID,ExecMainStatus` and `journalctl -b -u photo-wall-app-broker.service`: the
 broker records a run that exited under its own Weston as `down` (fault `process_exited`) and
 starts nothing until a person reboots; only Display's own Weston restart (a signal range change)
-starts it again. Recover with **Restart Player** or **Reboot the Node** on the Node's page (Home's **Restart app** and **Reboot the Pi**).
+starts it again. Recover with **Restart Player** or **Reboot the Node** on the Node's page (a Frame's **Find the cause** opens it).
 
 ## Seeing what the compositor shows
 
