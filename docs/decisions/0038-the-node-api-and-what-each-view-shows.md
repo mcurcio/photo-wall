@@ -484,8 +484,21 @@ Built 2026-12-11 in [#165](https://github.com/mcurcio/photo-wall/pull/165). **NO
 - **One more press to a fix,** which you picked, and no hint on Home of what the fix will be.
 - **Without Identify,** two new Nodes on one shelf are told apart by plugging in one at a time, or by the Display's make, model and serial ([runbook](../runbook.md#bind-an-hdmi-port-to-a-frame)).
 - **A Node on an older release** reads Can't tell for its Frames; Find the cause opens its page, which says so and links to Releases.
-- **A Scene the console cannot edit** (child Scenes, see-through photos, settings per Frame) has no Photos step, so its Find the cause opens a page that does not name the cause.
+- **A Scene the console cannot edit** (child Scenes, see-through photos, settings per Frame) has no Photos step. Since the fix round its notice says what the last planning pass could not do with it, as the Photos step would.
 - **On a phone** (390 × 844) three troubled rows end at 577 px, and the first wall starts at 705 px.
+
+### The fix round, 2026-12-11
+
+The one review over the whole delivery, with the test Node's findings. **What changed:**
+
+- **A new Player under the old Central takes its plan again.** A Frame report leaves out why a Frame is dark while there is no reason, so the Central before this one reads it. Galleria's decoder now asks only for a schema's required fields. A report that does carry a reason is still refused whole by the old Central: keep the time between the two deploys short.
+- **A Scene's trouble is the Scene's.** A Scene with no photo that fits, or an empty or unreadable Photo source, no longer makes Central read At fault (`central/planning_codes.py`, read by Home and Hardware alike). Central's Details name each issue that is its own with the Planner's reason, and the Scene's Photos step says a refusal.
+- **A Player whose software could not be prepared** is the Node's to state: Find the cause opens the Node's section, and the Player's line links there.
+- **A Frame report counts only once the show link has read the Node since it started**, so an earlier start's report never reads Showing.
+- **Home Assistant's Showing** follows the Node's statements also with no report for the Frame, and is unavailable only while the Node cannot be read.
+- **A bind and an enrolment take the Node's row first**, as the report judge does, so they no longer deadlock with it. A stalled job of an older shape is closed by the rescue.
+
+**Still open** ([errata](../../.claude/errata.md), E-NL-FIX-1 to 9): an older Central still drops a whole statement that carries a field it does not know; an older release's version is not named; "the photo has not arrived" lands where nothing names the photo; `since` can move within the first second before the status step keeps it.
 
 ### What still waits
 
