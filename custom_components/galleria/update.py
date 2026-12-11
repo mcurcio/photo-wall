@@ -1,6 +1,6 @@
-"""Each Player's update entity: installed is the release its Pi booted (the version its Node states, host `node`), latest is
+"""Each Node's update entity: installed is the release it booted (the version it states, host `node`), latest is
 the newest stable release Central holds ready, and Install asks Central to put that release on this
-Pi only (installPlayer; owner, 2026-10-16: "Updates can also be triggered by the Player device and
+Node only (installPlayer; owner, 2026-10-16: "Updates can also be triggered by the Player device and
 apply only to that device"). The design's separate "base version" sensor is not built: it would
 always equal installed."""
 from __future__ import annotations
@@ -14,6 +14,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .contract import node_name
 from .coordinator import GalleriaConfigEntry, GalleriaRuntime
 from .door import DoorUnavailable
 from .entity import PiEntity, add_as_listed
@@ -25,13 +26,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: GalleriaConfigEntry,
 
     def wanted() -> Iterable[tuple[str, Callable[[], Entity]]]:
         for serial in runtime.pis:
-            yield f"player:{serial}", lambda serial=serial: PlayerUpdate(runtime, serial)
+            yield f"player:{serial}", lambda serial=serial: NodeUpdate(runtime, serial)
 
     add_as_listed(entry, async_add_entities, wanted)
 
 
-class PlayerUpdate(PiEntity, UpdateEntity):
-    _attr_name = None   # the Player device's own name
+class NodeUpdate(PiEntity, UpdateEntity):
+    _attr_name = None   # the Node's device's own name
     _attr_supported_features = UpdateEntityFeature.INSTALL | UpdateEntityFeature.PROGRESS
 
     def __init__(self, runtime: GalleriaRuntime, serial: str) -> None:
@@ -70,7 +71,7 @@ class PlayerUpdate(PiEntity, UpdateEntity):
         return bool(pi and pi["install"] is not None)
 
     async def async_install(self, version: str | None, backup: bool, **kwargs: Any) -> None:
-        """installPlayer(this Pi, latest): only the latest release, only this Pi."""
+        """installPlayer(this Node, latest): only the latest release, only this Node."""
         latest = self.latest_version
         if latest is None:
             raise HomeAssistantError("Central holds no stable release ready to install")
@@ -79,5 +80,6 @@ class PlayerUpdate(PiEntity, UpdateEntity):
         except DoorUnavailable as error:
             raise HomeAssistantError(f"Central did not answer the install: {error}") from error
         if answer["kind"] == "refused":
-            raise HomeAssistantError(f"Central refused to install {latest} on {self.serial}: {answer['refusal']}")
+            raise HomeAssistantError(f"Central refused to install {latest} on {node_name(self.serial)}: "
+                                     f"{answer['refusal']}")
         await self.runtime.central.async_request_refresh()

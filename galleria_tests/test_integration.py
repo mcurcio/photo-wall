@@ -4,10 +4,24 @@ from __future__ import annotations
 
 import asyncio
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import EPOCH, LATEST, ORIGIN, FakeDoor, FakePis, birth, node_state, player_state, wire
+from conftest import (
+    ANSWERED,
+    EPOCH,
+    LATEST,
+    ORIGIN,
+    FakeDoor,
+    FakePis,
+    birth,
+    display_state,
+    node_state,
+    player_state,
+    port_state,
+    wire,
+)
 from homeassistant import config_entries
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
@@ -22,6 +36,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.galleria import contract
 from custom_components.galleria.const import CONF_ORIGIN, DOMAIN
 from custom_components.galleria.door import CentralDoor, DoorUnavailable
+from custom_components.galleria.pi import PortReading
 
 
 async def settle(hass: HomeAssistant) -> None:
@@ -52,7 +67,7 @@ async def read_all(hass: HomeAssistant, entry: MockConfigEntry) -> None:
 
 # ---- I1: the devices ----
 
-async def test_an_entry_creates_central_the_installation_a_player_per_pi_and_a_frame_per_frame(
+async def test_an_entry_creates_central_the_installation_a_device_per_node_and_a_frame_per_frame(
         hass: HomeAssistant, entry: MockConfigEntry) -> None:
     devices = dr.async_get(hass)
     central = devices.async_get_device(identifiers={(DOMAIN, f"central:{ORIGIN}")})
@@ -62,7 +77,8 @@ async def test_an_entry_creates_central_the_installation_a_player_per_pi_and_a_f
         device = devices.async_get_device(identifiers={(DOMAIN, identifier)})
         assert device is not None, identifier
         assert device.via_device_id == installation.id
-    assert devices.async_get_device(identifiers={(DOMAIN, "player:p1")}).name == "Hall Pi"
+    node = devices.async_get_device(identifiers={(DOMAIN, "player:p1")})
+    assert (node.name, node.model, node.serial_number) == ("Node p1", "Raspberry Pi 5", "p1")
     assert state_of(hass, "sensor", f"galleria_{ORIGIN}_central_version").state == "0.35.0"
     assert state_of(hass, "binary_sensor", f"galleria_{ORIGIN}_hub_connected").state == STATE_ON
     overheads = state_of(hass, "sensor", f"galleria_{ORIGIN}_room_light_overheads")
@@ -353,12 +369,142 @@ async def test_every_entity_of_an_unreachable_pi_reads_unavailable(hass: HomeAss
     # cannot tell (the layers' reading rule, contracts/layers.py `layer_word`), and says so.
     assert state_of(hass, "sensor", "galleria_player_p1_state").state == "cant_tell"
     assert state_of(hass, "sensor", "galleria_player_p1_state").attributes["notes"] == []
+    for unique_id in LAYERS_OF_P1:
+        assert state_of(hass, "sensor", unique_id).state == "cant_tell", unique_id
     for platform, unique_id in (("update", "galleria_player_p1_update"),
                                 ("sensor", "galleria_player_p1_light_meter"),
                                 ("sensor", "galleria_frame_frame-1_light"),
                                 ("binary_sensor", "galleria_frame_frame-1_showing")):
         assert state_of(hass, platform, unique_id).state == STATE_UNAVAILABLE, unique_id
     assert state_of(hass, "update", "galleria_player_p2_update").state != STATE_UNAVAILABLE
+
+
+# ---- I6: each layer of a Node, in its own word ----
+
+NODE_P1 = "galleria_node_p1_state"
+LAYERS_OF_P1 = (NODE_P1, "galleria_player_p1_state", "galleria_node_p1_HDMI-A-1_port", "galleria_node_p1_HDMI-A-1_display",
+                "galleria_node_p1_HDMI-A-2_port", "galleria_node_p1_HDMI-A-2_display")
+
+
+async def test_a_node_is_one_device_with_a_sensor_per_layer(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, "player:p1")})
+    registry = er.async_get(hass)
+    sensors = {registry.async_get(entity_id(hass, "sensor", unique_id)).device_id for unique_id in LAYERS_OF_P1}
+    assert sensors == {device.id}
+    assert [(state_of(hass, "sensor", unique_id).name, state_of(hass, "sensor", unique_id).state)
+            for unique_id in LAYERS_OF_P1] == [
+        ("Node p1 Node", "healthy"), ("Node p1 Player", "running"),
+        ("Node p1 HDMI 1", "connected"), ("Node p1 Display on HDMI 1", "on"),
+        ("Node p1 HDMI 2", "disconnected"), ("Node p1 Display on HDMI 2", "cant_tell")]
+
+
+@pytest.mark.parametrize(("stated", "word", "faults", "starting"), [
+    (node_state(), "healthy", [], None),
+    *((node_state(wrong=(fault,)), fault, [fault], None) for fault in contract.NODE_FAULTS if fault != "start_failed"),
+    (node_state(wrong=("too_hot", "low_power", "part_stopped")), "too_hot", ["too_hot", "low_power", "part_stopped"], None),
+    (node_state(step="prepare_player"), "healthy", [], "prepare_player"),
+    (node_state(wrong=("start_failed",), step="storage", failed=True), "start_failed", ["start_failed"], None),
+    (node_state(wrong="cant_tell"), "cant_tell", [], None),
+])
+async def test_the_node_sensor_is_the_first_of_the_node_s_faults(
+        hass: HomeAssistant, entry: MockConfigEntry, pis: FakePis, stated: dict, word: str, faults: list[str],
+        starting: str | None) -> None:
+    pis.set("p1", node=stated)
+    await read_all(hass, entry)
+    sensor = state_of(hass, "sensor", NODE_P1)
+    assert (sensor.state, sensor.attributes["faults"], sensor.attributes["starting"], sensor.attributes["version"]) == (
+        word, faults, starting, "v0.34.0")
+    assert sensor.attributes["options"] == ["healthy", *contract.NODE_FAULTS, "cant_tell"]
+
+
+async def test_a_port_and_its_display_say_their_own_word_and_details(hass: HomeAssistant, entry: MockConfigEntry,
+                                                                     pis: FakePis) -> None:
+    pis.set("p1", ports={"HDMI-A-1": PortReading(port_state(picture="nothing", why_nothing="off_on_purpose"),
+                                                 display_state(word="another_input"))})
+    await read_all(hass, entry)
+    port = state_of(hass, "sensor", "galleria_node_p1_HDMI-A-1_port")
+    assert (port.state, port.attributes["picture_size"], port.attributes["picture"], port.attributes["why_nothing"]) == (
+        "connected", [2560, 1440], "nothing", "off_on_purpose")
+    display = state_of(hass, "sensor", "galleria_node_p1_HDMI-A-1_display")
+    assert (display.state, display.attributes["last_answered"], display.attributes["name"],
+            display.attributes["last_power_change"]) == ("another_input", ANSWERED, "MNN", "confirmed")
+    # a port no longer stated keeps its sensors, which cannot tell
+    for unique_id in ("galleria_node_p1_HDMI-A-2_port", "galleria_node_p1_HDMI-A-2_display"):
+        assert state_of(hass, "sensor", unique_id).state == "cant_tell"
+    assert state_of(hass, "sensor", "galleria_node_p1_HDMI-A-2_port").attributes["picture"] == "cant_tell"
+
+
+async def test_ports_appear_when_the_node_first_states_them_each_node_s_its_own(
+        hass: HomeAssistant, entry: MockConfigEntry, pis: FakePis) -> None:
+    registry = er.async_get(hass)
+    port_2 = "galleria_node_p2_HDMI-A-1_port"
+    assert registry.async_get_entity_id("sensor", DOMAIN, port_2) is None, "p2 states no port"
+    assert state_of(hass, "sensor", "galleria_node_p2_state").state == "healthy"
+    pis.set("p2", ports={"HDMI-A-1": PortReading(port_state(connection="disconnected"), "not_yet_written")})
+    await read_all(hass, entry)
+    assert state_of(hass, "sensor", port_2).state == "disconnected"
+    assert state_of(hass, "sensor", "galleria_node_p1_HDMI-A-1_port").state == "connected"
+    assert registry.async_get_entity_id("sensor", DOMAIN, "galleria_node_p2_HDMI-A-1_display") is None
+    assert registry.async_get_entity_id("sensor", DOMAIN, "galleria_node_p2_HDMI-A-2_port") is None
+
+
+async def test_a_port_s_sensors_cannot_tell_after_a_restart_with_the_node_out_of_reach(
+        hass: HomeAssistant, entry: MockConfigEntry, pis: FakePis) -> None:
+    pis.readings["p1"] = "pi_unreachable"
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await settle(hass)
+    for unique_id in LAYERS_OF_P1:
+        assert state_of(hass, "sensor", unique_id).state == "cant_tell", unique_id
+
+
+async def test_with_central_away_a_node_s_states_go_on_changing(hass: HomeAssistant, entry: MockConfigEntry,
+                                                               door: FakeDoor, pis: FakePis) -> None:
+    door.down = True
+    door.connected = False
+    await read_all(hass, entry)
+    assert state_of(hass, "sensor", NODE_P1).state == "healthy"
+    pis.set("p1", node=node_state(wrong=("low_power",)), player=player_state("not_responding"),
+            ports={"HDMI-A-1": PortReading(port_state(connection="disconnected"), display_state(word="off")),
+                   "HDMI-A-2": PortReading(port_state("HDMI-A-2"), display_state("HDMI-A-2"))})
+    await read_all(hass, entry)
+    assert [state_of(hass, "sensor", unique_id).state for unique_id in LAYERS_OF_P1] == [
+        "low_power", "not_responding", "disconnected", "off", "connected", "on"]
+
+
+async def test_an_upgrade_keeps_the_player_s_entity_and_its_device(hass: HomeAssistant, seams: None) -> None:
+    """The registries as the Galleria before this one left them: the device named by Central's listing,
+    model Player, with the Player's sensor on it."""
+    old = MockConfigEntry(domain=DOMAIN, unique_id=ORIGIN, data={CONF_ORIGIN: ORIGIN}, title="Galleria")
+    old.add_to_hass(hass)
+    devices, registry = dr.async_get(hass), er.async_get(hass)
+    device = devices.async_get_or_create(config_entry_id=old.entry_id, identifiers={(DOMAIN, "player:p1")},
+                                         name="Hall Pi", manufacturer="Photo Wall", model="Player", serial_number="p1")
+    devices.async_update_device(device.id, area_id="hall")
+    player = registry.async_get_or_create("sensor", DOMAIN, "galleria_player_p1_state", config_entry=old,
+                                          device_id=device.id, suggested_object_id="hall_pi_player")
+    assert await hass.config_entries.async_setup(old.entry_id)
+    await settle(hass)
+    assert entity_id(hass, "sensor", "galleria_player_p1_state") == player.entity_id == "sensor.hall_pi_player"
+    assert hass.states.get(player.entity_id).state == "running"
+    after = devices.async_get_device(identifiers={(DOMAIN, "player:p1")})
+    assert (after.id, after.name, after.model, after.area_id) == (device.id, "Node p1", "Raspberry Pi 5", "hall")
+    assert [found.id for found in devices.devices.values() if found.serial_number == "p1"] == [device.id]
+
+
+async def test_a_node_s_device_takes_the_kind_it_states_once_it_is_read(hass: HomeAssistant, pis: FakePis,
+                                                                       seams: None) -> None:
+    """Also for a Node with no sensor still to add: p2 states no port."""
+    read = pis.readings.pop("p2")
+    new = MockConfigEntry(domain=DOMAIN, unique_id=ORIGIN, data={CONF_ORIGIN: ORIGIN}, title="Galleria")
+    new.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(new.entry_id)
+    await settle(hass)
+    devices = dr.async_get(hass)
+    device = devices.async_get_device(identifiers={(DOMAIN, "player:p2")})
+    assert (device.name, device.model) == ("Node p2", "Node")
+    pis.readings["p2"] = read
+    await read_all(hass, new)
+    assert devices.async_get_device(identifiers={(DOMAIN, "player:p2")}).model == "Raspberry Pi 5"
 
 
 @pytest.mark.parametrize("word", contract.PLAYER_WORDS)
@@ -372,12 +518,19 @@ async def test_the_player_sensor_is_the_word_its_node_states(hass: HomeAssistant
     assert sensor.attributes["options"] == list(contract.PLAYER_WORDS)
 
 
-@pytest.mark.parametrize("read", ["not_yet_written", "unreadable"])
-async def test_a_player_state_not_written_or_not_read_cannot_be_told(hass: HomeAssistant, entry: MockConfigEntry,
-                                                                    pis: FakePis, read: str) -> None:
-    pis.set("p1", player=read)
+async def test_a_stopped_player_says_why(hass: HomeAssistant, entry: MockConfigEntry, pis: FakePis) -> None:
+    assert state_of(hass, "sensor", "galleria_player_p1_state").attributes["why_stopped"] is None
+    pis.set("p1", player=player_state("stopped", why_stopped="not_prepared"))
     await read_all(hass, entry)
-    assert state_of(hass, "sensor", "galleria_player_p1_state").state == "cant_tell"
+    assert state_of(hass, "sensor", "galleria_player_p1_state").attributes["why_stopped"] == "not_prepared"
+
+
+@pytest.mark.parametrize("read", ["not_yet_written", "unreadable"])
+async def test_a_layer_not_written_or_not_read_cannot_be_told(hass: HomeAssistant, entry: MockConfigEntry,
+                                                             pis: FakePis, read: str) -> None:
+    pis.set("p1", player=read, ports={"HDMI-A-1": PortReading(read, read)})
+    await read_all(hass, entry)
+    assert [state_of(hass, "sensor", unique_id).state for unique_id in LAYERS_OF_P1] == ["healthy"] + 5 * ["cant_tell"]
     # the Node's other entities behave as they do: the Node itself is read
     assert state_of(hass, "update", "galleria_player_p1_update").attributes["installed_version"] == "v0.34.0"
     assert state_of(hass, "sensor", "galleria_player_p1_light_meter").state != STATE_UNAVAILABLE
@@ -409,24 +562,51 @@ async def test_the_installed_version_is_the_version_the_node_states(hass: HomeAs
     pis.set("p1", node="not_yet_written")   # a Node on a release before this one writes no `node`
     await read_all(hass, entry)
     assert state_of(hass, "update", "galleria_player_p1_update").state == STATE_UNAVAILABLE
+    assert state_of(hass, "sensor", NODE_P1).state == "cant_tell"
 
 
-async def test_every_state_has_a_translation() -> None:
-    from pathlib import Path
-    en = json.loads((Path(__file__).resolve().parents[1] / "custom_components" / "galleria" / "translations"
-                     / "en.json").read_text())
-    states = en["entity"]["sensor"]["player_state"]["state"]
-    assert en["entity"]["sensor"]["player_state"]["name"] == "Player"
-    assert tuple(states) == contract.PLAYER_WORDS
-    assert states == {"starting_up": "Starting up", "running": "Running", "not_responding": "Not responding",
-                      "stopped": "Stopped", "cant_tell": "Can't tell"}
+def english() -> dict[str, Any]:
+    return json.loads((Path(__file__).resolve().parents[1] / "custom_components" / "galleria" / "translations"
+                       / "en.json").read_text())
+
+
+async def test_every_state_has_a_translation(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    sensors = english()["entity"]["sensor"]
+    assert {key: (sensors[key]["name"], sensors[key]["state"]) for key in (
+        "node_state", "player_state", "port_connection", "display_state")} == {
+        "node_state": ("Node", {
+            "healthy": "Healthy", "too_hot": "Too hot", "low_power": "Low power", "storage_low": "Storage low",
+            "clock_not_set": "Clock not set", "start_failed": "Could not start fully",
+            "part_stopped": "Part of its software stopped", "cant_tell": "Can't tell"}),
+        "player_state": ("Player", {
+            "starting_up": "Starting up", "running": "Running", "not_responding": "Not responding",
+            "stopped": "Stopped", "cant_tell": "Can't tell"}),
+        "port_connection": ("HDMI {number}", {
+            "connected": "Connected", "disconnected": "Disconnected", "cant_tell": "Can't tell"}),
+        "display_state": ("Display on HDMI {number}", {
+            "on": "On", "off": "Off", "another_input": "On another input", "not_responding": "Not responding",
+            "cant_tell": "Can't tell"})}
+    registry = er.async_get(hass)
+    for unique_id in LAYERS_OF_P1:   # and every word each sensor may say is one of them
+        key = registry.async_get(entity_id(hass, "sensor", unique_id)).translation_key
+        assert state_of(hass, "sensor", unique_id).attributes["options"] == list(sensors[key]["state"])
+
+
+async def test_the_hardware_is_called_node_in_every_string() -> None:
+    texts = json.dumps(english())
+    assert "Pi " not in texts and "Pi\"" not in texts
+    assert english()["issues"]["unreadable_player"] == {
+        "title": "A Node this Galleria cannot read",
+        "description": "{name} writes its Player's line in a version this Galleria does not read. "
+                       "Update Galleria in HACS, or install a matching release on that Node."}
 
 
 async def test_a_player_of_another_schema_major_raises_a_repair_issue(hass: HomeAssistant, entry: MockConfigEntry,
                                                                      pis: FakePis) -> None:
     pis.set("p1", player_birth="unreadable", frames="unreadable")
     await read_all(hass, entry)
-    assert ir.async_get(hass).async_get_issue(DOMAIN, "unreadable_player_p1") is not None
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, "unreadable_player_p1")
+    assert issue is not None and issue.translation_placeholders == {"name": "Node p1"}
     assert state_of(hass, "sensor", "galleria_frame_frame-1_light").state == STATE_UNAVAILABLE
     pis.set("p1", player_birth=birth(), frames=())
     await read_all(hass, entry)

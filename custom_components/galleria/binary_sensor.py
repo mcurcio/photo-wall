@@ -47,7 +47,7 @@ class HubConnected(CentralEntity, BinarySensorEntity):
 
 
 class FrameShowing(FrameEntity, BinarySensorEntity):
-    """Whether the Frame's picture is on screen, as the Pi that drives it reports."""
+    """Whether the Frame's picture is on screen, as the Node that drives it reports."""
     _attr_translation_key = "showing"
 
     def __init__(self, runtime: GalleriaRuntime, frame_id: str) -> None:

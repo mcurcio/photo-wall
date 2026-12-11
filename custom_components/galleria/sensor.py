@@ -1,18 +1,29 @@
-"""Sensors: Central's version; each room light as the wall draws it (on the Installation); a Pi's Player
-state in the word its starter states; a Pi's light meter (only on a Pi whose host writes one); the light on
-each Frame."""
+"""Sensors: Central's version; each room light as the wall draws it (on the Installation); each layer of a
+Node in the word the Node states (the Node, its Player, each HDMI port and the Display on it); a Node's
+light meter (only on a Node that writes one); the light on each Frame."""
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
-from typing import Any
+from collections.abc import Callable, Iterable, Mapping
+from typing import Any, Literal
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.const import LIGHT_LUX, EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .contract import PLAYER_WORDS, RoomLightListing, layer_word
+from .const import DOMAIN
+from .contract import (
+    CANT_TELL,
+    DISPLAY_WORDS,
+    NODE_FAULTS,
+    PLAYER_WORDS,
+    PORT_CONNECTIONS,
+    PORT_STATE_KEYS,
+    RoomLightListing,
+    layer_word,
+)
 from .coordinator import GalleriaConfigEntry, GalleriaRuntime
 from .entity import (
     CentralEntity,
@@ -22,13 +33,26 @@ from .entity import (
     central_device,
     installation_device,
 )
+from .pi import PiReading, ReadError
 
 ROOM_LIGHT_STATES = ["on", "off", "not_reported"]
+HEALTHY = "healthy"   # a Node that states no fault
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: GalleriaConfigEntry,
                             async_add_entities: AddConfigEntryEntitiesCallback) -> None:
     runtime = entry.runtime_data
+    registry = er.async_get(hass)
+
+    def hdmi(serial: str, reading: PiReading | None) -> Iterable[tuple[str, Callable[[], Entity]]]:
+        """The port and Display sensors of the Node: each once the Node states it, and each that Home
+        Assistant already holds (it cannot tell while the Node is silent, also after a restart)."""
+        for output_id in PORT_STATE_KEYS:
+            for sensor in (PortSensor, DisplaySensor):
+                unique_id = sensor.unique_id_of(serial, output_id)
+                if (sensor.in_reading(reading, output_id) != "not_yet_written"
+                        or registry.async_get_entity_id("sensor", DOMAIN, unique_id) is not None):
+                    yield unique_id, lambda sensor=sensor, output_id=output_id: sensor(runtime, serial, output_id)
 
     def wanted() -> Iterable[tuple[str, Callable[[], Entity]]]:
         yield "central_version", lambda: CentralVersion(runtime)
@@ -40,9 +64,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: GalleriaConfigEntry,
         for frame_id in snapshot.frames():
             yield f"frame_light:{frame_id}", lambda frame_id=frame_id: FrameLight(runtime, frame_id)
         for serial, reader in runtime.pis.items():
+            yield f"node_state:{serial}", lambda serial=serial: NodeStateSensor(runtime, serial)
             yield f"player_state:{serial}", lambda serial=serial: PlayerStateSensor(runtime, serial)
             if reader.data is not None and isinstance(reader.data.light_meter, dict):
                 yield f"light_meter:{serial}", lambda serial=serial: LightMeter(runtime, serial)
+            yield from hdmi(serial, reader.data)
 
     add_as_listed(entry, async_add_entities, wanted)
 
@@ -111,23 +137,32 @@ class RoomLight(CentralEntity, SensorEntity):
         return {"level": level, "kelvin": colour.get("kelvin"), "rgb": colour.get("rgb"), **extra}
 
 
-class PlayerStateSensor(PiEntity, SensorEntity):
-    """The Player's state in its own word. Always available: a Node not reached, a statement not written
-    and one that cannot be read all read `cant_tell`, the layers' one reading rule (contracts/layers.py),
-    because here that is the answer, not a missing value."""
-    _attr_translation_key = "player_state"
+class LayerSensor(PiEntity, SensorEntity):
+    """One layer of a Node, in its own word as the Node states it. Always available: a Node not reached, a
+    statement not written and one that cannot be read all read `cant_tell`, the layers' one reading rule
+    (contracts/layers.py), because here that is the answer, not a missing value."""
     _attr_device_class = SensorDeviceClass.ENUM
-    _attr_options = list(PLAYER_WORDS)
 
-    def __init__(self, runtime: GalleriaRuntime, serial: str) -> None:
+    def __init__(self, runtime: GalleriaRuntime, serial: str, unique_id: str) -> None:
         super().__init__(runtime, serial)
-        self._attr_unique_id = f"galleria_player_{serial}_state"
+        self._attr_unique_id = unique_id
 
-    def _stated(self) -> dict | None:
-        """The Player's statement, when the Node was reached by the last read and the statement is one."""
+    def _statement(self, reading: PiReading) -> Mapping[str, Any] | ReadError:
+        """The layer's own statement in `reading`."""
+        raise NotImplementedError
+
+    def _word(self, stated: Mapping[str, Any]) -> str:
+        return stated["state"]
+
+    def _details(self, stated: Mapping[str, Any]) -> dict[str, Any]:
+        """The attributes of `stated` (empty: nothing is stated)."""
+        raise NotImplementedError
+
+    def _stated(self) -> Mapping[str, Any] | None:
+        """The layer's statement, when the Node was reached by the last read and the statement is one."""
         reading = self.coordinator.data if self.coordinator.last_update_success else None
-        player = reading.player if reading else None
-        return None if player is None or isinstance(player, str) else player
+        statement = self._statement(reading) if reading else None
+        return None if statement is None or isinstance(statement, str) else statement
 
     @property
     def available(self) -> bool:
@@ -136,16 +171,100 @@ class PlayerStateSensor(PiEntity, SensorEntity):
     @property
     def native_value(self) -> str:
         stated = self._stated()
-        return layer_word(stated["state"] if stated else None, reached=self.coordinator.last_update_success)
+        return layer_word(self._word(stated) if stated else None, reached=self.coordinator.last_update_success)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        stated = self._stated()
-        return {"notes": list(stated["notes"]) if stated else []}
+        return self._details(self._stated() or {})
+
+
+class NodeStateSensor(LayerSensor):
+    """The Node's health: `healthy`, or the first of its faults in its own order; `faults` holds them all."""
+    _attr_translation_key = "node_state"
+    _attr_options = [HEALTHY, *NODE_FAULTS, CANT_TELL]
+
+    def __init__(self, runtime: GalleriaRuntime, serial: str) -> None:
+        super().__init__(runtime, serial, f"galleria_node_{serial}_state")
+
+    def _statement(self, reading: PiReading) -> Mapping[str, Any] | ReadError:
+        return reading.node
+
+    def _word(self, stated: Mapping[str, Any]) -> str:
+        wrong = stated["wrong"]
+        return wrong if wrong == CANT_TELL else wrong[0] if wrong else HEALTHY
+
+    def _details(self, stated: Mapping[str, Any]) -> dict[str, Any]:
+        wrong, start = stated.get("wrong", CANT_TELL), stated.get("start")
+        starting = start is not None and start["step"] != "done" and start["failed"] is None
+        return {"faults": [] if wrong == CANT_TELL else list(wrong), "version": stated.get("version"),
+                "starting": start["step"] if starting else None}
+
+
+class PlayerStateSensor(LayerSensor):
+    """The Player's state, stated by the program that starts it."""
+    _attr_translation_key = "player_state"
+    _attr_options = list(PLAYER_WORDS)
+
+    def __init__(self, runtime: GalleriaRuntime, serial: str) -> None:
+        super().__init__(runtime, serial, f"galleria_player_{serial}_state")
+
+    def _statement(self, reading: PiReading) -> Mapping[str, Any] | ReadError:
+        return reading.player
+
+    def _details(self, stated: Mapping[str, Any]) -> dict[str, Any]:
+        return {"notes": list(stated.get("notes", ())), "why_stopped": stated.get("why_stopped")}
+
+
+class HdmiSensor(LayerSensor):
+    """A layer at one HDMI port, named by the number in the port's id ("HDMI-A-1": HDMI 1)."""
+    part: Literal["port", "display"]   # the layer's statement in a PortReading, and its unique id's end
+
+    def __init__(self, runtime: GalleriaRuntime, serial: str, output_id: str) -> None:
+        super().__init__(runtime, serial, self.unique_id_of(serial, output_id))
+        self.output_id = output_id
+        self._attr_translation_placeholders = {"number": output_id.rsplit("-", 1)[1]}
+
+    @classmethod
+    def unique_id_of(cls, serial: str, output_id: str) -> str:
+        return f"galleria_node_{serial}_{output_id}_{cls.part}"
+
+    @classmethod
+    def in_reading(cls, reading: PiReading | None, output_id: str) -> Mapping[str, Any] | ReadError:
+        port = reading.ports.get(output_id) if reading else None
+        return getattr(port, cls.part) if port else "not_yet_written"
+
+    def _statement(self, reading: PiReading) -> Mapping[str, Any] | ReadError:
+        return self.in_reading(reading, self.output_id)
+
+
+class PortSensor(HdmiSensor):
+    """An HDMI port: whether a screen is connected to it."""
+    part = "port"
+    _attr_translation_key = "port_connection"
+    _attr_options = list(PORT_CONNECTIONS)
+
+    def _word(self, stated: Mapping[str, Any]) -> str:
+        return stated["connection"]
+
+    def _details(self, stated: Mapping[str, Any]) -> dict[str, Any]:
+        return {"picture_size": stated.get("picture_size"), "picture": stated.get("picture", CANT_TELL),
+                "why_nothing": stated.get("why_nothing")}
+
+
+class DisplaySensor(HdmiSensor):
+    """The Display on an HDMI port, by its own last answer (`last_answered`, the Node's clock)."""
+    part = "display"
+    _attr_translation_key = "display_state"
+    _attr_options = list(DISPLAY_WORDS)
+
+    def _details(self, stated: Mapping[str, Any]) -> dict[str, Any]:
+        identity = stated.get("identity")
+        return {"last_answered": stated.get("last_answered"), "name": identity["name"] if identity else None,
+                "last_power_change": stated.get("last_power_change")}
 
 
 class LightMeter(PiEntity, SensorEntity):
-    """The Pi's wired light meter, in lux."""
+    """The Node's wired light meter, in lux."""
     _attr_translation_key = "light_meter"
     _attr_device_class = SensorDeviceClass.ILLUMINANCE
     _attr_native_unit_of_measurement = LIGHT_LUX

@@ -1,9 +1,10 @@
 """The devices and the entity bases every platform shares.
 
 Devices (the design's table): Central (`central:<origin>`), the Installation (`installation:<origin>`),
-a Player per Pi (`player:<serial>`, via the Installation) and a Frame per Frame (`frame:<id>`, via the
-Installation). Entities appear as Central lists their Pis and Frames; each follows the reader that owns
-its fact (one owner per fact: Central for Frames and releases, the Pi for what it runs and draws).
+one per Node (`player:<serial>`, the identifier it has always had, via the Installation) and a Frame per
+Frame (`frame:<id>`, via the Installation). Entities appear as Central lists their Nodes and Frames; each
+follows the reader that owns its fact (one owner per fact: Central for Frames and releases, the Node for
+its layers and what it draws).
 """
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
-from .contract import FrameReport
+from .contract import FrameReport, node_name
 from .coordinator import (
     CentralCoordinator,
     GalleriaConfigEntry,
@@ -38,10 +39,13 @@ def installation_device(origin: str) -> DeviceInfo:
                       manufacturer="Photo Wall", model="Installation")
 
 
-def player_device(runtime: GalleriaRuntime, serial: str) -> DeviceInfo:
-    player = runtime.central.data.players().get(serial) if runtime.central.data else None
-    return DeviceInfo(identifiers={(DOMAIN, f"player:{serial}")}, name=player["name"] if player else serial,
-                      manufacturer="Photo Wall", model="Player", serial_number=serial,
+def node_device(runtime: GalleriaRuntime, serial: str) -> DeviceInfo:
+    """The one device of a Node and its layers: named by the contract's naming rule, its model the kind
+    the Node last stated ("Node" until it states one)."""
+    reading = runtime.pis[serial].data
+    node = None if reading is None or isinstance(reading.node, str) else reading.node
+    return DeviceInfo(identifiers={(DOMAIN, f"player:{serial}")}, name=node_name(serial),
+                      manufacturer="Photo Wall", model=(node["kind"] if node else None) or "Node", serial_number=serial,
                       via_device=(DOMAIN, f"installation:{runtime.origin}"))
 
 
@@ -54,7 +58,7 @@ def frame_device(runtime: GalleriaRuntime, frame_id: str) -> DeviceInfo:
 
 def add_as_listed(entry: GalleriaConfigEntry, add_entities: AddConfigEntryEntitiesCallback,
                   wanted: Callable[[], Iterable[tuple[str, Callable[[], Entity]]]]) -> None:
-    """Add each entity `wanted` names (by its key) once, now and whenever Central or a Pi is read."""
+    """Add each entity `wanted` names (by its key) once, now and whenever Central or a Node is read."""
     added: set[str] = set()
     runtime = entry.runtime_data
 
@@ -84,19 +88,19 @@ class CentralEntity(CoordinatorEntity[CentralCoordinator]):
 
 
 class PiEntity(CoordinatorEntity[PiCoordinator]):
-    """An entity of one Pi's Player device; unavailable while the Pi cannot be read."""
+    """An entity on one Node's device; unavailable while the Node cannot be read."""
     _attr_has_entity_name = True
 
     def __init__(self, runtime: GalleriaRuntime, serial: str) -> None:
         super().__init__(runtime.pis[serial])
         self.runtime = runtime
         self.serial = serial
-        self._attr_device_info = player_device(runtime, serial)
+        self._attr_device_info = node_device(runtime, serial)
 
 
 class FrameEntity(CentralEntity):
-    """An entity of a Frame, read from the Pi Central names in the Frame's `driven_by`, and only
-    while that Pi's report for the Frame carries the binding's generation."""
+    """An entity of a Frame, read from the Node Central names in the Frame's `driven_by`, and only
+    while that Node's report for the Frame carries the binding's generation."""
 
     def __init__(self, runtime: GalleriaRuntime, frame_id: str) -> None:
         super().__init__(runtime)
@@ -113,8 +117,8 @@ class FrameEntity(CentralEntity):
         self.async_write_ha_state()
 
     def report(self) -> FrameReport | None:
-        """This Frame's report from the Pi that drives it, at the binding's generation; None else.
-        With Central away the Pi is the one Central last named (only Central changes a binding): the
+        """This Frame's report from the Node that drives it, at the binding's generation; None else.
+        With Central away the Node is the one Central last named (only Central changes a binding): the
         coordinator keeps its last successful listing while Home Assistant runs, never across a
         restart."""
         snapshot = self.coordinator.data

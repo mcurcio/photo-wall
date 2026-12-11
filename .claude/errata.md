@@ -7305,3 +7305,11 @@ Owner, 2026-10-17: "seems like a baseline feature. The render loop should not fi
 - E-NL-F-4 (a comment that was not true): `contracts/node_faults.py` said Display's own Weston restart is never stated Stopped. It was, past 5 s. The Player's judge is now told of that restart (`AppEffectBroker.display_restarting`).
 - E-NL-F-5 (the Health section too): `hostHealth.js` worded the same two sizes as "needs 0.2 GB, room 0.2 GB"; both use `health.js` `shortfall` now.
 - E-NL-F-6 (open, the owner's): Identify is drawn on a free port and always refused (`identify_unsupported`), since 68cbc17e, on main. 0029 and the roadmap (B2) leave to the owner whether it moves to Display Host's page or its button goes, so neither was done here. The bench must not expect it to work until then.
+
+## Node layers, slice G (Home Assistant shows one device per Node), 2026-12-10
+
+- E-NL-G-1 (the page's repair sentence): "Node {name} writes its Player's line…" with the one naming rule, `node_name(serial)` ("Node 3f2a9c"), would read "Node Node 3f2a9c". The string is "{name} writes its Player's line…" and `name` is `node_name(serial)`, so the owner reads the sentence the page meant.
+- E-NL-G-2 (the page says both "appear when the Node first states them" and "always available"): after a restart of Home Assistant with the Node silent, a port's and a Display's sensors would not be made again, and Home Assistant shows such an entity as unavailable. They are also made when the entity registry already holds them, so they read Can't tell.
+- E-NL-G-3 (a limit that stays): "Central away: states go on changing" holds while Home Assistant runs. After a restart of Home Assistant with Central away there is no address for any Node (it comes only from Central's `installation`), so Galleria does not set up and everything is unavailable, as before this slice.
+- E-NL-G-4 (the page counts "all 12 strings"): there are 16 new state words (Node 8, port 3, Display 5) beside the Player's 5; all 21 are translated and a test compares each sensor's options with its translations.
+- E-NL-G-5 (the device's model): a Node states its kind only once it is read, and a device is written only when an entity is added, so `async_setup_entry` writes the Node's device again after each read (Home Assistant writes nothing when it is unchanged).
