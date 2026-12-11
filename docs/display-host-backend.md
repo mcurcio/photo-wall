@@ -161,6 +161,14 @@ systemd's, not a poll or a retry in either process:
   and execs Weston, so the main PID is Weston's. `WatchdogSec=10s`: the module pings
   from Weston's event loop at half that interval, so a hung compositor is aborted
   (SIGABRT) and restarted like a crashed one.
+- Weston starts, and stays up, with no screen connected, and draws on a screen that
+  appears later with no restart. Its packaged configuration
+  ([`weston.ini`](../appliance/display_host/weston.ini), `--config=`) says `[core]
+  require-outputs=none`; by default (`any`) its DRM frontend exits 1 when it enabled no
+  Output, and the unit then spent its start limit and stayed failed (the test Pi,
+  2026-12-11). So no screen is never an exit. What this gives up: a connected screen that
+  Weston cannot enable no longer fails the unit either; Weston's log says why, and the
+  shell announces no Output for it.
 - `photo-wall-display-controller.service` has `BindsTo=` and `After=` the display
   unit, and the display unit `Wants=` it. Each Weston incarnation therefore gets
   one controller, started after its READY=1 and stopped when it ends; the next

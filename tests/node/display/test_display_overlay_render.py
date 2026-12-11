@@ -58,7 +58,7 @@ def test_reason_text_says_what_happened_and_never_restarting():
     assert dict(REASON_TEXT) == {
         "starting_new": "Starting Player - waiting for authorized handoff",
         "output_mode_changed": "Display mode changed - checking Player output",
-        "surface_lease_or_process_lost": "Player stopped - recover with Hardware > Reboot",
+        "surface_lease_or_process_lost": "Player stopped or not responding - recover with Hardware > Restart Player",
         "authorized_withdrawal": "Player output withdrawn",
         "hold_lost": "Waiting for a picture",
     }

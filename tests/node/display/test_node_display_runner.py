@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import configparser
 import json
 import os
 import socket
@@ -420,6 +421,29 @@ def test_the_display_paths_are_the_ones_the_base_units_and_tmpfiles_declare():
     broker = (units / "photo-wall-app-broker.service").read_text().splitlines()
     assert "SupplementaryGroups=pw-display" in broker
     assert "Group=pw-display" in display
+
+
+def test_weston_is_told_to_start_with_no_screen_connected():
+    """A Node that starts with no screen draws once one appears (bench, the test Pi, 2026-12-11):
+    Weston's DRM frontend exits 1 when it enabled no Output, unless `[core] require-outputs` is
+    `none` (Weston 14.0.2 frontend/main.c `drm_process_layoutputs`), which no command-line option
+    says; the unit then spends its start limit, stays failed, and a later screen stays dark. So the unit starts
+    Weston on the packaged weston.ini, by its installed path, and never with --no-config, which
+    wins over --config. The value is held exactly: Weston ignores one it does not know and falls
+    back to `any` (`weston_parse_require_outputs`). Mutation probe: `none` -> `any`, or the unit's
+    --config dropped -> fails."""
+    display = (REPO / "appliance/systemd/photo-wall-display.service").read_text().splitlines()
+    (execstart,) = [line for line in display if line.startswith("ExecStart=")]
+    (installed,) = [word.split("=", 1)[1] for word in execstart.split() if word.startswith("--config=")]
+    assert "--no-config" not in execstart
+    installs = {tuple(line.split()) for line in
+                (REPO / "debian/photo-wall-node-display.install").read_text().splitlines()}
+    directory, _, name = installed.lstrip("/").rpartition("/")
+    assert (f"appliance/display_host/{name}", directory) in installs
+    config = configparser.ConfigParser()
+    config.read_string((REPO / "appliance/display_host" / name).read_text())
+    assert {section: dict(config[section]) for section in config.sections()} == {
+        "core": {"require-outputs": "none"}}
 
 
 def test_the_signal_range_request_and_its_units_say_the_same():

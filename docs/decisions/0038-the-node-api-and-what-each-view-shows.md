@@ -248,7 +248,7 @@ An Install stays Central's record of the wanted version, plus a Reboot.
 
 ## As built, steps 1 and 2
 
-Branch `feat/node-layers`, 2026-12-10. Nothing here is proven on a Node yet (the bench step is NOT RUN).
+Branch `feat/node-layers`, 2026-12-10; tried on the test Node 2026-12-11 ([below](#on-the-test-node-2026-12-11)).
 
 **On the Node.** The app broker states the Player (key `player` on the `apps` line, each change also a record on `apps.record.player`); its unit's stop step leaves Can't tell. HostCore states the Node (key `node` on the `host` line: serial, version, boot). The Player draws on a screen that appears after it started. The contracts are `contracts/layers.py` (the closed words and the one reading rule), `contracts/node_player.py` and `contracts/node_state.py`.
 
@@ -267,6 +267,21 @@ Branch `feat/node-layers`, 2026-12-10. Nothing here is proven on a Node yet (the
 3. The restart's answer is one closed list of four outcomes instead of a `refused` object.
 4. Any new run reads Starting up until it first answers, not only the Node's boot and a person's Restart (Display's own Weston restart also starts one). A run the broker finds when it starts again reads Can't tell until it answers or misses, unless the broker before it had found that run gone or not responding: that is kept for the boot, so a dead or frozen Player's card and its time outlive a restart of the broker (issue #137).
 5. `NodeState` has no `kind`, `start` or `wrong` yet: step 3.
+
+### On the test Node, 2026-12-11
+
+At commit `063738d1`:
+
+| Tried | Result |
+|---|---|
+| Restart Player with the HDMI connector forced off | ended at Running in 6 s |
+| A screen turned on after the Player started | drew with no restart |
+| The last boot's Running shown after a new boot | never reappeared; shown by restarting the services with a substituted boot id, not by a true reboot |
+| The app broker stopped | only the Player read Can't tell |
+| A dead and a frozen Player's card across restarts of the broker and the health judge | kept its first time; for the dead one also with the bus stopped |
+| **A start with no screen connected** | **failed:** Weston exits when it has no screen, its unit reached its start limit and stayed failed with the display controller, and a screen that appeared later stayed dark |
+
+The no-screen start is fixed after that commit: Weston's packaged configuration lets it start and stay up with none ([units](../display-host-backend.md#units-and-weston-incarnations)). With the same setting added by hand on the test Node, Weston stayed up, the Player read Running with no note, and the picture was up 0.8 s after the connector came on. The bench of the packaged fix is still to come (NOT RUN), and so is a true reboot.
 
 **Left for their steps:** `HostBase` and the new Reboot (3), the health line and the Frame-black codes (5), the other Hardware pages' wording (6), Frame views (7). Until Install gives a Node this release, its Player reads Can't tell and cannot be restarted from the console.
 
