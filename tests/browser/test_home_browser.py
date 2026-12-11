@@ -15,7 +15,7 @@ field of the real answer.
   refused says so with Retry and never as "requested"; one left for another page is still in
   progress on coming back; an older restart of the Pi is never read as this request's.
 - Reboot the Pi from a tile's menu: nothing is asked or claimed before the dialog is confirmed,
-  then Requested, Accepted by the Pi, Showing again; a Pi that did not take it reads Not back.
+  then Asked, Accepted, Online again; a Pi that did not take it reads Not back.
 - Central not answering Home's read: the house as last read, Can't tell everywhere, no action offered.
 - A fault while the display is off on purpose says when it will matter (finding F1), and each
   wall says what plays now.
@@ -712,8 +712,8 @@ def test_reboot_from_a_tile_asks_nothing_before_it_is_confirmed_then_shows_each_
         _confirm_reboot(page, _ask_reboot(page, pi, "Kitchen"))
         progress, steps = _reboot_progress(page, pi)
         expect(steps.get_by_role("listitem")).to_have_text(
-            [re.compile(rf"Requested\s*{TIME}$"), re.compile(r"Accepted by the Pi\s*Now$"),
-             re.compile(r"Showing again\s*Not yet$")], timeout=SOON)
+            [re.compile(rf"Asked\s*{TIME}$"), re.compile(r"Accepted\s*Now$"),
+             re.compile(r"Online again\s*Not yet$")], timeout=SOON)
         assert writes == ["reboots"]
         for name in ("Kitchen", "Hall"):
             expect(_tile(page, name)).to_contain_text("Reboot requested — waiting for the Pi", timeout=SOON)
@@ -721,14 +721,14 @@ def test_reboot_from_a_tile_asks_nothing_before_it_is_confirmed_then_shows_each_
             assert _menu_items(page, name) == MENU_LINKS
 
         house.run_reboot(pi)                               # the worker's job: the Pi's host accepts
-        expect(_step(steps, "Accepted by the Pi")).to_have_text(re.compile(rf"{TIME}$"), timeout=SOON)
-        expect(_step(steps, "Showing again")).to_have_text(re.compile(r"Now$"))     # accepted is not back
-        expect(progress.get_by_role("status")).to_have_text("Waiting for “Showing again”.")
+        expect(_step(steps, "Accepted")).to_have_text(re.compile(rf"{TIME}$"), timeout=SOON)
+        expect(_step(steps, "Online again")).to_have_text(re.compile(r"Now$"))     # accepted is not back
+        expect(progress.get_by_role("status")).to_have_text("Waiting for “Online again”.")
         expect(progress.get_by_role("button", name="Close", exact=True)).to_have_count(0)
 
-        house.host_starts(pi)                              # the Pi is back: its host started, its app reports
+        house.host_starts(pi)                              # the Node states another boot, and its app reports
         house.shows(pi)
-        expect(_step(steps, "Showing again")).to_have_text(re.compile(rf"{TIME}$"), timeout=SOON)
+        expect(_step(steps, "Online again")).to_have_text(re.compile(rf"{TIME}$"), timeout=SOON)
         expect(progress.get_by_role("status")).to_have_text("Finished.")
         for name in ("Kitchen", "Hall"):
             _expect_tile(page, name, "Showing", "ok")
@@ -747,14 +747,15 @@ def test_a_reboot_the_pi_did_not_take_reads_not_back_with_a_link_to_the_pi(page,
         _open_home(page, origin)
         _confirm_reboot(page, _ask_reboot(page, pi, "Kitchen"))
         progress, steps = _reboot_progress(page, pi)
-        expect(_step(steps, "Requested")).to_have_text(re.compile(rf"{TIME}$"), timeout=SOON)
+        expect(_step(steps, "Asked")).to_have_text(re.compile(rf"{TIME}$"), timeout=SOON)
         house.run_reboot(pi, delivered=False)              # no link, or the host did not answer
         failed = progress.get_by_role("alert")
         expect(failed).to_contain_text(f"{pi.handle}: Not back.", timeout=SOON)
-        expect(failed).to_contain_text("The reboot stopped at “Accepted by the Pi”")
+        expect(failed).to_contain_text("The Node did not answer.")
         expect(failed.get_by_role("link", name="Open the Pi", exact=True)).to_have_attribute(
             "href", f"#/hardware/{pi.device_id}")
-        expect(_step(steps, "Showing again")).to_have_text(re.compile(r"Not yet$"))
+        expect(_step(steps, "Accepted")).to_have_text(re.compile(r"Did not happen$"))
+        expect(_step(steps, "Online again")).to_have_text(re.compile(r"Not yet$"))
         expect(_tile(page, "Kitchen")).not_to_contain_text("requested")
         _expect_tile(page, "Kitchen", "Showing", "ok")     # nothing happened on the Pi
 

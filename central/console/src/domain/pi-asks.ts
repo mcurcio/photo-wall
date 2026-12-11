@@ -10,12 +10,12 @@
  */
 import { useSyncExternalStore } from "react";
 
-import type { PlayerRestartView } from "../generated/contract";
+import type { NodeRebootView, PlayerRestartView } from "../generated/contract";
 
 /**
  * How far a request got: `confirming` (a reboot, before its dialog is answered: nothing is sent),
  * `sending` (on its way to Central), `waiting` (Central took it; the Pi has not finished), `ended`
- * (finished, failed, refused, or a restart that has not come back in time: it stays listed, with its
+ * (finished, failed, refused, or one that has not come back in time: it stays listed, with its
  * steps, until it is closed).
  */
 export type AskPhase = "confirming" | "sending" | "waiting" | "ended";
@@ -37,20 +37,15 @@ export interface PiAsk {
   phase: AskPhase;
   /** Why Central did not take it (its code), when it did not. */
   refused: string | null;
-  /** A reboot: its Frames were seen not reporting since the Pi accepted it. */
-  seenDown: boolean;
-  /** A restart: this request's own restart as Central last served it (null: not served yet).
-   * Central's read answers a Pi's newest restart only, so once another request follows, this is
+  /** This request's own restart, or reboot, as Central last served it (null: not served yet).
+   * Central's reads answer a Node's newest only, so once another request follows, this is
    * what is still known of this one. */
   restart: PlayerRestartView | null;
-  /** A reboot: the host line's start the sent request was frozen with (fleetCommands.js
-   * `FrozenRebootRequest.hostEpoch`, answered by `AskReboot`), null before sending or when not
-   * served. Tells a Pi that feeds no Frame is back. */
-  hostEpoch: string | null;
+  reboot: NodeRebootView | null;
 }
 
 /** What a press names; the store adds the request id and where it stands. */
-export type NewAsk = Omit<PiAsk, "requestId" | "phase" | "refused" | "seenDown" | "restart" | "hostEpoch">;
+export type NewAsk = Omit<PiAsk, "requestId" | "phase" | "refused" | "restart" | "reboot">;
 
 let held: readonly PiAsk[] = [];
 const listeners = new Set<() => void>();
@@ -66,8 +61,8 @@ function set(next: readonly PiAsk[]): void {
 
 /** A reboot is confirmed first; a restart is sent at once. */
 const begun = (ask: NewAsk): PiAsk => ({
-  ...ask, requestId: crypto.randomUUID(), phase: ask.kind === "reboot-pi" ? "confirming" : "sending", refused: null, seenDown: false, restart: null,
-  hostEpoch: null,
+  ...ask, requestId: crypto.randomUUID(), phase: ask.kind === "reboot-pi" ? "confirming" : "sending", refused: null,
+  restart: null, reboot: null,
 });
 
 export const piAsks = {
@@ -86,7 +81,7 @@ export const piAsks = {
    * taken reboot may change its `requestId` to the command Central took (fleetCommands.js
    * `askReboot` re-sends an earlier press whose answer was lost). */
   update(requestId: string,
-    change: Partial<Pick<PiAsk, "phase" | "refused" | "seenDown" | "restart" | "hostEpoch" | "requestId">>): void {
+    change: Partial<Pick<PiAsk, "phase" | "refused" | "restart" | "reboot" | "requestId">>): void {
     const ask = held.find((each) => each.requestId === requestId);
     if (ask === undefined) return;
     const next = { ...ask, ...change };

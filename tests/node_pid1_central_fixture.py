@@ -37,12 +37,13 @@ from central.assets.layout import CacheLayout
 from central.assets.store import CacheStore
 from central.content_wiring import build_content_services
 from central.db import Database
+from central.fleet.link_asks import asks_in
 from central.fleet.node_boot import NodeDeployment
 from central.fleet.node_bus_hub import HUB_LISTENERS
 from central.fleet.node_bus_presence import bus_links_in
 from central.fleet.node_layers import kept_node_in
 from central.fleet.node_observations import host_facts_in
-from central.fleet.pi_reboot import RebootPiHandler, reboot_records_in
+from central.fleet.pi_reboot import REBOOT_KINDS, RebootPiHandler
 from central.infra.asset_records import PgAssetRecords
 from central.infra.node_link_latest import latest_values_in
 from central.infra.node_releases import deployment_jobs
@@ -54,6 +55,7 @@ from central.kernel.jobs import asset_key
 from central.node_bus_wiring import HUB_CONFIG_ENV, HUB_URL_ENV, build_node_bus
 from central.registry import Registry
 from contracts.app_environment import AppEnvironmentRefV2
+from contracts.layers import NodeRebootOutcome
 from contracts.node_boot import NodeBaseRefV2, NodeBootRequestV2, encode_node_boot_request
 from contracts.node_observation import decode_host_metrics_state
 from contracts.node_state import (
@@ -309,8 +311,8 @@ def _central_fixture(registry, components_dir, extra_refs_and_archives, workdir,
     @app.get("/fixture/pi")
     def pi(request: Request):
         """The Pi as Central reads it: its presence on the hub (bus_links_in), the host line's
-        birth epoch and the version its Node states, the devices row's version and install, its reboot records
-        (reboot_records_in), its Outputs and the seeded Frame's binding."""
+        birth epoch and the version its Node states, the devices row's version and install, its reboots
+        (asks_in; delivered: the Node accepted it), its Outputs and the seeded Frame's binding."""
         authenticate(request)
         with registry.db.transaction() as conn:
             presence = bus_links_in(conn, [DEVICE_ID])[DEVICE_ID]
@@ -321,7 +323,7 @@ def _central_fixture(registry, components_dir, extra_refs_and_archives, workdir,
             device = conn.execute(
                 "SELECT d.install, r.tag FROM devices d LEFT JOIN node_releases r USING(deployment_id) "
                 "WHERE d.device_id=%s", (DEVICE_ID,)).fetchone()
-            reboots = reboot_records_in(conn, DEVICE_ID)
+            reboots = asks_in(conn, DEVICE_ID, REBOOT_KINDS, 64)
             inventory = registry.inventory_in(conn, registry.clock.utc())
         players = {player.id for player in inventory.players
                    if player.device_id == DEVICE_ID and player.retired_at is None}
@@ -334,8 +336,9 @@ def _central_fixture(registry, components_dir, extra_refs_and_archives, workdir,
             "base_tag": None if stated is None else stated[1].version,
             "version": None if device is None else device["tag"],
             "install": None if device is None else device["install"],
-            "reboots": [{"request_id": record["command_id"], "reason": record["reason"], "by": record["by"],
-                         "delivered": record["delivered"]} for record in reboots],
+            "reboots": [{"request_id": ask.request_id, "reason": ask.body.get("reason"), "by": ask.body.get("by"),
+                         "delivered": None if ask.outcome is None
+                         else ask.outcome.get("outcome") == NodeRebootOutcome.ACCEPTED} for ask in reboots],
             "output_ids": outputs,
             "outputs": [{"player_id": player_id, "output_id": output_id} for output_id in outputs],
             "frame": None if frame is None else {"generation": frame.generation, "player_id": frame.player_id,

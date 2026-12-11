@@ -20,7 +20,6 @@ calls `installOnPlayer` per Player -> the main case's "no POST install" fails.
 import json
 import os
 import re
-from itertools import count
 
 import pytest
 from console_tasks import connect, visit
@@ -46,13 +45,18 @@ KEEP_WORDS = f"These are the Players this console knows. {WALL_SCOPE}"
 OLD = "v8.0.0"
 
 
+def _reboot(request_id, reason, state, *times):
+    """A `NodeRebootView` with the steps `times` reached."""
+    steps = ("asked", "accepted", "online_again")
+    return {"request_id": request_id, "by": "console", "reason": reason, "version": None, "state": state, "failure": None,
+            "steps": [{"step": step, "at": dict(zip(steps, times, strict=False)).get(step)} for step in steps]}
+
+
 class Fleet:
     """The node layer's reads and writes for a few boxes, served from memory.
 
     Each box has a current boot (its host line's start) and its reboot commands. `reboot(device)`
     is the box coming back on a new boot."""
-
-    _ids = count(1)
 
     def __init__(self, page, devices):
         self.page, self.target_app = page, None
@@ -64,7 +68,7 @@ class Fleet:
         self.players = {device: {"version": OLD, "previous": None, "running": OLD} for device in devices}
         self.walls, self.installs, self.wall_answer = [], [], None
         self.deployments = {}  # version -> the deployment Central's real Releases read says it became
-        self.boxes = {device: {"boot": f"start-{next(self._ids)}", "commands": []} for device in devices}
+        self.boxes = {device: {"reboot": None} for device in devices}
         self.reboots = []
         page.route(re.compile(r".*/v1/operator/node/devices/[^/]+(/[a-z-]+)?$"), self._device)
         page.route("**/v1/operator/releases", self._view)
@@ -122,16 +126,13 @@ class Fleet:
         box = self.boxes[device]
         if request.method == "GET" and tail == "":
             return self._json(route, {"device_id": device, "device_generation": 3, "read_at": 1_759_363_300,
-                                      "host": {"epoch": box["boot"], "born_at": 1_759_363_000,
-                                               "received_at": 1_759_363_290},
-                                      "reboot_commands": box["commands"], "boot_claims": []})
+                                      "host": {"received_at": 1_759_363_290},
+                                      "reboot": box["reboot"], "boot_claims": []})
         body = request.post_data_json
         if tail == "reboots":
             self.reboots.append(device)
-            # Central's reboot record (central/fleet/pi_reboot.py `reboot_records_in`), queued.
-            box["commands"].insert(0, {"command_id": body["command_id"], "reason": body["reason"], "by": "console",
-                                       "requested_at": 1_759_363_300, "delivered": None, "answered_at": None,
-                                       "outstanding": True})
+            # The Node's newest reboot as Central serves it (central/fleet/pi_reboot.py `NodeRebootView`), asked.
+            box["reboot"] = _reboot(body["command_id"], body["reason"], "in_progress", 1_759_363_300)
             return self._json(route, {"duplicate": False})
         raise AssertionError(f"unexpected node request {request.method} {request.url}")
 
@@ -139,19 +140,18 @@ class Fleet:
         """A box that enrolled after the test began, on its first boot with the old app; Central gives
         it the wall's version (a Player with none boots the newest ready release)."""
         self.players[device] = {"version": "v9.0.0", "previous": None, "running": OLD}
-        self.boxes[device] = {"boot": f"start-{next(self._ids)}", "commands": []}
+        self.boxes[device] = {"reboot": None}
 
     def reboot(self, device):
-        """The box restarts: a new boot (its host line's new start), its earlier reboots asked and no
-        longer outstanding, and its Player app enrolls again with Central (a new authority epoch) and reports readiness."""
+        """The box restarts: its Node states another boot, so Central says its reboot is done, and its Player app enrolls again with Central (a new authority epoch) and reports readiness."""
         registry, key, player_id = _ENROLLED[device]
         assert enroll(registry, key, count=1, device_id=device)[0]["player_id"] == player_id
         report_readiness(registry, player_id)
         box = self.boxes[device]
-        box["boot"] = f"start-{next(self._ids)}"
         self.players[device]["running"] = self.players[device]["version"]   # it boots its version's base
-        for command in box["commands"]:
-            command.update(outstanding=False, delivered=True, answered_at=1_759_363_301)
+        if box["reboot"] is not None:
+            box["reboot"] = _reboot(box["reboot"]["request_id"], box["reboot"]["reason"], "done",
+                                    1_759_363_300, 1_759_363_301, 1_759_363_380)
 
 
 # device -> (registry, key, player): what a box needs to re-enroll its Player app on a new boot.
@@ -251,7 +251,7 @@ def test_put_sends_one_put_then_one_reboot_at_a_time_each_after_the_previous_rej
         assert len(fleet.reboots) == 1
         first = fleet.reboots[0]
         rows = keep.get_by_role("list", name="Players to keep it on", exact=True)
-        expect(rows.get_by_role("listitem").nth(0)).to_contain_text("Requested · delivery unknown")
+        expect(rows.get_by_role("listitem").nth(0)).to_contain_text("Rebooting: Asked")
         _settle(page, times=4)  # 20 s of reads: the first Player has not rejoined, so nothing more is sent
         assert len(fleet.reboots) == 1
         fleet.reboot(first)

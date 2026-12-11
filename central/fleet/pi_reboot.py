@@ -73,7 +73,6 @@ NODE_REBOOT_SECONDS: Final = 600.0
 REBOOT_ACTION: Final = "reboot"    # the `events` link action's kind
 REBOOT_ASKED_ACTION: Final = "reboot-asked"   # the ask's, written with its job
 REBOOT_KINDS: Final = AskKinds(asked=REBOOT_ASKED_ACTION, outcome=REBOOT_ACTION)
-REBOOT_HISTORY: Final = 64         # the device read's reboot records, newest first
 # The newest reboot is picked among this many: an outcome recorded after a newer ask (the worker was
 # still asking the Node when the next was queued) must fold with its own ask first.
 _NEWEST_AMONG: Final = 4
@@ -287,7 +286,7 @@ def _progress_in(conn: Any, device_id: str, ask: Ask) -> NodeRebootView:
 
 def newest_reboot_in(conn: Any, device_id: str) -> NodeRebootsView:
     """`device_id`'s newest reboot still kept, a person's or an Install's, with its progress now."""
-    asks = asks_in(conn, device_id, REBOOT_KINDS, None, _NEWEST_AMONG)
+    asks = asks_in(conn, device_id, REBOOT_KINDS, _NEWEST_AMONG)
     return NodeRebootsView(reboot=_progress_in(conn, device_id, asks[0]) if asks else None)
 
 
@@ -376,23 +375,10 @@ class OperatorReboots:
             return newest_reboot_in(conn, device_id)
 
 
-def reboot_records_in(conn: Any, device_id: str) -> list[dict]:
-    """The device's reboots, newest first: each ask folded with its outcome by `request_id`
-    (`asks_in`; `command_id`, `reason`, `by`, `requested_at`, `delivered`: true asked and to
-    be done, false not delivered or not possible, None not run yet; `answered_at` the outcome's time;
-    `outstanding`: not run and its job still queued or running)."""
-    probe = RebootPi(request_id="read", device_id=device_id, reason="read", by="central", boot="", version="")
-    return [{"command_id": ask.request_id, "reason": ask.body.get("reason"), "by": ask.body.get("by"),
-             "requested_at": ask.requested_at,
-             "delivered": None if ask.outcome is None else _answer_refuses(ask.outcome) is None,
-             "answered_at": ask.answered_at, "outstanding": ask.outstanding}
-            for ask in asks_in(conn, device_id, REBOOT_KINDS, probe, REBOOT_HISTORY)]
-
-
 __all__ = [
     "NODE_REBOOT_SECONDS", "REASON_MAX", "REBOOT_ACTION", "REBOOT_ASKED_ACTION", "BusPiReboot", "NoHubReboot",
     "NodeRebootRefusal", "NodeRebootView", "NodeRebootsView", "OperatorReboot", "OperatorReboots", "PiReboot",
     "RebootFailure", "RebootPiHandler", "RebootStateName", "RebootStepName", "RebootStepView", "StatedNode",
     "newest_reboot_in", "parse_operator_reboot", "queue_reboot_in", "reboot_in", "reboot_progress",
-    "reboot_records_in", "reboots_under_way_in",
+    "reboots_under_way_in",
 ]

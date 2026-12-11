@@ -7276,3 +7276,11 @@ Owner, 2026-10-17: "seems like a baseline feature. The render loop should not fi
 - E-NL-N-7 (a deploy's one transient): a `RebootPi` job queued by the Central before this one lacks `boot` and `version`, does not decode, and fails; the ask reads not delivered. Ask again.
 - E-NL-N-8 (open, for K): `central/fleet/node_observations.py` `host_births_in` has no caller left.
 - E-NL-N-9 (open, for P): 0017, 0038, AGENTS.md and the runbook still name `HostBase`, "the release's base" on the host line, and `_running`.
+
+## Node layers, slice K (the Node page, a Reboot's and an Install's end), 2026-12-10
+
+- E-NL-K-1 (K.md's file list misses callers): also changed, each because it named something this slice removed: `central/console/src/domain/pi-link.tsx` (`PiBoot` read `hostStart`), `domain/player-words.ts`, `central/fleet/link_asks.py` and `player_restart.py` (`Ask.outstanding` and `asks_in`'s `probe` lost their last reader), `tests/node_pid1_central_fixture.py` (`reboot_records_in`), `tests/support/pi_reboots.py`, `tests/test_pi_reboot_progress.py`, `test_console_routes_r4.py`, `test_console_player_words.py`, `test_console_refusal_words.py`, `tests/browser/test_pi_asks_browser.py`, `test_host_health_browser.py` (the page's section order).
+- E-NL-K-2 (K.md does not say it goes): the Pi page's Reboots section and `RebootHistory` go with `reboot_commands`: Central serves only a Node's newest reboot, which the Node section now shows. Earlier ones stay in `events`, with no page. `tests/browser/capture_reboot_evidence.py` went with it; `capture_node_layer_evidence.py` replaces it.
+- E-NL-K-3 (K.md's probe "the third step keyed on the Frames"): the console holds no rule for it any more, so the probe was run where the rule is, `central/fleet/pi_reboot.py` `_progress_in`. Likewise "the late limit hard-coded" was run on both sides.
+- E-NL-K-4 (E-NL-N-8 resolved): `host_births_in` is deleted.
+- E-NL-K-5 (open, for P): design-language.md (`RebootHistory`, `PiProgress`, `PiPlayer`), the runbook (`reboot_commands`), 0036, the glossary and AGENTS.md still describe the old Reboots section and "back" by the Frames or the host line's start.

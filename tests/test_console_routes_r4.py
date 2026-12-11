@@ -1034,7 +1034,7 @@ def test_one_pi_page_owns_reboot_retire_restart_app_health_and_hdmi_ports(graph)
     # page is gone, and no other module renders a Pi's Retire or Disconnect every Frame.
     assert not (SRC / "PlayerPage.jsx").exists()
     page = set(re.findall(r"\w+", (SRC / "pages/pi-page.tsx").read_text()))
-    assert {"PiProgress", "RebootHistory", "RetireDialog", "DisconnectAllDialog", "HostHealthPanel", "PortRow",
+    assert {"PiProgress", "PiNode", "RetireDialog", "DisconnectAllDialog", "HostHealthPanel", "PortRow",
             "PiSoftware", "PiConnection"} <= page
     assert '"restart-app"' in (SRC / "pages/pi-page.tsx").read_text()
     confirm = (SRC / "ConfirmAction.jsx").read_text()

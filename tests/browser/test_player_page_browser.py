@@ -11,7 +11,7 @@ error boundary and the retired `#/equipment`, `#/players` and `#/players/<id>` b
 aliases); and (B2,
 one-pi-page S1) Reboot the Pi from the Pi page's header against Central's real reboot owner: Home's
 dialog, the request frozen at the press and re-sent unchanged after a lost answer, one POST for a
-double click, the Reboots section's words, and (R0) the one send rule: another outstanding request
+double click, the Node section's words for the newest one, and (R0) the one send rule: another outstanding request
 refuses the press without a POST. The app operations (Stage app, the Qualified
 fallback) and the old path's device facts (sessions, App Manager, the App Effect Broker) are gone
 (S4c-2a-iii), and so is Display Host's exchange per Output (S4c-2a-iv).
@@ -33,15 +33,24 @@ from operator_harness import (
 )
 from playwright.sync_api import expect
 from support.frames import frame_create
-from support.pi_reboots import StatingNode, ask_reboot, reboot_queue, run_queued
+from support.pi_reboots import (
+    BOOT,
+    NEXT_BOOT,
+    StatingNode,
+    ask_reboot,
+    install_reboot,
+    reboot_queue,
+    run_queued,
+)
 from test_fleet_attempts import BOOT_ID, DEVICE_ID, SERIAL
 from test_node_boot import cold_setup
 from test_node_fleet_hosts import on_line
 from test_registry import enroll
 
+from central.fleet.pi_reboot import NODE_REBOOT_SECONDS
 from contracts.node_boot import NodeBootRequestV2
 from contracts.node_observation import HostMetricsState, HostMetricV2, encode_host_metrics_state
-from contracts.node_state import BIRTH_KEY, HOST_METRICS_KEY
+from contracts.node_state import HOST_METRICS_KEY
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("PHOTO_WALL_BROWSER_TESTS") != "1",
@@ -65,9 +74,7 @@ class Box:
         self.player_id = enroll(registry, count=1, device_id=DEVICE_ID)[0]["player_id"] if enrolled else None
 
     def host_sample(self):
-        """One put of Host Management's metrics on its line, its birth (the line's start) first."""
-        if self.sequence == 0:
-            on_line(self.registry, SERIAL, BIRTH_KEY, b"{}", 1)
+        """One put of Host Management's metrics on its line."""
         self.sequence += 1
         metrics = (HostMetricV2("uptime", self.sequence, "seconds"),)
         on_line(self.registry, SERIAL, HOST_METRICS_KEY, encode_host_metrics_state(HostMetricsState(metrics)),
@@ -141,7 +148,7 @@ def test_the_tracer_reaches_a_pi_page_from_the_list_with_standing_and_host_age(p
 
 def test_the_photo_app_is_under_software_and_nothing_of_the_old_path_is_left(page, registry):
     """S4c-2a-iii and 2a-iv, one-pi-page S3: the Software section says when the photo app was last
-    heard, with the Player app's layer under its Details; the Boot facts name the host line's start
+    heard, with the Player app's layer under its Details; the Boot facts name Central's boot offer
     under Connection's Details; and nothing of the old path is left: no App section, no Stage app,
     no Qualified fallback, no App Manager, App Effect Broker or Display Host row. Mutation probe:
     restore an App section on the Pi page -> its region is found, fails."""
@@ -155,7 +162,7 @@ def test_the_photo_app_is_under_software_and_nothing_of_the_old_path_is_left(pag
         expect(_layer(page, "Player app")).to_contain_text("Player app last reported")
         for gone in ("App Manager", "App Effect Broker", "Display Host"):
             expect(page.get_by_role("main").get_by_role("group", name=gone, exact=True)).to_have_count(0)
-        expect(_boot(page)).to_contain_text("Host line: Host Management reported line start epoch")
+        expect(_boot(page)).to_contain_text("Node boot offer: Issued for boot")
         main = page.get_by_role("main")
         expect(page.get_by_role("region", name="App", exact=True)).to_have_count(0)
         expect(main.get_by_role("button", name=re.compile("^Stage app"))).to_have_count(0)
@@ -217,10 +224,9 @@ def test_the_boot_section_holds_node_records_only(page, registry):
         connect(page, origin)
         open_pi(page, NAME)
         boot = _boot(page)
-        expect(boot).to_contain_text("Host line: Host Management reported line start epoch")
         expect(boot).to_contain_text(
             f"Node boot offer: Issued for boot {BOOT_ID}, not proof the Pi booted")
-        expect(boot.locator("p[data-truth]")).to_have_count(2)
+        expect(boot.locator("p[data-truth]")).to_have_count(1)
         # No V1 boot record, no kernel command line advice: every Pi boots by node path.
         expect(boot).not_to_contain_text("deprecated")
         expect(boot.get_by_role("note")).to_have_count(0)
@@ -244,13 +250,13 @@ def test_a_failed_device_read_keeps_its_rows_marked_refresh_failed(page, registr
 
 
 def test_a_reboot_render_error_leaves_the_header_and_health_standing(page, registry):
-    """Reboots, on the Pi's page, sits behind its own boundary."""
+    """The Node section, which words the newest reboot, sits behind its own boundary."""
     box = Box(registry)
     box.host_sample()
 
     def drifted(route):
         data = route.fetch().json()
-        data["reboot_commands"] = 5  # payload drift: only Reboots reads this list
+        data["reboot"] = {"state": "late"}  # payload drift: no steps
         route.fulfill(status=200, content_type="application/json", body=json.dumps(data))
 
     page.route(DEVICE_READ, drifted)
@@ -258,7 +264,7 @@ def test_a_reboot_render_error_leaves_the_header_and_health_standing(page, regis
         connect(page, origin)
         pi = open_pi(page, NAME)
         header = pi.locator("header")
-        expect(pi.get_by_role("region", name="Reboots", exact=True).get_by_role("alert")).to_have_text(
+        expect(pi.get_by_role("region", name="Node", exact=True).get_by_role("alert")).to_have_text(
             "This section could not be shown. The rest of the page is current.")
         expect(header.get_by_role("heading", level=1, name=NAME, exact=True)).to_be_visible()
         expect(header).to_contain_text("Standing: Feeds no Frame")
@@ -266,18 +272,17 @@ def test_a_reboot_render_error_leaves_the_header_and_health_standing(page, regis
             "Host Management: Host Management last reported")
 
 
-def test_health_follows_reboot_from_the_fleet_host_read_and_link_keeps_only_the_receipt(page, registry):
-    """The Pi's page: HDMI ports, Health (from Central's real fleet host read), Light (the Pi's light
-    sensor), Software, Reboots, Connection and the Danger zone; Health's raw disclosure holds the
-    sample's lines; Connection's Details keep Host Management's "Last reported" and its line's start."""
+def test_health_comes_from_the_fleet_host_read_and_link_keeps_only_the_receipt(page, registry):
+    """The Pi's page: Node, Player, HDMI ports, Health (from Central's real fleet host read), Light (the
+    Pi's light sensor), Software, Connection and the Danger zone; Health's raw disclosure holds the
+    sample's lines; Connection's Details keep Host Management's "Last reported"."""
     box = Box(registry)
     box.host_sample()
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin)
         pi = open_pi(page, NAME)
         sections = pi.locator("section[aria-label]").evaluate_all("(all) => all.map((s) => s.ariaLabel)")
-        assert sections == ["Player", "HDMI ports", "Health", "Light", "Software", "Reboots", "Connection", "Danger zone"], \
-            sections
+        assert sections == ["Node", "Player", "HDMI ports", "Health", "Light", "Software", "Connection", "Danger zone"], sections
         health = page.get_by_role("region", name="Health", exact=True)
         # Health's age is the database's clock less its host line's record (decision 0034).
         expect(health).to_contain_text(re.compile(r"Host Management: Host Management last reported \d+ s ago"))
@@ -286,7 +291,6 @@ def test_health_follows_reboot_from_the_fleet_host_read_and_link_keeps_only_the_
             "uptime: 1 seconds (host sampler)")
         host = _host(page)
         expect(host).to_contain_text(re.compile(r"Last reported: Host Management last reported \d+ s ago"))
-        expect(host).to_contain_text("Line start epoch")
         expect(host).not_to_contain_text("uptime")
         expect(host).not_to_contain_text("visible pixels")
 
@@ -347,7 +351,7 @@ def test_the_retired_list_bookmarks_land_on_home(page, registry):
 
 
 # --- Reboot the Pi (console DDD §10; one-pi-page S1): the header's action, Home's dialog and flow,
-# the Reboots section.
+# the Node section.
 
 REBOOTS = f"**/v1/operator/node/devices/{DEVICE_ID}/reboots"
 SOON = 15_000                       # ms: the progress reads the Pi every 2 s, the page every 5 s
@@ -361,9 +365,11 @@ def _node_server(registry):
     return operator_server(registry.db, registry.clock)
 
 
-def _node_states(registry):
+def _node_states(registry) -> StatingNode:
     reboot_queue(registry.db)   # the reboot route queues RebootPi; the tables hold the worker's heartbeat too
-    StatingNode(registry.db, registry.clock, SERIAL, DEVICE_ID).states()
+    node = StatingNode(registry.db, registry.clock, SERIAL, DEVICE_ID)
+    node.states(wrong=())
+    return node
 
 
 def _asks(registry) -> int:
@@ -438,9 +444,9 @@ def _actions(page, name=NAME):
     return page.get_by_role("group", name=f"Actions for {name}", exact=True)
 
 
-def _reboots(page):
-    """The Reboots section: every reboot Central recorded for the Pi."""
-    return page.get_by_role("region", name="Reboots", exact=True)
+def _node(page):
+    """The Node section: what the Node says of itself, and its newest reboot."""
+    return page.get_by_role("region", name="Node", exact=True)
 
 
 def _ask_reboot(page, name=NAME):
@@ -482,7 +488,7 @@ def test_reboot_the_pi_confirms_naming_its_frames_and_a_recorded_reboot_is_reque
         sent = _reboot_posts(page)
         connect(page, origin)
         open_pi(page, NAME)
-        expect(_reboots(page)).to_contain_text("No reboot recorded for this Pi.", timeout=SOON)
+        expect(_node(page)).to_contain_text("Healthy", timeout=SOON)
         dialog = _ask_reboot(page)
         # It blacks every Frame the Pi feeds and cannot be taken back: the dialog says so, by name.
         expect(dialog).to_contain_text("Every Frame this Pi feeds goes dark")
@@ -491,15 +497,14 @@ def test_reboot_the_pi_confirms_naming_its_frames_and_a_recorded_reboot_is_reque
         _confirm(dialog)
         progress, steps = _progress(page)
         expect(steps.get_by_role("listitem")).to_have_text(
-            [re.compile(rf"Requested\s*{TIME}$"), re.compile(r"Accepted by the Pi\s*Now$"),
-             re.compile(r"Showing again\s*Not yet$")], timeout=SOON)
+            [re.compile(rf"Asked\s*{TIME}$"), re.compile(r"Accepted\s*Now$"),
+             re.compile(r"Online again\s*Not yet$")], timeout=SOON)
         # One ask of a Pi at a time: the header's action waits while it has not ended (Restart Player
         # waits too: tests/browser/test_pi_asks_browser.py; this Pi's Node says nothing of its Player).
         expect(_actions(page).get_by_role("button", name="Reboot the Pi", exact=True)).to_be_disabled()
-        row = _reboots(page).get_by_role("listitem").first
-        expect(row).to_contain_text("Requested · delivery unknown", timeout=SOON)
-        row.get_by_role("button", name="Details").click()
-        expect(row).to_contain_text(f"Command{sent[0]['command_id']}")
+        # Its steps are drawn once, above; the Node section holds the record.
+        expect(_details(_node(page))).to_contain_text(f"Request: {sent[0]['command_id']}", timeout=SOON)
+        expect(_node(page).get_by_role("list")).to_have_count(0)
         assert len(sent) == 1
         assert set(sent[0]) == {"command_id", "reason"} and sent[0]["reason"].startswith("console/")
     assert _asks(registry) == 1
@@ -551,53 +556,116 @@ def test_a_double_click_on_the_confirm_sends_one_post(page, registry):
     assert _asks(registry) == 1
 
 
-def test_a_reboot_the_pi_did_not_take_reads_not_delivered_and_may_be_asked_again(page, registry):
-    """The worker runs the queued reboot (the real handler; this Pi has no link to answer): the
-    progress stops at "Accepted by the Pi" with no link (this is the Pi's own page), the Reboots
-    section reads Not delivered, and once the progress is put away Reboot the Pi is offered again."""
+def test_a_reboot_the_node_did_not_answer_says_so_and_may_be_asked_again(page, registry):
+    """The worker runs the queued reboot (the real handler; this Node has no link to answer): the
+    progress stops at "Accepted" with no link (this is the Pi's own page), and once it is put away the
+    Node section still says how the newest reboot stands and Reboot the Pi is offered again."""
     Box(registry)
     with _node_server(registry) as origin:
         connect(page, origin)
         open_pi(page, NAME)
         _confirm(_ask_reboot(page))
         progress, steps = _progress(page)
-        expect(_reboots(page)).to_contain_text("Requested · delivery unknown", timeout=SOON)
+        expect(steps.get_by_role("listitem").nth(0)).to_have_text(re.compile(rf"Asked\s*{TIME}$"), timeout=SOON)
         run_queued(registry.db, DEVICE_ID, delivered=False)
         failed = progress.get_by_role("alert")
         expect(failed).to_contain_text(f"{NAME}: Not back.", timeout=SOON)
-        expect(failed).to_contain_text("The reboot stopped at “Accepted by the Pi”")
+        expect(failed).to_contain_text("The Node did not answer.")
         expect(failed.get_by_role("link")).to_have_count(0)
-        # The Pi feeds no Frame: its third step is its start, never its Frames.
-        expect(steps.get_by_role("listitem").nth(2)).to_have_text(re.compile(r"Started again\s*Not yet$"))
-        expect(_reboots(page)).to_contain_text(
-            "Not delivered: the Pi had no connection to Central or did not answer", timeout=SOON)
+        expect(steps.get_by_role("listitem").nth(2)).to_have_text(re.compile(r"Online again\s*Not yet$"))
         progress.get_by_role("button", name="Close", exact=True).click()
         expect(steps).to_have_count(0)
+        expect(_node(page)).to_contain_text("Stopped at “Accepted”: The Node did not answer.")
         expect(_actions(page).get_by_role("button", name="Reboot the Pi", exact=True)).to_be_enabled()
 
 
-def test_an_accepted_reboot_reads_in_the_reboots_section_with_its_details(page, registry):
+def test_a_reboot_of_a_node_that_feeds_no_frame_ends_at_its_next_boot_late_or_not(page, registry):
+    """Acceptance 2's other half, and the late words: the same steps whatever the Pi feeds; past Central's
+    limit it has not come back, and the Node's next boot still ends it. Mutation probe: stop reading a
+    late reboot -> it never reads Online again, fails."""
     Box(registry)
-    command = uuid4()
-    _node_states(registry)
-    ask_reboot(registry.db, registry.clock, DEVICE_ID, command, reason="operator:fixture")
-    run_queued(registry.db, DEVICE_ID, delivered=True)
-    with _node_server(registry) as origin:
+    node = _node_states(registry)
+    with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin)
         open_pi(page, NAME)
-        row = _reboots(page).get_by_role("listitem").first
-        expect(row).to_contain_text("Accepted by the Pi", timeout=SOON)
-        expect(row).to_contain_text(re.compile(rf"answered {TIME}"))
-        row.get_by_role("button", name="Details").click()
-        expect(row).to_contain_text(f"Command{command}")
-        expect(row).to_contain_text("Reasonoperator:fixture")
+        _confirm(_ask_reboot(page))
+        progress, steps = _progress(page)
+        expect(steps.get_by_role("listitem").nth(0)).to_have_text(re.compile(rf"Asked\s*{TIME}$"), timeout=SOON)
+        run_queued(registry.db, DEVICE_ID)
+        with registry.db.transaction() as conn:
+            conn.execute("UPDATE events SET recorded_at = recorded_at - %s WHERE device_id = %s AND kind = 'link-action'",
+                         (NODE_REBOOT_SECONDS + 1, DEVICE_ID))
+        expect(progress.get_by_role("alert")).to_contain_text("Has not come back", timeout=SOON)
+        expect(steps.get_by_role("listitem").nth(2)).to_have_text(re.compile(r"Online again\s*Now$"))
+        node.states(NEXT_BOOT, wrong=())
+        expect(steps.get_by_role("listitem").nth(2)).to_have_text(re.compile(rf"Online again\s*{TIME}$"), timeout=SOON)
+        expect(progress.get_by_role("status")).to_have_text("Finished.")
+        expect(progress.get_by_role("alert")).to_have_count(0)
+
+
+def test_a_reboot_asked_elsewhere_shows_in_the_node_section_with_its_details(page, registry):
+    Box(registry)
+    command = uuid4()
+    node = _node_states(registry)
+    ask_reboot(registry.db, registry.clock, DEVICE_ID, command, reason="operator:fixture")
+    run_queued(registry.db, DEVICE_ID, delivered=True)
+    with operator_server(registry.db, registry.clock) as origin:
+        connect(page, origin)
+        open_pi(page, NAME)
+        steps = _node(page).get_by_role("list")
+        expect(steps.get_by_role("listitem").nth(1)).to_have_text(re.compile(rf"Accepted\s*{TIME}$"), timeout=SOON)
+        expect(_details(_node(page))).to_contain_text(f"Request: {command}")
+        expect(_node(page)).to_contain_text("Reason: operator:fixture")
         # Accepted is a settled answer, so a new request may be made.
         expect(_actions(page).get_by_role("button", name="Reboot the Pi", exact=True)).to_be_enabled()
-        expect(page.get_by_role("main")).not_to_contain_text("ubsequent boot")
+        node.states(NEXT_BOOT, wrong=())
+        expect(steps).to_have_count(0, timeout=SOON)
+        expect(_node(page)).to_contain_text("Newest reboot: Online again")
+
+
+def _install(registry, *, boot: str):
+    """An Install of v2.2.0 on the start the Node states (none: ""), its reboot run by the worker."""
+    install_reboot(registry.db, registry.clock, DEVICE_ID, boot=boot, version="v2.2.0")
+    run_queued(registry.db, DEVICE_ID)
+
+
+def test_an_install_that_starts_another_version_says_so(page, registry):
+    """Acceptance 3."""
+    Box(registry)
+    node = _node_states(registry)
+    _install(registry, boot=BOOT)
+    node.states(NEXT_BOOT, "v2.1.0", wrong=())
+    with operator_server(registry.db, registry.clock) as origin:
+        connect(page, origin)
+        open_pi(page, NAME)
+        expect(_node(page)).to_contain_text("Reboot for v2.2.0, asked", timeout=SOON)
+        expect(_node(page)).to_contain_text("Stopped at “Online again”: Started on another version.")
+        node.states(str(uuid4()), "v2.2.0", wrong=())      # it took it at a later start: nothing is left to say
+        expect(_node(page)).not_to_contain_text("Started on another version.", timeout=2 * SOON)   # the fleet host read
+
+
+def test_a_node_on_an_older_release_is_online_silent_and_needs_an_install_first(page, registry):
+    """A Node that states nothing of itself: Online, the rest Can't tell, no Reboot and why; an Install's
+    reboot names no start, so it was asked of nobody and the version waits for its next power cycle."""
+    Box(registry)
+    node = _node_states(registry)
+    node.silent()
+    _install(registry, boot="")
+    with operator_server(registry.db, registry.clock) as origin:
+        connect(page, origin)
+        open_pi(page, NAME)
+        section = _node(page)
+        expect(section).to_contain_text("Online", timeout=SOON)
+        for label in ("Kind", "Version", "Health"):
+            expect(section).to_contain_text(f"{label}: Can't tell")
+        expect(section).to_contain_text("Give it this release first (Install)")
+        expect(_actions(page).get_by_role("button", name="Reboot the Pi", exact=True)).to_have_count(0)
+        expect(section).to_contain_text("It takes this version at its next power cycle.", timeout=SOON)
+        expect(page.get_by_role("region", name="Player", exact=True)).to_contain_text("Can't tell")
 
 
 def test_another_request_outstanding_is_refused_at_the_press_and_sends_nothing(page, registry):
-    """The request is frozen at the press from the progress's newest node read: once that read lists
+    """The request is frozen at the press from the progress's newest node read: once that read shows
     another page's outstanding request, the confirm answers in Central's own words for it and no
     request is sent."""
     Box(registry)
@@ -611,7 +679,7 @@ def test_another_request_outstanding_is_refused_at_the_press_and_sends_nothing(p
         registry.clock.advance(5)
         listed = lambda response: (response.request.method == "GET"      # noqa: E731
                                    and response.url.endswith(f"/node/devices/{DEVICE_ID}")
-                                   and len(response.json()["reboot_commands"]) == 1)
+                                   and response.json()["reboot"] is not None)
         page.wait_for_event("response", listed, timeout=SOON)
         page.wait_for_timeout(2500)       # both node reads (the progress's every 2 s) list it
         dialog.get_by_role("button", name="Reboot the Pi", exact=True).click()

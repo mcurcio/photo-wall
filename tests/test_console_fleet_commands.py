@@ -1,7 +1,7 @@
 """The fleet commands' pure parts (console DDD §10-§11, beads B2 and R0): fleetCommands.js
 (`rebootTarget`, `rebootOffer`, `rebootRequest`, `sendReboot`, `rebootResult`, `askReboot`; the
-reboot over the bus, decision 0034 S4c), run under Node as tests/test_console_players.py runs the
-B1 model. A request's state in words is domain/reboot.ts's (tests/test_console_reboot.py). Without
+reboot over the bus, decision 0038), run under Node as tests/test_console_players.py runs the
+B1 model. A reboot in words is domain/reboot.ts's (tests/test_console_reboot.py). Without
 Node it skips on a developer machine, but FAILS where the checks are meant to run in full. The
 browser half is tests/browser/test_player_page_browser.py and tests/browser/test_pi_asks_browser.py.
 """
@@ -19,10 +19,10 @@ SCRIPT = r"""
 const commands = await import(process.argv[1]);
 const out = {};
 
-// --- rebootTarget: an active device read; the host line's start when served (Update Wall's).
-const host = () => ({ epoch: "start-2", born_at: 980, received_at: 990 });
+// --- rebootTarget: an active device read.
+const host = () => ({ received_at: 990 });
 const read = (line, extra = {}) => ({ read_at: 1000, device_generation: 3, host: line,
-  reboot_commands: [], boot_claims: [], ...extra });
+  reboot: null, boot_claims: [], ...extra });
 const node = (r, extra = {}) => ({ read: r, readAt: r?.read_at ?? null, error: null, ...extra });
 const target = (n) => commands.rebootTarget(n);
 out.target = [
@@ -34,38 +34,40 @@ out.target = [
 ];
 
 // --- rebootRequest: the whole body frozen at the first press; no new command id while one is outstanding.
-const command = (extra = {}) => ({ command_id: "c-1", reason: "console/2026-10-02", by: "console",
-  requested_at: 990, delivered: null, answered_at: null, outstanding: true, ...extra });
+// The Node's newest reboot as Central serves it: asked and not answered yet, or (`outstanding` false) accepted.
+const listed = (id, outstanding, extra = {}) => ({ request_id: id, reason: "console/2026-10-02", by: "console", version: null,
+  state: "in_progress", failure: null, steps: [{ step: "asked", at: 990 }, { step: "accepted", at: outstanding ? null : 995 },
+    { step: "online_again", at: null }], ...extra });
 const bound = target(node(read(host())));
-const listed = (id, outstanding, extra = {}) => command({ command_id: id, outstanding, ...extra });
-const built = commands.rebootRequest(bound, [], 1759363200, { commandId: "c-new", reason: "stuck" });
+const built = commands.rebootRequest(bound, null, 1759363200, { commandId: "c-new", reason: "stuck" });
 out.request = built;
 out.frozen = Object.isFrozen(built) && Object.isFrozen(built.body);
-out.whileOutstanding = commands.rebootRequest(bound, [listed("c-1", true)], 1000, { commandId: "c-new" });
-out.badReason = commands.rebootRequest(bound, [], 1000, { commandId: "c-new", reason: "two words" });
+out.whileOutstanding = commands.rebootRequest(bound, listed("c-1", true), 1000, { commandId: "c-new" });
+out.badReason = commands.rebootRequest(bound, null, 1000, { commandId: "c-new", reason: "two words" });
 
-// --- rebootOffer: every listed request, judged by Central's `outstanding`.
-const sent = commands.rebootRequest(bound, [], 1000, { commandId: "c-1" });
-const offer = (rows, at, held = sent) => commands.rebootOffer(bound, rows, at, held).offer;
+// --- rebootOffer: the Node's newest reboot, judged by how Central says it stands.
+const sent = commands.rebootRequest(bound, null, 1000, { commandId: "c-1" });
+const offer = (newest, at, held = sent) => commands.rebootOffer(bound, newest, at, held).offer;
 const result = (outcome, retryable = false) => ({ outcome, retryable, message: "" });
 out.held = ["done", "already", "refused", "changed"].map((outcome) => commands.heldReboot(sent, result(outcome)) !== null)
   .concat([commands.heldReboot(sent, result("unknown", true)) !== null,
            commands.heldReboot(sent, result("unknown", false)) !== null]);
 out.offers = {
   // A read that predates the send: the held request is not listed yet, so it still counts.
-  staleReadNone: offer([], 1002),
-  staleReadOlderSettled: offer([listed("c-0", false)], 1002),
-  listedOutstanding: offer([listed("c-1", true)], 1010),
-  listedSettled: offer([listed("c-1", false, { delivered: true })], 1010),
+  staleReadNone: offer(null, 1002),
+  staleReadOlderSettled: offer(listed("c-0", false), 1002),
+  listedOutstanding: offer(listed("c-1", true), 1010),
+  listedSettled: offer(listed("c-1", false), 1010),
   // Another outstanding request blocks: no retry of the held one, no new id.
-  otherOutstanding: offer([listed("c-other", true)], 1005),
-  // An older outstanding entry that is not the newest still blocks.
-  olderOutstanding: offer([listed("c-new2", false), listed("c-old", true)], 1040, null),
+  otherOutstanding: offer(listed("c-other", true), 1005),
+  // Past Central's limit its own refusal decides; a person may ask again.
+  otherLate: offer(listed("c-other", true, { state: "late" }), 1700, null),
+  otherFailed: offer(listed("c-other", true, { state: "failed", failure: "not_delivered" }), 1010, null),
   // The held request is not listed and its retry window has ended: a new request.
-  unlistedAfterWindow: offer([], 1030),
-  noHeld: offer([], 1002, null),
+  unlistedAfterWindow: offer(null, 1030),
+  noHeld: offer(null, 1002, null),
 };
-out.newWhileHeld = commands.rebootRequest(bound, [], 1002, { commandId: "c-2", held: sent });
+out.newWhileHeld = commands.rebootRequest(bound, null, 1002, { commandId: "c-2", held: sent });
 
 // --- sendReboot: the ONE send path; judged on node.latest() at call time, refuses without a POST.
 const posts = [];
@@ -73,7 +75,7 @@ globalThis.fetch = async (url, init) => {
   posts.push({ url, body: JSON.parse(init.body) });
   return new Response(JSON.stringify({ duplicate: false }), { status: 200 });
 };
-const frozenAt1000 = commands.rebootRequest(bound, [], 1000, { commandId: "c-a" });
+const frozenAt1000 = commands.rebootRequest(bound, null, 1000, { commandId: "c-a" });
 const hook = (r) => ({ latest: () => node(r) });
 const send = async (request, r) => {
   const before = posts.length;
@@ -82,11 +84,11 @@ const send = async (request, r) => {
 };
 out.send = {
   // The dialog was frozen at read 1000; the newest read, at 1005, lists another tab's queued request.
-  staleDialog: await send(frozenAt1000, read(host(), { read_at: 1005, reboot_commands: [listed("c-x", true)] })),
+  staleDialog: await send(frozenAt1000, read(host(), { read_at: 1005, reboot: listed("c-x", true) })),
   outOfDate: await send(frozenAt1000, read(host(), { read_at: 1031 })),
   inWindow: await send(frozenAt1000, read(host(), { read_at: 1005 })),
   // A held retry the read lists as outstanding re-sends the identical body.
-  heldRetry: await send(frozenAt1000, read(host(), { read_at: 1040, reboot_commands: [listed("c-a", true)] })),
+  heldRetry: await send(frozenAt1000, read(host(), { read_at: 1040, reboot: listed("c-a", true) })),
   // The device is no longer readable after the dialog opened: the frozen request is out of date.
   deviceGone: await send(frozenAt1000, read(host(), { read_at: 1005, device_generation: null })),
 };
@@ -140,21 +142,19 @@ const askOnce = async (requestId, r, answer) => {
   const reply = await commands.askReboot({ deviceId: "d-ask", requestId, node: latestHook(r) });
   return { reply, posts: asked.length - before };
 };
-const lineOn = (epoch) => ({ epoch, born_at: 980, received_at: 990 });
 out.ask = {
   // The Pi's node read has not arrived: nothing is asked.
   unread: await askOnce("c-ask", null),
   // The first press's answer is lost; its outcome is unknown.
-  lost: await askOnce("c-ask", read(lineOn("start-2"), { read_at: 1000 }), "lost"),
-  // Pressed again: the newest read lists it outstanding and its host line started again since;
-  // the frozen body is re-sent, Central answers "already", and the answer is the frozen start.
-  again: await askOnce("c-ask", read(lineOn("start-3"), { read_at: 1005,
-    reboot_commands: [listed("c-ask", true)] }), "duplicate"),
+  lost: await askOnce("c-ask", read(host(), { read_at: 1000 }), "lost"),
+  // Pressed again: the newest read shows it outstanding; the frozen body is re-sent
+  // and Central answers "already".
+  again: await askOnce("c-ask", read(host(), { read_at: 1005,
+    reboot: listed("c-ask", true) }), "duplicate"),
   // Taken, so forgotten: the same id pressed again is a new request, judged on the newest read.
-  forgotten: await askOnce("c-ask", read(lineOn("start-3"), { read_at: 1010,
-    reboot_commands: [listed("c-ask", true)] })),
-  // A press taken at once answers the start its request was frozen with.
-  done: await askOnce("c-done", read(lineOn("start-9"), { read_at: 1000 }), "new"),
+  forgotten: await askOnce("c-ask", read(host(), { read_at: 1010,
+    reboot: listed("c-ask", true) })),
+  done: await askOnce("c-done", read(host(), { read_at: 1000 }), "new"),
 };
 out.askBodies = asked;
 
@@ -169,12 +169,12 @@ const crossAsk = async (requestId, r, answer) => {
   return { reply, posts: asked.length - before };
 };
 out.cross = {
-  lost: await crossAsk("c-first", read(lineOn("start-2"), { read_at: 1000 }), "lost"),
+  lost: await crossAsk("c-first", read(host(), { read_at: 1000 }), "lost"),
   // The read does not list it yet and its window is open: the first press's body goes again.
-  newPress: await crossAsk("c-second", read(lineOn("start-2"), { read_at: 1005 }), "duplicate"),
+  newPress: await crossAsk("c-second", read(host(), { read_at: 1005 }), "duplicate"),
   // Lost once more, then pressed after its window with no read listing it: a fresh request.
-  lostAgain: await crossAsk("c-third", read(lineOn("start-2"), { read_at: 1010 }), "lost"),
-  afterWindow: await crossAsk("c-fourth", read(lineOn("start-2"), { read_at: 1041 }), "new"),
+  lostAgain: await crossAsk("c-third", read(host(), { read_at: 1010 }), "lost"),
+  afterWindow: await crossAsk("c-fourth", read(host(), { read_at: 1041 }), "new"),
 };
 out.crossed = crossed;
 
@@ -187,6 +187,9 @@ out.results = [
   answer(false, 403, "node_device_unavailable"),
   answer(false, 422, "invalid_operator_reboot"),
   answer(false, 409, "node_reboot_outstanding"),
+  answer(false, 409, "node_not_heard"),
+  answer(false, 503, "node_reboot_unavailable"),
+  answer(false, 418, "a_new_code"),
 ];
 console.log(JSON.stringify(out));
 """
@@ -203,9 +206,9 @@ def _run():
 def test_reboot_needs_only_an_active_device_read_or_says_why_not():
     out = _run()
     assert out["target"] == [
-        {"available": True, "deviceGeneration": 3, "hostEpoch": "start-2"},
-        # No host line heard: the reboot goes over the Pi's link all the same.
-        {"available": True, "deviceGeneration": 3, "hostEpoch": None},
+        {"available": True, "deviceGeneration": 3},
+        # No host value heard: the reboot goes over the Node's link all the same.
+        {"available": True, "deviceGeneration": 3},
         {"available": False, "reason": "the device generation is not served"},
         {"available": False, "reason": "the last node read failed (500); press Refresh"},
         {"available": False, "reason": "no current node record for this box"},
@@ -216,7 +219,7 @@ def test_the_reboot_request_is_frozen_whole_at_its_first_press():
     out = _run()
     assert out["request"] == {
         "body": {"command_id": "c-new", "reason": "console/2025-10-02/stuck"},
-        "hostEpoch": "start-2", "retryUntil": 1759363230,
+        "retryUntil": 1759363230,
     }
     assert out["frozen"] is True
 
@@ -228,14 +231,14 @@ def test_no_new_command_id_while_a_request_is_outstanding():
     assert out["badReason"] == {"refused": "a reason is one word: letters, digits and _ . : / - only"}
 
 
-def test_every_listed_request_is_judged_by_centrals_outstanding():
+def test_the_newest_reboot_is_judged_by_how_central_says_it_stands():
     out = _run()
     # Held: recorded (done, already) or retryable unknown; not refused or changed.
     assert out["held"] == [True, True, False, False, True, False]
     assert out["offers"] == {
         "staleReadNone": "retry", "staleReadOlderSettled": "retry",
         "listedOutstanding": "retry", "listedSettled": "new",
-        "otherOutstanding": "blocked", "olderOutstanding": "blocked",
+        "otherOutstanding": "blocked", "otherLate": "new", "otherFailed": "new",
         "unlistedAfterWindow": "new", "noHeld": "new"}
     assert out["newWhileHeld"] == {"refused": (
         "the reboot request this page sent may still be queued; only that request can be retried")}
@@ -250,7 +253,7 @@ def test_send_reboot_judges_the_newest_read_at_call_time_and_refuses_without_a_p
                                  "message": "This request is out of date; close and reopen."}
     assert send["deviceGone"]["posts"] == 0
     assert send["inWindow"] == {"outcome": "done", "posts": 1,
-                                "message": "Reboot recorded. Requested · delivery unknown."}
+                                "message": "Reboot recorded."}
     assert send["heldRetry"]["posts"] == 1
 
 
@@ -294,13 +297,13 @@ def test_ask_reboot_resends_a_lost_press_with_its_frozen_body_and_forgets_any_ot
     assert ask["unread"] == {"posts": 0, "reply": {
         "refused": "Still reading this Pi's state from Central. Try again in a moment."}}
     assert ask["lost"] == {"posts": 1, "reply": {"refused": "Central did not answer. Check this after the next refresh."}}
-    # The identical body; the answer names the start the request was frozen with, not the newest.
-    assert ask["again"] == {"posts": 1, "reply": {"taken": True, "hostEpoch": "start-2", "commandId": "c-ask"}}
+    # The identical body.
+    assert ask["again"] == {"posts": 1, "reply": {"taken": True, "commandId": "c-ask"}}
     assert ask["forgotten"]["posts"] == 0
     # Another request outstanding is worded as Central's own 409 is.
     assert ask["forgotten"]["reply"] == {
         "refused": "Another reboot request for this Player is outstanding; close this dialog and review it."}
-    assert ask["done"] == {"posts": 1, "reply": {"taken": True, "hostEpoch": "start-9", "commandId": "c-done"}}
+    assert ask["done"] == {"posts": 1, "reply": {"taken": True, "commandId": "c-done"}}
     bodies = out["askBodies"]
     assert bodies[0] == bodies[1] and bodies[0]["command_id"] == "c-ask"
     assert bodies[2]["command_id"] == "c-done"
@@ -313,8 +316,8 @@ def test_a_lost_press_is_resent_by_the_next_press_for_that_pi_never_a_second_req
     out = _run()
     cross = out["cross"]
     assert cross["lost"]["reply"] == {"refused": "Central did not answer. Check this after the next refresh."}
-    assert cross["newPress"] == {"posts": 1, "reply": {"taken": True, "hostEpoch": "start-2", "commandId": "c-first"}}
-    assert cross["afterWindow"] == {"posts": 1, "reply": {"taken": True, "hostEpoch": "start-2", "commandId": "c-fourth"}}
+    assert cross["newPress"] == {"posts": 1, "reply": {"taken": True, "commandId": "c-first"}}
+    assert cross["afterWindow"] == {"posts": 1, "reply": {"taken": True, "commandId": "c-fourth"}}
     assert out["crossed"] == ["c-first", "c-first", "c-third", "c-fourth"]
 
 
@@ -341,11 +344,16 @@ def test_reboot_answers_use_the_equipment_outcomes():
     results = _run()["results"]
     assert [(entry["outcome"], entry["retryable"]) for entry in results] == [
         ("done", False), ("already", False), ("unknown", True),
-        ("changed", False), ("refused", False), ("changed", False)]
-    assert results[1]["message"] == "Already recorded. Requested · delivery unknown."
-    assert results[4]["message"] == "Refused: invalid operator reboot."
+        ("changed", False), ("refused", False), ("changed", False), ("changed", False), ("refused", False), ("refused", False)]
+    assert results[1]["message"] == "Already recorded."
+    assert results[4]["message"] == "Central could not read the request."
     assert results[5]["message"] == (
         "Another reboot request for this Player is outstanding; close this dialog and review it.")
+    # A Node that states no start is offline or on an older release (acceptance 8's 409).
+    assert results[6]["message"] == ("Central has not heard which start this Node is on, so it cannot be asked: it is "
+                                     "offline, or its release is older and needs an Install first.")
+    assert results[7]["message"] == "Central cannot send requests to Nodes right now."
+    assert results[8]["message"] == "Refused: a new code."
 
 
 def test_no_reboot_is_linked_to_a_later_boot_by_timestamps():

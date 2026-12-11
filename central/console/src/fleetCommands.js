@@ -1,41 +1,38 @@
 import { apiWrite } from "./apiWrite.js";
-import { answerUnknown, CHANGED_MESSAGE, UNKNOWN_MESSAGE } from "./sendOutcome.js";
-import { REBOOT_WORDS } from "./domain/reboot.ts";
+import { answerUnknown, UNKNOWN_MESSAGE } from "./sendOutcome.js";
+import { NODE_REBOOT_REFUSALS, newestReboot, rebootOutstanding } from "./domain/reboot.ts";
 import { words } from "./facts.js";
 import { auditRef, frozen } from "./frozenRequest.js";
-import { hostEpoch, nodeUnknown } from "./nodeRead.js";
+import { nodeUnknown } from "./nodeRead.js";
 
 /**
  * The fleet's command on one box (console DDD §10-§11, bead B2): Reboot the Pi, as pure functions
  * from the node read (nodeRead.js) to the request the console sends, and `askReboot`, the one way
- * Home and the Pi page ask it (domain/pi-actions.tsx `AskReboot`). A request's state in words is
- * domain/reboot.ts's.
+ * Home and the Pi page ask it (domain/pi-actions.tsx `AskReboot`). A reboot in words is
+ * domain/reboot.ts's, how it stands Central's.
  *
- * REBOOT (decision 0034 S4c). Central queues the reboot as one job that asks the Pi's Host
- * Management over the Pi's link (central/fleet/pi_reboot.py); no node session is named.
+ * REBOOT (decision 0038). Central queues the reboot as one job that asks the Node over its link
+ * to end the start it states (central/fleet/pi_reboot.py); the console names neither.
  * `rebootTarget` needs only an active device read. `rebootRequest` freezes the WHOLE request
  * body at the first press (command id, reason); a retry re-sends that frozen body unchanged,
  * so Central answers it as a duplicate.
  *
  * ONE SEND RULE (§10, §16). A new command id may be sent only when no reboot of this Pi is
- * OUTSTANDING — Central serves `outstanding` per request: asked, not yet run, and still on its
- * queue, the same queue whose one-per-Pi copy its `node_reboot_outstanding` refusal reads. The
- * request the page itself holds (`heldReboot`) counts as outstanding until a read lists it or
+ * OUTSTANDING: the Node's newest reboot, as Central serves it, is in progress and not yet
+ * answered (domain/reboot.ts `rebootOutstanding`). Central's own refusal (`node_reboot_outstanding`)
+ * has the last word. The request the page itself holds (`heldReboot`) counts as outstanding until a read shows it or
  * Central's read time reaches its frozen `retryUntil` (`rebootOffer`). `sendReboot` is the ONLY
  * console function that POSTs to the reboots route (a source-scan test enforces it), and it
  * judges the rule on `node.latest()`, the hook's newest read at the moment of sending, never on
  * a read the caller hands it.
  *
- * A later boot is never linked to a request by a clock: a later boot does not show what caused
- * it. Only a later start of the host line than the one a request was frozen with says the Pi
- * started again (domain/reboot.ts `rebootBackAt`).
+ * A later boot is never linked to a request here: when a reboot is done, Central says
+ * (`NodeRebootView.state`).
  *
- * @typedef {{available: true, deviceGeneration: number, hostEpoch: string|null}
+ * @typedef {{available: true, deviceGeneration: number}
  *         | {available: false, reason: string}} RebootTarget
- *   `hostEpoch`: the start of the box's host line now, when served (nodeRead.js `hostEpoch`; a
- *   later start tells the Pi started again, domain/reboot.ts `rebootBackAt`)
  * @typedef {{command_id: string, reason: string}} RebootBody
- * @typedef {{body: RebootBody, hostEpoch: string|null, retryUntil: number}} FrozenRebootRequest
+ * @typedef {{body: RebootBody, retryUntil: number}} FrozenRebootRequest
  * @typedef {{outcome: "done"|"already"|"changed"|"refused"|"unknown", message: string,
  *            retryable: boolean}} RebootResult
  * @typedef {{offer: "new"} | {offer: "retry", reason: string}
@@ -44,7 +41,7 @@ import { hostEpoch, nodeUnknown } from "./nodeRead.js";
  *   new request may be built.
  */
 
-/** A request this page sent that no read lists yet may be re-sent for this long (Central's clock). */
+/** A request this page sent that no read shows yet may be re-sent for this long (Central's clock). */
 export const REBOOT_RETRY_SECONDS = 30;
 
 // The reason sent: `console/<Central's date>[/<note>]`, one word (pi_reboot.py `_REASON`).
@@ -70,7 +67,7 @@ export function rebootTarget(nodeDevice) {
   }
   const read = nodeDevice.read;
   if (!isGeneration(read.device_generation)) return { available: false, reason: "the device generation is not served" };
-  return { available: true, deviceGeneration: read.device_generation, hostEpoch: hostEpoch(read) };
+  return { available: true, deviceGeneration: read.device_generation };
 }
 
 /**
@@ -86,37 +83,31 @@ export function heldReboot(request, result) {
   return result.outcome === "done" || result.outcome === "already" || result.retryable ? request : null;
 }
 
-/** Central serves `outstanding` per request (§16); anything but `false` is treated as outstanding. */
-const isOutstanding = (command) => command?.outstanding !== false;
-
 /**
  * What the Reboot control offers now (§10): a new request, only a retry of the request
  * this page holds, or nothing (with why).
  *
- * Every listed request is judged by Central's served `outstanding` — not only the newest. The
- * held request counts as outstanding until a read lists it (then Central's `outstanding`
- * decides) or Central's read time reaches its frozen `retryUntil`; while it counts, only it may
- * be re-sent.
+ * Central serves the Node's newest reboot. The held request counts as outstanding until a read
+ * shows it (then `rebootOutstanding` decides) or Central's read time reaches its frozen
+ * `retryUntil`; while it counts, only it may be re-sent.
  *
  * Passing a frozen request as `held` asks whether THAT request may be sent now: "retry" means
  * yes. `sendReboot` and the dialog ask exactly this (`rebootRefusal`).
  *
  * @param {RebootTarget} target
- * @param {Array<object>|null} commands the read's `reboot_commands` (every one)
+ * @param {import("./generated/contract").NodeRebootView|null} newest the read's newest reboot (`newestReboot`)
  * @param {number|null} readAt the device read's `read_at`
  * @param {FrozenRebootRequest|null} held the request this page sent (`heldReboot`)
  * @returns {RebootOffer}
  */
-export function rebootOffer(target, commands, readAt, held) {
+export function rebootOffer(target, newest, readAt, held) {
   if (!target.available) return { offer: "blocked", reason: target.reason };
-  const listed = commands ?? [];
-  const other = listed.find((command) => command.command_id !== held?.body.command_id && isOutstanding(command));
-  if (other !== undefined) {
+  const isHeld = newest !== null && newest.request_id === held?.body.command_id;
+  if (newest !== null && !isHeld && rebootOutstanding(newest)) {
     return { offer: "blocked", reason: "a reboot request is queued; only the page that sent it can retry it" };
   }
   if (held != null) {
-    const record = listed.find((command) => command.command_id === held.body.command_id);
-    if (record !== undefined ? isOutstanding(record) : isTime(readAt) && readAt < held.retryUntil) {
+    if (isHeld ? rebootOutstanding(newest) : isTime(readAt) && readAt < held.retryUntil) {
       return { offer: "retry",
         reason: "the reboot request this page sent may still be queued; only that request can be retried" };
     }
@@ -126,16 +117,16 @@ export function rebootOffer(target, commands, readAt, held) {
 
 /**
  * Freeze the whole reboot request at its first press: the body sent (and re-sent unchanged on
- * retry) and the host line's start it was sent on. Refuses unless `rebootOffer` is "new".
+ * retry). Refuses unless `rebootOffer` is "new".
  *
  * @param {RebootTarget} target
- * @param {Array<object>|null} commands the read's `reboot_commands`
+ * @param {import("./generated/contract").NodeRebootView|null} newest the read's newest reboot (`newestReboot`)
  * @param {number|null} readAt the device read's `read_at` (Central's clock; dates the reason)
  * @param {{commandId: string, reason?: string, held?: FrozenRebootRequest|null}} options
- * @returns {FrozenRebootRequest|{refused: string}}   `hostEpoch` from nodeRead.js `hostEpoch`
+ * @returns {FrozenRebootRequest|{refused: string}}
  */
-export function rebootRequest(target, commands, readAt, { commandId, reason = "", held = null }) {
-  const offer = rebootOffer(target, commands, readAt, held);
+export function rebootRequest(target, newest, readAt, { commandId, reason = "", held = null }) {
+  const offer = rebootOffer(target, newest, readAt, held);
   if (offer.offer !== "new") return { refused: offer.reason };
   if (!isTime(readAt)) return { refused: "Central's read time is not served" };
   const note = reason.trim();
@@ -145,9 +136,8 @@ export function rebootRequest(target, commands, readAt, { commandId, reason = ""
   }
   return frozen({
     body: { command_id: commandId, reason: reference },
-    hostEpoch: target.hostEpoch,
     // Central's clock: the read time it was frozen at plus the retry window; `rebootOffer`
-    // stops counting a request no read lists at this time.
+    // stops counting a request no read shows at this time.
     retryUntil: readAt + REBOOT_RETRY_SECONDS,
   });
 }
@@ -158,13 +148,12 @@ export const REBOOT_STALE = "This request is out of date; close and reopen";
  * The one wording for "another reboot request for this Player is outstanding" (§16): the
  * client-side refusal and Central's 409 `node_reboot_outstanding` are the same outcome.
  */
-export const REBOOT_OUTSTANDING =
-  "Another reboot request for this Player is outstanding; close this dialog and review it";
+export const REBOOT_OUTSTANDING = NODE_REBOOT_REFUSALS.node_reboot_outstanding;
 
 /**
  * Why a frozen request may not be sent now (first time or retry), or null: `rebootOffer`
  * with the request as `held`, on the given read. Another outstanding request refuses it; so
- * does a request that a read has settled, or that no read lists once Central's read time
+ * does a request that a read has settled, or that no read shows once Central's read time
  * reaches its `retryUntil` (reopening rebuilds it from a fresh read).
  *
  * @param {FrozenRebootRequest} request
@@ -173,7 +162,7 @@ export const REBOOT_OUTSTANDING =
  */
 export function rebootRefusal(request, nodeDevice) {
   const target = rebootTarget(nodeDevice);
-  const offer = rebootOffer(target, nodeDevice?.read?.reboot_commands, nodeDevice?.readAt ?? null, request);
+  const offer = rebootOffer(target, newestReboot(nodeDevice?.read), nodeDevice?.readAt ?? null, request);
   if (offer.offer === "retry") return null;
   if (!target.available) return `${REBOOT_STALE} (${target.reason})`;
   return offer.offer === "blocked" ? REBOOT_OUTSTANDING : REBOOT_STALE;
@@ -216,6 +205,9 @@ export async function sendReboot(deviceId, request, node) {
   return rebootResult(result);
 }
 
+/** The refusals that mean what the page showed has changed since. */
+const CHANGED_CODES = new Set(["node_reboot_outstanding", "node_device_unavailable", "node_not_heard"]);
+
 /**
  * Central's answer to a reboot request, as an outcome (exported for the model tests).
  *
@@ -225,8 +217,8 @@ export async function sendReboot(deviceId, request, node) {
 export function rebootResult(result) {
   if (result.ok) {
     return result.data?.duplicate === true
-      ? { outcome: "already", message: `Already recorded. ${REBOOT_WORDS.requested}.`, retryable: false }
-      : { outcome: "done", message: `Reboot recorded. ${REBOOT_WORDS.requested}.`, retryable: false };
+      ? { outcome: "already", message: "Already recorded.", retryable: false }
+      : { outcome: "done", message: "Reboot recorded.", retryable: false };
   }
   const code = result.error;
   // Central's own refusals carry its node_ codes; anything else at 5xx did not come from the
@@ -234,14 +226,9 @@ export function rebootResult(result) {
   if (answerUnknown(result, (served) => typeof served === "string" && served.startsWith("node_"))) {
     return { outcome: "unknown", message: UNKNOWN_MESSAGE, retryable: true };
   }
-  if (code === "node_reboot_outstanding") {
-    return { outcome: "changed", retryable: false,
-      message: `${REBOOT_OUTSTANDING}.` };
-  }
-  if (code === "node_device_unavailable") {
-    return { outcome: "changed", message: CHANGED_MESSAGE, retryable: false };
-  }
-  return { outcome: "refused", message: `Refused: ${words(code ?? result.status)}.`, retryable: false };
+  const refusal = Object.hasOwn(NODE_REBOOT_REFUSALS, code ?? "") ? `${NODE_REBOOT_REFUSALS[code]}.`
+    : `Refused: ${words(code ?? result.status)}.`;
+  return { outcome: CHANGED_CODES.has(code) ? "changed" : "refused", message: refusal, retryable: false };
 }
 
 /** Why a press was not asked before the Pi's node read arrived. */
@@ -261,28 +248,28 @@ const heldReboots = new Map();
  * with `requestId` as its command id and send it through `sendReboot`. While an earlier press for
  * the same Pi has an unknown outcome and may still be queued (`heldReboots`), that press's frozen
  * body is sent instead, whatever ask presses: a cancelled dialog and a new press never make a
- * second request. Taken: `{taken: true, hostEpoch, commandId}` of the request sent (its command id
+ * second request. Taken: `{taken: true, commandId}` of the request sent (its command id
  * is the earlier press's when that one was re-sent); else `{refused: <words>}`.
  *
  * @param {{deviceId: string, requestId: string, node: {latest: () => import("./nodeRead.js").NodeDevice}}} request
- * @returns {Promise<{refused: string}|{taken: true, hostEpoch: string|null, commandId: string}>}
+ * @returns {Promise<{refused: string}|{taken: true, commandId: string}>}
  */
 export async function askReboot({ deviceId, requestId, node }) {
   const latest = node.latest();
   if (latest.read == null) return { refused: STILL_READING };
   let request = heldReboots.get(deviceId) ?? null;
   if (request !== null && rebootRefusal(request, latest) !== null) {
-    // Settled by a read, or past its window with no read listing it: a fresh request may be built.
+    // Settled by a read, or past its window with no read showing it: a fresh request may be built.
     heldReboots.delete(deviceId);
     request = null;
   }
   if (request === null) {
     const target = rebootTarget(latest);
-    const commands = latest.read.reboot_commands ?? null;
-    const built = rebootRequest(target, commands, latest.readAt, { commandId: requestId });
+    const newest = newestReboot(latest.read);
+    const built = rebootRequest(target, newest, latest.readAt, { commandId: requestId });
     if ("refused" in built) {
       // Another request outstanding reads as Central's 409 does: the same outcome, one wording.
-      const blocked = target.available && rebootOffer(target, commands, latest.readAt, null).offer === "blocked";
+      const blocked = target.available && rebootOffer(target, newest, latest.readAt, null).offer === "blocked";
       return { refused: blocked ? `${REBOOT_OUTSTANDING}.` : `Not asked: ${built.refused}.` };
     }
     request = built;
@@ -291,6 +278,6 @@ export async function askReboot({ deviceId, requestId, node }) {
   if (result.outcome === "unknown" && heldReboot(request, result) !== null) heldReboots.set(deviceId, request);
   else heldReboots.delete(deviceId);
   return result.outcome === "done" || result.outcome === "already"
-    ? { taken: true, hostEpoch: request.hostEpoch, commandId: request.body.command_id }
+    ? { taken: true, commandId: request.body.command_id }
     : { refused: result.message };
 }

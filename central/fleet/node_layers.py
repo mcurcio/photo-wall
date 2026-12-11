@@ -1,7 +1,7 @@
 """A Node's layers as Central reads them (decision 0038): the Node's own statement (the host line's
 `node`, contracts/node_state.py) and its Player's (the apps line's `player`, contracts/node_player.py),
 each in the words its own layer states. Central judges neither: it reads them by the one rule every
-reader reads them by (contracts/layers.py `layer_word`), and the one fact it adds is its own, whether
+reader reads them by (contracts/layers.py `layer_word`, `node_wrong`), and the one fact it adds is its own, whether
 it reaches the Node (central/fleet/node_bus_presence.py `node_reach`).
 
 What is kept of a Node that is not reached is what it last said, so nothing but its reach is shown: a
@@ -15,7 +15,14 @@ from typing import Any, Final
 
 from central.fleet.node_bus_presence import BusLink, NodeReach, bus_links_in, node_reach
 from central.infra.node_link_latest import latest_values_in
-from contracts.layers import PlayerNote, PlayerWord, layer_word
+from contracts.layers import (
+    NodeWrong,
+    PlayerNote,
+    PlayerStopped,
+    PlayerWord,
+    layer_word,
+    node_wrong,
+)
 from contracts.models import Instant, Model
 from contracts.node_player import (
     APPS_LINE,
@@ -30,6 +37,7 @@ from contracts.node_state import (
     HOST_NODE_RECORD,
     BootId,
     NodeState,
+    StartStep,
     decode_node_state,
 )
 
@@ -42,17 +50,22 @@ StatedPlayer = tuple[Instant, PlayerState]
 
 
 class NodeLayerView(Model):
-    """The Node: whether Central reaches it, and the release and boot it states (None unless online
-    and stated)."""
+    """The Node: whether Central reaches it, and what it states of itself: its release, this start of
+    it, its kind and how far its start got (each None unless online and stated), and what is `wrong`
+    with it (`cant_tell` unless online and stated)."""
     reach: NodeReach
     version: str | None
     boot: BootId | None
+    kind: str | None
+    start: StartStep | None
+    wrong: NodeWrong
 
 
 class PlayerLayerView(Model):
-    """The Player in its starter's words: `notes` and `version` beside them, and `since`, when Central
-    recorded the statement; none of the three unless the Node is online and states its Player."""
+    """The Player in its starter's words: `why_stopped`, `notes` and `version` beside them, and
+    `since`, when Central recorded the statement; none of the four unless the Node is online and states its Player."""
     state: PlayerWord
+    why_stopped: PlayerStopped | None
     notes: tuple[PlayerNote, ...]
     version: str | None
     since: Instant | None
@@ -68,11 +81,15 @@ def node_layers(link: BusLink, node: NodeState | None, player: StatedPlayer | No
     nothing that decodes)."""
     reach = node_reach(link)
     online = reach == "online"
+    heard = node if online else None
     since, stated = player if online and player is not None else (None, None)
     return NodeLayersView(
-        node=NodeLayerView(reach=reach, version=node.version if online and node is not None else None,
-                           boot=node.boot if online and node is not None else None),
+        node=NodeLayerView(reach=reach, version=None if heard is None else heard.version,
+                           boot=None if heard is None else heard.boot, kind=None if heard is None else heard.kind,
+                           start=None if heard is None else heard.start,
+                           wrong=node_wrong(None if node is None else node.wrong, reached=online)),
         player=PlayerLayerView(state=layer_word(PlayerWord, None if stated is None else stated.state, reached=online),
+                               why_stopped=None if stated is None else stated.why_stopped,
                                notes=() if stated is None else stated.notes,
                                version=None if stated is None else stated.version, since=since))
 

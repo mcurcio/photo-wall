@@ -1,5 +1,5 @@
 import { clock, fact, words } from "../facts.js";
-import { hostStart, layerEvidence, type NodeDevice, nodeUnknown } from "../nodeRead.js";
+import { layerEvidence, type NodeDevice, nodeUnknown } from "../nodeRead.js";
 import { FactRow, Note } from "../patterns/fact-row";
 import { enrolledFact, type PlayerRow, RETIRED_NOT_READ } from "../players.js";
 import { Disclosure } from "../ui/disclosure";
@@ -64,12 +64,12 @@ export function PiConnection({ deviceId, hosts, node, snapshot, playerId, retire
 
 interface BootClaim { kernel_boot_id: string; offer_refusal?: string | null; first_received_at?: number | null }
 
-/** The start of the box's host line now and the latest node boot offer. */
+/** The latest node boot offer (which start the Node is on, it says itself: domain/pi-node.tsx). */
 export function PiBoot({ node }: { node: NodeDevice }) {
-  const current = hostStart(node);
   const read = node.read as { boot_claims?: BootClaim[]; read_at?: number } | null;
-  const [latest] = read?.boot_claims ?? [];
-  const offer = latest === undefined || read === null ? null : fact({
+  if (read === null) return null;   // the section says why
+  const [latest] = read.boot_claims ?? [];
+  const offer = latest === undefined ? null : fact({
     kind: "set",
     value: latest.offer_refusal == null
       ? `Issued for boot ${latest.kernel_boot_id}, not proof the Pi booted`
@@ -78,7 +78,6 @@ export function PiBoot({ node }: { node: NodeDevice }) {
   });
   return (
     <div role="group" aria-label="Boot">
-      <FactLine label="Host line" fact={"fact" in current ? current.fact : current.none} />
       {offer === null
         ? <Note>No node boot offer recorded for this box.</Note>
         : <FactLine label="Node boot offer" fact={offer} />}

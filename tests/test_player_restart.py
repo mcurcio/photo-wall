@@ -291,12 +291,13 @@ def test_a_restart_needs_an_active_device_a_request_id_and_the_operator(node):
 def test_a_nodes_reboot_and_its_players_restart_are_queued_apart(node):
     """One pending copy per Node and per kind: a queued reboot does not hold Restart Player back."""
     on_line(node.registry, SERIAL, HOST_NODE_KEY, encode_node_state(NodeState(serial=SERIAL, version="v1", boot=BOOT)), 1)
+    queued_id = str(uuid4())
     queued = node.client.post(f"/v1/operator/node/devices/{node.device}/reboots", headers=HEADERS,
-                              json={"command_id": str(uuid4()), "reason": "console/2026-11-22"})
+                              json={"command_id": queued_id, "reason": "console/2026-11-22"})
     assert queued.status_code == 200, queued.text
     assert node.ask(uuid4()).json() == {"duplicate": False}
     device = node.client.get(f"/v1/operator/node/devices/{node.device}", headers=HEADERS).json()
-    assert len(device["reboot_commands"]) == 1                # the restart is no reboot record
+    assert device["reboot"]["request_id"] == queued_id           # the restart is no reboot
 
 
 # -- the fold, on its own clock --------------------------------------------------------------------
@@ -314,7 +315,7 @@ def _fold(*players: PlayerState, outcome: PlayerRestartOutcome | None | str = DE
     answered = None if outcome == "queued" else {
         **body, "delivered": outcome is not None, "outcome": None if outcome is None else outcome.value}
     ask = Ask("r1", body if answered is None else answered, 1000.0, answered,
-              None if answered is None else 1001.0, outstanding=answered is None)
+              None if answered is None else 1001.0)
     return restart_progress(ask, [Stated(1002.0 + index, player) for index, player in enumerate(players)], now=now)
 
 

@@ -78,6 +78,16 @@ def test_the_app_manager_is_gone():
     assert found == []
 
 
+def test_a_reboot_has_one_judge_and_one_read():
+    """Decision 0038: the Node's own statement ends a Reboot (central/fleet/pi_reboot.py). Nothing that
+    judged it by the host line's start or by the Frames is left, nor the list of earlier ones. Mutation
+    probe: keep `hostEpoch` in central/console/src/nodeRead.js -> fails."""
+    gone = re.compile(r"\b(?:rebootBackAt|hostEpoch|hostStart|RebootHistory|reboot_commands|reboot_records_in|"
+                      r"host_births_in|REBOOT_ALLOWED_SECONDS)\b")
+    assert [f"{path.relative_to(ROOT)}: {match.group(0)}"
+            for path in _sources() for match in gone.finditer(path.read_text(errors="replace"))] == []
+
+
 def test_the_scan_finds_a_route_and_a_table_and_passes_over_a_module_path():
     assert _ROUTE.search('@app.post("/v2/node/sessions")')
     assert _ROUTE.search("POST /v2/node/display")

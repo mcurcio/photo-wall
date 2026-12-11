@@ -6,7 +6,7 @@ import { PiSoftware } from "./pi-software";
 
 /** Domain/PiSoftware: a Pi's version, its photo app and its software facts under Details. */
 const NODE = {
-  read: { read_at: 1000, host: { received_at: 990, epoch: "e-1", born_at: 900 } },
+  read: { read_at: 1000, host: { received_at: 990 } },
   readAt: 1000, error: null, busy: false, refresh: async () => undefined, latest: () => null,
 } as unknown as NodeDevice;
 

@@ -30,7 +30,7 @@ from central.displays.views import LightView, PictureHistoryView
 from central.fleet.models import TrialRefusal
 from central.fleet.node_calibration import TrialBegin, TrialEdit, TrialStep
 from central.fleet.node_layers import NodeLayersView
-from central.fleet.pi_reboot import NODE_REBOOT_SECONDS
+from central.fleet.pi_reboot import NODE_REBOOT_SECONDS, NodeRebootRefusal, NodeRebootsView
 from central.fleet.player_restart import (
     PLAYER_RESTART_SECONDS,
     PlayerRestartRefusal,
@@ -107,7 +107,7 @@ CONSOLE_VIEWS: Final[tuple[type[BaseModel], ...]] = (    # answers the console r
     RoomLightsView, DrawnView, RefusedReportsView, PaperProfileView, PaperProfilesView,
     PositionHistoryView, PictureHistoryView, LightView, HomeAssistantStatesView, ReleasesView, InstallStarted,
     CentralErrorsView, FrameImpedimentView, SignInView, SessionView, LoggedOut, AccessView, HomeView, FrameStatusView,
-    PlayerRestartsView, NodeLayersView)
+    PlayerRestartsView, NodeLayersView, NodeRebootsView)
 CONSOLE_ALIASES: Final[Mapping[str, object]] = {     # named types a view's fields take, by their name
     "Lux": Lux, "LightColour": LightColour, "Reading": Reading}
 # The seconds of each photo a Transition must leave free: the Player's preparation time
@@ -131,13 +131,14 @@ CONSOLE_CONSTANTS: Final[Mapping[str, float | int | str]] = {
     "SILENT_AFTER_SECONDS": SILENT_AFTER_SECONDS, "CONTINUATION_LIMIT_SECONDS": CONTINUATION_LIMIT_SECONDS,
     "HOME_PATH": HOME, "FRAME_STATUS_PATH": FRAME_STATUS, "REBOOTS_PATH": REBOOTS,
     "PLAYER_RESTARTS_PATH": PLAYER_RESTARTS,
-    # How long a reboot counts as on its way (row 3), and after how long a Restart Player that has
-    # not ended reads late: the console's progress waits by the same numbers.
-    "REBOOT_ALLOWED_SECONDS": NODE_REBOOT_SECONDS, "PLAYER_RESTART_SECONDS": PLAYER_RESTART_SECONDS,
+    # After how long a Reboot (row 3) and a Restart Player that have not ended read late: Central
+    # judges both, the console only says how long.
+    "NODE_REBOOT_SECONDS": NODE_REBOOT_SECONDS, "PLAYER_RESTART_SECONDS": PLAYER_RESTART_SECONDS,
 }
 CONSOLE_REFUSALS: Final[tuple[type[StrEnum], ...]] = (   # each context's closed refusal enum
     RoomLightRefusal, FrameLightingRefusal, PaperProfileRefusal, ReportRefusal, DrawnReportRefusal, TrialRefusal,
     PositionRestoreRefusal, InstallRefusal, PlayerRestartRefusal,
+    NodeRebootRefusal,
 )
 
 

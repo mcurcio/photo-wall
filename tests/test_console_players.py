@@ -1,6 +1,5 @@
 """The fleet views' pure parts (console DDD §5 rule 2, §9, §11; bead B1): facts.js (`fact`,
-`factText`), players.js (`playersByDevice`) and nodeRead.js's model (`layerEvidence`,
-`hostStart`), run under Node as tests/test_console_flow.py runs the
+`factText`), players.js (`playersByDevice`) and nodeRead.js's model (`layerEvidence`), run under Node as tests/test_console_flow.py runs the
 flow kit. Without Node it skips on a developer machine, but FAILS where the checks are meant
 to run in full (`CI` or `PHOTO_WALL_BROWSER_TESTS` set). The browser half is
 tests/browser/test_player_page_browser.py.
@@ -97,7 +96,7 @@ out.empty = players.playersByDevice(null, null);
 const read = { read_at: 2000, boot_claims: [
   { kernel_boot_id: "boot-2", first_received_at: 1400, offer_refusal: null },
   { kernel_boot_id: "boot-1", first_received_at: 100, offer_refusal: null },
-], host: { epoch: "start-2", born_at: 1400, received_at: 1996 } };
+], host: { received_at: 1996 } };
 const reporting = { read, readAt: 2000, error: null };
 const rows = (nodeDevice, playerId = "p-a") =>
   node.layerEvidence({ nodeDevice, snapshot, playerId }).map((row) => ({
@@ -126,16 +125,6 @@ out.drift = (() => {
   catch { return "threw"; }
 })();
 
-// --- hostStart: the host line's start as Central keeps it, never linked to a request.
-const start = (nodeDevice) => {
-  const result = node.hostStart(nodeDevice);
-  return { epoch: result.epoch ?? null, text: factText(result.fact ?? result.none) };
-};
-out.start = [
-  start(reporting),
-  start({ ...reporting, read: { ...read, host: null } }),
-  start({ read: null, error: { code: "unanswered", status: null } }),
-];
 // --- panelAtEnrollment: one wording; connected=false is Central's own record, not a report.
 out.panel = [
   factText(players.panelAtEnrollment({ connected: true, width_px: 1920 }, 160, 100)),
@@ -273,7 +262,6 @@ def test_layer_evidence_has_two_labelled_rows_bottom_up():
         ("Host Management", "L0"), ("Player app", "L2")]
     assert layers[0]["facts"] == [["Last reported", "Host Management last reported 4 s ago"]]
     assert layers[0]["details"] == [
-        "Line start start-2",
         "Source: Host Management's line as Central keeps it. It states a value only when it changes."]
     assert layers[1]["facts"] == [
         ["Last reported", "Unknown: no readiness report on the current enrollment (epoch 3)"]]
@@ -300,15 +288,6 @@ def test_layer_evidence_names_what_it_cannot_read():
     assert out["retiredApp"] == [
         ["Last reported", "Unknown: Central does not read reports from a retired Player"]]
     assert out["drift"] == "threw"
-
-
-def test_the_host_start_is_the_lines_or_none():
-    out = _run()
-    assert out["start"] == [
-        {"epoch": "start-2", "text": "Host Management reported line start start-2 · first received 10 min ago"},
-        {"epoch": None, "text": "No Host Management line heard"},
-        {"epoch": None, "text": "Unknown: the node read failed (unanswered)"},
-    ]
 
 
 def test_no_console_string_names_the_retired_equipment_page():

@@ -8,10 +8,10 @@ const AT = 1_791_900_000;
 const BOOT = "11111111-2222-3333-4444-555555555555";
 
 const said = (player: Partial<PlayerLayerView> = {}): NodeLayersView => ({
-  node: { reach: "online", version: "v2.1.0", boot: BOOT },
-  player: { state: "running", notes: [], version: "2.1.0", since: AT, ...player },
+  node: { reach: "online", version: "v2.1.0", boot: BOOT, kind: "Raspberry Pi 5", start: { step: "done", failed: null }, wrong: [] },
+  player: { state: "running", why_stopped: null, notes: [], version: "2.1.0", since: AT, ...player },
 });
-const unsaid: PlayerLayerView = { state: "cant_tell", notes: [], version: null, since: null };
+const unsaid: PlayerLayerView = { state: "cant_tell", why_stopped: null, notes: [], version: null, since: null };
 
 const meta = {
   title: "Domain/PiPlayer",
@@ -26,10 +26,13 @@ export const Running: Story = {};
 /** It runs, and something is wrong with it. */
 export const WithNotes: Story = { args: { layers: said({ notes: ["low_on_open_files", "no_graphics_processor"] }) } };
 export const NotResponding: Story = { args: { layers: said({ state: "not_responding" }) } };
-/** Stopped: Restart Player starts it. */
-export const Stopped: Story = { args: { layers: said({ state: "stopped" }) } };
+/** Stopped, and why: Restart Player starts it. */
+export const Stopped: Story = { args: { layers: said({ state: "stopped", why_stopped: "ended" }) } };
+export const StoppedCouldNotStart: Story = { args: { layers: said({ state: "stopped", why_stopped: "could_not_start" }) } };
+export const StoppedNotPrepared: Story = { args: { layers: said({ state: "stopped", why_stopped: "not_prepared" }) } };
 /** Central does not reach the Node: nothing it last said is shown, and nothing can be asked. */
-export const Offline: Story = { args: { layers: { node: { reach: "offline", version: null, boot: null }, player: unsaid } } };
+export const Offline: Story = { args: { layers: {
+  node: { reach: "offline", version: null, boot: null, kind: null, start: null, wrong: "cant_tell" }, player: unsaid } } };
 /** A Node on an older release: reached, and it says nothing about its Player. */
 export const OlderRelease: Story = { args: { layers: said(unsaid) } };
 /** At phone width. */

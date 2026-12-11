@@ -1,14 +1,17 @@
-"""A reboot request's one set of words and its "back" rule (one-pi-page S1): domain/reboot.ts
-(`rebootState`, `REBOOT_WORDS`, `rebootBackAt`, `rebootSteps`), run under Node as
-tests/test_console_flow.py runs domain/frame-status.ts; and the source scan that keeps the host
-line's start (`hostEpoch`) in one home, nodeRead.js. Home's and the Pi page's progress, Update the
-wall's rows and the Pi page's Reboots section all read these. Without Node it skips on a developer
-machine, but FAILS where the checks are meant to run in full.
+"""A Reboot in the console's words (decision 0038, step 3): domain/reboot.ts (`rebootSteps`,
+`rebootWords`, `rebootOutstanding`, `rebootNamed`) and the rule it shares with Restart Player
+(domain/ask-steps.ts), run under Node as tests/test_console_flow.py runs domain/frame-status.ts. How a
+reboot stands is Central's judgement (tests/test_pi_reboot_progress.py); the console only words it.
+Home's and the Pi page's progress, the Node section and Update the wall's rows all read these. Without
+Node it skips on a developer machine, but FAILS where the checks are meant to run in full.
+
+Mutation probes: word a failure by the first step with no time alone -> another version reads
+finished, fails; compare a time with CONSTANTS.NODE_REBOOT_SECONDS in the console -> the source scan
+fails.
 """
 
 import json
 import os
-import re
 import subprocess
 from pathlib import Path
 
@@ -20,54 +23,27 @@ SCRIPT = r"""
 const reboot = await import(process.argv[1]);
 const time = await import(process.argv[2]);
 time.setHouseClock({ zone: "UTC", clock: "24h" });
-const record = (extra = {}) => ({ command_id: "c-1", requested_at: 3600, delivered: null, answered_at: null,
-  outstanding: true, ...extra });
-const status = (word, since) => ({ word, since, setup: null });
-const ALLOWED = 600;
-const out = {};
-
-// --- rebootState over the four records, and its one wording.
-out.states = {
-  accepted: reboot.rebootState(record({ delivered: true, answered_at: 3605, outstanding: false })),
-  notDelivered: reboot.rebootState(record({ delivered: false, answered_at: 3610, outstanding: false })),
-  requested: reboot.rebootState(record()),
-  requestedUnserved: reboot.rebootState(record({ outstanding: undefined })),
-  offQueue: reboot.rebootState(record({ outstanding: false })),
+const view = (times, extra = {}) => ({ request_id: "c-1", by: "person:matt", reason: "console/2026-12-10", version: null,
+  state: "in_progress", failure: null,
+  steps: ["asked", "accepted", "online_again"].map((step, index) => ({ step, at: times[index] ?? null })), ...extra });
+const views = {
+  asked: view([3600]),
+  accepted: view([3600, 3605]),
+  late: view([3600, 3605], { state: "late" }),
+  lateUnanswered: view([3600], { state: "late" }),
+  done: view([3600, 3605, 3700], { state: "done" }),
+  notDelivered: view([3600], { state: "failed", failure: "not_delivered" }),
+  notPossible: view([3600], { state: "failed", failure: "reboot_not_possible" }),
+  installNotDelivered: view([3600], { state: "failed", failure: "not_delivered", version: "v2.2.0" }),
+  otherVersion: view([3600, 3605, 3700], { state: "failed", failure: "other_version", version: "v2.2.0" }),
 };
-out.words = reboot.REBOOT_WORDS;
-
-// --- rebootBackAt: Frames report again after having been seen down; or a later host-line start.
-const frames = (seenDown, statuses) => reboot.rebootBackAt({ feeds: "frames", seenDown, statuses });
-const none = (sentEpoch, epochNow, readAt) => reboot.rebootBackAt({ feeds: "none", sentEpoch, epochNow, readAt });
-out.back = {
-  framesBack: frames(true, [status("showing", 4000), status("resting", 4100)]),
-  framesNotSeenDown: frames(false, [status("showing", 4000)]),
-  framesOneSilent: frames(true, [status("showing", 4000), status("cant-tell", 3900)]),
-  framesNone: frames(true, []),
-  noneNewStart: none("start-1", "start-2", 4200),
-  noneSameStart: none("start-1", "start-1", 4200),
-  noneNoLineNow: none("start-1", null, 4200),
-  noneNotSentOnALine: none(null, "start-2", 4200),
-  noneNewStartUnread: none("start-1", "start-2", null),
-};
-
-// --- rebootSteps: three steps, the third named by what the Pi feeds.
-const steps = (r, back, readAt, feeds) => reboot.rebootSteps(r, back, readAt, feeds)
-  .map((step) => [step.label, step.state, step.at ?? null, step.note ?? null]);
-const accepted = record({ delivered: true, answered_at: 3605, outstanding: false });
-out.steps = {
-  unsent: steps(null, null, null, "frames"),
-  requested: steps(record(), null, 3650, "frames"),
-  notDelivered: steps(record({ delivered: false, answered_at: 3610, outstanding: false }), null, 3650, "none"),
-  offQueue: steps(record({ outstanding: false }), null, 3650, "frames"),
-  waitingFrames: steps(accepted, null, 3600 + ALLOWED, "frames"),
-  lateFrames: steps(accepted, null, 3601 + ALLOWED, "frames"),
-  lateNone: steps(accepted, null, 3601 + ALLOWED, "none"),
-  // A Pi that feeds no Frame is back by its new start, judged by rebootBackAt alone.
-  startedAgain: steps(accepted, none("start-1", "start-2", 3700), 3700, "none"),
-  showingAgain: steps(accepted, frames(true, [status("showing", 3720)]), 3730, "frames"),
-};
-console.log(JSON.stringify(out));
+const steps = (value) => reboot.rebootSteps(value).map((step) => [step.label, step.state, step.at ?? null, step.note ?? null]);
+const each = (read) => Object.fromEntries(Object.entries(views).map(([name, value]) => [name, read(value)]));
+console.log(JSON.stringify({
+  unserved: steps(null), steps: each(steps), words: each(reboot.rebootWords), outstanding: each(reboot.rebootOutstanding),
+  named: [reboot.rebootNamed({ reboot: views.done }, "c-1")?.state ?? null, reboot.rebootNamed({ reboot: views.done }, "c-2"),
+    reboot.rebootNamed({ reboot: null }, "c-1"), reboot.rebootNamed(null, "c-1")],
+}));
 """
 
 
@@ -80,84 +56,64 @@ def _run():
     return json.loads(result.stdout)
 
 
-def test_each_record_has_one_state_from_centrals_record_alone():
-    assert _run()["states"] == {
-        "accepted": "accepted", "notDelivered": "not-delivered", "requested": "requested",
-        # Anything but a served `outstanding: false` counts as outstanding.
-        "requestedUnserved": "requested", "offQueue": "outcome-unknown"}
+ASKED, ACCEPTED = ["Asked", "done", "01:00:00", None], ["Accepted", "done", "01:00:05", None]
 
 
-def test_each_state_has_one_wording():
+def test_a_reboots_three_steps_carry_centrals_times():
+    out = _run()
+    assert out["unserved"] == [["Asked", "current", None, None], ["Accepted", "waiting", None, None],
+                               ["Online again", "waiting", None, None]]
+    steps = out["steps"]
+    assert steps["asked"] == [ASKED, ["Accepted", "current", None, None], ["Online again", "waiting", None, None]]
+    assert steps["accepted"] == [ASKED, ACCEPTED, ["Online again", "current", None, None]]
+    assert steps["done"] == [ASKED, ACCEPTED, ["Online again", "done", "01:01:40", None]]
+    # Late changes words only: the step is still awaited, since a late answer still ends it.
+    assert steps["late"] == steps["accepted"] and steps["lateUnanswered"] == steps["asked"]
+
+
+def test_a_reboot_that_failed_stops_at_the_step_that_did_not_happen_and_says_why():
+    steps = _run()["steps"]
+    waiting = ["Online again", "waiting", None, None]
+    assert steps["notDelivered"] == [ASKED, ["Accepted", "failed", None, "The Node did not answer."], waiting]
+    assert steps["notPossible"] == [ASKED, ["Accepted", "failed", None, "The Node could not reboot."], waiting]
+    # An Install that did not reach the Node loses nothing.
+    assert steps["installNotDelivered"][1] == [
+        "Accepted", "failed", None, "The Node did not answer. It takes this version at its next power cycle."]
+    # It started again, but not on the version it was to take.
+    assert steps["otherVersion"] == [ASKED, ACCEPTED, ["Online again", "failed", None, "Started on another version."]]
+
+
+def test_how_a_reboot_stands_in_a_few_words():
     assert _run()["words"] == {
-        "requested": "Requested · delivery unknown",
-        "accepted": "Accepted by the Pi",
-        "not-delivered": "Not delivered: the Pi had no connection to Central or did not answer",
-        "outcome-unknown": "Outcome unknown: Central no longer holds it and recorded no answer",
-    }
+        "asked": "Asked", "accepted": "Accepted", "late": "Has not come back", "lateUnanswered": "Has not come back",
+        "done": "Online again", "notDelivered": "The Node did not answer", "notPossible": "The Node could not reboot",
+        "installNotDelivered": "The Node did not answer", "otherVersion": "Started on another version"}
 
 
-def test_a_pi_is_back_when_its_frames_report_again_or_its_host_line_starts_again():
-    back = _run()["back"]
-    assert back["framesBack"] == 4100            # the latest `since` of its Frames' statuses
-    assert back["framesNotSeenDown"] is None     # reporting before it went down is not back
-    assert back["framesOneSilent"] is None and back["framesNone"] is None
-    assert back["noneNewStart"] == 4200          # the read on a new start
-    assert back["noneSameStart"] is None and back["noneNoLineNow"] is None
-    assert back["noneNotSentOnALine"] is None    # two starts are compared, never a clock
-    assert back["noneNewStartUnread"] is None
+def test_only_an_unanswered_reboot_in_progress_is_outstanding():
+    """Past the limit Central's own refusal decides, never the console."""
+    assert [name for name, held in _run()["outstanding"].items() if held] == ["asked"]
 
 
-def test_a_reboots_three_steps_and_where_each_stops():
-    steps = _run()["steps"]
-    assert steps["unsent"] == [["Requested", "current", None, None], ["Accepted by the Pi", "waiting", None, None],
-                               ["Showing again", "waiting", None, None]]
-    assert steps["requested"] == [["Requested", "done", "01:00:00", None],
-                                  ["Accepted by the Pi", "current", None, None],
-                                  ["Showing again", "waiting", None, None]]
-    assert steps["notDelivered"][1] == [
-        "Accepted by the Pi", "failed", None,
-        "Not delivered: the Pi had no connection to Central or did not answer."]
-    assert steps["notDelivered"][2] == ["Started again", "waiting", None, None]
-    assert steps["offQueue"][1][1:] == [
-        "failed", None, "Outcome unknown: Central no longer holds it and recorded no answer."]
-    assert steps["waitingFrames"][2] == ["Showing again", "current", None, None]
-    assert steps["lateFrames"][2] == ["Showing again", "failed", None, "no report from its Frames by 01:10."]
-    assert steps["lateNone"][2] == ["Started again", "failed", None, "the Pi had not started again by 01:10."]
+def test_a_request_is_read_only_as_itself():
+    assert _run()["named"] == ["done", None, None, None]
 
 
-def test_a_pi_that_feeds_no_frame_completes_by_a_new_start_never_for_want_of_frames():
-    steps = _run()["steps"]
-    assert steps["startedAgain"] == [["Requested", "done", "01:00:00", None],
-                                     ["Accepted by the Pi", "done", "01:00:05", None],
-                                     ["Started again", "done", "01:01:40", None]]
-    assert steps["showingAgain"][2] == ["Showing again", "done", "01:02:00", None]
-
-
-def test_the_host_lines_start_has_one_home():
-    """`hostEpoch` is defined once, in nodeRead.js; every other module imports it (one-pi-page S1)."""
-    definition = re.compile(r"export\s+(?:async\s+)?function\s+hostEpoch\b|export\s+const\s+hostEpoch\b")
-    homes = sorted(str(module.relative_to(SRC)) for module in SRC.rglob("*")
-                   if module.suffix in {".js", ".jsx", ".ts", ".tsx"} and "node_modules" not in module.parts
-                   and definition.search(module.read_text()))
-    assert homes == ["nodeRead.js"]
+def _sources():
+    return {str(module.relative_to(SRC)): module.read_text() for module in SRC.rglob("*")
+            if module.suffix in {".js", ".jsx", ".ts", ".tsx"} and "node_modules" not in module.parts
+            and not module.name.endswith(".stories.tsx") and "generated" not in module.parts}
 
 
 def test_the_reboot_words_have_one_home():
-    """The record's states are worded only by domain/reboot.ts: no other module spells them."""
-    words = ("Accepted by the Pi", "Requested · delivery unknown", "Not delivered: the Pi had",
-             "Outcome unknown: Central no longer holds it")
-    spelled = sorted(str(module.relative_to(SRC)) for module in SRC.rglob("*")
-                     if module.suffix in {".js", ".jsx", ".ts", ".tsx"} and "node_modules" not in module.parts
-                     and not module.name.endswith(".stories.tsx")
-                     and any(word in module.read_text() for word in words))
-    assert spelled == ["domain/reboot.ts"]
+    """A reboot's steps and failures are worded only by domain/reboot.ts: no other module spells them."""
+    words = ("Online again", "The Node did not answer", "The Node could not reboot", "Started on another version")
+    assert [name for name, source in _sources().items() if any(word in source for word in words)] == ["domain/reboot.ts"]
 
 
-def test_update_the_wall_judges_a_reboot_back_by_the_one_rule():
-    """Update the wall's "booted" is `rebootBackAt`'s (domain/reboot.ts), never its own comparison of
-    the host line's starts. Mutation probe: put `hostEpoch(node.read) !== sent.request.hostEpoch`
-    back in updateWall.js -> fails."""
-    source = (SRC / "updateWall.js").read_text()
-    assert re.search(r'import \{[^}]*\brebootBackAt\b[^}]*\} from "\./domain/reboot\.ts";', source)
-    assert re.search(r"\brebootBackAt\(", source)
-    assert not re.search(r"[!=]==?\s*sent\.request\.hostEpoch|sent\.request\.hostEpoch\s*[!=]==?", source)
+def test_the_console_judges_no_reboot_itself():
+    """Acceptance 7, and the late limit is Central's: no module keeps the old judges or a limit of its
+    own. Mutation probe: `readAt > asked + CONSTANTS.NODE_REBOOT_SECONDS` in reboot.ts -> fails."""
+    gone = ("rebootBackAt", "hostEpoch", "reboot_commands", "seenDown", "NODE_REBOOT_SECONDS", "REBOOT_ALLOWED_SECONDS")
+    assert {name: [word for word in gone if word in source] for name, source in _sources().items()
+            if any(word in source for word in gone)} == {}

@@ -6,14 +6,19 @@ from __future__ import annotations
 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from runtime_fakes import apply_procrastinate_schema
 
 from central.actor import Actor
 from central.db import Database, ProcessTransactionClock
 from central.fleet.node_bus_presence import record_hub_reachable_in, record_presence_in
-from central.fleet.pi_reboot import OperatorReboot, OperatorReboots, RebootPiHandler
+from central.fleet.pi_reboot import (
+    OperatorReboot,
+    OperatorReboots,
+    RebootPiHandler,
+    queue_reboot_in,
+)
 from central.infra.asset_records import PgAssetRecords
 from central.infra.job_queue import pending_in
 from central.infra.node_link_store import PgLinkStores
@@ -71,6 +76,11 @@ class StatingNode:
                 off_thread(self._links.commit, stream, Batch((Read(token, subject, {}, value),), token, False))
 
 
+    def silent(self) -> None:
+        """Its bus started anew and it states nothing of itself, as on a release from before it could."""
+        off_thread(self._links.reached, {state_stream(HOST_LINE): "older"})
+
+
 class RecordingReboot:
     """A PiReboot that records each ask and answers `outcome` (None: not delivered)."""
 
@@ -88,14 +98,25 @@ def reboot_queue(db: Database) -> None:
     apply_procrastinate_schema(db.dsn)
 
 
+def publisher(db: Database, clock: Clock) -> ProcrastinatePublisher:
+    """Central's publisher onto the queue."""
+    return ProcrastinatePublisher(db.dsn, transactions=PgTransactions(db), outcomes=JobOutcomes(),
+                                  assets=PgAssetRecords(clock), clock=clock, feed=None)
+
+
+def install_reboot(db: Database, clock: Clock, device_id: str, *, boot: str, version: str) -> None:
+    """An Install's reboot as Central queues it (central/infra/player_versions.py), of the start the Node
+    states (`boot` "": it states none)."""
+    with db.transaction() as conn:
+        assert queue_reboot_in(conn, publisher(db, clock), device_id, request_id=str(uuid4()),
+                               reason=f"install:{version}", by="central", boot=boot, version=version) == "queued"
+
+
 def ask_reboot(db: Database, clock: Clock, device_id: str, command_id: UUID, *,
                reason: str = "console/2026-11-18/other-tab", by: Actor = "console") -> dict:
     """An operator's reboot as the route asks it (another page's, say): its answer."""
     reboot_queue(db)
-    transactions = PgTransactions(db)
-    publisher = ProcrastinatePublisher(db.dsn, transactions=transactions, outcomes=JobOutcomes(),
-                                       assets=PgAssetRecords(clock), clock=clock, feed=None)
-    return OperatorReboots(db, publisher).request_operator_reboot(
+    return OperatorReboots(db, publisher(db, clock)).request_operator_reboot(
         device_id, OperatorReboot(command_id, reason), by=by)
 
 

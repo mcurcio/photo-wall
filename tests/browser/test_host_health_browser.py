@@ -396,7 +396,7 @@ def test_the_pi_page_shows_health_after_reboot_and_holds_the_raw_lines_only_ther
         connect(page, origin)
         player = open_pi(page, bound_name)
         sections = player.locator("section[aria-label]").evaluate_all("(all) => all.map((s) => s.ariaLabel)")
-        assert sections[:4] == ["Player", "HDMI ports", "Health", "Light"], sections
+        assert sections[:5] == ["Node", "Player", "HDMI ports", "Health", "Light"], sections
         health = page.get_by_role("region", name="Health", exact=True)
         expect(health.get_by_role("group", name="Thermal", exact=True)).to_contain_text("Temperature: ")
         expect(health.get_by_role("group", name="Power and throttling", exact=True)).to_contain_text(

@@ -30,7 +30,7 @@ def progress(*statements: StatedNode, outcome: NodeRebootOutcome | None | str = 
     """`outcome`: what the Node answered, None for no answer, "" while the worker has not asked."""
     body = {"request_id": "r", "reason": "x", "by": "console", "boot": boot, "version": version}
     answered = None if outcome == "" else {**body, "delivered": outcome is not None, "outcome": outcome}
-    view = reboot_progress(Ask("r", body, ASKED, answered, None if answered is None else ANSWERED, False), statements,
+    view = reboot_progress(Ask("r", body, ASKED, answered, None if answered is None else ANSWERED), statements,
                            now=now)
     return view.state, view.failure, tuple(step.at for step in view.steps)
 

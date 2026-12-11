@@ -1,8 +1,7 @@
 import { appHandle, fact, words } from "./facts.js";
 import { rebootOffer, rebootTarget } from "./fleetCommands.js";
 import { frameStatusIn, piReports } from "./domain/frame-status.ts";
-import { REBOOT_WORDS, rebootBackAt, rebootState } from "./domain/reboot.ts";
-import { hostEpoch } from "./nodeRead.js";
+import { newestReboot, rebootFailure, rebootNamed, rebootWords } from "./domain/reboot.ts";
 import { outputStates, playerLiveness } from "./health.js";
 import { playersByDevice } from "./players.js";
 import { readinessRecoveryForFrame } from "./readinessRecovery.js";
@@ -35,8 +34,8 @@ import { WALL_SCOPE } from "./releases.js";
  *
  * WHAT THE READS CANNOT SAY (stated, not papered over). Central does not serve which release a
  * boot was offered (§29 G7, an owner choice not taken). So a Player is on the release when this
- * page rebooted it after Put on the wall and its host line is on a later start (two line starts,
- * never clocks), or, for a Player this page did not reboot, when the base its host reports running
+ * page rebooted it after Put on the wall and Central says that reboot is done (the Node states
+ * another start), or, for a Player this page did not reboot, when the base its host reports running
  * (the release read's `running`) is the target's base and that base identifies the target
  * (`baseIdentifiesTarget`). Any other Player is rebooted to make sure: a release whose base another
  * release a Player may run carries too cannot be recognised by its base. Every wait is the page's
@@ -51,9 +50,10 @@ import { WALL_SCOPE } from "./releases.js";
  * @typedef {{playerId: string, deviceId: string, name: string,
  *            frames: Array<{frameId: string, outputId: string}>}} PlanEntry
  * @typedef {{request: import("./fleetCommands.js").FrozenRebootRequest, atMs: number,
- *            epoch: number|null}} SentReboot
+ *            epoch: number|null, reboot: import("./generated/contract").NodeRebootView|null}} SentReboot
  *   a reboot this page sent in this rollout, the page's monotonic time it was sent at, and the
- *   Player's authority epoch in the snapshot it was sent on (`playerEpoch`)
+ *   Player's authority epoch in the snapshot it was sent on (`playerEpoch`); `reboot`: the
+ *   reboot itself as Central last served it, kept because Central serves a Node's newest only
  * @typedef {"reading"|"waiting"|"rebooting"|"rejoining"|"rejoined"|"not_rejoined"
  *           |"cannot_reboot"|"skipped"|"not_in_rollout"} RowName
  * @typedef {{entry: PlanEntry, member: "planned"|"skipped"|"outside"}} RolloutMember
@@ -300,13 +300,13 @@ export function keepRow({ node, snapshot, playerId, target, running = null, sent
     if (node?.error == null) return row(playerId, "reading", "Reading its node records…");
     return row(playerId, "cannot_reboot", `Cannot reboot: ${rebootTarget(node).reason}`);
   }
-  // Back by the one rule (domain/reboot.ts): its host line on a later start than the reboot was sent on.
-  const booted = sent != null && rebootBackAt({ feeds: "none", sentEpoch: sent.request.hostEpoch,
-    epochNow: hostEpoch(node.read), readAt: node.read.read_at ?? null }) !== null;
+  // Back when Central says this page's own reboot is done (central/fleet/pi_reboot.py).
+  const own = sent == null ? null : rebootNamed(node.read, sent.request.body.command_id) ?? sent.reboot;
+  const booted = own?.state === "done";
   const recognised = sent == null && target.baseIdentifies && running === target.release.base_tag;
   const stalled = waitedMs >= KEEP_WAIT_MS;
   if (booted || recognised) {
-    const basis = booted ? "its host line is on a later start than the reboot this page sent"
+    const basis = booted ? "the Node has started again since the reboot this page sent"
       : "this page did not reboot it; the base its host reports running identifies this release";
     const evidence = (value, more) => ({ evidence: fact({ kind: "derived", value, basis: `${basis}${more}` }) });
     // After this page's reboot, the snapshot judges the new boot only once it lists the Player
@@ -338,23 +338,20 @@ export function keepRow({ node, snapshot, playerId, target, running = null, sent
       : "Rejoining: a bound Output's Frame is not live yet", evidence("On this release", ""));
   }
   if (sent != null) {
-    const record = (node.read.reboot_commands ?? []).find((entry) => entry.command_id === sent.request.body.command_id);
-    const state = record === undefined ? null : rebootState(record);
-    if (state === "not-delivered" || state === "outcome-unknown") {
-      return row(playerId, "rebooting", REBOOT_WORDS[state], { pause: REBOOT_WORDS[state] });
-    }
+    const failure = own === null ? null : rebootFailure(own);
+    if (failure !== null) return row(playerId, "rebooting", failure, { pause: failure });
     if (stalled) {
       return row(playerId, "not_rejoined", "Not rejoined after 10 minutes", {
         pause: "This Player has not come back on a new boot after 10 minutes",
         evidence: fact({ kind: "derived", value: "Not rejoined",
-          basis: "no later start of its host line after 10 minutes of this page's own time since its reboot" }) });
+          basis: "the Node has not started again after 10 minutes of this page's own time since its reboot" }) });
     }
-    return row(playerId, "rebooting", state === null ? "Reboot sent by this page; Central has not listed it yet"
-      : REBOOT_WORDS[state]);
+    return row(playerId, "rebooting", own === null ? "Reboot sent by this page; Central has not listed it yet"
+      : `Rebooting: ${rebootWords(own)}`);
   }
   const reboot = rebootTarget(node);
   if (!reboot.available) return row(playerId, "cannot_reboot", `Cannot reboot: ${reboot.reason}`);
-  const offer = rebootOffer(reboot, node.read.reboot_commands, node.readAt, null);
+  const offer = rebootOffer(reboot, newestReboot(node.read), node.readAt, null);
   if (offer.offer !== "new") return row(playerId, "rebooting", `Rebooting: ${offer.reason}`);
   return row(playerId, "waiting", target.baseIdentifies ? "Waiting"
     : "Waiting · unknown whether it booted this release (another release a Player may run has the same base, so "

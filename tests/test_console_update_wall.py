@@ -100,15 +100,17 @@ const snapshotOf = ({ interrupted = [], silent = [], failing = [] } = {}) => ({
 const boot = new Map([["dev-p-a", { serial: "SER-AAA" }], ["dev-p-b", { serial: "SER-BBB" }], ["dev-p-c", { serial: "SER-CCC" }]]);
 out.plan = uw.keepPlan(snapshotOf(), { devices: boot }).map((entry) => entry.playerId);
 
-// --- keepRow: every row of the Keep table. The host line's start tells a later boot (decision 0034).
-const command = (id, extra = {}) => ({ command_id: id, reason: "console/2026-10-02", by: "console", requested_at: 990,
-  delivered: null, answered_at: null, outstanding: true, ...extra });
-const node = ({ start = "start-1", commands = [] } = {}) => ({
-  read: { device_generation: 3, read_at: 1000, host: start === null ? null : { epoch: start, born_at: 900, received_at: 990 },
-    reboot_commands: commands, boot_claims: [] },
+// --- keepRow: every row of the Keep table. Central says when this page's reboot is done (decision 0038).
+const reboot = (id, state = "in_progress", extra = {}) => ({ request_id: id, reason: "console/2026-10-02", by: "console",
+  version: null, state, failure: null, steps: [{ step: "asked", at: 990 }, { step: "accepted", at: state === "done" ? 991 : null },
+    { step: "online_again", at: state === "done" ? 995 : null }], ...extra });
+const DONE = reboot("cmd-1", "done");
+const node = ({ heard = true, newest = null } = {}) => ({
+  read: { device_generation: 3, read_at: 1000, host: heard ? { received_at: 990 } : null,
+    reboot: newest, boot_claims: [] },
   readAt: 1000, error: null });
 // Sent on a snapshot listing authority epoch 0; snapshotOf lists epoch 1 (the new boot's enrollment).
-const sent = (atMs = 0, epoch = 0) => ({ request: { body: { command_id: "cmd-1" }, hostEpoch: "start-1" }, atMs, epoch });
+const sent = (atMs = 0, epoch = 0, own = null) => ({ request: { body: { command_id: "cmd-1" } }, atMs, epoch, reboot: own });
 // v3.0.0's base is carried by no other release, so it identifies v3.0.0; v2.0.0 shares base v1.0.0
 // with v2.1.0 and the release every Player boots before.
 const T = targetOf("v3.0.0");
@@ -141,31 +143,38 @@ out.rows = {
   sharedBaseRunning: keep({ target: SHARED, running: "v1.0.0" }),
   recognisedStalled: keep({ running: "v3.0.0", snapshot: snapshotOf({ interrupted: ["p-a"] }), waitedMs: 600000 }),
   rebootingHeldUnlisted: keep({ sent: sent() }),
-  rebootingListed: keep({ sent: sent(), node: node({ commands: [command("cmd-1")] }) }),
-  rebootingNotDelivered: keep({ sent: sent(), node: node({ commands: [command("cmd-1", { delivered: false,
-    answered_at: 995, outstanding: false })] }) }),
-  rebootingOutcomeUnknown: keep({ sent: sent(), node: node({ commands: [command("cmd-1", { outstanding: false })] }) }),
+  rebootingListed: keep({ sent: sent(), node: node({ newest: reboot("cmd-1") }) }),
+  rebootingNotDelivered: keep({ sent: sent(), node: node({ newest: reboot("cmd-1", "failed",
+    { failure: "not_delivered" }) }) }),
+  rebootingNotPossible: keep({ sent: sent(), node: node({ newest: reboot("cmd-1", "failed",
+    { failure: "reboot_not_possible" }) }) }),
+  // Past Central's limit it reads so and is still awaited: the page's own wait decides the pause.
+  rebootingLate: keep({ sent: sent(), node: node({ newest: reboot("cmd-1", "late") }) }),
   // Another page's reboot that Central lists as outstanding.
-  rebootingOutstanding: keep({ node: node({ commands: [command("cmd-other")] }) }),
-  rejoiningOutput: keep({ sent: sent(), node: node({ start: "start-2" }), snapshot: snapshotOf({ interrupted: ["p-a"] }) }),
-  rejoiningSilent: keep({ sent: sent(), node: node({ start: "start-2" }), snapshot: snapshotOf({ silent: ["p-a"] }) }),
-  rejoined: keep({ sent: sent(), node: node({ start: "start-2" }) }),
-  // A later start, but a snapshot read before its Player app enrolled: the old boot's liveness.
-  rejoiningStaleSnapshot: keep({ sent: sent(0, 1), node: node({ start: "start-2" }) }),
-  // A host line not heard since the reboot: no later start is known yet.
-  rebootingNoLine: keep({ sent: sent(), node: node({ start: null }) }),
+  rebootingOutstanding: keep({ node: node({ newest: reboot("cmd-other") }) }),
+  rejoiningOutput: keep({ sent: sent(), node: node({ newest: DONE }), snapshot: snapshotOf({ interrupted: ["p-a"] }) }),
+  rejoiningSilent: keep({ sent: sent(), node: node({ newest: DONE }), snapshot: snapshotOf({ silent: ["p-a"] }) }),
+  rejoined: keep({ sent: sent(), node: node({ newest: DONE }) }),
+  // Someone rebooted it again since: what Central last said of this page's own reboot stands.
+  rejoinedThenRebooted: keep({ sent: sent(0, 0, DONE), node: node({ newest: reboot("cmd-other") }) }),
+  // Another request's reboot that is done is not this page's.
+  anotherDone: keep({ sent: sent(), node: node({ newest: reboot("cmd-other", "done") }) }),
+  // Back, but a snapshot read before its Player app enrolled: the old boot's liveness.
+  rejoiningStaleSnapshot: keep({ sent: sent(0, 1), node: node({ newest: DONE }) }),
+  // Central does not show the reboot yet: nothing is known of it.
+  rebootingNoLine: keep({ sent: sent(), node: node({ heard: false }) }),
   notRejoinedRebooting: keep({ sent: sent(), waitedMs: 600000 }),
-  notRejoinedRejoining: keep({ sent: sent(), node: node({ start: "start-2" }), snapshot: snapshotOf({ interrupted: ["p-a"] }),
+  notRejoinedRejoining: keep({ sent: sent(), node: node({ newest: DONE }), snapshot: snapshotOf({ interrupted: ["p-a"] }),
     waitedMs: 600000 }),
-  stillRejoiningAt599: keep({ sent: sent(), node: node({ start: "start-2" }), snapshot: snapshotOf({ interrupted: ["p-a"] }),
+  stillRejoiningAt599: keep({ sent: sent(), node: node({ newest: DONE }), snapshot: snapshotOf({ interrupted: ["p-a"] }),
     waitedMs: 599999 }),
-  // No host line heard: the reboot goes over the Pi's link all the same.
-  waitingNoHost: keep({ node: node({ start: null }) }),
+  // No host value heard: the reboot goes over the Node's link all the same.
+  waitingNoHost: keep({ node: node({ heard: false }) }),
   skipped: keep({ skipped: true }),
 };
 const evidenceOf = (input) => keepValue(input).evidence ?? null;
 out.evidence = {
-  rejoinedRebooted: evidenceOf({ sent: sent(), node: node({ start: "start-2" }) }),
+  rejoinedRebooted: evidenceOf({ sent: sent(), node: node({ newest: DONE }) }),
   recognised: evidenceOf({ running: "v3.0.0" }),
   waiting: evidenceOf({}),
 };
@@ -197,7 +206,7 @@ out.count = uw.keepCount(rows("rejoined", "waiting", "rejoining"));
 
 // --- Readiness, not liveness: a rebooted Player on a later boot, linking the target's app, whose
 // bound Frame has a current readiness failure, is Not rejoined and holds the rollout.
-const failingInput = { sent: sent(), node: node({ start: "start-2" }), snapshot: snapshotOf({ failing: ["p-a"] }) };
+const failingInput = { sent: sent(), node: node({ newest: DONE }), snapshot: snapshotOf({ failing: ["p-a"] }) };
 const failingRow = keepValue(failingInput);
 const otherFailing = keepValue({ ...failingInput, snapshot: snapshotOf({ failing: ["p-b"] }) });
 // The old boot's failure in a snapshot read before the new enrollment: not judged yet.
@@ -208,7 +217,7 @@ out.readiness = {
   staleFailing: staleFailing.state,
   next: uw.nextReboot([failingRow, { playerId: "p-b", state: "waiting", label: "Waiting", pause: null }]),
   paused: uw.keepPause([failingRow]),
-  rejoinedBasis: evidenceOf({ sent: sent(), node: node({ start: "start-2" }) }).basis,
+  rejoinedBasis: evidenceOf({ sent: sent(), node: node({ newest: DONE }) }).basis,
 };
 
 // --- The frozen rollout: only the Players a confirmation named are ever rebooted.
@@ -311,7 +320,8 @@ def test_every_row_of_the_keep_table_derives_from_the_reads():
         "recognised": "rejoined", "recognisedOtherBase": "waiting", "sharedBaseRunning": "waiting",
         "recognisedStalled": "not_rejoined",
         "rebootingHeldUnlisted": "rebooting", "rebootingListed": "rebooting", "rebootingNotDelivered": "rebooting",
-        "rebootingOutcomeUnknown": "rebooting", "rebootingOutstanding": "rebooting",
+        "rebootingNotPossible": "rebooting", "rebootingLate": "rebooting",
+        "rejoinedThenRebooted": "rejoined", "anotherDone": "rebooting", "rebootingOutstanding": "rebooting",
         "rejoiningOutput": "rejoining", "rejoiningSilent": "rejoining", "rejoined": "rejoined",
         "rejoiningStaleSnapshot": "rejoining", "rebootingNoLine": "rebooting",
         "notRejoinedRebooting": "not_rejoined", "notRejoinedRejoining": "not_rejoined",
@@ -327,9 +337,10 @@ def test_every_row_of_the_keep_table_derives_from_the_reads():
     assert rows["waitingNoHost"]["label"] == "Waiting"
     assert rows["recognisedStalled"]["pause"] == "This Player has not rejoined after 10 minutes"
     assert rows["rebootingHeldUnlisted"]["label"] == "Reboot sent by this page; Central has not listed it yet"
-    assert rows["rebootingListed"]["label"].startswith("Requested · delivery unknown")
-    assert rows["rebootingNotDelivered"]["pause"].startswith("Not delivered: the Pi had no connection to Central")
-    assert rows["rebootingOutcomeUnknown"]["pause"].startswith("Outcome unknown")
+    assert rows["rebootingListed"]["label"] == "Rebooting: Asked"
+    assert rows["rebootingNotDelivered"]["pause"] == rows["rebootingNotDelivered"]["label"] == "The Node did not answer"
+    assert rows["rebootingNotPossible"]["pause"] == "The Node could not reboot"
+    assert (rows["rebootingLate"]["label"], rows["rebootingLate"]["pause"]) == ("Rebooting: Has not come back", None)
     assert rows["rebootingListed"]["pause"] is None
     assert rows["rejoiningOutput"]["label"] == "Rejoining: a bound Output's Frame is not live yet"
     assert rows["notRejoinedRejoining"]["pause"] == "This Player has not rejoined after 10 minutes"
@@ -338,7 +349,7 @@ def test_every_row_of_the_keep_table_derives_from_the_reads():
 def test_rows_on_the_release_carry_a_derived_fact_naming_their_basis():
     evidence = _run()["evidence"]
     assert evidence["rejoinedRebooted"]["kind"] == "derived"
-    assert "host line is on a later start than the reboot this page sent" in evidence["rejoinedRebooted"]["basis"]
+    assert "the Node has started again since the reboot this page sent" in evidence["rejoinedRebooted"]["basis"]
     assert evidence["recognised"]["kind"] == "derived"
     assert "the base its host reports running identifies this release" in evidence["recognised"]["basis"]
     assert evidence["waiting"] is None

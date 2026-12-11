@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type * as React from "react";
 
-import { type FixView, framePlaces, type HomeHeld, statusOf } from "../domain/frame-status";
+import { type FixView, framePlaces, type HomeHeld } from "../domain/frame-status";
 import { HomeBoard, type HomeState } from "../domain/home-board";
 import { type HostIncident, piFaultView, readinessView } from "../domain/home-reports";
 import { LibraryHealthCard } from "../domain/library-health-card";
@@ -192,7 +192,6 @@ export function HomePage({
     <>
       {asks.map((held) => (
         <PiProgress key={held.requestId} ask={{ ...held, pi: pis[held.deviceId] ?? held.pi }} askReboot={commands.askReboot}
-          statuses={held.frameIds.map((frameId) => statusOf(home, frameId))}
           piHref={formatRoute({ section: "hardware", id: held.deviceId })}
           onChanged={changed} onRetry={retry} onClose={close} />
       ))}

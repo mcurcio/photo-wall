@@ -10,14 +10,13 @@ from central.fleet.device_fence import standing_in
 from central.fleet.host_thresholds import thresholds_document
 from central.fleet.node_bus_presence import bus_links_in
 from central.fleet.node_layers import node_layers_in
-from central.fleet.pi_reboot import reboot_records_in
+from central.fleet.pi_reboot import newest_reboot_in
 from central.infra.node_link_latest import latest_values_in
 from contracts.node_boot import parse_node_boot_offer
 from contracts.node_host_facts import decode_host_facts_state
 from contracts.node_observation import decode_host_metrics_state
-from contracts.node_state import BIRTH_KEY, HOST_FACTS_KEY, HOST_LINE, HOST_METRICS_KEY
+from contracts.node_state import HOST_FACTS_KEY, HOST_LINE, HOST_METRICS_KEY
 from contracts.wire_codec import plain
-from nodeapi.buffers import state_prefix, state_stream
 
 # G12 (console DDD §63), one statement per read: every active Node that a boot offer gave a serial (a demo
 # Player's has none: it is no hardware) in its current generation and its newest boot offer that carried an offer (Central's offer: its base tag). The host's metrics and
@@ -87,29 +86,13 @@ def fleet_hosts_in(conn) -> dict:
 
 
 def host_line_in(conn, device_id: str) -> dict | None:
-    """The device read's host part, from the host line as Central keeps it (node_states): `epoch`,
-    the line's stream creation its host's birth was written in (the Pi's bus keeps its streams in
-    memory, so every bus start, every boot among them, makes a new one), `born_at` when Central
-    recorded that birth, and `received_at` when it recorded the newest metrics or facts (None:
-    neither stated). None when Central keeps no birth of the device's host."""
-    birth = conn.execute("SELECT epoch,recorded_at FROM node_states WHERE device_id=%s AND stream=%s "
-                         "AND subject=%s AND NOT removed",
-                         (device_id, state_stream(HOST_LINE), state_prefix(HOST_LINE) + BIRTH_KEY)).fetchone()
-    if birth is None:
-        return None
+    """The device read's host part: `received_at`, when Central recorded the newest metrics or facts
+    its host line states; None when it states neither. A Node's start is its own statement's
+    (`NodeLayerView.boot`)."""
     stated = [latest.recorded_at for key in (HOST_METRICS_KEY, HOST_FACTS_KEY)
               for latest in latest_values_in(conn, HOST_LINE, key, device_id=device_id, of_players=False)
               if not latest.removed]
-    return {"epoch": str(birth["epoch"]), "born_at": float(birth["recorded_at"]),
-            "received_at": max(stated, default=None)}
-
-
-def host_births_in(conn) -> dict[str, float]:
-    """device id -> when Central recorded its host's current birth (`host_line_in`'s `born_at`),
-    for every device whose host line holds one, in the caller's transaction."""
-    return {row["device_id"]: float(row["recorded_at"]) for row in conn.execute(
-        "SELECT device_id,recorded_at FROM node_states WHERE stream=%s AND subject=%s AND NOT removed",
-        (state_stream(HOST_LINE), state_prefix(HOST_LINE) + BIRTH_KEY)).fetchall()}
+    return {"received_at": max(stated)} if stated else None
 
 
 class NodeObservations:
@@ -124,9 +107,9 @@ class NodeObservations:
 
     def status(self, device_id: str) -> dict:
         """The device read: the host part from the host line only (`host_line_in`), the box's boot
-        claims (its boot offers) and its reboot records; no session, producer, admission,
+        claims (its boot offers) and its newest reboot (`NodeRebootView`, None when none is kept); no session, producer, admission,
         observation sample, manager preparation or display exchange. `read_at` is
-        the database's clock, the one the host line and the reboot records were stamped by (R10)."""
+        the database's clock, the one the host line and the reboot's steps were stamped by (R10)."""
         with self.db.read_snapshot() as conn:
             generation = standing_in(conn, device_id).active_generation()
             now = _CLOCK.now_in(conn)
@@ -139,4 +122,5 @@ class NodeObservations:
             return {"boot_claims": boot_claims,
                     "device_id": device_id, "device_generation": generation, "read_at": now,
                     "host": host_line_in(conn, device_id),
-                    "reboot_commands": reboot_records_in(conn, device_id), "physical_output": "unknown"}
+                    "reboot": newest_reboot_in(conn, device_id).model_dump(mode="json")["reboot"],
+                    "physical_output": "unknown"}

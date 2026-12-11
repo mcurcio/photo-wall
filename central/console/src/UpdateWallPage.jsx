@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useConfirm } from "./ConfirmAction.jsx";
 import { FactLine } from "./domain/fact-line.tsx";
 import { readinessWords, wallOn, wallPrevious } from "./domain/releases/model";
+import { newestReboot, rebootNamed } from "./domain/reboot.ts";
 import { fact, words } from "./facts.js";
 import { heldReboot, rebootRequest, rebootTarget, sendReboot } from "./fleetCommands.js";
 import { useNodeDevice } from "./nodeRead.js";
@@ -48,7 +49,7 @@ const HIDDEN = "the tab was hidden; this page sends no reboots while it is not s
 const KEEP_THEN = "When you confirm, this page reboots these Players one at a time, each after the "
   + "previous one rejoins:";
 const COUNT_FACT = fact({ kind: "derived", value: "each Rejoined row is this page's judgement",
-  basis: "a later start of its host line than this page's reboot, or a running base that identifies this release, "
+  basis: "the Node started again since this page's reboot, or a running base that identifies this release, "
     + "and every bound Output's Frame live with no current readiness failure; see each row's Evidence" });
 
 /** The step strip: where the journey is, re-derived from the reads on every render. */
@@ -113,7 +114,13 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, navigate, say, message 
   const [pendingPut, setPendingPut] = useState(
     /** @type {{named: ReadonlyArray<import("./updateWall.js").PlanEntry>, after: number}|null} */ (null));
   const register = useCallback((playerId, node) => hooksRef.current.set(playerId, node), []);
-  const onRead = useCallback((playerId, value) => setProbeReads((previous) => ({ ...previous, [playerId]: value })), []);
+  const onRead = useCallback((playerId, value) => {
+    // What Central last said of this page's own reboot: a later one of the same Node replaces it in the read.
+    const sent = sentRef.current.get(playerId);
+    const own = sent === undefined ? null : rebootNamed(value.read, sent.request.body.command_id);
+    if (own !== null) sentRef.current.set(playerId, { ...sent, reboot: own });
+    setProbeReads((previous) => ({ ...previous, [playerId]: value }));
+  }, []);
 
   const nowMs = performance.now();
   // No rows until the snapshot the plan comes from is read: no completion is claimed from no reads.
@@ -149,7 +156,7 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, navigate, say, message 
     sendingRef.current = true;
     try {
       const latest = node.latest();
-      const request = rebootRequest(rebootTarget(latest), latest.read?.reboot_commands ?? null,
+      const request = rebootRequest(rebootTarget(latest), newestReboot(latest.read),
         latest.readAt, { commandId: crypto.randomUUID(), reason: "update-wall" });
       if ("refused" in request) {
         stop(`${entry.name}: ${request.refused}`, { playerId });
@@ -158,7 +165,7 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, navigate, say, message 
       const epoch = playerEpoch(snapshot, playerId);
       const result = await sendReboot(entry.deviceId, request, node);
       if (heldReboot(request, result) !== null) {
-        sentRef.current.set(playerId, { request, atMs: performance.now(), epoch });
+        sentRef.current.set(playerId, { request, atMs: performance.now(), epoch, reboot: null });
         setSentVersion((version) => version + 1);
       }
       if (result.outcome !== "done" && result.outcome !== "already") stop(`${entry.name}: ${result.message}`, { playerId });

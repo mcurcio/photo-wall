@@ -6,16 +6,15 @@
  */
 import type { PlayerRestartRefusal, PlayerRestartView, RestartFailure, RestartStepName } from "../generated/contract.ts";
 import type { ProgressStepView } from "../patterns/step-progress";
-import { timeOfDay } from "../timeWords.js";
+import { askSteps, firstUndated } from "./ask-steps.ts";
 
-/** Each step of a restart, as its line says it. */
+/** Each step of a restart, in order, as its line says it. */
 export const RESTART_STEPS: Record<RestartStepName, string> = {
   asked: "Asked",
   stopped: "Stopped",
   starting_up: "Starting up",
   running: "Running",
 };
-export const RESTART_ORDER: readonly RestartStepName[] = ["asked", "stopped", "starting_up", "running"];
 
 /** Why a restart did not finish, in plain words naming the part. */
 export const RESTART_FAILURES: Record<RestartFailure, string> = {
@@ -33,8 +32,7 @@ export const RESTART_FAILURES: Record<RestartFailure, string> = {
  * whatever Central recorded of the steps before it. */
 const OF_THE_NEW_RUN: ReadonlySet<RestartFailure> = new Set(["new_run_stopped", "new_run_not_responding"]);
 
-/** A restart past Central's limit: it may still end, and its steps go on being read. */
-export const RESTART_LATE = "Has not come back";
+/** Why a late one (domain/ask-steps.ts `ASK_LATE`) reads so. */
 export const RESTART_LATE_WHY = "The Player has not said it is running since it was asked to restart.";
 
 /** Why Central did not take a restart request, in plain words: every code Central can answer. */
@@ -46,26 +44,14 @@ export const RESTART_REFUSALS: Record<PlayerRestartRefusal, string> = {
   invalid_operator_player_restart: "Central could not read the request.",
 };
 
-/** A restart's four steps for `StepProgress`: reported ones done with their time, the next one
- * awaited (or failed, where it stopped), the rest not yet. A request Central did not take
- * (`refusedNote`) stopped at its first step: nothing is awaited. */
+/** A restart's four steps for `StepProgress` (domain/ask-steps.ts). A failed one stopped at the first
+ * step Central has no time for, or at its last when the Player that was started failed. A request
+ * Central did not take (`refusedNote`) stopped at its first step: nothing is awaited. */
 export function restartSteps(view: PlayerRestartView | null, refusedNote?: string): ProgressStepView[] {
-  const failed = (step: RestartStepName, note: string): ProgressStepView => ({ label: RESTART_STEPS[step], state: "failed", note });
-  const waiting = (step: RestartStepName): ProgressStepView => ({ label: RESTART_STEPS[step], state: "waiting" });
-  if (refusedNote !== undefined) {
-    return RESTART_ORDER.map((step, index) => (index === 0 ? failed(step, refusedNote) : waiting(step)));
-  }
-  const at = new Map((view?.steps ?? []).map((step) => [step.step, step.at]));
+  const served = view?.steps ?? [];
   const failure = view?.failure ?? null;
-  const last = RESTART_ORDER.length - 1;
-  const undated = RESTART_ORDER.findIndex((step) => at.get(step) == null);
-  const next = failure !== null && OF_THE_NEW_RUN.has(failure) ? last : undated;
-  return RESTART_ORDER.map((step, index) => {
-    const time = at.get(step) ?? null;
-    if (time !== null || (next !== -1 && index < next)) {
-      return { label: RESTART_STEPS[step], state: "done", at: time === null ? null : timeOfDay(time) };
-    }
-    if (index !== next) return waiting(step);
-    return failure !== null ? failed(step, RESTART_FAILURES[failure]) : { label: RESTART_STEPS[step], state: "current" };
+  if (refusedNote !== undefined) return askSteps(RESTART_STEPS, [], { step: "asked", note: refusedNote });
+  return askSteps(RESTART_STEPS, served, failure === null ? null : {
+    step: OF_THE_NEW_RUN.has(failure) ? "running" : firstUndated(RESTART_STEPS, served), note: RESTART_FAILURES[failure],
   });
 }

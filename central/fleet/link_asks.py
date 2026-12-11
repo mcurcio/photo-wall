@@ -14,7 +14,7 @@ central/fleet/node_layers.py's.
 """
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Final, Literal
@@ -41,13 +41,12 @@ class Ask:
     """One ask as `events` tells it. `body` is its newest row's (the outcome's once the worker ran
     it, else the ask's): both name who asked. `requested_at` is the ask's time (one whose ask row is
     gone: its outcome's). `outcome` and `answered_at` are None until the worker
-    ran it; `outstanding`: not run and its job still queued or running."""
+    ran it."""
     request_id: str
     body: Mapping[str, Any]
     requested_at: float
     outcome: Mapping[str, Any] | None
     answered_at: float | None
-    outstanding: bool
 
 
 # When one device's ask of `request_id` was recorded (one `%s` each for the device, the ask's kind and the id).
@@ -106,24 +105,20 @@ def outcome_in(conn: Any, device_id: str, kinds: AskKinds, body: Mapping[str, ob
                    {**body, "delivered": outcome is not None, "outcome": None if outcome is None else outcome.value})
 
 
-def asks_in(conn: Any, device_id: str, kinds: AskKinds, probe: Job[Any] | None, limit: int) -> list[Ask]:
+def asks_in(conn: Any, device_id: str, kinds: AskKinds, limit: int) -> list[Ask]:
     """The device's newest `limit` asks of `kinds`, newest first, each ask folded with its outcome
-    by `request_id`. `probe` is any job of the asks' type for this device: its queueing lock finds
-    the copies still queued or running, which must carry a `request_id` (None: the queue is not
-    read, and no ask reads `outstanding`)."""
+    by `request_id`."""
     rows = conn.execute(_RECORDS_SQL, (device_id, kinds.asked, kinds.outcome, 2 * limit)).fetchall()
-    running = (set() if probe is None
-               else {queued.request_id for queued, _ in pending_in(conn, probe)})   # type: ignore[attr-defined]
-    return _folded(rows, kinds, running)[:limit]
+    return _folded(rows, kinds)[:limit]
 
 
 def ask_in(conn: Any, device_id: str, kinds: AskKinds, request_id: str) -> Ask | None:
-    """The one ask `request_id` of `device_id`, the queue not read (None: never asked, or no longer kept)."""
+    """The one ask `request_id` of `device_id` (None: never asked, or no longer kept)."""
     rows = conn.execute(_ASK_SQL, (device_id, kinds.asked, kinds.outcome, request_id)).fetchall()
-    return next(iter(_folded(rows, kinds, set())), None)
+    return next(iter(_folded(rows, kinds)), None)
 
 
-def _folded(rows: Iterable[Mapping[str, Any]], kinds: AskKinds, running: Collection[str]) -> list[Ask]:
+def _folded(rows: Iterable[Mapping[str, Any]], kinds: AskKinds) -> list[Ask]:
     """`rows` (newest first) as asks, newest first."""
     found: dict[str, dict] = {}
     for row in rows:   # newest first: an outcome is seen before its ask
@@ -135,8 +130,7 @@ def _folded(rows: Iterable[Mapping[str, Any]], kinds: AskKinds, running: Collect
         elif row["kind"] == kinds.asked:
             ask["requested_at"] = at
     listed = sorted(found.items(), key=lambda item: item[1]["requested_at"], reverse=True)
-    return [Ask(request_id, ask["body"], ask["requested_at"], ask["outcome"], ask["answered_at"],
-                outstanding=ask["answered_at"] is None and request_id in running)
+    return [Ask(request_id, ask["body"], ask["requested_at"], ask["outcome"], ask["answered_at"])
             for request_id, ask in listed]
 
 

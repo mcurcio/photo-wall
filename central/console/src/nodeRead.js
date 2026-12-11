@@ -9,13 +9,13 @@ import { usePolledRead } from "./polledRead.js";
  * The Pi page's node read and its layer evidence (console DDD §9-§11).
  *
  * THE READ (`useNodeDevice`): one box's node records, read only while its Pi page is
- * open — `GET …/node/devices/<id>` (its host line as Central keeps it, boot claims and reboot
- * records) — every `cadenceMs` through the shared
+ * open — `GET …/node/devices/<id>` (when its host line last stated a value, its boot claims and its
+ * newest reboot, domain/reboot.ts `newestReboot`) — every `cadenceMs` through the shared
  * polled read (polledRead.js), never for a retired box (`skip`). Like the fleet host read it goes
  * through `apiWrite(path, {method: "GET"})`, so a failure never touches the session. A failed read
  * KEEPS the last values and reports its error beside them.
  *
- * THE MODEL (`layerEvidence`, `hostStart`): pure functions from that read and the snapshot to
+ * THE MODEL (`layerEvidence`): pure functions from that read and the snapshot to
  * facts (facts.js). A field that is null or absent renders
  * Unknown naming it; a payload of the wrong shape throws, which the section's error
  * boundary (SectionBoundary.jsx) contains. Every age is Central's read time minus
@@ -80,7 +80,7 @@ export function nodeUnknown(nodeDevice) {
 
 /**
  * The Host Management (L0) row: when Central last recorded a value of the host's line (its
- * metrics or facts) and the line's start, from the device read's `host` (decision 0034: the
+ * metrics or facts), from the device read's `host` (decision 0034: the
  * host states its values only when they change, so this age is how long they have stood, never
  * silence; silence is Health's, from the fleet host read).
  */
@@ -94,8 +94,7 @@ function hostRow(nodeDevice) {
   return { ...row,
     facts: [{ label: "Last reported", fact: fact({ kind: "reported", source: row.layer, receipt: "latest",
       receivedAt: host.received_at, readAt, field: "host.received_at" }) }],
-    details: [`Line start ${host.epoch}`,
-      `Source: ${row.layer}'s line as Central keeps it. It states a value only when it changes.`] };
+    details: [`Source: ${row.layer}'s line as Central keeps it. It states a value only when it changes.`] };
 }
 
 /**
@@ -133,41 +132,4 @@ function playerAppRow(snapshot, playerId) {
   return { ...row, facts: [{ label: "Last reported", fact: reported }],
     details: [enrolled, `Authority epoch ${player.authority_epoch}`,
       "Source: readiness reports Central accepted (snapshot)."] };
-}
-
-/**
- * The start of the box's host line in a device read (its `host.epoch`), or null. The one home of
- * it: `hostStart` reads it, and the reboot's send path (fleetCommands.js) freezes a request with
- * it, by which a Pi that feeds no Frame is judged back (domain/reboot.ts `rebootBackAt`).
- *
- * @param {object|null|undefined} read a device read (`NodeDevice.read`)
- * @returns {string|null}
- */
-export function hostEpoch(read) {
-  const epoch = read?.host?.epoch;
-  return typeof epoch === "string" ? epoch : null;
-}
-
-/**
- * The start of the box's host line now, as Central keeps it: the line's stream creation its host's
- * birth was written in (a new one at every start of the Pi's bus, every boot among them), with
- * when Central recorded that birth. Never linked to a reboot request (a later start does not show
- * what caused it).
- *
- * @param {NodeDevice|null} nodeDevice
- * @returns {{epoch: string, fact: import("./facts.js").Fact}|{none: import("./facts.js").Fact}}
- */
-export function hostStart(nodeDevice) {
-  const why = nodeUnknown(nodeDevice);
-  if (why !== null) return { none: fact({ kind: "unknown", why }) };
-  const read = nodeDevice.read;
-  const epoch = hostEpoch(read);
-  if (epoch === null) {
-    return { none: fact({ kind: "set", value: `No ${LAYER_NAMES.host_core} line heard` }) };
-  }
-  return {
-    epoch,
-    fact: fact({ kind: "reported", value: `line start ${epoch}`, source: LAYER_NAMES.host_core, receipt: "first",
-      receivedAt: read.host.born_at, readAt: read.read_at, field: "host.born_at" }),
-  };
 }

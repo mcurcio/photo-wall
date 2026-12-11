@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { PiWrites } from "../domain/equipment";
-import { ACTION_WORDS, frameStatusIn } from "../domain/frame-status";
+import { ACTION_WORDS } from "../domain/frame-status";
 import { PortRow, portViews, useIdentify } from "../domain/hdmi-port";
 import { HostHealthPanel, hostVerdict, type HostsRead } from "../domain/host-health";
-import { type AskReboot, type PiAsk, PiProgress, RebootHistory } from "../domain/pi-actions";
+import { type AskReboot, type PiAsk, PiProgress } from "../domain/pi-actions";
 import { piAsks, usePiAsks } from "../domain/pi-asks";
 import {
   DISCONNECT_ALL, DisconnectAllDialog, type DisconnectAllRequest, disconnectAllRequest, RETIRE, RETIRE_LATER,
@@ -12,15 +12,16 @@ import {
 } from "../domain/pi-equipment";
 import { PiHeader } from "../domain/pi-header";
 import { PiConnection } from "../domain/pi-link";
+import { PiNode } from "../domain/pi-node";
 import { layersOf, PiPlayer } from "../domain/pi-player";
 import { PiSoftware, piVersion } from "../domain/pi-software";
-import type { RebootRecord } from "../domain/reboot";
+import { newestReboot } from "../domain/reboot";
 import { readDrawn, readRefusedReports, readRoomLights, removeSensor, saveSensor } from "../domain/room-lights/api";
 import { drawnOf, newId, piSensor, refusalWords, refusedOfPi, sensorOfPi } from "../domain/room-lights/model";
 import { PiLight } from "../domain/room-lights/pi-light";
 import type { DrawnView, RefusedReportsView, ReleasesView, RoomLightsView, SensorView } from "../generated/contract";
 import { judgeHost } from "../hostHealth.js";
-import { nodeUnknown, useNodeDevice } from "../nodeRead.js";
+import { useNodeDevice } from "../nodeRead.js";
 import { EntityHeader } from "../patterns/entity-header";
 import { EmptyState, EntityPage } from "../patterns/entity-page";
 import { Note } from "../patterns/fact-row";
@@ -81,9 +82,10 @@ type FramesSnapshot = { inventory?: { frames?: readonly { id: string; name?: str
 /**
  * One Pi's page (`#/hardware/<device-id>`), everything done to one Pi: the Pi
  * header (its name as the page's heading, its host verdict, its standing, the Frames it feeds, and
- * Reboot the Pi: Home's flow and the console's one store of asks, domain/pi-asks.ts), the ask in
- * progress, then Player (its state, and Restart Player, with or without Frames), HDMI ports (each port read-only for its binding:
- * a binding changes on the Frame page), Health, Light, Software, Reboots, Connection and the Danger
+ * Reboot the Pi while the Node says which start it is on: Home's flow and the console's one store of asks, domain/pi-asks.ts), the ask in
+ * progress, then Node (whether Central reaches it, its health, its start and its newest reboot),
+ * Player (its state, and Restart Player, with or without Frames), HDMI ports (each port read-only for its binding:
+ * a binding changes on the Frame page), Health, Light, Software, Connection and the Danger
  * zone (Disconnect every Frame while it feeds one, else Retire). Node records are read only here,
  * never for a retired Pi. Each section sits behind its own error boundary.
  */
@@ -140,7 +142,11 @@ export function PiPage({ deviceId, snapshot, bootFacts, hosts, refresh, askReboo
     frameIds: row.frames.map((frame) => frame.frameId),
     frameNames: row.frames.map((frame) => named.get(frame.frameId) ?? frame.frameId),
   });
-  const actions = retired ? undefined : (
+  const layers = hosts === null ? null : layersOf(hosts, deviceId);
+  const newest = newestReboot(node.read);
+  // A reboot names the start of the Node it ends: one that states none is not offered it, and the
+  // Node section says why.
+  const actions = retired || layers === null || layers.node.boot === null ? undefined : (
       <Button disabled={asking} onClick={() => ask("reboot-pi")}>{ACTION_WORDS["reboot-pi"]}</Button>
   );
   const feeds = player !== null && !retired && row.frames.length > 0;
@@ -155,13 +161,17 @@ export function PiPage({ deviceId, snapshot, bootFacts, hosts, refresh, askReboo
       }>
         {mine.map((held) => (
           <PiProgress key={held.requestId} ask={{ ...held, pi: row.name }} askReboot={askReboot} piHref={null}
-            statuses={held.frameIds.map((frameId) => frameStatusIn(snapshot as never, frameId))}
             onChanged={changed} onRetry={retry} onClose={close} />
         ))}
         {done !== null && <Note live>{done}</Note>}
         {!retired && hosts !== null && (
+          <Section title="Node" resetKey={(hosts.read as { read_at?: number } | null)?.read_at}>
+            <PiNode layers={layers} reboot={newest} rebootShown={mine.some((held) => held.requestId === newest?.request_id)} />
+          </Section>
+        )}
+        {!retired && hosts !== null && (
           <Section title="Player" resetKey={(hosts.read as { read_at?: number } | null)?.read_at}>
-            <PiPlayer layers={layersOf(hosts, deviceId)} busy={asking} onRestart={() => ask("restart-app")} />
+            <PiPlayer layers={layers} busy={asking} onRestart={() => ask("restart-app")} />
           </Section>
         )}
         {!retired && (
@@ -206,10 +216,6 @@ export function PiPage({ deviceId, snapshot, bootFacts, hosts, refresh, askReboo
             <PiSoftware version={piVersion(releases.read, player.id)} releases={releases} node={node}
               snapshot={snapshot} playerId={player.id} hosts={hosts} deviceId={deviceId} />
           </Section>
-        )}
-        {!retired && (
-          <RebootHistory records={(node.read as { reboot_commands?: RebootRecord[] } | null)?.reboot_commands ?? null}
-            unread={node.read === null ? nodeUnknown(node) : null} busy={node.read === null && node.error === null} />
         )}
         <Section title="Connection" resetKey={node.readAt}>
           <PiConnection deviceId={deviceId} hosts={hosts} node={node} snapshot={snapshot} playerId={player?.id ?? null}

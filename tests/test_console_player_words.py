@@ -25,7 +25,7 @@ out.unknown = [
   layers("online", "cant_tell"), layers("online", "cant_tell", "1.0"),
 ].map(words.playerUnknown);
 const view = (state, failure, at) => ({ request_id: "r", by: "console", state, failure,
-  steps: restart.RESTART_ORDER.map((step, index) => ({ step, at: at[index] ?? null })) });
+  steps: Object.keys(restart.RESTART_STEPS).map((step, index) => ({ step, at: at[index] ?? null })) });
 const read = (...given) => restart.restartSteps(...given).map((step) => [step.label, step.state, step.at != null]);
 out.steps = {
   asked: read(null),

@@ -347,15 +347,34 @@ export interface MeasuredLight {
   sensor: SensorId;
 }
 
+export type NodeFault = "too_hot" | "low_power" | "storage_low" | "clock_not_set" | "start_failed" | "part_stopped";
+
 export interface NodeLayerView {
   boot: BootId | null;
+  kind: string | null;
   reach: "online" | "offline" | "cant_tell";
+  start: StartStep | null;
   version: string | null;
+  wrong: NodeFault[] | "cant_tell";
 }
 
 export interface NodeLayersView {
   node: NodeLayerView;
   player: PlayerLayerView;
+}
+
+export interface NodeRebootView {
+  by: string;
+  failure: RebootFailure | null;
+  reason: string;
+  request_id: string;
+  state: RebootStateName;
+  steps: RebootStepView[];
+  version: string | null;
+}
+
+export interface NodeRebootsView {
+  reboot: NodeRebootView | null;
 }
 
 export interface NotReported {
@@ -450,6 +469,7 @@ export interface PlayerLayerView {
   since: number | null;
   state: PlayerWord;
   version: string | null;
+  why_stopped: PlayerStopped | null;
 }
 
 export type PlayerNote = "low_on_open_files" | "out_of_open_files" | "no_graphics_processor" | "cannot_draw";
@@ -465,6 +485,8 @@ export interface PlayerRestartView {
 export interface PlayerRestartsView {
   restart: PlayerRestartView | null;
 }
+
+export type PlayerStopped = "ended" | "could_not_start" | "not_prepared";
 
 export interface PlayerVersionView {
   chosen: boolean;
@@ -556,9 +578,20 @@ export interface ProviderView {
 
 export type Reading = Measured | Unavailable;
 
+export type RebootFailure = "not_delivered" | "reboot_not_possible" | "other_version";
+
 export interface RebootPi {
   device_id: string;
   kind: "reboot-pi";
+}
+
+export type RebootStateName = "in_progress" | "late" | "done" | "failed";
+
+export type RebootStepName = "asked" | "accepted" | "online_again";
+
+export interface RebootStepView {
+  at: number | null;
+  step: RebootStepName;
 }
 
 export interface RefusedReportView {
@@ -725,6 +758,19 @@ export interface SourceAttentionView {
   source: string;
   what_to_do: string;
 }
+
+export interface StartFailure {
+  needed_bytes: number | null;
+  reason: string;
+  room_bytes: number | null;
+}
+
+export interface StartStep {
+  failed: StartFailure | null;
+  step: StartStepName;
+}
+
+export type StartStepName = "handoff" | "storage" | "prepare_player" | "done";
 
 export type StatedKelvin = number;
 
@@ -1288,6 +1334,11 @@ export const LIMITS = {
       pattern: "^[a-z][a-z0-9-]{0,31}$",
     },
   },
+  StartFailure: {
+    reason: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,63}$",
+    },
+  },
   StatedKelvin: {
     value: {
       maximum: 40000,
@@ -1386,13 +1437,13 @@ export const CONSTANTS = {
   MATCHED_LUX_MIN: 10,
   MATTE_INK: 1.6,
   MAT_DEPTH_MM_MAX: 20,
+  NODE_REBOOT_SECONDS: 600,
   PANEL_BLACK_MAX: 0.05,
   PANEL_BLACK_MIN: 1e-05,
   PI_SOURCE: "pi",
   PLAYER_RESTARTS_PATH: "/v1/operator/node/devices/{device_id}/player-restarts",
   PLAYER_RESTART_SECONDS: 180,
   REBOOTS_PATH: "/v1/operator/node/devices/{device_id}/reboots",
-  REBOOT_ALLOWED_SECONDS: 600,
   ROOM_LIGHTS_MAX: 32,
   ROOM_LIGHT_ID_PATTERN: "[a-z0-9][a-z0-9-]{0,31}",
   ROOM_LIGHT_NAME_MAX: 64,
@@ -1418,6 +1469,13 @@ export const REFUSALS = {
     "unknown_player",
     "unknown_version",
     "not_deployable",
+  ],
+  NodeRebootRefusal: [
+    "node_reboot_outstanding",
+    "node_not_heard",
+    "node_reboot_unavailable",
+    "invalid_operator_reboot",
+    "node_device_unavailable",
   ],
   PaperProfileRefusal: [
     "not_a_colour_profile",
@@ -1476,6 +1534,7 @@ export const REFUSALS = {
 export type DrawnReportRefusal = (typeof REFUSALS)["DrawnReportRefusal"][number];
 export type FrameLightingRefusal = (typeof REFUSALS)["FrameLightingRefusal"][number];
 export type InstallRefusal = (typeof REFUSALS)["InstallRefusal"][number];
+export type NodeRebootRefusal = (typeof REFUSALS)["NodeRebootRefusal"][number];
 export type PaperProfileRefusal = (typeof REFUSALS)["PaperProfileRefusal"][number];
 export type PlayerRestartRefusal = (typeof REFUSALS)["PlayerRestartRefusal"][number];
 export type RoomLightRefusal = (typeof REFUSALS)["RoomLightRefusal"][number];

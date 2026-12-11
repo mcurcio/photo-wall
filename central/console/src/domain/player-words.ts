@@ -1,14 +1,12 @@
 /**
- * The console's one home for a Node's layers in words (decision 0038; design language §6): the
- * Player's state, what is wrong with it beside its state, and whether Central reaches the Node, each
- * an exhaustive `Record` over the generated contract, so a word Central adds and this module does not
+ * The console's one home for a Node's Player in words (decision 0038; design language §6): its
+ * state, why it is stopped and what is wrong with it beside its state (the Node's own words are
+ * domain/node-words.ts's), each an exhaustive `Record` over the generated contract, so a word Central adds and this module does not
  * say fails the typecheck. Nothing here works a state out: the page shows the one Central served, in
  * the words its own layer stated. Pure.
  */
 import type { Severity } from "../design/tokens";
-import type { NodeLayersView, NodeLayerView, PlayerNote, PlayerWord } from "../generated/contract.ts";
-
-export type NodeReach = NodeLayerView["reach"];
+import type { NodeLayersView, PlayerLayerView, PlayerNote, PlayerStopped, PlayerWord } from "../generated/contract.ts";
 
 export const RESTART_PLAYER = "Restart Player";
 
@@ -18,6 +16,13 @@ export const PLAYER_WORDS: Record<PlayerWord, string> = {
   not_responding: "Not responding",
   stopped: "Stopped",
   cant_tell: "Can't tell",
+};
+
+/** Why a stopped Player has no run. What failed in the Node's start, and its numbers, the Node says. */
+export const PLAYER_STOPPED: Record<PlayerStopped, string> = {
+  ended: "it ended",
+  could_not_start: "could not start",
+  not_prepared: "its software could not be prepared",
 };
 
 export const PLAYER_SEVERITY: Record<PlayerWord, Severity> = {
@@ -35,11 +40,10 @@ export const PLAYER_NOTES: Record<PlayerNote, string> = {
   cannot_draw: "Could not start drawing",
 };
 
-export const NODE_REACH_WORDS: Record<NodeReach, string> = {
-  online: "Online",
-  offline: "Offline",
-  cant_tell: "Can't tell",
-};
+/** The Player's state, with why it is stopped when the Node says: "Stopped: it ended". */
+export function playerWords({ state, why_stopped: why }: PlayerLayerView): string {
+  return why === null ? PLAYER_WORDS[state] : `${PLAYER_WORDS[state]}: ${PLAYER_STOPPED[why]}`;
+}
 
 /** Why the Player reads Can't tell, where Central knows the reason; null for any other word. */
 export function playerUnknown({ node, player }: NodeLayersView): string | null {

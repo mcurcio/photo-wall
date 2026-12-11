@@ -351,8 +351,7 @@ class OperatorPlayerRestarts:
 
 def newest_restart_in(conn: Any, device_id: str) -> PlayerRestartsView:
     """`device_id`'s newest restart still kept, with its progress now (the database's clock)."""
-    probe = RestartPlayer(request_id="read", device_id=device_id, by="central", boot="read", run="")
-    asks = asks_in(conn, device_id, PLAYER_RESTART_KINDS, probe, _NEWEST_AMONG)
+    asks = asks_in(conn, device_id, PLAYER_RESTART_KINDS, _NEWEST_AMONG)
     if not asks:
         return PlayerRestartsView(restart=None)
     ask = asks[0]

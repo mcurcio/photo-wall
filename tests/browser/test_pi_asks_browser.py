@@ -80,6 +80,8 @@ def _confirm_reboot(page, name):
 
 
 def test_reboot_the_pi_from_its_page_confirms_then_shows_each_step_and_reaches_central_once(page, registry):
+    """Acceptance 2: over the real route, the worker's handler and the Node's statement. Mutation probe:
+    key the third step on the Frames' reports -> it never reads Online again, fails."""
     with home_server(registry) as (origin, house):
         sent = _posts(page, "/reboots")
         house.hub()
@@ -101,15 +103,13 @@ def test_reboot_the_pi_from_its_page_confirms_then_shows_each_step_and_reaches_c
         progress = _main(page).get_by_role("group", name=title, exact=True)
         steps = _main(page).get_by_role("list", name=title, exact=True)
         expect(steps.get_by_role("listitem")).to_have_text(
-            [re.compile(rf"Requested\s*{TIME}$"), re.compile(r"Accepted by the Pi\s*Now$"),
-             re.compile(r"Showing again\s*Not yet$")], timeout=SOON)
+            [re.compile(rf"Asked\s*{TIME}$"), re.compile(r"Accepted\s*Now$"),
+             re.compile(r"Online again\s*Not yet$")], timeout=SOON)
         house.run_reboot(pi)                               # the worker's job: the Pi's host accepts
-        expect(_step(steps, "Accepted by the Pi")).to_have_text(re.compile(rf"{TIME}$"), timeout=SOON)
-        house.shows(pi, kitchen=False, hall=False)         # it went down...
-        page.wait_for_timeout(3000)
-        house.host_starts(pi)                              # ...and is back: its host started, its app reports
-        house.shows(pi)
-        expect(_step(steps, "Showing again")).to_have_text(re.compile(rf"{TIME}$"), timeout=SOON)
+        expect(_step(steps, "Accepted")).to_have_text(re.compile(rf"{TIME}$"), timeout=SOON)
+        house.shows(pi, kitchen=False, hall=False)         # its Frames went dark and never report again...
+        house.host_starts(pi)                              # ...and the Node states another boot: that ends it
+        expect(_step(steps, "Online again")).to_have_text(re.compile(rf"{TIME}$"), timeout=SOON)
         expect(progress.get_by_role("status")).to_have_text("Finished.")
         progress.get_by_role("button", name="Close", exact=True).click()
         expect(steps).to_have_count(0)
@@ -213,14 +213,21 @@ def test_the_players_word_and_notes_are_its_own_and_a_node_out_of_reach_reads_ca
         expect(player).to_contain_text("Out of open files")
         expect(player).to_contain_text("Could not start drawing")
         expect(_restart(page)).to_be_enabled()
-        player.get_by_role("button", name="Details", exact=True).click()
-        expect(player).to_contain_text("Online")
+        node = page.get_by_role("region", name="Node", exact=True)
+        expect(node).to_contain_text("Online")
+        expect(node).to_contain_text("Healthy")
+        expect(node).to_contain_text("Version: v1.4.2")
 
         house.unreached(pi)
-        expect(player).to_contain_text("Can't tell", timeout=SOON)
+        expect(player).to_contain_text("Can't tell", timeout=2 * SOON)   # the fleet host read comes every 15 s
         expect(player).not_to_contain_text("Not responding")
         expect(player).not_to_contain_text("Out of open files")
         expect(_restart(page)).to_have_count(0)
+        # Acceptance 4: nothing the Node last said either, and no Reboot without a start to name.
+        expect(node).to_contain_text("Offline")
+        for gone in ("Healthy", "Version", "Kind"):
+            expect(node).not_to_contain_text(gone)
+        expect(page.get_by_role("main").get_by_role("button", name="Reboot the Pi", exact=True)).to_have_count(0)
 
 
 def test_a_restart_that_has_not_come_back_frees_the_pi_and_still_ends_when_it_does(page, registry):

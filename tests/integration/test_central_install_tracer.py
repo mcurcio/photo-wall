@@ -197,10 +197,11 @@ def test_install_reboots_its_pi_over_its_link_and_ends_when_its_node_states_a_bo
 
         async def listed():
             read = await asyncio.to_thread(central.call, "GET", f"/v1/operator/node/devices/{device}")
-            newest = read.json()["reboot_commands"][0]
-            return newest if newest["command_id"] == command_id and newest["delivered"] is True else None
-        newest = await until(listed, SECONDS, "the device read lists the operator's reboot as asked")
-        assert (newest["reason"], newest["outstanding"]) == ("console/2026-11-18", False)
+            newest = read.json()["reboot"]
+            taken = {step["step"] for step in newest["steps"] if step["at"] is not None}
+            return newest if newest["request_id"] == command_id and "accepted" in taken else None
+        newest = await until(listed, SECONDS, "the device read shows the operator's reboot as accepted")
+        assert (newest["reason"], newest["version"], newest["failure"]) == ("console/2026-11-18", None, None)
 
     async def main() -> None:
         try:

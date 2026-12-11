@@ -61,7 +61,13 @@ from central.infra.transactions import PgTransactions
 from central.kernel.job_types import RestartPlayer
 from central.photo_library.model import ContactRefused, SourceQuery, Unreachable
 from central.runtime import Contribution, Scene
-from contracts.layers import PlayerNote, PlayerRestartOutcome, PlayerRestartStep, PlayerWord
+from contracts.layers import (
+    PlayerNote,
+    PlayerRestartOutcome,
+    PlayerRestartStep,
+    PlayerWord,
+    StartStepName,
+)
 from contracts.node_faults import catalogue_digest
 from contracts.node_health import HealthReport, OutputHealth, encode_health_report
 from contracts.node_link import Pipe
@@ -88,18 +94,16 @@ from contracts.node_player import (
     encode_player_state,
 )
 from contracts.node_state import (
-    BIRTH_KEY,
     FRAMES_KEY,
     HOST_LINE,
     HOST_METRICS_KEY,
     HOST_NODE_KEY,
     HOST_NODE_RECORD,
     PLAYER_LINE,
-    Birth,
     FrameReport,
     FrameReports,
     NodeState,
-    encode_birth,
+    StartStep,
     encode_frame_reports,
     encode_node_state,
 )
@@ -335,15 +339,13 @@ class House:
         return run_queued(self.db, pi.device_id, delivered=delivered).request_id
 
     def host_starts(self, pi: Pi) -> None:
-        """The Pi started (again): its host line's birth, and its Node's statement of another boot."""
-        birth = Birth(component="host", version="1.0.0", pipe="fleet", release_digest="release",
-                      schema_majors={"host": 1}, slice_digest="0" * 64)
-        self._commit(pi, Pipe.FLEET, state_stream(HOST_LINE), state_prefix(HOST_LINE) + BIRTH_KEY, encode_birth(birth))
+        """The Node started (again): it states another boot."""
         self.node_says(pi, str(uuid4()))
 
     def node_says(self, pi: Pi, boot: str) -> None:
         """The Node's statement of itself, nothing wrong, as its line carries it: a record, and the key."""
-        value = encode_node_state(NodeState(serial=pi.serial, version="v1.4.2", boot=boot, wrong=()))
+        value = encode_node_state(NodeState(serial=pi.serial, version="v1.4.2", boot=boot, kind="Raspberry Pi 5",
+                                            start=StartStep(step=StartStepName.DONE, failed=None), wrong=()))
         self._commit(pi, Pipe.FLEET, "RECORD_host", f"{HOST_LINE}.{HOST_NODE_RECORD}", value)
         self._commit(pi, Pipe.FLEET, state_stream(HOST_LINE), state_prefix(HOST_LINE) + HOST_NODE_KEY, value)
 
