@@ -8,8 +8,13 @@ Central's bus task runs in that process.
 
 `node_reach` is the one judge of whether a Node is online to Central (decision 0038): a linked leaf is not
 enough, since what Central keeps may be an earlier start's until the Node's fleet link has read its
-bus (`reached_pipes`, written by central/infra/node_link_store.py). A Frame's status asks it too, and
-says it cannot reach the Node whenever it is `offline`; the Position trial reads `linked` alone. The same
+bus (`reached_pipes`, written by central/infra/node_link_store.py). Until then a linked Node reads Can't
+tell, never Offline: its leaf is back (after the hub or the Node's network returned) and Central has not
+read it yet. Offline is a leaf the hub does not hold, by a look that saw the whole hub (FleetHub records
+no leaf gone at its first look at a hub that came back: central/fleet/node_bus_hub.py). A Frame's status
+asks it too, and says it cannot reach the Node whenever it is `offline`; the Position trial reads `linked`
+alone. When Central last heard the Node (`last_heard`) is Central's own time of the newest statement it
+recorded from it (node_states' `recorded_at`, any line), never when the hub noticed its leaf go. The same
 rule per pipe: a Player's Frame reports, on the show pipe, count only once that pipe has been read since
 the Node started (`frames_read`), so an earlier start's report is never a word for now. It never
 gates anything, and it asks nothing of the bus, so Central's web process reads it without a connection to
@@ -44,7 +49,7 @@ HubState = Literal["no_hub", "worker_stopped", "unreachable", "reachable"]
 
 class BusLink(TypedDict):
     linked: bool | None          # node_links.linked; None never looked at
-    changed_at: float | None     # node_links.linked_changed_at (the worker's clock); None never looked at
+    last_heard: float | None     # Central's time of the Node's newest statement it recorded; None: none kept
     hub: HubState
     reached: bool                # the fleet link has read the Node's bus since it started (`reached_pipes`)
     frames_read: bool            # the show link has too: the Player's line, with its Frame reports
@@ -54,11 +59,13 @@ NodeReach = Literal["online", "offline", "cant_tell"]
 
 
 def node_reach(link: BusLink) -> NodeReach:
-    """Central's own side down (no hub, its worker stopped, the hub unreachable) or the hub never
-    looked: `cant_tell`; linked and reached: `online`; else `offline`."""
+    """Central's own side down (no hub, its worker stopped, the hub unreachable), the hub never looked, or
+    linked and not read yet: `cant_tell`; linked and reached: `online`; its leaf not held: `offline`."""
     if link["hub"] != "reachable" or link["linked"] is None:
         return "cant_tell"
-    return "online" if link["linked"] and link["reached"] else "offline"
+    if not link["linked"]:
+        return "offline"
+    return "online" if link["reached"] else "cant_tell"
 
 
 def hub_state_in(conn) -> tuple[HubState, float | None]:
@@ -73,18 +80,22 @@ def hub_state_in(conn) -> tuple[HubState, float | None]:
 
 
 def bus_links_in(conn, device_ids: Collection[str]) -> dict[str, BusLink]:
-    """Each device's presence row and the hub's state, judged in this order: no
+    """Each device's presence row, when Central recorded its newest statement, and the hub's state, judged in this order: no
     'hub_reachability' row → "no_hub"; `not worker_running_in(conn)` → "worker_stopped";
     reachable False → "unreachable"; else "reachable". Read-only."""
     hub, _ = hub_state_in(conn)
-    rows = {row["device_id"]: (row["linked"], row["linked_changed_at"], row["reached"], row["frames_read"])
-            for row in conn.execute("SELECT device_id,linked,linked_changed_at,%s = ANY(reached_pipes) AS reached,"
+    rows = {row["device_id"]: (row["linked"], row["reached"], row["frames_read"])
+            for row in conn.execute("SELECT device_id,linked,%s = ANY(reached_pipes) AS reached,"
                                     "%s = ANY(reached_pipes) AS frames_read FROM node_links WHERE device_id = ANY(%s)",
                                     (Pipe.FLEET.value, Pipe.SHOW.value, list(device_ids))).fetchall()}
+    heard = {row["device_id"]: float(row["heard"]) for row in conn.execute(
+        "SELECT device_id, max(recorded_at) AS heard FROM node_states WHERE device_id = ANY(%s) GROUP BY device_id",
+        (list(device_ids),)).fetchall()}
     links = {}
     for device_id in device_ids:
-        linked, changed_at, reached, frames_read = rows.get(device_id, (None, None, False, False))
-        links[device_id] = BusLink(linked=linked, changed_at=changed_at, hub=hub, reached=reached, frames_read=frames_read)
+        linked, reached, frames_read = rows.get(device_id, (None, False, False))
+        links[device_id] = BusLink(linked=linked, last_heard=heard.get(device_id), hub=hub, reached=reached,
+                                   frames_read=frames_read)
     return links
 
 

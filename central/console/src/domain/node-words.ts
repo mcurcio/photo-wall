@@ -125,15 +125,16 @@ export function nodeSays({ node }: Pick<NodeLayersView, "node">, { needs, now, c
   return { chips: [{ severity: "ok", label: NODE_REACH_WORDS.online }, ...health.chips], says: health.says };
 }
 
-/** "last heard 21:04", for a Node whose link is gone and Central knows since when. */
+/** "last heard 21:04", for a Node Central does not reach: when it recorded the newest statement of it. */
 export function lastHeard(node: NodeLayerView, now: number | null): string | undefined {
   return node.last_heard === null ? undefined : `last heard ${instantWords(node.last_heard, now)}`;
 }
 
 function nodeHealth(node: NodeLayerView, needs: readonly NeedsYou[]): { chips: LayerChip[]; says: LayerSay[] } {
   if (onAnOlderRelease(node)) {
+    const release = node.offered_release === null ? "an older release" : `${node.offered_release}, an older release`;
     return { chips: [CANT_TELL_CHIP],
-      says: [{ text: "It runs an older release, which says nothing about itself, so it cannot be rebooted or restarted from here." }] };
+      says: [{ text: `It runs ${release}, which says nothing about itself, so it cannot be rebooted or restarted from here.` }] };
   }
   if (node.wrong === "cant_tell") {
     return { chips: [CANT_TELL_CHIP], says: [{ text: "The part of the Node that says how it is has stopped." }] };

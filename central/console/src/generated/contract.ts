@@ -392,6 +392,7 @@ export interface NodeLayerView {
   boot: BootId | null;
   kind: string | null;
   last_heard: number | null;
+  offered_release: string | null;
   reach: "online" | "offline" | "cant_tell";
   since: number | null;
   start: StartStep | null;

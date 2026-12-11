@@ -22,7 +22,7 @@ export const SILENT_PLAYER: PlayerLayerView = { state: "cant_tell", why_stopped:
 
 export const nodeLayer = (node: Partial<NodeLayerView> = {}): NodeLayerView => ({
   reach: "online", version: VERSION, boot: BOOT, kind: "Raspberry Pi 5", start: { step: "done", failed: null }, wrong: [],
-  since: AT - HOUR, last_heard: null, ...node,
+  since: AT - HOUR, last_heard: null, offered_release: null, ...node,
 });
 
 export const playerLayer = (player: Partial<PlayerLayerView> = {}): PlayerLayerView => ({

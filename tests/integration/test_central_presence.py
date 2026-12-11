@@ -6,7 +6,7 @@ starts from it, and the Node is a real bus on the shipped configuration whose le
 Central's read is `bus_links_in`, which a Node's reach is read from (`node_reach`: Hardware's, and a
 Frame's status). Presence and the hub's reachability are written only when they change (decision
 0034); how fresh they are comes from the worker's queue heartbeat (a `procrastinate_workers` row,
-inserted here as a running worker's would be). 1: the leaf links: the hub reachable, linked. 2: the Node bus crashes: not linked with a later changed_at; it restarts:
+inserted here as a running worker's would be). 1: the leaf links: the hub reachable, linked. 2: the Node bus crashes: not linked; it restarts:
 linked again. 3: the hub stops: `unreachable`. 4: the worker's heartbeat ages past
 30 s: `worker_stopped`.
 """
@@ -67,12 +67,10 @@ def test_central_reads_whether_a_node_is_linked(database, tmp_path):
     async def read() -> BusLink:
         return await asyncio.to_thread(link_read)
 
-    def link_is(linked: bool, after: float | None = None):
+    def link_is(linked: bool):
         async def check():
             bus_link = await read()
-            if bus_link["linked"] is linked and (after is None or bus_link["changed_at"] > after):
-                return bus_link
-            return None
+            return bus_link if bus_link["linked"] is linked else None
         return check
 
     async def run() -> None:
@@ -88,14 +86,12 @@ def test_central_reads_whether_a_node_is_linked(database, tmp_path):
             bus_link = await until(link_is(True), SETTLE_SECONDS, "Central reads the Node linked")
             assert bus_link["hub"] == "reachable"
 
-            # 2. The Node bus crashes: not linked, with a later changed_at; it restarts: linked again.
+            # 2. The Node bus crashes: not linked; it restarts: linked again.
             node.crash()
-            down = await until(link_is(False, after=bus_link["changed_at"]), SETTLE_SECONDS,
-                               "Central reads the crashed Node not linked")
+            down = await until(link_is(False), SETTLE_SECONDS, "Central reads the crashed Node not linked")
             assert down["hub"] == "reachable"
             node.start()
-            await until(link_is(True, after=down["changed_at"]), SETTLE_SECONDS,
-                        "Central reads the restarted Node linked")
+            await until(link_is(True), SETTLE_SECONDS, "Central reads the restarted Node linked")
 
             # 3. The hub stops: FleetHub's next look records it unreachable.
             hub.stop()

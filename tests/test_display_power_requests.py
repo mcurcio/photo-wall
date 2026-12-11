@@ -249,9 +249,10 @@ def test_the_power_tab_counts_down_on_centrals_clock_and_drops_an_ended_test(reg
         assert (ended["status"], ended["test"], ended["result"]) == ("idle", None, None)
 
 
-def test_last_heard_is_when_centrals_hub_saw_the_pis_link_go(registry):
-    """Not the last report's time: the Pi puts a report only when it changes, hours apart on a quiet
-    display. While linked (or never seen by the hub) there is no last-heard time to show."""
+def test_last_heard_is_when_central_recorded_the_nodes_newest_statement(registry):
+    """Not when Central's hub saw the Node's leaf go (the bench: some 30 s after its network went): the
+    newest statement Central recorded from the Node, on any line (central/fleet/node_bus_presence.py
+    `BusLink`). While linked (or never seen by the hub) there is no last-heard time to show."""
     frame, _ = _bound_frame(registry)
     _report(registry, SERIAL, "HDMI-A-1", NO_SERIAL)
     device = device_id_for_serial(SERIAL)
@@ -265,7 +266,10 @@ def test_last_heard_is_when_centrals_hub_saw_the_pis_link_go(registry):
         assert (power()["linked"], power()["last_heard_at"]) == (True, None)
         with registry.db.transaction() as conn:
             record_presence_in(conn, {device: False}, 1791000123.5)
-        assert (power()["linked"], power()["last_heard_at"]) == (False, 1791000123.5)
+            said = conn.execute("SELECT max(recorded_at) AS at FROM node_states WHERE device_id=%s",
+                                (device,)).fetchone()["at"]
+        assert said is not None
+        assert (power()["linked"], power()["last_heard_at"]) == (False, said)
 
 
 def test_each_command_wakes_the_worker_through_a_notification(registry):

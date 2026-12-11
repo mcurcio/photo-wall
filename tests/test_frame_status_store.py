@@ -446,14 +446,19 @@ def test_a_frame_report_counts_only_once_the_pipe_that_carries_it_has_been_read(
     assert _reading_of(registry) == SHOWN
 
 
-def test_a_node_whose_bus_could_not_be_read_is_out_of_reach_at_once_though_its_link_is_up(registry):
-    """Bench finding: for up to a minute the Frame read "has reported nothing" while the Node's page said
-    Offline. The Node's reach is one judge's (central/fleet/node_bus_presence.py), also here."""
+def test_a_node_linked_and_not_read_yet_is_cant_tell_and_one_whose_leaf_went_is_out_of_reach(registry):
+    """Bench findings: for up to a minute the Frame read "has reported nothing" while the Node's page said
+    Offline; and for about 2 s after the hub came back the Node read Offline though it never left. The
+    Node's reach is one judge's (central/fleet/node_bus_presence.py), also here: linked and not read yet
+    is Can't tell on both, its leaf gone is out of reach."""
     _playing_wall(registry)
     with registry.db.transaction() as conn:
         conn.execute("UPDATE node_links SET reached_pipes='{}'")
-    assert _reading_of(registry) == LINK_DOWN
+    assert _reading_of(registry) == NO_REPORT
     assert _hall(registry).cause_at == NodeCause(device_id=PI, part="node")
+    on_the_hub(registry, SERIAL, linked=False)
+    assert _reading_of(registry) == LINK_DOWN
+    on_the_hub(registry, SERIAL)
     read_by_central(registry, SERIAL)
     assert _reading_of(registry) == SHOWN
 

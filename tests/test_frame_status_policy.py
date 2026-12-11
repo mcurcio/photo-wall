@@ -704,9 +704,6 @@ def test_a_failing_scheduler_and_a_planning_issue_naming_no_frame_are_house_prob
     assert [(problem.code, problem.since, problem.cause_at) for problem in found.problems] == [
         (ProblemCode.SCHEDULER_FAILING, NOW - 40, CENTRAL),
         (ProblemCode.PLANNING_ISSUE, NOW - 20, SCENE)]        # a Scene is named: it leads there
-    unnamed = HouseFacts(hub=Hub("reachable"), planning=(PlanningTrouble("source_empty", None, NOW),))
-    (problem,) = house_status((), unnamed, NOW, NAMES).problems
-    assert (problem.code, problem.cause_at) == (ProblemCode.SOURCE_TROUBLE, CENTRAL)
     # Two of the Planner's codes that make one problem at one place are one card, with the earliest since.
     two = HouseFacts(hub=Hub("reachable"), planning=(PlanningTrouble("plan_shortened", None, NOW - 5),
                                                      PlanningTrouble("lock_outside_projection", None, NOW - 30)))

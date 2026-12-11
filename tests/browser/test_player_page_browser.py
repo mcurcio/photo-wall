@@ -546,7 +546,7 @@ def test_an_install_that_starts_another_version_says_so(page, registry):
 def test_a_node_on_an_older_release_is_online_silent_and_needs_an_install_first(page, registry):
     """A Node that states nothing of itself: Online, the rest Can't tell, no Reboot and why; an Install's
     reboot names no start, so it was asked of nobody and the version waits for its next power cycle."""
-    Box(registry)
+    box = Box(registry)
     node = _node_states(registry)
     node.silent()
     _install(registry, boot="")
@@ -556,8 +556,8 @@ def test_a_node_on_an_older_release_is_online_silent_and_needs_an_install_first(
         section = _node(page)
         expect(section).to_contain_text("Online", timeout=SOON)
         expect(section).to_contain_text("Can't tell")
-        expect(section).to_contain_text("It runs an older release, which says nothing about itself, so it "
-                                        "cannot be rebooted or restarted from here.")
+        expect(section).to_contain_text(f"It runs {box.offer.base.tag}, an older release, which says nothing about "
+                                        "itself, so it cannot be rebooted or restarted from here.")   # Central's offer names it
         expect(section.get_by_role("link", name="Install a newer version on Releases", exact=True)).to_be_visible()
         # It is no fault: nobody is needed, and the menu counts nothing (decision 0038, step 6).
         expect(page.get_by_role("navigation", name="Sections", exact=True).get_by_role(

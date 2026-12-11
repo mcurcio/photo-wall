@@ -49,10 +49,10 @@ def needs(node=WELL, player=RUNNING, port=None, display=None, *, linked: bool | 
     Display meant to be off when `off`: (layer, port, word, severity) each."""
     port, display = port or port_state(), display or display_state()
     frames = {HDMI_1: PortFrame("hall", "Hall", off, None)} if feeds else {}
-    layers = node_layers(BusLink(linked=linked, changed_at=5.0, hub=hub, reached=bool(linked)),
+    layers = node_layers(BusLink(linked=linked, last_heard=5.0, hub=hub, reached=bool(linked)),
                          None if node is None else (6.0, node), None if player is None else (7.0, player),
                          {} if node is None else {HDMI_1: (8.0, port)}, {} if node is None else {HDMI_1: (9.0, display)},
-                         frames, (HDMI_1, HDMI_2))
+                         frames, (HDMI_1, HDMI_2), offered=None)
     return [(need["layer"], need.get("output_id"), need["word"], need["severity"]) for need in (
         each.model_dump(mode="json") for each in needs_you(layers, frames, request_under_way=under_way))]
 
@@ -131,12 +131,12 @@ def test_what_is_not_counted(found):
 
 def test_several_are_listed_in_the_order_of_fault_then_by_port():
     layers = node_layers(
-        BusLink(linked=True, changed_at=5.0, hub="reachable", reached=True),
+        BusLink(linked=True, last_heard=5.0, hub="reachable", reached=True),
         (6.0, hurt(NodeFault.TOO_HOT, NodeFault.LOW_POWER)),
         (7.0, player_state(PlayerWord.NOT_RESPONDING, notes=(PlayerNote.OUT_OF_OPEN_FILES,))),
         {HDMI_1: (8.0, port_state()), HDMI_2: (8.0, port_out(HDMI_2))},
         {HDMI_1: (9.0, display_state(word=DisplayWord.OFF)), HDMI_2: (9.0, display_state(HDMI_2, DisplayWord.CANT_TELL))},
-        {port: PortFrame(port, port, False, None) for port in (HDMI_1, HDMI_2)}, ())
+        {port: PortFrame(port, port, False, None) for port in (HDMI_1, HDMI_2)}, (), offered=None)
     found = needs_you(layers, (HDMI_1, HDMI_2), request_under_way=False)
     assert [(need.layer, str(need.word)) for need in found] == [
         ("node", "too_hot"), ("node", "low_power"), ("player", "not_responding"), ("player", "out_of_open_files"),
@@ -151,9 +151,9 @@ def central(*severities: NeedSeverity | None) -> CentralLayerView:
 def test_the_count_is_rows_not_faults_and_the_worst_of_them():
     def node(**found):
         frames = {HDMI_1: PortFrame("hall", "Hall", False, None)}
-        return needs_you(node_layers(BusLink(linked=True, changed_at=5.0, hub="reachable", reached=True),
+        return needs_you(node_layers(BusLink(linked=True, last_heard=5.0, hub="reachable", reached=True),
                                      (6.0, found.get("node", WELL)), (7.0, RUNNING), {HDMI_1: (8.0, found.get("port", port_state()))},
-                                     {}, frames, ()), frames, request_under_way=False)
+                                     {}, frames, (), offered=None), frames, request_under_way=False)
 
     def count(nodes, view):
         found = needs_you_count(nodes, view)

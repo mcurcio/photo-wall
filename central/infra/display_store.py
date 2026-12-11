@@ -1191,10 +1191,9 @@ class PgDisplayQueries:
                                                          for_seconds=live.for_seconds, ends_at=live.ends_at),
             result=power_result(test=test, document=document, report=report, now=now),
             in_force=in_force_view(report, house, live, now), linked=linked,
-            # The link's presence row changed to unlinked when Central's hub last saw the Pi's leaf
-            # go: the last time Central heard it. A report time would be the last change the Pi
-            # put, hours old on a quiet display.
-            last_heard_at=presence["changed_at"] if linked is False else None)
+            # While unlinked: Central's time of the Node's newest statement (node_bus_presence.py
+            # `BusLink`), never when the hub noticed its leaf go.
+            last_heard_at=presence["last_heard"] if linked is False else None)
 
 
 @dataclass(frozen=True)

@@ -3,7 +3,8 @@ reading rule over what the Node and its Player state, and whether the Node is re
 
 Mutation probes: serve `why_stopped` or `start` of an offline Node, or read `node_wrong` with
 `reached=True` -> an offline Node still says what was wrong with it, fails; read `linked` alone as reached -> a Node Central has not read since its bus started
-shows its earlier run's Running, fails; serve an offline Player's notes -> fails; give
+shows its earlier run's Running, fails; read a linked Node not read yet as `offline` -> the moment after the hub comes
+back reads Offline, fails; serve presence's change time as `last_heard` -> fails; serve an offline Player's notes -> fails; give
 `no_picture` for a port with a picture on it -> fails."""
 from __future__ import annotations
 
@@ -40,26 +41,30 @@ FAILED = StartStep(step=StartStepName.PREPARE_PLAYER,
                    failed=StartFailure(reason="player_preparer.no_room", needed_bytes=3 * 10**9, room_bytes=2 * 10**9))
 NODE = NodeState(serial="c0ffee02", version="v1.2.3", boot=BOOT, kind="Raspberry Pi 5", start=FAILED,
                  wrong=(NodeFault.TOO_HOT, NodeFault.START_FAILED))
-SILENT = {"version": None, "boot": None, "kind": None, "start": None, "wrong": "cant_tell", "since": None}
+SILENT = {"version": None, "boot": None, "kind": None, "start": None, "wrong": "cant_tell", "since": None,
+          "offered_release": None}
+HEARD = 4.5   # when Central recorded the Node's newest statement (its clock)
 RUNNING = PlayerState(state=PlayerWord.RUNNING, boot=BOOT, run=f"{BOOT}.3", version="1.2.3+g1",
                       notes=(PlayerNote.LOW_ON_OPEN_FILES,), last_restart=None)
 
 
-def link(*, linked: bool | None = True, reached: bool = True, hub: str = "reachable") -> BusLink:
-    return BusLink(linked=linked, changed_at=5.0, hub=hub, reached=reached)
+def link(*, linked: bool | None = True, reached: bool = True, hub: str = "reachable",
+         last_heard: float | None = HEARD) -> BusLink:
+    return BusLink(linked=linked, last_heard=last_heard, hub=hub, reached=reached, frames_read=reached)
 
 
 def read(bus: BusLink, node: NodeState | None = NODE, player: PlayerState | None = None, *, ports=(), displays=(),
-         frames=None, known=()) -> NodeLayersView:
+         frames=None, known=(), offered: str | None = None) -> NodeLayersView:
     """`node_layers` of statements Central recorded at 6 (the Node), 7 (the Player), 8 (a port) and 9 (a Display)."""
     return node_layers(bus, None if node is None else (6.0, node), None if player is None else (7.0, player),
                        {port.output_id: (8.0, port) for port in ports},
-                       {display.output_id: (9.0, display) for display in displays}, frames or {}, known)
+                       {display.output_id: (9.0, display) for display in displays}, frames or {}, known,
+                       offered=offered)
 
 
 @pytest.mark.parametrize(("bus", "reach"), [
     (link(), "online"),
-    (link(reached=False), "offline"),                  # linked, its bus not read since it started
+    (link(reached=False), "cant_tell"),                # linked, its bus not read yet: the hub just came back
     (link(linked=False), "offline"),
     (link(linked=False, reached=False), "offline"),
     (link(linked=None, reached=False), "cant_tell"),   # the hub never looked
@@ -86,7 +91,7 @@ def test_an_online_node_and_its_player_read_as_they_stated():
         "node": {"reach": "online", "version": "v1.2.3", "boot": BOOT, "kind": "Raspberry Pi 5",
                  "start": {"step": "prepare_player", "failed": {
                      "reason": "player_preparer.no_room", "needed_bytes": 3 * 10**9, "room_bytes": 2 * 10**9}},
-                 "wrong": ["too_hot", "start_failed"], "since": 6.0, "last_heard": None},
+                 "wrong": ["too_hot", "start_failed"], "since": 6.0, "last_heard": None, "offered_release": None},
         "player": {"state": "running", "why_stopped": None, "notes": ["low_on_open_files"], "version": "1.2.3+g1",
                    "since": 7.0},
         "ports": []}
@@ -97,7 +102,7 @@ def test_nothing_stated_is_shown_for_a_node_that_is_not_reached(bus):
     for player in (RUNNING, stopped(PlayerStopped.NOT_PREPARED)):
         view = read(bus, NODE, player).model_dump(mode="json")
         assert view["node"] == {"reach": node_reach(bus), **SILENT,
-                                "last_heard": 5.0 if node_reach(bus) == "offline" and not bus["linked"] else None}
+                                "last_heard": HEARD if node_reach(bus) == "offline" else None}
         assert view["player"] == {"state": "cant_tell", "why_stopped": None, "notes": [], "version": None, "since": None}
 
 
@@ -106,6 +111,27 @@ def test_an_online_node_whose_layers_state_nothing_reads_cant_tell():
     view = read(link(), None).model_dump(mode="json")
     assert view["node"] == {"reach": "online", **SILENT, "last_heard": None}
     assert view["player"]["state"] == "cant_tell" and view["player"]["since"] is None
+
+
+def test_the_release_central_offered_at_the_nodes_last_boot_is_served_beside_what_it_states():
+    """An older release states no version: the one Central offered it at its last boot names it."""
+    assert read(link(), None, offered="v0.50.1").node.offered_release == "v0.50.1"
+    assert read(link(), NODE, offered="v1.2.3").node.model_dump(mode="json") | {"since": None} == {
+        "reach": "online", "version": "v1.2.3", "boot": BOOT, "kind": "Raspberry Pi 5",
+        "start": FAILED.model_dump(mode="json"), "wrong": ["too_hot", "start_failed"], "since": None,
+        "last_heard": None, "offered_release": "v1.2.3"}
+
+
+@pytest.mark.parametrize(("bus", "heard"), [
+    (link(linked=False), HEARD),                         # the Node's newest statement, not when its leaf went
+    (link(linked=False, reached=False), HEARD),          # kept while it stays Offline
+    (link(linked=False, last_heard=None), None),         # it never said anything Central kept
+    (link(reached=False), None),                         # linked and not read yet: Can't tell, nothing heard to say
+    (link(), None),                                      # online: it is heard now
+    (link(linked=False, hub="unreachable"), None),       # Central's own side is down
+])
+def test_last_heard_is_centrals_time_of_the_nodes_newest_statement_while_it_is_offline(bus, heard):
+    assert read(bus, NODE).node.last_heard == heard
 
 
 @pytest.mark.parametrize("word", list(PlayerWord))

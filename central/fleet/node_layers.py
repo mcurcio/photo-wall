@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Final
 
+from central.fleet.node_boot import offered_releases_in
 from central.fleet.node_bus_presence import BusLink, NodeReach, bus_links_in, node_reach
 from central.fleet.nothing_drawn import port_shows
 from central.infra.frame_report_store import frame_reports_in
@@ -87,7 +88,10 @@ class NodeLayerView(Model):
     """The Node: whether Central reaches it, and what it states of itself: its release, this start of
     it, its kind and how far its start got (each None unless online and stated), and what is `wrong`
     with it (`cant_tell` unless online and stated). `since`: when Central recorded that statement.
-    `last_heard`: when its link went, only while it is offline and that is known (the worker's clock)."""
+    `last_heard`: while it is offline, when Central recorded the newest statement it kept from it (its own
+    clock; None: none kept). `offered_release`: the release Central offered at its last boot (its boot
+    offer's base tag), Central's own record, which names what an older release that states no version runs
+    (None: Central offered it none)."""
     reach: NodeReach
     version: str | None
     boot: BootId | None
@@ -96,6 +100,7 @@ class NodeLayerView(Model):
     wrong: NodeWrong
     since: Instant | None
     last_heard: Instant | None
+    offered_release: str | None
 
 
 class PlayerLayerView(Model):
@@ -172,10 +177,11 @@ class PortFrame:
 
 def node_layers(link: BusLink, node: StatedNode | None, player: StatedPlayer | None, ports: Mapping[str, StatedPort],
                 displays: Mapping[str, StatedDisplay], frames: Mapping[str, PortFrame],
-                known: Collection[str]) -> NodeLayersView:
+                known: Collection[str], *, offered: str | None) -> NodeLayersView:
     """PURE. The layers' views from the Node's link and what each layer states (None or absent:
     nothing, or nothing that decodes). `ports`, `displays` and `frames` are by port id; `known`: the
-    ports Central has a record of, listed whether the Node states them or not."""
+    ports Central has a record of, listed whether the Node states them or not; `offered`: the release
+    Central offered at the Node's last boot."""
     reach = node_reach(link)
     online = reach == "online"
     node_since, heard = node if online and node is not None else (None, None)
@@ -185,7 +191,7 @@ def node_layers(link: BusLink, node: StatedNode | None, player: StatedPlayer | N
                            boot=None if heard is None else heard.boot, kind=None if heard is None else heard.kind,
                            start=None if heard is None else heard.start,
                            wrong=node_wrong(None if heard is None else heard.wrong, reached=online), since=node_since,
-                           last_heard=link["changed_at"] if reach == "offline" and link["linked"] is False else None),
+                           last_heard=link["last_heard"] if reach == "offline" else None, offered_release=offered),
         player=PlayerLayerView(state=layer_word(PlayerWord, None if stated is None else stated.state, reached=online),
                                why_stopped=None if stated is None else stated.why_stopped,
                                notes=() if stated is None else stated.notes,
@@ -307,8 +313,10 @@ def node_layers_in(conn: Any, links: Mapping[str, BusLink],
     nodes = stated_values(latest[_NODE], decode_node_state, "node statement")
     players, ports, displays = _stated_layers(latest)
     known = {row["device_id"]: row["output_ids"] for row in conn.execute(_PORTS_SQL, (list(links),)).fetchall()}
+    offered = offered_releases_in(conn, list(links))
     return {device_id: node_layers(link, nodes.get(device_id), players.get(device_id), ports.get(device_id, {}),
-                                   displays.get(device_id, {}), frames.get(device_id, {}), known.get(device_id, ()))
+                                   displays.get(device_id, {}), frames.get(device_id, {}), known.get(device_id, ()),
+                                   offered=offered.get(device_id))
             for device_id, link in links.items()}
 
 

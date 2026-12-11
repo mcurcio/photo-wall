@@ -118,7 +118,8 @@ def test_a_nodes_player_is_read_and_restarted_and_never_read_from_an_ended_bus(r
         said = await reads("online", "running", "Central reads the Node and its Player", FIRST_SECONDS)
         # This Node's program states neither its kind, its start nor its health, so it reads as it says.
         assert said["node"] == {"reach": "online", "version": "v2.0.0", "boot": str(BOOT), "kind": None, "start": None,
-                                "wrong": "cant_tell", "since": said["node"]["since"], "last_heard": None}
+                                "wrong": "cant_tell", "since": said["node"]["since"], "last_heard": None,
+                                "offered_release": None}
         assert said["node"]["since"] is not None
         assert (said["player"]["version"], said["player"]["notes"]) == ("1.0", [])
         request_id = str(uuid4())

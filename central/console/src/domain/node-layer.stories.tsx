@@ -61,8 +61,9 @@ export const Offline: Story = { args: stated({ ...SILENT_NODE, reach: "offline",
 /** The same Node in a drawer: grey, and nothing to do. */
 export const OfflineSpare: Story = { args: stated({ ...SILENT_NODE, reach: "offline", last_heard: AT - 18_000 }) };
 export const CantTell: Story = { args: stated({ ...SILENT_NODE, reach: "cant_tell" }) };
-/** On a release from before a Node spoke for itself: an Install comes first. */
-export const OlderRelease: Story = { args: stated(SILENT_NODE) };
+/** On a release from before a Node spoke for itself, named by the release Central offered at its boot: an
+ * Install comes first. */
+export const OlderRelease: Story = { args: stated({ ...SILENT_NODE, offered_release: "v0.50.1" }) };
 /** It says which start it is on, and what speaks of its health has stopped. */
 export const HealthNotSaid: Story = { args: stated({ wrong: "cant_tell" }) };
 export const CentralAway: Story = { args: { away: true } };

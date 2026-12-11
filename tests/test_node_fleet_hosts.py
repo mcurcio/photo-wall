@@ -180,7 +180,8 @@ def test_g12_omits_retired_boxes_and_lists_active_ones_without_a_boot(registry):
                                        "name": "Node pare-e", "needs_you": [],
                                        "layers": {"node": {"reach": "cant_tell", "version": None, "boot": None,
                                                            "kind": None, "start": None, "wrong": "cant_tell",
-                                                           "since": None, "last_heard": None},
+                                                           "since": None, "last_heard": None,
+                                                           "offered_release": None},
                                                   "player": {"state": "cant_tell", "why_stopped": None, "notes": [],
                                                              "version": None, "since": None},
                                                   "ports": []}}
@@ -203,11 +204,46 @@ def test_each_nodes_own_link_reads_linked_unlinked_and_never_seen(registry):
     with registry.db.transaction() as conn:
         links = bus_links_in(conn, (DEVICE_ID, unlinked_id, unseen_id))
     assert links == {
-        DEVICE_ID: {"linked": True, "changed_at": 100.0, "hub": "reachable", "reached": True, "frames_read": False},
-        unlinked_id: {"linked": False, "changed_at": 120.0, "hub": "reachable", "reached": False, "frames_read": False},
-        unseen_id: {"linked": None, "changed_at": None, "hub": "reachable", "reached": False, "frames_read": False}}
+        DEVICE_ID: {"linked": True, "last_heard": None, "hub": "reachable", "reached": True, "frames_read": False},
+        unlinked_id: {"linked": False, "last_heard": None, "hub": "reachable", "reached": False, "frames_read": False},
+        unseen_id: {"linked": None, "last_heard": None, "hub": "reachable", "reached": False, "frames_read": False}}
     read = hardware(registry).fleet_hosts()
     assert [_device(read, each)["layers"]["node"]["reach"] for each in links] == ["online", "offline", "cant_tell"]
+
+
+def test_last_heard_is_when_central_recorded_the_nodes_newest_statement_and_stays_while_it_is_offline(registry):
+    """The bench: "last heard" read when Central noticed the Node gone (its leaf dropped some 30 s after the
+    network went), and went back to nothing while the Node still read Offline. It is Central's own time
+    of the newest statement it recorded from the Node, any line, and stays until the Node is reached again.
+
+    Mutation probes: serve presence's change time -> 900.0, fails; read one line's statements only -> the
+    Player's later one is missed, fails."""
+    boots = _rig(registry)
+    Host(registry, boots)
+    with registry.db.transaction() as conn:
+        record_presence_in(conn, {DEVICE_ID: True}, 100.0)
+        record_hub_reachable_in(conn, True, times=ProcessTransactionClock(registry.clock))
+        conn.execute("INSERT INTO procrastinate_workers (last_heartbeat) VALUES (now())")
+    reached(registry, SERIAL, HOST_LINE, APPS_LINE)
+    metrics_on_line(registry, SERIAL, 50.0, 1)
+    boot = str(uuid4())
+    player = PlayerState(state=PlayerWord.RUNNING, boot=boot, run=f"{boot}.1", version="2.1.0", notes=(),
+                         last_restart=None)
+    on_line(registry, SERIAL, PLAYER_STATE_KEY, encode_player_state(player), 1, line=APPS_LINE)
+    with registry.db.transaction() as conn:
+        newest = conn.execute("SELECT max(recorded_at) AS at FROM node_states WHERE device_id=%s",
+                              (DEVICE_ID,)).fetchone()["at"]
+        player_at = conn.execute("SELECT recorded_at AS at FROM node_states WHERE device_id=%s AND stream=%s",
+                                 (DEVICE_ID, state_stream(APPS_LINE))).fetchone()["at"]
+    assert newest == player_at
+    assert _device(hardware(registry).fleet_hosts())["layers"]["node"]["last_heard"] is None     # online: heard now
+    with registry.db.transaction() as conn:
+        record_presence_in(conn, {DEVICE_ID: False}, 900.0)      # its leaf went, noticed later
+    _in_a_thread(PgLinkStores(registry.db, {}).store(SERIAL, Pipe.FLEET).unreached())
+    node = _device(hardware(registry).fleet_hosts())["layers"]["node"]
+    assert (node["reach"], node["last_heard"]) == ("offline", newest)
+    with registry.db.transaction() as conn:
+        assert bus_links_in(conn, (DEVICE_ID,))[DEVICE_ID]["last_heard"] == newest
 
 
 def test_g12_serves_each_nodes_layers_as_they_state_themselves(registry):
@@ -215,7 +251,7 @@ def test_g12_serves_each_nodes_layers_as_they_state_themselves(registry):
     bus now. A statement that does not decode counts as not stated; a bus that started anew drops what
     the ended one stated."""
     boots = _rig(registry)
-    Host(registry, boots)
+    offered = Host(registry, boots).offer.base.tag
     boot = str(uuid4())
     node = encode_node_state(NodeState(serial=SERIAL, version="v2.1.0", boot=boot, kind="Raspberry Pi 5",
                                        start=StartStep(step=StartStepName.DONE, failed=None), wrong=(NodeFault.LOW_POWER,)))
@@ -228,14 +264,14 @@ def test_g12_serves_each_nodes_layers_as_they_state_themselves(registry):
     on_line(registry, SERIAL, HOST_NODE_KEY, node, 1)
     on_line(registry, SERIAL, PLAYER_STATE_KEY, encode_player_state(player), 1, line=APPS_LINE)
     observations = hardware(registry)
-    assert _device(observations.fleet_hosts())["layers"]["node"]["reach"] == "offline"   # not read yet
+    assert _device(observations.fleet_hosts())["layers"]["node"]["reach"] == "cant_tell"   # linked, not read yet
     reached(registry, SERIAL, HOST_LINE, APPS_LINE)
     read = observations.fleet_hosts()
     layers = _device(read)["layers"]
     assert layers["node"] == {
         "reach": "online", "version": "v2.1.0", "boot": boot, "kind": "Raspberry Pi 5",
         "start": {"step": "done", "failed": None}, "wrong": ["low_power"], "since": layers["node"]["since"],
-        "last_heard": None}
+        "last_heard": None, "offered_release": offered}     # the release Central offered at its boot
     assert 0 <= read["read_at"] - layers["node"]["since"] < 60
     assert (layers["player"]["state"], layers["player"]["version"]) == ("running", "2.1.0")
     assert 0 <= read["read_at"] - layers["player"]["since"] < 60
@@ -245,7 +281,7 @@ def test_g12_serves_each_nodes_layers_as_they_state_themselves(registry):
     reached(registry, SERIAL, HOST_LINE, epoch="another")       # the bus started anew, no apps line yet
     assert _device(observations.fleet_hosts())["layers"]["node"] == {
         "reach": "online", "version": None, "boot": None, "kind": None, "start": None, "wrong": "cant_tell",
-        "since": None, "last_heard": None}
+        "since": None, "last_heard": None, "offered_release": offered}
     with registry.db.transaction() as conn:
         assert conn.execute("SELECT count(*) AS n FROM node_states WHERE device_id=%s", (DEVICE_ID,)).fetchone()["n"] == 0
 
@@ -311,3 +347,66 @@ def test_g12_route_access(registry):
         response = client.get("/v1/operator/node/hosts", headers={"Authorization": "Bearer " + ADMIN})
         assert response.status_code == 200, response.text
         assert _device(response.json())["host"]["metrics"][0]["name"] == "soc_temperature"
+
+
+class _Hub:
+    """HubAdmin and WallWriter as FleetHub's look asks them: the hub's server id and the leaves it holds."""
+
+    def __init__(self, identity: str, linked: frozenset[str]) -> None:
+        self.server, self.leaves = identity, linked
+
+    async def identity(self) -> str:
+        return self.server
+
+    async def linked(self) -> frozenset[str]:
+        return self.leaves
+
+    async def reload(self) -> None:
+        pass
+
+    async def ensure(self) -> None:
+        pass
+
+    async def unlink(self, _accounts) -> None:
+        pass
+
+    async def close(self) -> None:
+        pass
+
+
+def test_a_hub_that_came_back_does_not_take_a_leaf_not_back_yet_for_a_node_gone(registry, tmp_path):
+    """The bench: for about 2 s after the hub came back, the Node read Offline and Home listed its Frame,
+    though the Node never left. A look at a hub it has not looked at before (it restarted, or the worker
+    did) records only the leaves the hub holds: a leaf not back yet is not a Node gone. The next look at
+    the same hub records every leaf. A Node linked and not read yet reads Can't tell.
+
+    Mutation probes: record every leaf at the first look -> Offline at once, fails; never record a leaf
+    gone -> the second look still reads linked, fails."""
+    from central.fleet.node_bus_hub import HUB_LISTENERS, FleetHub
+    from central.fleet.node_layers import node_layers_in
+    from central.infra.node_link_store import PgWallMarks
+    from contracts.node_link import account_id
+    from nodeapi.buffers import KeyTable
+
+    boots = _rig(registry)
+    Host(registry, boots)
+    with registry.db.transaction() as conn:
+        conn.execute("INSERT INTO procrastinate_workers (last_heartbeat) VALUES (now())")
+    fleet = FleetHub(registry.db, "nats://127.0.0.1:1", tmp_path / "hub.json", HUB_LISTENERS, KeyTable({"timing": 4096}),
+                     PgWallMarks(registry.db, lambda: None), [])
+
+    def look(identity: str, *serials: str) -> tuple[bool | None, str]:
+        fleet._admin = fleet._writer = _Hub(identity, frozenset(account_id(serial) for serial in serials))
+        asyncio.run(fleet._look())
+        with registry.db.transaction() as conn:
+            link = bus_links_in(conn, (DEVICE_ID,))[DEVICE_ID]
+            return link["linked"], node_layers_in(conn, {DEVICE_ID: link}, {})[DEVICE_ID].node.reach
+
+    assert look("hub-1") == (None, "cant_tell")              # the worker's first look: nothing is known yet
+    assert look("hub-1", SERIAL) == (True, "cant_tell")       # linked, its bus not read yet
+    reached(registry, SERIAL, HOST_LINE)
+    assert look("hub-1", SERIAL) == (True, "online")
+    _in_a_thread(PgLinkStores(registry.db, {}).store(SERIAL, Pipe.FLEET).unreached())   # the hub went
+    assert look("hub-2") == (True, "cant_tell")               # it came back, the Node's leaf not yet
+    assert look("hub-2") == (False, "offline")                # the same hub, a whole look: the leaf is gone
+    assert look("hub-2", SERIAL) == (True, "cant_tell")

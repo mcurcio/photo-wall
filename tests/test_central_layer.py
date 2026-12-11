@@ -49,8 +49,8 @@ NOT_YET = {"picture_due_since": None, "nothing_since": None}
 def node(name: str, port=None, *, reached: bool = True, **report):
     """A Node whose HDMI 1 feeds the Frame `name`: its layers and its Frames, by port."""
     frames = {PORT: PortFrame(name.lower(), name, False, frame_report(name.lower(), **report))}
-    return node_layers(BusLink(linked=True, changed_at=5.0, hub="reachable", reached=reached), (6.0, node_state("c0ffee02")),
-                       (7.0, player_state()), {PORT: (8.0, port or port_state())}, {}, frames, (PORT,)), frames
+    return node_layers(BusLink(linked=True, last_heard=5.0, hub="reachable", reached=reached), (6.0, node_state("c0ffee02")),
+                       (7.0, player_state()), {PORT: (8.0, port or port_state())}, {}, frames, (PORT,), offered=None), frames
 
 
 def central(status: SchedulerStatus = SchedulerStatus.OK, *nodes, steps=None, hub="reachable", hub_since=None,

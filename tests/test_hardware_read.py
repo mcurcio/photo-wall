@@ -145,7 +145,10 @@ def test_the_house_reads_row_by_row_and_counts_the_rows_that_need_a_person(regis
                 [(port["state"], port["display"]["state"]) for port in silent["ports"]]) == (
             "online", "cant_tell", "cant_tell", [("cant_tell", "cant_tell")] * 2)
         gone = devices[spare.serial]["layers"]["node"]
-        assert (gone["reach"], gone["last_heard"], gone["wrong"]) == ("offline", 950.0, "cant_tell")
+        with registry.db.transaction() as conn:          # its newest statement, never when its leaf went (950)
+            said = conn.execute("SELECT max(recorded_at) AS at FROM node_states WHERE device_id=%s",
+                                (spare.device,)).fetchone()["at"]
+        assert (gone["reach"], gone["last_heard"], gone["wrong"]) == ("offline", said, "cant_tell")
         # Nothing was asked of it: the same Node counts once its Frame is missed.
         registry.bind("hall", fine.device, "HDMI-A-2", expected_generation=1, by="console")
         frame(registry, "cellar")

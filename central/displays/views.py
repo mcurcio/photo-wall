@@ -133,7 +133,7 @@ class FramePowerView(Model):
     result: PowerResult | None                    # the Pi's, for the request Central has in force (model.power_result)
     in_force: InForceView | None                  # what the Pi says it is carrying out
     linked: bool | None                           # whether Central's hub holds the Pi's link now (presence)
-    last_heard_at: Instant | None                 # while not linked: when Central's hub saw the link go (presence)
+    last_heard_at: Instant | None                 # while not linked: when Central recorded the Node's newest statement
 
 
 class PowerTestAccepted(Model):

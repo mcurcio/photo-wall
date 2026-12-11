@@ -51,7 +51,7 @@ def ask(*asks):
 
 def node(**change):
     return {"reach": "online", "version": "v1", "boot": "b", "kind": None, "start": {"step": "done", "failed": None},
-            "wrong": [], "since": None, "last_heard": None, **change}
+            "wrong": [], "since": None, "last_heard": None, "offered_release": None, **change}
 
 
 SILENT = {"version": None, "boot": None, "start": None, "wrong": "cant_tell"}
@@ -122,6 +122,10 @@ def test_a_node_says_how_it_is_or_why_nobody_can_tell():
     # On a release from before it spoke for itself: one sentence, nothing counted.
     chips, _, [older] = node_says(node(**SILENT))
     assert chips == [("ok", "Online"), ("unknown", "Can't tell")] and older.startswith("It runs an older release")
+    # The release Central offered at its last boot names it (the bench's v0.50.1 under a newer Central).
+    assert node_says(node(**SILENT, offered_release="v0.50.1"))[2] == [
+        "It runs v0.50.1, an older release, which says nothing about itself, so it cannot be rebooted or restarted"
+        " from here."]
     assert node_says(node(wrong="cant_tell"))[2] == ["The part of the Node that says how it is has stopped."]
     # What is wrong and what to do about it: Details only names the parts.
     assert node_says(node(wrong=["part_stopped"]))[2] == [
