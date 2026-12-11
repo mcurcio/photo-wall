@@ -43,11 +43,25 @@ function lastAsked({ state, last_answered: answered, since }: DisplayLayerView):
   return at === null ? undefined : `when last asked, ${sinceTime(at)}`;
 }
 
-export function displaySays(port: PortLayerView, { feeds, needs }: { feeds: FedFrame | null; needs: readonly NeedsYou[] }): LayerWords {
+/** It was to turn off and said nothing back, whatever it says of itself now. */
+const DID_NOT_ANSWER = "It did not answer when it was asked to turn off.";
+
+interface DisplayContext { feeds: FedFrame | null; needs: readonly NeedsYou[] }
+
+const testLink = (feeds: FedFrame | null) =>
+  (feeds === null ? undefined : [{ text: "Test its power", href: feeds.powerHref, onward: true }]);
+
+export function displaySays(port: PortLayerView, context: DisplayContext): LayerWords {
+  const said = byItsWord(port, context);
+  return port.meant_off && port.display.last_power_change === "did-not-answer"
+    ? { ...said, says: [{ text: DID_NOT_ANSWER, links: testLink(context.feeds) }] } : said;
+}
+
+function byItsWord(port: PortLayerView, { feeds, needs }: DisplayContext): LayerWords {
   const { display } = port;
   const severity = badSeverity(needs, "display", display.state, port.output_id);
   const needed = severity !== "unknown";
-  const test = feeds === null ? undefined : [{ text: "Test its power", href: feeds.powerHref, onward: true }];
+  const test = testLink(feeds);
   const words = (chip: LayerWords["chips"][number], say: string | null, links?: typeof test): LayerWords =>
     ({ chips: [chip], receipt: lastAsked(display), says: say === null ? [] : [{ text: say, links }] });
   const bad = { severity, label: DISPLAY_WORDS[display.state] };

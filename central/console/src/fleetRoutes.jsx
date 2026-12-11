@@ -14,20 +14,20 @@ import { UpdateWallPage } from "./UpdateWallPage.jsx";
  * the shell's reads, the fleet's one way to ask a reboot (fleetCommands.js `askReboot`) and the
  * equipment writes (equipmentApi.js `equipmentWrites`). It composes; it computes nothing.
  *
- * @param {{deviceId: string, snapshot: object|null, bootFacts: object|null, hosts: object|null,
+ * @param {{deviceId: string, part?: string, snapshot: object|null, bootFacts: object|null, hosts: object|null,
  *          refresh: () => Promise<unknown>}} props
  */
-function NodeRoute({ deviceId, snapshot, bootFacts, hosts, refresh }) {
+function NodeRoute({ deviceId, part, snapshot, bootFacts, hosts, refresh }) {
   const { read } = useReleaseRead();
   return (
-    <NodePage deviceId={deviceId} snapshot={snapshot} bootFacts={bootFacts} hosts={hosts} refresh={refresh}
+    <NodePage deviceId={deviceId} part={part} snapshot={snapshot} bootFacts={bootFacts} hosts={hosts} refresh={refresh}
       askReboot={askReboot} writes={equipmentWrites} releases={read} />
   );
 }
 
 /**
  * The fleet sections (console by domain § Fleet): Hardware (`#/hardware`: Central's own
- * state, then the Nodes; and one Node's page `#/hardware/<device-id>`, its name the page's own
+ * state, then the Nodes; and one Node's page `#/hardware/<device-id>[/<part>]`, its name the page's own
  * heading); and Releases (`#/releases`, Part E §25), the home of the fleet-wide release
  * aggregates, with its Update the wall journey (`#/releases/update/<tag>[/skip/<player-id>…]`,
  * §25a). Like the Wall sections, the shell mounts them ONLY while current, so a Node's page's own
@@ -47,8 +47,8 @@ export const fleetRoutes = Object.freeze(
         route.id === undefined ? (
           <HardwarePage snapshot={snapshot} bootFacts={bootFacts} hosts={hosts} health={central} />
         ) : (
-          <NodeRoute key={route.id} deviceId={route.id} snapshot={snapshot} bootFacts={bootFacts}
-            hosts={hosts} refresh={refresh} />
+          <NodeRoute key={route.id} deviceId={route.id} part={route.part} snapshot={snapshot}
+            bootFacts={bootFacts} hosts={hosts} refresh={refresh} />
         ),
       samplePaths: SAMPLES.fleet.hardware,
     },

@@ -2,15 +2,16 @@ import type * as React from "react";
 
 import type { DisplayLayerView, NeedsYou, NodeLayerView, PortLayerView } from "../generated/contract";
 import { portName } from "../health.js";
-import { FactRow } from "../patterns/fact-row";
+import { FactRow, Note } from "../patterns/fact-row";
 import { LayerStatus } from "../patterns/layer-status";
 import { formatRoute } from "../routes.js";
 import { dateTime, instantWords } from "../timeWords.js";
 import { Stack } from "../ui/stack";
 import { displayName, displaySays, POWER_CHANGE_WORDS, setTime } from "./display-words";
 import type { FedFrame } from "./fed-frame";
-import { CENTRAL_AWAY } from "./layer-words";
-import { portSays } from "./port-words";
+import { CENTRAL_AWAY, partAnchor } from "./layer-words";
+import { FRAMES_OWN_TIME, portSays } from "./port-words";
+import type { ReadinessFailure } from "./readiness-words";
 
 /**
  * One HDMI port on its Node's page (decision 0038, step 5) and, inside it, the Display plugged into it:
@@ -28,21 +29,32 @@ export interface PortLayerProps {
   away?: boolean;
   /** When the Player last lost the port (Central's clock); null: no such loss. */
   lost?: number | null;
+  /** This page's Player (its route's part), where it is restarted. */
+  playerHref: string;
+  /** The newest photo the Player could not get ready for the Frame here; null: none, or the Node is not reached. */
+  notReady?: ReadinessFailure | null;
 }
 
-export function PortLayer({ port, node, feeds, needs, now, away = false, lost = null }: PortLayerProps): React.JSX.Element {
+export function PortLayer({ port, node, feeds, needs, now, away = false, lost = null, playerHref, notReady = null }: PortLayerProps): React.JSX.Element {
   const said = away ? CENTRAL_AWAY : portSays(port, {
-    needs, feeds, node, wallHref: formatRoute({ section: "wall" }), centralHref: formatRoute({ section: "hardware" }),
+    needs, feeds, node, wallHref: formatRoute({ section: "wall" }), centralHref: formatRoute({ section: "hardware" }), playerHref, now,
   });
   const title = portName(port.output_id);
-  const details = port.since === null && lost === null ? undefined : (
+  // The Node's time stands in the line above: whose a Frame's own time is, for whoever compares them.
+  const timed = !away && port.no_picture?.since != null;
+  const details = port.since === null && lost === null && notReady === null && !timed ? undefined : (
     <Stack>
       {port.since !== null && <FactRow label="Stated" tone="reported">{instantWords(port.since, now)}</FactRow>}
       {lost !== null && <FactRow tone="reported">{`The Player last lost this port at ${instantWords(lost, now)}`}</FactRow>}
+      {notReady !== null && (
+        <FactRow label={notReady.age === null ? "Last photo not ready" : `Last photo not ready, ${notReady.age} ago`}
+          tone="reported">{notReady.text}</FactRow>
+      )}
+      {timed && <Note>{FRAMES_OWN_TIME}</Note>}
     </Stack>
   );
   return (
-    <LayerStatus title={title} chips={said.chips} receipt={said.receipt} says={said.says} details={details}
+    <LayerStatus title={title} anchor={partAnchor(port.output_id)} chips={said.chips} receipt={said.receipt} says={said.says} details={details}
       inside={(feeds !== null || port.state === "connected")
         ? <DisplayLayer port={port} feeds={feeds} needs={needs} away={away} /> : undefined} />
   );

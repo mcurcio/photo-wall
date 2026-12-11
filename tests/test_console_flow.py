@@ -606,3 +606,47 @@ def test_every_failing_scheduler_step_a_source_and_the_hub_are_worded_as_house_p
     assert out["source"]["what"] == "A Photo source this Frame's Scene uses could not be read from Immich."
     assert (out["hub"]["label"], out["hub"]["fix"]) == ("Can't tell", None)
     assert out["hub"]["what"].startswith("Central can't hear any Pi")
+
+
+PHOTO_LINES_SCRIPT = r"""
+const { scenePhotoLines, scenePhotoLinesFrom } = await import(new URL("domain/scene-photo-lines.ts", process.argv[1]).href);
+const snapshot = JSON.parse(process.argv[2]);
+console.log(JSON.stringify({ evening: scenePhotoLines(snapshot, "evening"), morning: scenePhotoLines(snapshot, "morning"),
+  another: scenePhotoLines(snapshot, "other"), unsaved: scenePhotoLines(snapshot, undefined), unread: scenePhotoLines(null, "evening"),
+  from: scenePhotoLinesFrom(snapshot), fromUnknown: scenePhotoLinesFrom({ planning: { since: null } }) }));
+"""
+
+
+def test_a_scenes_photos_step_says_what_the_last_planning_pass_could_not_do_with_this_scene_alone():
+    """Mutation probe: drop the `scene_id` filter -> `morning`, `other` and the unsaved Scene fail."""
+    _require_node()
+
+    def issue(code, frame=None, scene="evening", source=None, run="r1"):
+        return {"code": code, "target": frame and f"frame:{frame}", "scene_id": scene, "run_id": run,
+                "source_ref": source, "reason": None}
+
+    snapshot = {
+        "readAt": 1_791_902_400,
+        "inventory": {"frames": [{"id": "f1", "name": "Kitchen"}, {"id": "f2", "name": "Hall"}, {"id": "f3", "name": None}]},
+        "planning": {"since": 1_791_900_000, "issues": [
+            issue("no_photo_free", "f1"), issue("no_photo_free", "f1", run="r2"),  # two showings, one trouble
+            issue("no_eligible_candidates", "f2"), issue("authored_no_eligible_alternative", "f3"),
+            issue("asset_preparation_failed", "f1", source="holidays"), issue("asset_preparation_failed", "f2", source="holidays"),
+            issue("source_empty", "f1", source="holidays"), issue("plan_shortened"),
+            issue("no_eligible_candidates", "f1", scene="morning")]},
+    }
+    result = subprocess.run(
+        ["node", "--input-type=module", "-e", PHOTO_LINES_SCRIPT, "--", f"{SRC.as_uri()}/", json.dumps(snapshot)],
+        capture_output=True, text=True, timeout=30, check=False, env={**os.environ, "TZ": "UTC"})
+    assert result.returncode == 0, result.stderr
+    said = json.loads(result.stdout)
+    assert said["evening"] == [
+        "Frame f3: none of its chosen photos fits it.",
+        "Hall: no photo fits it.",
+        "Kitchen: every photo that fits is on another Frame, or is not prepared yet.",
+        "A photo of holidays could not be prepared.",
+    ]
+    assert said["morning"] == ["Kitchen: no photo fits it."]
+    assert said["another"] == said["unsaved"] == said["unread"] == []
+    assert said["from"] == "From the last planning pass, the same since Tue 14:00."
+    assert said["fromUnknown"] == "From the last planning pass."

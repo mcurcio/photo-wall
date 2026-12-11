@@ -38,6 +38,7 @@ import { FramesStep, KindStep, MediaStep, PhotosStep, PlaybackStep, ReviewStep }
 import { useCandidates } from "./useCandidates.js";
 import { useHouseCropLimit } from "./domain/photo-fit.ts";
 import { raiseAction, useFitRead } from "./domain/photo-fit-board.tsx";
+import { scenePhotoLines, scenePhotoLinesFrom } from "./domain/scene-photo-lines.ts";
 import { useSourceCheck } from "./useSourceCheck.js";
 
 const EMPTY = {};
@@ -502,7 +503,8 @@ export function SceneFlow({ snapshot, route, navigate, rememberScene, markDraft,
   const views = {
     kind: () => <KindStep {...stepProps} />,
     photos: () => (
-      <PhotosStep {...stepProps} sources={sources} onNewSource={newSource} sourceReadiness={sourceReadiness} fit={fit} />
+      <PhotosStep {...stepProps} sources={sources} onNewSource={newSource} sourceReadiness={sourceReadiness} fit={fit}
+        lines={scenePhotoLines(snapshot, editingId ?? undefined)} linesFrom={scenePhotoLinesFrom(snapshot)} />
     ),
     frames: () => (
       <FramesStep {...stepProps} snapshot={snapshot} onToggle={toggleTarget} fit={sourceKey === "" ? null : fit} />

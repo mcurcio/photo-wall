@@ -13,6 +13,12 @@ export interface FedFrame {
   powerHref: string;
 }
 
+interface NamedFrames { inventory?: { frames?: readonly { id: string; name?: string | null }[] } }
+
+/** Every Frame's name by its id; a Frame without one says its id. */
+export const frameNames = (snapshot: object | null): ReadonlyMap<string, string> =>
+  new Map(((snapshot as NamedFrames | null)?.inventory?.frames ?? []).map(({ id, name }) => [id, name || `Frame ${id}`]));
+
 export const frameOverview = (frameId: string): string => formatRoute({ section: "wall", id: frameId, tab: "overview" });
 
 export function fedFrame(id: string, name: string): FedFrame {

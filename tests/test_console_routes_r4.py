@@ -692,6 +692,10 @@ ROUTES = [
 ] + [
     {"section": "hardware", "id": "device-" + "a" * 64},
     {"section": "hardware", "id": "a/b ç?#%"},
+    {"section": "hardware", "id": "device-a", "part": "node"},
+    {"section": "hardware", "id": "device-a", "part": "player"},
+    {"section": "hardware", "id": "device-a", "part": "HDMI-A-1"},
+    {"section": "hardware", "id": "a/b ç", "part": "not/a part?"},
     {"section": "now", "flow": "show", "step": "review"},
     {"section": "scenes", "flow": "new", "step": "kind"},
     {"section": "scenes", "flow": "new", "step": "kind", "initialTarget": "portrait-1"},
@@ -732,7 +736,7 @@ INVALID_HASHES = [
     "#/players", "#/equipment", "#/players?pi=x", "#/players/device-" + "a" * 64, "#/players/x",
     # The Hardware list has no focus (decision 0038, step 6): every Node is on it, worst first.
     "#/hardware?pi=x", "#/hardware?other=x",
-    "#/hardware/x?pi=y", "#/hardware/a/b", "#/now?pi=x", "#/releases?pi=x",
+    "#/hardware/x?pi=y", "#/hardware/a/b/c", "#/hardware/a/", "#/hardware/a/b?pi=y", "#/now?pi=x", "#/releases?pi=x",
 ]
 INVALID_ROUTES = [
     {"section": "nope"}, {"section": "now", "tab": "hardware", "id": "x"},
@@ -752,6 +756,9 @@ INVALID_ROUTES = [
     {"section": "releases", "flow": "update", "id": "v1", "skipped": [""]},
     {"section": "players"}, {"section": "hardware", "id": "x", "pi": "y"}, {"section": "now", "pi": "x"},
     {"section": "hardware", "pi": "x"},
+    # A part is a Node's page's own: never without the Node, nor on another section.
+    {"section": "hardware", "part": "node"}, {"section": "hardware", "id": "x", "part": ""},
+    {"section": "releases", "part": "node"}, {"section": "wall", "id": "x", "tab": "overview", "part": "node"},
     {"section": "scenes", "flow": "new", "step": "kind", "initialTarget": "x", "pi": "y"},
 ]
 
@@ -861,6 +868,8 @@ PHOTO_PAGE_IMPORTS = {
     "photo-sheet.tsx": {"libraryApi.js"},
     # A failed check as the error template where a Source is chosen or shown (Scene, Show now).
     "source-check-problem.tsx": {"sourceWords.js"},
+    # What the last planning pass could not do with a Scene's photos names the Source it was.
+    "scene-photo-lines.ts": {"sourceNames.js"},
 }
 # Power and the week's pages, each with the legacy modules it alone may import: their routes and
 # the one polled read. The Frame's Why reads its power result (powerApi.js) and the house's zone.

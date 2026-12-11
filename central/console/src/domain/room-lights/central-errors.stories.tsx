@@ -5,7 +5,7 @@ import { FrameCentralError } from "./frame-central-error";
 import { causeAndFix, subjectWords } from "./model";
 import { SourcesInDoubt } from "./sources-in-doubt";
 
-/* Central's errors: Home's source rows and the Frame page's "Central's error". */
+/* Central's errors: the source rows of Home and of House › Lights, and the Frame page's "Central's error". */
 
 const meta = {
   title: "Domain/CentralErrors",
@@ -32,6 +32,8 @@ export const CantRead: Story = { args: { read: { view: { in_doubt: [FAMILY_ROOM]
 export const ReadFailed: Story = { args: { read: { view: null, failed: true } } };
 /** The last read failed: the rows last read, under a line saying so. */
 export const ReadFailedKept: Story = { args: { read: { view: { in_doubt: [FAMILY_ROOM] }, failed: true } } };
+/** First on House › Lights: no link to the page it is on. */
+export const OnHouseLights: Story = { args: { lightsHref: undefined, read: { view: { in_doubt: [FAMILY_ROOM] }, failed: false } } };
 /** At phone width. */
 export const Phone: Story = { tags: WHOLE, parameters: { phone: true } };
 

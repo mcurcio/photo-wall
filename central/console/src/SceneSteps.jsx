@@ -12,11 +12,13 @@ import {
   AdvancedRows, cropWords, daysWords, EndingRows, endingWords, onOff, ORDER_LABELS, secondsWords, SelectionRows,
   TimingRows, transitionWords,
 } from "./SceneSettings.jsx";
+import { Note } from "./patterns/fact-row.tsx";
 import { SourcePicker } from "./SourcePicker.jsx";
 import { sourceName } from "./sourceNames.js";
 import { FrameChips, TargetPicker } from "./TargetPicker.jsx";
 import { useDraftPool } from "./useDraftPool.js";
 import { frameChoiceTiles, PhotoFitBoard } from "./domain/photo-fit-board.tsx";
+import { Section } from "./ui/section.tsx";
 
 /**
  * The draft's Fit board (follow-ups C1), composed for its step (design review round 2: each
@@ -106,9 +108,13 @@ export function KindStep({ value, patch, problems }) {
  * the Scene's Frames (chosen on the step before), then one line of the chosen Sources' actions
  * (design fix round 3: the Frames lead; each card already says its check's state).
  *
- * @param {StepProps & {sources: Array<{source_ref: string}>, onNewSource: () => void}} props
+ * Above the cards, what the last planning pass could not do with a saved Scene's photos (`lines`,
+ * domain/scene-photo-lines.ts), and whose word that is (`linesFrom`).
+ *
+ * @param {StepProps & {sources: Array<{source_ref: string}>, onNewSource: () => void,
+ *          lines?: ReadonlyArray<string>, linesFrom?: string}} props
  */
-export function PhotosStep({ value, patch, problems, sources, onNewSource, sourceReadiness, fit }) {
+export function PhotosStep({ value, patch, problems, sources, onNewSource, sourceReadiness, fit, lines = [], linesFrom }) {
   const set = (sourceRefs) => {
     patch({ sourceRefs });
     problems.touch("source");
@@ -120,6 +126,12 @@ export function PhotosStep({ value, patch, problems, sources, onNewSource, sourc
         A Photo source asks Immich for photos; Photo Wall shows them and never changes anything there.
         {several ? " Choose one or more: the Scene plays the photos of every one chosen." : " Choose the one to pick from."}
       </p>
+      {lines.length > 0 && (
+        <Section title="What could not be shown" frame="nested">
+          <ul aria-label="What could not be shown">{lines.map((line) => <li key={line}>{line}</li>)}</ul>
+          <Note>{linesFrom}</Note>
+        </Section>
+      )}
       <SourcePicker
         id={problems.idFor("source")}
         reason={problems.reasonFor("source")}

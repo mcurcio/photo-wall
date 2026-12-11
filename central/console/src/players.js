@@ -68,15 +68,16 @@ export function playerName(deviceId, serial) {
 }
 
 /**
- * A Node's page's address (`#/hardware/<device-id>`), or null when the snapshot lists no Player on
- * the Node. A link only: it reads nothing.
+ * A Node's page's address (`#/hardware/<device-id>[/<part>]`), or null when the snapshot lists no
+ * Player on the Node. A link only: it reads nothing.
  *
  * @param {object|null} snapshot
  * @param {string} deviceId
+ * @param {import("./routes.js").Part} [part]
  * @returns {string|null}
  */
-export function piHref(snapshot, deviceId) {
-  return listed(snapshot, deviceId) ? formatRoute({ section: "hardware", id: deviceId }) : null;
+export function piHref(snapshot, deviceId, part) {
+  return listed(snapshot, deviceId) ? formatRoute({ section: "hardware", id: deviceId, part }) : null;
 }
 
 /**

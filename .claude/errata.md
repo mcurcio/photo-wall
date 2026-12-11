@@ -7421,3 +7421,4 @@ Owner, 2026-10-17: "seems like a baseline feature. The render loop should not fi
 - E-NL-S2-8 (section 1): "See Player" on a page opened at `/player` changes no address, so no visit begins. `useLanding` also answers a press on a link to the address already open.
 - E-NL-S2-9 (UX.md section 4, the Scene's Photos step; NOT covered): a Scene the console cannot edit (child Scenes, see-through photos, settings per Frame) has no Photos step. Find the cause opens "can't be edited here" there, which names no cause. Left for the review to judge.
 - E-NL-S2-10 (section 4, `NoPlayerReached`): the story is `PlayerNotReached`, the name UX.md gives; its two baselines are deleted.
+- E-NL-S2-11 (section 3, against decision 0028): House › Lights names no integration, and a browser test held the whole page to it. What to do about a light in doubt is Central's advice, which does ("Update Galleria in Home Assistant (HACS)…"). The test now holds everything but those cards.

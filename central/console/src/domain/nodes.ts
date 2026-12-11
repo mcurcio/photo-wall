@@ -5,7 +5,7 @@
  */
 import type { NeedsYou, NodeLayersView } from "../generated/contract";
 import { nodeName, type PlayerRow, playersByDevice } from "../players.js";
-import { type FedFrame, fedFrame } from "./fed-frame";
+import { type FedFrame, fedFrame, frameNames } from "./fed-frame";
 import type { HostsNow } from "./hosts-read";
 
 export interface NodeRow {
@@ -21,17 +21,15 @@ export interface NodeRow {
   needs: readonly NeedsYou[];
 }
 
-type NamedFrames = { inventory?: { frames?: readonly { id: string; name?: string | null }[] } } | null;
-
 export function nodeRows(snapshot: object | null, bootFacts: object | null, { last }: HostsNow): NodeRow[] {
-  const names = new Map(((snapshot as NamedFrames)?.inventory?.frames ?? []).map((frame) => [frame.id, frame.name ?? null]));
+  const names = frameNames(snapshot);
   const served = new Map((last?.devices ?? []).map((node) => [node.device_id, node]));
   return playersByDevice(snapshot, bootFacts as never).map((record) => {
     const node = served.get(record.deviceId);
     return {
       deviceId: record.deviceId, name: node?.name ?? nodeName(record.deviceId, record.serial), record, retired: record.standing === "retired",
       feeds: new Map(record.frames.map(({ frameId, outputId }) =>
-        [outputId, fedFrame(frameId, names.get(frameId) || `Frame ${frameId}`)])),
+        [outputId, fedFrame(frameId, names.get(frameId) ?? `Frame ${frameId}`)])),
       layers: node?.layers ?? null, needs: node?.needs_you ?? [],
     };
   });

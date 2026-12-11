@@ -11,7 +11,7 @@ import { Button } from "../ui/button";
 import { Disclosure } from "../ui/disclosure";
 import { Link } from "../ui/link";
 import { Stack } from "../ui/stack";
-import { CENTRAL_AWAY, type LayerWords, CANT_TELL_CHIP } from "./layer-words";
+import { CENTRAL_AWAY, type LayerWords, CANT_TELL_CHIP, partAnchor } from "./layer-words";
 import type { ServedNode } from "./hosts-read";
 import { readings } from "./node-readings";
 import { nodeSays, onAnOlderRelease } from "./node-words";
@@ -73,7 +73,7 @@ export function NodeLayer({
   const node = layers?.node ?? null;
   const current = !away && node !== null;
   return (
-    <LayerStatus title="Node" chips={said.chips} receipt={said.receipt} says={said.says}
+    <LayerStatus title="Node" anchor={partAnchor("node")} chips={said.chips} receipt={said.receipt} says={said.says}
       // A reboot names the start of the Node it ends, so one that states none is not offered it.
       action={current && node.boot !== null ? <Button disabled={busy} onClick={onReboot}>{REBOOT_NODE}</Button> : undefined}
       details={<NodeDetails layers={layers} records={records} reboot={reboot} now={now} />}>

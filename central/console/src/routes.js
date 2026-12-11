@@ -19,6 +19,7 @@ import { FRAME_ID_PATTERN } from "./frameIds.js";
  *                                  no tab opens Overview; never formatted
  *   #/hardware                     {section: "hardware"} Central's own state, and every Node
  *   #/hardware/<device-id>         {section: "hardware", id} one Node's page
+ *   #/hardware/<device-id>/<part>  {section: "hardware", id, part}: the Node's page at that part
  *   #/releases/update/<tag>        {section: "releases", flow: "update", id} Update the wall
  *   #/releases/update/<tag>/skip/<player-id>[/<player-id>…]  … with the Players the operator
  *                                  skipped in Keep's plan (Part E §25a)
@@ -36,8 +37,10 @@ import { FRAME_ID_PATTERN } from "./frameIds.js";
  * @typedef {"new"|"edit"|"show"|"update"} Flow
  * @typedef {"overview"|"position"|"lighting"|"picture"|"power"|"hardware"} Tab
  * @typedef {"layout"} Mode
+ * @typedef {"node"|"player"|string} Part   "node", "player", or a port's id ("HDMI-A-1"); one the page
+ *                                  does not draw opens it at its top
  * @typedef {{section: Section, id?: string, flow?: Flow, step?: string, tab?: Tab,
- *            mode?: Mode, initialTarget?: string, skipped?: string[]}} Route
+ *            mode?: Mode, part?: Part, initialTarget?: string, skipped?: string[]}} Route
  *   `skipped` is the Players an Update the wall journey must never reboot, in the order the operator skipped them, none repeated (its URL holds
  *   only the operator's choices, never progress: Part E §25a). An empty `skipped` is the same
  *   route as none.
@@ -99,7 +102,7 @@ const WALL_MODES = new Set(["layout"]);
 // The sections whose flow starts at `#/<section>/new/<step>`.
 const NEW_FLOWS = new Set(["scenes", "sources", "schedule"]);
 
-const KEYS = ["section", "id", "flow", "step", "tab", "mode", "initialTarget", "skipped"];
+const KEYS = ["section", "id", "flow", "step", "tab", "mode", "part", "initialTarget", "skipped"];
 
 /**
  * Parse a location hash (with or without its leading "#") into a Route, or null.
@@ -151,6 +154,9 @@ export function parseRoute(hash) {
   if (section === "hardware" && rest.length === 1) {
     return { section, id: rest[0] };
   }
+  if (section === "hardware" && rest.length === 2) {
+    return { section, id: rest[0], part: rest[1] };
+  }
   if (section === "releases" && rest[0] === "update" && rest.length >= 2) {
     return updateRoute(rest[1], rest.slice(2));
   }
@@ -188,7 +194,7 @@ function updateRoute(id, tail) {
  * @returns {string}
  */
 export function formatRoute(route) {
-  const { section, id, flow, step, tab, mode, initialTarget, skipped } = route ?? {};
+  const { section, id, flow, step, tab, mode, part, initialTarget, skipped } = route ?? {};
   if (initialTarget !== undefined &&
       (section !== "scenes" || flow !== "new" || tab !== undefined ||
         !FRAME_ID_PATTERN.test(initialTarget))) {
@@ -206,6 +212,8 @@ export function formatRoute(route) {
       ...(Array.isArray(skipped) && skipped.length > 0 ? ["skip", ...skipped] : [])];
   } else if (flow !== undefined) {
     parts = [section, flow, step];
+  } else if (part !== undefined) {
+    parts = [section, id, part];
   } else if (id !== undefined) {
     parts = [section, id];
   } else {

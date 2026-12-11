@@ -251,3 +251,38 @@ def test_an_action_beside_a_long_title_never_breaks_inside_a_word_at_phone_width
                          .find(e => e.textContent.startsWith('Fits'));
                        return action.getBoundingClientRect().top >= words.getBoundingClientRect().bottom - 1; }""")
         assert below
+
+
+def _status_rows(page, catalog_origin, story, width):
+    page.set_viewport_size({"width": width, "height": 600})
+    page.goto(f"{catalog_origin}/iframe.html?id=patterns-statusrows--{story}&viewMode=story")
+    page.wait_for_selector("body.sb-show-main")
+    return page.get_by_role("list", name="Frames", exact=True).get_by_role("listitem")
+
+
+def test_a_status_row_that_leaves_with_the_focus_hands_it_to_the_heading_then_to_the_host(page, catalog_origin):
+    # StatusRows (decision 0038, N3): its rows leave by themselves, when a Frame shows again.
+    # Mutation probe: no effect on `rows` -> the focus falls to the page's body, fails.
+    rows = _status_rows(page, catalog_origin, "interactive", 800)
+    leave = page.get_by_role("button", name="The first one leaves", exact=True)
+    focused = "() => document.activeElement.textContent"
+    rows.first.get_by_role("link").last.focus()
+    leave.evaluate("button => button.click()")      # no press: the focus stays in the row
+    page.wait_for_function("() => document.activeElement.textContent === 'Frames'")
+    # A row without the focus leaves it where it is.
+    rows.last.get_by_role("link").first.focus()
+    leave.evaluate("button => button.click()")
+    assert rows.count() == 1 and page.evaluate(focused) == "Stairs"
+    leave.evaluate("button => button.click()")
+    page.wait_for_function("() => document.activeElement.textContent === 'Nothing needs a look'")
+    assert page.get_by_role("region", name="Frames", exact=True).count() == 0
+
+
+@pytest.mark.parametrize("story", ["three-words", "long-name", "wont-show"])
+def test_a_status_rows_way_on_is_a_thumb_high_and_never_off_a_narrow_phone(page, catalog_origin, story):
+    rows = _status_rows(page, catalog_origin, story, 320)
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    for row in rows.all():
+        way = row.get_by_role("link").last
+        assert way.bounding_box()["height"] >= 44
+        assert row.get_by_role("link").first.bounding_box()["height"] >= 44

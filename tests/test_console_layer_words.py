@@ -24,13 +24,13 @@ from appliance.kernel.node_start import UNIT_FAILED
 
 SRC = Path(__file__).parents[1] / "central/console/src"
 NOW = 1_791_902_400  # 2026-10-13 14:40 UTC, shown in UTC below
-HREF = {"centralHref": "#/hardware", "wallHref": "#/wall"}
+HREF = {"centralHref": "#/hardware", "wallHref": "#/wall", "playerHref": "#/hardware/d/player"}
 
 SCRIPT = r"""
 const base = process.argv[1];
 const load = (name) => import(new URL(`${name}-words.ts`, base).href);
 const modules = { node: await load("node"), player: await load("player"), port: await load("port"),
-  display: await load("display"), central: await load("central"), needs: await import(new URL("needs-you.ts", base).href) };
+  display: await load("display"), readiness: await load("readiness"), central: await load("central"), needs: await import(new URL("needs-you.ts", base).href) };
 const asks = JSON.parse(process.argv[2]);
 console.log(JSON.stringify(asks.map(([module, name, ...given]) => {
   const value = modules[module][name];
@@ -44,7 +44,7 @@ def ask(*asks):
     _require_node()
     result = subprocess.run(
         ["node", "--input-type=module", "-e", SCRIPT, "--", (SRC / "domain/x").as_uri(), json.dumps(asks)],
-        capture_output=True, text=True, timeout=30, check=False, env={**os.environ, "TZ": "UTC"})
+        capture_output=True, text=True, timeout=30, check=False, env={**os.environ, "TZ": "UTC", "LC_ALL": "en_GB.UTF-8"})
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)
 
@@ -96,7 +96,7 @@ def player_says(stated, *needs, on=None):
 
 
 def port_says(stated, *needs, feeds=KITCHEN, on=None):
-    [words] = ask(("port", "portSays", stated, {"needs": needs, "feeds": feeds, "node": on or node(), **HREF}))
+    [words] = ask(("port", "portSays", stated, {"needs": needs, "feeds": feeds, "node": on or node(), "now": NOW, **HREF}))
     return said(words)
 
 
@@ -203,20 +203,64 @@ def test_a_port_names_the_frame_it_feeds_and_never_how_the_frame_is():
     assert port_says({**silent, "since": NOW - 60})[2] == ["The Node cannot say what is on this port now.", "Feeds Kitchen"]
 
 
-@pytest.mark.parametrize(("layer", "reason", "line"), [
-    ("port", "off_on_purpose", "No picture: it is off on purpose."),
-    ("port", "no_player", "No picture: the Player has not reached this port."),
-    ("port", "no_frame_placed", None),  # "No Frame is placed here" says it
-    ("frame", "no_plan", "No picture: the Player has no plan from Central. See Central"),
-    ("frame", "no_time", "No picture: the Player has no time from Central, so it cannot start the show. See Central"),
-    ("frame", "photo_not_arrived", "No picture: the photo has not arrived."),
-    ("frame", "player_cannot_draw", "No picture: see Player."),
-    ("player", "not_responding", "No picture: see Player."),
-    ("port", None, "No picture, and nothing on the Node says why."),
+IF_IT_STAYS = "If this stays, restart the Player. See Player"
+
+
+@pytest.mark.parametrize(("layer", "reason", "line", "then"), [
+    ("port", "off_on_purpose", "No picture{}: it is off on purpose.", None),
+    ("port", "no_player", "No picture{}: the Player has not reached this port.", IF_IT_STAYS),
+    ("port", "no_frame_placed", None, None),  # "No Frame is placed here" says it
+    ("frame", "no_plan", "No picture{}: the Player has no plan from Central. See Central", None),
+    ("frame", "no_time", "No picture{}: the Player has no time from Central, so it cannot start the show.",
+     f"It gets the time when it connects to Central. {IF_IT_STAYS}"),
+    ("frame", "photo_not_arrived", "No picture{}: the photo has not arrived.",
+     "It comes from Central. If this stays, see Central"),
+    ("frame", "photo_cannot_be_drawn", "No picture{}: the Player could not draw the photo.", IF_IT_STAYS),
+    ("frame", "waiting_to_start", "No picture{}: the Player is waiting for Central to start the photo.", None),
+    ("frame", "no_photo_for_it", "No picture{}: there is no photo for this Frame.", None),
+    ("frame", "player_cannot_draw", "No picture{}: see Player.", None),
+    ("player", "not_responding", "No picture{}: see Player.", None),
+    ("port", None, "No picture{}, and nothing on the Node says why.", None),
 ])
-def test_why_nothing_is_drawn_is_one_line_naming_the_layer_that_says_why(layer, reason, line):
-    _, _, says = port_says(port(no_picture={"layer": layer, "reason": reason, "overdue": True}))
-    assert says == ["Feeds Kitchen", *([line] if line else [])]
+def test_why_nothing_is_drawn_names_the_layer_that_says_why_since_when_and_what_to_do(layer, reason, line, then):
+    """Mutation probe: say the time as Central's (drop "by the Node's clock") -> fails."""
+    for since, words in ((None, ""), ("2026-10-13T14:25:00Z", " since 14:25 UTC, by the Node's clock"),
+                         ("2026-10-12T14:25:00Z", " since Mon 12 Oct 14:25 UTC, by the Node's clock")):
+        why = {"layer": layer, "reason": reason, "overdue": True, "since": since}
+        _, _, says = port_says(port(no_picture=why))
+        assert says == ["Feeds Kitchen", *([line.format(words)] if line else []), *([then] if then else [])]
+
+
+def test_a_display_that_did_not_answer_when_it_was_to_turn_off_says_so_whatever_its_word():
+    """Gap 5: one that never answered read only "Can't tell"."""
+    said_once = "It did not answer when it was asked to turn off. Test its power"
+    for state in ("cant_tell", "not_responding", "on"):
+        silent = display(state=state, last_answered=None, last_power_change="did-not-answer")
+        assert display_says(silent, meant_off=True)[2] == [said_once], state
+    assert display_says(display(last_power_change="did-not-answer"), meant_off=False)[2] == []
+    assert display_says(display(state="cant_tell", last_power_change="did-not-answer"), feeds=None, meant_off=True)[2] == [
+        "It did not answer when it was asked to turn off."]
+
+
+def test_what_the_player_could_not_do_with_a_photo_is_worded_and_an_unknown_code_is_never_shown():
+    """Gap 6. Mutation probe: echo the code -> fails."""
+    words = ask(*(("readiness", "readinessWords", code) for code in ("capacity", "decode", "download", "integrity", "gpu_lost", None)))
+    assert len(set(words)) == 5 and words[-1] == words[-2] and "gpu_lost" not in words[-1]
+    for line in words:
+        assert line.startswith("The Player ") and "photo" in line and not re.search(r"\bPi\b|photo app", line), line
+
+
+def test_the_newest_readiness_failure_of_the_port_is_chosen_with_its_age_on_centrals_clock():
+    row = lambda at, code, frame="kitchen", output="HDMI-A-1": {  # noqa: E731
+        "frame_id": frame, "output_id": output, "failure_code": code, "received_at": at}
+    snapshot = {"readAt": NOW, "readinessDiagnostics": [
+        row(NOW - 300, "decode"), row(NOW - 120, "download"), row(NOW - 5, "capacity", frame="hall"),
+        row(NOW - 4, "capacity", output="HDMI-A-2")]}
+    newest, nothing, unread = ask(("readiness", "readinessFailure", snapshot, "kitchen", "HDMI-A-1"),
+                                  ("readiness", "readinessFailure", snapshot, "stairs", "HDMI-A-1"),
+                                  ("readiness", "readinessFailure", None, "kitchen", "HDMI-A-1"))
+    assert newest["text"].startswith("The Player could not secure") and newest["age"] == "2 min"
+    assert nothing is None and unread is None
 
 
 def test_a_displays_word_always_says_when_it_was_asked_and_what_to_do_only_when_needed():

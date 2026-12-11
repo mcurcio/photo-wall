@@ -144,7 +144,11 @@ def test_house_lights_says_cant_read_and_link_closed_with_the_last_word_kept(pag
         meter = page.get_by_role("table", name="Sensors in the house", exact=True).get_by_role("row").filter(
             has=page.get_by_role("rowheader", name="Window meter", exact=True))
         expect(meter).to_contain_text(re.compile(r"Link closed since \S+ \d\d:\d\d \(keeping 0 lx\)"))
-        assert not re.search(r"home assistant|galleria", visible_page(page).inner_text(), re.I)
+        # What to do is Central's advice, and it names where (decision 0038, N3): first, and nowhere else.
+        said, advice = visible_page(page).inner_text(), page.get_by_role(
+            "group", name="Room lights in doubt", exact=True).inner_text()
+        assert UPDATE_GALLERIA in advice and said.count(advice) == 1
+        assert not re.search(r"home assistant|galleria", said.replace(advice, ""), re.I)
 
 
 def test_the_frame_page_shows_centrals_error_on_overview_apart_from_hardware(page, registry):

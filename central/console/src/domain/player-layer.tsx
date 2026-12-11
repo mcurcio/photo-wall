@@ -9,7 +9,7 @@ import { enrolledFact } from "../players.js";
 import { Button } from "../ui/button";
 import { Stack } from "../ui/stack";
 import { type HostsRead, servedNode } from "./hosts-read";
-import { CANT_TELL_CHIP, CENTRAL_AWAY, type LayerWords, SEE_NODE } from "./layer-words";
+import { CANT_TELL_CHIP, CENTRAL_AWAY, type LayerWords, partAnchor, SEE_NODE } from "./layer-words";
 import { playerSays, RESTART_PLAYER, restartOffered } from "./player-words";
 import { DrawnLine } from "./room-lights/drawn-line";
 
@@ -62,7 +62,7 @@ export function PlayerLayer({
   const heard = enrolled === null ? Number.NaN : ageAt(readAt, enrolled.last_report_at);
   const version = layers?.player.version ?? null;
   return (
-    <LayerStatus title="Player" chips={said.chips} receipt={said.receipt} says={said.says}
+    <LayerStatus title="Player" anchor={partAnchor("player")} chips={said.chips} receipt={said.receipt} says={said.says}
       action={!away && layers !== null && restartOffered(layers)
         ? <Button disabled={busy} onClick={onRestart}>{RESTART_PLAYER}</Button> : undefined}
       details={

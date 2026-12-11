@@ -19,5 +19,9 @@ export const CANT_TELL_CHIP: LayerChip = { severity: "unknown", label: CANT_TELL
 /** Any layer while Central does not answer: the page says why once, and nothing is shown as current. */
 export const CENTRAL_AWAY: LayerWords = { chips: [CANT_TELL_CHIP], says: [] };
 
+/** Where a Node's page can be landed on, as its route names it (routes.js `Part`): "node", "player" or a
+ * port's id; each part's heading carries this id. */
+export const partAnchor = (part: string): string => `part-${part}`;
+
 /** The reason stands in the Node's own section. */
 export const SEE_NODE: LayerSay = { text: "See Node." };

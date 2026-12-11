@@ -84,7 +84,7 @@ export function BindingFacet({ snapshot, bootFacts = null, hosts = null, frameId
   const player = bound ? playerOfNode(snapshot, frame.device_id) : null;
   const liveness = player === null ? null : playerLiveness(snapshot, player.id);
   const options = bound ? [] : bindableOutputs(snapshot);
-  const nodeHref = bound ? piHref(snapshot, frame.device_id) : null;
+  const nodeHref = bound ? piHref(snapshot, frame.device_id, frame.output_id) : null;
   const fedBy = bound
     ? `${nodeName(frame.device_id, playerSerial(bootFacts, frame.device_id))}, ${portName(frame.output_id)}` : null;
   const output = bound ? boundOutput(snapshot, frameId) : null;

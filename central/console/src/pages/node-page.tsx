@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { PiWrites } from "../domain/equipment";
-import type { FedFrame } from "../domain/fed-frame";
 import { cantTellSince } from "../domain/hardware-list";
 import { type HostsRead, hostsNow, servedNode } from "../domain/hosts-read";
 import {
@@ -16,19 +15,22 @@ import { piAsks, usePiAsks } from "../domain/pi-asks";
 import { type EnrolledPlayer, PlayerLayer } from "../domain/player-layer";
 import { PortLayer } from "../domain/port-layer";
 import { onAnOlderRelease } from "../domain/node-words";
+import { partAnchor } from "../domain/layer-words";
+import { readinessFailure } from "../domain/readiness-words";
 import { newestReboot } from "../domain/reboot";
 import { readDrawn, readRefusedReports, readRoomLights, removeSensor, saveSensor } from "../domain/room-lights/api";
 import { drawnOf, newId, piSensor, refusalWords, refusedOfPi, sensorOfPi } from "../domain/room-lights/model";
 import { NodeLight } from "../domain/room-lights/node-light";
-import type { DrawnView, RefusedReportsView, ReleasesView, RoomLightsView, SensorView } from "../generated/contract";
+import type { DrawnView, PortLayerView, RefusedReportsView, ReleasesView, RoomLightsView, SensorView } from "../generated/contract";
 import { interruptionFor, portName } from "../health.js";
 import { useNodeDevice } from "../nodeRead.js";
-import { EmptyState, EntityPage } from "../patterns/entity-page";
+import { EmptyState, EntityPage, PageEnd } from "../patterns/entity-page";
 import { Note } from "../patterns/fact-row";
 import { LayerStatus } from "../patterns/layer-status";
 import { useSaveNote } from "../patterns/save-dialog";
 import { RETIRED_NOT_READ } from "../players.js";
 import { usePolledRead } from "../polledRead.js";
+import { formatRoute, isPlainClick } from "../routes.js";
 import { sinceTime } from "../timeWords.js";
 import { Button } from "../ui/button";
 import { Disclosure } from "../ui/disclosure";
@@ -71,6 +73,8 @@ function useLightRead(open: boolean) {
 
 export interface NodePageProps {
   deviceId: string;
+  /** The part its address names (routes.js `Part`): the page opens there. */
+  part?: string;
   snapshot: object | null;
   bootFacts: object | null;
   /** The shell's fleet host read; null while it is skipped (sign-in not confirmed). */
@@ -86,13 +90,13 @@ export interface NodePageProps {
 }
 
 /**
- * One Node's page (`#/hardware/<device-id>`; design language T3): its layers, each in its own words with
+ * One Node's page (`#/hardware/<device-id>[/<part>]`; design language T3): its layers, each in its own words with
  * its one fix beside it (the Node, its Player, each HDMI port with the Display on it), the light Sensor
  * wired to it, and the Danger zone (Disconnect every Frame while it feeds one, else Retire). A word
  * stands once, in its own layer's section; each section fails alone. With Central away every layer reads
  * Can't tell; Central's own records (Frame links, the Sensor, the Danger zone) stay.
  */
-export function NodePage({ deviceId, snapshot, bootFacts, hosts, refresh, askReboot, writes, releases }: NodePageProps) {
+export function NodePage({ deviceId, part, snapshot, bootFacts, hosts, refresh, askReboot, writes, releases }: NodePageProps) {
   const now = hostsNow(hosts);
   const row = nodeRows(snapshot, bootFacts, now).find((candidate) => candidate.deviceId === deviceId) ?? null;
   if (row === null || now.state === "loading") {
@@ -108,9 +112,44 @@ export function NodePage({ deviceId, snapshot, bootFacts, hosts, refresh, askReb
     );
   }
   return (
-    <KnownNode row={row} now={now} snapshot={snapshot} hosts={hosts} refresh={refresh} askReboot={askReboot}
+    <KnownNode row={row} part={part} now={now} snapshot={snapshot} hosts={hosts} refresh={refresh} askReboot={askReboot}
       writes={writes} releases={releases} />
   );
+}
+
+/** Moves the window to `part`'s heading and gives it the focus. One the page does not draw: the page's top. */
+function land(part: string): void {
+  const heading = document.getElementById(partAnchor(part));
+  if (heading === null) {
+    window.scrollTo(0, 0);
+    return;
+  }
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  heading.scrollIntoView({ behavior: still ? "instant" : "smooth", block: "start" });
+  heading.focus({ preventScroll: true });
+}
+
+/**
+ * Moves the page to `part`'s heading and focuses it, once per visit, after the Node's layers have been read
+ * (`ready`): a later read never moves it. Another part is another visit, and so is a link on this page
+ * to the part it was opened at, which changes no address.
+ */
+export function useLanding(part: string | undefined, ready: boolean): void {
+  const landed = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (part === undefined) landed.current = undefined;
+    if (part === undefined || !ready) return;
+    if (landed.current !== part) {
+      landed.current = part;
+      land(part);
+    }
+    const again = (event: MouseEvent) => {
+      const link = event.target instanceof Element ? event.target.closest("a") : null;
+      if (link !== null && link.hash === window.location.hash && isPlainClick(event)) land(part);
+    };
+    document.addEventListener("click", again);
+    return () => document.removeEventListener("click", again);
+  }, [part, ready]);
 }
 
 const LOADING = ["Node", "Player", portName("HDMI-A-1")] as const;
@@ -120,7 +159,7 @@ interface KnownNodeProps extends Omit<NodePageProps, "deviceId" | "bootFacts"> {
   now: Exclude<ReturnType<typeof hostsNow>, { state: "loading" }>;
 }
 
-function KnownNode({ snapshot, refresh, askReboot, writes, releases, row, now, hosts }: KnownNodeProps) {
+function KnownNode({ snapshot, refresh, askReboot, writes, releases, row, part, now, hosts }: KnownNodeProps) {
   const { deviceId, retired } = row;
   const device = useNodeDevice(deviceId, { skip: retired });
   const nameRef = useRef<HTMLHeadingElement | null>(null);
@@ -140,7 +179,14 @@ function KnownNode({ snapshot, refresh, askReboot, writes, releases, row, now, h
   const { note: done, say } = useSaveNote(refresh);
 
   const away = now.state === "away";
+  useLanding(part, now.state === "read" || row.layers !== null);
   const readAt = now.last?.read_at ?? null;
+  const playerHref = formatRoute({ section: "hardware", id: deviceId, part: "player" });
+  // HDMI ports by their number; the last one begins the page's end.
+  const ports = [...(row.layers?.ports ?? [])].sort((a, b) => a.output_id.localeCompare(b.output_id));
+  const port = (each: PortLayerView) => (
+    <Port key={each.output_id} port={each} row={row} snapshot={snapshot} now={readAt} away={away} playerHref={playerHref} />
+  );
   const player = row.record.player as EnrolledPlayer | null;
   const enrolled = player !== null && !retired;
   const light = useLightRead(enrolled);
@@ -190,39 +236,43 @@ function KnownNode({ snapshot, refresh, askReboot, writes, releases, row, now, h
                 {progress("restart-app")}
               </PlayerLayer>
             </Boundary>
-            <Ports row={row} snapshot={snapshot} now={readAt} away={away} />
-            {enrolled && <LightSensor key={deviceId} deviceId={deviceId} read={light} />}
+            {ports.slice(0, -1).map(port)}
           </>
         )}
-        <DangerZone row={row} snapshot={snapshot} writes={writes} refresh={refresh} onDone={say}
-          finalFocus={() => nameRef.current} />
+        <PageEnd room={part !== undefined}>
+          {!retired && (ports.length > 0 ? ports.slice(-1).map(port)
+            : <Section title="HDMI ports" frame="plain"><Note>{NO_PORTS_YET}</Note></Section>)}
+          {enrolled && <LightSensor key={deviceId} deviceId={deviceId} read={light} />}
+          <DangerZone row={row} snapshot={snapshot} writes={writes} refresh={refresh} onDone={say}
+            finalFocus={() => nameRef.current} />
+        </PageEnd>
       </EntityPage>
     </HeadingLevel>
   );
 }
 
-interface PortsProps {
+interface PortProps {
+  port: PortLayerView;
   row: NodeRow;
   snapshot: object | null;
   now: number | null;
   away: boolean;
+  playerHref: string;
 }
 
-/** Each HDMI port by its number, a section of its own, with the Display on it inside. */
-function Ports({ row, snapshot, now, away }: PortsProps) {
-  const { layers, needs } = row;
-  const ports = [...(layers?.ports ?? [])].sort((a, b) => a.output_id.localeCompare(b.output_id));
-  if (layers === null || ports.length === 0) return <Section title="HDMI ports" frame="plain"><Note>{NO_PORTS_YET}</Note></Section>;
-  const lost = (feeds: FedFrame | undefined) => (feeds === undefined ? null : interruptionFor(snapshot, feeds.id)?.at ?? null);
-  return ports.map((port) => {
-    const feeds = row.feeds.get(port.output_id);
-    return (
-      <Boundary key={port.output_id} resetKey={now}>
-        <PortLayer port={port} node={layers.node} feeds={feeds ?? null} needs={needs} now={now} away={away}
-          lost={lost(feeds)} />
-      </Boundary>
-    );
-  });
+/** One HDMI port, a section of its own, with the Display on it inside and what Central knows of the Frame it feeds. */
+function Port({ port, row: { layers, needs, feeds }, snapshot, now, away, playerHref }: PortProps) {
+  if (layers === null) return null;
+  const fed = feeds.get(port.output_id);
+  // A Node nobody hears from has nothing to say of now: what its Player reported before is no guide.
+  const heard = !away && layers.node.reach === "online";
+  return (
+    <Boundary resetKey={now}>
+      <PortLayer port={port} node={layers.node} feeds={fed ?? null} needs={needs} now={now} away={away} playerHref={playerHref}
+        lost={fed === undefined ? null : interruptionFor(snapshot, fed.id)?.at ?? null}
+        notReady={fed === undefined || !heard ? null : readinessFailure(snapshot, fed.id, port.output_id)} />
+    </Boundary>
+  );
 }
 
 /** The light Sensor wired to this Node, read and written through the house's lights. */

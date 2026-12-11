@@ -39,6 +39,8 @@ export interface LayerStatusProps {
   children?: React.ReactNode;
   /** The LayerStatus of a part plugged into this one: drawn last, after everything that is this one's own. */
   inside?: React.ReactNode;
+  /** Its heading can be landed on (ui/section.tsx `anchor`); never while it loads. */
+  anchor?: string;
   /** Not read yet: the heading over a skeleton. */
   loading?: boolean;
 }
@@ -54,7 +56,7 @@ const Around = React.createContext<string | null>(null);
  * word: what it draws was stated by the part and worded in src/domain.
  */
 export function LayerStatus({
-  title, name, chips, receipt, says = [], action, details, children, inside, loading = false,
+  title, name, chips, receipt, says = [], action, details, children, inside, anchor, loading = false,
 }: LayerStatusProps) {
   const around = React.useContext(Around);
   const frame = around === null ? "plain" : "nested";
@@ -66,7 +68,7 @@ export function LayerStatus({
     );
   }
   return (
-    <Section title={title} frame={frame} beside={
+    <Section title={title} frame={frame} anchor={anchor} beside={
       <>
         {name !== undefined && <span className={cn("font-medium wrap-anywhere text-text", around === null ? "text-base" : "text-sm")}>{name}</span>}
         {chips.map((chip) => <StatusChip key={chip.label} severity={chip.severity}>{chip.label}</StatusChip>)}

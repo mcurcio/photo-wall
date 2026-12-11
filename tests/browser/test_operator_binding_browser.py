@@ -461,7 +461,7 @@ def test_two_choices_with_the_same_display_are_told_apart_by_node_and_port(page,
         port_choice(chooser, f"Node {SERIAL[-6:]}", "HDMI 2").check()
         tab.get_by_role("button", name="Connect Frame spare", exact=True).click()
         fed = tab.get_by_role("link", name=f"Node {SERIAL[-6:]}, HDMI 2", exact=True)
-        expect(fed).to_have_attribute("href", f"#/hardware/{first.device_id}")
+        expect(fed).to_have_attribute("href", f"#/hardware/{first.device_id}/HDMI-A-2")
         expect(tab.get_by_role("button", name="Disconnect from this Node", exact=True)).to_be_visible()
         expect(tab.get_by_role("tabpanel")).not_to_contain_text("The Pi:")
 

@@ -16,6 +16,8 @@ export interface SectionProps {
   /** How it stands apart: `card` (default), raised on the page; `plain`, under a hairline (a page whose
    * sections are its layers); `nested`, a named group inside another section, behind a rule. */
   frame?: "card" | "plain" | "nested";
+  /** The heading can be landed on: its id, and tabIndex -1. */
+  anchor?: string;
   children: React.ReactNode;
 }
 
@@ -81,11 +83,12 @@ const FRAMES = {
  * Section: a titled region with its own error boundary, a card unless `frame` says otherwise, so a
  * section whose render throws (a served payload that drifted) says so while the rest of the page stays.
  */
-export function Section({ title, resetKey, heading = "label", beside, frame = "card", children }: SectionProps) {
+export function Section({ title, resetKey, heading = "label", beside, frame = "card", anchor, children }: SectionProps) {
   const level = React.useContext(Level) ?? 3;
   const Heading = useHeadingTag(3);
   const titled = (
-    <Heading className={cn("m-0", beside === undefined && "mb-2",
+    <Heading id={anchor} tabIndex={anchor === undefined ? undefined : -1} className={cn(
+      "m-0", beside === undefined && "mb-2", anchor !== undefined && "scroll-mt-4 focus:outline-none",
       frame === "plain" ? "text-lg font-medium wrap-anywhere text-text"
         : heading === "name" ? "text-base font-medium wrap-anywhere text-text"
           : "text-sm font-normal tracking-wide text-muted uppercase")}>

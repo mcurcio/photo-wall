@@ -30,4 +30,6 @@ export const NotResponding: Story = { args: needed("not_responding") };
 export const NotRespondingSpare: Story = { args: { ...stated({ state: "not_responding" }), feeds: null } };
 /** Asked, and it has no way to answer. */
 export const CannotSay: Story = { args: stated({ state: "cant_tell", last_answered: null, last_power_change: "not-supported" }) };
+/** It was to turn off and said nothing back, whatever it says of itself. */
+export const DidNotAnswer: Story = { args: stated({ state: "cant_tell", last_answered: null, last_power_change: "did-not-answer" }, true) };
 export const NotAskedYet: Story = { args: stated({ state: "cant_tell", last_answered: null, last_power_change: null }) };
