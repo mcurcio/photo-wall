@@ -224,15 +224,16 @@ function KnownNode({ snapshot, refresh, askReboot, writes, releases, row, part, 
                 records={{ serial: row.record.serial, deviceId, node: servedNode(now.last, deviceId), offer: offer ?? null }}
                 next={releases?.players.find((each) => each.device_id === deviceId)?.version ?? null}
                 reboot={newest} rebootShown={mine.some((held) => held.requestId === newest?.request_id)}
-                onReboot={() => ask("reboot-pi")}>
-                {progress("reboot-pi")}
+                onReboot={() => ask("reboot-node")}>
+                {progress("reboot-node")}
               </NodeLayer>
             </Boundary>
             <Boundary resetKey={readAt}>
-              <PlayerLayer needs={row.needs} now={readAt} away={away} busy={asking} layers={row.layers} onRestart={() => ask("restart-app")} enrolled={player}
+              <PlayerLayer needs={row.needs} now={readAt} away={away} busy={asking} layers={row.layers} onRestart={() => ask("restart-player")} enrolled={player}
+                nodeHref={formatRoute({ section: "hardware", id: deviceId, part: "node" })}
                 drawn={light.value.drawn === null ? undefined : drawnOf(light.value.drawn.players, deviceId)}
                 readAt={(snapshot as { inventory?: { read_at?: number } } | null)?.inventory?.read_at ?? null}>
-                {progress("restart-app")}
+                {progress("restart-player")}
               </PlayerLayer>
             </Boundary>
             {ports.slice(0, -1).map(port)}

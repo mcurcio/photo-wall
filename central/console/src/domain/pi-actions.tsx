@@ -226,7 +226,7 @@ function ProgressCard({ title, ask, steps, problem, closable, onClose }: Progres
 
 /** One thing asked of a Node, in progress. */
 export function PiProgress({ ask, askReboot, words, onChanged, onRetry, onClose }: RebootProgressProps) {
-  return ask.kind === "restart-app"
+  return ask.kind === "restart-player"
     ? <RestartProgress ask={ask} onChanged={onChanged} onRetry={onRetry} onClose={onClose} />
     : <RebootProgress ask={ask} askReboot={askReboot} words={words}
       onChanged={onChanged} onRetry={onRetry} onClose={onClose} />;

@@ -34,6 +34,8 @@ export interface EnrolledPlayer {
 
 export interface PlayerLayerProps {
   layers: NodeLayersView | null;
+  /** The Node's own section on this page (`#/hardware/<id>/node`). */
+  nodeHref: string;
   needs: readonly NeedsYou[];
   now: number | null;
   /** Central does not answer: Can't tell, and no fix. */
@@ -54,9 +56,9 @@ export interface PlayerLayerProps {
 const NOT_SERVED: LayerWords = { chips: [CANT_TELL_CHIP], says: [SEE_NODE] };
 
 export function PlayerLayer({
-  layers, needs, now, away = false, busy = false, onRestart, drawn, enrolled, readAt = null, children,
+  layers, nodeHref, needs, now, away = false, busy = false, onRestart, drawn, enrolled, readAt = null, children,
 }: PlayerLayerProps): React.JSX.Element {
-  const said = away ? CENTRAL_AWAY : layers === null ? NOT_SERVED : playerSays(layers, { needs, now });
+  const said = away ? CENTRAL_AWAY : layers === null ? NOT_SERVED : playerSays(layers, { needs, now, nodeHref });
   // Only a Player that draws with something older is worth a line; the rest is evidence.
   const toLookAt = !away && drawn !== undefined && (drawn.state === "behind" || drawn.state === "not-following");
   const heard = enrolled === null ? Number.NaN : ageAt(readAt, enrolled.last_report_at);

@@ -91,7 +91,7 @@ def node_says(stated, *needs):
 
 
 def player_says(stated, *needs, on=None):
-    [words] = ask(("player", "playerSays", {"node": on or node(), "player": stated}, {"needs": needs, "now": NOW}))
+    [words] = ask(("player", "playerSays", {"node": on or node(), "player": stated}, {"needs": needs, "now": NOW, "nodeHref": "#/hardware/d/node"}))
     return said(words)
 
 
@@ -171,7 +171,7 @@ def test_a_player_says_its_state_why_it_stopped_and_what_is_wrong_beside_it():
     assert player_says(player(state="not_responding"))[2] == ["It stopped answering, and nothing restarts it by itself."]
     assert [player_says(player(state="stopped", why_stopped=why))[2] for why in ("ended", "could_not_start", "not_prepared", None)] == [
         ["It ended, and nothing restarts it by itself."], ["It could not be started."],
-        ["Its software could not be prepared. See Node."], ["Nothing restarts it by itself."]]
+        ["Its software could not be prepared. See Node"], ["Nothing restarts it by itself."]]
     assert player_says(player(notes=["cannot_draw"]), need("player", "cannot_draw")) == (
         [("ok", "Running"), ("alarm", "Could not start drawing")], None,
         ["Could not start drawing: it runs, and shows nothing."])
@@ -209,7 +209,8 @@ IF_IT_STAYS = "If this stays, restart the Player. See Player"
 @pytest.mark.parametrize(("layer", "reason", "line", "then"), [
     ("port", "off_on_purpose", "No picture{}: it is off on purpose.", None),
     ("port", "no_player", "No picture{}: the Player has not reached this port.", IF_IT_STAYS),
-    ("port", "no_frame_placed", None, None),  # "No Frame is placed here" says it
+    # A Frame is placed here and the Node has not been told: the dark screen is said (fix round).
+    ("port", "no_frame_placed", "No picture{}: the Node has not been told which Frame is here. See Central", None),
     ("frame", "no_plan", "No picture{}: the Player has no plan from Central. See Central", None),
     ("frame", "no_time", "No picture{}: the Player has no time from Central, so it cannot start the show.",
      f"It gets the time when it connects to Central. {IF_IT_STAYS}"),
@@ -217,7 +218,7 @@ IF_IT_STAYS = "If this stays, restart the Player. See Player"
      "It comes from Central. If this stays, see Central"),
     ("frame", "photo_cannot_be_drawn", "No picture{}: the Player could not draw the photo.", IF_IT_STAYS),
     ("frame", "waiting_to_start", "No picture{}: the Player is waiting for Central to start the photo.", None),
-    ("frame", "no_photo_for_it", "No picture{}: there is no photo for this Frame.", None),
+    ("frame", "no_photo_for_it", "No picture{}: there is no photo for this Frame.", "Choose its photos in its Scene. See Kitchen"),
     ("frame", "player_cannot_draw", "No picture{}: see Player.", None),
     ("player", "not_responding", "No picture{}: see Player.", None),
     ("port", None, "No picture{}, and nothing on the Node says why.", None),
@@ -229,6 +230,12 @@ def test_why_nothing_is_drawn_names_the_layer_that_says_why_since_when_and_what_
         why = {"layer": layer, "reason": reason, "overdue": True, "since": since}
         _, _, says = port_says(port(no_picture=why))
         assert says == ["Feeds Kitchen", *([line.format(words)] if line else []), *([then] if then else [])]
+
+
+def test_a_port_that_feeds_no_frame_says_so_once():
+    """"No Frame is placed here" says it: no second line of the same."""
+    why = {"layer": "port", "reason": "no_frame_placed", "overdue": True, "since": None}
+    assert port_says(port(no_picture=why), feeds=None)[2] == ["No Frame is placed here. Connect it from a Frame's Hardware tab"]
 
 
 def test_a_display_that_did_not_answer_when_it_was_to_turn_off_says_so_whatever_its_word():

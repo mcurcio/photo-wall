@@ -75,13 +75,14 @@ const REASON: Record<"night-off" | "test", string> = { "night-off": POWER.nightO
 /**
  * The Frame's display power in one line (the amended U1), from Central's answer only: Resting is
  * Central's `resting`; a display that did not answer, or that another input keeps on, is a power
- * problem; "Can't tell what is showing" while no report answers Central's latest document.
+ * problem; "Can't tell yet" while no report answers Central's latest document (what is not known is the
+ * power, never the picture: the Frame's word says that).
  */
 export function powerWhyWords(power: NonNullable<FrameWhyView["power"]>, now: string | null): string {
   const until = power.until === null ? null : untilWords(power.until, now);
   if (power.result === "did-not-answer") return POWER.didNotAnswer;
   if (power.wanted === "off" && power.result === "another-input") return "Kept on: the display is showing another input";
-  if (power.pi_says === "not-heard") return "Can't tell what is showing";
+  if (power.pi_says === "not-heard") return "Can't tell yet";
   if (power.pi_says.kind === "timetable-ran-out") return "Left as it is: no power times from Central for a week";
   if (power.because === "hold") {
     return powerWords("heldBy", { power: power.wanted, until: until ?? POWER.youResume });

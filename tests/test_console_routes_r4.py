@@ -1026,7 +1026,7 @@ def test_one_page_owns_a_nodes_reboot_retire_restart_and_ports(graph):
     assert not (SRC / "PlayerPage.jsx").exists()
     page = set(re.findall(r"\w+", (SRC / "pages/node-page.tsx").read_text()))
     assert {"PiProgress", "NodeLayer", "PlayerLayer", "PortLayer", "RetireDialog", "DisconnectAllDialog"} <= page
-    assert '"restart-app"' in (SRC / "pages/node-page.tsx").read_text()
+    assert '"restart-player"' in (SRC / "pages/node-page.tsx").read_text()
     confirm = (SRC / "ConfirmAction.jsx").read_text()
     for gone in ("retireRequest", "unbindAllRequest"):
         assert not re.search(rf"export function {gone}\b", confirm), gone

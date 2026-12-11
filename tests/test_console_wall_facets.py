@@ -121,7 +121,7 @@ def test_a_frame_in_setup_says_its_step_and_opens_where_it_is_done_and_the_panel
         {"severity": "todo", "label": "Display changed", "tab": "hardware",
          "line": "Display changed: Another display is on its HDMI port: confirm it."},
         {"severity": "todo", "label": "Needs a Node", "tab": "hardware",
-         "line": "Needs a Node: Choose which Node and HDMI port feeds this Frame."},
+         "line": "Needs a Node: Choose its Node and HDMI port."},
     ]
     # The Panel-at-enrollment record is no status any more (it has no row in Central's decision
     # table, decision 0036); the Hardware page still words it in the one way panelAtEnrollment does.

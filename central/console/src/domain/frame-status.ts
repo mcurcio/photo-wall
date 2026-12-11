@@ -55,7 +55,7 @@ export const SETUP_WORDS: Record<SetupStep, string> = {
 
 /** What a Frame in setup waits for, in one line. */
 const SETUP_LINES: Record<SetupStep, string> = {
-  "needs-a-pi": "Choose which Node and HDMI port feeds this Frame",
+  "needs-a-pi": "Choose its Node and HDMI port",
   "display-changed": "Another display is on its HDMI port: confirm it",
   "check-position": "Check where the picture sits on its display",
 };

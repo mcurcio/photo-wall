@@ -36,7 +36,7 @@ export const PLAYER_WORDS: Record<PlayerWord | PlayerNote, string> = { ...PLAYER
 const STOPPED_SAYS: Record<PlayerStopped, string> = {
   ended: "It ended, and nothing restarts it by itself.",
   could_not_start: "It could not be started.",
-  not_prepared: "Its software could not be prepared. See Node.",
+  not_prepared: "Its software could not be prepared.",
 };
 
 const NOTE_SAYS: Record<PlayerNote, string> = {
@@ -49,12 +49,15 @@ const NOTE_SAYS: Record<PlayerNote, string> = {
 const NOT_TOLD = { never: "The Node has not said anything about its Player yet.", now: "The Node cannot say what its Player is doing now." };
 
 /** The Player's section. `now`: when Central read it, on its own clock. */
-export function playerSays({ node, player }: NodeLayersView, { needs, now }: { needs: readonly NeedsYou[]; now: number | null }): LayerWords {
+/** `nodeHref`: the Node's own section on this page, where a start that failed is said with its fix. */
+export function playerSays({ node, player }: NodeLayersView,
+  { needs, now, nodeHref }: { needs: readonly NeedsYou[]; now: number | null; nodeHref: string }): LayerWords {
   const state: LayerChip = { severity: player.state === "running" ? "ok" : player.state === "starting_up" ? "notice"
     : badSeverity(needs, "player", player.state), label: PLAYER_STATES[player.state] };
   const why: LayerSay | null = player.state === "starting_up" ? { text: "It becomes Running by itself." }
     : player.state === "not_responding" ? { text: "It stopped answering, and nothing restarts it by itself." }
-      : player.state === "stopped" ? { text: player.why_stopped === null ? "Nothing restarts it by itself." : STOPPED_SAYS[player.why_stopped] }
+      : player.state === "stopped" ? { text: player.why_stopped === null ? "Nothing restarts it by itself." : STOPPED_SAYS[player.why_stopped],
+        links: player.why_stopped === "not_prepared" ? [{ text: "See Node", href: nodeHref, onward: true }] : undefined }
         : player.state === "cant_tell" ? unknownWhy(node, player.version !== null, NOT_TOLD) : null;
   return {
     chips: [state, ...player.notes.map((note) => ({ severity: badSeverity(needs, "player", note), label: PLAYER_NOTES[note] }))],

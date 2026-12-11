@@ -12,7 +12,7 @@ const meta = {
   title: "Domain/PlayerLayer",
   component: PlayerLayer,
   args: {
-    ...stated({}), now: AT, readAt: AT, onRestart: () => undefined, drawn: { device_id: "device-a", state: "drawn", reported_at: AT },
+    ...stated({}), nodeHref: "#/hardware/device-a/node", now: AT, readAt: AT, onRestart: () => undefined, drawn: { device_id: "device-a", state: "drawn", reported_at: AT },
     enrolled: { id: "player-a", authority_epoch: 3, last_seen: AT - 86_400, last_report_at: AT - 4 },
   },
 } satisfies Meta<typeof PlayerLayer>;

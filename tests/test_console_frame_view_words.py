@@ -94,3 +94,10 @@ def test_no_frame_view_names_the_hardware_as_a_pi_or_offers_to_restart_it():
                    if module not in LAYER_WORDS and FORBIDDEN.search(words) and not CODE.fullmatch(words) and words not in ALLOWED)
     assert wrong == []
     assert set(ALLOWED) <= {words for _, words in said}      # an allowance nothing says any more goes
+
+
+def test_a_frames_power_tab_with_no_display_seen_names_no_layer():
+    """A setting tab names no layer (UX.md section 2): the Frame waits for a display, not for the Node."""
+    power = frame_view_strings()["domain/frame-power.tsx"]
+    assert "No display has been seen for this Frame yet. Its power settings appear once one is." in power
+    assert not [words for words in power if "display" in words and re.search(r"\bNode\b", words)]

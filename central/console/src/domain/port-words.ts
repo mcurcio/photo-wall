@@ -24,13 +24,17 @@ const NOT_TOLD = { never: "The Node has not said anything about this port yet.",
 
 /** Why, after "No picture since 14:25, by the Node's clock: "; where to look at once, and what to do if it stays. */
 interface Reason { why: string; see?: "central"; then?: Then }
-/** The next sentence, ending in the link to where it is done. */
-interface Then { text: string; at: "player" | "central"; link: string }
+/** The next sentence, ending in the link to where it is done; `at: "frame"` is the Frame the port feeds, and
+ * its link reads "See <its name>". */
+interface Then { text: string; at: "player" | "central" | "frame"; link: string }
 
 const RESTART_IF_IT_STAYS: Then = { text: "If this stays, restart the Player.", at: "player", link: "See Player" };
 const SEE_PLAYER: Reason = { why: "see Player." };
+/** A Frame is placed here and the Node states none: it has not received or taken that word from Central. */
+const UNTOLD: Reason = { why: "the Node has not been told which Frame is here.", see: "central" };
 
-/** The port's own reason; null: another line already says it. */
+/** The port's own reason; null: another line already says it ("No Frame is placed here", while the port
+ * feeds none: `UNTOLD` words it while one is placed here and the Node has not been told). */
 const PORT_REASONS: Record<PortReason, Reason | null> = {
   off_on_purpose: { why: "it is off on purpose." },
   no_frame_placed: null,
@@ -47,7 +51,8 @@ const PLAYER_REASONS: Record<PlayerReason, Reason> = {
     then: { text: "It comes from Central. If this stays,", at: "central", link: "see Central" } },
   photo_cannot_be_drawn: { why: "the Player could not draw the photo.", then: RESTART_IF_IT_STAYS },
   waiting_to_start: { why: "the Player is waiting for Central to start the photo." },
-  no_photo_for_it: { why: "there is no photo for this Frame." },
+  no_photo_for_it: { why: "there is no photo for this Frame.",
+    then: { text: "Choose its photos in its Scene.", at: "frame", link: "See" } },
   player_cannot_draw: SEE_PLAYER,
 };
 
@@ -109,13 +114,17 @@ function noPicture({ no_picture: none }: PortLayerView, context: PortContext): L
   // Never the reason Central serves: the Display's own line says its (contracts/fault_order.py `nothing_drawn`).
   if (none.layer === "display") return [];
   if (none.layer === "node") return [SEE_NODE];
+  const { feeds } = context;
   const reason = none.layer === "player" ? SEE_PLAYER
-    : none.layer === "frame" ? PLAYER_REASONS[none.reason as PlayerReason] : PORT_REASONS[none.reason as PortReason];
+    : none.layer === "frame" ? PLAYER_REASONS[none.reason as PlayerReason]
+      : none.reason === "no_frame_placed" && feeds !== null ? UNTOLD : PORT_REASONS[none.reason as PortReason];
   if (reason === null) return [];
   const { why, see, then } = reason;
   const href = { player: context.playerHref, central: context.centralHref };
+  const next = then === undefined ? null : then.at !== "frame" ? { text: then.link, href: href[then.at] }
+    : feeds === null ? null : { text: `${then.link} ${feeds.name}`, href: feeds.href };
   return [
     { text: `${dark}: ${why}`, links: see === undefined ? undefined : [{ text: "See Central", href: href[see], onward: true }] },
-    ...(then === undefined ? [] : [{ text: then.text, links: [{ text: then.link, href: href[then.at], onward: true }] }]),
+    ...(then === undefined || next === null ? [] : [{ text: then.text, links: [{ ...next, onward: true }] }]),
   ];
 }

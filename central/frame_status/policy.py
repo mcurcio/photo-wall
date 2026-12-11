@@ -143,6 +143,9 @@ CAUSES: Final[Mapping[str, Cause]] = MappingProxyType({
     "nothing_to_show": UNKNOWN_CAUSE,
 })
 _STOPPED_CODE: Final = "app_absent"      # the code of a Player that has stopped
+# A Player whose software could not be prepared: the Node's start failed, and the Node states it
+# (contracts/fault_order.py `_player`), with its numbers and Reboot.
+_UNPREPARED: Final = Cause(StatusWord.NOT_SHOWING, ProblemCode.APP_ABSENT, StatedBy.NODE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -345,12 +348,13 @@ def _unplugged(facts: FrameFacts) -> bool:
 def _dark(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | None:
     """8: what the Node's layers state leaves the screen dark: a stopped Player, whatever else is said;
     then the code the wall shows, by cause (`CAUSES`); then a port with no screen on it."""
-    code = _STOPPED_CODE if facts.player is PlayerWord.STOPPED else facts.dark
+    stopped = facts.player is PlayerWord.STOPPED
+    code = _STOPPED_CODE if stopped else facts.dark
     because = Because(row=Row.DARK)
     if code is None:
         return None if not _unplugged(facts) else _Found(
             StatusWord.NOT_SHOWING, because, trouble=_Trouble(ProblemCode.DISPLAY_DISCONNECTED))
-    cause = CAUSES.get(code, UNKNOWN_CAUSE)
+    cause = _UNPREPARED if stopped and facts.player_unprepared else CAUSES.get(code, UNKNOWN_CAUSE)
     if cause.preparing and preparing(facts):
         return _preparing_photos(facts, because)
     if cause.code is None:

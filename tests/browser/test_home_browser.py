@@ -196,7 +196,7 @@ def test_home_says_each_of_the_six_words_from_what_central_holds(page, registry)
         _expect_tile(page, "Landing", "Needs a look", "notice")
         _expect_tile(page, "Attic", "Getting ready", "notice", "Restarting")
         # Setup is not status: a `todo` chip with its step, and nothing to ask of it.
-        _expect_tile(page, "Spare", "Needs a Node", "todo", "Choose which Node and HDMI port feeds this Frame")
+        _expect_tile(page, "Spare", "Needs a Node", "todo", "Choose its Node and HDMI port")
         expect(_tile(page, "Spare").get_by_role("button")).to_have_count(0)
         # What Central serves is what the tiles say: nothing is worked out in the browser.
         served = _served(page, origin)

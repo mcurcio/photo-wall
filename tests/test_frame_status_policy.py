@@ -351,6 +351,14 @@ def test_row_8_takes_a_stopped_player_first_then_the_code_then_a_port_with_no_sc
     assert problem(**UNPLUGGED) is ProblemCode.DISPLAY_DISCONNECTED
 
 
+def test_a_player_that_could_not_be_prepared_is_the_nodes_to_state():
+    """contracts/fault_order.py: a Player not prepared is the Node's fault, and the Node's section holds the
+    failed start, its numbers and Reboot: Find the cause lands there, not on the Player's "See Node"."""
+    found = composed(player=STOPPED, player_unprepared=True, dark="app_absent")
+    assert (found.key.row, found.key.problem, found.status.cause_at) == (
+        Row.DARK, ProblemCode.APP_ABSENT, NodeCause(device_id=PI, part="node"))
+
+
 def test_row_9_central_blacking_the_frame_is_not_showing_and_row_8_wins_over_it():
     found = status(**BLACKED)
     assert (found.word, found.because.row) == (StatusWord.NOT_SHOWING, Row.CENTRAL_BLACKS)

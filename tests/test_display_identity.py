@@ -19,7 +19,6 @@ import time
 import uuid
 
 import psycopg
-
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 from support.devices import node_of, seed_device

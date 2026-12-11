@@ -190,7 +190,7 @@ export function PowerPanel({
   return (
     <>
       {view.display_id === null ? (
-        <Note>The Node has not reported a display on this HDMI port yet, so its power settings wait until it does.</Note>
+        <Note>No display has been seen for this Frame yet. Its power settings appear once one is.</Note>
       ) : (
         <>
           <SettingRow

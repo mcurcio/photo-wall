@@ -229,6 +229,8 @@ NOT_TOLD = (NOT, Row.DARK, ProblemCode.APP_ABSENT, THE_PORT, None)
 UNPLUGGED = (NOT, Row.DARK, ProblemCode.DISPLAY_DISCONNECTED, THE_PORT, None)
 GONE = (NOT, Row.DARK, ProblemCode.APP_ABSENT, THE_PLAYER, None)
 FROZEN = (NOT, Row.DARK, ProblemCode.APP_UNRESPONSIVE, THE_PLAYER, None)
+# Its software could not be prepared: the Node's start failed, and the Node states it with Reboot.
+UNPREPARED = (NOT, Row.DARK, ProblemCode.APP_ABSENT, THE_NODE, None)
 NO_REPORT = (StatusWord.CANT_TELL, Row.NOTHING_KNOWN, ProblemCode.NO_REPORT, THE_NODE, None)
 LINK_DOWN = (StatusWord.CANT_TELL, Row.PI_NOT_HEARD, ProblemCode.PI_NOT_LINKED, THE_NODE, None)
 STARTING = (WAIT, Row.ON_THE_WAY, None, None, ProgressStep.STARTING)
@@ -306,7 +308,7 @@ def test_a_note_beside_a_drawn_picture_leaves_the_frame_showing(registry, code):
     (NOT_ANSWERING, port_out(), FROZEN),
     # Nobody knows what the Player does, or it never had software to start: the port has heard of none.
     (player_state(PlayerWord.CANT_TELL), NO_PLAYER_THERE, NOT_TOLD),
-    (player_state(PlayerWord.STOPPED, why_stopped=PlayerStopped.NOT_PREPARED), NO_PLAYER_THERE, GONE),
+    (player_state(PlayerWord.STOPPED, why_stopped=PlayerStopped.NOT_PREPARED), NO_PLAYER_THERE, UNPREPARED),
     # Within the allowed time nothing is said of it yet, whatever the statements hold.
     (player_state(), black_port(why_nothing=PortReason.NO_PLAYER, picture_due_since=None, nothing_since=None), PORT_STATES_NONE),
     # The display controller is down: the Player's own word stands.

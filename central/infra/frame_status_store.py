@@ -88,7 +88,7 @@ from central.runtime import OperatorProjection, Program, Runtime, Scene
 from central.why.explain import content_why
 from central.why.model import ContentRequest
 from contracts.fault_order import FaultLayer, NothingDrawn, shown_on_the_wall
-from contracts.layers import PlayerWord, PortConnection, PortReason, cable_word
+from contracts.layers import PlayerStopped, PlayerWord, PortConnection, PortReason, cable_word
 from contracts.node_output import Power
 from contracts.node_state import FrameReport, OutputId
 from contracts.time import Clock
@@ -247,6 +247,11 @@ class PgStatusReading:
     def players(self) -> Mapping[str, PlayerWord]:
         return {frame.id: stated.state for frame, player in self.bound
                 if (stated := self._heard[player.device_id].player) is not None}
+
+    def unprepared(self) -> frozenset[str]:
+        return frozenset(frame.id for frame, player in self.bound
+                         if (stated := self._heard[player.device_id].player) is not None
+                         and stated.why_stopped is PlayerStopped.NOT_PREPARED)
 
     def cables(self) -> Mapping[str, PortConnection]:
         found = {}

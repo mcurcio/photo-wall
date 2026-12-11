@@ -113,6 +113,7 @@ class FrameFacts:
     power: DisplayPower | None = None            # None: no Output
     hearing: NodeHearing | None = None           # None: no Player
     player: PlayerWord | None = None             # its Player's word, only while the Node is online; None: not stated
+    player_unprepared: bool = False              # its Player is stopped because its software could not be prepared
     port: PortConnection | None = None           # its HDMI port after `cable_word`, only while the Node is online
     port_off: bool = False                       # its HDMI port states it is off on purpose, only while the Node is online
     dark: str | None = None                      # why its screen is dark, the code the wall shows (contracts/node_faults.py)
@@ -182,6 +183,10 @@ class ScreenFacts(Protocol):
 
     def players(self) -> Mapping[str, PlayerWord]:
         """Each Frame's Player's word."""
+        ...
+
+    def unprepared(self) -> frozenset[str]:
+        """The Frames whose Player is stopped because its software could not be prepared (its Node's start)."""
         ...
 
     def cables(self) -> Mapping[str, PortConnection]:
@@ -282,7 +287,7 @@ def facts_of(reading: StatusReading) -> tuple[dict[str, FrameFacts], HouseFacts]
     """Every Frame's facts and the house's, gathered from one reading. Pure: it only places each
     port's answer on its Frame (a Pi's answers on each Frame the Pi feeds)."""
     pis, power, hearing, dark = reading.pis(), reading.power(), reading.hearing(), reading.dark()
-    players, cables, outputs = reading.players(), reading.cables(), reading.outputs()
+    players, unprepared, cables, outputs = reading.players(), reading.unprepared(), reading.cables(), reading.outputs()
     off, at_fault = reading.off_on_purpose(), reading.at_fault()
     pictures, impediments = reading.pictures(), reading.impediments()
     on_the_way, preparation, planning = reading.on_the_way(), reading.preparation(), reading.planning()
@@ -295,7 +300,8 @@ def facts_of(reading: StatusReading) -> tuple[dict[str, FrameFacts], HouseFacts]
         frames[frame_id] = FrameFacts(
             frame_id=frame_id, readiness=readiness, device_id=device_id, output_id=outputs.get(frame_id),
             power=power.get(frame_id),
-            hearing=hearing.get(frame_id), player=players.get(frame_id), port=cables.get(frame_id),
+            hearing=hearing.get(frame_id), player=players.get(frame_id), player_unprepared=frame_id in unprepared,
+            port=cables.get(frame_id),
             port_off=frame_id in off, dark=dark.get(frame_id), at_fault=at_fault.get(frame_id),
             picture=pictures.get(frame_id),
             impediment=impediments.get(frame_id),

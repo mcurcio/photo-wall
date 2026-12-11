@@ -21,7 +21,7 @@ export type AskPhase = "confirming" | "sending" | "waiting" | "ended";
 
 /** One thing asked of a Node: which, of which Node, for which Frames (by name). */
 export interface PiAsk {
-  kind: "restart-app" | "reboot-pi";
+  kind: "restart-player" | "reboot-node";
   deviceId: string;
   /** The Node by its name when it was asked ("Node 3f2a9c"); the page shows it by the name it reads now. */
   pi: string;
@@ -58,7 +58,7 @@ function set(next: readonly PiAsk[]): void {
 
 /** A reboot is confirmed first; a restart is sent at once. */
 const begun = (ask: NewAsk): PiAsk => ({
-  ...ask, requestId: crypto.randomUUID(), phase: ask.kind === "reboot-pi" ? "confirming" : "sending", refused: null,
+  ...ask, requestId: crypto.randomUUID(), phase: ask.kind === "reboot-node" ? "confirming" : "sending", refused: null,
   restart: null, reboot: null,
 });
 
