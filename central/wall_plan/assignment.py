@@ -37,7 +37,11 @@ measurement (`Measured.due`, the key-content store's rule: an older analysis ver
 provisional measurement past its retry), those it placed first. A due photo is judged and placed
 with its key meanwhile, so a new analysis version re-measures the wall without emptying it.
 Rule 1 never relaxes: a photo whose extent on another Frame overlaps the slot's is never offered,
-including a hand-placed one. A kept still's extent stays open until a later FILLED slot on its
+including a hand-placed one.
+The wall actions (decision 0036, As built: slice 3): a photo on the Never show list (`never`) is never
+taken by a Scene-line slot, by step 5's repeat or by its last resort; a slot never takes a photo it
+`avoid`s (a Skip's withdrawn photo, a listed photo on a hand-placed slot of a later Run), and takes its
+`prefer`red photo first (Previous) when that photo fits, is usable and is free. A kept still's extent stays open until a later FILLED slot on its
 Frame replaces what the Frame keeps (`contracts.on_screen.replaces_kept_at`).
 """
 from __future__ import annotations
@@ -123,6 +127,8 @@ class Slot(Model):
     crop_limit: Fraction
     pool: str = ""                        # key into `pools`; "" for a hand-placed slot
     authored: tuple[Identifier, ...] = ()    # hand-placed photos, in authored order
+    avoid: frozenset[Identifier] = frozenset()   # photos this slot never takes (a Skip's withdrawn photo)
+    prefer: Identifier | None = None             # taken first when it fits and is free (Previous)
 
 
 class FixedShowing(Model):
@@ -205,7 +211,8 @@ def plan_wall(slots: Sequence[Slot], fixed: Sequence[FixedShowing], kept: Sequen
               pools: Mapping[str, frozenset[str]], *, window: PlanWindow,
               max_clock_uncertainty: float, limits: WallLimits = WallLimits(),
               settings: FitSettings, reserved: Sequence[Reservation] = (),
-              frame_uncertainty: Mapping[str, float] | None = None) -> WallPlan:
+              frame_uncertainty: Mapping[str, float] | None = None,
+              never: frozenset[str] = frozenset()) -> WallPlan:
     """The wall assignment over `window` (module docstring). `candidates` are hydrated (variant,
     preparation failure, analysis); `lines` are keyed by scene id and mutated through `pick`;
     `pools` maps each slot's pool key to the asset ids its contribution's Sources hold;
@@ -214,6 +221,10 @@ def plan_wall(slots: Sequence[Slot], fixed: Sequence[FixedShowing], kept: Sequen
     `frame_uncertainty` (decision 0032): each Frame's Player's reported show-clock bound by frame
     id; a showing's hand-over guard on Frame F is 2 x max(`max_clock_uncertainty`, its value),
     capped at `MAX_GUARD_UNCERTAINTY`; a Frame absent from it takes `max_clock_uncertainty`.
+    `never`: asset ids no Scene-line slot takes and no Frame keeps (the keep-previous fallback
+    skips them). A hand-placed slot is not judged by `never`: the Planner puts a listed photo into that
+    slot's `avoid` only when its Run was admitted after the entry's `listed_at`, so a hand-placed slot
+    of an earlier Run keeps it (0036: "Never show starts with the next Run").
     Deterministic for equal inputs. Never changes a fixed showing. ValueError on a Scene-line
     slot whose scene has no line (a hand-placed slot needs none), or more than
     `limits.max_slots` slots."""
@@ -224,7 +235,7 @@ def plan_wall(slots: Sequence[Slot], fixed: Sequence[FixedShowing], kept: Sequen
             raise ValueError(f"slot {slot.slot_id} names scene {slot.scene_id!r}, which has no line")
     return _Walk(candidates, lines, pools, window=window, uncertainty=max_clock_uncertainty,
                  frame_uncertainty=frame_uncertainty or {}, limits=limits,
-                 settings=settings).run(slots, fixed, kept, reserved)
+                 settings=settings, never=never).run(slots, fixed, kept, reserved)
 
 
 def frame_clock_uncertainty(frame_id: str, max_clock_uncertainty: float,
@@ -549,8 +560,9 @@ class _Walk:
     def __init__(self, candidates: Mapping[str, Candidate], lines: Mapping[str, SceneLine],
                  pools: Mapping[str, frozenset[str]], *, window: PlanWindow, uncertainty: float,
                  frame_uncertainty: Mapping[str, float], limits: WallLimits,
-                 settings: FitSettings) -> None:
+                 settings: FitSettings, never: frozenset[str] = frozenset()) -> None:
         self.candidates, self.lines, self.pools = candidates, lines, pools
+        self.never = never
         self.window, self.limits, self.settings = window, limits, settings
         self.wall = _Wall(uncertainty, frame_uncertainty)
         self.placed: dict[str, Placed] = {}
@@ -613,7 +625,7 @@ class _Walk:
         requested, possible = 0, False
         for asset_id in slot.authored:
             candidate = self.candidates.get(asset_id)
-            if candidate is None:
+            if candidate is None or asset_id in slot.avoid:
                 continue
             standing, verdict = self._standing(candidate, slot)
             if standing == "no":
@@ -632,7 +644,11 @@ class _Walk:
             reason="no_photo_free" if possible else "authored_no_eligible_alternative")
 
     def _instant(self, group: list[Slot]) -> None:
-        """Steps 2 to 5 for the Scene-line slots starting at one instant."""
+        """Steps 2 to 5 for the Scene-line slots starting at one instant; a slot whose `prefer`red
+        photo it takes (`_preferred`) is placed first and leaves the group."""
+        group = [slot for slot in group if not self._preferred(slot)]
+        if not group:
+            return
         depth = len(group) + self.limits.offer_extra
         offers: dict[str, list[str]] = {}
         verdicts: dict[tuple[str, str], Fits] = {}
@@ -641,6 +657,8 @@ class _Walk:
             taken: list[str] = []
             requested = 0
             for asset_id, standing, verdict in self._line_offerable(slot):
+                if asset_id in slot.avoid:
+                    continue
                 possible.add(slot.slot_id)
                 candidate = self.candidates[asset_id]
                 if standing == "unusable" or not self._free(candidate, slot):
@@ -664,20 +682,37 @@ class _Walk:
             if slot.slot_id not in matched:
                 self._repeat_or_unfilled(slot, possible=slot.slot_id in possible)
 
+    def _preferred(self, slot: Slot) -> bool:
+        """Previous: place the slot's `prefer`red photo when it is not avoided or listed, fits, is
+        usable and is free. False (nothing placed) otherwise, and the slot takes the line's next."""
+        asset_id = slot.prefer
+        candidate = self.candidates.get(asset_id) if asset_id is not None else None
+        if candidate is None or asset_id in slot.avoid or asset_id in self.never:
+            return False
+        return self._take_again(slot, candidate, repeat=False)
+
+    def _take_again(self, slot: Slot, candidate: Candidate, *, repeat: bool) -> bool:
+        """Place a photo named outside the line's walk (the Frame's previous one, Previous's) when it
+        fits the slot, is usable and is free; its pass is the line's when the line holds it."""
+        standing, verdict = self._standing(candidate, slot)
+        if standing != "take" or not self._free(candidate, slot):
+            return False
+        try:
+            pass_number = self._pick(slot.scene_id, candidate.asset_id)
+        except KeyError:   # not in this Scene's line: an earlier Scene's photo
+            pass_number = self.lines[slot.scene_id].pass_number
+        self._place(slot, candidate, verdict, pass_number=pass_number, repeat=repeat)
+        return True
+
     def _repeat_or_unfilled(self, slot: Slot, *, possible: bool) -> None:
-        """Step 5, content first: the Frame's previous photo again, when it still fits this
-        slot, is usable and is free; else a photo whose key content is unknown (`_unjudged`)."""
+        """Step 5, content first: the Frame's previous photo again, when it is neither listed nor
+        avoided, still fits this slot, is usable and is free; else a photo whose key content is
+        unknown (`_unjudged`)."""
         asset_id = self.wall.previous(slot.frame_id, slot.start)
         candidate = self.candidates.get(asset_id) if asset_id is not None else None
-        if candidate is not None:
-            standing, verdict = self._standing(candidate, slot)
-            if standing == "take" and self._free(candidate, slot):
-                try:
-                    pass_number = self._pick(slot.scene_id, candidate.asset_id)
-                except KeyError:   # not in this Scene's line: an earlier Scene's photo
-                    pass_number = self.lines[slot.scene_id].pass_number
-                self._place(slot, candidate, verdict, pass_number=pass_number, repeat=True)
-                return
+        if (candidate is not None and asset_id not in self.never and asset_id not in slot.avoid
+                and self._take_again(slot, candidate, repeat=True)):
+            return
         if self._unjudged(slot):
             return
         self.unfilled[slot.slot_id] = Unfilled(
@@ -696,6 +731,7 @@ class _Walk:
         for asset_id in self._line_ranked(slot.scene_id):
             candidate = self.candidates.get(asset_id)
             if (asset_id not in pool or asset_id in self.reserved or candidate is None
+                    or asset_id in self.never or asset_id in slot.avoid
                     or candidate.kind != "image" or candidate.preparation_failure
                     or isinstance(candidate.analysis, Measured)
                     or judged_size(candidate) is None
@@ -753,7 +789,7 @@ class _Walk:
                 offers = self._pool_offers[number] = {}
                 for asset_id in sorted(self.pools.get(slot.pool, frozenset())):
                     candidate = self.candidates.get(asset_id)
-                    if asset_id in self.reserved or candidate is None:
+                    if asset_id in self.reserved or asset_id in self.never or candidate is None:
                         continue
                     standing, verdict = self._standing(candidate, slot)
                     if standing != "no":

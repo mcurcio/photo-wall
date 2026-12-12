@@ -27,6 +27,7 @@ from central.infra.node_players import ENROLLED_PLAYERS, NODE_S_PLAYER, player_o
 from central.infra.planning_outcome_store import PgPlanningOutcome
 from central.infra.player_state_wakes import notify_if_written_in
 from central.infra.shown_history_store import PgShownHistory
+from central.infra.wall_action_store import PgWallActions
 from central.installation_models import OutputInterruption
 from central.installation_ports import InstallationSessions
 from central.installation_repository import PostgresInstallationRepository
@@ -46,6 +47,7 @@ from central.runtime import Scene
 from central.runtime_store import RuntimeStore
 from central.scheduler import scheduler_failure
 from central.transaction_locks import COORDINATION_LOCK, holds_runtime_locks_in
+from central.wall_actions.ports import WallActionReads
 from central.wall_plan.assignment import Reservation, frame_clock_uncertainty
 from central.wall_plan.continuation import held_reservations
 from central.wall_plan.fit import FitTarget, fit_target
@@ -281,6 +283,7 @@ class Coordinator:
         shown: ShownHistory | None = None,
         fit: FitSettingsStore | None = None,
         planning: PlanningOutcomes | None = None,
+        actions: WallActionReads | None = None,
     ):
         self.db, self.clock = db, clock
         self.limits = limits or CoordinationLimits()
@@ -293,6 +296,8 @@ class Coordinator:
         self.fit: FitSettingsStore = fit or PgFitSettings(db, times=DatabaseTransactionClock())
         # What the last planning pass could not do, for the operator (central/planning_outcome.py).
         self.planning: PlanningOutcomes = planning or PgPlanningOutcome(DatabaseTransactionClock())
+        # Decision 0036, slice 3: the wall actions in force, read under the lock each pass.
+        self.actions: WallActionReads = actions or PgWallActions(db, clock)
 
     @staticmethod
     def _scene_contributions(scene: Scene):
@@ -735,7 +740,11 @@ class Coordinator:
             offers = self._offers(conn, configurations)
             self.media.reconcile_source_activity_in(conn, runtime.planning_source_refs())
             lines = self.media.scene_lines_in(conn)
-            authored = self.media.authored_in(conn, runtime.authored_asset_ids())
+            # Decision 0036, slice 3: what is recorded under this lock applies in this pass; a
+            # Previous's photo is hydrated with the hand-placed ones.
+            actions = self.actions.actions_in(conn, now)
+            authored = self.media.authored_in(conn, runtime.authored_asset_ids() | {
+                skip.prefer for skip in actions.skips if skip.prefer is not None})
             locks, refused = self._locks(conn, configurations, offers)
             for player, code in sorted(refused.items()):
                 _left_out(player, code)
@@ -771,6 +780,7 @@ class Coordinator:
                                           self.limits.horizon_seconds + quantum),
                 reserved=reserved,
                 frame_uncertainty=frame_uncertainty,
+                actions=actions,
             )
             groups = self._groups(conn, projection, now, horizon_end, configurations)
             for proposal in projection.players:

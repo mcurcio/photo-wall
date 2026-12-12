@@ -15,14 +15,19 @@
 """
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Iterable
+from typing import get_args
 
 from central.wall_actions.model import FrameNow, Pause, WallActionRefusal, WallAsk
+
+_ASKS: tuple[WallAsk, ...] = tuple(sorted(get_args(WallAsk)))
 
 
 def asks(now: FrameNow) -> tuple[WallAsk, ...]:
     """What may be asked of the Frame now, sorted: every `WallAsk` whose `refusal` is None."""
-    ...
+    return tuple(ask for ask in _ASKS if refusal(ask, now) is None)
 
 
 def refusal(ask: WallAsk, now: FrameNow) -> WallActionRefusal | None:
@@ -33,14 +38,33 @@ def refusal(ask: WallAsk, now: FrameNow) -> WallActionRefusal | None:
     `PAUSED` while a pause holds the Frame, `SECURED` for a photo placed by hand, and Previous
     `NO_PREVIOUS` without `now.previous`; Pause: `PAUSED`; Never show: nothing more (a secured photo stays
     until its Run ends, a paused one ends its pause)."""
-    ...
+    if ask == "carry-on":
+        return None if now.pause is not None else WallActionRefusal.NOT_PAUSED
+    if now.photo is None:
+        return WallActionRefusal.CONTINUING if now.continuing else WallActionRefusal.NOTHING_PLANNED
+    if now.dark:
+        return WallActionRefusal.RESTING
+    if ask in ("skip", "previous"):
+        if now.pause is not None:
+            return WallActionRefusal.PAUSED
+        if now.photo.secured:
+            return WallActionRefusal.SECURED
+        if ask == "previous" and now.previous is None:
+            return WallActionRefusal.NO_PREVIOUS
+        return None
+    if ask == "pause":
+        return WallActionRefusal.PAUSED if now.pause is not None else None
+    return None
 
 
 def pause_until(pause: Pause, frame_id: str, show_now_starts: Iterable[float]) -> float:
     """When `pause` ends on `frame_id`: the first of its `ends_at`, its `ended_at` (Carry on) and each
     instant in `show_now_starts` (the starts of the Show now Runs covering that Frame) after its
     `started_at`."""
-    ...
+    ends = [pause.ends_at, *(at for at in show_now_starts if at > pause.started_at)]
+    if pause.ended_at is not None:
+        ends.append(pause.ended_at)
+    return min(ends)
 
 
 def successor_id(anchor_id: str, cause: str) -> str:
@@ -48,13 +72,16 @@ def successor_id(anchor_id: str, cause: str) -> str:
     SHA-256 of the canonical JSON `[anchor_id, cause]` (`cause`: the skip's or pause's id, or a Never
     show entry's), the same form as central/planner.py `assignment_id`, so it is deterministic across
     passes and never equal to an Intent's own id."""
-    ...
+    identity = json.dumps([anchor_id, cause], separators=(",", ":"), allow_nan=False)
+    return "assignment-" + hashlib.sha256(identity.encode()).hexdigest()[:32]
 
 
 def cut_anchor(turn_end: float, next_turn_end: float | None, at: float, cycle_seconds: float) -> float:
     """The end of the span a cut at `at` takes: `turn_end` when `turn_end - at` is at least half of
     `cycle_seconds` or there is no next turn of the same Run on the Frame, else `next_turn_end`."""
-    ...
+    if next_turn_end is None or turn_end - at >= cycle_seconds / 2:
+        return turn_end
+    return next_turn_end
 
 
 __all__ = ["asks", "cut_anchor", "pause_until", "refusal", "successor_id"]

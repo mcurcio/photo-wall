@@ -61,6 +61,7 @@ from central.frame_status.ports import (
     facts_of,
 )
 from central.frame_status.views import (
+    FramePhoto,
     FramePlace,
     HomeView,
     NowNext,
@@ -78,6 +79,7 @@ from central.infra.planning_outcome_store import PgPlanningOutcome
 from central.infra.player_versions import installs_in
 from central.infra.power_store import power_policy_in
 from central.infra.transactions import PgTransaction, pg_connection
+from central.infra.wall_action_store import PgWallActions, presented_in
 from central.infra.why_store import frame_power
 from central.installation_models import FrameInventory, InstallationInventory, PlayerInventory
 from central.kernel.transactions import Transaction
@@ -85,6 +87,9 @@ from central.photo_library.model import NeedsALook
 from central.power.model import PowerPolicy
 from central.power.timetable import hold_in_force
 from central.runtime import OperatorProjection, Program, Runtime, Scene
+from central.wall_actions.model import FrameNow, WallAsk
+from central.wall_actions.policy import asks
+from central.wall_actions.ports import WallActionReads
 from central.why.explain import content_why
 from central.why.model import ContentRequest
 from contracts.fault_order import FaultLayer, NothingDrawn, shown_on_the_wall
@@ -115,10 +120,11 @@ class PgStatusReading:
 
     def __init__(self, conn: Any, now: float, *, times: TransactionClock, inventory: InventoryReader,
                  plans: PlanReader, runtime: Callable[[Any], Runtime],
-                 failing_steps: Callable[[], tuple[float | None, ...]]) -> None:
+                 failing_steps: Callable[[], tuple[float | None, ...]],
+                 actions: WallActionReads) -> None:
         self._conn, self._now, self._times = conn, now, times
         self._inventory_in, self._plans_in, self._runtime_in = inventory, plans, runtime
-        self._failing_steps = failing_steps
+        self._failing_steps, self._actions = failing_steps, actions
 
     @property
     def now(self) -> float:
@@ -376,9 +382,11 @@ class PgStatusReading:
 
     def overrides(self) -> tuple[Override, ...]:
         """The power holds in force (central/power/timetable.py `hold_in_force` per Frame), then the
-        takeovers: each Show now Run that wins a Frame (central/why/explain.py's kinds rule). Who
-        set a hold is not in the hold's own shape yet (`HoldSource`), so `by` is None; a Show now
-        Run has no end time yet, so its `until` is None."""
+        pauses in force (central/infra/wall_action_store.py `pauses_in`: who asked and until when),
+        then the takeovers: each Show now Run that wins a Frame (central/why/explain.py's kinds
+        rule), by whom it was started and until its end (`RunView.started_by`, `RunView.ends_at`).
+        Who set a hold is not in the hold's own shape yet (`HoldSource`), so its `by` is None. A
+        Frame takes the first that names it, so Power wins."""
         frame_ids = [frame.id for frame in self.inventory.frames]
         holds: dict[tuple, list[str]] = {}
         for frame_id in frame_ids:
@@ -388,14 +396,20 @@ class PgStatusReading:
         found = [Override(kind=OverrideKind.POWER_HOLD, id=hold_id, frame_ids=tuple(sorted(frames)), power=power,
                           started_at=self._central(started_at), until=self._central(ends_at))
                  for (hold_id, power, started_at, ends_at), frames in sorted(holds.items(), key=lambda each: each[0][0])]
+        found.extend(Override(kind=OverrideKind.PAUSE, id=str(pause.pause_id), frame_ids=tuple(sorted(pause.frame_ids)),
+                              by=pause.by, started_at=pause.started_at, until=pause.until)
+                     for pause in self._actions.pauses_in(self._conn, self._now))
         takeovers: dict[str, list[str]] = {}
         for frame_id in frame_ids:
             winner = self.winners.get(frame_id)
             if winner is not None and winner.kind == "show-now" and winner.run_id is not None:
                 takeovers.setdefault(winner.run_id, []).append(frame_id)
-        started = {run.run_id: run.started_at for run in self.projection.current.runs}
+        runs = {run.run_id: run for run in self.projection.current.runs}
         found.extend(Override(kind=OverrideKind.TAKEOVER, id=run_id, frame_ids=tuple(sorted(frames)),
-                              name=self.winners[frames[0]].name, started_at=started.get(run_id))
+                              name=self.winners[frames[0]].name,
+                              by=None if (run := runs.get(run_id)) is None else run.started_by,
+                              started_at=None if run is None else run.started_at,
+                              until=None if run is None else run.ends_at)
                      for run_id, frames in sorted(takeovers.items()))
         return tuple(found)
 
@@ -403,6 +417,31 @@ class PgStatusReading:
         return self._failing_steps()
 
     # --- Home's own reads (what plays; no input of the status) ------------------------------------
+
+    @cached_property
+    def frames_now(self) -> Mapping[str, FrameNow]:
+        """Each Frame's facts for the wall actions (central/infra/wall_action_store.py `frames_now_in`)."""
+        return self._actions.frames_now_in(self._conn, self._now)
+
+    @cached_property
+    def _presented(self) -> frozenset[str]:
+        return presented_in(self._conn, [now.photo.assignment_id for now in self.frames_now.values()
+                                         if now.photo is not None])
+
+    def photo(self, frame_id: str) -> FramePhoto | None:
+        """The photo Central's plan shows on `frame_id` now, and whether its Player reported it on screen."""
+        now = self.frames_now.get(frame_id)
+        if now is None or now.photo is None:
+            return None
+        shown = now.photo
+        return FramePhoto(assignment_id=shown.assignment_id, asset_id=shown.asset_id, since=shown.start,
+                          secured=shown.secured, presented=shown.assignment_id in self._presented)
+
+    def can(self, frame_id: str) -> tuple[WallAsk, ...]:
+        """What may be asked of `frame_id` now (central/wall_actions/policy.py `asks`): exactly what the
+        commands accept, so the menu and the command never disagree."""
+        now = self.frames_now.get(frame_id)
+        return () if now is None else asks(now)
 
     def playing(self, frame_id: str) -> Playing | None:
         """What plays on `frame_id`: its winner, until its Program's current window ends."""
@@ -483,14 +522,16 @@ class PgFrameStatus:
 
     def __init__(self, db: Database, clock: Clock, *, times: TransactionClock, inventory: InventoryReader,
                  plans: PlanReader, runtime: Callable[[Any], Runtime], wake: Callable[[], None],
-                 failing_steps: Callable[[], tuple[float | None, ...]] = lambda: ()) -> None:
+                 failing_steps: Callable[[], tuple[float | None, ...]] = lambda: (),
+                 actions: WallActionReads | None = None) -> None:
         """`inventory`: the Registry's `inventory_in`; `plans`: Coordination's `frame_plans_in`;
         `runtime`: the Runtime's `read_in`; `wake`: wakes the scheduler, whose `status` step keeps what
-        changed; `failing_steps`: since when each of the scheduler's steps failing now fails."""
+        changed; `failing_steps`: since when each of the scheduler's steps failing now fails;
+        `actions`: the wall actions' reads (each Frame's photo, what may be asked, the pauses)."""
         self._db, self._clock, self._wake = db, clock, wake
         self._log: FrameStatusLog = PgFrameStatusLog(times)
         self._readers = {"times": times, "inventory": inventory, "plans": plans, "runtime": runtime,
-                         "failing_steps": failing_steps}
+                         "failing_steps": failing_steps, "actions": actions or PgWallActions(db, clock)}
 
     def _composed(self, conn: Any) -> tuple[PgStatusReading, dict[str, Composed], Mapping[str, KeptStatus], Any]:
         """One reading of `conn`, every Frame's status composed against its kept row."""
@@ -525,6 +566,7 @@ class PgFrameStatus:
                 frames = tuple(FramePlace(
                     frame_id=frame.id, name=frame.name, x_mm=frame.x_mm, y_mm=frame.y_mm, size_mm=frame.size_mm,
                     device_id=frame.device_id, playing=reading.playing(frame.id),
+                    photo=reading.photo(frame.id), can=reading.can(frame.id),
                     status=statuses[frame.id].status) for frame in reading.inventory.frames if frame.surface_id == wall.surface_id)
                 walls.append(WallView(surface_id=wall.surface_id, name=wall.name, room=wall.room, frames=frames))
                 now_next.append(reading.now_next(wall.surface_id, tuple(frame.frame_id for frame in frames)))

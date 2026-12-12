@@ -26,6 +26,8 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from support.devices import node_of, seed_device
+from support.frame_media import seed_variant
+from support.measured_photos import measure_all
 from support.node_statements import (
     DARK,
     MNN,
@@ -50,7 +52,7 @@ from support.node_statements import (
     says,
 )
 from support.output_answers import carried_out, report_judges
-from support.photo_pools import fixture_connection, library_of, seed_source
+from support.photo_pools import fixture_connection, library_of, photo, seed_pool, seed_source
 from support.pi_reboots import BOOT
 from support.position import save_position
 from test_registry import ADMIN, enroll, frame, hello
@@ -88,6 +90,7 @@ from central.infra.frame_status_store import PgFrameStatus, PgStatusReading
 from central.infra.house_store import seed_house
 from central.infra.player_contact_store import closed_in, opened_in
 from central.infra.power_store import PgPower
+from central.infra.wall_action_store import PgWallActions
 from central.photo_library.model import ContactRefused, SourceQuery, Unreachable
 from central.runtime import Contribution, Scene
 from central.runtime_store import RuntimeStore
@@ -113,7 +116,11 @@ pytestmark = pytest.mark.db
 
 SERIAL = "10000000d4a3e136"
 AT = 1100.0                                # Central's clock once `_wall` stands
+OPERATOR = "person:op_abcdefghijklmnop"
 HOME_STATEMENTS_BEFORE = 33                # Home for `_playing_wall`, counted at 3fab22b2
+# Decision 0036, slice 3: the wall actions' reads with no photo on screen (the Frames, the pauses, the
+# offers, the Players' Frame reports, Home's pauses): a fixed number, none per Frame.
+WALL_ACTION_STATEMENTS = 5
 
 
 def _status(registry, failing_steps=lambda: (), wake=lambda: None) -> PgFrameStatus:
@@ -264,7 +271,8 @@ def _kept_problem(registry) -> ProblemCode | None:
     """What is wrong with "hall", as the `status` step would keep it now."""
     with registry.db.read_snapshot() as conn:
         reading = PgStatusReading(conn, registry.clock.utc(), times=DatabaseTransactionClock(), inventory=registry.inventory_in,
-                                  plans=Coordinator.frame_plans_in, runtime=RuntimeStore.read_in, failing_steps=lambda: ())
+                                  plans=Coordinator.frame_plans_in, runtime=RuntimeStore.read_in, failing_steps=lambda: (),
+                                  actions=PgWallActions(registry.db, registry.clock))
         frames, house = facts_of(reading)
         return frame_status(frames["hall"], house, reading.now).key.problem
 
@@ -573,14 +581,15 @@ def test_a_node_that_states_no_player_is_cant_tell(registry):
 
 
 def test_home_asks_no_more_of_the_database_than_it_did(registry, monkeypatch):
-    """Acceptance 10: Central at 3fab22b2 made HOME_STATEMENTS_BEFORE for this wall."""
+    """Acceptance 10: Central at 3fab22b2 made HOME_STATEMENTS_BEFORE for this wall; slice 3 adds the
+    wall actions' fixed reads."""
     _playing_wall(registry)
     status, asked = _status(registry), []
     execute = psycopg.Cursor.execute
     monkeypatch.setattr(psycopg.Cursor, "execute", lambda cursor, query, *args, **kwargs: (
         asked.append(query), execute(cursor, query, *args, **kwargs))[1])
     status.home()
-    assert 0 < len(asked) <= HOME_STATEMENTS_BEFORE, len(asked)
+    assert 0 < len(asked) <= HOME_STATEMENTS_BEFORE + WALL_ACTION_STATEMENTS, len(asked)
 
 
 def test_a_black_frame_no_scene_targets_is_resting_and_one_a_scene_targets_is_not_showing(registry):
@@ -606,6 +615,40 @@ def test_a_black_frame_no_scene_targets_is_resting_and_one_a_scene_targets_is_no
     _plays(registry)                                 # admitted later, so it wins the Frame
     wanted = _frame(status.home(), "hall")
     assert (wanted.word, wanted.because.row) == (StatusWord.NOT_SHOWING, Row.NOT_ON_SCREEN)
+
+
+def test_home_carries_photo_can_and_overrides(registry):
+    """Decision 0036, As built: slice 3: each Frame's place carries the photo Central's plan shows on
+    it and what may be asked of it (`can`, the commands' own rule); the overrides carry a pause (who,
+    until when) and a Show now takeover by whom it was started and until its end."""
+    _wall(registry)
+    pool = [photo(f"p{index}", taken_at=registry.clock.utc() - index, width=3840, height=2160) for index in range(3)]
+    seed_pool(registry, "library:1", pool)
+    measure_all(registry, pool)
+    for index, item in enumerate(pool):
+        seed_variant(registry, item.asset_id, f"{index:064x}")
+    coordinator = Coordinator(registry.db, registry.clock)
+    coordinator.runtime.command("set_scene", Scene(scene_id="evenings", loop=True, cycle_seconds=60, contributions=(
+        Contribution(target="frame:hall", kind="media", source_refs=("library:1",)),)), by="console")
+    ends_at = registry.clock.utc() + 600
+    coordinator.runtime.activate("evenings", "now-1", by=OPERATOR, frames=None, ends_at=lambda _: ends_at)
+    coordinator.advance()
+    frames_say(registry, SERIAL, frame_report("hall"))
+    place = _place(_status(registry).home(), "hall")
+    assert place.photo is not None and place.photo.asset_id in {item.asset_id for item in pool}
+    assert (place.photo.secured, place.can) == (False, ("never-show", "pause", "skip"))
+    assert _place(_status(registry).home(), "spare").can == ()
+    view = PgWallActions(registry.db, registry.clock).pause(("hall",), uuid4(), 3600, by=OPERATOR)
+    home = _status(registry).home()
+    assert _place(home, "hall").can == ("carry-on", "never-show")
+    pause = next(each for each in home.overrides if each.kind is OverrideKind.PAUSE)
+    assert (pause.id, pause.frame_ids, pause.by, pause.until) == (str(view.pause_id), ("hall",), OPERATOR, view.until)
+    takeover = next(each for each in home.overrides if each.kind is OverrideKind.TAKEOVER)
+    assert (takeover.frame_ids, takeover.by, takeover.until) == (("hall",), OPERATOR, ends_at)
+
+
+def _place(home: HomeView, frame_id: str):
+    return next(place for wall in home.walls for place in wall.frames if place.frame_id == frame_id)
 
 
 def test_since_survives_a_central_restart(registry):
@@ -710,7 +753,8 @@ def test_the_reading_asks_each_owner_for_its_own_fact(registry):
         link_action_in(conn, device, Pipe.FLEET, REBOOT_ACTION, {**ask, "delivered": True, "outcome": "accepted"})
     with registry.db.read_snapshot() as conn:
         reading = PgStatusReading(conn, registry.clock.utc(), times=DatabaseTransactionClock(), inventory=registry.inventory_in,
-                                  plans=Coordinator.frame_plans_in, runtime=RuntimeStore.read_in, failing_steps=lambda: ())
+                                  plans=Coordinator.frame_plans_in, runtime=RuntimeStore.read_in, failing_steps=lambda: (),
+                                  actions=PgWallActions(registry.db, registry.clock))
         assert reading.pis() == {"hall": device}
         assert reading.playing_scenes() == {"hall": "evenings"}
         assert [issue.code for issue in reading.planning()["hall"]] == ["no_eligible_candidates", "source_missing"]
@@ -756,7 +800,8 @@ def test_a_playing_scenes_connection_that_needs_a_look_is_its_frames_and_alone_t
     registry.clock.advance(20)
     with registry.db.read_snapshot() as conn:
         reading = PgStatusReading(conn, registry.clock.utc(), times=times, inventory=registry.inventory_in,
-                                  plans=Coordinator.frame_plans_in, runtime=RuntimeStore.read_in, failing_steps=lambda: ())
+                                  plans=Coordinator.frame_plans_in, runtime=RuntimeStore.read_in, failing_steps=lambda: (),
+                                  actions=PgWallActions(registry.db, registry.clock))
         trouble = SourceTrouble(connection, since=AT)
         assert reading.sources() == {"hall": (trouble,)} and reading.libraries() == ((trouble,), 1)
         frames, house = facts_of(reading)

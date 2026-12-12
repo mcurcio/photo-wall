@@ -6,6 +6,11 @@ window and no candidate cap. A pool that has never completed a check still plays
 top of each Scene's line from those pools, fresh every pass (`SceneLines`, `_read_lines`); every
 photo stays reachable, as the line ranks it.
 
+Decision 0036, As built: slice 3: the wall actions in force (`project(actions=...)`, read by
+coordination under its lock) are applied before the walk (`_apply_wall_actions`): a layer Central
+offered never changes under its id; an action withdraws it and what replaces it carries
+`central/wall_actions/policy.py` `successor_id`.
+
 Roadmap 5a (run ledger .claude/runs/photo-5a.md, slice W1): every Frame is planned together over
 the plan horizon (an hour from coordination) by the wall assignment
 (central/wall_plan/assignment.py); only its slots inside the preparation horizon become layers,
@@ -18,8 +23,8 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Literal
 
 from pydantic import Field
@@ -28,7 +33,16 @@ from central.catalog import Candidate
 from central.house_time.calculator import house_date
 from central.house_time.model import HouseTime
 from central.installation_models import FrameOutput
-from central.runtime import Intent, Runtime, RuntimeBudgetExceeded
+from central.runtime import (
+    DEFAULT_PREFIX,
+    PROGRAM_PREFIX,
+    Intent,
+    Runtime,
+    RuntimeBudgetExceeded,
+    RunView,
+)
+from central.wall_actions.model import Pause, Skip, WallActions
+from central.wall_actions.policy import cut_anchor, pause_until, successor_id
 from central.wall_plan.assignment import (
     FixedShowing,
     PlanWindow,
@@ -79,6 +93,7 @@ from contracts.models import (
     UnfilledSpan,
     stack_order,
 )
+from contracts.on_screen import Extent
 
 
 class PlanningError(ValueError):
@@ -301,6 +316,234 @@ _UNFILLED_CODES: dict[UnfilledReason, str] = {
 }
 
 
+# --- The wall actions (decision 0036, As built: slice 3) -------------------------------------------
+
+_AFTER_PAUSE = ":after"   # the cause suffix of what follows a pause on its Frame (`_apply_pause`)
+
+
+@dataclass(frozen=True, slots=True)
+class _Successor:
+    """What replaces withdrawn showings on one Frame from `start` to `end`: a cut (a Skip's, or the
+    turn a pause ends in) planned as a slot under `identity`, or (`lock`) one already offered,
+    kept as offered while its Run still plays there."""
+
+    identity: str
+    intent: Intent                   # the turn it replaces, its span moved to [start, end)
+    avoid: frozenset[str] = frozenset()
+    prefer: str | None = None
+    lock: Layer | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _Held:
+    """A pause's held layer on one Frame (its id `successor_id(anchor, pause)`), and its photo."""
+
+    layer: Layer
+    asset_id: str
+    anchor_id: str
+
+
+@dataclass(slots=True)
+class _Applied:
+    """What the wall actions in force change in one pass (`_apply_wall_actions`): showings set aside
+    (`aside`, by their own ids), showings re-identified (`renamed`), the successors and held layers
+    that replace them, the photos each hand-placed showing avoids (`avoid`, Never show for a Run
+    admitted after the listing), the photos held off every other Frame meanwhile (`reserved`), and
+    `never`, every listed photo's asset id."""
+
+    aside: set[str] = field(default_factory=set)
+    renamed: dict[str, str] = field(default_factory=dict)
+    successors: list[_Successor] = field(default_factory=list)
+    held: list[_Held] = field(default_factory=list)
+    avoid: dict[str, frozenset[str]] = field(default_factory=dict)
+    reserved: list[Reservation] = field(default_factory=list)
+    never: frozenset[str] = frozenset()
+
+
+def show_now_starts(runs: Iterable[RunView], target: str) -> tuple[float, ...]:
+    """When each Show now Run covering `target` (`frame:<id>`) started, sorted: a root Run admitted
+    by a person (neither a Program's window nor the Default Scene: central/why/explain.py's kinds
+    rule). What ends a pause there (`central/wall_actions/policy.py` `pause_until`)."""
+    starts = set()
+    for run in runs:
+        activation = run.activation_id or run.run_id
+        if (run.parent_id is None and target in run.participants
+                and not activation.startswith((PROGRAM_PREFIX, DEFAULT_PREFIX))):
+            starts.add(run.started_at)
+    return tuple(sorted(starts))
+
+
+def _moved(intent: Intent, start: float, end: float) -> Intent:
+    """`intent` moved to [start, end), shown from `start` (no lead), each fade at most half of it."""
+    half = (end - start) / 2
+    return intent.model_copy(update={
+        "interval_start": start, "shows_from": start, "interval_end": end,
+        "fade_in_seconds": min(intent.fade_in_seconds, half),
+        "fade_out_seconds": min(intent.fade_out_seconds, half)})
+
+
+class _Frames:
+    """Each Frame's showings of this pass, by target, in turn order: the reads every action takes."""
+
+    def __init__(self, showings: Sequence[Intent]) -> None:
+        self.on: dict[str, list[Intent]] = {}
+        for intent in sorted(showings, key=lambda i: (i.interval_start, assignment_id(i))):
+            self.on.setdefault(intent.target, []).append(intent)
+
+    def turn_at(self, target: str, at: float) -> Intent | None:
+        """The media turn shown on `target` at `at` (the greatest precedence covering it)."""
+        covering = [i for i in self.on.get(target, ()) if i.kind == "media"
+                    and i.interval_start <= at < i.interval_end]
+        return max(covering, key=lambda i: i.precedence, default=None)
+
+    def next_turn(self, intent: Intent) -> Intent | None:
+        """The same Run's next turn on the same Frame."""
+        return next((i for i in self.on.get(intent.target, ()) if i.run_id == intent.run_id
+                     and i.interval_start >= intent.interval_end), None)
+
+    def overlapping(self, target: str, start: float, end: float, *,
+                    run_id: str | None = None) -> list[Intent]:
+        return [i for i in self.on.get(target, ()) if i.interval_start < end
+                and i.interval_end > start and (run_id is None or i.run_id == run_id)]
+
+
+def _apply_wall_actions(actions: WallActions, showings: Sequence[Intent], runs: Sequence[RunView],
+                        locks: Mapping[str, Layer], history: WallHistory, now: float,
+                        guard: Callable[[str], float]) -> _Applied:
+    """The wall actions in force as changes to this pass (`_Applied`). Pauses first: on a paused
+    Frame a pause holds the photo and every skip inside it is moot. `guard(frame_id)` is the Frame's
+    hand-over guard (central/wall_plan/assignment.py's rule). Pure."""
+    applied = _Applied(never=frozenset(actions.never))
+    frames = _Frames(showings)
+    paused: dict[str, list[tuple[float, float]]] = {}
+    for pause in actions.pauses:
+        for held in pause.held:
+            span = _apply_pause(applied, frames, pause, held, runs, now)
+            paused.setdefault(held.frame_id, []).append(span)
+    by_frame: dict[str, list[Skip]] = {}
+    for skip in actions.skips:
+        if not any(start <= skip.at < until for start, until in paused.get(skip.frame_id, ())):
+            by_frame.setdefault(skip.frame_id, []).append(skip)
+    for frame_id, skips in sorted(by_frame.items()):
+        _apply_skips(applied, frames, sorted(skips, key=lambda s: (s.at, str(s.skip_id))),
+                     locks, now, guard(frame_id))
+    if actions.never:
+        _apply_never(applied, actions, frames, runs, locks, history, now)
+    return applied
+
+
+def _apply_pause(applied: _Applied, frames: _Frames, pause: Pause, held, runs: Sequence[RunView],
+                 now: float) -> tuple[float, float]:
+    """One Frame of a pause: its held layer while the pause holds (`pause_until` after `now`);
+    every showing there from `started_at` to that instant set aside; the turn it ends in cut from
+    then (`cut_anchor`), and each later showing of the pause's span re-identified, so nothing Central
+    offered before the pause comes back with other content. Answers the span it holds."""
+    target = "frame:" + held.frame_id
+    cause = str(pause.pause_id)
+    until = pause_until(pause, held.frame_id, show_now_starts(runs, target))
+    if until > now:
+        layer = Layer.model_validate({
+            **held.layer.model_dump(), "assignment_id": successor_id(held.layer.assignment_id, cause),
+            "start": pause.started_at, "end": pause.ends_at, "fade_in": 0.0,
+            "fade_out": min(held.layer.fade_out, pause.ends_at - pause.started_at),
+            "awaits_grant": False})
+        applied.held.append(_Held(layer=layer, asset_id=held.asset_id,
+                                  anchor_id=held.layer.assignment_id))
+    after = cause + _AFTER_PAUSE
+    extended_to = -math.inf
+    for intent in frames.overlapping(target, pause.started_at, max(pause.ends_at, until)):
+        own = assignment_id(intent)
+        if intent.interval_start < until or intent.interval_start < extended_to:
+            applied.aside.add(own)
+            if intent.interval_end > until and intent.interval_start < until:
+                nxt = frames.next_turn(intent)
+                end = cut_anchor(intent.interval_end, None if nxt is None else nxt.interval_end,
+                                 until, intent.interval_end - intent.interval_start)
+                extended_to = end if end > intent.interval_end else extended_to
+                applied.successors.append(_Successor(identity=successor_id(own, after),
+                                                     intent=_moved(intent, until, end)))
+        else:
+            applied.renamed[own] = successor_id(own, after)
+    if extended_to > -math.inf:   # the next turn a cut took past the pause's span
+        for intent in frames.overlapping(target, until, extended_to):
+            applied.aside.add(assignment_id(intent))
+            applied.renamed.pop(assignment_id(intent), None)
+    return pause.started_at, until
+
+
+def _apply_skips(applied: _Applied, frames: _Frames, skips: Sequence[Skip],
+                 locks: Mapping[str, Layer], now: float, guard: float) -> None:
+    """One Frame's skips, by `at`: each a successor from `at` to its cut's end (`cut_anchor`), or the
+    one already offered (`lock`), over every showing of its Run there, which are set aside; its
+    photo `avoid`ed there and held off every other Frame until the successor ends. A later skip
+    inside an earlier successor withdraws it and reaches at least to its end."""
+    kept: list[_Successor] = []
+    for skip in skips:
+        target = "frame:" + skip.frame_id
+        identity = successor_id(skip.skipped, str(skip.skip_id))
+        lock = locks.get(identity)
+        if lock is not None and lock.frame_id == skip.frame_id:
+            start, end, run_id, template = lock.start, lock.end, lock.run_id, None
+        else:
+            lock, anchor = None, frames.turn_at(target, skip.at)
+            if anchor is None:
+                continue
+            nxt = frames.next_turn(anchor)
+            start, run_id, template = skip.at, anchor.run_id, anchor
+            end = cut_anchor(anchor.interval_end, None if nxt is None else nxt.interval_end, skip.at,
+                             anchor.interval_end - anchor.interval_start)
+        if kept and start < kept[-1].intent.interval_end:
+            earlier = kept.pop()
+            if lock is None:
+                end = max(end, earlier.intent.interval_end)
+        if end <= now or end <= start:
+            continue
+        covered = frames.overlapping(target, start, end, run_id=run_id)
+        if not covered:
+            continue   # its Run no longer plays on the Frame
+        applied.aside.update(assignment_id(intent) for intent in covered)
+        kept.append(_Successor(
+            identity=identity, intent=_moved(template or covered[0], start, end),
+            avoid=frozenset({skip.avoid}), prefer=skip.prefer, lock=lock))
+        applied.reserved.append(Reservation(
+            frame_id=skip.frame_id, asset_id=skip.avoid,
+            extent=Extent(start=min(start, now) - guard, end=end + guard)))
+    applied.successors.extend(kept)
+
+
+def _apply_never(applied: _Applied, actions: WallActions, frames: _Frames,
+                 runs: Sequence[RunView], locks: Mapping[str, Layer], history: WallHistory,
+                 now: float) -> None:
+    """The Never show list: an offered layer of a listed photo that has not started and was not
+    placed by hand is withdrawn, its showing re-identified under the entry (and kept so while that
+    successor stands); a hand-placed showing of a Run admitted after the listing avoids the photo."""
+    admitted = {run.run_id: run.started_at for run in runs if run.parent_id is None}
+    selected = {showing.assignment_id: showing.asset_id for showing in history.selected}
+    for intents in frames.on.values():
+        for intent in intents:
+            own = assignment_id(intent)
+            if own in applied.aside or own in applied.renamed:
+                continue
+            if intent.asset_refs:
+                started = admitted.get(intent.root_id)
+                listed = frozenset(asset for asset in intent.asset_refs
+                                   if (entry := actions.never.get(asset)) is not None
+                                   and started is not None and started > entry.listed_at)
+                if listed:
+                    applied.avoid[own] = listed
+                continue
+            lock = locks.get(own)
+            if lock is None or lock.presentation != "media":
+                continue
+            photo = selected.get(own) or (lock.variant.asset_id if lock.variant else None)
+            entry = actions.never.get(photo) if photo is not None else None
+            if entry is None:
+                continue
+            renamed = successor_id(own, str(entry.entry_id))
+            if lock.start > now or renamed in locks:
+                applied.renamed[own] = renamed
+
+
 @dataclass(frozen=True, slots=True)
 class _Pending:
     """A media slot waiting for the wall assignment, with what its layer needs."""
@@ -324,8 +567,16 @@ class _ProjectionBuilder:
         settings: FitSettings,
         frame_outputs: Mapping[str, FrameOutput],
         house: HouseTime,
+        actions: _Applied | None = None,
     ) -> None:
         self.house = house          # On this day's date (roadmap 2b)
+        # Decision 0036, slice 3: what the wall actions change this pass; `withdrawn` collects the
+        # offered layers they withdraw (no `lock_outside_projection` for those), `fixed_photos` the
+        # photo of each layer they keep whole (a held layer, an offered successor).
+        self.actions = actions or _Applied()
+        self.withdrawn: set[str] = set()
+        self.fixed_photos: dict[str, str] = {}
+        self.offered_fixed: list[PlannedPhoto] = []
         self.limits, self.sources, self.lines, self.authored, self.locks = (
             limits, sources, lines, authored, locks)
         self.failure_checks: list[tuple[Intent, str, str]] = []
@@ -436,21 +687,34 @@ class _ProjectionBuilder:
             awaits_grant=intent.cycle_index == 0,
         )
 
-    def add(self, intent: Intent, window: PlanWindow) -> None:
+    def identity_of(self, intent: Intent) -> str | None:
+        """The id a showing is planned under this pass: its own, or the one a wall action gave it
+        (`_Applied.renamed`); None when an action set it aside."""
+        own = assignment_id(intent)
+        if own in self.actions.aside:
+            return None
+        return self.actions.renamed.get(own, own)
+
+    def add(self, intent: Intent, window: PlanWindow, successor: _Successor | None = None) -> None:
         """One Intent of the plan horizon: a lock or a black layer is fixed (a layer when it
         starts inside the preparation horizon); a media Intent becomes a wall-plan slot. Each
         starts when its photo starts to show (`Intent.shows_from`). One placed inside the
         preparation horizon (or a lock) whose layer awaits a grant (its Run's first turn,
-        decision 0032) is a cue member; one that raises adds nothing."""
+        decision 0032) is a cue member; one that raises adds nothing. A wall action's `successor`
+        is planned the same way under its own id, never awaiting a grant and never a cue member;
+        a showing an action set aside or re-identified withdraws its own offered layer."""
         if not _in_window(intent, window):
             return
-        identity = assignment_id(intent)
-        if identity in self.seen:
+        own = assignment_id(intent)
+        identity = successor.identity if successor is not None else self.identity_of(intent)
+        if identity != own and successor is None:
+            self.withdrawn.add(own)
+        if identity is None or identity in self.seen:
             return
         self.seen.add(identity)
         self._want(intent, window, identity)
-        self._place(intent, window, identity)
-        if intent.cycle_index == 0 and (
+        self._place(intent, window, identity, successor)
+        if successor is None and intent.cycle_index == 0 and (
                 intent.shows_from < window.preparation_end or identity in self.locks):
             self.cues[identity] = CueMember(
                 assignment_id=identity, root_id=intent.root_id, target=intent.target,
@@ -473,7 +737,8 @@ class _ProjectionBuilder:
                  and not self.past_cut(span.start, identity)]
         return tuple(sorted(spans, key=lambda span: (span.output_id, span.start)))
 
-    def _place(self, intent: Intent, window: PlanWindow, identity: str) -> None:
+    def _place(self, intent: Intent, window: PlanWindow, identity: str,
+               successor: _Successor | None = None) -> None:
         inside = intent.shows_from < window.preparation_end
         owner = self.frames.get(intent.target)
         if owner is None:
@@ -482,6 +747,8 @@ class _ProjectionBuilder:
             return
         player, binding = owner
         fields = self._layer_fields(intent, binding, identity)
+        if successor is not None:
+            fields["awaits_grant"] = False
         if intent.kind == "media" and inside:
             self._source_diagnostics(intent, identity)
         locked = self.locks.get(identity)
@@ -521,10 +788,40 @@ class _ProjectionBuilder:
             fade_in=intent.fade_in_seconds, after_end=intent.after_end,
             target=self._target(binding.frame_id),
             crop_limit=crop_limit_of(intent.selection, self.settings),
-            pool=pool, authored=intent.asset_refs))
+            pool=pool, authored=intent.asset_refs,
+            avoid=successor.avoid if successor is not None else self.actions.avoid.get(
+                assignment_id(intent), frozenset()),
+            prefer=successor.prefer if successor is not None else None))
         if not authored:
             self.pool_refs[pool] = intent.source_refs
         self.pending.append(pending)
+
+    def fix(self, layer: Layer, asset_id: str | None, window: PlanWindow, *,
+            selection: AssignmentSelection | None = None) -> None:
+        """A layer a wall action keeps whole (a pause's held layer, a successor already offered):
+        on its Frame's Player while that Frame is bound as the layer names it, a fixed showing of
+        its photo, and its selection (`locked` once offered)."""
+        owner = self.frames.get(f"frame:{layer.frame_id}")
+        if (owner is None or owner[1].output_id != layer.output_id
+                or owner[1].generation != layer.binding_generation or layer.end <= window.now
+                or layer.assignment_id in self.seen or self.past_cut(layer.start, layer.assignment_id)):
+            return
+        self.seen.add(layer.assignment_id)
+        self.layers[owner[0]].append(layer)
+        if asset_id is not None:
+            self.fixed_photos[layer.assignment_id] = asset_id
+        if layer.assignment_id in self.locks:
+            self.used_locks[layer.assignment_id] = layer   # its fixed showing is the locks'
+            self.selections.append(AssignmentSelection(assignment_id=layer.assignment_id, locked=True))
+            return
+        self.fixed.append(FixedShowing(slot_id=layer.assignment_id, frame_id=layer.frame_id,
+                                       asset_id=asset_id, start=layer.start, end=layer.end,
+                                       fade_in=layer.fade_in, after_end=layer.after_end))
+        self.selections.append(selection or AssignmentSelection(
+            assignment_id=layer.assignment_id, asset_id=asset_id))
+        self.offered_fixed.append(PlannedPhoto(
+            assignment_id=layer.assignment_id, frame_id=layer.frame_id, start=layer.start,
+            end=layer.end, state="offered", asset_id=asset_id, crop=layer.crop))
 
     def _target(self, frame_id: str) -> FitTarget | None:
         """The slot target of a Frame: `fit_target` of its Frame output; None when it has none
@@ -583,7 +880,7 @@ class _ProjectionBuilder:
         self.pending = [item for item in self.pending
                         if not (item.slot.pool and item.slot.scene_id in refused)]
         for item in self.pending:
-            for ref in item.slot.authored:
+            for ref in (*item.slot.authored, *((item.slot.prefer,) if item.slot.prefer else ())):
                 if ref in self.authored:
                     candidates.setdefault(ref, self.authored[ref])
         return candidates, {pool: frozenset(ids) for pool, ids in members.items()}, lines
@@ -611,7 +908,8 @@ class _ProjectionBuilder:
             return self.lines.line(LineQuery(
                 pool_keys=pool_keys, scene_id=scene_id, pass_number=pass_number,
                 order=selection.order, after=scene_pass.last_shown, now=now, picked=picked, recent=recent,
-                shape=shape, limit=limit, house=self.house))
+                shape=shape, limit=limit, house=self.house,
+                never=tuple(sorted(self.actions.never))))
 
         def serves(member: LineMember, test) -> bool:
             return member.candidate.asset_id not in reserved and any(
@@ -676,6 +974,12 @@ class _ProjectionBuilder:
         self.cues = {identity: cue for identity, cue in self.cues.items()
                      if not self.past_cut(cue.shows_from, identity)}
 
+    def lock_photo(self, layer: Layer, history: WallHistory) -> str | None:
+        """The photo an offered layer shows: its selection in the history, else its prepared copy's."""
+        return next((showing.asset_id for showing in history.selected
+                     if showing.assignment_id == layer.assignment_id),
+                    layer.variant.asset_id if layer.variant is not None else None)
+
     def _lock_photos(self, history: WallHistory) -> dict[str, str]:
         """Which photo each lock shows: its selection in the history, else (a lock offered
         before 5a, whose selection was never recorded) the photo revision its prepared copy is
@@ -686,7 +990,7 @@ class _ProjectionBuilder:
             layer = self.used_locks.get(identity, lock)
             if identity not in selected and layer.variant is not None:
                 selected[identity] = layer.variant.asset_id
-        return selected
+        return {**selected, **self.fixed_photos}
 
     def plan(self, window: PlanWindow, history: WallHistory, max_clock_uncertainty: float,
              reserved: Sequence[Reservation] = (),
@@ -711,11 +1015,12 @@ class _ProjectionBuilder:
         wall = plan_wall(tuple(item.slot for item in self.pending), tuple(self.fixed),
                          history.kept, candidates, lines, pools, window=window,
                          max_clock_uncertainty=max_clock_uncertainty, limits=wall_limits,
-                         settings=self.settings, reserved=reserved,
-                         frame_uncertainty=frame_uncertainty)
+                         settings=self.settings, reserved=(*reserved, *self.actions.reserved),
+                         frame_uncertainty=frame_uncertainty, never=self.actions.never)
         self.on_screen = wall.on_screen
         self.photo_of = {identity: asset_id for identity, asset_id in selected.items()
                          if identity in self.used_locks}
+        self.photo_of.update(self.fixed_photos)
         placed = {placement.slot_id: placement for placement in wall.placed}
         unfilled = {gap.slot_id: gap.reason for gap in wall.unfilled}
         planned: list[PlannedPhoto] = []
@@ -738,6 +1043,7 @@ class _ProjectionBuilder:
                     assignment_id=identity, frame_id=layer.frame_id, start=layer.start,
                     end=layer.end, state="locked", asset_id=selected.get(identity),
                     crop=layer.crop))
+        planned.extend(self.offered_fixed)
         planned.sort(key=lambda photo: (photo.start, photo.frame_id, photo.assignment_id))
         acquisitions = [AcquisitionRequest(asset_id=need.asset_id,
                                            assignment_ids=tuple(sorted(need.slot_ids)),
@@ -846,7 +1152,7 @@ class _ProjectionBuilder:
         planned, acquisitions, measurements = self.plan(
             window, history, max_clock_uncertainty, reserved, frame_uncertainty)
         for identity, lock in self.locks.items():
-            if identity not in self.used_locks:
+            if identity not in self.used_locks and identity not in self.withdrawn:
                 # Absence from this horizon alone is not permission to erase a
                 # secured lock. Coordination owns cancellation/expiry and pins.
                 self.diagnose(
@@ -896,8 +1202,15 @@ def project(
     frame_outputs: Mapping[str, FrameOutput],
     reserved: Sequence[Reservation] = (),
     frame_uncertainty: Mapping[str, float] | None = None,
+    actions: WallActions = WallActions(),
 ) -> Projection:
     """Build complete-cycle proposals without changing any supplied state.
+
+    `actions` (decision 0036, slice 3): a lock withdrawn by a skip, a pause or a listing is not
+    kept; its successor carries `successor_id(anchor_id, cause)` (cause: the skip's, pause's or
+    entry's id as text; what follows a pause on its Frame, the pause's id and ":after"); a pause's
+    held layers are fixed showings for [started_at, pause_until); each Intent on a paused Frame inside
+    that span is set aside (`_apply_wall_actions`).
 
     Decision 0032 (slice B): `reserved` and `frame_uncertainty` pass to the wall plan
     (central/wall_plan/assignment.py `plan_wall`); each layer's `awaits_grant` is its Intent's
@@ -937,12 +1250,6 @@ def project(
         raise PlanningError("max_clock_uncertainty must not be negative")
     window = PlanWindow(now=now, preparation_end=_finite(now + horizon_seconds, "horizon end"),
                         plan_end=_finite(now + plan_span, "plan end"))
-    builder = _ProjectionBuilder(
-        bindings_by_player=bindings_by_player,
-        sources=lines.sources(runtime.planning_source_refs()), lines=lines,
-        authored=authored_candidates, locks=locked_assignments, limits=limits,
-        settings=settings, frame_outputs=frame_outputs, house=runtime.house,
-    )
     # A turn starting up to the longest cross-fade lead past the plan's end may start to show
     # inside it. Past the transition budget the timeline stops at its last whole boundary: the
     # plan is cut there (`cut_at`), holding only what starts to show before it.
@@ -952,29 +1259,65 @@ def project(
         # Not even now fits the budget: an empty plan would withdraw every Frame's offered
         # layers, so this pass fails and the offers stand.
         raise RuntimeBudgetExceeded("the Runtime cannot settle now within its transition budget")
+    intents = [intent for view in timeline.views for intent in view.contributions]
+    # Each showing once (an Intent recurs in every view it spans), for the continuations.
+    showings = list({assignment_id(intent): intent for intent in reversed(intents)
+                     if intent.kind != "actuator"}.values())
+    applied = _apply_wall_actions(
+        actions, showings, [run for view in timeline.views for run in view.runs],
+        locked_assignments, history, now,
+        lambda frame_id: 2 * frame_clock_uncertainty(frame_id, max_clock_uncertainty,
+                                                     frame_uncertainty))
+    builder = _ProjectionBuilder(
+        bindings_by_player=bindings_by_player,
+        sources=lines.sources(runtime.planning_source_refs()), lines=lines,
+        authored=authored_candidates, locks=locked_assignments, limits=limits,
+        settings=settings, frame_outputs=frame_outputs, house=runtime.house, actions=applied,
+    )
+    builder.withdrawn.update(skip.skipped for skip in actions.skips)
+    builder.withdrawn.update(held.layer.assignment_id for pause in actions.pauses
+                             for held in pause.held)
     if timeline.until < end:
         builder.cut_at(timeline.until, "runtime_events")
-    intents = [intent for view in timeline.views for intent in view.contributions]
     # Layers inside the preparation horizon past `max_assignments`: cut at one instant.
     inside = {assignment_id(intent): intent.shows_from for intent in intents
               if _in_window(intent, window) and intent.shows_from < window.preparation_end}
     cutoff = _cut_instant(list(inside.values()), limits.max_assignments)
     if cutoff is not None:
         builder.cut_at(cutoff, "assignments")
+    for held in applied.held:   # a pause's held layers first: nothing beneath them is planned
+        builder.fix(held.layer, held.asset_id, window, selection=_held_selection(held, history))
+    for successor in applied.successors:
+        try:
+            if successor.lock is not None:
+                builder.fix(successor.lock, builder.lock_photo(successor.lock, history), window)
+            elif not builder.past_cut(successor.intent.shows_from, successor.identity):
+                builder.add(successor.intent, window, successor)
+        except Exception as error:   # noqa: BLE001 - the per-Intent bulkhead
+            builder.refuse(successor.intent, error, successor.identity)
     for intent in intents:
-        if builder.past_cut(intent.shows_from, assignment_id(intent)):
+        identity = builder.identity_of(intent) or assignment_id(intent)
+        if builder.past_cut(intent.shows_from, identity):
             continue
         try:
             builder.add(intent, window)
         except Exception as error:   # noqa: BLE001 - the per-Intent bulkhead
-            builder.refuse(intent, error, assignment_id(intent))
-    # Each showing once (an Intent recurs in every view it spans), for the continuations.
-    showings = list({assignment_id(intent): intent for intent in reversed(intents)
-                     if intent.kind != "actuator"}.values())
+            builder.refuse(intent, error, identity)
     known_until = timeline.until if builder.cut is None else min(timeline.until, builder.cut)
     return builder.result(window, history, max_clock_uncertainty, intents=showings,
                           known_until=known_until, reserved=reserved,
                           frame_uncertainty=frame_uncertainty)
+
+
+def _held_selection(held: _Held, history: WallHistory) -> AssignmentSelection | None:
+    """A held layer's selection: its photo, with the Scene and pass of the layer it holds when the
+    history still names them (else none: the layer's photo is its pause's record)."""
+    showing = next((each for each in (*history.selected, *history.shown)
+                    if each.assignment_id == held.anchor_id), None)
+    if showing is None:
+        return None
+    return AssignmentSelection(assignment_id=held.layer.assignment_id, asset_id=held.asset_id,
+                               scene_id=showing.scene_id, pass_number=showing.pass_number)
 
 
 def _segment(run_id: str, on_frame: Sequence[Intent], boundary: float, known_until: float,

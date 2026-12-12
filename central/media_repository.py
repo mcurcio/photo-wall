@@ -203,16 +203,22 @@ class PgSceneLines:
 
     def line(self, query: LineQuery) -> LineAnswer:
         """One Scene's read, in its own savepoint: a read that fails rolls back to it, so the
-        Planner refuses that Scene alone and the planning transaction goes on."""
+        Planner refuses that Scene alone and the planning transaction goes on. `query.never` is left
+        out of the ranked rows before anything is hydrated: the store ranks `len(never)` more rows
+        than the limit, so the top `limit` of what remains is exactly the line without them."""
+        never = frozenset(query.never)
         with self._conn.transaction():
-            ranked = PgPhotoLibrary.ranked_line_in(self._conn, query)
+            ranked = PgPhotoLibrary.ranked_line_in(
+                self._conn, query.model_copy(update={"limit": query.limit + len(never)}))
+            members = [member for member in ranked.members
+                       if member.asset_id not in never][:query.limit]
             hydrations = self._repository.hydrate_in(
-                self._conn, [member.asset_id for member in ranked.members], now=self._now)
+                self._conn, [member.asset_id for member in members], now=self._now)
         return LineAnswer(
             members=tuple(LineMember(
                 candidate=_candidate_of(member).model_copy(
                     update=hydrations[member.asset_id].fields()),
-                pools=frozenset(member.pool_keys)) for member in ranked.members),
+                pools=frozenset(member.pool_keys)) for member in members),
             after=None if ranked.after is None else _candidate_of(ranked.after))
 
 
