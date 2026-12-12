@@ -213,7 +213,8 @@ def test_who_listed_and_who_paused_is_served_by_name(registry):
     assert (pause.id, pause.by, pause.by_name) == (str(paused.pause_id), by, "Matt")
     unknown = actions.never_show(now_of(registry, actions, "frame-1").photo.asset_id, uuid4(), by=BY)
     assert (unknown.entry.by, unknown.entry.by_name) == (BY, None)
-    assert [(entry.by, entry.by_name) for entry in actions.never_show_list().entries] == [(BY, None), (by, "Matt")]
+    # Both listed at the one instant of the manual clock: the list's order between them is the entry ids'.
+    assert {(entry.by, entry.by_name) for entry in actions.never_show_list().entries} == {(BY, None), (by, "Matt")}
 
 
 def test_the_routes_answer_each_command_and_its_refusal(registry):
