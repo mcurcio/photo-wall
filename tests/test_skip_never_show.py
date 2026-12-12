@@ -23,8 +23,11 @@ from support.photo_pools import photo, seed_pool
 from test_coordination import setup_players
 from test_registry import ADMIN
 
+from central.actor import encode
 from central.app import create_app
 from central.coordination import Coordinator
+from central.frame_status.model import OverrideKind
+from central.infra.operator_session_store import PgOperators
 from central.infra.shown_history_store import PgShownHistory
 from central.infra.wall_action_store import PgWallActions
 from central.planner import Projection
@@ -190,6 +193,27 @@ def test_show_again_returns_the_photo_to_the_pool(registry):
         kinds = [row["kind"] for row in conn.execute(
             "SELECT kind FROM events WHERE kind IN ('never-show', 'show-again') ORDER BY id").fetchall()]
     assert kinds == ["never-show", "show-again"]
+
+
+def test_who_listed_and_who_paused_is_served_by_name(registry):
+    """Who acted is served with the override and the Never show entry by the name the identity provider
+    last stated for that operator (decision 0035's `operators`), never only as `person:<id>`; None when
+    Central knows no name for the actor (the console then says "someone").
+
+    Mutation probe: serve `by_name` as None in `operator_names_in` -> fails."""
+    from test_frame_status_store import _status
+    matt = PgOperators(registry.db, registry.clock).seen(
+        issuer="https://id.example", subject="matt", kind="person", name="Matt", by="central")
+    by = encode("person", matt.operator_id)
+    _, actions, _ = wall(registry)
+    paused = actions.pause(("frame-1",), uuid4(), 3600, by=by)
+    listed = actions.never_show(now_of(registry, actions, "frame-0").photo.asset_id, uuid4(), by=by)
+    assert (listed.entry.by, listed.entry.by_name) == (by, "Matt")
+    (pause,) = [each for each in _status(registry).home().overrides if each.kind is OverrideKind.PAUSE]
+    assert (pause.id, pause.by, pause.by_name) == (str(paused.pause_id), by, "Matt")
+    unknown = actions.never_show(now_of(registry, actions, "frame-1").photo.asset_id, uuid4(), by=BY)
+    assert (unknown.entry.by, unknown.entry.by_name) == (BY, None)
+    assert [(entry.by, entry.by_name) for entry in actions.never_show_list().entries] == [(BY, None), (by, "Matt")]
 
 
 def test_the_routes_answer_each_command_and_its_refusal(registry):

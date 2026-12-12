@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import { SECURED, WINDOW } from "../domain/everyday.fixtures";
 import { frameActions } from "../domain/frame-actions";
+import type { FrameAsk } from "../domain/frame-asks";
 import type { FrameHeaderView } from "../domain/frame-status";
 import { AckBadge } from "../patterns/ack-badge";
 import { FramePageHeader } from "./frame-page-header";
@@ -39,14 +40,16 @@ export const NeedsANode: Story = { args: { status: status("todo", "Needs a Node"
 /** At phone width, Not showing: the link is a line of its own. */
 export const Phone: Story = { args: { status: NOT_SHOWING }, parameters: { phone: true } };
 
-const actionsOf = (place: typeof WINDOW) => ({
-  frameId: place.frame_id, onAsk: () => {}, entries: frameActions(place, undefined, { stale: false, pauseSeconds: 3600 }),
+const actionsOf = (place: typeof WINDOW, ask?: FrameAsk) => ({
+  frameId: place.frame_id, onAsk: () => {}, entries: frameActions(place, ask, { stale: false, pauseSeconds: 3600 }),
 });
 
 /** Skip this photo and Pause for 1 hour as buttons; Previous, Never show and Show now here… in More. */
 export const Actions: Story = { args: { name: WINDOW.name, actions: actionsOf(WINDOW) } };
 /** A skip on its way under the actions; the button waits. */
-export const ActionsRequested: Story = { args: { name: WINDOW.name, actions: actionsOf(WINDOW), ask: <AckBadge state="requested" /> } };
+export const ActionsRequested: Story = {
+  args: { name: WINDOW.name, actions: actionsOf(WINDOW, { action: "skip", state: "requested" }), ask: <AckBadge state="requested" /> },
+};
 /** Paused: Carry on in Pause's place, and until when in its line. */
 export const Paused: Story = {
   args: {

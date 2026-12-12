@@ -31,6 +31,7 @@ from central.infra.display_store import power_facts_of_frames_in
 from central.infra.events import never_show_change_in
 from central.infra.frame_report_store import frame_reports_in
 from central.infra.node_players import ENROLLED_PLAYERS
+from central.infra.operator_session_store import operator_names_in
 from central.infra.player_state_wakes import notify_if_written_in
 from central.infra.power_store import power_policy_in
 from central.infra.why_store import frame_power
@@ -333,10 +334,12 @@ def _entries_in(conn: Any, entry_id: UUID | None = None) -> tuple[NeverShowEntry
         " LEFT JOIN library_assets l USING (connection_ref, upstream_id)"
         " WHERE %(entry)s::uuid IS NULL OR n.entry_id = %(entry)s ORDER BY n.listed_at DESC, n.entry_id",
         {"entry": entry_id}).fetchall()
+    names = operator_names_in(conn, (row["created_by"] for row in rows))
     return tuple(NeverShowEntry(entry_id=row["entry_id"], asset_id=row["asset_id"],
                                 kind=row["kind"] if row["asset_id"] is not None else None,
                                 taken_at=row["taken_at"] if row["asset_id"] is not None else None,
-                                listed_at=row["listed_at"], by=row["created_by"]) for row in rows)
+                                listed_at=row["listed_at"], by=row["created_by"],
+                                by_name=names.get(row["created_by"])) for row in rows)
 
 
 def _on_screen_in(conn: Any, now: float) -> dict[str, Layer]:

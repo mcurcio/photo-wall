@@ -13,16 +13,17 @@ export interface SegmentedControlProps<V extends string> {
   onChange: (value: V) => void;
   disabled?: boolean;
   /** `grid`: on a phone, the choices two by two filling the width (four longer labels), never a
-   * ragged second row. Default `row`. */
-  layout?: "row" | "grid";
+   * ragged second row. `stack`: on a phone, one choice under another, each the full width (three
+   * longer labels, which two by two would leave an empty cell). Default `row`. */
+  layout?: "row" | "grid" | "stack";
 }
 
 /**
  * SegmentedControl (design language §4): two to five exclusive choices side by side (Base UI
  * RadioGroup: a radio group to a screen reader, arrow keys move the choice). The chosen segment
  * is drawn in the accent, as a selection. A label never breaks: where the choices are wider
- * than the screen (a phone) they wrap onto a second row, each row filling the width, or with
- * `layout="grid"` sit two by two.
+ * than the screen (a phone) they wrap onto a second row, each row filling the width, with
+ * `layout="grid"` sit two by two, or with `layout="stack"` one under another.
  */
 export function SegmentedControl<V extends string>({
   label, value, options, onChange, disabled, layout = "row",
@@ -43,6 +44,7 @@ export function SegmentedControl<V extends string>({
         className={cn(
           "inline-flex w-fit max-w-full flex-wrap gap-px overflow-hidden rounded-input border border-line-input bg-line-input",
           layout === "grid" && "max-md:grid max-md:w-full max-md:grid-cols-2",
+          layout === "stack" && "max-md:w-full max-md:flex-col",
         )}
       >
         {options.map((option) => (

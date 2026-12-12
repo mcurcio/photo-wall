@@ -453,8 +453,8 @@ function priorityWords(value, priority, covering, covered, protectedNow) {
 /**
  * Step 2, Review (UX spec §6): a check-answers list of every value, the advanced ones
  * included: the Scene, its **Frames** (every one ticked; Change opens the picker in place, the
- * Scene's own Frames only), **How long** (three choices, "Until Night off" absent while no
- * chosen Frame turns off ahead), and under Advanced "Priority", "If it is already running"
+ * Scene's own Frames only), **How long** (asked once: its row's Change opens its three choices in
+ * place, "Until Night off" absent while no chosen Frame turns off ahead), and under Advanced "Priority", "If it is already running"
  * and settings #84, #85 and #86. A priority below the default holds Advanced open and says
  * where it stays underneath, or, for a Scene that protects those frames, that Central will
  * refuse it.
@@ -487,6 +487,9 @@ function ReviewStep({
   // The Frames' picker, opened in place by Change and held open while none is ticked.
   const [picking, setPicking] = useState(false);
   const framesOpen = picking || chosen.length === 0;
+  // How long's choices, opened in place by its row's Change (or by a problem with the end chosen).
+  const [choosingHowLong, setChoosingHowLong] = useState(false);
+  const howLongOpen = choosingHowLong || problems.reasonFor("howLong") != null;
   const underneath = priorityValid
     ? underneathSentence(
         snapshot,
@@ -508,6 +511,7 @@ function ReviewStep({
       <CheckAnswers
         onChange={(field) => {
           if (field === "frames") setPicking(true);
+          if (field === "howLong") setChoosingHowLong(true);
           onChange(field);
         }}
         rows={[
@@ -532,15 +536,17 @@ function ReviewStep({
           onToggle={(frameId) => edit({ frames: toggledFrames(chosen, frameId) }, "frames")}
         />
       )}
-      <div id={problems.idFor("howLong")} className="show-now__how-long">
-        <SegmentedControl
-          label="How long"
-          layout="grid"
-          value={howLong}
-          options={howLongOptions(ends, seconds)}
-          onChange={(next) => edit({ howLong: next }, "howLong")}
-        />
-      </div>
+      {howLongOpen && (
+        <div id={problems.idFor("howLong")} className="show-now__how-long">
+          <SegmentedControl
+            label="How long"
+            layout="stack"
+            value={howLong}
+            options={howLongOptions(ends, seconds)}
+            onChange={(next) => edit({ howLong: next }, "howLong")}
+          />
+        </div>
+      )}
       {value.sceneId !== "" && (
         <SceneSources snapshot={snapshot} refs={sourceRefs} authoredMedia={authoredMedia} />
       )}

@@ -398,6 +398,7 @@ export interface NeverShowAdded {
 export interface NeverShowEntry {
   asset_id: string | null;
   by: string;
+  by_name?: string | null;
   entry_id: string;
   kind: ("image" | "video") | null;
   listed_at: number;
@@ -480,6 +481,7 @@ export type OutputId = string;
 
 export interface Override {
   by?: string | null;
+  by_name?: string | null;
   frame_ids: string[];
   id: string;
   kind: OverrideKind;

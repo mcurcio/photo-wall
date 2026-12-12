@@ -9,6 +9,10 @@
 - **The refresh and ID tokens are secrets at rest**, as the Immich key is (decision 0020):
   `secrets` and `end` here are the only SQL that reads them, no route answers the refresh token,
   and no log line carries either.
+- **`operator_names_in`**: who acted, by name: each audit value of an operator Central knows
+  (central/actor.py `person:<id>`, `client:<id>`) with the name its provider last stated, read in
+  the caller's transaction, so a reader that serves "who" (Home's overrides, the Never show list)
+  serves the name beside the actor and never only the id.
 - **`SessionRetention`**: sessions past their hard end, deleted in bounded batches by the
   scheduler's `operator-session-retention` step (central/infra/batched_retention.py).
 
@@ -17,10 +21,10 @@ judged on, so a clock is compared only with itself.
 """
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any, Final
 
-from central.actor import Actor
+from central.actor import Actor, parse
 from central.db import Database
 from central.infra.batched_retention import Begin, drain
 from central.operator_access.model import (
@@ -74,6 +78,19 @@ class PgOperators:
             row = conn.execute("SELECT name FROM operators WHERE operator_id=%s",
                                (operator_id,)).fetchone()
         return None if row is None else row["name"]
+
+
+def operator_names_in(conn: Any, actors: Iterable[str | None]) -> dict[str, str]:
+    """Each audit value among `actors` that names an operator Central knows, with that operator's
+    name as last stated. A fixed actor, a value outside the grammar, an unknown operator or one with
+    no name is left out: the reader says it by its kind. One statement whatever the count."""
+    ids = {parsed.operator_id: parsed.value for actor in actors
+           if actor is not None and (parsed := parse(actor)) is not None and parsed.operator_id is not None}
+    if not ids:
+        return {}
+    rows = conn.execute("SELECT operator_id, name FROM operators WHERE operator_id = ANY(%s) AND name <> ''",
+                        (list(ids),)).fetchall()
+    return {ids[row["operator_id"]]: row["name"] for row in rows}
 
 
 def _operator_in(conn: Any, issuer: str, subject: str) -> Mapping[str, Any] | None:

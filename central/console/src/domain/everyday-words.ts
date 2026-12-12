@@ -116,9 +116,14 @@ export function neverShowToast(frame: string, staysUntil: string | null): string
 /** The toast's last seconds once Undo was pressed. */
 export const NEVER_SHOW_UNDONE = "Back on the wall's photos.";
 
-/** Who did something, from Central's actor (central/actor.py): a name Central serves is said as it is. */
-export function actorWords(by: string): string {
-  if (by.startsWith("person:")) return "a signed-in person";
+/**
+ * Who did something, from Central's actor (central/actor.py) and the name Central serves beside it (the
+ * person's name as their identity provider last stated it): the name as it is; a person Central knows no
+ * name for is "someone"; never the raw `person:<id>`.
+ */
+export function actorWords(by: string, name?: string | null): string {
+  if (name != null && name !== "") return name;
+  if (by.startsWith("person:")) return "someone";
   if (by.startsWith("client:")) return "a script";
   if (by === "console" || by === "api-token") return "the console";
   if (by === "home-assistant") return "Home Assistant";

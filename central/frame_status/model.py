@@ -181,13 +181,15 @@ class OverrideKind(StrEnum):
 class Override(Model):
     """A hold, a pause or a takeover in force: which (`id`: the hold's, the pause's or the Run's),
     on which Frames, by whom (an actor, central/actor.py; None: not recorded) and until when (None:
-    until it is ended by hand). `power` is a hold's; `name` a takeover's Scene's."""
+    until it is ended by hand). `by_name` is that person's name as their identity provider last stated
+    it (None: `by` names no operator Central knows by name). `power` is a hold's; `name` a takeover's Scene's."""
     kind: OverrideKind
     id: Identifier
     frame_ids: tuple[Identifier, ...]
     power: Power | None = None
     name: str | None = None
     by: str | None = None
+    by_name: str | None = None
     started_at: Instant | None = None
     until: Instant | None = None
 
