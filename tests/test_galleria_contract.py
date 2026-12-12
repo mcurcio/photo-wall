@@ -145,7 +145,7 @@ def test_each_typed_dict_marks_what_its_schema_does_not_require_as_not_required(
     assert set(optional) == set(objects)
     for name, schema in objects.items():
         assert optional[name] == set(schema["properties"]) - set(schema.get("required", ())), name
-    assert optional["FrameReport"] == {"continuing_since", "not_drawn"}
+    assert optional["FrameReport"] == {"continuing_since", "not_drawn", "presenting"}
 
 
 def test_the_contract_imports_only_the_stdlib() -> None:

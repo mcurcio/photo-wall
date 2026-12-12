@@ -10,7 +10,7 @@ import React, {
 
 import { apiWrite } from "./apiWrite.js";
 import { signInResultNotice } from "./domain/operator-access/access.ts";
-import { HOME_NOT_READ, readHome } from "./homeApi.js";
+import { HOME_NOT_READ, readHome, watchHome } from "./homeApi.js";
 import { CONSOLE_HEADER, onOriginRefused, writeCount } from "./session.js";
 
 /**
@@ -112,7 +112,9 @@ const POLL_MS = 5000;
  * Question 4).
  *
  * POLLING (pass 2 §7). The provider is the ONE poller: every 5 s while the tab
- * is visible and not signed out it refreshes Plane A. A hidden
+ * is visible and not signed out it refreshes Plane A. Home's changes stream
+ * (homeApi.js `watchHome`, decision 0039) asks the same read at once while the
+ * tab is signed in and visible. A hidden
  * tab clears the interval; becoming visible refreshes at once and restarts it.
  * Polls are single-flight (the 15 s fetch timeout outlasts the interval); a
  * dropped or failed poll releases the slot, so the next tick still runs.
@@ -159,6 +161,8 @@ export function SnapshotProvider({ children }) {
   const homeRef = useRef(HOME_NOT_READ);
   const homeReadAtRef = useRef(/** @type {number|null} */ (null));
   const pollingRef = useRef(false);
+  // A change heard while a read is in flight: one more read follows it (that read may predate the change).
+  const followRef = useRef(false);
 
   const setAuth = useCallback((next) => {
     authRef.current = next;
@@ -391,20 +395,32 @@ export function SnapshotProvider({ children }) {
     }
   }, [signedIn, readSignInMethod]);
 
+  // Read now, single-flight with the poll: a read asked while one is in flight is one read after it (`follow`),
+  // never a second read alongside it; a poll tick that finds one in flight is skipped.
+  const readNow = useCallback((follow) => {
+    // Signed out, a read is doomed, so it is skipped until Sign in.
+    if (authRef.current === "signedOut") {
+      return;
+    }
+    if (pollingRef.current) {
+      followRef.current = followRef.current || follow;
+      return;
+    }
+    pollingRef.current = true;
+    refresh()
+      .catch(() => {})
+      .finally(() => {
+        pollingRef.current = false;
+        if (followRef.current) {
+          followRef.current = false;
+          readNow(true);
+        }
+      });
+  }, [refresh]);
+
   useEffect(() => {
     let id = null;
-    const tick = () => {
-      // Signed out, a read is doomed, so it is skipped until Sign in.
-      if (authRef.current === "signedOut" || pollingRef.current) {
-        return;
-      }
-      pollingRef.current = true;
-      refresh()
-        .catch(() => {})
-        .finally(() => {
-          pollingRef.current = false;
-        });
-    };
+    const tick = () => readNow(false);
     const start = () => {
       if (id === null) {
         id = setInterval(tick, POLL_MS);
@@ -432,7 +448,35 @@ export function SnapshotProvider({ children }) {
       stop();
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [refresh]);
+  }, [readNow]);
+
+  // HOME'S CHANGES (decision 0039). While signed in and the tab is visible, Home's changes stream is open, and
+  // each change it tells of, and each (re)open of it, reads at once (`readNow`): a Frame's presented photo and
+  // its word land within the bus round trip, not on the next 5 s poll, which stays for every other fact.
+  useEffect(() => {
+    if (!signedIn) {
+      return undefined;
+    }
+    let close = null;
+    const open = () => {
+      if (close === null && document.visibilityState === "visible") {
+        close = watchHome(() => readNow(true));
+      }
+    };
+    const shut = () => {
+      if (close !== null) {
+        close();
+        close = null;
+      }
+    };
+    const onVisibility = () => (document.visibilityState === "visible" ? open() : shut());
+    open();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      shut();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [signedIn, readNow]);
 
   const value = useMemo(
     () => ({

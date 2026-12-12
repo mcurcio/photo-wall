@@ -43,7 +43,10 @@ including a hand-placed one.
 The wall actions (decision 0036, As built: slice 3): a photo on the Never show list (`never`) is never
 taken by a Scene-line slot, by step 5's repeat or by its last resort; a slot never takes a photo it
 `avoid`s (a Skip's withdrawn photo, a listed photo on a hand-placed slot of a later Run), and takes its
-`prefer`red photo first (Previous) when that photo is in its pool, fits, is usable and is free. A kept still's extent stays open until a later FILLED slot on its
+`prefer`red photo first (Previous) when that photo is in its pool, fits, is usable and is free. A photo
+a slot `pass_over`s (a Skip's photo on the Frame's next turn) is passed over by the line's walk and by
+step 5's unjudged photo, and taken only after them and the Frame's previous photo, so a Skip never
+leaves the Frame blank on that turn. A kept still's extent stays open until a later FILLED slot on its
 Frame replaces what the Frame keeps (`contracts.on_screen.replaces_kept_at`).
 """
 from __future__ import annotations
@@ -131,6 +134,9 @@ class Slot(Model):
     authored: tuple[Identifier, ...] = ()    # hand-placed photos, in authored order
     avoid: frozenset[Identifier] = frozenset()   # photos this slot never takes (a Skip's withdrawn photo)
     prefer: Identifier | None = None             # taken first when it fits and is free (Previous)
+    # Photos the line's walk passes over (a Skip's photo on the Frame's next turn); unlike `avoid`,
+    # step 5 takes one when nothing else fits and is free, so the Frame is never blank for it.
+    pass_over: frozenset[Identifier] = frozenset()
 
 
 class FixedShowing(Model):
@@ -662,6 +668,8 @@ class _Walk:
                 if asset_id in slot.avoid:
                     continue
                 possible.add(slot.slot_id)
+                if asset_id in slot.pass_over:
+                    continue
                 candidate = self.candidates[asset_id]
                 if standing == "unusable" or not self._free(candidate, slot):
                     continue
@@ -714,7 +722,8 @@ class _Walk:
     def _repeat_or_unfilled(self, slot: Slot, *, possible: bool) -> None:
         """Step 5, content first: the Frame's previous photo again, when it is neither listed nor
         avoided, is in the slot's pool, still fits this slot, is usable and is free; else a photo whose key content is
-        unknown (`_unjudged`)."""
+        unknown (`_unjudged`); else a photo the slot passes over (`pass_over`), on the previous photo's
+        terms, so the Frame is not left blank for it."""
         asset_id = self.wall.previous(slot.frame_id, slot.start)
         candidate = self.candidates.get(asset_id) if asset_id is not None else None
         if (candidate is not None and asset_id not in self.never and asset_id not in slot.avoid
@@ -722,6 +731,10 @@ class _Walk:
             return
         if self._unjudged(slot):
             return
+        for asset_id in sorted(slot.pass_over - slot.avoid - self.never):
+            candidate = self.candidates.get(asset_id)
+            if candidate is not None and self._take_again(slot, candidate, repeat=False):
+                return
         self.unfilled[slot.slot_id] = Unfilled(
             slot_id=slot.slot_id, reason="no_photo_free" if possible else "no_photo_fits")
 
@@ -739,6 +752,7 @@ class _Walk:
             candidate = self.candidates.get(asset_id)
             if (asset_id not in pool or asset_id in self.reserved or candidate is None
                     or asset_id in self.never or asset_id in slot.avoid
+                    or asset_id in slot.pass_over
                     or candidate.kind != "image" or candidate.preparation_failure
                     or isinstance(candidate.analysis, Measured)
                     or judged_size(candidate) is None

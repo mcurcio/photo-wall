@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from typing import Any, Final
 
+from central.infra.frames_changes import FramesChanges
 from contracts.node_impeded import IMPEDED_KEY
 from contracts.node_output import OUTPUT_IDS
 from contracts.node_player import APPS_LINE, PLAYER_STATE_KEY
@@ -25,10 +26,9 @@ from contracts.node_state import (
     HOST_LINE,
     HOST_NODE_KEY,
     PLAYER_LINE,
-    decode_frame_reports,
+    FrameReports,
 )
-from nodeapi.buffers import KV_OPERATION_HEADER, state_prefix, state_stream
-from nodeapi.epoch import Token
+from nodeapi.buffers import state_prefix, state_stream
 from nodeapi.pull import Read
 
 NODE_STATEMENTS_CHANNEL: Final = "photo_wall_node_statements"     # payload: empty
@@ -44,7 +44,6 @@ _STATEMENTS: Final[frozenset[str]] = frozenset({
 STATEMENT_STREAMS: Final[tuple[str, ...]] = tuple(
     state_stream(line) for line in (HOST_LINE, APPS_LINE, _DISPLAY_LINE, PLAYER_LINE))
 
-_Said = tuple[tuple[object, ...], ...]
 
 
 def notify_node_statement_in(conn: Any) -> None:
@@ -52,12 +51,8 @@ def notify_node_statement_in(conn: Any) -> None:
     conn.execute("SELECT pg_notify(%s, '')", (NODE_STATEMENTS_CHANNEL,))
 
 
-def _said(raw: bytes) -> _Said | None:
-    """What a `frames` value says that a Frame's word is composed from; None when it does not decode."""
-    try:
-        reports = decode_frame_reports(raw)
-    except ValueError:
-        return None
+def _said(reports: FrameReports) -> tuple[tuple[object, ...], ...]:
+    """What a `frames` value says that a Frame's word is composed from."""
     return tuple((each.frame_id, each.generation, each.output_id, each.showing, each.continuing_since is not None,
                   None if each.not_drawn is None else each.not_drawn.reason) for each in reports.frames)
 
@@ -66,24 +61,13 @@ class StatementWakes:
     """RecordJudge: one NOTIFY in the commit that stored a statement a Frame's word is composed from."""
 
     def __init__(self) -> None:
-        # Each Node's last `frames` value, only to keep quiet about one that says the same: none kept means
-        # wake, and so does the value kept, judged again (its commit was rolled back with its NOTIFY).
-        self._frames: dict[str, tuple[Token, _Said]] = {}
+        self._frames = FramesChanges(_said)     # each Node's last `frames` value, as a Frame's word reads it
 
     def judge_in(self, conn: Any, device_id: str, stream: str, items: tuple[Read, ...]) -> None:
         changed = [item.subject for item in items if item.subject in _STATEMENTS
-                   and (item.subject != _FRAMES or self._changed(device_id, item))]
+                   and (item.subject != _FRAMES or self._frames.changed(device_id, item))]
         if changed:
             notify_node_statement_in(conn)
-
-    def _changed(self, device_id: str, item: Read) -> bool:
-        """Whether the `frames` value says something else than the last one, which it replaces."""
-        before = self._frames.pop(device_id, None)
-        said = None if (item.headers or {}).get(KV_OPERATION_HEADER) else _said(item.data)
-        if said is None:
-            return True
-        self._frames[device_id] = (item.token, said)
-        return before is None or before[0] == item.token or before[1] != said
 
 
 __all__ = ["NODE_STATEMENTS_CHANNEL", "STATEMENT_STREAMS", "StatementWakes", "notify_node_statement_in"]

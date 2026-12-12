@@ -1,7 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import {
-  ALL_GOOD, CAUSE_NOT_KNOWN, EMPTY, HELD, HOUSE_TROUBLE, NOT_SHOWING, NOW, RESTARTING, TWO_FRAMES, WONT_SHOW,
+  ALL_GOOD, CAUSE_NOT_KNOWN, EMPTY, fixtureThumbnail, HELD, HOUSE_TROUBLE, NOT_SHOWING, NOW, presentingOn, RESTARTING,
+  TWO_FRAMES, WONT_SHOW,
 } from "../domain/home.fixtures";
 import { EVERY_BANNER, EVERYDAY, PAUSED, PAUSED_UNDER_NIGHT_OFF, SHOW_NOW_RUNNING } from "../domain/everyday.fixtures";
 import type { FrameAsk } from "../domain/frame-asks";
@@ -26,7 +27,11 @@ const meta = {
   title: "Pages/Home",
   component: HomeBoard,
   tags: ["full-page"],
-  args: { state: ready(ALL_GOOD), now: NOW, busy: false, said: null, menuAs: "popup", onHold: () => {}, ways: WAYS },
+  // What each Frame presents is drawn from the catalogue's local pictures, never Central's or Immich's.
+  args: {
+    state: ready(ALL_GOOD), now: NOW, busy: false, said: null, menuAs: "popup", onHold: () => {}, ways: WAYS,
+    thumbnail: fixtureThumbnail,
+  },
   // Every time on Home is Central's, said on the house clock.
   beforeEach: () => {
     setHouseClock({ zone: "Europe/London", clock: "24h" });
@@ -99,3 +104,16 @@ export const NeverShowToast: Story = {
 };
 /** Central stopped answering: each tile's menu holds the three links alone. */
 export const StaleNoActions: Story = { args: { state: ready(EVERYDAY, NOW - 360), everyday: everyday() } };
+/** Skip pressed on "By the window": its old photo stays, with "Sent, waiting for the Frame", until its Node presents the next. */
+export const SkipWaiting: Story = {
+  args: { state: ready(EVERYDAY), everyday: everyday({ window: { action: "skip", state: "requested" } }) },
+};
+/** Its Node presented the next photo: the new picture and "Presented · 21:09:57" in the same read. */
+export const SkipPresented: Story = {
+  args: { state: ready(presentingOn(EVERYDAY, "window", "asset-next")), everyday: everyday({ window: { action: "skip", state: "done", at: NOW - 3 } }) },
+};
+/** At phone width, with what each Frame presents: two across, each picture above its words. */
+export const PhonePictures: Story = {
+  args: { state: ready(EVERYDAY), menuAs: "sheet", showNowIn: "tab", everyday: everyday() },
+  parameters: { phone: true },
+};

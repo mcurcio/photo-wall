@@ -397,7 +397,7 @@ class _Output:
     """One screen's commits: its pacer, the last answer, the pictures and the layers its last
     commit shows, and what that commit showed (module rule, Nothing changed); when its last commit
     was made, when the trial drawn by the last present runs out (on the renderer's clock), and the
-    grant its last presented commit was drawn under."""
+    grant its last presented commit was drawn under and the Frame's shape it drew."""
     pacer: FramePacer = field(default_factory=FramePacer)
     last: PresentationResult = _PENDING
     shown: frozenset[int] = frozenset()
@@ -407,6 +407,7 @@ class _Output:
     submitted: float = -float("inf")
     expires: float | None = None
     grant: str | None = None                # the admitted grant of its last presented commit
+    aspect: float | None = None             # the Frame's shape its last presented commit was drawn at
 
 
 class PlaneRenderer:
@@ -714,6 +715,7 @@ class PlaneRenderer:
         state.seen = frozenset(pictures)
         state.committed = shows
         state.grant = str(grant.grant_id)
+        state.aspect = setting.placement.aspect
         state.patterned = pattern is not None
         state.last = PresentationResult("presented", composition=looked, presented_at=now,
                                         applied_calibration=drawn.applied)
@@ -726,6 +728,13 @@ class PlaneRenderer:
         binding the composition matches); None before one, and after a candidate's ground."""
         state = self._outputs.get(output_id)
         return None if state is None else state.grant
+
+    def drawn_aspect(self, output_id: str) -> float | None:
+        """The Frame's shape (width over height) `output_id`'s last presented commit was drawn at: its
+        placement's `aspect` (`_Setting.placement`); None before one, and after a candidate's ground, as
+        `drawn_grant`."""
+        state = self._outputs.get(output_id)
+        return None if state is None else state.aspect
 
     def patterned(self, output_id: str) -> bool:
         """Whether `output_id`'s last presented commit drew a pattern ground (module rule, When a
@@ -923,7 +932,7 @@ class PlaneRenderer:
         state.pacer.submitted(sequence, now)
         state.submitted = now
         state.shown = frozenset(() if ground is None else (ground.handle,))
-        state.seen, state.committed, state.grant = frozenset(), None, None
+        state.seen, state.committed, state.grant, state.aspect = frozenset(), None, None, None
         state.patterned = False
         self._sweep()
         state.last = _PENDING

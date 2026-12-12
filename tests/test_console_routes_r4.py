@@ -115,6 +115,10 @@ SHARED_WITH_SHOW = {
     "frame-ask-slot.tsx",
     "never-show-list.tsx",
     "homeCommands.js",
+    # What a Frame presents (decision 0039, the live map): one picture of it for Home's tiles and the Frame page's
+    # header, and the console's one address of a photo's picture (also the Never show list's). Reads only.
+    "presented-picture.tsx",
+    "thumbnail.ts",
     "powerScheduleApi.js",
     # Display power's one copy home (Night off, holds, Resting, the power line): the week page and
     # the Frame page's Why, Power tab and status chip. Words only.

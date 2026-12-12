@@ -48,7 +48,8 @@ from contracts.models import (
 from contracts.node_app_link import FrameNotDrawnV1, NodeFramesNotDrawnV1
 from contracts.node_impeded import ImpededFrames
 from contracts.node_link import NODE_BUS_URL
-from contracts.node_state import FrameNotDrawn, FrameReport, FrameReports
+from contracts.node_state import FrameNotDrawn, FrameReport, FrameReports, Presenting
+from contracts.photo_crop import CENTRED, crop_window
 from contracts.player_control import (
     ControlAck,
     ControlHello,
@@ -67,7 +68,13 @@ from nodeapi.node import WallReader
 from player.cache import Cache, CacheError
 from player.cancellation import cancel_and_wait
 from player.central_link import CentralLink, Session, read_refusal
-from player.executor import AcquisitionStopped, AuthorityError, Executor, may_still_play
+from player.executor import (
+    AcquisitionStopped,
+    AuthorityError,
+    Executor,
+    PresentedLayer,
+    may_still_play,
+)
 from player.frame_black import OverdueReason, OverdueReasons
 from player.geometry import light_lux_on_frame
 from player.identity import Identity, load_identity
@@ -132,6 +139,18 @@ DISPATCH_DEADLINE = 2 * FEEDBACK_INTERVAL
 # commit in flight plus one of them (player/executor.py `DRAW_GRACE`).
 PLANNING_TICK_MS = 33
 LOG = logging.getLogger("photo_wall.player")
+
+
+def _presenting(shown: PresentedLayer | None, aspect: float | None) -> Presenting | None:
+    """What a Frame report states the Player presents (decision 0039): the layer `shown` and its photo, since
+    when, and the window of the photo drawn at the Frame's shape `aspect` (contracts/photo_crop.py `crop_window`,
+    the one rule player/planes.py draws by); None without a presented layer or a drawn shape."""
+    if shown is None or aspect is None or shown.layer.variant is None:
+        return None
+    variant = shown.layer.variant
+    return Presenting(assignment_id=shown.layer.assignment_id, asset_id=variant.asset_id, since=shown.since,
+                      window=crop_window(shown.layer.crop or CENTRED, variant.width, variant.height, aspect),
+                      aspect=aspect)
 
 
 def _drawn_lux(binding: OutputBinding, document: RoomLightsDocument | None) -> float | None:
@@ -525,8 +544,9 @@ class PlayerService:
         its Output, whether its picture is on screen, the light on it at its centre for the
         room-lights document last drawn (None before the first; `light_lux_on_frame`, capped at
         LUX_MAX), since when it plays Central's continuation (decision 0032,
-        `Executor.continuing_since`), and why nothing is drawn there once that has lasted (decision 0038,
-        step 5; player/frame_black.py `OverdueReasons`). On the GLib thread."""
+        `Executor.continuing_since`), why nothing is drawn there once that has lasted (decision 0038,
+        step 5; player/frame_black.py `OverdueReasons`) and what it presents there (decision 0039,
+        `Executor.presented` drawn at the Frame's shape the renderer drew, `presenting`). On the GLib thread."""
         self._main()
         with self._lock:
             executor = self.executor
@@ -540,7 +560,9 @@ class PlayerService:
                     showing=executor is not None and executor.showing(binding), light_lux=lux,
                     continuing_since=executor.continuing_since(binding) if executor is not None else None,
                     not_drawn=None if (late := overdue.get(binding.output_id)) is None else FrameNotDrawn(
-                        reason=late.reason, since=self._since.set_time(late.since_ms))))
+                        reason=late.reason, since=self._since.set_time(late.since_ms)),
+                    presenting=None if executor is None else _presenting(
+                        executor.presented(binding), self.renderer.drawn_aspect(binding.output_id))))
             except ValidationError:   # an id the report's contract refuses: left out, never a fault
                 LOG.debug("player: no Frame report for %s", binding.frame_id)
         return FrameReports(frames=tuple(reports))

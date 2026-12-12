@@ -56,12 +56,14 @@ from central.frame_status.model import (
     StatusWord,
 )
 from central.frame_status.ports import FrameFacts, HouseFacts, KeptStatus, StatusKey
+from central.frame_status.views import FramePhoto
 from central.planning_codes import SOURCE_PLANNING_CODES, centrals_own
 from contracts.fault_order import FaultLayer
 from contracts.layers import PlayerReason, PlayerWord, PortConnection, PortReason, frame_showing
 from contracts.liveness import SILENT_AFTER_SECONDS
 from contracts.node_faults import PLAYER_REASON_CODES
 from contracts.node_output import Power, PowerResult
+from contracts.node_state import Presenting
 
 # Row 11: how long a Frame may play Central's continuation before it needs a look (O3: to tune).
 CONTINUATION_LIMIT_SECONDS: Final = 3600.0
@@ -426,6 +428,21 @@ def _is_showing(facts: FrameFacts) -> bool:
                          why_nothing=PortReason.OFF_ON_PURPOSE if facts.port_off else None) is True
 
 
+def live_photo(facts: FrameFacts) -> Presenting | None:
+    """What Home's live map shows on a Frame (decision 0039): its Player's `presenting` while the
+    Frame shows by contracts/layers.py `frame_showing` (the same arguments `_is_showing` passes);
+    None otherwise, so an unreached Node, a stopped Player or a port off on purpose presents nothing."""
+    if facts.picture is None or not _is_showing(facts):
+        return None
+    return facts.picture.presenting
+
+
+def presented(photo: FramePhoto | None, live: Presenting | None) -> bool:
+    """Whether the plan's photo on screen is the layer the Player presents: `live` names
+    `photo.assignment_id` (FramePhoto.presented)."""
+    return photo is not None and live is not None and live.assignment_id == photo.assignment_id
+
+
 def _showing_with_trouble(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | None:
     """11: showing, and something needs a look."""
     if not _is_showing(facts):
@@ -558,4 +575,5 @@ def house_status(frames: Sequence[FrameStatus], house: HouseFacts, now: float,
 
 __all__ = ["CAUSES", "CONTINUATION_LIMIT_SECONDS", "DISPLAY_PROBLEMS", "HOUSE_PROBLEM_WORDS", "NEEDS_ATTENTION",
            "ROWS", "STATED_BY", "UNKNOWN_CAUSE", "Cause", "Composed",
-           "StatedBy", "cause_at", "frame_status", "house_problems", "house_status", "installing", "preparing", "rebooting"]
+           "StatedBy", "cause_at", "frame_status", "house_problems", "house_status", "installing", "live_photo", "preparing",
+           "presented", "rebooting"]

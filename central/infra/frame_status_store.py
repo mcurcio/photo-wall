@@ -45,9 +45,10 @@ from central.frame_status.model import (
     SetupStep,
     StatusWord,
 )
-from central.frame_status.policy import Composed, frame_status, house_status
+from central.frame_status.policy import Composed, frame_status, house_status, live_photo, presented
 from central.frame_status.ports import (
     DisplayPower,
+    FrameFacts,
     FrameStatusLog,
     Hub,
     KeptStatus,
@@ -74,13 +75,14 @@ from central.infra.central_errors_store import impeded_reports_in
 from central.infra.display_store import power_facts_of_frames_in
 from central.infra.events import frame_status_in
 from central.infra.frame_report_store import RecordedFrameReports, frame_reports_in
+from central.infra.home_wakes import notify_home_in
 from central.infra.operator_session_store import operator_names_in
 from central.infra.photo_library_store import PgPhotoLibrary
 from central.infra.planning_outcome_store import PgPlanningOutcome
 from central.infra.player_versions import installs_in
 from central.infra.power_store import power_policy_in
 from central.infra.transactions import PgTransaction, pg_connection
-from central.infra.wall_action_store import PgWallActions, presented_in
+from central.infra.wall_action_store import PgWallActions
 from central.infra.why_store import frame_power
 from central.installation_models import FrameInventory, InstallationInventory, PlayerInventory
 from central.kernel.transactions import Transaction
@@ -96,7 +98,7 @@ from central.why.model import ContentRequest
 from contracts.fault_order import FaultLayer, NothingDrawn, shown_on_the_wall
 from contracts.layers import PlayerStopped, PlayerWord, PortConnection, PortReason, cable_word
 from contracts.node_output import Power
-from contracts.node_state import FrameReport, OutputId
+from contracts.node_state import FrameReport, OutputId, Presenting
 from contracts.time import Clock
 
 _BY: Final[Actor] = "scheduler"       # the status step is the scheduler's
@@ -310,7 +312,8 @@ class PgStatusReading:
         for frame, player in self.bound:
             report = self._report(frame, player)
             if report is not None:
-                found[frame.id] = Picture(showing=report.showing, continuing_since=report.continuing_since)
+                found[frame.id] = Picture(showing=report.showing, continuing_since=report.continuing_since,
+                                          presenting=report.presenting)
         return found
 
     def impediments(self) -> Mapping[str, FrameImpediment]:
@@ -427,19 +430,16 @@ class PgStatusReading:
         """Each Frame's facts for the wall actions (central/infra/wall_action_store.py `frames_now_in`)."""
         return self._actions.frames_now_in(self._conn, self._now)
 
-    @cached_property
-    def _presented(self) -> frozenset[str]:
-        return presented_in(self._conn, [now.photo.assignment_id for now in self.frames_now.values()
-                                         if now.photo is not None])
-
-    def photo(self, frame_id: str) -> FramePhoto | None:
-        """The photo Central's plan shows on `frame_id` now, and whether its Player reported it on screen."""
+    def photo(self, frame_id: str, live: Presenting | None) -> FramePhoto | None:
+        """The photo Central's plan shows on `frame_id` now, and whether it is the layer its Player presents
+        (`live`, central/frame_status/policy.py `live_photo`; `presented`)."""
         now = self.frames_now.get(frame_id)
         if now is None or now.photo is None:
             return None
         shown = now.photo
-        return FramePhoto(assignment_id=shown.assignment_id, asset_id=shown.asset_id, since=shown.start,
-                          secured=shown.secured, presented=shown.assignment_id in self._presented)
+        photo = FramePhoto(assignment_id=shown.assignment_id, asset_id=shown.asset_id, since=shown.start,
+                           secured=shown.secured, presented=False)
+        return photo.model_copy(update={"presented": presented(photo, live)})
 
     def can(self, frame_id: str) -> tuple[WallAsk, ...]:
         """What may be asked of `frame_id` now (central/wall_actions/policy.py `asks`): exactly what the
@@ -537,40 +537,45 @@ class PgFrameStatus:
         self._readers = {"times": times, "inventory": inventory, "plans": plans, "runtime": runtime,
                          "failing_steps": failing_steps, "actions": actions or PgWallActions(db, clock)}
 
-    def _composed(self, conn: Any) -> tuple[PgStatusReading, dict[str, Composed], Mapping[str, KeptStatus], Any]:
-        """One reading of `conn`, every Frame's status composed against its kept row."""
+    def _composed(self, conn: Any) -> tuple[PgStatusReading, Mapping[str, FrameFacts], dict[str, Composed],
+                                            Mapping[str, KeptStatus], Any]:
+        """One reading of `conn`: each Frame's facts and its status composed against its kept row."""
         reading = PgStatusReading(conn, self._clock.utc(), **self._readers)
         frames, house = facts_of(reading)
         kept = self._log.kept_in(PgTransaction(conn))
         statuses = {frame_id: frame_status(facts, house, reading.now, kept.get(frame_id))
                     for frame_id, facts in frames.items()}
-        return reading, statuses, kept, house
+        return reading, frames, statuses, kept, house
 
     def record(self) -> int:
         """The `status` step: compose every Frame and keep each whose key (word, setup step, row,
         problem code) differs from its kept row's, with one event-log record each; a tick that
-        changes nothing writes nothing. Answers how many it kept."""
+        changes nothing writes nothing. A tick that keeps a change tells Home in its commit (decision 0039,
+        `notify_home_in`), once. Answers how many it kept."""
         with self._db.transaction() as conn:
-            _, statuses, kept, _ = self._composed(conn)
+            _, _, statuses, kept, _ = self._composed(conn)
             tx = PgTransaction(conn)
             changed = _changed(statuses, kept)
             for frame_id, key in changed.items():
                 self._log.record_in(tx, frame_id, key, statuses[frame_id].status.since)
+            if changed:
+                notify_home_in(conn)
         return len(changed)
 
     def home(self) -> HomeView:
         """Home's document, from one read-only snapshot. One wake of the scheduler when a Frame's key
         is not the kept one."""
         with self._db.read_snapshot() as conn:
-            reading, statuses, kept, house = self._composed(conn)
+            reading, facts, statuses, kept, house = self._composed(conn)
             if _changed(statuses, kept):
                 self._wake()
             walls, now_next = [], []
+            live = {frame_id: live_photo(each) for frame_id, each in facts.items()}
             for wall in reading.inventory.walls:
                 frames = tuple(FramePlace(
                     frame_id=frame.id, name=frame.name, x_mm=frame.x_mm, y_mm=frame.y_mm, size_mm=frame.size_mm,
                     device_id=frame.device_id, playing=reading.playing(frame.id),
-                    photo=reading.photo(frame.id), can=reading.can(frame.id),
+                    photo=reading.photo(frame.id, live[frame.id]), presenting=live[frame.id], can=reading.can(frame.id),
                     status=statuses[frame.id].status) for frame in reading.inventory.frames if frame.surface_id == wall.surface_id)
                 walls.append(WallView(surface_id=wall.surface_id, name=wall.name, room=wall.room, frames=frames))
                 now_next.append(reading.now_next(wall.surface_id, tuple(frame.frame_id for frame in frames)))

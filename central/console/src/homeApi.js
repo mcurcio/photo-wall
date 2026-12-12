@@ -8,8 +8,8 @@ import { CONSOLE_HEADER } from "./session.js";
  *
  * The document carries a change number and Central answers with it as an `ETag`; the read sends
  * the last one back as `If-None-Match`, so an unchanged wall costs no body (304) and keeps the
- * SAME object: nothing that depends on it renders again. Nothing here assumes polling: a push
- * stream would hand over the same document.
+ * SAME object: nothing that depends on it renders again. Home's changes stream (`watchHome`) says when to read
+ * it at once: a Frame's presented photo or word changed.
  *
  * @typedef {import("./generated/contract").HomeView} HomeView
  * @typedef {{view: HomeView|null, etag: string|null, failed: boolean, unauthorized?: boolean}} HomeRead
@@ -52,4 +52,20 @@ export async function readHome(previous) {
   } catch {
     return Object.freeze({ view: previous.view, etag: previous.etag, failed: true });
   }
+}
+
+/**
+ * Listen to Home's changes stream (CONSTANTS.HOME_CHANGES_PATH, Server-Sent Events; decision 0039): `onChange` on
+ * each CONSTANTS.HOME_CHANGE_EVENT and on every (re)open, since events sent while closed are lost. The browser's
+ * EventSource reconnects by itself (Central's `retry:` says how soon). The event carries no document (Event
+ * Notification): Home's document stays the one `readHome` reads. Returns the close function.
+ *
+ * @param {() => void} onChange
+ * @returns {() => void}
+ */
+export function watchHome(onChange) {
+  const stream = new EventSource(CONSTANTS.HOME_CHANGES_PATH);
+  stream.addEventListener("open", onChange);
+  stream.addEventListener(CONSTANTS.HOME_CHANGE_EVENT, onChange);
+  return () => stream.close();
 }

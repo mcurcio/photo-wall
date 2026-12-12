@@ -460,12 +460,4 @@ class WallActionRetention:
                 for table, statement in _RETENTION}
 
 
-def presented_in(conn: Any, assignment_ids: list[str]) -> frozenset[str]:
-    """Which of the layers their Player reported on screen (shown history's `shown_photos`)."""
-    if not assignment_ids:
-        return frozenset()
-    return frozenset(row["assignment_id"] for row in conn.execute(
-        "SELECT assignment_id FROM shown_photos WHERE assignment_id = ANY(%s)", (assignment_ids,)).fetchall())
-
-
-__all__ = ["ACTIONS_KEPT_SECONDS", "PgWallActions", "WallActionRetention", "presented_in"]
+__all__ = ["ACTIONS_KEPT_SECONDS", "PgWallActions", "WallActionRetention"]

@@ -68,6 +68,7 @@ from contracts.node_state import (
     PLAYER_LINE,
     FrameReport,
     FrameReports,
+    Presenting,
     encode_frame_reports,
     encode_node_state,
 )
@@ -165,6 +166,22 @@ def test_a_frame_report_wakes_by_what_it_says_never_by_the_light_on_the_wall(reg
     assert heard.since() == 1
     says(registry, SERIAL, *FRAMES, _frames(moved), judges)
     assert heard.since() == 1                       # nothing is kept beside one that could not be read
+
+
+def test_a_presented_change_alone_wakes_no_scheduler(registry, node, heard):
+    """Decision 0039: the photo a Frame presents is Home's to hear (central/infra/home_wakes.py), never the
+    scheduler's: no word is composed from it. Mutation probe: add `presenting` to `StatementWakes`' projection."""
+    judges = _judges(registry)
+
+    def presents(assignment_id: str) -> bytes:
+        return _frames(frame_report("hall", presenting=Presenting(
+            assignment_id=assignment_id, asset_id="photo-" + assignment_id, since=900.0, window=(0, 0, 1, 1),
+            aspect=16 / 9)))
+    says(registry, SERIAL, *FRAMES, presents("a-1"), judges)
+    assert heard.since() == 1                       # nothing kept of it yet
+    for assignment_id in ("a-2", "a-3"):
+        says(registry, SERIAL, *FRAMES, presents(assignment_id), judges)
+    assert heard.since() == 0
 
 
 def test_a_dark_frame_whose_reason_alone_changes_wakes_once(registry, node, heard):
