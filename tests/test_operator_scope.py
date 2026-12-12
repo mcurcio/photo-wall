@@ -117,11 +117,11 @@ def test_the_environment_configures_the_provider_and_a_partial_setting_stops_cen
     paths = {route.path for route in app.routes if isinstance(route, APIRoute)}
     assert "/v1/operator/session/callback" in paths
     assert "operator-session-retention" in app.state.scheduler.retentions
-    # Token mode keeps its one retention step: nothing of the provider's is wired.
+    # Token mode keeps its own retention steps: nothing of the provider's is wired.
     for name in ("ISSUER", "CLIENT_ID", "CLIENT_SECRET"):
         monkeypatch.delenv("PHOTO_WALL_OIDC_" + name)
     token_mode = create_app(db, ManualClock(0), ADMIN, run_scheduler=False)
-    assert list(token_mode.state.scheduler.retentions) == ["node-retention"]
+    assert list(token_mode.state.scheduler.retentions) == ["node-retention", "wall-action-retention"]
 
 
 def test_every_operator_route_of_the_real_app_requires_the_operator_login():

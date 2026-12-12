@@ -7,6 +7,7 @@ from __future__ import annotations
 from uuid import UUID
 
 from support.frame_outputs import frame_outputs_of
+from support.house_time import UTC_HOUSE
 from support.position import LIGHTING
 from test_planner_wall_assignment import (
     POOL,
@@ -20,7 +21,8 @@ from test_planner_wall_assignment import (
 
 from central.catalog import SourcePool
 from central.planner import Projection, assignment_id, project
-from central.runtime import Contribution, Scene
+from central.runtime import Contribution, Runtime, Scene
+from central.show_now import frame_targets
 from central.wall_actions.model import HeldLayer, NeverListed, Pause, Skip, WallActions
 from central.wall_actions.policy import successor_id
 from central.wall_plan.fit_settings import FitSettings
@@ -213,3 +215,92 @@ def test_never_show_withdraws_an_unstarted_lock_and_never_places_the_photo():
     replaced = on(second, "a", 70)
     assert replaced.assignment_id == successor_id(later.assignment_id, str(ENTRY_ID))
     assert listed not in {entry.asset_id for entry in second.plan if entry.start >= 60}
+
+
+def _two_scene_wall(frames: dict[str, FrameSetup]) -> Runtime:
+    """The bench's wall: the Default Scene "bench" on its own Source on every Frame, and a Scene
+    "now" on another Source started with Show now on Frame a alone (priority 0, over the Default)."""
+    instance = Runtime(house=UTC_HOUSE)
+    for scene_id, source in (("bench", "pool:bench"), ("now", "pool:now")):
+        instance.set_scene(Scene(
+            scene_id=scene_id, cycle_seconds=60, loop=True,
+            contributions=tuple(Contribution(target=f"frame:{frame}", source_refs=(source,))
+                                for frame in frames)))
+    instance.set_default_scene("bench", 0)
+    instance.activate("now", "show-now", 30, frames=frame_targets(("a",)), ends_at=150)
+    return instance
+
+
+def test_show_now_over_the_default_scene_takes_its_own_scenes_photos():
+    """Bench, 2026-12-12: a Show now of a Scene on its own Source over the Frame the Default Scene
+    plays on drew the Default Scene's photos. Every photo the Show now's layers take is its own
+    Scene's, the Default Scene's go on on the Frames not chosen, and after its end the Default
+    Scene's come back."""
+    bench = [photo(f"bench-{index}", "wide", captured=index) for index in range(6)]
+    mine = [photo(f"now-{index}", "wide", captured=index) for index in range(2)]
+    projection = project(
+        _two_scene_wall(FRAMES), 30,
+        bindings_by_player={"player": tuple(OutputBinding(
+            output_id=f"out-{frame}", frame_id=frame, generation=1, lighting=LIGHTING, display_mm=None)
+            for frame in FRAMES)},
+        lines=PoolLines({"pool:bench": SourcePool(source_ref="pool:bench", ready=True, candidates=tuple(bench)),
+                         "pool:now": SourcePool(source_ref="pool:now", ready=True, candidates=tuple(mine))}),
+        authored_candidates={}, locked_assignments={}, history=WallHistory(), horizon_seconds=300,
+        plan_seconds=3600, max_clock_uncertainty=UNCERTAINTY, settings=FitSettings(), actions=WallActions(),
+        frame_outputs=frame_outputs_of({frame: (PROFILES[setup.shape].width_px, PROFILES[setup.shape].height_px)
+                                        for frame, setup in FRAMES.items()}, inches=24))
+    scene_of = {s.assignment_id: s.scene_id for s in projection.selections}
+    photo_of = {p.assignment_id: p.asset_id for p in projection.plan if p.asset_id}
+    taken: dict[str, set[str]] = {}
+    for layer in layers(projection):
+        if layer.assignment_id in photo_of:
+            taken.setdefault(scene_of[layer.assignment_id], set()).add(photo_of[layer.assignment_id])
+    assert taken["now"] and taken["now"] <= {each.asset_id for each in mine}, taken
+    assert taken["bench"] <= {each.asset_id for each in bench}, taken
+    for at in (31, 91, 149):     # the Show now's layer is on top of Frame a until its end, then the Default's
+        top = max((layer for layer in layers(projection) if layer.frame_id == "a" and layer.start <= at < layer.end),
+                  key=lambda layer: layer.priority)
+        assert scene_of[top.assignment_id] == "now" and photo_of[top.assignment_id] in {each.asset_id for each in mine}
+    assert all(scene_of[layer.assignment_id] == "bench" for layer in layers(projection) if layer.frame_id == "b")
+
+
+def test_a_show_now_soon_after_carry_on_is_not_cut_with_the_paused_turn():
+    """A pause ended by Carry on cuts the turn it ended in, which may reach past its Run's next
+    turn; a Show now started inside that reach is another Run's and shows from its start.
+    Mutation probe: set aside every Run's showings up to the cut's end -> the Show now's layers are
+    gone and the Default Scene's photo stays on Frame a."""
+    bench = [photo(f"bench-{index}", "wide", captured=index) for index in range(6)]
+    mine = [photo(f"now-{index}", "wide", captured=index) for index in range(2)]
+    pools = PoolLines({"pool:bench": SourcePool(source_ref="pool:bench", ready=True, candidates=tuple(bench)),
+                       "pool:now": SourcePool(source_ref="pool:now", ready=True, candidates=tuple(mine))})
+    instance = Runtime(house=UTC_HOUSE)
+    for scene_id, source in (("bench", "pool:bench"), ("now", "pool:now")):
+        instance.set_scene(Scene(scene_id=scene_id, cycle_seconds=60, loop=True, contributions=tuple(
+            Contribution(target=f"frame:{frame}", source_refs=(source,)) for frame in FRAMES)))
+    instance.set_default_scene("bench", 0)
+
+    def planned(now, **extra):
+        return project(
+            instance, now,
+            bindings_by_player={"player": tuple(OutputBinding(
+                output_id=f"out-{frame}", frame_id=frame, generation=1, lighting=LIGHTING, display_mm=None)
+                for frame in FRAMES)},
+            lines=pools, authored_candidates={}, horizon_seconds=300, plan_seconds=3600,
+            max_clock_uncertainty=UNCERTAINTY, settings=FitSettings(),
+            frame_outputs=frame_outputs_of({frame: (PROFILES[setup.shape].width_px, PROFILES[setup.shape].height_px)
+                                            for frame, setup in FRAMES.items()}, inches=24),
+            **{"locked_assignments": {}, "history": WallHistory(), "actions": WallActions(), **extra})
+
+    first = planned(0)
+    history = history_of(first)
+    shown = on(first, "a", 10)
+    carried = Pause(pause_id=PAUSE_ID, frame_ids=("a",), started_at=10, ends_at=610, ended_at=50, by=BY,
+                    held=(HeldLayer(frame_id="a", asset_id=photo_of(first, history, shown), layer=shown),))
+    instance.activate("now", "show-now", 55, frames=frame_targets(("a",)), ends_at=175)
+    second = planned(55, locked_assignments={layer.assignment_id: layer for layer in layers(first)},
+                     history=history, actions=WallActions(pauses=(carried,)))
+    scene_of = {s.assignment_id: s.scene_id for s in second.selections}
+    for at in (56, 116, 174):
+        top = max((layer for layer in layers(second) if layer.frame_id == "a" and layer.start <= at < layer.end),
+                  key=lambda layer: layer.priority)
+        assert scene_of.get(top.assignment_id) == "now", at

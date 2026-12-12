@@ -519,6 +519,13 @@ class OperatorAuth:
         """As `admin`, asking for `operate`: the everyday actions (decision 0036)."""
         return self._require(request, credentials, "operate")
 
+    @staticmethod
+    def holds(request: Request, permission: Permission) -> bool:
+        """Whether the principal `admin` or `operate` admitted on this request also holds
+        `permission`: a route an everyday action reaches asks it of a part of its body that only
+        `configure` may send (Show now's `force`)."""
+        return policy.permits(request.state.operator, permission)
+
     def mount(self, app: FastAPI) -> None:
         """Bind the door's routes (the mode's and the shared reads) and the no-store headers
         (with their unhandled-500 handler, `add_prefix_headers`)."""

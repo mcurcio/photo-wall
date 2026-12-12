@@ -557,6 +557,27 @@ def test_a_role_without_the_permission_a_route_asks_for_is_403(registry, fake, m
         assert client.get(READ, headers=cookie).status_code == 403
 
 
+def test_a_forced_show_now_asks_configure_beside_operate(registry, fake, monkeypatch):
+    """Show now is an everyday action (`operate`); `force`, which overrides another Run's protected
+    Frames, is the configure-level part of its body: a role with read and operate alone is refused
+    it before the Runtime is asked, and still reaches the Runtime without it (here: no such Scene).
+    Mutation probe: drop the `holds` check -> the forced request reaches the Runtime (404)."""
+    app = app_of(registry, fake)
+    body = {"scene_id": "nowhere", "activation_id": "a1", "frame_ids": ["hall"],
+            "end": {"kind": "until-stopped"}}
+    with TestClient(app) as client:
+        cookie = {**signed_in(client, fake), **MARK, "Origin": ORIGIN}
+        monkeypatch.setitem(policy.PERMISSIONS, "owner", frozenset({"read", "operate"}))
+        forced = client.post("/v1/operator/activations", json={**body, "force": True}, headers=cookie)
+        assert (forced.status_code, forced.json()) == (403, {"error": "forbidden"})
+        plain = client.post("/v1/operator/activations", json=body, headers=cookie)
+        assert (plain.status_code, plain.json()) == (404, {"error": "unknown_scene"})
+        monkeypatch.setitem(policy.PERMISSIONS, "owner", frozenset({"read", "operate", "configure"}))
+        held = client.post("/v1/operator/activations", json={**body, "force": True, "activation_id": "a2"},
+                           headers=cookie)
+        assert (held.status_code, held.json()) == (404, {"error": "unknown_scene"})
+
+
 # ---- no token leaves Central ----
 
 def test_no_token_is_readable_through_any_route_answer_or_log(registry, client, fake, caplog):

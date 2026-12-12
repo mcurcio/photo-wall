@@ -238,7 +238,8 @@ def test_last_heard_is_the_same_on_the_node_and_power_pages(registry):
     serve the one value, by the one rule: only while the Node reads Offline.
 
     Mutation probes: read `max(recorded_at)` again in display_store.py (or in `bus_links_in`) -> the newest
-    statement's time, fails; serve it while linked and not read (Can't tell) -> fails."""
+    statement's time, fails; serve it while linked and not read (Can't tell) -> fails; serve it whenever the
+    leaf is gone (`linked is False`), the hub unreachable included -> fails."""
     boots = _rig(registry)
     Host(registry, boots)
     enroll(registry, count=1, device_id=DEVICE_ID)
@@ -261,6 +262,13 @@ def test_last_heard_is_the_same_on_the_node_and_power_pages(registry):
     assert both() == ("cant_tell", None, None)           # the leaf still held: not Offline yet
     with registry.db.transaction() as conn:
         record_presence_in(conn, {DEVICE_ID: False}, 900.0)      # its leaf went, noticed later
+    assert both() == ("offline", 1791000123.5, 1791000123.5)
+    # The leaf gone while the hub cannot be reached: Central cannot tell, so neither page says when.
+    with registry.db.transaction() as conn:
+        record_hub_reachable_in(conn, False, times=ProcessTransactionClock(registry.clock))
+    assert both() == ("cant_tell", None, None)
+    with registry.db.transaction() as conn:
+        record_hub_reachable_in(conn, True, times=ProcessTransactionClock(registry.clock))
     assert both() == ("offline", 1791000123.5, 1791000123.5)
     with registry.db.transaction() as conn:
         newest = conn.execute("SELECT max(recorded_at) AS at FROM node_states WHERE device_id=%s",

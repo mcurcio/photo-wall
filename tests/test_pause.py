@@ -5,7 +5,8 @@ now started on it after the pause; Power still wins; retention drops what ended 
 Mutation probes (each undone by reversing the edit): ignore `ended_at` in `pause_until` -> Carry on
 holds on; pass `()` as `show_now_starts` -> the Show now leaves the pause in force; skip the judgement
 of each Frame -> a paused Frame is paused again; move the retention's cut a day ahead instead of back ->
-today's actions go too.
+today's actions go too; leave the step out of create_app's retentions -> the scheduler's pass keeps
+the old rows.
 """
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ from support.node_statements import black_port, frame_report, frames_say, port_s
 from test_frame_status_store import SERIAL, _frame, _playing_wall, _status
 from test_skip_never_show import BY, CYCLE, now_of, wall
 
+from central.app import create_app
 from central.db import DatabaseTransactionClock
 from central.frame_status.model import OverrideKind, StatusWord
 from central.infra.power_store import PgPower
@@ -139,3 +141,57 @@ def test_retention_drops_ended_actions(registry):
         assert [row["pause_id"] for row in conn.execute("SELECT pause_id FROM frame_pauses").fetchall()] == [
             new_pause.pause_id]
     assert old_skip.skip_id != new_skip.skip_id and old_pause.pause_id != new_pause.pause_id
+
+
+def test_the_schedulers_retention_pass_runs_it(registry):
+    """Central's scheduler runs the wall actions' retention as its own step (`wall-action-retention`,
+    every RETENTION_EVERY, off the tick): a skip and a pause that ended over a day ago are gone after
+    its pass, today's stay."""
+    coordinator, actions, _ = wall(registry)
+    old_skip = actions.skip("frame-0", uuid4(), "skip", by=BY)
+    actions.pause(("frame-1",), uuid4(), 60, by=BY)
+    registry.clock.advance(ACTIONS_KEPT_SECONDS + 120)
+    coordinator.advance()
+    new_skip = actions.skip("frame-0", uuid4(), "skip", by=BY)
+    scheduler = create_app(registry.db, registry.clock, "test-operator-" + "x" * 40,
+                           run_scheduler=False).state.scheduler
+    step = scheduler.retentions["wall-action-retention"]
+    step.__self__.batch_rows = 1           # whole batches (batched_retention.py): one row is one batch here
+    scheduler.retain()
+    assert scheduler.health().steps["wall-action-retention"].status == "ok"
+    with registry.db.read_snapshot() as conn:
+        assert [row["skip_id"] for row in conn.execute("SELECT skip_id FROM frame_skips").fetchall()] == [
+            new_skip.skip_id]
+        assert conn.execute("SELECT count(*) AS n FROM frame_pauses").fetchone()["n"] == 0
+    assert old_skip.skip_id != new_skip.skip_id
+
+
+def test_never_show_of_a_paused_photo_ends_its_pause_and_skips_it(registry):
+    """A photo a pause holds, put on the Never show list: the pause ends and the photo is skipped on
+    that Frame (decision 0036: the listing takes it off the wall now).
+    Mutation probe: leave the pause in `_off_the_wall` -> the Frame stays paused and is not skipped."""
+    coordinator, actions, _ = wall(registry)
+    view = actions.pause(("frame-0",), uuid4(), 3600, by=BY)
+    coordinator.advance()
+    held = now_of(registry, actions, "frame-0")
+    assert held.pause is not None
+    added = actions.never_show(held.photo.asset_id, uuid4(), by=BY)
+    assert "frame-0" in added.skipped_on
+    with pytest.raises(WallActionRefused) as refused:
+        actions.carry_on(view.pause_id, by=BY)
+    assert refused.value.code == "not_paused"
+    coordinator.advance()
+    after = now_of(registry, actions, "frame-0")
+    assert after.pause is None and after.photo.asset_id != held.photo.asset_id
+
+
+def test_a_double_tap_answered_after_the_frame_paused_is_the_first_skip(registry):
+    """The second press of a double tap reaches Central once the Frame is paused: it is the first skip
+    again (`duplicate`), never a refusal.
+    Mutation probe: answer the refusal without `_repeat_of` -> refused `paused`."""
+    _, actions, _ = wall(registry)
+    request = uuid4()
+    first = actions.skip("frame-0", request, "skip", by=BY)
+    actions.pause(("frame-0",), uuid4(), 3600, by=BY)
+    again = actions.skip("frame-0", request, "skip", by=BY)
+    assert (again.skip_id, again.skipped, again.duplicate) == (first.skip_id, first.skipped, True)

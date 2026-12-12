@@ -144,6 +144,7 @@ _PLAYERS_READ = {
     "central/coordination.py": (2, "a Player's show state, its losses' session, its offer and readiness"),
     "central/infra/node_link_latest.py": (1, "what an enrolled Player's line states"),
     "central/infra/player_contact_store.py": (1, "when the Player was last heard"),
+    "central/infra/wall_action_store.py": (1, "the Player's newest offer, for what each Frame shows now"),
     "central/installation_repository.py": (3, "the Player's session"),
     "central/readiness_diagnostics.py": (1, "the Player's readiness"),
     "central/registry.py": (6, "the Player's enrolment, control session and retirement"),

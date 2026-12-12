@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useMemo, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { apiWrite, callApi } from "./apiWrite.js";
 import { activationProblems } from "./authoring.js";
@@ -598,10 +598,12 @@ function ReviewStep({
  */
 function EverydaySettings({ defaults }) {
   const [toast, setToast] = useState(/** @type {null|{key: number, message: string, before: object}} */ (null));
+  const toasts = useRef(0);   // each toast its own key; never the browser's clock (R10)
   const change = async (patch, message) => {
     const before = defaults.value;
     if (await defaults.save({ ...before, ...patch })) {
-      setToast({ key: Date.now(), message, before });
+      toasts.current += 1;
+      setToast({ key: toasts.current, message, before });
     }
   };
   const lengths = (choices, current) =>

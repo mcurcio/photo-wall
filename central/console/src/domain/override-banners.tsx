@@ -5,7 +5,7 @@ import { Note } from "../patterns/fact-row";
 import { OverrideBanner } from "../patterns/override-banner";
 import { ProblemCard } from "../patterns/problem-card";
 import { Stack } from "../ui/stack";
-import { refusalWords, retryable } from "./everyday-words";
+import { refusalWords, retryable, type RefusedAction } from "./everyday-words";
 import { framePlaces, overrideView } from "./frame-status";
 
 /** What a press came back with. */
@@ -32,6 +32,13 @@ const NOT_DONE: Record<OverrideKind, string> = {
   "power-hold": "Not resumed",
   pause: "Not carried on",
   takeover: "Not back to normal",
+};
+
+/** Each kind's way back, as the press its refusal's words say (domain/everyday-words.ts `RefusedAction`). */
+const WAY_BACK: Record<OverrideKind, RefusedAction> = {
+  "power-hold": "resume",
+  pause: "carry-on",
+  takeover: "back-to-normal",
 };
 
 /**
@@ -79,7 +86,7 @@ export function OverrideBanners({ home, now, ways, onPressed, busy = false }: Ov
             </OverrideBanner>
             {error !== undefined && (
               <ProblemCard scope="action" variant="inline" verdict={{ severity: "notice", label: NOT_DONE[override.kind], receipt: null }} live
-                what={refusalWords(error, { frame: view.frames })} doing={null}
+                what={refusalWords(error, { action: WAY_BACK[override.kind], frame: view.frames })} doing={null}
                 action={retryable(error) ? { label: "Try again", onAction: () => void press(override) } : undefined} />
             )}
           </Stack>

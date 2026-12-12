@@ -450,22 +450,25 @@ def _apply_pause(applied: _Applied, frames: _Frames, pause: Pause, held, runs: S
         applied.held.append(_Held(layer=layer, asset_id=held.asset_id,
                                   anchor_id=held.layer.assignment_id))
     after = cause + _AFTER_PAUSE
-    extended_to = -math.inf
+    extended: dict[str, float] = {}   # each Run whose cut turn reaches past its next turn: to where
     for intent in frames.overlapping(target, pause.started_at, max(pause.ends_at, until)):
         own = assignment_id(intent)
-        if intent.interval_start < until or intent.interval_start < extended_to:
+        if intent.interval_start < until or intent.interval_start < extended.get(intent.run_id, -math.inf):
             applied.aside.add(own)
             if intent.interval_end > until and intent.interval_start < until:
                 nxt = frames.next_turn(intent)
                 end = cut_anchor(intent.interval_end, None if nxt is None else nxt.interval_end,
                                  until, intent.interval_end - intent.interval_start)
-                extended_to = end if end > intent.interval_end else extended_to
+                if end > intent.interval_end:
+                    extended[intent.run_id] = end
                 applied.successors.append(_Successor(identity=successor_id(own, after),
                                                      intent=_moved(intent, until, end)))
         else:
             applied.renamed[own] = successor_id(own, after)
-    if extended_to > -math.inf:   # the next turn a cut took past the pause's span
-        for intent in frames.overlapping(target, until, extended_to):
+    # The next turn a cut took past the pause's span, of the cut turn's own Run alone: another Run's
+    # showings there (a Show now started after the pause) are its own.
+    for run_id, extended_to in extended.items():
+        for intent in frames.overlapping(target, until, extended_to, run_id=run_id):
             applied.aside.add(assignment_id(intent))
             applied.renamed.pop(assignment_id(intent), None)
     return pause.started_at, until

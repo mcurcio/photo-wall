@@ -312,6 +312,8 @@ def test_covering_priority_and_the_show_now_model():
         "the address you signed in at, then try again.")
     assert out["answers"][8]["text"] == "Not started: invalid_request. Nothing reached Central."
     assert out["answers"][9]["text"] == "Not started: HTTP 404. Nothing reached Central."
+    assert out["answers"][13]["text"] == (
+        "Not started: Central could not read the request. Nothing reached the wall.")
 
     # The chosen Frames: every Frame of the Scene, the route's Frame alone when the Scene reaches
     # it, else the ticked ones still among the Scene's, in its order.

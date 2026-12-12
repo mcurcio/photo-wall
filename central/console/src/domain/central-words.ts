@@ -35,6 +35,7 @@ export const JOB_WORDS: Record<JobName, string> = {
   measurement: "Measuring photos",
   "node-retention": "Clearing old records",
   "operator-session-retention": "Clearing old records",
+  "wall-action-retention": "Clearing old records",
 };
 
 const sceneHref = (scene: string): string => formatRoute({ section: "scenes", id: scene, flow: "edit", step: "photos" });

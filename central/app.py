@@ -77,7 +77,7 @@ from central.infra.room_light_store import PgRoomLights
 from central.infra.show_now_store import PgShowNow
 from central.infra.transaction_seal import AesGcmTransactionSeal
 from central.infra.tuning_history_store import PgTuningHistory
-from central.infra.wall_action_store import PgWallActions
+from central.infra.wall_action_store import PgWallActions, WallActionRetention
 from central.infra.why_store import PgWhy
 from central.installation_models import FrameName, InstallationInventory, WallInventory, WallNaming
 from central.library_routes import mount_library_routes
@@ -379,7 +379,8 @@ def create_app(
     # The operator principal: token mode (pass A: bearer or signed session cookie) or, when the
     # deployment configures an identity provider, provider mode (decision 0035). The key derives
     # from the token here, once, so a wrong-length or unencodable token fails at construction.
-    retentions = {JobName.NODE_RETENTION: NodeRecordRetention(db.transaction).prune}
+    retentions = {JobName.NODE_RETENTION: NodeRecordRetention(db.transaction).prune,
+                  JobName.WALL_ACTION_RETENTION: WallActionRetention(db.transaction, clock).prune}
     provider_access = None
     if oidc is not None:
         provider_access = (
@@ -896,7 +897,8 @@ def create_app(
 
     # Decision 0036, slice 3: Show now on chosen Frames with an end, and Back to normal (the Runtime),
     # and the wall actions on what a Frame shows (Coordination: Skip, Previous, Pause, Never show).
-    mount_show_now_routes(app, admin=admin, operate=operator_auth.operate, runtime=coordinator.runtime,
+    mount_show_now_routes(app, admin=admin, operate=operator_auth.operate, holds=operator_auth.holds,
+                          runtime=runtime_store,
                           show_now=PgShowNow(db, times=media_times))
     mount_wall_action_routes(app, admin=admin, operate=operator_auth.operate,
                              actions=PgWallActions(db, clock))
