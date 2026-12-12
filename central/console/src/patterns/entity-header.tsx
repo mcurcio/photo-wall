@@ -26,8 +26,8 @@ export interface EntityHeaderProps {
   actions?: React.ReactNode;
   /** Its identity facts. */
   children?: React.ReactNode;
-  /** A picture of the entity (what a Frame presents now): beside the name and status on a wide screen, under the
-   * status line on a phone. Pages never style it. */
+  /** A picture of the entity (what a Frame presents now): with the name, just after the title, status and identity
+   * facts on a wide screen (never pushed to the far edge), under the status line on a phone. Pages never style it. */
   picture?: React.ReactNode;
 }
 
@@ -61,16 +61,21 @@ export function EntityHeader({
           <Link href={back.href}>{back.text}</Link>
         </p>
       )}
-      {picture == null ? identity : (
-        // Beside the name where there is room, under the status line where there is not (a phone).
+      {picture == null ? <>{identity}{children}</> : (
+        // With the name where there is room: the name, status and identity facts in one column and the picture just
+        // after it, so neither the far edge nor the picture's height sets the header apart. Where there is no room
+        // (a phone), one column: the name and status, the picture, then the identity facts (the facts' column dissolves
+        // into it and they go last).
         <div className="@container min-w-0">
-          <div className="flex min-w-0 items-start justify-between gap-3 narrow:flex-col">
-            <div className="min-w-0">{identity}</div>
-            <div className="flex min-w-0 shrink-0 flex-col">{picture}</div>
+          <div className="flex min-w-0 items-start gap-x-6 narrow:flex-col">
+            <div className="min-w-0 narrow:contents">
+              {identity}
+              {children != null && children !== false && <div className="min-w-0 narrow:order-last">{children}</div>}
+            </div>
+            <div className="flex min-w-0 shrink-0 flex-col narrow:mt-3">{picture}</div>
           </div>
         </div>
       )}
-      {children}
       {actions !== undefined && actions !== null && actions !== false && (
         <div role="group" aria-label={`Actions for ${title}`} className="mt-2 flex min-w-0 flex-wrap items-center gap-3">
           {actions}
