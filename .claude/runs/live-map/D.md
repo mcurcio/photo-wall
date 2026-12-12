@@ -21,7 +21,7 @@ Not yours: `docs/decisions/0036-…` and `docs/module-planner.md` (K's), any cod
 
 ## The PR
 
-The draft PR is the delivery's one PR: <https://github.com/mcurcio/photo-wall/pull/PR_NUMBER> (the architect's report names it; put that link in the roadmap's Developed column).
+The draft PR is the delivery's one PR: <https://github.com/mcurcio/photo-wall/pull/167> (put that link in the roadmap's Developed column).
 
 ## Acceptance and one probe each
 
