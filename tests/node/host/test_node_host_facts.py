@@ -3,13 +3,11 @@
 default-route interface, operstate, the fib_trie address) and what Host Management states of them
 on its line. No database; G12 is proven in tests/test_node_fleet_hosts.py."""
 import json
-from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
+from node.host.fake_host import NODE, host_runner
 
 from appliance.host.host_linux import LinuxHostSampler, reset_cause
-from appliance.host.host_runner import HostRunner
 from contracts.node_host_facts import (
     LINK_STATES,
     MAX_HOST_FACTS_BYTES,
@@ -94,9 +92,9 @@ def test_the_wall_clock_round_trips_and_is_one_of_its_states():
         _decoded(old)
 
 
-def test_the_kernels_wall_clock_verdict_reaches_the_facts_record(monkeypatch, tmp_path):
+def test_the_kernels_wall_clock_verdict_reaches_the_facts_record(tmp_path):
     clock = [100.0]
-    runner, stated = _runner(monkeypatch, clock, {**VALUES, "wall_clock": "unsynchronised"})
+    runner, stated = _runner(clock, {**VALUES, "wall_clock": "unsynchronised"})
     _run(runner, clock, 110)
     assert [state.wall_clock for _, state in stated] == ["unsynchronised"]
 
@@ -128,9 +126,9 @@ def test_the_host_reads_the_watchdogs_bootstatus(tmp_path, bootstatus, options, 
     assert reset_cause(_watchdog(tmp_path, bootstatus, options)) == cause
 
 
-def test_a_watchdog_start_reaches_the_facts_record(monkeypatch, tmp_path):
+def test_a_watchdog_start_reaches_the_facts_record(tmp_path):
     clock = [100.0]
-    runner, stated = _runner(monkeypatch, clock, dict(VALUES))
+    runner, stated = _runner(clock, dict(VALUES))
     runner.watchdog_bootstatus = _watchdog(tmp_path, "32\n")
     _run(runner, clock, 110)
     assert [state.reset_cause for _, state in stated] == ["watchdog"]
@@ -348,16 +346,12 @@ def test_a_field_the_contract_refuses_is_null_not_a_broken_record(tmp_path):
 
 # Node: what HostRunner states on its line.
 
-def _runner(monkeypatch, clock, facts):
-    """A HostRunner over a fake sampler, its line recording each facts state it is given:
+def _runner(clock, facts, *, line=None, **edges):
+    """A HostRunner over a scripted host, its line recording each facts state it is given:
     (clock, HostFactsState). `facts` is the sampler's current values (mutable)."""
     stated = []
-    line = SimpleNamespace(metrics=lambda state: None,
-                           facts=lambda state: stated.append((clock[0], state)))
-    runner = HostRunner(line, monotonic=lambda: clock[0])
-    runner.sampler = SimpleNamespace(sample=lambda: (("uptime", 1, "seconds"),), throttling=lambda: (),
-                                     supervision=lambda: (), memory_rows=lambda: (), facts=lambda: dict(facts))
-    runner.watchdog_bootstatus = Path("/nonexistent/watchdog0/bootstatus")   # not read: None
+    line = {"facts": lambda state: stated.append((clock[0], state))} if line is None else line
+    runner = host_runner(line, monotonic=lambda: clock[0], facts=facts, **edges)
     return runner, stated
 
 
@@ -371,14 +365,12 @@ def _run(runner, clock, until):
         clock[0] += 2
 
 
-@pytest.mark.parametrize(("configured", "reported"), [("2026.10.01", "2026.10.01"), ("bad tag", None),
-                                                     (None, None)])
+@pytest.mark.parametrize(("configured", "reported"), [("2026.10.01", "2026.10.01"), ("bad tag", None)])
 def test_the_runner_states_its_configured_base_tag_and_nulls_one_the_contract_refuses(
-        monkeypatch, configured, reported):
+        configured, reported):
     # The node's own record of its base (host.json's base_tag, from the boot handoff) rides in
     # the facts; a value the contract refuses becomes null, never a broken record.
     clock = [100.0]
-    runner, stated = _runner(monkeypatch, clock, dict(VALUES))
-    runner.base_tag = configured
+    runner, stated = _runner(clock, dict(VALUES), node=NODE.model_copy(update={"version": configured}))
     _run(runner, clock, 110)
     assert [state.base_tag for _, state in stated] == [reported]

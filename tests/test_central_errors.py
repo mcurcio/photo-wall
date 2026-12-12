@@ -45,7 +45,7 @@ from contracts.room_light import CentralWords
 HA = "home-assistant"
 FAMILY = ReporterRef(source=HA, address="light.family_room")
 LAMP = ReporterRef(source=HA, address="light.lamp")
-METER = SensorRef(source=PI_SOURCE, address="p-hall")
+METER = SensorRef(source=PI_SOURCE, address="device-" + "a" * 64)
 SKY = ColourSensorRef(source=HA, address="sensor.sky")
 LIGHTS = {"family": ReportedLight(name="Family Room Lights", reporter=FAMILY, colour=BulbColour(typed_kelvin=2700)),
           "lamp": ReportedLight(name="Lamp", reporter=LAMP, colour=TypedColour(kelvin=2700)),
@@ -82,8 +82,8 @@ def test_every_named_reference_in_doubt_with_its_lights_frames_and_what_to_do():
     assert view.in_doubt == (
         SourceAttentionView(source=HA, address="light.family_room", doubt=DoubtView(reason="cant-read", since=100.0),
                             lights=("family",), frames=("hall", "stairs"), what_to_do="cant-read light.family_room"),
-        SourceAttentionView(source=PI_SOURCE, address="p-hall", doubt=DoubtView(reason="cant-tell", since=50.0),
-                            lights=("window",), frames=("hall",), what_to_do="cant-tell p-hall"),
+        SourceAttentionView(source=PI_SOURCE, address="device-" + "a" * 64, doubt=DoubtView(reason="cant-tell", since=50.0),
+                            lights=("window",), frames=("hall",), what_to_do="cant-tell " + METER.address),
         SourceAttentionView(source=HA, address="sensor.sky", doubt=DoubtView(reason="link-closed", since=70.0),
                             lights=("window", "room"), frames=("hall", "study"), what_to_do="link-closed sensor.sky"))
     assert in_doubt(LIGHTS, SENSORS, COLOUR_SENSORS, Facts(lights={}, readings={}, colours={}), naming, {}).in_doubt == ()
@@ -124,8 +124,8 @@ def test_what_to_do_about_a_home_assistant_reference():
 
 
 def test_what_to_do_about_a_pi_s_meter():
-    assert PiMeterAdvice().what_to_do(METER, DoubtReason.CANT_READ) == "Install the current release on Player p-hall"
-    assert PiMeterAdvice().what_to_do(METER, DoubtReason.CANT_TELL) == "Check the light meter on Player p-hall"
+    assert PiMeterAdvice().what_to_do(METER, DoubtReason.CANT_READ) == "Install the current release on Node " + METER.address
+    assert PiMeterAdvice().what_to_do(METER, DoubtReason.CANT_TELL) == "Check the light meter on Node " + METER.address
 
 
 WORDS = CentralWords(line1="Photo Wall can't read Family Room Lights · since 29 Oct 18:05",

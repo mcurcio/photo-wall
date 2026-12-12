@@ -1,9 +1,9 @@
 /**
- * A Pi's equipment writes as the domain sees them: an answer's shape, the write port
+ * A Node's equipment writes as the domain sees them: an answer's shape, the write port
  * equipmentApi.js `equipmentWrites` implements, the fold of an answer into a dialog's outcome, and
  * the read after a write (`reread`).
  *
- * `PiWrites` is what the Pi page writes.
+ * `PiWrites` is what a Node's page writes.
  */
 import type { Ended } from "../patterns/save-dialog.tsx";
 
@@ -17,22 +17,21 @@ export type EquipmentAnswer =
   | { outcome: "done" }
   | { outcome: Exclude<EquipmentOutcome, "done">; code: string | null; message: string };
 
-/** The writes a Pi's HDMI port takes (equipmentApi.js `equipmentWrites` is the one implementation). */
+/** The writes a Node's HDMI port takes (equipmentApi.js `equipmentWrites` is the one implementation). */
 export interface PortWrites {
-  bind(frameId: string, playerId: string, outputId: string, expectedGeneration: number): Promise<EquipmentAnswer>;
+  bind(frameId: string, deviceId: string, outputId: string, expectedGeneration: number): Promise<EquipmentAnswer>;
   unbind(frameId: string, expectedGeneration: number): Promise<EquipmentAnswer>;
-  identify(playerId: string, outputId: string): Promise<EquipmentAnswer>;
 }
 
 /** One Frame's result in a Disconnect every Frame sequence: its answer, or not attempted after an unknown. */
 export type SequenceOutcome = EquipmentOutcome | "not-attempted";
 export interface SequenceResult { frameId: string; outcome: SequenceOutcome; label: string }
 
-/** Everything the Pi page writes to the Pi's equipment. */
-export interface PiWrites extends Pick<PortWrites, "identify"> {
+/** Everything a Node's page writes to its equipment. */
+export interface PiWrites {
   /** One fenced unbind per target, in order; an unknown outcome stops the rest (equipmentApi.js `unbindSequence`). */
   unbindAll(targets: readonly { frameId: string; generation: number }[]): Promise<readonly SequenceResult[]>;
-  retire(playerId: string): Promise<EquipmentAnswer>;
+  retire(deviceId: string): Promise<EquipmentAnswer>;
 }
 
 /**

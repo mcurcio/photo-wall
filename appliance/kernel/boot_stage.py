@@ -4,9 +4,10 @@ contracts, capacity.
 Each base stage (`handoff`, `storage`, `prepare`) owns one file in DIRECTORY: `running` at
 entry, then `done`, `refused` (a `StorageShort`, with its numbers) or `failed` (with a fault
 token). Writes are best-effort: a record that cannot be written never changes the stage's
-outcome, and PID1's failed-unit list still names the unit. HostCore is the only reader and
-folds the records into its facts record (`read_boot_report`). DIRECTORY is 0755 (tmpfiles.d
-in node-base), outside /run/photo-wall-node (0700), so the display controller can read it.
+outcome, and PID1's failed-unit list still names the unit. `read_boot_report` reads the records
+back, for HostCore and the app broker alike (appliance/kernel/node_start.py). DIRECTORY is 0755
+(tmpfiles.d in node-base), outside /run/photo-wall-node (0700), so the display controller can
+read it.
 """
 from __future__ import annotations
 

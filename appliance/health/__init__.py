@@ -1,1 +1,2 @@
-"""Health context: the judge maps node facts to one verdict (`app_unresponsive`; `software_renderer`, degraded)."""
+"""Health context: which card each HDMI port's screen shows, chosen from what the Player and the ports state
+on this Node (cards.py). It judges no layer."""

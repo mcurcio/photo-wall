@@ -102,8 +102,8 @@ def test_the_console_holds_the_v2_posture():
 
 def test_mutation_probe_a_re_added_v1_fleet_call_fails_the_scan():
     sources = _console_sources()
-    sources["pages/pi-page.tsx"] += '\nconst fleet = () => apiWrite("/v1/operator/fleet", { method: "GET" });\n'
-    assert posture_offenders(sources) == [("pages/pi-page.tsx", "/v1/operator/fleet")]
+    sources["pages/node-page.tsx"] += '\nconst fleet = () => apiWrite("/v1/operator/fleet", { method: "GET" });\n'
+    assert posture_offenders(sources) == [("pages/node-page.tsx", "/v1/operator/fleet")]
 
 
 def test_mutation_probe_a_re_added_maintenance_request_string_fails_the_scan():

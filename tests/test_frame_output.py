@@ -10,6 +10,7 @@ of the seen Display's size.
 """
 from __future__ import annotations
 
+from support.devices import node_of
 from support.frames import frame_create
 from support.position import save_position
 from test_display_identity import _bind, _report, enroll_pi
@@ -43,8 +44,8 @@ def test_every_frame_reads_its_frame_output_by_frame_id(registry):
     registry.create_frame(frame_create("c-lounge"), by="console")
     registry.create_frame(frame_create("a-hall"), by="console")
     registry.create_frame(frame_create("b-attic"), by="console")
-    registry.bind("c-lounge", player["player_id"], "HDMI-A-1", expected_generation=0, by="console")
-    registry.bind("b-attic", player["player_id"], "HDMI-A-2", expected_generation=0, by="console")
+    registry.bind("c-lounge", node_of(registry, player["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind("b-attic", node_of(registry, player["player_id"]), "HDMI-A-2", expected_generation=0, by="console")
     save_position(registry, "c-lounge", OPENING)
     report_modes(registry, request.device_id, ("HDMI-A-2",), None)
     with registry.db.transaction() as conn:
@@ -67,7 +68,7 @@ def test_a_turned_frames_box_reads_its_frame_output_on_the_screen_as_it_hangs(re
     (frames.turn)."""
     player, _key, _request = enroll(registry, count=1, size=(3840, 2160))
     registry.create_frame(frame_create("lounge"), by="console")
-    registry.bind("lounge", player["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind("lounge", node_of(registry, player["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
     generation = next(frame for frame in registry.inventory().frames if frame.id == "lounge").generation
     registry.turn_frame("lounge", 90, expected_generation=generation, by="console")
     save_position(registry, "lounge", Calibration(fit=PositionBox(top=1313 / 3840, height=1215 / 3840)))

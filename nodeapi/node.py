@@ -1,5 +1,6 @@
 """A component's way to use its Node's bus: the Node-role session, a read-only WALL follower, and a
-read-only follower of another component's state keys (`StateReader`).
+read-only follower of another component's state keys (`StateReader`). `rewrite_state` is the one write
+outside a session: a stopped component's last statement.
 
 Each runs on one lifecycle (`_Lifecycle`): their own thread and event loop, a connect that runs
 forever, **attach** at every connect, and stop. Every store line's declarer is its own component
@@ -45,10 +46,11 @@ import nats
 import nats.errors
 import nats.micro
 from nats.aio.client import Client
+from nats.js.api import Header
 from nats.js.errors import NoStreamResponseError
 from nats.micro.service import ServiceConfig
 
-from contracts.node_link import METHOD_TOKEN, WALL_STREAM
+from contracts.node_link import METHOD_TOKEN, NODE_BUS_URL, WALL_STREAM
 from contracts.node_state import Birth, encode_birth
 from nodeapi.buffers import (
     BIRTH_KEY,
@@ -568,6 +570,41 @@ class StateReader:
 
     async def _attach(self, client: Client, refresh: bool) -> None:
         return None
+
+
+def rewrite_state(line: str, key: str, change: Callable[[bytes], bytes | None], *, url: str = NODE_BUS_URL,
+                  timeout: float) -> bool:
+    """Rewrite one key of `line`'s state bucket once, from a program that holds no session (the stop
+    step of a component's unit): read it, put `change(value)` back as State.put does, only if the key
+    is still at the revision read, so a writer that is back wins. Blocks at most `timeout` seconds.
+    False, nothing written: no bus, stream or value, a None from `change`, a newer revision, or the
+    time gone (a put whose acknowledgement did not come in time may still be written). Declares no
+    stream."""
+    async def rewrite() -> bool:
+        client = await nats.connect(servers=[url], allow_reconnect=False, connect_timeout=timeout, error_cb=_quiet)
+        try:
+            jetstream = client.jetstream()
+            subject = state_prefix(line) + key
+            held = await jetstream.get_last_msg(state_stream(line), subject)
+            value = change(held.data or b"")
+            if value is None:
+                return False
+            await jetstream.publish(subject, value, headers={
+                Header.EXPECTED_LAST_SUBJECT_SEQUENCE.value: str(held.seq)})
+            return True
+        finally:
+            with contextlib.suppress(Exception):
+                await client.close()
+
+    try:
+        return asyncio.run(asyncio.wait_for(rewrite(), timeout))
+    except (OSError, nats.errors.Error, asyncio.TimeoutError) as error:
+        log.info("%s.%s not rewritten: %r", line, key, error)
+        return False
+
+
+async def _quiet(error: Exception) -> None:
+    log.debug("rewrite_state: %r", error)
 
 
 class _Kept:

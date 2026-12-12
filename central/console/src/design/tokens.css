@@ -47,6 +47,17 @@
   }
 }
 
+/* `narrow:` where a wide layout has no room: on a phone (the one structural switch, --breakpoint-md),
+   or inside an `@container` no wider than one. */
+@custom-variant narrow {
+  @media (width < 48rem) {
+    @slot;
+  }
+  @container (width < 28rem) {
+    @slot;
+  }
+}
+
 @theme static {
   --color-*: initial;
   --radius-*: initial;

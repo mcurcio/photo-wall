@@ -58,6 +58,7 @@ from playwright.sync_api import expect
 from public_media import MediaCache, public_photo, publish_photo, request_photo
 from schedule_page import card, remove_button, remove_dialog, said
 from support.console_words import SCHEDULE, scene_words, schedule
+from support.devices import node_of
 from support.frames import Screen, frame_create
 from support.house_time import UTC_HOUSE, set_house, window_program
 from support.photo_pools import FIXTURE_CONNECTION, fixture_connection
@@ -178,11 +179,11 @@ def _seed(registry):
 
     # VALID_FRAME: bind (generation 0->1, position needed) then commit
     # (ready, revision 2).
-    registry.bind(VALID_FRAME, id_a["player_id"], OUTPUT, expected_generation=0, by="console")
+    registry.bind(VALID_FRAME, node_of(registry, id_a["player_id"]), OUTPUT, expected_generation=0, by="console")
     save_position(registry, VALID_FRAME)
 
     # INVALID_FRAME: bind only -> it still needs its position.
-    registry.bind(INVALID_FRAME, id_b["player_id"], OUTPUT, expected_generation=0, by="console")
+    registry.bind(INVALID_FRAME, node_of(registry, id_b["player_id"]), OUTPUT, expected_generation=0, by="console")
     # A Program's windows are on the house clock: UTC, so the test clock's instants read plainly.
     set_house(registry.db, UTC_HOUSE)
     return id_a["player_id"], id_b["player_id"]
@@ -196,7 +197,7 @@ def test_showrunner_hides_wall_surfaces_and_shows_regions(page, registry):
         # The Wall side: the plan on the Wall page; the boxes on Hardware.
         expect(page.get_by_role("group", name="Wall plan for surface wall")).to_be_visible()
         go(page, "hardware")
-        expect(page.get_by_role("region", name="Pis", exact=True)).to_be_visible()
+        expect(page.get_by_role("region", name="Nodes", exact=True)).to_be_visible()
 
         # Each Show region has its own page, and none of them holds a Wall-only surface
         # (not even hidden: include_hidden and get_by_label count hidden DOM too).
@@ -1070,7 +1071,7 @@ def test_the_target_picker_groups_by_surface_with_health_in_the_description(page
         wall = form.get_by_role("group", name="Frames on wall", exact=True)
         picked = lobby.get_by_role("checkbox", name=f"Target frame {LOBBY_FRAME}", exact=True)
         expect(picked).to_have_accessible_name(f"Target frame {LOBBY_FRAME}")
-        expect(picked).to_have_accessible_description("Needs a Pi")
+        expect(picked).to_have_accessible_description("Needs a Node")
         valid = wall.get_by_role("checkbox", name=f"Target frame {VALID_FRAME}", exact=True)
         expect(valid).to_have_accessible_name(f"Target frame {VALID_FRAME}")
         # A Pi enrolled that has not reported yet is "Getting ready" (design language §6), as on

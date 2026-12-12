@@ -1,6 +1,6 @@
 /** The everyday actions' words (decision 0036, slice 3): why Central refused one, why a Frame
  * stayed when the rest of its Wall moved, what each answer comes to, what a requested action says
- * while its Pi has not shown it, and Show now's ends. Pure, no markup; each vocabulary an
+ * while it has not shown it, and Show now's ends. Pure, no markup; each vocabulary an
  * exhaustive `Record` over the generated contract, so a code Central adds and this module does not
  * word fails the typecheck. It runs under Node as it is (a test imports it), so it holds only
  * erasable TypeScript and names its imports' files. */
@@ -8,7 +8,8 @@ import type {
   AskedAction, EverydayRefusal, LastShowing, NeverShowAnswer, PauseAnswer, PauseRefusal, PauseStayed, ShowNowRefusal,
   SkipAnswer, SkipKind, Stayed, StayReason,
 } from "../generated/contract.ts";
-import { instantWords, whoWords } from "./frame-status.ts";
+import { instantWords } from "../timeWords.js";
+import { whoWords } from "./frame-status.ts";
 
 /** Why Central did not take a Skip, Previous, Never show, Pause or Carry on request, in plain words. */
 export const EVERYDAY_REFUSAL_WORDS: Record<EverydayRefusal, string> = {
@@ -38,7 +39,7 @@ export const SHOW_NOW_REFUSAL_WORDS: Record<ShowNowRefusal, string> = {
 /** Why a Frame was not paused, as the clause after its name ("Hall wasn't paused: …"). */
 export const PAUSE_STAY_WORDS: Record<PauseRefusal, string> = {
   "not-set-up": "it isn't set up yet",
-  "not-answering": "its Pi isn't answering",
+  "not-answering": "it isn't answering",
   resting: "its display is off now",
   paused: "it's on hold already",
   "nothing-to-hold": "no photo is showing",
@@ -48,7 +49,7 @@ export const PAUSE_STAY_WORDS: Record<PauseRefusal, string> = {
 /** Why a Frame stayed, as the clause after its name ("Hall stayed: …"). */
 export const STAY_WORDS: Record<StayReason, string> = {
   "not-set-up": "it isn't set up yet",
-  "not-answering": "its Pi isn't answering",
+  "not-answering": "it isn't answering",
   resting: "it's resting",
   paused: "it's paused",
   "nothing-to-skip": "nothing is showing",
@@ -63,7 +64,7 @@ export const WALL_ACTION_WORDS: Record<SkipKind, { label: string; name: (wall: s
   previous: { label: "Previous", name: (wall) => `Previous on every Frame on ${wall}` },
 };
 
-/** What a tile says while an action asked of it waits for its Pi to show it (an `AckBadge`). */
+/** What a tile says while an action asked of it waits for it to show it (an `AckBadge`). */
 export const ASKED_WORDS: Record<AskedAction, string> = {
   skip: "Skip requested",
   previous: "Previous requested",
@@ -75,15 +76,15 @@ export const ASKED_WORDS: Record<AskedAction, string> = {
 
 /** What did not happen when an action is late, as a card's sentence after the Frame's name. */
 const LATE_WORDS: Record<AskedAction, string> = {
-  skip: "didn't change. Its Pi hasn't reported the new photo.",
-  previous: "didn't change. Its Pi hasn't reported the earlier photo.",
-  "never-show": "didn't change. Its Pi hasn't reported a new photo.",
-  pause: "isn't confirmed paused. Its Pi hasn't reported holding its photo.",
-  "carry-on": "didn't carry on. Its Pi hasn't reported the schedule's photo.",
-  "back-to-normal": "didn't go back to normal. Its Pi hasn't reported the schedule's photo.",
+  skip: "didn't change. It hasn't reported the new photo.",
+  previous: "didn't change. It hasn't reported the earlier photo.",
+  "never-show": "didn't change. It hasn't reported a new photo.",
+  pause: "isn't confirmed paused. It hasn't reported holding its photo.",
+  "carry-on": "didn't carry on. It hasn't reported the schedule's photo.",
+  "back-to-normal": "didn't go back to normal. It hasn't reported the schedule's photo.",
 };
 
-/** A late action on a Frame in one sentence: "Hall didn't change. Its Pi hasn't reported the new photo." */
+/** A late action on a Frame in one sentence: "Hall didn't change. It hasn't reported the new photo." */
 export function lateWords(action: AskedAction, frame: string): string {
   return `${frame} ${LATE_WORDS[action]}`;
 }

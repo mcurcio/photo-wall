@@ -55,6 +55,9 @@ const lightingOf = (lighting) => (lighting == null ? null : structuredClone(ligh
 /** @returns {Trying} */
 const seed = (saved) => ({ fit: fitOf(saved?.calibration), lighting: lightingOf(saved?.lighting) });
 
+/** The draft made from a saved Position and lighting: no change yet. */
+const draftFrom = (origin) => ({ trying: seed(origin), origin });
+
 /** JSON with every object's keys sorted: one text for one value, whatever order its keys came in. */
 function canonical(value) {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
@@ -76,6 +79,13 @@ export const draftKey = (value, lighting) => {
   return canonical([fit.left, fit.top, fit.width, fit.height, lightingOf(lighting === undefined ? value?.lighting : lighting)]);
 };
 
+/** What a draft says of itself: its values, its base and whether they differ from its origin's. */
+const viewOf = ({ trying, origin }) => ({
+  trying,
+  base: origin.calibration?.revision ?? null,
+  dirty: draftKey(trying) !== draftKey(seed(origin)),
+});
+
 /**
  * Plane B edit-draft hook (shared primitive #2).
  *
@@ -94,6 +104,10 @@ export const draftKey = (value, lighting) => {
  * is whether the draft's fit or lighting differs from its origin's. `changeLighting` replaces the
  * draft's lighting (FrameLighting checks its own bounds).
  *
+ * THE DRAFT NOW, AND AS DRAWN. React draws a change some time after it is made, so `trying`, `base`
+ * and `dirty` are for rendering only. Anything that runs between renders (the live adjustment's
+ * timer and requests) reads `readDraft()`, which holds every change from the moment it is made.
+ *
  * `changeFit(box)` replaces the draft's box (each change the Position editor makes, a Restore),
  * first checking FrameBox's ranges (contracts/frame_fit.py). An INVALID box does not mutate
  * `trying` and returns BOX_REASON; a valid one commits and returns `{valid: true}`.
@@ -102,13 +116,21 @@ export const draftKey = (value, lighting) => {
  * @param {object|null|undefined} committed the Frame's saved Position (Plane A)
  * @param {Lighting|null|undefined} committedLighting the Frame's saved lighting (Plane A)
  * @returns {{trying: Trying, origin: Saved, base: number|null, dirty: boolean,
+ *            readDraft: () => {trying: Trying, base: number|null, dirty: boolean},
  *            changeFit: (box: Box) => {valid: boolean, reason?: string},
  *            changeLighting: (lighting: Lighting) => void,
  *            clearDraft: () => void, adopt: (calibration: object, lighting: Lighting|null) => void}}
  */
 export function useDraft(frameId, committed, committedLighting) {
   const saved = () => ({ calibration: committed ?? null, lighting: committedLighting ?? null });
-  const [draft, setDraft] = useState(() => ({ trying: seed(saved()), origin: saved() }));
+  const [drawn, setDrawn] = useState(() => draftFrom(saved()));
+  // The draft itself; `drawn` is its copy for rendering. Written only here and by `put`, always first,
+  // and never from `drawn`: React may render after the next timer or request has read the draft.
+  const draftRef = useRef(drawn);
+  const put = useCallback((next) => {
+    draftRef.current = next;
+    setDrawn(next);
+  }, []);
   // Track the frame the current draft was seeded for. Re-seeding on a refresh is keyed on
   // this identity ALONE — a refresh mutates `committed` but not `frameId`, so the two-plane
   // rule ("refresh merges nothing into Plane B") is structural, not a convention someone
@@ -117,47 +139,28 @@ export function useDraft(frameId, committed, committedLighting) {
 
   if (seededFor !== frameId) {
     setSeededFor(frameId);
-    setDraft({ trying: seed(saved()), origin: saved() });
+    put(draftFrom(saved()));
   }
 
-  // Latest values read synchronously by the mutators without re-binding them on
-  // every draft edit: `tryingRef` for merge-against-current, `committedRef` so
-  // clearDraft resets to the freshest committed baseline.
-  const tryingRef = useRef(draft.trying);
-  tryingRef.current = draft.trying;
+  // So clearDraft resets to the freshest committed baseline without being re-bound.
   const committedRef = useRef(saved());
   committedRef.current = saved();
 
   const changeFit = useCallback((next) => {
     const fit = fitOf({ fit: next });
     if (!inRange(fit)) return { valid: false, reason: BOX_REASON };
-    const candidate = { ...tryingRef.current, fit };
-    tryingRef.current = candidate;
-    setDraft((current) => ({ ...current, trying: candidate }));
+    put({ ...draftRef.current, trying: { ...draftRef.current.trying, fit } });
     return { valid: true };
-  }, []);
+  }, [put]);
   const changeLighting = useCallback((lighting) => {
-    const candidate = { ...tryingRef.current, lighting: lightingOf(lighting) };
-    tryingRef.current = candidate;
-    setDraft((current) => ({ ...current, trying: candidate }));
-  }, []);
+    put({ ...draftRef.current, trying: { ...draftRef.current.trying, lighting: lightingOf(lighting) } });
+  }, [put]);
 
   const adopt = useCallback((calibration, lighting) => {
-    const origin = { calibration: calibration ?? null, lighting: lighting ?? null };
-    tryingRef.current = seed(origin);
-    setDraft({ trying: tryingRef.current, origin });
-  }, []);
+    put(draftFrom({ calibration: calibration ?? null, lighting: lighting ?? null }));
+  }, [put]);
   const clearDraft = useCallback(() => adopt(committedRef.current.calibration, committedRef.current.lighting), [adopt]);
+  const readDraft = useCallback(() => viewOf(draftRef.current), []);
 
-  const { trying, origin } = draft;
-  return {
-    trying,
-    origin,
-    base: origin.calibration?.revision ?? null,
-    dirty: draftKey(trying) !== draftKey(seed(origin)),
-    changeFit,
-    changeLighting,
-    clearDraft,
-    adopt,
-  };
+  return { ...viewOf(drawn), origin: drawn.origin, readDraft, changeFit, changeLighting, clearDraft, adopt };
 }

@@ -1,7 +1,7 @@
 """Versioned Player application control-envelope negotiation and receipts."""
 
 import re
-from typing import Literal
+from typing import Final, Literal
 
 from pydantic import Field, model_validator
 
@@ -42,7 +42,8 @@ class ControlDelivery(Model):
     delivery_sequence: int = Field(ge=1, le=2**63 - 1)
 
 
-CAPABILITIES = ("identify_output",)
+# What a session may offer beyond the envelope: nothing now. Both sides still negotiate it.
+CAPABILITIES: Final[tuple[str, ...]] = ()
 
 
 def select_control(offer: ControlHello) -> ControlSelection | None:

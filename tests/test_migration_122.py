@@ -123,7 +123,7 @@ def test_122b_puts_the_session_and_the_flag_on_the_display_and_the_entries_in_on
             with db.transaction() as conn:
                 _seed_outputs(conn)
                 _seed_display_history(conn)
-            db.migrate()
+            migrate_before(db, "123")
             with db.transaction() as conn:
                 [display] = conn.execute("SELECT * FROM displays").fetchall()
                 history = {row["id"]: row for row in conn.execute("SELECT * FROM picture_history").fetchall()}

@@ -2,7 +2,8 @@
  * A Frame's status in words (decision 0036; design language §6): the ONE place the console words
  * Central's codes, maps each status word to its severity and builds the chip. Central composes the
  * status (central/frame_status/) and sends codes; nothing here, and nothing else in the console,
- * works a status word out. Every vocabulary below is an exhaustive `Record` over the generated
+ * works a status word out. A Frame view says whether the Frame is available and since when; why not is
+ * said by the layer Find the cause leads to (domain/find-the-cause.tsx), never here. Every vocabulary below is an exhaustive `Record` over the generated
  * union, so a code Central adds and this module does not word fails the typecheck.
  *
  * Pure, with no markup: components only render what it says. It runs under Node as it is (a test
@@ -11,12 +12,12 @@
 import type { Severity } from "../design/tokens.ts";
 import { CONSTANTS } from "../generated/contract.ts";
 import type {
-  Action, Because, DoingCode, EvidenceLayer, Fix, FramePlace, FrameStatus, HomeView, HouseStatus, NowNext, OpenPage, Override,
-  OverrideKind, Part, Playing, Problem, ProblemCode, ProgressStep, Row, SetupStep, StatusWord,
+  Action, Because, CausePlace, FramePlace, FrameStatus, HomeView, HouseProblemCode, HouseStatus, NowNext, Override, OverrideKind, Playing,
+  Problem, ProgressStep, SetupStep, StatusWord,
 } from "../generated/contract.ts";
 import type { Verdict } from "../patterns/health-badge.tsx";
 import { formatRoute } from "../routes.js";
-import { minuteTime, sinceTime, timeOfDay } from "../timeWords.js";
+import { instantWords } from "../timeWords.js";
 
 // --- The six words, their severity and their order (design language §6).
 
@@ -40,7 +41,7 @@ export const STATUS_SEVERITY: Record<StatusWord, Severity> = {
   resting: "ok",
 };
 
-/** The words worst first (Central's order, which it sorts Home's problems by; said here for lists). */
+/** The words worst first (Central's order; said here for the counts). */
 export const WORST_FIRST: readonly StatusWord[] = ["not-showing", "cant-tell", "needs-a-look", "getting-ready", "showing", "resting"];
 
 /** The house word: the worst Frame word, or All good. */
@@ -48,96 +49,47 @@ export const HOUSE_WORDS: Record<HouseStatus["word"], string> = { ...STATUS_WORD
 
 /** Setup is not status: a Frame still in setup says its step on a `todo` chip. */
 export const SETUP_WORDS: Record<SetupStep, string> = {
-  "needs-a-pi": "Needs a Pi",
+  "needs-a-pi": "Needs a Node",
   "display-changed": "Display changed",
   "check-position": "Check its Position",
 };
 
 /** What a Frame in setup waits for, in one line. */
 const SETUP_LINES: Record<SetupStep, string> = {
-  "needs-a-pi": "Choose which Pi and HDMI port feeds this Frame",
+  "needs-a-pi": "Choose its Node and HDMI port",
   "display-changed": "Another display is on its HDMI port: confirm it",
   "check-position": "Check where the picture sits on its display",
 };
 
-/** The six parts a problem can name (the error template's failing part). */
-export const PART_WORDS: Record<Part, string> = {
-  display: "the display",
-  pi: "the Pi",
-  "photo app": "the photo app",
-  network: "the network",
-  central: "Central",
-  immich: "Immich",
+// --- The house's own problems.
+
+/** A house trouble in one sentence: Home's card. */
+export const HOUSE_PROBLEM_LINES: Record<HouseProblemCode, string> = {
+  "hub-unreachable": "Central can't reach any Node: the part of Central that talks to the Nodes is not answering.",
+  "worker-stopped": "Central can't reach any Node: Central's background service has stopped.",
+  "scheduler-failing": "Central is not keeping the show up to date: one of its regular jobs keeps failing.",
+  "planning-issue": "Central could not work out part of what to show next.",
+  "source-trouble": "A Photo source a Scene uses could not be read.",
+  "no-library-answers": "No photo library is answering. The Frames keep playing the photos they have.",
+};
+
+/** The word a house trouble speaks for the house: Central's own rule (policy.py `HOUSE_PROBLEM_WORDS`). */
+const HOUSE_PROBLEM_WORD: Record<HouseProblemCode, StatusWord> = {
+  "hub-unreachable": "cant-tell",
+  "worker-stopped": "cant-tell",
+  "scheduler-failing": "needs-a-look",
+  "planning-issue": "needs-a-look",
+  "source-trouble": "needs-a-look",
+  "no-library-answers": "needs-a-look",
 };
 
 // --- What is said about one status.
 
-/** What the words of a status may name: its Pi ("Pi 3f2a9c"; null: "its Pi") and Central's time of the read. */
-export interface Said {
-  pi: string | null;
-  now: number | null;
-}
-
-const NOTHING_SAID: Said = { pi: null, now: null };
-
-/** An instant as "since" and "until" say it: its clock time to the minute within a day of the read
- * ("since 21:04", design language §7), else with its day. */
-export function instantWords(at: number, now: number | null): string {
-  return now !== null && Math.abs(now - at) < 86400 ? minuteTime(at) : sinceTime(at, now ?? undefined);
-}
-
-const hours = (seconds: number) => (seconds === 3600 ? "an hour" : `${Math.round(seconds / 3600)} hours`);
-
-/** Each problem in one plain sentence that names its failing part. `pi` is "Pi 3f2a9c" or "its Pi". */
-const PROBLEM_WORDS: Record<ProblemCode, (pi: string, since: string) => string> = {
-  // Central
-  "hub-unreachable": () => "Central can't hear any Pi: the part of Central that talks to the Pis is not answering.",
-  "worker-stopped": () => "Central can't hear any Pi: Central's background service has stopped.",
-  "scheduler-failing": () => "Central is not keeping the show up to date: one of its regular jobs keeps failing.",
-  "no-instruction": () => "Central has not told the Pi what to show on this display.",
-  "central-blacks": () => "Central keeps this Frame black: it can't stand behind a room light the Frame's lighting uses.",
-  "no-photo-placed": () => "Central found no photo to place here for part of the coming hour.",
-  "planning-issue": () => "Central could not work out part of what to show next.",
-  "continuing-past-limit": () =>
-    `The Pi has carried on by itself for over ${hours(CONSTANTS.CONTINUATION_LIMIT_SECONDS)} without new instructions from Central.`,
-  // the Pi
-  "pi-not-linked": (pi, since) => `Can't reach ${pi} since ${since}. It may be off, or its network may be down.`,
-  "pi-not-heard": (pi, since) => `Can't reach ${pi} since ${since}: it stopped reporting.`,
-  "no-report": (pi) => `${capital(pi)} has sent no report about this Frame.`,
-  "cannot-draw": () => "The Pi can't draw the picture: its graphics did not start.",
-  "software-renderer": () => "The Pi is drawing without its graphics chip, so pictures may stutter.",
-  "pi-clock": () => "The Pi has no time from Central yet, so it can't start the show.",
-  "pi-throttled": () => "The Pi is slowed down right now: it is too hot or short of power.",
-  "pi-storage-low": () => "The Pi is nearly out of storage.",
-  "pi-clock-in-doubt": () => "The Pi's own clock is not set.",
-  "dark-unknown": () => "The Pi reports this display dark, for a reason this Central does not know.",
-  // the photo app
-  "app-absent": () => "The photo app is not running on the Pi.",
-  "app-unresponsive": () => "The photo app has stopped responding.",
-  "app-resource-exhausted": () => "The photo app ran out of room to work.",
-  "app-descriptor-limit": () => "The photo app ran out of open files.",
-  "picture-not-on-screen": () => "The photo app reports it is not presenting this Frame's picture.",
-  // the display
-  "display-did-not-answer": () => "The display did not answer when it was asked to turn off.",
-  "display-another-input": () => "The display shows another input, so it was left on.",
-  // Immich
-  "no-photos": () => "Immich has no photo to show here, and none is being prepared.",
-  "source-trouble": () => "A Photo source this Frame's Scene uses could not be read from Immich.",
-  "library-needs-a-look": () => "The photo library (Immich) this Frame's Scene reads needs a look.",
-  "no-library-answers": () => "No photo library (Immich) is answering.",
-};
-
-/** What Photo Wall is doing about a problem by itself. */
-const DOING_WORDS: Record<DoingCode, string> = {
-  reconnecting: "Photo Wall keeps trying to reach it.",
-  "keeps-playing": "The Frame keeps playing what it has.",
-};
-
 /** What a Frame that is Getting ready waits on, in one line. */
 const PROGRESS_WORDS: Record<ProgressStep, string> = {
-  "install-restarting": "Restarting with new Pi software",
-  rebooting: "Its Pi is restarting",
-  starting: "Starting: no report yet",
+  "install-restarting": "Restarting on a new version",
+  rebooting: "Restarting",
+  starting: "Starting",
   "waiting-to-start": "Waiting for its start time",
   "preparing-photos": "Preparing photos",
 };
@@ -153,66 +105,23 @@ const POWER_WORDS: Record<NonNullable<Because["power"]>, string> = {
 /** A Frame that is dark because nothing is to play on it now (no Scene targets it, or its Scene blacks it). */
 const NOTHING_TO_SHOW = "Nothing to show right now";
 
-/** The decision table's rows, for Details: which rule gave the word. */
-const ROW_WORDS: Record<Row, string> = {
-  setup: "Not set up yet",
-  "central-cant-hear": "Central can't hear its Pis",
-  "on-the-way": "A reboot, an update or a first report is on its way",
-  "pi-not-heard": "Its Pi is not reachable or not heard",
-  resting: "Its display is off on purpose, and the Pi carried that out",
-  "wont-show": "Its display is off on purpose, and something would keep it from showing",
-  "display-stayed-on": "Its display should be off and is not",
-  dark: "Its Pi reports the display dark",
-  "central-blacks": "Central keeps it black",
-  "nothing-wanted": "Nothing is to play on it now, and its Pi reports no picture",
-  "not-on-screen": "Its Pi reports the picture is not presented",
-  "showing-with-trouble": "Presented by the Pi, with something to look at",
-  showing: "Presented by the Pi",
-  "nothing-known": "No report to go by",
-};
-
-/** Where a problem's evidence came from, for Details (internal words belong there). */
-const LAYER_WORDS: Record<EvidenceLayer, string> = {
-  hub: "Central's hub",
-  presence: "the Pi's link to Central",
-  "health-verdict": "the Pi's health verdict",
-  "frame-report": "the photo app's Frame report",
-  "power-report": "the Pi's display power report",
-  impediment: "the photo app's report of Central's error",
-  plan: "Central's planning",
-  library: "the photo library check",
-  host: "the Pi's host report",
-  scheduler: "Central's scheduler",
-};
+// --- The everyday actions a Frame offers (decision 0036, slice 3).
 
 /** What may be asked of a Frame from its menu (decision 0036's labels). Pause's length is
- * Central's default (setting #86, `PAUSE_SECONDS`). */
+ * Central's default (setting #86, `PAUSE_SECONDS`). Every one is asked of Central; a Frame view
+ * offers no fix (decision 0038: the fix is on the page Find the cause opens). */
 export const ACTION_WORDS: Record<Action, string> = {
-  "restart-app": "Restart app",
-  "reboot-pi": "Reboot the Pi",
   skip: "Skip this Frame",
   previous: "Previous on this Frame",
   "never-show": "Never show this photo",
   pause: `Pause for ${CONSTANTS.PAUSE_SECONDS === 3600 ? "1 hour" : `${Math.round(CONSTANTS.PAUSE_SECONDS / 60)} minutes`}`,
 };
 
-/** The actions a Frame's menu lists, in its order (decision 0036, "The console"): the everyday
- * ones first, then those asked of its Pi, the lighter one first. */
-export const ACTION_ORDER: readonly Action[] = ["skip", "previous", "pause", "never-show", "restart-app", "reboot-pi"];
+/** The actions a Frame's menu lists, in its order (decision 0036, "The console"). */
+export const ACTION_ORDER: readonly Action[] = ["skip", "previous", "pause", "never-show"];
 
-/** The actions asked of a Frame's Pi (the others are asked of Central). */
-const PI_ACTIONS: readonly Action[] = ["restart-app", "reboot-pi"];
-
-/** An action asked of a Frame's Pi (the others are asked of Central). */
-export type PiAction = Extract<Action, "restart-app" | "reboot-pi">;
-
-/** An everyday action, asked of Central (decision 0036, slice 3). */
-export type EverydayAction = Exclude<Action, PiAction>;
-
-/** Whether an action is one asked of the Frame's Pi. */
-export function isPiAction(action: Action): action is PiAction {
-  return PI_ACTIONS.includes(action);
-}
+/** An everyday action, asked of Central (decision 0036, slice 3): every action a Frame offers. */
+export type EverydayAction = Action;
 
 /** The actions a Frame's menu offers now, in its order: only what Central's `can` holds (an
  * action not offered is absent, never disabled). */
@@ -221,29 +130,11 @@ export function offeredActions(status: FrameStatus | null | undefined): Action[]
   return ACTION_ORDER.filter((action) => can.includes(action));
 }
 
-/** Where an `open` fix leads, as its link says it. */
-const OPEN_WORDS: Record<OpenPage, string> = {
-  frame: "Open the Frame",
-  pi: "Open the Pi",
-  scene: "Open the Scene's Photo source",
-  library: "Open Settings › Photo library",
-  central: "See Central's health",
-};
-
-/** Each fix as its button says it (an `open` fix by its page, `OPEN_WORDS`). */
-const FIX_WORDS: Record<Exclude<Fix["kind"], "open">, string> = {
-  "restart-app": ACTION_WORDS["restart-app"],
-  "reboot-pi": ACTION_WORDS["reboot-pi"],
-  "resume-schedule": "Resume schedule",
-  "carry-on": "Carry on",
-  "check-now": "Check now",
-};
-
 /** Each kind of override: its banner's name, and its way back. */
 export const OVERRIDE_WORDS: Record<OverrideKind, { label: string; back: string }> = {
-  "power-hold": { label: "Holds", back: FIX_WORDS["resume-schedule"] },
+  "power-hold": { label: "Holds", back: "Resume schedule" },
   takeover: { label: "Show now", back: "Back to normal" },
-  pause: { label: "Paused", back: FIX_WORDS["carry-on"] },
+  pause: { label: "Paused", back: "Carry on" },
 };
 
 /** What plays, by the kind of request that wins. */
@@ -252,8 +143,6 @@ const PLAYING_WORDS: Record<Playing["kind"], (name: string) => string> = {
   "show-now": (name) => `Show now: ${name}`,
   "default-scene": (name) => `Default Scene: ${name}`,
 };
-
-const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 
 // --- The chip and the verdict.
 
@@ -304,8 +193,19 @@ export function houseVerdict(house: HouseStatus | null | undefined): StatusVerdi
 /** What the console's snapshot holds of Home's read (useSnapshot.js): the last document read. */
 export interface HomeHeld {
   home?: HomeView | null;
-  /** The newest read of Home's document failed: `home` is the last good read, not current. */
+  /** Central's time of the snapshot read. */
+  readAt?: number;
+  /** The newest read of Home's document failed: what is held is the last one that answered. */
   homeFailed?: boolean;
+  /** Central's time of the last read of Home's document that answered. */
+  homeReadAt?: number | null;
+}
+
+/** Central's time of the last read that answered, when the newest one did not (`refreshFailed`: the
+ * snapshot's own); null: what is held is current. */
+export function staleSince(snapshot: HomeHeld | null | undefined, refreshFailed: boolean): number | null {
+  if (refreshFailed) return snapshot?.readAt ?? null;
+  return snapshot?.homeFailed === true ? snapshot.homeReadAt ?? null : null;
 }
 
 /** Every Frame's place on its wall, across the walls. */
@@ -333,47 +233,48 @@ export function offeredIn(snapshot: HomeHeld | null | undefined, frameId: string
   return status === null || snapshot?.homeFailed === true ? [] : offeredActions(status);
 }
 
-/**
- * Whether Central can't hear this Frame's Pi now, or has not heard it yet: what the Pi reported
- * before is then no guide to it (a readiness report, say).
- */
-export function piSilent(status: FrameStatus | null | undefined): boolean {
-  return status != null && (status.word === "cant-tell" || status.progress?.step === "starting");
-}
-
-/** Whether the Frame's Pi reports for it now: its picture is presented, or it is dark on purpose. */
+/** Whether the Frame's Player reports for it now: its picture is presented, or it is dark on purpose. */
 export function piReports(status: FrameStatus | null | undefined): boolean {
   return status != null && (status.word === "showing" || status.word === "resting" || status.word === "needs-a-look");
 }
 
-/**
- * The Frame page tab that shows what a status is about: Position for a Position to check, Hardware
- * for the rest of setup and for a display's, Pi's or photo app's problem; else `fallback`.
- */
+/** The Frame page tab a Frame's setup is finished on: Position for a Position to check, Hardware for the
+ * rest; else `fallback` (what is wrong with a Frame is never on its own page). */
 export function tabForStatus<T extends string>(status: FrameStatus | null | undefined, fallback: T): T | "position" | "hardware" {
-  if (status == null) return fallback;
-  if (status.setup !== null) return status.setup === "check-position" ? "position" : "hardware";
-  const part = status.problem?.part;
-  return part === "display" || part === "pi" || part === "photo app" ? "hardware" : fallback;
+  if (status?.setup == null) return fallback;
+  return status.setup === "check-position" ? "position" : "hardware";
+}
+
+/** A Frame's page, at the tab its setup waits on, else Overview. */
+export function frameHref(frameId: string, status: FrameStatus | null | undefined): string {
+  try {
+    return formatRoute({ section: "wall", id: frameId, tab: tabForStatus(status, "overview") });
+  } catch {
+    return formatRoute({ section: "wall" });
+  }
+}
+
+/** Whether a Frame in this word gets a row on Home and Find the cause; a Frame in setup never does. */
+export function needsALook(status: FrameStatus): boolean {
+  return status.word === "not-showing" || status.word === "cant-tell" || status.word === "needs-a-look";
 }
 
 // --- Lines.
 
 /** "3 of 12" for a step with a count. */
 function countOf(done: number | null | undefined, total: number | null | undefined): string {
-  return done != null && total != null ? ` · ${done} of ${total}` : "";
+  return done != null && total != null ? `, ${done} of ${total}` : "";
 }
 
-/** What is wrong, in one sentence that names the failing part; with "Won't show at 07:00" while the
- * display is off on purpose (finding F1). */
-export function problemSentence(problem: Problem, because: Because | null, said: Said = NOTHING_SAID): string {
-  const words = PROBLEM_WORDS[problem.code](said.pi ?? "its Pi", instantWords(problem.since, said.now));
-  if (because?.row !== "wont-show") return words;
-  return `${words} ${wontShow(because, said)}.`;
+/** "since 21:04": when the Frame's word began, by Central's clock. */
+export function sinceWords(status: FrameStatus, now: number | null): string {
+  return `since ${instantWords(status.since, now)}`;
 }
 
-function wontShow(because: Because, said: Said): string {
-  return because.until != null ? `Won't show at ${instantWords(because.until, said.now)}` : "Won't show when its display is next due on";
+/** What only matters later, on a Frame that needs a look while its display is off on purpose: "won't show at 07:00"; else null. */
+export function laterNote({ because }: Pick<FrameStatus, "because">, now: number | null): string | null {
+  if (because.row !== "wont-show") return null;
+  return because.until != null ? `won't show at ${instantWords(because.until, now)}` : "won't show when its display is next due on";
 }
 
 /** What plays, with when it ends by itself: "Evenings · until 23:00". */
@@ -384,39 +285,58 @@ export function playingWords(playing: Playing, now: number | null): string {
 
 /**
  * What a Frame is doing, in one line under its chip: what plays and until when; why it rests and
- * until when; what it waits on; or what is wrong. A paused Frame is Showing and says "Paused until
- * 22:04" (finding F3). Null: nothing more to say than the chip.
+ * until when; its setup step; or what it waits on. A paused Frame is Showing and says "Paused until
+ * 22:04" (finding F3). Null: nothing more to say than the chip; so for Not showing, Can't tell and Needs a
+ * look, whose row has the time and the way on.
  */
-export function tileLine(place: Pick<FramePlace, "status" | "playing">, said: Said = NOTHING_SAID): string | null {
-  const { status, playing } = place;
+export function tileLine({ status, playing }: Pick<FramePlace, "status" | "playing">, now: number | null = null): string | null {
   if (status.setup !== null) return SETUP_LINES[status.setup];
   if (status.override?.kind === "pause" && status.word === "showing") {
-    return status.override.until != null ? `Paused until ${instantWords(status.override.until, said.now)}` : "Paused";
+    return status.override.until != null ? `Paused until ${instantWords(status.override.until, now)}` : "Paused";
   }
-  if (status.word === "showing") return playing == null ? null : playingWords(playing, said.now);
+  if (status.word === "showing") return playing == null ? null : playingWords(playing, now);
   if (status.word === "resting") {
     if (status.because.row === "nothing-wanted") return NOTHING_TO_SHOW;
     const why = status.because.power == null ? null : POWER_WORDS[status.because.power];
     if (why === null) return null;
-    return status.because.until != null ? `${why} until ${instantWords(status.because.until, said.now)}` : why;
+    return status.because.until != null ? `${why} until ${instantWords(status.because.until, now)}` : why;
   }
   if (status.word === "getting-ready" && status.progress != null) {
     return `${PROGRESS_WORDS[status.progress.step]}${countOf(status.progress.done, status.progress.total)}`;
   }
-  if (status.because.row === "wont-show") return wontShow(status.because, said);
-  return status.problem == null ? null : problemSentence(status.problem, status.because, said);
+  return null;
 }
 
-/** A status in one line with its time, where there is no chip: "Not showing since 21:04 · The photo app is not running on the Pi." */
-export function statusLine(status: FrameStatus | null | undefined, said: Said = NOTHING_SAID): string {
+/** A status in one line with its time, where there is no chip: "Not showing since 21:04.", "Resting since 21:00: Night off until 07:00." */
+export function statusLine(status: FrameStatus | null | undefined, now: number | null = null): string {
   const { label } = statusVerdict(status);
-  if (status == null) return label;
-  if (status.setup !== null) return `${label} · ${SETUP_LINES[status.setup]}`;
-  const lead = `${label} since ${instantWords(status.since, said.now)}`;
-  const line = status.word === "showing" || status.word === "resting" ? tileLine({ status, playing: null }, said)
-    : status.problem != null ? problemSentence(status.problem, status.because, said)
-      : tileLine({ status, playing: null }, said);
-  return line === null ? lead : `${lead} · ${line}`;
+  if (status == null) return `${label}.`;
+  const line = tileLine({ status, playing: null }, now);
+  const lead = status.setup === null ? `${label} ${sinceWords(status, now)}` : label;
+  return `${lead}${line === null ? "" : `: ${line}`}.`;
+}
+
+/** A Frame's page header: its chip, since when, and where the cause is stated (absent: no link is due). */
+export interface FrameHeaderView {
+  /** null: Home has not been read yet. */
+  chip: FrameChip | null;
+  since: string | null;
+  cause: { at: CausePlace | null } | null;
+}
+
+/** The header of one Frame for what the snapshot holds. Nothing current to go by: Can't tell since the last
+ * read, and no link, since what stands there may be over. */
+export function frameHeader(snapshot: HomeHeld | null | undefined, refreshFailed: boolean, frameId: string): FrameHeaderView {
+  const now = snapshot?.readAt ?? null;
+  const last = staleSince(snapshot, refreshFailed);
+  if (last !== null) return { chip: frameChip(null), since: `since ${instantWords(last, now)}`, cause: null };
+  if (snapshot?.home == null) return { chip: refreshFailed || snapshot?.homeFailed === true ? frameChip(null) : null, since: null, cause: null };
+  const status = frameStatusIn(snapshot, frameId);
+  return {
+    chip: frameChip(status),
+    since: status === null || status.setup !== null ? null : sinceWords(status, now),
+    cause: status !== null && needsALook(status) ? { at: status.cause_at ?? null } : null,
+  };
 }
 
 // --- The house.
@@ -441,94 +361,11 @@ export function houseCounts(home: HomeView): string | null {
   return said.length === 0 ? null : said.join(", ");
 }
 
-/** The house in one sentence: "All good · 6 Frames showing, 2 resting". */
-export function houseSentence(home: HomeView): string {
-  const counts = houseCounts(home);
-  return counts === null ? HOUSE_WORDS[home.house.word] : `${HOUSE_WORDS[home.house.word]} · ${counts}`;
-}
-
-// --- A problem as the error template says it.
-
-/** The one fix: a link to the page that owns the setting, or something to ask of the system. */
-export type FixView = { label: string } & ({ href: string; fix?: never } | { fix: Exclude<Fix, { kind: "open" }>; href?: never });
-
-function routeOr(route: Parameters<typeof formatRoute>[0], fallback: Parameters<typeof formatRoute>[0]): string {
-  try {
-    return formatRoute(route);
-  } catch {
-    return formatRoute(fallback);
-  }
-}
-
-/** Where an `open` fix leads; null where the console has no such page (Central's own health). */
-function openHref(page: OpenPage, id: string | null | undefined, status: FrameStatus | null): string | null {
-  if (page === "library") return formatRoute({ section: "photo-library" });
-  if (page === "central") return null;
-  if (id == null) return null;
-  if (page === "frame") return frameHref(id, status);
-  if (page === "pi") return routeOr({ section: "hardware", id }, { section: "hardware" });
-  return routeOr({ section: "scenes", id, flow: "edit", step: "photos" }, { section: "scenes" });
-}
-
-/** A Frame's page, at the tab its status is about. */
-export function frameHref(frameId: string, status: FrameStatus | null | undefined): string {
-  return routeOr({ section: "wall", id: frameId, tab: tabForStatus(status, "overview") }, { section: "wall" });
-}
-
-/** A fix as its one button or link; null: none the console can offer. */
-export function fixView(fix: Fix | null | undefined, status: FrameStatus | null): FixView | null {
-  if (fix == null) return null;
-  if (fix.kind !== "open") return { label: FIX_WORDS[fix.kind], fix };
-  const href = openHref(fix.page, fix.id, status);
-  return href === null ? null : { label: OPEN_WORDS[fix.page], href };
-}
-
-/**
- * The word a problem with no Frame speaks for the house. Central's rule, said here only until the
- * problem carries its word: its hub or worker down is Can't tell, every other house problem Needs a
- * look.
- */
-const HOUSE_PROBLEM_WORD: Partial<Record<ProblemCode, StatusWord>> = { "hub-unreachable": "cant-tell", "worker-stopped": "cant-tell" };
-
-/** One problem as the error template's parts (design language §7): who, the word, since when,
- * what is wrong naming its part, what Photo Wall is doing, the one fix, and the evidence for Details. */
-export interface ProblemView {
-  key: string;
-  /** The Frame's name, or "The house". */
-  subject: string;
-  verdict: StatusVerdict;
-  since: string;
-  what: string;
-  doing: string | null;
-  fix: FixView | null;
-  /** Label and value pairs for Details: the failing part, the rule, the evidence. */
-  details: readonly (readonly [string, string])[];
-  frameId: string | null;
-}
-
-/** A problem's words. `status` is its Frame's (null for a house problem); `subject` its Frame's name. */
-export function problemView(problem: Problem, status: FrameStatus | null, subject: string | null, said: Said = NOTHING_SAID): ProblemView {
-  const word = status?.word ?? HOUSE_PROBLEM_WORD[problem.code] ?? "needs-a-look";
-  const { evidence } = problem;
-  const details: (readonly [string, string])[] = [
-    ["Failing part", PART_WORDS[problem.part]],
-    ...(status === null ? [] : [["Why this word", ROW_WORDS[status.because.row]] as const]),
-    ["Evidence from", LAYER_WORDS[evidence.layer]],
-    ["Code", evidence.detail != null ? `${problem.code} (${evidence.detail})` : problem.code],
-    ...(evidence.at != null ? [["Recorded by Central", timeOfDay(evidence.at)] as const] : []),
-    ...(evidence.pi_time != null ? [["On the Pi's own clock", evidence.pi_time] as const] : []),
-  ];
-  return {
-    key: `${problem.frame_id ?? "house"}:${problem.code}`,
-    subject: subject ?? "The house",
-    verdict: verdict(STATUS_SEVERITY[word], STATUS_WORDS[word]),
-    since: instantWords(problem.since, said.now),
-    what: problemSentence(problem, status?.because ?? null, said),
-    doing: problem.doing == null ? null : DOING_WORDS[problem.doing],
-    fix: fixView(problem.fix, status),
-    details,
-    frameId: problem.frame_id ?? null,
-  };
+/** A house trouble as its card says it. */
+export function houseProblemView(problem: Problem, now: number | null): { verdict: StatusVerdict; since: string; what: string } {
+  const word = HOUSE_PROBLEM_WORD[problem.code];
+  return { verdict: verdict(STATUS_SEVERITY[word], STATUS_WORDS[word]), since: instantWords(problem.since, now),
+    what: HOUSE_PROBLEM_LINES[problem.code] };
 }
 
 // --- Overrides, and now and next.

@@ -15,9 +15,10 @@ import queue
 import re
 import signal
 import threading
+import time
 import uuid
 from collections import deque
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,13 +29,13 @@ from pydantic import ConfigDict, Field, ValidationError, model_validator
 
 from contracts.clock_record import ClockRecord
 from contracts.enrollment import OutputReport
-from contracts.equipment import READ_CAP, equipment_device_id
+from contracts.equipment import MAX_RAW_BYTES, READ_CAP, equipment_device_id, normalized_serial
+from contracts.layers import PlayerReason
 from contracts.liveness import SESSION_BACKOFF
 from contracts.lut import LUT_BYTES, LUT_MEDIA_TYPE, LutRef
 from contracts.models import (
     MAX_VARIANT_BYTES,
     Commit,
-    IdentifyOutput,
     Instant,
     Layer,
     Model,
@@ -44,10 +45,10 @@ from contracts.models import (
     PlayerTime,
     Revocation,
 )
-from contracts.node_app_link import FrameBlack
+from contracts.node_app_link import FrameNotDrawnV1, NodeFramesNotDrawnV1
 from contracts.node_impeded import ImpededFrames
 from contracts.node_link import NODE_BUS_URL
-from contracts.node_state import FrameReport, FrameReports
+from contracts.node_state import FrameNotDrawn, FrameReport, FrameReports
 from contracts.player_control import (
     ControlAck,
     ControlHello,
@@ -60,12 +61,14 @@ from contracts.room_light import (
     RoomLightsDrawn,
     room_lights_digest,
 )
+from contracts.since_clock import SinceClock
 from contracts.time import Monotonic, SystemClock
 from nodeapi.node import WallReader
 from player.cache import Cache, CacheError
 from player.cancellation import cancel_and_wait
 from player.central_link import CentralLink, Session, read_refusal
 from player.executor import AcquisitionStopped, AuthorityError, Executor, may_still_play
+from player.frame_black import OverdueReason, OverdueReasons
 from player.geometry import light_lux_on_frame
 from player.identity import Identity, load_identity
 from player.impediment import impeded
@@ -235,37 +238,31 @@ def load_config(path: Path) -> PlayerConfig:
 
 
 class State(Model):
+    # The Node is updated before Central, so this reads the `state` of a Central of another version:
+    # a field it does not know is left out, never a refusal.
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
     configuration: PlayerConfiguration
     plan: Plan | None
     commits: tuple[Commit, ...] = Field(max_length=1024)
     revocations: tuple[Revocation, ...] = Field(max_length=1024)
-    # Central's identify cue: read (the State's wire) and never acted on; the Player offers no
-    # `identify_output` capability (hello_protocol).
-    identify_output: IdentifyOutput | None = None
-    identify_expires_at: Instant | None = None
     delivery_id: str = Field(pattern=r"^[a-f0-9]{32}$")
     delivery_sequence: int = Field(ge=1, le=2**63 - 1)
     # Central's clock when it answered: a show-clock sample on every state (decision 0032), read
     # after Central's delivery digest, so a new reading never makes a new delivery.
     server_time: Instant
 
-    @model_validator(mode="after")
-    def coherent_identify(self):
-        if self.identify_expires_at is not None and self.identify_output is None:
-            raise ValueError("identify_expiry_without_request")
-        if self.identify_output is not None and self.identify_expires_at is None:
-            raise ValueError("identify_request_without_expiry")
-        return self
-
 
 class BootContext(Model):
-    """The equipment and run this Player enrolls as: the Pi's serial-derived device_id and a
-    fresh `run_id` for this Player process. The run id is not the kernel boot id
+    """The equipment and run this Player enrolls as: the Pi's serial-derived device_id, the serial
+    itself (normalized; None in a demo, which runs on no Node), and a fresh `run_id` for this Player
+    process. The run id is not the kernel boot id
     (`PlayerService.boot_id`, which the node link names); it travels as the enrollment's
     `boot_id` field, so a restarted Player is a new enrollment."""
 
     device_id: str = Field(pattern=r"^device-[a-f0-9]{64}$")
     run_id: str = Field(pattern=r"^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$")
+    serial: str | None = Field(default=None, pattern=r"^[a-z0-9-]+$", max_length=MAX_RAW_BYTES)
 
 
 class Registration(Model):
@@ -320,7 +317,14 @@ def hardware_boot_context(serial_reader: Callable[[], bytes | None] = read_pi_se
     device_id = equipment_device_id("pi", raw) if raw is not None else None
     if device_id is None:
         raise ServiceError("boot_equipment_identity")
-    return BootContext(device_id=device_id, run_id=str(uuid.uuid4()))
+    return BootContext(device_id=device_id, run_id=str(uuid.uuid4()), serial=normalized_serial(raw))
+
+
+def wall_ms_to_show() -> int:
+    """This machine's wall clock in ms, the Player's one read of it: it only words since when a Frame is
+    not drawn, for people (contracts/since_clock.py); no plan, start or expiry ever reads it
+    (tests/test_player_no_wall_clock.py)."""
+    return time.time_ns() // 1_000_000
 
 
 @dataclass(frozen=True)
@@ -378,7 +382,8 @@ class PlayerService:
     def __init__(self, config: PlayerConfig, identity: Identity,
                  outputs: tuple[OutputReport, ...], renderer: Renderer, dispatcher: Callable,
                  *, find_central: Callable[[], Awaitable[Found]], trust: Trust,
-                 clock: Monotonic | None = None, client: httpx.AsyncClient | None = None,
+                 clock: Monotonic | None = None, wall_ms: Callable[[], int] = wall_ms_to_show,
+                 client: httpx.AsyncClient | None = None,
                  time_client: httpx.AsyncClient | None = None,
                  clock_record: Callable[[], ClockRecord | None] = RunClockRecord().read,
                  websocket_connect=None, cache_factory=Cache, executor_factory=Executor,
@@ -390,6 +395,7 @@ class PlayerService:
         # PlayerLuts the renderer was built with (`main`).
         self.luts = luts
         self.renderer, self.dispatcher = renderer, dispatcher
+        renderer.set_node(boot_context.serial)     # what a calibration target's QR names (decision 0038)
         # The room-lights document's hop onto the GLib thread: its own lane (`main`), so a light
         # switching never takes a control dispatch's slot; the newest pending document wins
         # (`room_lights_changed`).
@@ -408,10 +414,14 @@ class PlayerService:
         self._line_started = False
         # What the line was last given, and when the drawn report is due again (`_report_on_line`).
         self._frames_reported: tuple | None = None
+        # Why a Frame is not drawn, once that has lasted (`_overdue`). `_since` words its time on the
+        # Node's wall clock (`wall_ms_to_show`).
+        self._overdue_reasons = OverdueReasons()
         self._impeded_reported: ImpededFrames | None = None
         self._drawn_reported: RoomLightsDrawn | None = None
         self._drawn_due = -math.inf
         self.clock = clock or SystemClock()
+        self._since = SinceClock(running_ms=self._running_ms, wall_ms=wall_ms)
         self.show_clock = ShowClock(self.clock.monotonic)
         self.link = CentralLink(trust, unauthorized=Unauthorized, client=client,
                                 time_client=time_client, websocket_connect=websocket_connect)
@@ -514,11 +524,13 @@ class PlayerService:
         """Every Frame the Player draws now (its control State's bindings): the binding generation,
         its Output, whether its picture is on screen, the light on it at its centre for the
         room-lights document last drawn (None before the first; `light_lux_on_frame`, capped at
-        LUX_MAX), and since when it plays Central's continuation (decision 0032,
-        `Executor.continuing_since`). On the GLib thread."""
+        LUX_MAX), since when it plays Central's continuation (decision 0032,
+        `Executor.continuing_since`), and why nothing is drawn there once that has lasted (decision 0038,
+        step 5; player/frame_black.py `OverdueReasons`). On the GLib thread."""
         self._main()
         with self._lock:
             executor = self.executor
+        overdue = self._overdue()
         reports = []
         for binding, document in self._drawn_bindings():
             lux = _drawn_lux(binding, document)
@@ -526,7 +538,9 @@ class PlayerService:
                 reports.append(FrameReport(
                     frame_id=binding.frame_id, generation=binding.generation, output_id=binding.output_id,
                     showing=executor is not None and executor.showing(binding), light_lux=lux,
-                    continuing_since=executor.continuing_since(binding) if executor is not None else None))
+                    continuing_since=executor.continuing_since(binding) if executor is not None else None,
+                    not_drawn=None if (late := overdue.get(binding.output_id)) is None else FrameNotDrawn(
+                        reason=late.reason, since=self._since.set_time(late.since_ms))))
             except ValidationError:   # an id the report's contract refuses: left out, never a fault
                 LOG.debug("player: no Frame report for %s", binding.frame_id)
         return FrameReports(frames=tuple(reports))
@@ -577,14 +591,6 @@ class PlayerService:
         if drawn != self._drawn_reported or now >= self._drawn_due:
             self.line.put_drawn(drawn)
             self._drawn_reported, self._drawn_due = drawn, now + ROOM_LIGHTS_DRAWN_REPEAT_SECONDS
-
-    def _publish_player(self) -> None:
-        """Tell the renderer the Player's registered id, which a calibration target's QR names
-        (decision 0026), or None while it has none: on every state applied and every retry, so
-        a registration dropped on 401 or a failed cycle is cleared and a new one is drawn."""
-        self._main()
-        registration = self.registration
-        self.renderer.set_player(registration.player_id if registration is not None else None)
 
     def _uplink_fault(self, code: str, error: UplinkError) -> None:
         """`code` with the console line (plus the clock summary for TIME/TLS) as its detail."""
@@ -655,14 +661,6 @@ class PlayerService:
             raise MainLoopLate("main_loop_late") from error
         except DispatchRefused as error:
             raise ServiceError(str(error)) from error
-
-    async def _publish_player_on_retry(self) -> None:
-        """A failed cycle's `_publish_player` (best effort: never let its dispatch replace the
-        cycle's error)."""
-        try:
-            await self.dispatch(self._publish_player)
-        except Exception as error:
-            LOG.debug("player: could not publish the Player on retry: %s", type(error).__name__)
 
     @property
     def session(self) -> Session:
@@ -803,7 +801,7 @@ class PlayerService:
         if self._hello_epoch == epoch:
             return
         # No capability: the Player shows nothing on an Output without a Frame (Display Host's
-        # curtain covers it), so it offers no identify (s3-page decision 1).
+        # curtain covers it).
         offer = ControlHello(authority_epoch=epoch, schemas=(2,), capabilities=())
         response = await self.request("POST", "/v1/player/hello",
                                       body=offer.model_dump(mode="json"))
@@ -873,7 +871,6 @@ class PlayerService:
             # Every bound Frame's paper profile LUT is fetched before its first draw.
             self.luts.want(tuple(binding.lighting.paper.profile for binding in configuration.bindings
                                  if binding.lighting is not None and binding.lighting.paper.profile is not None))
-            self._publish_player()
             self.tick_main()
             return "rejected" if rejected else "applied"
 
@@ -1314,13 +1311,9 @@ class PlayerService:
                     with self._lock:
                         self._acknowledged = None
                     self.fault("registration_required")
-                    if not self._stop.is_set():
-                        await self._publish_player_on_retry()
                 except Exception as error:
                     self._located = False
                     self._fault_for(error)
-                    if not self._stop.is_set():
-                        await self._publish_player_on_retry()
                 finally:
                     if session_started is not None and self._loop.time() - session_started >= 30:
                         attempt = 0
@@ -1379,10 +1372,22 @@ class PlayerService:
         self.line.start()
         self._room_lights_reader = start_room_lights(self, self._node_bus_url)
 
-    def frames_black(self) -> tuple[FrameBlack, ...] | None:
-        """Which Frames are black while content is wanted (GLib thread: the probe's answer). None
-        with no executor: this Player cannot tell, which is never the same as nothing black."""
-        return None if self.executor is None else self.executor.frames_black()
+    def _running_ms(self) -> int:
+        return int(self.clock.monotonic() * 1000)
+
+    def _overdue(self) -> Mapping[str, OverdueReason]:
+        """Why each Output draws nothing, once that has lasted; none before the first registration (no
+        executor: nothing was ever asked of this Player). On the GLib thread."""
+        reasons: Mapping[str, PlayerReason] = {} if self.executor is None else self.executor.frames_not_drawn()
+        return self._overdue_reasons.observe(reasons, self._running_ms())
+
+    def frames_not_drawn(self) -> NodeFramesNotDrawnV1:
+        """What this Player does not draw, for its probe channel: the same reasons as on its line, each
+        with how long already (GLib thread: the probe's answer)."""
+        now = self._running_ms()
+        return NodeFramesNotDrawnV1(self.renderer.can_draw, tuple(
+            FrameNotDrawnV1(output_id, late.reason, max(0, now - late.since_ms))
+            for output_id, late in sorted(self._overdue().items())))
 
     def stop(self):
         self._stop.set()
@@ -1489,7 +1494,7 @@ def main():
     Tick(GLib, PLANNING_TICK_MS, tick)
     service.start()
     # Probes are answered at control dispatch's priority (own one-slot lane), never here.
-    ProbeResponder(dispatcher, frames_black=service.frames_black,
+    ProbeResponder(dispatcher, frames_not_drawn=service.frames_not_drawn,
                    gl_renderer=lambda: root.renderer.gl_renderer).start()
     try:
         with contextlib.suppress(KeyboardInterrupt):

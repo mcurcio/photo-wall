@@ -10,6 +10,7 @@ import pytest
 
 from contracts.continuation import CONTINUATION_PREFIX
 from contracts.frame_lighting import FrameLighting, Paper
+from contracts.layers import PlayerReason
 from contracts.models import (
     Calibration,
     CarriedPhoto,
@@ -25,11 +26,11 @@ from contracts.models import (
     UnfilledSpan,
     Variant,
 )
-from contracts.node_app_link import FrameBlack, FrameBlackCause
 from contracts.photo_crop import CENTRED
 from contracts.time import ManualClock
 from player.cache import Cache
 from player.executor import AuthorityError, Executor
+from player.frame_black import DRAWN_WITHIN_SECONDS
 from player.rendering import PresentationResult, RecordingRenderer
 from player.show_clock import ShowClock
 
@@ -1122,55 +1123,93 @@ def test_a_cover_starting_before_its_runs_next_layer_is_drawn_above_it(tmp_path)
 
 
 def black(rig):
-    return {report.output_id: report.cause for report in rig.executor.frames_black()}
+    return rig.executor.frames_not_drawn()
 
 
-def test_frames_black_no_current_plan(tmp_path):
+def test_frames_not_drawn_no_current_plan(tmp_path):
     rig = Rig(tmp_path)
-    assert black(rig) == {"hdmi1": FrameBlackCause.NO_PLAN, "hdmi2": FrameBlackCause.NO_PLAN}
+    assert black(rig) == {"hdmi1": PlayerReason.NO_PLAN, "hdmi2": PlayerReason.NO_PLAN}
 
 
-def test_frames_black_an_expired_plan(tmp_path):
+def test_frames_not_drawn_an_expired_plan(tmp_path):
     rig = Rig(tmp_path)
     rig.offer(layer(end=120), valid_until=120)
     rig.clock.advance(30)
     rig.sync_clock()
-    assert black(rig)["hdmi1"] is FrameBlackCause.NO_PLAN
+    assert black(rig)["hdmi1"] is PlayerReason.NO_PLAN
 
 
-def test_frames_black_only_for_enabled_bindings_and_sorted(tmp_path):
+def test_frames_not_drawn_only_for_enabled_bindings(tmp_path):
     rig = Rig(tmp_path)
-    assert [report.output_id for report in rig.executor.frames_black()] == ["hdmi1", "hdmi2"]
+    assert set(black(rig)) == {"hdmi1", "hdmi2"}
     rig.executor.accept_configuration(rig.configuration.model_copy(update={
         "configuration_revision": 2, "enabled_outputs": ("hdmi2",)}))
-    assert [report.output_id for report in rig.executor.frames_black()] == ["hdmi2"]
+    assert set(black(rig)) == {"hdmi2"}
 
 
-def test_frames_black_a_due_photo_walks_its_causes(tmp_path):
+def test_frames_not_drawn_a_due_photo_walks_its_causes(tmp_path):
     rig = Rig(tmp_path)
     rig.offer(layer())
-    assert black(rig)["hdmi1"] is FrameBlackCause.NO_PHOTO
+    assert black(rig)["hdmi1"] is PlayerReason.PHOTO_NOT_ARRIVED
     rig.secure()
-    assert black(rig)["hdmi1"] is FrameBlackCause.CANNOT_DRAW    # secured, not prepared
+    assert black(rig)["hdmi1"] is PlayerReason.PHOTO_NOT_ARRIVED        # secured, not prepared
     rig.executor.prepare_imminent()
-    assert black(rig)["hdmi1"] is FrameBlackCause.NOT_STARTED
+    assert black(rig)["hdmi1"] is PlayerReason.WAITING_TO_START
+    rig.advance(20)
+    assert black(rig)["hdmi1"] is PlayerReason.WAITING_TO_START         # no grant, however long
     rig.commit("picture")
-    assert black(rig)["hdmi1"] is FrameBlackCause.CANNOT_DRAW    # granted, nothing drawn yet
+    assert black(rig)["hdmi1"] is PlayerReason.WAITING_TO_START         # granted just now, whenever its plan began
+    rig.advance(DRAWN_WITHIN_SECONDS + 1)
+    assert black(rig)["hdmi1"] is PlayerReason.PHOTO_CANNOT_BE_DRAWN    # it could be drawn all this time
     rig.executor.tick()
     assert "hdmi1" not in black(rig)
 
 
-def test_frames_black_a_deferred_layer_is_ready_to_start(tmp_path):
+def test_frames_not_drawn_counts_from_when_the_photo_became_ready(tmp_path):
+    """A photo that starts at its own instant and is ready long after it: the time it took to arrive is
+    no failure to draw it. Losing its preparation begins the count again. Mutation probe: count from the
+    layer's start alone."""
+    rig = Rig(tmp_path)
+    rig.offer(layer(awaits_grant=False))
+    rig.advance(20)
+    rig.secure()
+    rig.executor.prepare_imminent()
+    assert black(rig)["hdmi1"] is PlayerReason.WAITING_TO_START
+    rig.advance(DRAWN_WITHIN_SECONDS + 1)
+    assert black(rig)["hdmi1"] is PlayerReason.PHOTO_CANNOT_BE_DRAWN
+    rig.executor._lose_preparation(rig.executor._assignments["picture"])
+    assert black(rig)["hdmi1"] is PlayerReason.PHOTO_NOT_ARRIVED
+    rig.executor.prepare_imminent()
+    assert black(rig)["hdmi1"] is PlayerReason.WAITING_TO_START
+
+
+def test_frames_not_drawn_a_renewed_grant_does_not_begin_the_count_again(tmp_path):
+    """Central renews a grant with each plan revision, and each revision is valid from when it was made.
+    Mutation probe: count from `granted_from` -> every revision reads as waiting to start again."""
+    rig = Rig(tmp_path)
+    rig.offer(layer())
+    rig.secure()
+    rig.executor.prepare_imminent()
+    rig.commit("picture")
+    rig.advance(DRAWN_WITHIN_SECONDS + 1)
+    assert black(rig)["hdmi1"] is PlayerReason.PHOTO_CANNOT_BE_DRAWN
+    rig.offer(layer(), revision=2, valid_from=rig.clock.utc())
+    rig.executor.prepare_imminent()
+    rig.commit("picture")
+    assert black(rig)["hdmi1"] is PlayerReason.PHOTO_CANNOT_BE_DRAWN
+
+
+def test_frames_not_drawn_a_deferred_layer_is_ready_to_start(tmp_path):
     """A layer deferred by the decoder budget is prepared as far as a grant goes. Mutation probe:
     read only `prepared` -> it is called undrawable."""
     rig = Rig(tmp_path)
     rig.offer(layer())
     rig.secure()
     rig.executor._assignments["picture"].deferred = True
-    assert black(rig)["hdmi1"] is FrameBlackCause.NOT_STARTED
+    assert black(rig)["hdmi1"] is PlayerReason.WAITING_TO_START
 
 
-def test_frames_black_a_layer_executing_under_its_lease_is_started(tmp_path):
+def test_frames_not_drawn_a_layer_executing_under_its_lease_is_started(tmp_path):
     """Its grant has gone, its execution lease has not, and nothing is drawn: a draw failure, not
     a wait for Central. Mutation probe: read only the grant."""
     rig = Rig(tmp_path)
@@ -1178,46 +1217,48 @@ def test_frames_black_a_layer_executing_under_its_lease_is_started(tmp_path):
     executing = rig.executor._assignments["picture"]
     executing.granted_layer = None
     rig.executor._current.clear()
-    assert black(rig)["hdmi1"] is FrameBlackCause.CANNOT_DRAW
+    assert black(rig)["hdmi1"] is PlayerReason.WAITING_TO_START
+    rig.advance(DRAWN_WITHIN_SECONDS + 1)
+    assert black(rig)["hdmi1"] is PlayerReason.PHOTO_CANNOT_BE_DRAWN
 
 
-def test_frames_black_a_layer_and_a_span_not_yet_begun_are_silent(tmp_path):
+def test_frames_not_drawn_a_layer_and_a_span_not_yet_begun_are_silent(tmp_path):
     """Mutation probe: drop the start of `_in_force` -> a future photo blacks the Frame now."""
     rig = Rig(tmp_path)
     rig.offer(layer(start=300, end=350), unfilled=(UnfilledSpan(output_id="hdmi2", start=300, end=350),))
     assert black(rig) == {}
 
 
-def test_frames_black_a_failed_download_and_a_failed_decode(tmp_path):
+def test_frames_not_drawn_a_failed_download_and_a_failed_decode(tmp_path):
     rig = Rig(tmp_path)
     rig.offer(layer())
     assert not rig.executor.acquire("picture", [b"wrong"], sha256="0" * 64, size=5)
-    assert black(rig)["hdmi1"] is FrameBlackCause.NO_PHOTO
+    assert black(rig)["hdmi1"] is PlayerReason.PHOTO_NOT_ARRIVED
     rig.secure()
     rig.renderer.prepare_failures.add("picture")
     rig.executor.prepare_imminent()
-    assert black(rig)["hdmi1"] is FrameBlackCause.CANNOT_DRAW
+    assert black(rig)["hdmi1"] is PlayerReason.PHOTO_CANNOT_BE_DRAWN
 
 
-def test_frames_black_is_no_time_only_before_any_answer_never_for_a_loose_anchor(tmp_path):
+def test_frames_not_drawn_is_no_time_only_before_any_answer_never_for_a_loose_anchor(tmp_path):
     """Mutation: pass `uncertainty <= 0.1` as `clock_ok` -> a loose anchor reads as NO_TIME."""
     rig = Rig(tmp_path)
     rig.offer(layer())
     loosen(rig, 50.0)
-    assert black(rig)["hdmi1"] is FrameBlackCause.NO_PHOTO
+    assert black(rig)["hdmi1"] is PlayerReason.PHOTO_NOT_ARRIVED
     rig.show_clock._anchor = None
-    assert black(rig)["hdmi1"] is FrameBlackCause.NO_TIME
+    assert black(rig)["hdmi1"] is PlayerReason.NO_TIME
 
 
-def test_frames_black_a_clock_never_anchored_counts_every_layer(tmp_path):
+def test_frames_not_drawn_a_clock_never_anchored_counts_every_layer(tmp_path):
     rig = Rig(tmp_path)
     rig.offer(layer(start=300, end=350))
     rig.offer(layer(start=300, end=350), revision=2, unfilled=(UnfilledSpan(output_id="hdmi2", start=300, end=350),))
     rig.show_clock._anchor = None
-    assert black(rig) == {"hdmi1": FrameBlackCause.NO_TIME, "hdmi2": FrameBlackCause.NO_CONTENT}
+    assert black(rig) == {"hdmi1": PlayerReason.NO_TIME, "hdmi2": PlayerReason.NO_PHOTO_FOR_IT}
 
 
-def test_frames_black_a_black_layer_kept_photo_and_pattern_draw_no_card(tmp_path):
+def test_frames_not_drawn_a_black_layer_kept_photo_and_pattern_draw_no_card(tmp_path):
     rig = Rig(tmp_path)
     rig.play(layer("dark", presentation="black", variant=None))
     assert "hdmi1" not in black(rig)
@@ -1235,20 +1276,19 @@ def test_frames_black_a_black_layer_kept_photo_and_pattern_draw_no_card(tmp_path
     assert "hdmi1" not in black(rig)
 
 
-def test_frames_black_an_unfilled_span_is_no_content_only_while_it_lasts(tmp_path):
+def test_frames_not_drawn_an_unfilled_span_is_no_content_only_while_it_lasts(tmp_path):
     rig = Rig(tmp_path)
     rig.offer(unfilled=(UnfilledSpan(output_id="hdmi1", start=100, end=150),))
-    assert black(rig)["hdmi1"] is FrameBlackCause.NO_CONTENT and "hdmi2" not in black(rig)
+    assert black(rig)["hdmi1"] is PlayerReason.NO_PHOTO_FOR_IT and "hdmi2" not in black(rig)
     rig.clock.advance(60)
     rig.sync_clock()
     assert "hdmi1" not in black(rig)
 
 
-def test_frames_black_with_no_configuration_is_no_report(tmp_path):
+def test_frames_not_drawn_with_no_configuration_is_no_report(tmp_path):
     rig = Rig(tmp_path)
     fresh = Executor("other", rig.cache, rig.renderer, rig.clock, rig.show_clock)
-    assert fresh.frames_black() == ()
-    assert isinstance(rig.executor.frames_black()[0], FrameBlack)
+    assert fresh.frames_not_drawn() == {}
 
 
 # Decision 0032: grants only for a change, continuations past the plan, and a rejoin with no black.
@@ -1295,7 +1335,7 @@ def test_past_its_plan_a_frame_cycles_the_continuations_held_photos_with_no_card
     for _ in range(100):
         rig.executor.prepare_imminent()
         rig.executor.tick()
-        assert rig.executor.frames_black() == ()
+        assert rig.executor.frames_not_drawn() == {}
         top = rig.renderer.outputs["hdmi1"].layers[-1].layer
         drawn.append((rig.clock.utc(), top.variant.asset_id, top.assignment_id))
         rig.advance(.5)
@@ -1366,7 +1406,7 @@ def test_a_new_plan_whose_photo_is_not_secured_leaves_the_old_photo_drawn_and_ca
         rig.executor.tick()
         shown = rig.renderer.outputs["hdmi1"]
         assert [local.layer.assignment_id for local in shown.layers] == ["old"]
-        assert rig.executor.frames_black() == ()
+        assert rig.executor.frames_not_drawn() == {}
         rig.advance(.5)
     assert rig.executor.readiness().carried == (
         CarriedPhoto(output_id="hdmi1", asset_id=media(b"old").asset_id),)
@@ -1445,18 +1485,18 @@ def test_a_slot_keeps_its_photo_when_a_download_lands_during_its_turn(tmp_path):
 def test_a_continuation_with_no_listed_photo_held_states_no_photo(tmp_path):
     """Decision 0032: the card shows when the Frame goes black while content is wanted; a
     continuation covering now whose listed photos are not held (a wiped cache, downloads not done)
-    is NO_PHOTO, never a silent black. Once one is held the statement goes. Mutation probe: leave
-    a continuation with no slot out of `frames_black`."""
+    is PHOTO_NOT_ARRIVED, never a silent black. Once one is held the statement goes. Mutation probe: leave
+    a continuation with no slot out of `frames_not_drawn`."""
     rig = Rig(tmp_path)
     _continued_plan(rig)
     rig.advance(25)                                   # 125: past the layers, the continuation's
     rig.executor.prepare_imminent()
     rig.executor.tick()
-    assert rig.executor.frames_black() == (FrameBlack("hdmi1", FrameBlackCause.NO_PHOTO),)
+    assert black(rig) == {"hdmi1": PlayerReason.PHOTO_NOT_ARRIVED}
     rig.secure("a", b"a")
     rig.executor.prepare_imminent()
     rig.executor.tick()
-    assert rig.executor.frames_black() == ()
+    assert rig.executor.frames_not_drawn() == {}
 
 
 def test_a_cancelled_or_invalidated_source_stops_its_continuation_slots(tmp_path):

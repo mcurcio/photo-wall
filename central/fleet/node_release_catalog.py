@@ -15,7 +15,7 @@ from uuid import UUID
 from central.content_catalog.boot_policy import newest_first
 from central.content_catalog.views import PlayerVersionView, ReleasesView, ReleaseView
 from central.db import Database
-from central.fleet.node_observations import host_facts_in
+from central.fleet.node_layers import kept_nodes_in
 from central.infra.node_releases import deployment_jobs, wanted_deployments
 from central.infra.player_versions import pi_versions_in
 from central.infra.transactions import PgTransaction
@@ -34,8 +34,8 @@ class NodeReleaseCatalog:
     def view(self) -> ReleasesView:
         """The Releases page under ONE read-only snapshot (no lock taken): one row per observed tag
         (newest release first, at most MAX_RELEASES) with its deployment's base and app, whether it is
-        in the window and its readiness; every enrolled Pi's version (`pi_versions_in`) with the base
-        tag its host line states (`running`, its `facts`); and `default`, the release a
+        in the window and its readiness; every enrolled Pi's version (`pi_versions_in`) with the
+        release it states it runs (`running`, its own statement's `version`); and `default`, the release a
         Pi with no version boots."""
         with self.db.read_snapshot() as conn:
             read_at = self.clock.utc()
@@ -55,14 +55,12 @@ class NodeReleaseCatalog:
                     tx, jobs.get(deployment, frozenset()), wanted=deployment in wanted.deployments)
                 releases.append(_release(row, deployment, deployment in window, readiness))
             versions = pi_versions_in(conn, self.clock, self.readiness)
-            players = {row["device_id"]: row["id"] for row in conn.execute(
-                "SELECT id, device_id FROM players WHERE retired_at IS NULL").fetchall()}
-            facts = host_facts_in(conn)
-        running = {device_id: each.get("base_tag") for device_id, each in facts.items()}
+            nodes = kept_nodes_in(conn)
+        running = {device_id: stated.version for device_id, (_, stated) in nodes.items()}
         return ReleasesView(
             read_at=read_at, releases=tuple(releases),
             players=tuple(PlayerVersionView(
-                serial=pi.serial, player_id=players.get(pi.device_id), name=pi.serial, version=pi.version,
+                serial=pi.serial, device_id=pi.device_id, name=pi.serial, version=pi.version,
                 chosen=pi.chosen, previous=pi.previous, install=pi.install, running=running.get(pi.device_id))
                 for pi in versions.pis),
             default=None if versions.default is None else versions.default.tag)

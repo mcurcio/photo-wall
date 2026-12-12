@@ -231,13 +231,15 @@ def test_close_stops_the_loop_then_closes_each_part_once_in_order(monkeypatch):
                          "screens.close"]
 
 
+@pytest.mark.parametrize("outputs", [OUTPUTS, OUTPUTS[1:]], ids=["screen", "no-screen"])
 @pytest.mark.parametrize("failing", ["screens", "gpu", "pattern", "loop"])
-def test_a_part_that_cannot_be_made_leaves_the_player_registrable(monkeypatch, failing):
+def test_a_part_that_cannot_be_made_leaves_the_player_registrable(monkeypatch, failing, outputs):
+    """The only case of `UnavailableRenderer`, with a screen or without."""
     parts = Parts(failing=failing)
-    root, _ = _start(monkeypatch, parts)
+    root, _ = _start(monkeypatch, parts, outputs=outputs)
     assert isinstance(root.renderer, UnavailableRenderer)
     assert root.fault == "native_initialization"
-    assert root.outputs == OUTPUTS            # as discovered
+    assert root.outputs == outputs            # as discovered
     made = set(parts.log[:parts.log.index(failing)])
     closed = [entry.split(".")[0] for entry in parts.log if entry.endswith(".close")]
     # A partial start is closed, in close's order.
@@ -247,10 +249,22 @@ def test_a_part_that_cannot_be_made_leaves_the_player_registrable(monkeypatch, f
     assert parts.log == []
 
 
-def test_no_connected_output_builds_nothing_and_reports_no_fault(monkeypatch):
+@pytest.mark.parametrize("outputs", [(OUTPUTS[1],), ()], ids=["none-connected", "none-discovered"])
+def test_no_connected_output_builds_the_renderer_at_once_and_reports_no_fault(monkeypatch, outputs):
+    """Decision 0038: a Player started with no screen draws once one is connected, so its parts are
+    made at start, screen or not; with no Output to measure it waits for nothing. Mutation probes:
+    bring back the early return (`UnavailableRenderer` with none connected); wait `mode_wait` with
+    none connected."""
     parts = Parts()
-    outputs = (OUTPUTS[1],)
     root, _ = _start(monkeypatch, parts, outputs=outputs)
-    assert isinstance(root.renderer, UnavailableRenderer)
-    assert (root.fault, root.outputs, parts.log) == (None, outputs, [])
-    root.close()
+    assert root.renderer is parts.renderer
+    assert (root.fault, root.outputs) == (None, outputs)         # as discovered: 0 x 0, not connected
+    assert parts.loop.turn() == 12.5
+    assert "wait" not in parts.log
+
+
+def test_an_output_not_connected_at_start_is_never_waited_for(monkeypatch):
+    """Only the Outputs connected now are measured: the other's mode comes when Weston announces it."""
+    parts = Parts(known_after=1)
+    root, _ = _start(monkeypatch, parts)
+    assert root.fault is None and "wait" not in parts.log

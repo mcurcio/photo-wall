@@ -34,7 +34,7 @@ export interface FrameWhyView {
     because: "night-off" | "hold" | "test" | "on-underneath";
     until: string | null;
     pi_says: { kind: "test" | "timetable" | "timetable-ran-out"; power: Power | null } | "not-heard";
-    /** The Pi's last power result for the change in force; null: not heard, or none needed. */
+    /** The Node's last power result for the change in force; null: not heard, or none needed. */
     result: "confirmed" | "signal-stopped" | "did-not-answer" | "not-supported" | "another-input" | null;
     /** Central's Resting (central/why/explain.py `is_resting`, its one home). */
     resting: boolean;
@@ -75,19 +75,20 @@ const REASON: Record<"night-off" | "test", string> = { "night-off": POWER.nightO
 /**
  * The Frame's display power in one line (the amended U1), from Central's answer only: Resting is
  * Central's `resting`; a display that did not answer, or that another input keeps on, is a power
- * problem; "Not heard from the Pi" while no report answers Central's latest document.
+ * problem; "Can't tell yet" while no report answers Central's latest document (what is not known is the
+ * power, never the picture: the Frame's word says that).
  */
 export function powerWhyWords(power: NonNullable<FrameWhyView["power"]>, now: string | null): string {
   const until = power.until === null ? null : untilWords(power.until, now);
   if (power.result === "did-not-answer") return POWER.didNotAnswer;
   if (power.wanted === "off" && power.result === "another-input") return "Kept on: the display is showing another input";
-  if (power.pi_says === "not-heard") return "Not heard from the Pi";
+  if (power.pi_says === "not-heard") return "Can't tell yet";
   if (power.pi_says.kind === "timetable-ran-out") return "Left as it is: no power times from Central for a week";
   if (power.because === "hold") {
     return powerWords("heldBy", { power: power.wanted, until: until ?? POWER.youResume });
   }
   if (power.wanted === "off") {
-    if (!power.resting) return "Turning off: the Pi has not carried out the off yet";
+    if (!power.resting) return "Turning off: not carried out yet";
     const resting = powerWords("restingFor", { reason: REASON[power.because === "test" ? "test" : "night-off"] });
     return until === null ? resting : powerWords("until", { words: resting, time: until });
   }
@@ -131,7 +132,7 @@ export function FrameWhy({ read, readAt, powerOnly = false }: FrameWhyProps) {
     );
   }
   const now = readAt === null || read.zone === null ? null : houseLocal(readAt, read.zone);
-  const power = read.why.power === null ? "Display power: no Pi feeds this Frame yet."
+  const power = read.why.power === null ? "Display power: no Node feeds this Frame yet."
     : powerWords("powerLine", { words: powerWhyWords(read.why.power, now) });
   if (powerOnly) return <Note>{power}</Note>;
   return (

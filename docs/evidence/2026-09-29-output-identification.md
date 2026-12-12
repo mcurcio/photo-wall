@@ -1,5 +1,7 @@
 # 2026-09-29 Output identification request
 
+> Historical. Identify was removed on 2026-12-11 ([0038](../decisions/0038-the-node-api-and-what-each-view-shows.md#as-built-the-last-part)), and `tests/test_output_identification.py`, named below, with it.
+
 Central can queue a short request for an active Player to identify one known,
 connected, unbound Output. The Equipment roster exposes **Identify display** on
 Pending Players, and the Player renders a high-contrast banner on the requested

@@ -208,7 +208,7 @@ def test_a_walls_skip_changes_every_movable_frame_and_leaves_other_walls(page, r
         toast = _toast(page)
         expect(toast).to_contain_text("Skipped on 2 Frames.")
         expect(toast).to_contain_text("Desk stayed: its photo is hand-placed.")
-        expect(toast).to_contain_text("Attic stayed: its Pi isn't answering.")
+        expect(toast).to_contain_text("Attic stayed: it isn't answering.")
         assert _movers(wall) == {"hall", "den"}
         (hall,), (den,) = covers(wall, "hall"), covers(wall, "den")
         assert hall.start == den.start == answer["at"]                 # one instant
@@ -252,8 +252,8 @@ def test_a_frames_menu_skips_and_steps_back_that_frame(page, registry):
 
 def test_a_late_skip_shows_a_card_with_retry(page, registry):
     """A Skip its Pi has not shown by its deadline (`asked` late, Central's clock past it while the
-    page reads Home) is a card in Problems saying what did not happen, with Retry: a new request,
-    answered as any Skip. Mutation probe: leave late actions out of Problems."""
+    page reads Home) is a card under "Actions that did not happen" saying what did not happen, with Retry: a new request,
+    answered as any Skip. Mutation probe: leave late actions out of that group."""
     with operator_server(registry.db, registry.clock) as origin:
         wall = Wall(registry, {"hall": "wall"})
         _plans(wall)
@@ -263,8 +263,8 @@ def test_a_late_skip_shows_a_card_with_retry(page, registry):
         first = info.value.json()
         expect(_tile(page, "Hall")).to_contain_text("Skip requested", timeout=SOON)
         wall.tick(first["at"] + 31 - registry.clock.utc())       # past its deadline, never presented
-        problems = page.get_by_role("main").get_by_role("group", name="Problems", exact=True)
-        card = problems.get_by_text("Hall didn't change. Its Pi hasn't reported the new photo.")
+        problems = page.get_by_role("main").get_by_role("group", name="Actions that did not happen", exact=True)
+        card = problems.get_by_text("Hall didn't change. It hasn't reported the new photo.")
         expect(card).to_be_visible(timeout=SOON)
         with _post(page, "/frames/hall/skips") as again:
             problems.get_by_role("button", name="Retry", exact=True).click()
@@ -287,8 +287,8 @@ def test_a_late_pause_offers_no_retry_central_would_refuse(page, registry):
             _menu(page, "Hall").get_by_role("menuitem", name="Pause for 1 hour").click()
         assert info.value.status == 200, info.value.text()
         wall.tick(ACK_LATE_SECONDS + 5)                     # past its deadline, never presented
-        problems = page.get_by_role("main").get_by_role("group", name="Problems", exact=True)
-        card = problems.get_by_text("Hall isn't confirmed paused. Its Pi hasn't reported holding its photo.")
+        problems = page.get_by_role("main").get_by_role("group", name="Actions that did not happen", exact=True)
+        card = problems.get_by_text("Hall isn't confirmed paused. It hasn't reported holding its photo.")
         expect(card).to_be_visible(timeout=SOON)
         expect(problems.get_by_role("button", name="Retry", exact=True)).to_have_count(0)
         expect(problems.get_by_role("link", name="Open the Frame", exact=True)).to_be_visible()

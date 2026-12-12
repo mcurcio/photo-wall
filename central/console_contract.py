@@ -24,7 +24,7 @@ from typing import Final
 
 from pydantic import BaseModel, TypeAdapter
 
-from central.central_errors.views import CentralErrorsView, FrameImpedimentView
+from central.central_errors.views import CentralErrorsView
 from central.content_catalog.views import ReleasesView, VersionChoice
 from central.displays.views import LightView, PictureHistoryView
 from central.everyday.model import (
@@ -57,17 +57,43 @@ from central.everyday_routes import (
     SHOW_AGAIN,
     WALL_SKIPS,
 )
-from central.fleet.app_restart import APP_RESTART_SECONDS, AppRestartRefusal, AppRestartsView
+from central.fleet.central_layer import (
+    CentralFaultView,
+    CentralJobView,
+    CentralLayerView,
+    FrameNamed,
+)
 from central.fleet.models import TrialRefusal
+from central.fleet.needs_you import (
+    DisplayNeed,
+    NeedsYou,
+    NeedsYouCount,
+    NodeNeed,
+    PlayerNeed,
+    PortNeed,
+)
 from central.fleet.node_calibration import TrialBegin, TrialEdit, TrialStep
+from central.fleet.node_layers import NodeLayersView
+from central.fleet.pi_reboot import (
+    NODE_REBOOT_SECONDS,
+    NODE_REBOOTS_PATH,
+    NodeRebootRefusal,
+    NodeRebootsView,
+)
+from central.fleet.player_restart import (
+    PLAYER_RESTART_SECONDS,
+    PLAYER_RESTARTS_PATH,
+    PlayerRestartRefusal,
+    PlayerRestartsView,
+)
 from central.fleet.position_history import PositionRestoreRefusal
 from central.fleet.position_views import PositionHistoryView, PositionRestore
 from central.frame_lighting.model import FrameLightingRefusal
 from central.frame_lighting.paper_profiles import PaperProfileRefusal
 from central.frame_lighting.views import PaperProfilesView, PaperProfileView
-from central.frame_status.policy import CONTINUATION_LIMIT_SECONDS, REBOOT_ALLOWED_SECONDS
-from central.frame_status.views import FrameStatusView, HomeView
-from central.home_routes import APP_RESTARTS, FRAME_STATUS, HOME, REBOOTS
+from central.frame_status.policy import CONTINUATION_LIMIT_SECONDS
+from central.frame_status.views import HomeView
+from central.home_routes import HOME
 from central.infra.home_assistant import references
 from central.infra.home_assistant.views import HomeAssistantStatesView
 from central.infra.light_sensor_judge import PI_SOURCE
@@ -108,7 +134,6 @@ from contracts.kelvin import (
     KELVIN_TABLE_MIN,
     KELVIN_TABLE_STEP,
 )
-from contracts.liveness import SILENT_AFTER_SECONDS
 from contracts.models import PREPARE_SECONDS
 from contracts.node_picture import (
     MATCHED_LUX_MAX,
@@ -132,10 +157,12 @@ CONSOLE_BODIES: Final[tuple[type[BaseModel], ...]] = (   # bodies the console se
 CONSOLE_VIEWS: Final[tuple[type[BaseModel], ...]] = (    # answers the console reads
     RoomLightsView, DrawnView, RefusedReportsView, PaperProfileView, PaperProfilesView,
     PositionHistoryView, PictureHistoryView, LightView, HomeAssistantStatesView, ReleasesView, InstallStarted,
-    CentralErrorsView, FrameImpedimentView, SignInView, SessionView, LoggedOut, AccessView, HomeView, FrameStatusView,
-    AppRestartsView, SkipAnswer, NeverShowAnswer, NeverShowListView, PauseAnswer, CarryOnAnswer, BackToNormalAnswer)
+    CentralErrorsView, SignInView, SessionView, LoggedOut, AccessView, HomeView,
+    PlayerRestartsView, NodeLayersView, NodeRebootsView,
+    NodeNeed, PlayerNeed, PortNeed, DisplayNeed, NeedsYouCount, FrameNamed, CentralJobView, CentralFaultView, CentralLayerView,
+    SkipAnswer, NeverShowAnswer, NeverShowListView, PauseAnswer, CarryOnAnswer, BackToNormalAnswer)
 CONSOLE_ALIASES: Final[Mapping[str, object]] = {     # named types a view's fields take, by their name
-    "Lux": Lux, "LightColour": LightColour, "Reading": Reading}
+    "Lux": Lux, "LightColour": LightColour, "Reading": Reading, "NeedsYou": NeedsYou}
 # The seconds of each photo a Transition must leave free: the Player's preparation time
 # (`Scene.check_transition` refuses a fade longer than each photo's seconds less this).
 TRANSITION_FREE_SECONDS: Final = PREPARE_SECONDS
@@ -151,14 +178,12 @@ CONSOLE_CONSTANTS: Final[Mapping[str, float | int | str]] = {
     "MATCHED_LUX_MIN": MATCHED_LUX_MIN, "MATCHED_LUX_MAX": MATCHED_LUX_MAX, "PANEL_BLACK_MIN": PANEL_BLACK_MIN,
     "PANEL_BLACK_MAX": PANEL_BLACK_MAX, "CENTRAL_LINE_MAX": CENTRAL_LINE_MAX,
     "TRANSITION_FREE_SECONDS": TRANSITION_FREE_SECONDS,
-    # A Frame's status (decision 0036): the silence limit of its row 4, Central's one number (the
-    # console's own threshold until now), the continuation limit of its row 11, and where Home is
-    # read and each of a Frame's actions asked.
-    "SILENT_AFTER_SECONDS": SILENT_AFTER_SECONDS, "CONTINUATION_LIMIT_SECONDS": CONTINUATION_LIMIT_SECONDS,
-    "HOME_PATH": HOME, "FRAME_STATUS_PATH": FRAME_STATUS, "REBOOTS_PATH": REBOOTS, "APP_RESTARTS_PATH": APP_RESTARTS,
-    # How long a reboot counts as on its way (row 3), and after how long a Restart app that is not
-    # showing reads timed out: the console's progress waits by the same numbers.
-    "REBOOT_ALLOWED_SECONDS": REBOOT_ALLOWED_SECONDS, "APP_RESTART_SECONDS": APP_RESTART_SECONDS,
+    # How long a Frame may carry on by itself before Central says it is behind, and where Home is read.
+    "CONTINUATION_LIMIT_SECONDS": CONTINUATION_LIMIT_SECONDS, "HOME_PATH": HOME,
+    # Where a Node's reboot and its Player's restart are asked (its page alone asks them), and after how long
+    # one that has not ended reads late: Central judges both, the console only says how long.
+    "NODE_REBOOT_SECONDS": NODE_REBOOT_SECONDS, "PLAYER_RESTART_SECONDS": PLAYER_RESTART_SECONDS,
+    "REBOOTS_PATH": NODE_REBOOTS_PATH, "PLAYER_RESTARTS_PATH": PLAYER_RESTARTS_PATH,
     # Slice 3's everyday actions: where Skip, Previous and Never show are asked, how far ahead a
     # request's Frames move together, and when one not yet seen on its Frame is late.
     "WALL_SKIPS_PATH": WALL_SKIPS, "FRAME_SKIPS_PATH": FRAME_SKIPS, "NEVER_SHOW_PATH": NEVER_SHOW,
@@ -175,7 +200,8 @@ CONSOLE_CONSTANTS: Final[Mapping[str, float | int | str]] = {
 }
 CONSOLE_REFUSALS: Final[tuple[type[StrEnum], ...]] = (   # each context's closed refusal enum
     RoomLightRefusal, FrameLightingRefusal, PaperProfileRefusal, ReportRefusal, DrawnReportRefusal, TrialRefusal,
-    PositionRestoreRefusal, InstallRefusal, AppRestartRefusal, EverydayRefusal, PauseRefusal, ShowNowRefusal,
+    PositionRestoreRefusal, InstallRefusal, PlayerRestartRefusal,
+    NodeRebootRefusal, EverydayRefusal, PauseRefusal, ShowNowRefusal,
 )
 
 

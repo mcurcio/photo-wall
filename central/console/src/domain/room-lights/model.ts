@@ -1,6 +1,6 @@
 import {
   type ColourLineView, type ColourSensor, type ColourSensorView, CONSTANTS, type DoubtReason, type DoubtView,
-  type FrameImpediment, type HeardEntityView, type LightColour,
+  type HeardEntityView, type LightColour,
   type Measured, PATTERNS, type PlayerDrawnView, type RefusedReportView, type ReportedColourSource, type ReportRefusal,
   type RoomLight, type RoomLightRefusal, type RoomLightsView, type RoomLightView, type Sensor, type SensorView,
   type SourceAttentionView, type Unavailable,
@@ -80,7 +80,7 @@ function sourceWords(line: ColourLineView, names: Readonly<Record<string, string
 }
 
 /** The screen colour table's end a kelvin past it is drawn at, for the line's words: bounded to the
- * generated table constants only. Not the Pi's rule (player/geometry.py `drawn_kelvin` also rounds to
+ * generated table constants only. Not the Node's rule (player/geometry.py `drawn_kelvin` also rounds to
  * the table's step); the line names only the ends, which are on the step. Inside the table: as is. */
 function tableEndKelvin(kelvin: number): number {
   return Math.min(CONSTANTS.KELVIN_TABLE_MAX, Math.max(CONSTANTS.KELVIN_TABLE_MIN, kelvin));
@@ -206,37 +206,37 @@ export function smartColourSensor(name: string, entity: string): ColourSensor {
   return { name, at: { source: CONSTANTS.HOME_ASSISTANT_SOURCE, address: entity } };
 }
 
-/** The Pi a Sensor is wired to (its player id), or null for a Sensor another source reports. */
+/** The Node a Sensor is wired to (its device id), or null for a Sensor another source reports. */
 export function piOf(sensor: Sensor | ColourSensor): string | null {
   return sensor.at.source === CONSTANTS.PI_SOURCE ? sensor.at.address : null;
 }
 
-/** Where a Sensor is, in light terms: "Wired to Player …1a2b3c" (`piName` names the Pi), or "In the
+/** Where a Sensor is, in light terms: "Wired to Node 1a2b3c" (`nodeName` names the Node), or "In the
  * smart home" for one the house's other systems report. */
-export function whereWords(sensor: Sensor | ColourSensor, piName: (playerId: string) => string): string {
+export function whereWords(sensor: Sensor | ColourSensor, nodeName: (deviceId: string) => string): string {
   const pi = piOf(sensor);
-  return pi === null ? "In the smart home" : `Wired to ${piName(pi)}`;
+  return pi === null ? "In the smart home" : `Wired to ${nodeName(pi)}`;
 }
 
-/** The Sensor wired to `playerId`, if any. */
-export function sensorOfPi(sensors: readonly SensorView[], playerId: string): SensorView | undefined {
-  return sensors.find((sensor) => piOf(sensor.sensor) === playerId);
+/** The Sensor wired to Node `deviceId`, if any. */
+export function sensorOfPi(sensors: readonly SensorView[], deviceId: string): SensorView | undefined {
+  return sensors.find((sensor) => piOf(sensor.sensor) === deviceId);
 }
 
-/** A Sensor named `name`, wired to Pi `playerId`: the one place the console builds a Pi's reference. */
-export function piSensor(name: string, playerId: string): Sensor {
-  return { name, at: { source: CONSTANTS.PI_SOURCE, address: playerId } };
+/** A Sensor named `name`, wired to Node `deviceId`: the one place the console builds a Node's reference. */
+export function piSensor(name: string, deviceId: string): Sensor {
+  return { name, at: { source: CONSTANTS.PI_SOURCE, address: deviceId } };
 }
 
-/** The one refusal log's entries about Pi `playerId`'s Sensor, newest first as Central lists them. */
-export function refusedOfPi(refused: readonly RefusedReportView[], playerId: string): RefusedReportView[] {
-  return refused.filter((each) => each.source === CONSTANTS.PI_SOURCE && each.address === playerId);
+/** The one refusal log's entries about Node `deviceId`'s Sensor, newest first as Central lists them. */
+export function refusedOfPi(refused: readonly RefusedReportView[], deviceId: string): RefusedReportView[] {
+  return refused.filter((each) => each.source === CONSTANTS.PI_SOURCE && each.address === deviceId);
 }
 
-/** Why a Pi's reading was not recorded, in words: every code Central has (a code without words fails
+/** Why a Node's reading was not recorded, in words: every code Central has (a code without words fails
  * the typecheck). */
 export const REFUSED_READING_WORDS: Record<ReportRefusal, string> = {
-  unknown_address: "Photo Wall does not know this Pi.",
+  unknown_address: "Photo Wall does not know this Node.",
   unreadable: "Not a reading Photo Wall reads: the Sensor's driver may be wrong.",
   out_of_range: "A reading outside what a light Sensor measures: the Sensor may be faulty.",
 };
@@ -289,7 +289,7 @@ export function refusalWords(done: string, code: string): string {
   return `${done}: ${words}`;
 }
 
-/** Whether a Pi draws with the house's lights as they are now, in words. */
+/** Whether a Node draws with the house's lights as they are now, in words. */
 export const DRAWN_WORDS: Record<PlayerDrawnView["state"], string> = {
   drawn: "Up to date: it draws with the house's lights as they are now.",
   behind: "Behind: it still draws with an older copy of the house's lights.",
@@ -297,9 +297,9 @@ export const DRAWN_WORDS: Record<PlayerDrawnView["state"], string> = {
   "not-reported": "Not reported: it has not said which of the house's lights it draws with.",
 };
 
-/** The drawn state Central judged for `playerId` (none: Central has no word of it). */
-export function drawnOf(players: readonly PlayerDrawnView[], playerId: string): PlayerDrawnView | undefined {
-  return players.find((player) => player.player_id === playerId);
+/** The drawn state Central judged for the Player on Node `deviceId` (none: Central has no word of it). */
+export function drawnOf(players: readonly PlayerDrawnView[], deviceId: string): PlayerDrawnView | undefined {
+  return players.find((player) => player.device_id === deviceId);
 }
 
 /** The smart home's entities a light, a Sensor or a colour sensor may be reported by (Home
@@ -331,10 +331,9 @@ export function smartSensor(name: string, entity: string): Sensor {
 }
 
 /*
- * Central's errors in the console's words (central/central_errors/: Home's source rows and
- * the Frame page's "Central's error"). Central judges which reference it is in doubt of, why and what
- * to do (`what_to_do`, its source's advice, in the owner's terms); a Frame's Pi judges whether that
- * doubt blacks its Frame. The console only words them. Pure: no React, no request.
+ * Central's errors in the console's words (central/central_errors/: the room lights in doubt, on Home and
+ * House › Lights). Central judges which reference it is in doubt of, why and what
+ * to do (`what_to_do`, its source's advice, in the owner's terms). The console only words them. Pure: no React, no request.
  */
 
 /** Why a source's word is in doubt, as the cause of a Home row: every reason Central has. */
@@ -372,16 +371,4 @@ export function subjectWords(row: SourceAttentionView, names: Readonly<Record<st
 /** The evidence under Details: where the word comes from ("home-assistant · light.family_room"). */
 export function referenceWords(row: SourceAttentionView): string {
   return `${row.source} · ${row.address}`;
-}
-
-/** The Frame page's "Central's error" in words, by what the Frame's Pi last said. */
-export function impedimentWords(impediment: FrameImpediment): string {
-  switch (impediment.kind) {
-    case "impeded":
-      return "Its Pi reports this Frame is black because Central can't stand behind a room light it uses, and draws Central's card over it.";
-    case "clear":
-      return "Its Pi reports no error of Central's blacks this Frame.";
-    default:
-      return "Its Pi has not said whether an error of Central's blacks this Frame: it may have older software, or not be connected yet.";
-  }
 }

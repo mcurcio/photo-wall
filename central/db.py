@@ -39,7 +39,8 @@ PoolName = Literal[
     "photo-wall-media-defer",      # central/media_queue.py ProcrastinateMediaQueue
     "photo-wall-schema",           # central/media_queue.py: the schema-install lock connection
     "photo-wall-lock-waits",       # central/lock_waits.py: naming a lock's holders
-    "photo-wall-player-state",     # LISTEN, central/infra/player_state_wakes.py
+    "photo-wall-player-state",     # LISTEN, central/app.py: the Player sockets' wakes
+    "photo-wall-scheduler",        # LISTEN, central/app.py: the scheduler's wakes
     "photo-wall-output-documents", # LISTEN, central/infra/display_store.py
     "photo-wall-room-lights",      # LISTEN, central/node_bus_wiring.py
     "photo-wall-fleet-wakes",      # LISTEN, central/node_bus_wiring.py: Player state and releases

@@ -59,12 +59,12 @@ out.listed = [
 ];
 const can = (list) => ({ frame_id: "f", word: "showing", setup: null, since: 0, because: { row: "showing" }, can: list });
 out.offered = [
-  status.offeredActions(can(["reboot-pi", "never-show", "skip", "restart-app", "pause", "previous"])),
-  status.offeredActions(can(["reboot-pi", "never-show"])),
+  status.offeredActions(can(["never-show", "skip", "pause", "previous"])),
+  status.offeredActions(can(["never-show"])),
   status.offeredActions(can([])),
   status.offeredActions(null),
 ];
-out.pi = ["restart-app", "reboot-pi", "skip", "pause", "never-show"].map(status.isPiAction);
+out.actions = Object.keys(status.ACTION_WORDS).sort();
 out.pauseLabel = status.ACTION_WORDS.pause;
 out.override = status.overrideView({ kind: "pause", id: "p", frame_ids: ["hall"], by: "person:op_abcdefghijklmnop",
   until: at(22, 4) }, names, at(21, 10));
@@ -89,7 +89,7 @@ def test_a_skip_says_who_moved_and_each_frame_that_stayed_and_why():
         "Stepped back on Hall.",
         "Skipped on unnamed.",
     ]
-    assert out["nothingMoved"] == ("No Frame could move to another photo. Hall stayed: its Pi isn't answering. "
+    assert out["nothingMoved"] == ("No Frame could move to another photo. Hall stayed: it isn't answering. "
                                    "By the door stayed: it's paused.")
 
 
@@ -122,7 +122,7 @@ def test_a_refusal_is_said_in_words_never_by_its_code():
         "Not changed: Central was busy. Press it again.",
         "Not changed: Central did not take it. Read the page again, then press it again.",
     ]
-    assert out["late"] == "Hall didn't change. Its Pi hasn't reported the new photo."
+    assert out["late"] == "Hall didn't change. It hasn't reported the new photo."
 
 
 def test_who_did_it_is_never_an_audit_value():
@@ -138,10 +138,11 @@ def test_a_frames_menu_offers_only_what_central_can_in_its_order():
     """Mutation probe: list every action whatever `can` says -> the second case fails."""
     out = _run()
     assert out["offered"] == [
-        ["skip", "previous", "pause", "never-show", "restart-app", "reboot-pi"],
-        ["never-show", "reboot-pi"],
+        ["skip", "previous", "pause", "never-show"],
+        ["never-show"],
         [],
         [],
     ]
-    assert out["pi"] == [True, True, False, False, False]
+    # A Frame's menu holds the everyday actions alone: no fix of a Node (decision 0038, N3 = A).
+    assert out["actions"] == ["never-show", "pause", "previous", "skip"]
     assert out["pauseLabel"] == "Pause for 1 hour"

@@ -7,6 +7,7 @@ configuration's content, so its revision rises and the Player is sent the size.
 """
 from __future__ import annotations
 
+from support.devices import node_of
 from test_display_identity import _bind, _frame, enroll_pi
 from test_display_size import _sized
 
@@ -44,6 +45,6 @@ def test_the_registry_the_installation_and_the_diagnostics_build_one_binding(reg
     with registry.db.transaction() as conn:
         installation = PostgresInstallationRepository(registry.clock).configuration_in(conn, pi, 1)
         assert registry.configuration_in(conn, pi, 1) == installation
-    snapshot, _, _ = _snapshot_bindings(registry.inventory().frames, pi)
+    snapshot, _, _ = _snapshot_bindings(registry.inventory().frames, node_of(registry, pi))
     assert list(snapshot) == installation["bindings"]
     assert snapshot[0].display_mm == (950, 540)

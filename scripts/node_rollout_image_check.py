@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SUITES = {
     "compatibility_matrix": (
         "test_player_control_protocol.py::test_future_control_schema_offer_selects_highest_known_common",
-        "test_player_control_protocol.py::test_state_before_hello_is_refused_and_identify_is_unsupported",
+        "test_player_control_protocol.py::test_state_before_hello_is_refused",
         "test_player_control_protocol.py::test_hello_without_a_control_row_negotiates_the_current_epoch",
         "test_player_control_protocol.py::test_a_refused_state_leaves_hello_open_and_new_epoch_can_negotiate",
         "test_player_control_protocol.py::test_delivery_sequence_and_applied_receipt_remain_distinct_from_latest_result",

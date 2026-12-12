@@ -16,7 +16,7 @@ interface Served {
     programs?: Record<string, { program_id: string; scene_id: string }>;
     program_windows?: Record<string, { next: { start_at: number; start: string; end: string } | null }>;
   } | null;
-  inventory?: { frames?: { id: string; player_id?: string | null; output_id?: string | null }[] };
+  inventory?: { frames?: { id: string; device_id?: string | null; output_id?: string | null }[] };
 }
 
 /**

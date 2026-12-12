@@ -471,7 +471,7 @@ def test_every_operator_route_but_the_session_routes_depends_on_admin(registry):
     guarded = {route: bool(found) for route, found in guards.items()}
     assert len(guarded) > 20
     assert {route for route, found in guards.items() if operate in found} == {
-        ("/v1/operator/node/devices/{device_id}/app-restarts", ("POST",)),
+        ("/v1/operator/node/devices/{device_id}/player-restarts", ("POST",)),
         ("/v1/operator/walls/{surface_id}/skips", ("POST",)), ("/v1/operator/frames/{frame_id}/skips", ("POST",)),
         ("/v1/operator/never-show", ("POST",)), ("/v1/operator/never-show/{asset_id}", ("DELETE",)),
         ("/v1/operator/pauses", ("POST",)), ("/v1/operator/pauses/{pause_id}", ("DELETE",)),

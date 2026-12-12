@@ -5,7 +5,7 @@ back from the wall), in Home Assistant's own words: one value per entity id, the
 (a smart plug: LIGHT_DOMAINS) is a light stated on or off, with no brightness or colour. A sensor is
 an illuminance one by its device class, a colour-temperature one by its unit "K" with any device class
 but temperature; each value goes as Home Assistant states it, never bounded, rounded or kept here
-(Central and the Pi own those). Galleria's birth (its version, the kinds it publishes and the hub
+(Central and the Node own those). Galleria's birth (its version, the kinds it publishes and the hub
 connection it goes on) goes under GALLERIA_BIRTH_KEY first with every publish of all states. The
 publisher puts a state on every change, and its birth and every state again when it starts, after
 every reconnect to Central's hub (a new connection: Central marks Home Assistant's lights "link

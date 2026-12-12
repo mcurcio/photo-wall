@@ -1,6 +1,6 @@
 """Base boot stage records and HostCore's boot report (docs/node-4gb-memory-design.md §4.3 T3), node side:
 `fault_token`, best-effort `run_stage`, `read_boot_report`, the bootstrap stage wiring, the
-sampler's `failed_units` and `memory_rows`, the facts sender comparing whole documents, and
+`failed_base_units` (appliance/kernel/node_start.py) and `memory_rows`, the facts sender comparing whole documents, and
 the HostCore closure. No database, no PID1."""
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ from appliance.host.host_linux import LinuxHostSampler
 from appliance.kernel import boot_stage
 from appliance.kernel.boot_stage import fault_token, read_boot_report, run_stage, write_stage
 from appliance.kernel.capacity import StorageShort
+from appliance.kernel.node_start import failed_base_units
 from contracts.node_host_facts import BootReportV2, BootStageV2
 
 
@@ -237,7 +238,7 @@ def test_host_configuration_is_written_before_the_marker_and_abi_checks(tmp_path
     with pytest.raises(ValueError, match="node_base_marker_ownership|node_measured_base_abi_mismatch"):
         bootstrap.materialize_handoff(root=tmp_path)
     host = json.loads((tmp_path / "run/photo-wall-node/host.json").read_bytes())
-    assert host == {"base_tag": selected.base.tag}
+    assert host == {"base_tag": selected.base.tag, "serial": selected.serial}
     # The bus's environment is written before the checks too: it needs only the origin and serial.
     assert read_environment_file(tmp_path / BUS_ENVIRONMENT) == bus_environment(ROOT, selected.serial)
 
@@ -276,7 +277,7 @@ def _systemctl(monkeypatch, stdout=None, error=None):
             raise error
         return SimpleNamespace(stdout=stdout)
 
-    monkeypatch.setattr("appliance.host.host_linux.subprocess.run", run)
+    monkeypatch.setattr("appliance.kernel.node_start.subprocess.run", run)
     return calls
 
 
@@ -286,7 +287,7 @@ def _line(unit):
 
 def test_failed_units_is_one_bounded_systemctl_call(monkeypatch):
     calls = _systemctl(monkeypatch, "")
-    assert LinuxHostSampler().failed_units() == ((), 0)
+    assert failed_base_units() == ((), 0)
     [(command, kwargs)] = calls
     assert command == ["/usr/bin/systemctl", "list-units", "--state=failed", "--plain", "--no-legend",
                        "photo-wall-*"]
@@ -299,7 +300,7 @@ def test_failed_units_are_sorted_unique_and_include_the_stage_units(monkeypatch)
     stdout = "".join(_line(unit) for unit in ("photo-wall-node-prepare.service", "photo-wall-app-broker.service",
                                               "photo-wall-node-prepare.service"))
     _systemctl(monkeypatch, stdout + "\n")
-    assert LinuxHostSampler().failed_units() == (
+    assert failed_base_units() == (
         ("photo-wall-app-broker.service", "photo-wall-node-prepare.service"), 0)
 
 
@@ -307,7 +308,7 @@ def test_failed_units_cap_at_four_and_count_the_rest_and_refused_names(monkeypat
     units = [f"photo-wall-unit-{index}.service" for index in range(6)]
     stdout = "".join(_line(unit) for unit in reversed(units)) + _line("photo-wall-" + "x" * 90 + ".service")
     _systemctl(monkeypatch, stdout + _line("other.service"))
-    assert LinuxHostSampler().failed_units() == (tuple(units[:4]), 4)
+    assert failed_base_units() == (tuple(units[:4]), 4)
 
 
 @pytest.mark.parametrize("error", [subprocess.TimeoutExpired("systemctl", 0.25), OSError("missing"),
@@ -317,16 +318,16 @@ def test_failed_units_on_error_raises_never_reads_as_none_failed(monkeypatch, er
     # cannot be read is never sent as zero).
     _systemctl(monkeypatch, error=error)
     with pytest.raises(ValueError, match="^failed_units_unreadable$"):
-        LinuxHostSampler().failed_units()
+        failed_base_units()
 
 
 def test_failed_units_over_4096_bytes_raises(monkeypatch):
     _systemctl(monkeypatch, _line("photo-wall-a.service") * 100)
     with pytest.raises(ValueError, match="^failed_units_unreadable$"):
-        LinuxHostSampler().failed_units()
+        failed_base_units()
 
 
-def _line_runner(monkeypatch, clock, facts):
+def _line_runner(clock, facts, stages, units):
     """A HostRunner on a real HostLine (it puts only what changed) whose puts are recorded:
     `stated` holds each facts state put, decoded."""
     from node.host.test_node_host_facts import _runner
@@ -334,10 +335,10 @@ def _line_runner(monkeypatch, clock, facts):
     from appliance.host.bus import HostLine
     from contracts.node_host_facts import decode_host_facts_state
     from contracts.node_state import HOST_FACTS_KEY
-    runner, _ = _runner(monkeypatch, clock, facts)
     stated = []
-    runner.line = HostLine(lambda key, value: stated.append(decode_host_facts_state(value))
-                           if key == HOST_FACTS_KEY else None, monotonic=lambda: clock[0])
+    line = HostLine(lambda key, value: stated.append(decode_host_facts_state(value)) if key == HOST_FACTS_KEY else None,
+                    lambda subject, value: None, monotonic=lambda: clock[0])
+    runner, _ = _runner(clock, facts, line=line, stages=stages, units=units)
     return runner, stated
 
 
@@ -346,8 +347,6 @@ def test_the_runner_reuses_the_last_failed_units_read_and_states_none_before_any
 
     from contracts.node_state import HOST_METRICS_EVERY
     clock = [100.0]
-    runner, stated = _line_runner(monkeypatch, clock, dict(VALUES))
-    runner.boot_stage_directory = tmp_path
     run_stage("prepare", lambda: None, directory=tmp_path)
     readings = [ValueError("failed_units_unreadable")]
 
@@ -356,7 +355,7 @@ def test_the_runner_reuses_the_last_failed_units_read_and_states_none_before_any
             raise readings[0]
         return readings[0]
 
-    runner.sampler.failed_units = failed_units
+    runner, stated = _line_runner(clock, dict(VALUES), tmp_path, failed_units)
     _run(runner, clock, 100 + HOST_METRICS_EVERY)
     # Never read on this process: None, not the empty list.
     assert stated[-1].boot.failed_units is None
@@ -457,10 +456,8 @@ def test_a_boot_change_states_new_facts_and_an_unchanged_boot_states_nothing(tmp
 
     from contracts.node_state import HOST_METRICS_EVERY
     clock = [100.0]
-    runner, stated = _line_runner(monkeypatch, clock, dict(VALUES))
     units = [((), 0)]
-    runner.sampler.failed_units = lambda: units[0]
-    runner.boot_stage_directory = tmp_path
+    runner, stated = _line_runner(clock, dict(VALUES), tmp_path, lambda: units[0])
     run_stage("storage", lambda: None, directory=tmp_path)
     _run(runner, clock, 100 + 4 * HOST_METRICS_EVERY)
     assert len(stated) == 1
@@ -478,16 +475,11 @@ def test_a_boot_change_states_new_facts_and_an_unchanged_boot_states_nothing(tmp
 
 
 def test_metrics_rows_pass_through_valid_metrics():
-    from appliance.host.host_runner import HostRunner
+    from node.host.fake_host import host_runner
     stated = []
-    runner = HostRunner(SimpleNamespace(metrics=stated.append, facts=lambda state: None),
-                        monotonic=lambda: 100.0)
-    runner._line_facts_at = 100.0    # facts are not this test's
-    runner.sampler = SimpleNamespace(sample=lambda: (), throttling=lambda: (), supervision=lambda: (),
-                                     memory_rows=lambda: (("memcg_present", 1, "boolean", "cgroup"),
-                                                          ("memcg_present", 0, "boolean", "cgroup"),
-                                                          ("broker_failed", 0, "boolean", "pid1")))
-    runner.tick()
+    host_runner({"metrics": stated.append}, memory=(("memcg_present", 1, "boolean", "cgroup"),
+                                                    ("memcg_present", 0, "boolean", "cgroup"),
+                                                    ("broker_failed", 0, "boolean", "pid1"))).tick()
     [state] = stated
     rows = {(metric.name, metric.value) for metric in state.metrics}
     assert ("memcg_present", 1) in rows and ("memcg_present", 0) not in rows

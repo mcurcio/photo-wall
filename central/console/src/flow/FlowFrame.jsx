@@ -38,7 +38,7 @@ import { Stepper } from "./Stepper.jsx";
  *          flow: ReturnType<typeof import("./useFlowInstance.js").useFlowInstance>,
  *          draft: {key: string|null, dirty: boolean},
  *          keys: import("./instance.js").FlowKeys, noun: string, sectionLabel: string,
- *          unavailableReason?: string,
+ *          unavailableReason?: string, unavailableDetail?: React.ReactNode,
  *          confirm: ReturnType<typeof import("../ConfirmAction.jsx").useConfirm>,
  *          problems: ReturnType<typeof import("../Field.jsx").useProblems>,
  *          writeRef?: React.Ref<HTMLButtonElement>,
@@ -58,6 +58,7 @@ export function FlowFrame({
   noun,
   sectionLabel,
   unavailableReason = "",
+  unavailableDetail = null,
   confirm,
   problems,
   writeRef,
@@ -130,6 +131,7 @@ export function FlowFrame({
         targetName={flow.routeKey === null ? "" : keys.describe(flow.routeKey)}
         noun={noun}
         unavailableReason={unavailableReason}
+        detail={unavailableDetail}
         sectionHref={formatRoute({ section: keys.section })}
         sectionLabel={sectionLabel}
         busy={busy}

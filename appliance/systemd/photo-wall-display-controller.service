@@ -24,6 +24,9 @@ Group=pw-display
 SupplementaryGroups=pw-node-feeds video i2c
 LoadCredential=node-config:/run/photo-wall-node/display.json
 ExecStart=/usr/bin/python3 -I -B /usr/lib/photo-wall/node/display-controller --config=%d/node-config
+# Once it has stopped, nobody speaks for the HDMI ports or the Displays: their last statements are
+# rewritten as Can't tell.
+ExecStopPost=-/usr/bin/python3 -I -B /usr/lib/photo-wall/node/display-controller --last-word
 Restart=always
 RestartSec=2
 Slice=photowallbase.slice
@@ -45,9 +48,11 @@ ProtectKernelModules=yes
 ProtectControlGroups=yes
 CapabilityBoundingSet=
 RestrictSUIDSGID=yes
-ReadWritePaths=/run/photo-wall-display /run/photo-wall-display-feed
+# `-`: that directory goes with a Weston that crashed, and the stop step still needs its sandbox then.
+ReadWritePaths=-/run/photo-wall-display /run/photo-wall-display-feed
 # What each display's picture last had (display_paths.CONTROLLER_STATE): kept across the
 # controller's restarts with Weston, so a value set on the display's buttons is not written back;
+# each port's times, so a Weston crash hides no card (appliance/display_host/port_memory.py);
 # and the signal range last asked for (display_paths.SIGNAL_RANGE_REQUEST), which
 # photo-wall-display-signal.path watches.
 RuntimeDirectory=photo-wall-display-controller

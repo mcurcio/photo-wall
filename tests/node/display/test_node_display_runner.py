@@ -1,8 +1,9 @@
 """The display controller publishes its observations through the shared node feed, with an
-`outputs` snapshot, to the root ingress and to the node feed socket (root and pw-health)."""
+`outputs` snapshot (each port as it is stated), to the root ingress and to the node feed socket (root and pw-health)."""
 
 from __future__ import annotations
 
+import configparser
 import json
 import os
 import socket
@@ -155,43 +156,30 @@ def surface(output: OutputKey, *, frame_id="frame-1", pid=4242) -> Surface:
     return Surface(output, NodeProcessIdentity(pid, 777, uuid4()), 5, 1, 2, frame_id)
 
 
-class FakePower:
-    """The power controller's `report`: Virtual-1 has a power in force (Night off: off)."""
+class Layers:
+    """What `LayerStatements` hands the feed: `count` ports."""
 
-    def report(self, output_id):
-        if output_id != "Virtual-1":
-            return None
-        return SimpleNamespace(in_force=SimpleNamespace(power=Power.OFF))
+    def __init__(self, count: int = 1, name: str = "Virtual-1") -> None:
+        self.ports = [{"output_id": f"{name}{index or ''}", "connection": "connected", "picture": "nothing",
+                       "why_nothing": "no_frame_placed", "due_ms": 2**40, "nothing_ms": 2**40}
+                      for index in range(count)]
+        self.states: list = []
+
+    def settle(self, states):
+        self.states = list(states)
+        return self.ports
 
 
-def test_every_events_read_carries_each_output_and_its_admission():
-    """Each entry carries the shell's `holding` and the power in force (issue #123), None for an
-    Output the power controller has no report of; the run it is offered to and why it is handed to
-    no run (no document has bound a Frame to Virtual-1 here; a disconnected Output has no cause).
-    Nothing the judge does not read: the Output's diagnostic and fault are the `outputs` op's."""
-    backend = FakeBackend()
-    controller = Controller(backend, power=FakePower())
-    host = backend.host
-    admitted = surface(key(host))
-    backend.states = (
-        OutputState(key(host), admitted=admitted, holding=True, diagnostic="released", fault=None),
-        OutputState(key(host, "HDMI-A-2"), connected=False, diagnostic="unknown",
-                    fault="output_disconnected"),
-    )
-    run = {"pid": 4242, "start_ticks": 777, "invocation_id": str(admitted.process.invocation_id),
-           "app_epoch": 5, "frame_id": "frame-1"}
-    expected = [
-        {"output_id": "Virtual-1", "connected": True, "admitted": run, "offered": None,
-         "holding": True, "not_handed_off": "no_frame", "power": "off"},
-        {"output_id": "HDMI-A-2", "connected": False, "admitted": None, "offered": None,
-         "holding": False, "not_handed_off": None, "power": None},
-    ]
-    # Ingress and feed socket alike; with no event at all (a reader that lapped the ring, or a
-    # restarted judge, still learns the Output set from one read).
+def test_every_events_read_carries_every_port_as_it_is_stated():
+    """With no event at all a reader that lapped the ring, or a chooser that started again, still learns
+    every port from one read; from the ingress and the feed socket alike."""
+    backend, layers = FakeBackend(), Layers()
+    controller = Controller(backend, layers=layers)
+    backend.states = (OutputState(key(backend.host)),)
     for page in (controller.receive({"op": "events", "after": 0}),
                  controller.feed_events({"after": 0, "incarnation": None})):
-        assert page["events"] == [] and page["outputs"] == expected
-    assert json.loads(json.dumps(expected)) == expected  # JSON-native: no UUID objects
+        assert page["events"] == [] and page["outputs"] == layers.ports
+    assert layers.states == list(backend.states)
 
 
 class Reports:
@@ -259,23 +247,13 @@ def test_the_feed_socket_answers_events_and_nothing_else():
             controller.feed_events({"op": operation, "after": 0})
 
 
-def admitted_states(host, count):
-    return tuple(
-        OutputState(key(host, f"{'O' * 120}-{index:02d}"),
-                    admitted=surface(key(host, f"{'O' * 120}-{index:02d}"),
-                                     frame_id="F" * 96, pid=2**31 - 1),
-                    diagnostic="released", fault="surface_lease_or_process_lost")
-        for index in range(count)
-    )
-
-
 def worst_page(count):
-    """`count` admitted Outputs with maximal identifiers and a full page of presentations."""
+    """`count` ports with maximal identifiers and a full page of presentations."""
     backend = FakeBackend()
-    controller = Controller(backend)
-    backend.states = admitted_states(backend.host, count)
-    for state in backend.states:
-        fact = state.admitted.fact("presented_to_compositor", "B" * 128)
+    controller = Controller(backend, layers=Layers(count, "O" * 120))
+    for _ in range(16):
+        fact = surface(key(backend.host, "O" * 122), frame_id="F" * 96, pid=2**31 - 1).fact(
+            "presented_to_compositor", "B" * 128)
         controller.feed.append("CompositorPresentation",
                                asdict(CompositorPresentation(fact, uuid4(), "T" * 96, 2**40)))
     return controller
@@ -346,7 +324,7 @@ def test_the_display_feed_refuses_other_operations_and_bad_cursors(display_feed)
                                                      "reason": "feed_read_request"}
 
 
-def test_a_full_page_with_every_output_admitted_fits_one_packet(display_feed):
+def test_a_full_page_with_every_port_fits_one_packet(display_feed):
     controller = worst_page(16)  # DisplayHost's shipped max_outputs
     served, _ = display_feed(controller)
     wire = read(served, b'{"op":"events","after":0,"incarnation":null}')
@@ -356,7 +334,7 @@ def test_a_full_page_with_every_output_admitted_fits_one_packet(display_feed):
 
 
 def test_an_oversized_reply_is_response_bound(display_feed):
-    served, _ = display_feed(worst_page(40))
+    served, _ = display_feed(worst_page(160))
     wire = read(served, b'{"op":"events","after":0,"incarnation":null}')
     assert json.loads(wire) == {"accepted": False, "reason": "response_bound"}
 
@@ -420,6 +398,29 @@ def test_the_display_paths_are_the_ones_the_base_units_and_tmpfiles_declare():
     broker = (units / "photo-wall-app-broker.service").read_text().splitlines()
     assert "SupplementaryGroups=pw-display" in broker
     assert "Group=pw-display" in display
+
+
+def test_weston_is_told_to_start_with_no_screen_connected():
+    """A Node that starts with no screen draws once one appears (bench, the test Pi, 2026-12-11):
+    Weston's DRM frontend exits 1 when it enabled no Output, unless `[core] require-outputs` is
+    `none` (Weston 14.0.2 frontend/main.c `drm_process_layoutputs`), which no command-line option
+    says; the unit then spends its start limit, stays failed, and a later screen stays dark. So the unit starts
+    Weston on the packaged weston.ini, by its installed path, and never with --no-config, which
+    wins over --config. The value is held exactly: Weston ignores one it does not know and falls
+    back to `any` (`weston_parse_require_outputs`). Mutation probe: `none` -> `any`, or the unit's
+    --config dropped -> fails."""
+    display = (REPO / "appliance/systemd/photo-wall-display.service").read_text().splitlines()
+    (execstart,) = [line for line in display if line.startswith("ExecStart=")]
+    (installed,) = [word.split("=", 1)[1] for word in execstart.split() if word.startswith("--config=")]
+    assert "--no-config" not in execstart
+    installs = {tuple(line.split()) for line in
+                (REPO / "debian/photo-wall-node-display.install").read_text().splitlines()}
+    directory, _, name = installed.lstrip("/").rpartition("/")
+    assert (f"appliance/display_host/{name}", directory) in installs
+    config = configparser.ConfigParser()
+    config.read_string((REPO / "appliance/display_host" / name).read_text())
+    assert {section: dict(config[section]) for section in config.sections()} == {
+        "core": {"require-outputs": "none"}}
 
 
 def test_the_signal_range_request_and_its_units_say_the_same():
@@ -547,8 +548,7 @@ def test_the_backend_asks_the_shell_for_output_power_from_another_thread():
     power worker's `output_power` gets the shell's `output_power` event, while the main loop's
     dispatch never blocks on an event the worker's request already took."""
     from appliance.display_host.weston import WestonBackend
-    from contracts.node_output import Power
-
+    
     ours, shell = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
     boot, incarnation = uuid4(), uuid4()
     output = {"kernel_boot_id": str(boot), "display_host_incarnation": str(incarnation),

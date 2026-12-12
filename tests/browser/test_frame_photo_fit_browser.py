@@ -17,6 +17,7 @@ from console_tasks import choose_source, connect, scene_continue, start_scene
 from operator_harness import operator_server
 from playwright.sync_api import expect
 from public_media import public_photo
+from support.devices import node_of
 from support.frames import Screen, frame_create
 from support.measured_photos import measure_all
 from support.position import save_position
@@ -39,7 +40,7 @@ def _wide_frame(registry):
     # The Output's report runs WIDE (the mode Weston runs, issue #124).
     identity, _key, _request = enroll(registry, count=1, size=(WIDE.width_px, WIDE.height_px))
     registry.create_frame(frame_create(FRAME, x_mm=100, y_mm=100), by="console")
-    registry.bind(FRAME, identity["player_id"], OUTPUT, expected_generation=0, by="console")
+    registry.bind(FRAME, node_of(registry, identity["player_id"]), OUTPUT, expected_generation=0, by="console")
     save_position(registry, FRAME)
 
 

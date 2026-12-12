@@ -11,7 +11,7 @@ import { Stack } from "../ui/stack";
 /** The Frame page's live adjustment, as liveAdjustment.js serves it. */
 export type Adjustment = ReturnType<typeof useFrameAdjustment>;
 
-/** Whether the Frame's Pi can show changes live, so the controls are worth showing. */
+/** Whether the Frame can show changes live, so the controls are worth showing. */
 export function adjustable(adjustment: Adjustment): boolean {
   return !["checking", "not_admitted", "unavailable", "unbound"].includes(adjustment.phase);
 }
@@ -20,8 +20,8 @@ export interface LiveAdjustmentProps {
   adjustment: Adjustment;
   /** What is adjusted, for the words: "position", "picture". */
   noun: string;
-  /** The Frame's Pi's page, for a Pi that did not start from Photo Wall. */
-  piHref: string | null;
+  /** The Frame's Node's page, for a Node that did not start from Photo Wall. */
+  nodeHref: string | null;
   /** The saved values must be confirmed on the display, in words (LivePreviewEditor `unconfirmed`). */
   unconfirmed?: string;
   /** The tab's controls. */
@@ -29,25 +29,25 @@ export interface LiveAdjustmentProps {
   /** Central's refusals the tab says itself (in `refusal`), by code: they get no card here. */
   ownRefusals?: ReadonlySet<string>;
   /** A change the tab refused, or Central refused for it: its card, its sentence for the bar on a
-   * phone, and why Done is not offered while it stands (none: Done keeps what the Pi presents). */
+   * phone, and why Done is not offered while it stands (none: Done keeps what is presented). */
   refusal?: { card: React.ReactNode; line: string; blocksDone?: string };
 }
 
-function unavailableWords(adjustment: Adjustment, noun: string, piHref: string | null): React.ReactNode | null {
+function unavailableWords(adjustment: Adjustment, noun: string, nodeHref: string | null): React.ReactNode | null {
   switch (adjustment.phase) {
     case "checking":
-      return "Checking whether this Frame's Pi can show changes live…";
+      return "Checking whether this Frame can show changes live…";
     case "not_admitted":
       return (
         <>
-          {`This Frame's Pi did not start from Photo Wall, so its ${noun} cannot be changed here. Restart the Pi so it starts from Photo Wall, then come back.`}
-          {piHref !== null && <>{" "}<Link href={piHref}>Open the Pi&apos;s page</Link></>}
+          {`This Frame's Node did not start from Photo Wall, so its ${noun} cannot be changed here. Start it from Photo Wall, then come back.`}
+          {nodeHref !== null && <>{" "}<Link href={nodeHref}>Open the Node&apos;s page</Link></>}
         </>
       );
     case "unavailable":
-      return "Photo Wall could not check this Frame's Pi.";
+      return "Photo Wall could not check this Frame.";
     case "unbound":
-      return "Choose which Pi and HDMI output feed this Frame first (Hardware tab).";
+      return "Choose which Node and HDMI port feed this Frame first (Hardware tab).";
     default:
       return null;
   }
@@ -58,22 +58,22 @@ function statusWords(adjustment: Adjustment): string {
     case "waiting":
       return "Someone else is adjusting this Frame. Photo Wall connects as soon as they finish.";
     case "stopped":
-      return "Your changes are not being sent to the Pi.";
+      return "Your changes are not being sent to the Frame.";
     default:
-      return "Connecting to the Pi…";
+      return "Connecting to the Frame…";
   }
 }
 
 /**
  * A live adjustment's tab (Position, Picture) as a LivePreviewEditor: the controls, Central's
  * refusals as an inline ProblemCard (its code under Details) unless the tab says them itself (a
- * refused change: `ownRefusals`, `refusal`), and the bottom bar with the Pi's acknowledgement
+ * refused change: `ownRefusals`, `refusal`), and the bottom bar with the Frame's acknowledgement
  * (Central's time of it), **Done** and **Revert**.
  */
 export function LiveAdjustment({
-  adjustment, noun, piHref, unconfirmed, children, ownRefusals, refusal,
+  adjustment, noun, nodeHref, unconfirmed, children, ownRefusals, refusal,
 }: LiveAdjustmentProps) {
-  const reason = unavailableWords(adjustment, noun, piHref);
+  const reason = unavailableWords(adjustment, noun, nodeHref);
   const error = adjustment.error !== null && ownRefusals?.has(adjustment.error.code) ? null : adjustment.error;
   const notes = [
     ...(adjustment.leftAt !== null

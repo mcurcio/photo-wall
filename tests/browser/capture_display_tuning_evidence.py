@@ -57,11 +57,11 @@ def test_before_picture(page, registry, scheme):
 
 @pytest.mark.parametrize("scheme", SCHEMES)
 def test_after_picture(page, registry, scheme):
-    """The tab as it opens: Test pattern Off, Signal range Auto (what the Pi chooses)."""
+    """The tab as it opens: Test pattern Off, Signal range Auto (what the Node chooses)."""
     from test_frame_picture_browser import SIGNAL, _group
 
     def choose(page):
-        expect(_group(page, SIGNAL)).to_contain_text("The Pi chooses: Limited for TV modes.")
+        expect(_group(page, SIGNAL)).to_contain_text("The Node chooses: Limited for TV modes.")
 
     _picture(page, registry, scheme, "after-picture", choose)
 
@@ -80,14 +80,14 @@ def test_after_white(page, registry, scheme):
 
 @pytest.mark.parametrize("scheme", SCHEMES)
 def test_after_black_level_full(page, registry, scheme):
-    """Test pattern Black level with Signal range Full applied by the Pi: the reading line and
-    "The Pi sends Full."."""
+    """Test pattern Black level with Signal range Full applied by the Node: the reading line and
+    "The Node sends Full."."""
     from test_frame_picture_browser import READING, SIGNAL, TEST_PATTERN, _choice, _group, _show
 
     def choose(page):
         _show(page, "Black level")
         expect(_group(page, TEST_PATTERN)).to_contain_text(READING)
         _choice(page, SIGNAL, "Full").click()
-        expect(_group(page, SIGNAL)).to_contain_text("The Pi sends Full.")
+        expect(_group(page, SIGNAL)).to_contain_text("The Node sends Full.")
 
     _picture(page, registry, scheme, "after-black-level-full", choose)

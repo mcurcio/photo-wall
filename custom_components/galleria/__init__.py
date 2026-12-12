@@ -1,10 +1,10 @@
 """Galleria for Home Assistant: one config entry per Central (`{origin}`), with devices Central,
-Installation, Player (per Pi) and Frame, speaking NATS only (owner, 2026-10-16: "we should build a
+Installation, one per Node and Frame, speaking NATS only (owner, 2026-10-16: "we should build a
 HACS plugin into the repo so that home assistant can install photo-wall and users get a native
 experience"; the integration's name: "the HACS integration should be called "galleria" instead of
 photo-wall, because that is going to be the future name of this project").
 
-It reaches Central's hub through Central's door (door.py) and each Pi through its read-only door
+It reaches Central's hub through Central's door (door.py) and each Node through its read-only door
 (pi.py). It never imports a package of this repository at runtime: every name, key and shape it uses
 comes from its generated copy, `contract.py` (written by scripts/galleria_contract.py; a check test
 fails when it drifts).
@@ -12,14 +12,15 @@ fails when it drifts).
 from __future__ import annotations
 
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from .const import CONF_ORIGIN, DOMAIN
-from .coordinator import CentralCoordinator, GalleriaConfigEntry, GalleriaRuntime
+from .coordinator import CentralCoordinator, GalleriaConfigEntry, GalleriaRuntime, pi_signal
 from .door import CentralDoor, DoorUnavailable
-from .entity import central_device, installation_device
+from .entity import central_device, installation_device, node_device
 from .states import StatePublisher
 
 PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.UPDATE]
@@ -45,8 +46,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: GalleriaConfigEntry) -> 
     entry.runtime_data = runtime
     devices = dr.async_get(hass)
     for device in (central_device(runtime.origin), installation_device(runtime.origin)):
-        # before any Player or Frame names the Installation as its via_device
+        # before any Node or Frame names the Installation as its via_device
         devices.async_get_or_create(config_entry_id=entry.entry_id, **device)
+
+    @callback
+    def node_read(serial: str) -> None:
+        """The Node's device as the Node states it: its kind is known only once it is read."""
+        devices.async_get_or_create(config_entry_id=entry.entry_id, **node_device(runtime, serial))
+
+    entry.async_on_unload(async_dispatcher_connect(hass, pi_signal(entry.entry_id), node_read))
     runtime.sync_pis(hass, entry)
     entry.async_on_unload(runtime.central.async_add_listener(lambda: runtime.sync_pis(hass, entry)))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

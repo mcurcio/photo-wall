@@ -9,7 +9,8 @@ stream's state does close it, which nodeapi never asks (recorded, E-W1-TD-9); a 
 never cut off by a pull, however many it runs at once (E-W1-TD-3, -7).
 
 The Node runs the shipped `node-bus.conf`, unmodified. The store is the harness's `line_slices`: every
-store line at its full bytes and streams (E3b design §7.3), with the WALL mirror. Only the tests that
+store line at its full bytes and streams (E3b design §7.3), with the WALL mirror and SPARES in the
+streams the lines leave. Only the tests that
 cross the leaf start the hub; elsewhere the Node's leaf retries in the background and nothing crosses
 it. Every stream, bucket and subject is the test's.
 """
@@ -77,8 +78,12 @@ MAX_BYTES_REQUIRED = 10113      # JSStreamMaxBytesRequired: account API refuses 
 VALUE_TOO_LARGE = 10054         # JSStreamMessageExceedsMaximumErr: over max_value_size
 
 STORE_LIMIT = NODE_STORE_BYTES  # node-bus.conf's max_memory_store, the outer fence
-# Every store line and the WALL mirror: 11.5 of the store's 12 MiB (E3b design §7.3).
-FULL_STORE = sum(line.max_bytes for line in STORE_LINES.values()) + WALL_STREAM_BYTES
+# The streams the store lines and the WALL mirror leave of the server's 17, held by more records of the host line's
+# (its apply would prune them), so the store stands at its stream count: 11.5 of its 12 MiB.
+SPARES = tuple(event_buffer("host", topic, MIB // 2) for topic in ("spare", "sparer", "sparest"))
+assert len(SPARES) + 1 + sum(line.streams for line in STORE_LINES.values()) == NODE_MAX_STREAMS
+FULL_STORE = sum(line.max_bytes for line in STORE_LINES.values()) + WALL_STREAM_BYTES + sum(
+    spare.max_bytes for spare in SPARES)
 # nats-server's per-message memory-store charge: 16 + subject + headers + payload
 # (ns:server/memstore.go:2511-2513).
 CHARGE = 16
@@ -221,15 +226,17 @@ def test_with_every_node_buffer_full_each_still_takes_a_write(tmp_path):
         hub.stop()
 
 
-async def _full_store(jetstream, slices: dict[str, Slice] | None = None) -> dict:
-    """Every store line applied at its full bytes and streams (`line_slices`) and the WALL mirror:
+async def _full_store(jetstream, slices: dict[str, Slice] | None = None, *, spares=SPARES) -> dict:
+    """Every store line applied at its full bytes and streams (`line_slices`), the WALL mirror and `spares`:
     the store at its 17 streams, the server's most (E-W1-FIT-1). Stream name -> configuration."""
     slices = slices or line_slices()
     for slice_ in slices.values():
         await apply(jetstream, slice_)
     await declare(jetstream, wall_mirror_config())
+    for spare in spares:
+        await declare(jetstream, spare)
     return {**{config.name: config for slice_ in slices.values() for config in slice_.buffers},
-            WALL_STREAM: wall_mirror_config()}
+            WALL_STREAM: wall_mirror_config(), **{spare.name: spare for spare in spares}}
 
 
 def _key_subject(config, key: str) -> str:
@@ -288,25 +295,25 @@ async def _record(client) -> None:
 
 
 async def _observation(client) -> None:
-    """A message older than max_age is gone; a fresh one stays. The health line with its observations
+    """A message older than max_age is gone; a fresh one stays. The apps line with its observations
     kept one second, not six hours."""
     jetstream = client.jetstream()
-    line = line_slices()["health"]
-    observations = event_buffer("health", "observation", line.buffers[0].max_bytes, max_age=1)
-    await apply(jetstream, Slice("health", (observations, *line.buffers[1:])))
-    origin = (await jetstream.stream_info("OBSERVATION_health")).config.first_seq
+    line = line_slices()["apps"]
+    observations = event_buffer("apps", "observation", line.buffers[0].max_bytes, max_age=1)
+    await apply(jetstream, Slice("apps", (observations, *line.buffers[1:])))
+    origin = (await jetstream.stream_info("OBSERVATION_apps")).config.first_seq
     published = time.monotonic()
     for index in range(3):
-        await jetstream.publish("health.observation.verdict", f"verdict {index}".encode())
-    assert (await jetstream.stream_info("OBSERVATION_health")).state.messages == 3
+        await jetstream.publish("apps.observation.verdict", f"verdict {index}".encode())
+    assert (await jetstream.stream_info("OBSERVATION_apps")).state.messages == 3
     deadline = published + 5
-    while (state := (await jetstream.stream_info("OBSERVATION_health")).state).messages:
+    while (state := (await jetstream.stream_info("OBSERVATION_apps")).state).messages:
         assert time.monotonic() < deadline, f"aged messages still held: {state}"
         await asyncio.sleep(.1)
     assert time.monotonic() - published >= 1
     assert state.first_seq == origin + 3
-    await jetstream.publish("health.observation.verdict", b"fresh")
-    assert (await jetstream.get_last_msg("OBSERVATION_health", "health.observation.verdict")).data == b"fresh"
+    await jetstream.publish("apps.observation.verdict", b"fresh")
+    assert (await jetstream.get_last_msg("OBSERVATION_apps", "apps.observation.verdict")).data == b"fresh"
 
 
 async def _state(client) -> None:
@@ -430,7 +437,7 @@ def test_two_applies_of_the_full_store_racing_are_no_ops(tmp_path):
         client = await local(node)
         jetstream = client.jetstream()
         mine, theirs = line_slices(), line_slices()   # two declarers, each with its own build
-        names = await _full_store(jetstream, mine)
+        names = await _full_store(jetstream, mine, spares=())
         epochs = {name: epoch_of(await jetstream.stream_info(name)) for name in names}
 
         calls = _Changes(jetstream)
@@ -454,9 +461,9 @@ def test_two_applies_of_the_full_store_racing_are_no_ops(tmp_path):
         assert (await apply(_LooksBefore(jetstream, racing, i_create), theirs["player"]))[racing] == created[0]
         assert epoch_of(await jetstream.stream_info(racing)) == created[0]
 
-        # A stream that is absent still meets the full store's refusal (its 17 streams): the no-op
-        # covers only a stream that exists.
-        await _refused(declare(jetstream, event_buffer("host", "extra", MIB)), MAX_STREAMS_REACHED)
+        # A stream that is absent still meets the store's refusal: the no-op covers only one that exists.
+        room = STORE_LIMIT - sum(config.max_bytes for config in names.values())
+        await _refused(declare(jetstream, event_buffer("host", "extra", room + 1)), MEMORY_EXCEEDED)
         await client.close()
 
     _run(node, body)

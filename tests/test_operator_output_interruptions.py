@@ -8,6 +8,7 @@ so its `cause_layer` is 'display_host'.
 
 import pytest
 from fastapi.testclient import TestClient
+from support.devices import node_of
 from support.node_rig import rig
 from support.output_report import report_modes
 from test_fleet_attempts import DEVICE_ID
@@ -45,9 +46,9 @@ def test_a_loss_on_the_current_binding_is_served_on_the_snapshot_with_its_cause_
     rows = body["output_interruptions"]
     assert len(rows) == 1
     row = rows[0]
-    assert {key: row[key] for key in ("frame_id", "player_id", "output_id", "binding_generation",
+    assert {key: row[key] for key in ("frame_id", "device_id", "output_id", "binding_generation",
                                       "cause_layer")} == {
-        "frame_id": surfaces[0].frame_id, "player_id": player["player_id"],
+        "frame_id": surfaces[0].frame_id, "device_id": node_of(registry, player["player_id"]),
         "output_id": surfaces[0].output.output_id,
         "binding_generation": surfaces[0].binding_generation, "cause_layer": "display_host"}
     # The display line's record time: the judge stamps it on the database's clock (as every write
@@ -55,8 +56,8 @@ def test_a_loss_on_the_current_binding_is_served_on_the_snapshot_with_its_cause_
     assert row["interrupted_at"] > 0
     # It agrees with the Binding beside it in the same snapshot.
     bound = next(f for f in body["inventory"]["frames"] if f["id"] == row["frame_id"])
-    assert (bound["player_id"], bound["output_id"], bound["generation"]) == (
-        row["player_id"], row["output_id"], row["binding_generation"])
+    assert (bound["device_id"], bound["output_id"], bound["generation"]) == (
+        row["device_id"], row["output_id"], row["binding_generation"])
 
 
 def test_a_loss_from_an_earlier_binding_generation_of_the_same_output_is_not_served(registry):
@@ -64,7 +65,7 @@ def test_a_loss_from_an_earlier_binding_generation_of_the_same_output_is_not_ser
     _lose_first_output(registry, surfaces)
     old = surfaces[0]
     registry.unbind(old.frame_id, expected_generation=old.binding_generation, by="console")
-    registry.bind(old.frame_id, player["player_id"], old.output.output_id,
+    registry.bind(old.frame_id, node_of(registry, player["player_id"]), old.output.output_id,
                   expected_generation=old.binding_generation + 1, by="console")
     assert _unresolved(registry) == 1  # the historical fence is kept; it is not served
     assert _served(registry) == []
@@ -76,7 +77,7 @@ def test_a_frame_newly_bound_to_that_output_inherits_nothing(registry):
     old = surfaces[0]
     registry.unbind(old.frame_id, expected_generation=old.binding_generation, by="console")
     frame(registry, "replacement-frame")
-    generation = registry.bind("replacement-frame", player["player_id"], old.output.output_id,
+    generation = registry.bind("replacement-frame", node_of(registry, player["player_id"]), old.output.output_id,
                                expected_generation=0, by="console")["generation"]
     # Same Player, Output and binding generation number; only the Frame differs.
     assert generation == old.binding_generation

@@ -11,7 +11,12 @@ name only its own streams. 2: the links stop (records kept); the Node's event bu
 oldest; the links come back and record one counted gap row and the rest. 3: a second worker's
 supervisors overlap the first (a rolling deploy): every event is recorded once, nobody fails. 4:
 the bus is killed (kill -9) and starts empty: one "unknown" gap row per stream that had a cursor,
-then the new epoch's events, births and document.
+then the new epoch's events, births and document, and no state of the ended bus is kept (decision
+0038). A pipe is marked reached once its link has read the bus, an idle Node costs no further write
+(decision 0033), and a worker that stops beside another leaves the mark.
+
+Mutation probes: skip the drop in `PgLinkStore.reached` -> the ended bus's states stay, fails; take the
+mark back when a link is asked to stop -> a rolling deploy leaves an idle Node unreached, fails.
 """
 from __future__ import annotations
 
@@ -133,6 +138,22 @@ async def _document_on_node(db: Database, node_client, value: bytes) -> str | No
     return epoch
 
 
+async def _reached(db: Database) -> set[str]:
+    rows = await _rows(db, "SELECT reached_pipes FROM node_links WHERE device_id=%s", (DEVICE_ID,))
+    return set(rows[0]["reached_pipes"]) if rows else set()
+
+
+async def _reached_both(db: Database) -> bool:
+    return await _reached(db) == {"fleet", "show"}
+
+
+async def _versions(db: Database) -> list[dict]:
+    """Every row a link writes about the Node, with its version: equal before and after, no write."""
+    return [*await _rows(db, "SELECT xmin::text AS version FROM node_links WHERE device_id=%s", (DEVICE_ID,)),
+            *await _rows(db, "SELECT subject, xmin::text AS version FROM node_states WHERE device_id=%s"
+                             " ORDER BY subject", (DEVICE_ID,))]
+
+
 def _central_connections(hub: BusServer) -> int:
     """Central's clients in the Node's hub account, from the hub's /connz."""
     with urllib.request.urlopen(f"{hub.monitor_url}/connz?auth=1&limit=1024", timeout=2) as response:
@@ -202,6 +223,10 @@ def test_central_records_every_node_fact_once(database, tmp_path):
             ids = [row["message_id"] for row in records]
             assert None not in ids and len(set(ids)) == len(ids) == 50
             assert await _gaps(database) == []
+            await until(lambda: _reached_both(database), SECONDS, "both pipes are reached")
+            idle = await _versions(database)
+            await asyncio.sleep(3)                        # past several looks of each link
+            assert await _versions(database) == idle, "an idle Node was written"
 
             # 2. Away and overflow: the links stop and the records stay; the buffer drops its oldest.
             await worker.track([])
@@ -255,6 +280,7 @@ def test_central_records_every_node_fact_once(database, tmp_path):
             await second.track([])
             await second.close()
             assert not any(task.done() for task in worker.running)
+            assert await _reached_both(database), "the stopping worker took the mark of a Node another reads"
 
             # 4. Bus kill -9 and restart: the store starts empty in new epochs.
             before = await _cursors(database)
@@ -287,6 +313,10 @@ def test_central_records_every_node_fact_once(database, tmp_path):
             assert {stream: cursor[1] for streams in before.values() for stream, cursor in streams.items()} == {
                 stream: after_seq for stream, _, after_seq, _ in unknown}
             assert not any(task.done() for task in worker.running)
+            await until(lambda: _reached_both(database), SECONDS, "both pipes are reached again")
+            kept = {row["epoch"] for row in await _rows(
+                database, "SELECT DISTINCT epoch FROM node_states WHERE device_id=%s", (DEVICE_ID,))}
+            assert kept and not kept & {epoch for _, epoch in ended}, "a state of the ended bus is kept"
         finally:
             for session in (display, content):
                 await asyncio.to_thread(session.stop)

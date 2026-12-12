@@ -35,9 +35,9 @@ export interface FramePositionProps {
   displayMm: readonly [number, number] | null;
   /** The Frame's turn: how its screen hangs (inventory `turn`). */
   turn: Turn;
-  /** Whether the Frame is connected to a Pi's port. */
+  /** Whether the Frame is connected to a Node's port. */
   bound: boolean;
-  piHref: string | null;
+  nodeHref: string | null;
   /** The Frame's readiness: a Position to check again is kept by Done with no change. */
   readiness?: Readiness;
   /** What would fit with this Position, judged before Done (follow-ups C1: the Frame config
@@ -75,7 +75,7 @@ function unknownSizeWords(drawn: readonly [number, number], displayShape: boolea
 const CHECK_AGAIN = "If the picture sits right on the Display, press Done to keep this position. After a turn "
   + "the box keeps its shares of the screen, so its shape turns with the screen.";
 const HOW = "Drag the picture to move it, or any edge or corner to change its width and height. Each change is "
-  + "sent to the Pi as you make it; press Done to keep it.";
+  + "sent to the Frame as you make it; press Done to keep it.";
 
 interface PixelFieldProps {
   label: string;
@@ -124,12 +124,12 @@ function PixelField({ label, value, apply }: PixelFieldProps) {
  * no known screen resolution the drawing stands in at the Display's own shape when it states its
  * size, else at 16:9, and a note says the numbers are shares of the screen.
  *
- * Each change is sent to the Pi as it is made (liveAdjustment.js), and Done keeps it. A Frame
+ * Each change is sent to the Node as it is made (liveAdjustment.js), and Done keeps it. A Frame
  * whose Position must be checked again (its turn changed, or another display is on its port) is
  * kept by Done with no change. The Frame's lighting has its own tab on the same live session.
  */
 export function FramePosition({
-  adjustment, size, displayMm, turn, bound, piHref, readiness, whatFits, hardwareHref,
+  adjustment, size, displayMm, turn, bound, nodeHref, readiness, whatFits, hardwareHref,
 }: FramePositionProps) {
   const known = screenOf(size, turn);
   const stand = standIn(displayMm);
@@ -215,7 +215,7 @@ export function FramePosition({
   );
   return (
     <Section title={POSITION_TITLE}>
-      <LiveAdjustment adjustment={adjustment} noun="position" piHref={piHref}
+      <LiveAdjustment adjustment={adjustment} noun="position" nodeHref={nodeHref}
         unconfirmed={checkAgain ? CHECK_AGAIN : undefined}>
         <OwnerLinks label={`This screen hangs ${HANGS[turn]}.`}
           links={[{ text: "Change it on the Hardware tab", href: hardwareHref }]} />

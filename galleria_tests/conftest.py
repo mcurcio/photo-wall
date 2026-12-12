@@ -20,7 +20,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry  # noqa
 from custom_components.galleria import contract  # noqa: E402
 from custom_components.galleria.const import CONF_ORIGIN, DOMAIN  # noqa: E402
 from custom_components.galleria.door import CentralDoor, DoorUnavailable  # noqa: E402
-from custom_components.galleria.pi import PiReading  # noqa: E402
+from custom_components.galleria.pi import PiReading, PortReading  # noqa: E402
 
 ORIGIN = "http://central.test:8000"
 EPOCH = "0" * 32
@@ -124,9 +124,48 @@ def birth(major: int = contract.PLAYER_SCHEMA_MAJOR) -> dict[str, Any]:
             "schema_majors": {"player": major}, "slice_digest": "0" * 64}
 
 
+BOOT = "0123abcd-0123-4abc-8abc-0123456789ab"
+
+
+def node_state(version: str = "v0.34.0", serial: str = "p1", *, wrong: tuple[str, ...] | str = (),
+               step: str = "done", failed: bool = False) -> dict[str, Any]:
+    failure = {"reason": "node_storage_capacity", "needed_bytes": None, "room_bytes": None} if failed else None
+    return {"serial": serial, "version": version, "boot": BOOT, "kind": "Raspberry Pi 5",
+            "start": {"step": step, "failed": failure}, "wrong": wrong if isinstance(wrong, str) else list(wrong)}
+
+
+def player_state(word: str = "running", notes: tuple[str, ...] = (), why_stopped: str | None = None) -> dict[str, Any]:
+    """A Player's statement as its starter writes it: a run while it answers, none while stopped or starting."""
+    run = f"{BOOT}.1" if word in ("running", "not_responding") else None
+    return {"state": word, "boot": BOOT, "run": run, "version": "1.0.0", "notes": list(notes), "last_restart": None,
+            "why_stopped": why_stopped, "wrong_since": None}
+
+
+ANSWERED = "2026-12-10T21:04:00Z"
+
+
+def port_state(output_id: str = "HDMI-A-1", connection: str = "connected", picture: str | None = None,
+               why_nothing: str | None = None) -> dict[str, Any]:
+    """A port's statement: drawn while connected and nothing while not, unless `picture` says else."""
+    connected = connection == "connected"
+    return {"output_id": output_id, "connection": connection, "picture_size": [2560, 1440] if connected else None,
+            "picture": picture or ("drawn" if connected else "nothing"), "why_nothing": why_nothing,
+            "picture_due_since": None, "nothing_since": None}
+
+
+def display_state(output_id: str = "HDMI-A-1", word: str = "on") -> dict[str, Any]:
+    """A Display's statement; one that cannot tell never answered and is not known."""
+    known = word != "cant_tell"
+    return {"output_id": output_id, "state": word, "last_answered": ANSWERED if known else None,
+            "identity": {"maker": "XYM", "product": 5475, "name": "MNN", "serial": None} if known else None,
+            "drops_signal_when_off": False, "last_power_change": "confirmed" if known else None}
+
+
 def frame_report(frame_id: str, generation: int, showing: bool = True, lux: float | None = 41.0) -> dict[str, Any]:
+    """A Frame report as the Player's line carries it: no `not_drawn` while it draws (contracts/node_state.py
+    `encode_frame_reports`)."""
     return {"frame_id": frame_id, "generation": generation, "output_id": "HDMI-A-1", "showing": showing,
-            "light_lux": lux}
+            "light_lux": lux, "continuing_since": None}
 
 
 class FakePis:
@@ -134,11 +173,15 @@ class FakePis:
 
     def __init__(self) -> None:
         self.readings: dict[str, PiReading | str] = {
-            "p1": PiReading(base_tag="v0.34.0", light_meter={"reading": {"kind": "measured", "lux": 120.0}},
-                            player_birth=birth(), frames=(frame_report("frame-1", 3),)),
+            "p1": PiReading(node=node_state(), player=player_state(),
+                            light_meter={"reading": {"kind": "measured", "lux": 120.0}}, player_birth=birth(), frames=(frame_report("frame-1", 3),),
+                            ports={"HDMI-A-1": PortReading(port_state(), display_state()),
+                                   "HDMI-A-2": PortReading(port_state("HDMI-A-2", "disconnected"),
+                                                           display_state("HDMI-A-2", "cant_tell"))}),
             # frame-2's report carries generation 2; Central's binding is generation 1
-            "p2": PiReading(base_tag="v0.34.0", light_meter=None, player_birth=birth(),
-                            frames=(frame_report("frame-2", 2, showing=True, lux=80.0),)),
+            "p2": PiReading(node=node_state(serial="p2"), player=player_state(), light_meter=None,
+                            player_birth=birth(),
+                            frames=(frame_report("frame-2", 2, showing=True, lux=80.0),), ports={}),
         }
         self.calls: list[tuple[str, str]] = []
 

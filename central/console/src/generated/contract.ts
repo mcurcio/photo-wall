@@ -8,19 +8,7 @@ export interface AccessView {
   session_cap_days?: number;
 }
 
-export type Action = "restart-app" | "reboot-pi" | "skip" | "previous" | "never-show" | "pause";
-
-export interface AppRestartView {
-  by: string;
-  failure: RestartFailure | null;
-  request_id: string;
-  state: RestartState;
-  steps: RestartStepView[];
-}
-
-export interface AppRestartsView {
-  restart: AppRestartView | null;
-}
+export type Action = "skip" | "previous" | "never-show" | "pause";
 
 export type AskState = "requested" | "done" | "late";
 
@@ -59,6 +47,8 @@ export interface Because {
   until?: number | null;
 }
 
+export type BootId = string;
+
 export interface BulbColour {
   kind: "its-bulb";
   typed_kelvin: TypedKelvin;
@@ -69,31 +59,55 @@ export interface Calibration {
   revision?: number;
 }
 
-export interface CarryOn {
-  kind: "carry-on";
-  pause_id: string;
-}
-
 export interface CarryOnAnswer {
   ended?: PausedFrame[];
   pause_id: string;
   until: number;
 }
 
+export type CausePlace = NodeCause | CentralCause | SceneCause | LibraryCause | LightsCause;
+
+export interface CentralCause {
+  kind: "central";
+}
+
 export interface CentralErrorsView {
   in_doubt: SourceAttentionView[];
 }
 
+export type CentralFaultCode = "not_planning" | "job_failing" | "background_stopped" | "nodes_unreachable" | "hub_not_set_up" | "planning_left_out" | "no_instructions" | "behind";
+
+export interface CentralFaultView {
+  code: CentralFaultCode;
+  frames?: FrameNamed[];
+  issues?: PlanningIssue[];
+  job?: JobName | null;
+  scene_id?: string | null;
+  severity: NeedSeverity | null;
+  since?: number | null;
+}
+
+export interface CentralJobView {
+  last_success: number | null;
+  name: JobName;
+  reason: string | null;
+  since: number | null;
+  state: "ok" | "failing" | "skipped";
+}
+
+export interface CentralLayerView {
+  faults: CentralFaultView[];
+  jobs: CentralJobView[];
+  state: CentralWord;
+}
+
 export type CentralLine = string;
+
+export type CentralWord = "working" | "starting" | "at_fault";
 
 export interface CentralWords {
   line1: CentralLine;
   line2: CentralLine;
-}
-
-export interface CheckNow {
-  connection_ref: string;
-  kind: "check-now";
 }
 
 export interface CloseLight {
@@ -144,12 +158,35 @@ export interface Dimmer {
   on: boolean;
 }
 
+export interface DisplayIdentityView {
+  maker: string;
+  name: string;
+  product: number;
+  serial: string | null;
+}
+
+export interface DisplayLayerView {
+  drops_signal_when_off: boolean;
+  identity: DisplayIdentityView | null;
+  last_answered: string | null;
+  last_power_change: PowerResult | null;
+  since: number | null;
+  state: DisplayWord;
+}
+
+export interface DisplayNeed {
+  layer: "display";
+  output_id: OutputId;
+  severity: NeedSeverity;
+  word: "off" | "another_input" | "not_responding";
+}
+
 export interface DisplayRefView {
   id: string;
   name: string;
 }
 
-export type DoingCode = "reconnecting" | "keeps-playing";
+export type DisplayWord = "on" | "off" | "another_input" | "not_responding" | "cant_tell";
 
 export type DoubtReason = "cant-read" | "cant-tell" | "link-closed";
 
@@ -164,15 +201,6 @@ export interface DrawnView {
 
 export type EntityId = string;
 
-export interface Evidence {
-  at?: number | null;
-  detail?: string | null;
-  layer: EvidenceLayer;
-  pi_time?: string | null;
-}
-
-export type EvidenceLayer = "hub" | "presence" | "health-verdict" | "frame-report" | "power-report" | "impediment" | "plan" | "library" | "host" | "scheduler";
-
 export interface FarLight {
   from_degrees: number;
   kind: "far";
@@ -183,7 +211,7 @@ export interface FarLight {
   steep_degrees: number;
 }
 
-export type Fix = RestartApp | RebootPi | ResumeSchedule | CarryOn | CheckNow | Open;
+export type FaultLayer = "node" | "player" | "port" | "display" | "frame";
 
 export interface FixedEntry {
   colour: KelvinColour;
@@ -196,37 +224,21 @@ export interface FixedLight {
   name: string;
 }
 
-export interface FrameClear {
-  kind: "clear";
-}
-
-export interface FrameImpeded {
-  by: Impeded;
-  kind: "impeded";
-}
-
-export type FrameImpediment = FrameNotReported | FrameClear | FrameImpeded;
-
-export interface FrameImpedimentView {
-  frame_id: string;
-  impediment: FrameImpediment;
-}
-
 export interface FrameLighting {
   lights: (WashLight | FarLight | CloseLight)[];
   mat_depth_mm: number;
   paper: Paper;
 }
 
-export interface FrameNotReported {
-  kind: "not-reported";
+export interface FrameNamed {
+  id: string;
+  name: string;
 }
 
 export interface FramePlace {
   device_id?: string | null;
   frame_id: string;
   name: string;
-  player_id?: string | null;
   playing?: Playing | null;
   size_mm: [number, number] | null;
   status: FrameStatus;
@@ -243,19 +255,14 @@ export interface FrameStatus {
   asked?: Asked | null;
   because: Because;
   can?: Action[];
+  cause_at?: CausePlace | null;
   frame_id: string;
   override?: Override | null;
   photo?: string | null;
-  problem?: Problem | null;
   progress?: Progress | null;
   setup: SetupStep | null;
   since: number;
   word: StatusWord | null;
-}
-
-export interface FrameStatusView {
-  recent: StatusChangeView[];
-  status: FrameStatus;
 }
 
 export interface FrameTurnChange {
@@ -274,8 +281,6 @@ export interface GalleriaView {
   update: boolean;
   version: string | null;
 }
-
-export type GrantId = string;
 
 export interface HeardColourSensorView {
   entity: EntityId;
@@ -318,17 +323,12 @@ export interface HomeView {
   walls: WallView[];
 }
 
+export type HouseProblemCode = "hub-unreachable" | "worker-stopped" | "scheduler-failing" | "planning-issue" | "no-library-answers" | "source-trouble";
+
 export interface HouseStatus {
+  frames?: string[];
   problems?: Problem[];
   word: StatusWord | "all-good";
-}
-
-export interface Impeded {
-  frame_id: string;
-  grant_id: GrantId;
-  lights: RoomLightId[];
-  output_id: OutputId;
-  words: CentralWords;
 }
 
 export interface InstallStarted {
@@ -337,6 +337,8 @@ export interface InstallStarted {
   serial: string;
   version: ReleaseTag;
 }
+
+export type JobName = "runtime" | "planning" | "settle" | "status" | "measurement" | "node-retention" | "operator-session-retention";
 
 export interface KelvinColour {
   kelvin: StatedKelvin;
@@ -349,11 +351,19 @@ export interface LastShowing {
   until: number;
 }
 
+export interface LibraryCause {
+  kind: "library";
+}
+
 export type LightColour = KelvinColour | RgbColour;
 
 export interface LightView {
   black: number;
   matched_lux: number;
+}
+
+export interface LightsCause {
+  kind: "lights";
 }
 
 export interface LoggedOut {
@@ -397,6 +407,15 @@ export interface Moved {
   frame_id: string;
 }
 
+export type NeedSeverity = "alarm" | "notice";
+
+export type NeedsYou = NodeNeed | PlayerNeed | PortNeed | DisplayNeed;
+
+export interface NeedsYouCount {
+  count: number;
+  severity: NeedSeverity | null;
+}
+
 export interface NeverShowAnswer {
   asset_id: string;
   duplicate?: boolean;
@@ -422,6 +441,59 @@ export interface NeverShowRequest {
   request_id: string;
 }
 
+export interface NoPictureView {
+  layer: FaultLayer;
+  overdue: boolean;
+  reason: PlayerWord | PlayerNote | PortReason | PlayerReason | null;
+  since?: string | null;
+}
+
+export interface NodeCause {
+  device_id: string;
+  kind: "node";
+  part: ("node" | "player") | OutputId;
+}
+
+export type NodeFault = "too_hot" | "low_power" | "storage_low" | "clock_not_set" | "start_failed" | "part_stopped";
+
+export interface NodeLayerView {
+  boot: BootId | null;
+  kind: string | null;
+  last_heard: number | null;
+  offered_release: string | null;
+  reach: "online" | "offline" | "cant_tell";
+  since: number | null;
+  start: StartStep | null;
+  version: string | null;
+  wrong: NodeFault[] | "cant_tell";
+}
+
+export interface NodeLayersView {
+  node: NodeLayerView;
+  player: PlayerLayerView;
+  ports: PortLayerView[];
+}
+
+export interface NodeNeed {
+  layer: "node";
+  severity: NeedSeverity;
+  word: "offline" | NodeFault;
+}
+
+export interface NodeRebootView {
+  by: string;
+  failure: RebootFailure | null;
+  reason: string;
+  request_id: string;
+  state: RebootStateName;
+  steps: RebootStepView[];
+  version: string | null;
+}
+
+export interface NodeRebootsView {
+  reboot: NodeRebootView | null;
+}
+
 export interface NotReported {
   kind: "not-reported";
 }
@@ -431,14 +503,6 @@ export interface NowNext {
   now?: Playing | null;
   surface_id: string;
 }
-
-export interface Open {
-  id?: string | null;
-  kind: "open";
-  page: OpenPage;
-}
-
-export type OpenPage = "frame" | "pi" | "scene" | "library" | "central";
 
 export type OutputId = string;
 
@@ -472,8 +536,6 @@ export interface PaperProfileView {
 export interface PaperProfilesView {
   paper_profiles: PaperProfileView[];
 }
-
-export type Part = "display" | "pi" | "photo app" | "network" | "central" | "immich";
 
 export interface PauseAnswer {
   duplicate?: boolean;
@@ -528,22 +590,65 @@ export interface PictureValuesView {
   software: SoftwarePictureView;
 }
 
+export interface PlanningIssue {
+  code: string;
+  reason?: string | null;
+  run_id?: string | null;
+  scene_id?: string | null;
+  source_ref?: string | null;
+  target?: string | null;
+}
+
 export interface PlayerDrawnView {
-  player_id: string;
+  device_id: string;
   reported_at: number | null;
   state: "drawn" | "behind" | "not-following" | "not-reported";
 }
 
+export interface PlayerLayerView {
+  notes: PlayerNote[];
+  since: number | null;
+  state: PlayerWord;
+  version: string | null;
+  why_stopped: PlayerStopped | null;
+}
+
+export interface PlayerNeed {
+  layer: "player";
+  severity: NeedSeverity;
+  word: ("stopped" | "not_responding") | PlayerNote;
+}
+
+export type PlayerNote = "low_on_open_files" | "out_of_open_files" | "no_graphics_processor" | "cannot_draw";
+
+export type PlayerReason = "no_plan" | "no_time" | "photo_not_arrived" | "photo_cannot_be_drawn" | "waiting_to_start" | "no_photo_for_it" | "player_cannot_draw";
+
+export interface PlayerRestartView {
+  by: string;
+  failure: RestartFailure | null;
+  request_id: string;
+  state: RestartStateName;
+  steps: RestartStepView[];
+}
+
+export interface PlayerRestartsView {
+  restart: PlayerRestartView | null;
+}
+
+export type PlayerStopped = "ended" | "could_not_start" | "not_prepared";
+
 export interface PlayerVersionView {
   chosen: boolean;
+  device_id: string;
   install: ("downloading" | "restarting") | null;
   name: string;
-  player_id: string | null;
   previous: ReleaseTag | null;
   running: string | null;
   serial: string;
   version: ReleaseTag | null;
 }
+
+export type PlayerWord = "starting_up" | "running" | "not_responding" | "stopped" | "cant_tell";
 
 export interface Playing {
   kind: "program" | "show-now" | "default-scene";
@@ -552,6 +657,27 @@ export interface Playing {
   scene_id: string;
   until?: number | null;
 }
+
+export type PortConnection = "connected" | "disconnected" | "cant_tell";
+
+export interface PortLayerView {
+  display: DisplayLayerView;
+  meant_off: boolean;
+  no_picture: NoPictureView | null;
+  output_id: OutputId;
+  picture_size: [number, number] | null;
+  since: number | null;
+  state: PortConnection;
+}
+
+export interface PortNeed {
+  layer: "port";
+  output_id: OutputId;
+  severity: NeedSeverity;
+  word: "disconnected";
+}
+
+export type PortReason = "off_on_purpose" | "no_frame_placed" | "no_player";
 
 export interface PositionBox {
   height?: number;
@@ -592,18 +718,14 @@ export type PositionRestoreRefusal = "other_frame" | "made_for_other_turn" | "ma
 
 export type Power = "on" | "off";
 
+export type PowerResult = "confirmed" | "signal-stopped" | "did-not-answer" | "not-supported" | "another-input";
+
 export interface Problem {
-  code: ProblemCode;
-  doing?: DoingCode | null;
-  evidence: Evidence;
+  cause_at?: CausePlace | null;
+  code: HouseProblemCode;
   explains?: string[];
-  fix?: Fix | null;
-  frame_id?: string | null;
-  part: Part;
   since: number;
 }
-
-export type ProblemCode = "hub-unreachable" | "worker-stopped" | "scheduler-failing" | "no-instruction" | "central-blacks" | "no-photo-placed" | "planning-issue" | "continuing-past-limit" | "pi-not-linked" | "pi-not-heard" | "no-report" | "cannot-draw" | "software-renderer" | "pi-clock" | "pi-throttled" | "pi-storage-low" | "pi-clock-in-doubt" | "dark-unknown" | "app-absent" | "app-unresponsive" | "app-resource-exhausted" | "app-descriptor-limit" | "picture-not-on-screen" | "display-did-not-answer" | "display-another-input" | "no-photos" | "source-trouble" | "library-needs-a-look" | "no-library-answers";
 
 export interface Progress {
   done?: number | null;
@@ -622,9 +744,15 @@ export interface ProviderView {
 
 export type Reading = Measured | Unavailable;
 
-export interface RebootPi {
-  device_id: string;
-  kind: "reboot-pi";
+export type RebootFailure = "not_delivered" | "reboot_not_possible" | "other_version";
+
+export type RebootStateName = "in_progress" | "late" | "done" | "failed";
+
+export type RebootStepName = "asked" | "accepted" | "online_again";
+
+export interface RebootStepView {
+  at: number | null;
+  step: RebootStepName;
 }
 
 export interface RefusedReportView {
@@ -684,25 +812,15 @@ export interface ReporterRef {
   source: string;
 }
 
-export interface RestartApp {
-  device_id: string;
-  kind: "restart-app";
-}
+export type RestartFailure = "not_delivered" | "another_in_progress" | "player_not_prepared" | "could_not_stop" | "could_not_start" | "new_run_stopped" | "new_run_not_responding" | "node_rebooted";
 
-export type RestartFailure = "not_delivered" | "in_flight" | "not_stopped" | "not_started" | "timed_out";
+export type RestartStateName = "in_progress" | "late" | "done" | "failed";
 
-export type RestartState = "in_progress" | "done" | "failed";
-
-export type RestartStepName = "requested" | "app_stopped" | "app_started" | "showing";
+export type RestartStepName = "asked" | "stopped" | "starting_up" | "running";
 
 export interface RestartStepView {
   at: number | null;
   step: RestartStepName;
-}
-
-export interface ResumeSchedule {
-  hold_id: string;
-  kind: "resume-schedule";
 }
 
 export interface RgbColour {
@@ -731,6 +849,11 @@ export interface RoomLightsView {
 }
 
 export type Row = "setup" | "central-cant-hear" | "on-the-way" | "pi-not-heard" | "resting" | "wont-show" | "display-stayed-on" | "dark" | "central-blacks" | "nothing-wanted" | "not-on-screen" | "showing-with-trouble" | "showing" | "nothing-known";
+
+export interface SceneCause {
+  kind: "scene";
+  scene_id: string;
+}
 
 export interface SensedColour {
   kind: "colour-sensor";
@@ -808,16 +931,20 @@ export interface SourceAttentionView {
   what_to_do: string;
 }
 
-export type StatedKelvin = number;
-
-export interface StatusChangeView {
-  problem: ProblemCode | null;
-  recorded_at: number;
-  row: Row;
-  setup: SetupStep | null;
-  since: number;
-  word: StatusWord | null;
+export interface StartFailure {
+  needed_bytes: number | null;
+  reason: string;
+  room_bytes: number | null;
 }
+
+export interface StartStep {
+  failed: StartFailure | null;
+  step: StartStepName;
+}
+
+export type StartStepName = "handoff" | "storage" | "prepare_player" | "done";
+
+export type StatedKelvin = number;
 
 export type StatusWord = "not-showing" | "cant-tell" | "needs-a-look" | "getting-ready" | "showing" | "resting";
 
@@ -909,6 +1036,11 @@ export const LIMITS = {
       pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
     },
   },
+  BootId: {
+    value: {
+      pattern: "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
+    },
+  },
   BulbColour: {
     typed_kelvin: {
       integer: true,
@@ -921,11 +1053,6 @@ export const LIMITS = {
     revision: {
       integer: true,
       minimum: 1,
-    },
-  },
-  CarryOn: {
-    pause_id: {
-      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
     },
   },
   CarryOnAnswer: {
@@ -947,11 +1074,6 @@ export const LIMITS = {
     line2: {
       maxLength: 96,
       minLength: 1,
-    },
-  },
-  CheckNow: {
-    connection_ref: {
-      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
     },
   },
   CloseLight: {
@@ -1014,6 +1136,11 @@ export const LIMITS = {
       minimum: 0,
     },
   },
+  DisplayNeed: {
+    output_id: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$",
+    },
+  },
   EntityId: {
     value: {
       maxLength: 255,
@@ -1050,11 +1177,6 @@ export const LIMITS = {
       minLength: 1,
     },
   },
-  FrameImpedimentView: {
-    frame_id: {
-      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
-    },
-  },
   FrameLighting: {
     lights: {
       maxItems: 4,
@@ -1063,6 +1185,11 @@ export const LIMITS = {
       maximum: 20,
       minimum: 0,
       multipleOf: 0.5,
+    },
+  },
+  FrameNamed: {
+    id: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
     },
   },
   FramePlace: {
@@ -1084,11 +1211,6 @@ export const LIMITS = {
     expected_generation: {
       integer: true,
       minimum: 0,
-    },
-  },
-  GrantId: {
-    value: {
-      pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
     },
   },
   HeardColourSensorView: {
@@ -1113,21 +1235,6 @@ export const LIMITS = {
     change: {
       integer: true,
       minimum: 0,
-    },
-  },
-  Impeded: {
-    frame_id: {
-      pattern: "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
-    },
-    grant_id: {
-      pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
-    },
-    lights: {
-      maxItems: 4,
-      minItems: 1,
-    },
-    output_id: {
-      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$",
     },
   },
   InstallStarted: {
@@ -1192,6 +1299,12 @@ export const LIMITS = {
       pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
     },
   },
+  NeedsYouCount: {
+    count: {
+      integer: true,
+      minimum: 0,
+    },
+  },
   NeverShowAnswer: {
     asset_id: {
       pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
@@ -1207,6 +1320,11 @@ export const LIMITS = {
       pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
     },
     request_id: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+    },
+  },
+  NodeCause: {
+    device_id: {
       pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
     },
   },
@@ -1275,11 +1393,14 @@ export const LIMITS = {
     },
   },
   PlayerDrawnView: {
-    player_id: {
+    device_id: {
       pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
     },
   },
   PlayerVersionView: {
+    device_id: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+    },
     name: {
       maxLength: 128,
       minLength: 1,
@@ -1291,6 +1412,16 @@ export const LIMITS = {
   Playing: {
     scene_id: {
       pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+    },
+  },
+  PortLayerView: {
+    output_id: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$",
+    },
+  },
+  PortNeed: {
+    output_id: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$",
     },
   },
   PositionBox: {
@@ -1321,11 +1452,6 @@ export const LIMITS = {
     expected_sequence: {
       integer: true,
       minimum: 1,
-    },
-  },
-  RebootPi: {
-    device_id: {
-      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
     },
   },
   RefusedReportView: {
@@ -1364,16 +1490,6 @@ export const LIMITS = {
       pattern: "^[a-z][a-z0-9-]{0,31}$",
     },
   },
-  RestartApp: {
-    device_id: {
-      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
-    },
-  },
-  ResumeSchedule: {
-    hold_id: {
-      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
-    },
-  },
   RgbColour: {
     rgb: {
       maxItems: 3,
@@ -1388,6 +1504,11 @@ export const LIMITS = {
   RoomLightView: {
     id: {
       pattern: "^[a-z0-9][a-z0-9-]{0,31}$",
+    },
+  },
+  SceneCause: {
+    scene_id: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
     },
   },
   SensedColour: {
@@ -1462,6 +1583,11 @@ export const LIMITS = {
       pattern: "^[a-z][a-z0-9-]{0,31}$",
     },
   },
+  StartFailure: {
+    reason: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,63}$",
+    },
+  },
   StatedKelvin: {
     value: {
       maximum: 40000,
@@ -1532,9 +1658,9 @@ export const LIMITS = {
 } as const;
 
 export const PATTERNS = {
+  BootId: "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$",
   ColourSensorId: "^[a-z0-9][a-z0-9-]{0,31}$",
   EntityId: "^[a-z0-9_]+\\.[a-z0-9_]+$",
-  GrantId: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
   OutputId: "^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$",
   ReleaseTag: "^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$",
   RoomLightId: "^[a-z0-9][a-z0-9-]{0,31}$",
@@ -1543,8 +1669,6 @@ export const PATTERNS = {
 
 export const CONSTANTS = {
   ACK_LATE_SECONDS: 30,
-  APP_RESTARTS_PATH: "/v1/operator/node/devices/{device_id}/app-restarts",
-  APP_RESTART_SECONDS: 180,
   BEAM_DEGREES_MAX: 170,
   CARRY_ON_FRAME_PATH: "/v1/operator/pauses/{pause_id}/frames/{frame_id}",
   CARRY_ON_PATH: "/v1/operator/pauses/{pause_id}",
@@ -1555,7 +1679,6 @@ export const CONSTANTS = {
   END_LEAD: 2,
   FRAME_LIGHTS_MAX: 4,
   FRAME_SKIPS_PATH: "/v1/operator/frames/{frame_id}/skips",
-  FRAME_STATUS_PATH: "/v1/operator/frames/{frame_id}/status",
   GLOSS_INK: 2.3,
   HOME_ASSISTANT_SOURCE: "home-assistant",
   HOME_PATH: "/v1/operator/home",
@@ -1572,14 +1695,16 @@ export const CONSTANTS = {
   MATTE_INK: 1.6,
   MAT_DEPTH_MM_MAX: 20,
   NEVER_SHOW_PATH: "/v1/operator/never-show",
+  NODE_REBOOT_SECONDS: 600,
   PANEL_BLACK_MAX: 0.05,
   PANEL_BLACK_MIN: 1e-05,
   PAUSES_PATH: "/v1/operator/pauses",
   PAUSE_RANK: 1000000,
   PAUSE_SECONDS: 3600,
   PI_SOURCE: "pi",
+  PLAYER_RESTARTS_PATH: "/v1/operator/node/devices/{device_id}/player-restarts",
+  PLAYER_RESTART_SECONDS: 180,
   REBOOTS_PATH: "/v1/operator/node/devices/{device_id}/reboots",
-  REBOOT_ALLOWED_SECONDS: 600,
   ROOM_LIGHTS_MAX: 32,
   ROOM_LIGHT_ID_PATTERN: "[a-z0-9][a-z0-9-]{0,31}",
   ROOM_LIGHT_NAME_MAX: 64,
@@ -1587,7 +1712,6 @@ export const CONSTANTS = {
   SENSORS_MAX: 32,
   SHEET_WHITENESS: 0.9,
   SHOW_AGAIN_PATH: "/v1/operator/never-show/{asset_id}",
-  SILENT_AFTER_SECONDS: 51,
   SKIP_LEAD: 2,
   THUMBNAIL_PATH: "/v1/operator/library/thumbnails/",
   TRANSITION_FREE_SECONDS: 5,
@@ -1596,12 +1720,6 @@ export const CONSTANTS = {
 } as const;
 
 export const REFUSALS = {
-  AppRestartRefusal: [
-    "node_app_restart_outstanding",
-    "node_app_restart_unavailable",
-    "invalid_operator_app_restart",
-    "node_device_unavailable",
-  ],
   DrawnReportRefusal: [
     "room_lights_drawn_too_large",
     "room_lights_drawn_invalid",
@@ -1630,6 +1748,13 @@ export const REFUSALS = {
     "unknown_version",
     "not_deployable",
   ],
+  NodeRebootRefusal: [
+    "node_reboot_outstanding",
+    "node_not_heard",
+    "node_reboot_unavailable",
+    "invalid_operator_reboot",
+    "node_device_unavailable",
+  ],
   PaperProfileRefusal: [
     "not_a_colour_profile",
     "not_a_printer_profile",
@@ -1644,6 +1769,13 @@ export const REFUSALS = {
     "paused",
     "nothing-to-hold",
     "video",
+  ],
+  PlayerRestartRefusal: [
+    "node_player_restart_outstanding",
+    "node_player_not_heard",
+    "node_player_restart_unavailable",
+    "invalid_operator_player_restart",
+    "node_device_unavailable",
   ],
   PositionRestoreRefusal: [
     "other_frame",
@@ -1692,12 +1824,13 @@ export const REFUSALS = {
     "calibration_trial_baseline_changed",
   ],
 } as const;
-export type AppRestartRefusal = (typeof REFUSALS)["AppRestartRefusal"][number];
 export type DrawnReportRefusal = (typeof REFUSALS)["DrawnReportRefusal"][number];
 export type EverydayRefusal = (typeof REFUSALS)["EverydayRefusal"][number];
 export type FrameLightingRefusal = (typeof REFUSALS)["FrameLightingRefusal"][number];
 export type InstallRefusal = (typeof REFUSALS)["InstallRefusal"][number];
+export type NodeRebootRefusal = (typeof REFUSALS)["NodeRebootRefusal"][number];
 export type PaperProfileRefusal = (typeof REFUSALS)["PaperProfileRefusal"][number];
+export type PlayerRestartRefusal = (typeof REFUSALS)["PlayerRestartRefusal"][number];
 export type RoomLightRefusal = (typeof REFUSALS)["RoomLightRefusal"][number];
 export type ShowNowRefusal = (typeof REFUSALS)["ShowNowRefusal"][number];
 export type TrialRefusal = (typeof REFUSALS)["TrialRefusal"][number];

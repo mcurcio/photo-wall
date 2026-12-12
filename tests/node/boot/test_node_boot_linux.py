@@ -114,9 +114,9 @@ def test_host_config_survives_missing_graphics_handoff(tmp_path, monkeypatch):
     with pytest.raises(FileNotFoundError):
         bootstrap.materialize_handoff(root=tmp_path)
     host = json.loads((tmp_path / "run/photo-wall-node/host.json").read_bytes())
-    # The node's own record of the base it booted, stated in its host facts: the host's whole
-    # configuration (it speaks to Central only over the bus, decision 0034 S4c).
-    assert host == {"base_tag": selected.base.tag}
+    # The node's own record of the base it booted and which Node it is, stated on its host line: the
+    # host's whole configuration (it speaks to Central only over the bus, decision 0034 S4c).
+    assert host == {"base_tag": selected.base.tag, "serial": selected.serial}
     assert not (tmp_path / "run/photo-wall-node/cold.json").exists()
 
 

@@ -1,6 +1,6 @@
-"""The two readers: Central's state through its door, and each Pi through its read-only door, both
-every POLL_SECONDS, gets only. Nothing is kept across a Home Assistant restart: a Pi's address comes
-only from Central's `installation`, so while Central is away after a restart every Pi reads
+"""The two readers: Central's state through its door, and each Node through its read-only door, both
+every POLL_SECONDS, gets only. Nothing is kept across a Home Assistant restart: a Node's address
+comes only from Central's `installation`, so while Central is away after a restart every Node reads
 unavailable (the design's rule: a copy would be a cache serving while its source is away)."""
 from __future__ import annotations
 
@@ -31,6 +31,7 @@ from .contract import (
     RoomLightsListing,
     Versions,
     decode_central_state,
+    node_name,
 )
 from .door import CentralDoor, DoorUnavailable
 from .pi import PiReading, read_pi
@@ -41,7 +42,7 @@ _INTERVAL = timedelta(seconds=POLL_SECONDS)
 
 
 def pi_signal(entry_id: str) -> str:
-    """The dispatcher signal sent, with the serial, after any Pi of the entry was read."""
+    """The dispatcher signal sent, with the serial, after any Node of the entry was read."""
     return f"{DOMAIN}_{entry_id}_pi"
 
 
@@ -102,23 +103,24 @@ class CentralCoordinator(DataUpdateCoordinator[CentralSnapshot]):
 
 
 class PiCoordinator(DataUpdateCoordinator[PiReading]):
-    """One Pi, read through its door every POLL_SECONDS at the address Central lists for it."""
+    """One Node, read through its door every POLL_SECONDS at the address Central lists for it."""
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry, serial: str, address: str | None) -> None:
-        super().__init__(hass, _LOGGER, config_entry=entry, name=f"{DOMAIN} pi {serial}", update_interval=_INTERVAL)
+        super().__init__(hass, _LOGGER, config_entry=entry, name=f"{DOMAIN} {node_name(serial)}", update_interval=_INTERVAL)
         self.serial = serial
         self.address = address
 
     async def _async_update_data(self) -> PiReading:
         if self.address is None:
-            raise UpdateFailed(f"Central lists no address for Pi {self.serial}")
+            raise UpdateFailed(f"Central lists no address for {node_name(self.serial)}")
         reading = await read_pi(self.serial, self.address)
         if reading == "pi_unreachable":
-            raise UpdateFailed(f"Pi {self.serial} at {self.address} is unreachable")
+            raise UpdateFailed(f"{node_name(self.serial)} at {self.address} is unreachable")
         issue = f"unreadable_player_{self.serial}"
         if reading.player_birth == "unreadable":
             ir.async_create_issue(self.hass, DOMAIN, issue, is_fixable=False, severity=ir.IssueSeverity.WARNING,
-                                  translation_key="unreadable_player", translation_placeholders={"serial": self.serial})
+                                  translation_key="unreadable_player",
+                                  translation_placeholders={"name": node_name(self.serial)})
         else:
             ir.async_delete_issue(self.hass, DOMAIN, issue)
         return reading
@@ -140,7 +142,7 @@ class GalleriaRuntime:
 
     @callback
     def sync_pis(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
-        """One PiCoordinator per Pi in Central's installation, at the address it lists now."""
+        """One PiCoordinator per Node in Central's installation, at the address it lists now."""
         if self.central.data is None:
             return
         for serial, player in self.central.data.players().items():

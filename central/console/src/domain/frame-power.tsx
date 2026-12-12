@@ -9,7 +9,6 @@ import { usePolledRead } from "../polledRead.js";
 import { endPowerTest, readFramePower, requestPowerTest, savePowerSettings } from "../powerApi.js";
 import { POWER } from "../powerWords.js";
 import { formatRoute } from "../routes.js";
-import { clockTime } from "../timeWords.js";
 import { Button } from "../ui/button";
 import { Select } from "../ui/select";
 import { Section } from "../ui/section";
@@ -17,7 +16,7 @@ import { Inline } from "../ui/stack";
 import { Switch } from "../ui/switch";
 import { FrameWhy, type WhyRead } from "./frame-why";
 
-/** How the Pi turns a display off and on (contracts/node_output.py `PowerMethod`). */
+/** How the Node turns a display off and on (contracts/node_output.py `PowerMethod`). */
 export type PowerMethod = "hdmi-cec" | "ddc-ci" | "signal-off";
 /** What one power attempt established (contracts/node_output.py `PowerResult`). */
 export type PowerResult = "confirmed" | "signal-stopped" | "did-not-answer" | "not-supported" | "another-input";
@@ -34,7 +33,7 @@ export interface PowerSettings {
 export interface FramePowerView extends PowerSettings {
   frame_id: string;
   status: "unbound" | "idle" | "waiting" | "answered";
-  player_id: string | null;
+  device_id: string | null;
   output_id: string | null;
   display_id: string | null;
   answers: PowerMethod[];
@@ -47,8 +46,8 @@ export interface FramePowerView extends PowerSettings {
 }
 
 /**
- * What the Pi says it carries out (central/displays/views.py InForceView): the console test, the
- * power timetable at the Pi's clock (`since`: the set time in force, house time), or nothing when
+ * What the Node says it carries out (central/displays/views.py InForceView): the console test, the
+ * power timetable at the Node's clock (`since`: the set time in force, house time), or nothing when
  * the timetable ran out (a week without Central: the display is left as it is).
  */
 export interface InForceView {
@@ -62,11 +61,11 @@ export interface InForceView {
 /** A save in flight or done, per setting row. */
 export type SaveState = { label: string; state: "saving" | "saved" | "error"; error?: string } | null;
 
-/** How often the tab re-reads, and how often while it waits for the Pi to answer a test. */
+/** How often the tab re-reads, and how often while it waits for the Node to answer a test. */
 const CADENCE_MS = 10000;
 const WAITING_CADENCE_MS = 2000;
 const BEST = "best-detected";
-const WAITING = "Waiting for the Pi";
+const WAITING = "Waiting for the Frame";
 
 const METHOD_WORDS: Record<PowerMethod, string> = {
   "hdmi-cec": "HDMI-CEC",
@@ -85,7 +84,7 @@ const RESULT_WORDS: Record<Exclude<PowerResult, "confirmed" | "not-supported" | 
   "did-not-answer": POWER.didNotAnswer,
   "another-input": "Left on: the display is showing another input",
 };
-/** Signal off stops or restarts the Pi's own picture: nothing is claimed about the display. */
+/** Signal off stops or restarts the Node's own picture: nothing is claimed about the display. */
 const SIGNAL_WORDS: Record<Power, string> = {
   off: "Picture stopped; the display may sleep",
   on: "Picture back on",
@@ -103,9 +102,9 @@ function resultWords(power: Power, result: PowerResult): string | null {
  * What the tab says about the latest test, or null when it has nothing to say. `sent` is the test
  * this page sent last, until a read names it: a read that does not is older than the send, so the
  * tab waits rather than show the previous test's answer. A result shows only once Central says the
- * Pi's report answers the document change carrying the test (`status` answered). `turnedOn`: this
+ * Node's report answers the document change carrying the test (`status` answered). `turnedOn`: this
  * page pressed Turn on, which ended the test (owner q1, 2026-10-10: the request underneath takes
- * over); the tab waits until no test is live and Central has the Pi's result for the request now in
+ * over); the tab waits until no test is live and Central has the Node's result for the request now in
  * force (`result`, central/displays/model.py `power_result`), then says it.
  */
 export function testWords(view: FramePowerView, sent: string | null, turnedOn = false): string | null {
@@ -169,7 +168,7 @@ export function InputSettingRow({ settings, saving, onSettings }: {
 /**
  * The Power tab's content for one read (design-language §8 row B6; console design §5 Power):
  * the power method and its two switches, saved on change, then Test: turn off and Turn on with
- * what the Pi answered. Turn on only ends a test, so it waits while none is live or sent.
+ * what the Node answered. Turn on only ends a test, so it waits while none is live or sent.
  */
 export function PowerPanel({
   view, settings, saving, sent, turnedOn = false, sending, hardwareHref, onTest, onSettings,
@@ -177,7 +176,7 @@ export function PowerPanel({
   if (view.status === "unbound") {
     return (
       <>
-        <EmptyState>Choose which Pi and HDMI port feeds this Frame</EmptyState>
+        <EmptyState>Choose which Node and HDMI port feeds this Frame</EmptyState>
         <OwnerLinks links={[{ text: "Choose on the Hardware tab", href: hardwareHref }]} />
       </>
     );
@@ -191,12 +190,12 @@ export function PowerPanel({
   return (
     <>
       {view.display_id === null ? (
-        <Note>The Pi has not reported a display on this HDMI port yet, so its power settings wait until it does.</Note>
+        <Note>No display has been seen for this Frame yet. Its power settings appear once one is.</Note>
       ) : (
         <>
           <SettingRow
             kind="equipment" belongsTo="display" actsOn="display-hardware" label={method}
-            help="How the Pi turns this display off and on. These settings belong to the display and move with it."
+            help="How this display is turned off and on. These settings belong to the display and move with it."
             defaultLabel="Default: Best detected"
             onReset={settings.power_method === null ? undefined : () => change({ power_method: null }, method)}
             state={methodState.state} error={methodState.error}
@@ -221,7 +220,7 @@ export function PowerPanel({
         </>
       )}
       {view.answers.length > 0 && (
-        <FactRow label="Answered the Pi's check" tone="reported">
+        <FactRow label="Answered when asked" tone="reported">
           {view.answers.map((answer) => METHOD_WORDS[answer]).join(", ")}
         </FactRow>
       )}
@@ -235,14 +234,11 @@ export function PowerPanel({
         {words !== null && <Note live>{words}</Note>}
         {view.status === "answered" && view.result === "not-supported" && sent === null && (
           <EmptyState>
-            No way to turn this display off answered the Pi. A smart plug through Home Assistant will be
+            No way to turn this display off answered. A smart plug through Home Assistant will be
             offered here later.
           </EmptyState>
         )}
       </FactGroup>
-      {view.linked === false && (
-        <Note>{view.last_heard_at === null ? "Not heard from the Pi yet." : `Last heard from the Pi at ${clockTime(view.last_heard_at)}.`}</Note>
-      )}
     </>
   );
 }
@@ -287,10 +283,10 @@ export function usePowerSettingsSave(view: FramePowerView | null, refresh: () =>
 
 /**
  * The Frame page's Power tab (roadmap 1b, slice K2): read from GET …/power while it is shown (more
- * often while a test waits for the Pi), the display's power settings saved on change, and the two
+ * often while a test waits for the Node), the display's power settings saved on change, and the two
  * test buttons. A changed setting shows at once and stays shown until a read carries it. Its first
  * line is the Frame's one power line, from Why (the Overview's; the page reads it once): what
- * the display should be and what the Pi carries out, a test included, are that one line.
+ * the display should be and what the Node carries out, a test included, are that one line.
  */
 export function FramePower({ frameId, why, readAt = null }: { frameId: string; why: WhyRead; readAt?: number | null }) {
   const [sent, setSent] = useState<string | null>(null);
@@ -368,7 +364,7 @@ export function FramePower({ frameId, why, readAt = null }: { frameId: string; w
           variant="inline"
           live
           verdict={{ severity: "todo", label: "Not sent", receipt: null }}
-          what="This was not sent to the Pi. Try it again."
+          what="This was not sent. Try it again."
           doing={null}
           details={<Note>{`Photo Wall's answer: ${problem}`}</Note>}
         />
@@ -380,7 +376,7 @@ export function FramePower({ frameId, why, readAt = null }: { frameId: string; w
 /**
  * The Picture tab's input setting (decision 0022 R10): the Power tab's own row (InputSettingRow),
  * read from the same GET …/power and saved through the same route, so a change on either tab shows
- * on the other. Shown once the Pi has reported a display on this Frame's HDMI port; the picture
+ * on the other. Shown once the Node has reported a display on this Frame's HDMI port; the picture
  * editor above already says why there is none.
  */
 export function FrameInput({ frameId }: { frameId: string }) {

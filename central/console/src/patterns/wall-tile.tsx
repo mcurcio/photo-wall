@@ -19,16 +19,17 @@ export interface WallTileProps {
   line: string | null;
   /** The last read is not current: the tile is drawn sunk and dashed and says since when ("Can't tell since 21:04"). */
   stale?: string;
-  /** An action asked of it that its Pi has not acknowledged yet ("Restart requested"). */
+  /** An everyday action asked of it that it has not shown yet ("Skip requested"; decision 0036, slice 3). */
   requested?: string;
-  /** Its actions; none for a Frame still in setup. An action that is not offered is absent. `label`
-   * names the "More" button for what it acts on, and holds the word More ("More actions for Hall"). */
+  /** The everyday actions it offers now and what else it leads to; none for a Frame still in setup. An action
+   * that is not offered is absent. `label` names the "More" button for its Frame, and holds the word More
+   * ("More actions for Hall"). */
   menu?: { label: string; items: readonly MenuItem[]; as?: "auto" | "popup" | "sheet" };
 }
 
 /**
  * WallTile (design language §4): one Frame on a wall, read-only: its name, its status chip, what
- * it is doing in one line and its actions behind "More". The whole tile opens the Frame's page
+ * it is doing in one line, and its everyday actions and where else it leads behind "More". The whole tile opens the Frame's page
  * (its name is the link, stretched over the tile); the menu sits above that. Its status is the
  * chip's words, never a colour of the tile, and a tile whose read is not current is sunk and dashed
  * with since when, never drawn as if it were.

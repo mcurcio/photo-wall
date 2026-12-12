@@ -128,7 +128,7 @@ def test_an_unbound_frame_says_its_size_comes_from_its_screen(page, registry):
         calls = _no_profile_route(page)
         connect(page, origin, "wall")
         facts = _facts(open_frame(page, frame_id, "hardware"))
-        expect(facts).to_contain_text("Not known until this Frame is connected to a Pi")
+        expect(facts).to_contain_text("Not known until this Frame is connected to a Node")
         expect(facts).not_to_contain_text("pixels,")
         expect(facts.get_by_role("spinbutton")).to_have_count(0)
         assert not calls

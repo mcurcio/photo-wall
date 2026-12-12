@@ -180,13 +180,13 @@ def test_a_run_of_the_same_root_the_broker_did_not_start_is_adopted_and_the_turn
 
 def test_an_observation_fault_is_reported_and_backed_off_never_fatal(broker_turn):
     """A driver ValueError (a unit failed with a main process left: app_process_ambiguous) is a
-    fault reported once on the node feed for the health judge, observed again on a backoff, and
+    fault reported once on the node feed, observed again on a backoff, and
     never the broker's exit; it clears once the unit is readable again. Mutation probe: let
     BrokerLoop.turn's reconcile raise -> the turn raises."""
     loop, unit, journal = broker_turn
     reconciles = []
     reconcile = loop.broker.reconcile
-    loop.broker.reconcile = lambda: (reconciles.append(loop.now), reconcile())[1]
+    loop.broker.reconcile = lambda **told: (reconciles.append(loop.now), reconcile(**told))[1]
     unit.state("failed")                                             # MainPID still set
     for _ in range(10):                                              # 1 s of turns
         loop.turn()

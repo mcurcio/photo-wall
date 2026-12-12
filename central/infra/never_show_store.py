@@ -1,5 +1,5 @@
 """The Never show list over PostgreSQL (decision 0036, slice 3): the one repository of migration
-134's `never_show` table. A photo is keyed as `library_assets` keys its Immich asset, so the
+141's `never_show` table. A photo is keyed as `library_assets` keys its Immich asset, so the
 list names a photo's current revision (`asset_id`) whatever revision was listed. Every method runs
 in the caller's transaction (Coordination's for a change, which the next planning pass reads).
 """

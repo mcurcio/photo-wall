@@ -80,7 +80,7 @@ def post(scene: Scene) -> PostSoftwareSuggestion:
 
 def next_change(scene: Scene, software: SoftwarePicture) -> Scene:
     """The same wall after the operator tries `software` (the next picture change)."""
-    code = TargetCode(CODE.player_id, CODE.output_id, scene.code.picture_change + 1)
+    code = TargetCode(CODE.serial, CODE.output_id, scene.code.picture_change + 1)
     return replace(scene, software=software, code=code)
 
 

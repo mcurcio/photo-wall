@@ -2,7 +2,10 @@ import React, { memo, useCallback, useEffect, useId, useMemo, useRef, useState }
 
 import { bootFactsFrom } from "./bootFacts.js";
 import { WIDE_QUERY } from "./design/tokens.ts";
+import { centralWord } from "./domain/central-words.ts";
 import { houseVerdict } from "./domain/frame-status.ts";
+import { hostsNow } from "./domain/hosts-read.ts";
+import { countBadge } from "./domain/needs-you.ts";
 import { fleetRoutes } from "./fleetRoutes.jsx";
 import { useHandOff } from "./flow/useHandOff.js";
 import { useHouseClock } from "./houseClock.js";
@@ -10,7 +13,7 @@ import { CloseIcon } from "./icons.jsx";
 import { neutralRoutes } from "./neutralRoutes.jsx";
 import { useFleetHosts } from "./fleetHosts.js";
 import { PageHiddenContext } from "./pageVisibility.js";
-import { BottomTabs, HouseWord } from "./patterns/app-shell.tsx";
+import { BottomTabs, CentralWord, HouseWord, MenuCount, navName } from "./patterns/app-shell.tsx";
 import { formatRoute, isPlainClick, landingRoute } from "./routes.js";
 import { settingsRoutes } from "./settingsRoutes.jsx";
 import { showRoutes } from "./showRoutes.jsx";
@@ -54,15 +57,12 @@ import { wallRoutes } from "./wallRoutes.jsx";
  *   the section's label is not one too.
  */
 
-// The Central pill's colour: the shared health severity for each /healthz state.
-const PILL_SEVERITY = { ok: "ok", degraded: "alarm", unavailable: "alarm", unreachable: "alarm" };
-
 // The drawer and the bottom tabs serve a phone only: below the one structural switch
 // (design/tokens.ts; index.css repeats its value, as a media query cannot read a token).
 
 // Sidebar groups, in a fixed order (decision 0036; console DDD §48): Home; Frames (the Wall, for
 // setup); Show (Now, Scenes, Schedule, Sources); Fleet (Hardware, Releases); Settings. Nothing
-// reorders or counts on state.
+// reorders on state; Hardware alone carries a count, of what needs a person (Central's).
 const GROUPS = [
   { name: "Home", table: neutralRoutes },
   { name: "Frames", table: wallRoutes },
@@ -75,6 +75,8 @@ const GROUPS = [
 const HOME = { section: "home" };
 const SHOW_NOW = { section: "now", flow: "show", step: "scene" };
 const SCHEDULE = { section: "schedule" };
+// Where Central's word leads: its own section stands above the Nodes.
+const HARDWARE = { section: "hardware" };
 const ENTRIES = GROUPS.flatMap((group) => group.table);
 const SHOW = new Set(showRoutes.map((entry) => entry.section));
 
@@ -83,9 +85,10 @@ const SHOW = new Set(showRoutes.map((entry) => entry.section));
  * marked `aria-current="page"` (and, visibly, by weight and a leading bar as well as
  * the tint). `onChoose(section)` runs on a plain click (not one opening another tab),
  * before the link changes the hash. A section in `drafts` carries the word "Draft"
- * (never a dot alone), as the link's description, so its name stays the section's label.
+ * (never a dot alone), as the link's description, so its name stays the section's label. A
+ * section in `counts` carries its count beside its word and in its name: "Hardware, 1 needs you".
  */
-function SectionNav({ current, hrefFor, onChoose, drafts }) {
+function SectionNav({ current, hrefFor, onChoose, drafts, counts }) {
   const markerId = useId();
   return (
     <nav className="nav" aria-label="Sections">
@@ -97,7 +100,7 @@ function SectionNav({ current, hrefFor, onChoose, drafts }) {
                 className="nav__link"
                 href={hrefFor(section)}
                 aria-current={section === current ? "page" : undefined}
-                aria-label={label}
+                aria-label={navName(label, counts[section])}
                 aria-describedby={drafts.has(section) ? `${markerId}-${section}` : undefined}
                 onClick={(event) => {
                   if (isPlainClick(event)) {
@@ -106,6 +109,7 @@ function SectionNav({ current, hrefFor, onChoose, drafts }) {
                 }}
               >
                 {label}
+                {counts[section] !== undefined && <MenuCount count={counts[section]} />}
                 {drafts.has(section) && (
                   <span id={`${markerId}-${section}`} className="nav__draft">
                     Draft
@@ -117,25 +121,6 @@ function SectionNav({ current, hrefFor, onChoose, drafts }) {
         </ul>
       ))}
     </nav>
-  );
-}
-
-/**
- * Central's health pill: the ONE place Central's own health is shown (pass 2 §5).
- *
- * @param {{health: import("./useSnapshot.js").CentralHealth}} props
- */
-function CentralPill({ health }) {
-  const text = health.status === "unavailable" || health.status === "degraded"
-    ? health.reason ?? health.status : health.status;
-  return (
-    <span
-      className={`console__health health--${PILL_SEVERITY[health.status] ?? "unknown"}`}
-      role="status"
-      aria-label={`Central health: ${text}`}
-    >
-      {`Central: ${text}`}
-    </span>
   );
 }
 
@@ -185,7 +170,8 @@ const Page = memo(function Page({ entry, ctx, ready, hidden = false }) {
  * the current hash route and, on a phone, the bottom tabs.
  *
  * HEADER: the wordmark, the house word (Central's, from Home's read: one chip that links to
- * Home, where it is explained and every problem is listed), Central's health pill, the
+ * Home, where it is explained and every problem is listed), Central's own word (a chip that links
+ * to its section on Hardware), the
  * snapshot age with Refresh (on every page but Home, which updates by itself), and Log out.
  *
  * PHONE (below the one structural switch, design/tokens.ts): the sidebar is not drawn; the
@@ -197,7 +183,7 @@ const Page = memo(function Page({ entry, ctx, ready, hidden = false }) {
  * `hidden` attribute (rule 2: a draft never unmounts; `hidden`, not CSS, so their
  * status and alert regions leave the accessibility tree). Wall, fleet and neutral
  * sections mount only while current, so no hidden page ever holds a Frame's Position tab
- * (R4) and a Pi page's node read stops when it is left.
+ * (R4) and a Node's page's own read stops when it is left.
  * Content waits for the first snapshot ("Loading…"); the route itself is parsed at
  * once, and an unknown route is replaced by the landing route once the first snapshot
  * is in. The landing route is always Home (routes.js `landingRoute`).
@@ -219,14 +205,14 @@ const Page = memo(function Page({ entry, ctx, ready, hidden = false }) {
 export function Shell({ hidden = false }) {
   const { snapshot, refresh, auth, signOut, refreshFailed, refreshing } = useSnapshot();
   const { route, navigate } = useRoute();
-  // The ~10 s /healthz poll: the pill and the pages read it.
+  // The ~10 s /healthz poll: what is known of Central while its own read does not answer.
   const health = useHealth();
-  // The fleet host read (console DDD §63 G12): ONE poll, here, for every page and the strip.
+  // The fleet host read (console DDD §63 G12): ONE poll, here, for every page, the menu's count and Central's word.
   // It runs on every page, so it waits for sign-in to be confirmed: a read sent while sign-in
-  // is still being checked would fail 401.
+  // is still being checked would fail 401. Skipped, it keeps what it last read, so a page and its open
+  // dialog stand under the sign-in screen.
   const hostsSkipped = auth !== "signedIn";
-  const fleetHosts = useFleetHosts({ skip: hostsSkipped });
-  const hosts = hostsSkipped ? null : fleetHosts;
+  const hosts = useFleetHosts({ skip: hostsSkipped });
   // Boot facts (slice 2 §5): each box's serial from the host read, shared by the fleet pages
   // and the output chooser.
   const bootFacts = useMemo(() => bootFactsFrom(hosts), [hosts]);
@@ -383,6 +369,11 @@ export function Shell({ hidden = false }) {
     drawerRef.current?.showModal();
     setDrawerOpen(true);
   };
+  // What needs a person on Hardware, as Central counted it: nothing before its first answer, and
+  // Can't tell while it does not answer.
+  const fleet = hostsNow(hosts);
+  const count = fleet.state === "loading" ? null : countBadge(fleet.state === "read" ? fleet.last.needs_you : null);
+  const counts = count === null ? {} : { hardware: count };
   const tabs = [
     { key: "home", label: "Home", icon: "home", href: formatRoute(HOME), current: current === "home",
       onChoose: chooseSection("home") },
@@ -390,7 +381,9 @@ export function Shell({ hidden = false }) {
       current: current === "now" && route?.flow === "show", onChoose: chooseSection("now") },
     { key: "schedule", label: "Schedule", icon: "calendar", href: formatRoute(SCHEDULE),
       current: current === "schedule", onChoose: chooseSection("schedule") },
-    { key: "more", label: "More", icon: "more", onOpen: openDrawer, expanded: drawerOpen },
+    { key: "more", label: "More", icon: "more", onOpen: openDrawer, expanded: drawerOpen,
+      // Central away has no number: the top bar says it.
+      count: count === null || count.short === "" ? undefined : { ...count, label: `${count.label} on Hardware` } },
   ];
 
   return (
@@ -411,7 +404,11 @@ export function Shell({ hidden = false }) {
                 onChoose={chooseSection("home")}
               />
             )}
-            <CentralPill health={health} />
+            <CentralWord
+              state={centralWord(fleet.state === "read" ? fleet.last.central : null, health, fleet.state !== "loading")}
+              href={formatRoute(HARDWARE)}
+              onChoose={chooseSection("hardware")}
+            />
             {snapshot !== null && (
               <div
                 className="console__statusbar"
@@ -444,7 +441,7 @@ export function Shell({ hidden = false }) {
 
       <div className="shell__body">
         <div className="shell__sidebar">
-          <SectionNav current={current} hrefFor={hrefFor} drafts={drafts} />
+          <SectionNav current={current} hrefFor={hrefFor} drafts={drafts} counts={counts} />
         </div>
         <main ref={mainRef} className="shell__main" tabIndex={-1}>
           {current === null && <p className="page__loading">Loading…</p>}
@@ -479,7 +476,7 @@ export function Shell({ hidden = false }) {
             <CloseIcon />
           </button>
         </div>
-        <SectionNav current={current} hrefFor={hrefFor} onChoose={chooseFromDrawer} drafts={drafts} />
+        <SectionNav current={current} hrefFor={hrefFor} onChoose={chooseFromDrawer} drafts={drafts} counts={counts} />
       </dialog>
     </div>
   );

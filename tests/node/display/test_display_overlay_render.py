@@ -58,7 +58,7 @@ def test_reason_text_says_what_happened_and_never_restarting():
     assert dict(REASON_TEXT) == {
         "starting_new": "Starting Player - waiting for authorized handoff",
         "output_mode_changed": "Display mode changed - checking Player output",
-        "surface_lease_or_process_lost": "Player stopped - recover with Hardware > Reboot",
+        "surface_lease_or_process_lost": "Player stopped or not responding - recover with Hardware > Restart Player",
         "authorized_withdrawal": "Player output withdrawn",
         "hold_lost": "Waiting for a picture",
     }
@@ -340,7 +340,7 @@ def test_the_card_lies_inside_the_explain_area_in_todays_proportions():
     assert card_rect((480, 135, 960, 810)) == (480 + 192, 135 + 810 - 122 - 40, 576, 122)
 
 
-# The card's longest real lines (appliance/health/judge.py `_card`): the longest household line and
+# The card's longest real lines (appliance/health/cards.py): the longest household line and
 # code in the catalogue, the Output's name.
 LONGEST_LINES = (
     max((f"{fault.household_line} · since 12:09" for fault in FAULTS.values()), key=len),

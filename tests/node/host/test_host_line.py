@@ -6,15 +6,19 @@ from __future__ import annotations
 
 import http.client
 import socket
-from types import SimpleNamespace
 
 import pytest
+from node.host.fake_host import host_runner
 
 from appliance.host.bus import HostLine
-from appliance.host.host_runner import HostRunner
 from contracts.node_host_facts import HostFactsState, decode_host_facts_state
 from contracts.node_observation import HostMetricsState, decode_host_metrics_state, valid_metrics
-from contracts.node_state import HOST_FACTS_KEY, HOST_METRICS_EVERY, HOST_METRICS_KEY
+from contracts.node_state import (
+    HOST_FACTS_KEY,
+    HOST_METRICS_EVERY,
+    HOST_METRICS_KEY,
+    HOST_NODE_KEY,
+)
 
 
 def _metrics(temperature: float, uptime: float, *, throttled: int = 0) -> HostMetricsState:
@@ -34,7 +38,7 @@ class _Line:
         self.clock = [100.0]
         self.puts: list[tuple[float, str, bytes]] = []
         self.line = HostLine(lambda key, value: self.puts.append((self.clock[0], key, value)),
-                             monotonic=lambda: self.clock[0])
+                             lambda subject, value: None, monotonic=lambda: self.clock[0])
 
     def metrics_put(self) -> list[tuple[float, HostMetricsState]]:
         return [(at, decode_host_metrics_state(value)) for at, key, value in self.puts if key == HOST_METRICS_KEY]
@@ -98,25 +102,20 @@ def requests(monkeypatch):
     return made
 
 
-def test_the_runner_puts_on_its_line_and_posts_nothing(monkeypatch, requests):
+def test_the_runner_puts_on_its_line_and_posts_nothing(requests):
     """HostRunner's tick puts its metrics, and its facts once per interval, and the host makes no
     HTTP request: the Pi's host speaks to Central only over the bus. Mutation probe: restore the
     old observation post in `tick` -> a request is recorded."""
     clock = [100.0]
     puts: list[tuple[float, str]] = []
-    runner = HostRunner(HostLine(lambda key, value: puts.append((clock[0], key)), monotonic=lambda: clock[0]),
-                        base_tag="v2.1.0", monotonic=lambda: clock[0])
-    runner.sampler = SimpleNamespace(
-        sample=lambda: (("soc_temperature", 50.0, "celsius"), ("uptime", clock[0], "seconds")),
-        throttling=lambda: (), supervision=lambda: (), memory_rows=lambda: (),
-        facts=lambda: {"kernel_release": "6.6.51+rpt-rpi-v8", "interface": "eth0", "link_state": "up",
-                       "address": "192.168.1.40", "wall_clock": "synchronised"},
-        failed_units=lambda: ())
-    monkeypatch.setattr("appliance.host.host_runner.reset_cause", lambda path: None)
-    monkeypatch.setattr("appliance.host.host_runner.read_boot_report", lambda **kwargs: None)
+    line = HostLine(lambda key, value: puts.append((clock[0], key)), lambda subject, value: None,
+                    monotonic=lambda: clock[0])
+    runner = host_runner(line, monotonic=lambda: clock[0], metrics=(("soc_temperature", 50.0, "celsius"),),
+                         facts={"kernel_release": "6.6.51+rpt-rpi-v8", "interface": "eth0", "link_state": "up",
+                                "address": "192.168.1.40", "wall_clock": "synchronised"})
     while clock[0] < 160:
         runner.tick()
         clock[0] += 2
-    assert puts == [(100.0, HOST_METRICS_KEY), (100.0, HOST_FACTS_KEY)]
+    assert puts == [(100.0, HOST_NODE_KEY), (100.0, HOST_METRICS_KEY), (100.0, HOST_FACTS_KEY)]
     assert requests == []
     assert not {"session", "transport", "recovery", "journal", "delivery", "core"} & set(vars(runner))

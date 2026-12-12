@@ -1,36 +1,30 @@
-"""Health judge unit (`photo-wall-health.service`, uid pw-health): feeds in, verdict out.
+"""The card chooser's unit (`photo-wall-health.service`, uid pw-health): what the Player and the HDMI
+ports state on this Node in, the card on each port's screen out.
 
 Every 500 ms it drains two node feeds by cursor, one request per connection, repeating while a
-page comes back full (at most 32 reads per feed a turn), and hands each fact to the pure judge
-with this node's boot clock: the broker's probe feed (`/run/photo-wall-app-feed/feed.sock`) and
-the display feed (`/run/photo-wall-display-feed/feed.sock`), whose every page carries Display's
-`outputs` snapshot. A gap or a new incarnation of the broker feed makes the judge forget what the
-missed facts may have changed, then take the run state its page carries once caught up
-(`BrokerFeedReader`); a display feed gap needs nothing (the page's snapshot replaces the Output
-set). An unreadable feed (including Display's `response_bound`) leaves the verdict as
-it was and is counted.
+page comes back full (at most 32 reads per feed a turn): the app broker's
+(`/run/photo-wall-app-feed/feed.sock`), whose every page carries the Player's statement whole, and the
+display controller's (`/run/photo-wall-display-feed/feed.sock`), whose every page carries the ports'.
+Each page's statement replaces the one held, so a gap, or a program that starts again, loses nothing.
+An unreadable feed (including Display's `response_bound`) leaves the cards as they were and is counted.
 
 It serves `/run/photo-wall-health/health.sock` (socket 0666, the operation chosen by the first
-packet and admitted per `SO_PEERCRED` uid): `status` (uid 0 only) answers the verdict, the ring
-and each feed's read position, then closes; `overlay` (uid 10005, pw-display's overlay client,
-only) stays open: the judge pushes each connected Output's `OverlayInstruction` (one packet each)
-at once, whenever one changes, and every V/3, and reads back `PresentedReport` packets into the
-ring. Each new verdict also goes on its Node's bus, the `health` line's HEALTH_REPORT_KEY
-(appliance/health/bus.py), from which Central records it (issue #126): the session runs on its own
-thread and the judge only queues. It never connects to the compositor, launches or kills anything,
-or talks to Central directly (its unit allows AF_UNIX, and AF_INET to localhost only: the bus).
+packet and admitted per `SO_PEERCRED` uid): `status` (uid 0 only) answers each port's card, the overlay
+instructions and each feed's read position, then closes; `overlay` (uid 10005, pw-display's overlay
+client, only) stays open: each connected port's `OverlayInstruction` (one packet each) is pushed
+at once, whenever one changes, and every V/3, and `PresentedReport` packets are read back. It never
+connects to the compositor, the bus or Central, and never launches or kills anything (its unit allows
+AF_UNIX alone).
 
-The judge is built from the published constants: T, k and S from App lifecycle
-(`appliance.kernel.probe_timing`), D from Display (`appliance.display_host.overlay.instruction`) and the
-catalogue (`contracts.node_faults`). Each card's time is the Pi's own wall clock in its local
-zone, read with the boot clock whenever instructions are projected.
+The rules are appliance/health/cards.py's over contracts/fault_order.py, the lines
+`contracts.node_faults`'. Each card's time is the Pi's own wall clock in its local zone, read with the
+boot clock whenever instructions are projected.
 """
 
 from __future__ import annotations
 
 import datetime
 import json
-import logging
 import os
 import selectors
 import socket
@@ -38,29 +32,24 @@ import stat
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Final
 
 from appliance.display_host.overlay.instruction import (
     INSTRUCTION_STALE_MS,
-    PULSE_DEADLINE_MS,
     OverlayInstruction,
     encode_overlay_instruction,
     parse_presented_report,
 )
-from appliance.feed import READ_LIMIT, FeedCursor, FeedEvent
+from appliance.feed import READ_LIMIT, FeedCursor
 from appliance.feed_socket import peer_uid
-from appliance.health.bus import HEALTH_SLICE, BusHealthSink, health_session
-from appliance.health.judge import HealthJudge, Presented, display_outputs
-from appliance.health.report import health_report, report_key
-from appliance.kernel.app_facts import APP_RUN_STATE, run_state_fact
-from appliance.kernel.clock import boottime_ms
-from appliance.kernel.probe_timing import SHIPPED_TIMING
+from appliance.health.cards import CardChooser, port_words
+from appliance.kernel.app_facts import PLAYER_STATED, player_stated
+from appliance.kernel.clock import boottime_ms, wall_ms
 from contracts.node_faults import FAULTS, catalogue_digest
 from contracts.strict_json import loads_object
 
 BROKER_FEED_SOCKET = Path("/run/photo-wall-app-feed/feed.sock")
 # Display's feed socket for node readers (appliance/display_host/runner.py FEED_SOCKET; the
-# judge closure must not import the controller, so the path is named here and pinned by a test).
+# chooser's closure must not import the controller, so the path is named here and pinned by a test).
 DISPLAY_FEED_SOCKET = Path("/run/photo-wall-display-feed/feed.sock")
 HEALTH_SOCKET = Path("/run/photo-wall-health/health.sock")
 READ_PERIOD_SECONDS = 0.5
@@ -79,22 +68,7 @@ OVERLAY_REFRESH_MS = INSTRUCTION_STALE_MS // 3  # every instruction re-pushed th
 MAX_OVERLAY_CLIENTS = 4  # a fifth connection replaces the oldest (a respawned client)
 MAX_REPORT = 512
 REPORTS_PER_WAKE = 16
-WALL_STEP_MS: Final = 2000  # the wall clock moved by more than this against the boot clock: a step
 SEQPACKET = socket.SOCK_SEQPACKET
-
-log = logging.getLogger(__name__)
-
-
-def shipped_judge() -> HealthJudge:
-    """The judge as released, from the published constants."""
-    return HealthJudge(period_ms=SHIPPED_TIMING.period_ms, miss_limit=SHIPPED_TIMING.miss_limit,
-                       startup_ms=SHIPPED_TIMING.startup_ms,
-                       pulse_deadline_ms=PULSE_DEADLINE_MS, catalogue=FAULTS)
-
-
-def wall_ms() -> int:
-    """The Pi's wall clock in ms: the card's time, never compared with the boot clock."""
-    return time.time_ns() // 1_000_000
 
 
 def local_zone() -> datetime.tzinfo:
@@ -108,8 +82,8 @@ class CardClock:
     def __init__(self, wall=wall_ms, zone=local_zone):
         self.wall, self.zone = wall, zone
 
-    def instructions(self, judge: HealthJudge, now_ms: int) -> tuple[OverlayInstruction, ...]:
-        return judge.instructions(now_ms, wall_ms=self.wall(), zone=self.zone())
+    def instructions(self, chooser: CardChooser, now_ms: int) -> tuple[OverlayInstruction, ...]:
+        return chooser.instructions(now_ms, wall_ms=self.wall(), zone=self.zone())
 
 
 class FeedReader:
@@ -122,33 +96,30 @@ class FeedReader:
         self.reads = self.gaps = self.failures = 0
         self.last_failure: str | None = None
 
-    def drain(self, judge: HealthJudge, clock: Callable[[], int]) -> None:
+    def drain(self, chooser: CardChooser) -> None:
         for _ in range(DRAIN_READS):
             try:
                 page = self._read(self.cursor.request())
                 self._check(page)
                 events, resnapshot = self.cursor.advance(page)
             except (OSError, ValueError) as error:
-                # Unreadable this turn: the verdict stands, the next turn asks again.
+                # Unreadable this turn: the cards stand, the next turn asks again.
                 self.failures += 1
                 self.last_failure = str(error) if isinstance(error, ValueError) else type(error).__name__
                 return
             self.reads += 1
             if resnapshot:
                 self.gaps += 1
-            self._take(judge, page, events, resnapshot, clock)
+            self._take(chooser, page)
             if len(events) < READ_LIMIT:
                 return
 
     def _check(self, page: dict) -> None:
-        """Refuse a page before the cursor moves (the broker's pages carry nothing extra)."""
+        """Refuse a page before the cursor moves."""
 
-    def _take(self, judge: HealthJudge, page: dict, events: tuple[FeedEvent, ...],
-              resnapshot: bool, clock: Callable[[], int]) -> None:
-        if resnapshot:
-            judge.forget(clock())
-        for event in events:
-            judge.observe(event, clock())
+    def _take(self, chooser: CardChooser, page: dict) -> None:
+        """The page's statement, to the chooser."""
+        raise NotImplementedError
 
     def _read(self, request: dict) -> dict:
         with socket.socket(socket.AF_UNIX, self.kind) as connection:
@@ -170,44 +141,26 @@ class FeedReader:
 
 
 class BrokerFeedReader(FeedReader):
-    """The broker's feed: its facts, and every page's run state (`APP_RUN_STATE`, current at the
-    reply). After a gap or a new incarnation the judge forgets, and once the reader has caught
-    up (the page reached the feed's latest, so the snapshot and the facts read agree) the run
-    state stands for the facts it may have missed: the broker states each fact once, never on a
-    timer (`appliance.kernel.app_facts`)."""
-
-    def __init__(self, *args, **kwargs) -> None:
-        super().__init__(*args, **kwargs)
-        self.owed = False  # a gap's run state not yet taken
+    """The broker's feed, for the Player's statement every page carries whole (PLAYER_STATED, current
+    at the reply). It is never a one-time event, so a chooser or broker that starts again loses
+    nothing, the time the Player died or froze included (issue #137; `appliance.kernel.app_facts`)."""
 
     def _check(self, page: dict) -> None:
-        run_state_fact(page.get(APP_RUN_STATE))
+        player_stated(page.get(PLAYER_STATED))
 
-    def _take(self, judge: HealthJudge, page: dict, events: tuple[FeedEvent, ...],
-              resnapshot: bool, clock: Callable[[], int]) -> None:
-        super()._take(judge, page, events, resnapshot, clock)
-        self.owed = self.owed or resnapshot
-        if not self.owed or self.cursor.after != page.get("latest"):
-            return
-        self.owed = False
-        fact = run_state_fact(page.get(APP_RUN_STATE))
-        if fact is not None:
-            judge.observe(FeedEvent(self.cursor.after, *fact, "node"), clock())
+    def _take(self, chooser: CardChooser, page: dict) -> None:
+        chooser.player(player_stated(page[PLAYER_STATED]))
 
 
 class DisplayFeedReader(FeedReader):
-    """Display's feed: events refine, then the page's `outputs` snapshot (current at the reply,
-    so newer than its events) replaces the Output set. A gap or a restarted controller needs no
-    forgetting: probe-derived state is not Display's, and the snapshot is complete."""
+    """The display controller's feed, for the ports' statements every page carries whole (`outputs`,
+    current at the reply)."""
 
     def _check(self, page: dict) -> None:
-        display_outputs(page.get("outputs"))
+        port_words(page.get("outputs"))
 
-    def _take(self, judge: HealthJudge, page: dict, events: tuple[FeedEvent, ...],
-              resnapshot: bool, clock: Callable[[], int]) -> None:
-        for event in events:
-            judge.observe_display(event, clock())
-        judge.observe_outputs(page["outputs"], clock())
+    def _take(self, chooser: CardChooser, page: dict) -> None:
+        chooser.ports(page["outputs"])
 
 
 def _instruction_document(instruction: OverlayInstruction) -> dict:
@@ -215,46 +168,28 @@ def _instruction_document(instruction: OverlayInstruction) -> dict:
             "lines": list(instruction.lines)}
 
 
-def _ring_document(entry, now_ms: int) -> dict:
-    if isinstance(entry, Presented):
-        return {"sequence": entry.sequence, "state": "presented", "output": entry.output,
-                "serial": entry.serial, "age_ms": now_ms - entry.at_ms}
-    return {"sequence": entry.sequence, "code": entry.code, "run": entry.run,
-            "state": entry.state, "reason": entry.reason, "age_ms": now_ms - entry.at_ms}
-
-
-def status_document(judge: HealthJudge, readers: Sequence[FeedReader], now_ms: int, *,
+def status_document(chooser: CardChooser, readers: Sequence[FeedReader], now_ms: int, *,
                     overlay_clients: int = 0, card: CardClock | None = None) -> dict:
-    """The `status` answer: verdict (with each Output's underlay and card), the overlay instructions,
-    the ring (ages on the judge's clock) and feed positions."""
+    """The `status` answer: each connected port's card, the overlay instructions, what the overlay
+    client presented and the feed positions."""
     card = card or CardClock()
-    verdict = judge.verdict(now_ms)
-    return {
-        "verdict": {"sequence": verdict.sequence, "conditions": [
-            {"code": condition.code, "run": condition.run, "state": condition.state,
-             "age_ms": condition.age_ms} for condition in verdict.conditions],
-            "outputs": [{"output": output.output, "underlay": output.underlay,
-                         "codes": list(output.codes), "card": output.card,
-                         "card_age_ms": output.card_age_ms} for output in verdict.outputs]},
-        "overlay": {"instructions": [_instruction_document(instruction)
-                                     for instruction in card.instructions(judge, now_ms)],
-                    "clients": overlay_clients},
-        "ring": [_ring_document(entry, now_ms) for entry in judge.transitions()],
-        "ring_dropped": judge.ring_dropped,
-        "catalogue": catalogue_digest(),
-        "feeds": {reader.name: reader.document() for reader in readers},
-    }
+    instructions = card.instructions(chooser, now_ms)
+    return {**chooser.status(now_ms),
+            "overlay": {"instructions": [_instruction_document(instruction) for instruction in instructions],
+                        "clients": overlay_clients},
+            "catalogue": catalogue_digest(),
+            "feeds": {reader.name: reader.document() for reader in readers}}
 
 
 class OverlayClients:
-    """The open `overlay` connections. Each gets every connected Output's instruction when it
+    """The open `overlay` connections. Each gets every connected port's instruction when it
     connects, then the changed ones each turn and all of them every V/3; it sends back
     `PresentedReport`s. A connection that cannot take a packet at once, sends a malformed one or
     closes is dropped (the client reconnects and is re-pushed everything)."""
 
-    def __init__(self, judge: HealthJudge, *, limit: int = MAX_OVERLAY_CLIENTS,
+    def __init__(self, chooser: CardChooser, *, limit: int = MAX_OVERLAY_CLIENTS,
                  refresh_ms: int = OVERLAY_REFRESH_MS, card: CardClock | None = None):
-        self.judge, self.limit, self.refresh_ms = judge, limit, refresh_ms
+        self.chooser, self.limit, self.refresh_ms = chooser, limit, refresh_ms
         self.card = card or CardClock()
         self.connections: list[socket.socket] = []
         self.selector: selectors.BaseSelector | None = None
@@ -273,12 +208,12 @@ class OverlayClients:
         self.connections.append(connection)
         if self.selector is not None:
             self.selector.register(connection, selectors.EVENT_READ, "overlay")
-        for instruction in self.card.instructions(self.judge, now_ms):
+        for instruction in self.card.instructions(self.chooser, now_ms):
             if not self._send(connection, instruction):
                 return
 
     def publish(self, now_ms: int) -> None:
-        current = self.card.instructions(self.judge, now_ms)
+        current = self.card.instructions(self.chooser, now_ms)
         refresh = self._refreshed_ms is None or now_ms - self._refreshed_ms >= self.refresh_ms
         due = [instruction for instruction in current
                if refresh or self._sent.get(instruction.output) != instruction]
@@ -306,7 +241,7 @@ class OverlayClients:
             except ValueError:
                 self.drop(connection)  # closed, or not Display's report language
                 return
-            self.judge.presented(report, now_ms)
+            self.chooser.presented(report, now_ms)
 
     def drop(self, connection: socket.socket) -> None:
         if connection in self.connections:
@@ -417,51 +352,24 @@ class HealthSocket:
 
 
 class HealthRunner:
-    """One judge, its feed readers, its socket and the overlay clients on one thread: reads
-    and publishes every READ_PERIOD, answers requests and reads reports in between. With a
-    `sink`, each turn whose report differs from the last one put (appliance/health/report.py
-    `report_key`) hands the verdict to it as a HealthReport (appliance/health/report.py); the sink only queues, so the judge never
-    waits on the bus, and a verdict the contract refuses is logged and skipped. A wall clock
-    stepped by more than WALL_STEP_MS since the last put (the time client recovering it) moves
-    every card's `since`, which `report_key` cannot see on the boot clock, so the report is put
-    again."""
+    """One chooser, its feed readers, its socket and the overlay clients on one thread: reads
+    and publishes every READ_PERIOD, answers requests and reads reports in between."""
 
-    def __init__(self, judge: HealthJudge, readers: Sequence[FeedReader], *,
-                 clock: Callable[[], int] = boottime_ms, wall: Callable[[], int] = wall_ms,
-                 sink: BusHealthSink | None = None, card: CardClock | None = None):
-        self.judge, self.readers, self.clock, self.wall, self.sink = judge, tuple(readers), clock, wall, sink
+    def __init__(self, chooser: CardChooser, readers: Sequence[FeedReader], *,
+                 clock: Callable[[], int] = boottime_ms, card: CardClock | None = None):
+        self.chooser, self.readers, self.clock = chooser, tuple(readers), clock
         self.card = card or CardClock()
-        self.overlay = OverlayClients(judge, card=self.card)
-        self._put_key: tuple | None = None  # what the report last handed to the sink said
-        self._put_wall_offset: int | None = None  # wall_ms - now_ms at that put
+        self.overlay = OverlayClients(chooser, card=self.card)
 
     def turn(self) -> None:
         for reader in self.readers:
-            reader.drain(self.judge, self.clock)
-        self._report(self.clock())
+            reader.drain(self.chooser)
         self.overlay.publish(self.clock())
-
-    def _report(self, now_ms: int) -> None:
-        if self.sink is None:
-            return
-        verdict = self.judge.verdict(now_ms)
-        key = report_key(verdict, now_ms)
-        wall_ms = self.wall()
-        offset = wall_ms - now_ms
-        stepped = self._put_wall_offset is not None and abs(offset - self._put_wall_offset) > WALL_STEP_MS
-        if key == self._put_key and not stepped:
-            return
-        self._put_key, self._put_wall_offset = key, offset
-        try:
-            self.sink.put(health_report(verdict, now_ms=now_ms, wall_ms=wall_ms,
-                                        catalogue=catalogue_digest()))
-        except ValueError as error:   # outside the contract: the overlay still shows it
-            log.warning("health verdict %s not put on the bus: %s", verdict.sequence, error)
 
     def answer(self, operation: str) -> dict:
         if operation != "status":
             raise ValueError("health_request")
-        return status_document(self.judge, self.readers, self.clock(),
+        return status_document(self.chooser, self.readers, self.clock(),
                                overlay_clients=len(self.overlay.connections), card=self.card)
 
     def stream(self, operation: str, connection: socket.socket) -> None:
@@ -486,20 +394,14 @@ class HealthRunner:
 
 
 def main() -> None:
-    # The health line's session: it connects on its own thread forever, so the judge never waits on
-    # the bus, and it is kept for the process's life.
-    session = health_session(HEALTH_SLICE.digest)
-    session.start()
-    runner = HealthRunner(shipped_judge(), (BrokerFeedReader("broker", BROKER_FEED_SOCKET),
-                                            DisplayFeedReader("display", DISPLAY_FEED_SOCKET)),
-                          sink=BusHealthSink(session))
+    runner = HealthRunner(CardChooser(FAULTS), (BrokerFeedReader("broker", BROKER_FEED_SOCKET),
+                                                DisplayFeedReader("display", DISPLAY_FEED_SOCKET)))
     server = HealthSocket(HEALTH_SOCKET, runner.answer, stream=runner.stream)
     try:
         runner.run(server)
     finally:
         runner.overlay.close()
         server.close()
-        session.stop()
 
 
 if __name__ == "__main__":

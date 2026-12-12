@@ -34,11 +34,11 @@ from central import cache_layout
 from central.content_wiring import build_release_services
 from central.coordination import OutputLossLedger
 from central.db import Database, DatabaseTransactionClock, PoolName
-from central.fleet.app_restart import AppRestarter, BusAppRestart
 from central.fleet.node_bus_hub import HUB_LISTENERS, FleetHub
 from central.fleet.node_calibration import NodeCalibration, TrialReportJudge
 from central.fleet.node_release_catalog import NodeReleaseCatalog
 from central.fleet.pi_reboot import BusPiReboot, PiReboot
+from central.fleet.player_restart import BusPlayerRestart, PlayerRestarter
 from central.frame_lighting.paper_profiles import LUT_RECIPE_ID
 from central.hub_api import central_state, hub_methods
 from central.infra.central_state import PgCentralStateReads, PgStateWakes
@@ -57,9 +57,11 @@ from central.infra.node_link_store import (
     AllJudges,
     PgLinkStores,
     PgWallMarks,
+    RecordJudge,
 )
 from central.infra.node_links import NodeLinks
 from central.infra.node_releases import RELEASES_CHANNEL
+from central.infra.node_statement_wakes import STATEMENT_STREAMS, StatementWakes
 from central.infra.player_state_wakes import PLAYER_STATE_CHANNEL
 from central.infra.player_versions import InstallEnds, PgPlayerVersions
 from central.infra.room_light_store import ROOM_LIGHTS_CHANNEL, PgRoomLights
@@ -156,12 +158,12 @@ class NodeBus:
         self._state_wakes = state_wakes
 
     def pi_reboot(self) -> PiReboot:
-        """A Pi's reboot over its fleet-pipe link (the worker's `RebootPi` handler's)."""
+        """A Node's reboot over its fleet-pipe link (the worker's `RebootPi` handler's)."""
         return BusPiReboot(self._fleet_links())
 
-    def app_restart(self) -> AppRestarter:
-        """A Pi's Restart app over its fleet-pipe link (the worker's `RestartApp` handler's)."""
-        return BusAppRestart(self._fleet_links())
+    def player_restart(self) -> PlayerRestarter:
+        """A Node's Restart Player over its fleet-pipe link (the worker's `RestartPlayer` handler's)."""
+        return BusPlayerRestart(self._fleet_links())
 
     def _fleet_links(self) -> NodeLinks:
         [fleet] = (links for links in self._links if links.pipe is Pipe.FLEET)
@@ -237,6 +239,17 @@ async def serve_hub(url: str, stop: asyncio.Event, **session: object) -> None:
                 await asyncio.wait_for(stop.wait(), _HUB_SESSION_RETRY_SECONDS)
 
 
+def record_judges(wakes: DisplayWakes, room_lights: PgRoomLights) -> Mapping[str, RecordJudge]:
+    """Who reads each line's state as the link store records it, in the same commit, by stream. The output
+    judge first: it takes Coordination and Runtime when a loss is due, then the Node's `devices` row
+    (central/infra/node_players.py `hold_node_in`, as a bind and an enrolment do) and `outputs`; the
+    trial judge locks only `frame_trials` rows, last."""
+    judges = {REPORT_STREAM: (OutputReportJudge(wakes, losses=OutputLossLedger()), TrialReportJudge()),
+              HOST_STATE_STREAM: (LightSensorJudge(room_lights), InstallEnds())}
+    statements = StatementWakes()
+    return {stream: AllJudges(*judges.get(stream, ()), statements) for stream in STATEMENT_STREAMS}
+
+
 def build_node_bus(dsn: str, env: Mapping[str, str]) -> NodeBus | None:
     """The worker's NodeBus over its own database pool, or None without HUB_URL_ENV (no hub
     deployed). Both pipes' links take their documents from `DisplayDocuments` (the fleet pipe's
@@ -245,10 +258,12 @@ def build_node_bus(dsn: str, env: Mapping[str, str]) -> NodeBus | None:
     Output's loss through `OutputLossLedger`), then its trial reports (`TrialReportJudge`); a console command in Central's API process wakes the
     documents through `DisplayWakes.listen`. A Pi's light meter on the host line is judged as it is
     recorded (`LightSensorJudge`; each Player's drawn report is read where its line is recorded), and
-    a recorded host base wakes the look that ends a Pi's install (`InstallEnds`);
+    a Node's recorded statement wakes the look that ends a Pi's install (`InstallEnds`); what the Node,
+    its Player, its ports and their Displays state wakes the scheduler, which keeps every Frame's status
+    (`StatementWakes`);
     WALL carries the room-lights document (`RoomLightsWall`). Central's hub session serves its state
     and installPlayer (`PgPlayerVersions`, whose running installs move on at each FleetHub look) and
-    hands Home Assistant's states to `HomeAssistantListener`. `NodeBus.pi_reboot()` asks a Pi's host
+    hands Home Assistant's states to `HomeAssistantListener`. `NodeBus.pi_reboot()` asks a Node
     to reboot over the fleet pipe's links (the worker's `RebootPi` handler)."""
     hub_url = env.get(HUB_URL_ENV)
     if not hub_url:
@@ -257,11 +272,7 @@ def build_node_bus(dsn: str, env: Mapping[str, str]) -> NodeBus | None:
     clock = SystemClock()
     wakes = DisplayWakes()
     room_lights = PgRoomLights(db, PgHouseLock())
-    # The output judge first: it takes Coordination and Runtime when a loss is due, then `players` and
-    # `outputs`; the trial judge locks only `frame_trials` rows, last.
-    stores = PgLinkStores(db, {REPORT_STREAM: AllJudges(OutputReportJudge(wakes, losses=OutputLossLedger()),
-                                                        TrialReportJudge()),
-                               HOST_STATE_STREAM: AllJudges(LightSensorJudge(room_lights), InstallEnds())})
+    stores = PgLinkStores(db, record_judges(wakes, room_lights))
     lighting = PgFrameLighting(LUT_RECIPE_ID)
     trials = NodeCalibration(db, registry=Registry(db, clock, lighting=lighting), lighting=lighting)
     documents = DisplayDocuments(stores, wakes, times=DatabaseTransactionClock(), trials=trials)

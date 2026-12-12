@@ -1,93 +1,77 @@
-"""A person's Restart app between the bus and the broker's loop (decision 0036, "Restart app").
+"""A person's Restart of the Player between the bus and the broker's loop (decision 0038).
 
 The bus method is answered on the session's thread, at once; every effect (the journal, systemctl)
-is the loop's (`broker_runner.BrokerLoop`). Two small objects stand between them, neither of which
-touches the bus or a process:
-
-- `RestartAsks`: the one slot a request waits in. It answers each ask (`accepted`, `in_flight`,
-  `duplicate`: contracts/node_apps.py) from what it holds alone, so two requests while one restart
-  is in flight are one restart, and a request already served is never served again.
-- `RestartSteps`: states each step of the journal's restart once, in order, to a sink (the bus
-  line: appliance/apps/bus.py).
-
-Both are seeded from the journal's record, so a broker that starts again within a boot neither
-serves an old request twice nor states its steps twice. Stdlib only.
+is the loop's (`broker_runner.BrokerLoop`). `RestartAsks` stands between them: the one slot an ask
+waits in. It judges the whole ask from what it holds (contracts/node_player.py, the order of
+judging), so one ask delivered twice, or a late one naming a run that is gone, starts nothing.
 """
 from __future__ import annotations
 
-from collections.abc import Callable
 from threading import Lock
-from typing import Final, Literal
+from typing import NamedTuple
 
 from appliance.apps.broker import Restart
+from contracts.layers import PlayerRestartOutcome
+from contracts.node_player import PlayerRestart
 
-AskOutcome = Literal["accepted", "in_flight", "duplicate"]   # contracts/node_apps.py AppRestartOutcome
-# What a restart at each journal step has stated, in order (`stopping` states nothing: Central
-# wrote "requested" itself). A start that raised happened after the stop was seen done.
-_STATED: Final[dict[str, tuple[str, ...]]] = {
-    "stopping": (),
-    "app_stopped": ("app_stopped",),
-    "app_started": ("app_stopped", "app_started"),
-    "not_started": ("app_stopped", "not_started"),
-    "not_stopped": ("not_stopped",),
-}
+
+class CurrentPlayer(NamedTuple):
+    """The Player as last stated, what an ask is judged against."""
+    boot: str
+    prepared: bool                  # a cold start was made this boot, so there is something to start
+    run: str | None                 # the run last stated; None: none
 
 
 class RestartAsks:
-    """The slot between the bus method and the loop. `ask` (the session's thread) answers a request
-    and holds an accepted one for `take` (the loop's thread); `settle` (the loop) ends the restart
-    in flight. At most one request is held or in flight at a time."""
+    """`ask` (the session's thread) answers an ask and holds an accepted one for `take` (the loop's
+    thread); `settle` (the loop) ends the restart in progress. At most one is held or in progress.
+    Every request id served this boot is kept; across a broker restart, the journal's newest is."""
 
-    def __init__(self, newest: Restart | None = None) -> None:
+    def __init__(self, newest: Restart | None, *, boot: str) -> None:
         """`newest`: the journal's restart when the broker started (None: none was asked this boot)."""
         self._lock = Lock()
-        self._newest = None if newest is None else newest.request_id
-        self._in_flight = newest is not None and newest.in_flight
-        self._waiting: str | None = None
+        self._served = set() if newest is None else {newest.request_id}
+        self._in_progress = newest.request_id if newest is not None and newest.in_flight else None
+        self._waiting: PlayerRestart | None = None
+        self._player = CurrentPlayer(boot, False, None)
 
-    def ask(self, request_id: str) -> AskOutcome:
-        """`in_flight` while a restart is in flight (this request's or another's); `duplicate` for
-        the newest request once it was served; else the request is held for the loop: `accepted`."""
+    def current(self, player: CurrentPlayer) -> None:
+        """The loop, every known turn."""
         with self._lock:
-            if self._in_flight:
-                return "in_flight"
-            if request_id == self._newest:
-                return "duplicate"
-            self._newest, self._in_flight, self._waiting = request_id, True, request_id
-            return "accepted"
+            self._player = player
 
-    def take(self) -> str | None:
-        """The accepted request the loop has not taken yet, once; None otherwise."""
+    def ask(self, ask: PlayerRestart) -> PlayerRestartOutcome:
+        """The answer, before anything is stopped; an accepted ask waits for the loop."""
+        with self._lock:
+            player = self._player
+            if ask.request_id in self._served or ask.boot != player.boot:
+                return PlayerRestartOutcome.ALREADY_DONE
+            if not player.prepared:
+                return PlayerRestartOutcome.PLAYER_NOT_PREPARED
+            if ask.run != player.run:
+                return PlayerRestartOutcome.ALREADY_DONE
+            if self._in_progress is not None:
+                return PlayerRestartOutcome.ANOTHER_IN_PROGRESS
+            self._served.add(ask.request_id)
+            self._in_progress, self._waiting = ask.request_id, ask
+            return PlayerRestartOutcome.ACCEPTED
+
+    def take(self) -> PlayerRestart | None:
+        """The accepted ask the loop has not taken yet, once. None otherwise, and when the run it
+        names ended meanwhile: that ask is over."""
         with self._lock:
             waiting, self._waiting = self._waiting, None
+            if waiting is not None and waiting.run != self._player.run:
+                self._in_progress = None
+                return None
             return waiting
 
     def settle(self, request_id: str) -> None:
-        """The restart `request_id` asked for is over (started, or failed): the next request is a
-        new restart. Nothing for any other request, or while one waits for the loop."""
+        """The restart `request_id` asked for is over (started, or failed). Nothing for any other
+        request, or while one waits for the loop."""
         with self._lock:
-            if request_id == self._newest and self._waiting is None:
-                self._in_flight = False
+            if request_id == self._in_progress and self._waiting is None:
+                self._in_progress = None
 
 
-class RestartSteps:
-    """Each step of the journal's restart, stated once to `state(request_id, step)`, in order."""
-
-    def __init__(self, state: Callable[[str, str], None], said: Restart | None = None) -> None:
-        """`said`: the journal's restart when the broker started, taken as already stated."""
-        self._state = state
-        self._said = said
-
-    def tell(self, restart: Restart | None) -> None:
-        """State what `restart` has reached and this object has not yet said of that request."""
-        if restart is None or restart == self._said:
-            return
-        said = self._said
-        done = _STATED[said.step] if said is not None and said.request_id == restart.request_id else ()
-        for step in _STATED[restart.step]:
-            if step not in done:
-                self._state(restart.request_id, step)
-        self._said = restart
-
-
-__all__ = ["AskOutcome", "RestartAsks", "RestartSteps"]
+__all__ = ["CurrentPlayer", "RestartAsks"]

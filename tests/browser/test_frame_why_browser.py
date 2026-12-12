@@ -108,5 +108,6 @@ def test_the_overview_names_the_winner_and_resting_and_a_display_that_did_not_an
         why = _why(open_frame(page, frame, "overview"))
         expect(why).to_contain_text(power_line(POWER["didNotAnswer"]))
         expect(why).not_to_contain_text(POWER["resting"])
+        # The display's problem, in the night (0036 row 7): the header reads it with the next Home read, every 5 s.
+        expect(_chip(page, "Needs a look")).to_be_visible(timeout=15_000)
         expect(_chip(page, POWER["resting"])).to_have_count(0)
-        expect(_chip(page, "Needs a look")).to_be_visible()    # the display's problem, in the night (0036 row 7)

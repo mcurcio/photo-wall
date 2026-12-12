@@ -208,7 +208,9 @@ def test_home_assistants_door_through_centrals_origin(registry, tmp_path, monkey
     from central.infra.central_state import PgCentralStateReads, PgStateWakes
     from central.infra.frame_lighting_store import PgHouseLock
     from central.infra.home_assistant.states import HomeAssistantListener
+    from central.infra.outcomes import JobOutcomes
     from central.infra.player_versions import PgPlayerVersions
+    from central.infra.publisher import ProcrastinatePublisher
     from central.infra.room_light_store import PgRoomLights
     from contracts.central_api import (
         BIRTH_KEY,
@@ -247,7 +249,10 @@ def test_home_assistants_door_through_centrals_origin(registry, tmp_path, monkey
     hub = hub_server(tmp_path, ["pi-a", "pi-b"])
     central = _Central(registry.db, _free_port(), f"ws://127.0.0.1:{hub.websocket_port}/leafnode")
     door = f"ws://127.0.0.1:{central.port}/{DOOR_PATH}"
-    versions = PgPlayerVersions(registry.db, registry.clock, world.stored, None)
+    # The worker's publisher: an Install answers "restarting" only once its Pi's reboot is in the queue.
+    versions = PgPlayerVersions(registry.db, registry.clock, world.stored, ProcrastinatePublisher(
+        registry.db.dsn, transactions=world.transactions, outcomes=JobOutcomes(), assets=world.assets,
+        clock=registry.clock, feed=None))
     lights = PgRoomLights(registry.db, PgHouseLock())
     reads = PgCentralStateReads(registry.db, registry.clock, versions, lights,
                                 NodeReleaseCatalog(registry.db, registry.clock, readiness=world.stored).view)

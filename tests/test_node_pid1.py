@@ -15,7 +15,8 @@ runtime running `RebootPi`). Every scenario reads only the bus path (decision 00
 - failure: cold, then Install of a target whose entry exits reboots the Pi; boot B's Player exits
   at start and stays down, and the debug overlay's card reads app_absent.
 - outage: cold, the Frame bound, then Central unreachable (HTTP and hub) for 35 s: the Player's
-  run never changes and the Pi keeps its binding; Central reads the Pi linked again after.
+  run never changes and the Pi keeps its binding; Central reads the Pi linked again after. Then the
+  broker stopped (the Player reads Can't tell) and started again (the same run, Running).
 - reboot: cold, the operator's reboot over the bus; boot B of the same device boots without
   operator action, its Player runs, and Central lists the reboot asked and delivered.
 - refused: a board below the smallest memory class: storage refuses, nothing after it runs, and
@@ -37,7 +38,6 @@ its own containers, database and archive copies.
 
 import asyncio
 import base64
-import dataclasses
 import datetime
 import hashlib
 import json
@@ -69,10 +69,9 @@ from test_fleet_attempts import DEVICE_ID, SERIAL
 from appliance.kernel.capacity import LINES
 from appliance.kernel.display_paths import DISPLAY_UNIT, RUNTIME, WAYLAND_SOCKET
 from central.fleet.node_bus_presence import bus_links_in
-from central.infra.health_report_store import HEALTH_REPORT_SUBJECT, HEALTH_STATE_STREAM
 from central.infra.node_link_store import PgWallMarks
 from central.node_bus_wiring import WALL_TABLE
-from contracts.node_health import decode_health_report
+from contracts.fault_order import PlayerSays, PortSays, nothing_drawn, shown_on_the_wall
 from contracts.node_link import (
     NODE_BUS_GOMEMLIMIT,
     NODE_BUS_MEMORY_MAX,
@@ -81,6 +80,10 @@ from contracts.node_link import (
     account_id,
     node_user,
 )
+from contracts.node_output import decode_set_time
+from contracts.node_player import APPS_LINE, PLAYER_STATE_KEY, decode_player_state
+from contracts.node_ports import decode_port_state, port_state_key
+from nodeapi.buffers import state_prefix, state_stream
 from nodeapi.hub import WallWriter
 
 pytestmark = pytest.mark.node_pid1
@@ -125,7 +128,7 @@ PLAYER_RELAUNCH_SECONDS = 60
 PLAYER_STAYS_DOWN_SECONDS = 15
 BROKER_LAUNCH = "/run/photo-wall-app-broker/launch.json"  # the broker's current launch record
 # The dark scenario: the debug overlay's card shows within CARD_SECONDS of the signal (k misses
-# of T plus the raise window for a frozen Player; the raise window for a dead one), and nothing
+# of T plus the Player's 5 s window for a frozen one; that window for a dead one), and nothing
 # starts the Player again within STAYS_DARK_SECONDS of it (the removed kill came at K = 35 s).
 CARD_SECONDS = 20
 STAYS_DARK_SECONDS = 45
@@ -136,31 +139,22 @@ ABSENT_LINE = "Photos paused — the player stopped"
 LIMIT_LINE = "Photos paused — the player ran out of open files"
 NOTHING_LINE = "Nothing to show on this Frame"
 NO_RENDERER_LINE = "Photos paused — the player could not start drawing"
-# Issue #123's lowered limit: this many above what the Player holds open, inside the judge's
+# Issue #123's lowered limit: this many above what the Player holds open, inside the broker's
 # DESCRIPTOR_LIMIT_HEADROOM (16), so its next descriptor sample (every 10 s) is at the limit.
 LIMIT_ABOVE_OPEN = 8
-# The judge's `status` (uid 0) on health.sock, one SOCK_SEQPACKET request.
+# The card chooser's `status` (uid 0) on health.sock, one SOCK_SEQPACKET request.
 HEALTH_STATUS = """import json,socket
 s=socket.socket(socket.AF_UNIX,socket.SOCK_SEQPACKET);s.settimeout(5)
 s.connect('/run/photo-wall-health/health.sock');s.send(b'{"op":"status"}')
 print(s.recv(1<<20).decode())"""
-# The broker's node feed (uid 0 may read it): `latest` prints the newest sequence; `after N` the
-# kind and sequence of every event after N, page by page.
-BROKER_FEED = """import json,socket,sys
-def read(after):
- s=socket.socket(socket.AF_UNIX,socket.SOCK_SEQPACKET);s.settimeout(5)
- s.connect('/run/photo-wall-app-feed/feed.sock')
- s.send(json.dumps({'op':'events','after':after,'incarnation':None}).encode())
- page=json.loads(s.recv(1<<17));s.close();assert page['accepted'],page;return page
-if sys.argv[1]=='latest':
- print(json.dumps({'latest':read(0)['latest']}));raise SystemExit
-after=int(sys.argv[2]);seen=[]
-while True:
- page=read(after);events=page['events']
- seen+=[{'sequence':e['sequence'],'kind':e['kind']} for e in events]
- if not events:break
- after=events[-1]['sequence']
-print(json.dumps(seen))"""
+# The Player's statement, as every page of the broker's node feed carries it (uid 0 may read it;
+# `appliance.kernel.app_facts` PLAYER_STATED).
+BROKER_STATEMENT = """import json,socket
+s=socket.socket(socket.AF_UNIX,socket.SOCK_SEQPACKET);s.settimeout(5)
+s.connect('/run/photo-wall-app-feed/feed.sock')
+s.send(json.dumps({'op':'events','after':0,'incarnation':None,'limit':1}).encode())
+page=json.loads(s.recv(1<<17));s.close();assert page['accepted'],page
+print(json.dumps(page['player_stated']))"""
 CONTROL_SOCKET = str(RUNTIME / "control.sock")
 # The controller's journal must never hold these: its connect to a control.sock not yet bound
 # (started before Weston's READY=1), or a sandbox set up on a vanished runtime directory.
@@ -547,7 +541,7 @@ class Node:
         assert self.run("cat", "/proc/sys/kernel/random/boot_id").strip() == boot
 
     def health_status(self):
-        """The health judge's `status`, read as root on health.sock."""
+        """The card chooser's `status`, read as root on health.sock."""
         return json.loads(self.run("/usr/bin/python3", "-I", "-c", HEALTH_STATUS))
 
     def card(self, code, line, since, name, *, alternatives=()):
@@ -567,29 +561,25 @@ class Node:
             if time.monotonic() >= deadline:
                 (self.work / (name + "-status.json")).write_text(json.dumps(status, sort_keys=True))
                 raise AssertionError((f"no {code} card within {CARD_SECONDS} s", instruction,
-                                      status["verdict"]))
+                                      status["ports"]))
             time.sleep(0.5)
         (self.work / (name + ".json")).write_text(json.dumps(
-            {"instruction": instruction, "verdict": status["verdict"]}, sort_keys=True))
+            {"instruction": instruction, "ports": status["ports"]}, sort_keys=True))
         return instruction
 
-    def feed_latest(self):
-        return json.loads(self.run("/usr/bin/python3", "-I", "-c", BROKER_FEED, "latest"))["latest"]
-
-    def started_after(self, sequence):
-        """The broker feed's `app_started` facts after `sequence`."""
-        events = json.loads(self.run("/usr/bin/python3", "-I", "-c", BROKER_FEED, "after",
-                                     str(sequence)))
-        return [event for event in events if event["kind"] == "app_started"]
+    def stated_run(self):
+        """The launch's run as the broker's feed states it to the card's chooser, ended or not."""
+        return json.loads(self.run("/usr/bin/python3", "-I", "-c", BROKER_STATEMENT))["run"]
 
     def stays_dark(self, signal, code, line, name, *, then=None):
         """`signal` to the Player's main process: the card (`code`, `line`, its time) shows
         within CARD_SECONDS, and until STAYS_DARK_SECONDS after the signal no new Player run, no
-        new launch epoch and no `app_started` fact (`then` runs once the card shows)."""
+        new launch epoch and no other run in the broker's statement (`then` runs once the card
+        shows)."""
         before = unit_properties_of(self, PLAYER_UNIT, "ActiveState,MainPID,InvocationID")
         epoch = json.loads(self.run("cat", BROKER_LAUNCH))["epoch"]
         assert before["MainPID"] not in ("", "0"), before
-        mark = self.feed_latest()
+        mark = self.stated_run()
         self.run("/usr/bin/python3", "-I", "-c", "import os,signal,sys;"
                  "os.kill(int(sys.argv[1]),getattr(signal,sys.argv[2]))", before["MainPID"], signal)
         since = time.monotonic()
@@ -597,8 +587,8 @@ class Node:
         if then is not None:
             then()
         self.player_stays_down(before, epoch, since + STAYS_DARK_SECONDS, name)
-        started = self.started_after(mark)
-        assert started == [], ("app_started after the signal", name, started)
+        stated = self.stated_run()
+        assert stated == mark, ("another run after the signal", name, mark, stated)
         return instruction
 
     def at_open_file_limit(self, name):
@@ -607,7 +597,7 @@ class Node:
         CARD_SECONDS the card shows app_descriptor_limit (or nothing_to_show, or frame_no_renderer
         where the fixture's Player could not make its renderer and says so) with its time. The
         limit is then put back, so the same run is there for the cases that follow; the cause stays
-        on the card until another run starts (below the run causes, by the judge's precedence)."""
+        on the card until another run starts (below the run causes, by the one order of fault)."""
         pid = unit_properties_of(self, PLAYER_UNIT, "MainPID")["MainPID"]
         assert pid not in ("", "0"), pid
         soft, hard = self.run("prlimit", "--pid", pid, "--nofile", "--noheadings",
@@ -728,7 +718,7 @@ class Node:
         raise AssertionError("the Node bus never answered: " + str(self.work))
 
     def _host_birth(self, deadline, *, not_epoch=None):
-        """The host component's {"birth", "base", "epoch"}, read with python3-nats and HostCore's
+        """The host component's {"birth", "node", "epoch"}, read with python3-nats and HostCore's
         nodeapi, once it is there (in an epoch other than `not_epoch`) before `deadline`."""
         last = ""
         while time.monotonic() < deadline:
@@ -762,14 +752,14 @@ class Node:
         """The bus photo-wall-node starts runs on loopback, named for the Node, inside its fence from
         contracts; a kill -9 restarts it at once and neither the Player, the broker nor HostCore
         notices. HostCore's session writes the host's birth (its release digest the boot's base tag)
-        and, after the kill, writes it again in the bus's new epoch with no help from Central.
+        and the Node's own statement (its serial, release and kernel boot, decision 0038) and, after
+        the kill, writes them again in the bus's new epoch with no help from Central.
         `before_kill(born)` runs once birth is read, before the kill. Returns (born, reborn).
-        host.json holds the base tag alone (decision 0034, S4c: HostCore is given no serial), so
-        the bus's name is checked against the serial the fixture's Central offered and the Pi's
-        cpuinfo states (SERIAL)."""
+        host.json holds the base tag and the serial; the serial and the bus's name are checked
+        against the one the fixture's Central offered and the Pi's cpuinfo states (SERIAL)."""
         self.copy_bus_probe()
         host = json.loads(self.run("cat", "/run/photo-wall-node/host.json"))
-        assert set(host) == {"base_tag"}, host
+        assert set(host) == {"base_tag", "serial"} and host["serial"] == SERIAL, host
         before = self._bus_answers(time.monotonic() + BUS_SECONDS)
         assert before == {
             "server_name": node_user(SERIAL), "jetstream": True, "listen": ["127.0.0.1"]
@@ -777,7 +767,10 @@ class Node:
         born = self._host_birth(time.monotonic() + BUS_SECONDS)
         assert born["birth"]["component"] == "host", born
         assert born["birth"]["release_digest"] == host["base_tag"], born
-        assert born["base"] == {"base_tag": host["base_tag"]}, born
+        boot = self.run("cat", "/proc/sys/kernel/random/boot_id").strip()
+        stated = {"serial": SERIAL, "version": host["base_tag"], "boot": boot,
+                  "start": {"step": "done", "failed": None}}
+        assert {key: born["node"][key] for key in stated} == stated, born
         shown = unit_properties_of(self, BUS_UNIT, "MemoryMax,MainPID,NRestarts")
         assert shown["MemoryMax"] == str(NODE_BUS_MEMORY_MAX), shown
         assert shown["NRestarts"] == "0", shown
@@ -801,8 +794,8 @@ class Node:
         again = self._bus_answers(deadline)
         assert again == before, again
         reborn = self._host_birth(deadline, not_epoch=born["epoch"])
-        assert {key: reborn[key] for key in ("birth", "base")} == {
-            key: born[key] for key in ("birth", "base")}, reborn
+        # What is `wrong` may change meanwhile (the bus is a part of the Node, and it was just killed).
+        assert reborn["birth"] == born["birth"] and {key: reborn["node"][key] for key in stated} == stated, reborn
         assert {unit: unit_properties_of(self, unit, "MainPID")["MainPID"] for unit in others} == pids
         (self.work / "bus.json").write_text(json.dumps(
             {"bus": before, "unit": shown, "restarted": after, "others": pids, "birth": born,
@@ -846,6 +839,75 @@ class Node:
             )
         )
 
+    def player_stated(self):
+        """The Player's statement on the Node's bus (the probe's `player`)."""
+        return json.loads(self.run("/usr/bin/python3", "-I", "-B", "/var/lib/node_pid1_bus_probe.py",
+                                   "player", str(NODE_BUS_PORT)))["player"]
+
+    def ports_stated(self):
+        """The ports' and the Displays' statements on the Node's bus (the probe's `ports`)."""
+        return json.loads(self.run("/usr/bin/python3", "-I", "-B", "/var/lib/node_pid1_bus_probe.py",
+                                   "ports", str(NODE_BUS_PORT)))
+
+    def states_a_refused_start(self, needed, room):
+        """Within BUS_SECONDS the Node states the storage step failed for want of `room`, and its Player
+        Stopped, not prepared, with no run started."""
+        self.copy_bus_probe()
+        failed = {"step": "storage", "failed": {"reason": "node_memory_class", "needed_bytes": needed, "room_bytes": room}}
+        deadline = time.monotonic() + BUS_SECONDS
+        while True:
+            node, player = self._host_birth(deadline)["node"], self.player_stated() or {}
+            if node["start"] == failed and player.get("state") == "stopped":
+                break
+            assert time.monotonic() < deadline, (node, player)
+            time.sleep(0.5)
+        assert "start_failed" in node["wrong"] and "part_stopped" not in node["wrong"], node
+        assert (player["why_stopped"], player["run"]) == ("not_prepared", None), player
+
+    def stop_broker(self):
+        """Stop the broker's unit: its stop step leaves the Player reading Can't tell, the same boot,
+        run and version (decision 0038). Started again with a Player running, it finds that run and
+        starts none, and the Player reads Running at its next answer; then it is stopped again."""
+        broker = "photo-wall-app-broker.service"
+        self.copy_bus_probe()
+        before = self.player_stated()
+        left = {**before, "state": "cant_tell", "why_stopped": None, "wrong_since": None, "notes": []}
+        self.run("systemctl", "stop", broker)
+        assert self.player_stated() == left, (before, self.player_stated())
+        if before["state"] == "running":
+            player = unit_properties_of(self, PLAYER_UNIT, "MainPID,InvocationID")
+            self.run("systemctl", "start", broker)
+            deadline = time.monotonic() + PLAYER_RELAUNCH_SECONDS
+            while (found := self.player_stated())["state"] != "running":
+                assert found["run"] == before["run"], (before, found)
+                assert time.monotonic() < deadline, (before, found)
+                time.sleep(0.5)
+            assert (found["run"], found["version"]) == (before["run"], before["version"]), (before, found)
+            assert unit_properties_of(self, PLAYER_UNIT, "MainPID,InvocationID") == player
+            self.run("systemctl", "stop", broker)
+            assert self.player_stated()["state"] == "cant_tell"
+        (self.work / "broker-stop.json").write_text(json.dumps({"before": before, "left": left}, sort_keys=True))
+
+    def stop_controller(self):
+        """Stop the display controller's unit: its stop step, as pw-display in its own sandbox, leaves
+        the port and its Display reading Can't tell (decision 0038, step 5). Started again, it states the
+        port as it is; then it is stopped again."""
+        self.copy_bus_probe()
+        port, display = f"port-{DARK_OUTPUT}", f"display-{DARK_OUTPUT}"
+        before = self.ports_stated()
+        assert before[port]["connection"] == "connected", before
+        self.run("systemctl", "stop", CONTROLLER_UNIT)
+        left = self.ports_stated()
+        assert left[port] == {"output_id": DARK_OUTPUT, "connection": "cant_tell", "picture_size": None,
+                              "picture": "cant_tell", "why_nothing": None, "picture_due_since": None,
+                              "nothing_since": None}, (before, left)
+        assert left[display] == {**before[display], "state": "cant_tell"}, (before, left)
+        self.run("systemctl", "start", CONTROLLER_UNIT)
+        await_true(lambda: self.ports_stated()[port]["connection"] == "connected", BUS_SECONDS,
+                   "the controller states the port again")
+        self.run("systemctl", "stop", CONTROLLER_UNIT)
+        (self.work / "controller-stop.json").write_text(json.dumps({"before": before, "left": left}, sort_keys=True))
+
     def stop_and_verify_roots(self, components_dir, references):
         """Stop the units, then verify every app root in `references` (this boot's) as the Node's
         own predicate stages them, each pool image re-hashed (no manager root: S4c-2b-i)."""
@@ -853,7 +915,8 @@ class Node:
         assert "health_storage" not in run(
             "journalctl", "--no-pager", "-u", "photo-wall-node-player.service"
         )
-        run("systemctl", "stop", "photo-wall-app-broker.service")
+        self.stop_controller()
+        self.stop_broker()
         # The Player is a collected transient unit (`systemd-run --collect`): once it has ended and
         # nothing started it again (issue #125: the failure phase's stopped release, the success
         # phase's crash), systemd has unloaded it and `systemctl stop` would fail on it.
@@ -1095,14 +1158,14 @@ def bind_and_hand_off(fixture, node, name):
         time.sleep(0.5)
     [output] = outputs
     frame = pi["frame"]
-    if frame["player_id"] is None:
+    if frame["device_id"] is None:
         bound = operator(fixture, "PUT", f"/v1/operator/frames/{fixture['frame_id']}/binding",
-                         {"player_id": output["player_id"], "output_id": output["output_id"],
+                         {"device_id": output["device_id"], "output_id": output["output_id"],
                           "expected_generation": frame["generation"]})
         frame = pi_of(fixture, node.work)["frame"]
     else:
         bound = None
-        assert (frame["player_id"], frame["output_id"]) == (output["player_id"], output["output_id"]), pi
+        assert (frame["device_id"], frame["output_id"]) == (output["device_id"], output["output_id"]), pi
     document = node.output_document(DARK_OUTPUT, until=lambda found: found["binding"] is not None
                                     and (found["binding"]["frame_id"], found["binding"]["generation"])
                                     == (fixture["frame_id"], frame["generation"]), seconds=deadline - time.monotonic())
@@ -1325,10 +1388,10 @@ def unit_properties(node, unit):
 def test_node_pid1_refused(node_pid1_inputs, node_host, registry, tmp_path):
     """A board below the smallest memory class: the storage stage refuses with its numbers.
 
-    Prepare (Requires= storage) never runs, so neither does the broker
-    (Requires= prepare). Handoff runs independently and writes host.json and the bus's
-    environment, so Host Management and the Node bus run and Central reads the refusal in the host
-    line's facts `boot` report.
+    Prepare (Requires= storage) never runs, so no Player is started; the broker runs all the same and
+    states it Stopped, not prepared (decision 0038). Handoff runs independently and writes host.json,
+    cold.json and the bus's environment, so Host Management and the Node bus run: the Node states its
+    failed start with its numbers, and Central reads the refusal in the host line's facts `boot` report.
     """
     phase = "refused"
     components_dir, _, image = node_pid1_inputs
@@ -1339,15 +1402,13 @@ def test_node_pid1_refused(node_pid1_inputs, node_host, registry, tmp_path):
             node.boot(fixture, components_dir, scenario=phase)
             storage = unit_properties(node, "photo-wall-node-storage.service")
             assert storage["ActiveState"] == "failed" and storage["Result"] == "exit-code", storage
-            for unit in (
-                "photo-wall-node-prepare.service",
-                "photo-wall-app-broker.service",
-            ):
-                properties = unit_properties(node, unit)
-                # Never started: no main process was ever forked for it this boot.
-                assert properties["ActiveState"] == "inactive", (unit, properties)
-                assert properties["ExecMainStartTimestampMonotonic"] == "0", (unit, properties)
-            assert unit_properties(node, "photo-wall-host-core.service")["ActiveState"] == "active"
+            prepare = unit_properties(node, "photo-wall-node-prepare.service")
+            # Never started: no main process was ever forked for it this boot.
+            assert prepare["ActiveState"] == "inactive", prepare
+            assert prepare["ExecMainStartTimestampMonotonic"] == "0", prepare
+            for unit in ("photo-wall-host-core.service", "photo-wall-app-broker.service"):
+                assert unit_properties(node, unit)["ActiveState"] == "active", unit
+            node.states_a_refused_start(SMALLEST_CLASS_BYTES, REFUSED_TOTAL_BYTES)
             records = node.run(
                 "/usr/bin/python3",
                 "-c",
@@ -1399,14 +1460,14 @@ def test_node_pid1_dark(node_pid1_inputs, node_host, registry, tmp_path):
     of its MainPID). Each time the debug overlay's card on Virtual-1 shows within CARD_SECONDS,
     naming the cause (app_descriptor_limit, then app_unresponsive, then app_absent) and the
     Pi-clock time it began; after the signals, for STAYS_DARK_SECONDS nothing starts the Player
-    again: no new InvocationID, the same launch epoch, no `app_started` fact. After the kill a
+    again: no new InvocationID, the same launch epoch, no other run in the broker's statement. After the kill a
     crashed Weston starts nothing either. On main (943e8e71) running out of open files is
     pressure only (no tint), the broker kills the frozen Player at K = 35 s and relaunches a dead
     one within about 2 s, so each case fails there.
 
-    Issue #126: Central runs with its hub (as in `join`), and after the kill its database holds the
-    judge's verdict from the Pi's `health` line, Virtual-1 dark with app_absent (on main the judge
-    writes no line, so nothing is recorded).
+    Decision 0038, step 5: Central runs with its hub (as in `join`), and after the kill what it recorded
+    of the Player's and the port's own statements names app_absent for Virtual-1 by the one order of
+    fault (contracts/fault_order.py), as the card does.
 
     With the frozen Player's card up, Weston as the packaged unit runs it is introspected over its
     Wayland socket: debug scopes, the scene graph and a PNG capture (`Node.introspect`)."""
@@ -1424,56 +1485,54 @@ def test_node_pid1_dark(node_pid1_inputs, node_host, registry, tmp_path):
             killed = node.stays_dark(
                 "SIGKILL", "app_absent", ABSENT_LINE, "dark-kill",
                 then=lambda: node.recover_display("SIGSEGV", "dark-display-crash"))
-            received = await_verdict(fixture["registry"].db, work, "dark-verdict",
-                                     lambda report: dark_with(report, DARK_OUTPUT, "app_absent"),
-                                     JOIN_SECONDS)
+            received = await_cause(fixture["registry"].db, work, "dark-cause", "app_absent", JOIN_SECONDS)
             (work / "dark.json").write_text(json.dumps(
                 {"limit": limit, "sigstop": frozen, "introspect": introspected["capture"], "kill": killed,
-                 "verdict": received}, sort_keys=True))
+                 "recorded": received}, sort_keys=True))
             print("PASS real PID1/Central phase", phase, "evidence", work, flush=True)
         finally:
             node.capture_and_remove(fixture, sys.exc_info()[1])
 
 
-def verdict_rows(db):
-    """The newest value of the health line's verdict key Central recorded from the Node (Central
-    keeps the newest per state key, node_states), decoded (None for a value that does not decode)."""
+def stated_rows(db):
+    """The Player's and DARK_OUTPUT's port's newest statements as Central recorded them from the Node
+    (node_states, the newest value per state key); None for one it has not."""
+    def newest(conn, line, key, decode):
+        row = conn.execute("SELECT data FROM node_states WHERE device_id=%s AND stream=%s AND subject=%s",
+                           (DEVICE_ID, state_stream(line), state_prefix(line) + key)).fetchone()
+        return None if row is None else decode(bytes(row["data"]))
+
     with db.transaction() as conn:
-        rows = conn.execute(
-            "SELECT epoch,seq,data FROM node_states WHERE device_id=%s AND stream=%s AND subject=%s",
-            (DEVICE_ID, HEALTH_STATE_STREAM, HEALTH_REPORT_SUBJECT)).fetchall()
-    decoded = []
-    for row in rows:
-        try:
-            report = decode_health_report(bytes(row["data"]))
-        except ValueError:
-            report = None
-        decoded.append({"epoch": row["epoch"], "seq": row["seq"],
-                        "report": None if report is None else dataclasses.asdict(report)})
-    return decoded
+        return (newest(conn, APPS_LINE, PLAYER_STATE_KEY, decode_player_state),
+                newest(conn, "display", port_state_key(DARK_OUTPUT), decode_port_state))
 
 
-def dark_with(report, output_id, code):
-    """Whether a decoded verdict (dataclasses.asdict) names `output_id` dark with `code`."""
-    return report is not None and any(
-        (output["output_id"], output["dark"], output["code"]) == (output_id, True, code)
-        for output in report["outputs"])
+def cause_of(player, port):
+    """The code the wall shows for the port, by the two statements as recorded."""
+    def seconds(at):
+        return None if at is None else decode_set_time(at)
+
+    one = shown_on_the_wall(nothing_drawn(
+        None if player is None else PlayerSays(player.state, player.why_stopped, player.notes, seconds(player.wrong_since)),
+        None if port is None else PortSays(port.connection, port.picture, port.why_nothing,
+                                           seconds(port.picture_due_since), seconds(port.nothing_since)), None))
+    return None if one is None else one.code
 
 
-def await_verdict(db, work, name, until, seconds):
-    """The first recorded verdict for which `until(report)` holds, every recorded one written to
-    <name>.json; fails past `seconds` (a leaf links up to about 40 s after boot, erratum
-    E-E3D-S2-3)."""
+def await_cause(db, work, name, code, seconds):
+    """The two statements once they name `code`, written to <name>.json; fails past `seconds` (a leaf
+    links up to about 40 s after boot, erratum E-E3D-S2-3)."""
     deadline = time.monotonic() + seconds
     while True:
-        rows = verdict_rows(db)
-        found = next((row for row in rows if until(row["report"])), None)
-        if found is not None or time.monotonic() > deadline:
+        player, port = stated_rows(db)
+        found = cause_of(player, port)
+        if found == code or time.monotonic() > deadline:
             break
         time.sleep(0.5)
-    (work / f"{name}.json").write_text(json.dumps(rows, sort_keys=True, default=str))
-    assert found is not None, f"{name}: Central received no such verdict within {seconds:.0f}s; see {work / (name + '.json')}"
-    return found
+    recorded = {key: None if one is None else one.model_dump(mode="json") for key, one in (("player", player), ("port", port))}
+    (work / f"{name}.json").write_text(json.dumps(recorded, sort_keys=True))
+    assert found == code, f"{name}: Central's statements name {found}, not {code}, after {seconds:.0f}s; see {work / (name + '.json')}"
+    return recorded
 
 
 def link_rows(db):

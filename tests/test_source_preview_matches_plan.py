@@ -22,6 +22,7 @@ from pathlib import Path
 
 import pytest
 from media_queue import RecordingMediaQueue
+from support.devices import node_of
 from support.frames import frame_create
 from support.position import save_position
 from support.subject_model import even_subjects
@@ -166,7 +167,7 @@ class Wall:
         player, _, _ = enroll(self.registry, count=len(frame_ids))
         for index, frame_id in enumerate(frame_ids):
             self.registry.create_frame(frame_create(frame_id), by="console")
-            self.registry.bind(frame_id, player["player_id"], f"HDMI-A-{index + 1}",
+            self.registry.bind(frame_id, node_of(self.registry, player["player_id"]), f"HDMI-A-{index + 1}",
                                expected_generation=0, by="console")
             # Follow-ups B1: the fit rule needs the Frame output (its picture on the enrolled
             # 1920 x 1080 Output), so each Frame's Position is a box of `box_px`

@@ -243,7 +243,7 @@ export function sceneProblems(draft, existingIds, { editing = false } = {}) {
           field: "targets",
           message:
             `No candidates for ${frameId} yet: its screen size is not known yet. ` +
-            "Choose another frame, or wait until its Pi reports its screen.",
+            "Choose another frame, or wait until its Node reports its screen.",
         });
       } else if (draft.noMedia?.includes(frameId)) {
         problems.push({

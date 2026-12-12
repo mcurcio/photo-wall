@@ -9,6 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .contract import frame_showing, layer_word
 from .coordinator import GalleriaConfigEntry, GalleriaRuntime
 from .entity import CentralEntity, FrameEntity, add_as_listed, central_device
 
@@ -47,7 +48,10 @@ class HubConnected(CentralEntity, BinarySensorEntity):
 
 
 class FrameShowing(FrameEntity, BinarySensorEntity):
-    """Whether the Frame's picture is on screen, as the Pi that drives it reports."""
+    """On while the Frame's picture is on its screen now, by what its Player and its port state (contract.py
+    `frame_showing`, Central's rule too), whether or not its Player has a report for it: Off while the Player
+    is starting up, stopped or not responding, or the port is disconnected or off on purpose (Night off).
+    Unknown when nobody can tell; unavailable only while the Node that drives it cannot be read at all."""
     _attr_translation_key = "showing"
 
     def __init__(self, runtime: GalleriaRuntime, frame_id: str) -> None:
@@ -55,6 +59,20 @@ class FrameShowing(FrameEntity, BinarySensorEntity):
         self._attr_unique_id = f"galleria_frame_{frame_id}_showing"
 
     @property
+    def available(self) -> bool:
+        return self.driver() is not None
+
+    @property
     def is_on(self) -> bool | None:
+        found = self.driver()
+        if found is None:
+            return None
+        reading, driven_by = found
         report = self.report()
-        return report["showing"] if report else None
+        port = reading.ports.get(driven_by["output_id"])
+        stated = None if port is None or isinstance(port.port, str) else port.port
+        return frame_showing(
+            None if report is None else report["showing"],
+            player=layer_word(None if isinstance(reading.player, str) else reading.player["state"], reached=True),
+            port=layer_word(None if stated is None else stated["connection"], reached=True),
+            why_nothing=None if stated is None else stated["why_nothing"])

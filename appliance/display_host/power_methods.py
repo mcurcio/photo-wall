@@ -81,7 +81,7 @@ def _left(deadline: float) -> float:
     return deadline - time.monotonic()
 
 
-def _connectors(drm_root: Path, output_id: str) -> list[Path]:
+def connectors(drm_root: Path, output_id: str) -> list[Path]:
     """The DRM connector directories of `output_id` (`<root>/card*-<output_id>`)."""
     try:
         return sorted(drm_root.glob(f"card*-{glob.escape(output_id)}"))
@@ -97,9 +97,6 @@ class DdcCiAdapter:
         from .ddc import Urgency  # at call time: ddc.py imports Runner and DDC_CACHE from here
         self._channel = channel
         self._urgency: Final = Urgency.POWER   # power always goes first on the port (decision 0022)
-
-    def probe(self, output_id: str, *, timeout: float) -> bool:
-        return self.read(output_id, timeout=timeout) is not None
 
     def read(self, output_id: str, *, timeout: float) -> Power | None:
         output = self._channel.get(output_id, DDC_POWER_CODE, urgency=self._urgency, timeout=timeout)
@@ -153,7 +150,7 @@ class HdmiCecAdapter:
         if output_id in self._devices:
             return self._devices[output_id]
         wanted = set()
-        for connector in _connectors(self._drm_root, output_id):
+        for connector in connectors(self._drm_root, output_id):
             card = _CARD.match(connector.name)
             try:
                 connector_id = int((connector / "connector_id").read_text().strip())
@@ -184,9 +181,6 @@ class HdmiCecAdapter:
         if done is None or done.returncode != 0 or _CEC_NO_ANSWER in done.stdout + done.stderr:
             return None
         return done.stdout
-
-    def probe(self, output_id: str, *, timeout: float) -> bool:
-        return self.read(output_id, timeout=timeout) is not None
 
     def read(self, output_id: str, *, timeout: float) -> Power | None:
         output = self._cec(output_id, ["--to", "0", "--give-device-power-status"], time.monotonic() + timeout)
@@ -226,9 +220,6 @@ class SignalOffAdapter:
 
     def __init__(self, compositor: OutputPowerControl) -> None:
         self._compositor = compositor
-
-    def probe(self, output_id: str, *, timeout: float) -> bool:
-        return self._compositor.output_powered(output_id) is not None
 
     def read(self, output_id: str, *, timeout: float) -> Power | None:
         return self._compositor.output_powered(output_id)

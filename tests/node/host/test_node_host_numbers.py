@@ -2,9 +2,9 @@
 sampler's firmware throttle flags, `cpu_busy` and `link_speed` (each omitted when unreadable,
 never zero, each name once), `preparation_room` as the one admission decision, and the throttle
 flags on the host line. No database."""
-from types import SimpleNamespace
 
 import pytest
+from node.host.fake_host import host_runner
 
 from appliance.host.host_linux import LinuxHostSampler
 from appliance.kernel.capacity import (
@@ -164,13 +164,7 @@ def test_admit_preparation_refuses_exactly_when_preparation_room_is_short(size, 
 
 
 def test_host_management_puts_the_throttle_flags_on_its_line():
-    from appliance.host.host_runner import HostRunner
     stated = []
-    runner = HostRunner(SimpleNamespace(metrics=stated.append, facts=lambda state: None),
-                        monotonic=lambda: 100.0)
-    runner._line_facts_at = 100.0    # facts are not this test's
-    runner.sampler = SimpleNamespace(sample=lambda: (), supervision=lambda: (), memory_rows=lambda: (),
-                                     throttling=lambda: (("throttled_now", 1, "boolean", "firmware"),))
-    runner.tick()
+    host_runner({"metrics": stated.append}, throttling=(("throttled_now", 1, "boolean", "firmware"),)).tick()
     [state] = stated
     assert HostMetricV2("throttled_now", 1, "boolean", "firmware") in state.metrics

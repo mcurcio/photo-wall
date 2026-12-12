@@ -73,11 +73,10 @@ class PgCentralStateReads:
             inventory = self._registry.inventory_in(conn, now)
             serials = {device_id: serial for serial, device_id in enrolled_devices_in(conn).items()}
             facts = host_facts_in(conn)
-        device_of = {player.id: player.device_id for player in inventory.players if player.retired_at is None}
         addresses = {device_id: each.get("address") for device_id, each in facts.items()}
 
         def driven_by(frame) -> DrivenBy | None:
-            serial = serials.get(device_of.get(frame.player_id, ""))
+            serial = serials.get(frame.device_id or "")
             if serial is None or frame.output_id is None or frame.generation < 1:
                 return None
             return DrivenBy(serial=serial, output_id=frame.output_id, generation=frame.generation)

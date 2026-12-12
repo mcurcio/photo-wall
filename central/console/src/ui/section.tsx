@@ -1,13 +1,23 @@
 import * as React from "react";
 
+import { cn } from "./cn";
+
 export interface SectionProps {
   /** The section's heading and its region's accessible name. */
   title: string;
   /** A new value (the section's next read) tries a failed section again. */
   resetKey?: unknown;
   /** `label` (default): a quiet small-caps label over a section of a page. `name`: the title is
-   * a thing's own name (a connection, a card), in sentence case as typed. */
+   * a thing's own name (a connection, a card), in sentence case as typed. A `plain` section is always
+   * named: it is one of the things its page lists, and reads as a list's heading does. */
   heading?: "label" | "name";
+  /** On the title's line, after it: the state the section is about. */
+  beside?: React.ReactNode;
+  /** How it stands apart: `card` (default), raised on the page; `plain`, under a hairline (a page whose
+   * sections are its layers); `nested`, a named group inside another section, behind a rule. */
+  frame?: "card" | "plain" | "nested";
+  /** The heading can be landed on: its id, and tabIndex -1. */
+  anchor?: string;
   children: React.ReactNode;
 }
 
@@ -32,11 +42,13 @@ export function useHeadingTag(unset: number): HeadingTag {
 }
 
 interface BoundaryProps {
+  /** A new value (the next read) tries a failed part again. */
   resetKey?: unknown;
   children: React.ReactNode;
 }
 
-class Boundary extends React.Component<BoundaryProps, { failed: boolean }> {
+/** A part of a page that fails alone: it says so in its own place, and the rest stays. */
+export class Boundary extends React.Component<BoundaryProps, { failed: boolean }> {
   state = { failed: false };
 
   static getDerivedStateFromError() {
@@ -61,26 +73,39 @@ class Boundary extends React.Component<BoundaryProps, { failed: boolean }> {
   }
 }
 
+const FRAMES = {
+  card: "rounded-card border border-line bg-surface-raised px-4 py-3",
+  plain: "border-t border-line pt-4",
+  nested: "border-l-2 border-line pl-4",
+} as const;
+
 /**
- * Section: a titled card and region with its own error boundary, so a section whose
- * render throws (a served payload that drifted) says so while the rest of the page stays.
+ * Section: a titled region with its own error boundary, a card unless `frame` says otherwise, so a
+ * section whose render throws (a served payload that drifted) says so while the rest of the page stays.
  */
-export function Section({ title, resetKey, heading = "label", children }: SectionProps) {
+export function Section({ title, resetKey, heading = "label", beside, frame = "card", anchor, children }: SectionProps) {
   const level = React.useContext(Level) ?? 3;
   const Heading = useHeadingTag(3);
-  return (
-    <section
-      aria-label={title}
-      className="min-w-0 rounded-card border border-line bg-surface-raised px-4 py-3"
-    >
-      <Heading className={heading === "name"
-        ? "m-0 mb-2 text-base font-medium wrap-anywhere text-text"
-        : "m-0 mb-2 text-sm font-normal tracking-wide text-muted uppercase"}>
-        {title}
-      </Heading>
+  const titled = (
+    <Heading id={anchor} tabIndex={anchor === undefined ? undefined : -1} className={cn(
+      "m-0", beside === undefined && "mb-2", anchor !== undefined && "scroll-mt-4 focus:outline-none",
+      frame === "plain" ? "text-lg font-medium wrap-anywhere text-text"
+        : heading === "name" ? "text-base font-medium wrap-anywhere text-text"
+          : "text-sm font-normal tracking-wide text-muted uppercase")}>
+      {title}
+    </Heading>
+  );
+  const body = (
+    <>
+      {beside === undefined ? titled : (
+        <div className="mb-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">{titled}{beside}</div>
+      )}
       <HeadingLevel level={level + 1}>
         <Boundary resetKey={resetKey}>{children}</Boundary>
       </HeadingLevel>
-    </section>
+    </>
   );
+  return frame === "nested"
+    ? <div role="group" aria-label={title} className={cn("min-w-0", FRAMES.nested)}>{body}</div>
+    : <section aria-label={title} className={cn("min-w-0", FRAMES[frame])}>{body}</section>;
 }

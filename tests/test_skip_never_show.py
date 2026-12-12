@@ -17,6 +17,7 @@ from support.frames import frame_create
 from support.measured_photos import measure_all
 from support.photo_pools import library_of, photo, seed_pool
 from support.position import PORTRAIT_ON_WIDE, save_position
+from support.trial_bus import online
 from test_coordination import prepare, report
 from test_registry import enroll, hello
 
@@ -29,7 +30,6 @@ from central.frame_status.model import Action
 from central.infra.fit_analysis_store import PgFitAnalysisReader
 from central.infra.frame_status_store import PgFrameStatus
 from central.infra.house_store import seed_house
-from central.infra.player_contact_store import opened_in
 from central.infra.skip_store import KEEP_SECONDS, SkipRetention
 from central.registry import RegistryError
 from central.runtime import Contribution, Scene
@@ -50,19 +50,20 @@ def status_of(registry, coordinator: Coordinator | None = None) -> PgFrameStatus
     coordinator = coordinator or Coordinator(registry.db, registry.clock)
     return PgFrameStatus(registry.db, registry.clock, times=DatabaseTransactionClock(),
                          inventory=registry.inventory_in, plans=Coordinator.frame_plans_in,
-                         runtime=RuntimeStore.read_in, layers=Coordinator.frame_layers_in,
+                         runtime=RuntimeStore.read_in, wake=lambda: None, layers=Coordinator.frame_layers_in,
                          usable=coordinator.usable_in)
 
 
 class Wall:
-    """Frames hung on walls, each on its own Pi that Central hears, playing the Scene "evenings"
+    """Frames hung on walls, each on its own Node that Central reaches with its Player stated Running
+    (decision 0038; a Frame in `silent` has a Node Central has not read), playing the Scene "evenings"
     from `PHOTOS` (a Frame in `hand_placed` shows one photo by hand)."""
 
     def __init__(self, registry, frames: dict[str, str], *, cycle: float = 60, photos=PHOTOS,
                  hand_placed=(), silent=(), selection: SceneSelection | None = None):
         self.registry = registry
         seed_house(registry.db, DatabaseTransactionClock())
-        self.players = {}
+        self.players, self.devices = {}, {}
         for number, (frame_id, surface) in enumerate(sorted(frames.items())):
             serial = f"10000000d4a3e1{number:02}"
             device = device_id_for_serial(serial)
@@ -71,12 +72,11 @@ class Wall:
             player = enroll(registry, device_id=device)[0]
             hello(registry, player)
             registry.create_frame(frame_create(frame_id, surface_id=surface), by="console")
-            registry.bind(frame_id, player["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+            registry.bind(frame_id, device, "HDMI-A-1", expected_generation=0, by="console")
             save_position(registry, frame_id, PORTRAIT_ON_WIDE)
             if frame_id not in silent:
-                with registry.db.transaction() as conn:
-                    opened_in(conn, player["player_id"], player["authority_epoch"], registry.clock.utc())
-            self.players[frame_id] = player
+                online(registry, device)
+            self.players[frame_id], self.devices[frame_id] = player, device
         seed_pool(registry, "library:1", photos)
         measure_all(registry, photos)
         prepare(registry, photos)
@@ -131,7 +131,9 @@ class Wall:
                                                                sequence=next(self.sequence)))
 
     def frame_status(self, frame_id):
-        return self.status.frame(frame_id).status
+        """The Frame's status as Home serves it (Home's document is the one read of a Frame's status)."""
+        return next(place.status for wall in self.status.home().walls for place in wall.frames
+                    if place.frame_id == frame_id)
 
 
 def covers(wall, frame_id):
@@ -518,8 +520,7 @@ def test_the_skip_retention_deletes_rows_a_day_past_their_last_cover_in_whole_ba
     assert retention.prune() == {"skips": 0}
     registry.clock.advance(KEEP_SECONDS + 3600)
     wall.tick()
-    with registry.db.transaction() as conn:      # its Pi is heard again
-        opened_in(conn, wall.players["hall"]["player_id"], 1, registry.clock.utc())
+    online(registry, wall.devices["hall"])       # its Node is read again
     wall.skip(SkipScope.FRAME, "hall", request_id="kept")
     assert retention.prune() == {"skips": 5} and retention.prune() == {"skips": 0}
     with registry.db.transaction() as conn:

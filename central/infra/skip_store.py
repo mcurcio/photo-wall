@@ -1,4 +1,4 @@
-"""Skips over PostgreSQL (decision 0036, slice 3): the one repository of migration 133's `skips`
+"""Skips over PostgreSQL (decision 0036, slice 3): the one repository of migration 140's `skips`
 table, called inside Coordination's transaction (central/coordination.py `Coordinator.skip`), and
 its batched retention, outside every lock (central/infra/batched_retention.py).
 

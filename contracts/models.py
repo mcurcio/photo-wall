@@ -137,14 +137,6 @@ def frame_size_mm(fit: PositionBox, display_mm: ScreenMm | None, turn: DisplayTu
     return box_size_mm(fit.box(), hanging(display_mm, turn))
 
 
-class IdentifyOutput(Model):
-    """Short-lived operational request for a Player to identify one physical Output."""
-
-    request_id: str = Field(min_length=1, max_length=128)
-    output_id: Identifier
-    authority_epoch: int = Field(ge=1)
-    remaining_seconds: float = Field(gt=0, le=15, allow_inf_nan=False)
-
 # The largest media variant a Player accepts (a prepared copy's bytes).
 MAX_VARIANT_BYTES = 4 * 1024**3
 

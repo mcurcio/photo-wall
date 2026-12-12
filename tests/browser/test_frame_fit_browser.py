@@ -46,8 +46,7 @@ pytestmark = pytest.mark.skipif(
 
 @pytest.fixture
 def sessions(page, registry):
-    yield FakeSessions(page, registry)
-    page.unroute_all(behavior="ignoreErrors")
+    return FakeSessions(page, registry)
 
 
 def _position(page):

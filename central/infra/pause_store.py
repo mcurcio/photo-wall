@@ -1,4 +1,4 @@
-"""Pauses over PostgreSQL (decision 0036, slice 3): the one repository of migration 135's
+"""Pauses over PostgreSQL (decision 0036, slice 3): the one repository of migration 142's
 `frame_pauses` table, called inside Coordination's transaction (central/coordination.py
 `Coordinator.pause`, `carry_on`). One row per Frame; a row changes only at its pause, its Carry on
 and its replacement by a later pause once it is over, and nothing unchanged is written.

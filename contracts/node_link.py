@@ -232,12 +232,11 @@ STORE_LINES: Final[Mapping[str, StoreLine]] = MappingProxyType({line.name: line 
     StoreLine("host", Pipe.FLEET, "host", 2, 768 * _KIB),
     StoreLine("apps", Pipe.FLEET, "apps", 3, 1536 * _KIB),
     StoreLine("display", Pipe.FLEET, "display", 3, 1536 * _KIB),
-    StoreLine("health", Pipe.FLEET, "health", 3, 1536 * _KIB),
     StoreLine("content", Pipe.SHOW, "content", 2, 1280 * _KIB),
     StoreLine("player", Pipe.SHOW, "player", 3, 4608 * _KIB),   # the Player declares its own line (0017 C4, 2026-10-16)
 )})
 # Every line and the WALL mirror fit the store and the server's stream count, so no line's apply is
-# refused for room by another's (11.5 of 12 MiB, 17 of 17 streams).
+# refused for room by another's (10 of 12 MiB, 14 of 17 streams).
 if (sum(line.max_bytes for line in STORE_LINES.values()) + WALL_STREAM_BYTES > NODE_STORE_BYTES
         or sum(line.streams for line in STORE_LINES.values()) + 1 > NODE_MAX_STREAMS):
     raise RuntimeError("store_lines_past_the_store")
@@ -271,3 +270,14 @@ def bus_server_name(serial: str) -> str:
     """The Node bus's server name (node-bus.conf `server_name`, written by the handoff stage), which
     every client's INFO carries: a read through a Pi's door checks it before it trusts a value."""
     return node_user(serial)
+
+
+NODE_NAME_CHARACTERS: Final = 6
+
+
+def node_name(serial: str) -> str:
+    """What every page and Home Assistant call a Node until a person can name one: "Node " and the last
+    NODE_NAME_CHARACTERS characters of its serial ("Node 28d0c1"). ValueError("node_link_serial")."""
+    if type(serial) is not str or not _SERIAL.fullmatch(serial):
+        raise ValueError("node_link_serial")
+    return "Node " + serial[-NODE_NAME_CHARACTERS:]

@@ -1,8 +1,8 @@
 """Bounded command-free HostCore samples; receipt is not device identity or pixels.
 
 On the Node's bus the metrics are the host line's `metrics` (`HostMetricsState`, decision 0034),
-put when `metrics_state_key` changes. `HOST_METRIC_BANDS` is the one table of the bands both the
-Pi and Central read."""
+put when `metrics_state_key` changes. `HOST_METRIC_BANDS` is the one table of the bands a
+metric is judged by, and the Node alone reads it."""
 from __future__ import annotations
 
 import math
@@ -115,9 +115,9 @@ def valid_metrics(rows: Iterable[tuple]) -> tuple[HostMetricV2, ...]:
 @dataclass(frozen=True, slots=True)
 class MetricBand:
     """A banded metric (console DDD §63): the value at or above which it is a notice or an alarm
-    (None: it has no such band), for a row of `name` in `unit`. Central serves them as its
-    thresholds (central/fleet/host_thresholds.py) and the console judges by them; HostCore puts
-    its metrics when one crosses a band (`metrics_state_key`)."""
+    (None: it has no such band), for a row of `name` in `unit`. HostCore alone reads
+    them: it judges the Node's faults by them (appliance/host/node_health.py) and puts its metrics
+    when one crosses a band (`metrics_state_key`)."""
     name: str
     unit: str
     notice_at: float | None

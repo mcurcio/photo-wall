@@ -16,6 +16,7 @@ from dataclasses import replace
 import pytest
 from fastapi.testclient import TestClient
 from public_media import MediaCache, request_photo
+from support.devices import node_of
 from support.frame_media import InlinePublisher, a_frame, grant, media_maker
 from support.photo_pools import photo, seed_pool
 from test_registry import ADMIN, enroll
@@ -133,7 +134,7 @@ def test_another_players_media_unknown_names_and_retired_players_are_refused(wal
                           headers=headers).status_code == 404
         assert client.get("/v1/media/" + "0" * 64, headers=headers).status_code == 404
         registry.unbind("portrait", expected_generation=1, by="console")
-        registry.retire(player["player_id"], by="console")
+        registry.retire(node_of(registry, player["player_id"]), by="console")
         assert client.get(url, headers=headers).status_code == 401
     assert wall.served_at(variant) is None  # nothing refused was stamped served
 

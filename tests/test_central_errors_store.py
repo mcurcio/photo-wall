@@ -1,26 +1,31 @@
 """Doubt over PostgreSQL (central/infra/room_light_store.py) and Central's errors read from what Central
-keeps (central/infra/central_errors_store.py, its routes): an unreadable report doubts its reference
+keeps (central/infra/central_errors_store.py, its route): an unreadable report doubts its reference
 "can't read" and the doubt travels in the room-lights document; a closed link doubts every
-reference of its source; a stated report clears either; Needs attention's rows; what a Frame's
+reference of its source; a stated report clears either; the rows in doubt; what a Frame's
 Player said on its line."""
 from __future__ import annotations
 
 import asyncio
 
 from fastapi.testclient import TestClient
-from support.devices import seed_device
+from support.devices import node_of, seed_device
 from test_registry import ADMIN, enroll, frame, hello
 
 from central.app import create_app
+from central.central_errors.compose import impediment
 from central.central_errors.views import (
     CentralErrorsView,
     FrameImpeded,
-    FrameImpedimentView,
     FrameNotReported,
 )
-from central.central_errors_routes import CENTRAL_ERRORS, FRAME_CENTRAL_ERROR
+from central.central_errors_routes import CENTRAL_ERRORS
 from central.content_catalog.catalog import device_id_for_serial
-from central.infra.central_errors_store import IMPEDED_SUBJECT, PLAYER_STATE_STREAM, PgCentralErrors
+from central.infra.central_errors_store import (
+    IMPEDED_SUBJECT,
+    PLAYER_STATE_STREAM,
+    PgCentralErrors,
+    impeded_reports_in,
+)
 from central.infra.frame_lighting_store import PgHouseLock
 from central.infra.home_assistant.advice import HomeAssistantAdvice
 from central.infra.light_sensor_judge import (
@@ -176,10 +181,10 @@ def test_an_unreadable_report_of_a_named_reference_never_heard_and_of_one_nothin
 def test_a_closed_link_doubts_every_reference_of_its_source_with_facts(registry):
     """Mutation probe: record_link_closed marking another source -> the Pi's reading is doubted."""
     lights = _house(registry)
-    lights.save_sensor("meter", Sensor(name="Meter", at=SensorRef(source=PI_SOURCE, address="p-hall")), by="console")
+    lights.save_sensor("meter", Sensor(name="Meter", at=SensorRef(source=PI_SOURCE, address="device-" + "a" * 64)), by="console")
     lights.save_room_light("window", MeasuredLight(name="Window", sensor="meter", colour=WHITE), by="console")
     lights.record_light_state(FAMILY, OFF)
-    lights.record_reading(SensorRef(source=PI_SOURCE, address="p-hall"), Measured(lux=12.0))
+    lights.record_reading(SensorRef(source=PI_SOURCE, address="device-" + "a" * 64), Measured(lux=12.0))
     assert lights.record_link_closed(HA) == "recorded"
     assert lights.record_link_closed(HA) == "unchanged"
     document = lights.current()
@@ -207,9 +212,9 @@ def _record(registry, stream: str, subject: str, value: bytes, seq: int, judges=
 
 
 def test_a_pi_s_unreadable_reading_doubts_its_sensor_without_rolling_back_the_host_line(registry):
-    player = _pi(registry)
+    _pi(registry)
     lights = PgRoomLights(registry.db, PgHouseLock())
-    lights.save_sensor("meter", Sensor(name="Meter", at=SensorRef(source=PI_SOURCE, address=player["player_id"])), by="console")
+    lights.save_sensor("meter", Sensor(name="Meter", at=SensorRef(source=PI_SOURCE, address=device_id_for_serial(SERIAL))), by="console")
     lights.save_room_light("window", MeasuredLight(name="Window", sensor="meter", colour=WHITE), by="console")
     _record(registry, HOST_STATE_STREAM, state_prefix("host") + LIGHT_SENSOR_KEY, b"not a reading", 1,
             {HOST_STATE_STREAM: LightSensorJudge(lights)})
@@ -220,9 +225,9 @@ def test_a_pi_s_unreadable_reading_doubts_its_sensor_without_rolling_back_the_ho
                             (HOST_STATE_STREAM,)).fetchone()["n"] == 1
 
 
-def test_needs_attention_and_the_frame_page_read_what_central_keeps(registry):
-    """Needs attention: every named reference in doubt with the Frames it reaches and what to do;
-    the Frame page: what its bound Player last said on its line, through the routes."""
+def test_the_lights_in_doubt_and_what_each_player_says_read_what_central_keeps(registry):
+    """Every named reference in doubt with the Frames it reaches and what to do, through the route; and what
+    each Frame's Player last said on its line, as the Frame's status reads it."""
     lights = _house(registry)
     lights.save_colour_sensor("sky", ColourSensor(name="Sky", at=SKY), by="console")
     lights.save_room_light("room", FixedLight(name="Room", colour=SensedColour(sensor="sky", typed_kelvin=5500)), by="console")
@@ -231,7 +236,7 @@ def test_needs_attention_and_the_frame_page_read_what_central_keeps(registry):
     lights.record_refused(HA, FAMILY.address, ReportRefusal.UNREADABLE)
     lights.record_link_closed(HA)                                # the sky's colour too (its facts exist)
     errors = PgCentralErrors(registry.db, PgHouseLock(), {
-        HA: HomeAssistantAdvice(lights.galleria_birth, "0.45.0"), PI_SOURCE: PiMeterAdvice()}, registry)
+        HA: HomeAssistantAdvice(lights.galleria_birth, "0.45.0"), PI_SOURCE: PiMeterAdvice()})
     rows = {row.address: row for row in errors.in_doubt().in_doubt}
     assert set(rows) == {FAMILY.address, SKY.address}
     assert (rows[FAMILY.address].doubt.reason, rows[FAMILY.address].lights, rows[FAMILY.address].frames) == (
@@ -241,8 +246,13 @@ def test_needs_attention_and_the_frame_page_read_what_central_keeps(registry):
 
     player = _pi(registry)
     hello(registry, player)
-    registry.bind("hall", player["player_id"], "HDMI-A-1", expected_generation=0, by="console")
-    assert errors.impeded("hall").impediment == FrameNotReported()
+    registry.bind("hall", node_of(registry, player["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
+    device, other = device_id_for_serial(SERIAL), "10000000c0ffee12"
+
+    def said():
+        with registry.db.read_snapshot() as conn:
+            return impediment("hall", "HDMI-A-1", impeded_reports_in(conn).get(device))
+    assert said() == FrameNotReported()
     entry = Impeded(frame_id="hall", output_id="HDMI-A-1", grant_id=GRANT, lights=("room",),
                     words=lights.current().lights["family"].doubt)
     _record(registry, PLAYER_STATE_STREAM, IMPEDED_SUBJECT, encode_impeded(ImpededFrames(frames=(entry,))), 1)
@@ -250,16 +260,13 @@ def test_needs_attention_and_the_frame_page_read_what_central_keeps(registry):
         headers = {"Authorization": "Bearer " + ADMIN}
         attention = CentralErrorsView.model_validate(client.get(CENTRAL_ERRORS, headers=headers).json())
         assert {row.address for row in attention.in_doubt} == {FAMILY.address, SKY.address}
-        page = FrameImpedimentView.model_validate(
-            client.get(FRAME_CENTRAL_ERROR.format(frame_id="hall"), headers=headers).json())
-        assert page.impediment == FrameImpeded(by=entry)
+        assert said() == FrameImpeded(by=entry)
         assert client.get(CENTRAL_ERRORS).status_code in (401, 403)
     _record(registry, PLAYER_STATE_STREAM, IMPEDED_SUBJECT, encode_impeded(ImpededFrames(frames=())), 2)
-    assert errors.impeded("hall").impediment.kind == "clear"
+    assert said().kind == "clear"
     # Another Pi's report (its device sorts first) is never the bound Pi's.
-    other = "10000000c0ffee12"
-    assert device_id_for_serial(other) < device_id_for_serial(SERIAL)
+    assert device_id_for_serial(other) < device
     _pi(registry, other)
     _record(registry, PLAYER_STATE_STREAM, IMPEDED_SUBJECT, encode_impeded(ImpededFrames(frames=(entry,))), 3,
             serial=other)
-    assert errors.impeded("hall").impediment.kind == "clear"
+    assert said().kind == "clear"

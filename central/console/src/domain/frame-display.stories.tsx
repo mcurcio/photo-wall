@@ -31,7 +31,7 @@ const PORTABLE: DisplayView = {
 const CHANGED: FrameDisplayView = {
   frame_id: "lobby",
   readiness: "display-changed",
-  player_id: "player-a",
+  device_id: "device-a",
   output_id: "HDMI-A-1",
   display: DELL,
   position_display: PORTABLE,

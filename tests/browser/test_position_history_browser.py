@@ -45,6 +45,9 @@ from test_console_frame_page_browser import (
     _left_x,
     _move,
     _seed,
+    draw_again,
+    hold_drawing,
+    request_after,
 )
 from test_display_identity import _sql
 from test_frame_lighting_browser import LightingSessions, lighting_group, saved_lighting
@@ -128,8 +131,7 @@ class HistorySessions(LightingSessions):
 
 @pytest.fixture
 def sessions(page, registry):
-    yield HistorySessions(page, registry)
-    page.unroute_all(behavior="ignoreErrors")
+    return HistorySessions(page, registry)
 
 
 def _history(page):
@@ -272,6 +274,30 @@ def test_a_restored_draft_keeps_its_base_so_a_save_made_elsewhere_still_stops_it
         assert round(saved_lighting(registry).mat_depth_mm) == 0
         saved = next(frame for frame in registry.inventory().frames if frame.id == FRAME).calibration
         assert _left_x(saved) == ELSEWHERE_X
+
+
+def test_a_restore_is_never_overwritten_by_the_old_draft_before_the_page_draws_it(page, registry, sessions):
+    """The live adjustment's next request after a Restore is made from the restored draft, though the
+    page has not drawn it yet: it keeps the session, and never sends the old draft over the entry.
+
+    Mutation: let the timer read the draft as last drawn (liveAdjustment.js `readDraft`) -> an `edit`
+    with the old draft follows the Restore -> RED."""
+    _seed(registry)
+    with operator_server(registry.db, registry.clock) as origin:
+        sign_in(page, origin)
+        open_frame(page, FRAME, "position")
+        expect(_bar(page).get_by_role("status")).to_have_text(PRESENTED)
+        _move(page, 2)
+        expect(_rows(page, TRIED)).to_have_count(1)
+        expect(_bar(page).get_by_role("status")).to_have_text(PRESENTED)
+
+        hold_drawing(page)
+        _rows(page, KEPT).last.get_by_role("button", name="Restore", exact=True).click()
+        assert request_after(page, sessions, "restore")[0] == "keepalive", sessions.sent
+        draw_again(page)
+
+        expect(_left_field(page)).to_have_value(_left(SAVED_X))
+        assert _left_x(sessions.row["calibration"]) == SAVED_X
 
 
 def test_restore_waits_for_the_editor_and_says_so(page, registry):

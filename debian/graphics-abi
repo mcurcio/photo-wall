@@ -8,8 +8,8 @@
 # release read). The hex is a sha256 over, first, the sorted lines `<package>/<path>\0<sha256>`
 # of the Meson outputs: every regular file in the trees of photo-wall-node-display and
 # photo-wall-frame-client, DEBIAN aside, less abi.json and less the display's Python tree
-# (usr/lib/photo-wall/node-display/appliance/: its context's modules and the overlay's generated
-# bindings), so a display_host Python edit leaves the identity alone (erratum E-0019-P2A-4):
+# (usr/lib/photo-wall/node-display/appliance/: its context's modules, weston.ini and the overlay's
+# generated bindings), so a display_host Python edit leaves the identity alone (erratum E-0019-P2A-4):
 # the compiled shell, the diagnostic client and the client library; then the sorted
 # `dpkg-query -W -f '${binary:Package} ${Version} ${Architecture}\n'` of every third-party
 # package the two packages' expanded Depends name: the runtime they resolve against. A

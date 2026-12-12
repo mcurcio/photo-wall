@@ -9,7 +9,7 @@ export interface FactLineProps {
   suffix?: string;
   /** `false` omits a reported fact's receipt where one line above states it for its record. */
   receipt?: boolean;
-  /** The judge's band for this line (hostHealth.js), for the eye only. */
+  /** The band of this line, judged by its owner, for the eye only. */
   band?: Severity | null;
 }
 

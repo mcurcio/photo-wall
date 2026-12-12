@@ -121,9 +121,9 @@ Depends: python3,
  photo-wall-node-display (= ${pw-version:photo-wall-node-display}),
  photo-wall-node-kernel (= ${pw-version:photo-wall-node-kernel}),
  ${misc:Depends}
-Description: Photo Wall health judge
- The appliance.health context: Node facts to one verdict and the overlay
- instruction.
+Description: Photo Wall card chooser
+ The appliance.health context: which card each port's screen shows, from what
+ the Player and the HDMI ports state on this Node.
 
 Package: photo-wall-node-apps
 Architecture: all

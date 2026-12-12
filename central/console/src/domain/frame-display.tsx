@@ -38,7 +38,7 @@ export interface DisplayView {
 export interface FrameDisplayView {
   frame_id: string;
   readiness: Readiness;
-  player_id: string | null;
+  device_id: string | null;
   output_id: string | null;
   display: DisplayView | null;
   position_display: DisplayView | null;
@@ -121,7 +121,7 @@ interface SnapshotFrame {
 }
 
 /**
- * The Hardware tab's Display (console design §5, §6): the display the Pi last reported on this
+ * The Hardware tab's Display (console design §5, §6): the display the Node last reported on this
  * Frame's HDMI port, its make, model, serial, size and detected modes, and the display-changed card
  * when the Frame's Position was set on another one, which opens the Position tab.
  */
@@ -152,17 +152,17 @@ export function FrameDisplay({ frameId }: { frameId: string }) {
         details={<Note>{`Photo Wall's answer: ${read.error}`}</Note>}
       />
     );
-  } else if (read.view.player_id === null) {
-    body = <Note>No Pi feeds this Frame yet, so no display is known.</Note>;
+  } else if (read.view.device_id === null) {
+    body = <Note>No Node feeds this Frame yet, so no display is known.</Note>;
   } else if (read.view.display === null) {
-    body = <Note>The Pi has not reported a display on this HDMI port yet.</Note>;
+    body = <Note>The Node has not reported a display on this HDMI port yet.</Note>;
   } else {
     const shown = read.view;
     body = (
       <>
         {shown.connected === false && <Note>Not connected now; this is the display last seen on this HDMI port.</Note>}
         {shown.display !== null && <DisplayFacts display={shown.display} />}
-        {shown.reported_at !== null && <Note>{`Reported by the Pi at ${clockTime(shown.reported_at)}.`}</Note>}
+        {shown.reported_at !== null && <Note>{`Reported by the Node at ${clockTime(shown.reported_at)}.`}</Note>}
         {shown.readiness === "display-changed" && (
           <DisplayChangedCard
             view={shown}

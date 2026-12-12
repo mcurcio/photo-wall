@@ -1,6 +1,7 @@
 """PostgreSQL atomicity checks for authored Scene adoption."""
 
 import pytest
+from support.devices import node_of
 from test_authored_media import setup_source
 
 from central.coordination import Coordinator
@@ -16,7 +17,7 @@ def bound_portrait_frame(registry, frame_id: str = "left") -> None:
 
     registry.create_frame(frame_create(frame_id), by="console")
     player, _, _ = enroll(registry, count=1, size=(1080, 1920))
-    registry.bind(frame_id, player["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind(frame_id, node_of(registry, player["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
 
 
 @pytest.fixture(autouse=True)

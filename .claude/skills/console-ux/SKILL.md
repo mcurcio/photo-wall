@@ -69,7 +69,7 @@ One page per step. Fill every line; write "none" rather than deleting one.
 **Template:** T3 Object page + LivePreviewEditor · **Save model:** Live · **Delivery:** 1a
 
 **Layout:**
-- `EntityHeader`: "Living room left", Wall and room, status (`HealthBadge`), Identify
+- `EntityHeader`: "Living room left", Wall and room, the status word (`StatusChip`) with since when, and **Find the cause** when it needs a look (never the cause or a fix: [0038](../../../docs/decisions/0038-the-node-api-and-what-each-view-shows.md#as-built-the-last-part))
 - `Tabs` (1a): Overview · **Position** · Picture · Hardware
 - `LivePreviewEditor`:
   - controls: `BoxEditor` (one upright box over an outline of the screen as it hangs: drag it to
@@ -83,19 +83,19 @@ One page per step. Fill every line; write "none" rather than deleting one.
 **Settings:**
 | Setting | Control | Default | SettingRow kind | Belongs to | Acts on |
 |---|---|---|---|---|---|
-| Picture box (left, top, width, height) | BoxEditor + NudgePad | the whole screen | equipment | frame | pi |
-| How the screen hangs (Hardware tab) | SegmentedControl 0/90/180/270 | Upright | equipment | frame | pi |
+| Picture box (left, top, width, height) | BoxEditor + NudgePad | the whole screen | equipment | frame | node |
+| How the screen hangs (Hardware tab) | SegmentedControl 0/90/180/270 | Upright | equipment | frame | node |
 
 **States:** Loading: skeleton canvas · Empty: none (a Frame always has a position) ·
 Error: Central did not answer (`ProblemCard`, Retry) · Can't tell: last geometry greyed with
-since · Feature states: unbound → "Choose which Pi and HDMI port feeds this Frame" with the
-picker; Pi offline → editor disabled, "Can't reach Pi pw-3f2a since 21:04"; no acknowledgement
+since · Feature states: unbound → "Choose which Node and HDMI port feeds this Frame" with the
+picker; the Frame can't be reached → "Not applied yet: this Frame can't be reached." with Find the cause; no acknowledgement
 by the deadline → `ProblemCard` inline with Retry and Revert; session expired while away →
 "Your unsaved changes were reverted at 21:10 because the editor closed"; leaving with
 changes → `LeaveGuard` (Keep or Revert).
 **Live behaviour:** every change sends a new revision at once; acknowledged state only;
 no session timeout while the tab is open.
-**Copy:** "Position", "Previewing — waiting for the Pi", "Presented by the Pi · 21:04:07",
+**Copy:** "Position", "Sent, waiting for the Frame", "Presented · 21:04:07",
 "Done", "Revert", "Reset to full screen". Not "calibration", not "on screen".
 **Phone:** drawing above, big arrow buttons below; Done and Revert pinned.
 
@@ -103,7 +103,7 @@ no session timeout while the tab is open.
 new Tabs, Inline, Stack, SegmentedControl (ui); LivePreviewEditor, BoxEditor, NudgePad, AckBadge,
 LeaveGuard (patterns); the Position tab's wiring (domain)
 **Stories:** LivePreviewEditor/Clean, /Requested, /Acknowledged, /NoAckProblem, /Unbound,
-/PiOffline, /Expired, /Phone; BoxEditor's stories; NudgePad/Default;
+/NotReached, /Expired, /Phone; BoxEditor's stories; NudgePad/Default;
 AckBadge/Requested, /Acknowledged; LeaveGuard/Default; Tabs/Default
 **Acceptance:** moment of truth 3 ("Dragging the picture moves it on the real display
 right away, and Undo works"; in this design its "Undo" is **Revert**, so the check is that
@@ -126,6 +126,7 @@ Each line points to the rule it checks; a "no" is a finding with its file and li
 - [ ] Every status has a source and time; nothing claims what the display lights up; no request is shown as done (P4).
 - [ ] Frame status is one of the [six words](../../../docs/design-language.md#6-status-and-severity) (or `todo` for setup), drawn by the one chip; accent is never status.
 - [ ] Loading, empty, error and Can't tell are designed and have stories; feature states are not Error.
+- [ ] A Frame view says the word and **Find the cause** only; the cause and its fix stand on the page of the layer that states them ([DL §6](../../../docs/design-language.md#6-status-and-severity)).
 - [ ] Every problem follows the [error template](../../../docs/design-language.md#the-error-template) with one button the system can perform.
 - [ ] No [forbidden word](../../../docs/design-language.md#forbidden-words) outside Details, qualified words included; buttons are verb + object.
 - [ ] The save model is the one DL §8 assigns; confirm only the irreversible, Undo for the rest.

@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import jwt
 import pytest
-from console_tasks import current_hash, go, open_pi, section_heading
+from console_tasks import current_hash, go, open_node, section_heading
 from operator_harness import (
     PERSON,
     PERSON_SUBJECT,
@@ -250,7 +250,7 @@ def test_the_console_marks_every_operator_fetch_and_never_sends_a_bearer(page, r
 
 def test_a_write_from_another_address_explains_the_origin_refusal(page, registry):
     _, _, request = enroll(registry, count=1)
-    name = f"Pi {request.device_id}"
+    name = f"Node {request.device_id}"
     _seed(registry)
     with operator_server(registry.db, registry.clock) as first, \
             operator_server(registry.db, registry.clock) as second:
@@ -261,7 +261,7 @@ def test_a_write_from_another_address_explains_the_origin_refusal(page, registry
         player = page.locator("main > section:not([hidden])")
         expect(page.get_by_role("heading", level=1, name=name, exact=True)).to_be_visible()
         # ...but a write is refused for its Origin, and the console says what to do.
-        player.get_by_role("button", name="Retire Pi…", exact=True).click()
+        player.get_by_role("button", name="Retire Node…", exact=True).click()
         dialog = page.get_by_role("dialog", name=f"Retire {name}?", exact=True)
         dialog.get_by_label(f"Type {name[-6:]} to confirm", exact=True).fill(name[-6:])
         with page.expect_response(re.compile(r".*/retire$")) as refused:
@@ -272,11 +272,11 @@ def test_a_write_from_another_address_explains_the_origin_refusal(page, registry
             exact=False)).to_be_visible()
         # Signing in at this address binds it, and the same write then succeeds.
         sign_in(page, second)
-        open_pi(page, name)
-        player.get_by_role("button", name="Retire Pi…", exact=True).click()
+        open_node(page, name)
+        player.get_by_role("button", name="Retire Node…", exact=True).click()
         dialog.get_by_label(f"Type {name[-6:]} to confirm", exact=True).fill(name[-6:])
         dialog.get_by_role("button", name=f"Retire {name}", exact=True).click()
-        expect(player).to_contain_text("Standing: Retired")
+        expect(player).to_contain_text("Retired")
 
 
 # --- Provider mode (decision 0035): sign-in through the deployment's identity provider.

@@ -8,8 +8,8 @@ handoff (Players self-sufficient; owner, 2026-10-24).
 
 `wanted_surface` and `next_step` are the rule, pure; `Handoffs` holds the inputs and applies the
 rule per Output at the main loop's existing pass (`settle`): no timer of its own. Why a connected
-Output is not handed off is the same rule's to say (`not_handed_off`): Display states it per Output
-in its feed snapshot, and the health judge names the dark Frame's cause from it.
+Output is not handed off is the same rule's to say (`not_handed_off`): the port's statement
+says it (layer_states.py), and the card and Central name the dark Frame's cause from that.
 """
 from __future__ import annotations
 

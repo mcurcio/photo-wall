@@ -162,18 +162,31 @@ def _xid(conn) -> object:
 
 def test_a_pi_reading_heard_before_its_sensor_exists_shows_at_once(registry):
     """A2, the Pi's half, through the host line's judge as the link store calls it."""
-    player = _pi(registry)
+    _pi(registry)
     _record_host_line(registry, LightSensorJudge(PgRoomLights(registry.db, PgHouseLock())), encode_light_sensor(
         LightSensorReading(reading=Measured(lux=180.0))))
     lights = PgRoomLights(registry.db, PgHouseLock())
     sensor = lights.save_sensor("pi-meter", Sensor(name="Pi meter", at=SensorRef(source=PI_SOURCE,
-                                                                                address=player["player_id"])),
+                                                                                address=device_id_for_serial(SERIAL))),
                               by="console")
     assert sensor.reading == Measured(lux=180.0) and sensor.heard_at is not None and sensor.reports is None
     window = lights.save_room_light("window", MeasuredLight(name="Window", sensor="pi-meter", colour=WHITE),
                                     by="console")
     assert window.entry == MeasuredEntry(colour=KELVIN, state=Measured(lux=180.0), doubt=None)
     assert next(each for each in lights.lights().sensors if each.id == "pi-meter").reports == "window"
+
+
+def test_a_pis_reading_needs_no_player_on_it(registry):
+    """Decision 0038, step 4: the Node states its light sensor, so its reading is kept with no Player
+    enrolled, named by its device id."""
+    device = device_id_for_serial(SERIAL)
+    with registry.db.transaction() as conn:
+        seed_device(conn, device, SERIAL)
+    lights = PgRoomLights(registry.db, PgHouseLock())
+    lights.save_sensor("pi-meter", Sensor(name="Pi meter", at=SensorRef(source=PI_SOURCE, address=device)), by="console")
+    lights.save_room_light("window", MeasuredLight(name="Window", sensor="pi-meter", colour=WHITE), by="console")
+    _record_host_line(registry, LightSensorJudge(lights), encode_light_sensor(LightSensorReading(reading=Measured(lux=42.0))))
+    assert lights.current().lights["window"].state == Measured(lux=42.0)
 
 
 def test_a_changed_reporter_reads_its_new_reference_from_its_next_report(registry):
@@ -221,9 +234,9 @@ def test_a_reading_that_fails_never_rolls_back_the_host_lines_record(registry, m
     """A8. Mutation probe M4: no savepoint in record_reading_within -> the batch's commit fails. The
     record stays the source: the next build of the document takes the reading the failed savepoint
     lost (mutation: `current` without `missed_readings_in` -> the Pi's reading is never kept)."""
-    player = _pi(registry)
+    _pi(registry)
     lights = PgRoomLights(registry.db, PgHouseLock())
-    lights.save_sensor("pi-meter", Sensor(name="Pi meter", at=SensorRef(source=PI_SOURCE, address=player["player_id"])),
+    lights.save_sensor("pi-meter", Sensor(name="Pi meter", at=SensorRef(source=PI_SOURCE, address=device_id_for_serial(SERIAL))),
                        by="console")
 
     def failing(conn, *_):
@@ -238,12 +251,12 @@ def test_a_reading_that_fails_never_rolls_back_the_host_lines_record(registry, m
     lights.current()
     [kept] = _sql(registry, "SELECT address, facts FROM room_light_facts WHERE kind='reading' AND source=%s",
                   (PI_SOURCE,))
-    assert (kept["address"], kept["facts"]["reading"]["value"]) == (player["player_id"], {"kind": "measured", "lux": 5.0})
+    assert (kept["address"], kept["facts"]["reading"]["value"]) == (device_id_for_serial(SERIAL), {"kind": "measured", "lux": 5.0})
     change = lights.current().change
     assert lights.current().change == change           # taken once: the facts are now newer than the record
     _record_host_line(registry, LightSensorJudge(lights), b"not a reading", seq=2)
     [refused] = lights.refused().refused
-    assert (refused.source, refused.address, refused.reason) == (PI_SOURCE, player["player_id"], ReportRefusal.UNREADABLE)
+    assert (refused.source, refused.address, refused.reason) == (PI_SOURCE, device_id_for_serial(SERIAL), ReportRefusal.UNREADABLE)
 
 
 def test_a_refusal_that_fails_never_rolls_back_the_host_lines_record(registry, monkeypatch):

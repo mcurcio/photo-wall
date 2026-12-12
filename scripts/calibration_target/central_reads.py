@@ -1,8 +1,8 @@
 """Central's edge for the reader (decision 0026): the one read it needs, never a write.
 
-- The sent entry the code names: the operator route GET /v1/operator/players/{player_id}/outputs/
-  {output_id}/picture-changes/{picture_change} (central/tuning_history_routes.py), with the admin
-  token, decoded as Central's own PictureEntryView (one shape for the console and the agent).
+- The sent entry the code names: the operator route GET /v1/operator/node/devices/{device_id}/outputs/
+  {output_id}/picture-changes/{picture_change} (central/tuning_history_routes.py), the device id made
+  of the serial the code names (contracts/equipment.py), with the admin token, decoded as Central's own PictureEntryView (one shape for the console and the agent).
 
 The post-software target goes through the Display's own steps only (decision 0028), so no LUT's
 table is read any more.
@@ -15,6 +15,7 @@ import httpx
 
 from central.displays.views import PictureEntryView
 from contracts.calibration_target import TargetCode
+from contracts.equipment import equipment_device_id
 
 
 class CentralReads(Protocol):
@@ -34,7 +35,8 @@ class HttpCentralReads:
                                     headers={"Authorization": f"Bearer {admin_token}"})
 
     def sent_entry(self, code: TargetCode) -> PictureEntryView | None:
-        answer = self._client.get(f"/v1/operator/players/{code.player_id}/outputs/{code.output_id}"
+        device_id = equipment_device_id("pi", code.serial.encode())
+        answer = self._client.get(f"/v1/operator/node/devices/{device_id}/outputs/{code.output_id}"
                                   f"/picture-changes/{code.picture_change}")
         if answer.status_code == 404:
             return None

@@ -124,7 +124,6 @@ def test_an_added_profile_is_listed_chosen_as_a_frames_paper_and_kept_while_a_fr
         expect(page.get_by_text(f"Removed {NAME}.", exact=True)).to_be_visible()
         expect(_rows(page)).to_have_count(1)
         expect(_rows(page).first).to_contain_text(frame)
-    page.unroute_all(behavior="ignoreErrors")
     assert _stored(registry) == [digest]
 
 

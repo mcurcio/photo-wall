@@ -33,17 +33,17 @@ const base = (interruptions, { silent = false, connected = true, runtime = LIVE,
     players: [{ id: "p-1", device_id: "device-1", authority_epoch: 2, registered_at: 10,
       last_seen: 10, retired_at: null, last_report_at: silent ? 900 : 995 }],
     outputs: [
-      { player_id: "p-1", output_id: "HDMI-A-1", observation: { connected } },
-      { player_id: "p-1", output_id: "HDMI-A-2", observation: { connected: true } },
+      { device_id: "device-1", output_id: "HDMI-A-1", observation: { connected } },
+      { device_id: "device-1", output_id: "HDMI-A-2", observation: { connected: true } },
     ],
     frames: [
-      { id: "lobby", player_id: "p-1", output_id: "HDMI-A-1", generation: 3, readiness: "ready" },
-      { id: "hall", player_id: "p-1", output_id: "HDMI-A-2", generation: 1, readiness: "ready" },
-      { id: "spare", player_id: null, output_id: null, generation: 0, readiness: "unbound" },
+      { id: "lobby", device_id: "device-1", output_id: "HDMI-A-1", generation: 3, readiness: "ready" },
+      { id: "hall", device_id: "device-1", output_id: "HDMI-A-2", generation: 1, readiness: "ready" },
+      { id: "spare", device_id: null, output_id: null, generation: 0, readiness: "unbound" },
     ],
   },
 });
-const row = { frame_id: "lobby", player_id: "p-1", output_id: "HDMI-A-1", binding_generation: 3,
+const row = { frame_id: "lobby", device_id: "device-1", output_id: "HDMI-A-1", binding_generation: 3,
   cause_layer: "display_host", interrupted_at: 940 };
 
 const served = base([row]);
@@ -118,7 +118,7 @@ def test_each_cause_layer_is_worded_with_what_it_actually_reported():
         "App Manager sent the evidence Central linked to this Output · recorded 1 min ago",
         "App Effect Broker reported the app process exited · recorded 1 min ago",
         f"{DISPLAY_HOST_REPORT} · recorded 1 min ago",
-        "Player app sent the evidence Central linked to this Output · recorded 1 min ago"]
+        "Player sent the evidence Central linked to this Output · recorded 1 min ago"]
 
 
 def test_the_run_continues_only_when_a_live_run_targets_the_frame():
@@ -143,29 +143,35 @@ DARK_SCRIPT = STATUS_JS + r"""
 const status = await import(process.argv[1]);
 const time = await import(process.argv[2]);
 time.setHouseClock({ zone: "Europe/London", clock: "24h" });
-// 2026-10-20T07:10:37Z: Central's time of the change; the Pi's own time rides as evidence.
+// 2026-10-20T07:10:37Z: Central's time of the change.
 const SINCE = Date.UTC(2026, 9, 20, 7, 10, 37) / 1000;
 const NOW = SINCE + 600;
-const problem = frameProblem("hearth", "photo app", "app-descriptor-limit", { since: SINCE,
-  fix: { kind: "restart-app", device_id: "device-1" }, detail: "app_descriptor_limit", pi_time: "2026-10-20T07:10:37Z" });
-const dark = frameStatus("hearth", "not-showing", { row: "dark", since: SINCE, problem, can: ["reboot-pi", "restart-app"] });
-const said = { pi: "Pi e-1", now: NOW };
-const view = status.problemView(problem, dark, "Hearth", said);
+const at = { kind: "node", device_id: "device-1", part: "player" };
+const dark = frameStatus("hearth", "not-showing", { row: "dark", since: SINCE, cause_at: at });
+const night = frameStatus("hearth", "needs-a-look", { row: "wont-show", since: SINCE, power: "night-off",
+  until: SINCE + 3600, cause_at: at });
+const held = (served, extra = {}) => ({ readAt: NOW, home: homeOf([served]), homeFailed: false, homeReadAt: NOW, ...extra });
+const header = (snapshot, failed = false) => status.frameHeader(snapshot, failed, "hearth");
 const out = {
-  chip: status.frameChip(dark),
-  line: status.statusLine(dark, said),
-  tab: status.tabForStatus(dark, "overview"),
-  view: { subject: view.subject, label: view.verdict.label, since: view.since, what: view.what, fix: view.fix.label,
-    details: Object.fromEntries(view.details) },
-  // The same fault while the display is off on purpose: Needs a look, and when it will matter (finding F1).
-  night: status.statusLine(frameStatus("hearth", "needs-a-look", { row: "wont-show", since: SINCE, problem,
-    power: "night-off", until: SINCE + 3600 }), said),
+  chip: status.frameChip(dark), line: status.statusLine(dark, NOW), tab: status.tabForStatus(dark, "overview"),
+  tile: status.tileLine({ status: dark, playing: null }, NOW),
+  night: [status.statusLine(night, NOW), status.laterNote(night, NOW), status.laterNote(dark, NOW)],
   setup: status.frameChip(frameStatus("hearth", null, { setup: "needs-a-pi" })),
   lit: status.frameChip(frameStatus("hearth", "showing")),
-  resting: status.tileLine({ status: frameStatus("hearth", "resting", { row: "nothing-wanted" }), playing: null }, said),
+  resting: status.tileLine({ status: frameStatus("hearth", "resting", { row: "nothing-wanted" }), playing: null }, NOW),
+  headers: {
+    dark: header(held(dark)),
+    unknown: header(held({ ...dark, cause_at: null })),
+    showing: header(held(frameStatus("hearth", "showing", { since: SINCE }))),
+    setup: header(held(frameStatus("hearth", null, { setup: "needs-a-pi" }))),
+    // Central stopped answering: the whole snapshot, or Home's document alone.
+    away: header(held(dark), true),
+    homeAway: header(held(dark, { homeFailed: true, homeReadAt: NOW - 300 })),
+    unread: header(null),
+  },
 };
 time.setHouseClock({ zone: "Europe/London", clock: "12h" });
-out.twelve = status.statusLine(dark, said);
+out.twelve = status.statusLine(dark, NOW);
 console.log(JSON.stringify(out));
 """
 
@@ -179,28 +185,34 @@ def _dark():
     return json.loads(result.stdout)
 
 
-DARK_LINE = "Not showing since 08:10 · The photo app ran out of open files."
-
-
-def test_a_dark_frame_is_an_alarm_worded_by_its_part_with_centrals_time_on_the_house_clock():
-    # Issue #126, as decision 0036 words it: the Pi's verdict `app_descriptor_limit` is Central's
-    # problem `app-descriptor-limit`, part photo app, fix Restart app. 07:10:37 UTC is 08:10 in
-    # London (BST), to the minute; the Pi's own time and the code are under Details.
+def test_a_dark_frame_says_its_word_and_centrals_time_and_never_why():
+    """Issue #126, as the owner's answer N3 = A (2026-12-11) changes it: the Frame's word since when, on the house
+    clock; why is its Player's to say, on the Node's page."""
     out = _dark()
     assert out["chip"] == {"severity": "alarm", "label": "Not showing"}
-    assert (out["line"], out["tab"]) == (DARK_LINE, "hardware")
-    assert out["twelve"] == "Not showing since 8:10 am · The photo app ran out of open files."
-    view = out["view"]
-    assert (view["subject"], view["label"], view["since"], view["what"], view["fix"]) == (
-        "Hearth", "Not showing", "08:10", "The photo app ran out of open files.", "Restart app")
-    assert view["details"]["Failing part"] == "the photo app"
-    assert view["details"]["Code"] == "app-descriptor-limit (app_descriptor_limit)"
-    assert view["details"]["On the Pi's own clock"] == "2026-10-20T07:10:37Z"
+    # Nothing on the Frame's own page says the cause, so no tab of it is opened for one.
+    assert (out["line"], out["tab"], out["tile"]) == ("Not showing since 08:10.", "overview", None)
+    assert out["twelve"] == "Not showing since 8:10 am."
+
+
+def test_the_frames_header_holds_a_link_only_where_a_cause_is_due_and_current():
+    """Mutation probe: serve `cause` from the last read while Central is away -> `away` fails."""
+    headers = _dark()["headers"]
+    not_showing, cant_tell = {"severity": "alarm", "label": "Not showing"}, {"severity": "unknown", "label": "Can't tell"}
+    at = {"kind": "node", "device_id": "device-1", "part": "player"}
+    assert headers["dark"] == {"chip": not_showing, "since": "since 08:10", "cause": {"at": at}}
+    assert headers["unknown"]["cause"] == {"at": None}                           # said as "cause not known"
+    assert headers["showing"] == {"chip": {"severity": "ok", "label": "Showing"}, "since": "since 08:10", "cause": None}
+    assert headers["setup"] == {"chip": {"severity": "todo", "label": "Needs a Node"}, "since": None, "cause": None}
+    # What stands there may be over: Can't tell since the last read, and no link.
+    assert headers["away"] == {"chip": cant_tell, "since": "since 08:20", "cause": None}
+    assert headers["homeAway"] == {"chip": cant_tell, "since": "since 08:15", "cause": None}
+    assert headers["unread"] == {"chip": None, "since": None, "cause": None}
 
 
 def test_the_same_fault_under_night_off_says_when_it_will_matter_and_setup_is_not_status():
     out = _dark()
-    assert out["night"] == "Needs a look since 08:10 · The photo app ran out of open files. Won't show at 09:10."
-    assert out["setup"] == {"severity": "todo", "label": "Needs a Pi"}
+    assert out["night"] == ["Needs a look since 08:10.", "won't show at 09:10", None]
+    assert out["setup"] == {"severity": "todo", "label": "Needs a Node"}
     assert out["lit"] == {"severity": "ok", "label": "Showing"}
     assert out["resting"] == "Nothing to show right now"      # dark on purpose: nothing is to play

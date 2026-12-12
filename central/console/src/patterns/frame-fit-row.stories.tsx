@@ -30,7 +30,7 @@ export const UnderWall: Story = { args: { frame: HALL, tile: false } };
 /** On a Frame's own page: its tile, large, and the photos it would show lead. */
 export const Pictures: Story = { args: { layout: "pictures", named: false } };
 
-/** A Frame whose Pi has not reported its display's size: judged by shape only. */
+/** A Frame whose Node has not reported its display's size: judged by shape only. */
 export const Unmeasured: Story = { args: { frame: OFFICE } };
 
 /** Compact: the counts and the bar, no photos. */

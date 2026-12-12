@@ -1,11 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
-import { CLEAR, FAMILY_ROOM, IMPEDED, IN_DOUBT, LIGHT_NAMES, NOT_REPORTED } from "./central-errors.fixtures";
-import { FrameCentralError } from "./frame-central-error";
+import { FAMILY_ROOM, IN_DOUBT, LIGHT_NAMES } from "./central-errors.fixtures";
 import { causeAndFix, subjectWords } from "./model";
 import { SourcesInDoubt } from "./sources-in-doubt";
 
-/* Central's errors: Home's source rows and the Frame page's "Central's error". */
+/* Central's errors: the source rows of Home and of House › Lights. */
 
 const meta = {
   title: "Domain/CentralErrors",
@@ -32,21 +31,10 @@ export const CantRead: Story = { args: { read: { view: { in_doubt: [FAMILY_ROOM]
 export const ReadFailed: Story = { args: { read: { view: null, failed: true } } };
 /** The last read failed: the rows last read, under a line saying so. */
 export const ReadFailedKept: Story = { args: { read: { view: { in_doubt: [FAMILY_ROOM] }, failed: true } } };
+/** First on House › Lights: no link to the page it is on. */
+export const OnHouseLights: Story = { args: { lightsHref: undefined, read: { view: { in_doubt: [FAMILY_ROOM] }, failed: false } } };
 /** At phone width. */
 export const Phone: Story = { tags: WHOLE, parameters: { phone: true } };
-
-/** The Frame page's Central's error: its Pi reports the Frame black under Central's card. */
-export const FrameImpeded: Story = {
-  render: () => <FrameCentralError read={{ view: IMPEDED, failed: false }} names={LIGHT_NAMES} homeHref="#/home" lightsHref="#/lights" />,
-};
-/** Its Pi reports no error of Central's blacks the Frame. */
-export const FrameClear: Story = { render: () => <FrameCentralError read={{ view: CLEAR, failed: false }} names={LIGHT_NAMES} homeHref="#/home" lightsHref="#/lights" /> };
-/** Its Pi has not said (an older release). */
-export const FrameNotReported: Story = {
-  render: () => <FrameCentralError read={{ view: NOT_REPORTED, failed: false }} names={LIGHT_NAMES} homeHref="#/home" lightsHref="#/lights" />,
-};
-/** Central did not answer the Frame's read. */
-export const FrameReadFailed: Story = { render: () => <FrameCentralError read={{ view: null, failed: true }} names={LIGHT_NAMES} homeHref="#/home" lightsHref="#/lights" /> };
 
 /** The rows' words are Central's facts and advice, never judged here: a pure check the catalogue runs
  * before any story renders. */

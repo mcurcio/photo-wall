@@ -6,8 +6,7 @@ production create_app on an ephemeral loopback listener, the disposable-schema
 directly through the registry (as the `installation`/`enroll` fixtures do) so the
 console renders real inventory: unbound Players, real Frame generations, and a
 real returning-Pi reassociation. The boxes are on Hardware (Console by Domain E1 U1): a list
-with one row per Pi and one page per Pi (one-pi-page S3), whose HDMI ports offer Identify on a free
-port and whose Danger zone holds Disconnect every Frame and Retire; a Frame is connected and
+with one row per Pi and one page per Pi (one-pi-page S3), whose Danger zone holds Disconnect every Frame and Retire; a Frame is connected and
 disconnected from its own page's Hardware tab.
 
 This is the redesign's OWN /console binding coverage. It does NOT touch or
@@ -18,7 +17,6 @@ Every assertion is BEHAVIORAL — role/text/visible state — and locates Player
 Frames by identity/label, never by SVG coordinates or DOM structure (design §1c).
 """
 
-import json
 import os
 import re
 
@@ -28,11 +26,14 @@ from console_tasks import (
     frame_name,
     go,
     hardware_list,
+    node_name,
     open_frame,
-    open_pi,
-    player_name,
+    open_node,
+    port_choice,
     visible_page,
+    visit,
 )
+from home_house import home_server
 from operator_harness import (
     POLL_MS,
     RequestGate,
@@ -44,13 +45,16 @@ from operator_harness import (
     sign_in,
 )
 from playwright.sync_api import expect
-from support.devices import seed_device
+from support.devices import node_of, seed_device
 from support.frames import frame_create
+from support.node_statements import display_state, port_state
+from support.output_report import report_modes
 from test_registry import ADMIN, enroll
 
 from central.content_catalog.catalog import device_id_for_serial
 from central.runtime import Contribution, Scene
 from central.runtime_store import RuntimeStore
+from contracts.node_output import DisplayIdentity
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("PHOTO_WALL_BROWSER_TESTS") != "1",
@@ -65,22 +69,23 @@ def _placed_frame(registry, frame_id):
     registry.create_frame(frame_create(frame_id, x_mm=100, y_mm=100), by="console")
 
 
+CHOOSER = "Choose which Node and HDMI port feeds this Frame"
+
+
 def _port(output_id):
     """The Frame page's name for an HDMI connector (health.js `portName`): HDMI-A-1 is HDMI 1."""
     return re.sub(r"^HDMI-[A-Z]-(\d+)$", r"HDMI \1", output_id)
 
 
-def _option(scope, player_id, output_id="HDMI-A-1"):
-    """A free Output in the chooser, by its one wording: handle · output id · Free (the
-    handle is the Player id's last six characters when there is no netboot record)."""
-    return scope.get_by_role("radio", name=f"{player_id[-6:]} · {_port(output_id)} · Free", exact=True)
+def _option(scope, device_id, output_id="HDMI-A-1"):
+    """A free Output in the chooser, by its Node (named by its device id: it has no netboot record) and port."""
+    return port_choice(scope, f"Node {device_id}", _port(output_id))
 
 
 def _choices(scope):
     """The binding chooser's radios alone: the Hardware tab also holds other radio groups (the
     turn control, "How the screen hangs"), so a count over every radio is not the chooser's."""
-    return scope.get_by_role("radiogroup", name="Choose a Pi and HDMI port", exact=True
-                             ).get_by_role("radio")
+    return scope.get_by_role("radiogroup", name=CHOOSER, exact=True).get_by_role("radio")
 
 
 def _poll(page):
@@ -109,7 +114,7 @@ def _retire_dialog(page, name):
 def _retire_opener(scope):
     """The Danger zone's Retire, offered once the Pi feeds no Frame."""
     return scope.get_by_role("region", name="Danger zone", exact=True).get_by_role(
-        "button", name="Retire Pi…", exact=True)
+        "button", name="Retire Node…", exact=True)
 
 
 def _type_handle_and_retire(page, player_id, name):
@@ -119,16 +124,15 @@ def _type_handle_and_retire(page, player_id, name):
 
 
 def _port_row(page, port):
-    """One HDMI port's row on the Pi page: the group named by its port ("HDMI 1")."""
-    return page.get_by_role("region", name="HDMI ports", exact=True).get_by_role(
-        "group", name=port, exact=True)
+    """One HDMI port's section on the Node's page, named by its port ("HDMI 1")."""
+    return page.get_by_role("region", name=port, exact=True)
 
 
 def _bound(registry, frame_id="bound-1", count=1):
     """A placed frame bound to a fresh Player's HDMI-A-1 (generation 1); the Player id."""
     identity, _, _ = enroll(registry, count=count)
     _placed_frame(registry, frame_id)
-    registry.bind(frame_id, identity["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind(frame_id, node_of(registry, identity["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
     return identity["player_id"]
 
 
@@ -147,10 +151,17 @@ def _open_unbind(page, registry, frame_id="bound-1"):
     """The Frame's Hardware tab, its Disconnect dialog open; the tab, the dialog and the Frame's name."""
     name = frame_name(registry, frame_id)
     inspector = open_frame(page, frame_id, "hardware")
-    inspector.get_by_role("button", name="Disconnect from this Pi", exact=True).click()
+    inspector.get_by_role("button", name="Disconnect from this Node", exact=True).click()
     dialog = _disconnect_dialog(page, name)
     expect(dialog).to_be_visible()
     return inspector, dialog, name
+
+
+def _player_details(page):
+    """The Player's section on the Node's page, its Details open."""
+    player = page.get_by_role("region", name="Player", exact=True)
+    player.get_by_role("button", name="Details of Player", exact=True).click()
+    return player
 
 
 def _binding_requests(page):
@@ -162,100 +173,38 @@ def _binding_requests(page):
 
 
 def _disconnect_output(registry, player_id, output_id):
-    """Central's enrollment record lists no Panel on this Output (connected=false)."""
+    """The Pi's Display Host reports no Panel on this Output now."""
     with registry.db.transaction() as conn:
-        conn.execute("UPDATE outputs SET observation=jsonb_set(observation,'{connected}','false') "
-                     "WHERE player_id=%s AND output_id=%s", (player_id, output_id))
+        device_id = conn.execute("SELECT device_id FROM players WHERE id=%s", (player_id,)).fetchone()["device_id"]
+    report_modes(registry, device_id, (output_id,), None)
 
 
 def test_an_enrolled_player_appears_on_the_hardware_list(page, registry):
     # A freshly enrolled Player is unbound and not retired: one row on the list, by name.
     identity, _, _ = enroll(registry, count=2)
-    name = player_name(registry, identity["player_id"])
+    name = node_name(registry, identity["player_id"])
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, "hardware")
 
-        players = hardware_list(page).get_by_role("table", name="Not driving a Frame", exact=True)
+        players = hardware_list(page).get_by_role("table", name="Feeds no Frame", exact=True)
         row = players.get_by_role("row").filter(
             has=page.get_by_role("link", name=name, exact=True))
         expect(row).to_have_count(1)
-        expect(row).to_contain_text("Standing: Feeds no Frame · enrolled")
-
-
-def test_unbound_output_identify_requests_exact_output_and_explains_no_display(page, registry):
-    identity, _, _ = enroll(registry, count=2)
-    player_id = identity["player_id"]
-    _disconnect_output(registry, player_id, "HDMI-A-2")
-    name = player_name(registry, player_id)
-    with operator_server(registry.db, registry.clock) as origin:
-        connect(page, origin)
-        open_pi(page, name)
-        first = _port_row(page, "HDMI 1")
-        identify = first.get_by_role("button", name="Identify HDMI 1", exact=True)
-        no_display = _port_row(page, "HDMI 2").get_by_role("button", name="Identify HDMI 2", exact=True)
-        expect(identify).to_be_enabled()
-        expect(no_display).to_be_disabled()
-        expect(no_display).to_have_accessible_description(
-            "Connect a display and restart the photo app")
-
-        gate = RequestGate(page, "**/v1/operator/players/*/outputs/*/identify")
-        gate.holding = True
-        identify.click()
-        gate.wait_held()
-        assert gate.seen == 1
-        assert gate.held[0].request.url.endswith(
-            f"/v1/operator/players/{player_id}/outputs/HDMI-A-1/identify")
-        expect(identify).to_be_disabled()  # a second click cannot duplicate the request
-        gate.release(status=202, content_type="application/json", body=json.dumps({
-            "request_id": "synthetic-request", "output_id": "HDMI-A-1",
-            "expires_at": registry.clock.utc() + 15,
-        }))
-        expect(first.get_by_role("status")).to_have_text(
-            "Identify requested for HDMI 1. Check the Display; "
-            "this request expires in 15 seconds.")
-        expect(identify).to_be_enabled()
-
-
-@pytest.mark.parametrize("status, error, expected", [
-    (404, "unknown_output", "This HDMI port changed or the Pi can no longer be asked. "
-                            "Read the page again before trying again."),
-    (409, "output_disconnected", "This HDMI port changed or the Pi can no longer be asked. "
-                                 "Read the page again before trying again."),
-    # Console DDD §19: Central's identify_unsupported names its cause.
-    (409, "identify_unsupported", "This Pi's photo app does not offer Identify yet."),
-    (503, "server_unavailable", "The outcome is unknown. Check the Display before trying again."),
-    (422, "something_else", "Central refused Identify. Read the page again and try again."),
-])
-def test_unbound_output_identify_failure_is_honest(page, registry, status, error, expected):
-    identity, _, _ = enroll(registry, count=1)
-    name = player_name(registry, identity["player_id"])
-    with operator_server(registry.db, registry.clock) as origin:
-        connect(page, origin)
-        open_pi(page, name)
-        first = _port_row(page, "HDMI 1")
-        identify = first.get_by_role("button", name="Identify HDMI 1", exact=True)
-        gate = RequestGate(page, "**/v1/operator/players/*/outputs/*/identify")
-        gate.holding = True
-        identify.click()
-        gate.wait_held()
-        gate.release(status=status, content_type="application/json",
-                     body=json.dumps({"error": error}))
-        expect(first.get_by_role("alert")).to_have_text(expected)
-        expect(identify).to_be_enabled()
 
 
 def test_binding_pending_output_shows_review_and_calibrate_cta(page, registry):
-    identity, _, _ = enroll(registry, count=1)  # an unbound Player with HDMI-A-1
+    player_id = _netbooted_player(registry)  # an unbound Player with HDMI-A-1
     _placed_frame(registry, "wall-1")
-    name = player_name(registry, identity["player_id"])
+    name = node_name(registry, player_id, SERIAL)
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin)
-        player = open_pi(page, name)
-        expect(player).to_contain_text("Standing: Feeds no Frame")
+        player = open_node(page, name)
+        expect(_port_row(page, "HDMI 1")).to_contain_text("No Frame is placed here.")
+        expect(_retire_opener(player)).to_be_visible()
 
         # Open the Frame's Hardware tab, choose the unbound Output and bind it.
         inspector = open_frame(page, "wall-1", "hardware")
-        _option(inspector, identity["player_id"]).check()
+        _serial_option(inspector).check()
         inspector.get_by_role("button", name="Connect Frame wall-1", exact=True).click()
 
         # The tab shows the amber "Review required" state and the CTA...
@@ -267,10 +216,9 @@ def test_binding_pending_output_shows_review_and_calibrate_cta(page, registry):
         cta.click()
         expect(inspector.get_by_role("tabpanel", name="Position", exact=True)).to_be_visible()
 
-        # On its Pi page the Pi now feeds the Frame on HDMI 1 (refreshed via useMutate), with a
+        # On its own page the Node now feeds the Frame on HDMI 1 (refreshed via useMutate), with a
         # link to the Frame's page.
-        player = open_pi(page, name)
-        expect(player).to_contain_text("Standing: Feeds 1 Frame")
+        open_node(page, name)
         frame = frame_name(registry, "wall-1")
         port = _port_row(page, "HDMI 1")
         expect(port).to_contain_text(f"Feeds {frame}")
@@ -286,25 +234,25 @@ def test_retiring_an_unbound_player_marks_it_retired_and_drops_its_output(page, 
     identity, _, _ = enroll(registry, count=1)  # an unbound Player with HDMI-A-1
     _placed_frame(registry, "wall-r")
     player_id = identity["player_id"]
-    name = player_name(registry, player_id)
+    name = node_name(registry, player_id)
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin)
 
         # Precondition: the Player's Output IS a bind candidate — the Binding
         # facet's chooser offers it.
         inspector = open_frame(page, "wall-r", "hardware")
-        expect(_option(inspector, player_id)).to_be_visible()
+        expect(_option(inspector, node_of(registry, player_id))).to_be_visible()
 
         # Retire the unbound Player from its Hardware page (a deliberate, labelled action),
         # typing its handle to confirm (slice 2 §7).
-        player = open_pi(page, name)
+        player = open_node(page, name)
         _retire_opener(player).click()
         _type_handle_and_retire(page, player_id, name)
 
         # Its page now reads Retired, offers no Retire, and its node records are not read.
-        expect(player).to_contain_text("Standing: Retired")
+        expect(player).to_contain_text("Retired")
         expect(_retire_opener(player)).to_have_count(0)
-        expect(player).to_contain_text("Not read: this Pi is retired")
+        expect(player).to_contain_text("Not read: this Node is retired")
 
         # The retired Player's Output is not an option: no radio names it, and the
         # chooser says there is nothing free to bind (the Wall link returns to the frame).
@@ -355,15 +303,15 @@ def test_stale_generation_bind_surfaces_the_reload_review_message(page, registry
         # The operator chooses the Output while the console holds the Frame at
         # generation 0: the choice captures that generation.
         inspector = open_frame(page, "stale-1", "hardware")
-        _option(inspector, identity["player_id"]).check()
+        _option(inspector, node_of(registry, identity["player_id"])).check()
 
         # Server-side, advance the Frame's generation (bind then unbind each bump it),
         # and let a poll deliver the new generation to the console. The Output is free
         # again, so the choice stands.
-        registry.bind("stale-1", identity["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+        registry.bind("stale-1", node_of(registry, identity["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
         registry.unbind("stale-1", expected_generation=1, by="console")
         _poll(page)
-        expect(_option(inspector, identity["player_id"])).to_be_checked()
+        expect(_option(inspector, node_of(registry, identity["player_id"]))).to_be_checked()
 
         # The bind carries the CAPTURED generation (0), not the live one (2) -> 409
         # binding_generation_conflict -> the distinctive reload/review wording.
@@ -371,18 +319,18 @@ def test_stale_generation_bind_surfaces_the_reload_review_message(page, registry
         expect(
             inspector.get_by_text("This Frame changed", exact=False)
         ).to_be_visible()
-        assert registry.inventory().frames[0].player_id is None
+        assert registry.inventory().frames[0].device_id is None
 
         # The attempt spent the stale choice: nothing is checked and Bind is disabled.
         # Choosing again captures the live generation (2), and that bind succeeds.
-        option = _option(inspector, identity["player_id"])
+        option = _option(inspector, node_of(registry, identity["player_id"]))
         expect(option).not_to_be_checked()
         bind_button = inspector.get_by_role("button", name="Connect Frame stale-1", exact=True)
         expect(bind_button).to_be_disabled()
         option.check()
         bind_button.click()
         expect(inspector.get_by_text("Connected. Set this Frame", exact=False)).to_be_visible()
-        assert registry.inventory().frames[0].player_id == identity["player_id"]
+        assert registry.inventory().frames[0].device_id == node_of(registry, identity["player_id"])
 
 
 def test_the_second_output_of_a_bound_player_is_bindable_and_stored(page, registry):
@@ -392,22 +340,22 @@ def test_the_second_output_of_a_bound_player_is_bindable_and_stored(page, regist
     player_id = identity["player_id"]
     _placed_frame(registry, "left")
     registry.create_frame(frame_create("right", x_mm=600, y_mm=100), by="console")
-    registry.bind("left", player_id, "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind("left", node_of(registry, player_id), "HDMI-A-1", expected_generation=0, by="console")
     with operator_server(registry.db, registry.clock) as origin:
         sign_in(page, origin)
         inspector = open_frame(page, "right", "hardware")
 
         # The bound HDMI-A-1 is not offered; HDMI-A-2 is, and nothing is selected.
         expect(_choices(inspector)).to_have_count(1)
-        second = _option(inspector, player_id, "HDMI-A-2")
+        second = _option(inspector, node_of(registry, player_id), "HDMI-A-2")
         expect(second).not_to_be_checked()
         second.check()
         inspector.get_by_role("button", name="Connect Frame right", exact=True).click()
         expect(inspector.get_by_text("Connected. Set this Frame", exact=False)).to_be_visible()
 
         frames = {frame.id: frame for frame in registry.inventory().frames}
-        assert (frames["right"].player_id, frames["right"].output_id) == (player_id, "HDMI-A-2")
-        assert (frames["left"].player_id, frames["left"].output_id) == (player_id, "HDMI-A-1")
+        assert (frames["right"].device_id, frames["right"].output_id) == (node_of(registry, player_id), "HDMI-A-2")
+        assert (frames["left"].device_id, frames["left"].output_id) == (node_of(registry, player_id), "HDMI-A-1")
 
 
 def test_bind_is_disabled_until_the_operator_chooses(page, registry):
@@ -417,7 +365,7 @@ def test_bind_is_disabled_until_the_operator_chooses(page, registry):
         sign_in(page, origin)
         inspector = open_frame(page, "choose-1", "hardware")
         # One option, and still nothing is chosen for the operator.
-        option = _option(inspector, identity["player_id"])
+        option = _option(inspector, node_of(registry, identity["player_id"]))
         expect(option).not_to_be_checked()
         bind_button = inspector.get_by_role("button", name="Connect Frame choose-1", exact=True)
         expect(bind_button).to_be_disabled()
@@ -434,14 +382,14 @@ def test_a_chosen_output_that_vanishes_on_a_poll_is_cleared_and_announced(page, 
         pause_page_clock(page, registry.clock.utc())
         sign_in(page, origin)
         inspector = open_frame(page, "mine", "hardware")
-        _option(inspector, player_id).check()
+        _option(inspector, node_of(registry, player_id)).check()
 
         # Another operator binds that Output elsewhere; the next poll removes it.
-        registry.bind("theirs", player_id, "HDMI-A-1", expected_generation=0, by="console")
+        registry.bind("theirs", node_of(registry, player_id), "HDMI-A-1", expected_generation=0, by="console")
         _poll(page)
 
         expect(inspector.get_by_role("status")).to_contain_text(
-            f"{player_id[-6:]} · HDMI 1 · Free is no longer available")
+            f"HDMI 1 of Node {node_of(registry, player_id)} is no longer available")
         expect(_choices(inspector)).to_have_count(0)
         expect(inspector.get_by_role("button", name="Connect Frame mine", exact=True)).to_be_disabled()
 
@@ -450,7 +398,7 @@ def test_no_display_and_retired_outputs_are_never_offered(page, registry):
     dark, _, _ = enroll(registry, count=2)
     gone, _, _ = enroll(registry, count=1)
     _disconnect_output(registry, dark["player_id"], "HDMI-A-2")
-    registry.retire(gone["player_id"], by="console")
+    registry.retire(node_of(registry, gone["player_id"]), by="console")
     _placed_frame(registry, "only")
     with operator_server(registry.db, registry.clock) as origin:
         sign_in(page, origin)
@@ -458,20 +406,20 @@ def test_no_display_and_retired_outputs_are_never_offered(page, registry):
         # Exactly the one free Output: the no-display HDMI-A-2 and the retired Player's
         # HDMI-A-1 are excluded.
         expect(_choices(inspector)).to_have_count(1)
-        expect(_option(inspector, dark["player_id"], "HDMI-A-1")).to_be_visible()
-        expect(inspector.get_by_role("radio", name=gone["player_id"][-6:], exact=False)
+        expect(_option(inspector, node_of(registry, dark["player_id"]), "HDMI-A-1")).to_be_visible()
+        expect(inspector.get_by_role("radio", name=node_of(registry, gone["player_id"]), exact=False)
                ).to_have_count(0)
 
 
 def test_a_returning_bound_player_shows_its_enrollment_on_its_page_and_no_wall_banner(
         page, registry):
     # Console DDD §19 (gap 19): the Wall's "Recovered" banner, a browser diff of epochs, is
-    # gone; the Pi page's Connection › Details carries Central's enrollment record instead.
+    # gone; the Node's page, Player › Details, carries Central's enrollment record instead.
     identity, key, request = enroll(registry, count=2)
     player_id = identity["player_id"]
     _placed_frame(registry, "rec-2")
-    registry.bind("rec-2", player_id, "HDMI-A-1", expected_generation=0, by="console")
-    name = player_name(registry, player_id)
+    registry.bind("rec-2", node_of(registry, player_id), "HDMI-A-1", expected_generation=0, by="console")
+    name = node_name(registry, player_id)
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, "wall")
         expect(page.get_by_role("button", name="Frame rec-2", exact=True)).to_be_visible()
@@ -484,52 +432,38 @@ def test_a_returning_bound_player_shows_its_enrollment_on_its_page_and_no_wall_b
         expect(page.get_by_role("button", name="Frame rec-2", exact=True)).to_be_visible()
         expect(page.get_by_text("Recovered", exact=False)).to_have_count(0)
 
-        open_pi(page, name)
-        connection = page.get_by_role("region", name="Connection", exact=True)
-        connection.get_by_role("button", name="Details", exact=True).click()
-        expect(connection).to_contain_text(
-            "Enrollment: Player app enrolled 0 s ago (authority epoch 2)")
+        open_node(page, name)
+        player = _player_details(page)
+        expect(player).to_contain_text("Enrollment: Enrolled 0 s ago (authority epoch 2)")
 
 
-def test_a_bound_players_free_second_output_can_be_identified_from_both_homes(page, registry):
-    # Console DDD §19: Central identifies any connected, unbound Output of an active Player,
-    # so one rule (players.js identifyOffer) offers it on the Pi page and on an unbound
-    # Frame's picker, whatever the Player's standing; a port that feeds a Frame offers none
-    # (one-pi-page §2 D24: its Frame already says which display it is).
-    identity, _, _ = enroll(registry, count=2)
-    player_id = identity["player_id"]
-    _placed_frame(registry, "taken")
-    _placed_frame(registry, "spare")
-    registry.bind("taken", player_id, "HDMI-A-1", expected_generation=0, by="console")
-    name = player_name(registry, player_id)
-    with operator_server(registry.db, registry.clock) as origin:
+def test_two_choices_with_the_same_display_are_told_apart_by_node_and_port(page, registry):
+    """Nothing on the wall has to light up to tell which is which. The Frame's own line then links to that
+    Node. Mutation probe: name a choice by its Display alone -> the three read the same, fails."""
+    other = "10000000bbbb0002"
+    with home_server(registry) as (origin, house):
+        house.hub()
+        first, second = house.pi(SERIAL), house.pi(other)
+        for pi, port in ((first, "HDMI-A-1"), (first, "HDMI-A-2"), (second, "HDMI-A-1")):
+            house.port_says(pi, port_state(port))
+            house.display_says(pi, display_state(port, identity=DisplayIdentity(
+                maker="SAM", name="Samsung 55\"", product=1, serial=None)))
+        house.unreached(second)
+        _placed_frame(registry, "spare")
         connect(page, origin)
-        player = open_pi(page, name)
-        expect(player).to_contain_text("Standing: Feeds 1 Frame · HDMI 2 free")
-        bound = _port_row(page, "HDMI 1").get_by_role("button", name=re.compile("^Identify"))
-        second = _port_row(page, "HDMI 2")
-        free = second.get_by_role("button", name="Identify HDMI 2", exact=True)
-        expect(bound).to_have_count(0)
-        expect(free).to_be_enabled()
-
-        sent = []
-        page.route("**/v1/operator/players/*/outputs/*/identify", lambda route: (
-            sent.append(route.request.url),
-            route.fulfill(status=202, content_type="application/json", body=json.dumps({
-                "request_id": "synthetic-request", "output_id": "HDMI-A-2",
-                "expires_at": registry.clock.utc() + 15})))[-1])
-        free.click()
-        expect(second.get_by_role("status")).to_contain_text("Identify requested for HDMI 2")
-
-        inspector = open_frame(page, "spare", "hardware")
-        expect(_choices(inspector)).to_have_count(1)
-        picker = inspector.get_by_role("radiogroup", name="Choose a Pi and HDMI port", exact=True)
-        picker.get_by_role("button", name="Identify HDMI 2", exact=True).click()
-        expect(inspector.get_by_role("status").filter(
-            has_text="Identify requested for HDMI 2. Check the Display; this request expires in 15 seconds."
-        )).to_be_visible()
-        assert [url.endswith(f"/v1/operator/players/{player_id}/outputs/HDMI-A-2/identify")
-                for url in sent] == [True, True]
+        tab = open_frame(page, "spare", "hardware")
+        chooser = tab.get_by_role("radiogroup", name=CHOOSER, exact=True)
+        for port in ("HDMI 1", "HDMI 2"):
+            expect(chooser.get_by_role("radio", name=f'Node {SERIAL[-6:]} · {port} · Samsung 55"', exact=True)).to_be_visible()
+        # Its Node is not reached: what is on its port is not known now, and the choice says so.
+        away = port_choice(chooser, f"Node {other[-6:]}")
+        expect(away).to_have_accessible_description("Offline")
+        port_choice(chooser, f"Node {SERIAL[-6:]}", "HDMI 2").check()
+        tab.get_by_role("button", name="Connect Frame spare", exact=True).click()
+        fed = tab.get_by_role("link", name=f"Node {SERIAL[-6:]}, HDMI 2", exact=True)
+        expect(fed).to_have_attribute("href", f"#/hardware/{first.device_id}/HDMI-A-2")
+        expect(tab.get_by_role("button", name="Disconnect from this Node", exact=True)).to_be_visible()
+        expect(tab.get_by_role("tabpanel")).not_to_contain_text("The Pi:")
 
 
 # --- One confirmation pattern (slice 2 §7).
@@ -538,11 +472,11 @@ def test_a_bound_players_free_second_output_can_be_identified_from_both_homes(pa
 def test_retire_is_enabled_only_by_typing_the_handle(page, registry):
     identity, _, _ = enroll(registry, count=1)
     player_id = identity["player_id"]
-    name = player_name(registry, player_id)
-    handle = name[-6:]  # a Pi's name ends with its handle (players.js `piHandle`)
+    name = node_name(registry, player_id)
+    handle = name[-6:]  # a Node's name ends with its handle (players.js `piHandle`)
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin)
-        player = open_pi(page, name)
+        player = open_node(page, name)
         opener = _retire_opener(player)
         opener.click()
         dialog = _retire_dialog(page, name)
@@ -563,7 +497,7 @@ def test_retire_is_enabled_only_by_typing_the_handle(page, registry):
 
         opener.click()
         _type_handle_and_retire(page, player_id, name)
-        expect(player).to_contain_text("Standing: Retired")
+        expect(player).to_contain_text("Retired")
         # Focus successor: the Pi's name, the page's heading; a status line says what happened.
         expect(page.get_by_role("heading", level=1, name=name, exact=True)).to_be_focused()
         expect(page.get_by_text(f"{name} is retired.", exact=True)).to_be_visible()
@@ -589,9 +523,9 @@ def test_esc_is_blocked_while_an_unbind_is_in_flight_even_when_repeated(page, re
         gate.release()
         expect(dialog).to_have_count(0)
         # Focus successor: the Frame's output chooser, now that it is unbound.
-        expect(inspector.get_by_role("radiogroup", name="Choose a Pi and HDMI port")).to_be_focused()
-        expect(inspector.get_by_role("status")).to_have_text(f"{name} is disconnected from its Pi.")
-        assert registry.inventory().frames[0].player_id is None
+        expect(inspector.get_by_role("radiogroup", name=CHOOSER)).to_be_focused()
+        expect(inspector.get_by_role("status")).to_have_text(f"{name} is disconnected from its Node.")
+        assert registry.inventory().frames[0].device_id is None
 
 
 def test_the_disconnect_dialog_says_what_goes_dark_and_what_is_planned_again(page, registry):
@@ -603,11 +537,11 @@ def test_the_disconnect_dialog_says_what_goes_dark_and_what_is_planned_again(pag
         expect(dialog).to_contain_text(f"{left} goes dark now on HDMI 1.")
         expect(dialog.get_by_role("list", name="Scenes on it now").get_by_role("listitem")
                ).to_have_text(["lobby-loop"])
-        expect(dialog).to_contain_text(f"The Pi's other Frames are planned again too: {right}.")
+        expect(dialog).to_contain_text(f"The Node's other Frames are planned again too: {right}.")
         # A plain confirm (one-pi-page §2 D20); Cancel sends nothing and leaves it connected.
         dialog.get_by_role("button", name="Cancel", exact=True).click()
         expect(dialog).to_have_count(0)
-        assert {frame.id: frame.player_id for frame in registry.inventory().frames}["left"] == player_id
+        assert {frame.id: frame.device_id for frame in registry.inventory().frames}["left"] == node_of(registry, player_id)
 
 
 def test_an_unbind_with_a_stale_generation_is_changed_terminal_and_never_resent(page, registry):
@@ -621,7 +555,7 @@ def test_an_unbind_with_a_stale_generation_is_changed_terminal_and_never_resent(
         # The Frame changes under the open dialog (unbound, then bound again: generation
         # 3), and a poll delivers that to the console.
         registry.unbind("bound-1", expected_generation=1, by="console")
-        registry.bind("bound-1", player_id, "HDMI-A-1", expected_generation=2, by="console")
+        registry.bind("bound-1", node_of(registry, player_id), "HDMI-A-1", expected_generation=2, by="console")
         _poll_under_dialog(page)
 
         _disconnect(dialog, name).click()
@@ -632,7 +566,7 @@ def test_an_unbind_with_a_stale_generation_is_changed_terminal_and_never_resent(
         expect(dialog.get_by_role("button", name="Close", exact=True)).to_be_visible()
         page.wait_for_timeout(300)
         assert len(sent) == 1
-        assert registry.inventory().frames[0].player_id == player_id
+        assert registry.inventory().frames[0].device_id == node_of(registry, player_id)
 
 
 def test_an_unbind_that_already_happened_reads_already_done(page, registry):
@@ -689,13 +623,13 @@ def test_a_refresh_failure_after_an_unbind_is_not_a_refusal(page, registry):
         # The write is done: the dialog closes with the status line, and the failed
         # refresh shows only as "last refresh failed" -- never as a refusal.
         expect(dialog).to_have_count(0)
-        expect(inspector.get_by_role("status")).to_have_text(f"{name} is disconnected from its Pi.")
+        expect(inspector.get_by_role("status")).to_have_text(f"{name} is disconnected from its Node.")
         expect(page.get_by_text("last refresh failed", exact=False)).to_be_visible()
         expect(page.get_by_role("alert")).to_have_count(0)
         # The stale snapshot still reads bound, so no chooser: focus falls back to the
         # Disconnect button.
-        expect(inspector.get_by_role("button", name="Disconnect from this Pi", exact=True)).to_be_focused()
-        assert registry.inventory().frames[0].player_id is None
+        expect(inspector.get_by_role("button", name="Disconnect from this Node", exact=True)).to_be_focused()
+        assert registry.inventory().frames[0].device_id is None
 
 
 def test_a_disconnect_ends_the_set_its_position_call(page, registry):
@@ -709,21 +643,21 @@ def test_a_disconnect_ends_the_set_its_position_call(page, registry):
         pause_page_clock(page, registry.clock.utc())
         sign_in(page, origin)
         inspector = open_frame(page, "again", "hardware")
-        _option(inspector, player_id).check()
+        _option(inspector, node_of(registry, player_id)).check()
         inspector.get_by_role("button", name="Connect Frame again", exact=True).click()
         call = inspector.get_by_role("button", name="Set its position", exact=True)
         expect(call).to_be_visible()
 
-        inspector.get_by_role("button", name="Disconnect from this Pi", exact=True).click()
+        inspector.get_by_role("button", name="Disconnect from this Node", exact=True).click()
         dialog = _disconnect_dialog(page, name)
         _disconnect(dialog, name).click()
         expect(dialog).to_have_count(0)
-        expect(inspector.get_by_role("status")).to_have_text(f"{name} is disconnected from its Pi.")
+        expect(inspector.get_by_role("status")).to_have_text(f"{name} is disconnected from its Node.")
 
         # Another operator connects it again (generation 2 -> 3); the next poll shows it bound.
-        registry.bind("again", player_id, "HDMI-A-1", expected_generation=2, by="console")
+        registry.bind("again", node_of(registry, player_id), "HDMI-A-1", expected_generation=2, by="console")
         _poll(page)
-        expect(inspector.get_by_role("button", name="Disconnect from this Pi", exact=True)).to_be_visible()
+        expect(inspector.get_by_role("button", name="Disconnect from this Node", exact=True)).to_be_visible()
         expect(call).to_have_count(0)
 
 
@@ -733,18 +667,18 @@ SERIAL = "10000000c0ffee42"
 HOSTS = "**/v1/operator/node/hosts"
 
 
-def _netbooted_player(registry, serial=SERIAL):
+def _netbooted_player(registry, serial=SERIAL, count=1):
     """A Player whose Pi booted: a `devices` row (seeded by SQL, as the node boot path
     writes it) shares the Player's device_id, both derived from the serial."""
     device_id = device_id_for_serial(serial)
     with registry.db.transaction() as conn:
         seed_device(conn, device_id, serial, at=registry.clock.utc())
-    identity, _, _ = enroll(registry, count=1, device_id=device_id)
+    identity, _, _ = enroll(registry, count=count, device_id=device_id)
     return identity["player_id"]
 
 
 def _serial_option(scope, serial=SERIAL, output_id="HDMI-A-1"):
-    return scope.get_by_role("radio", name=f"{serial[-6:]} · {_port(output_id)} · Free", exact=True)
+    return port_choice(scope, f"Node {serial[-6:]}", _port(output_id))
 
 
 def test_the_devices_serial_shows_in_the_chooser_and_on_the_pi_page(page, registry):
@@ -755,14 +689,11 @@ def test_the_devices_serial_shows_in_the_chooser_and_on_the_pi_page(page, regist
         inspector = open_frame(page, "boot-1", "hardware")
         # The handle is the serial's suffix (joined on device_id, not the Player id).
         expect(_serial_option(inspector)).to_be_visible()
-        # The Player is named by its serial handle; the serial is its claim, served by the
-        # fleet host read: no V1 boot record is shown.
-        player = open_pi(page, f"Pi {SERIAL[-6:]}")
-        connection = page.get_by_role("region", name="Connection", exact=True)
-        connection.get_by_role("button", name="Details", exact=True).click()
-        expect(connection).to_contain_text(
-            f"Serial: Serial {SERIAL} (claimed at boot by the box, unverified)")
-        expect(player).not_to_contain_text("Legacy netboot")
+        # The Node is named by its serial; the whole of it is under its Details.
+        open_node(page, f"Node {SERIAL[-6:]}")
+        node = page.get_by_role("region", name="Node", exact=True)
+        node.get_by_role("button", name="Details of Node", exact=True).click()
+        expect(node).to_contain_text(f"Serial: {SERIAL}")
 
 
 def test_the_hardware_list_names_boxes_by_their_distinct_serial_handles(page, registry):
@@ -771,58 +702,53 @@ def test_the_hardware_list_names_boxes_by_their_distinct_serial_handles(page, re
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, "hardware")
         players = hardware_list(page)
-        first = players.get_by_role("link", name="Pi ffee42", exact=True)
-        second = players.get_by_role("link", name="Pi ffee93", exact=True)
+        first = players.get_by_role("link", name="Node ffee42", exact=True)
+        second = players.get_by_role("link", name="Node ffee93", exact=True)
         expect(first).to_be_visible()
         expect(second).to_be_visible()
 
         # Each link opens that box's page; the Registry Player id is an identifier there.
         first.click()
         player = visible_page(page)
-        expect(page.get_by_role("heading", level=1, name="Pi ffee42", exact=True)
+        expect(page.get_by_role("heading", level=1, name="Node ffee42", exact=True)
                ).to_be_visible()
         expect(_retire_opener(player)).to_be_visible()
         expect(player.get_by_text(second_player, exact=False)).to_have_count(0)
-        connection = page.get_by_role("region", name="Connection", exact=True)
-        connection.get_by_role("button", name="Details", exact=True).click()
-        expect(connection).to_contain_text(f"Serial {SERIAL}")
-        expect(connection).to_contain_text(f"Registry Player {first_player}")
+        expect(_player_details(page)).to_contain_text(f"Player id: {first_player}")
 
 
 def test_missing_boot_facts_do_not_show_a_fallback_serial_handle(page, registry):
     identity, _, _ = enroll(registry, count=1)
     player_id = identity["player_id"]
-    name = player_name(registry, player_id)
+    name = node_name(registry, player_id)
     page.route(HOSTS, lambda route: route.fulfill(
         status=503, content_type="application/json", body='{"error": "content_unavailable"}'))
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, "hardware")
         listing = hardware_list(page)
-        expect(listing).to_contain_text("Boot records unavailable")
-        # Named by its device id, never by a guessed serial.
-        expect(listing.get_by_role("link", name=name, exact=True)).to_be_visible()
-        assert name == f"Pi {registry.inventory().players[0].device_id}"
-        # The existing action remains available even when serial enrichment fails.
-        player = open_pi(page, name)
-        expect(_retire_opener(player)).to_be_visible()
+        # Central never answered: no Node can be listed, and the page says so once.
+        expect(listing).to_contain_text("The Nodes cannot be listed. See Central.")
+        expect(listing.get_by_role("link")).to_have_count(0)
+        # Central's own records stay on its page, under its device id, never a guessed serial.
+        assert name == f"Node {registry.inventory().players[0].device_id}"
+        visit(page, f"#/hardware/{node_of(registry, player_id)}")
+        expect(page.get_by_role("heading", level=1, name=name, exact=True)).to_be_visible()
+        expect(page.get_by_role("main")).to_contain_text("Central did not answer.")
+        expect(_retire_opener(page.get_by_role("main"))).to_be_visible()
 
 
-def test_a_player_that_never_netbooted_is_named_by_its_player_id_handle(page, registry):
+def test_a_player_that_never_netbooted_is_named_by_its_device_id_handle(page, registry):
     identity, _, _ = enroll(registry, count=1)
     _placed_frame(registry, "boot-2")
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin)
-        open_pi(page, player_name(registry, identity["player_id"]))
-        # Its Boot facts, under Connection's Details, hold node records only, once read.
-        connection = page.get_by_role("region", name="Connection", exact=True)
-        expect(connection).to_contain_text(re.compile("Read from Central at|Not read from Central: "))
-        connection.get_by_role("button", name="Details", exact=True).click()
-        boot = connection.get_by_role("group", name="Boot", exact=True)
-        expect(boot).not_to_contain_text("not read yet")
-        expect(boot).not_to_contain_text("Netboot base")
-        # Without a serial the handle is the Player id's hash suffix.
+        open_node(page, node_name(registry, identity["player_id"]))
+        # Central has nothing from it, and says why.
+        expect(page.get_by_role("region", name="Node", exact=True)).to_contain_text(
+            "Central never saw it start from the network, so it has nothing from it.")
+        # Without a serial the handle is the device id's hash suffix.
         inspector = open_frame(page, "boot-2", "hardware")
-        expect(_option(inspector, identity["player_id"])).to_be_visible()
+        expect(_option(inspector, node_of(registry, identity["player_id"]))).to_be_visible()
 
 
 def test_a_failed_boot_facts_read_keeps_the_serials(page, registry):
@@ -845,9 +771,8 @@ def test_a_failed_boot_facts_read_keeps_the_serials(page, registry):
 
 
 def test_a_401_from_the_boot_facts_read_does_not_log_the_operator_out(page, registry):
-    identity, _, _ = enroll(registry, count=1)
+    enroll(registry, count=1)
     _placed_frame(registry, "boot-4")
-    name = player_name(registry, identity["player_id"])
     page.route(HOSTS, lambda route: route.fulfill(
         status=401, content_type="application/json", body='{"error": "unauthorized"}'))
     with operator_server(registry.db, registry.clock) as origin:
@@ -855,12 +780,11 @@ def test_a_401_from_the_boot_facts_read_does_not_log_the_operator_out(page, regi
             sign_in(page, origin)
         go(page, "hardware")
         listing = hardware_list(page)
-        expect(listing).to_contain_text("Boot records unavailable")
+        expect(listing).to_contain_text("The Nodes cannot be listed. See Central.")
         # The session is untouched: a refresh still authenticates and applies.
         page.get_by_role("button", name="Refresh", exact=True).click()
         expect(page.get_by_text(re.compile(r"updated [01] s ago"))).to_be_visible()
         expect(page.get_by_text("not accepted", exact=False)).to_have_count(0)
-        expect(listing.get_by_role("link", name=name, exact=True)).to_be_visible()
 
 
 # --- The Pi page's HDMI ports and Danger zone (console DDD §9, one-pi-page S3).
@@ -877,8 +801,8 @@ def _two_bound(registry, *, live_run_on=None):
     player_id = identity["player_id"]
     _placed_frame(registry, "left")
     registry.create_frame(frame_create("right", x_mm=600, y_mm=100), by="console")
-    registry.bind("left", player_id, "HDMI-A-1", expected_generation=0, by="console")
-    registry.bind("right", player_id, "HDMI-A-2", expected_generation=0, by="console")
+    registry.bind("left", node_of(registry, player_id), "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind("right", node_of(registry, player_id), "HDMI-A-2", expected_generation=0, by="console")
     if live_run_on is not None:
         store = RuntimeStore(registry.db, registry.clock)
         store.command("set_scene", Scene(
@@ -892,48 +816,32 @@ def _two_bound(registry, *, live_run_on=None):
 def _open_unbind_all(page, registry, player_id):
     """The Danger zone's Disconnect every Frame, its dialog open (by role alone: once it ends, its
     title says what was done)."""
-    name = player_name(registry, player_id)
-    open_pi(page, name)
+    name = node_name(registry, player_id)
+    open_node(page, name)
     _danger(page).get_by_role("button", name="Disconnect every Frame…", exact=True).click()
     expect(page.get_by_role("dialog", name=f"Disconnect every Frame from {name}?", exact=True)).to_be_visible()
     return page.get_by_role("dialog")
 
 
-def test_the_pi_page_lists_each_port_with_its_state_and_offers_no_retire_while_it_feeds_a_frame(
-        page, registry):
-    identity, _, _ = enroll(registry, count=2)
-    player_id = identity["player_id"]
-    name = player_name(registry, player_id)
+def test_the_nodes_page_lists_each_port_and_offers_no_retire_while_it_feeds_a_frame(page, registry):
+    player_id = _netbooted_player(registry, count=2)
     _placed_frame(registry, "lobby-left")
-    registry.bind("lobby-left", player_id, "HDMI-A-1", expected_generation=0, by="console")
-    _disconnect_output(registry, player_id, "HDMI-A-2")
+    registry.bind("lobby-left", node_of(registry, player_id), "HDMI-A-1", expected_generation=0, by="console")
     frame = frame_name(registry, "lobby-left")
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin)
-        player = open_pi(page, name)
-        expect(player).to_contain_text("Standing: Feeds 1 Frame")
-        ports = page.get_by_role("region", name="HDMI ports", exact=True).get_by_role("group")
-        expect(ports).to_have_count(2)
+        player = open_node(page, f"Node {SERIAL[-6:]}")
         first, second = _port_row(page, "HDMI 1"), _port_row(page, "HDMI 2")
         expect(first).to_contain_text(f"Feeds {frame}")
         expect(first.get_by_role("link", name=frame, exact=True)).to_have_attribute(
             "href", "#/wall/frames/lobby-left/overview")
-        first.get_by_role("button", name="Details", exact=True).click()
-        expect(first).to_contain_text(
-            "Display at enrollment: Player app reported Panel connected at the Player app's last "
-            "enrollment (may be stale) · first received")
-        expect(second).to_contain_text("No Frame yet")
+        expect(second).to_contain_text("No Frame is placed here.")
         expect(second.get_by_role("link", name="Connect it from a Frame's Hardware tab", exact=True)
                ).to_have_attribute("href", "#/wall")
-        # connected=false is Central's own enrollment record, never worded as a Player app report.
-        second.get_by_role("button", name="Details", exact=True).click()
-        expect(second).to_contain_text(
-            "Display at enrollment: No Panel listed as connected at the Player app's last enrollment "
-            "(may be stale) · recorded")
         # While it feeds a Frame: Disconnect every Frame, and Retire later.
         expect(_retire_opener(player)).to_have_count(0)
         expect(_danger(page).get_by_role("button", name="Disconnect every Frame…", exact=True)).to_be_visible()
-        expect(_danger(page)).to_contain_text("Retire is offered once this Pi feeds no Frame.")
+        expect(_danger(page)).to_contain_text("Retire is offered once this Node feeds no Frame.")
 
 
 def test_unbind_all_lists_each_frame_and_its_live_runs(page, registry):
@@ -949,6 +857,9 @@ def test_unbind_all_lists_each_frame_and_its_live_runs(page, registry):
         ])
 
 
+STILL_FED = "Close this, see which Frames the Node still feeds, and disconnect those again."
+
+
 def test_unbind_all_reports_each_frame_and_never_resends_a_conflict(page, registry):
     player_id = _two_bound(registry)
     with operator_server(registry.db, registry.clock) as origin:
@@ -958,16 +869,18 @@ def test_unbind_all_reports_each_frame_and_never_resends_a_conflict(page, regist
         dialog = _open_unbind_all(page, registry, player_id)  # captures left@1, right@1
         # `right` changes under the open dialog (generation 3), and a poll delivers it.
         registry.unbind("right", expected_generation=1, by="console")
-        registry.bind("right", player_id, "HDMI-A-2", expected_generation=2, by="console")
+        registry.bind("right", node_of(registry, player_id), "HDMI-A-2", expected_generation=2, by="console")
         _poll_under_dialog(page)
 
         dialog.get_by_role("button", name="Disconnect 2 Frames", exact=True).click()
-        expect(dialog.get_by_role("status")).to_have_text("1 of 2 disconnected")
         expect(dialog).to_have_accessible_name(
-            f"Disconnected 1 of 2 Frames from {player_name(registry, player_id)}")
+            f"Disconnected 1 of 2 Frames from {node_name(registry, player_id)}")
         left, right = frame_name(registry, "left"), frame_name(registry, "right")
         expect(dialog.get_by_role("list", name="Result for each Frame").get_by_role("listitem")
                ).to_have_text([f"{left}: disconnected", f"{right}: changed since you opened this"])
+        # The count is the title's alone; what comes next is how to go on, read out with the results.
+        expect(dialog.get_by_role("status")).to_contain_text(STILL_FED)
+        expect(dialog).not_to_contain_text("1 of 2 disconnected")
         page.wait_for_timeout(300)
         assert len(sent) == 2
         # Only Close is left; at Close focus lands on the Danger zone's Disconnect every Frame
@@ -977,7 +890,7 @@ def test_unbind_all_reports_each_frame_and_never_resends_a_conflict(page, regist
         expect(dialog).to_have_count(0)
         expect(_danger(page).get_by_role("button", name="Disconnect every Frame…", exact=True)).to_be_focused()
         frames = {frame.id: frame for frame in registry.inventory().frames}
-        assert frames["left"].player_id is None and frames["right"].player_id == player_id
+        assert frames["left"].device_id is None and frames["right"].device_id == node_of(registry, player_id)
 
 
 def test_unbind_all_stops_at_an_unknown_outcome(page, registry):
@@ -988,7 +901,7 @@ def test_unbind_all_stops_at_an_unknown_outcome(page, registry):
         page.route("**/v1/operator/frames/*/binding", lambda route: route.abort()
                    if route.request.method == "DELETE" else route.continue_())
         dialog.get_by_role("button", name="Disconnect 2 Frames", exact=True).click()
-        expect(dialog.get_by_role("status")).to_have_text("0 of 2 disconnected")
+        expect(dialog.get_by_role("status")).to_contain_text(STILL_FED)
         left, right = frame_name(registry, "left"), frame_name(registry, "right")
         expect(dialog.get_by_role("list", name="Result for each Frame").get_by_role("listitem")
                ).to_have_text([f"{left}: outcome unknown", f"{right}: not attempted"])
@@ -997,35 +910,37 @@ def test_unbind_all_stops_at_an_unknown_outcome(page, registry):
 def test_a_dialog_survives_a_poll_that_changes_its_players_standing(page, registry):
     identity, _, _ = enroll(registry, count=1)
     player_id = identity["player_id"]
-    name = player_name(registry, player_id)
-    handle = name[-6:]  # a Pi's name ends with its handle (players.js `piHandle`)
+    name = node_name(registry, player_id)
+    handle = name[-6:]  # a Node's name ends with its handle (players.js `piHandle`)
     _placed_frame(registry, "lobby-left")
     with operator_server(registry.db, registry.clock) as origin:
         pause_page_clock(page, registry.clock.utc())
         connect(page, origin)
-        player = open_pi(page, name)
+        player = open_node(page, name)
         _retire_opener(player).click()
         dialog = _retire_dialog(page, name)
         dialog.get_by_label(f"Type {handle} to confirm", exact=True).fill(handle)
 
         # Another operator connects a Frame to the Pi; the poll makes it feed one.
-        registry.bind("lobby-left", player_id, "HDMI-A-1", expected_generation=0, by="console")
+        registry.bind("lobby-left", node_of(registry, player_id), "HDMI-A-1", expected_generation=0, by="console")
         _poll_under_dialog(page)
-        expect(page.get_by_text(re.compile("Standing: Feeds 1 Frame")).first).to_be_attached()
+        expect(page.get_by_text("Retire is offered once this Node feeds no Frame.")).to_be_attached()
 
         # The dialog is still open with what was typed; Central refuses the retire.
         expect(dialog).to_be_visible()
         dialog.get_by_role("button", name=f"Retire {name}", exact=True).click()
         expect(dialog.get_by_role("status")).to_contain_text(
-            "This Pi still feeds a Frame. Disconnect every Frame first.")
+            "This Node still feeds a Frame. Disconnect every Frame first.")
         assert registry.inventory().players[0].retired_at is None
 
 
-def test_the_hardware_list_says_when_there_are_no_pis(page, registry):
+def test_the_hardware_list_says_when_there_are_no_nodes(page, registry):
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, "hardware")
         expect(hardware_list(page)).to_contain_text(
-            "No Pis yet. Power on one Pi on this network; it appears here.")
+            "No Nodes yet")
+        expect(hardware_list(page)).to_contain_text(
+            "Connect one to a display and to this network, then power it on. It appears here by itself.")
         expect(hardware_list(page).get_by_role("table")).to_have_count(0)
 
 
@@ -1039,8 +954,8 @@ def test_the_fleet_pages_never_scroll_sideways_at_390_px(page, registry):
         connect(page, origin, "hardware")
         expect(hardware_list(page).get_by_role("table").first).to_be_visible()
         assert_fits_width(page, "Hardware list")
-        player = open_pi(page, player_name(registry, identity["player_id"]))
-        assert_fits_width(page, "Pi page")
-        for details in player.get_by_role("button", name="Details", exact=True).all():
+        player = open_node(page, node_name(registry, identity["player_id"]))
+        assert_fits_width(page, "Node's page")
+        for details in player.get_by_role("button", name=re.compile(r"^Details( of |$)")).all():
             details.click()
-        assert_fits_width(page, "Pi page with every Details open")
+        assert_fits_width(page, "Node's page with every Details open")

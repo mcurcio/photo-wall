@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import re
 import socket
 import struct
 import subprocess
@@ -17,8 +18,7 @@ from appliance.kernel.clock import (  # noqa: F401
     boottime_ms,
     wall_clock_state,
 )
-from contracts.node_host_facts import MAX_BOOT_FAILED_UNITS, valid_fact
-from contracts.node_protocol import token
+from contracts.node_host_facts import valid_fact
 
 # The firmware's throttle flags (console DDD §63): bits 0-3 hold now, bits 16-19 are sticky,
 # set since boot or since another firmware reader last cleared them, so "occurred" not "since boot".
@@ -62,18 +62,20 @@ def reset_cause(path: Path = WATCHDOG_BOOTSTATUS) -> str | None:
     return "watchdog" if status & WDIOF_CARDRESET else "other"
 
 
-def _unit_name(value: str) -> bool:
+def node_kind(proc: Path = Path("/proc")) -> str | None:
+    """What kind of hardware the Node is, in its own words ("Raspberry Pi 5"): the device tree's model
+    before its board and revision, at most 64 characters; None when it does not say."""
     try:
-        token(value, 96)
-    except ValueError:
-        return False
-    return True
+        model = (proc / "device-tree/model").read_text().strip("\0 \n")
+    except (OSError, UnicodeDecodeError):
+        return None
+    return re.split(r" Model | Rev ", model, maxsplit=1)[0].strip()[:64] or None
 
 
 class LinuxHostSampler:
     """`sample` and `throttling` read only /proc and /sys (no subprocess or netlink; the unit
     refuses netlink); a value that cannot be read is omitted, never sent as zero; each name
-    is emitted once. `supervision` and `failed_units` alone run systemctl."""
+    is emitted once."""
 
     def __init__(self, proc: Path = Path("/proc"), filesystem: Path = Path("/run"),
                  sys: Path = Path("/sys"),
@@ -234,27 +236,6 @@ class LinuxHostSampler:
                 ("memory_available", memory["MemAvailable"], "bytes"),
                 ("runtime_available", disk.f_bavail * disk.f_frsize, "bytes"))
         return metrics + self._soc_temperature() + self._cpu_busy() + self._link_speed()
-
-    def failed_units(self) -> tuple[tuple[str, ...], int]:
-        """PID1's failed `photo-wall-*` units on this boot, from one bounded `systemctl` call:
-        full names, sorted and unique, at most MAX_BOOT_FAILED_UNITS, and the count of the rest
-        (with any name the contract's token rule refuses, never stripped). The stage units are
-        included: their own records may be missing (killed before the exit write, or a record
-        write failed); the console subtracts a stopped stage's unit (docs/node-4gb-memory-design.md
-        §4.3 T4, errata E-FX1-1). Raises ValueError("failed_units_unreadable") when the list
-        cannot be read: a value that cannot be read is never sent as "nothing failed"."""
-        try:
-            result = subprocess.run(["/usr/bin/systemctl", "list-units", "--state=failed", "--plain",
-                                     "--no-legend", "photo-wall-*"], capture_output=True, text=True,
-                                    check=True, timeout=0.25, env={"PATH": "/usr/bin", "LANG": "C"})
-            if len(result.stdout) > 4096:
-                raise ValueError("failed_units_bound")
-        except (OSError, ValueError, subprocess.SubprocessError) as error:
-            raise ValueError("failed_units_unreadable") from error
-        names = sorted({line.split()[0] for line in result.stdout.splitlines() if line.split()})
-        valid = [name for name in names if name.startswith("photo-wall-") and _unit_name(name)]
-        kept = tuple(valid[:MAX_BOOT_FAILED_UNITS])
-        return kept, len(names) - len(kept)
 
     def memory_rows(self) -> tuple:
         """Memory controller presence, the CMA pool, and per slice the cgroup's peak bytes

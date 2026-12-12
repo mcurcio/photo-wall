@@ -24,6 +24,7 @@ import pytest
 from console_tasks import frame_heading, frame_name, go, open_frame, visit
 from operator_harness import operator_server, sign_in
 from playwright.sync_api import expect
+from support.devices import node_of
 from support.frames import frame_create
 from support.position import save_position
 from test_display_identity import MODE, NO_SERIAL, _report, enroll_pi
@@ -43,15 +44,15 @@ pytestmark = pytest.mark.skipif(
 
 FRAME = "hall-frame"
 OUTPUT = "HDMI-A-1"
-DEVICE = "device-frame-page-pi"  # its Player id ends "d89500"
+DEVICE = "device-" + "0" * 58 + "d89500"   # its handle is its last six
 # The fake's idle window: shorter than Central's 5 s, so a page that stopped keeping its session
 # would see it end within the test.
 IDLE_SECONDS = 1.5
 # A served hard window just over the page's RENEW_BEFORE_S (15 s): the page hands each session
 # over about a second after it begins, so a test sees several handovers while the tab is open.
 SHORT_WINDOW = 16
-PRESENTED = re.compile(r"^Presented by the Pi · \d\d:\d\d:\d\d$")
-WAITING = "Previewing — waiting for the Pi"
+PRESENTED = re.compile(r"^Presented · \d\d:\d\d:\d\d$")
+WAITING = "Sent, waiting for the Frame"
 OVERTAKEN = "Someone saved a different position for this Frame meanwhile"
 # The saved picture: half the 1920 x 1080 screen's width and height (960 x 540 px at (SAVED_X, 270));
 # and one saved elsewhere, its left edge ELSEWHERE_X in.
@@ -83,11 +84,11 @@ def _seed(registry, portrait=False, turn=0):
     Player's id.
     The Frame hangs at `turn` (set before the Save, so the Frame is ready), which the Hardware tab's
     Frame size reads."""
-    # A fixed device id gives a fixed Player id: the page shows its last six hex digits, and a
+    # A fixed device id: the page shows its last six hex digits, and a
     # random one could hold the digits a Hardware tab check reads.
     identity, _key, _request = enroll(registry, count=1, device_id=DEVICE)
     registry.create_frame(frame_create(FRAME, x_mm=100, y_mm=100), by="console")
-    registry.bind(FRAME, identity["player_id"], OUTPUT, expected_generation=0, by="console")
+    registry.bind(FRAME, node_of(registry, identity["player_id"]), OUTPUT, expected_generation=0, by="console")
     if turn:
         registry.turn_frame(FRAME, turn, expected_generation=1, by="console")
     if not portrait:
@@ -253,17 +254,14 @@ class FakeSessions:
 
 @pytest.fixture
 def sessions(page, registry):
-    """The fake Central's session routes on `page`, taken off before the registry closes (the
-    page's last requests, as it unloads, then fail as they would against a stopped server)."""
-    yield FakeSessions(page, registry)
-    page.unroute_all(behavior="ignoreErrors")
+    """The fake Central's session routes on `page`; they end with the server (page_traffic.py)."""
+    return FakeSessions(page, registry)
 
 
 @pytest.fixture
 def handovers(page, registry):
     """The fake Central with a short served window, so the page hands over while it is open."""
-    yield FakeSessions(page, registry, window=SHORT_WINDOW)
-    page.unroute_all(behavior="ignoreErrors")
+    return FakeSessions(page, registry, window=SHORT_WINDOW)
 
 
 def _bar(page):
@@ -329,7 +327,7 @@ def test_one_click_on_a_wall_tile_opens_the_frame_page_and_its_position_is_kept_
         expect(_move(page)).to_have_value(_left(SAVED_X + 10))
         expect(bar.get_by_role("status")).to_have_text(WAITING)
         expect(done).to_be_disabled()
-        expect(bar).to_contain_text("Done is offered once the Pi presents your latest change.")
+        expect(bar).to_contain_text("Done is offered once the Frame presents your latest change.")
 
         fake.shown = True  # the Pi's next exchange shows it
         expect(bar.get_by_role("status")).to_have_text(PRESENTED)
@@ -364,7 +362,7 @@ def test_every_tab_speaks_plain_words(page, registry, sessions):
         for tab in ("overview", "position", "picture", "power", "hardware"):
             frame = open_frame(page, FRAME, tab)
             expect(frame).not_to_contain_text(re.compile(
-                r"SDR gain|lease|trial|acknowledg|claimed|derived|\bRun\b|\bPanel\b|\bPlayer\b|\blayer\b|"
+                r"SDR gain|\bleases?\b|trial|acknowledg|claimed|derived|\bRun\b|\bPanel\b|\bPlayer\b|\blayer\b|"
                 r"Surface|enrollment|Unbind", re.I))
 
 
@@ -375,8 +373,8 @@ def test_a_pi_that_did_not_start_from_photo_wall_says_so_and_offers_no_controls(
         sign_in(page, origin)
         frame = open_frame(page, FRAME, "position")
         expect(frame.get_by_role("status")).to_contain_text(
-            "This Frame's Pi did not start from Photo Wall")
-        expect(frame.get_by_role("link", name="Open the Pi's page", exact=True)).to_have_attribute(
+            "This Frame's Node did not start from Photo Wall")
+        expect(frame.get_by_role("link", name="Open the Node's page", exact=True)).to_have_attribute(
             "href", re.compile(r"^#/hardware/device-"))
         expect(frame.get_by_role("group", name="Picture position")).to_have_count(0)
         expect(frame.get_by_role("button", name="Done")).to_have_count(0)
@@ -389,32 +387,32 @@ def test_an_unbound_frame_is_sent_to_its_hardware_tab(page, registry):
         for tab in ("position", "picture"):
             frame = open_frame(page, FRAME, tab)
             expect(frame.get_by_role("status")).to_have_text(
-                "Choose which Pi and HDMI output feed this Frame first (Hardware tab).")
+                "Choose which Node and HDMI port feed this Frame first (Hardware tab).")
 
 
 def test_hardware_keeps_the_frames_size_apart_from_the_panel_record(page, registry):
     """The Frame's size is a Frame fact, worked out from its Position: it shows under Frame, never
     in the Display the Pi reported when its photo app last started (console DDD §19).
 
-    Mutation: render the Frame's size inside the Pi and HDMI port section -> the
+    Mutation: render the Frame's size inside the Node and HDMI port section -> the
     not_to_contain_text assertion goes RED."""
     player_id = _seed(registry, portrait=True)
     with operator_server(registry.db, registry.clock) as origin:
         sign_in(page, origin)
         frame = open_frame(page, FRAME, "hardware")
         expect(frame.get_by_role("region", name="Frame", exact=True)).to_contain_text("480 × 853 pixels, 9:16")
-        port = frame.get_by_role("region", name="Pi and HDMI port", exact=True)
-        expect(port.get_by_role("link", name=re.compile(r"^Pi "))).to_have_attribute(
+        port = frame.get_by_role("region", name="Node and HDMI port", exact=True)
+        expect(port.get_by_role("link", name=re.compile(r"^Node "))).to_have_attribute(
             "href", re.compile(r"^#/hardware/device-"))
-        expect(port).to_contain_text("Fed by: Pi")
-        expect(port).to_contain_text(f"Pi {player_id[-6:]} · HDMI 1")  # the port, not "HDMI-A-1"
+        expect(port).to_contain_text("Fed by: Node")
+        expect(port).to_contain_text(f"Node {node_of(registry, player_id)}, HDMI 1")  # the port, not "HDMI-A-1"
         expect(port).not_to_contain_text(OUTPUT)
-        expect(port).to_contain_text("Display, when the Pi last started: Connected, 1,920 × 1,080")
+        expect(port).to_contain_text("Display now: Connected, 1,920 × 1,080")
         expect(port).not_to_contain_text("pixels")
         # Central's own words are under Details.
         port.get_by_role("button", name="Details", exact=True).click()
         expect(port).to_contain_text(
-            "Player app reported Panel connected at the Player app's last enrollment (may be stale)")
+            "Display Host reported Panel connected now")
 
 
 def test_a_rebound_frame_keeps_its_turn_whatever_its_readiness(page, registry):
@@ -423,7 +421,7 @@ def test_a_rebound_frame_keeps_its_turn_whatever_its_readiness(page, registry):
     screen as it hangs there; hung upright again, the same box is another shape."""
     player_id = _seed(registry, portrait=True, turn=90)
     registry.unbind(FRAME, expected_generation=2, by="console")
-    registry.bind(FRAME, player_id, OUTPUT, expected_generation=3, by="console")
+    registry.bind(FRAME, node_of(registry, player_id), OUTPUT, expected_generation=3, by="console")
     stored = next(frame for frame in registry.inventory().frames if frame.id == FRAME)
     assert stored.readiness is not Readiness.READY
     with operator_server(registry.db, registry.clock) as origin:
@@ -439,7 +437,7 @@ def test_a_rebound_frame_keeps_its_turn_whatever_its_readiness(page, registry):
 
 
 def _fit_sent(sessions):
-    """The fit the fake Central last took (what the Pi was sent to show)."""
+    """The fit the fake Central last took (what the Node was sent to show)."""
     return sessions.row["calibration"]["fit"]
 
 
@@ -603,6 +601,7 @@ def test_on_a_phone_a_small_turned_box_keeps_its_corners_only_and_moves_from_its
         for width, height in _corner_sizes(editor):
             assert width >= 22 and height >= 22, _corner_sizes(editor)
         left, top, width, height = _values(frame)
+        editor.evaluate("node => node.scrollIntoView({ block: 'center' })")      # clear of the fixed bottom bar
         picture = editor.get_by_role("img", name="Picture", exact=True).bounding_box()
         x, y = picture["x"] + picture["width"] / 2, picture["y"] + picture["height"] / 2
         page.mouse.move(x, y)
@@ -681,7 +680,7 @@ def test_the_frames_physical_size_is_its_share_of_the_displays_own_size(page, re
     screen is 95 x 54 cm, half its width and height 48 x 27 cm."""
     player = enroll_pi(registry, "pi-frame-size")
     registry.create_frame(frame_create(FRAME, x_mm=100, y_mm=100), by="console")
-    registry.bind(FRAME, player, OUTPUT, expected_generation=0, by="console")
+    registry.bind(FRAME, node_of(registry, player), OUTPUT, expected_generation=0, by="console")
     report = OutputReport(OUTPUT, True, NO_SERIAL, MODE, (), None, None, None, None, (950, 540))
     with ThreadPoolExecutor(1) as pool:  # the report's commit runs its own event loop, off Playwright's
         pool.submit(_report, registry, "pi-frame-size", OUTPUT, NO_SERIAL, data=encode_output_report(report)).result()
@@ -707,7 +706,7 @@ def test_a_frame_turned_a_quarter_draws_a_portrait_screen_and_its_draft_is_in_fr
     so a 10 px step across is 10/1080 of its width, and Fill the screen is its whole width and height."""
     identity, _key, _request = enroll(registry, count=1, device_id=DEVICE)
     registry.create_frame(frame_create(FRAME, x_mm=100, y_mm=100), by="console")
-    registry.bind(FRAME, identity["player_id"], OUTPUT, expected_generation=0, by="console")
+    registry.bind(FRAME, node_of(registry, identity["player_id"]), OUTPUT, expected_generation=0, by="console")
     generation = next(frame for frame in registry.inventory().frames if frame.id == FRAME).generation
     registry.turn_frame(FRAME, 90, expected_generation=generation, by="console")
     save_position(registry, FRAME, Calibration(fit=_centred(0.5, 9 / 16, (1080, 1920))), expected_revision=1)
@@ -917,7 +916,7 @@ def test_a_passing_refusal_keeps_the_session_and_clears_itself(page, registry, s
         frame = open_frame(page, FRAME, "position")
         expect(_bar(page).get_by_role("status")).to_have_text(PRESENTED)
         sessions.fail["keepalive"] = (409, "trial_display_unavailable")
-        expect(frame.get_by_role("alert")).to_contain_text("This Frame's Pi is not connected to Photo Wall")
+        expect(frame.get_by_role("alert")).to_contain_text("This Frame can't be reached. Photo Wall keeps trying.")
         expect(frame.get_by_role("alert")).to_have_count(0)
         page.wait_for_timeout(IDLE_SECONDS * 2 * 1000)
         assert sessions.count("begin") == 1, sessions.sent
@@ -1016,6 +1015,70 @@ def test_a_revert_or_a_quick_return_never_races_its_own_end(page, registry, sess
         expect(page.get_by_text("Someone else is adjusting this Frame")).to_have_count(0)
         assert sessions.refused_busy == 0, sessions.sent
         assert sessions.state_now() == "active"
+
+
+# React draws a state change made after an awaited answer in a later task, which its scheduler queues
+# through a MessageChannel; a timer of the page's own may run first. This holds those tasks back until
+# they are let go, so a test can put the live adjustment's timer in that gap every time, not once in a
+# hundred slow runs. What is drawn in answer to a click itself is not held.
+HOLD_DRAWING = """() => {
+    const post = MessagePort.prototype.postMessage;
+    const held = [];
+    MessagePort.prototype.postMessage = function (...message) { held.push(() => post.apply(this, message)); };
+    window.drawAgain = () => {
+        MessagePort.prototype.postMessage = post;
+        held.forEach((send) => send());
+        return held.length;
+    };
+}"""
+
+
+def hold_drawing(page):
+    """Nothing an answer changes is drawn until `draw_again` (HOLD_DRAWING)."""
+    page.evaluate(HOLD_DRAWING)
+
+
+def draw_again(page):
+    assert page.evaluate("window.drawAgain()") > 0  # a draw was held, so the page's timer did run before it
+
+
+def request_after(page, fake, operation):
+    """The request the page sends right after its first `operation`, as (operation, body), once sent."""
+    deadline = time.monotonic() + 5
+    while operation not in fake.sent[:-1] and time.monotonic() < deadline:
+        page.wait_for_timeout(50)
+    assert operation in fake.sent[:-1], fake.sent
+    after = fake.sent.index(operation) + 1
+    return fake.sent[after], fake.bodies[after]
+
+
+@pytest.mark.parametrize("how", ["Done", "Revert"])
+def test_the_session_after_a_done_or_a_revert_begins_at_the_saved_position_even_before_the_page_draws_it(
+        page, registry, sessions, how):
+    """Done and Revert leave no change to keep, and the next session begins from that at once, though
+    the page has not drawn it yet. CI saw the page begin with the draft just kept and the revision
+    before the Save: Central refused it, and the page said someone else had saved.
+
+    Mutation: let the live adjustment's timer read the draft as last drawn (liveAdjustment.js
+    `readDraft`) -> the begin carries the old draft -> RED."""
+    _seed(registry)
+    with operator_server(registry.db, registry.clock) as origin:
+        sign_in(page, origin)
+        frame = open_frame(page, FRAME, "position")
+        bar = _bar(page)
+        _move(page)
+        expect(bar.get_by_role("status")).to_have_text(PRESENTED)
+
+        hold_drawing(page)
+        bar.get_by_role("button", name=how, exact=True).click()
+        # At the saved position: a begin with no draft.
+        assert request_after(page, sessions, "save" if how == "Done" else "end") == ("begin", {})
+        draw_again(page)
+
+        expect(bar.get_by_role("status")).to_have_text(PRESENTED)
+        expect(frame.get_by_role("alert")).to_have_count(0)
+        expect(bar).to_contain_text("No changes to keep.")
+        assert _left_x(_saved(registry)) == (SAVED_X + 10 if how == "Done" else SAVED_X)
 
 
 def test_the_side_rail_stays_put_and_the_tabs_never_wrap(page, registry, sessions):

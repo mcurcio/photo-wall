@@ -92,8 +92,8 @@ class RoomLightsView(Model):
 
 
 class PlayerDrawnView(Model):
-    """What one Player last said it drew its Frames with, judged against the document now."""
-    player_id: Identifier
+    """What one Node's Player last said it drew its Frames with, judged against the document now."""
+    device_id: Identifier
     state: DrawnState
     reported_at: Instant | None
 

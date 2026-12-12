@@ -14,8 +14,8 @@ As of bead 1b each section is a page with its own hash route (#/now, #/scenes, #
 #/sources, #/wall, #/hardware), reached from the sidebar. As of decision 0036 the console lands on
 Home (#/home), which holds what is wrong (the attention strip and the Needs attention page are
 gone), and below 768 px the sidebar is a drawer opened by the bottom tabs' More. As of Console by Domain (E1 U1) the boxes live on Hardware: a list with one row per
-Pi in groups, and one page per Pi (#/hardware/<device-id>, one-pi-page: everything done to one
-Pi, its name the page's level-1 heading), opened with `open_pi`.
+Node in groups, and one page per Node (#/hardware/<device-id>: everything done to one
+Node, its name the page's level-1 heading), opened with `open_node`.
 Signing in always lands on #/home (decision 0036), so a test that needs another page goes
 to it. As of console DDD W1 the Wall's daily face is read-only: drawing, moving and deleting
 Frames happen in Edit layout (#/wall/layout), opened with `edit_layout`.
@@ -81,14 +81,19 @@ def go(page, section):
     if section not in SECTIONS:
         raise ValueError(f"unknown console section {section!r}; expected one of {sorted(SECTIONS)}")
     sidebar = page.get_by_role("navigation", name="Sections", exact=True)
-    menu = bottom_tabs(page).get_by_role("button", name="More", exact=True)
+    menu = more_tab(page)
     expect(sidebar.or_(menu)).to_be_visible()  # the shell is shown (signed in)
     if menu.is_visible():
         menu.click()
         sidebar = page.get_by_role("dialog", name="Menu", exact=True).get_by_role(
             "navigation", name="Sections", exact=True)
-    sidebar.get_by_role("link", name=LABELS[section], exact=True).click()
+    sidebar.get_by_role("link", name=nav_name(LABELS[section])).click()
     expect(section_heading(page, section)).to_be_visible()
+
+
+def nav_name(label):
+    """A menu entry's accessible name, with the count it may carry ("Hardware, 1 needs you")."""
+    return re.compile(rf"^{re.escape(label)}(,|$)")
 
 
 def bottom_tabs(page):
@@ -97,10 +102,20 @@ def bottom_tabs(page):
     return page.get_by_role("navigation", name="Main", exact=True)
 
 
-def home_problems(page):
-    """Home's one list of what is wrong (decision 0036, "What Home replaces"): the group
-    "Problems", absent while nothing is."""
-    return page.get_by_role("main").get_by_role("group", name="Problems", exact=True)
+def house_problems(page):
+    """Home's cards for a trouble of the whole house (decision 0038, N3 = A); none while there is none."""
+    return page.get_by_role("main").get_by_role("group", name="The house's problems", exact=True).get_by_role("group")
+
+
+def look_rows(page):
+    """Home's rows, one per Frame that needs a look: its name, its word, since when and Find the cause."""
+    return page.get_by_role("main").get_by_role("list", name="Frames that need a look", exact=True).get_by_role("listitem")
+
+
+def cause_link(scope, name):
+    """Find the cause for the Frame `name` (its name follows for a screen reader alone, so a browser may put a
+    space before the colon)."""
+    return scope.get_by_role("link", name=re.compile(rf"^Find the cause ?: {re.escape(name)}$"))
 
 
 def house_word(page):
@@ -115,7 +130,7 @@ def section_heading(page, section):
     if section == "wall":
         return page.get_by_role("heading", level=1, name=re.compile(r"^(Wall|Frame .+)$"))
     if section == "hardware":
-        return page.get_by_role("heading", level=1, name=re.compile(r"^(Hardware|Pi .+)$"))
+        return page.get_by_role("heading", level=1, name=re.compile(r"^(Hardware|Node .+)$"))
     return page.get_by_role("heading", level=1, name=LABELS[section], exact=True)
 
 
@@ -149,15 +164,6 @@ def visible_page(page):
     return page.locator("main > section:not([hidden])")
 
 
-def player_name(registry, player_id, serial=None):
-    """A Pi's one name (players.js `playerName`, one-pi-page §2 D18): "Pi <last six of its
-    serial>" when its box netbooted with `serial`, else "Pi <device id>"."""
-    if serial:
-        return f"Pi {serial[-6:]}"
-    device_id = next(p.device_id for p in registry.inventory().players if p.id == player_id)
-    return f"Pi {device_id}"
-
-
 def frame_name(registry, frame_id):
     """A Frame's name (#94), its page's heading: Central names a new Frame "Frame N" until it is
     renamed."""
@@ -172,15 +178,35 @@ def frame_heading(page, name=None):
     return page.get_by_role("heading", level=1, name=name, exact=True)
 
 
+def node_name(registry, player_id, serial=None):
+    """A Node's one name on every page (contracts/node_link.py `node_name`): "Node <last six of its
+    serial>" when its box netbooted with `serial`, else "Node <device id>"."""
+    if serial:
+        return f"Node {serial[-6:]}"
+    device_id = next(p.device_id for p in registry.inventory().players if p.id == player_id)
+    return f"Node {device_id}"
+
+
+def port_choice(scope, node, port="HDMI 1"):
+    """A free HDMI port in the Frame page's chooser (domain/port-choice.ts): "Node 3f2a9c · HDMI 1", then its
+    Display's name or "no display seen" where Central serves the port."""
+    return scope.get_by_role("radio", name=re.compile(rf"^{re.escape(f'{node} · {port}')}( · .+)?$"))
+
+
+def more_tab(page):
+    """The bottom tabs' More, whatever it says needs a person on Hardware ("More, 1 needs you on Hardware")."""
+    return bottom_tabs(page).get_by_role("button", name=re.compile(r"^More(,|$)"))
+
+
 def hardware_list(page):
-    """The Hardware list on screen: the region "Pis", its groups' tables inside."""
-    return page.get_by_role("region", name="Pis", exact=True)
+    """The Hardware list on screen: the region "Nodes", its groups' tables inside."""
+    return page.get_by_role("region", name="Nodes", exact=True)
 
 
-def open_pi(page, name):
-    """Go to Hardware and follow the list's link to the page of the Pi named `name`
-    (`player_name`); waits for the page's level-1 heading (the Pi's name) and returns the page on
-    screen. The one way to a Pi's page."""
+def open_node(page, name):
+    """Go to Hardware and follow the list's link to the page of the Node named `name`
+    (`node_name`); waits for the page's level-1 heading (the Node's name) and returns the page on
+    screen. The one way to a Node's page."""
     go(page, "hardware")
     hardware_list(page).get_by_role("link", name=name, exact=True).click()
     expect(page.get_by_role("heading", level=1, name=name, exact=True)).to_be_visible()

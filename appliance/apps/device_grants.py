@@ -16,8 +16,8 @@ owns it, never by an assumed number, and its path is the kernel's own `DEVNAME`:
 The group that opens each node (`render`, `video`) is resolved from the base's group database
 when the Player is spawned, never hard-coded: the base's udev rules give the nodes those groups.
 A node whose driver is not loaded, or a group the base lacks, is simply not granted: the Player
-then renders in software, reports that renderer, and the health judge raises
-`software_renderer` (`contracts.node_faults`). A grant can never name a `card*` node
+then renders in software, reports that renderer, and the broker notes `no_graphics_processor`
+(`appliance.apps.player_state`). A grant can never name a `card*` node
 (`DeviceGrant` refuses it at construction).
 """
 from __future__ import annotations

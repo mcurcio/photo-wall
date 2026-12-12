@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { BindingFacet } from "../BindingFacet.jsx";
-import { FrameCentralError, useFrameImpediment } from "../domain/room-lights/frame-central-error";
 import { FrameDisplay } from "../domain/frame-display";
 import { useEverydayActions } from "../domain/everyday-actions";
-import { ACTION_WORDS, frameChip, type HomeHeld, frameStatusIn, isPiAction, offeredIn } from "../domain/frame-status";
 import { everydayCommands } from "../domain/everyday-api";
+import { ACTION_WORDS, frameHeader, type HomeHeld, frameStatusIn, offeredIn } from "../domain/frame-status";
+import { FrameNotReached } from "../domain/frame-not-reached";
 import { FrameOverview } from "../domain/frame-overview";
 import { FrameLightingTab } from "../domain/frame-lighting/frame-lighting-tab";
 import type { PaperProfileChoice } from "../domain/frame-lighting/model";
@@ -33,7 +33,7 @@ import { EmptyState, EntityPage } from "../patterns/entity-page";
 import { LeaveGuard } from "../patterns/leave-guard";
 import { usePictureSession } from "../pictureSession.js";
 import { useMutate } from "../useMutate.js";
-import { piHref as piPageHref } from "../players.js";
+import { fedBy, piHref } from "../players.js";
 import { usePolledRead } from "../polledRead.js";
 import { formatRoute, routeIdName, type Tab } from "../routes.js";
 import { sinceTime } from "../timeWords.js";
@@ -42,6 +42,8 @@ import { FramePageHeader, type RenameAnswer } from "./frame-page-header";
 
 export interface FramePageProps {
   snapshot: object | null;
+  /** The newest snapshot read failed: what is shown is the last one that answered. */
+  refreshFailed: boolean;
   bootFacts: object | null;
   hosts: HostsRead | null;
   frameId: string;
@@ -57,7 +59,7 @@ interface Frame {
   name?: string;
   surface_id: string;
   generation?: number;
-  player_id?: string | null;
+  device_id?: string | null;
   output_id?: string | null;
   calibration?: { revision?: number; fit?: object };
   /** How the Frame's screen hangs (Central's `turn`; set on the Hardware tab). */
@@ -88,10 +90,12 @@ function screenSize(frame: Frame): PixelSize | null {
 const HOUSE_CADENCE_MS = 5000;
 // The tabs that share the Frame's live session (Position's and the lighting's).
 const SESSION_TABS: readonly Tab[] = ["position", "lighting"];
+// The tabs whose settings wait while the Frame can't be reached.
+const SETTING_TABS: readonly Tab[] = ["position", "lighting", "picture", "power"];
 
 /**
  * What the Frame's lighting chooses from and its history names, while `open`: the house's room
- * lights and Sensors, read every HOUSE_CADENCE_MS (a failed read keeps the last); what each Pi draws
+ * lights and Sensors, read every HOUSE_CADENCE_MS (a failed read keeps the last); what each Player draws
  * with, read as often (a failed read shows nothing: an old "Up to date" would hide an outage); and
  * the paper profiles on the list, read once each time it opens. Null: not read yet.
  */
@@ -123,18 +127,18 @@ function useHouseLights(open: boolean): { rooms: RoomLightsView | null; drawn: D
 
 /**
  * One Frame's page (`#/wall/frames/<id>/<tab>`): every setting of one place on the wall, one
- * tab each. The header names the Frame, its way back to the Wall and its status as Central
- * serves it (domain/frame-status.ts, the one chip). Overview is Central's error (whether its Pi reports the Frame black because
- * Central can't stand behind a room light it uses: Central's own, apart from Hardware, which holds the
- * Pi's faults), what Central puts on it and why, and its Photos: one Fit board
+ * tab each. The header names the Frame, its way back to the Wall, its status as Central
+ * serves it with since when (domain/frame-status.ts, the one chip), Find the cause where it needs a look, and the
+ * Node and HDMI port that feed it. Why it does not show, and what to do, is that layer's to say (owner,
+ * 2026-12-11, N3 = A): no tab repeats it. Overview is what Central puts on it and why, and its Photos: one Fit board
  * row per Scene that shows photos here (follow-ups C1); Position is where the
  * picture sits on its screen as it hangs (one box: move, width and height, nudges), with the Frame's Position
- * History; Lighting is the room lights that fall on it, its mat and its paper, and whether its Pi
+ * History; Lighting is the room lights that fall on it, its mat and its paper, and whether its Player
  * draws with the house's lights as they are now, with the same History; Picture is
  * the contrast, colour temperature, gamma and matched light of the display that feeds it, with that display's History
- * (every kept and tried change, and Restore into the editor); Power is how the Pi turns
- * its display off and on, with Test: turn off and Turn on; Hardware is which Pi and HDMI output
- * feed it (bind, unbind, Identify), the Display the Pi reports there (with the display-changed
+ * (every kept and tried change, and Restore into the editor); Power is how
+ * its display is turned off and on, with Test: turn off and Turn on; Hardware is which Node and HDMI port
+ * feed it (bind, unbind), the Display reported there (with the display-changed
  * card), whether it shows videos and how its screen hangs (the turn).
  *
  * Position and Lighting share one live session (liveAdjustment.js, kept on the Frame), Picture has
@@ -144,16 +148,13 @@ function useHouseLights(open: boolean): { rooms: RoomLightsView | null; drawn: D
  * next visit. Only the shown tab's content is mounted. The Frame's name is the page's heading
  * (the Wall route's `ownsHeading`).
  */
-export function FramePage({ snapshot, bootFacts, hosts, frameId, tab, onTab, focusRequest, onFocusDone }: FramePageProps) {
+export function FramePage({ snapshot, refreshFailed, bootFacts, hosts, frameId, tab, onTab, focusRequest, onFocusDone }: FramePageProps) {
   const frames = ((snapshot as { inventory?: { frames?: Frame[] } } | null)?.inventory?.frames ?? []);
   const frame = frames.find((candidate) => candidate.id === frameId);
   const session = SESSION_TABS.includes(tab);
   const adjustment = useFrameAdjustment({ frameId, frame, open: session });
-  // The Frame's lighting chooses among the house's room lights and paper profiles; its history names
-  // them, and Overview's Central's error names the lights in doubt.
-  const { rooms, drawn, profiles } = useHouseLights((session || tab === "overview") && frame !== undefined);
-  // What the Frame's Pi last said about Central's error on it, read while Overview is shown.
-  const impediment = useFrameImpediment(frameId, tab === "overview" && frame !== undefined);
+  // The Frame's lighting chooses among the house's room lights and paper profiles; its history names them.
+  const { rooms, drawn, profiles } = useHouseLights(session && frame !== undefined);
   // The Frame's Why, read once for the page: the header's Resting, Overview's sentence, Power's line.
   const { read: why, refresh: rereadWhy } = useFrameWhy(frameId);
   // A tab shown reads Why again: what it says is as of now, not the last poll's.
@@ -165,7 +166,7 @@ export function FramePage({ snapshot, bootFacts, hosts, frameId, tab, onTab, foc
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   // The Frame's own everyday actions (decision 0036: Skip this Frame, Previous, Pause, Never show),
   // offered only as Central's `can` holds them; the next snapshot read says "requested".
-  const status = frameStatusIn(snapshot as HomeHeld | null, frameId);
+  const served = frameStatusIn(snapshot as HomeHeld | null, frameId);
   const everyday = useEverydayActions({
     commands: everydayCommands, names: { [frameId]: frame?.name ?? frameId },
     now: (snapshot as { readAt?: number } | null)?.readAt ?? null, refresh: async () => {} });
@@ -204,14 +205,17 @@ export function FramePage({ snapshot, bootFacts, hosts, frameId, tab, onTab, foc
   const walls = new Set(frames.map((candidate) => candidate.surface_id));
   // The Frame's status is Central's one answer (Home's read, domain/frame-status.ts), Resting
   // included: never worked out here.
-  const health = frameChip(status);
-  const actions = status === null || everyday.busy ? [] : offeredIn(snapshot as HomeHeld | null, frameId).flatMap(
-    (action) => (isPiAction(action) ? []
-      : [{ label: ACTION_WORDS[action], onAction: () => everyday.onAction({ frame_id: frameId, status }, action) }]));
-  const piHref = isBound(frame) ? piPageHref(snapshot, frame.player_id as string) : null;
+  const held = snapshot as HomeHeld | null;
+  const status = frameHeader(held, refreshFailed, frameId);
+  const unreached = status.cause !== null && frameStatusIn(held, frameId)?.word === "cant-tell" ? status.cause : null;
+  const nodeHref = isBound(frame) ? piHref(snapshot, frame.device_id as string) : null;
+  // Never from a read that is not current: what may be asked now is then not known.
+  const actions = served === null || everyday.busy || refreshFailed ? [] : offeredIn(held, frameId).map(
+    (action) => ({ label: ACTION_WORDS[action], onAction: () => everyday.onAction({ frame_id: frameId, status: served }, action) }));
   return (
     <EntityPage header={
-      <FramePageHeader name={frame.name ?? frameId} chip={health} wall={walls.size > 1 ? frame.surface_id : null}
+      <FramePageHeader name={frame.name ?? frameId} status={status} wall={walls.size > 1 ? frame.surface_id : null}
+        fedBy={fedBy(snapshot, bootFacts, frame)}
         back={back} headingRef={headingRef}
         onRename={(next) => mutate(() => renameFrame(frameId, next)) as Promise<RenameAnswer>}
         // Only while Central offers the Frame an everyday action: with none, the header has no menu.
@@ -221,24 +225,24 @@ export function FramePage({ snapshot, bootFacts, hosts, frameId, tab, onTab, foc
       <LeaveGuard
         open={leaving !== null}
         busy={guarded?.busy ?? false}
-        keepBlocked={guarded?.phase === "shown" ? null : "Keep is offered once the Pi presents your latest change."}
+        keepBlocked={guarded?.phase === "shown" ? null : "Keep is offered once the Frame presents your latest change."}
         onKeep={() => { void leave(true); }}
         onRevert={() => { void leave(false); }}
         onStay={() => setLeaving(null)}
       />
       <Tabs label="Frame settings" tabs={TABS} value={tab} onValueChange={(next) => choose(next as Tab)}>
+        {unreached !== null && SETTING_TABS.includes(tab) && (
+          <FrameNotReached at={unreached.at} name={frame.name ?? frameId} />
+        )}
         {tab === "overview" && (
           <>
-            <FrameCentralError read={impediment} names={lightNames(rooms)}
-              homeHref={formatRoute({ section: "home" })} lightsHref={formatRoute({ section: "lights" })} />
-            <FrameOverview snapshot={snapshot} bootFacts={bootFacts} frameId={frameId} frameName={frame.name ?? frameId}
-              hosts={hosts} why={why} />
+            <FrameOverview snapshot={snapshot} frameId={frameId} frameName={frame.name ?? frameId} why={why} />
             <FramePhotos key={`${frameId}:photos`} snapshot={snapshot} frameId={frameId} />
           </>
         )}
         {tab === "position" && (
           <FramePosition adjustment={adjustment} size={frame.screen_px ?? null} displayMm={frame.display_mm ?? null}
-            piHref={piHref} turn={frame.turn ?? 0} bound={isBound(frame)}
+            nodeHref={nodeHref} turn={frame.turn ?? 0} bound={isBound(frame)}
             hardwareHref={formatRoute({ section: "wall", id: frameId, tab: "hardware" })}
             readiness={frame.readiness}
             whatFits={(
@@ -247,13 +251,13 @@ export function FramePage({ snapshot, bootFacts, hosts, frameId, tab, onTab, foc
             )} />
         )}
         {tab === "lighting" && (
-          <FrameLightingTab adjustment={adjustment} piHref={piHref} rooms={rooms} profiles={profiles}
+          <FrameLightingTab adjustment={adjustment} nodeHref={nodeHref} rooms={rooms} profiles={profiles}
             colourOf={(id) => {
               const line = rooms?.lights.find((each) => each.id === id)?.colour;
               return line === undefined ? null : colourLineSaid(line, colourSensorNames(rooms), (at) => sinceTime(at));
             }}
             drawn={isBound(frame) && drawn !== null
-              ? <DrawnLine drawn={drawnOf(drawn.players, frame.player_id as string)} /> : undefined} />
+              ? <DrawnLine drawn={drawnOf(drawn.players, frame.device_id as string)} /> : undefined} />
         )}
         {session && (
           // The Frame's Position history (its fit and its lighting), with Restore into the draft.
@@ -265,7 +269,7 @@ export function FramePage({ snapshot, bootFacts, hosts, frameId, tab, onTab, foc
         )}
         {tab === "picture" && (
           <>
-            <FramePicture frameId={frameId} piHref={piHref} session={picture}
+            <FramePicture frameId={frameId} session={picture}
               otherFrames={frames.filter((other) => other.id !== frameId).map((other) => other.id)} />
             {/* The display's input on both tabs (decision 0022 R10): Power's own row. */}
             <FrameInput key={`${frameId}:input`} frameId={frameId} />
@@ -282,7 +286,7 @@ export function FramePage({ snapshot, bootFacts, hosts, frameId, tab, onTab, foc
         )}
         {tab === "hardware" && (
           <>
-            <BindingFacet key={frameId} snapshot={snapshot} bootFacts={bootFacts} frameId={frameId}
+            <BindingFacet key={frameId} snapshot={snapshot} bootFacts={bootFacts} hosts={hosts} frameId={frameId}
               onTab={(next: string) => choose(next as Tab)} />
             <FrameDisplay key={`${frameId}:display`} frameId={frameId} />
             <FrameFacts key={`${frameId}:facts`} frame={frame} />

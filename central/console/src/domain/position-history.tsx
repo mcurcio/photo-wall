@@ -20,7 +20,7 @@ export interface PositionHistoryProps {
   frameId: string;
   /** The tab's live adjustment: Restore is one of its edits. */
   adjustment: Adjustment;
-  /** The Output's mode as built, as the Pi reported it (null: none reported): each entry's pixels are
+  /** The Output's mode as built, as the Node reported it (null: none reported): each entry's pixels are
    * of this screen as it hung then, as the editor says them. */
   size: PixelSize | null;
   /** The Frame page's Hardware tab, where the screen is turned back to restore an entry made for another turn. */
@@ -38,7 +38,7 @@ const UNRECORDED = "This Frame's position changed outside Photo Wall since its l
   + "The next Done records it.";
 const EMPTY = "No changes yet. They appear here when you adjust this Frame's position or press Done.";
 const OPEN_FIRST = "Open while the editor runs";
-// The live adjustment's phases with a session the Pi shows: Restore is offered only then.
+// The live adjustment's phases with a session the Node shows: Restore is offered only then.
 const LIVE = new Set(["sending", "shown"]);
 
 /** Each kind of entry in the glossary's words (Done, Revert), never "snapshot", "draft" or "trial". */
@@ -104,7 +104,7 @@ export function positionSummary(kind: PositionEntryKind, details: readonly Detai
 }
 
 /** Every value of an entry: the box's left and top edges and its size in pixels of the screen as it
- * hung (the Pi's reported mode `size`, turned by the entry's turn; position-box.ts), or as shares of
+ * hung (the Node's reported mode `size`, turned by the entry's turn; position-box.ts), or as shares of
  * the screen when no size is known, how it hung, the lighting (the mat's depth, each light's values,
  * the paper), then (with a known size) the box as shares of the screen. `names`: the room lights' names by id; `profiles`: the paper profiles on the list. */
 export function positionDetails(entry: PositionEntryView, size: PixelSize | null = null,

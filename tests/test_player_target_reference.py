@@ -47,7 +47,7 @@ LIT = picture_lights(
     RoomLightsDocument(change=1, lights={"room": FixedEntry(colour=KelvinColour(kelvin=3000))}),
     frame_size_mm(PositionBox(), QN43, 0), DISPLAY)
 GLOWING_TABLE = bytes([200]) * LUT_BYTES
-DRAW = picture_board(PLACEMENT, target_modules(TargetCode("p-" + "ab" * 16, "HDMI-A-1", 9)))
+DRAW = picture_board(PLACEMENT, target_modules(TargetCode("10000000abcd1234", "HDMI-A-1", 9)))
 MULTIPLIERS, SLOPE, EXPONENT = (1.0, .9, .8), .8, 1.1
 
 

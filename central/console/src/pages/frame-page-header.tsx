@@ -1,11 +1,13 @@
 import { useState } from "react";
 import type * as React from "react";
 
-import type { FrameChip } from "../domain/frame-status";
+import { FindTheCause } from "../domain/find-the-cause";
+import type { FrameHeaderView } from "../domain/frame-status";
 import { EntityHeader } from "../patterns/entity-header";
 import { Note } from "../patterns/fact-row";
 import { Button } from "../ui/button";
 import { Field, TextInput } from "../ui/field";
+import { Link } from "../ui/link";
 import { Menu, type MenuItem } from "../ui/menu";
 import { Inline } from "../ui/stack";
 
@@ -61,10 +63,13 @@ function FrameName({ name, onRename }: { name: string; onRename: (next: string) 
 export interface FramePageHeaderProps {
   /** The Frame's name (its id when it has none). */
   name: string;
-  /** The Frame's status chip (domain/frame-status.ts), Resting included; null: none yet. */
-  chip: FrameChip | null;
+  /** Its status: the chip, since when and where its cause is stated (domain/frame-status.ts `frameHeader`). */
+  status: FrameHeaderView;
   /** The Frame's wall, named when the house has more than one. */
   wall: string | null;
+  /** The Node and HDMI port that feed it ("Node 3f2a9c, HDMI 1") and that port's place on the Node's page;
+   * null: none feeds it yet. */
+  fedBy: { name: string; href: string | null } | null;
   back: { text: string; href: string };
   headingRef?: React.Ref<HTMLHeadingElement>;
   onRename: (next: string) => Promise<RenameAnswer>;
@@ -73,13 +78,21 @@ export interface FramePageHeaderProps {
   menu?: { label: string; items: readonly MenuItem[] };
 }
 
-/** The Frame page's header: its name (the page's heading), its status chip, Rename and its wall. */
-export function FramePageHeader({ name, chip, wall, back, headingRef, onRename, menu }: FramePageHeaderProps) {
+/** The Frame page's header: its name (the page's heading), its status with since when and Find the cause, Rename,
+ * its wall and what feeds it, and the Frame's everyday actions behind More while Central offers any. */
+export function FramePageHeader({ name, status, wall, fedBy, back, headingRef, onRename, menu }: FramePageHeaderProps) {
   return (
     <EntityHeader title={name} level={1} headingRef={headingRef} back={back}
-      status={chip === null ? null : { severity: chip.severity, label: chip.label, receipt: null }}>
+      status={status.chip === null ? null : { ...status.chip, receipt: null }} since={status.since ?? undefined}
+      way={status.cause === null ? undefined : <FindTheCause at={status.cause.at} name={name} />}>
       <FrameName key={name} name={name} onRename={onRename} />
-      {wall !== null && <Note>{`On the “${wall}” wall`}</Note>}
+      {(wall !== null || fedBy !== null) && (
+        <Note>
+          {wall !== null && `On the “${wall}” wall`}
+          {wall !== null && fedBy !== null && " · "}
+          {fedBy !== null && (fedBy.href === null ? `Fed by ${fedBy.name}` : <Link href={fedBy.href}>{`Fed by ${fedBy.name}`}</Link>)}
+        </Note>
+      )}
       {menu !== undefined && menu.items.length > 0 && <Menu label={menu.label} items={menu.items} />}
     </EntityHeader>
   );

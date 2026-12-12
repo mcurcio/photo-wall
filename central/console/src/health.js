@@ -56,9 +56,24 @@ export function gigabytes(bytes) {
 }
 
 /**
- * The Player app's liveness, aged against the snapshot's `read_at`. Its label is the one
- * `reported` fact of the Player app layer (`livenessFact`), so the Wall, the Frame page,
- * Home, Binding and the Pi page name the same layer in the same words.
+ * What something needs and the smaller room there is, in one unit that tells them apart: GB, or MB
+ * when the need is under 1 GB or both read the same in GB. In MB the need is rounded up and the room
+ * down, so a shortfall never reads as two equal sizes.
+ *
+ * @param {number} needed bytes
+ * @param {number} room bytes, less than `needed`
+ * @returns {[string, string]} "221 MB" and "159 MB"
+ */
+export function shortfall(needed, room) {
+  const [needs, has] = [gigabytes(needed), gigabytes(room)];
+  return needed >= 1e9 && needs !== has ? [`${needs} GB`, `${has} GB`]
+    : [`${Math.ceil(needed / 1e6)} MB`, `${Math.floor(room / 1e6)} MB`];
+}
+
+/**
+ * The Player's liveness, aged against the snapshot's `read_at`. Its label is the one
+ * `reported` fact of the Player layer (`livenessFact`), so the Wall, the Frame page,
+ * Home, Binding and the Node's page name the same layer in the same words.
  *
  *  - "awaiting-report": enrolled, but no report accepted on its current epoch;
  *    `age` is the time since enrollment and `overdue` is set past the threshold.
@@ -110,7 +125,7 @@ export function playerLiveness(snapshot, playerId) {
 }
 
 /**
- * The tile's word for a silent Player app (the box may still be up: R4, glossary §3). A
+ * The tile's word for a silent Player (the box may still be up: R4, glossary §3). A
  * function, not a constant: facts.js and this module import each other, so LAYER_NAMES is
  * read at call time.
  */
@@ -119,8 +134,8 @@ function playerAppSilent() {
 }
 
 /**
- * The Player app's last accepted readiness report as its layer's `reported` fact ("Player app
- * last reported 4 s ago"): the one builder the Wall's liveness and the Pi page's
+ * The Player's last accepted readiness report as its layer's `reported` fact ("Player
+ * last reported 4 s ago"): the one builder the Wall's liveness and the Node's page's
  * app row both read. Received and read on Central's one clock (`last_report_at`, `read_at`).
  *
  * @param {object} player an inventory Player
@@ -141,14 +156,16 @@ export function ageAt(readAt, timestamp) {
 }
 
 /**
- * The Panel record at the Player app's last enrollment when no Panel is listed as connected
+ * The Panel record at the Player's last enrollment when no Panel is listed as connected
  * (console DDD §19): the one wording players.js `panelAtEnrollment` uses. `connected=false` is Central's own record, so it may be stale.
  */
 export const NO_PANEL_AT_ENROLLMENT =
-  "No Panel listed as connected at the Player app's last enrollment (may be stale)";
+  "No Panel listed as connected at the Player's last enrollment (may be stale)";
 
-/** The short form of {@link NO_PANEL_AT_ENROLLMENT}: a plan tile and an Output's state. */
-export const NO_PANEL_LISTED = "No Panel listed at the last enrollment";
+/** An Output's Panel as the Node's display controller reports it, once it does (`reported_at` on the row):
+ * now, not at an enrollment (decision 0038). */
+export const PANEL_NOW = "Panel connected now";
+export const NO_PANEL_NOW = "No Panel connected now";
 
 /**
  * What an Output-interrupted wording ends with when a live Run targets the Frame (R6: the
@@ -173,7 +190,7 @@ const LOSS_REPORTS = Object.freeze({
 /**
  * The Output interruption of a Frame, from Central's interruption read
  * (`snapshot.outputInterruptions`, the snapshot's `output_interruptions`; design §15-§16):
- * the one function the Pi page's HDMI port rows read.
+ * the one function the Node's page's HDMI port rows read.
  *
  * Central serves only unresolved losses that fence the Frame's CURRENT Binding, so a row
  * is matched by Frame id alone and never re-matched to a Binding here. The fact is
@@ -210,13 +227,13 @@ export function interruptionFor(snapshot, frameId) {
  * @typedef {"retired"|"unbound"|"bound"} PlayerState
  * @typedef {"retired"|"bound"|"no-display"|"free"} OutputState
  * @typedef {{state: PlayerState, label: string}} PlayerStanding
- * @typedef {{playerId: string, outputId: string, state: OutputState,
- *            frameId: string|null, label: string}} OutputStanding
+ * @typedef {{deviceId: string, outputId: string, state: OutputState,
+ *            frameId: string|null}} OutputStanding
  */
 
 /**
- * Whether the Player app listed a Panel as connected on this Output at its last
- * enrollment (`observation.connected`). Fails closed: a missing row reads as no Panel.
+ * Whether a Panel is connected on this Output (`observation.connected`: Display Host's report once
+ * there is one, else what the Player listed at its last enrollment). Fails closed: a missing row reads as no Panel.
  *
  * @param {object|null|undefined} output an OutputInventory row
  * @returns {boolean}
@@ -225,8 +242,10 @@ export function displayDetected(output) {
   return output?.observation?.connected === true;
 }
 
-function findPlayer(snapshot, playerId) {
-  return (snapshot?.inventory?.players ?? []).find((player) => player.id === playerId) ?? null;
+/** The Player that enrolled on a Node, retired or not: what its standing and its ports' are read
+ * from. Everything else asks players.js `playerOfNode`, which leaves a retired one out. */
+function enrolledOn(snapshot, deviceId) {
+  return (snapshot?.inventory?.players ?? []).find((player) => player.device_id === deviceId) ?? null;
 }
 
 /** Players by registration, then id: the one Player order every list uses. */
@@ -238,42 +257,38 @@ export function playersInOrder(snapshot) {
 }
 
 /**
- * Each Output of a Player, ordered by output id, with its state (first match):
+ * Each Output of a Node, ordered by output id, with its state (first match):
  * retired (its Player is retired), bound (a Frame is bound to it), no-display
- * (unbound, and no Panel listed at the Player app's last enrollment — a stale row
- * cannot be told from an empty connector), free.
+ * (unbound, and no Panel connected: now, by Display Host's report, or at the Player's last
+ * enrollment, where a stale row cannot be told from an empty connector), free.
  *
  * @param {object|null} snapshot
- * @param {string} playerId
+ * @param {string} deviceId
  * @returns {OutputStanding[]}
  */
-export function outputStates(snapshot, playerId) {
-  const player = findPlayer(snapshot, playerId);
+export function outputStates(snapshot, deviceId) {
+  const player = enrolledOn(snapshot, deviceId);
   const outputs = (snapshot?.inventory?.outputs ?? [])
-    .filter((output) => output.player_id === playerId)
+    .filter((output) => output.device_id === deviceId)
     .sort((a, b) => (a.output_id < b.output_id ? -1 : a.output_id > b.output_id ? 1 : 0));
   return outputs.map((output) => {
-    const standing = { playerId, outputId: output.output_id, frameId: null };
+    const standing = { deviceId, outputId: output.output_id, frameId: null };
     if (player?.retired_at != null) {
-      return { ...standing, state: "retired", label: "Retired with its Player" };
+      return { ...standing, state: "retired" };
     }
-    const frame = frameForOutput(snapshot, playerId, output.output_id);
+    const frame = frameForOutput(snapshot, deviceId, output.output_id);
     if (frame !== null) {
-      return { ...standing, state: "bound", frameId: frame.id, label: `Bound to Frame ${frame.id}` };
+      return { ...standing, state: "bound", frameId: frame.id };
     }
     if (!displayDetected(output)) {
-      return {
-        ...standing,
-        state: "no-display",
-        label: NO_PANEL_LISTED,
-      };
+      return { ...standing, state: "no-display" };
     }
-    return { ...standing, state: "free", label: "Free" };
+    return { ...standing, state: "free" };
   });
 }
 
 /**
- * A Player's standing (first match): retired (`retired_at` set), unbound (no
+ * The standing of the Player on a Node (first match): retired (`retired_at` set), unbound (no
  * Output bound — the store's pending queue), bound (at least one Output bound).
  * The label states the fact in the owner's words: "Retired 3 days ago",
  * "Feeds no Frame · enrolled 16 min ago", "Feeds 1 Frame · HDMI 2 free", "Feeds 2 Frames".
@@ -281,11 +296,11 @@ export function outputStates(snapshot, playerId) {
  * so no standing here; players.js calls it "Seen at boot, not enrolled".
  *
  * @param {object|null} snapshot
- * @param {string} playerId
- * @returns {PlayerStanding|null} null when the Player is not in the inventory
+ * @param {string} deviceId
+ * @returns {PlayerStanding|null} null when no Player on it is in the inventory
  */
-export function playerStanding(snapshot, playerId) {
-  const player = findPlayer(snapshot, playerId);
+export function playerStanding(snapshot, deviceId) {
+  const player = enrolledOn(snapshot, deviceId);
   if (player === null) {
     return null;
   }
@@ -297,7 +312,7 @@ export function playerStanding(snapshot, playerId) {
       label: Number.isNaN(age) ? "Retired" : `Retired ${formatAge(age)} ago`,
     };
   }
-  const outputs = outputStates(snapshot, playerId);
+  const outputs = outputStates(snapshot, deviceId);
   if (!outputs.some((output) => output.state === "bound")) {
     const age = ageAt(readAt, player.registered_at);
     return {
@@ -326,40 +341,35 @@ export function playerStanding(snapshot, playerId) {
  */
 export function bindableOutputs(snapshot) {
   return playersInOrder(snapshot).flatMap((player) =>
-    outputStates(snapshot, player.id).filter((output) => output.state === "free"),
+    outputStates(snapshot, player.device_id).filter((output) => output.state === "free"),
   );
 }
 
-// A handle is this many trailing characters of the serial (or the Player id).
+// A handle is this many trailing characters of the serial or device id.
 const HANDLE_LENGTH = 6;
 
 /**
- * A short handle for a Player: the last six characters of the last known
- * serial for its `device_id` (boot facts), or else of the Player id. Without a
- * serial it is a hash suffix and proves nothing physical; even with one, the
- * serial is the Player's claim. Callers capture it when a dialog opens.
+ * A box's handle, what Retire asks the person to type: the last six characters of its serial
+ * (the box's claim), or of its device id when Central holds no serial for it. Its name
+ * (players.js `playerName`) always ends with it.
  *
- * @param {object|null} snapshot
- * @param {{devices?: Map<string, object>}|null} bootFacts
- * @param {string} playerId
+ * @param {string} deviceId
+ * @param {string|null} serial
  * @returns {string}
  */
-export function playerHandle(snapshot, bootFacts, playerId) {
-  return (playerSerial(snapshot, bootFacts, playerId) ?? playerId).slice(-HANDLE_LENGTH);
+export function piHandle(deviceId, serial) {
+  return (serial || deviceId).slice(-HANDLE_LENGTH);
 }
 
 /**
- * The last known serial for a Player, joined on `device_id` (never on the
- * Player id): null without a netboot record.
+ * The last known serial of a Node: null without a netboot record.
  *
- * @param {object|null} snapshot
  * @param {{devices?: Map<string, object>}|null} bootFacts
- * @param {string} playerId
+ * @param {string} deviceId
  * @returns {string|null}
  */
-export function playerSerial(snapshot, bootFacts, playerId) {
-  const player = findPlayer(snapshot, playerId);
-  return (player && bootFacts?.devices?.get(player.device_id)?.serial) || null;
+export function playerSerial(bootFacts, deviceId) {
+  return bootFacts?.devices?.get(deviceId)?.serial || null;
 }
 
 /**
@@ -372,25 +382,4 @@ export function playerSerial(snapshot, bootFacts, playerId) {
 export function portName(outputId) {
   const match = /^HDMI-[A-Z]-(\d+)$/.exec(outputId);
   return match === null ? outputId : `HDMI ${match[1]}`;
-}
-
-/**
- * The one Output wording (chooser, Pi page and dialogs): handle · output id ·
- * state label. `port: true` names the output as an HDMI port ({@link portName}), as the
- * Frame page does.
- *
- * @param {object|null} snapshot
- * @param {{devices?: Map<string, object>}|null} bootFacts
- * @param {string} playerId
- * @param {string} outputId
- * @param {{port?: boolean}} [options]
- * @returns {string}
- */
-export function outputLabel(snapshot, bootFacts, playerId, outputId, { port = false } = {}) {
-  const handle = playerHandle(snapshot, bootFacts, playerId);
-  const name = port ? portName(outputId) : outputId;
-  const standing = outputStates(snapshot, playerId).find((output) => output.outputId === outputId);
-  return standing === undefined
-    ? `${handle} · ${name}`
-    : `${handle} · ${name} · ${standing.label}`;
 }

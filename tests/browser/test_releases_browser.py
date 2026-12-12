@@ -4,8 +4,8 @@ Central serves the console, the session and Check GitHub releases now. Its Relea
 Install (GET /v1/operator/releases, POST /v1/operator/players/{serial}/install) are the central
 lane's; until they land here, `Releases` serves them from memory with the contract's shapes
 (ReleasesView, VersionChoice, InstallStarted, InstallRefusal). It proves: every release is listed
-with its readiness, Rejected and pre-release facts and the Players that boot it next; one row per
-Player with its version, "newest ready" (the default) when Central keeps none for it, its previous,
+with its readiness, Rejected and pre-release facts and the Nodes that start it next; one row per
+Node with its version, "newest ready" (the default) when Central keeps none for it, its previous,
 an install's progress and what its host reported running; Install on one Player sends exactly one
 POST for that Player's serial with the chosen version and shows the install's progress; each
 refusal reads its own sentence; Check GitHub releases now sends one POST while unanswered and
@@ -60,7 +60,7 @@ def _release(version, **extra):
 
 
 def _player(serial, name, **extra):
-    return {"serial": serial, "player_id": f"player-{serial}", "name": name, "version": "v9.0.0", "chosen": True,
+    return {"serial": serial, "device_id": f"device-{serial}", "name": name, "version": "v9.0.0", "chosen": True,
             "previous": "v8.0.0", "install": None, "running": "v9.0.0", **extra}
 
 
@@ -112,8 +112,8 @@ def _listed(page, version):
         "listitem", name=f"Release {version}", exact=True)
 
 
-def _player_row(page, name):
-    return page.get_by_role("list", name="Players", exact=True).get_by_role("listitem", name=name, exact=True)
+def _node_row(page, name):
+    return page.get_by_role("list", name="Nodes", exact=True).get_by_role("listitem", name=name, exact=True)
 
 
 def test_releases_lists_each_release_and_one_row_per_player_with_the_default(page, registry):
@@ -121,9 +121,9 @@ def test_releases_lists_each_release_and_one_row_per_player_with_the_default(pag
         Releases(page)
         connect(page, origin, "releases", paused_at=PAUSED_AT)
         newest = _listed(page, "v9.0.0")
-        expect(newest).to_contain_text("Download: Ready · not proof a Player holds it")
-        expect(newest).to_contain_text("Newest ready: a Player with no version of its own boots it")
-        expect(newest).to_contain_text("Booted next by Hall, Lobby")
+        expect(newest).to_contain_text("Download: Ready · not proof a Node holds it")
+        expect(newest).to_contain_text("Newest ready: a Node with no version of its own starts it")
+        expect(newest).to_contain_text("Started next by Node R-HALL, Node -LOBBY")
         expect(newest.get_by_role("link", name="Put v9.0.0 on the wall…", exact=True)).to_have_attribute(
             "href", "#/releases/update/v9.0.0")
         expect(_listed(page, "v9.1.0-rc.1")).to_contain_text("Pre-release: listed, not downloaded ahead")
@@ -137,16 +137,16 @@ def test_releases_lists_each_release_and_one_row_per_player_with_the_default(pag
         expect(page.get_by_role("link", name="Update the wall…", exact=True)).to_have_attribute(
             "href", "#/releases/update/v9.0.0")
 
-        expect(page.get_by_role("list", name="Players", exact=True).get_by_role("listitem")).to_have_count(3)
-        hall = _player_row(page, "Hall")
-        expect(hall).to_contain_text("Hall · boots v9.0.0")
+        expect(page.get_by_role("list", name="Nodes", exact=True).get_by_role("listitem")).to_have_count(3)
+        hall = _node_row(page, "Node R-HALL")
+        expect(hall).to_contain_text("Node R-HALL · starts v9.0.0")
         expect(hall).to_contain_text("Previous: v8.0.0")
         expect(hall).to_contain_text("Running: Base v9.0.0")
-        lobby = _player_row(page, "Lobby")
-        expect(lobby).to_contain_text("Lobby · boots v9.0.0 · newest ready")
-        expect(lobby).to_contain_text("Running: Not reported on this boot")
+        lobby = _node_row(page, "Node -LOBBY")
+        expect(lobby).to_contain_text("Node -LOBBY · starts v9.0.0 · newest ready")
+        expect(lobby).to_contain_text("Running: Not reported on this start")
         expect(lobby).not_to_contain_text("Previous:")
-        expect(_player_row(page, "Stairs")).to_contain_text("Stairs · boots v8.0.0")
+        expect(_node_row(page, "Node STAIRS")).to_contain_text("Node STAIRS · starts v8.0.0")
         # No wall-wide selection is left anywhere on the page.
         expect(page.get_by_role("region", name="Boot selection", exact=True)).to_have_count(0)
         expect(page.get_by_role("region", name="Deployments", exact=True)).to_have_count(0)
@@ -157,35 +157,35 @@ def test_install_sends_exactly_one_post_for_that_player_and_shows_its_progress(p
         releases = Releases(page)
         posts = _writes(page, "POST", "/install")
         connect(page, origin, "releases", paused_at=PAUSED_AT)
-        stairs = _player_row(page, "Stairs")
-        stairs.get_by_role("combobox", name="Release for Stairs").select_option("v9.0.0")
-        stairs.get_by_role("button", name="Install on Stairs…", exact=True).click()
-        dialog = page.get_by_role("dialog", name="Install v9.0.0 on Stairs?")
-        expect(dialog).to_contain_text("Only Stairs changes: it restarts onto v9.0.0")
-        expect(dialog).to_contain_text("Every other Player keeps its own version.")
+        stairs = _node_row(page, "Node STAIRS")
+        stairs.get_by_role("combobox", name="Release for Node STAIRS").select_option("v9.0.0")
+        stairs.get_by_role("button", name="Install on Node STAIRS…", exact=True).click()
+        dialog = page.get_by_role("dialog", name="Install v9.0.0 on Node STAIRS?")
+        expect(dialog).to_contain_text("Only Node STAIRS changes: it restarts onto v9.0.0")
+        expect(dialog).to_contain_text("Every other Node keeps its own version.")
         expect(dialog).to_contain_text("Ready: Central has every file of v9.0.0.")
         dialog.get_by_role("button", name="Install and restart", exact=True).dblclick()
         expect(page.get_by_role("status").filter(
-            has_text="Stairs: Installing v9.0.0: Central is downloading it.")).to_be_visible()
-        expect(_player_row(page, "Stairs")).to_contain_text("Installing v9.0.0: Central is downloading it")
+            has_text="Node STAIRS: Installing v9.0.0: Central is downloading it.")).to_be_visible()
+        expect(_node_row(page, "Node STAIRS")).to_contain_text("Installing v9.0.0: Central is downloading it")
         assert releases.installs == [("SER-STAIRS", "v9.0.0")]
         assert [(post.url.rsplit("/players/", 1)[1], post.post_data_json) for post in posts] == [
             ("SER-STAIRS/install", {"version": "v9.0.0"})]
-        expect(_player_row(page, "Hall")).not_to_contain_text("Installing")
+        expect(_node_row(page, "Node R-HALL")).not_to_contain_text("Installing")
 
 
 @pytest.mark.parametrize(("status", "code", "words"), [
-    (404, "unknown_player", "Central does not know this Player."),
+    (404, "unknown_player", "Central does not know this Node."),
     (404, "unknown_version", "Central's list of releases has no such release."),
-    (409, "not_deployable", "Central cannot put this release on a Player: its upload was refused."),
+    (409, "not_deployable", "Central cannot put this release on a Node: its upload was refused."),
 ])
 def test_each_install_refusal_reads_its_own_sentence(page, registry, status, code, words):
     with operator_server(registry.db, registry.clock) as origin:
         releases = Releases(page)
         releases.refusal = (status, code)
         connect(page, origin, "releases", paused_at=PAUSED_AT)
-        _player_row(page, "Hall").get_by_role("button", name="Install on Hall…", exact=True).click()
-        dialog = page.get_by_role("dialog", name="Install v9.0.0 on Hall?")
+        _node_row(page, "Node R-HALL").get_by_role("button", name="Install on Node R-HALL…", exact=True).click()
+        dialog = page.get_by_role("dialog", name="Install v9.0.0 on Node R-HALL?")
         dialog.get_by_role("button", name="Install and restart", exact=True).click()
         expect(dialog.get_by_role("alert")).to_have_text(words)
         assert releases.installs == [("SER-HALL", "v9.0.0")]

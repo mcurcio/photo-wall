@@ -84,7 +84,7 @@ Time synchronization, asset delivery, security, observability, and external inte
 | **Player** | Replaceable embedded computing appliance serving one or more Frames. Raspberry Pi is the initial implementation target. Its operational identity supports enrollment and diagnostics; it does not define a Frame. |
 | **Panel** | Actual display hardware at a Frame location, including physical dimensions, resolution, and capabilities. |
 | **Output** | Individual rendering/display connection exposed by a Player, initially HDMI. |
-| **Binding** | Current assignment of a Player's Output to a Frame. Moving equipment to another location makes it serve that destination Frame. |
+| **Binding** | Current assignment of a Node's Output to a Frame ([0037](decisions/0037-each-layer-states-itself.md): the Node is the hardware, the Player the software on it). Moving equipment to another location makes it serve that destination Frame. |
 | **Target group** | Explicit or rule-defined set of Frames and/or Actuators. Groups may overlap and span Surfaces. **FrameGroup** denotes a group containing only Frames. Execution resolves concrete participants. |
 | **Sensor** | Normalized environmental observation or discrete event source, such as illuminance, occupancy, or motion. |
 | **Actuator** | Logical controllable capability, such as a light, relay, or display power control. Scenes address the capability rather than vendor commands. |
