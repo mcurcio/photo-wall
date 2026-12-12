@@ -210,7 +210,7 @@ SNAPSHOT = "**/v1/operator/snapshot"
 POLL_MS = 5000  # the console's snapshot poll (useSnapshot.js POLL_MS)
 
 
-def drive_poll(page):
+def drive_poll(page, *, include_hidden=False):
     """Run the paused page clock one poll interval and wait until that poll has finished.
 
     The console's poller is single-flight: a tick that finds the previous aggregate
@@ -218,8 +218,14 @@ def drive_poll(page):
     snapshot status is `aria-busy` while any Plane A read is in flight and clears only
     once the read has been applied, which is when the poller's slot frees. Use this
     wherever a test drives polls back to back.
+
+    It first waits for any read the console asked by itself (the one Home's changes stream asks
+    as it opens, decision 0039; a write's own refresh) to be applied: begun before the test's
+    change, such a read would take the tick's slot and its response would stand in for the poll.
+    `include_hidden`: a modal dialog is open and hides the status from the accessibility tree.
     """
-    status = page.get_by_role("group", name="Snapshot status", exact=True)
+    status = page.get_by_role("group", name="Snapshot status", exact=True, include_hidden=include_hidden)
+    expect(status).not_to_have_attribute("aria-busy", "true")
     with page.expect_response(SNAPSHOT):
         page.clock.run_for(POLL_MS)
     expect(status).not_to_have_attribute("aria-busy", "true")

@@ -35,7 +35,6 @@ from console_tasks import (
 )
 from home_house import home_server
 from operator_harness import (
-    POLL_MS,
     RequestGate,
     assert_fits_width,
     drive_poll,
@@ -96,10 +95,7 @@ def _poll(page):
 def _poll_under_dialog(page):
     """`_poll` while a modal dialog is open: the dialog hides the rest of the page from the
     accessibility tree, so the snapshot status is found among the hidden."""
-    status = page.get_by_role("group", name="Snapshot status", exact=True, include_hidden=True)
-    with page.expect_response("**/v1/operator/snapshot"):
-        page.clock.run_for(POLL_MS)
-    expect(status).not_to_have_attribute("aria-busy", "true")
+    drive_poll(page, include_hidden=True)
 
 
 def _dialog(page):
