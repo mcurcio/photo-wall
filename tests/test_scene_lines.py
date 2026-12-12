@@ -32,3 +32,21 @@ def test_the_line_leaves_the_never_list_out_before_its_limit(registry):
         listed = query.model_copy(update={"never": (pool[0].asset_id,)})
         assert [member.candidate.asset_id for member in lines.line(listed).members] == [
             pool[1].asset_id, pool[2].asset_id]
+
+
+def test_holding_names_the_pools_that_hold_each_photo_whatever_the_line_read(registry):
+    """`PgSceneLines.holding` (Previous's photo is a slot's own only when its pool holds it): each
+    named photo with the named pool keys whose in-pool rows hold it; a photo none of them holds, as
+    another Source's, is left out. Mutation probe: answer every named photo -> the other Source's
+    photo is held."""
+    mine = [photo(f"m{index}", taken_at=1000.0 + index, width=3840, height=2160) for index in range(2)]
+    other = [photo("o0", taken_at=1000.0, width=3840, height=2160)]
+    seed_pool(registry, "library:1", mine)
+    seed_pool(registry, "other:1", other)
+    repository = MediaRepository(registry.db, registry.clock, times=ProcessTransactionClock(registry.clock))
+    with registry.db.transaction() as conn:
+        lines = repository.scene_lines_in(conn)
+        (source,) = lines.sources({"library:1"}).values()
+        assert lines.holding(frozenset({source.pool_key}), frozenset(
+            {mine[1].asset_id, other[0].asset_id, "asset-unknown"})) == {
+                mine[1].asset_id: frozenset({source.pool_key})}

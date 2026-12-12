@@ -24,22 +24,30 @@ pytestmark = pytest.mark.db
 CYCLE = 60
 
 
-def _pool(registry, name: str, count: int) -> set[str]:
+def _pool(registry, name: str, count: int, *, ready: bool = True) -> list:
+    """A Source `name` whose pool holds `count` photos; `ready`: measured and prepared (else
+    newly uploaded, neither)."""
     photos = [photo(f"{name}-{index}", taken_at=registry.clock.utc() - index, width=2160, height=3840)
               for index in range(count)]
     seed_pool(registry, f"{name}:1", photos)
+    if ready:
+        _make_ready(registry, photos)
+    return photos
+
+
+def _make_ready(registry, photos) -> None:
     measure_all(registry, photos)
     for item in photos:
         seed_variant(registry, item.asset_id, hashlib.sha256(item.asset_id.encode()).hexdigest())
+
+
+def _ids(photos) -> set[str]:
     return {item.asset_id for item in photos}
 
 
-@pytest.mark.parametrize("after_carry_on", [None, 5, 45, 200])
-def test_show_now_over_the_default_scene_draws_its_own_scenes_photos(registry, after_carry_on):
-    """`after_carry_on`: the bench's order, a skip and a pause ended by Carry on that many seconds
-    before the Show now (inside the pause's length), or none."""
-    setup_players(registry, count=2)
-    bench, mine = _pool(registry, "bench", 6), _pool(registry, "now", 2)
+def _two_scenes_over_the_default(registry) -> Coordinator:
+    """Scenes 'bench' (the Default Scene) and 'now' on two Frames, each on its own Source; planned
+    and offered once."""
     coordinator = Coordinator(registry.db, registry.clock)
     for scene_id in ("bench", "now"):
         coordinator.runtime.command("set_scene", Scene(
@@ -48,6 +56,22 @@ def test_show_now_over_the_default_scene_draws_its_own_scenes_photos(registry, a
                 for index in range(2))), by="console")
     coordinator.runtime.command("set_default_scene", "bench", registry.clock.utc(), by="console")
     coordinator.advance()
+    return coordinator
+
+
+def _selected(registry, scene_id: str) -> set[str]:
+    with registry.db.read_snapshot() as conn:
+        return {row["asset_id"] for row in conn.execute(
+            "SELECT asset_id FROM photo_selections WHERE scene_id=%s", (scene_id,)).fetchall()}
+
+
+@pytest.mark.parametrize("after_carry_on", [None, 5, 45, 200])
+def test_show_now_over_the_default_scene_draws_its_own_scenes_photos(registry, after_carry_on):
+    """`after_carry_on`: the bench's order, a skip and a pause ended by Carry on that many seconds
+    before the Show now (inside the pause's length), or none."""
+    setup_players(registry, count=2)
+    bench, mine = _ids(_pool(registry, "bench", 6)), _ids(_pool(registry, "now", 2))
+    coordinator = _two_scenes_over_the_default(registry)
     actions = PgWallActions(registry.db, registry.clock)
     assert now_of(registry, actions, "frame-0").photo.asset_id in bench
 
@@ -76,3 +100,38 @@ def test_show_now_over_the_default_scene_draws_its_own_scenes_photos(registry, a
     registry.clock.advance(started + 121 - registry.clock.utc())
     coordinator.advance()
     assert now_of(registry, actions, "frame-0").photo.asset_id in bench
+
+
+def test_show_now_never_draws_another_scenes_photo_while_its_own_are_unready(registry):
+    """The test Pi's bench of 2026-12-12 (errata E-HA-F-5): a Show now of a Scene whose album was
+    newly uploaded (photos neither measured nor prepared) took the Frame and drew the Default
+    Scene's photos for its whole Run, recorded under its own Scene: step 5's repeat took the
+    Frame's previous photo, the Default Scene's, and the first pass offered it as a lock. While its
+    own photos are not ready the Run takes none of another Scene's; once they are, it draws them.
+
+    Mutation probe: let `_take_again` (central/wall_plan/assignment.py) take a photo outside the
+    slot's pool -> the Run's selections hold Bench photos."""
+    setup_players(registry, count=2)
+    bench = _ids(_pool(registry, "bench", 6))
+    unready = _pool(registry, "now", 2, ready=False)
+    mine = _ids(unready)
+    coordinator = _two_scenes_over_the_default(registry)
+    actions = PgWallActions(registry.db, registry.clock)
+    assert now_of(registry, actions, "frame-0").photo.asset_id in bench
+
+    registry.clock.advance(5)
+    started = registry.clock.utc()
+    coordinator.runtime.command("activate", "now", "show-now-1", started, by="console",
+                                frames=frame_targets(("frame-0",)), ends_at=started + 120)
+    coordinator.advance()
+    assert _selected(registry, "now") <= mine
+    assert now_of(registry, actions, "frame-1").photo.asset_id in bench
+
+    _make_ready(registry, unready)
+    registry.clock.advance(1)
+    coordinator.advance()
+    assert _selected(registry, "now") <= mine
+    registry.clock.advance(CYCLE / 2)
+    coordinator.advance()
+    assert _selected(registry, "now") <= mine
+    assert now_of(registry, actions, "frame-0").photo.asset_id in mine

@@ -322,17 +322,21 @@ def test_content_first_one_photo_repeats_and_never_sits_on_two_frames():
     assert_never_on_two_frames(two, shared)
 
 
-def test_a_frame_keeps_its_previous_photo_when_nothing_in_its_pool_is_free():
-    """Step 5: a Frame whose pool offers nothing it can show (here an unmeasured photo) shows
-    its kept still again rather than nothing. Mutation probe: fill an empty slot with nothing."""
+def test_a_frame_keeps_its_previous_photo_only_when_its_pool_holds_it():
+    """Step 5: a Frame whose pool offers nothing it can show yet (here a photo neither measured nor
+    prepared) never takes a photo its pool does not hold, its kept still included (a Scene owns its
+    sources): its slots inside the preparation horizon stay unfilled, the photo is asked to be
+    measured and prepared, and a later pass fills them. Mutation probe: let `_take_again` take a
+    photo outside the slot's pool -> the Frame keeps "kept"."""
     frames = {"left": FrameSetup("wide", after_end="keep_this_photo"),
               "right": FrameSetup("tall", authored=("kept",))}
     kept = photo("kept", "wide")
-    projection = plan(scene(frames), frames, [photo("new", "wide", is_measured=False)],
+    projection = plan(scene(frames), frames, [photo("new", "wide", is_measured=False, prepared=False)],
                       authored=[kept], history=WallHistory(kept=(
                           KeptStill(frame_id="left", asset_id="kept", since=-10),)))
     left = by_frame(projection)["left"]
-    assert {entry.asset_id for entry in left} == {"kept"}
+    assert "kept" not in {entry.asset_id for entry in left}
+    assert not [layer for layer in layers(projection) if layer.frame_id == "left"]
     assert [m.asset_id for m in projection.measurements] == ["new"]
 
 

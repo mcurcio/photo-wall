@@ -68,6 +68,10 @@ class CountingLines:
         self.queries.append(query)
         return answer
 
+    def holding(self, pool_keys: frozenset[str], asset_ids: frozenset[str],
+                ) -> dict[str, frozenset[str]]:
+        return self.inner.holding(pool_keys, asset_ids)
+
 
 def photo(asset: str, shape: str, *, captured: float, prepared: bool = True,
           is_measured: bool = True, faces=()) -> Candidate:

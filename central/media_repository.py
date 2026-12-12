@@ -221,6 +221,13 @@ class PgSceneLines:
                 pools=frozenset(member.pool_keys)) for member in members),
             after=None if ranked.after is None else _candidate_of(ranked.after))
 
+    def holding(self, pool_keys: frozenset[str], asset_ids: frozenset[str],
+                ) -> dict[str, frozenset[str]]:
+        """`SceneLines.holding`, in its own savepoint as a line read is."""
+        with self._conn.transaction():
+            held = PgPhotoLibrary.holding_in(self._conn, sorted(pool_keys), sorted(asset_ids))
+        return {asset_id: frozenset(keys) for asset_id, keys in held.items()}
+
 
 class MediaRepository:
     """Media persistence. Two clocks, never mixed (console DDD G11, R10):

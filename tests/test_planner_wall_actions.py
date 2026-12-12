@@ -38,14 +38,14 @@ ENTRY_ID = UUID("00000000-0000-4000-8000-000000000003")
 
 
 def plan(instance, frames, photos, *, now: float = 0, locks=(), history: WallHistory = WallHistory(),
-         actions: WallActions = WallActions(), authored=()) -> Projection:
+         actions: WallActions = WallActions(), authored=(), lines=None) -> Projection:
     """`test_planner_wall_assignment.plan` with the wall actions in force."""
     return project(
         instance, now,
         bindings_by_player={"player": tuple(OutputBinding(
             output_id=f"out-{frame}", frame_id=frame, generation=1, lighting=LIGHTING, display_mm=None)
             for frame in frames)},
-        lines=PoolLines({POOL: SourcePool(source_ref=POOL, ready=True, candidates=tuple(photos))}),
+        lines=lines or PoolLines({POOL: SourcePool(source_ref=POOL, ready=True, candidates=tuple(photos))}),
         authored_candidates={candidate.asset_id: candidate for candidate in authored},
         locked_assignments={layer.assignment_id: layer for layer in locks},
         history=history, horizon_seconds=300, plan_seconds=3600, max_clock_uncertainty=UNCERTAINTY,
@@ -231,6 +231,107 @@ def _two_scene_wall(frames: dict[str, FrameSetup]) -> Runtime:
     return instance
 
 
+def _two_pools(bench, mine) -> PoolLines:
+    return PoolLines({"pool:bench": SourcePool(source_ref="pool:bench", ready=True, candidates=tuple(bench)),
+                      "pool:now": SourcePool(source_ref="pool:now", ready=True, candidates=tuple(mine))})
+
+
+def _project_two_scenes(instance: Runtime, now: float, lines, *, locks=(),
+                        history: WallHistory = WallHistory(), actions: WallActions = WallActions(),
+                        authored=()) -> Projection:
+    return project(
+        instance, now,
+        bindings_by_player={"player": tuple(OutputBinding(
+            output_id=f"out-{frame}", frame_id=frame, generation=1, lighting=LIGHTING, display_mm=None)
+            for frame in FRAMES)},
+        lines=lines, authored_candidates={candidate.asset_id: candidate for candidate in authored},
+        locked_assignments={layer.assignment_id: layer for layer in locks}, history=history,
+        horizon_seconds=300, plan_seconds=3600, max_clock_uncertainty=UNCERTAINTY, settings=FitSettings(),
+        actions=actions,
+        frame_outputs=frame_outputs_of({frame: (PROFILES[setup.shape].width_px, PROFILES[setup.shape].height_px)
+                                        for frame, setup in FRAMES.items()}, inches=24))
+
+
+def _scene_photos(projection: Projection, scene_id: str) -> set[str]:
+    """The photos `scene_id`'s layers and selections name."""
+    photo_of = {p.assignment_id: p.asset_id for p in projection.plan if p.asset_id}
+    return ({s.asset_id for s in projection.selections if s.scene_id == scene_id and s.asset_id}
+            | {photo_of[s.assignment_id] for s in projection.selections
+               if s.scene_id == scene_id and s.assignment_id in photo_of})
+
+
+def test_show_now_never_takes_another_scenes_photo_while_its_own_are_unready():
+    """The test Pi's bench of 2026-12-12 (errata E-HA-F-5): a Show now of a Scene whose photos are
+    neither measured nor prepared yet took the Frame's previous photo, the Default Scene's, into
+    every one of its slots (step 5's repeat), and the first pass offered them as locks. Its slots
+    take none of another Scene's photos: they wait unfilled, the Default Scene shows beneath, and
+    its own photos are asked to be measured. Mutation probe: let `_take_again`
+    (central/wall_plan/assignment.py) take a photo outside the slot's pool -> "now" names Bench
+    photos."""
+    bench = [photo(f"bench-{index}", "wide", captured=index) for index in range(6)]
+    mine = [photo(f"now-{index}", "wide", captured=index, is_measured=False, prepared=False)
+            for index in range(2)]
+    projection = _project_two_scenes(_two_scene_wall(FRAMES), 30, _two_pools(bench, mine))
+    assert _scene_photos(projection, "now") <= {each.asset_id for each in mine}
+    assert {"now-0", "now-1"} <= {m.asset_id for m in projection.measurements}
+    scene_of = {s.assignment_id: s.scene_id for s in projection.selections}
+    beneath = max((layer for layer in layers(projection) if layer.frame_id == "a" and layer.start <= 31 < layer.end),
+                  key=lambda layer: layer.priority)
+    assert scene_of[beneath.assignment_id] == "bench"
+
+
+def test_previous_never_takes_another_scenes_photo():
+    """Previous on a Frame the Show now took names the photo before it, the Default Scene's: the
+    Show now's slot takes the line's next of its own instead. Mutation probe: drop the pool check
+    in `_take_again` -> Frame a shows the Bench photo."""
+    bench = [photo(f"bench-{index}", "wide", captured=index) for index in range(6)]
+    mine = [photo(f"now-{index}", "wide", captured=index) for index in range(3)]
+    instance, lines = _two_scene_wall(FRAMES), _two_pools(bench, mine)
+    first = _project_two_scenes(instance, 30, lines)
+    history = history_of(first)
+    shown = max((layer for layer in layers(first) if layer.frame_id == "a" and layer.start <= 40 < layer.end),
+                key=lambda layer: layer.priority)
+    action = Skip(skip_id=SKIP_ID, frame_id="a", kind="previous", at=40, skipped=shown.assignment_id,
+                  avoid=photo_of(first, history, shown), prefer="bench-0", by=BY)
+    second = _project_two_scenes(instance, 40, lines, locks=layers(first), history=history,
+                                 actions=WallActions(skips=(action,)), authored=[bench[0]])
+    top = max((layer for layer in layers(second) if layer.frame_id == "a" and layer.start <= 40 < layer.end),
+              key=lambda layer: layer.priority)
+    assert photo_of(second, history, top) in {each.asset_id for each in mine}
+
+
+class _Unread(PoolLines):
+    """A line read that never returns `unread`, as a large pool's top leaves out a photo already
+    shown in this pass; the pool still holds it."""
+
+    def __init__(self, pools, unread: str) -> None:
+        super().__init__(pools)
+        self.unread = unread
+
+    def line(self, query):
+        answer = super().line(query)
+        return answer.model_copy(update={"members": tuple(
+            member for member in answer.members if member.candidate.asset_id != self.unread)})
+
+
+def test_previous_takes_its_photo_when_the_line_read_left_it_out():
+    """Previous's photo is hydrated apart (coordination's authored read), and a line read of a large
+    pool may not return it: its pool holds it, so the Frame shows it (`SceneLines.holding`).
+    Mutation probe: skip `_preferred_held` -> the line's next."""
+    instance = scene(FRAMES, cycle=60)
+    first = plan(instance, FRAMES, PHOTOS)
+    history = history_of(first)
+    shown = on(first, "a", 70)
+    earlier = photo_of(first, history, on(first, "a", 10))
+    action = Skip(skip_id=SKIP_ID, frame_id="a", kind="previous", at=70, skipped=shown.assignment_id,
+                  avoid=photo_of(first, history, shown), prefer=earlier, by=BY)
+    lines = _Unread({POOL: SourcePool(source_ref=POOL, ready=True, candidates=tuple(PHOTOS))}, earlier)
+    second = plan(instance, FRAMES, PHOTOS, now=70, locks=layers(first), history=history,
+                  actions=WallActions(skips=(action,)), lines=lines,
+                  authored=[next(each for each in PHOTOS if each.asset_id == earlier)])
+    assert photo_of(second, history, on(second, "a", 70)) == earlier
+
+
 def test_show_now_over_the_default_scene_takes_its_own_scenes_photos():
     """Bench, 2026-12-12: a Show now of a Scene on its own Source over the Frame the Default Scene
     plays on drew the Default Scene's photos. Every photo the Show now's layers take is its own
@@ -238,17 +339,7 @@ def test_show_now_over_the_default_scene_takes_its_own_scenes_photos():
     Scene's come back."""
     bench = [photo(f"bench-{index}", "wide", captured=index) for index in range(6)]
     mine = [photo(f"now-{index}", "wide", captured=index) for index in range(2)]
-    projection = project(
-        _two_scene_wall(FRAMES), 30,
-        bindings_by_player={"player": tuple(OutputBinding(
-            output_id=f"out-{frame}", frame_id=frame, generation=1, lighting=LIGHTING, display_mm=None)
-            for frame in FRAMES)},
-        lines=PoolLines({"pool:bench": SourcePool(source_ref="pool:bench", ready=True, candidates=tuple(bench)),
-                         "pool:now": SourcePool(source_ref="pool:now", ready=True, candidates=tuple(mine))}),
-        authored_candidates={}, locked_assignments={}, history=WallHistory(), horizon_seconds=300,
-        plan_seconds=3600, max_clock_uncertainty=UNCERTAINTY, settings=FitSettings(), actions=WallActions(),
-        frame_outputs=frame_outputs_of({frame: (PROFILES[setup.shape].width_px, PROFILES[setup.shape].height_px)
-                                        for frame, setup in FRAMES.items()}, inches=24))
+    projection = _project_two_scenes(_two_scene_wall(FRAMES), 30, _two_pools(bench, mine))
     scene_of = {s.assignment_id: s.scene_id for s in projection.selections}
     photo_of = {p.assignment_id: p.asset_id for p in projection.plan if p.asset_id}
     taken: dict[str, set[str]] = {}
