@@ -27,10 +27,11 @@ A key's subject is nodeapi.buffers `state_prefix(line) + key`, in the line's sta
   both from what it records (central/fleet/node_observations.py `fleet_hosts_in`).
 - The Player's own line (0017 E7/E8, pulled into #106; the Player declares it):
   `frames`, `FrameReports`: per Frame it draws, the binding generation it draws, its Output,
-  whether it is showing, the light on the Frame at its centre as last drawn, and why it draws
-  nothing there (`FrameNotDrawn`). A Player that stops leaves its last value, and the next run writes
-  its own as soon as it is on the bus: a reader takes a reason only while the Player is stated Running
-  (contracts/fault_order.py);
+  whether it is showing, the light on the Frame at its centre as last drawn, why it draws
+  nothing there (`FrameNotDrawn`), and what it presents there (`Presenting`, decision 0039: the
+  layer, its photo and since when). A Player that stops leaves its last value, and the next run writes
+  its own as soon as it is on the bus: a reader takes a reason, and what is presented, only while the
+  Player is stated Running (contracts/fault_order.py, contracts/layers.py `frame_showing`);
   `room-lights-drawn`, contracts/room_light.py `RoomLightsDrawn`: what the Player last drew its
   Frames with, repeated at least every ROOM_LIGHTS_DRAWN_REPEAT_SECONDS so Central judges it by age;
   `impeded`, contracts/node_impeded.py `ImpededFrames`: which of its Frames Central's doubt blacks now
@@ -46,7 +47,7 @@ from typing import Annotated, Final, Literal, Self
 
 from pydantic import Field, model_validator
 
-from contracts.identifiers import Instant, TargetIdentifier
+from contracts.identifiers import Identifier, Instant, TargetIdentifier
 from contracts.layers import (
     CANT_TELL,
     NodeFault,
@@ -78,11 +79,13 @@ HOST_METRICS_BYTES: Final = MAX_OBSERVATION_BYTES   # its largest value (contrac
 HOST_METRICS_EVERY: Final = 15             # seconds: the host puts its metrics at most this often
 PLAYER_LINE: Final = "player"              # the Player's line (contracts.node_link.STORE_LINES)
 PLAYER_COMPONENT: Final = "player"         # the component writing it, and its birth's name
-PLAYER_SCHEMA_MAJOR: Final = 2             # the major of the Player line's keys below (its birth names it);
-                                           # 2 from `FrameReport.not_drawn` (decision 0038, step 5)
+PLAYER_SCHEMA_MAJOR: Final = 3             # the major of the Player line's keys below (its birth names it);
+                                           # 2 from `FrameReport.not_drawn` (decision 0038, step 5),
+                                           # 3 from `FrameReport.presenting` (decision 0039)
 FRAMES_KEY: Final = "frames"               # the Player line's state key of FrameReports
 FRAMES_PER_PLAYER_MAX: Final = 16
-FRAME_REPORTS_BYTES: Final = 4096
+FRAME_REPORTS_BYTES: Final = 16 * 1024      # holds FRAMES_PER_PLAYER_MAX reports with every field at its
+                                           # longest (decision 0039; tests/test_node_state_presenting.py)
 ROOM_LIGHTS_DRAWN_KEY: Final = "room-lights-drawn"   # the Player line's state key of RoomLightsDrawn
 
 OUTPUT_ID_PATTERN: Final = r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}"   # contracts.node_protocol `token`
@@ -181,6 +184,33 @@ class FrameNotDrawn(Model):
     since: SetTime
 
 
+Fraction = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
+
+
+class Presenting(Model):
+    """What the Player presents on a Frame now (decision 0039): of the composition its Output last
+    acknowledged drawing for this binding, the topmost layer that can be seen and carries a photo
+    (player/visibility.py `visible_now`, a layer with a `variant`): its `assignment_id` (a continuation
+    slot's own generated id), its photo (`asset_id`: the variant's, Photo Wall's own id, never an Immich
+    one), since when (show time) that layer has been the one presented there, the window of the photo
+    it draws (`window`: left, top, right, bottom in fractions of the photo, contracts/photo_crop.py
+    `crop_window` as player/planes.py draws it) and the Frame's shape it draws that window at (`aspect`,
+    width over height). The Player's statement of what it presents, not of what the panel lights up.
+    Level state: it changes only when another layer becomes the one presented."""
+    assignment_id: Identifier
+    asset_id: Identifier
+    since: Instant                              # show time (player/show_clock.py): Central's clock as the Player carries it
+    window: tuple[Fraction, Fraction, Fraction, Fraction]
+    aspect: float = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _a_window_has_area(self) -> Self:
+        left, top, right, bottom = self.window
+        if not (left < right and top < bottom):
+            raise ValueError("presenting_window")
+        return self
+
+
 class FrameReport(Model):
     """One Frame as its Player draws it: the binding `generation` it draws (it counts only while it
     equals Central's), the HDMI port, whether its picture is on screen, the light on the Frame at
@@ -189,7 +219,9 @@ class FrameReport(Model):
     past the plan's layers, with no planned layer between; None while it draws a planned layer or
     nothing). Worded for people as "playing Central's continuation since 14:02": the Player's own
     fact, never a statement that Central is down. `not_drawn` (decision 0038, step 5): why it draws
-    nothing there; None while it draws, or is dark on purpose."""
+    nothing there; None while it draws, or is dark on purpose. `presenting` (decision 0039): what it
+    presents there; None while no layer with a photo can be seen (black, nothing drawn, a fallback),
+    so a Frame presenting a photo is showing."""
     frame_id: TargetIdentifier
     generation: int = Field(ge=1)
     output_id: OutputId
@@ -197,11 +229,14 @@ class FrameReport(Model):
     light_lux: Lux | None
     continuing_since: Instant | None = None    # show time; None: not playing a continuation
     not_drawn: FrameNotDrawn | None = None
+    presenting: Presenting | None = None
 
     @model_validator(mode="after")
     def _a_frame_shown_is_drawn(self) -> Self:
         if self.showing and self.not_drawn is not None:
             raise ValueError("frame_report_not_drawn")
+        if self.presenting is not None and not self.showing:
+            raise ValueError("frame_report_presenting")
         return self
 
 
@@ -272,7 +307,7 @@ __all__ = [
     "HOST_NODE_BYTES", "HOST_NODE_KEY", "HOST_NODE_RECORD", "HOST_REBOOT_METHOD", "NODE_REBOOT_BYTES",
     "OUTPUT_ID_PATTERN", "PLAYER_COMPONENT", "PLAYER_LINE", "PLAYER_SCHEMA_MAJOR", "ROOM_LIGHTS_DRAWN_KEY", "Birth",
     "BootId", "FrameNotDrawn", "FrameReport", "FrameReports", "NodeReboot", "NodeRebootAnswer", "NodeState", "OutputId",
-    "RequestId", "SetTime", "StartFailure", "StartStep", "decode_birth", "decode_frame_reports", "decode_node_reboot",
+    "Presenting", "RequestId", "SetTime", "StartFailure", "StartStep", "decode_birth", "decode_frame_reports", "decode_node_reboot",
     "decode_node_reboot_answer", "decode_node_state", "encode_birth", "encode_frame_reports", "encode_node_reboot",
     "encode_node_reboot_answer", "encode_node_state",
 ]

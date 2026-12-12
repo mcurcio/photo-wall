@@ -15,6 +15,7 @@ from central.frame_status.model import FrameStatus, HouseStatus, Override
 from central.wall_actions.model import WallAsk
 from contracts.identifiers import Identifier
 from contracts.models import Instant, Model
+from contracts.node_state import Presenting
 
 # The kinds of request that can win a Frame: central/why/model.py `ContentKind`, restated because
 # that module's imports reach central.fleet; tests/test_frame_status_policy.py holds the two equal.
@@ -52,7 +53,9 @@ class FramePhoto(Model):
     screen (`assignment_id`: a tile's "Sent, waiting for the Frame" ends once it differs from the
     skipped one and is `presented`), its photo (`asset_id`, for Never show and its thumbnail), since
     when, whether it is secured (placed by hand: Skip is not offered, Never show waits for the next Run)
-    and whether its Player reported it on screen. Not a status: the Frame's word stays `FrameStatus`'s."""
+    and whether its Player presents that layer now (decision 0039: the served `FramePlace.presenting`
+    names this `assignment_id`; central/frame_status/policy.py `presented`). Not a status: the Frame's word stays
+    `FrameStatus`'s."""
     assignment_id: Identifier
     asset_id: Identifier
     since: Instant
@@ -63,7 +66,13 @@ class FramePhoto(Model):
 class FramePlace(Model):
     """One Frame on its Wall: its name, where it hangs (its top-left, millimetres) and its size as
     it hangs (None: not known), its Node (None: none), what plays on it, the photo Central's plan
-    shows on it now (None: none), what may be asked of it now (`can`, sorted, by
+    shows on it now (None: none), what its Player states it presents there now (`presenting`,
+    decision 0039: contracts/node_state.py `Presenting` as the Player stated it, served only while
+    the Frame shows by contracts/layers.py `frame_showing`, central/frame_status/policy.py
+    `live_photo`, so a stopped Player's or an unreached Node's last statement is never served; its
+    picture is Central's `GET /v1/operator/library/thumbnails/{asset_id}`, never an Immich address;
+    the Node's word, not Central's plan, so it may differ from `photo` while a change is on its way;
+    None: nothing presented, or nobody can tell), what may be asked of it now (`can`, sorted, by
     central/wall_actions/policy.py `asks`; never Restart or Reboot, which are the Node page's) and its
     status."""
     frame_id: Identifier
@@ -74,6 +83,7 @@ class FramePlace(Model):
     device_id: Identifier | None = None
     playing: Playing | None = None
     photo: FramePhoto | None = None
+    presenting: Presenting | None = None
     can: tuple[WallAsk, ...] = ()
     status: FrameStatus
 

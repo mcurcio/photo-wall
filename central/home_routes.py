@@ -4,10 +4,17 @@ central/frame_status/views.py's:
 | Method | Path | Answer |
 |---|---|---|
 | GET | /v1/operator/home | HomeView: the house word, each Wall's Frames with their status, the overrides, now and next |
+| GET | /v1/operator/home/changes | `text/event-stream` (decision 0039): an event `home`, with no data, each time a commit says Home's document may have changed |
 
 It takes the operator `admin` dependency (a read), and answers with `ETag: "<change>"`; asked
 with `If-None-Match` naming the document's current change, it answers 304 with no body, so an
 unchanged wall costs none. A store failure answers 500: never "all good".
+
+The changes stream (decision 0039, the live map) carries no document: Event Notification. Each event
+says a commit notified Home's channel (central/infra/home_wakes.py: a Frame's presented layer changed,
+or a Frame's word was kept), and the console reads Home at once with `If-None-Match`. It takes the same
+`admin` dependency at connect, opens with a `retry:` line, sends nothing else of its own, and ends
+when the client goes.
 """
 from __future__ import annotations
 
@@ -19,12 +26,25 @@ from central.frame_status.views import HomeView
 from central.operator_auth import OPERATOR_PREFIX
 
 HOME: Final = OPERATOR_PREFIX + "home"
+HOME_CHANGES: Final = HOME + "/changes"
+HOME_CHANGE_EVENT: Final = "home"     # the changes stream's one event name
 
 
 class HomeQueries(Protocol):
     """Home's read (central/infra/frame_status_store.py `PgFrameStatus`)."""
 
     def home(self) -> HomeView: ...
+
+
+class HomeWakes(Protocol):
+    """When a commit may have changed Home's document (central/infra/commit_wakes.py `CommitWakes` on
+    central/infra/home_wakes.py `HOME_CHANNEL`): a count that only grows, so a waiter misses none."""
+
+    def count(self) -> int: ...
+
+    async def after(self, seen: int) -> int:
+        """The count, once it differs from `seen`."""
+        ...
 
 
 def etag(change: int) -> str:
@@ -54,4 +74,4 @@ def mount_home_routes(app: FastAPI, *, admin: Any, home: HomeQueries) -> None:
         return view
 
 
-__all__ = ["HOME", "HomeQueries", "etag", "mount_home_routes"]
+__all__ = ["HOME", "HOME_CHANGES", "HOME_CHANGE_EVENT", "HomeQueries", "HomeWakes", "etag", "mount_home_routes"]

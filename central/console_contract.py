@@ -63,10 +63,11 @@ from central.frame_lighting.paper_profiles import PaperProfileRefusal
 from central.frame_lighting.views import PaperProfilesView, PaperProfileView
 from central.frame_status.policy import CONTINUATION_LIMIT_SECONDS
 from central.frame_status.views import HomeView
-from central.home_routes import HOME
+from central.home_routes import HOME, HOME_CHANGE_EVENT, HOME_CHANGES
 from central.infra.home_assistant import references
 from central.infra.home_assistant.views import HomeAssistantStatesView
 from central.infra.light_sensor_judge import PI_SOURCE
+from central.library_routes import LIBRARY_THUMBNAIL
 from central.operator_access.views import AccessView, LoggedOut, SessionView, SignInView
 from central.registry import FrameTurnChange, FrameVideoChange
 from central.room_light.model import (
@@ -182,6 +183,9 @@ CONSOLE_CONSTANTS: Final[Mapping[str, float | int | str]] = {
     "TRANSITION_FREE_SECONDS": TRANSITION_FREE_SECONDS,
     # How long a Frame may carry on by itself before Central says it is behind, and where Home is read.
     "CONTINUATION_LIMIT_SECONDS": CONTINUATION_LIMIT_SECONDS, "HOME_PATH": HOME,
+    # Decision 0039, the live map: Home's changes stream and its event, and a photo's picture at Central.
+    "HOME_CHANGES_PATH": HOME_CHANGES, "HOME_CHANGE_EVENT": HOME_CHANGE_EVENT,
+    "LIBRARY_THUMBNAIL_PATH": LIBRARY_THUMBNAIL,
     # Where a Node's reboot and its Player's restart are asked (its page alone asks them), and after how long
     # one that has not ended reads late: Central judges both, the console only says how long.
     "NODE_REBOOT_SECONDS": NODE_REBOOT_SECONDS, "PLAYER_RESTART_SECONDS": PLAYER_RESTART_SECONDS,

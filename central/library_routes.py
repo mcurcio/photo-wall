@@ -39,6 +39,9 @@ from central.photo_library_routes import MAX_LIST_QUERY, MAX_LIST_RESULTS, list_
 from contracts.models import Identifier
 
 LIBRARY_PREFIX: Final = OPERATOR_PREFIX + "library/"
+# A photo's thumbnail, Central's own re-encoding (the console's one address for a photo's picture,
+# generated as LIBRARY_THUMBNAIL_PATH: the Never show list, Home's live map; decision 0039).
+LIBRARY_THUMBNAIL: Final = LIBRARY_PREFIX + "thumbnails/{asset_id}"
 _CLIENT_GONE: Final = 499
 _CORP: Final = {"Cross-Origin-Resource-Policy": "same-origin"}
 _IMAGE_HEADERS: Final = {**_CORP, "X-Content-Type-Options": "nosniff",
@@ -90,7 +93,7 @@ def mount_library_routes(app: FastAPI, *, admin: Any, library: PhotoLibraryQueri
         return list_query(connection, q, ids, search=library.tags, by_id=library.tags_by_id,
                           limit=limit)
 
-    @app.get(LIBRARY_PREFIX + "thumbnails/{asset_id}", dependencies=[Depends(admin)])
+    @app.get(LIBRARY_THUMBNAIL, dependencies=[Depends(admin)])
     async def library_thumbnail(request: Request, asset_id: str) -> Response:
         site = request.headers.get("sec-fetch-site")
         if site is not None and site != "same-origin":
