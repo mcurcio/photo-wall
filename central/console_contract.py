@@ -81,6 +81,40 @@ from central.room_light.model import (
     Sensor,
 )
 from central.room_light.views import DrawnView, RefusedReportsView, RoomLightsView
+from central.show_now import (
+    SHOW_NOW_SECONDS_MAX,
+    SHOW_NOW_SECONDS_MIN,
+    EverydayDefaults,
+    ShowNowEnds,
+    ShowNowRefusal,
+    ShowNowRequest,
+)
+from central.show_now_routes import (
+    ACTIVATIONS_PATH,
+    EVERYDAY_DEFAULTS_PATH,
+    RUN_CONTROL_PATH,
+    SHOW_NOW_ENDS_PATH,
+)
+from central.wall_action_routes import (
+    NEVER_SHOW_ENTRY_PATH,
+    NEVER_SHOW_PATH,
+    PAUSE_PATH,
+    PAUSES_PATH,
+    SKIPS_PATH,
+)
+from central.wall_actions.model import (
+    NEVER_SHOW_UNDO_SECONDS,
+    PAUSE_SECONDS_MAX,
+    PAUSE_SECONDS_MIN,
+    NeverShowAdded,
+    NeverShowListView,
+    NeverShowRequest,
+    PauseRequest,
+    PauseView,
+    SkipAccepted,
+    SkipRequest,
+    WallActionRefusal,
+)
 from contracts.central_api import InstallRefusal, InstallStarted
 from contracts.frame_lighting import (
     BEAM_DEGREES_MAX,
@@ -121,13 +155,14 @@ from contracts.room_light import (
 
 CONSOLE_BODIES: Final[tuple[type[BaseModel], ...]] = (   # bodies the console sends (and RoomLight, a union)
     Sensor, ColourSensor, TrialBegin, TrialEdit, TrialStep, FrameLighting, PositionRestore, VersionChoice, FrameTurnChange,
-    FrameVideoChange)
+    FrameVideoChange, SkipRequest, PauseRequest, NeverShowRequest, ShowNowRequest, EverydayDefaults)
 CONSOLE_VIEWS: Final[tuple[type[BaseModel], ...]] = (    # answers the console reads
     RoomLightsView, DrawnView, RefusedReportsView, PaperProfileView, PaperProfilesView,
     PositionHistoryView, PictureHistoryView, LightView, HomeAssistantStatesView, ReleasesView, InstallStarted,
     CentralErrorsView, SignInView, SessionView, LoggedOut, AccessView, HomeView,
     PlayerRestartsView, NodeLayersView, NodeRebootsView,
-    NodeNeed, PlayerNeed, PortNeed, DisplayNeed, NeedsYouCount, FrameNamed, CentralJobView, CentralFaultView, CentralLayerView)
+    NodeNeed, PlayerNeed, PortNeed, DisplayNeed, NeedsYouCount, FrameNamed, CentralJobView, CentralFaultView, CentralLayerView,
+    SkipAccepted, PauseView, NeverShowAdded, NeverShowListView, ShowNowEnds)
 CONSOLE_ALIASES: Final[Mapping[str, object]] = {     # named types a view's fields take, by their name
     "Lux": Lux, "LightColour": LightColour, "Reading": Reading, "NeedsYou": NeedsYou}
 # The seconds of each photo a Transition must leave free: the Player's preparation time
@@ -151,11 +186,20 @@ CONSOLE_CONSTANTS: Final[Mapping[str, float | int | str]] = {
     # one that has not ended reads late: Central judges both, the console only says how long.
     "NODE_REBOOT_SECONDS": NODE_REBOOT_SECONDS, "PLAYER_RESTART_SECONDS": PLAYER_RESTART_SECONDS,
     "REBOOTS_PATH": NODE_REBOOTS_PATH, "PLAYER_RESTARTS_PATH": PLAYER_RESTARTS_PATH,
+    # Decision 0036, slice 3: where the everyday actions are asked, their lengths' bounds, and how long
+    # Never show offers Undo.
+    "SKIPS_PATH": SKIPS_PATH, "PAUSES_PATH": PAUSES_PATH, "PAUSE_PATH": PAUSE_PATH,
+    "NEVER_SHOW_PATH": NEVER_SHOW_PATH, "NEVER_SHOW_ENTRY_PATH": NEVER_SHOW_ENTRY_PATH,
+    "ACTIVATIONS_PATH": ACTIVATIONS_PATH, "RUN_CONTROL_PATH": RUN_CONTROL_PATH,
+    "EVERYDAY_DEFAULTS_PATH": EVERYDAY_DEFAULTS_PATH, "SHOW_NOW_ENDS_PATH": SHOW_NOW_ENDS_PATH,
+    "PAUSE_SECONDS_MIN": PAUSE_SECONDS_MIN, "PAUSE_SECONDS_MAX": PAUSE_SECONDS_MAX,
+    "SHOW_NOW_SECONDS_MIN": SHOW_NOW_SECONDS_MIN, "SHOW_NOW_SECONDS_MAX": SHOW_NOW_SECONDS_MAX,
+    "NEVER_SHOW_UNDO_SECONDS": NEVER_SHOW_UNDO_SECONDS,
 }
 CONSOLE_REFUSALS: Final[tuple[type[StrEnum], ...]] = (   # each context's closed refusal enum
     RoomLightRefusal, FrameLightingRefusal, PaperProfileRefusal, ReportRefusal, DrawnReportRefusal, TrialRefusal,
     PositionRestoreRefusal, InstallRefusal, PlayerRestartRefusal,
-    NodeRebootRefusal,
+    NodeRebootRefusal, WallActionRefusal, ShowNowRefusal,
 )
 
 

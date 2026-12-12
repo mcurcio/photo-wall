@@ -12,6 +12,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from central.frame_status.model import FrameStatus, HouseStatus, Override
+from central.wall_actions.model import WallAsk
 from contracts.identifiers import Identifier
 from contracts.models import Instant, Model
 
@@ -46,10 +47,25 @@ class NowNext(Model):
     next: Upcoming | None = None
 
 
+class FramePhoto(Model):
+    """The photo Central's plan shows on a Frame now (decision 0036, As built: slice 3): the layer on
+    screen (`assignment_id`: a tile's "Sent, waiting for the Frame" ends once it differs from the
+    skipped one and is `presented`), its photo (`asset_id`, for Never show and its thumbnail), since
+    when, whether it is secured (placed by hand: Skip is not offered, Never show waits for the next Run)
+    and whether its Player reported it on screen. Not a status: the Frame's word stays `FrameStatus`'s."""
+    assignment_id: Identifier
+    asset_id: Identifier
+    since: Instant
+    secured: bool
+    presented: bool
+
+
 class FramePlace(Model):
     """One Frame on its Wall: its name, where it hangs (its top-left, millimetres) and its size as
-    it hangs (None: not known), its Node (None: none), what plays on it
-    and its status."""
+    it hangs (None: not known), its Node (None: none), what plays on it, the photo Central's plan
+    shows on it now (None: none), what may be asked of it now (`can`, sorted, by
+    central/wall_actions/policy.py `asks`; never Restart or Reboot, which are the Node page's) and its
+    status."""
     frame_id: Identifier
     name: str
     x_mm: float
@@ -57,6 +73,8 @@ class FramePlace(Model):
     size_mm: tuple[float, float] | None
     device_id: Identifier | None = None
     playing: Playing | None = None
+    photo: FramePhoto | None = None
+    can: tuple[WallAsk, ...] = ()
     status: FrameStatus
 
 
@@ -89,4 +107,4 @@ def home_view(*, house: HouseStatus, walls: tuple[WallView, ...], overrides: tup
     return body.model_copy(update={"change": int.from_bytes(hashlib.sha256(canonical.encode()).digest()[:6], "big")})
 
 
-__all__ = ["FramePlace", "HomeView", "NowNext", "Playing", "PlayingKind", "Upcoming", "WallView", "home_view"]
+__all__ = ["FramePhoto", "FramePlace", "HomeView", "NowNext", "Playing", "PlayingKind", "Upcoming", "WallView", "home_view"]

@@ -171,6 +171,11 @@ export interface DrawnView {
 
 export type EntityId = string;
 
+export interface EverydayDefaults {
+  pause_seconds?: number;
+  show_now_seconds?: number;
+}
+
 export interface FarLight {
   from_degrees: number;
   kind: "far";
@@ -205,10 +210,20 @@ export interface FrameNamed {
   name: string;
 }
 
+export interface FramePhoto {
+  asset_id: string;
+  assignment_id: string;
+  presented: boolean;
+  secured: boolean;
+  since: number;
+}
+
 export interface FramePlace {
+  can?: ("skip" | "previous" | "pause" | "carry-on" | "never-show")[];
   device_id?: string | null;
   frame_id: string;
   name: string;
+  photo?: FramePhoto | null;
   playing?: Playing | null;
   size_mm: [number, number] | null;
   status: FrameStatus;
@@ -373,6 +388,31 @@ export interface NeedsYouCount {
   severity: NeedSeverity | null;
 }
 
+export interface NeverShowAdded {
+  duplicate?: boolean;
+  entry: NeverShowEntry;
+  skipped_on?: string[];
+  stays_on?: string[];
+}
+
+export interface NeverShowEntry {
+  asset_id: string | null;
+  by: string;
+  entry_id: string;
+  kind: ("image" | "video") | null;
+  listed_at: number;
+  taken_at: number | null;
+}
+
+export interface NeverShowListView {
+  entries?: NeverShowEntry[];
+}
+
+export interface NeverShowRequest {
+  asset_id: string;
+  request_id: string;
+}
+
 export interface NoPictureView {
   layer: FaultLayer;
   overdue: boolean;
@@ -467,6 +507,21 @@ export interface PaperProfileView {
 
 export interface PaperProfilesView {
   paper_profiles: PaperProfileView[];
+}
+
+export interface PauseRequest {
+  frame_ids: string[];
+  request_id: string;
+  seconds: number;
+}
+
+export interface PauseView {
+  by: string;
+  duplicate?: boolean;
+  frame_ids: string[];
+  pause_id: string;
+  started_at: number;
+  until: number;
 }
 
 export type PictureEntryKind = "kept-done" | "kept-copied" | "kept-unrecorded" | "sent-draft" | "sent-back" | "sent-kept";
@@ -800,12 +855,45 @@ export interface SessionView {
 
 export type SetupStep = "needs-a-pi" | "display-changed" | "check-position";
 
+export interface ShowNowEnd {
+  kind: "after" | "night-off" | "until-stopped";
+  seconds?: number | null;
+}
+
+export interface ShowNowEnds {
+  night_off?: number | null;
+  now: number;
+}
+
+export interface ShowNowRequest {
+  activation_id: string;
+  end: ShowNowEnd;
+  expires_at?: number | null;
+  force?: boolean;
+  frame_ids: string[];
+  priority?: number;
+  repeat?: "ignore" | "restart" | "queue";
+  scene_id: string;
+}
+
 export interface SignInView {
   method: "provider" | "token";
   name?: string | null;
 }
 
 export type SignalRange = "auto" | "full" | "limited";
+
+export interface SkipAccepted {
+  duplicate: boolean;
+  frame_id: string;
+  skip_id: string;
+  skipped: string;
+}
+
+export interface SkipRequest {
+  kind?: "skip" | "previous";
+  request_id: string;
+}
 
 export interface SoftwarePictureView {
   colour_temperature_kelvin: number;
@@ -1007,6 +1095,18 @@ export const LIMITS = {
       pattern: "^[a-z0-9_]+\\.[a-z0-9_]+$",
     },
   },
+  EverydayDefaults: {
+    pause_seconds: {
+      integer: true,
+      maximum: 86400,
+      minimum: 60,
+    },
+    show_now_seconds: {
+      integer: true,
+      maximum: 86400,
+      minimum: 60,
+    },
+  },
   FarLight: {
     from_degrees: {
       integer: true,
@@ -1049,6 +1149,14 @@ export const LIMITS = {
   },
   FrameNamed: {
     id: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+    },
+  },
+  FramePhoto: {
+    asset_id: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+    },
+    assignment_id: {
       pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
     },
   },
@@ -1155,6 +1263,16 @@ export const LIMITS = {
       minimum: 0,
     },
   },
+  NeverShowEntry: {
+    by: {
+      pattern: "^(?:console|api\\-token|scheduler|library\\-check|node|central|home\\-assistant|(?:person|client):op_[a-z2-7]{16})$",
+    },
+  },
+  NeverShowRequest: {
+    asset_id: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+    },
+  },
   NodeCause: {
     device_id: {
       pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
@@ -1188,6 +1306,21 @@ export const LIMITS = {
   PaperProfileView: {
     profile_sha256: {
       pattern: "^[a-f0-9]{64}$",
+    },
+  },
+  PauseRequest: {
+    frame_ids: {
+      minItems: 1,
+    },
+    seconds: {
+      integer: true,
+      maximum: 86400,
+      minimum: 60,
+    },
+  },
+  PauseView: {
+    by: {
+      pattern: "^(?:console|api\\-token|scheduler|library\\-check|node|central|home\\-assistant|(?:person|client):op_[a-z2-7]{16})$",
     },
   },
   PictureEntryView: {
@@ -1351,6 +1484,29 @@ export const LIMITS = {
       pattern: "^[a-z0-9][a-z0-9-]{0,31}$",
     },
   },
+  ShowNowRequest: {
+    activation_id: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+    },
+    frame_ids: {
+      minItems: 1,
+    },
+    priority: {
+      integer: true,
+      minimum: 0,
+    },
+    scene_id: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+    },
+  },
+  SkipAccepted: {
+    frame_id: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+    },
+    skipped: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+    },
+  },
   SoftwarePictureView: {
     colour_temperature_kelvin: {
       integer: true,
@@ -1457,11 +1613,13 @@ export const PATTERNS = {
 } as const;
 
 export const CONSTANTS = {
+  ACTIVATIONS_PATH: "/v1/operator/activations",
   BEAM_DEGREES_MAX: 170,
   CENTRAL_LINE_MAX: 96,
   CLOSE_REACH_MM: 5000,
   COLOUR_SENSORS_MAX: 32,
   CONTINUATION_LIMIT_SECONDS: 3600,
+  EVERYDAY_DEFAULTS_PATH: "/v1/operator/everyday-defaults",
   FRAME_LIGHTS_MAX: 4,
   GLOSS_INK: 2.3,
   HOME_ASSISTANT_SOURCE: "home-assistant",
@@ -1478,9 +1636,16 @@ export const CONSTANTS = {
   MATCHED_LUX_MIN: 10,
   MATTE_INK: 1.6,
   MAT_DEPTH_MM_MAX: 20,
+  NEVER_SHOW_ENTRY_PATH: "/v1/operator/never-show/{entry_id}",
+  NEVER_SHOW_PATH: "/v1/operator/never-show",
+  NEVER_SHOW_UNDO_SECONDS: 10,
   NODE_REBOOT_SECONDS: 600,
   PANEL_BLACK_MAX: 0.05,
   PANEL_BLACK_MIN: 1e-05,
+  PAUSES_PATH: "/v1/operator/pauses",
+  PAUSE_PATH: "/v1/operator/pauses/{pause_id}",
+  PAUSE_SECONDS_MAX: 86400,
+  PAUSE_SECONDS_MIN: 60,
   PI_SOURCE: "pi",
   PLAYER_RESTARTS_PATH: "/v1/operator/node/devices/{device_id}/player-restarts",
   PLAYER_RESTART_SECONDS: 180,
@@ -1488,8 +1653,13 @@ export const CONSTANTS = {
   ROOM_LIGHTS_MAX: 32,
   ROOM_LIGHT_ID_PATTERN: "[a-z0-9][a-z0-9-]{0,31}",
   ROOM_LIGHT_NAME_MAX: 64,
+  RUN_CONTROL_PATH: "/v1/operator/runs/{run_id}/{operation}",
   SENSORS_MAX: 32,
   SHEET_WHITENESS: 0.9,
+  SHOW_NOW_ENDS_PATH: "/v1/operator/show-now/ends",
+  SHOW_NOW_SECONDS_MAX: 86400,
+  SHOW_NOW_SECONDS_MIN: 60,
+  SKIPS_PATH: "/v1/operator/frames/{frame_id}/skips",
   TRANSITION_FREE_SECONDS: 5,
   WHITENESS_MIN: 0.5,
 } as const;
@@ -1552,6 +1722,12 @@ export const REFUSALS = {
     "named_by_a_frame",
     "too_many",
   ],
+  ShowNowRefusal: [
+    "unknown_scene",
+    "frames_not_in_scene",
+    "no_night_off",
+    "invalid_show_now",
+  ],
   TrialRefusal: [
     "trial_already_active",
     "trial_baseline_revision_changed",
@@ -1570,6 +1746,20 @@ export const REFUSALS = {
     "calibration_revision_conflict",
     "calibration_trial_baseline_changed",
   ],
+  WallActionRefusal: [
+    "unknown_frame",
+    "nothing_planned",
+    "resting",
+    "continuing",
+    "secured",
+    "paused",
+    "no_previous",
+    "not_paused",
+    "unknown_photo",
+    "not_listed",
+    "pause_length",
+    "invalid_wall_action",
+  ],
 } as const;
 export type DrawnReportRefusal = (typeof REFUSALS)["DrawnReportRefusal"][number];
 export type FrameLightingRefusal = (typeof REFUSALS)["FrameLightingRefusal"][number];
@@ -1578,4 +1768,6 @@ export type NodeRebootRefusal = (typeof REFUSALS)["NodeRebootRefusal"][number];
 export type PaperProfileRefusal = (typeof REFUSALS)["PaperProfileRefusal"][number];
 export type PlayerRestartRefusal = (typeof REFUSALS)["PlayerRestartRefusal"][number];
 export type RoomLightRefusal = (typeof REFUSALS)["RoomLightRefusal"][number];
+export type ShowNowRefusal = (typeof REFUSALS)["ShowNowRefusal"][number];
 export type TrialRefusal = (typeof REFUSALS)["TrialRefusal"][number];
+export type WallActionRefusal = (typeof REFUSALS)["WallActionRefusal"][number];
