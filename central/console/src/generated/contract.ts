@@ -225,6 +225,7 @@ export interface FramePlace {
   name: string;
   photo?: FramePhoto | null;
   playing?: Playing | null;
+  presenting?: Presenting | null;
   size_mm: [number, number] | null;
   status: FrameStatus;
   x_mm: number;
@@ -683,6 +684,14 @@ export type PositionRestoreRefusal = "other_frame" | "made_for_other_turn" | "ma
 export type Power = "on" | "off";
 
 export type PowerResult = "confirmed" | "signal-stopped" | "did-not-answer" | "not-supported" | "another-input";
+
+export interface Presenting {
+  aspect: number;
+  asset_id: string;
+  assignment_id: string;
+  since: number;
+  window: [number, number, number, number];
+}
 
 export interface Problem {
   cause_at?: CausePlace | null;
@@ -1393,6 +1402,21 @@ export const LIMITS = {
       minimum: 1,
     },
   },
+  Presenting: {
+    aspect: {
+      exclusiveMinimum: 0,
+    },
+    asset_id: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+    },
+    assignment_id: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+    },
+    window: {
+      maxItems: 4,
+      minItems: 4,
+    },
+  },
   RefusedReportView: {
     source: {
       pattern: "^[a-z][a-z0-9-]{0,31}$",
@@ -1625,6 +1649,8 @@ export const CONSTANTS = {
   FRAME_LIGHTS_MAX: 4,
   GLOSS_INK: 2.3,
   HOME_ASSISTANT_SOURCE: "home-assistant",
+  HOME_CHANGES_PATH: "/v1/operator/home/changes",
+  HOME_CHANGE_EVENT: "home",
   HOME_PATH: "/v1/operator/home",
   INK_DENSITY_MAX: 5,
   INK_DENSITY_MIN: 0.5,
@@ -1633,6 +1659,7 @@ export const CONSTANTS = {
   KELVIN_TABLE_MAX: 10000,
   KELVIN_TABLE_MIN: 2000,
   KELVIN_TABLE_STEP: 100,
+  LIBRARY_THUMBNAIL_PATH: "/v1/operator/library/thumbnails/{asset_id}",
   LUX_MAX: 200000,
   MATCHED_LUX_MAX: 20000,
   MATCHED_LUX_MIN: 10,

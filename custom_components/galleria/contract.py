@@ -74,10 +74,10 @@ CANT_TELL: Final = 'cant_tell'
 LIGHT_SENSOR_KEY: Final = 'light-sensor'
 LIGHT_SENSOR_BYTES: Final = 64
 FRAMES_KEY: Final = 'frames'
-FRAME_REPORTS_BYTES: Final = 4096
+FRAME_REPORTS_BYTES: Final = 16384
 ROOM_LIGHTS_DRAWN_KEY: Final = 'room-lights-drawn'
 PLAYER_COMPONENT: Final = 'player'
-PLAYER_SCHEMA_MAJOR: Final = 2
+PLAYER_SCHEMA_MAJOR: Final = 3
 
 
 type HomeAssistantState = HomeAssistantLight | HomeAssistantIlluminance | HomeAssistantColourTemperature | HomeAssistantUnavailable
@@ -159,6 +159,7 @@ class FrameReport(TypedDict):
     light_lux: float | None
     continuing_since: NotRequired[float | None]
     not_drawn: NotRequired[FrameNotDrawn | None]
+    presenting: NotRequired[Presenting | None]
 
 
 class FrameReports(TypedDict):
@@ -353,6 +354,14 @@ class PortState(TypedDict):
 type PowerResult = Literal['confirmed', 'signal-stopped', 'did-not-answer', 'not-supported', 'another-input']
 
 
+class Presenting(TypedDict):
+    assignment_id: str
+    asset_id: str
+    since: float
+    window: list[float]
+    aspect: float
+
+
 class ReleaseListing(TypedDict):
     version: str
     stable: bool
@@ -504,6 +513,7 @@ _SCHEMAS: Final[dict[str, Any]] = {'Birth': {'additionalProperties': False,
                                 'not_drawn': {'anyOf': [{'$ref': 'FrameNotDrawn'}, {'type': 'null'}]},
                                 'output_id': {'pattern': '^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$',
                                               'type': 'string'},
+                                'presenting': {'anyOf': [{'$ref': 'Presenting'}, {'type': 'null'}]},
                                 'showing': {'type': 'boolean'}},
                  'required': ['frame_id', 'generation', 'output_id', 'showing', 'light_lux'],
                  'type': 'object'},
@@ -770,6 +780,22 @@ _SCHEMAS: Final[dict[str, Any]] = {'Birth': {'additionalProperties': False,
                'type': 'object'},
  'PowerResult': {'enum': ['confirmed', 'signal-stopped', 'did-not-answer', 'not-supported', 'another-input'],
                  'type': 'string'},
+ 'Presenting': {'additionalProperties': False,
+                'properties': {'aspect': {'exclusiveMinimum': 0, 'type': 'number'},
+                               'asset_id': {'pattern': '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$',
+                                            'type': 'string'},
+                               'assignment_id': {'pattern': '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$',
+                                                 'type': 'string'},
+                               'since': {'type': 'number'},
+                               'window': {'maxItems': 4,
+                                          'minItems': 4,
+                                          'prefixItems': [{'maximum': 1, 'minimum': 0, 'type': 'number'},
+                                                          {'maximum': 1, 'minimum': 0, 'type': 'number'},
+                                                          {'maximum': 1, 'minimum': 0, 'type': 'number'},
+                                                          {'maximum': 1, 'minimum': 0, 'type': 'number'}],
+                                          'type': 'array'}},
+                'required': ['assignment_id', 'asset_id', 'since', 'window', 'aspect'],
+                'type': 'object'},
  'ReleaseListing': {'additionalProperties': False,
                     'properties': {'readiness': {'enum': ['ready', 'downloading', 'not_downloaded', 'failed'],
                                                  'type': 'string'},
