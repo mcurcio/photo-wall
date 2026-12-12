@@ -346,16 +346,20 @@ class _Held:
 @dataclass(slots=True)
 class _Applied:
     """What the wall actions in force change in one pass (`_apply_wall_actions`): showings set aside
-    (`aside`, by their own ids), showings re-identified (`renamed`), the successors and held layers
+    (`aside`, by their own ids), showings re-identified (`renamed`; `withdrawn`, an id a skip had
+    re-planned a turn under and re-plans again), the successors and held layers
     that replace them, the photos each hand-placed showing avoids (`avoid`, Never show for a Run
-    admitted after the listing), the photos held off every other Frame meanwhile (`reserved`), and
-    `never`, every listed photo's asset id."""
+    admitted after the listing), the photos each showing's line passes over (`pass_over`, a Skip's
+    on its Frame's next turn), the photos held off every other Frame meanwhile (`reserved`),
+    and `never`, every listed photo's asset id."""
 
     aside: set[str] = field(default_factory=set)
     renamed: dict[str, str] = field(default_factory=dict)
+    withdrawn: set[str] = field(default_factory=set)
     successors: list[_Successor] = field(default_factory=list)
     held: list[_Held] = field(default_factory=list)
     avoid: dict[str, frozenset[str]] = field(default_factory=dict)
+    pass_over: dict[str, frozenset[str]] = field(default_factory=dict)
     reserved: list[Reservation] = field(default_factory=list)
     never: frozenset[str] = frozenset()
 
@@ -479,8 +483,9 @@ def _apply_skips(applied: _Applied, frames: _Frames, skips: Sequence[Skip],
     """One Frame's skips, by `at`: each a successor from `at` to its cut's end (`cut_anchor`), or the
     one already offered (`lock`), over every showing of its Run there, which are set aside; its
     photo `avoid`ed there and held off every other Frame until the successor ends. A later skip
-    inside an earlier successor withdraws it and reaches at least to its end."""
-    kept: list[_Successor] = []
+    inside an earlier successor withdraws it, reaches at least to its end and avoids its photos too.
+    The turn after each successor passes over its photos (`_after_successor`)."""
+    kept: list[tuple[_Successor, Skip]] = []
     for skip in skips:
         target = "frame:" + skip.frame_id
         identity = successor_id(skip.skipped, str(skip.skip_id))
@@ -495,8 +500,10 @@ def _apply_skips(applied: _Applied, frames: _Frames, skips: Sequence[Skip],
             start, run_id, template = skip.at, anchor.run_id, anchor
             end = cut_anchor(anchor.interval_end, None if nxt is None else nxt.interval_end, skip.at,
                              anchor.interval_end - anchor.interval_start)
-        if kept and start < kept[-1].intent.interval_end:
-            earlier = kept.pop()
+        avoid = frozenset({skip.avoid})
+        if kept and start < kept[-1][0].intent.interval_end:
+            earlier, _ = kept.pop()
+            avoid |= earlier.avoid
             if lock is None:
                 end = max(end, earlier.intent.interval_end)
         if end <= now or end <= start:
@@ -505,13 +512,64 @@ def _apply_skips(applied: _Applied, frames: _Frames, skips: Sequence[Skip],
         if not covered:
             continue   # its Run no longer plays on the Frame
         applied.aside.update(assignment_id(intent) for intent in covered)
-        kept.append(_Successor(
+        kept.append((_Successor(
             identity=identity, intent=_moved(template or covered[0], start, end),
-            avoid=frozenset({skip.avoid}), prefer=skip.prefer, lock=lock))
+            avoid=avoid, prefer=skip.prefer, lock=lock), skip))
         applied.reserved.append(Reservation(
             frame_id=skip.frame_id, asset_id=skip.avoid,
             extent=Extent(start=min(start, now) - guard, end=end + guard)))
-    applied.successors.extend(kept)
+    if not skips:
+        return
+    # A turn re-planned after a successor keeps its newest offered id, the successor over or not.
+    replaced = applied.aside | set(applied.renamed)     # by a pause, or by these skips' successors
+    causes = [str(skip.skip_id) for skip in skips]
+    for intent in frames.on.get("frame:" + skips[0].frame_id, ()):
+        own = assignment_id(intent)
+        if own not in replaced and len(chain := _offered_chain(own, causes, locks)) > 1:
+            applied.renamed[own] = chain[-1]
+            applied.withdrawn.update(chain[1:-1])
+    for successor, skip in kept:
+        applied.successors.append(successor)
+        _after_successor(applied, frames, successor, str(skip.skip_id), locks, now, replaced)
+
+
+def _offered_chain(own: str, causes: Sequence[str], locks: Mapping[str, Layer]) -> list[str]:
+    """The ids a turn was offered under, from `own`: each the successor id a skip re-planned the one
+    before under (`_after_successor`), the last its id now."""
+    chain = [own]
+    for _ in causes:
+        offered = next((renamed for cause in causes
+                        if (renamed := successor_id(chain[-1], cause)) in locks), None)
+        if offered is None:
+            break
+        chain.append(offered)
+    return chain
+
+
+def _after_successor(applied: _Applied, frames: _Frames, successor: _Successor, cause: str,
+                     locks: Mapping[str, Layer], now: float, replaced: set[str]) -> None:
+    """The same Run's next turn on the Frame after a Skip's successor passes over the skipped photos
+    (central/wall_plan/assignment.py `Slot.pass_over`: taken only when nothing else fits and is
+    free, so the Frame is never blank for them). Offered holding
+    one of them and not started, its layer is withdrawn and the turn re-planned under
+    `successor_id(its offered id, cause)`, as Never show withdraws an unstarted lock; a lock of
+    another photo is kept. A hand-placed turn keeps its photo, and a turn another action already
+    replaces (`replaced`) is that action's."""
+    following = frames.next_turn(successor.intent)
+    if following is None or following.asset_refs:
+        return
+    own = assignment_id(following)
+    if own in replaced:
+        return
+    applied.pass_over[own] = applied.pass_over.get(own, frozenset()) | successor.avoid
+    offered = applied.renamed.get(own, own)
+    lock = locks.get(offered)
+    if lock is None or lock.presentation != "media" or lock.variant is None:
+        return
+    if lock.start > now and lock.variant.asset_id in successor.avoid:
+        applied.renamed[own] = successor_id(offered, cause)
+        if offered != own:
+            applied.withdrawn.add(offered)
 
 
 def _apply_never(applied: _Applied, actions: WallActions, frames: _Frames,
@@ -793,6 +851,8 @@ class _ProjectionBuilder:
             crop_limit=crop_limit_of(intent.selection, self.settings),
             pool=pool, authored=intent.asset_refs,
             avoid=successor.avoid if successor is not None else self.actions.avoid.get(
+                assignment_id(intent), frozenset()),
+            pass_over=frozenset() if successor is not None else self.actions.pass_over.get(
                 assignment_id(intent), frozenset()),
             prefer=successor.prefer if successor is not None else None))
         if not authored:
@@ -1296,6 +1356,7 @@ def project(
         settings=settings, frame_outputs=frame_outputs, house=runtime.house, actions=applied,
     )
     builder.withdrawn.update(skip.skipped for skip in actions.skips)
+    builder.withdrawn.update(applied.withdrawn)
     builder.withdrawn.update(held.layer.assignment_id for pause in actions.pauses
                              for held in pause.held)
     if timeline.until < end:

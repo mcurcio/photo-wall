@@ -477,7 +477,7 @@ person ──operate──► wall action route ──► Coordination lock: jud
 
 | Action | What Coordination records | What the Planner does |
 |---|---|---|
-| Skip | the layer on screen and its photo | a **cut** at the press: the turn on screen is replaced from now to its end, or to the end of the same Run's next turn on that Frame when less than half a turn is left (`cut_anchor`: the next photo shows half a turn to a turn and a half); the skipped photo is avoided |
+| Skip | the layer on screen and its photo | a **cut** at the press: the turn on screen is replaced from now to its end, or to the end of the same Run's next turn on that Frame when less than half a turn is left (`cut_anchor`: the next photo shows half a turn to a turn and a half); the skipped photo is avoided there and on that Frame's next turn (an offered, unstarted layer of it withdrawn and re-planned), so Skip means "not this photo now" |
 | Previous | as Skip, and the Frame's newest earlier shown photo not on the list | as Skip, preferring that photo when it fits and is free, else the line's next |
 | Pause | each Frame's layer on screen, kept whole | a **held layer** of the same photo from the press to the pause's end (every Intent on that Frame beneath it is set aside), then a cut at the end; the schedule beneath keeps advancing |
 | Carry on | the pause's `ended_at` | the pause ends there: a cut at that instant |
@@ -507,6 +507,7 @@ Each Frame on Home's document gains `photo` (the layer on screen, its photo, whe
 ### What it gives up
 
 - **Skip's next photo does not show exactly one turn:** the Runtime's turns stay the Run's for every Frame, so a Frame is never put out of step with its Scene; it shows half a turn to a turn and a half.
+- **A skipped photo is held off its Frame for the turn after its successor too, and no longer.** The live map's bench (2026-12-12): a pool of 4, 28 s turns, Skip 2 skipped X4 (Skip 1's replacement) and the very next turn showed X4 again 28 s later, because the first pass had offered that turn holding X4 and an offered layer is kept. That turn now passes over the skipped photo (the line takes another, and only when nothing else fits and is free does the turn take it, so the Frame is never blank for it) and, offered holding it and not started, is withdrawn and re-planned under `successor_id(its offered id, the skip)`, as Never show withdraws an unstarted lock; a lock of another photo and a hand-placed turn stand. From the turn after that, the line's tiers decide as before, so in a small pool the photo may return two turns on.
 - **Previous goes back one photo,** not along the history; pressed twice, it returns to the photo it skipped.
 - **A skip shows once the next photo is on the Pi:** the old one stays until then, and the tile says "Sent, waiting for the Frame".
 - **Undo after Never show does not bring the photo back to the Frame it was skipped on;** it only returns it to the pool.

@@ -13,7 +13,7 @@ photo stays out of the pool.
 from __future__ import annotations
 
 import hashlib
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -47,12 +47,15 @@ pytestmark = pytest.mark.db
 BY = "person:op_abcdefghijklmnop"
 AUTH = {"Authorization": f"Bearer {ADMIN}"}
 CYCLE = 60
+FIRST_SKIP = UUID("00000000-0000-4000-8000-0000000000a1")
+SECOND_SKIP = UUID("00000000-0000-4000-8000-0000000000a2")
 
 
-def wall(registry, *, photos: int = 8, authored: tuple[str, ...] = ()) -> tuple[Coordinator, PgWallActions, list]:
+def wall(registry, *, photos: int = 8, authored: tuple[str, ...] = (),
+         cycle: float = CYCLE) -> tuple[Coordinator, PgWallActions, list]:
     """Two Frames ("frame-0", "frame-1"), each on its own Player, a pool of `photos` measured and
-    prepared photos, and a Scene playing on both from now, a turn a minute (frame-0 hand-placed with
-    the photos named by `authored`, by index): planned and offered once."""
+    prepared photos, and a Scene playing on both from now, a turn every `cycle` seconds (frame-0
+    hand-placed with the photos named by `authored`, by index): planned and offered once."""
     setup_players(registry, count=2)
     pool = [photo(f"p{index}", taken_at=registry.clock.utc() - index, width=2160, height=3840)
             for index in range(photos)]
@@ -62,7 +65,7 @@ def wall(registry, *, photos: int = 8, authored: tuple[str, ...] = ()) -> tuple[
         seed_variant(registry, item.asset_id, hashlib.sha256(item.asset_id.encode()).hexdigest())
     coordinator = Coordinator(registry.db, registry.clock)
     hand = tuple(pool[int(index)].asset_id for index in authored)
-    coordinator.runtime.command("set_scene", Scene(scene_id="wall", loop=True, cycle_seconds=CYCLE, contributions=(
+    coordinator.runtime.command("set_scene", Scene(scene_id="wall", loop=True, cycle_seconds=cycle, contributions=(
         Contribution(target="frame:frame-0", kind="media",
                      **({"asset_refs": hand} if hand else {"source_refs": ("library:1",)})),
         Contribution(target="frame:frame-1", kind="media", source_refs=("library:1",)))), by="console")
@@ -98,6 +101,49 @@ def test_skip_offers_a_successor_and_holds_the_photo_off_other_frames(registry):
     registry.clock.advance(1)
     coordinator.advance()
     assert now_of(registry, actions, "frame-0").photo == after
+
+
+def test_skip_holds_the_photo_off_the_frames_next_turn(registry):
+    """The live map's bench: a pool of 4, 28 s turns, Skip 1 and then Skip 2 of its replacement X4.
+    The first pass had offered a later turn of frame-0 holding X4; the turn after Skip 2's successor
+    is that turn, and it shows another photo, under a new id that stays once it plays; Frame-1 holds the
+    pool's other photos then, so it is never left blank for want of one. Mutation probes: keep the next
+    turn's lock in `_after_successor` -> X4 shows again; drop step 5's `pass_over` photo in
+    central/wall_plan/assignment.py `_repeat_or_unfilled` -> that turn is unfilled."""
+    turn = 28
+    coordinator, actions, _ = wall(registry, photos=4, cycle=turn)
+    start = registry.clock.utc()
+    registry.clock.advance(23)                       # less than half a turn left: to the next turn's end
+    skipped = now_of(registry, actions, "frame-0").photo
+    actions.skip("frame-0", FIRST_SKIP, "skip", by=BY)
+    coordinator.advance()
+    replacing = now_of(registry, actions, "frame-0").photo
+    assert (replacing.start, replacing.end) == (start + 23, start + 2 * turn)
+    with registry.db.read_snapshot() as conn:
+        photos = {row["assignment_id"]: row["asset_id"] for row in conn.execute(
+            "SELECT assignment_id, asset_id FROM photo_selections").fetchall()}
+        holding = [layer for layer in _offered(conn) if layer.frame_id == "frame-0"
+                   and photos.get(layer.assignment_id) == replacing.asset_id
+                   and layer.start in (start + 2 * turn, start + 3 * turn)]
+    assert holding, "the bench's precondition: a later offered turn holds X4"
+    offered = holding[0]
+    # Skip 2 inside the replacement, its successor ending where that offered turn starts.
+    registry.clock.advance((7 if offered.start == start + 2 * turn else 22))
+    second = actions.skip("frame-0", SECOND_SKIP, "skip", by=BY)
+    assert second.skipped == replacing.assignment_id
+    coordinator.advance()
+    successor = now_of(registry, actions, "frame-0").photo
+    assert successor.end == offered.start
+    assert successor.asset_id not in {skipped.asset_id, replacing.asset_id}
+    renamed = successor_id(offered.assignment_id, str(second.skip_id))
+    with registry.db.read_snapshot() as conn:
+        now_offered = {layer.assignment_id for layer in _offered(conn)}
+    assert offered.assignment_id not in now_offered and renamed in now_offered
+    registry.clock.advance(successor.end + 1 - registry.clock.utc())
+    coordinator.advance()
+    following = now_of(registry, actions, "frame-0").photo
+    assert following.assignment_id == renamed
+    assert following.asset_id != replacing.asset_id
 
 
 def test_previous_prefers_the_earlier_photo(registry):

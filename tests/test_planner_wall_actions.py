@@ -395,3 +395,95 @@ def test_a_show_now_soon_after_carry_on_is_not_cut_with_the_paused_turn():
         top = max((layer for layer in layers(second) if layer.frame_id == "a" and layer.start <= at < layer.end),
                   key=lambda layer: layer.priority)
         assert scene_of.get(top.assignment_id) == "now", at
+
+
+# --- A skipped photo is held off its Frame's next turn too (the live map's bench, slice K) -------
+
+ALONE = {"a": FrameSetup("wide")}
+FOUR = [photo(f"x{index}", "wide", captured=index) for index in range(1, 5)]
+FIRST_SKIP = UUID("00000000-0000-4000-8000-0000000000a1")
+SECOND_SKIP = UUID("00000000-0000-4000-8000-0000000000a2")
+
+
+def _two_skips(first_at: float, second_at: float, photos=FOUR):
+    """The bench: one Frame, a shuffled pool, 28 s turns, the first pass offered (its locks reach
+    300 s ahead); a Skip at `first_at`, offered, then a Skip of its successor at `second_at`. Answers
+    the Runtime, the locks, the history, both skips and the pass after the second."""
+    instance = scene(ALONE, cycle=28, order="shuffle", no_repeat_days=7)
+    first = plan(instance, ALONE, photos)
+    history = history_of(first)
+    shown = on(first, "a", first_at)
+    one = Skip(skip_id=FIRST_SKIP, frame_id="a", kind="skip", at=first_at, skipped=shown.assignment_id,
+               avoid=photo_of(first, history, shown), by=BY)
+    second = plan(instance, ALONE, photos, now=first_at, locks=layers(first), history=history,
+                  actions=WallActions(skips=(one,)))
+    history = merged(history, history_of(second))
+    replacing = on(second, "a", first_at)
+    two = Skip(skip_id=SECOND_SKIP, frame_id="a", kind="skip", at=second_at, skipped=replacing.assignment_id,
+               avoid=photo_of(second, history, replacing), by=BY)
+    locks = layers(first) + layers(second)
+    third = plan(instance, ALONE, photos, now=second_at, locks=locks, history=history,
+                 actions=WallActions(skips=(one, two)))
+    return instance, locks, history, (one, two), third
+
+
+def test_a_skipped_photo_is_not_the_frames_next_turn():
+    """The bench of the live map: after Skip 2 skipped photo X4 (Skip 1's replacement), the next
+    slot on that Frame showed X4 again 28 s later, because the first pass had offered that turn
+    holding X4 and an offered layer was kept. The turn after Skip 2's successor shows another photo,
+    and neither successor shows a photo skipped on the Frame since. Mutation probe: drop the next
+    turn's avoid in `_apply_skips` -> X4 again."""
+    _, locks, history, (one, two), third = _two_skips(23, 43)
+    successor = on(third, "a", 43)
+    following = on(third, "a", successor.end)
+    offered = next(layer for layer in locks if layer.frame_id == "a" and layer.start == successor.end)
+    assert photo_of(third, history, offered) == two.avoid      # the bench's precondition
+    later = merged(history, history_of(third))
+    assert photo_of(third, later, successor) not in {one.avoid, two.avoid}
+    assert photo_of(third, later, following) not in {one.avoid, two.avoid}
+
+
+def test_the_next_turns_lock_is_withdrawn_only_for_the_skipped_photo():
+    """The next turn's offered layer holding the skipped photo, not started, is withdrawn and
+    re-planned under `successor_id(its id, the skip's)`, the same at the next pass after it starts;
+    one holding another photo is kept under its own id. Mutation probe: withdraw the next turn's
+    lock whatever it holds -> the second case's layer is renamed."""
+    instance, locks, history, (one, two), third = _two_skips(23, 43)
+    successor = on(third, "a", 43)
+    offered = next(layer for layer in locks if layer.frame_id == "a" and layer.start == successor.end)
+    renamed = successor_id(offered.assignment_id, str(SECOND_SKIP))
+    ids = {layer.assignment_id for layer in layers(third)}
+    assert renamed in ids and offered.assignment_id not in ids
+    replaced = on(third, "a", successor.end)
+    assert replaced.assignment_id == renamed
+    # The next pass, once that turn has started: the same id and the same content.
+    later = merged(history, history_of(third))
+    fourth = plan(instance, ALONE, FOUR, now=successor.end + 1, locks=locks + layers(third), history=later,
+                  actions=WallActions(skips=(one, two)))
+    assert on(fourth, "a", successor.end + 1) == replaced
+    assert "lock_outside_projection" not in {d.code for d in fourth.diagnostics}
+    # Its lock holds another photo: kept as offered.
+    _, locks, history, _, kept = _two_skips(5, 8)
+    successor = on(kept, "a", 8)
+    offered = next(layer for layer in locks if layer.frame_id == "a" and layer.start == successor.end)
+    assert photo_of(kept, history, offered) not in {one.avoid, two.avoid}
+    assert on(kept, "a", successor.end) == offered
+
+
+def test_a_one_photo_scene_keeps_showing_after_a_skip():
+    """One photo: the skip's own turn is left unfilled (a skip is never answered by the photo it
+    skipped), and the turn after it still shows that photo rather than leave the Frame blank: the
+    next turn avoids it only while another photo can be taken. Mutation probe: make the next turn's
+    avoid refuse the fallback too -> that turn is unfilled."""
+    only = FOUR[:1]
+    instance = scene(ALONE, cycle=28, order="shuffle", no_repeat_days=7)
+    first = plan(instance, ALONE, only)
+    history = history_of(first)
+    shown = on(first, "a", 10)
+    action = Skip(skip_id=FIRST_SKIP, frame_id="a", kind="skip", at=10, skipped=shown.assignment_id,
+                  avoid="x1", by=BY)
+    second = plan(instance, ALONE, only, now=10, locks=layers(first), history=history,
+                  actions=WallActions(skips=(action,)))
+    following = [entry for entry in second.plan if entry.frame_id == "a" and entry.start == 28]
+    assert [entry.asset_id for entry in following] == ["x1"]
+    assert not [span for span in second.for_player("player").unfilled if span.start <= 28 < span.end]
