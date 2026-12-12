@@ -447,11 +447,16 @@ def schedule_program(page, name, scene_id, start, end, priority=None, *, days=No
     return info.value
 
 
+# Review's button with How long on its default, "For 1 hour" (setting #84; decision 0036, slice 3).
+SHOW_BUTTON = "Show for 1 hour"
+
+
 def show_form(page):
-    """The Show-now flow's current step: the form "Activate a Scene" in the Runs region.
-    Both steps render it (Scene, then Review, whose forward action is "Activate now")."""
+    """The Show-now flow's current step: the form "Show a Scene now" in the Runs region.
+    Both steps render it (Scene, then Review, whose forward action names How long:
+    "Show for 1 hour")."""
     return page.get_by_role("region", name="Runs", exact=True).get_by_role(
-        "form", name="Activate a Scene", exact=True)
+        "form", name="Show a Scene now", exact=True)
 
 
 def start_show_now(page, scene_id=None):
@@ -467,7 +472,7 @@ def start_show_now(page, scene_id=None):
 
 
 def show_advanced(form):
-    """Open Review's Advanced ("Activation priority", "If it is already running") unless
+    """Open Review's Advanced ("Priority", "If it is already running") unless
     it is open already (a priority below its default holds it open)."""
     toggle = form.get_by_role("button", name="Advanced", exact=True)
     if toggle.get_attribute("aria-expanded") != "true":
@@ -479,7 +484,8 @@ def show_now(page, scene_id, priority=None, repeat="Leave it running", *, submit
     """Show Scene `scene_id` now and return the activation's POST response.
 
     Bead 5: the Show-now flow (#/now/show/<step>): "Show now" on Now, Scene →
-    Review, then "Activate now". `priority` fills "Activation priority" under Review's
+    Review, then "Show for 1 hour" (every Frame of the Scene, How long on its default).
+    `priority` fills "Priority" under Review's
     Advanced; None keeps its default (the highest priority among the live Runs covering
     the Scene's frames, or 0). `repeat` is the label of the "if it is already running"
     choice; its default ("Leave it running") is left as it is. Central answers
@@ -489,11 +495,11 @@ def show_now(page, scene_id, priority=None, repeat="Leave it running", *, submit
     """
     form = start_show_now(page, scene_id)
     form.get_by_role("button", name="Continue", exact=True).click()
-    expect(form.get_by_role("button", name="Activate now", exact=True)).to_be_visible()
+    expect(form.get_by_role("button", name=SHOW_BUTTON, exact=True)).to_be_visible()
     if priority is not None or repeat != "Leave it running":
         show_advanced(form)
     if priority is not None:
-        form.get_by_label("Activation priority", exact=True).fill(str(priority))
+        form.get_by_label("Priority", exact=True).fill(str(priority))
     if repeat != "Leave it running":
         form.get_by_label(repeat, exact=True).check()
     if not submit:
@@ -501,11 +507,11 @@ def show_now(page, scene_id, priority=None, repeat="Leave it running", *, submit
     with page.expect_response(
         lambda r: r.url.endswith("/v1/operator/activations") and r.request.method == "POST"
     ) as info:
-        form.get_by_role("button", name="Activate now", exact=True).click()
+        form.get_by_role("button", name=SHOW_BUTTON, exact=True).click()
     # The outcome is said only after the console's refresh read has landed (useMutate),
     # so whatever the test does next sees the state after the activation.
     expect(page.get_by_role("region", name="Runs", exact=True).get_by_label(
-        "Activation outcome", exact=True)).to_be_visible()
+        "Show now outcome", exact=True)).to_be_visible()
     return info.value
 
 

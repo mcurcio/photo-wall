@@ -18,7 +18,7 @@ from test_registry import SKEWED, enroll, frame
 
 from central.coordination import CoordinationError, CoordinationLimits, Coordinator
 from central.registry import RegistryError
-from central.runtime import Child, Contribution, Program, ProgramDraft, Scene
+from central.runtime import Child, Contribution, Program, ProgramDraft, RuntimeConflict, Scene
 from central.runtime_store import RuntimeStore
 from central.wall_plan.selection import SceneSelection
 from contracts.continuation import continuation_layers
@@ -86,7 +86,7 @@ def test_runtime_concurrent_idempotent_admission_and_restart(registry):
     before = restarted.read().export_state()
     restarted.read().project(1500)
     assert restarted.read().export_state() == before
-    with pytest.raises(ValueError):
+    with pytest.raises(RuntimeConflict):
         restarted.command("activate", "missing", "different-event", 1000, by="console")
     assert restarted.read().export_state() == before
 

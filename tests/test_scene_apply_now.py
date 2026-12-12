@@ -10,6 +10,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 from support.house_time import UTC_HOUSE, set_house, window_program
+from support.show_now import show_now_body
 
 from central.runtime import (
     Contribution,
@@ -179,8 +180,8 @@ def test_save_and_apply_now_through_the_routes(registry):
     with TestClient(app) as client:
         assert client.put("/v1/operator/scenes/evening", headers=AUTH, json=body).json() == {
             "scene": body, "earlier_version": {"playing": [], "waiting": []}}
-        assert client.post("/v1/operator/activations", headers=AUTH, json={
-            "scene_id": "evening", "activation_id": "show"}).json()["status"] == "admitted"
+        assert client.post("/v1/operator/activations", headers=AUTH,
+                           json=show_now_body(body, "show")).json()["status"] == "admitted"
         store.command_current("create_program", window_program("evenings", "evening", 960, 6000), by="console")
         registry.clock.advance(60)
         revised = {**body, "revision": 2, "duration_seconds": 1800}

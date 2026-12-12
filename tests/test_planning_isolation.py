@@ -15,6 +15,7 @@ from psycopg.types.json import Jsonb
 from support.devices import node_of
 from support.house_time import UTC_HOUSE, set_house, window_program
 from support.position import PORTRAIT_ON_WIDE, save_position
+from support.show_now import show_now_body
 from test_operator_session import MARK, ORIGIN, signed_in
 from test_registry import ADMIN, enroll, frame
 
@@ -57,8 +58,9 @@ def put_scene(client, value, headers=BEARER):
 
 
 def activate(client, scene_id):
+    stored = client.get("/v1/operator/runtime", headers=BEARER).json()["definitions"][scene_id]
     response = client.post("/v1/operator/activations", headers=BEARER,
-                           json={"scene_id": scene_id, "activation_id": f"go-{scene_id}"})
+                           json=show_now_body(stored, f"go-{scene_id}"))
     assert response.status_code == 200, response.text
     return response.json()["run_id"]
 

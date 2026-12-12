@@ -14,6 +14,7 @@ A save wakes the scheduler and every Player socket when it commits (`notify_if_w
 central/infra/player_state_wakes.py), whoever wrote it: an operator's Scene, Program or activation
 is planned at once, not at the scheduler's next rest (central/scheduler.py)."""
 
+from collections.abc import Callable
 from contextlib import contextmanager
 
 from psycopg.types.json import Jsonb
@@ -22,7 +23,7 @@ from central.actor import Actor
 from central.db import Database
 from central.infra.house_store import house_time_in
 from central.infra.player_state_wakes import notify_if_written_in
-from central.runtime import Runtime
+from central.runtime import Admission, Runtime
 from central.transaction_locks import RUNTIME_LOCK as RUNTIME_LOCK
 from central.transaction_locks import acquire_runtime_locks
 from contracts.time import Clock
@@ -126,3 +127,14 @@ class RuntimeStore:
             raise ValueError("unknown current-time Runtime command")
         with self.edit(by=by, command=method) as runtime:
             return getattr(runtime, method)(*args, self.clock.utc(), **kwargs)
+
+    def activate(self, scene_id: str, activation_id: str, *, by: Actor, frames: frozenset[str] | None,
+                 ends_at: Callable[[float], float | None], **kwargs) -> Admission:
+        """Show now at the post-lock serialization cut (as `command_current`): `Runtime.activate`
+        with Central's now, the chosen Frame targets `frames`, the end `ends_at(now)` worked out at
+        that same now (central/show_now.py `resolve_end`), and `by` as the Run's starter as well as
+        the write's actor. A refusal raised by `ends_at` or the Runtime writes nothing."""
+        with self.edit(by=by, command="activate") as runtime:
+            now = self.clock.utc()
+            return runtime.activate(scene_id, activation_id, now, frames=frames, ends_at=ends_at(now),
+                                    by=by, **kwargs)

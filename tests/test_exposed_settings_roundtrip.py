@@ -32,6 +32,7 @@ from support.frame_media import seed_variant
 from support.house_time import EVERY_DAY, UTC_HOUSE, clock_time, set_house
 from support.measured_photos import measure_all
 from support.photo_pools import photo, seed_pool
+from support.show_now import show_now_body
 from test_coordination import publish_fixture_catalog, setup_players
 from test_registry import ADMIN
 
@@ -108,7 +109,7 @@ def _save_and_start(client, body):
     saved = client.put(f"/v1/operator/scenes/{body['scene_id']}", json=body, headers=AUTH)
     assert saved.status_code == 200, saved.text
     started = client.post("/v1/operator/activations", headers=AUTH,
-                          json={"scene_id": body["scene_id"], "activation_id": "act-" + body["scene_id"]})
+                          json=show_now_body(body, "act-" + body["scene_id"]))
     assert started.status_code == 200, started.text
     return started.json()
 
@@ -189,8 +190,7 @@ def test_keep_frames_together_turns_another_scene_away(registry):
         other = _scene("intruder")
         assert client.put("/v1/operator/scenes/intruder", json=other, headers=AUTH).status_code == 200
         refused = client.post("/v1/operator/activations", headers=AUTH,
-                              json={"scene_id": "intruder", "activation_id": "act-intruder",
-                                    "priority": 10})
+                              json=show_now_body(other, "act-intruder", priority=10))
         assert refused.json()["reason"] == "protected_frames", refused.text
 
 
@@ -532,8 +532,8 @@ def _program(client, frame, scene_id, starts, ends, *, priority=0):
     saved = client.put(f"/v1/operator/scenes/{scene_id}", json=timed, headers=AUTH)
     assert saved.status_code == 200, saved.text
     if starts <= frame.registry.clock.utc():
-        started = client.post("/v1/operator/activations", headers=AUTH, json={
-            "scene_id": scene_id, "activation_id": "act-" + scene_id, "priority": priority})
+        started = client.post("/v1/operator/activations", headers=AUTH,
+                              json=show_now_body(timed, "act-" + scene_id, priority=priority))
         assert started.status_code == 200, started.text
         return
     program = {"name": scene_id, "scene_id": scene_id, "priority": _PRIORITIES[priority],

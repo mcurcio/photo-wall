@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 from support.house_time import EVERY_DAY, LONDON, at, set_house
+from support.show_now import show_now_body
 from test_display_identity import _frame
 from test_operator_frames import ADMIN, AUTH
 
@@ -58,8 +59,8 @@ def test_why_names_the_winner_and_what_it_beat(registry):
             assert [(_named(b["request"]), b["because"]) for b in why["content"]["beat"]] == [
                 (("default-scene", "calm"), "lower-priority")]
 
-        shown = client.post("/v1/operator/activations", headers=AUTH, json={
-            "scene_id": "party", "activation_id": "party-now", "priority": 1})
+        shown = client.post("/v1/operator/activations", headers=AUTH,
+                            json=show_now_body(_scene("party"), "party-now", priority=1))
         assert shown.json()["status"] == "admitted"
         why = _why(client, "hall")
         assert _named(why["content"]["winner"]) == ("show-now", "party")
@@ -94,8 +95,9 @@ def test_a_window_kept_out_by_protected_frames_is_named_and_every_moment_names_i
     store = app.state.coordinator.runtime
     store.command("set_scene", _scene("evening", loop=True), by="console")
     store.command("set_scene", _scene("calm", loop=True), by="console")
-    store.command("set_scene", Scene(scene_id="guard", cycle_seconds=600, loop=True, protect_frames=True,
-                                     contributions=(Contribution(target="frame:hall", source_refs=("library:1",)),)), by="console")
+    guard_scene = Scene(scene_id="guard", cycle_seconds=600, loop=True, protect_frames=True,
+                        contributions=(Contribution(target="frame:hall", source_refs=("library:1",)),))
+    store.command("set_scene", guard_scene, by="console")
     with TestClient(app) as client:
         created = client.post("/v1/operator/programs", headers=AUTH, json={
             "name": "Evenings", "scene_id": "evening", "when": {
@@ -103,8 +105,8 @@ def test_a_window_kept_out_by_protected_frames_is_named_and_every_moment_names_i
                 "end": {"at": "clock", "time": "23:00"}}}).json()
         assert client.put("/v1/operator/default-scene", headers=AUTH, json={"scene_id": "calm"}).status_code == 204
         registry.clock.advance(at(LONDON, "2026-10-12T16:00") - registry.clock.utc())
-        guard = client.post("/v1/operator/activations", headers=AUTH, json={
-            "scene_id": "guard", "activation_id": "guard-now", "priority": 1})
+        guard = client.post("/v1/operator/activations", headers=AUTH,
+                            json=show_now_body(guard_scene, "guard-now", priority=1))
         assert guard.json()["status"] == "admitted"
 
         registry.clock.advance(at(LONDON, "2026-10-12T17:30") - registry.clock.utc())

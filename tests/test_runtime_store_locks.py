@@ -124,7 +124,8 @@ def test_operator_activation_uses_post_lock_time(registry, monkeypatch):
             acquire_runtime_locks(blocker)
             pending = workers.submit(
                 client.post, "/v1/operator/activations",
-                json={"scene_id": "manual", "activation_id": "after-cut"},
+                json={"scene_id": "manual", "activation_id": "after-cut", "frame_ids": ["left"],
+                      "end": {"kind": "until-stopped"}},
                 headers={"Authorization": "Bearer " + ADMIN},
             )
             assert entering.wait(4)

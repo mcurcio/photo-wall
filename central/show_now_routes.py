@@ -9,30 +9,52 @@
 | GET | /v1/operator/everyday-defaults | — | EverydayDefaults |
 | PUT | /v1/operator/everyday-defaults | EverydayDefaults | EverydayDefaults |
 
-Show now and Back to normal are everyday actions and ask for `operate`; the defaults' read asks
-`admin` (read), their write `admin` (configure); cancel stays `admin`. Refusals answer
-`{"error": <ShowNowRefusal>}`.
-
-Slice S replaces the activation route's body with `ShowNowRequest` and the Runtime's narrowed Run;
-until then the two routes below are moved from central/app.py unchanged.
+Show now and Back to normal are everyday actions and ask for `operate`; the ends' and the defaults'
+reads ask `admin` (read), the defaults' write `admin` (configure); cancel stays `admin`. Refusals
+answer `{"error": <ShowNowRefusal>}` with the status `REFUSAL_STATUS` gives it; the Runtime's other
+conflicts keep central/app.py's answer (409).
 """
 from __future__ import annotations
 
-from typing import Any, Literal, Protocol
+from typing import Any, Final, Protocol
 
-from fastapi import Depends, FastAPI
-from pydantic import Field
+from fastapi import Depends, FastAPI, Query, Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse
+from pydantic import ValidationError
 
 from central.actor import Actor
+from central.request_body import capped_body
+from central.runtime import Admission, RuntimeConflict, RuntimeView
 from central.runtime_store import RuntimeStore
-from central.show_now import EverydayDefaults
+from central.show_now import (
+    EverydayDefaults,
+    ShowNowEnds,
+    ShowNowRefusal,
+    ShowNowRefused,
+    ShowNowRequest,
+    frame_targets,
+    next_night_off,
+    resolve_end,
+)
 from contracts.identifiers import Identifier
-from contracts.models import Model
 
 ACTIVATIONS_PATH = "/v1/operator/activations"
 RUN_CONTROL_PATH = "/v1/operator/runs/{run_id}/{operation}"
 EVERYDAY_DEFAULTS_PATH = "/v1/operator/everyday-defaults"
 SHOW_NOW_ENDS_PATH = "/v1/operator/show-now/ends"
+
+MAX_SHOW_NOW_BYTES: Final = 16_384   # a request naming every Frame of a large wall fits many times over
+
+REFUSAL_STATUS: Final[dict[ShowNowRefusal, int]] = {
+    ShowNowRefusal.UNKNOWN_SCENE: 404,
+    ShowNowRefusal.FRAMES_NOT_IN_SCENE: 422,
+    ShowNowRefusal.NO_NIGHT_OFF: 409,
+    ShowNowRefusal.INVALID: 422,
+}
+"""Each Show now refusal's HTTP status: the one home of it."""
+
+_RUNTIME_REFUSALS: Final = {refusal.value: refusal for refusal in ShowNowRefusal}
 
 
 class ShowNowStore(Protocol):
@@ -52,38 +74,68 @@ class ShowNowStore(Protocol):
         ...
 
 
-class ActivationRequest(Model):
-    """Today's body, moved from central/app.py; slice S replaces it with `central.show_now.ShowNowRequest`."""
-    scene_id: Identifier
-    activation_id: Identifier
-    priority: int = Field(default=0, ge=0)   # above the Default Scene (central.runtime DEFAULT_SCENE_RANK)
-    repeat: Literal["ignore", "restart", "queue"] = "ignore"
-    force: bool = False
-    expires_at: float | None = None
+def _refused(code: ShowNowRefusal) -> JSONResponse:
+    return JSONResponse({"error": code.value}, status_code=REFUSAL_STATUS[code])
 
 
 def mount_show_now_routes(app: FastAPI, *, admin: Any, operate: Any, runtime: RuntimeStore,
                           show_now: ShowNowStore) -> None:
     """Declare the routes above on `app`."""
 
-    @app.post(ACTIVATIONS_PATH)
-    def activate(request: ActivationRequest, by: Actor = Depends(admin)):
-        return runtime.command_current(
-            "activate",
-            request.scene_id,
-            request.activation_id,
-            by=by,
-            priority=request.priority,
-            repeat=request.repeat,
-            force=request.force,
+    def start(request: ShowNowRequest, by: Actor) -> Admission:
+        # "Until Night off" is read before the Runtime's locks (a READ ONLY transaction of its own)
+        # and resolved at the admission's own now, so the end never precedes the start.
+        offs = (show_now.night_offs(request.frame_ids, runtime.clock.utc())
+                if request.end.kind == "night-off" else {})
+        return runtime.activate(
+            request.scene_id, request.activation_id, by=by,
+            frames=frame_targets(request.frame_ids),
+            ends_at=lambda now: resolve_end(request.end, now, offs),
+            priority=request.priority, repeat=request.repeat, force=request.force,
             expires_at=request.expires_at,
         )
 
-    @app.post(RUN_CONTROL_PATH)
-    def control_run(run_id: Identifier, operation: Literal["finish", "cancel"],
-                    by: Actor = Depends(admin)):
-        return runtime.command_current(operation, run_id, by=by)
+    @app.post(ACTIVATIONS_PATH, response_model=Admission)
+    async def activate(raw: Request, by: Actor = Depends(operate)):
+        """Show now on the chosen Frames until its end; a repeated `activation_id` is answered with
+        the first answer."""
+        try:
+            body = await capped_body(raw, MAX_SHOW_NOW_BYTES, lambda: ShowNowRefused(ShowNowRefusal.INVALID))
+            request = ShowNowRequest.model_validate_json(body)
+            return await run_in_threadpool(start, request, by)
+        except ValidationError:
+            return _refused(ShowNowRefusal.INVALID)
+        except ShowNowRefused as refused:
+            return _refused(refused.code)
+        except RuntimeConflict as conflict:
+            if conflict.code in _RUNTIME_REFUSALS:
+                return _refused(_RUNTIME_REFUSALS[conflict.code])
+            raise
+
+    @app.post(RUN_CONTROL_PATH.format(run_id="{run_id}", operation="finish"), response_model=RuntimeView)
+    def back_to_normal(run_id: Identifier, by: Actor = Depends(operate)):
+        """Back to normal: the Run finishes by natural completion, which reveals the schedule's
+        current state."""
+        return runtime.command_current("finish", run_id, by=by)
+
+    @app.post(RUN_CONTROL_PATH.format(run_id="{run_id}", operation="cancel"), response_model=RuntimeView)
+    def cancel(run_id: Identifier, by: Actor = Depends(admin)):
+        return runtime.command_current("cancel", run_id, by=by)
+
+    @app.get(SHOW_NOW_ENDS_PATH, response_model=ShowNowEnds, dependencies=[Depends(admin)])
+    def ends(frame_id: list[Identifier] = Query(default_factory=list)) -> ShowNowEnds:
+        now = runtime.clock.utc()
+        return ShowNowEnds(now=now, night_off=next_night_off(show_now.night_offs(tuple(frame_id), now))
+                           if frame_id else None)
+
+    @app.get(EVERYDAY_DEFAULTS_PATH, response_model=EverydayDefaults, dependencies=[Depends(admin)])
+    def defaults() -> EverydayDefaults:
+        return show_now.defaults()
+
+    @app.put(EVERYDAY_DEFAULTS_PATH, response_model=EverydayDefaults)
+    def save_defaults(request: EverydayDefaults, by: Actor = Depends(admin)) -> EverydayDefaults:
+        return show_now.save_defaults(request, by=by)
 
 
-__all__ = ["ACTIVATIONS_PATH", "EVERYDAY_DEFAULTS_PATH", "RUN_CONTROL_PATH", "SHOW_NOW_ENDS_PATH", "ActivationRequest", "ShowNowStore",
-           "mount_show_now_routes"]
+__all__ = ["ACTIVATIONS_PATH", "EVERYDAY_DEFAULTS_PATH", "REFUSAL_STATUS", "RUN_CONTROL_PATH", "SHOW_NOW_ENDS_PATH",
+           "ShowNowStore", "mount_show_now_routes"]

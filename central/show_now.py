@@ -78,17 +78,39 @@ class EverydayDefaults(Model):
     pause_seconds: Annotated[int, Field(ge=PAUSE_SECONDS_MIN, le=PAUSE_SECONDS_MAX)] = PAUSE_SECONDS_DEFAULT
 
 
+class ShowNowRefused(Exception):
+    """A Show now Central did not start; nothing changed. `code` is its `ShowNowRefusal`."""
+
+    def __init__(self, code: ShowNowRefusal) -> None:
+        super().__init__(code.value)
+        self.code = code
+
+
+def next_night_off(night_offs: Mapping[str, float | None]) -> float | None:
+    """The chosen Frames' next Night off: the earliest of their next off instants (None: no chosen
+    Frame turns off ahead). The one home of "until Night off" for the flow's offer and the end."""
+    return min((at for at in night_offs.values() if at is not None), default=None)
+
+
 def resolve_end(end: ShowNowEnd, now: float, night_offs: Mapping[str, float | None]) -> float | None:
     """The instant a Show now asked at `now` stops (None: until stopped). `night_offs` holds each chosen
     Frame's next off instant after `now` (None: it turns off at no time ahead). "night-off" is the
-    earliest of them; ValueError `ShowNowRefusal.NO_NIGHT_OFF` when there is none."""
-    ...
+    earliest of them; ShowNowRefused `ShowNowRefusal.NO_NIGHT_OFF` when there is none."""
+    if end.kind == "after":
+        return now + end.seconds
+    if end.kind == "night-off":
+        earliest = next_night_off(night_offs)
+        if earliest is None:
+            raise ShowNowRefused(ShowNowRefusal.NO_NIGHT_OFF)
+        return earliest
+    return None
 
 
 def frame_targets(frame_ids: tuple[str, ...]) -> frozenset[str]:
     """The Runtime's targets of the chosen Frames (`frame:<id>` each)."""
-    ...
+    return frozenset(f"frame:{frame_id}" for frame_id in frame_ids)
 
 
 __all__ = ["SHOW_NOW_SECONDS_DEFAULT", "SHOW_NOW_SECONDS_MAX", "SHOW_NOW_SECONDS_MIN", "EverydayDefaults",
-           "ShowNowEnd", "ShowNowEndKind", "ShowNowEnds", "ShowNowRefusal", "ShowNowRequest", "frame_targets", "resolve_end"]
+           "ShowNowEnd", "ShowNowEndKind", "ShowNowEnds", "ShowNowRefusal", "ShowNowRefused", "ShowNowRequest",
+           "frame_targets", "next_night_off", "resolve_end"]

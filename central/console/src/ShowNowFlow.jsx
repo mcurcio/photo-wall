@@ -1,6 +1,6 @@
-import React, { useId, useMemo, useState } from "react";
+import React, { useEffect, useId, useMemo, useState } from "react";
 
-import { apiWrite } from "./apiWrite.js";
+import { apiWrite, callApi } from "./apiWrite.js";
 import { activationProblems } from "./authoring.js";
 import { useConfirm } from "./ConfirmAction.jsx";
 import { PriorityField, useProblems } from "./Field.jsx";
@@ -20,14 +20,30 @@ import { FitBoardFor } from "./domain/photo-fit-board.tsx";
 import { ScenePicker } from "./ScenePicker.jsx";
 import {
   activationAnswer,
+  chosenFrames,
   editActivation,
+  endAt,
+  framesProblems,
+  framesRow,
+  framesWords,
+  howLongOptions,
+  howLongWords,
+  lengthWords,
+  PAUSE_LENGTHS,
+  REFUSAL_WORDS,
   REPEAT_LABELS,
   seedShowNow,
+  showLabel,
+  showNowBody,
+  shownHowLong,
   shownPriority,
   SHOW_ADVANCED_FIELDS,
   SHOW_FIELD_STEP,
   SHOW_KEYS,
+  SHOW_NOW_LENGTHS,
   SHOW_STEPS,
+  startedSentence,
+  toggledFrames,
 } from "./showNowModel.js";
 import {
   coveringPriority,
@@ -43,17 +59,79 @@ import {
 } from "./showState.js";
 import { sourceName } from "./sourceNames.js";
 import { SCENE, schedule } from "./showWords.js";
-import { FrameChips } from "./TargetPicker.jsx";
+import { FrameChips, TargetPicker } from "./TargetPicker.jsx";
+import { SettingRow } from "./patterns/setting-row.tsx";
+import { UndoToast } from "./patterns/undo-toast.tsx";
+import { SegmentedControl } from "./ui/segmented-control.tsx";
+import { CONSTANTS } from "./generated/contract.ts";
 
 const EMPTY = {};
 
 // Each step's heading: the one question it asks.
 const HEADINGS = { scene: "Which Scene?", review: "Check and show it now" };
 
-// Said while the last activation's outcome is unknown (its key is kept).
+// Said while the last request's outcome is unknown (its key is kept).
 const UNKNOWN_ACTIVATION =
   "Outcome unknown. Try again; it will not start twice. " +
-  "Changing the form makes this a new activation.";
+  "Changing the form makes this a new request.";
+
+// Show now's routes beside the activation (central/show_now_routes.py; decision 0036, As built:
+// slice 3): the ends the flow offers, and settings #84 and #86.
+const ENDS_PATH = CONSTANTS.SHOW_NOW_ENDS_PATH;
+const DEFAULTS_PATH = "/v1/operator/everyday-defaults";
+// Settings #84 and #86 until Central's are read (central/show_now.py `EverydayDefaults`).
+const FALLBACK_DEFAULTS = Object.freeze({ show_now_seconds: 3600, pause_seconds: 3600 });
+
+/**
+ * When the chosen Frames' Show now could end, from Central (its now and their next Night off),
+ * read again whenever they change and with every snapshot read while Review shows (a read the
+ * snapshot's own cadence drives, never a timer of this flow). Null until read, or with no Frame.
+ *
+ * @param {string[]|null} frames the chosen Frames, or null while Review is not shown
+ * @param {object|null} snapshot
+ */
+function useShowNowEnds(frames, snapshot) {
+  const [ends, setEnds] = useState(/** @type {{key: string, value: object}|null} */ (null));
+  const key = frames === null ? null : frames.join("\n");
+  useEffect(() => {
+    if (key === null || key === "") return undefined;
+    let current = true;
+    const query = key.split("\n").map((frame) => `frame_id=${encodeURIComponent(frame)}`).join("&");
+    callApi("ends", `${ENDS_PATH}?${query}`, { method: "GET" }).then((read) => {
+      if (current && read.ok) setEnds({ key, value: read.ends });
+    });
+    return () => {
+      current = false;
+    };
+  }, [key, snapshot]);
+  return ends !== null && ends.key === key ? ends.value : null;
+}
+
+/**
+ * Settings #84 and #86 (`GET`/`PUT /v1/operator/everyday-defaults`): Central's, read once the
+ * flow mounts; `save` stores a change (last write wins) and says how it went.
+ */
+function useEverydayDefaults() {
+  const [value, setValue] = useState(/** @type {object|null} */ (null));
+  const [state, setState] = useState(/** @type {"idle"|"saving"|"saved"|"error"} */ ("idle"));
+  useEffect(() => {
+    let current = true;
+    callApi("defaults", DEFAULTS_PATH, { method: "GET" }).then((read) => {
+      if (current && read.ok) setValue(read.defaults);
+    });
+    return () => {
+      current = false;
+    };
+  }, []);
+  const save = async (next) => {
+    setState("saving");
+    const saved = await callApi("defaults", DEFAULTS_PATH, { method: "PUT", body: next });
+    if (saved.ok) setValue(saved.defaults);
+    setState(saved.ok ? "saved" : "error");
+    return saved.ok;
+  };
+  return { value: value ?? FALLBACK_DEFAULTS, state, save };
+}
 
 /**
  * Show now (flow design §7 J7), on the Now page: Scene → Review, then the
@@ -88,7 +166,9 @@ const UNKNOWN_ACTIVATION =
  */
 export function ShowNowFlow({ snapshot, route, navigate, recentScene, markDraft }) {
   const definitions = snapshot?.runtime?.definitions ?? EMPTY;
-  const draft = useFlowDraft(seedShowNow(recentScene?.sceneId ?? null, definitions));
+  const draft = useFlowDraft(
+    seedShowNow(recentScene?.sceneId ?? null, definitions, undefined, route?.initialTarget ?? null),
+  );
   const value = draft.value ?? seedShowNow(null, EMPTY, () => "")();
 
   // The last outcome, held here only; null until an activation. An Admission is put in
@@ -103,21 +183,29 @@ export function ShowNowFlow({ snapshot, route, navigate, recentScene, markDraft 
   const frames = useMemo(() => sceneFrames(scene), [scene]);
   const sourceRefs = useMemo(() => sceneSourceRefs(scene), [scene]);
   const authoredMedia = useMemo(() => sceneHasAuthoredMedia(scene), [scene]);
-  const covering = coveringPriority(snapshot, frames);
+  // The Frames it is shown on: every Frame of the Scene, or the one of "Show now here…",
+  // until the person ticks their own (#85).
+  const chosen = useMemo(() => chosenFrames(value, frames), [value, frames]);
+  const covering = coveringPriority(snapshot, chosen);
   // Whether a live Run covers the frames at all: one may itself have priority 0.
-  const covered = coveringRuns(snapshot, frames).length > 0;
-  // Whether one protects any of them: Central refuses the activation at any priority.
-  const protectedNow = protectingRuns(snapshot, frames).length > 0;
+  const covered = coveringRuns(snapshot, chosen).length > 0;
+  // Whether one protects any of them: Central refuses it at any priority.
+  const protectedNow = protectingRuns(snapshot, chosen).length > 0;
   const priority = shownPriority(value, covering);
+  const defaults = useEverydayDefaults();
+  const seconds = defaults.value.show_now_seconds;
 
   const problemList = useMemo(
     () =>
       inStepOrder(
-        activationProblems({ sceneId: value.sceneId, priority }),
+        [
+          ...activationProblems({ sceneId: value.sceneId, priority }),
+          ...(value.sceneId === "" ? [] : framesProblems(chosen)),
+        ],
         SHOW_FIELD_STEP,
         SHOW_STEPS,
       ),
-    [value.sceneId, priority],
+    [value.sceneId, priority, chosen],
   );
   const problems = useProblems(problemList);
   // One confirmation for this flow: discarding its draft (its `after` runs once done).
@@ -147,6 +235,17 @@ export function ShowNowFlow({ snapshot, route, navigate, recentScene, markDraft 
   });
   const { step } = flow;
   const write = useFlowWrite({ draft, confirm, failure: "Not started" });
+  const ends = useShowNowEnds(step === "review" && value.sceneId !== "" ? chosen : null, snapshot);
+  const howLong = shownHowLong(value, ends);
+  const end = endAt(howLong, ends, seconds);
+
+  // "Show now here…" while the draft is clean: that Frame alone (a dirty draft keeps its own).
+  const initialTarget = route?.initialTarget ?? null;
+  useEffect(() => {
+    if (initialTarget !== null && draft.value !== null && !draft.dirty && draft.value.target !== initialTarget) {
+      draft.patch(editActivation({ target: initialTarget, frames: null }));
+    }
+  }, [initialTarget, draft]);
 
   // A clean draft follows the Scene the operator last saved or picked, while it is
   // stored; a dirty one, or one whose outcome is unknown (its key must be kept for the
@@ -169,13 +268,10 @@ export function ShowNowFlow({ snapshot, route, navigate, recentScene, markDraft 
 
   const activate = () =>
     write.send(flow, async (sent) => {
-      const asked = { sceneId: value.sceneId, priority: Number(priority) };
-      const body = {
-        scene_id: asked.sceneId,
-        activation_id: value.activationKey,
-        priority: asked.priority,
-        repeat: value.repeat,
+      const asked = {
+        sceneId: value.sceneId, priority: Number(priority), frames: framesWords(chosen, frames), end,
       };
+      const body = showNowBody(value, { frames: chosen, howLong, seconds, priority: asked.priority });
       setOutcome(null);
       const result = await sent.request(() =>
         apiWrite("/v1/operator/activations", { method: "POST", body }),
@@ -194,13 +290,14 @@ export function ShowNowFlow({ snapshot, route, navigate, recentScene, markDraft 
       setOutcome(
         result.ok
           ? { asked, admission: result.data }
-          : { text: `Not started: ${result.error ?? `HTTP ${result.status}`}.` },
+          : { text: REFUSAL_WORDS[result.error] ?? `Not started: ${result.error ?? `HTTP ${result.status}`}.` },
       );
       sent.finish();
     });
 
   const priorityValid = !problemList.some((problem) => problem.field === "priority");
   const stepProps = { value, problems, edit, snapshot, frames, sourceRefs, authoredMedia };
+  const writeLabel = showLabel(howLong, end, seconds);
   const views = {
     scene: () => (
       <SceneStep
@@ -213,6 +310,12 @@ export function ShowNowFlow({ snapshot, route, navigate, recentScene, markDraft 
     review: () => (
       <ReviewStep
         {...stepProps}
+        chosen={chosen}
+        ends={ends}
+        seconds={seconds}
+        howLong={howLong}
+        end={end}
+        defaults={defaults}
         definitions={definitions}
         covering={covering}
         covered={covered}
@@ -231,7 +334,7 @@ export function ShowNowFlow({ snapshot, route, navigate, recentScene, markDraft 
       flow={flow}
       draft={draft}
       keys={SHOW_KEYS}
-      noun="activation"
+      noun="Show now"
       sectionLabel="Now"
       confirm={confirm}
       problems={problems}
@@ -239,7 +342,7 @@ export function ShowNowFlow({ snapshot, route, navigate, recentScene, markDraft 
         // The SYNCHRONOUS activation outcome — shown at the moment, only after an
         // activation (null until then).
         outcome !== null && (
-          <p className="run-control__outcome flow__said" role="status" aria-label="Activation outcome">
+          <p className="run-control__outcome flow__said" role="status" aria-label="Show now outcome">
             {unknown
               ? UNKNOWN_ACTIVATION
               : "text" in outcome
@@ -252,12 +355,12 @@ export function ShowNowFlow({ snapshot, route, navigate, recentScene, markDraft 
       replace
       title="Show a Scene now"
       steps={SHOW_STEPS}
-      formLabel="Activate a Scene"
+      formLabel="Show a Scene now"
       heading={HEADINGS[step]}
       busy={write.busy}
       onWrite={activate}
-      writeLabel="Activate now"
-      problemsLabel="Activation problems"
+      writeLabel={writeLabel}
+      problemsLabel="Show now problems"
     >
       {step !== null && views[step]()}
     </FlowFrame>
@@ -337,21 +440,24 @@ function SceneFit({ sceneId, scene, sourceRefs, frames }) {
 function priorityWords(value, priority, covering, covered, protectedNow) {
   if (value.priority !== null) {
     return Number(priority) < covering
-      ? `${priority} (below ${covering}, the highest Run on its frames)`
+      ? `${priority} (below ${covering}, the highest of what shows on its Frames)`
       : String(priority);
   }
   if (!covered) {
-    return "0 (the default: no Run covers its frames)";
+    return "0 (the default: nothing else shows on its Frames)";
   }
-  const lead = `${priority} (the default: the highest Run on its frames has priority ${covering}`;
-  return protectedNow ? `${lead})` : `${lead}; at equal priority the newer Run shows on top)`;
+  const lead = `${priority} (the default: the highest of what shows on its Frames has priority ${covering}`;
+  return protectedNow ? `${lead})` : `${lead}; at equal priority the newer one shows on top)`;
 }
 
 /**
- * Step 2, Review: a check-answers list of every value, the advanced ones included;
- * under Advanced, "Activation priority" and "If it is already running". A priority
- * below the default holds Advanced open and says where the Run stays underneath, or,
- * for a Scene that protects those frames, that Central will refuse it.
+ * Step 2, Review (UX spec §6): a check-answers list of every value, the advanced ones
+ * included: the Scene, its **Frames** (every one ticked; Change opens the picker in place, the
+ * Scene's own Frames only), **How long** (three choices, "Until Night off" absent while no
+ * chosen Frame turns off ahead), and under Advanced "Priority", "If it is already running"
+ * and settings #84, #85 and #86. A priority below the default holds Advanced open and says
+ * where it stays underneath, or, for a Scene that protects those frames, that Central will
+ * refuse it.
  */
 function ReviewStep({
   value,
@@ -359,6 +465,12 @@ function ReviewStep({
   edit,
   snapshot,
   frames,
+  chosen,
+  ends,
+  seconds,
+  howLong,
+  end,
+  defaults,
   sourceRefs,
   authoredMedia,
   definitions,
@@ -372,22 +484,36 @@ function ReviewStep({
 }) {
   const repeatName = useId();
   const hintId = useId();
+  // The Frames' picker, opened in place by Change and held open while none is ticked.
+  const [picking, setPicking] = useState(false);
+  const framesOpen = picking || chosen.length === 0;
   const underneath = priorityValid
     ? underneathSentence(
         snapshot,
-        frames,
+        chosen,
         Number(priority),
         sceneProtectedFrames(definitions[value.sceneId]),
       )
     : null;
   const restartsFor = cycleWording(definitions[value.sceneId]) ?? "plays until finished";
+  // The Frames in words, then each with its status (a Frame that needs a look links to its tab).
+  const framesValue = chosen.length === 0 ? <NotChosen /> : (
+    <>
+      {framesRow(chosen, frames)}
+      <SceneFramesValue snapshot={snapshot} frames={chosen} />
+    </>
+  );
   return (
     <>
       <CheckAnswers
-        onChange={onChange}
+        onChange={(field) => {
+          if (field === "frames") setPicking(true);
+          onChange(field);
+        }}
         rows={[
           { label: "Scene", field: "scene", value: value.sceneId === "" ? <NotChosen /> : value.sceneId },
-          { label: "Frames", value: <SceneFramesValue snapshot={snapshot} frames={frames} /> },
+          { label: "Frames", field: "frames", value: framesValue },
+          { label: "How long", field: "howLong", value: howLongWords(howLong, end, seconds) },
           {
             label: "Priority",
             field: "priority",
@@ -396,6 +522,25 @@ function ReviewStep({
           { label: "If it is already running", field: "repeat", value: REPEAT_LABELS[value.repeat] },
         ]}
       />
+      {framesOpen && (
+        <TargetPicker
+          id={problems.idFor("frames")}
+          reason={problems.reasonFor("frames")}
+          snapshot={snapshot}
+          only={frames}
+          targets={new Set(chosen)}
+          onToggle={(frameId) => edit({ frames: toggledFrames(chosen, frameId) }, "frames")}
+        />
+      )}
+      <div id={problems.idFor("howLong")} className="show-now__how-long">
+        <SegmentedControl
+          label="How long"
+          layout="grid"
+          value={howLong}
+          options={howLongOptions(ends, seconds)}
+          onChange={(next) => edit({ howLong: next }, "howLong")}
+        />
+      </div>
       {value.sceneId !== "" && (
         <SceneSources snapshot={snapshot} refs={sourceRefs} authoredMedia={authoredMedia} />
       )}
@@ -406,7 +551,7 @@ function ReviewStep({
         onToggle={advanced.onToggle}
       >
         <PriorityField
-          label="Activation priority"
+          label="Priority"
           problems={problems}
           value={priority}
           onChange={(next) => edit({ priority: next }, "priority")}
@@ -440,7 +585,80 @@ function ReviewStep({
             </p>
           )}
         </fieldset>
+        <EverydaySettings defaults={defaults} />
       </Advanced>
+    </>
+  );
+}
+
+/**
+ * Settings #84, #85 and #86 under Advanced (UX spec §6, U7), each a SettingRow saved as it
+ * changes, with Undo: how long Show now lasts, which Frames it starts with (the one choice
+ * so far, stated), and how long a pause lasts.
+ */
+function EverydaySettings({ defaults }) {
+  const [toast, setToast] = useState(/** @type {null|{key: number, message: string, before: object}} */ (null));
+  const change = async (patch, message) => {
+    const before = defaults.value;
+    if (await defaults.save({ ...before, ...patch })) {
+      setToast({ key: Date.now(), message, before });
+    }
+  };
+  const lengths = (choices, current) =>
+    [...new Set([...choices, current])].sort((a, b) => a - b)
+      .map((length) => ({ value: String(length), label: lengthWords(length) }));
+  const state = defaults.state === "saved" ? "saved" : defaults.state;
+  return (
+    <>
+      <SettingRow
+        kind="house"
+        label="Show now lasts"
+        defaultLabel={`Default: ${lengthWords(FALLBACK_DEFAULTS.show_now_seconds)}`}
+        state={state}
+        control={
+          <SegmentedControl
+            label="Show now lasts"
+            layout="grid"
+            value={String(defaults.value.show_now_seconds)}
+            options={lengths(SHOW_NOW_LENGTHS, defaults.value.show_now_seconds)}
+            onChange={(next) =>
+              change({ show_now_seconds: Number(next) }, `Show now lasts ${lengthWords(Number(next))}.`)}
+          />
+        }
+      />
+      <SettingRow
+        kind="house"
+        label="Show now starts with"
+        state="idle"
+        control={<p className="setting-row__stated">Every Frame of the Scene</p>}
+      />
+      <SettingRow
+        kind="house"
+        label="A pause lasts"
+        defaultLabel={`Default: ${lengthWords(FALLBACK_DEFAULTS.pause_seconds)}`}
+        state={state}
+        control={
+          <SegmentedControl
+            label="A pause lasts"
+            layout="grid"
+            value={String(defaults.value.pause_seconds)}
+            options={lengths(PAUSE_LENGTHS, defaults.value.pause_seconds)}
+            onChange={(next) =>
+              change({ pause_seconds: Number(next) }, `A pause lasts ${lengthWords(Number(next))}.`)}
+          />
+        }
+      />
+      {toast !== null && (
+        <UndoToast
+          key={toast.key}
+          message={toast.message}
+          onUndo={() => {
+            defaults.save(toast.before);
+            setToast(null);
+          }}
+          onExpire={() => setToast(null)}
+        />
+      )}
     </>
   );
 }
@@ -478,22 +696,26 @@ function SceneSources({ snapshot, refs, authoredMedia }) {
 }
 
 /**
- * An Admission in words (slice 3 §11), from served facts only: a refusal names the
- * Run Central says refused it (`blocking_run_id`) once the snapshot serves it.
+ * An Admission in words (slice 3 §11; UX spec §6: never "Run", "Activation" or "admission"),
+ * from served facts only: a refusal names the Scene Central says refused it
+ * (`blocking_run_id`) once the snapshot serves it, and a start says its Frames and its end as
+ * Central serves it (the Run's `ends_at`), else as asked.
  *
  * @param {object|null} snapshot the current snapshot
- * @param {{sceneId: string, priority: number}} asked
- * @param {{status: string, reason: string|null, blocking_run_id?: string|null}} admission
+ * @param {{sceneId: string, priority: number, frames: string, end: number|null}} asked
+ * @param {{status: string, run_id?: string|null, reason: string|null, blocking_run_id?: string|null}} admission
  * @returns {string}
  */
 function admissionSentence(snapshot, asked, admission) {
   switch (admission?.status) {
-    case "admitted":
-      return `Started: Central admitted a Run of ${asked.sceneId}.`;
+    case "admitted": {
+      const served = (snapshot?.runtime?.current?.runs ?? []).find((run) => run.run_id === admission.run_id);
+      return startedSentence(asked.sceneId, asked.frames, served === undefined ? asked.end : served.ends_at ?? null);
+    }
     case "ignored":
-      return `Not started: ${asked.sceneId} is already running, left as is.`;
+      return `Not started: “${asked.sceneId}” already shows on ${asked.frames}, left as is.`;
     case "queued":
-      return `Queued: ${asked.sceneId} starts when its running Run ends.`;
+      return `Waiting: “${asked.sceneId}” starts on ${asked.frames} when it ends there.`;
     case "expired":
       return "Not started: it expired before it could start.";
     case "rejected":
@@ -504,17 +726,17 @@ function admissionSentence(snapshot, asked, admission) {
   const { run, frames } = protectorOf(snapshot, admission);
   if (admission.reason === "protected_frames") {
     return run !== null
-      ? `Not started: ${frames} is protected by the Run of ${run.scene_id}.`
-      : "Not started: its frames are protected by another Run.";
+      ? `Not started: ${frames} is kept for “${run.scene_id}”.`
+      : "Not started: its Frames are kept for another Scene.";
   }
   if (admission.reason === "protection_not_visible") {
     return run !== null
-      ? `Not started: this Scene protects frames that ${run.scene_id}'s Run ` +
-          `(priority ${run.priority}) covers; use priority at least ${run.priority}.`
-      : "Not started: this Scene protects frames that a higher-priority Run covers.";
+      ? `Not started: this Scene keeps Frames that “${run.scene_id}” ` +
+          `(priority ${run.priority}) shows on; use priority at least ${run.priority}.`
+      : "Not started: this Scene keeps Frames that a higher priority shows on.";
   }
   if (admission.reason === "queue_full") {
-    return "Not started: 16 activations are already waiting.";
+    return "Not started: 16 requests are already waiting.";
   }
   return `Not started: ${admission.reason ?? "refused"}.`;
 }
