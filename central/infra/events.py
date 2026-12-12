@@ -1,12 +1,12 @@
 """Central's one event log over PostgreSQL (decision 0034, migration 119): the one writer of
 `events`, and the home of how long it is kept. Every Pi event record (a `RECORD_*` stream, or any
 stream that is not a KV bucket), every gap Central's link counted, every action Central's link took
-(nodeapi's action log), every refused room-light report and every change of a Frame's status
-(decision 0036) go here, append-only, and are trimmed
+(nodeapi's action log), every refused room-light report, every change of a Frame's status
+(decision 0036) and every change of the Never show list (decision 0036, slice 3) go here, append-only, and are trimmed
 past a week (`EVENTS_KEPT_SECONDS`, central/infra/node_record_retention.py's `events` rule).
 
 `EventKind` is the vocabulary's code home; the CHECK on `events.kind` (migration 119, widened by
-132) is its other, and
+132 and 141) is its other, and
 tests/test_events.py keeps the two equal. Times are the database's clock (`DatabaseTransactionClock`
 on the caller's connection, or the stamp a caller read from it), never a Pi's.
 """
@@ -21,7 +21,8 @@ from psycopg.types.json import Jsonb
 from central.db import DatabaseTransactionClock
 from contracts.node_link import Pipe
 
-EventKind = Literal["record", "gap", "link-action", "refusal", "frame-status"]
+EventKind = Literal["record", "gap", "link-action", "refusal", "frame-status", "never-show", "show-again"]
+NeverShowChange = Literal["never-show", "show-again"]
 EVENTS_KEPT_SECONDS: Final = 7 * 86400     # decision 0033's week, its one home for `events`
 
 _CLOCK: Final = DatabaseTransactionClock()
@@ -133,6 +134,14 @@ def frame_status_in(conn: Any, frame_id: str, body: Mapping[str, object]) -> Non
         (Jsonb({**body, "frame_id": frame_id}), _CLOCK.now_in(conn)))
 
 
-__all__ = ["EVENTS_KEPT_SECONDS", "EventKind", "GapEvent", "RecordEvent", "RefusalEvent",
-           "frame_status_in", "gap_events_in", "link_action_in", "record_events_in", "refusal_in",
+def never_show_change_in(conn: Any, kind: NeverShowChange, body: Mapping[str, object], *, by: str) -> None:
+    """One change of the Never show list (kind 'never-show' or 'show-again', no device), by the 0035
+    actor who made it, body {"entry_id", "connection_ref", "upstream_id"}."""
+    conn.execute(
+        "INSERT INTO events (kind, body, recorded_at, recorded_by) VALUES (%s, %s, %s, %s)",
+        (kind, Jsonb(dict(body)), _CLOCK.now_in(conn), by))
+
+
+__all__ = ["EVENTS_KEPT_SECONDS", "EventKind", "GapEvent", "NeverShowChange", "RecordEvent", "RefusalEvent",
+           "frame_status_in", "never_show_change_in", "gap_events_in", "link_action_in", "record_events_in", "refusal_in",
            "refusals_in"]

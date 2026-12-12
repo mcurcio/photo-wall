@@ -288,8 +288,8 @@ class LineQuery(Model):
     """One read of a Scene's line: the members of `pool_keys` that `shape` admits, ranked by tier
     (`tier_of` over `picked` and `recent`) then the pass order (`ORDERS[order]` for `scene_id`
     and `pass_number`; the wrap mark is `after`, looked up in the line; On this day's date is
-    `now`'s date on `house`'s calendar), the first `limit`. Capture time and size are read at
-    query time."""
+    `now`'s date on `house`'s calendar), the first `limit`, leaving out every asset id in `never`
+    (the Never show list's, decision 0036 slice 3). Capture time and size are read at query time."""
 
     pool_keys: tuple[str, ...]
     scene_id: str = Field(min_length=1, max_length=160)
@@ -302,6 +302,7 @@ class LineQuery(Model):
     shape: ShapeBounds
     limit: int = Field(ge=1)
     house: HouseTime = UTC_HOUSE
+    never: tuple[str, ...] = ()   # asset ids the line leaves out, sorted
 
     @property
     def today(self) -> date:
@@ -371,8 +372,10 @@ class PoolLines:
         mark = (after.captured_at, after.asset_id) if after is not None else None
         order = order_key(query.order, scene_id=query.scene_id, pass_number=query.pass_number,
                           mark=mark, today=query.today, house=query.house)
-        admitted = [candidate for candidate in members.values() if query.shape.admits(
-            candidate.kind, candidate.original_width, candidate.original_height)]
+        never = frozenset(query.never)
+        admitted = [candidate for candidate in members.values()
+                    if candidate.asset_id not in never and query.shape.admits(
+                        candidate.kind, candidate.original_width, candidate.original_height)]
         admitted.sort(key=lambda c: (tier_of(c.asset_id, query.picked, query.recent), order(c)))
         return LineAnswer(members=tuple(
             LineMember(candidate=candidate, pools=frozenset(pools[candidate.asset_id]))
