@@ -7564,3 +7564,9 @@ Owner, 2026-10-17: "seems like a baseline feature. The render loop should not fi
 - E-LM-C-8 (pattern change beyond UX §Patterns' "nothing else changes"): `WallMap`'s two-across grid aligns its rows to the top (`items-start`), as UX.md's layout says ("the row aligns to the top"): a landscape tile beside a portrait one is no longer stretched to its height with a blank under its words.
 - E-LM-C-9 (stories): the WallTile stories with a picture are new names (`CantTellPicture`, `StalePicture`, `PausedPicture`, `PhonePicture` beside UX.md's others); the existing pictureless `CantTell`, `Stale`, `Paused`, `Phone` stay as they were.
 - E-LM-C-10 (for N, not changed here): an open changes stream outlasts uvicorn's graceful stop: every browser test with Home open logs "Cancel 1 running task(s), timeout graceful shutdown exceeded" at teardown (the tests pass). 0039 states a deploy may wait for open streams; the harness pays it per test.
+
+## 2026-12-12 · live map (3b-ii) slice D: the owning documents, from `runs/live-map/D.md`
+
+- E-LM-D-1 (D.md wrong, small): the probe "break one anchor in AGENTS.md" for `scripts/check_docs.py` cannot fail: the check strips `#…` and checks the file alone (`target.split("#", 1)[0]`). Probed: a broken anchor in AGENTS.md left it green, a broken file name turned it red. The anchors of the eight owned documents were checked by a scratch script instead (every `](…#anchor)` against the target's headings and `<a id>`s): none broken. A real anchor check in `check_docs.py` would close the class; not done here (code outside the slice).
+- E-LM-D-2 (stale line found): the roadmap's G1 row still said "the manual Refresh remains until 3b-ii", while 0036 slice 2 had already taken Refresh off Home. Reworded to what is built.
+- E-LM-D-3 (recorded, not changed): the settings status paragraph's counts were last taken after 5a; 3b-ii adds #106 as built and says the counts were not taken again, rather than inventing them.

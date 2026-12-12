@@ -1,7 +1,7 @@
 <!-- page-kind: decision -->
 # 0039 — The live map: each Home tile shows what its Node presents
 
-**Date:** 2026-12-12 · **Page kind:** decision · **Status:** designed; being built in one pull request with [roadmap 3b-ii](../roadmap.md#3b-ii-the-live-map). **Layer:** system (one new fact in the Player's own statement, Central's read of it, and an event that brings it to Home). **Builds on:** [0017](0017-node-redesign-r3.md) C4 (the Player declares its own line), [0036](0036-home-frame-status-and-wall-actions.md) (Home, its document, Skip), [0037](0037-each-layer-states-itself.md) and [0038](0038-the-node-api-and-what-each-view-shows.md) (each layer states itself; Central consumes).
+**Date:** 2026-12-12 · **Page kind:** decision · **Status:** built in [#167](https://github.com/mcurcio/photo-wall/pull/167) with [roadmap 3b-ii](../roadmap.md#3b-ii-the-live-map), awaiting the owner's review; what the build changed and proved is [as built](#as-built). **Layer:** system (one new fact in the Player's own statement, Central's read of it, and an event that brings it to Home). **Builds on:** [0017](0017-node-redesign-r3.md) C4 (the Player declares its own line), [0036](0036-home-frame-status-and-wall-actions.md) (Home, its document, Skip), [0037](0037-each-layer-states-itself.md) and [0038](0038-the-node-api-and-what-each-view-shows.md) (each layer states itself; Central consumes).
 
 **Decision owner:** the owner. His words are quoted; everything else here is a design choice, revisable.
 
@@ -66,3 +66,35 @@ The outcome, scope and acceptance are the [roadmap's](../roadmap.md#3b-ii-the-li
 | K | A skipped photo is held off its Frame's next turn too (the bench saw it again 28 s after Skip 2) |
 | C | The console: the picture on each tile and in the Frame page's header, read on the event; `tests/browser/test_home_live_map_browser.py` |
 | D | The owning documents, the roadmap row and setting #106 |
+
+## As built
+
+Built 2026-12-12 in [#167](https://github.com/mcurcio/photo-wall/pull/167), in the four slices above. The decision stands as written; this records where the build differs, what the tests hold, and what is not proven. Each rule's home is above or in the owning documents: the Player's statement in the [Player architecture](../player-architecture.md#telemetry-and-fault-channels), its two readers in the [execution contract](../execution-contract.md#what-a-frame-shows-its-crop-and-when-a-photo-is-on-screen), the console's members in the [design language](../design-language.md#members-for-the-live-map-3b-ii), how to run and diagnose it in the [runbook](../runbook.md#the-live-map-what-each-frame-presents).
+
+### Where the build differs
+
+- **Never show names the photo the person sees:** the presented one while Central serves it, else the plan's (`domain/frame-actions.ts` `neverShowAsset`). For the seconds after a Skip the picture and the plan's photo differ, and the person must never list a photo they were not looking at. A design choice of this build, from the console's UX review.
+- **Setting #106's default is "shown, never set"** ([console design](../operator-console-design.md#wall-and-frame)): the catalogue's "on" read as a switch nobody asked for.
+- **A video's still is named "a photo"** in the Frame page header's accessible name: `Presenting` carries no kind. A `kind` on the statement would close it; not added, since the roadmap's outcome does not need it.
+- **The old picture is kept as a decoded image, not an object URL:** the console's content policy (`default-src 'self'`) refuses `blob:` images, so the next picture is the same Central address drawn once it has decoded, with no second request. Reading a 503's `Retry-After` takes one more request, on a failure only.
+- **The changes stream outlasts uvicorn's graceful stop:** a browser test with Home open logs that the stop timed out on its task (the test passes). This is the "deploy may wait for open streams" above, paid once per test.
+- **The skipped photo held off the Frame's next turn** (slice K) is a rule of 0036, not of this decision: [0036, as built: slice 3](0036-home-frame-status-and-wall-actions.md#as-built-slice-3). The bench case was a bug: the turn after Skip 2's successor had been offered holding the skipped photo, and an offered layer is kept. That turn now passes over the skipped photos (`Slot.pass_over`, never the hard `avoid`, so a one-photo Scene still shows), and its offer is withdrawn and planned again under a successor id.
+
+### What the tests hold
+
+| Roadmap acceptance | Test |
+|---|---|
+| The Player reports the presented asset, with one `node_states` write of `frames` per photo change and none while the photo stays | `tests/integration/test_node_bus_presenting.py::test_the_player_states_the_photo_it_presents_and_central_serves_it` |
+| Central serves its thumbnail; neither Home's document nor the thumbnail carries an Immich address | `::test_home_names_only_centrals_thumbnail_of_the_presented_photo` |
+| A new presented photo reaches the changes stream | `::test_a_new_presented_photo_reaches_the_changes_stream` |
+| Each tile shows what its Node presents, and no request leaves Central's origin | `tests/browser/test_home_live_map_browser.py::test_each_tile_shows_what_its_node_presents_from_centrals_origin` |
+| After a Skip the tile changes within 2 s of the Node's statement, "Sent, waiting for the Frame" until then | `::test_after_a_skip_the_tile_changes_within_two_seconds_of_the_statement` |
+| Never a blank tile between two photos; empty shapes for Can't tell, Resting and setup; the 390 px phone; the Frame page header (#106) | `::test_the_old_picture_stays_until_the_new_one_has_loaded`, `::test_frames_without_a_presented_photo_draw_their_empty_shape`, `::test_a_390_pixel_phone_draws_pictures_above_the_words_with_no_sideways_scroll`, `::test_the_frame_page_header_shows_what_it_presents_and_since_when` |
+
+Beside them: `tests/test_node_state_presenting.py` (sixteen reports at their longest fit the line's cap; `presenting` only while `showing`), `tests/test_executor.py` and `tests/test_player_service.py` (the topmost visible photo layer, its `since` kept, put once per new layer), `tests/test_frame_status_policy.py` and `tests/test_frame_status_store.py` (served only while the Frame shows; `presented` from the statement; the status step notifies once), `tests/test_home_wakes.py` (a notify only when a presented layer changes), `tests/test_home_routes.py` (the stream's one event per wake, its refusal signed out), `tests/test_console_live_map.py` (the picture's state table, the one thumbnail address, Never show's photo), and slice K's `tests/test_planner_wall_actions.py` and `tests/test_skip_never_show.py`. CI (`pipeline.yml`) is the gate for every one of them on the pushed branch.
+
+### Not proven
+
+- **The bench step: NOT RUN.** No one has yet skipped on the test Node and timed the tile change, from the press and from the Node's statement to the swap ([runbook](../runbook.md#the-live-map-what-each-frame-presents)). The 2 s is held in CI from the statement on, against a local Central; the Player's own time to draw the next photo and a thumbnail fetched through the media worker are what the bench measures.
+- **What the panel lights up:** out of scope, as decided.
+

@@ -100,7 +100,7 @@ Pattern: signage consoles put screens, playlists and schedule at the top and set
 
 One home for one spot on the wall, and the page every Home tile, Frames row and Pi port links to.
 
-**Header:** the Frame name (editable inline), its Wall and room, the status word, a live view of what the Pi is presenting (labelled as that, never "on screen"), what is playing and until when, and the button **Skip**. As built: the name, the word and since when, **Find the cause** when it needs a look, "Fed by Node 3f2a9c, HDMI 1" as a link and "Paused until 22:04" beside it; **Skip this photo** and **Pause for 1 hour** (or **Carry on**) as buttons and the rest of Home's list for the Frame in **More** (3b-i, slice 3), each only when Central offers it.
+**Header:** the Frame name (editable inline), its Wall and room, the status word, a live view of what the Pi is presenting (labelled as that, never "on screen"), what is playing and until when, and the button **Skip**. As built: the name, the word and since when, **Find the cause** when it needs a look, "Fed by Node 3f2a9c, HDMI 1" as a link and "Paused until 22:04" beside it; **Skip this photo** and **Pause for 1 hour** (or **Carry on**) as buttons and the rest of Home's list for the Frame in **More** (3b-i, slice 3), each only when Central offers it. The picture of what its Node presents (3b-ii, [0039](decisions/0039-the-live-map.md), #106): 96 px high at the Frame's shape with "Presented since 21:04", "Nothing presented" when it presents none, and no photo while it reads Can't tell; the words never say "live view" or "on screen".
 
 | Tab | What it holds |
 |---|---|
@@ -368,7 +368,7 @@ Every setting a power user expects, with exactly one home: 136 settings (numbere
 | 103 | Minimum photo quality for this Frame (built in 5a as the strict floor, shown as the "too small for this Frame" count) | Frame page › Overview › Photos | strict (requirement); lenient needs a requirement change | S |
 | 104 | Group name + members (manual or rule) | Frames › Groups | rooms automatic | S |
 | 105 | Removed in 5a (was Spanning one picture across adjacent Frames; asked whether to delete it, the owner, 2026-10-11: "Yes") | n/a | n/a | n/a |
-| 106 | Live view: what the Pi is presenting now | Frame page › header (and Home tiles) | on | M |
+| 106 | What the Frame presents now: a picture of the photo its Node says it presents, cropped as the Frame crops it (built in 3b-ii, [0039](decisions/0039-the-live-map.md); a read, so no switch: the catalogue's "on" read as one) | Frame page › header (and Home tiles) | shown, never set | M |
 | 107 | Bulk actions on selected Frames (skip, restart, power test) | Frames › list | n/a | S |
 | 108 | Display size: the Display's picture area from its EDID base block, shown, never typed; the Frame's size on the wall is its box's share of it ([0030](decisions/0030-frame-box.md)) | Frame page › Hardware (Display: Size; Frame: Size on the wall) | from the display's report | M |
 | 109 | Resolution: the screen's mode as the Pi reports it, else the Display's preferred mode; the Frame's pixels are its box on it, shown, never typed | Frame page › Hardware (Frame: Size on screen) | detected | S |
