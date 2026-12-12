@@ -182,4 +182,8 @@ ENV PHOTO_WALL_RELEASE=${PHOTO_WALL_RELEASE}
 # (/photo-wall/bus/leafnode), and nats-server writes everything it has pending for a connection as
 # one frame, so it is at least node-bus.conf's max_pending plus one message
 # (tests/test_node_bus_config.py; E-E3D-CC1-2).
-CMD ["uvicorn", "central.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--ws-max-size", "16777216"]
+# --timeout-graceful-shutdown bounds how long a stop waits for open answers: Home's changes stream
+# (central/home_routes.py, decision 0039) never ends by itself, and uvicorn runs the app's shutdown
+# only after every connection closes, so with no bound one open console tab held Central until
+# it was killed. Past it the stream is cut and the browser reconnects (tests/test_home_routes.py).
+CMD ["uvicorn", "central.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--ws-max-size", "16777216", "--timeout-graceful-shutdown", "5"]

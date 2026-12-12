@@ -70,9 +70,11 @@ export function PresentedPicture({
   const state = presentedState(status, presenting);
   const live = state === "presenting" ? (presenting as Presenting) : null;
   const loaded = useLoadedSrc(live === null ? null : thumbnail(live.asset_id));
-  // The statement whose picture is drawn: the newest once its picture has loaded, the one before until then.
+  // The statement whose picture is drawn: the newest once its picture has loaded, the one before until then, and
+  // none once the Frame presents nothing (with its picture, `useLoadedSrc` lets it go: never back after the gap).
   const drawn = useRef<Presenting | null>(null);
-  if (live !== null && loaded.src !== null && !loaded.loading && !loaded.failed) drawn.current = live;
+  if (live === null) drawn.current = null;
+  else if (loaded.src !== null && !loaded.loading && !loaded.failed) drawn.current = live;
   if (state === "setup") return null;
   const shown = live === null || loaded.src === null ? null : loaded.loading ? drawn.current : live;
   const lead: StatedView | null = shown === null || loaded.src === null || loaded.failed ? null

@@ -57,14 +57,20 @@ interface Loaded {
   failed: string | null;
 }
 
+const NOTHING_LOADED: Loaded = Object.freeze({ from: null, image: null, failed: null });
+
 /**
  * The newest `src` that has loaded and decoded (HTMLImageElement.decode), the previous one kept until then;
  * `failed` when the newest did not load (after one retry past a 503's Retry-After). A picture swaps only when
- * the next one can be drawn whole, so nothing goes blank between two pictures. Knows nothing of what the
- * picture is.
+ * the next one can be drawn whole, so nothing goes blank between two pictures. A null `src` lets go of every
+ * picture: the next address after it has nothing before it to keep, so a picture from before the gap never comes
+ * back while the next one loads. Knows nothing of what the picture is.
  */
 export function useLoadedSrc(src: string | null): LoadedSrc {
-  const [loaded, setLoaded] = useState<Loaded>({ from: null, image: null, failed: null });
+  const [loaded, setLoaded] = useState<Loaded>(NOTHING_LOADED);
+  // Adjusted while rendering (React's "storing information from previous renders"), so no render between the
+  // gap and the next address can still hold the picture from before it.
+  if (src === null && loaded !== NOTHING_LOADED) setLoaded(NOTHING_LOADED);
   useEffect(() => {
     if (src === null) return undefined;
     const abort = new AbortController();

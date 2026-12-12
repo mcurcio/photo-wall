@@ -267,7 +267,7 @@ The owner's first ask: "Central needs another UI pass to make sure that all of t
 - **Outcome:** each Home tile shows a thumbnail of what its Pi reports it is presenting, and it changes within about 2 seconds of a Skip.
 - **In scope:** F1. Setting #106.
 - **Out of scope:** proving what the panel lights up (the Pi reports what it presents, not what is visible).
-- **Acceptance:** CI tests `tests/integration/test_node_bus_presenting.py` (the Player reports the presented asset; Central serves its thumbnail; the browser never gets an Immich address), `tests/browser/test_home_live_map_browser.py`. Bench step: an agent skips on the test Pi and times the tile change.
+- **Acceptance:** CI tests `tests/integration/test_central_presenting.py` (the Player reports the presented asset; Central serves its thumbnail; the browser never gets an Immich address), `tests/browser/test_home_live_map_browser.py`. Bench step: an agent skips on the test Pi and times the tile change.
 - **Depends on:** 3b-i.
 - **Risks and unknowns:** needs a new Node bus fact for "what is presented", not yet designed in [0017](decisions/0017-node-redesign-r3.md). *Designed in [0039](decisions/0039-the-live-map.md): one more field of the Player's Frame report, no new key, line or transport.*
 - **Size:** M.

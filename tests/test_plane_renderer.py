@@ -1914,6 +1914,26 @@ def test_the_draw_grace_outlasts_a_commit_in_flight_and_a_planning_tick():
     assert pacing.OVERDUE + service.PLANNING_TICK_MS / 1000 < executor.DRAW_GRACE
 
 
+def test_the_drawn_aspect_is_the_placement_of_the_last_presented_commit():
+    """The Frame's shape a Frame report states its presented window at (decision 0039, player/service.py
+    `_presenting`): none before a commit and while only a candidate's ground is committed; the placement's shape
+    (480:540 for a quarter-wide, half-high box on 1920 x 1080) once a photo is presented there. Mutation probe:
+    answer a fixed 1.0, or keep the shape across a candidate's ground -> RED."""
+    rig = Rig(screen_now=Screen(OUTPUT, (1920, 1080), 0))
+    assert rig.renderer.drawn_aspect(OUTPUT) is None
+    still = photo("still", start=0)
+    box = PositionBox(left=0.5, top=0.25, width=0.25, height=0.5)
+    assert rig.settle(still, frame=framed(box)).status == "presented"
+    assert rig.renderer.drawn_aspect(OUTPUT) == pytest.approx(480 / 540)
+    rig.screens.admitted = False
+    rig.clock.tick()
+    rig.present(fallback=True, timebase=None)
+    rig.renderer.finish()
+    rig.clock.tick()
+    rig.present(fallback=True, timebase=None)
+    assert rig.renderer.drawn_aspect(OUTPUT) is None              # a candidate's ground only
+
+
 def test_the_drawn_grant_is_the_admitted_grant_of_the_last_presented_commit():
     """What the Player's `impeded` report names (player/impediment.py): none before a commit and
     while only a candidate's ground is committed; the grant once a commit is presented under it.

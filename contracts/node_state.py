@@ -285,14 +285,19 @@ def decode_node_reboot_answer(raw: bytes) -> NodeRebootAnswer:
     return decoded(NodeRebootAnswer, raw, NODE_REBOOT_BYTES, "node_reboot_answer")
 
 
+_LEFT_OUT_WHILE_NONE: Final = ("not_drawn", "presenting")   # FrameReport fields a newer Player adds
+
+
 def encode_frame_reports(reports: FrameReports) -> bytes:
     """Canonical JSON of at most FRAME_REPORTS_BYTES; ValueError("frame_reports_too_large") past it.
-    A report with no `not_drawn` leaves the key out, so a Central from before decision 0038 (whose
-    FrameReport is closed to unknown fields) still reads every drawn Frame."""
+    A report leaves out `not_drawn` and `presenting` while each is None, so a Central from before
+    decision 0038 or 0039 (whose FrameReport is closed to unknown fields) still reads every drawn
+    Frame that presents no photo (a Pi keeps its release until Install, so the two meet)."""
     body = reports.model_dump(mode="json")
     for frame in body["frames"]:
-        if frame["not_drawn"] is None:
-            del frame["not_drawn"]
+        for optional in _LEFT_OUT_WHILE_NONE:
+            if frame[optional] is None:
+                del frame[optional]
     return encode(body, FRAME_REPORTS_BYTES, "frame_reports_too_large")
 
 

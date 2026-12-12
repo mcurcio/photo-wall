@@ -19,7 +19,10 @@ harness has no media worker), and every request that leaves for another origin f
 Mutation probes: build the address from `photo.asset_id` -> the origin test fails (it waits for the presented
 photo, the plan's is another); stop `watchHome` from asking a read -> the 2 s test fails; swap `src` before the
 image decodes -> the old-picture test fails; draw the last photo for Can't tell -> the empty-shape test fails; give
-the picture a fixed width -> the phone test fails; read `photo` in the header -> the header test fails.
+the picture a fixed width -> the phone test fails; read `photo` in the header -> the header test fails; keep the
+loaded picture through a null address (`useLoadedSrc`) -> the gap test fails; open the stream only once (no reopen
+after a refused reconnect, `watchHome`) -> the reopen test fails; no retry after a 503 -> the busy-thumbnail test
+fails.
 """
 
 import io
@@ -34,6 +37,7 @@ from operator_harness import assert_fits_width, sign_in
 from PIL import Image
 from playwright.sync_api import expect
 
+from central.home_routes import HOME_CHANGES as CHANGES
 from contracts.node_output import Power, PowerResult
 
 pytestmark = pytest.mark.skipif(
@@ -71,6 +75,7 @@ class Origin:
         self.held: dict[str, list] = {}
         self.holding: set[str] = set()
         self.missing: set[str] = set()
+        self.busy: dict[str, int] = {}          # how many more asks of a photo answer 503 (Central fetching it)
         page.route("**/*", self._route)
 
     def _route(self, route) -> None:
@@ -87,6 +92,9 @@ class Origin:
                 self.held.setdefault(asset, []).append(route)
             elif asset in self.missing:
                 route.fulfill(status=404, json={"error": "thumbnail_not_found"})
+            elif self.busy.get(asset, 0) > 0:
+                self.busy[asset] -= 1
+                route.fulfill(status=503, json={"error": "thumbnail_busy"}, headers={"Retry-After": "1"})
             else:
                 route.fulfill(status=200, content_type="image/jpeg", body=PICTURE, headers=SERVED)
         else:
@@ -201,6 +209,81 @@ def test_the_old_picture_stays_until_the_new_one_has_loaded(page, registry):
         assert page.evaluate("window.blank") is False
         # What is drawn is the picture that loaded, never a second request for it (the page keeps no copy otherwise).
         assert seen.thumbnails.count(two) == 1
+
+
+def test_a_photo_from_before_a_gap_never_comes_back_while_the_next_one_loads(page, registry):
+    """One presents, then nothing, then two: while two's picture is held back, the tile draws the Frame's loading shape
+    and never one's picture (nor its words: no 'Presented' of a photo that is not presented)."""
+    with home_server(registry) as (origin, house):
+        pi = _hall(house)
+        seen = Origin(page, origin)
+        _open_home(page, origin)
+        tile = _tile(page, "Hall")
+        one = house.asset_of("one")
+        expect(_drawn(tile, one)).to_have_count(1, timeout=SOON)
+        house.presents(pi, "hall", None)
+        expect(tile.locator("image")).to_have_count(0, timeout=PROMPT)
+        assignment = house.photo_on(pi, "hall", "two", presented=False)
+        two = quote(house.asset_of("two"), safe="")
+        seen.holding.add(two)
+        house.presents(pi, "hall", "two", assignment=assignment)
+        deadline = time.monotonic() + PROMPT / 1000
+        while two not in seen.held and time.monotonic() < deadline:
+            page.wait_for_timeout(50)
+        assert two in seen.held, "the next picture was never asked for"
+        page.wait_for_timeout(1000)                         # two's picture held back: one's must not return meanwhile
+        expect(_drawn(tile, one)).to_have_count(0)
+        expect(tile.locator("image")).to_have_count(0)
+        seen.release(two)
+        expect(_drawn(tile, house.asset_of("two"))).to_have_count(1, timeout=PROMPT)
+        assert seen.foreign == []
+
+
+def test_a_refused_reconnect_of_the_changes_stream_is_opened_again(page, registry):
+    """The changes stream answered 503 once (an ingress while Central rolls out): the browser's own reconnect gives up
+    on such an answer, so the console opens it again, and the next statement still reaches the tile within 2 s."""
+    with home_server(registry) as (origin, house):
+        pi = _hall(house)
+        seen = Origin(page, origin)
+        streams: list[str] = []
+
+        def changes(route) -> None:
+            streams.append(route.request.url)
+            if len(streams) == 1:
+                route.fulfill(status=503, content_type="text/html", body="<p>Service Unavailable</p>")
+            else:
+                route.continue_()
+
+        page.route(f"**{CHANGES}", changes)
+        _open_home(page, origin)
+        tile = _tile(page, "Hall")
+        expect(_drawn(tile, house.asset_of("one"))).to_have_count(1, timeout=SOON)
+        deadline = time.monotonic() + SOON / 1000
+        while len(streams) < 2 and time.monotonic() < deadline:
+            page.wait_for_timeout(50)
+        assert len(streams) >= 2, "the refused stream was never opened again"
+        page.wait_for_timeout(500)                          # the reopened stream's answer begins
+        assignment = house.photo_on(pi, "hall", "two", presented=False)
+        house.presents(pi, "hall", "two", assignment=assignment)
+        expect(_drawn(tile, house.asset_of("two"))).to_have_count(1, timeout=PROMPT)
+        assert seen.foreign == []
+
+
+def test_a_thumbnail_central_is_still_fetching_is_drawn_once_it_answers(page, registry):
+    """Central answers 503 with Retry-After while it fetches a photo's thumbnail it has not cached (the normal case
+    for a photo new to the wall): the console asks once more after it and draws the picture, never "Photo not
+    available". Mutation probe: no retry after a 503 (`useLoadedSrc`) -> the tile says "Photo not available"."""
+    with home_server(registry) as (origin, house):
+        _hall(house)
+        seen = Origin(page, origin)
+        one = quote(house.asset_of("one"), safe="")
+        seen.busy[one] = 2                                  # the picture's ask, and the status's
+        _open_home(page, origin)
+        tile = _tile(page, "Hall")
+        expect(_drawn(tile, house.asset_of("one"))).to_have_count(1, timeout=SOON)
+        expect(tile).not_to_contain_text("Photo not available")
+        assert seen.thumbnails.count(one) >= 3 and seen.busy[one] == 0
+        assert seen.foreign == []
 
 
 def test_frames_without_a_presented_photo_draw_their_empty_shape(page, registry):
