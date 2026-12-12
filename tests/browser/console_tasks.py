@@ -43,7 +43,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 import schedule_page
-from operator_harness import pause_page_clock, sign_in
+from operator_harness import home_stream_settled, pause_page_clock, sign_in
 from playwright.sync_api import expect
 from support.console_words import SCENE
 
@@ -238,11 +238,13 @@ def connect(page, origin, section=None, *, paused_at=None):
 
     With `paused_at` (Unix seconds), Playwright's clock is installed and paused there first
     (operator_harness.pause_page_clock), so the console's timers run only when the test
-    runs the clock.
+    runs the clock. It returns once Home's changes stream has opened and its opening read has landed
+    (operator_harness.home_stream_settled), so a poll the test drives never meets that read in flight.
     """
     if paused_at is not None:
         pause_page_clock(page, paused_at)
-    sign_in(page, origin)
+    with home_stream_settled(page):     # the read Home's changes stream asks as it opens has landed (0039)
+        sign_in(page, origin)
     if section is not None:
         go(page, section)
 

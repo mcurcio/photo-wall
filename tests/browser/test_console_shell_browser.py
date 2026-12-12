@@ -47,7 +47,6 @@ from operator_harness import (
     SNAPSHOT,
     RequestGate,
     drive_poll,
-    home_stream_settled,
     operator_server,
     report_presenting,
     report_readiness,
@@ -301,8 +300,7 @@ def test_the_poll_keeps_running_across_sections(page, registry):
 
     page.on("request", record_read)
     with operator_server(registry.db, registry.clock) as origin:
-        with home_stream_settled(page):     # the read the changes stream asks as it opens is not a poll
-            connect(page, origin, "now", paused_at=registry.clock.utc())
+        connect(page, origin, "now", paused_at=registry.clock.utc())
         badge = page.get_by_role("group", name="Frame health", exact=True).get_by_label(
             re.compile(r"^Frame first: "))
         # The badge is the one Frame chip (domain/frame-status.ts) of the status Central serves:
