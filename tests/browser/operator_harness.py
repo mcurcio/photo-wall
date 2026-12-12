@@ -24,6 +24,7 @@ from test_registry import ADMIN
 from central.app import create_app
 from central.coordination import Coordinator
 from central.fleet.node_bus_presence import record_presence_in
+from central.home_routes import HOME_CHANGES
 from central.installation_models import InstallationInventory
 from contracts.models import Readiness
 
@@ -222,6 +223,31 @@ def drive_poll(page):
     with page.expect_response(SNAPSHOT):
         page.clock.run_for(POLL_MS)
     expect(status).not_to_have_attribute("aria-busy", "true")
+
+
+@contextmanager
+def home_stream_settled(page):
+    """Around a sign-in: on leaving, wait until Home's changes stream (decision 0039) has opened and the read it asks
+    as it opens has landed. A test that counts or holds snapshot reads starts after it, never racing it: that read
+    is the console's own, one per (re)open of the stream, and a poll tick finding it in flight is skipped."""
+    reads, asked = [], []
+
+    def seen(request):
+        if request.url.endswith(HOME_CHANGES):
+            asked.append(len(reads))
+        elif request.url.endswith("/v1/operator/snapshot"):
+            reads.append(request.url)
+
+    page.on("request", seen)
+    try:
+        yield
+        deadline = time.monotonic() + 5.0
+        while not (asked and len(reads) > asked[0]):
+            assert time.monotonic() < deadline, "Home's changes stream did not open and read"
+            page.wait_for_timeout(20)
+        expect(page.get_by_role("group", name="Snapshot status", exact=True)).not_to_have_attribute("aria-busy", "true")
+    finally:
+        page.remove_listener("request", seen)
 
 
 def run_page_clock(page, ms):

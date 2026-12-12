@@ -243,7 +243,8 @@ def test_the_console_marks_every_operator_fetch_and_never_sends_a_bearer(page, r
     for request in sent:
         headers = request.all_headers()
         assert "authorization" not in headers, request.url
-        assert "x-photo-wall-console" in headers, request.url
+        # Home's changes stream (decision 0039) is the browser's EventSource, a read no page script can mark.
+        assert "x-photo-wall-console" in headers or request.resource_type == "eventsource", request.url
     [sign_in_request] = [r for r in sent if r.method == "POST"]
     assert sign_in_request.post_data_json == {"token": ADMIN}
 

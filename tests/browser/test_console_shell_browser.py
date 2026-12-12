@@ -47,6 +47,7 @@ from operator_harness import (
     SNAPSHOT,
     RequestGate,
     drive_poll,
+    home_stream_settled,
     operator_server,
     report_presenting,
     report_readiness,
@@ -67,8 +68,6 @@ from test_operator_showrunner_browser import (
     _seed_source,
 )
 from test_registry import ADMIN, enroll
-
-from central.home_routes import HOME_CHANGES
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("PHOTO_WALL_BROWSER_TESTS") != "1",
@@ -292,32 +291,23 @@ def test_the_poll_keeps_running_across_sections(page, registry):
     save_position(registry, "first", PORTRAIT_ON_WIDE)
     reads = []
     legacy_reads = []
-    stream_opened_after = []        # how many reads there were when Home's changes stream was asked for
 
     def record_read(request):
         if request.url.endswith("/v1/operator/snapshot"):
             reads.append(request.url)
-        elif request.url.endswith(HOME_CHANGES):
-            stream_opened_after.append(len(reads))
         elif request.url.endswith(("/v1/operator/inventory", "/v1/operator/runtime",
                                    "/v1/operator/media")):
             legacy_reads.append(request.url)
 
     page.on("request", record_read)
     with operator_server(registry.db, registry.clock) as origin:
-        connect(page, origin, "now", paused_at=registry.clock.utc())
+        with home_stream_settled(page):     # the read the changes stream asks as it opens is not a poll
+            connect(page, origin, "now", paused_at=registry.clock.utc())
         badge = page.get_by_role("group", name="Frame health", exact=True).get_by_label(
             re.compile(r"^Frame first: "))
         # The badge is the one Frame chip (domain/frame-status.ts) of the status Central serves:
         # a Player enrolled just now that has said nothing yet.
         expect(badge).to_have_accessible_name("Frame first: Getting ready")
-        # Home's changes stream reads once as it opens (decision 0039): that read is over before the polls are counted.
-        for _ in range(100):
-            if stream_opened_after and len(reads) > stream_opened_after[0]:
-                break
-            page.wait_for_timeout(50)
-        assert stream_opened_after and len(reads) > stream_opened_after[0], "the changes stream's first read"
-        expect(page.get_by_role("group", name="Snapshot status", exact=True)).not_to_have_attribute("aria-busy", "true")
         for section in ("wall", "home", "hardware", "schedule"):
             go(page, section)
             count = len(reads)
