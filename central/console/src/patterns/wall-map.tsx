@@ -98,7 +98,8 @@ function useOwnWidth(): [React.RefObject<HTMLDivElement | null>, number] {
  * the same tiles are two across, in the order given, and nothing scrolls sideways. A wall that
  * cannot be drawn to scale (a Frame whose size is not known, two Frames on the same piece of wall)
  * is drawn two, three or four across instead and says so; so is one whose smallest Frame would be
- * smaller than its tile's words at this width. Arranging the wall is the layout page's.
+ * smaller than its tile's words at this width. Arranging the wall is the layout page's. The drawing to scale is
+ * marked `data-scaled` on its `group/map`, so a tile with a picture fills its Frame's box with it (CSS only).
  */
 export function WallMap({ name, room, frames, loading = false, below }: WallMapProps) {
   const [box, width] = useOwnWidth();
@@ -115,7 +116,8 @@ export function WallMap({ name, room, frames, loading = false, below }: WallMapP
       </h2>
       <div ref={box} className="min-w-0">
         {scaled !== null ? (
-          <div className="min-w-0">
+          // Marked for the tiles inside: a tile with a picture fills its box with it (patterns/wall-tile.tsx).
+          <div data-scaled="" className="group/map min-w-0">
             <svg role="group" aria-label={`${name}, to scale`} width={scaled.width} height={scaled.height}
               viewBox={`0 0 ${scaled.width} ${scaled.height}`} className="block max-w-full">
               {tiles.map((entry, index) => (
@@ -130,7 +132,8 @@ export function WallMap({ name, room, frames, loading = false, below }: WallMapP
         ) : (
           // Two across in a box under SCALE_FROM (a phone, or a narrow column on a wide screen); the
           // screen's width adds columns only from there.
-          <div className={`grid min-w-0 grid-cols-2 gap-2 ${width >= SCALE_FROM ? "md:grid-cols-3 xl:grid-cols-4" : ""}`}>
+          // Each row aligns to the top: a tile is as tall as its Frame's picture and words make it, never stretched.
+          <div className={`grid min-w-0 grid-cols-2 items-start gap-2 ${width >= SCALE_FROM ? "md:grid-cols-3 xl:grid-cols-4" : ""}`}>
             {tiles.map((entry) => <div key={entry.key} className="flex min-w-0 flex-col *:grow">{entry.tile}</div>)}
           </div>
         )}

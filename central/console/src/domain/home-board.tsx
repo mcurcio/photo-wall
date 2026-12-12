@@ -30,6 +30,7 @@ import {
 } from "./frame-status";
 import type { Toast } from "./never-show-list";
 import { OverrideBanners, type OverrideWays } from "./override-banners";
+import { PresentedPicture, presentedState, shapeOf } from "./presented-picture";
 
 /** What Home has of its read: none yet, none at all, or a document (with since when it is not current). */
 export type HomeState =
@@ -66,6 +67,8 @@ export interface HomeBoardProps {
   /** Where **Show now** is: "auto", a quick action above the phone switch and the bottom tab below
    * it, by the screen; "tab", the bottom tab alone (the catalogue's phone box in a wide view). */
   showNowIn?: "auto" | "tab";
+  /** A photo's picture address: Central's own (the default, domain/thumbnail.ts); the catalogue draws its own. */
+  thumbnail?: (assetId: string) => string;
 }
 
 /** A Frame's everyday actions as Home draws them: the request in progress on each, and the presses. */
@@ -79,9 +82,10 @@ export interface Everyday {
 const WALL_HREF = formatRoute({ section: "wall" });
 const SHOW_NOW_HREF = formatRoute({ section: "now", flow: "show", step: "scene" });
 
-/** Each tile: its chip and line, its menu (`domain/frame-actions.ts`, the one list), and its request in progress. */
+/** Each tile: what its Frame presents (`PresentedPicture`), its chip and line, its menu (`domain/frame-actions.ts`,
+ * the one list), and its request in progress. */
 function wallFrames(wall: WallView, props: HomeBoardProps, stale: string | undefined) {
-  const { now, onOpenFrame, menuAs, everyday } = props;
+  const { now, onOpenFrame, menuAs, everyday, thumbnail } = props;
   return wall.frames.map((place) => {
     const { status } = place;
     const ask = everyday?.askOn(place.frame_id);
@@ -99,6 +103,11 @@ function wallFrames(wall: WallView, props: HomeBoardProps, stale: string | undef
           onOpen={onOpenFrame === undefined ? undefined : (event) => onOpenFrame(place.frame_id, event)}
           chip={frameChip(status)}
           line={tileLine(place, now)} stale={stale}
+          // A Frame in setup has no picture region: the tile is as without one.
+          picture={presentedState(status, place.presenting) === "setup" ? undefined : (
+            <PresentedPicture name={place.name} place="tile" status={status} presenting={place.presenting}
+              stale={stale !== undefined} now={now} shape={shapeOf(place.size_mm)} thumbnail={thumbnail} />
+          )}
           ask={everyday === undefined || ask === undefined ? undefined : (
             <FrameAskSlot ask={ask} place={place} onRetry={() => everyday.onAsk(place, ask.action)} />
           )}
@@ -125,8 +134,9 @@ function HouseProblem({ problem, now }: { problem: Problem; now: number | null }
  * Central serves them, each with since when and Find the cause (owner, 2026-12-11, N3 = A: why, and what to do
  * about it, is one press away); what a person put over the schedule (a display power hold with **Resume
  * schedule**, a pause with **Carry on**, a Show now with **Back to normal**: domain/override-banners.tsx);
- * each wall, its Frames as tiles with now and next under it, each tile's menu holding what Central accepts of
- * that Frame now (domain/frame-actions.ts); the quick actions; and the toast after Never show. It judges
+ * each wall, its Frames as tiles with now and next under it, each tile showing what its Frame's Node presents
+ * (domain/presented-picture.tsx; decision 0039) and its menu holding what Central accepts of that Frame now
+ * (domain/frame-actions.ts); the quick actions; and the toast after Never show. It judges
  * nothing: every word and severity is domain/frame-status.ts's reading of Central's codes.
  */
 export function HomeBoard(props: HomeBoardProps) {

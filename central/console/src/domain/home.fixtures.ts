@@ -1,4 +1,5 @@
-import type { CausePlace, FramePlace, FrameStatus, HomeView, Override, Problem } from "../generated/contract";
+import type { CausePlace, FramePlace, FrameStatus, HomeView, Override, Presenting, Problem } from "../generated/contract";
+import { crop } from "../patterns/fit-board.fixtures";
 
 /* Home's document in a few states, for the catalogue: a living room wall and a hall, at 21:10 on the
    house clock (Europe/London, a winter evening, so house time is UTC). Every time is Central's. */
@@ -14,10 +15,41 @@ function status(frameId: string, over: Partial<FrameStatus> = {}): FrameStatus {
   return { frame_id: frameId, word: "showing", setup: null, since: at(17, 0), because: { row: "showing" }, ...over };
 }
 
+/* What each Frame's Node presents: a photo of its own shape per Frame (the catalogue's local pictures, never
+   Immich), its window cut as the Player cuts it (contracts/photo_crop.py `crop_window`, centred). */
+
+/** Each fixture photo's shape (width, height), by its asset id. */
+const PHOTO_SHAPES: Record<string, [number, number]> = {
+  "asset-living-left": [3, 2], "asset-window": [4, 3], "asset-door": [2, 3], "asset-hall-left": [16, 9],
+  "asset-hall-right": [1, 1], "asset-next": [4, 5], "asset-portrait": [9, 16],
+};
+
+/** The catalogue's picture of a fixture photo, in place of Central's thumbnail address; an unknown one does not load. */
+export function fixtureThumbnail(assetId: string): string {
+  const shape = PHOTO_SHAPES[assetId];
+  return shape === undefined ? "data:text/plain,not-a-picture" : crop(assetId, shape[0], shape[1], 1).src;
+}
+
+/** What a Frame of `size` presents: the photo `assetId`, centred, since `since`. */
+export function presenting(frameId: string, assetId: string, size: [number, number], since = at(21, 9)): Presenting {
+  const aspect = size[0] / size[1];
+  const [w, h] = PHOTO_SHAPES[assetId] ?? [1, 1];
+  const ratio = w / h;
+  const window: Presenting["window"] = ratio > aspect
+    ? [(1 - aspect / ratio) / 2, 0, (1 + aspect / ratio) / 2, 1]
+    : [0, (1 - ratio / aspect) / 2, 1, (1 + ratio / aspect) / 2];
+  return { assignment_id: `a-${frameId}-1`, asset_id: assetId, since, window, aspect };
+}
+
+/** Central serves what a Frame presents only while it shows (decision 0039): Showing and Needs a look. */
+const SHOWS = new Set(["showing", "needs-a-look"]);
+
 function place(frameId: string, name: string, x: number, y: number, size: [number, number] | null, device: string | null,
   over: Partial<FrameStatus> = {}, playing: FramePlace["playing"] = EVENINGS): FramePlace {
+  const frameStatus = status(frameId, over);
+  const shows = SHOWS.has(frameStatus.word ?? "") && size !== null;
   return { frame_id: frameId, name, x_mm: x, y_mm: y, size_mm: size, device_id: device,
-    playing, status: status(frameId, over) };
+    playing, status: frameStatus, presenting: shows ? presenting(frameId, `asset-${frameId}`, size) : null };
 }
 
 const RESTING: Partial<FrameStatus> = { word: "resting", since: at(21, 0), because: { row: "resting", power: "night-off", until: at(7, 0, 23) } };
@@ -100,7 +132,7 @@ export const RESTARTING = home({
 
 const HUB: Problem = { code: "hub-unreachable", since: at(20, 58), cause_at: { kind: "central" },
   explains: ["living-left", "window", "door", "hall-left", "hall-right"] };
-const cantHear = (frame: FramePlace): FramePlace => ({ ...frame, playing: null,
+const cantHear = (frame: FramePlace): FramePlace => ({ ...frame, playing: null, presenting: null,
   status: status(frame.frame_id, { word: "cant-tell", since: at(20, 58), because: { row: "central-cant-hear" }, cause_at: { kind: "central" } }) });
 
 /** Central can't reach any Node: one card for the house, and no row. */
@@ -108,7 +140,7 @@ export const HOUSE_TROUBLE = home({ living: LIVING.map(cantHear), hall: HALL.map
 
 const HOLD: Override = { kind: "power-hold", id: "hold-1", frame_ids: ["hall-left", "hall-right"], power: "off", by: null,
   started_at: at(20, 0), until: at(23, 0) };
-const held = (frame: FramePlace): FramePlace => ({ ...frame,
+const held = (frame: FramePlace): FramePlace => ({ ...frame, presenting: null,
   status: status(frame.frame_id, { word: "resting", since: at(20, 0), because: { row: "resting", power: "hold", until: at(23, 0) }, override: HOLD }) });
 
 /** All off on the hall until 23:00: the hold with its way back. */
@@ -128,3 +160,15 @@ export const WONT_SHOW = home({
 
 /** No Frame yet. */
 export const EMPTY: HomeView = { change: 0, house: { word: "all-good", problems: [] }, walls: [], overrides: [], now_next: [] };
+
+/** `home` with the Frame `frameId` presenting the photo `assetId` from `since`: what its Node states after a Skip. */
+export function presentingOn(view: HomeView, frameId: string, assetId: string, since = NOW - 3): HomeView {
+  return {
+    ...view,
+    walls: view.walls.map((wall) => ({
+      ...wall,
+      frames: wall.frames.map((each) => (each.frame_id !== frameId || each.size_mm === null ? each
+        : { ...each, presenting: { ...presenting(frameId, assetId, each.size_mm, since), assignment_id: `a-${frameId}-2` } })),
+    })),
+  };
+}

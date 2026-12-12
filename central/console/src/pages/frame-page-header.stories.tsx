@@ -1,11 +1,13 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import { SECURED, WINDOW } from "../domain/everyday.fixtures";
+import { fixtureThumbnail, NOW, presenting } from "../domain/home.fixtures";
 import { frameActions } from "../domain/frame-actions";
 import type { FrameAsk } from "../domain/frame-asks";
 import type { FrameHeaderView } from "../domain/frame-status";
 import { AckBadge } from "../patterns/ack-badge";
 import { FramePageHeader } from "./frame-page-header";
+import { setHouseClock } from "../timeWords.js";
 
 const status = (severity: "ok" | "alarm" | "unknown" | "todo", label: string, since: string | null,
   cause: FrameHeaderView["cause"] = null): FrameHeaderView => ({ chip: { severity, label }, since, cause });
@@ -17,6 +19,11 @@ const meta = {
     name: "Living room left", status: status("ok", "Showing", "since 17:00"), wall: null,
     fedBy: { name: "Node 3f2a9c, HDMI 1", href: "#/hardware/device-a/HDMI-A-1" },
     back: { text: "Wall", href: "#/wall" }, onRename: async () => ({ ok: true as const }),
+  },
+  // "Presented since" is Central's time, said on the house clock.
+  beforeEach: () => {
+    setHouseClock({ zone: "Europe/London", clock: "24h" });
+    return () => setHouseClock({ zone: null, clock: "24h" });
   },
 } satisfies Meta<typeof FramePageHeader>;
 
@@ -61,3 +68,20 @@ export const Paused: Story = {
 export const ActionsAbsent: Story = { args: { actions: actionsOf(SECURED.walls[0].frames[0]) } };
 /** At phone width, with the actions: the two buttons stack full width. */
 export const ActionsPhone: Story = { args: { name: WINDOW.name, actions: actionsOf(WINDOW) }, parameters: { phone: true } };
+
+/** What the Frame presents now (#106): its picture beside the name, and since when. */
+const PRESENTED = { status: WINDOW.status, presenting: presenting("window", "asset-window", [520, 900], NOW - 360), now: NOW,
+  thumbnail: fixtureThumbnail };
+
+/** Showing, with what it presents beside its name: "Presented since 21:04". */
+export const WithPicture: Story = { args: { name: WINDOW.name, actions: actionsOf(WINDOW), presented: PRESENTED } };
+/** At phone width: the picture under the status line, the actions under it. */
+export const WithPicturePhone: Story = { ...WithPicture, parameters: { phone: true } };
+/** Resting: "Nothing presented" in the Frame's shape. */
+export const NothingPresented: Story = {
+  args: {
+    status: status("ok", "Resting", "since 21:00"),
+    presented: { ...PRESENTED, presenting: null,
+      status: { ...WINDOW.status, word: "resting", because: { row: "resting", power: "night-off", until: NOW + 36000 } } },
+  },
+};

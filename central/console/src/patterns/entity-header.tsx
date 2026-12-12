@@ -26,6 +26,9 @@ export interface EntityHeaderProps {
   actions?: React.ReactNode;
   /** Its identity facts. */
   children?: React.ReactNode;
+  /** A picture of the entity (what a Frame presents now): beside the name and status on a wide screen, under the
+   * status line on a phone. Pages never style it. */
+  picture?: React.ReactNode;
 }
 
 /**
@@ -33,16 +36,11 @@ export interface EntityHeaderProps {
  * other pages. One layout for every object page's header (design language §4).
  */
 export function EntityHeader({
-  title, level = 2, headingRef, back, links = [], status = null, since, way, actions, children,
+  title, level = 2, headingRef, back, links = [], status = null, since, way, actions, children, picture,
 }: EntityHeaderProps) {
   const Heading = level === 1 ? "h1" : "h2";
-  return (
-    <header className="min-w-0">
-      {back && (
-        <p className="m-0 mb-1 text-sm">
-          <Link href={back.href}>{back.text}</Link>
-        </p>
-      )}
+  const identity = (
+    <>
       <Heading ref={headingRef} tabIndex={-1}
         className={cn("m-0 font-medium text-text wrap-anywhere", level === 1 ? "text-2xl" : "text-xl")}>
         {title}
@@ -52,6 +50,24 @@ export function EntityHeader({
           <HealthBadge verdict={status} />
           {since !== undefined && <span className="text-muted">{since}</span>}
           {way !== undefined && <div className="narrow:basis-full">{way}</div>}
+        </div>
+      )}
+    </>
+  );
+  return (
+    <header className="min-w-0">
+      {back && (
+        <p className="m-0 mb-1 text-sm">
+          <Link href={back.href}>{back.text}</Link>
+        </p>
+      )}
+      {picture == null ? identity : (
+        // Beside the name where there is room, under the status line where there is not (a phone).
+        <div className="@container min-w-0">
+          <div className="flex min-w-0 items-start justify-between gap-3 narrow:flex-col">
+            <div className="min-w-0">{identity}</div>
+            <div className="flex min-w-0 shrink-0 flex-col">{picture}</div>
+          </div>
         </div>
       )}
       {children}

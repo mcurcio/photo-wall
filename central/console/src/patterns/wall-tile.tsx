@@ -23,7 +23,23 @@ export interface WallTileProps {
   menu?: { label: string; items: readonly MenuItem[]; as?: "auto" | "popup" | "sheet" };
   /** A request in progress on this Frame, drawn under its line: an `AckBadge`, or an inline `ProblemCard`. */
   ask?: React.ReactNode;
+  /** What the Frame presents (a fluid `FrameTile`), drawn per UX.md: above the words, edge to edge; or, on a wall
+   * drawn to scale (`WallMap`'s `data-scaled`), filling the tile's box behind an opaque strip of the words, the
+   * menu on an opaque round backing at the top right. None (a Frame in setup): the tile as without one. */
+  picture?: React.ReactNode;
 }
+
+// On a wall drawn to scale (WallMap marks it `data-scaled` on its `group/map`), a tile with a picture stacks the
+// picture and the words in one grid cell: the picture fills the box, the words are an opaque strip at its foot.
+const SCALED_PICTURE = "col-start-1 row-start-1 overflow-hidden rounded-t-card group-data-scaled/map:size-full group-data-scaled/map:rounded-card";
+const SCALED_WORDS = cn(
+  "col-start-1 row-start-1 group-data-scaled/map:self-end group-data-scaled/map:rounded-b-card",
+  "group-data-scaled/map:border-t group-data-scaled/map:border-line",
+);
+const SCALED_MENU = cn(
+  "group-data-scaled/map:absolute group-data-scaled/map:top-1 group-data-scaled/map:right-1 group-data-scaled/map:m-0",
+  "group-data-scaled/map:rounded-pill group-data-scaled/map:bg-surface-raised",
+);
 
 /**
  * WallTile (design language §4): one Frame on a wall, read-only: its name, its status chip, what
@@ -31,47 +47,54 @@ export interface WallTileProps {
  * (its name is the link, stretched over the tile); the menu sits above that. Its status is the
  * chip's words, never a colour of the tile, and a tile whose read is not current is sunk and dashed
  * with since when, never drawn as if it were. A request asked of the Frame from here shows under its line
- * (`ask`), above the tile's link, so its Try again can be pressed.
+ * (`ask`), above the tile's link, so its Try again can be pressed. What the Frame presents (`picture`) sits above
+ * the words, or, to scale, fills the tile behind them; a tap on it opens the Frame's page too.
  */
-export function WallTile({ name, href, onOpen, chip, line, stale, menu, ask }: WallTileProps) {
+export function WallTile({ name, href, onOpen, chip, line, stale, menu, ask, picture }: WallTileProps) {
+  const pictured = picture != null;
   return (
     <div
       role="group"
       aria-label={name}
       className={cn(
-        "relative flex min-w-0 flex-col gap-1.5 rounded-card border p-3 text-sm text-text focus-within:border-line-input",
+        "relative flex min-w-0 flex-col rounded-card border text-sm text-text focus-within:border-line-input",
+        pictured && "group-data-scaled/map:grid group-data-scaled/map:grid-cols-1 group-data-scaled/map:grid-rows-1",
         // Not current: sunk and dashed, never a severity colour and never fainter text.
         stale === undefined ? "border-line bg-surface-raised" : "border-dashed border-line-input bg-surface-sunken",
       )}
     >
-      <div className="flex min-w-0 items-start justify-between gap-2">
-        <a
-          href={href}
-          onClick={onOpen}
-          className={cn(
-            "min-w-0 font-medium wrap-anywhere text-text no-underline after:absolute after:inset-0 after:rounded-card",
-            "focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-2",
-            "focus-visible:after:outline-focus",
+      {pictured && <div className={SCALED_PICTURE}>{picture}</div>}
+      <div className={cn("flex min-w-0 flex-col gap-1.5 p-3", pictured && SCALED_WORDS, pictured && (stale === undefined
+        ? "group-data-scaled/map:bg-surface-raised" : "group-data-scaled/map:bg-surface-sunken"))}>
+        <div className="flex min-w-0 items-start justify-between gap-2">
+          <a
+            href={href}
+            onClick={onOpen}
+            className={cn(
+              "min-w-0 font-medium wrap-anywhere text-text no-underline after:absolute after:inset-0 after:rounded-card",
+              "focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-2",
+              "focus-visible:after:outline-focus",
+            )}
+          >
+            {name}
+          </a>
+          {menu !== undefined && menu.items.length > 0 && (
+            <span className={cn("relative z-10 -mt-1.5 -mr-2 shrink-0", pictured && SCALED_MENU)}>
+              <Menu label={menu.label} items={menu.items} as={menu.as} />
+            </span>
           )}
-        >
-          {name}
-        </a>
-        {menu !== undefined && menu.items.length > 0 && (
-          <span className="relative z-10 -mt-1.5 -mr-2 shrink-0">
-            <Menu label={menu.label} items={menu.items} as={menu.as} />
+        </div>
+        <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <StatusChip severity={chip.severity}>{chip.label}</StatusChip>
+        </span>
+        {line !== null && (
+          <span className="line-clamp-2 min-w-0 text-xs wrap-anywhere text-muted">
+            {line}
           </span>
         )}
+        {stale !== undefined && <span className="text-xs text-muted">{stale}</span>}
+        {ask != null && <div className="relative z-10 min-w-0">{ask}</div>}
       </div>
-      <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-        <StatusChip severity={chip.severity}>{chip.label}</StatusChip>
-      </span>
-      {line !== null && (
-        <span className="line-clamp-2 min-w-0 text-xs wrap-anywhere text-muted">
-          {line}
-        </span>
-      )}
-      {stale !== undefined && <span className="text-xs text-muted">{stale}</span>}
-      {ask != null && <div className="relative z-10 min-w-0">{ask}</div>}
     </div>
   );
 }

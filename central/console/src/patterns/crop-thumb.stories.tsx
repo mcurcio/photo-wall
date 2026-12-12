@@ -42,3 +42,28 @@ export const Tiles: Story = {
     </div>
   ),
 };
+
+/** Fluid: it fills its box's width and takes its height from its shape (a tile on Home). */
+export const Fluid: Story = {
+  render: () => (
+    <div className="flex w-96 items-start gap-4">
+      <div className="w-1/2"><FrameTile fluid aspect={16 / 9} lead={crop("fluid", 3, 2, 16 / 9, 0.35)} label="living-room, 16:9" /></div>
+      <div className="w-1/2"><FrameTile fluid aspect={9 / 16} lead={crop("fluid-tall", 4, 3, 9 / 16)} label="hall, 9:16" /></div>
+    </div>
+  ),
+};
+
+/** Known to hold nothing: the solid shape, no dashes. */
+export const Nothing: Story = {
+  render: () => <FrameTile aspect={16 / 9} lead={null} label="living-room, 16:9" empty="nothing" emptyText="Nothing presented" />,
+};
+
+/** Nobody can tell: the dashed shape. */
+export const Unknown: Story = {
+  render: () => <FrameTile aspect={16 / 9} lead={null} label="living-room, 16:9" empty="unknown" emptyText="" />,
+};
+
+/** What it shows is not current: the photo faded. */
+export const Faded: Story = {
+  render: () => <FrameTile aspect={16 / 9} lead={crop("faded", 3, 2, 16 / 9)} label="living-room, 16:9" faded />,
+};

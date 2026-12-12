@@ -16,6 +16,7 @@ import { useEffect, useSyncExternalStore } from "react";
 
 import type { EverydayDefaults, FramePlace, NeverShowAdded, PauseView, SkipAccepted } from "../generated/contract";
 import type { WallAsk } from "./everyday-words";
+import { neverShowAsset } from "./frame-actions";
 
 /**
  * How far a request got: `pending` (on its way to Central), `requested` (Central took it; the Frame has
@@ -252,9 +253,9 @@ export async function press(place: FramePlace, action: WallAsk, commands: Everyd
         return { kind: "asked" };
       }
       case "never-show": {
-        const photo = place.photo ?? null;
-        if (photo === null) return fail("nothing_planned");
-        const answer = await commands.neverShow(photo.asset_id, requestId);
+        const assetId = neverShowAsset(place);
+        if (assetId === null) return fail("nothing_planned");
+        const answer = await commands.neverShow(assetId, requestId);
         if (!answer.ok) return fail(answer.error);
         taken(requestId, { leaves: (answer.added.skipped_on ?? []).includes(frameId) });
         return { kind: "never-show", added: answer.added };

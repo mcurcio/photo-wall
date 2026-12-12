@@ -101,58 +101,113 @@ export function CropThumb({ sample, height = 96, onOpen }: CropThumbProps) {
   );
 }
 
+/** A photo whose window is stated by whoever draws it (decision 0039: the Player's own `window`): left, top,
+ * right and bottom in fractions of the photo. Drawn as stated, never worked out here. */
+export interface StatedView {
+  key: string;
+  /** Central's own same-origin thumbnail URL (or the picture already loaded from it). */
+  src: string;
+  /** What the photo is, in words. */
+  alt: string;
+  window: readonly [number, number, number, number];
+}
+
+/** The part of the photo a lead shows, as (x, y, width, height) fractions: stated, or Central's offset drawn. */
+function leadWindow(lead: CropView | StatedView): [number, number, number, number] {
+  if ("window" in lead) {
+    const [left, top, right, bottom] = lead.window;
+    return [left, top, right - left, bottom - top];
+  }
+  return windowOf(lead);
+}
+
+/** Why a FrameTile holds no photo: `unknown`, nobody can tell (dashed); `nothing`, known to hold none (solid);
+ * `loading`, the photo is on its way (a solid block that pulses unless less motion is asked). */
+export type FrameTileEmpty = "unknown" | "nothing" | "loading";
+
 export interface FrameTileProps {
   /** The Frame's shape (its output's width / height). */
   aspect: number;
   /** What it would show; null draws the empty Frame with `emptyText`. */
-  lead: CropView | null;
-  /** Its height in pixels; its width follows its shape. */
+  lead: CropView | StatedView | null;
+  /** Its height in pixels; its width follows its shape. Ignored when `fluid`. */
   height?: number;
+  /** It fills its parent's width and takes its height from its shape; in a parent of a set height it fills that
+   * too, its photo cut to cover it. */
+  fluid?: boolean;
   /** The tile's accessible name ("Hall, 9:16"). */
   label: string;
   emptyText?: string;
+  /** Why there is no photo: dashed when nobody can tell (the default), solid when there is none. */
+  empty?: FrameTileEmpty;
+  /** What it shows is not current: the photo is drawn faded. */
+  faded?: boolean;
+  /** Decorative: hidden from assistive technology, where its group already names the Frame. */
+  decorative?: boolean;
 }
 
 /**
  * FrameTile (follow-ups C1): a Frame drawn at its output's shape, filled with one photo cropped
- * as that Frame would crop it (its window scaled to fill the tile), or empty.
+ * as that Frame would crop it (its window scaled to fill the tile), or empty, saying why: dashed when
+ * nobody can tell, solid when there is nothing. Fluid, it fills its box (a tile on Home); else it is
+ * `height` high.
  */
-export function FrameTile({ aspect, lead, height = 96, label, emptyText = "Nothing fits" }: FrameTileProps) {
+export function FrameTile({
+  aspect, lead, height = 96, fluid = false, label, emptyText = "Nothing fits", empty = "unknown", faded = false,
+  decorative = false,
+}: FrameTileProps) {
   const clip = useId();
   const W = 100 * aspect;
   const H = 100;
   const width = Math.round(height * Math.min(aspect, 3));
   let image = null;
   if (lead !== null) {
-    const [x, y, w, h] = windowOf(lead);
+    const [x, y, w, h] = leadWindow(lead);
     // The photo, scaled so its window fills the tile, and moved so the window sits on it.
     const photoW = W / w;
     const photoH = H / h;
     image = (
-      <image href={lead.src} x={-x * photoW} y={-y * photoH} width={photoW} height={photoH}
-        preserveAspectRatio="none" />
+      <image href={lead.src} data-key={lead.key} x={-x * photoW} y={-y * photoH} width={photoW} height={photoH}
+        preserveAspectRatio="none" className={faded ? "opacity-60" : undefined} />
     );
   }
-  return (
-    <svg role="img" aria-label={lead !== null ? `${label}: ${lead.alt}` : emptyText === "" ? label : `${label}: ${emptyText}`}
-      width={width} height={height} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid meet"
-      className="block shrink-0">
+  const words = lead === null && emptyText !== "" ? emptyText : null;
+  const picture = (
+    <svg role={decorative ? undefined : "img"} aria-hidden={decorative ? true : undefined}
+      aria-label={decorative ? undefined : lead !== null ? `${label}: ${lead.alt}` : words === null ? label : `${label}: ${words}`}
+      width={fluid ? undefined : width} height={fluid ? undefined : height} viewBox={`0 0 ${W} ${H}`}
+      preserveAspectRatio={fluid ? "xMidYMid slice" : "xMidYMid meet"}
+      className={cn("block shrink-0", fluid && "col-start-1 row-start-1 size-full")}>
       <defs>
         <clipPath id={clip}>
           <rect x={0} y={0} width={W} height={H} rx={3} />
         </clipPath>
       </defs>
       <g clipPath={`url(#${clip})`}>
-        <rect x={0} y={0} width={W} height={H} className="fill-surface-sunken" />
+        <rect x={0} y={0} width={W} height={H}
+          className={cn("fill-surface-sunken", lead === null && empty === "loading" && "motion-safe:animate-pulse")} />
         {image}
       </g>
       <rect x={0.5} y={0.5} width={W - 1} height={H - 1} rx={3}
         className="fill-none stroke-line-input" strokeWidth={1} vectorEffect="non-scaling-stroke"
-        strokeDasharray={lead === null ? "4 3" : undefined} />
-      {lead === null && emptyText !== "" && width >= 64 ? (
+        strokeDasharray={lead === null && empty === "unknown" ? "4 3" : undefined} />
+      {!fluid && words !== null && width >= 64 ? (
         <text x={W / 2} y={H / 2} textAnchor="middle" dominantBaseline="middle"
-          className="fill-muted text-xs">{emptyText}</text>
+          className="fill-muted text-xs">{words}</text>
       ) : null}
     </svg>
+  );
+  if (!fluid) return picture;
+  // Fluid, the words are text at their own size over the drawing, never scaled with it: both in one grid cell,
+  // nothing positioned, so what is drawn over the tile (WallTile's words strip) stays above it.
+  return (
+    <div className="grid size-full min-w-0 grid-cols-1 grid-rows-1">
+      {picture}
+      {words !== null && (
+        <span aria-hidden="true" className="col-start-1 row-start-1 self-center p-2 text-center text-xs text-muted">
+          {words}
+        </span>
+      )}
+    </div>
   );
 }

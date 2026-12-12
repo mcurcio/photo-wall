@@ -8,6 +8,7 @@ import { askOn, type FrameCommands, press as pressAction, useFrameAsks, usePause
 import { frameHeader, type HomeHeld, framePlaces, frameStatusIn, staleSince, tileLine } from "../domain/frame-status";
 import { FrameAskSlot } from "../domain/frame-ask-slot";
 import { useNeverShowToast } from "../domain/never-show-list";
+import { shapeOf } from "../domain/presented-picture";
 import { FrameNotReached } from "../domain/frame-not-reached";
 import { FrameOverview } from "../domain/frame-overview";
 import { FrameLightingTab } from "../domain/frame-lighting/frame-lighting-tab";
@@ -237,7 +238,11 @@ export function FramePage({ snapshot, refreshFailed, bootFacts, hosts, frameId, 
         ask={place === undefined ? undefined : (
           <FrameAskSlot ask={askOn(frameId)} place={place} onRetry={() => { const ask = askOn(frameId); if (ask !== undefined) onAsk(ask.action); }} />
         )}
-        paused={place?.status.override?.kind === "pause" && place.status.word === "showing" ? tileLine(place, held?.readAt ?? null) : null} />
+        paused={place?.status.override?.kind === "pause" && place.status.word === "showing" ? tileLine(place, held?.readAt ?? null) : null}
+        presented={place === undefined ? undefined : {
+          status: place.status, presenting: place.presenting, stale: staleSince(held, refreshFailed) !== null,
+          now: held?.readAt ?? null, shape: shapeOf(place.size_mm),
+        }} />
     }>
       <LeaveGuard
         open={leaving !== null}

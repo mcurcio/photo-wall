@@ -1,8 +1,19 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import { Button } from "../ui/button";
+import { FrameTile } from "./crop-thumb";
 import { EntityHeader } from "./entity-header";
-import { FactRow } from "./fact-row";
+import { FactRow, Note } from "./fact-row";
+import { crop } from "./fit-board.fixtures";
+
+/** The picture slot as the Frame page fills it (domain/presented-picture.tsx): 96 px high, with since when. */
+const PICTURE = (
+  <>
+    <FrameTile aspect={16 / 9} lead={{ ...crop("kitchen", 3, 2, 16 / 9), alt: "a photo" }} height={96} label="What Kitchen presents now" />
+    <Note>Presented since 21:04</Note>
+  </>
+);
+const SHOWING = { severity: "ok" as const, label: "Showing", receipt: null };
 
 const meta = {
   title: "Patterns/EntityHeader",
@@ -38,5 +49,19 @@ export const WithSinceAndWay: Story = {
   args: {
     title: "Kitchen", level: 1, back: { text: "Wall", href: "#/wall" }, children: undefined,
     status: { severity: "alarm", label: "Not showing", receipt: null }, since: "since 21:04", way: <a href="#/hardware">Find the cause</a>,
+  },
+};
+/** A picture of the entity beside its name and status (what a Frame presents now). */
+export const WithPicture: Story = {
+  args: { title: "Kitchen", level: 1, back: { text: "Wall", href: "#/wall" }, children: undefined, status: SHOWING,
+    since: "since 17:00", picture: PICTURE },
+};
+/** At phone width: the picture under the status line. */
+export const WithPicturePhone: Story = { ...WithPicture, parameters: { phone: true } };
+/** Nothing presented: the solid shape says so. */
+export const NothingPresented: Story = {
+  args: {
+    ...WithPicture.args, status: { severity: "ok", label: "Resting", receipt: null }, since: "since 21:00",
+    picture: <FrameTile aspect={16 / 9} lead={null} height={96} label="What Kitchen presents now" empty="nothing" emptyText="Nothing presented" />,
   },
 };
