@@ -1,8 +1,20 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import { AckBadge } from "./ack-badge";
+import { FrameTile } from "./crop-thumb";
+import { crop } from "./fit-board.fixtures";
 import { ProblemCard } from "./problem-card";
 import { WallTile } from "./wall-tile";
+
+/* What the Frame presents, as Home draws it (domain/presented-picture.tsx): a fluid FrameTile over local pictures. */
+const LANDSCAPE = 1100 / 620;
+const PORTRAIT = 520 / 900;
+const photo = (key: string, w: number, h: number, aspect = LANDSCAPE, faded = false) => (
+  <FrameTile fluid decorative aspect={aspect} lead={crop(key, w, h, aspect)} label="" faded={faded} />
+);
+const emptyShape = (empty: "unknown" | "nothing", emptyText = "", aspect = LANDSCAPE) => (
+  <FrameTile fluid decorative aspect={aspect} lead={null} label="" empty={empty} emptyText={emptyText} />
+);
 
 const MENU = {
   label: "More actions for Living room left",
@@ -75,3 +87,37 @@ export const Refused: Story = {
 };
 /** Paused while lit: still Showing, and until when it holds its photo. */
 export const PausedShowing: Story = { args: { line: "Paused until 22:04" } };
+
+/** What its Node presents, above the words, at the Frame's shape (the live map, decision 0039). */
+export const Presenting: Story = { args: { picture: photo("living", 3, 2) } };
+/** A portrait Frame: its picture is taller, at its own shape, never cut to even the row. */
+export const PresentingPortrait: Story = {
+  args: { name: "By the window", picture: photo("window", 4, 3, PORTRAIT), menu: { ...MENU, label: "More actions for By the window" } },
+};
+/** A skip on its way: the old photo stays, with "Sent, waiting for the Frame", until the Node presents the next. */
+export const SkipWaiting: Story = { args: { picture: photo("living", 3, 2), ask: <AckBadge state="requested" /> } };
+/** The Node presented the next photo: the new picture and "Presented · 21:04:07" in the same read. */
+export const SkipPresented: Story = { args: { picture: photo("next", 4, 5), ask: <AckBadge state="acknowledged" at="21:04:07" /> } };
+/** Resting for Night off: the solid shape (known: nothing presented), the line says why. */
+export const NothingPresented: Story = {
+  args: { chip: { severity: "ok", label: "Resting" }, line: "Night off until 07:00", picture: emptyShape("nothing") },
+};
+/** Not showing: the solid shape; the chip and its row above the wall say the rest. */
+export const NotShowingNothingPresented: Story = {
+  args: { chip: { severity: "alarm", label: "Not showing" }, line: null, picture: emptyShape("nothing") },
+};
+/** Central could not give the photo's picture: "Photo not available" in the Frame's shape. */
+export const PhotoNotAvailable: Story = { args: { picture: emptyShape("nothing", "Photo not available") } };
+/** Its Node not reached: the dashed shape and no photo, never a last-known one. */
+export const CantTellPicture: Story = {
+  args: { chip: { severity: "unknown", label: "Can't tell" }, line: null, picture: emptyShape("unknown") },
+};
+/** Home's read is not current: the last photo faded, the tile sunk and dashed, since when. */
+export const StalePicture: Story = { args: { stale: "Can't tell since 21:04", picture: photo("living", 3, 2, LANDSCAPE, true) } };
+/** Paused: the held photo, and until when. */
+export const PausedPicture: Story = { args: { line: "Paused until 22:04", picture: photo("living", 3, 2) } };
+/** At phone width: the picture above the words, edge to edge; the menu a sheet. */
+export const PhonePicture: Story = {
+  args: { menu: { ...MENU, as: "sheet" }, picture: photo("living", 3, 2) },
+  decorators: [(Story) => <div className="w-44"><Story /></div>],
+};

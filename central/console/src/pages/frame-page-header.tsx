@@ -5,6 +5,7 @@ import type { WallAsk } from "../domain/everyday-words";
 import { type FrameActionEntry, headerActions } from "../domain/frame-actions";
 import { FindTheCause } from "../domain/find-the-cause";
 import type { FrameHeaderView } from "../domain/frame-status";
+import { PresentedPicture, type PresentedPictureProps, presentedState } from "../domain/presented-picture";
 import { EntityHeader } from "../patterns/entity-header";
 import { Note } from "../patterns/fact-row";
 import { Button } from "../ui/button";
@@ -81,6 +82,9 @@ export interface FramePageHeaderProps {
   ask?: React.ReactNode;
   /** While the Frame is paused: "Paused until 22:04", in its line beside what feeds it. */
   paused?: string | null;
+  /** What the Frame presents now (setting #106, shown and never set), from Home's read: its picture beside the name
+   * with "Presented since 21:04"; none before Home is read, and none for a Frame in setup. */
+  presented?: Omit<PresentedPictureProps, "name" | "place">;
 }
 
 /** The header's actions: Skip and Pause (or Carry on) as buttons, the rest in More ("More actions for Hall"). */
@@ -103,12 +107,18 @@ function FrameActions({ name, frameId, entries, onAsk }: { name: string } & NonN
 }
 
 /** The Frame page's header: its name (the page's heading), its status with since when and Find the cause, Rename,
- * its wall, what feeds it and whether it is paused, and the everyday actions Central accepts of it now: the
- * same list as its tile's menu on Home (decision 0036, slice 3), never a Node's action. */
-export function FramePageHeader({ name, status, wall, fedBy, back, headingRef, onRename, actions, ask, paused = null }: FramePageHeaderProps) {
+ * its wall, what feeds it and whether it is paused, what it presents now (#106), and the everyday actions Central
+ * accepts of it now: the same list as its tile's menu on Home (decision 0036, slice 3), never a Node's action. */
+export function FramePageHeader({
+  name, status, wall, fedBy, back, headingRef, onRename, actions, ask, paused = null, presented,
+}: FramePageHeaderProps) {
   const line = [wall !== null, fedBy !== null, paused !== null].some(Boolean);
   return (
     <EntityHeader title={name} level={1} headingRef={headingRef} back={back}
+      picture={presented === undefined || presentedState(presented.status, presented.presenting) === "setup" ? undefined : (
+        <PresentedPicture name={name} place="header" status={presented.status} presenting={presented.presenting}
+          stale={presented.stale} now={presented.now} shape={presented.shape} thumbnail={presented.thumbnail} />
+      )}
       status={status.chip === null ? null : { ...status.chip, receipt: null }} since={status.since ?? undefined}
       way={status.cause === null ? undefined : <FindTheCause at={status.cause.at} name={name} />}
       actions={actions === undefined ? undefined : (

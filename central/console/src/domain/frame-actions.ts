@@ -48,6 +48,15 @@ export function frameActions(place: FramePlace, ask: FrameAsk | undefined,
   ];
 }
 
+/**
+ * The photo **Never show this photo** names: the one the person sees, the photo the Frame's Node states it
+ * presents when Home serves one, else the plan's photo on the Frame (decision 0039; the seconds after a Skip are
+ * when the two differ). None: nothing to name.
+ */
+export function neverShowAsset(place: Pick<FramePlace, "presenting" | "photo">): string | null {
+  return place.presenting?.asset_id ?? place.photo?.asset_id ?? null;
+}
+
 /** What the Frame page's header stands as buttons: Skip, and Pause or Carry on (T3's two or three header actions). */
 const HEADER_BUTTONS: ReadonlySet<WallAsk> = new Set(["skip", "pause", "carry-on"]);
 

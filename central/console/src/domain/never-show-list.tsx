@@ -11,6 +11,7 @@ import { HeadingLevel } from "../ui/section";
 import { Skeleton } from "../ui/skeleton";
 import { Buttons, Stack } from "../ui/stack";
 import { actorWords, NEVER_SHOW_UNDONE, neverShowToast, photoWords } from "./everyday-words";
+import { thumbnailHref } from "./thumbnail";
 
 /** A toast over a page: a key per toast (a new one replaces the one before), its words and its Undo. */
 export interface Toast {
@@ -77,9 +78,6 @@ export interface NeverShowListProps {
   headingRef?: React.RefObject<HTMLHeadingElement | null>;
 }
 
-/** Central's same-origin thumbnail of a photo of the library (central/library_routes.py): never Immich's. */
-const centralThumbnail = (assetId: string) => `/v1/operator/library/thumbnails/${encodeURIComponent(assetId)}`;
-
 /**
  * The Never show list (UX spec §4, settings catalogue #71): every photo a person chose never to show again,
  * newest first, each a card with the photo drawn whole, who added it and when, and **Show again**. A photo
@@ -87,7 +85,7 @@ const centralThumbnail = (assetId: string) => `/v1/operator/library/thumbnails/$
  * card's Show again, or with the last one to the list's heading.
  */
 export function NeverShowList({
-  read, now, onShowAgain, refused = {}, onRetry, thumbnail = centralThumbnail, headingRef,
+  read, now, onShowAgain, refused = {}, onRetry, thumbnail = thumbnailHref, headingRef,
 }: NeverShowListProps) {
   const buttons = useRef(new Map<string, HTMLElement | null>());
   if (read.kind === "loading") {
