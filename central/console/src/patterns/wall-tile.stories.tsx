@@ -51,6 +51,10 @@ export const GettingReady: Story = {
 export const Setup: Story = {
   args: { chip: { severity: "todo", label: "Check its Position" }, line: "Check where the picture sits on its display", menu: undefined },
 };
+/** An everyday action asked of it that it has not shown yet (decision 0036, slice 3). */
+export const Requested: Story = {
+  args: { chip: { severity: "ok", label: "Showing" }, line: "Evenings · until 23:00", requested: "Skip requested" },
+};
 /** The last read is not current: greyed, with since when. */
 export const Stale: Story = { args: { stale: "Can't tell since 21:04" } };
 /** At phone width, two across: half the width, and its menu opens as a sheet. */

@@ -7,11 +7,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Annotated, Literal
+from collections.abc import Iterable
+from typing import Annotated, Final, Literal
 
 from pydantic import Field
 
-from central.frame_status.model import FrameStatus, HouseStatus, Override
+from central.frame_status.model import Action, FrameStatus, HouseStatus, Override
 from contracts.identifiers import Identifier
 from contracts.models import Instant, Model
 
@@ -61,11 +62,22 @@ class FramePlace(Model):
 
 
 class WallView(Model):
-    """One Wall and its Frames, in Frame id order."""
+    """One Wall and its Frames, in Frame id order. `can`: the wall-wide everyday actions (Skip and
+    Previous on every Frame of it, the owner's S1), present when any of its Frames offers it."""
     surface_id: Identifier
     name: str
     room: str
     frames: tuple[FramePlace, ...]
+    can: tuple[Action, ...] = ()
+
+
+# The actions a Wall offers when any of its Frames does.
+WALL_ACTIONS: Final = frozenset({Action.SKIP, Action.PREVIOUS})
+
+
+def wall_can(statuses: Iterable[FrameStatus]) -> tuple[Action, ...]:
+    """A Wall's `can`: each wall-wide action any of its Frames offers, sorted."""
+    return tuple(sorted({action for status in statuses for action in status.can if action in WALL_ACTIONS}))
 
 
 class HomeView(Model):
@@ -89,4 +101,5 @@ def home_view(*, house: HouseStatus, walls: tuple[WallView, ...], overrides: tup
     return body.model_copy(update={"change": int.from_bytes(hashlib.sha256(canonical.encode()).digest()[:6], "big")})
 
 
-__all__ = ["FramePlace", "HomeView", "NowNext", "Playing", "PlayingKind", "Upcoming", "WallView", "home_view"]
+__all__ = ["WALL_ACTIONS", "FramePlace", "HomeView", "NowNext", "Playing", "PlayingKind", "Upcoming", "WallView",
+           "home_view", "wall_can"]

@@ -8,6 +8,7 @@ import { Note } from "../patterns/fact-row";
 import { Button } from "../ui/button";
 import { Field, TextInput } from "../ui/field";
 import { Link } from "../ui/link";
+import { Menu, type MenuItem } from "../ui/menu";
 import { Inline } from "../ui/stack";
 
 /** Central's refusal of a Frame name (central/registry.py `rename_frame`), in words. */
@@ -72,11 +73,14 @@ export interface FramePageHeaderProps {
   back: { text: string; href: string };
   headingRef?: React.Ref<HTMLHeadingElement>;
   onRename: (next: string) => Promise<RenameAnswer>;
+  /** The Frame's actions (decision 0036: Skip this Frame, Previous, Pause, Never show, Why); only
+   * what Central offers now, each absent otherwise. */
+  menu?: { label: string; items: readonly MenuItem[] };
 }
 
 /** The Frame page's header: its name (the page's heading), its status with since when and Find the cause, Rename,
- * its wall and what feeds it. */
-export function FramePageHeader({ name, status, wall, fedBy, back, headingRef, onRename }: FramePageHeaderProps) {
+ * its wall and what feeds it, and the Frame's everyday actions behind More while Central offers any. */
+export function FramePageHeader({ name, status, wall, fedBy, back, headingRef, onRename, menu }: FramePageHeaderProps) {
   return (
     <EntityHeader title={name} level={1} headingRef={headingRef} back={back}
       status={status.chip === null ? null : { ...status.chip, receipt: null }} since={status.since ?? undefined}
@@ -89,6 +93,7 @@ export function FramePageHeader({ name, status, wall, fedBy, back, headingRef, o
           {fedBy !== null && (fedBy.href === null ? `Fed by ${fedBy.name}` : <Link href={fedBy.href}>{`Fed by ${fedBy.name}`}</Link>)}
         </Note>
       )}
+      {menu !== undefined && menu.items.length > 0 && <Menu label={menu.label} items={menu.items} />}
     </EntityHeader>
   );
 }

@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { BindingFacet } from "../BindingFacet.jsx";
 import { FrameDisplay } from "../domain/frame-display";
-import { frameHeader, type HomeHeld, frameStatusIn } from "../domain/frame-status";
+import { useEverydayActions } from "../domain/everyday-actions";
+import { everydayCommands } from "../domain/everyday-api";
+import { ACTION_WORDS, frameHeader, type HomeHeld, frameStatusIn, offeredIn } from "../domain/frame-status";
 import { FrameNotReached } from "../domain/frame-not-reached";
 import { FrameOverview } from "../domain/frame-overview";
 import { FrameLightingTab } from "../domain/frame-lighting/frame-lighting-tab";
@@ -162,6 +164,12 @@ export function FramePage({ snapshot, refreshFailed, bootFacts, hosts, frameId, 
   // The shown tab's live session, if it has one: the one a tab change would leave.
   const guarded = session ? adjustment : tab === "picture" ? picture : null;
   const headingRef = useRef<HTMLHeadingElement | null>(null);
+  // The Frame's own everyday actions (decision 0036: Skip this Frame, Previous, Pause, Never show),
+  // offered only as Central's `can` holds them; the next snapshot read says "requested".
+  const served = frameStatusIn(snapshot as HomeHeld | null, frameId);
+  const everyday = useEverydayActions({
+    commands: everydayCommands, names: { [frameId]: frame?.name ?? frameId },
+    now: (snapshot as { readAt?: number } | null)?.readAt ?? null, refresh: async () => {} });
   // A tab change that would leave a live session with changes not kept: asked first.
   const [leaving, setLeaving] = useState<Tab | null>(null);
   const choose = (next: Tab) => {
@@ -201,12 +209,18 @@ export function FramePage({ snapshot, refreshFailed, bootFacts, hosts, frameId, 
   const status = frameHeader(held, refreshFailed, frameId);
   const unreached = status.cause !== null && frameStatusIn(held, frameId)?.word === "cant-tell" ? status.cause : null;
   const nodeHref = isBound(frame) ? piHref(snapshot, frame.device_id as string) : null;
+  // Never from a read that is not current: what may be asked now is then not known.
+  const actions = served === null || everyday.busy || refreshFailed ? [] : offeredIn(held, frameId).map(
+    (action) => ({ label: ACTION_WORDS[action], onAction: () => everyday.onAction({ frame_id: frameId, status: served }, action) }));
   return (
     <EntityPage header={
       <FramePageHeader name={frame.name ?? frameId} status={status} wall={walls.size > 1 ? frame.surface_id : null}
         fedBy={fedBy(snapshot, bootFacts, frame)}
         back={back} headingRef={headingRef}
-        onRename={(next) => mutate(() => renameFrame(frameId, next)) as Promise<RenameAnswer>} />
+        onRename={(next) => mutate(() => renameFrame(frameId, next)) as Promise<RenameAnswer>}
+        // Only while Central offers the Frame an everyday action: with none, the header has no menu.
+        menu={actions.length === 0 ? undefined : { label: `More actions for ${frame.name ?? frameId}`, items: [...actions,
+          { label: "Why is this playing?", href: formatRoute({ section: "wall", id: frameId, tab: "overview" }) }] }} />
     }>
       <LeaveGuard
         open={leaving !== null}
@@ -281,6 +295,7 @@ export function FramePage({ snapshot, refreshFailed, bootFacts, hosts, frameId, 
           </>
         )}
       </Tabs>
+      {everyday.toast}
     </EntityPage>
   );
 }

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type * as React from "react";
 
+import { type EverydayCommands, useEverydayActions } from "../domain/everyday-actions";
 import { framePlaces, type HomeHeld, staleSince } from "../domain/frame-status";
 import { HomeBoard, type HomeState } from "../domain/home-board";
 import { LibraryHealthCard } from "../domain/library-health-card";
@@ -14,9 +15,10 @@ type Sent = { ok: true } | { ok: false; error: string };
 
 /**
  * Home's writes, handed in by its route (homeCommands.js): each is its owner's own route. The page
- * and its domain components name no write themselves.
+ * and its domain components name no write themselves. The everyday actions (decision 0036, slice 3) are
+ * domain/everyday-api.ts's.
  */
-export interface HomeCommands {
+export interface HomeCommands extends EverydayCommands {
   hold: (power: "on" | "off", requestId: string) => Promise<Sent>;
   resumeSchedule: (frameIds: string[]) => Promise<Sent>;
 }
@@ -48,7 +50,9 @@ function notChanged(error: string): string {
 /**
  * Home (`#/home`, T1; decision 0036): the console's landing. It shows Home's one document (read
  * with the snapshot, every 5 s and at once after an action: finding F2) through `HomeBoard`, and
- * owns only what a press starts: All off and All on, and Resume schedule.
+ * owns only what a press starts: All off and All on, and Resume schedule; and the everyday actions (decision
+ * 0036, slice 3: Skip and Previous on a wall or a Frame, Pause and Carry on, Never show, Back to normal),
+ * through domain/everyday-actions.tsx.
  *
  * What is wrong with the house itself comes first: Central's own problems, then what the console's other
  * reads found and Central's status does not carry: the room lights Central is in doubt of, and a photo library
@@ -80,6 +84,7 @@ export function HomePage({
   };
   const onHold = (power: "on" | "off") => void press(() => commands.hold(power, uuid()), `Holding every display ${power}.`);
   const onResume = (override: Override) => void press(() => commands.resumeSchedule([...override.frame_ids]), "Schedule resumed.");
+  const everyday = useEverydayActions({ commands, names, now, refresh });
   const frameLink = (frameId: string) => (
     <Link href={formatRoute({ section: "wall", id: frameId, tab: "overview" })}>{names[frameId] ?? frameId}</Link>
   );
@@ -96,9 +101,13 @@ export function HomePage({
   ) : undefined;
 
   return (
-    <HomeBoard state={state} now={now} busy={busy} said={said}
-      onHold={onHold} onResume={onResume}
-      onOpenFrame={(frameId, event) => { if (isPlainClick(event)) onVisitFrame(frameId); }}
-      more={more} />
+    <>
+      <HomeBoard state={state} now={now} busy={busy || everyday.busy} said={said}
+        onHold={onHold} onResume={onResume} onAction={everyday.onAction} onEnd={everyday.onEnd}
+        onWallAction={(wall, kind) => everyday.onWallAction(wall.surface_id, kind)} onRetry={everyday.onRetry}
+        onOpenFrame={(frameId, event) => { if (isPlainClick(event)) onVisitFrame(frameId); }}
+        more={more} />
+      {everyday.toast}
+    </>
   );
 }

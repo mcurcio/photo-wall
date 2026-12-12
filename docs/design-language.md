@@ -278,7 +278,7 @@ Whether the Node has acknowledged a requested change. Two states only; a missing
 
 ```ts
 type AckBadgeProps =
-  | { state: "requested" }                      // "Sent, waiting for the Frame"
+  | { state: "requested"; words?: string }     // "Sent, waiting for the Frame"; words: "Skip requested, waiting for the Frame"
   | { state: "acknowledged"; at: string; note?: string };   // "Presented · 21:04:07"
                                                 // note: "Presented · 18:30:41 (your last change was refused)"
 ```
@@ -503,6 +503,24 @@ Built for [0036](decisions/0036-home-frame-status-and-wall-actions.md). Each tak
 | `HomePage` | pages | `#/home`, the landing. Owns only what a press starts; its writes are handed in as one port (`HomeCommands`: hold, resumeSchedule), so the page names no write route | HouseTrouble, NotShowing, TwoFramesOneNode, CauseNotKnown, HotNode, Restarting, WontShow, RoomLightInDoubt, Held, Loading, Empty, NoAnswer, Stale, Phone |
 
 Not built in slice 2, and why: the tile actions Skip, Previous, Pause and Never show (slice 3: Central has no such command yet); the takeover and pause banners from live data (slice 3); a Home template under `patterns/templates/` (Home is `HomeBoard`, a domain component).
+
+### Members for Home (3b-i, slice 3)
+
+Built for [0036's slice 3](decisions/0036-home-frame-status-and-wall-actions.md#as-built-slice-3-the-console): the everyday actions. Every action drawn is one Central's `can` holds; every answer is Central's, worded in `domain/everyday-words.ts`. Merged onto [0038](decisions/0038-the-node-api-and-what-each-view-shows.md) on 2026-12-12: a Frame view names no Node and no Player and offers no fix, so a tile's and the Frame page's menu hold the everyday actions alone, and their words say "it", never "its Pi".
+
+| Member | Layer | Purpose and props | Stories |
+|---|---|---|---|
+| `WallActions` | patterns | The actions on a whole wall at the head of its `WallMap` (`actions` slot): `wall` (the group's name), `actions` (each a `label`, its accessible `name`, "Skip every Frame on Living room wall", and `onAction`), `busy?`. Only what is offered is drawn; with nothing offered the group is absent | Default, SkipOnly, Busy, Phone; WallMap/WithActions |
+| `PhotoLine` | patterns | A photo as a list row's lead: `src` (Central's thumbnail), `alt?`, its words beside it; the thumbnail whole in a fixed 64 px box, never cropped | Default, Portrait |
+| `UndoToast` (changed) | patterns | `onUndo` is optional: an answer with no way back (what a Skip came to) is the same line without Undo | Default, NeverShow, NoUndo |
+| `WallTile` (changed) | patterns | `requested?`: an everyday action asked of the Frame that it has not shown yet ("Skip requested"), an `AckBadge`; its menu holds the everyday actions Central offers before Why and Open | Requested |
+| `AckBadge` (changed) | patterns | `words?` on `requested`: what was asked ("Skip requested, waiting for the Frame"); without it "Sent, waiting for the Frame" | RequestedAction |
+| `useEverydayActions` | domain (`domain/everyday-actions.tsx`; requests `domain/everyday-api.ts`) | Skip, Previous, Pause, Never show (optimistic, with Undo), Carry on and Back to normal as a page asks them, through one port (`EverydayCommands`): each answer said in the toast, then the page's read again, so a tile says "requested" from Central's `asked` | none (a hook): Pages/Home's Everyday, SkipRequested, TakeoverAndPause |
+| `NeverShowList` | domain | Scenes › Never show list: each listed photo (`PhotoLine`), when it was listed and **Show again** | Default, Empty, Busy, Phone |
+| `HomeBoard` (changed) | domain | `onAction` (a tile's everyday action), `onWallAction`, `onEnd` (a takeover's Back to normal, a pause's Carry on) and `onRetry` (a late action asked again, in its own group, "Actions that did not happen"); a tile's `requested` is Central's `asked`; every override is drawn, holds above the walls, a Show now and a pause after them, each named by its kind and, where two of a kind stand, by its Frames | Pages/Home: Everyday, SkipRequested, TakeoverAndPause, EverydayPhone |
+| `FramePageHeader` (changed) | pages | `menu?`: the Frame's own everyday actions behind **More**, beside its word, since when and Find the cause | WithActions |
+
+Not built in slice 3, and why: `QuickActionSheet` (Show now stays the two-step flow, now with Frames and an end); who did something by name (Central serves audit values, which the console never shows).
 
 ### Members for Hardware and a Node's page
 

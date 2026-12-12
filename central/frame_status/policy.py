@@ -33,10 +33,23 @@ from typing import Final
 from central.central_errors.views import FrameImpeded
 from central.content_catalog.boot_policy import install_restarting
 from central.displays.model import Readiness
+from central.everyday.model import Asked, SkipKind
+from central.everyday.policy import (
+    asked_state,
+    pause_refusal,
+    photo_of,
+    showing_at,
+    stays,
+    the_shared_instant,
+    unseen_covers,
+)
+from central.everyday.ports import FrameFacts as EverydayFacts
+from central.everyday.ports import frame_facts
 from central.frame_status.model import (
     ALL_GOOD,
     GOOD,
     WORST_FIRST,
+    Action,
     Because,
     CausePlace,
     CentralCause,
@@ -474,6 +487,66 @@ class Composed:
     key: StatusKey
 
 
+def everyday_facts(facts: FrameFacts, house: HouseFacts, now: float,
+                   setup: SetupStep | None) -> EverydayFacts | None:
+    """The Frame as the everyday rules read it (central/everyday/ports.py `FrameFacts`), each
+    judgement Frame status's own: set up (no setup step), answering (Central reaches its Node, its
+    Player states that it is Running, and its Frame report does not say it plays Central's
+    continuation: each layer's own word, decision 0038; no silence is judged here), resting (its
+    display wanted off now) and paused (a pause is its override). None when the reading did not ask
+    what it shows."""
+    if facts.showing is None:
+        return None
+    hearing = facts.hearing
+    answering = (facts.device_id is not None and hearing is not None and hearing.reach == "online"
+                 and facts.player is PlayerWord.RUNNING
+                 and (facts.picture is None or facts.picture.continuing_since is None))
+    return frame_facts(
+        facts.frame_id, facts.showing, set_up=setup is None, answering=answering,
+        resting=_wanted_off(facts), paused=facts.paused,
+        unseen=unseen_covers(facts.showing.recent, facts.showing.presented, now))
+
+
+def showing_photo(facts: FrameFacts, house: HouseFacts, now: float, setup: SetupStep | None) -> str | None:
+    """The photo the Frame shows now (central/everyday/policy.py `showing_at`, its Immich asset id):
+    what Never show names, and the one test of whether it is offered. None in setup, when it shows
+    none, or when the reading did not ask what it shows."""
+    found = everyday_facts(facts, house, now, setup)
+    if found is None or setup is not None:
+        return None
+    return photo_of(showing_at(found.layers, now))
+
+
+def actions(facts: FrameFacts, house: HouseFacts, setup: SetupStep | None, now: float) -> tuple[Action, ...]:
+    """The everyday actions the Frame offers now, sorted (slice 3): Skip and Previous where it would
+    move (central/everyday/policy.py `stays`, the one home of who moves, at the instant a request now
+    would move it), Pause where it would be paused (`pause_refusal`, the one home of who may pause:
+    never on a video), and Never show while it shows a photo. Nothing in setup, or when the reading did
+    not ask what it shows. Never a fix: Restart Player and Reboot the Node are on the Node's page alone
+    (decision 0038)."""
+    found = everyday_facts(facts, house, now, setup)
+    if found is None or setup is not None:
+        return ()
+    at = the_shared_instant(now)
+    offered = [action for action, kind in ((Action.SKIP, SkipKind.NEXT), (Action.PREVIOUS, SkipKind.PREVIOUS))
+               if stays(found, kind, at, now=now) is None]
+    if pause_refusal(found, at, seen_at=now) is None:
+        offered.append(Action.PAUSE)
+    if photo_of(showing_at(found.layers, now)) is not None:
+        offered.append(Action.NEVER_SHOW)
+    return tuple(sorted(offered))
+
+
+def asked(facts: FrameFacts, now: float) -> Asked | None:
+    """The newest action asked of the Frame that moved it, while it is reported (`AskFact.until`),
+    and where it stands (central/everyday/policy.py `asked_state`)."""
+    fact = None if facts.showing is None else facts.showing.asked
+    if fact is None or now >= fact.until:
+        return None
+    return Asked(action=fact.action, request_id=fact.request_id, at=fact.at,
+                 state=asked_state(fact.at, fact.presented_at, now))
+
+
 def frame_status(facts: FrameFacts, house: HouseFacts, now: float, kept: KeptStatus | None = None) -> Composed:
     """The Frame's status at Central's `now`: the first matching row of `ROWS`. `kept` is its kept
     row (None: none): while its word and setup step are the composed ones, its `since` stands (the
@@ -483,7 +556,8 @@ def frame_status(facts: FrameFacts, house: HouseFacts, now: float, kept: KeptSta
     return Composed(
         FrameStatus(frame_id=facts.frame_id, word=found.word, setup=found.setup, since=kept.since if stands else now,
                     because=found.because, progress=found.progress, override=facts.override,
-                    cause_at=cause_at(facts, found)),
+                    cause_at=cause_at(facts, found), can=actions(facts, house, found.setup, now),
+                    asked=asked(facts, now), photo=showing_photo(facts, house, now, found.setup)),
         StatusKey(word=found.word, setup=found.setup, row=found.because.row,
                   problem=None if found.trouble is None else found.trouble.code))
 
@@ -557,5 +631,6 @@ def house_status(frames: Sequence[FrameStatus], house: HouseFacts, now: float,
 
 
 __all__ = ["CAUSES", "CONTINUATION_LIMIT_SECONDS", "DISPLAY_PROBLEMS", "HOUSE_PROBLEM_WORDS", "NEEDS_ATTENTION",
-           "ROWS", "STATED_BY", "UNKNOWN_CAUSE", "Cause", "Composed",
-           "StatedBy", "cause_at", "frame_status", "house_problems", "house_status", "installing", "preparing", "rebooting"]
+           "ROWS", "STATED_BY", "UNKNOWN_CAUSE", "Cause", "Composed", "StatedBy", "actions", "asked", "cause_at",
+           "everyday_facts", "frame_status", "house_problems", "house_status", "installing", "preparing", "rebooting",
+           "showing_photo"]

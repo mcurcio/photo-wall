@@ -10,9 +10,9 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from central.frame_status.model import HouseStatus
+from central.frame_status.model import Action, HouseStatus
 from central.frame_status.views import HomeView, home_view
-from central.home_routes import HOME, etag, mount_home_routes
+from central.home_routes import ACTION_PATHS, HOME, etag, mount_home_routes
 
 
 class Home:
@@ -63,3 +63,15 @@ def test_the_change_number_is_of_the_document_alone():
     other = home_view(house=HouseStatus(word="resting"), walls=(), overrides=(), now_next=())
     assert first == again and first.change != other.change
     assert 0 <= first.change < 2 ** 53
+
+
+def test_every_action_a_frame_can_offer_has_the_path_it_is_asked_at():
+    """Each everyday action has its path under /v1/operator/, naming what it is asked of: the Frame
+    for Skip and Previous (slice 3), the photo in the body for Never show, the Frames in the body for
+    Pause. No fix is asked from a Frame view (decision 0038)."""
+    assert set(ACTION_PATHS) == set(Action)
+    assert all(path.startswith("/v1/operator/") for path in ACTION_PATHS.values())
+    named = {Action.SKIP: "{frame_id}", Action.PREVIOUS: "{frame_id}"}
+    assert all(placeholder in ACTION_PATHS[action] for action, placeholder in named.items())
+    assert ACTION_PATHS[Action.NEVER_SHOW] == "/v1/operator/never-show"
+    assert ACTION_PATHS[Action.PAUSE] == "/v1/operator/pauses"

@@ -8,17 +8,28 @@ central/frame_status/views.py's:
 It takes the operator `admin` dependency (a read), and answers with `ETag: "<change>"`; asked
 with `If-None-Match` naming the document's current change, it answers 304 with no body, so an
 unchanged wall costs none. A store failure answers 500: never "all good".
+
+`ACTION_PATHS` names where the console asks each everyday action a Frame's `can` offers (the routes'
+owner: central/everyday_routes.py). A Frame view offers no fix: Restart Player and Reboot the Node are on
+the Node's page alone (decision 0038).
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any, Final, Protocol
 
 from fastapi import Depends, FastAPI, Request, Response
 
+from central.everyday_routes import FRAME_SKIPS, NEVER_SHOW, PAUSES
+from central.frame_status.model import Action
 from central.frame_status.views import HomeView
 from central.operator_auth import OPERATOR_PREFIX
 
 HOME: Final = OPERATOR_PREFIX + "home"
+# Skip and Previous are one route (the body's `kind`); a Wall's are WALL_SKIPS
+# (central/everyday_routes.py).
+ACTION_PATHS: Final[Mapping[Action, str]] = {
+    Action.SKIP: FRAME_SKIPS, Action.PREVIOUS: FRAME_SKIPS, Action.NEVER_SHOW: NEVER_SHOW, Action.PAUSE: PAUSES}
 
 
 class HomeQueries(Protocol):
@@ -54,4 +65,4 @@ def mount_home_routes(app: FastAPI, *, admin: Any, home: HomeQueries) -> None:
         return view
 
 
-__all__ = ["HOME", "HomeQueries", "etag", "mount_home_routes"]
+__all__ = ["ACTION_PATHS", "HOME", "HomeQueries", "etag", "mount_home_routes"]

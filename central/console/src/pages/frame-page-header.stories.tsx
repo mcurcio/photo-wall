@@ -35,3 +35,18 @@ export const CauseNotKnown: Story = { args: { status: status("alarm", "Not showi
 export const NeedsANode: Story = { args: { status: status("todo", "Needs a Node", null), fedBy: null } };
 /** At phone width, Not showing: the link is a line of its own. */
 export const Phone: Story = { args: { status: NOT_SHOWING }, parameters: { phone: true } };
+/** Slice 3: the Frame's own everyday actions behind More, only those Central offers now. */
+export const WithActions: Story = {
+  args: {
+    menu: {
+      label: "More actions for Living room left",
+      items: [
+        { label: "Skip this Frame", onAction: () => {} },
+        { label: "Previous on this Frame", onAction: () => {} },
+        { label: "Pause for 1 hour", onAction: () => {} },
+        { label: "Never show this photo", onAction: () => {} },
+        { label: "Why is this playing?", href: "#/wall/frames/living-left/overview" },
+      ],
+    },
+  },
+};

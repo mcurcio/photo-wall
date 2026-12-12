@@ -10,8 +10,9 @@
  * imports it), so it holds only erasable TypeScript and names its imports' files.
  */
 import type { Severity } from "../design/tokens.ts";
+import { CONSTANTS } from "../generated/contract.ts";
 import type {
-  Because, CausePlace, FramePlace, FrameStatus, HomeView, HouseProblemCode, HouseStatus, NowNext, Override, OverrideKind, Playing,
+  Action, Because, CausePlace, FramePlace, FrameStatus, HomeView, HouseProblemCode, HouseStatus, NowNext, Override, OverrideKind, Playing,
   Problem, ProgressStep, SetupStep, StatusWord,
 } from "../generated/contract.ts";
 import type { Verdict } from "../patterns/health-badge.tsx";
@@ -104,6 +105,31 @@ const POWER_WORDS: Record<NonNullable<Because["power"]>, string> = {
 /** A Frame that is dark because nothing is to play on it now (no Scene targets it, or its Scene blacks it). */
 const NOTHING_TO_SHOW = "Nothing to show right now";
 
+// --- The everyday actions a Frame offers (decision 0036, slice 3).
+
+/** What may be asked of a Frame from its menu (decision 0036's labels). Pause's length is
+ * Central's default (setting #86, `PAUSE_SECONDS`). Every one is asked of Central; a Frame view
+ * offers no fix (decision 0038: the fix is on the page Find the cause opens). */
+export const ACTION_WORDS: Record<Action, string> = {
+  skip: "Skip this Frame",
+  previous: "Previous on this Frame",
+  "never-show": "Never show this photo",
+  pause: `Pause for ${CONSTANTS.PAUSE_SECONDS === 3600 ? "1 hour" : `${Math.round(CONSTANTS.PAUSE_SECONDS / 60)} minutes`}`,
+};
+
+/** The actions a Frame's menu lists, in its order (decision 0036, "The console"). */
+export const ACTION_ORDER: readonly Action[] = ["skip", "previous", "pause", "never-show"];
+
+/** An everyday action, asked of Central (decision 0036, slice 3): every action a Frame offers. */
+export type EverydayAction = Action;
+
+/** The actions a Frame's menu offers now, in its order: only what Central's `can` holds (an
+ * action not offered is absent, never disabled). */
+export function offeredActions(status: FrameStatus | null | undefined): Action[] {
+  const can = status?.can ?? [];
+  return ACTION_ORDER.filter((action) => can.includes(action));
+}
+
 /** Each kind of override: its banner's name, and its way back. */
 export const OVERRIDE_WORDS: Record<OverrideKind, { label: string; back: string }> = {
   "power-hold": { label: "Holds", back: "Resume schedule" },
@@ -195,6 +221,16 @@ export function statusOf(home: HomeView | null | undefined, frameId: string): Fr
 /** One Frame's served status from the console's snapshot (the legacy modules' way in). */
 export function frameStatusIn(snapshot: HomeHeld | null | undefined, frameId: string): FrameStatus | null {
   return statusOf(snapshot?.home, frameId);
+}
+
+/**
+ * What may be asked of the Frame from the snapshot: its status's `can` while Home's document is
+ * current, none from one that is not (decision 0036: an action is never offered from a document
+ * that is not current, as Home offers none from a stale read).
+ */
+export function offeredIn(snapshot: HomeHeld | null | undefined, frameId: string): Action[] {
+  const status = frameStatusIn(snapshot, frameId);
+  return status === null || snapshot?.homeFailed === true ? [] : offeredActions(status);
 }
 
 /** Whether the Frame's Player reports for it now: its picture is presented, or it is dark on purpose. */
@@ -334,6 +370,16 @@ export function houseProblemView(problem: Problem, now: number | null): { verdic
 
 // --- Overrides, and now and next.
 
+/** Central's own words for who did something, where the console cannot name them: an audit value
+ * (central/actor.py: "person:op_…", "console", "scheduler", …) is Central's to put a name to, so it
+ * is never shown as it is. */
+const AUDIT_VALUE = /^(?:(?:person|client):op_[a-z2-7]{16}|console|api-token|scheduler|library-check|node|central|home-assistant)$/;
+
+/** Who did something, in words, or null where nothing can be said: an audit value is never shown. */
+export function whoWords(by: string | null | undefined): string | null {
+  return by == null || by === "" || AUDIT_VALUE.test(by) ? null : by;
+}
+
 /**
  * An override as its banner says it: a hold ("Off — by Matt · until 23:00"), a takeover ("Showing
  * “Holiday” until 22:04") or a pause ("Paused until 22:04"), and the Frames it covers by name.
@@ -341,7 +387,8 @@ export function houseProblemView(problem: Problem, now: number | null): { verdic
 export function overrideView(override: Override, names: Readonly<Record<string, string>>, now: number | null):
 { kind: OverrideKind; label: string; title: string; frames: string; back: string } {
   const until = override.until != null ? instantWords(override.until, now) : null;
-  const by = override.by != null && override.by !== "" ? ` — by ${override.by}` : "";
+  const who = whoWords(override.by);
+  const by = who !== null ? ` — by ${who}` : "";
   const title = override.kind === "power-hold"
     ? `${override.power === "on" ? "On" : "Off"}${by}${until !== null ? ` · until ${until}` : " · until you resume"}`
     : override.kind === "takeover"

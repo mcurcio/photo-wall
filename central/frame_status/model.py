@@ -11,6 +11,7 @@ from typing import Annotated, Final, Literal
 
 from pydantic import Field
 
+from central.everyday.model import Asked
 from central.power.model import PowerBecause
 from contracts.identifiers import Identifier
 from contracts.models import Instant, Model
@@ -174,7 +175,7 @@ class Progress(Model):
 
 class OverrideKind(StrEnum):
     POWER_HOLD = "power-hold"
-    PAUSE = "pause"                              # slice 3: carried, never produced yet (finding F3)
+    PAUSE = "pause"                              # slice 3: a Frame holding its photo (finding F3: Showing)
     TAKEOVER = "takeover"
 
 
@@ -192,6 +193,16 @@ class Override(Model):
     until: Instant | None = None
 
 
+class Action(StrEnum):
+    """An everyday action that may be asked of a Frame now (`FrameStatus.can`, slice 3); an action
+    not offered is absent, never disabled. Offered per central/everyday/policy.py `stays` and
+    `pause_refusal`. Never a fix: a Frame's cause and its fix are found through `cause_at` (0038, N3)."""
+    SKIP = "skip"
+    PREVIOUS = "previous"
+    NEVER_SHOW = "never-show"
+    PAUSE = "pause"
+
+
 class FrameStatus(Model):
     """One Frame's status. `word` is None while the Frame is in setup (`setup` says which step);
     `since` is when this word began; `because` the row that matched; `progress` is present for
@@ -206,6 +217,13 @@ class FrameStatus(Model):
     progress: Progress | None = None
     override: Override | None = None
     cause_at: CausePlace | None = None
+    # Slice 3: the everyday actions it offers now, sorted.
+    can: tuple[Action, ...] = ()
+    # Slice 3: the newest action asked of it that moved it, and whether its Player has shown it.
+    asked: Asked | None = None
+    # Slice 3: the photo it shows now (its Immich asset id), what Never show names; None when it
+    # shows none, or when the reading did not ask what it shows.
+    photo: str | None = None
 
 
 class HouseStatus(Model):
@@ -217,7 +235,7 @@ class HouseStatus(Model):
     frames: tuple[Identifier, ...] = ()
 
 
-__all__ = ["ALL_GOOD", "GOOD", "WORST_FIRST", "Because", "CausePlace", "CentralCause", "FrameStatus",
+__all__ = ["ALL_GOOD", "GOOD", "WORST_FIRST", "Action", "Because", "CausePlace", "CentralCause", "FrameStatus",
            "HouseProblemCode", "HouseStatus", "HouseWord", "LibraryCause", "LightsCause", "NodeCause", "Override",
            "OverrideKind", "Problem", "ProblemCode", "Progress", "ProgressStep", "Row", "SceneCause", "SetupStep",
            "StatusWord"]

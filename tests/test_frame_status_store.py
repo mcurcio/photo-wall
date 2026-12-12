@@ -669,9 +669,10 @@ def test_home_is_one_document_with_a_change_number_and_a_conditional_read(regist
         assert changed.status_code == 200 and after.change != home.change
         assert after.house.word == StatusWord.NOT_SHOWING
         assert (after.house.problems, after.house.frames) == ((), ("hall",))
-        # What a Frame serves: its word, since when and where the cause is stated, never the cause.
+        # What a Frame serves: its word, since when and where the cause is stated, never the cause; and
+        # slice 3's everyday actions it offers, the one asked of it and the photo it shows.
         assert set(changed.json()["walls"][0]["frames"][0]["status"]) == {
-            "frame_id", "word", "setup", "since", "because", "progress", "override", "cause_at"}
+            "frame_id", "word", "setup", "since", "because", "progress", "override", "cause_at", "can", "asked", "photo"}
 
 
 def test_a_failing_scheduler_step_is_a_house_problem_home_serves_itself(registry):

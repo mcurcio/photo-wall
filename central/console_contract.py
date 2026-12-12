@@ -27,6 +27,36 @@ from pydantic import BaseModel, TypeAdapter
 from central.central_errors.views import CentralErrorsView
 from central.content_catalog.views import ReleasesView, VersionChoice
 from central.displays.views import LightView, PictureHistoryView
+from central.everyday.model import (
+    ACK_LATE_SECONDS,
+    END_LEAD,
+    PAUSE_SECONDS,
+    SKIP_LEAD,
+    EverydayRefusal,
+    PauseRefusal,
+)
+from central.everyday.views import (
+    BackToNormalAnswer,
+    BackToNormalRequest,
+    CarryOnAnswer,
+    NeverShowAnswer,
+    NeverShowListView,
+    NeverShowRequest,
+    PauseAnswer,
+    PauseRequest,
+    SkipAnswer,
+    SkipRequest,
+)
+from central.everyday_routes import (
+    CARRY_ON,
+    CARRY_ON_FRAME,
+    FRAME_SKIPS,
+    NEVER_SHOW,
+    PAUSES,
+    RUN_END,
+    SHOW_AGAIN,
+    WALL_SKIPS,
+)
 from central.fleet.central_layer import (
     CentralFaultView,
     CentralJobView,
@@ -67,6 +97,7 @@ from central.home_routes import HOME
 from central.infra.home_assistant import references
 from central.infra.home_assistant.views import HomeAssistantStatesView
 from central.infra.light_sensor_judge import PI_SOURCE
+from central.infra.photo_library_store import THUMBNAIL_PATH
 from central.operator_access.views import AccessView, LoggedOut, SessionView, SignInView
 from central.registry import FrameTurnChange, FrameVideoChange
 from central.room_light.model import (
@@ -81,6 +112,7 @@ from central.room_light.model import (
     Sensor,
 )
 from central.room_light.views import DrawnView, RefusedReportsView, RoomLightsView
+from central.runtime import PAUSE_RANK, ShowNowRefusal
 from contracts.central_api import InstallRefusal, InstallStarted
 from contracts.frame_lighting import (
     BEAM_DEGREES_MAX,
@@ -121,13 +153,14 @@ from contracts.room_light import (
 
 CONSOLE_BODIES: Final[tuple[type[BaseModel], ...]] = (   # bodies the console sends (and RoomLight, a union)
     Sensor, ColourSensor, TrialBegin, TrialEdit, TrialStep, FrameLighting, PositionRestore, VersionChoice, FrameTurnChange,
-    FrameVideoChange)
+    FrameVideoChange, SkipRequest, NeverShowRequest, PauseRequest, BackToNormalRequest)
 CONSOLE_VIEWS: Final[tuple[type[BaseModel], ...]] = (    # answers the console reads
     RoomLightsView, DrawnView, RefusedReportsView, PaperProfileView, PaperProfilesView,
     PositionHistoryView, PictureHistoryView, LightView, HomeAssistantStatesView, ReleasesView, InstallStarted,
     CentralErrorsView, SignInView, SessionView, LoggedOut, AccessView, HomeView,
     PlayerRestartsView, NodeLayersView, NodeRebootsView,
-    NodeNeed, PlayerNeed, PortNeed, DisplayNeed, NeedsYouCount, FrameNamed, CentralJobView, CentralFaultView, CentralLayerView)
+    NodeNeed, PlayerNeed, PortNeed, DisplayNeed, NeedsYouCount, FrameNamed, CentralJobView, CentralFaultView, CentralLayerView,
+    SkipAnswer, NeverShowAnswer, NeverShowListView, PauseAnswer, CarryOnAnswer, BackToNormalAnswer)
 CONSOLE_ALIASES: Final[Mapping[str, object]] = {     # named types a view's fields take, by their name
     "Lux": Lux, "LightColour": LightColour, "Reading": Reading, "NeedsYou": NeedsYou}
 # The seconds of each photo a Transition must leave free: the Player's preparation time
@@ -151,11 +184,24 @@ CONSOLE_CONSTANTS: Final[Mapping[str, float | int | str]] = {
     # one that has not ended reads late: Central judges both, the console only says how long.
     "NODE_REBOOT_SECONDS": NODE_REBOOT_SECONDS, "PLAYER_RESTART_SECONDS": PLAYER_RESTART_SECONDS,
     "REBOOTS_PATH": NODE_REBOOTS_PATH, "PLAYER_RESTARTS_PATH": PLAYER_RESTARTS_PATH,
+    # Slice 3's everyday actions: where Skip, Previous and Never show are asked, how far ahead a
+    # request's Frames move together, and when one not yet seen on its Frame is late.
+    "WALL_SKIPS_PATH": WALL_SKIPS, "FRAME_SKIPS_PATH": FRAME_SKIPS, "NEVER_SHOW_PATH": NEVER_SHOW,
+    "SHOW_AGAIN_PATH": SHOW_AGAIN, "SKIP_LEAD": SKIP_LEAD, "ACK_LATE_SECONDS": ACK_LATE_SECONDS,
+    # Pause, Carry on and Back to normal: where each is asked, a pause's default length (setting
+    # #86) and how far ahead a hand-made end is cut.
+    "PAUSES_PATH": PAUSES, "CARRY_ON_PATH": CARRY_ON, "CARRY_ON_FRAME_PATH": CARRY_ON_FRAME,
+    "PAUSE_SECONDS": PAUSE_SECONDS, "END_LEAD": END_LEAD, "RUN_END_PATH": RUN_END,
+    # The rank of a pause's hold: a Show now's priority is below it (central/app.py
+    # `ActivationRequest`), so Show now › Advanced checks it before it sends.
+    "PAUSE_RANK": PAUSE_RANK,
+    # Where a photo's thumbnail is read (the Never show list), its asset id appended.
+    "THUMBNAIL_PATH": THUMBNAIL_PATH,
 }
 CONSOLE_REFUSALS: Final[tuple[type[StrEnum], ...]] = (   # each context's closed refusal enum
     RoomLightRefusal, FrameLightingRefusal, PaperProfileRefusal, ReportRefusal, DrawnReportRefusal, TrialRefusal,
     PositionRestoreRefusal, InstallRefusal, PlayerRestartRefusal,
-    NodeRebootRefusal,
+    NodeRebootRefusal, EverydayRefusal, PauseRefusal, ShowNowRefusal,
 )
 
 
