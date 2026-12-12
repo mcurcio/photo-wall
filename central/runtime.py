@@ -15,7 +15,7 @@ from functools import lru_cache
 from types import MappingProxyType
 from typing import Annotated, Final, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, model_validator
+from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, field_serializer, model_validator
 
 from central.house_time import calculator
 from central.house_time.model import HouseTime, LocalDateTime, When, Window
@@ -158,6 +158,29 @@ def _unprotected(scene: Scene) -> Scene:
     """`scene` with no protection at any depth (its own `protect_frames` and every child's)."""
     children = tuple(child.model_copy(update={"scene": _unprotected(child.scene)}) for child in scene.children)
     return scene.model_copy(update={"protect_frames": False, "children": children})
+
+
+def _frames_of(scene: Scene) -> frozenset[str]:
+    """The Frame targets `scene` reaches, at every depth (its participants but the actuators)."""
+    return frozenset(target for target in scene.participants if target.startswith("frame:"))
+
+
+def narrowed(scene: Scene, frames: frozenset[str]) -> Scene:
+    """`scene` with every contribution to a Frame outside `frames` dropped at every depth; actuator
+    contributions kept as authored. Pure; never empties a Scene silently (the caller refuses a Frame
+    the Scene does not target first).
+
+    Decision 0036, As built: slice 3: the Run of a Show now on chosen Frames plays this tree, so its
+    participants, its protection, the Planner, coordination's cues and Why follow from it with no
+    further rule, and a Frame not chosen receives no implied command by construction. A child Scene
+    left with no contribution stays, so the Run's timing (its children's ends) is the Scene's."""
+    def kept(contributions: tuple[Contribution, ...]) -> tuple[Contribution, ...]:
+        return tuple(c for c in contributions if not c.target.startswith("frame:") or c.target in frames)
+
+    children = tuple(child.model_copy(update={"scene": narrowed(child.scene, frames)}) for child in scene.children)
+    return scene.model_copy(update={"contributions": kept(scene.contributions),
+                                    "outro_contributions": kept(scene.outro_contributions),
+                                    "children": children})
 
 
 # Power and the week (roadmap 2b; frozen page /Volumes/Dock/tmp/power-week/slices/T.md). Slice T
@@ -399,6 +422,12 @@ class _Run(_MutableModel):
     program_ends_at: FiniteFloat | None = None
     activation_id: str | None = None
     scheduled_finish_at: FiniteFloat | None = None
+    # Decision 0036, slice 3: a Show now's chosen Frame targets (None: every Frame of its Scene; its
+    # `scene` is then already `narrowed` to them), its end (natural completion there, `stop_at`) and
+    # who started it (the 0035 actor; None for a Program's, the Default Scene's and a child Run).
+    frames: frozenset[str] | None = None
+    ends_at: FiniteFloat | None = None
+    started_by: str | None = None
     # When the Scene's duration counts from: the start of the Run this one replaced (Save and
     # apply now, `Runtime._replace`), so a Show now keeps its original start; None: `started_at`.
     duration_from: FiniteFloat | None = None
@@ -411,6 +440,11 @@ class _Run(_MutableModel):
     body_done_at: FiniteFloat | None = None
     outro_started_at: FiniteFloat | None = None
     ended_at: FiniteFloat | None = None
+
+    @field_serializer("frames")
+    def _sorted_frames(self, frames: frozenset[str] | None) -> list[str] | None:
+        # A stored state compares equal to itself however a set iterates (RuntimeStore.edit).
+        return None if frames is None else sorted(frames)
 
     @property
     def cycle_start(self) -> float:
@@ -426,7 +460,7 @@ class _Run(_MutableModel):
 
     @property
     def stop_at(self) -> float | None:
-        times = [self.program_ends_at, self.scheduled_finish_at, self.finish_requested_at]
+        times = [self.program_ends_at, self.scheduled_finish_at, self.finish_requested_at, self.ends_at]
         if self.scene.duration_seconds is not None:
             origin = self.started_at if self.duration_from is None else self.duration_from
             times.append(origin + self.scene.duration_seconds)
@@ -508,11 +542,31 @@ def _may_hold_to_the_end(run: _Run, contribution: Contribution) -> bool:
 
 
 class _Queued(_MutableModel):
+    """A queued Show now: `scene` as stored (Save and apply now gives it the new copy), narrowed to
+    `frames` when it is admitted, with its end and who asked for it."""
     activation_id: str
     scene: Scene
     priority: int
     force: bool
     expires_at: FiniteFloat
+    frames: frozenset[str] | None = None
+    ends_at: FiniteFloat | None = None
+    by: str | None = None
+
+    @field_serializer("frames")
+    def _sorted_frames(self, frames: frozenset[str] | None) -> list[str] | None:
+        return None if frames is None else sorted(frames)
+
+    @property
+    def playing(self) -> Scene:
+        """The Scene its Run would play: `scene` narrowed to its Frames."""
+        return self.scene if self.frames is None else narrowed(self.scene, self.frames)
+
+    @property
+    def expiry(self) -> float:
+        """When it stops waiting unadmitted: its expiry, or its end when that comes first (a Show
+        now admitted at or after its end would show nothing)."""
+        return self.expires_at if self.ends_at is None else min(self.expires_at, self.ends_at)
 
 
 class _State(_MutableModel):
@@ -662,7 +716,8 @@ class Runtime:
         playing an earlier version of it at once (`_replace`: its successor, on the stored
         revision, is admitted over it before it finishes gracefully beneath it; a refused one
         leaves it playing, and it is still answered). A Schedule's successor keeps the window's
-        end; a Show now's keeps its original start, so it ends there plus the new duration.
+        end; a Show now's keeps its original start, so it ends there plus the new duration, and
+        keeps its chosen Frames (those the saved Scene still reaches), its end and its starter.
         Queued Show now activations take the new copy. An identical retry replaces nothing."""
         self.advance(now)
         self.set_scene(scene)
@@ -674,12 +729,20 @@ class Runtime:
             admission = self._replace(
                 [run], stored, identity, run.priority, replaced,
                 program_id=run.program_id, program_end=run.program_ends_at,
-                duration_from=run.started_at if run.duration_from is None else run.duration_from)
+                duration_from=run.started_at if run.duration_from is None else run.duration_from,
+                frames=run.frames, ends_at=run.ends_at, started_by=run.started_by)
             if admission.status == "admitted":
                 self._state.admissions[identity] = admission
                 replaced.add(admission.run_id)
         for item in self._earlier_queued(stored):
             item.scene = stored
+            if item.frames is not None:
+                # As a playing Run's successor: Frames the saved Scene no longer reaches leave it.
+                item.frames = item.frames & _frames_of(stored)
+                if not item.frames:
+                    self._state.queue.remove(item)
+                    self._state.admissions[item.activation_id] = Admission(
+                        activation_id=item.activation_id, status="rejected", reason="frames_not_in_scene")
         self.advance(now)
         return self.scene_on_wall(scene.scene_id)
 
@@ -710,21 +773,31 @@ class Runtime:
 
     def _replace(self, predecessors: list[_Run], scene: Scene, identity: str, priority: int,
                  excluded: set[str], *, program_id: str | None = None,
-                 program_end: float | None = None, duration_from: float | None = None) -> Admission:
+                 program_end: float | None = None, duration_from: float | None = None,
+                 frames: frozenset[str] | None = None, ends_at: float | None = None,
+                 started_by: str | None = None) -> Admission:
         """The one replace step of Save and apply now, a Scene's and a Schedule's (design rule 3:
         it never stops a Scene): admit `scene` under `identity` at the processed instant, over
         `predecessors`, and only then ask them to finish gracefully beneath it. A protection
         refusal (the Runs in `excluded` left out of the check, as `activate`'s restart leaves out
         the Runs it replaces) leaves them playing. The successor takes its predecessors' place in
         the stacking order (`_place_over`), so a Run admitted after them at the same priority
-        stays on top of it. Answers the admission or the refusal."""
+        stays on top of it. A Show now's successor plays `scene` narrowed to the same `frames`, with
+        the same end and starter. Answers the admission or the refusal."""
         now = self._state.now
+        if frames is not None:
+            # A Frame the saved Scene no longer reaches leaves the Run; none left refuses it.
+            frames = frames & _frames_of(scene)
+            if not frames:
+                return Admission(activation_id=identity, status="rejected", reason="frames_not_in_scene")
+            scene = narrowed(scene, frames)
         denial = self._protected_conflict(scene, priority, False, excluded)
         if denial:
             return _refusal(identity, denial)
         admission = self._admit(scene, identity, now, priority, program_id=program_id,
                                 program_end=program_end,
-                                place=self._place_over(predecessors))
+                                place=self._place_over(predecessors),
+                                frames=frames, ends_at=ends_at, started_by=started_by)
         self._state.runs[admission.run_id].duration_from = duration_from
         for run in predecessors:
             run.scheduled_finish_at = min(run.scheduled_finish_at or now, now)
@@ -1204,7 +1277,19 @@ class Runtime:
         repeat: Literal["ignore", "restart", "queue"] = "ignore",
         force: bool = False,
         expires_at: float | None = None,
+        frames: frozenset[str] | None = None,
+        ends_at: float | None = None,
+        by: str | None = None,
     ) -> Admission:
+        """Show now: admit a Run of the stored Scene `scene_id` under `activation_id` (a repeat of an
+        answered id is answered as before). `frames` None: every Frame of the Scene (Programs and the
+        Default Scene). Otherwise a subset of the Scene's Frame targets, else
+        RuntimeConflict('frames_not_in_scene'); the Run plays the Scene `narrowed` to them. `ends_at`:
+        the Run's scheduled finish (natural completion), after `now`. `by`: the 0035 actor, kept as
+        the Run's `started_by`. Repeat policies judge per Frame (decision 0036, As built: slice 3,
+        `_repeats`): `ignore` only when a Run of the Scene covers every chosen Frame, `restart`
+        cancels only the Runs of the Scene whose Frames are all chosen, `queue` waits for the Runs of
+        the Scene on any chosen Frame. RuntimeConflict('unknown_scene') for a Scene not stored."""
         if repeat not in ("ignore", "restart", "queue"):
             raise ValueError("unknown repeat policy")
         if not activation_id or not isinstance(activation_id, str):
@@ -1217,14 +1302,19 @@ class Runtime:
         if activation_id in self._state.admissions:
             return self._state.admissions[activation_id]
         if scene_id not in self._state.scenes:
-            raise ValueError(f"unknown Scene: {scene_id}")
+            raise RuntimeConflict("unknown_scene")
         scene = self._state.scenes[scene_id]
-        matches = self._matching(scene_id)
-        if matches and repeat == "ignore":
+        if frames is not None and not (frames and frames <= _frames_of(scene)):
+            raise RuntimeConflict("frames_not_in_scene")
+        if ends_at is not None and not _finite(ends_at) > now:
+            raise ValueError("a Show now ends after it starts")
+        playing = scene if frames is None else narrowed(scene, frames)
+        covering, replaced, waiting = self._repeats(playing)
+        if covering and repeat == "ignore":
             result = Admission(
-                activation_id=activation_id, status="ignored", run_id=matches[-1].run_id
+                activation_id=activation_id, status="ignored", run_id=covering[-1].run_id
             )
-        elif matches and repeat == "queue":
+        elif waiting and repeat == "queue":
             if expires_at is None:
                 raise ValueError("queued activation requires expires_at")
             expires_at = _finite(expires_at)
@@ -1238,22 +1328,36 @@ class Runtime:
                 self._state.queue.append(
                     _Queued(
                         activation_id=activation_id, scene=scene, priority=priority,
-                        force=force, expires_at=expires_at,
+                        force=force, expires_at=expires_at, frames=frames, ends_at=ends_at, by=by,
                     )
                 )
                 result = Admission(activation_id=activation_id, status="queued")
         else:
-            excluded = {r.run_id for r in matches} if repeat == "restart" else set()
-            denial = self._protected_conflict(scene, priority, force, excluded)
+            cancelled = replaced if repeat == "restart" else []
+            denial = self._protected_conflict(playing, priority, force, {r.run_id for r in cancelled})
             if denial:
                 result = _refusal(activation_id, denial)
             else:
-                for run in matches if repeat == "restart" else ():
+                for run in cancelled:
                     self._cancel(run, now)
-                result = self._admit(scene, activation_id, now, priority)
+                result = self._admit(playing, activation_id, now, priority,
+                                     frames=frames, ends_at=ends_at, started_by=by)
         self._state.admissions[activation_id] = result
         self.advance(now)
         return result
+
+    def _repeats(self, playing: Scene) -> tuple[list[_Run], list[_Run], list[_Run]]:
+        """The live root Runs of `playing`'s Scene that each repeat policy judges, per Frame (decision
+        0036, As built: slice 3), in admission order: those covering every Frame `playing` reaches
+        (`ignore`), those whose Frames are all among them (`restart`), and those on any of them
+        (`queue`). A Scene that reaches no Frame judges every Run of it, as before Frames were
+        chosen."""
+        chosen = _frames_of(playing)
+        matches = sorted(self._matching(playing.scene_id), key=lambda run: run.order)
+        covering = [run for run in matches if chosen <= _frames_of(run.scene)]
+        replaced = [run for run in matches if _frames_of(run.scene) <= chosen]
+        waiting = [run for run in matches if not chosen or chosen & _frames_of(run.scene)]
+        return covering, replaced, waiting
 
     def finish(self, run_id: str, now: float) -> RuntimeView:
         now = _finite(now)
@@ -1413,9 +1517,13 @@ class Runtime:
         self, scene: Scene, identity: str, start: float, priority: int,
         *, parent: _Run | None = None, program_end: float | None = None,
         program_id: str | None = None, place: tuple[int, int] | None = None,
+        frames: frozenset[str] | None = None, ends_at: float | None = None,
+        started_by: str | None = None,
     ) -> Admission:
         """Admit a Run of `scene`. A root Run's place in the stacking order (root order,
-        admission order) is the next root order unless `place` gives it one (`_place_over`)."""
+        admission order) is the next root order unless `place` gives it one (`_place_over`).
+        A Show now's `scene` is already narrowed to its `frames`; `ends_at` and `started_by` are
+        its end and starter (`activate`)."""
         self._state.sequence += 1
         run_id = _run_id(("child:" if parent else "activation:") + identity)
         local_order = 0 if place is None else place[1]
@@ -1432,6 +1540,7 @@ class Runtime:
             local_order=local_order, descendant_sequence=0 if parent else local_order,
             program_id=program_id, program_ends_at=program_end,
             activation_id=None if parent else identity,
+            frames=frames, ends_at=ends_at, started_by=started_by,
         )
         self._state.runs[run_id] = run
         if parent:
@@ -1485,7 +1594,7 @@ class Runtime:
         events = [start for start, *_ in self._pending_windows()[:1]]
         if self._default_due() is not None or self._stale_defaults():
             events.append(self._floor())
-        events.extend(item.expires_at for item in self._state.queue)
+        events.extend(item.expiry for item in self._state.queue)
         for run in self._state.runs.values():
             if run.phase == "outro":
                 events.append(run.outro_started_at + run.scene.outro_seconds)
@@ -1505,8 +1614,8 @@ class Runtime:
         # A newly freed matching/protected predecessor can release queued work immediately.
         for item in self._state.queue:
             if (
-                not self._matching(item.scene.scene_id)
-                and not self._protected_conflict(item.scene, item.priority, item.force)
+                not self._repeats(item.playing)[2]
+                and not self._protected_conflict(item.playing, item.priority, item.force)
             ):
                 releases = [r.ended_at for r in self._state.runs.values() if r.ended_at is not None]
                 events.append(max([self._state.now or 0, *releases]))
@@ -1589,19 +1698,20 @@ class Runtime:
                         start, run.priority, parent=run,
                     )
         for item in list(self._state.queue):
-            if item.expires_at <= at:
+            if item.expiry <= at:
                 budget.consume()
                 self._state.admissions[item.activation_id] = Admission(
                     activation_id=item.activation_id, status="expired"
                 )
-            elif self._matching(item.scene.scene_id) or self._protected_conflict(
-                item.scene, item.priority, item.force
+            elif self._repeats(item.playing)[2] or self._protected_conflict(
+                item.playing, item.priority, item.force
             ):
                 continue
             else:
                 budget.consume()
                 self._state.admissions[item.activation_id] = self._admit(
-                    item.scene, item.activation_id, at, item.priority
+                    item.playing, item.activation_id, at, item.priority,
+                    frames=item.frames, ends_at=item.ends_at, started_by=item.by,
                 )
             self._state.queue.remove(item)
 
@@ -1688,7 +1798,7 @@ class Runtime:
                 started_at=r.started_at, phase=r.phase, participants=r.scene.participants,
                 children=tuple(r.children), finish_requested_at=r.finish_requested_at,
                 ended_at=r.ended_at, program_id=r.program_id, priority=r.priority,
-                activation_id=r.activation_id,
+                activation_id=r.activation_id, ends_at=r.stop_at, started_by=r.started_by,
             ) for r in runs),
             contributions=tuple(intents), visible=tuple(winners[k] for k in sorted(winners)),
         )

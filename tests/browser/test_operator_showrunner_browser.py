@@ -26,6 +26,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from console_tasks import (
+    SHOW_BUTTON,
     add_source,
     author_scene,
     choose_source,
@@ -96,6 +97,8 @@ SOURCE = "holiday:1"
 # The scene_id an operator authors below; a Scene is identified by its id, never
 # a name (design J4).
 SCENE_ID = "holiday-scene"
+# Show now's outcome once started (decision 0036, slice 3): its Scene, its Frames and its end.
+STARTED = re.compile(rf"^Showing “{SCENE_ID}” on {VALID_FRAME} until \d{{1,2}}:\d\d[^.]*\.$")
 
 
 def _runtime(registry):
@@ -538,22 +541,22 @@ def test_activation_shows_synchronous_outcome_truthfully(page, registry):
 
         go(page, "now")
         runs = page.get_by_role("region", name="Runs", exact=True)
-        outcome = runs.get_by_label("Activation outcome", exact=True)
+        outcome = runs.get_by_label("Show now outcome", exact=True)
         # No outcome is shown before an activation — it is synchronous only.
         expect(outcome).to_have_count(0)
 
         response = show_now(page, SCENE_ID, 0)
         assert response.status == 200
         # The server admitted it; the console says exactly that.
-        expect(runs.get_by_label("Activation outcome", exact=True)).to_have_text(
-            f"Started: Central admitted a Run of {SCENE_ID}.")
+        expect(runs.get_by_label("Show now outcome", exact=True)).to_have_text(
+            STARTED)
         expect(runs.get_by_text("Revision", exact=True)).to_have_count(0)
 
         # Activating the SAME running Scene again (new activation id,
         # repeat=ignore) is IGNORED — shown truthfully, not as a success.
         show_now(page, SCENE_ID, 0)
-        expect(runs.get_by_label("Activation outcome", exact=True)).to_have_text(
-            f"Not started: {SCENE_ID} is already running, left as is.")
+        expect(runs.get_by_label("Show now outcome", exact=True)).to_have_text(
+            f"Not started: “{SCENE_ID}” already shows on {VALID_FRAME}, left as is.")
 
 
 def test_runs_region_shows_only_synchronous_outcomes(page, registry):
@@ -568,7 +571,7 @@ def test_runs_region_shows_only_synchronous_outcomes(page, registry):
         connect(page, origin, "now")
 
         runs = page.get_by_role("region", name="Runs", exact=True)
-        expect(runs.get_by_label("Activation outcome", exact=True)).to_have_count(0)
+        expect(runs.get_by_label("Show now outcome", exact=True)).to_have_count(0)
 
         go(page, "schedule")
         expect(card(page, "later")).to_contain_text(
@@ -577,8 +580,8 @@ def test_runs_region_shows_only_synchronous_outcomes(page, registry):
         # The outcome appears ONLY at the synchronous moment of activation.
         response = show_now(page, SCENE_ID, 0)
         assert response.status == 200
-        expect(runs.get_by_label("Activation outcome", exact=True)).to_have_text(
-            f"Started: Central admitted a Run of {SCENE_ID}.")
+        expect(runs.get_by_label("Show now outcome", exact=True)).to_have_text(
+            STARTED)
 
 
 def test_cancel_removes_live_run(page, registry):
@@ -1146,15 +1149,15 @@ def _retry_after_unknown(page, registry, answer):
         # Bead 5: the activation is the Show-now flow; "Restart it" sits under Review's
         # Advanced.
         form = show_now(page, SCENE_ID, repeat="Restart it", submit=False)
-        form.get_by_role("button", name="Activate now", exact=True).click()
-        outcome = runs.get_by_label("Activation outcome", exact=True)
+        form.get_by_role("button", name=SHOW_BUTTON, exact=True).click()
+        outcome = runs.get_by_label("Show now outcome", exact=True)
         expect(outcome).to_have_text(
             "Outcome unknown. Try again; it will not start twice. "
-            "Changing the form makes this a new activation.")
+            "Changing the form makes this a new request.")
 
         with page.expect_response(lambda r: r.url.endswith("/v1/operator/activations")):
-            form.get_by_role("button", name="Activate now", exact=True).click()
-        expect(outcome).to_have_text(f"Started: Central admitted a Run of {SCENE_ID}.")
+            form.get_by_role("button", name=SHOW_BUTTON, exact=True).click()
+        expect(outcome).to_have_text(STARTED)
         assert len(set(sent)) == 1, sent
         assert len(_runs_of(page, origin, SCENE_ID)) == 1
 
@@ -1224,8 +1227,8 @@ def test_a_protected_refusal_names_the_protecting_run(page, registry):
         response = show_now(page, SCENE_ID, 0)
         assert response.json()["reason"] == "protected_frames"
         expect(page.get_by_role("region", name="Runs", exact=True).get_by_label(
-            "Activation outcome", exact=True)).to_have_text(
-            f"Not started: {VALID_FRAME} is protected by the Run of guard.")
+            "Show now outcome", exact=True)).to_have_text(
+            f"Not started: {VALID_FRAME} is kept for “guard”.")
 
 
 # §7 windows helper and Source form.

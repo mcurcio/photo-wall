@@ -77,8 +77,9 @@ def test_frame_references_keep_queued_snapshot_but_ignore_terminal_run_history()
     runtime.set_scene(Scene(scene_id="show", loop=True, cycle_seconds=100,
                             contributions=(media("frame:elsewhere"),)))
     admission = runtime.activate("show", "active", 1000)
+    # Repeats judge per Frame (decision 0036, slice 3): it waits because it shares "elsewhere".
     runtime.set_scene(Scene(scene_id="show", revision=2, loop=True, cycle_seconds=100,
-                            contributions=(media("frame:portrait"),)))
+                            contributions=(media("frame:portrait"), media("frame:elsewhere"))))
     runtime.activate("show", "queued", 1000, repeat="queue", expires_at=1050)
     runtime.set_scene(Scene(scene_id="show", revision=3, loop=True, cycle_seconds=100,
                             contributions=(media("frame:elsewhere"),)))
@@ -89,9 +90,10 @@ def test_frame_references_keep_queued_snapshot_but_ignore_terminal_run_history()
 
     runtime.cancel(admission.run_id, 1000)
     runtime.set_scene(Scene(scene_id="show", revision=4))
+    # The cancelled Run is history; only the queued one, admitted now, refers to "elsewhere".
     assert runtime.frame_references("elsewhere", now=1000) == {
         "scene_ids": (), "program_ids": (),
-        "queued_activation_ids": (), "run_ids": (),
+        "queued_activation_ids": (), "run_ids": (runtime._state.admissions["queued"].run_id,),
     }
 
 
@@ -1565,3 +1567,165 @@ def test_centrals_opacity_is_the_players_layer_alpha(playing):
                       opacity=intent.base_opacity, fade_in=intent.fade_in_seconds,
                       fade_out=intent.fade_out_seconds)
         assert intent.opacity == pytest.approx(layer.alpha(now)), now
+
+
+# --- Decision 0036, As built: slice 3: Show now on chosen Frames, with an end.
+
+def _wall(scene_id="garden", *, frames=("hall", "kitchen", "den"), **scene):
+    """A looping Scene on `frames` with the lamp, and a child Scene on the first and last Frames."""
+    scene = {"cycle_seconds": 60, **scene}
+    return Scene(scene_id=scene_id, loop=True,
+                 contributions=(*(media(f"frame:{frame}") for frame in frames), lamp()),
+                 children=(Child(scene=Scene(scene_id=f"{scene_id}-child", cycle_seconds=30,
+                                             contributions=(media(f"frame:{frames[0]}", "child:v1"),
+                                                            media(f"frame:{frames[-1]}", "child:v1")))),),
+                 **scene)
+
+
+def _targets(view, run_id):
+    return {intent.target for intent in view.contributions if intent.root_id == run_id}
+
+
+def test_show_now_narrows_to_chosen_frames():
+    """Only the chosen Frames receive the Run: its participants and its Intents, at every depth (a
+    child Scene's included), and a Frame not chosen keeps what played there before.
+    Mutation probe: skip `narrowed` in `activate` -> den is a participant and receives Intents."""
+    runtime = Runtime(house=UTC_HOUSE)
+    runtime.set_scene(_wall())
+    runtime.set_scene(Scene(scene_id="calm", loop=True, contributions=(media("frame:den", "calm:v1"),)))
+    runtime.activate("calm", "calm-now", 0)
+    admission = runtime.activate("garden", "garden-now", 10, frames=frozenset({"frame:hall", "frame:kitchen"}))
+    view = runtime.advance(11)
+    run = get_run(view, admission.run_id)
+    assert run.participants == {"frame:hall", "frame:kitchen", "actuator:lamp"}
+    assert _targets(view, admission.run_id) == {"frame:hall", "frame:kitchen", "actuator:lamp"}
+    assert view.for_target("frame:den").scene_id == "calm"
+    assert view.for_target("frame:hall").scene_id == "garden-child"   # the child's, admitted later
+    assert view.for_target("frame:kitchen").scene_id == "garden"
+
+
+def test_narrowing_keeps_actuators():
+    """Show now chooses Frames, never Actuators: the Scene's actuator contributions stay as authored.
+    Mutation probe: drop actuator contributions in `narrowed` too -> the lamp gets no Intent."""
+    runtime = Runtime(house=UTC_HOUSE)
+    runtime.set_scene(_wall())
+    admission = runtime.activate("garden", "garden-now", 0, frames=frozenset({"frame:kitchen"}))
+    view = runtime.advance(1)
+    assert _targets(view, admission.run_id) == {"frame:kitchen", "actuator:lamp"}
+    assert view.for_target("actuator:lamp").run_id == admission.run_id
+
+
+@pytest.mark.parametrize("frames", [frozenset({"frame:hall", "frame:attic"}), frozenset({"frame:attic"}),
+                                    frozenset({"actuator:lamp"}), frozenset()])
+def test_frames_not_in_scene_refused(frames):
+    """A chosen Frame the Scene does not target is refused, and nothing changes; so is no Frame.
+    Mutation probe: accept the superset -> attic is admitted."""
+    runtime = Runtime(house=UTC_HOUSE)
+    runtime.set_scene(_wall())
+    with pytest.raises(RuntimeConflict) as refused:
+        runtime.activate("garden", "garden-now", 0, frames=frames)
+    assert refused.value.code == "frames_not_in_scene"
+    assert (runtime._state.runs, runtime._state.admissions) == ({}, {})
+
+
+def test_an_unknown_scene_is_refused_by_its_code():
+    runtime = Runtime(house=UTC_HOUSE)
+    with pytest.raises(RuntimeConflict) as refused:
+        runtime.activate("ghost", "ghost-now", 0, frames=frozenset({"frame:hall"}))
+    assert refused.value.code == "unknown_scene"
+
+
+HALL, KITCHEN, DEN = "frame:hall", "frame:kitchen", "frame:den"
+
+
+@pytest.mark.parametrize(("playing", "chosen", "repeat", "status", "left"), [
+    # ignore: only when one Run of the Scene already covers every chosen Frame.
+    ({HALL, KITCHEN}, {HALL}, "ignore", "ignored", {"first"}),
+    ({HALL}, {HALL, KITCHEN}, "ignore", "admitted", {"first", "second"}),
+    ({HALL}, {KITCHEN}, "ignore", "admitted", {"first", "second"}),
+    # restart: cancels only the Runs of the Scene whose Frames are all chosen.
+    ({HALL}, {HALL, KITCHEN}, "restart", "admitted", {"second"}),
+    ({HALL, KITCHEN}, {HALL}, "restart", "admitted", {"first", "second"}),
+    ({DEN}, {HALL}, "restart", "admitted", {"first", "second"}),
+    # queue: waits for the Runs of the Scene on any chosen Frame.
+    ({HALL, KITCHEN}, {KITCHEN, DEN}, "queue", "queued", {"first"}),
+    ({HALL}, {DEN}, "queue", "admitted", {"first", "second"}),
+])
+def test_repeat_policies_judge_per_frame(playing, chosen, repeat, status, left):
+    """Repeat scope per Frames (0036 as built), a row per case.
+    Mutation probe: make `restart` cancel every Run of the Scene -> the row keeping "first" fails."""
+    runtime = Runtime(house=UTC_HOUSE)
+    runtime.set_scene(_wall())
+    first = runtime.activate("garden", "first", 0, frames=frozenset(playing))
+    second = runtime.activate("garden", "second", 10, frames=frozenset(chosen), repeat=repeat, expires_at=1000)
+    assert second.status == status
+    view = runtime.advance(11)
+    live = {run.activation_id for run in view.runs if run.parent_id is None and run.phase == "body"}
+    assert live == left
+    if status == "ignored":
+        assert second.run_id == first.run_id
+
+
+def test_a_queued_show_now_starts_on_its_frames_when_the_run_on_them_ends():
+    runtime = Runtime(house=UTC_HOUSE)
+    runtime.set_scene(_wall())
+    first = runtime.activate("garden", "first", 0, frames=frozenset({HALL}))
+    runtime.activate("garden", "second", 10, frames=frozenset({HALL, DEN}), repeat="queue",
+                     expires_at=1000, ends_at=900, by="person:matt")
+    runtime.finish(first.run_id, 20)
+    view = runtime.advance(200)
+    second = next(run for run in view.runs if run.activation_id == "second")
+    assert second.participants == {HALL, DEN, "actuator:lamp"}
+    assert (second.ends_at, second.started_by) == (900, "person:matt")
+
+
+def test_show_now_finishes_at_its_end():
+    """The Run ends at its end by natural completion: the turn on screen plays out, then the Run
+    ends and the schedule's current state is revealed; the view serves its end and starter.
+    Mutation probe: leave `stop_at` ignoring `ends_at` -> the Run never ends."""
+    runtime = Runtime(house=UTC_HOUSE)
+    runtime.set_scene(_wall())
+    runtime.set_scene(Scene(scene_id="calm", loop=True, contributions=(media("frame:hall", "calm:v1"),)))
+    runtime.set_default_scene("calm", 0)
+    admission = runtime.activate("garden", "garden-now", 0, frames=frozenset({HALL}), ends_at=3600,
+                                 by="person:matt")
+    run = get_run(runtime.advance(10), admission.run_id)
+    assert (run.ends_at, run.started_by) == (3600, "person:matt")
+    assert runtime.advance(3599).for_target(HALL).root_id == admission.run_id
+    ended = get_run(runtime.advance(3600), admission.run_id)
+    assert (ended.phase, ended.finish_requested_at, ended.ended_at) == ("completed", 3600, 3600)
+    assert runtime.advance(3601).for_target(HALL).scene_id == "calm"
+
+
+def test_an_end_before_the_start_is_refused():
+    runtime = Runtime(house=UTC_HOUSE)
+    runtime.set_scene(_wall())
+    with pytest.raises(ValueError):
+        runtime.activate("garden", "garden-now", 100, frames=frozenset({HALL}), ends_at=100)
+
+
+def test_replace_keeps_narrowing_end_and_by():
+    """Save and apply now keeps a Show now's Frames, its end and its starter on its successor.
+    Mutation probe: drop `frames` in `_replace` -> the successor reaches den."""
+    runtime = Runtime(house=UTC_HOUSE)
+    runtime.set_scene(_wall())
+    first = runtime.activate("garden", "garden-now", 0, frames=frozenset({HALL, KITCHEN}), ends_at=3600,
+                             by="person:matt")
+    runtime.save_scene_and_apply_now(_wall(revision=2, cycle_seconds=30), 100)
+    view = runtime.advance(101)
+    successor = next(run for run in view.runs if run.parent_id is None and run.phase == "body"
+                     and run.run_id != first.run_id)
+    assert successor.scene_revision == 2
+    assert successor.participants == {HALL, KITCHEN, "actuator:lamp"}
+    assert (successor.ends_at, successor.started_by) == (3600, "person:matt")
+    state = runtime._state.runs[successor.run_id]
+    assert state.frames == {HALL, KITCHEN}
+
+
+def test_a_show_now_state_restores_and_compares_equal_to_itself():
+    runtime = Runtime(house=UTC_HOUSE)
+    runtime.set_scene(_wall())
+    runtime.activate("garden", "garden-now", 0, frames=frozenset({DEN, HALL, KITCHEN}), ends_at=60, by="a")
+    state = runtime.export_state()
+    assert json.loads(json.dumps(state)) == Runtime.restore(state, house=UTC_HOUSE).export_state()
+    assert next(iter(state["runs"].values()))["frames"] == [DEN, HALL, KITCHEN]

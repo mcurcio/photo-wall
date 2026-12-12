@@ -6,6 +6,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 from support.house_time import UTC_HOUSE, set_house, window_program
+from support.show_now import show_now_body
 from test_operator_frames import ADMIN, AUTH, _frame
 
 from central.app import create_app
@@ -27,8 +28,8 @@ def test_the_runtime_read_serves_protection_and_program_windows(registry):
     registry.clock.advance(30)
     with TestClient(app) as client:
         body = client.get("/v1/operator/runtime", headers=AUTH).json()
-        refused = client.post("/v1/operator/activations", headers=AUTH, json={
-            "scene_id": "evening", "activation_id": "evening-act"}).json()
+        refused = client.post("/v1/operator/activations", headers=AUTH, json=show_now_body(
+            runtime.read().scene_on_wall("evening").scene, "evening-act")).json()
     assert set(body) == {"definitions", "programs", "default_scene", "current", "protected_frames",
                          "program_windows"}
     guard = next(run for run in body["current"]["runs"] if run["scene_id"] == "guard")

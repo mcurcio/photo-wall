@@ -213,7 +213,11 @@ def test_delete_frame_refuses_queued_snapshot_after_definition_moves_on(registry
     now = registry.clock.utc()
     runtime.command("set_scene", _scene_targeting("elsewhere", "show"), by="console")
     runtime.command("activate", "show", "active", now, by="console")
-    runtime.command("set_scene", _scene_targeting("portrait", "show").model_copy(update={"revision": 2}), by="console")
+    # Repeats judge per Frame (decision 0036, slice 3): it waits because it shares "elsewhere".
+    both = _scene_targeting("portrait", "show")
+    both = both.model_copy(update={"revision": 2, "contributions": (
+        *both.contributions, Contribution(target="frame:elsewhere", asset_refs=("a",)))})
+    runtime.command("set_scene", both, by="console")
     runtime.command("activate", "show", "queued", now, repeat="queue", expires_at=now + 50, by="console")
     runtime.command("set_scene", _scene_targeting("elsewhere", "show").model_copy(update={"revision": 3}), by="console")
     with TestClient(app) as client:

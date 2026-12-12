@@ -17,6 +17,8 @@ SCRIPT = r"""
 const show = await import(process.argv[1]);
 const model = await import(process.argv[2]);
 const check = await import(process.argv[3]);
+const time = await import(process.argv[4]);
+time.setHouseClock({ zone: "UTC", clock: "24h" });
 const out = {};
 
 // Served Runs in admission order (central/runtime.py `_view`: sorted by `order`).
@@ -157,7 +159,50 @@ out.answers = [
   answer(403, "request_unmarked"),
   answer(422, "invalid_request"),
   answer(404),
+  answer(404, "unknown_scene"),
+  answer(422, "frames_not_in_scene"),
+  answer(409, "no_night_off"),
+  answer(422, "invalid_show_now"),
 ];
+// Decision 0036, As built: slice 3: the chosen Frames, How long and the request.
+const scene = ["den", "hall", "kitchen"];
+const draft = (extra) => ({ ...value, frames: null, target: null, howLong: "after", ...extra });
+out.chosen = [
+  model.chosenFrames(draft(), scene),
+  model.chosenFrames(draft({ target: "hall" }), scene),
+  model.chosenFrames(draft({ target: "attic" }), scene),
+  model.chosenFrames(draft({ frames: ["kitchen", "attic", "den"] }), scene),
+  model.chosenFrames(draft({ frames: [] }), scene),
+];
+out.toggled = [model.toggledFrames(["den", "hall"], "hall"), model.toggledFrames(["den"], "kitchen")];
+out.framesWords = [
+  model.framesWords(["hall"], scene), model.framesWords(["hall", "kitchen"], scene),
+  model.framesWords(scene, scene), model.framesWords(["den", "hall"], ["den", "hall"]),
+  model.framesWords(["den", "hall", "kitchen"], [...scene, "attic"]),
+];
+out.problems = [model.framesProblems([]), model.framesProblems(["hall"])];
+const H = 3600, NOW = 1_800_000_000;   // 2027-01-15 08:00 UTC
+const tonight = { now: NOW, night_off: NOW + 15 * H };
+const none = { now: NOW, night_off: null };
+out.options = [model.howLongOptions(tonight, H), model.howLongOptions(none, 2 * H), model.howLongOptions(null, H)];
+out.howLong = [
+  model.shownHowLong(draft({ howLong: "night-off" }), none),
+  model.shownHowLong(draft({ howLong: "night-off" }), tonight),
+  model.shownHowLong(draft({ howLong: "until-stopped" }), none),
+];
+out.ends = [model.endAt("after", tonight, H), model.endAt("night-off", tonight, H),
+            model.endAt("until-stopped", tonight, H), model.endAt("after", null, H)];
+out.rows = [model.howLongWords("after", NOW + H, H), model.howLongWords("until-stopped", null, H),
+            model.howLongWords("after", null, 1800)];
+out.labels = [model.showLabel("after", NOW + H, H), model.showLabel("night-off", NOW + 15 * H, H),
+              model.showLabel("until-stopped", null, H), model.showLabel("after", NOW + 2 * H, 2 * H)];
+out.bodies = [
+  model.showNowBody(draft(), { frames: ["hall"], howLong: "after", seconds: H, priority: 3 }),
+  model.showNowBody(draft(), { frames: ["hall", "den"], howLong: "night-off", seconds: H, priority: 0 }),
+];
+out.started = [model.startedSentence("garden", "hall and kitchen", NOW + H),
+               model.startedSentence("garden", "hall", null)];
+out.lengths = [900, 1800, 3600, 7200, 5400].map(model.lengthWords);
 out.shown = [
   model.shownPriority({ ...value, priority: null }, 5),
   model.shownPriority(value, 5),
@@ -172,7 +217,7 @@ def test_covering_priority_and_the_show_now_model():
     result = subprocess.run(
         ["node", "--input-type=module", "-e", SCRIPT, "--",
          (SRC / "showState.js").as_uri(), (SRC / "showNowModel.js").as_uri(),
-         (SRC / "useSourceCheck.js").as_uri()],
+         (SRC / "useSourceCheck.js").as_uri(), (SRC / "timeWords.js").as_uri()],
         capture_output=True, text=True, timeout=30, check=True)
     out = json.loads(result.stdout)
 
@@ -240,13 +285,14 @@ def test_covering_priority_and_the_show_now_model():
     # The seed: the recent Scene while it is stored, the priority on its default, "Leave
     # it running" and a fresh key.
     assert out["seedRecent"] == {
-        "sceneId": "evening", "priority": None, "repeat": "ignore", "activationKey": "key-1"}
+        "sceneId": "evening", "priority": None, "repeat": "ignore", "activationKey": "key-1",
+        "frames": None, "target": None, "howLong": "after"}
     assert out["seedGone"]["sceneId"] == "" and out["seedNone"]["sceneId"] == ""
     # A change to the form mints a new key; the value it already has changes nothing.
     # A new Scene puts the priority back on its default.
     assert out["same"] is None
     assert out["repeat"] == {"repeat": "restart", "activationKey": "key-4"}
-    assert out["scene"] == {"priority": None, "sceneId": "morning", "activationKey": "key-5"}
+    assert out["scene"] == {"priority": None, "frames": None, "sceneId": "morning", "activationKey": "key-5"}
     assert out["priority"] == {"priority": "4", "activationKey": "key-6"}
     assert out["shown"] == [5, 3, ""]
 
@@ -254,12 +300,42 @@ def test_covering_priority_and_the_show_now_model():
     # refusal of the command); one refused before the Runtime (the session, the origin,
     # the request) keeps the draft and its key, as no answer does.
     kept = "kept"
+    # Central's refusals about the Scene, its Frames or its end end the flow (words: REFUSAL_WORDS);
+    # a body Central cannot read keeps the draft.
     assert [a["kind"] for a in out["answers"]] == [
-        "unknown", "unknown", "known", "known", "known", kept, kept, kept, kept, kept]
+        "unknown", "unknown", "known", "known", "known", kept, kept, kept, kept, kept,
+        "known", "known", "known", kept]
     assert out["answers"][5]["text"] == (
-        "Not started: the session ended. Sign in again, then activate.")
+        "Not started: the session ended. Sign in again, then try again.")
     assert out["answers"][6]["text"] == out["answers"][7]["text"] == (
         "Not started: Central refused the request from this page. Reload the console from "
-        "the address you signed in at, then activate.")
-    assert out["answers"][8]["text"] == "Not started: invalid_request. Nothing reached Central's Runtime."
-    assert out["answers"][9]["text"] == "Not started: HTTP 404. Nothing reached Central's Runtime."
+        "the address you signed in at, then try again.")
+    assert out["answers"][8]["text"] == "Not started: invalid_request. Nothing reached Central."
+    assert out["answers"][9]["text"] == "Not started: HTTP 404. Nothing reached Central."
+
+    # The chosen Frames: every Frame of the Scene, the route's Frame alone when the Scene reaches
+    # it, else the ticked ones still among the Scene's, in its order.
+    assert out["chosen"] == [["den", "hall", "kitchen"], ["hall"], ["den", "hall", "kitchen"],
+                             ["den", "kitchen"], []]
+    assert out["toggled"] == [["den"], ["den", "kitchen"]]
+    assert out["framesWords"] == ["hall", "hall and kitchen", "all 3 of its Frames", "den and hall",
+                                  "den, hall and kitchen"]
+    assert out["problems"] == [[{"field": "frames", "message": "Choose at least one Frame.", "immediate": True}], []]
+    # How long: "Until Night off" absent, never disabled, without one; the button follows it.
+    assert out["options"] == [
+        [{"value": "after", "label": "For 1 hour"}, {"value": "night-off", "label": "Until Night off, 23:00"},
+         {"value": "until-stopped", "label": "Until I stop it"}],
+        [{"value": "after", "label": "For 2 h"}, {"value": "until-stopped", "label": "Until I stop it"}],
+        [{"value": "after", "label": "For 1 hour"}, {"value": "until-stopped", "label": "Until I stop it"}]]
+    assert out["howLong"] == ["after", "night-off", "until-stopped"]
+    assert out["ends"] == [1_800_003_600, 1_800_054_000, None, None]
+    assert out["rows"] == ["Until 09:00", "Until I stop it", "For 30 min"]
+    assert out["labels"] == ["Show for 1 hour", "Show until 23:00", "Show until I stop it", "Show for 2 h"]
+    assert out["bodies"] == [
+        {"scene_id": "evening", "activation_id": "kept", "frame_ids": ["hall"],
+         "end": {"kind": "after", "seconds": 3600}, "priority": 3, "repeat": "ignore"},
+        {"scene_id": "evening", "activation_id": "kept", "frame_ids": ["hall", "den"],
+         "end": {"kind": "night-off"}, "priority": 0, "repeat": "ignore"}]
+    assert out["started"] == ["Showing “garden” on hall and kitchen until 09:00.",
+                              "Showing “garden” on hall until you stop it."]
+    assert out["lengths"] == ["15 min", "30 min", "1 hour", "2 h", "90 min"]

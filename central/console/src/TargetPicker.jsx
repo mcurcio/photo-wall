@@ -19,12 +19,17 @@ import { StatusChip } from "./ui/status-chip.tsx";
  * Frame is chosen by what it would show, and its status is the one chip (domain/frame-status.ts:
  * the Frame page header's words and severity).
  *
+ * With `only` (the Show now flow: decision 0036, As built: slice 3) the Frames offered are those
+ * ids alone, a Scene's own Frames, so a Frame outside it is never offered.
+ *
  * @param {{id: string, reason?: string|null, snapshot: object|null,
  *          targets: Set<string>, onToggle: (frameId: string) => void,
- *          tileFor?: ((frameId: string) => React.ReactNode)|null}} props
+ *          tileFor?: ((frameId: string) => React.ReactNode)|null,
+ *          only?: string[]|null}} props
  */
-export function TargetPicker({ id, reason = null, snapshot, targets, onToggle, tileFor = null }) {
-  const frames = snapshot?.inventory?.frames ?? [];
+export function TargetPicker({ id, reason = null, snapshot, targets, onToggle, tileFor = null, only = null }) {
+  const listed = snapshot?.inventory?.frames ?? [];
+  const frames = only === null ? listed : listed.filter((frame) => only.includes(frame.id));
   const surfaces = new Map();
   for (const frame of [...frames].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
     const surface = frame.surface_id ?? null;

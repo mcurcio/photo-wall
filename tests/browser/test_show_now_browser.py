@@ -1,7 +1,7 @@
 """Show now, Run cards and the Why disclosures (flow design §7 J7 and "See what is showing
 and why"; bead 5), in a real browser against the production app.
 
-The Show-now flow is #/now/show/<step>: Scene → Review → "Activate now". Its priority
+The Show-now flow is #/now/show/<step>: Scene → Review → "Show for 1 hour". Its priority
 defaults to showState.js `coveringPriority` (the highest priority among the live root Runs
 covering the Scene's frames, 0 when none does), and its activation key lives in the draft:
 kept across steps, sections, a Wall visit and the sign-in overlay, reused after an unknown
@@ -13,6 +13,7 @@ import re
 
 import pytest
 from console_tasks import (
+    SHOW_BUTTON,
     connect,
     current_hash,
     go,
@@ -35,9 +36,11 @@ from operator_harness import (
 from photo_seed import connected, filled, library_of, saved_source
 from playwright.sync_api import expect
 from support.console_words import scene_words
+from support.house_time import LONDON, set_house
 from test_operator_showrunner_browser import (
     INVALID_FRAME,
     SCENE_ID,
+    STARTED,
     VALID_FRAME,
     _runs_of,
     _runtime,
@@ -45,6 +48,7 @@ from test_operator_showrunner_browser import (
     _seed,
     _seed_source,
 )
+from test_registry import ADMIN
 
 from central.photo_library.model import SourceQuery
 from central.photo_library.ports import CheckFailed
@@ -57,7 +61,7 @@ pytestmark = pytest.mark.skipif(
 
 ACTIVATIONS = "**/v1/operator/activations"
 UNKNOWN = ("Outcome unknown. Try again; it will not start twice. "
-           "Changing the form makes this a new activation.")
+           "Changing the form makes this a new request.")
 
 
 def _runs(page):
@@ -65,7 +69,7 @@ def _runs(page):
 
 
 def _outcome(page):
-    return _runs(page).get_by_label("Activation outcome", exact=True)
+    return _runs(page).get_by_label("Show now outcome", exact=True)
 
 
 def _keys(page):
@@ -124,7 +128,7 @@ def test_show_now_names_the_scenes_sources_in_one_line_with_no_check_now(page, r
         assert not re.search(r"\bRuns\b|Scene to activate", shown), shown
         form.get_by_role("button", name="Continue", exact=True).click()
         expect(form.get_by_role("definition").filter(has_text="garden")).to_have_text("garden (Not checked yet)")
-        expect(form.get_by_role("button", name="Activate now", exact=True)).to_be_enabled()
+        expect(form.get_by_role("button", name=SHOW_BUTTON, exact=True)).to_be_enabled()
 
 
 def test_show_now_shows_a_failed_check_as_its_problem_naming_immich(page, registry):
@@ -179,19 +183,19 @@ def test_the_default_priority_is_the_covering_runs_so_the_new_run_shows_on_top(p
         review = form.get_by_role("term").filter(has_text="Priority")
         expect(review).to_have_count(1)
         expect(form).to_contain_text(
-            "5 (the default: the highest Run on its frames has priority 5; "
-            "at equal priority the newer Run shows on top)")
+            "5 (the default: the highest of what shows on its Frames has priority 5; "
+            "at equal priority the newer one shows on top)")
         # Advanced is closed at the default; it holds the same value.
         toggle = form.get_by_role("button", name="Advanced", exact=True)
         expect(toggle).to_have_attribute("aria-expanded", "false")
         show_advanced(form)
-        expect(form.get_by_label("Activation priority", exact=True)).to_have_value("5")
+        expect(form.get_by_label("Priority", exact=True)).to_have_value("5")
         expect(form.get_by_text(re.compile("stays underneath"))).to_have_count(0)
 
         with page.expect_response(lambda r: r.url.endswith("/v1/operator/activations")) as info:
-            form.get_by_role("button", name="Activate now", exact=True).click()
+            form.get_by_role("button", name=SHOW_BUTTON, exact=True).click()
         assert info.value.request.post_data_json["priority"] == 5
-        expect(_outcome(page)).to_have_text(f"Started: Central admitted a Run of {SCENE_ID}.")
+        expect(_outcome(page)).to_have_text(STARTED)
         assert current_hash(page) == "#/now"
 
         # Central's Runs put the new Run on top of the frame.
@@ -202,9 +206,9 @@ def test_the_default_priority_is_the_covering_runs_so_the_new_run_shows_on_top(p
 
         # A Scene on frames no Run covers: 0.
         form = show_now(page, "elsewhere", submit=False)
-        expect(form).to_contain_text("0 (the default: no Run covers its frames)")
+        expect(form).to_contain_text("0 (the default: nothing else shows on its Frames)")
         show_advanced(form)
-        expect(form.get_by_label("Activation priority", exact=True)).to_have_value("0")
+        expect(form.get_by_label("Priority", exact=True)).to_have_value("0")
 
 
 def test_unhealthy_scene_frame_opens_its_recovery_tab_and_keeps_show_draft(page, registry):
@@ -250,7 +254,7 @@ def test_unhealthy_scene_frame_opens_its_recovery_tab_and_keeps_show_draft(page,
         expect(form.get_by_text(SCENE_ID, exact=True)).to_be_visible()
         expect(form).to_contain_text(f"{INVALID_FRAME}: Check its Position")
         show_advanced(form)
-        expect(form.get_by_label("Activation priority", exact=True)).to_have_value("0")
+        expect(form.get_by_label("Priority", exact=True)).to_have_value("0")
 
         # Selecting a healthy Frame leaves its chip informational.
         page.get_by_role("navigation", name="Steps", exact=True).get_by_role(
@@ -273,7 +277,7 @@ def test_a_priority_below_the_default_opens_advanced_and_says_where_it_stays_und
         form = show_now(page, SCENE_ID, submit=False)
         toggle = form.get_by_role("button", name="Advanced", exact=True)
         show_advanced(form)
-        priority = form.get_by_label("Activation priority", exact=True)
+        priority = form.get_by_label("Priority", exact=True)
         priority.fill("3")
         underneath = form.get_by_role("status").filter(has_text="stays underneath")
         expect(underneath).to_have_text(
@@ -316,7 +320,7 @@ def test_the_activation_key_outlives_steps_sections_the_wall_and_the_overlay(pag
         answer_first(page, ACTIVATIONS, committed_then_500)
 
         form = show_now(page, SCENE_ID, submit=False)
-        form.get_by_role("button", name="Activate now", exact=True).click()
+        form.get_by_role("button", name=SHOW_BUTTON, exact=True).click()
         expect(_outcome(page)).to_have_text(UNKNOWN)
         assert current_hash(page) == "#/now/show/review"
 
@@ -340,8 +344,8 @@ def test_the_activation_key_outlives_steps_sections_the_wall_and_the_overlay(pag
         _runs(page).get_by_role("button", name=re.compile(r"^Resume draft")).click()
         expect(_outcome(page)).to_have_text(UNKNOWN)
         with page.expect_response(lambda r: r.url.endswith("/v1/operator/activations")):
-            show_form(page).get_by_role("button", name="Activate now", exact=True).click()
-        expect(_outcome(page)).to_have_text(f"Started: Central admitted a Run of {SCENE_ID}.")
+            show_form(page).get_by_role("button", name=SHOW_BUTTON, exact=True).click()
+        expect(_outcome(page)).to_have_text(STARTED)
         assert len(sent) == 2 and len(set(sent)) == 1, sent
         assert len(_runs_of(page, origin, SCENE_ID)) == 1
         assert current_hash(page) == "#/now"
@@ -361,16 +365,16 @@ def test_changing_the_form_makes_a_new_activation(page, registry):
             status=500, content_type="application/json", body='{"error": "internal"}'))
 
         form = show_now(page, SCENE_ID, submit=False)
-        form.get_by_role("button", name="Activate now", exact=True).click()
+        form.get_by_role("button", name=SHOW_BUTTON, exact=True).click()
         expect(_outcome(page)).to_have_text(UNKNOWN)
 
         show_advanced(form)
         form.get_by_label("Leave it running", exact=True).check()  # already chosen
-        form.get_by_label("Activation priority", exact=True).fill("2")
+        form.get_by_label("Priority", exact=True).fill("2")
         with page.expect_response(lambda r: r.url.endswith("/v1/operator/activations")) as info:
-            form.get_by_role("button", name="Activate now", exact=True).click()
+            form.get_by_role("button", name=SHOW_BUTTON, exact=True).click()
         assert info.value.request.post_data_json["priority"] == 2
-        expect(_outcome(page)).to_have_text(f"Started: Central admitted a Run of {SCENE_ID}.")
+        expect(_outcome(page)).to_have_text(STARTED)
         assert len(sent) == 2 and sent[0] != sent[1], sent
 
 
@@ -385,13 +389,13 @@ def test_an_activation_refused_as_signed_out_keeps_the_draft(page, registry):
         answer_first(page, ACTIVATIONS, lambda route: route.fulfill(
             status=401, content_type="application/json", body='{"error": "unauthorized"}'))
         form = show_now(page, SCENE_ID, submit=False)
-        form.get_by_role("button", name="Activate now", exact=True).click()
+        form.get_by_role("button", name=SHOW_BUTTON, exact=True).click()
         expect(_outcome(page)).to_have_text(
-            "Not started: the session ended. Sign in again, then activate.")
+            "Not started: the session ended. Sign in again, then try again.")
         assert current_hash(page) == "#/now/show/review"
         with page.expect_response(lambda r: r.url.endswith("/v1/operator/activations")):
-            form.get_by_role("button", name="Activate now", exact=True).click()
-        expect(_outcome(page)).to_have_text(f"Started: Central admitted a Run of {SCENE_ID}.")
+            form.get_by_role("button", name=SHOW_BUTTON, exact=True).click()
+        expect(_outcome(page)).to_have_text(STARTED)
 
 
 def test_a_scene_cards_show_now_opens_the_flow_on_that_scene(page, registry):
@@ -483,8 +487,8 @@ def test_a_priority_zero_run_covering_the_frames_is_named_as_the_default(page, r
         connect(page, origin, "now")
         form = show_now(page, SCENE_ID, submit=False)
         expect(form).to_contain_text(
-            "0 (the default: the highest Run on its frames has priority 0; "
-            "at equal priority the newer Run shows on top)")
+            "0 (the default: the highest of what shows on its Frames has priority 0; "
+            "at equal priority the newer one shows on top)")
         expect(form).not_to_contain_text("no Run covers its frames")
 
 
@@ -505,9 +509,9 @@ def test_a_protecting_scene_below_a_covering_run_says_central_will_refuse_it(pag
             f"At priority 3 Central will refuse this: it protects {VALID_FRAME}, which the "
             "Run of evening (priority 5) covers. Use priority at least 5.")
         expect(form.get_by_text(re.compile("stays underneath"))).to_have_count(0)
-        form.get_by_role("button", name="Activate now", exact=True).click()
+        form.get_by_role("button", name=SHOW_BUTTON, exact=True).click()
         expect(_outcome(page)).to_have_text(
-            "Not started: this Scene protects frames that evening's Run (priority 5) covers; "
+            "Not started: this Scene keeps Frames that “evening” (priority 5) shows on; "
             "use priority at least 5.")
 
 
@@ -526,18 +530,18 @@ def test_a_run_protecting_the_frames_is_said_to_refuse_it_at_any_priority(page, 
         connect(page, origin, "now")
         form = show_now(page, SCENE_ID, submit=False)
         expect(form).to_contain_text(
-            "5 (the default: the highest Run on its frames has priority 5)")
+            "5 (the default: the highest of what shows on its Frames has priority 5)")
         expect(form.get_by_text(re.compile("shows on top"))).to_have_count(0)
         expect(form.get_by_role("status").filter(has_text="refuse")).to_have_text(
             f"Central will refuse this at any priority: {VALID_FRAME} is protected by the Run "
             "of evening.")
         expect(form.get_by_role("button", name="Advanced", exact=True)).to_be_disabled()
-        form.get_by_label("Activation priority", exact=True).fill("50")
+        form.get_by_label("Priority", exact=True).fill("50")
         expect(form.get_by_role("status").filter(has_text="refuse")).to_contain_text(
             "at any priority")
-        form.get_by_role("button", name="Activate now", exact=True).click()
+        form.get_by_role("button", name=SHOW_BUTTON, exact=True).click()
         expect(_outcome(page)).to_have_text(
-            f"Not started: {VALID_FRAME} is protected by the Run of evening.")
+            f"Not started: {VALID_FRAME} is kept for “evening”.")
 
 
 def _show_scene_card(page, scene_id):
@@ -607,7 +611,7 @@ def test_a_card_show_now_keeps_a_draft_whose_outcome_is_unknown(page, registry):
         form = show_form(page)
         expect(form.get_by_label("Scene", exact=True)).to_have_value(SCENE_ID)
         form.get_by_role("button", name="Continue", exact=True).click()
-        form.get_by_role("button", name="Activate now", exact=True).click()
+        form.get_by_role("button", name=SHOW_BUTTON, exact=True).click()
         expect(_outcome(page)).to_have_text(UNKNOWN)
         now_link = page.get_by_role("navigation", name="Sections", exact=True).get_by_role(
             "link", name="Now", exact=True)
@@ -621,8 +625,8 @@ def test_a_card_show_now_keeps_a_draft_whose_outcome_is_unknown(page, registry):
                ).to_be_visible()
         form.get_by_role("button", name="Continue", exact=True).click()
         with page.expect_response(lambda r: r.url.endswith("/v1/operator/activations")):
-            form.get_by_role("button", name="Activate now", exact=True).click()
-        expect(_outcome(page)).to_have_text(f"Started: Central admitted a Run of {SCENE_ID}.")
+            form.get_by_role("button", name=SHOW_BUTTON, exact=True).click()
+        expect(_outcome(page)).to_have_text(STARTED)
         assert len(sent) == 2 and len(set(sent)) == 1, sent
 
 
@@ -639,14 +643,14 @@ def test_an_activation_refused_for_its_origin_keeps_the_draft_and_its_key(page, 
         answer_first(page, ACTIVATIONS, lambda route: route.fulfill(
             status=403, content_type="application/json", body='{"error": "origin_mismatch"}'))
         form = show_now(page, SCENE_ID, submit=False)
-        form.get_by_role("button", name="Activate now", exact=True).click()
+        form.get_by_role("button", name=SHOW_BUTTON, exact=True).click()
         expect(_outcome(page)).to_have_text(
             "Not started: Central refused the request from this page. Reload the console "
-            "from the address you signed in at, then activate.")
+            "from the address you signed in at, then try again.")
         assert current_hash(page) == "#/now/show/review"
         with page.expect_response(lambda r: r.url.endswith("/v1/operator/activations")):
-            form.get_by_role("button", name="Activate now", exact=True).click()
-        expect(_outcome(page)).to_have_text(f"Started: Central admitted a Run of {SCENE_ID}.")
+            form.get_by_role("button", name=SHOW_BUTTON, exact=True).click()
+        expect(_outcome(page)).to_have_text(STARTED)
         assert len(sent) == 2 and len(set(sent)) == 1, sent
 
 
@@ -670,7 +674,7 @@ def test_a_card_show_now_during_an_activation_in_flight_keeps_its_draft_and_key(
         form = show_form(page)
         scene = form.get_by_label("Scene", exact=True)
         form.get_by_role("button", name="Continue", exact=True).click()
-        form.get_by_role("button", name="Activate now", exact=True).click()
+        form.get_by_role("button", name=SHOW_BUTTON, exact=True).click()
         gate.wait_held()
 
         # In flight, the operator picks another Scene's "Show now": the draft is kept.
@@ -692,7 +696,92 @@ def test_a_card_show_now_during_an_activation_in_flight_keeps_its_draft_and_key(
         expect(scene).to_have_value(SCENE_ID)
         form.get_by_role("button", name="Continue", exact=True).click()
         with page.expect_response(lambda r: r.url.endswith("/v1/operator/activations")):
-            form.get_by_role("button", name="Activate now", exact=True).click()
-        expect(_outcome(page)).to_have_text(f"Started: Central admitted a Run of {SCENE_ID}.")
+            form.get_by_role("button", name=SHOW_BUTTON, exact=True).click()
+        expect(_outcome(page)).to_have_text(STARTED)
         assert len(sent) == 2 and len(set(sent)) == 1, sent
         assert len(_runs_of(page, origin, SCENE_ID)) == 1
+
+
+# --- Decision 0036, As built: slice 3 (UX spec §6, §8): Show now on chosen Frames, with an end.
+
+def _on_both(registry):
+    """SCENE_ID on both seeded Frames."""
+    _seed(registry)
+    _seed_source(registry)
+    _runtime(registry).command("set_scene", Scene(scene_id=SCENE_ID, loop=True, contributions=tuple(
+        Contribution(target=f"frame:{frame}", source_refs=("holiday:1",)) for frame in (VALID_FRAME, INVALID_FRAME))),
+        by="console")
+
+
+def _how_long(form):
+    return form.get_by_role("radiogroup", name="How long", exact=True)
+
+
+def test_show_now_on_chosen_frames_with_an_end(page, registry):
+    """The flow (UX §6): the Scene's Frames all ticked, one unticked, an end chosen; the button's
+    words follow How long; only the ticked Frame is sent, with its end; the outcome names the Scene,
+    the Frame and the end, and Central's Run covers that Frame alone until then; no "Activation" is
+    visible anywhere in the flow.
+    Mutation probe: send every Frame whatever is ticked (`frames: frames` in `activate`) -> the
+    request names both Frames."""
+    _on_both(registry)
+    with operator_server(registry.db, registry.clock) as origin:
+        connect(page, origin, "now")
+        form = start_show_now(page, SCENE_ID)
+        form.get_by_role("button", name="Continue", exact=True).click()
+        # Two Frames read by name, not "all 2", each with its chip.
+        expect(form.get_by_label("Your answers", exact=True)).to_contain_text(f"{INVALID_FRAME} and {VALID_FRAME}")
+        form.get_by_role("button", name="Change Frames", exact=True).click()
+        both = [form.get_by_label(f"Target frame {frame}", exact=True) for frame in (VALID_FRAME, INVALID_FRAME)]
+        for box in both:
+            expect(box).to_be_checked()
+        both[1].uncheck()
+        frames_row = form.get_by_label("Your answers", exact=True).get_by_role("definition").nth(2)
+        expect(frames_row).to_contain_text(f"{VALID_FRAME}: ")     # the words, then its chip
+        expect(frames_row).not_to_contain_text(INVALID_FRAME)
+
+        how_long = _how_long(form)
+        expect(how_long.get_by_role("radio")).to_have_count(2)  # no Night off tonight: absent
+        how_long.get_by_role("radio", name="Until I stop it", exact=True).click()
+        expect(form.get_by_role("button", name="Show until I stop it", exact=True)).to_be_visible()
+        how_long.get_by_role("radio", name="For 1 hour", exact=True).click()
+        button = form.get_by_role("button", name=SHOW_BUTTON, exact=True)
+        expect(button).to_be_visible()
+        assert "Activat" not in _runs(page).inner_text()
+
+        with page.expect_response(lambda r: r.url.endswith("/v1/operator/activations")) as info:
+            button.click()
+        sent = info.value.request.post_data_json
+        assert (sent["frame_ids"], sent["end"]) == ([VALID_FRAME], {"kind": "after", "seconds": 3600})
+        expect(_outcome(page)).to_have_text(STARTED)
+        run = next(run for run in _runs_of(page, origin, SCENE_ID) if run["phase"] == "body")
+        assert run["participants"] == [f"frame:{VALID_FRAME}"]
+        assert run["ends_at"] == registry.clock.utc() + 3600
+
+
+def test_until_night_off_absent_without_one(page, registry):
+    """"Until Night off" is offered only while a chosen Frame turns off ahead: absent, never
+    disabled, without one; with Night off on a chosen Frame it reads its time and the button says
+    "Show until" it.
+    Mutation probe: render it disabled -> a third, disabled radio is there."""
+    _on_both(registry)
+    set_house(registry.db, LONDON)
+    with operator_server(registry.db, registry.clock) as origin:
+        connect(page, origin, "now")
+        form = start_show_now(page, SCENE_ID)
+        form.get_by_role("button", name="Continue", exact=True).click()
+        expect(_how_long(form).get_by_role("radio")).to_have_count(2)
+        expect(form.get_by_text(re.compile("Night off"))).to_have_count(0)
+
+        bearer = {"Authorization": "Bearer " + ADMIN}
+        stored = page.request.get(origin + "/v1/operator/power/night-off", headers=bearer).json()
+        saved = page.request.put(origin + "/v1/operator/power/night-off", headers=bearer, data={
+            "expected_revision": stored["night_off"]["revision"], "night_off": {
+                "off": {"at": "clock", "time": "23:00"}, "on": {"at": "clock", "time": "07:00"},
+                "days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+                "frames": {"kind": "frames", "frame_ids": [VALID_FRAME]}, "darkness": "display-off"}})
+        assert saved.ok, saved.text()
+        night_off = _how_long(form).get_by_role("radio", name="Until Night off, 23:00", exact=True)
+        expect(night_off).to_be_enabled(timeout=12_000)      # with the next snapshot read (every 5 s)
+        night_off.click()
+        expect(form.get_by_role("button", name="Show until 23:00", exact=True)).to_be_visible()
