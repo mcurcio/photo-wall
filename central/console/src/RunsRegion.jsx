@@ -2,6 +2,8 @@ import React, { useCallback, useId, useRef, useState } from "react";
 
 import { apiWrite } from "./apiWrite.js";
 import { useConfirm } from "./ConfirmAction.jsx";
+import { OverrideBanners } from "./domain/override-banners.tsx";
+import { backToNormal } from "./homeCommands.js";
 import { UNKNOWN_MESSAGE } from "./sendOutcome.js";
 import { SummaryCard } from "./flow/SummaryCard.jsx";
 import { ChevronIcon } from "./icons.jsx";
@@ -59,6 +61,9 @@ export function RunsRegion({ snapshot, route, navigate, recentScene, markDraft }
     [mutate],
   );
 
+  // Each Show now's banner, as Home draws it, with Back to normal (the same finish: natural completion).
+  const ways = { takeover: (override) => mutate(() => backToNormal(override.id)) };
+
   const actions = {
     onFinish: finishRun,
     onCancel: (event, row) => open(event, cancelRequest(row)),
@@ -83,6 +88,9 @@ export function RunsRegion({ snapshot, route, navigate, recentScene, markDraft }
       />
 
       <div className="run-cards" hidden={inFlow}>
+        {snapshot?.home != null && (
+          <OverrideBanners home={snapshot.home} now={snapshot.readAt ?? null} ways={ways} />
+        )}
         <p className="run-control__note">
           Central&apos;s Runs, not a readback of the panels. Each Frame&apos;s Why? shows which Run is on top there.
         </p>

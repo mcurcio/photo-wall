@@ -1,6 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
+import { SECURED, WINDOW } from "../domain/everyday.fixtures";
+import { frameActions } from "../domain/frame-actions";
 import type { FrameHeaderView } from "../domain/frame-status";
+import { AckBadge } from "../patterns/ack-badge";
 import { FramePageHeader } from "./frame-page-header";
 
 const status = (severity: "ok" | "alarm" | "unknown" | "todo", label: string, since: string | null,
@@ -35,3 +38,23 @@ export const CauseNotKnown: Story = { args: { status: status("alarm", "Not showi
 export const NeedsANode: Story = { args: { status: status("todo", "Needs a Node", null), fedBy: null } };
 /** At phone width, Not showing: the link is a line of its own. */
 export const Phone: Story = { args: { status: NOT_SHOWING }, parameters: { phone: true } };
+
+const actionsOf = (place: typeof WINDOW) => ({
+  frameId: place.frame_id, onAsk: () => {}, entries: frameActions(place, undefined, { stale: false, pauseSeconds: 3600 }),
+});
+
+/** Skip this photo and Pause for 1 hour as buttons; Previous, Never show and Show now here… in More. */
+export const Actions: Story = { args: { name: WINDOW.name, actions: actionsOf(WINDOW) } };
+/** A skip on its way under the actions; the button waits. */
+export const ActionsRequested: Story = { args: { name: WINDOW.name, actions: actionsOf(WINDOW), ask: <AckBadge state="requested" /> } };
+/** Paused: Carry on in Pause's place, and until when in its line. */
+export const Paused: Story = {
+  args: {
+    name: WINDOW.name, paused: "Paused until 22:04",
+    actions: actionsOf({ ...WINDOW, can: ["carry-on", "never-show"] }),
+  },
+};
+/** A photo placed by hand for its Scene: no Skip, no Previous, absent and never greyed. */
+export const ActionsAbsent: Story = { args: { actions: actionsOf(SECURED.walls[0].frames[0]) } };
+/** At phone width, with the actions: the two buttons stack full width. */
+export const ActionsPhone: Story = { args: { name: WINDOW.name, actions: actionsOf(WINDOW) }, parameters: { phone: true } };

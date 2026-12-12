@@ -12,6 +12,10 @@ composed from, each recorded through the store its owner records it with, never 
 - What Central knows by itself goes through its owner: the hub's reachability and the worker's
   heartbeat (`hub`), a link that went (`unlinked`, `unreached`), a power hold (`all_off`), a library
   connection's contact (`library_unreachable`), a reboot's ask (`reboot_asked`).
+- A photo on a Frame (`photo_on`, decision 0036 slice 3): a photo of the fixture library's pool, its made copy, and
+  an offer to the Frame's Player whose layer shows it from now, written by Coordination's own offer and recorded
+  as selected and presented by shown history, as a planning pass and the Player's report leave them. The harness
+  runs no scheduler, so a skip's successor arrives when a test offers the next photo (`photo_on` again).
 
 Central's clock is the registry's manual clock, set to the wall clock when the house is made: the
 harness's Central stamps some facts with the database's clock (a recorded line, a link action) and
@@ -30,11 +34,13 @@ from uuid import UUID, uuid4
 
 from operator_harness import operator_server
 from support.devices import node_of, seed_device
+from support.frame_media import seed_variant
 from support.frames import frame_create
 from support.house_time import UTC_HOUSE, set_house
 from support.node_statements import DARK, black_port, port_state
 from support.output_answers import carried_out, report_judges
-from support.photo_pools import fixture_connection, library_of, seed_source
+from support.photo_pools import fixture_connection, library_of, seed_pool, seed_source
+from support.photo_pools import photo as library_photo
 from support.pi_reboots import reboot_queue, run_queued
 from support.position import save_position
 from test_display_identity import NO_SERIAL
@@ -56,11 +62,15 @@ from central.infra.node_link_store import PgLinkStores
 from central.infra.planning_outcome_store import PgPlanningOutcome
 from central.infra.player_contact_store import closed_in, opened_in
 from central.infra.power_store import PgPower
+from central.infra.shown_history_store import PgShownHistory
 from central.infra.transactions import PgTransactions
 from central.kernel.job_types import RestartPlayer
-from central.photo_library.model import ContactRefused, SourceQuery, Unreachable
+from central.media_repository import MediaRepository
+from central.photo_library.model import ContactRefused, SourceQuery, Unreachable, asset_identity
 from central.planner import Diagnostic, Projection
 from central.runtime import Contribution, Scene
+from central.runtime_store import RuntimeStore
+from central.wall_plan.order import PhotoShowing
 from contracts.layers import (
     NodeFault,
     PlayerNote,
@@ -70,6 +80,7 @@ from contracts.layers import (
     PortReason,
     StartStepName,
 )
+from contracts.models import Layer, Plan
 from contracts.node_impeded import IMPEDED_KEY, Impeded, ImpededFrames, encode_impeded
 from contracts.node_link import STORE_LINES, Pipe
 from contracts.node_observation import HostMetricsState, HostMetricV2, encode_host_metrics_state
@@ -109,6 +120,7 @@ from contracts.node_state import (
     encode_frame_reports,
     encode_node_state,
 )
+from contracts.photo_crop import CENTRED
 from contracts.room_light import CentralWords
 from nodeapi.buffers import state_prefix, state_stream
 from nodeapi.epoch import Token
@@ -170,6 +182,9 @@ class House:
         reboot_queue(self.db)                                # the reboot and restart routes queue a job
         self.broker = RecordingRestarter()
         self._x = 0.0
+        self._photos: dict[str, object] = {}         # the fixture library's photos by label, all in one pool
+        self._revisions = itertools.count(1)
+        self._layers: dict[str, dict[str, Layer]] = {}   # each Player's offered layer per Frame (`photo_on`)
 
     # --- Equipment -------------------------------------------------------------------------------
 
@@ -218,6 +233,77 @@ class House:
             Contribution(target=f"frame:{frame_id}", kind="media", source_refs=("daily:1",))
             for frame_id in frame_ids)), by="console")
         runtime.command("activate", scene_id, f"now-{scene_id}", self.registry.clock.utc(), by="console")
+
+    def tick(self) -> None:
+        """One scheduler tick, as the scheduler would take it now (the harness runs none): the Runtime moves to
+        now (a Run asked to finish ends), then the wall is planned."""
+        Coordinator(self.db, self.registry.clock).advance()
+
+    # --- A photo on a Frame (decision 0036, slice 3) -------------------------------------------------
+
+    def library_has(self, *labels: str, gone: tuple[str, ...] = (), taken_at: float = 1_740_960_000.0) -> None:
+        """The fixture library's one pool holds the photos `labels` (as well as those it held, each taken at
+        `taken_at` unless it was already there), but `gone`."""
+        for label in labels:
+            self._photos.setdefault(label, library_photo(label, taken_at=taken_at))
+        for label in gone:
+            self._photos.pop(label, None)
+        seed_pool(self.registry, "everyday:1", self._photos.values())
+
+    def asset_of(self, label: str) -> str:
+        """The photo `label`'s asset id, as the library names it."""
+        photo = self._photos[label]
+        return asset_identity(photo.connection_ref, photo.upstream_id, photo.revision)
+
+    def hand_placed(self, pi: Pi, frame_id: str, label: str) -> str:
+        """The photo `label` placed on `frame_id` by hand: a Scene naming it (its authored photos) shown now on the
+        Frame, and the photo on screen in that Scene's Run. The layer's assignment id."""
+        self.library_has(label)
+        scene_id = f"placed-{frame_id}"
+        runtime = Coordinator(self.db, self.registry.clock).runtime
+        runtime.command("set_scene", Scene(scene_id=scene_id, loop=True, cycle_seconds=600, contributions=(
+            Contribution(target=f"frame:{frame_id}", kind="media", asset_refs=(self.asset_of(label),)),)), by="console")
+        runtime.command("activate", scene_id, f"now-{scene_id}", self.registry.clock.utc(), by="console")
+        with self.db.read_snapshot() as conn:
+            run_id = next(run.run_id for run in RuntimeStore.read_in(conn).project(self.registry.clock.utc()).runs
+                          if run.scene_id == scene_id)
+        return self.photo_on(pi, frame_id, label, run_id=run_id)
+
+    def photo_on(self, pi: Pi, frame_id: str, label: str, *, presented: bool = True, run_id: str = "run") -> str:
+        """The photo `label` on `frame_id` from now, as a planning pass leaves it: its made copy, an offer to the
+        Frame's Player (a newer revision, so it supersedes the one before) whose layer shows it for ten minutes,
+        recorded as selected, and, `presented`, as the Player reported it on screen; its other Frames keep the
+        layers offered them. The layer's assignment id."""
+        self.library_has(label)
+        asset_id = self.asset_of(label)
+        variant = seed_variant(self.registry, asset_id, "%064x" % abs(hash(label)))
+        player_id, epoch = self.pi_player(pi)
+        now, revision = self.registry.clock.utc(), next(self._revisions)
+        binding = next(each for each in self.registry.bindings_for(player_id, epoch) if each.frame_id == frame_id)
+        assignment = f"a-{frame_id}-{revision}"
+        layer = Layer(assignment_id=assignment, run_id=run_id, output_id=binding.output_id, frame_id=frame_id,
+                      binding_generation=binding.generation, start=now - 1, end=now + 600, media_origin=now - 1,
+                      variant=variant, crop=CENTRED)
+        shown = self._layers.setdefault(player_id, {})
+        shown[frame_id] = layer                      # the Player's other Frames keep the photos they show
+        plan = Plan(plan_id=f"plan-{revision}", revision=revision, player_id=player_id, authority_epoch=epoch,
+                    issued_at=now - 1, valid_from=now - 1, valid_until=now + 600,
+                    bindings=tuple(self.registry.bindings_for(player_id, epoch)), layers=tuple(shown.values()))
+        repository = MediaRepository(self.db, self.registry.clock, times=self.times)
+        with repository.transaction() as conn:
+            Coordinator(self.db, self.registry.clock, media=repository)._offer(conn, plan, {each.assignment_id: "group" for each in plan.layers})
+            history = PgShownHistory()
+            history.record_selected_in(conn, (PhotoShowing(
+                assignment_id=assignment, asset_id=asset_id, frame_id=frame_id, scene_id="everyday", pass_number=1,
+                start=layer.start, end=layer.end, fade_in=0.0, after_end="leave_as_is"),), by="scheduler")
+            if presented:
+                assert history.record_presented_in(conn, assignment, now, by="node")
+        return assignment
+
+    @staticmethod
+    def pi_player(pi: Pi) -> tuple[str, int]:
+        """The Pi's Player and its authority epoch."""
+        return pi.player["player_id"], pi.player["authority_epoch"]
 
     def position(self, frame_id: str) -> None:
         """The Frame's Position checked (its last setup step)."""

@@ -3,6 +3,7 @@ import type * as React from "react";
 import { cn } from "../ui/cn";
 import { Link } from "../ui/link";
 import { Menu, type MenuProps } from "../ui/menu";
+import { useHeadingTag } from "../ui/section";
 import { Split } from "../ui/split";
 import { HealthBadge, type Verdict } from "./health-badge";
 
@@ -48,10 +49,11 @@ export interface MediaCardProps {
 
 /**
  * MediaCard (design language §4, T2's card): a thing made of photos (a Photo source) as a card:
- * a four-photo mosaic, its name, its count, its status chip and its overflow actions; or, in a
+ * a four-photo mosaic (one photo alone drawn whole), its name, its count, its status chip and its overflow actions; or, in a
  * form, a choice with a checkbox or a radio. Immich's album card is the model.
  */
 export function MediaCard({ title, href, mosaic, emptyText = "No photos yet", line, detail, verdict = null, note, menu, choice, footer }: MediaCardProps) {
+  const Heading = useHeadingTag(3);     // a level below its page's or section's heading (`HeadingLevel`)
   const shown = mosaic.slice(0, 4);
   const content = (
     <>
@@ -64,8 +66,10 @@ export function MediaCard({ title, href, mosaic, emptyText = "No photos yet", li
         {shown.length === 0 ? (
           <span className="flex items-center justify-center p-2 text-xs text-muted">{emptyText}</span>
         ) : shown.map((photo) => (
+          // One photo is drawn whole, never cropped, so it is recognisable (the Never show list); a mosaic fills.
           <img key={photo.key} src={photo.src} alt={photo.alt} loading="lazy"
-            className={cn("size-full min-h-0 object-cover", shown.length === 3 && photo === shown[0] ? "row-span-2" : "")} />
+            className={cn("size-full min-h-0", shown.length === 1 ? "object-contain" : "object-cover",
+              shown.length === 3 && photo === shown[0] ? "row-span-2" : "")} />
         ))}
       </div>
       <Split align="start" action={(
@@ -85,9 +89,9 @@ export function MediaCard({ title, href, mosaic, emptyText = "No photos yet", li
         </>
       )}>
         <div className="flex min-w-0 flex-col gap-1">
-          <h3 className="m-0 text-base font-medium wrap-anywhere text-text">
+          <Heading className="m-0 text-base font-medium wrap-anywhere text-text">
             {href ? <Link href={href}>{title}</Link> : title}
-          </h3>
+          </Heading>
           <span className="text-sm text-muted">{line}</span>
           {detail ? <span className="text-sm wrap-anywhere text-text">{detail}</span> : null}
           {verdict !== null && <HealthBadge verdict={verdict} />}

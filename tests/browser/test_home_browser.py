@@ -58,7 +58,7 @@ pytestmark = pytest.mark.skipif(
 WALL = "Wall 1"                     # Central's name for the one wall a new house has
 SOON = 15_000                       # ms: Home is read every 5 s; a change shows within a few reads
 TIME = r"\d\d:\d\d(:\d\d)?"         # a time of day as the console says it
-MENU_LINKS = ["Why is this playing?", "Open Frame"]
+MENU_LINKS = ["Show now here…", "Why is this playing?", "Open Frame"]
 # The words Home never says: why a Frame is dark, and what to do, are its layer's (N3 = A).
 INTERNAL = re.compile(r"\b(Pi|Player|Output|verdict|Host Management|Restart|Reboot)\b")
 
@@ -270,11 +270,12 @@ def test_a_390_pixel_phone_has_no_sideways_scroll_and_the_bottom_tabs(page, regi
         expect(_chip(_tile(page, "Hall"))).to_have_text(_says("Not showing"))
         expect(look_rows(page)).to_have_count(3)
         assert_fits_width(page, "Home at 390 px")
-        # Three Frames that need a look and the house word stand above the first wall, without a scroll.
+        # Three Frames that need a look and the house word stand above the first wall, without a scroll (what a
+        # person put over the schedule, here a Show now per Node, stands between them and the wall).
         wall = page.get_by_role("region", name=WALL, exact=True).bounding_box()
         last = look_rows(page).last.bounding_box()
         print(f"Home at 390 x 844: the last of three rows ends at {last['y'] + last['height']:.0f}, the first wall starts at {wall['y']:.0f}")
-        assert last["y"] + last["height"] <= wall["y"] < 844
+        assert last["y"] + last["height"] <= min(wall["y"], 844)
         for name in ("Hall", "Stairs", "Landing"):           # a thumb's target, at the right
             link = cause_link(_row(page, name), name).bounding_box()
             assert link["height"] >= 44 and link["x"] > 195, (name, link)
@@ -371,7 +372,8 @@ def test_a_hot_node_whose_photos_play_changes_nothing_on_home(page, registry):
 def _altering(page, change):
     """Home's real answer with `change(document)` made to it."""
     def altered(route):
-        response = route.fetch()
+        # Asked afresh, so a 304 never hides the change.
+        response = route.fetch(headers={k: v for k, v in route.request.headers.items() if k.lower() != "if-none-match"})
         if response.status != 200:
             route.fulfill(response=response)
             return
@@ -621,3 +623,230 @@ def test_the_console_lands_on_home_after_sign_in_through_a_provider(page, regist
         _expect_landed_on_home(page)
         expect(_house_word(page, "All good")).to_be_visible()
         expect(page.get_by_role("dialog", name="Sign in to Photo Wall", exact=True)).to_be_hidden()
+
+
+# --- The everyday actions (decision 0036, As built: slice 3; UX spec .claude/runs/home-actions/UX.md) -----------
+#
+# Each press goes to Central's real route and is judged there (central/wall_action_routes.py); what Home offers is
+# Central's `can`. The harness runs no scheduler, so where the Planner would offer the next photo after a skip, the
+# test offers it (`house.photo_on` again) and the Player's report of it presented comes with it.
+#
+# Mutation probes (each undone by reversing it): put Never show behind a submenu -> the two-taps test fails; mark a
+# skip done on the route's answer -> the acknowledged test fails; draw an action not offered as disabled -> the
+# absent test fails; draw the pause banner only for `power-hold` -> the pause test fails; ignore `stale` in
+# `frameActions` -> the stale test fails; call `cancel` instead of `finish` -> the Back to normal test fails; give
+# the banner a fixed min-width -> the phone test fails; build the header's list by hand -> the Frame page test fails.
+
+ACTIONS = ["Skip this photo", "Previous photo", "Pause for 1 hour", "Never show this photo"]
+SHOW_NOW_HERE = "Show now here…"
+TABS_HEIGHT = 56                     # the phone's bottom tabs (design/tokens.css --spacing-tabs below the switch)
+
+
+def _sheet(page, name):
+    return page.get_by_role("dialog", name=f"More actions for {name}", exact=True)
+
+
+def _ask(page, name, words):
+    """The tile's request in progress says `words` (within SOON: Home is read every 5 s)."""
+    expect(_tile(page, name).get_by_role("status")).to_contain_text(words, timeout=SOON)
+
+
+def _earlier(registry, then):
+    """`then()` five seconds ago on Central's clock."""
+    registry.clock.wall -= 5
+    try:
+        then()
+    finally:
+        registry.clock.wall += 5
+
+
+def _playing_photo(house, registry, serial="10000000aaaa0001", frame=("hall", "Hall")):
+    """A Frame showing the photo "one", after "zero" (so Previous has a photo to go back to)."""
+    house.hub()
+    pi = house.pi(serial, frame)
+    house.shows(pi)
+    _earlier(registry, lambda: house.photo_on(pi, frame[0], "zero"))
+    house.photo_on(pi, frame[0], "one")
+    return pi
+
+
+def _menu_actions(page, name):
+    """The tile's menu entries (a wide screen), waiting until Central's `can` has been read."""
+    expect(_more(page, name)).to_be_visible(timeout=SOON)
+    return _menu_items(page, name)
+
+
+def test_never_show_in_two_taps_on_a_phone(page, registry):
+    page.set_viewport_size({"width": 390, "height": 844})
+    with home_server(registry) as (origin, house):
+        _playing_photo(house, registry)
+        _open_home(page, origin)
+        _expect_tile(page, "Hall", "Showing", "ok")
+        taps = 0
+        expect(_more(page, "Hall")).to_be_visible()
+        # Wait for Central's `can` to be read: the sheet then lists the actions.
+        for _ in range(3):
+            _more(page, "Hall").click()
+            taps += 1
+            if _sheet(page, "Hall").get_by_role("button", name="Never show this photo", exact=True).count():
+                break
+            page.keyboard.press("Escape")
+            taps = 0
+            page.wait_for_timeout(5000)
+        _sheet(page, "Hall").get_by_role("button", name="Never show this photo", exact=True).click()
+        taps += 1
+        assert taps == 2, taps
+        toast = page.get_by_role("status").filter(has_text="this photo won't show again")
+        expect(toast).to_have_text(re.compile(r"Hall: this photo won't show again\.\s*Undo"))
+        undo = toast.get_by_role("button", name="Undo", exact=True)
+        box, tabs = undo.bounding_box(), page.get_by_role("navigation", name="Main", exact=True).bounding_box()
+        assert box["y"] + box["height"] <= tabs["y"] and box["height"] >= 44, (box, tabs)   # above the tabs, a thumb's
+        assert_fits_width(page, "Home with the Never show toast")
+        # It never comes back: it is on the list, and the Frame leaves it where it may skip it.
+        listed = page.request.get(origin + "/v1/operator/never-show", headers={"Authorization": "Bearer " + ADMIN}).json()
+        assert [entry["asset_id"] for entry in listed["entries"]] == [house.asset_of("one")]
+        _ask(page, "Hall", "Sent, waiting for the Frame")
+
+
+def test_skip_is_acknowledged_then_presented(page, registry):
+    with home_server(registry) as (origin, house):
+        pi = _playing_photo(house, registry)
+        _open_home(page, origin)
+        assert _menu_actions(page, "Hall")[:1] == ["Skip this photo"]
+        _more(page, "Hall").click()
+        page.get_by_role("menuitem", name="Skip this photo", exact=True).click()
+        # Central took it; the Frame has not shown the next photo: never said as done early.
+        _ask(page, "Hall", "Sent, waiting for the Frame")
+        page.wait_for_timeout(6000)                         # a read or more: still waiting
+        _ask(page, "Hall", "Sent, waiting for the Frame")
+        house.photo_on(pi, "hall", "two")                   # the next photo, offered and presented
+        _ask(page, "Hall", re.compile(rf"Presented · {TIME}"))
+
+
+def test_skip_absent_when_not_offered(page, registry):
+    with home_server(registry) as (origin, house):
+        house.hub()
+        pi = house.pi("10000000aaaa0001", ("hall", "Hall"), ("study", "Study"))
+        porch = house.pi("10000000bbbb0002", ("porch", "Porch"))
+        house.shows(pi)
+        house.shows(porch)
+        _earlier(registry, lambda: house.photo_on(pi, "hall", "zero"))
+        house.photo_on(pi, "hall", "one")
+        house.hand_placed(porch, "porch", "placed")
+        _open_home(page, origin)
+        assert _menu_actions(page, "Hall") == [*ACTIONS, *MENU_LINKS]
+        # Porch shows a photo placed by hand: no Skip and no Previous (the Scene says what plays there), absent and never
+        # greyed; Study shows no photo of Central's plan: nothing to ask of its photo at all.
+        for name, offered in (("Porch", ["Pause for 1 hour", "Never show this photo"]), ("Study", [])):
+            expect(_more(page, name)).to_be_visible(timeout=SOON)
+            _more(page, name).click()
+            menu = page.get_by_role("menu")
+            expect(menu.get_by_role("menuitem")).to_have_text([*offered, *MENU_LINKS])
+            expect(menu.locator("[aria-disabled='true'], [data-disabled]")).to_have_count(0)
+            page.keyboard.press("Escape")
+            expect(menu).to_have_count(0)
+
+
+def test_pause_and_carry_on(page, registry):
+    with home_server(registry) as (origin, house):
+        _playing_photo(house, registry)
+        _open_home(page, origin)
+        assert "Pause for 1 hour" in _menu_actions(page, "Hall")
+        _more(page, "Hall").click()
+        page.get_by_role("menuitem", name="Pause for 1 hour", exact=True).click()
+        # The pause is Central's: its banner, the word stays Showing, and until when.
+        banner = _main(page).get_by_role("region", name="Paused", exact=True)
+        expect(banner).to_be_visible(timeout=SOON)
+        expect(banner.get_by_role("heading")).to_have_text(re.compile(rf"^Paused — by .+ until {TIME}$"))
+        expect(banner).to_contain_text("Hall")
+        _expect_tile(page, "Hall", "Showing", "ok", re.compile(rf"Paused until {TIME}"))
+        assert "Carry on" in _menu_items(page, "Hall") and "Pause for 1 hour" not in _menu_items(page, "Hall")
+        # Power wins: under Night off the word is Resting and the banner stays, saying so, with Carry on.
+        _altering(page, lambda home: [place["status"].update(word="resting", because={
+            "row": "resting", "power": "night-off", "until": None}) for wall in home["walls"] for place in wall["frames"]])
+        expect(banner.get_by_role("heading")).to_have_text(re.compile(r"the display is off for Night off$"), timeout=SOON)
+        _expect_tile(page, "Hall", POWER["resting"], "ok")
+        expect(banner.get_by_role("button", name="Carry on", exact=True)).to_be_visible()
+        page.unroute("**" + HOME)
+        banner.get_by_role("button", name="Carry on", exact=True).click()
+        expect(banner).to_have_count(0, timeout=SOON)
+        _expect_tile(page, "Hall", "Showing", "ok")
+
+
+def test_stale_home_offers_links_only(page, registry):
+    with home_server(registry) as (origin, house):
+        _playing_photo(house, registry)
+        _open_home(page, origin)
+        assert _menu_actions(page, "Hall") == [*ACTIONS, *MENU_LINKS]
+        page.route("**" + HOME, lambda route: route.abort())
+        expect(_tile(page, "Hall")).to_contain_text("Can't tell since", timeout=SOON)
+        assert _menu_items(page, "Hall") == MENU_LINKS
+        page.unroute("**" + HOME)
+
+
+def test_back_to_normal_reveals_the_schedule(page, registry):
+    with home_server(registry) as (origin, house):
+        house.hub()
+        pi = house.pi("10000000aaaa0001", ("kitchen", "Kitchen"))
+        house.shows(pi)
+        _open_home(page, origin)
+        banner = _main(page).get_by_role("region", name=SCENE["showNow"], exact=True)
+        expect(banner.get_by_role("heading")).to_have_text(re.compile(r"^Showing “daily-aa0001”( — by .+)? until you stop it$"))
+        expect(banner).to_contain_text("Kitchen")
+        _expect_tile(page, "Kitchen", "Showing", "ok", "Show now: daily-aa0001")
+        with page.expect_response(lambda response: response.url.endswith("/finish")) as finished:
+            banner.get_by_role("button", name="Back to normal", exact=True).click()
+        assert finished.value.status == 200, finished.value.text()
+        # Natural completion: the Run's last turn plays out (the Scene's 60 s cycle), and the banner stays until the
+        # takeover is gone from Central's document.
+        house.tick()
+        page.wait_for_timeout(6000)
+        expect(banner).to_have_count(1)
+        registry.clock.wall += 61                            # past the turn, the scheduler's next tick: the Run ends
+        house.tick()
+        expect(banner).to_have_count(0, timeout=SOON)
+        # The schedule's current state, which here has nothing for Kitchen: no Show now on its tile.
+        expect(_tile(page, "Kitchen")).not_to_contain_text(SCENE["showNow"], timeout=SOON)
+
+
+def test_phone_fits_with_every_banner(page, registry):
+    page.set_viewport_size({"width": 390, "height": 844})
+    with home_server(registry) as (origin, house):
+        house.hub()
+        pi = house.pi("10000000aaaa0001", ("hall", "Hall"), ("study", "Study"))
+        house.shows(pi)
+        house.photo_on(pi, "hall", "one")
+        house.all_off()
+        house.resume("hall")
+        response = page.request.post(origin + "/v1/operator/pauses", headers={"Authorization": "Bearer " + ADMIN}, data={
+            "request_id": "6f1c2a3b-0d4e-4f5a-8b6c-7d8e9f0a1b2c", "frame_ids": ["hall"], "seconds": 3600})
+        assert response.status == 200, response.text()
+        _open_home(page, origin)
+        for name in ("Holds", "Paused", SCENE["showNow"]):
+            expect(_main(page).get_by_role("region", name=name, exact=True)).to_be_visible(timeout=SOON)
+        assert_fits_width(page, "Home at 390 px with every banner")
+        for button in _main(page).locator("section[data-kind]").get_by_role("button").all():
+            assert button.bounding_box()["height"] >= 44, button.inner_text()
+        page.set_viewport_size({"width": 320, "height": 640})
+        assert_fits_width(page, "Home at 320 px with every banner")
+
+
+def test_frame_page_offers_the_same_actions(page, registry):
+    with home_server(registry) as (origin, house):
+        _playing_photo(house, registry)
+        _open_home(page, origin)
+        home = [item for item in _menu_actions(page, "Hall") if item in (*ACTIONS, SHOW_NOW_HERE)]
+        visit(page, "#/wall/frames/hall/overview")
+        actions = _main(page).get_by_role("group", name="Actions for Hall", exact=True)
+        expect(actions.get_by_role("button", name="Skip this photo", exact=True)).to_be_visible(timeout=SOON)
+        buttons = [each.inner_text().strip() for each in actions.get_by_role("button").all() if each.inner_text().strip() != "More"]
+        actions.get_by_role("button", name="More actions for Hall", exact=True).click()
+        expect(page.get_by_role("menu").get_by_role("menuitem").first).to_be_visible()
+        menu = [item.inner_text().strip() for item in page.get_by_role("menu").get_by_role("menuitem").all()]
+        page.keyboard.press("Escape")
+        assert buttons == ["Skip this photo", "Pause for 1 hour"]
+        assert sorted(buttons + menu) == sorted(home), (buttons, menu, home)
+        # Nothing of a Node's on a Frame view.
+        assert not re.search(r"\b(Restart|Reboot)\b", actions.inner_text())
+        actions.get_by_role("button", name="Skip this photo", exact=True).click()
+        expect(actions.get_by_role("status")).to_contain_text("Sent, waiting for the Frame", timeout=SOON)

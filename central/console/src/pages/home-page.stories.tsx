@@ -3,7 +3,9 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import {
   ALL_GOOD, CAUSE_NOT_KNOWN, EMPTY, HELD, HOUSE_TROUBLE, NOT_SHOWING, NOW, RESTARTING, TWO_FRAMES, WONT_SHOW,
 } from "../domain/home.fixtures";
-import { HomeBoard, type HomeState } from "../domain/home-board";
+import { EVERY_BANNER, EVERYDAY, PAUSED, PAUSED_UNDER_NIGHT_OFF, SHOW_NOW_RUNNING } from "../domain/everyday.fixtures";
+import type { FrameAsk } from "../domain/frame-asks";
+import { type Everyday, HomeBoard, type HomeState } from "../domain/home-board";
 import { FAMILY_ROOM, LIGHT_NAMES } from "../domain/room-lights/central-errors.fixtures";
 import { SourcesInDoubt } from "../domain/room-lights/sources-in-doubt";
 import type { HomeView } from "../generated/contract";
@@ -11,11 +13,20 @@ import { setHouseClock } from "../timeWords.js";
 
 const ready = (home: HomeView, staleSince: number | null = null): HomeState => ({ kind: "ready", home, staleSince });
 
+/** Every banner's way back, answered at once. */
+const WAYS = { "power-hold": async () => ({ ok: true as const }), pause: async () => ({ ok: true as const }),
+  takeover: async () => ({ ok: true as const }) };
+
+/** The everyday actions, with `asks` the requests in progress by Frame. */
+const everyday = (asks: Readonly<Record<string, FrameAsk>> = {}): Everyday => ({
+  askOn: (frameId) => asks[frameId], onAsk: () => {}, pauseSeconds: 3600,
+});
+
 const meta = {
   title: "Pages/Home",
   component: HomeBoard,
   tags: ["full-page"],
-  args: { state: ready(ALL_GOOD), now: NOW, busy: false, said: null, menuAs: "popup", onHold: () => {}, onResume: () => {} },
+  args: { state: ready(ALL_GOOD), now: NOW, busy: false, said: null, menuAs: "popup", onHold: () => {}, ways: WAYS },
   // Every time on Home is Central's, said on the house clock.
   beforeEach: () => {
     setHouseClock({ zone: "Europe/London", clock: "24h" });
@@ -59,6 +70,32 @@ export const Held: Story = { args: { state: ready(HELD), said: "Holding every di
 export const WontShow: Story = { args: { state: ready(WONT_SHOW) } };
 /** At phone width: the rows' links at the right, tiles two across, each menu a sheet; Show now is in the bottom tabs. */
 export const Phone: Story = {
-  args: { state: ready(NOT_SHOWING), menuAs: "sheet", showNowIn: "tab" },
+  args: { state: ready(EVERY_BANNER), menuAs: "sheet", showNowIn: "tab", everyday: everyday({ door: { action: "skip", state: "requested" } }) },
   parameters: { phone: true },
 };
+/** "By the window" paused for an hour: still Showing, "Paused until 22:04", its banner with Carry on. */
+export const Paused: Story = { args: { state: ready(PAUSED), everyday: everyday() } };
+/** A pause on a Frame resting for Night off: Resting (power wins); the banner says so and keeps Carry on. */
+export const PausedUnderNightOff: Story = { args: { state: ready(PAUSED_UNDER_NIGHT_OFF), everyday: everyday() } };
+/** Show now of "Garden" on two Frames until 22:04: its banner names them, with Back to normal. */
+export const ShowNowRunning: Story = { args: { state: ready(SHOW_NOW_RUNNING), everyday: everyday() } };
+/** A skip on its way, one presented, and one Central refused: each under its own tile. */
+export const SkipRequested: Story = {
+  args: {
+    state: ready(EVERYDAY),
+    everyday: everyday({
+      "living-left": { action: "skip", state: "requested" },
+      window: { action: "skip", state: "done", at: NOW - 3 },
+      door: { action: "skip", state: "refused", refusal: "unreachable" },
+    }),
+  },
+};
+/** Never show pressed on a tile: the toast with Undo, above the bottom tabs on a phone. */
+export const NeverShowToast: Story = {
+  args: {
+    state: ready(EVERYDAY), everyday: everyday(),
+    toast: { key: "t", message: "By the window: this photo won't show again.", onUndo: () => {}, onExpire: () => {}, seconds: 600 },
+  },
+};
+/** Central stopped answering: each tile's menu holds the three links alone. */
+export const StaleNoActions: Story = { args: { state: ready(EVERYDAY, NOW - 360), everyday: everyday() } };

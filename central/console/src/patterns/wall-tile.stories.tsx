@@ -1,5 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
+import { AckBadge } from "./ack-badge";
+import { ProblemCard } from "./problem-card";
 import { WallTile } from "./wall-tile";
 
 const MENU = {
@@ -58,3 +60,18 @@ export const Phone: Story = {
   args: { menu: { ...MENU, as: "sheet" }, chip: { severity: "alarm", label: "Not showing" }, line: null },
   decorators: [(Story) => <div className="w-44"><Story /></div>],
 };
+/** A skip on its way: "Sent, waiting for the Frame" under the line until the next photo is presented. */
+export const Requested: Story = { args: { ask: <AckBadge state="requested" /> } };
+/** The Frame presented the next photo: said for one read, with its time. */
+export const Presented: Story = { args: { ask: <AckBadge state="acknowledged" at="21:04:07" /> } };
+/** Central refused the skip: why, in words, on the tile it was pressed on; pressing Skip again is the fix. */
+export const Refused: Story = {
+  args: {
+    ask: (
+      <ProblemCard scope="action" variant="inline" verdict={{ severity: "notice", label: "Not done", receipt: null }}
+        what="Not skipped: this photo is kept until Evenings ends." doing={null} />
+    ),
+  },
+};
+/** Paused while lit: still Showing, and until when it holds its photo. */
+export const PausedShowing: Story = { args: { line: "Paused until 22:04" } };

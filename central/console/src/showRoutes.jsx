@@ -1,7 +1,9 @@
 import React from "react";
 
 import { FrameHealthBadges } from "./FrameHealthBadges.jsx";
+import { homeCommands } from "./homeCommands.js";
 import { MediaPipeline } from "./MediaPipeline.jsx";
+import { NeverShowPage } from "./pages/never-show-page.tsx";
 import { WeekPage } from "./pages/week-page.tsx";
 import { ProgramsRegion } from "./ProgramsRegion.jsx";
 import SAMPLES from "./routeSamples.json";
@@ -63,6 +65,15 @@ export const showRoutes = Object.freeze(
         </section>
       ),
       samplePaths: SAMPLES.show.scenes,
+    },
+    {
+      // The Never show list (UX spec §4): its own section after Scenes, since `#/scenes/<id>` is a Scene's
+      // address. A photo is added from a Frame's menu; here it can show again.
+      section: "never-show",
+      label: "Never show list",
+      ownsHeading: () => true,           // its EntityHeader names it, with the line under it
+      render: ({ snapshot }) => <NeverShowPage commands={homeCommands} now={snapshot?.readAt ?? null} />,
+      samplePaths: SAMPLES.show["never-show"],
     },
     {
       section: "schedule",

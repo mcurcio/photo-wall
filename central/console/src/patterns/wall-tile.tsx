@@ -21,6 +21,8 @@ export interface WallTileProps {
   /** What else it leads to; none for a Frame still in setup. `label`
    * names the "More" button for its Frame, and holds the word More ("More actions for Hall"). */
   menu?: { label: string; items: readonly MenuItem[]; as?: "auto" | "popup" | "sheet" };
+  /** A request in progress on this Frame, drawn under its line: an `AckBadge`, or an inline `ProblemCard`. */
+  ask?: React.ReactNode;
 }
 
 /**
@@ -28,9 +30,10 @@ export interface WallTileProps {
  * it is doing in one line and where else it leads behind "More". The whole tile opens the Frame's page
  * (its name is the link, stretched over the tile); the menu sits above that. Its status is the
  * chip's words, never a colour of the tile, and a tile whose read is not current is sunk and dashed
- * with since when, never drawn as if it were.
+ * with since when, never drawn as if it were. A request asked of the Frame from here shows under its line
+ * (`ask`), above the tile's link, so its Try again can be pressed.
  */
-export function WallTile({ name, href, onOpen, chip, line, stale, menu }: WallTileProps) {
+export function WallTile({ name, href, onOpen, chip, line, stale, menu, ask }: WallTileProps) {
   return (
     <div
       role="group"
@@ -68,6 +71,7 @@ export function WallTile({ name, href, onOpen, chip, line, stale, menu }: WallTi
         </span>
       )}
       {stale !== undefined && <span className="text-xs text-muted">{stale}</span>}
+      {ask != null && <div className="relative z-10 min-w-0">{ask}</div>}
     </div>
   );
 }

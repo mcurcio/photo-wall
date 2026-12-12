@@ -71,3 +71,12 @@ export const LongTitlePhone: Story = {
   },
   render: (args) => <div className="w-96 wrap-anywhere"><MediaCard {...args} /></div>,
 };
+/** One photo alone (the Never show list): drawn whole on the sunken well, never cropped. */
+export const OnePhotoWhole: Story = {
+  args: { title: "Photo from 3 Mar 2025", href: undefined, mosaic: [MOSAIC[1]], line: "Added Tue 21:04 by Matt", detail: undefined,
+    verdict: null, menu: undefined },
+};
+/** A photo the library no longer has: its well says so. */
+export const DeletedInImmich: Story = {
+  args: { ...OnePhotoWhole.args, title: "A photo", mosaic: [], emptyText: "Deleted in Immich" },
+};
