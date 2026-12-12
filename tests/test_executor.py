@@ -1354,6 +1354,62 @@ def test_continuing_since_is_set_at_the_first_slot_drawn_and_cleared_by_a_planne
     assert rig.executor.continuing_since(frame) is None
 
 
+def _presented(rig, frame=None):
+    """What the Executor presents on `frame` (hdmi1's by default): (assignment id, asset id, since), or None."""
+    shown = rig.executor.presented(frame or binding())
+    return None if shown is None else (shown.layer.assignment_id, shown.layer.variant.asset_id, shown.since)
+
+
+def test_presented_is_the_topmost_visible_photo_since_it_became_so(tmp_path):
+    """Decision 0039: an Output presents the topmost layer that can be seen and carries a photo, since the
+    show time it became that one (unchanged while it stays), a continuation slot under its own id with its
+    source's photo; another binding's Frame presents nothing. Mutation probes: reset `since` on every tick;
+    make `presented` pick the bottom-most visible layer."""
+    rig = Rig(tmp_path)
+    _continued_plan(rig)
+    rig.secure("a", b"a")
+    rig.secure("b", b"b")
+    seen = []
+    for _ in range(50):                               # 100 to 125, past the layers' end at 120
+        rig.executor.prepare_imminent()
+        rig.executor.tick()
+        seen.append((rig.clock.utc(), _presented(rig)))
+        rig.advance(.5)
+    assert all(shown == ("a", media(b"a").asset_id, pytest.approx(100)) for at, shown in seen if at < 110)
+    assert all(shown == ("b", media(b"b").asset_id, pytest.approx(110)) for at, shown in seen if 110 <= at < 120)
+    slots = [shown for at, shown in seen if at >= 120]
+    assert slots and len({shown[0] for shown in slots}) == 1 and slots[0][0].startswith(CONTINUATION_PREFIX)
+    assert all(shown[1:] == (media(b"a").asset_id, pytest.approx(120)) for shown in slots)
+    assert _presented(rig, binding("hdmi2", "frame2")) is None
+    assert _presented(rig, binding().model_copy(update={"generation": 2})) is None
+
+    rig = Rig(tmp_path / "overlay")
+    rig.play(layer(awaits_grant=False), layer("over", data=b"over", priority=10, awaits_grant=False),
+             payloads={"over": b"over"})
+    assert _presented(rig) == ("over", media(b"over").asset_id, pytest.approx(100))
+
+
+def test_a_black_layer_presents_nothing_once_opaque_and_leaves_the_photo_while_it_fades(tmp_path):
+    """Decision 0039: a black layer fading in over a photo leaves that photo presented while it can be seen
+    through, and presents nothing once opaque; a kept photo (a fallback) presents nothing."""
+    rig = Rig(tmp_path)
+    rig.play(layer(), layer("cover", presentation="black", variant=None, priority=10, fade_in=10, end=120))
+    assert _presented(rig) == ("picture", media().asset_id, pytest.approx(100))
+    rig.advance(5)
+    rig.executor.tick()
+    assert rig.renderer.outputs["hdmi1"].layers[-1].alpha == .5
+    assert _presented(rig) == ("picture", media().asset_id, pytest.approx(100))
+    rig.advance(5)
+    rig.executor.tick()
+    assert _presented(rig) is None and rig.executor.showing(binding())
+
+    rig = Rig(tmp_path / "kept")
+    rig.play(layer(end=101, after_end="keep_this_photo"))
+    rig.advance(1.01)
+    rig.executor.tick()
+    assert rig.renderer.outputs["hdmi1"].fallback and _presented(rig) is None
+
+
 def test_a_continuation_skips_a_photo_the_player_does_not_hold(tmp_path):
     rig = Rig(tmp_path)
     _continued_plan(rig)

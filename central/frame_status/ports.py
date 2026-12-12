@@ -20,7 +20,7 @@ from central.power.model import PowerBecause
 from contracts.fault_order import FaultLayer
 from contracts.layers import PlayerWord, PortConnection
 from contracts.node_output import Power, PowerResult
-from contracts.node_state import OutputId
+from contracts.node_state import OutputId, Presenting
 
 # The hub's state as its owner judges it (central/fleet/node_bus_presence.py `HubState`).
 HubState = Literal["no_hub", "worker_stopped", "unreachable", "reachable"]
@@ -61,9 +61,11 @@ class NodeHearing:
 class Picture:
     """What the Player last reported of its picture: the Player line's FrameReport for Central's
     generation of the Frame on its Output. Whether it counts is contracts/layers.py `frame_showing`'s.
-    `continuing_since` is show time (decision 0032)."""
+    `continuing_since` is show time (decision 0032). `presenting`: what the Player states it presents
+    there, as it stated it (decision 0039; served only while the Frame shows, policy.py `live_photo`)."""
     showing: bool
     continuing_since: float | None
+    presenting: Presenting | None = None    # contracts/node_state.py, as the Player stated it
 
 
 @dataclass(frozen=True, slots=True)

@@ -2468,6 +2468,60 @@ def test_why_a_frame_is_not_drawn_is_stated_on_the_line_and_the_probe_channel_on
     asyncio.run(scenario())
 
 
+class _RecordedLine:
+    """The Player's line as the service drives it: every `frames` put, in order."""
+
+    def __init__(self) -> None:
+        self.frames: list = []
+
+    def put_frames(self, reports) -> None:
+        self.frames.append(reports)
+
+    def put_drawn(self, drawn) -> None:
+        pass
+
+    def put_impeded(self, frames) -> None:
+        pass
+
+
+def test_presenting_is_put_once_per_new_layer(tmp_path):
+    """Decision 0039: the line gets `frames` stating the presented layer the turn after the screen draws it,
+    and again only when another layer becomes the one presented: a still drawn on every turn puts nothing.
+    The window is the photo's at the Frame's drawn shape. Mutation probe: put `frames` on every turn."""
+    async def check():
+        service, server = await rig(tmp_path)
+        line = service.line = _RecordedLine()
+        try:
+            first = layer(data=server.data, end=150, awaits_grant=False)
+            second = layer("next", data=server.data, start=150, end=290, awaits_grant=False)
+            server.offer(revision=2, layers=(first, second))
+            await server.push(service)
+            service._feedback()
+            for job in tuple(service._jobs):
+                assert await service.download(job)
+            service._feedback()
+            service.tick_main()
+            [stated] = line.frames[-1].frames
+            assert stated.showing and stated.presenting is not None
+            assert (stated.presenting.assignment_id, stated.presenting.asset_id) == ("picture", first.variant.asset_id)
+            assert stated.presenting.aspect == pytest.approx(1920 / 1080)
+            assert stated.presenting.window == pytest.approx((0.0, 0.0, 1.0, 1.0))   # a 16:9 photo on a 16:9 Frame
+            since, puts = stated.presenting.since, len(line.frames)
+            for _ in range(20):                           # the same still, drawn on every turn
+                service.clock.advance(1)
+                service.tick_main()
+            assert len(line.frames) == puts
+            service.clock.advance(30)                     # 151: the next layer is drawn
+            service._feedback()
+            service.tick_main()
+            [moved] = line.frames[-1].frames
+            assert moved.presenting.assignment_id == "next" and moved.presenting.since > since
+            assert len(line.frames) == puts + 1
+        finally:
+            await close(service)
+    asyncio.run(check())
+
+
 def test_a_player_with_no_renderer_says_it_cannot_draw_at_once_even_before_it_registers(tmp_path):
     """`can_draw` waits for no window, and no executor means nothing was ever asked of this Player."""
     async def scenario():

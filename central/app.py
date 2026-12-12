@@ -57,6 +57,7 @@ from central.infra.frame_status_store import PgFrameStatus
 from central.infra.home_assistant import references as home_assistant_references
 from central.infra.home_assistant.advice import HomeAssistantAdvice
 from central.infra.home_assistant.settings import PgHomeAssistantSettings
+from central.infra.home_wakes import HOME_CHANNEL
 from central.infra.house_store import PgHouse, seed_house
 from central.infra.light_sensor_judge import PI_SOURCE, PiMeterAdvice, is_node
 from central.infra.node_record_retention import NodeRecordRetention
@@ -296,6 +297,9 @@ def create_app(
     # When the scheduler has something to look at before its own time: the same commits, and what a
     # Node states of itself (central/infra/node_statement_wakes.py), which wakes no Player's socket.
     scheduler_wakes = CommitWakes((PLAYER_STATE_CHANNEL, NODE_STATEMENTS_CHANNEL), "photo-wall-scheduler")
+    # When Home's document may have changed (decision 0039, central/infra/home_wakes.py): a Frame's presented
+    # layer stored by the worker's link, or a Frame's word kept by the scheduler, in whichever process.
+    home_wakes = CommitWakes((HOME_CHANNEL,), "photo-wall-home")
 
     def scheduler_facts() -> SchedulerFacts:
         """How the scheduler stands now (central/scheduler.py `scheduler_status`)."""
@@ -343,7 +347,7 @@ def create_app(
         task = asyncio.create_task(run_scheduler_loop()) if run_scheduler else None
         listening = [] if not isinstance(db, Database) else [
             asyncio.create_task(wakes.listen(db.dsn))
-            for wakes in (player_state_wakes, *((scheduler_wakes,) if run_scheduler else ()))]
+            for wakes in (player_state_wakes, home_wakes, *((scheduler_wakes,) if run_scheduler else ()))]
         try:
             yield
         finally:
@@ -370,6 +374,7 @@ def create_app(
     app.state.registry = registry
     app.state.player_state_wakes = player_state_wakes
     app.state.scheduler_wakes = scheduler_wakes
+    app.state.home_wakes = home_wakes
     app.state.coordinator = coordinator
     app.state.operator_snapshot = operator_snapshot
     app.state.media_repository = media_repository
@@ -940,7 +945,7 @@ def create_app(
         plans=lambda conn, now: coordinator.frame_plans_in(conn, now), runtime=RuntimeStore.read_in,
         wake=scheduler_wakes.wake, failing_steps=lambda: tuple(
             health.since for health in app.state.scheduler.health().steps.values() if health.status == "failing"))
-    mount_home_routes(app, admin=admin, home=frame_status)
+    mount_home_routes(app, admin=admin, home=frame_status, wakes=home_wakes)
     app.state.scheduler = Scheduler(coordinator, media_application.request_measurements, clock,
                                     status=frame_status.record, retentions=retentions)
     # A Node's leaf and Home Assistant's door arrive at Central's origin (erratum E-E3D-CUT-4): relayed to the hub.

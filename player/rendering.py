@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Literal, Protocol
 from uuid import uuid4
 
+from contracts.frame_fit import OutputSize, place_box
 from contracts.models import AppliedCalibration, Calibration, Layer, OutputBinding
 from contracts.room_light import RoomLightsDocument
 
@@ -111,6 +112,12 @@ class Renderer(Protocol):
     # (player/impediment.py), so Display Host counts it only while that grant is admitted.
     def drawn_grant(self, output_id: str) -> str | None: ...
 
+    def drawn_aspect(self, output_id: str) -> float | None:
+        """The Frame's shape (width over height) `output_id`'s last presented commit was drawn at: its
+        Placement's `aspect` (player/plane_renderer.py `_Setting.placement`); None before one, and
+        after a candidate's ground, as `drawn_grant`."""
+        ...
+
     # Whether `output_id`'s last presented commit drew a pattern ground (a test pattern, a
     # calibration target or a commissioning grid), the Output's own drawing whatever a Frame's
     # content is; False when nothing was presented.
@@ -146,6 +153,9 @@ class UnavailableRenderer:
     def drawn_grant(self, output_id: str) -> str | None:
         return None
 
+    def drawn_aspect(self, output_id: str) -> float | None:
+        return None
+
     def patterned(self, output_id: str) -> bool:
         return False
 
@@ -161,7 +171,7 @@ class RecordingRenderer:
     about; a released picture frees its slot even while ``outputs`` still records it.
     """
 
-    def __init__(self, capacity: int = 4):
+    def __init__(self, capacity: int = 4, screen: OutputSize = (1920, 1080)):
         if isinstance(capacity, bool) or not isinstance(capacity, int) or capacity < 0:
             raise ValueError("capacity must be a nonnegative integer")
         self.limit = capacity
@@ -179,6 +189,10 @@ class RecordingRenderer:
         # Each Output's grant, given at its first successful present (a test may set another).
         self.grants: dict[str, str] = {}
         self.patterns: set[str] = set()     # the Outputs showing a pattern ground (a test sets it)
+        # Every Output's screen as it hangs, and the Frame's shape each last successful present drew
+        # (its binding's Position box placed on `screen`, as the plane renderer places it).
+        self.screen = screen
+        self.aspects: dict[str, float] = {}
 
     def set_node(self, serial: str | None) -> None:
         self.serial = serial
@@ -216,6 +230,8 @@ class RecordingRenderer:
         self.presentations.append(composition)
         self.outputs[composition.binding.output_id] = composition
         self.grants.setdefault(composition.binding.output_id, str(uuid4()))
+        self.aspects[composition.binding.output_id] = place_box(
+            composition.binding.calibration.fit.box(), self.screen).aspect
         return PresentationResult("presented")
 
     def release(self, assignment_id: str) -> None:
@@ -223,6 +239,9 @@ class RecordingRenderer:
 
     def drawn_grant(self, output_id: str) -> str | None:
         return self.grants.get(output_id)
+
+    def drawn_aspect(self, output_id: str) -> float | None:
+        return self.aspects.get(output_id)
 
     def patterned(self, output_id: str) -> bool:
         return output_id in self.patterns

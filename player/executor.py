@@ -53,6 +53,23 @@ given up before it can be committed ([plane renderer](../docs/module-plane-rende
 commit in flight"; held by tests/test_plane_renderer.py)."""
 
 
+@dataclass(frozen=True, slots=True)
+class PresentedLayer:
+    """The layer the Player presents on a Frame now, and since when (show time) it has been that one
+    (decision 0039)."""
+    layer: Layer
+    since: float
+
+
+def _presented_on(composition: OutputComposition) -> LocalLayer | None:
+    """The layer `composition` presents: the topmost of its layers that can be seen and carries a photo
+    (a layer with a `variant`); None for a fallback, or when none does (black on top, nothing drawn)."""
+    if composition.fallback:
+        return None
+    return next((local for local in reversed(visible_now(composition.layers)) if local.layer.variant is not None),
+                None)
+
+
 class AuthorityError(ValueError):
     """A message cannot establish current execution authority."""
 
@@ -209,6 +226,9 @@ class Executor:
         # Decision 0032: per Output, the show time it began drawing only continuation slots of the
         # held plan (`continuing_since`); kept by tick (`_note_continuing`).
         self._continuing: dict[str, float] = {}
+        # Decision 0039: per Output, the layer it presents (`presented`) and the show time it became
+        # that one; kept by tick (`_note_presented`).
+        self._presented: dict[str, tuple[str, float]] = {}
         # Decision 0032: plan layers Central invalidated at the held revision (`invalidate`); no
         # continuation slot draws one until a Commit renews it or a new revision comes.
         self._revoked: set[str] = set()
@@ -893,6 +913,36 @@ class Executor:
             else:
                 self._continuing.pop(output_id, None)
 
+    def presented(self, binding: OutputBinding) -> PresentedLayer | None:
+        """Of the composition `binding`'s Output last acknowledged drawing, when it is this binding's
+        (Frame and generation, as `showing` judges) and not a fallback: the topmost layer of
+        `visible_now(current.layers)` whose `layer.variant` is not None (a held, superseded layer
+        included: it is what is drawn), with the show time it became the one presented there
+        (`_note_presented`). None: no such layer, another binding's, or nothing acknowledged."""
+        with self._lock:
+            current = self._current.get(binding.output_id)
+            if (current is None
+                    or (current.binding.frame_id, current.binding.generation) != (binding.frame_id, binding.generation)):
+                return None
+            local, kept = _presented_on(current), self._presented.get(binding.output_id)
+            if local is None or kept is None or kept[0] != local.layer.assignment_id:
+                return None
+            return PresentedLayer(local.layer, kept[1])
+
+    def _note_presented(self, now: float) -> None:
+        """Tick's one writer of `_presented`: an Output whose presented layer (as `presented` picks it)
+        is the one kept keeps its `since`; another layer takes `now`; none, or an Output no longer
+        current, is dropped."""
+        for output_id in tuple(self._presented):
+            if output_id not in self._current:
+                del self._presented[output_id]
+        for output_id, composition in self._current.items():
+            local = _presented_on(composition)
+            if local is None:
+                self._presented.pop(output_id, None)
+            elif (kept := self._presented.get(output_id)) is None or kept[0] != local.layer.assignment_id:
+                self._presented[output_id] = (local.layer.assignment_id, now)
+
     def frames_not_drawn(self) -> dict[str, PlayerReason]:
         """Renderer thread: each enabled Output nothing is drawn on while something is wanted there, and
         why (player/frame_black.py). Nothing here draws or decides what is drawn."""
@@ -1510,6 +1560,7 @@ class Executor:
                         and key not in seen):
                     assignment.reported = None
             self._note_continuing(now)
+            self._note_presented(now)
             self._release_unused_renderer(now)
             return tuple(observations)
 

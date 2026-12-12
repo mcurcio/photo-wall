@@ -53,6 +53,8 @@ from central.frame_status.policy import (
     StatedBy,
     frame_status,
     house_status,
+    live_photo,
+    presented,
 )
 from central.frame_status.ports import (
     DisplayPower,
@@ -69,7 +71,7 @@ from central.frame_status.ports import (
     SourceTrouble,
     StatusKey,
 )
-from central.frame_status.views import PlayingKind
+from central.frame_status.views import FramePhoto, PlayingKind
 from central.planner import _UNFILLED_CODES
 from central.planning_codes import PHOTO_PLANNING_CODES
 from central.why.explain import is_resting
@@ -80,6 +82,7 @@ from contracts.liveness import SILENT_AFTER_SECONDS
 from contracts.node_faults import FAULTS, PLAYER_REASON_CODES
 from contracts.node_impeded import Impeded
 from contracts.node_output import InForceKind, Power, PowerResult
+from contracts.node_state import Presenting
 from contracts.room_light import CentralWords
 
 NOW = 100_000.0
@@ -735,3 +738,30 @@ def test_two_frames_on_one_node_name_one_place_and_a_hub_down_lists_no_frame():
     house = house_status(down, HUB_DOWN, NOW, NAMES)
     assert (house.frames, house.problems[0].cause_at) == ((), CENTRAL)
     assert {each.cause_at.kind for each in down} == {"central"}
+
+
+# --- The live map (decision 0039) -------------------------------------------------------------------
+
+PRESENTS = Presenting(assignment_id="a-7", asset_id="photo-7", since=NOW - 30, window=(0, 0, 1, 1), aspect=16 / 9)
+LIVE = Picture(showing=True, continuing_since=None, presenting=PRESENTS)
+
+
+@pytest.mark.parametrize(("changes", "served"), [
+    ({}, PRESENTS),
+    ({"player": STOPPED}, None),
+    ({"player": None}, None),                                         # not stated (or the Node not reached)
+    ({"port_off": True}, None),
+    ({"port": PortConnection.DISCONNECTED}, None),
+    ({"picture": None}, None),                                        # no report for Central's generation
+], ids=["running", "stopped", "not-stated", "port-off", "disconnected", "another-generation"])
+def test_live_photo_follows_frame_showing(changes, served):
+    """Home serves what the Player presents only while the Frame shows by `frame_showing`, so a stopped
+    Player's last statement is never served. Mutation probe: return the report's `presenting` unconditionally."""
+    assert live_photo(facts(**{"picture": LIVE, **changes})) == served
+
+
+def test_the_plans_photo_is_presented_exactly_when_the_served_layer_names_it():
+    photo = FramePhoto(assignment_id="a-7", asset_id="photo-7", since=NOW - 30, secured=False, presented=False)
+    assert presented(photo, PRESENTS)
+    assert not presented(photo.model_copy(update={"assignment_id": "a-8"}), PRESENTS)
+    assert not presented(photo, None) and not presented(None, PRESENTS)

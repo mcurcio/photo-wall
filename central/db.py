@@ -41,6 +41,7 @@ PoolName = Literal[
     "photo-wall-lock-waits",       # central/lock_waits.py: naming a lock's holders
     "photo-wall-player-state",     # LISTEN, central/app.py: the Player sockets' wakes
     "photo-wall-scheduler",        # LISTEN, central/app.py: the scheduler's wakes
+    "photo-wall-home",             # LISTEN, central/app.py: Home's changes (decision 0039)
     "photo-wall-output-documents", # LISTEN, central/infra/display_store.py
     "photo-wall-room-lights",      # LISTEN, central/node_bus_wiring.py
     "photo-wall-fleet-wakes",      # LISTEN, central/node_bus_wiring.py: Player state and releases

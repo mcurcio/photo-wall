@@ -18,9 +18,11 @@ when the client goes.
 """
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from typing import Any, Final, Protocol
 
 from fastapi import Depends, FastAPI, Request, Response
+from fastapi.responses import StreamingResponse
 
 from central.frame_status.views import HomeView
 from central.operator_auth import OPERATOR_PREFIX
@@ -28,6 +30,8 @@ from central.operator_auth import OPERATOR_PREFIX
 HOME: Final = OPERATOR_PREFIX + "home"
 HOME_CHANGES: Final = HOME + "/changes"
 HOME_CHANGE_EVENT: Final = "home"     # the changes stream's one event name
+HOME_RETRY_MS: Final = 1000      # the stream's `retry:`: how soon the browser reconnects after a cut
+_STREAM_HEADERS: Final = {"Cache-Control": "no-store", "X-Accel-Buffering": "no"}
 
 
 class HomeQueries(Protocol):
@@ -60,8 +64,26 @@ def _matches(header: str | None, tag: str) -> bool:
     return "*" in named or tag in named
 
 
-def mount_home_routes(app: FastAPI, *, admin: Any, home: HomeQueries) -> None:
-    """Declare the route above on `app`."""
+async def _changes(wakes: HomeWakes) -> AsyncIterator[bytes]:
+    """The changes stream's body: its `retry:` line, then one `home` event each time the count moves
+    (the wakes that came while an event was being sent are one event). It never ends by itself: Starlette
+    cancels it when the client goes."""
+    seen = wakes.count()
+    yield f"retry: {HOME_RETRY_MS}\n\n".encode()
+    while True:
+        seen = await wakes.after(seen)
+        yield f"event: {HOME_CHANGE_EVENT}\ndata: \n\n".encode()
+
+
+def mount_home_routes(app: FastAPI, *, admin: Any, home: HomeQueries, wakes: HomeWakes) -> None:
+    """Declare both routes. GET HOME_CHANGES (admin at connect): `text/event-stream`, headers
+    `Cache-Control: no-store` and `X-Accel-Buffering: no`; first `retry: HOME_RETRY_MS`, then one
+    `event: home` with an empty `data:` line each time `wakes.after(seen)` returns (a burst of wakes
+    while the client is slow is one event); it reads no database and ends when the client goes."""
+
+    @app.get(HOME_CHANGES, dependencies=[Depends(admin)], response_class=StreamingResponse)
+    async def home_changes() -> StreamingResponse:
+        return StreamingResponse(_changes(wakes), media_type="text/event-stream", headers=_STREAM_HEADERS)
 
     @app.get(HOME, dependencies=[Depends(admin)], response_model=HomeView,
              responses={304: {"description": "The document is at the change If-None-Match names."}})
@@ -74,4 +96,5 @@ def mount_home_routes(app: FastAPI, *, admin: Any, home: HomeQueries) -> None:
         return view
 
 
-__all__ = ["HOME", "HOME_CHANGES", "HOME_CHANGE_EVENT", "HomeQueries", "HomeWakes", "etag", "mount_home_routes"]
+__all__ = ["HOME", "HOME_CHANGES", "HOME_CHANGE_EVENT", "HOME_RETRY_MS", "HomeQueries", "HomeWakes", "etag",
+           "mount_home_routes"]

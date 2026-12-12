@@ -14,8 +14,12 @@ composed from, each recorded through the store its owner records it with, never 
   connection's contact (`library_unreachable`), a reboot's ask (`reboot_asked`).
 - A photo on a Frame (`photo_on`, decision 0036 slice 3): a photo of the fixture library's pool, its made copy, and
   an offer to the Frame's Player whose layer shows it from now, written by Coordination's own offer and recorded
-  as selected and presented by shown history, as a planning pass and the Player's report leave them. The harness
-  runs no scheduler, so a skip's successor arrives when a test offers the next photo (`photo_on` again).
+  as selected and presented by shown history, as a planning pass and the Player's report leave them; presented,
+  the Player's Frame reports also state the Frame presenting that layer (decision 0039). The harness runs no
+  scheduler, so a skip's successor arrives when a test offers the next photo (`photo_on` again).
+- What a Frame presents (`presents`, decision 0039, the live map): the Player's Frame reports stating a photo
+  presented on it, through the link store with the worker's `PresentingWakes`, so Central's web process hears
+  Home's change as it does when deployed.
 
 Central's clock is the registry's manual clock, set to the wall clock when the house is made: the
 harness's Central stamps some facts with the database's clock (a recorded line, a link action) and
@@ -57,6 +61,7 @@ from central.infra.display_store import (
     REPORT_SUBJECT,
 )
 from central.infra.events import link_action_in
+from central.infra.home_wakes import PresentingWakes
 from central.infra.job_queue import pending_in
 from central.infra.node_link_store import PgLinkStores
 from central.infra.planning_outcome_store import PgPlanningOutcome
@@ -116,11 +121,12 @@ from contracts.node_state import (
     FrameReport,
     FrameReports,
     NodeState,
+    Presenting,
     StartStep,
     encode_frame_reports,
     encode_node_state,
 )
-from contracts.photo_crop import CENTRED
+from contracts.photo_crop import CENTRED, crop_window
 from contracts.room_light import CentralWords
 from nodeapi.buffers import state_prefix, state_stream
 from nodeapi.epoch import Token
@@ -185,6 +191,11 @@ class House:
         self._photos: dict[str, object] = {}         # the fixture library's photos by label, all in one pool
         self._revisions = itertools.count(1)
         self._layers: dict[str, dict[str, Layer]] = {}   # each Player's offered layer per Frame (`photo_on`)
+        # What each Pi's Player last stated of its Frames (`shows`) and what each Frame presents (`presents`),
+        # so a statement of one Frame keeps what the others said.
+        self._showing: dict[str, dict[str, bool]] = {}
+        self._presenting: dict[str, Presenting | None] = {}
+        self._home = PresentingWakes()                  # the worker's judge of the Player line, one per house
 
     # --- Equipment -------------------------------------------------------------------------------
 
@@ -269,14 +280,18 @@ class House:
                           if run.scene_id == scene_id)
         return self.photo_on(pi, frame_id, label, run_id=run_id)
 
+    def _variant(self, label: str):
+        """The photo `label` in the fixture library's pool, and its made copy."""
+        self.library_has(label)
+        return seed_variant(self.registry, self.asset_of(label), "%064x" % abs(hash(label)))
+
     def photo_on(self, pi: Pi, frame_id: str, label: str, *, presented: bool = True, run_id: str = "run") -> str:
         """The photo `label` on `frame_id` from now, as a planning pass leaves it: its made copy, an offer to the
         Frame's Player (a newer revision, so it supersedes the one before) whose layer shows it for ten minutes,
-        recorded as selected, and, `presented`, as the Player reported it on screen; its other Frames keep the
-        layers offered them. The layer's assignment id."""
-        self.library_has(label)
-        asset_id = self.asset_of(label)
-        variant = seed_variant(self.registry, asset_id, "%064x" % abs(hash(label)))
+        recorded as selected, and, `presented`, as the Player reported it on screen and states it presents it
+        (`presents`); its other Frames keep the layers offered them. The layer's assignment id."""
+        variant = self._variant(label)
+        asset_id = variant.asset_id
         player_id, epoch = self.pi_player(pi)
         now, revision = self.registry.clock.utc(), next(self._revisions)
         binding = next(each for each in self.registry.bindings_for(player_id, epoch) if each.frame_id == frame_id)
@@ -298,6 +313,27 @@ class House:
                 start=layer.start, end=layer.end, fade_in=0.0, after_end="leave_as_is"),), by="scheduler")
             if presented:
                 assert history.record_presented_in(conn, assignment, now, by="node")
+        if presented:
+            self.presents(pi, frame_id, label, assignment=assignment)
+        return assignment
+
+    def presents(self, pi: Pi, frame_id: str, label: str | None, *, assignment: str | None = None) -> str | None:
+        """The Player states that `frame_id` shows and presents the photo `label` (None: no photo) under the layer
+        `assignment` (by default the one `photo_on` last offered there), since now, drawn centred at a 16:9 Frame's
+        shape; its other Frames keep what they stated. The layer's assignment id."""
+        if label is None:
+            self._presenting[frame_id] = None
+            assignment = None
+        else:
+            variant = self._variant(label)
+            if assignment is None:
+                assignment = self._layers[self.pi_player(pi)[0]][frame_id].assignment_id
+            aspect = 16 / 9
+            self._presenting[frame_id] = Presenting(
+                assignment_id=assignment, asset_id=variant.asset_id, since=self.registry.clock.utc(),
+                window=crop_window(CENTRED, variant.width, variant.height, aspect), aspect=aspect)
+        self._showing.setdefault(pi.serial, {})[frame_id] = True
+        self._state_frames(pi)
         return assignment
 
     @staticmethod
@@ -392,20 +428,28 @@ class House:
             stream, Batch((Read(token, subject, {}, value),), token, False)))
 
     def shows(self, pi: Pi, **showing: bool) -> None:
-        """The Player's Frame reports: each of the Pi's Frames presenting its picture, but those
-        named False (`shows(pi, hall=False)`)."""
+        """The Player's Frame reports: each of the Pi's Frames showing its picture, but those
+        named False (`shows(pi, hall=False)`); one that shows keeps what it presents (`presents`)."""
+        self._showing[pi.serial] = {frame_id: showing.get(frame_id, True) for frame_id in pi.frames.values()}
+        self._state_frames(pi)
+
+    def _state_frames(self, pi: Pi) -> None:
+        """The Player's Frame reports of each of the Pi's Frames it has stated (`shows`, `presents`)."""
         with self.db.transaction() as conn:
             generations = {row["id"]: row["generation"] for row in conn.execute(
                 "SELECT id, generation FROM frames WHERE id = ANY(%s)", (list(pi.frames.values()),)).fetchall()}
+        stated = self._showing.get(pi.serial, {})
         self.reports(pi, *(
             FrameReport(frame_id=frame_id, generation=generations[frame_id], output_id=output_id,
-                        showing=showing.get(frame_id, True), light_lux=None)
-            for output_id, frame_id in pi.frames.items()))
+                        showing=stated[frame_id], light_lux=None,
+                        presenting=self._presenting.get(frame_id) if stated[frame_id] else None)
+            for output_id, frame_id in pi.frames.items() if frame_id in stated))
 
     def reports(self, pi: Pi, *reports: FrameReport) -> None:
-        """The Player's Frame reports as given."""
-        self._commit(pi, Pipe.SHOW, state_stream(PLAYER_LINE), state_prefix(PLAYER_LINE) + FRAMES_KEY,
-                     encode_frame_reports(FrameReports(frames=reports)))
+        """The Player's Frame reports as given, judged as the worker judges them (Home hears what is presented)."""
+        stream = state_stream(PLAYER_LINE)
+        self._commit(pi, Pipe.SHOW, stream, state_prefix(PLAYER_LINE) + FRAMES_KEY,
+                     encode_frame_reports(FrameReports(frames=reports)), {stream: self._home})
 
     def impeded(self, pi: Pi, frame_id: str, light: str) -> None:
         """The Player says that Central's doubt of the room light `light` blacks the Frame."""
