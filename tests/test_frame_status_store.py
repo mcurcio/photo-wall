@@ -87,9 +87,11 @@ from central.frame_status.views import HomeView
 from central.home_routes import HOME
 from central.infra.events import link_action_in
 from central.infra.frame_status_store import PgFrameStatus, PgStatusReading
+from central.infra.home_wakes import HOME_CHANNEL
 from central.infra.house_store import seed_house
 from central.infra.player_contact_store import closed_in, opened_in
 from central.infra.power_store import PgPower
+from central.infra.shown_history_store import PgShownHistory
 from central.infra.wall_action_store import PgWallActions
 from central.photo_library.model import ContactRefused, SourceQuery, Unreachable
 from central.runtime import Contribution, Scene
@@ -110,7 +112,7 @@ from contracts.node_observation import HostMetricsState, HostMetricV2, encode_ho
 from contracts.node_output import Power, PowerResult, output_report_key
 from contracts.node_player import PlayerState
 from contracts.node_ports import PortState
-from contracts.node_state import HOST_LINE, HOST_METRICS_KEY
+from contracts.node_state import HOST_LINE, HOST_METRICS_KEY, Presenting
 
 pytestmark = pytest.mark.db
 
@@ -649,6 +651,74 @@ def test_home_carries_photo_can_and_overrides(registry):
 
 def _place(home: HomeView, frame_id: str):
     return next(place for wall in home.walls for place in wall.frames if place.frame_id == frame_id)
+
+
+def _presents(assignment_id: str, asset_id: str) -> Presenting:
+    return Presenting(assignment_id=assignment_id, asset_id=asset_id, since=AT - 3, window=(0.125, 0, 0.875, 1),
+                      aspect=4 / 3)
+
+
+def test_presented_follows_the_players_statement(registry):
+    """Decision 0039: Home serves what the Player states it presents, verbatim, while the Frame shows, and the
+    plan's photo is `presented` exactly when that statement names its layer: shown history (the Planner's own
+    record) does not say it. A report for another generation, or a stopped Player's, presents nothing.
+    Mutation probe: keep reading `shown_photos`."""
+    _wall(registry)
+    pool = [photo(f"p{index}", taken_at=registry.clock.utc() - index, width=3840, height=2160) for index in range(3)]
+    seed_pool(registry, "library:1", pool)
+    measure_all(registry, pool)
+    for index, item in enumerate(pool):
+        seed_variant(registry, item.asset_id, f"{index:064x}")
+    _plays(registry)
+    Coordinator(registry.db, registry.clock).advance()
+    frames_say(registry, SERIAL, frame_report("hall"))
+    status = _status(registry)
+    planned = _place(status.home(), "hall").photo
+    assert planned is not None and not planned.presented
+    with registry.db.transaction() as conn:          # the Player's observation, which shown history keeps
+        assert PgShownHistory().record_presented_in(conn, planned.assignment_id, registry.clock.utc(), by="node")
+    hall = _place(status.home(), "hall")
+    assert (hall.presenting, hall.photo.presented) == (None, False)
+    stated = _presents(planned.assignment_id, planned.asset_id)
+    frames_say(registry, SERIAL, frame_report("hall", presenting=stated))
+    hall = _place(status.home(), "hall")
+    assert (hall.presenting, hall.photo.presented) == (stated, True)
+    other = _presents("a-continuation", pool[2].asset_id)
+    frames_say(registry, SERIAL, frame_report("hall", presenting=other))
+    hall = _place(status.home(), "hall")
+    assert (hall.presenting, hall.photo.presented) == (other, False)
+    frames_say(registry, SERIAL, frame_report("hall", generation=2, presenting=stated))
+    hall = _place(status.home(), "hall")
+    assert (hall.presenting, hall.photo.presented) == (None, False)
+    frames_say(registry, SERIAL, frame_report("hall", presenting=stated))
+    player_says(registry, SERIAL, ENDED)
+    hall = _place(status.home(), "hall")
+    assert (hall.presenting, hall.photo.presented) == (None, False)
+
+
+def test_keeping_a_word_notifies_home_once(registry):
+    """Decision 0039: the status step's commit that keeps a change tells Home once, whatever it kept; one that
+    keeps nothing tells nobody. Mutation probe: notify on every tick."""
+    listening = psycopg.connect(registry.db.dsn, autocommit=True)
+    listening.execute(f'LISTEN "{HOME_CHANNEL}"')
+
+    def heard() -> int:
+        return len(list(listening.notifies(timeout=.2)))
+    try:
+        _wall(registry)
+        _plays(registry)
+        frames_say(registry, SERIAL, frame_report("hall"))
+        status = _status(registry)
+        assert (status.record(), heard()) == (2, 1)
+        registry.clock.advance(30)
+        frames_say(registry, SERIAL, frame_report("hall", light_lux=12.0))
+        assert (status.record(), heard()) == (0, 0)
+        status.home()
+        assert heard() == 0                              # a read tells nobody
+        frames_say(registry, SERIAL, frame_report("hall", showing=False))
+        assert (status.record(), heard()) == (1, 1)
+    finally:
+        listening.close()
 
 
 def test_since_survives_a_central_restart(registry):

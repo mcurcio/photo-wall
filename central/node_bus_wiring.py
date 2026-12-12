@@ -50,6 +50,7 @@ from central.infra.display_store import (
 )
 from central.infra.frame_lighting_store import PgFrameLighting, PgHouseLock
 from central.infra.home_assistant.states import HomeAssistantListener
+from central.infra.home_wakes import PresentingWakes
 from central.infra.light_sensor_judge import HOST_STATE_STREAM, LightSensorJudge
 from central.infra.listen import listen
 from central.infra.node_link_store import (
@@ -69,9 +70,10 @@ from central.registry import Registry
 from central.room_light.ports import RoomLightsDocuments
 from central.version import central_version
 from contracts.node_link import Pipe
+from contracts.node_state import PLAYER_LINE
 from contracts.room_light import ROOM_LIGHTS_BYTES, ROOM_LIGHTS_KEY, encode_room_lights
 from contracts.time import SystemClock
-from nodeapi.buffers import KeyTable
+from nodeapi.buffers import KeyTable, state_stream
 from nodeapi.hub import HubUnavailable, WallWriter, run_hub_session
 
 log = logging.getLogger(__name__)
@@ -243,9 +245,11 @@ def record_judges(wakes: DisplayWakes, room_lights: PgRoomLights) -> Mapping[str
     """Who reads each line's state as the link store records it, in the same commit, by stream. The output
     judge first: it takes Coordination and Runtime when a loss is due, then the Node's `devices` row
     (central/infra/node_players.py `hold_node_in`, as a bind and an enrolment do) and `outputs`; the
-    trial judge locks only `frame_trials` rows, last."""
+    trial judge locks only `frame_trials` rows, last. The Player line's state also wakes Home when the layer
+    a Frame presents changes (`PresentingWakes`, decision 0039)."""
     judges = {REPORT_STREAM: (OutputReportJudge(wakes, losses=OutputLossLedger()), TrialReportJudge()),
-              HOST_STATE_STREAM: (LightSensorJudge(room_lights), InstallEnds())}
+              HOST_STATE_STREAM: (LightSensorJudge(room_lights), InstallEnds()),
+              state_stream(PLAYER_LINE): (PresentingWakes(),)}
     statements = StatementWakes()
     return {stream: AllJudges(*judges.get(stream, ()), statements) for stream in STATEMENT_STREAMS}
 
@@ -260,7 +264,7 @@ def build_node_bus(dsn: str, env: Mapping[str, str]) -> NodeBus | None:
     recorded (`LightSensorJudge`; each Player's drawn report is read where its line is recorded), and
     a Node's recorded statement wakes the look that ends a Pi's install (`InstallEnds`); what the Node,
     its Player, its ports and their Displays state wakes the scheduler, which keeps every Frame's status
-    (`StatementWakes`);
+    (`StatementWakes`), and a change of what a Frame presents wakes Home (`PresentingWakes`);
     WALL carries the room-lights document (`RoomLightsWall`). Central's hub session serves its state
     and installPlayer (`PgPlayerVersions`, whose running installs move on at each FleetHub look) and
     hands Home Assistant's states to `HomeAssistantListener`. `NodeBus.pi_reboot()` asks a Node
