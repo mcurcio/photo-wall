@@ -1,0 +1,60 @@
+"""The wall actions' rules, each with one home (decision 0036, As built: slice 3). Pure.
+
+- `asks` and `refusal`: what may be asked of a Frame now. Home's document lists `asks` for each Frame
+  and every command refuses by `refusal`, so the console never draws an item Central would refuse.
+- `pause_until`: the instant a pause ends on a Frame: its end, a person's Carry on, or a Show now
+  started on that Frame after it (the person's newer choice), whichever is first. Power is not here:
+  a display turned off by Night off keeps the pause, which still ends at its time.
+- `successor_id`: the one identity rule of a withdrawn layer's replacement. A layer Central offered is
+  never offered again with other content under its id (the Player refuses that, player/executor.py
+  "secured assignment content is immutable"); a wall action withdraws it, and what replaces it carries
+  the id `successor_id(withdrawn anchor, cause)`, the same at every pass.
+- `cut_anchor`: which turn a cut at an instant replaces: the turn on screen when at least half of it is
+  left, else the same Run's next turn on that Frame, so the photo after a Skip shows for at least half a
+  turn and at most a turn and a half.
+"""
+from __future__ import annotations
+
+from collections.abc import Iterable
+
+from central.wall_actions.model import FrameNow, Pause, WallActionRefusal, WallAsk
+
+
+def asks(now: FrameNow) -> tuple[WallAsk, ...]:
+    """What may be asked of the Frame now, sorted: every `WallAsk` whose `refusal` is None."""
+    ...
+
+
+def refusal(ask: WallAsk, now: FrameNow) -> WallActionRefusal | None:
+    """Why `ask` is refused on the Frame now, else None. Carry on: `NOT_PAUSED` without a pause, else
+    never refused (also while the display is off). Every other ask, in this order: no photo of
+    Central's plan on screen (`CONTINUING` when the Player carries on past its plan, else
+    `NOTHING_PLANNED`); `RESTING` while its display is meant to be off; then by ask: Skip and Previous:
+    `PAUSED` while a pause holds the Frame, `SECURED` for a photo placed by hand, and Previous
+    `NO_PREVIOUS` without `now.previous`; Pause: `PAUSED`; Never show: nothing more (a secured photo stays
+    until its Run ends, a paused one ends its pause)."""
+    ...
+
+
+def pause_until(pause: Pause, frame_id: str, show_now_starts: Iterable[float]) -> float:
+    """When `pause` ends on `frame_id`: the first of its `ends_at`, its `ended_at` (Carry on) and each
+    instant in `show_now_starts` (the starts of the Show now Runs covering that Frame) after its
+    `started_at`."""
+    ...
+
+
+def successor_id(anchor_id: str, cause: str) -> str:
+    """The assignment id of what replaces a withdrawn layer: "assignment-" and 32 hex digits of the
+    SHA-256 of the canonical JSON `[anchor_id, cause]` (`cause`: the skip's or pause's id, or a Never
+    show entry's), the same form as central/planner.py `assignment_id`, so it is deterministic across
+    passes and never equal to an Intent's own id."""
+    ...
+
+
+def cut_anchor(turn_end: float, next_turn_end: float | None, at: float, cycle_seconds: float) -> float:
+    """The end of the span a cut at `at` takes: `turn_end` when `turn_end - at` is at least half of
+    `cycle_seconds` or there is no next turn of the same Run on the Frame, else `next_turn_end`."""
+    ...
+
+
+__all__ = ["asks", "cut_anchor", "pause_until", "refusal", "successor_id"]

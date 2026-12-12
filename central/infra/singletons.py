@@ -22,7 +22,7 @@ _LOG = logging.getLogger(__name__)
 
 SingletonName = Literal["house", "hub_reachability", "power_policy", "photo_fit", "media",
                         "planning_outcome", "release_sync", "room_light_setup", "galleria_birth",
-                        "wall_mark"]
+                        "wall_mark", "everyday_defaults"]
 """Every document `singletons` holds, frozen here for the whole delivery (S1 writes the first two;
 S2b, S2c, S2d and S2e the rest), so no later slice edits this module and those slices stay
 disjoint. The table has no CHECK on the name: this Literal is the vocabulary's one home."""

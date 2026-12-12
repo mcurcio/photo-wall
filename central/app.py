@@ -10,7 +10,7 @@ import os
 from collections.abc import Callable, Mapping
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Annotated, Final, Literal
+from typing import Annotated, Final
 
 from fastapi import Depends, FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
@@ -74,8 +74,10 @@ from central.infra.player_contact_store import (
 from central.infra.player_state_wakes import PLAYER_STATE_CHANNEL
 from central.infra.power_store import PgPower
 from central.infra.room_light_store import PgRoomLights
+from central.infra.show_now_store import PgShowNow
 from central.infra.transaction_seal import AesGcmTransactionSeal
 from central.infra.tuning_history_store import PgTuningHistory
+from central.infra.wall_action_store import PgWallActions
 from central.infra.why_store import PgWhy
 from central.installation_models import FrameName, InstallationInventory, WallInventory, WallNaming
 from central.library_routes import mount_library_routes
@@ -119,9 +121,11 @@ from central.scheduler import (
     scheduler_status,
 )
 from central.scheduler import run_scheduler as run_scheduler_until_cancelled
+from central.show_now_routes import mount_show_now_routes
 from central.source_names import SourceInUse, SourceNameService
 from central.tuning_history_routes import mount_tuning_history_routes
 from central.version import central_version as installed_central_version
+from central.wall_action_routes import mount_wall_action_routes
 from central.wall_plan.fit import fit_target
 from central.wall_plan.fit_analysis import analyse
 from central.wall_plan.fit_settings import FIT_SETTING_RANGES
@@ -152,15 +156,6 @@ class BindingRequest(Model):
 
 class UnbindRequest(Model):
     expected_generation: int = Field(ge=0)
-
-
-class ActivationRequest(Model):
-    scene_id: Identifier
-    activation_id: Identifier
-    priority: int = Field(default=0, ge=0)   # above the Default Scene (central.runtime DEFAULT_SCENE_RANK)
-    repeat: Literal["ignore", "restart", "queue"] = "ignore"
-    force: bool = False
-    expires_at: float | None = None
 
 
 class AuthoredCandidatesRequest(Model):
@@ -899,23 +894,12 @@ def create_app(
         coordinator.runtime.command("delete_scene", scene_id, expected_revision, by=by)
         return {"status": "deleted"}
 
-    @app.post("/v1/operator/activations")
-    def activate(request: ActivationRequest, by: Actor = Depends(admin)):
-        return coordinator.runtime.command_current(
-            "activate",
-            request.scene_id,
-            request.activation_id,
-            by=by,
-            priority=request.priority,
-            repeat=request.repeat,
-            force=request.force,
-            expires_at=request.expires_at,
-        )
-
-    @app.post("/v1/operator/runs/{run_id}/{operation}")
-    def control_run(run_id: Identifier, operation: Literal["finish", "cancel"],
-                    by: Actor = Depends(admin)):
-        return coordinator.runtime.command_current(operation, run_id, by=by)
+    # Decision 0036, slice 3: Show now on chosen Frames with an end, and Back to normal (the Runtime),
+    # and the wall actions on what a Frame shows (Coordination: Skip, Previous, Pause, Never show).
+    mount_show_now_routes(app, admin=admin, operate=operator_auth.operate, runtime=coordinator.runtime,
+                          show_now=PgShowNow(db, times=media_times))
+    mount_wall_action_routes(app, admin=admin, operate=operator_auth.operate,
+                             actions=PgWallActions(db, clock))
 
     mount_photo_library_routes(app, admin=admin, queries=photo_library, commands=photo_library)
     mount_photo_source_routes(app, admin=admin, queries=photo_sources, commands=photo_sources)

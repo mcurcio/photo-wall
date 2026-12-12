@@ -1,6 +1,6 @@
 # 0036 — Home: a Frame's status, the house word and the wall's everyday actions
 
-**Date:** 2026-11-22 · **Layer:** system (Central's read of a Frame's live health; four new everyday commands; the console's landing page and phone layout) · **Status:** accepted design (owner, 2026-11-22: "I'll take your recommendations. Proceed"). Slice 2 is built, in [#158](https://github.com/mcurcio/photo-wall/pull/158): where the build differs from this record is [As built](#as-built-slice-2), and what it proved is [Verified, and not](#verified-and-not). Slice 3 is not built. **Amended twice on 2026-12-11:** a Frame's word [comes from the layers](#amended-2026-12-11-a-frames-word-from-the-layers), and Home and the Frame's page say [the word and Find the cause](#amended-2026-12-11-the-word-and-find-the-cause), no longer the cause and its fix. It is slices 2 and 3 of [roadmap 3b-i](../roadmap.md#3b-i-home-and-phone); slice 1 is [0035](0035-operator-sign-in-through-an-identity-provider.md). **Builds on:** the six status words ([design language §6](../design-language.md#6-status-and-severity)), the health verdict (issue #126), the power timetable ([0021](0021-power-timetable-and-repeating-schedules.md)), the wall plan ([Planner](../module-planner.md#the-wall-plan)) and [0032](0032-the-player-continues-centrals-plan.md).
+**Date:** 2026-11-22 · **Layer:** system (Central's read of a Frame's live health; four new everyday commands; the console's landing page and phone layout) · **Status:** accepted design (owner, 2026-11-22: "I'll take your recommendations. Proceed"). Slice 2 is built, in [#158](https://github.com/mcurcio/photo-wall/pull/158): where the build differs from this record is [As built](#as-built-slice-2), and what it proved is [Verified, and not](#verified-and-not). Slice 3 is designed in [As built: slice 3](#as-built-slice-3) and being built. **Amended twice on 2026-12-11:** a Frame's word [comes from the layers](#amended-2026-12-11-a-frames-word-from-the-layers), and Home and the Frame's page say [the word and Find the cause](#amended-2026-12-11-the-word-and-find-the-cause), no longer the cause and its fix. It is slices 2 and 3 of [roadmap 3b-i](../roadmap.md#3b-i-home-and-phone); slice 1 is [0035](0035-operator-sign-in-through-an-identity-provider.md). **Builds on:** the six status words ([design language §6](../design-language.md#6-status-and-severity)), the health verdict (issue #126), the power timetable ([0021](0021-power-timetable-and-repeating-schedules.md)), the wall plan ([Planner](../module-planner.md#the-wall-plan)) and [0032](0032-the-player-continues-centrals-plan.md).
 
 **Decision owner:** the owner. His words below are his; everything not quoted from him is a design choice, not his ruling.
 
@@ -452,3 +452,63 @@ Added 2026-11-22, rewritten when slice 2 was reviewed and integrated. What ran, 
 - A restart that times out (180 s) and a reboot past its 600 s: built, not exercised. Home's 304 is seen against the real Central in the landing test.
 
 **Still open from the design:** slice 3. The Planner's and Runtime's part of Skip, Pause and a Run on chosen Frames is stated as a contract; how each fits the hour-ahead wall plan and its locked layers was not traced through the code, and is slice 3's design pass. The bench debt the roadmap records (1b, 1c and 2a's steps marked NOT RUN) stands: Home reports on power behaviour that has not been seen on a panel.
+
+## As built: slice 3
+
+Designed 2026-12-11 when slice 3 started, in this pull request; the build records here where it differs. It settles what [the everyday actions](#the-everyday-actions) left open: the Runtime's Run over some of a Scene's Frames, and how Skip, Previous, Pause and Never show reach the Planner and the Player. Nothing here is the owner's ruling; his words stay [those above](#the-owners-words).
+
+### One path, and one rule for a photo already offered
+
+```
+person ──operate──► wall action route ──► Coordination lock: judge, record, commit (wakes the scheduler)
+                                                     │
+                     planning pass ◄─────────────────┘  Planner applies every action in force
+                           │
+                           ▼
+                     a new plan revision ──► Player: the withdrawn layer stays drawn until its successor is
+```
+
+- **Every everyday action is a fact Coordination records under its lock** (tables `frame_skips`, `frame_pauses`, `never_show`, migration 141, one repository: `central/infra/wall_action_store.py`). The commit wakes the scheduler; its next planning pass applies every action in force (`project(actions=...)`). No second path reaches a Player.
+- **A layer Central offered never changes under its id.** A wall action *withdraws* it, and what replaces it carries its own id (`central/wall_actions/policy.py` `successor_id`: the anchor's id and the action's), the same at every pass. The Player already accepts this, as it does a Finish: a newer plan supersedes a layer, and the one on screen stays drawn until its Output draws the successor ([0032](0032-the-player-continues-centrals-plan.md)). So the Player and the wire do not change.
+- **A withdrawn photo is held off every other Frame** until the slot that replaced it ends, so never on two Frames at once holds while the Player swaps.
+- **"Secured" is the requirement's sense** ([console design §12](../operator-console-design.md#12-where-a-power-users-expectation-meets-a-written-requirement): "assignments still drawn from a live query (not yet secured)"): a photo the Scene's author placed by hand. A Player's secured bytes are not it: almost every photo on screen has them, and reading them so would leave Skip never offered. **Finding F4**, a design choice.
+
+### Each action
+
+| Action | What Coordination records | What the Planner does |
+|---|---|---|
+| Skip | the layer on screen and its photo | a **cut** at the press: the turn on screen is replaced from now to its end, or to the end of the same Run's next turn on that Frame when less than half a turn is left (`cut_anchor`: the next photo shows half a turn to a turn and a half); the skipped photo is avoided |
+| Previous | as Skip, and the Frame's newest earlier shown photo not on the list | as Skip, preferring that photo when it fits and is free, else the line's next |
+| Pause | each Frame's layer on screen, kept whole | a **held layer** of the same photo from the press to the pause's end (every Intent on that Frame beneath it is set aside), then a cut at the end; the schedule beneath keeps advancing |
+| Carry on | the pause's `ended_at` | the pause ends there: a cut at that instant |
+| Never show | the photo (its connection and Immich asset, every revision) | never eligible again; a layer of it offered and not started is withdrawn and re-planned; on screen: a Skip where Skip is allowed, a pause holding it ends; a hand-placed slot of a Run admitted before the listing keeps it (0036: "Never show starts with the next Run") |
+
+- **When a pause ends** (`pause_until`): its end, Carry on, or a Show now started on that Frame after it (the person's newer choice), whichever is first. Power wins as before: Night off turns the display off and the pause still ends at its time.
+- **Refused, by one rule** (`policy.refusal`, which also lists what Home offers): no photo of Central's plan on screen (`nothing_planned`; `continuing` when the Player carries on by itself), the display meant to be off (`resting`), Skip and Previous on a paused Frame (`paused`) or a hand-placed photo (`secured`), Previous with nothing earlier (`no_previous`), Pause of a paused Frame.
+
+### Show now on chosen Frames, with an end
+
+- **The Run's Scene is the Scene narrowed to the chosen Frames at admission** (`central/runtime.py` `narrowed`): every contribution to a Frame not chosen is dropped, at every depth; actuators stay as authored, since Show now chooses Frames. Its participants, its protection, the Planner, coordination's cues and Why then follow from the narrowed tree with no further rule, so a Frame not chosen receives no implied command by construction. A chosen Frame the Scene does not target is refused (`frames_not_in_scene`).
+- **Repeats are judged per Frame:** `ignore` only when a Run of the Scene already covers every chosen Frame; `restart` cancels only Runs of the Scene whose Frames are all chosen (a Run that also covers Frames not chosen keeps them, and the new Run wins the chosen ones by its later admission); `queue` waits for Runs of the Scene on any chosen Frame.
+- **The end is Central's:** after a length, at the chosen Frames' next Night off (the earliest), or until stopped (`central/show_now.py` `resolve_end`). The Run stops there by natural completion, as **Back to normal** (`runs/{id}/finish`) does at once, which reveals the schedule's current state. Save and apply now keeps a Run's Frames, end and starter. The Run records who started it; Home's takeover banner says "by Matt until 22:04".
+- **Settings #84 and #86** (the two lengths) are one document, `singletons` 'everyday_defaults'. #85, every Frame of the Scene ticked explicitly, is the flow's starting choice and is not stored. Show now stays the existing flow (`ShowNowFlow.jsx`), extended with Frames and How long: a second sheet beside it would be two ways to start Show now.
+
+### Routes and Home's document
+
+| Action | Route | Permission |
+|---|---|---|
+| Skip, Previous | `POST frames/{id}/skips` `{request_id, kind}` | operate |
+| Pause, Carry on | `POST pauses` `{request_id, frame_ids, seconds}`, `DELETE pauses/{id}` | operate |
+| Never show, Undo, Show again | `POST never-show` `{request_id, asset_id}`, `DELETE never-show/{entry_id}`; the list `GET never-show` | operate; the read admin |
+| Show now, Back to normal | `POST activations` (frames and end), `POST runs/{id}/finish`; `GET show-now/ends` | operate; the read admin |
+
+Each Frame on Home's document gains `photo` (the layer on screen, its photo, whether it is secured and presented) and `can`, the actions Central accepts of it now. `can` is beside the status, never in it, and never holds Restart or Reboot ([the word and Find the cause](#amended-2026-12-11-the-word-and-find-the-cause)). A pause's and a takeover's `by` is the 0035 actor who asked, and a takeover's `until` is its Run's end; a hold keeps its source as built ("by" stays unrecorded for holds).
+
+### What it gives up
+
+- **Skip's next photo does not show exactly one turn:** the Runtime's turns stay the Run's for every Frame, so a Frame is never put out of step with its Scene; it shows half a turn to a turn and a half.
+- **Previous goes back one photo,** not along the history; pressed twice, it returns to the photo it skipped.
+- **A skip shows once the next photo is on the Pi:** the old one stays until then, and the tile says "Sent, waiting for the Frame".
+- **Undo after Never show does not bring the photo back to the Frame it was skipped on;** it only returns it to the pool.
+- **A Show now on a paused Frame ends that pause there,** a choice: the newer request of a person wins.
+- **Departs from [the module map](#module-map):** no `central/pause/` package and no `wall_plan/never_show.py`; the wall actions are one pure package, `central/wall_actions/` (model, policy, ports), and the never-show rule lives in the wall assignment, which already decides eligibility.

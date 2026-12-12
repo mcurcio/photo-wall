@@ -295,6 +295,11 @@ class RunView(FrozenModel):
     # The root Run's activation identity ("program:...", "default:..." or Show now's); None for a
     # child, and for a Run admitted before Power and the week.
     activation_id: str | None = None
+    # Decision 0036, slice 3: when the Run stops by itself (its Scene's duration, its Program window's
+    # end, a Show now's end or a requested finish: `_Run.stop_at`; None: no end known), and who started
+    # a Show now (the 0035 actor; None for a Program's, the Default Scene's and a child Run).
+    ends_at: FiniteFloat | None = None
+    started_by: str | None = None
 
 
 class RuntimeView(FrozenModel):

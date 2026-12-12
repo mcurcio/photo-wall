@@ -275,6 +275,18 @@ forbidden_modules = ["media", "httpx", "nodeapi", "psycopg", "psycopg_pool", "pr
                      "central.operator_auth"]
 
 [[tool.importlinter.contracts]]
+# Decision 0036, slice 3: the wall actions' rules (what may be asked of a Frame's photo, when a pause
+# ends, a withdrawn layer's successor) are pure; the Planner, Coordination and Home's read import them,
+# never the other way, and their repository lives in central.infra.
+name = "Wall actions are pure"
+type = "forbidden"
+source_modules = ["central.wall_actions"]
+forbidden_modules = ["media", "httpx", "nodeapi", "psycopg", "psycopg_pool", "procrastinate", "fastapi",
+                     "starlette", "central.infra", "central.db", "central.registry", "central.app",
+                     "central.coordination", "central.planner", "central.runtime", "central.wall_plan",
+                     "central.frame_status", "central.fleet", "central.scheduler"]
+
+[[tool.importlinter.contracts]]
 # Decision 0038: why nothing is drawn, who needs a person and how Central itself is are judged from
 # values already read: the fleet host read hands them in. What they type by name may reach further.
 name = "Hardware's judgements are pure"
