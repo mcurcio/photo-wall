@@ -24,8 +24,10 @@ augmenting paths; Kuhn-Munkres for the placement):
 4. The kept photos are placed on the slots by least total `crop_share` (a minimum-cost perfect
    matching of the kept set; ties by slot id then asset id). Each placement is picked in its
    Scene's line, its crop is the fit rule's, and its extent is recorded.
-5. A slot left without a photo takes its Frame's previous photo again when that photo still fits
-   and is usable (a repeat on the same Frame never breaks rule 1). Failing that, content first
+5. A slot left without a photo takes its Frame's previous photo again when that photo is its own
+   (in its pool: a Scene owns its sources, so a Frame never keeps another Scene's photo in a slot
+   of this one), still fits and is usable (a repeat on the same Frame never breaks rule 1). Failing
+   that, content first
    (owner, 2026-10-11: no-repeat and the like are "secondary to always ensuring that frames have
    content"): the line's first photo of its pool whose key content is not known (not measured
    yet, measured at no current analysis, or its measurement failed) that passes the size-only
@@ -41,7 +43,7 @@ including a hand-placed one.
 The wall actions (decision 0036, As built: slice 3): a photo on the Never show list (`never`) is never
 taken by a Scene-line slot, by step 5's repeat or by its last resort; a slot never takes a photo it
 `avoid`s (a Skip's withdrawn photo, a listed photo on a hand-placed slot of a later Run), and takes its
-`prefer`red photo first (Previous) when that photo fits, is usable and is free. A kept still's extent stays open until a later FILLED slot on its
+`prefer`red photo first (Previous) when that photo is in its pool, fits, is usable and is free. A kept still's extent stays open until a later FILLED slot on its
 Frame replaces what the Frame keeps (`contracts.on_screen.replaces_kept_at`).
 """
 from __future__ import annotations
@@ -683,8 +685,9 @@ class _Walk:
                 self._repeat_or_unfilled(slot, possible=slot.slot_id in possible)
 
     def _preferred(self, slot: Slot) -> bool:
-        """Previous: place the slot's `prefer`red photo when it is not avoided or listed, fits, is
-        usable and is free. False (nothing placed) otherwise, and the slot takes the line's next."""
+        """Previous: place the slot's `prefer`red photo when it is not avoided or listed, is in the
+        slot's pool, fits, is usable and is free. False (nothing placed) otherwise, and the slot
+        takes the line's next."""
         asset_id = slot.prefer
         candidate = self.candidates.get(asset_id) if asset_id is not None else None
         if candidate is None or asset_id in slot.avoid or asset_id in self.never:
@@ -693,20 +696,24 @@ class _Walk:
 
     def _take_again(self, slot: Slot, candidate: Candidate, *, repeat: bool) -> bool:
         """Place a photo named outside the line's walk (the Frame's previous one, Previous's) when it
-        fits the slot, is usable and is free; its pass is the line's when the line holds it."""
+        is the slot's own (in `pools[slot.pool]`: never another Scene's photo, whatever the Frame
+        showed before), fits the slot, is usable and is free; its pass is the line's when the line
+        holds it."""
+        if candidate.asset_id not in self.pools.get(slot.pool, frozenset()):
+            return False
         standing, verdict = self._standing(candidate, slot)
         if standing != "take" or not self._free(candidate, slot):
             return False
         try:
             pass_number = self._pick(slot.scene_id, candidate.asset_id)
-        except KeyError:   # not in this Scene's line: an earlier Scene's photo
+        except KeyError:   # in the slot's pool but not read into its line (Previous's photo)
             pass_number = self.lines[slot.scene_id].pass_number
         self._place(slot, candidate, verdict, pass_number=pass_number, repeat=repeat)
         return True
 
     def _repeat_or_unfilled(self, slot: Slot, *, possible: bool) -> None:
         """Step 5, content first: the Frame's previous photo again, when it is neither listed nor
-        avoided, still fits this slot, is usable and is free; else a photo whose key content is
+        avoided, is in the slot's pool, still fits this slot, is usable and is free; else a photo whose key content is
         unknown (`_unjudged`)."""
         asset_id = self.wall.previous(slot.frame_id, slot.start)
         candidate = self.candidates.get(asset_id) if asset_id is not None else None

@@ -846,12 +846,20 @@ class PgPhotoLibrary:
             f"SELECT * FROM ({_LINE_ROWS}) AS m WHERE {shape} "
             f"ORDER BY {_line_order_sql(q.order)} LIMIT %(limit)s", params).fetchall()
         ids = [row["asset_id"] for row in rows] + ([] if mark is None else [mark["asset_id"]])
-        pool_keys = {row["asset_id"]: row["keys"] for row in conn.execute(
-            "SELECT asset_id,array_agg(pool_key ORDER BY pool_key) AS keys FROM photo_pool_rows "
-            "WHERE asset_id=ANY(%s) AND pool_key=ANY(%s) AND outcome='in_pool' GROUP BY asset_id",
-            (ids, list(q.pool_keys))).fetchall()}
+        pool_keys = PgPhotoLibrary.holding_in(conn, q.pool_keys, ids)
         return RankedLine(members=tuple(_lean(row, pool_keys) for row in rows),
                           after=None if mark is None else _lean(mark, pool_keys))
+
+    @staticmethod
+    def holding_in(conn: Any, pool_keys: Iterable[str], asset_ids: Iterable[str],
+                   ) -> dict[str, list[str]]:
+        """ScenePoolReader: which of `pool_keys` hold each of `asset_ids` in their pool (in-pool
+        rows), sorted; an asset none of them holds is left out. Read-only, in the caller's
+        transaction."""
+        return {row["asset_id"]: row["keys"] for row in conn.execute(
+            "SELECT asset_id,array_agg(pool_key ORDER BY pool_key) AS keys FROM photo_pool_rows "
+            "WHERE asset_id=ANY(%s) AND pool_key=ANY(%s) AND outcome='in_pool' GROUP BY asset_id",
+            (list(asset_ids), list(pool_keys))).fetchall()}
 
     def _ensure_pool_in(self, conn: Any, query: SourceQuery, *, by: Actor) -> PoolKey:
         """The query's pool, created (check requested) when no pool has its key yet."""

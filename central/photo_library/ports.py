@@ -10,7 +10,7 @@ Every time compared here is the database's (G11). Fences are numbers the databas
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import Any, Literal, Protocol
 
 from pydantic import Field, SecretStr
@@ -426,4 +426,10 @@ class ScenePoolReader(Protocol):
     def ranked_line_in(self, conn: Any, q: LineQuery) -> RankedLine:
         """The top `q.limit` of a Scene's line in SQL: tier, then pass order
         (central/wall_plan/order.py `ORDERS`), size and capture time read now."""
+        ...
+
+    def holding_in(self, conn: Any, pool_keys: Iterable[str], asset_ids: Iterable[str],
+                   ) -> dict[str, list[str]]:
+        """Which of `pool_keys` hold each of `asset_ids` in their pool, in the caller's
+        transaction; an asset none of them holds is left out."""
         ...

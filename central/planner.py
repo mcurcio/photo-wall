@@ -846,8 +846,8 @@ class _ProjectionBuilder:
         useful members (`useful_for`) than the line has slots, up to the whole line; and, when this pass could
         end in this plan (every member it has not picked is read, and no more of them are
         pickable than it has slots), the top of the next pass too. Returns every candidate a slot
-        may take (the members read, then the authored ones), each slot pool's members read, and
-        one line per Scene. Pickable: the members read that could fill one of its slots (the
+        may take (the members read, then the authored ones), each slot pool's members read (and
+        Previous's photo when the pool holds it, `_preferred_held`), and one line per Scene. Pickable: the members read that could fill one of its slots (the
         hand-placed ones excepted, which no line takes)."""
         reserved = {ref for item in self.pending for ref in item.slot.authored}
         passes = scene_passes(history)
@@ -867,6 +867,7 @@ class _ProjectionBuilder:
             try:
                 known, keys_of, line = self._read_line(
                     scene_id, items, reserved, passes, shown_at, now, today)
+                held = self._preferred_held(items, known, keys_of)
             except Exception as error:   # noqa: BLE001 - the bulkhead names it per Scene
                 refused.add(scene_id)
                 for item in items:
@@ -879,6 +880,10 @@ class _ProjectionBuilder:
                         members[pool].add(asset_id)
                 for key in member.pools:
                     self.read_by_key.setdefault(key, {})[asset_id] = member.candidate
+            for asset_id, held_by in held.items():
+                for pool, keys in keys_of.items():
+                    if held_by & keys:
+                        members[pool].add(asset_id)
             lines[scene_id] = line
         self.pending = [item for item in self.pending
                         if not (item.slot.pool and item.slot.scene_id in refused)]
@@ -887,6 +892,19 @@ class _ProjectionBuilder:
                 if ref in self.authored:
                     candidates.setdefault(ref, self.authored[ref])
         return candidates, {pool: frozenset(ids) for pool, ids in members.items()}, lines
+
+    def _preferred_held(self, items: list[_Pending], known: Mapping[str, LineMember],
+                        keys_of: Mapping[str, frozenset[str]]) -> dict[str, frozenset[str]]:
+        """Previous's photos (`Slot.prefer`) one Scene's line read did not return, each with the
+        Scene's pool keys that hold it (`SceneLines.holding`): the wall assignment takes a slot's
+        preferred photo only from the slot's own pool, never another Scene's. Read only when a
+        slot names one."""
+        wanted = frozenset(item.slot.prefer for item in items
+                           if item.slot.prefer is not None and item.slot.prefer not in known)
+        keys = frozenset().union(*keys_of.values())
+        if not wanted or not keys:
+            return {}
+        return self.lines.holding(keys, wanted)
 
     def _read_line(self, scene_id: str, items: list[_Pending], reserved: set[str],
                    passes: Mapping[str, ScenePass], shown_at, now: float, today,

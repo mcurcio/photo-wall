@@ -347,6 +347,13 @@ class SceneLines(Protocol):
         size)."""
         ...
 
+    def holding(self, pool_keys: frozenset[str], asset_ids: frozenset[str],
+                ) -> dict[str, frozenset[str]]:
+        """Which of `pool_keys` hold each of `asset_ids` in their pool, whatever a line read
+        returned: a photo the Planner names outside the line (Previous's) is a slot's own only
+        when its pool holds it. An asset none of them holds is left out."""
+        ...
+
 
 class PoolLines:
     """`SceneLines` over hydrated in-memory pools keyed by source ref (each ref its own pool
@@ -380,6 +387,16 @@ class PoolLines:
         return LineAnswer(members=tuple(
             LineMember(candidate=candidate, pools=frozenset(pools[candidate.asset_id]))
             for candidate in admitted[:query.limit]), after=after)
+
+    def holding(self, pool_keys: frozenset[str], asset_ids: frozenset[str],
+                ) -> dict[str, frozenset[str]]:
+        held: dict[str, set[str]] = {}
+        for key in pool_keys:
+            pool = self._pools.get(key)
+            for candidate in pool.candidates if pool is not None else ():
+                if candidate.asset_id in asset_ids:
+                    held.setdefault(candidate.asset_id, set()).add(key)
+        return {asset_id: frozenset(keys) for asset_id, keys in held.items()}
 
 
 class SceneLine:
