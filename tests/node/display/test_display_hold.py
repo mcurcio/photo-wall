@@ -1,5 +1,5 @@
 """The shell's hold, as Display Host hears it (issue #123): a `hold` event becomes a `HoldFact` and
-the Output's `holding`, which the feed snapshot carries to the health judge.
+the Output's `holding`, which the port's statement and the card are judged by.
 
 The shell's side (a ground-only app loses the screen to the holding slate; a picture plane, a
 pattern or a trial keeps it) is held on a real headless Weston by tests/native_screen_harness.py.

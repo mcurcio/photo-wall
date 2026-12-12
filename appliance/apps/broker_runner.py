@@ -1,8 +1,12 @@
-"""Base-owned cold-start composition root from a protected exact boot handoff."""
+"""Base-owned cold-start composition root from a protected exact boot handoff. It starts before the
+Player's software is prepared, so someone speaks for the Player from the handoff on (decision 0038):
+Starting up while the Node's start goes on, Stopped when that failed, and started once it is done
+(`BrokerLoop._cold_start`)."""
 from __future__ import annotations
 
 import argparse
 import logging
+import queue
 import subprocess
 import time
 from collections.abc import Callable
@@ -10,212 +14,275 @@ from pathlib import Path
 from typing import Final
 from uuid import UUID
 
-from appliance.apps.broker import AppEffectBroker, ColdStart, ForeignAppUnit, Restart
-from appliance.apps.bus import APPS_SLICE, BusRestartLine, apps_session
+from appliance.apps.broker import AppEffectBroker, ColdStart, EffectRecord, ForeignAppUnit
+from appliance.apps.bus import APPS_SLICE, BusPlayerLine, apps_session
 from appliance.apps.descriptors import DESCRIPTOR_SAMPLE_MS, descriptor_use
 from appliance.apps.display_runs import DisplayRuns
+from appliance.apps.last_word import write_last_word
 from appliance.apps.lifecycle_storage import FileEffectJournal
-from appliance.apps.probe import UNSEEN_INVOCATION, AppRunKey
+from appliance.apps.player_state import KeptRun, PlayerJudge, ProbeFact
+from appliance.apps.probe import AppRunKey
 from appliance.apps.probe_channel import ProbeThread
 from appliance.apps.probe_listener import ProbeListener
 from appliance.apps.process_linux import SystemdAppProcessDriver
-from appliance.apps.restart import RestartAsks, RestartSteps
+from appliance.apps.restart import CurrentPlayer, RestartAsks
 from appliance.feed import Feed, answer_feed_read
 from appliance.feed_socket import FEED_READERS, FEEDS_GROUP, FeedListener
 from appliance.kernel.app_facts import (
-    APP_DESCRIPTORS,
     APP_OBSERVATION_FAILED,
-    APP_RUN_STATE,
-    AppRunState,
-    run_state,
+    PLAYER_STATED,
+    NotDrawnFact,
+    PlayerStated,
 )
 from appliance.kernel.boot_store import BootStore
-from appliance.kernel.clock import boot_id, boottime_ms
+from appliance.kernel.clock import boot_id, boottime_ms, wall_ms
+from appliance.kernel.node_start import NodeStart
 from contracts.app_environment import AppEnvironmentRefV2
+from contracts.layers import StartStepName
 from contracts.node_app_link import PROBE_SOCKET
+from contracts.node_player import PlayerState
+from contracts.since_clock import SinceClock
 from contracts.strict_json import loads_object
 
-# The broker's node feed (audience node): probe and run facts for the health judge. To Central the
-# broker says one thing, on its bus line: the steps of a restart a person asked for
-# (appliance/apps/bus.py, decision 0036); the run facts stay here (decision 0034, S4c).
+# The broker's node feed (audience node), for what chooses the card: the Player as stated, as it is on
+# the bus (appliance/apps/bus.py, decision 0038), with why it draws nothing on a Frame, so the card is
+# drawn with the bus stopped; an app the broker cannot observe; the probe channel's state.
 FEED_CAPACITY = 512
 FEED_SOCKET = Path("/run/photo-wall-app-feed/feed.sock")
-MAX_FEED_REPLY = 65536  # a reader's receive buffer (the health judge's MAX_FEED_REPLY)
-RUN_STATE_RECORD = "run-state"  # the boot store's record of the launch's run state (`RunFacts`)
+MAX_FEED_REPLY = 65536  # a reader's receive buffer (the card chooser's MAX_FEED_REPLY)
+RUN_RECORD = "player-run"  # the boot store's record of what outlives the broker of a run (`RunRecord`)
 # After an observation fault (the driver could not tell the app's state), the boot's owner
 # observes again after these waits, consecutive faults stepping through them; a clean observation
 # starts over. Short: such a fault is a moment between states, and the broker never exits over it.
 OBSERVATION_BACKOFF_MS: Final[tuple[int, ...]] = (1_000, 2_000, 5_000, 10_000)
+START_UNITS_SECONDS: Final = 5     # how often PID1's failed units are read while the start goes on
 LOG = logging.getLogger(__name__)
 
 
-class RunFacts:
-    """The launch's run state (`appliance.kernel.app_facts` APP_RUN_STATE): the run the current
-    launch started and since when a known turn has found it gone, handed whole to every read of
-    the broker's node feed (`document`), never as a one-time event, so a judge that starts again
-    takes the truth from its first page (issue #137). Kept in the broker's boot store
-    (RUN_STATE_RECORD, written when it changes), so a broker that starts again within the boot
-    hands out the same state and the first exit's time. A frozen or dead run changes nothing
-    (issue #125)."""
+class RunRecord:
+    """The judge's `KeptRun` in the broker's boot store (RUN_RECORD), written when it changes, so a
+    broker that starts again within the boot states a dead or frozen Player as the one before it did,
+    since the same time (issue #137)."""
 
     def __init__(self, store: BootStore) -> None:
-        self.store = store
-        self.run: AppRunKey | None = None
-        self.exited_ms: int | None = None
+        self._store = store
+        self.kept: KeptRun | None = None     # what the store holds; None: nothing, or nothing readable
         try:
-            self.run, self.exited_ms = self._kept(store)
+            record = store.read(RUN_RECORD)
+            self.kept = None if record is None else KeptRun.of_document(record)
         except ValueError as error:
-            # The record only spares a judge the wait: one that cannot be read never stops the
-            # broker, nor the app's cold start. The first known turn writes the state again from
-            # the launch record (an exit before this start is then timed from that turn).
-            LOG.warning("broker: the kept run state cannot be read (%s); starting without it", error)
+            # The record only spares a reader the wait: one that cannot be read never stops the
+            # broker, nor the app's cold start. The first known turn writes it again (a run gone
+            # before this start is then timed from that turn).
+            LOG.warning("broker: the kept run cannot be read (%s); starting without it", error)
 
-    @staticmethod
-    def _kept(store: BootStore) -> tuple[AppRunKey | None, int | None]:
-        """The run state RUN_STATE_RECORD holds ((None, None) before the first launch named a
-        run); ValueError for anything `state` did not write."""
-        record = store.read(RUN_STATE_RECORD)
-        if record is None:
-            return None, None
-        if set(record) != {"state"}:
-            raise ValueError("app_run_state")
-        kept = run_state(record["state"])
-        return (None, None) if kept is None else (AppRunKey.of_document(kept["run"]), kept["exited_ms"])
-
-    def state(self, run: AppRunKey | None, launched: AppRunKey | None, now_ms: int) -> bool:
-        """`launched` (the current launch's run) has started; it has exited, at `now_ms` on the
-        first turn that finds it so, once `run` (the turn's current run) is None. Whether the
-        launch's run changed.
-
-        One run, one name: a launch's epoch alone (`UNSEEN_INVOCATION`, the launch record of a
-        spawn `start` never saw) names the run a turn already saw of that launch, so the turn that
-        finds it gone keeps the name it started with, never a second start. A turn that finds the
-        run current again (an observation that briefly lost it) takes its exit back.
-
-        A change is written to the boot store before the turn goes on. A failed write poisons the
-        store, which the effect journal shares, and the broker exits as on any failed boot store
-        write: effects never follow uncertain storage."""
-        if (launched is not None and self.run is not None and launched.invocation_id == UNSEEN_INVOCATION
-                and launched.app_epoch == self.run.app_epoch):
-            launched = self.run
-        changed = launched != self.run
-        kept = (self.run, self.exited_ms)
-        if changed:
-            self.run, self.exited_ms = launched, None
-        if self.run is not None:
-            if run is None and self.exited_ms is None:
-                self.exited_ms = now_ms
-            elif run is not None:
-                self.exited_ms = None
-        if (self.run, self.exited_ms) != kept:
-            self.store.write(RUN_STATE_RECORD, {"state": self.document()})
-        return changed
-
-    def document(self) -> AppRunState | None:
-        return None if self.run is None else {"run": self.run.document(), "exited_ms": self.exited_ms}
+    def keep(self, kept: KeptRun | None) -> None:
+        """A failed write poisons the store, which the effect journal shares, and the broker exits
+        as on any failed boot store write: effects never follow uncertain storage."""
+        if kept is not None and kept != self.kept:
+            self._store.write(RUN_RECORD, kept.document())
+            self.kept = kept
 
 
-def answer_broker_feed(feed: Feed, facts: RunFacts, request: dict) -> dict:
-    """The feed's `events` answer and the whole run state current at the reply (APP_RUN_STATE),
-    on every read: the one place a reader learns the run state."""
-    return {**answer_feed_read(feed, request), APP_RUN_STATE: facts.document()}
+class PlayerStatement:
+    """What the judge says of the Player, handed to both readers: the bus line (`line`, every time;
+    it drops what it already said) and the node feed, whose every page carries `document`. What must
+    outlive this broker goes to `keep` first (`RunRecord.keep`). Stated once when made, so neither
+    reader ever finds nothing."""
+
+    document: PlayerStated
+
+    def __init__(self, judge: PlayerJudge, line: Callable[[PlayerState], None],
+                 keep: Callable[[KeptRun | None], None], clock: Callable[[], int] = boottime_ms) -> None:
+        self.judge, self._line, self._keep, self._clock = judge, line, keep, clock
+        self.state()
+
+    def state(self) -> PlayerState:
+        """State the Player now."""
+        stated = self.judge.state(self._clock())
+        self._keep(self.judge.kept)
+        self._line(stated)
+        run = self.judge.last_run
+        self.document = {"state": stated.state.value,
+                         "why": None if stated.why_stopped is None else stated.why_stopped.value, "notes": [note.value for note in stated.notes],
+                         "run": None if run is None else run.document(), "since_ms": self.judge.since_ms,
+                         "frames": [NotDrawnFact(**frame) for frame in self.judge.frames]}
+        return stated
 
 
-def feed_listener(feed: Feed, facts: RunFacts, path: Path = FEED_SOCKET, *, owner_uid: int = 0,
+def player_statement(store: BootStore, driver, record: EffectRecord | None, line: Callable[[PlayerState], None],
+                     *, boot: UUID, version: str, clock: Callable[[], int] = boottime_ms,
+                     wall: Callable[[], int] = wall_ms) -> PlayerStatement:
+    """The Player's statement as a broker begins it. One that started again within the boot goes on
+    from the journal (`record`), the launch's run and what the broker before it kept of that run. A
+    launch record that cannot be read is no news: the run is the kept one's."""
+    runs = RunRecord(store)
+    found = None
+    if record is not None:
+        try:
+            launch = driver.launched()
+            found = None if launch is None else AppRunKey.of_launch(launch)
+        except (OSError, ValueError):
+            if store.failed:
+                raise
+            LOG.warning("broker: the launch record cannot be read at the start", exc_info=True)
+            found = None if runs.kept is None else runs.kept.run
+    judge = PlayerJudge(boot=boot, version=version, restart=None if record is None else record.restart,
+                        found=found, kept=runs.kept, clock=SinceClock(running_ms=clock, wall_ms=wall),
+                        could_not_start=record is not None and record.phase == "effect_unknown")
+    return PlayerStatement(judge, line, runs.keep, clock)
+
+
+def answer_broker_feed(feed: Feed, player: PlayerStatement, request: dict) -> dict:
+    """The feed's `events` answer and the Player as stated at the reply (PLAYER_STATED), on every
+    read: the one place a feed reader learns of the Player."""
+    return {**answer_feed_read(feed, request), PLAYER_STATED: player.document}
+
+
+def feed_listener(feed: Feed, player: PlayerStatement, path: Path = FEED_SOCKET, *, owner_uid: int = 0,
                   group: int = FEEDS_GROUP, **seams) -> FeedListener:
     """The broker's node feed socket: root-owned, group pw-node-feeds, read by root and
     pw-health only (`seams`: the kernel listener's `peer` and `kind`, for tests). Served on the
-    loop's thread (`BrokerLoop.turn`), so a page's run state and its events agree."""
+    loop's thread (`BrokerLoop.turn`), so a page's statement and its events agree."""
     return FeedListener(path, owner_uid=owner_uid, group=group, readers=FEED_READERS,
-                        answer=lambda request: answer_broker_feed(feed, facts, request),
+                        answer=lambda request: answer_broker_feed(feed, player, request),
                         max_reply=MAX_FEED_REPLY, **seams)
 
 
 class BrokerLoop:
     """One main-loop turn. Every blocking call (systemctl) lives here, never in the probe thread;
-    the loop publishes the current app run to the probe thread each turn. Every known turn also
-    keeps the launch's run state (started, or gone and since when), judged from the driver's
-    launch record and the turn's observation, and samples its open files (`appliance.kernel.app_facts`), and tells
-    Display the current run (`display`, a `DisplayRuns`: sent only when it changed or Display's
-    controller is new). Nothing here kills or restarts the app by itself (issue #125). A person's
-    Restart app (decision 0036) is the one exception, and it is a person's: each turn hands the
-    request the bus method accepted (`asks`) to the broker once (`AppEffectBroker.restart`: one
-    stop, one start, never repeated) and states the restart's steps as the journal holds them
-    (`restarts`)."""
+    the loop publishes the current app run to the probe thread each turn. Each turn gives the
+    Player's judge what it found (the launch's run, the run found now, the journal's record, the
+    run's open files and what the probe thread heard, `heard`), states the Player (`player`), and
+    tells Display the current run (`display`, a `DisplayRuns`: sent only when it changed or Display's
+    controller is new). Until the journal holds a record, each turn reads how far the Node's start got
+    (`start`) and makes the boot's one cold start (`command`) once it is done. Nothing here kills or
+    restarts the app by itself (issue #125). A person's
+    Restart (decision 0036) is the one exception, and it is a person's: each turn hands the ask the
+    bus method accepted (`asks`) to the broker once (`AppEffectBroker.restart`: one stop, one start,
+    never repeated)."""
 
     def __init__(self, *, broker, store, driver, listener, probes: ProbeThread,
-                 feeds: FeedListener, display: DisplayRuns, facts: RunFacts | None = None,
-                 asks: RestartAsks | None = None, restarts: RestartSteps | None = None,
+                 feeds: FeedListener, display: DisplayRuns, player: PlayerStatement,
+                 heard: queue.SimpleQueue[ProbeFact], asks: RestartAsks, command: ColdStart,
+                 start: NodeStart, record: EffectRecord | None = None,
                  clock: Callable[[], int] = boottime_ms, proc: Path = Path("/proc")):
         self.broker, self.store, self.driver = broker, store, driver
         self.listener, self.probes, self.feeds = listener, probes, feeds
-        self.display = display
-        self.facts = RunFacts(store) if facts is None else facts
-        self.asks = RestartAsks() if asks is None else asks
-        self.restarts = RestartSteps(lambda request_id, step: None) if restarts is None else restarts
-        self.restart: Restart | None = None  # the broker's newest restart, as its last answer held it
+        self.display, self.player, self.heard, self.asks = display, player, heard, asks
+        self.command, self.start = command, start
+        self.record = record    # the journal's record, as the broker last answered it
+        self.display_restarting = False  # Display's own restart took the run (`_display_took_it`)
         self.clock, self.proc = clock, proc
-        self.sampled_at: int | None = None  # when the current run's descriptors were sampled
+        self.sampled: tuple[AppRunKey, int] | None = None  # the run whose descriptors were sampled, and when
         self.observation_fault: str | None = None  # the boot owner's last fault, until it clears
         self.faults = 0  # consecutive observation faults
         self.observe_after = 0  # boot ms before which the boot owner does not observe again
 
     def turn(self) -> None:
         self.probes.check()
+        if self.record is None:
+            self._cold_start()
         self._ask()
         self._reconcile()
         self.listener.serve_one()
         known, current = self._observe()
         if known:
             run = None if current is None else AppRunKey.of(current)
-            self._report_run(run, self._launch_run(run))
+            self._judge(run)
             self.display.tell(run)
             self.probes.publish_run(run)
-        self._tell_restart()
+        self._hear()
+        stated = self.player.state()
+        if known:
+            self.asks.current(CurrentPlayer(stated.boot, self.record is not None, stated.run))
+        self._settle()
         self.feeds.serve()
 
-    def _ask(self) -> None:
-        """Hand the request a person's Restart app left waiting to the broker, once. A request the
-        broker did not take (a fault writing it, or no launch yet) is over: nothing asks again."""
-        request_id = self.asks.take()
-        if request_id is None:
+    def _cold_start(self) -> None:
+        """Start the Player once the Node's start is done. Until then it has nothing to start: say so
+        when that start failed. A cold start that cannot be made at all exits, as a failed store does."""
+        step = self.start.step()
+        if step is None:
             return
-        LOG.warning("broker: a person asked for the app to restart (request %s)", request_id)
+        if step.fault is not None:
+            self.player.judge.not_prepared(self.clock())
+        elif step.step is StartStepName.DONE:
+            self.record = self.broker.cold_start(self.command)
+
+    def _judge(self, run: AppRunKey | None) -> None:
+        """Give the judge a known turn: what the launch started, what is found now (`run`), and the
+        run's open files when a sample is due."""
+        self.display_restarting = run is None and self._display_took_it()
+        self.player.judge.turn(launched=self._launch_run(run), current=run, record=self.record, now_ms=self.clock(),
+                               display_restarting=self.display_restarting)
+        if run is not None:
+            self._sample(run)
+
+    def _display_took_it(self) -> bool:
+        """`AppEffectBroker.display_restarting` of an absent run; a launch record that cannot be read
+        this turn tells nothing, so the last answer stands."""
+        if self.record is None or self.record.phase != "exited":
+            return False
         try:
-            record = self.broker.restart(request_id)
+            return self.broker.display_restarting()
+        except (OSError, ValueError):
+            if self.store.failed:
+                raise
+            return self.display_restarting
+
+    def _hear(self) -> None:
+        """Give the judge what the probe thread heard since the last turn. After `_judge`, so what a
+        new run said counts for it."""
+        while True:
+            try:
+                fact = self.heard.get_nowait()
+            except queue.Empty:
+                return
+            self.player.judge.heard(fact, self.clock())
+
+    def _ask(self) -> None:
+        """Hand the ask a person's Restart left waiting to the broker, once. An ask the broker did
+        not take (a fault writing it, or no launch yet) is over: nothing asks again."""
+        ask = self.asks.take()
+        if ask is None:
+            return
+        LOG.warning("broker: a person asked for the app to restart (request %s)", ask.request_id)
+        try:
+            record = self.broker.restart(ask.request_id)
         except (OSError, ValueError, subprocess.SubprocessError):
             if self.store.failed:
                 raise
             LOG.warning("broker: the restart was not begun", exc_info=True)
             record = None
-        if record is None or record.restart is None or record.restart.request_id != request_id:
-            self.asks.settle(request_id)
+        if record is None or record.restart is None or record.restart.request_id != ask.request_id:
+            self.asks.settle(ask.request_id)
         else:
-            self.restart = record.restart
+            self.record = record
 
-    def _tell_restart(self) -> None:
-        """State the steps the broker's restart has reached (the record its last `restart` or
-        `reconcile` answered), each once, and end a restart that is no longer in flight (the next
-        request is then a new one)."""
-        restart = self.restart
-        if restart is None:
-            return
-        self.restarts.tell(restart)
-        if not restart.in_flight:
+    def _stopped(self, record: EffectRecord) -> None:
+        """A person's Restart has stopped the old run and is about to start the new one, which takes
+        seconds: say so now (`AppEffectBroker.reconcile`)."""
+        self.record = record
+        self._judge(None)
+        self.player.state()
+
+    def _settle(self) -> None:
+        """End a restart that is no longer in flight, once its end is stated: the next ask is a new one."""
+        restart = None if self.record is None else self.record.restart
+        if restart is not None and not restart.in_flight:
             self.asks.settle(restart.request_id)
 
     def _reconcile(self) -> None:
         """The boot owner's turn. No observed state is fatal: a fault is reported once per reason
-        on the node feed (`app_observation_failed`, for the health judge) and in the journal, and
+        on the node feed (`app_observation_failed`, for who reads it at the Node) and in the journal, and
         observed again after OBSERVATION_BACKOFF_MS; a unit that is not the launch's is stopped
         and nothing starts in its place. Only a failed boot store exits."""
         now = self.clock()
         if now < self.observe_after:
             return
         try:
-            record = self.broker.reconcile()
-            if record is not None:
-                self.restart = record.restart
+            self.record = self.broker.reconcile(stopped=self._stopped)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             if self.store.failed:
                 raise
@@ -242,9 +309,9 @@ class BrokerLoop:
 
     def _launch_run(self, run: AppRunKey | None) -> AppRunKey | None:
         """The run the current launch started: `run` (the turn's current run) when there is one,
-        else the driver's launch record's (`AppRunKey.of_launch`); None with no launch. A record
-        that cannot be read this turn is no news: the run the state already holds, so neither
-        that run nor its first exit's time is lost to a glitch."""
+        else the driver's launch record's (`AppRunKey.of_launch`); None with no launch, or when
+        the record cannot be read this turn, which tells the judge nothing: the run it knows, and
+        since when it is gone, stand."""
         if run is not None:
             return run
         try:
@@ -252,29 +319,21 @@ class BrokerLoop:
         except (OSError, ValueError):
             if self.store.failed:
                 raise
-            return self.facts.run
+            return None
         return None if launch is None else AppRunKey.of_launch(launch)
 
-    def _report_run(self, run: AppRunKey | None, launched: AppRunKey | None) -> None:
-        """The launch's run state (`RunFacts`, on every feed page) and the current run's open
-        files every DESCRIPTOR_SAMPLE_MS (a node-feed fact): for the health judge
-        (`appliance.kernel.app_facts`)."""
-        feed = self.probes.feed
+    def _sample(self, run: AppRunKey) -> None:
+        """The current run's open files, every DESCRIPTOR_SAMPLE_MS, to the judge."""
         now = self.clock()
-        if self.facts.state(run, launched, now):
-            self.sampled_at = None
-        if run is None:
+        if self.sampled is not None and self.sampled[0] == run and now - self.sampled[1] < DESCRIPTOR_SAMPLE_MS:
             return
-        if self.sampled_at is not None and now - self.sampled_at < DESCRIPTOR_SAMPLE_MS:
-            return
-        self.sampled_at = now
+        self.sampled = run, now
         try:
             use = descriptor_use(self.proc, run.pid, run.start_ticks)
         except OSError:
             return
         if use is not None:
-            feed.append(APP_DESCRIPTORS, {"run": run.document(), "open": use.open,
-                                          "soft_limit": use.soft_limit})
+            self.player.judge.descriptors(run, use.open, use.soft_limit, now)
 
     def _observe(self):
         """(known, current): one `driver.current()` per turn; unknown when it cannot be read."""
@@ -289,7 +348,12 @@ class BrokerLoop:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=Path("/run/photo-wall-node/cold.json"))
+    parser.add_argument("--last-word", action="store_true",
+                        help="the unit's stop step: leave the Player's statement reading Can't tell")
     args = parser.parse_args()
+    if args.last_word:
+        write_last_word()
+        return
     info = args.config.lstat()
     if args.config.is_symlink() or info.st_uid != 0 or info.st_mode & 0o077:
         raise ValueError("cold_configuration_ownership")
@@ -308,26 +372,27 @@ def main() -> None:
                             authorized_environment=environment,
                             journal=FileEffectJournal(store), driver=driver)
     feed = Feed(FEED_CAPACITY)
-    probes = ProbeThread(feed)
+    heard: queue.SimpleQueue[ProbeFact] = queue.SimpleQueue()
+    probes = ProbeThread(feed, heard=heard.put)
     listener = ProbeListener(driver, Path(PROBE_SOCKET), probes=probes)
-    facts = RunFacts(store)
-    feeds = feed_listener(feed, facts)
+    # A broker that started again within this boot goes on from the journal, its newest ask, which
+    # it serves no second time, included.
+    record = broker.journal.current()
+    asks = RestartAsks(None if record is None else record.restart, boot=str(kernel_boot_id))
     # The apps line's session: it connects on its own thread forever, so the broker never waits on
-    # the bus. Both ends of a person's restart start from the journal's, so a broker that started
-    # again within this boot serves no request twice.
-    journalled = broker.journal.current()
-    newest = None if journalled is None else journalled.restart
-    asks = RestartAsks(newest)
+    # the bus.
     session = apps_session(APPS_SLICE.digest, asks)
-    loop = BrokerLoop(broker=broker, store=store, driver=driver, listener=listener, probes=probes,
-                      feeds=feeds, display=DisplayRuns(), facts=facts, asks=asks,
-                      restarts=RestartSteps(BusRestartLine(session).state, newest))
+    player = player_statement(store, driver, record, BusPlayerLine(session).state,
+                              boot=kernel_boot_id, version=environment.deb_version)
+    feeds = feed_listener(feed, player)
     try:
         session.start()
         probes.start()
-        if broker.journal.current() is None:
-            broker.cold_start(ColdStart(UUID(value["operation_id"]), kernel_boot_id,
-                                        UUID(value["offer_id"]), environment))
+        loop = BrokerLoop(broker=broker, store=store, driver=driver, listener=listener, probes=probes,
+                          feeds=feeds, display=DisplayRuns(), player=player, heard=heard, asks=asks,
+                          command=ColdStart(UUID(value["operation_id"]), kernel_boot_id, UUID(value["offer_id"]),
+                                            environment),
+                          start=NodeStart(units_every_s=START_UNITS_SECONDS), record=record)
         while True:
             loop.turn()
             time.sleep(0.1)

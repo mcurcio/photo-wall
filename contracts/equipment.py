@@ -15,15 +15,18 @@ READ_CAP = MAX_RAW_BYTES + 1
 _NORMALIZED_PATTERN = re.compile(rb"[a-z0-9-]+")
 
 
-def equipment_device_id(kind: str, raw: bytes) -> str | None:
-    """Normalize a raw hardware identifier and hash it into the
-    `device-<64hex>` form used for `device_id` everywhere.
-
-    Returns None when `raw` fails validation (empty after normalization,
-    oversized, or outside `[a-z0-9-]`) so callers can try the next equipment
-    source in their own precedence list instead of trusting untrusted bytes.
-    """
+def normalized_serial(raw: bytes) -> str | None:
+    """The serial as every side writes it: `raw` without the NUL and line ends around it, lower case.
+    None when that is empty, oversized or outside `[a-z0-9-]`, so a caller can try the next equipment
+    source in its own precedence list instead of trusting untrusted bytes."""
     normalized = raw.strip(b"\x00\r\n ").lower()
     if not normalized or len(normalized) > MAX_RAW_BYTES or not _NORMALIZED_PATTERN.fullmatch(normalized):
         return None
-    return "device-" + hashlib.sha256(kind.encode() + b":" + normalized).hexdigest()
+    return normalized.decode()
+
+
+def equipment_device_id(kind: str, raw: bytes) -> str | None:
+    """The `device-<64hex>` form of a raw hardware identifier, used for `device_id` everywhere:
+    the hash of its `normalized_serial`, None where that refuses it."""
+    serial = normalized_serial(raw)
+    return None if serial is None else "device-" + hashlib.sha256(f"{kind}:{serial}".encode()).hexdigest()

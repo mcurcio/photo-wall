@@ -23,6 +23,7 @@ from typing import Any
 from fastapi.testclient import TestClient
 from integration.bus_servers import hub_server, leaf_connections, node_server, until
 from node.display.test_display_power_methods import Clock, Curtain, Display, ddc
+from support.devices import node_of
 from support.frames import frame_create
 from support.house_time import LONDON, at, set_house
 from support.trial_bus import worker_trials
@@ -95,7 +96,7 @@ def test_the_pi_keeps_night_off_while_central_is_away(database, tmp_path):
     set_house(database, LONDON)
     player = enroll_pi(registry, SERIAL)
     registry.create_frame(frame_create("bedroom"), by="console")
-    registry.bind("bedroom", player, OUTPUT, expected_generation=0, by="console")
+    registry.bind("bedroom", node_of(registry, player), OUTPUT, expected_generation=0, by="console")
     with database.transaction() as conn:   # Night off on every Frame (the seed chose the Frames there were)
         conn.execute("""UPDATE singletons SET document = jsonb_set(document, '{night_off,frames}', '{"kind": "all-frames"}') WHERE name = 'power_policy'""")
 

@@ -3,11 +3,14 @@ waits on the main loop (which blocks on systemctl and HTTP).
 
 The main loop hands over admitted channels (`adopt`) and publishes the current app run each
 turn (`publish_run`). This thread only measures: it sends a nonce every T on
-the current run's channel, matches answers, and appends probe facts (audience node) to the
-broker feed, with the renderer the Player reports on its channel (`app_renderer`) and the Frames it states black (`app_frames_black`). It never calls systemctl, HTTP, the store or the driver. A channel is judged
+the current run's channel, matches answers, and hands what it hears of the Player to `heard`
+(`appliance.apps.player_state.ProbeFact`: it answered, it ran out of misses, the renderer it named,
+whether it can draw, and why it draws nothing on a Frame), on this thread. The broker feed gets the
+channel's own state (`probe_channel`). It never calls systemctl, HTTP, the
+store or the driver. A channel is judged
 against every publication after its adoption: one whose run is not the published run is
 closed.
-Nothing acts on an unanswered run (issue #125): the judge shows it, a person recovers it.
+Nothing acts on an unanswered run (issue #125): the Player is stated Not responding, a person recovers it.
 """
 from __future__ import annotations
 
@@ -19,6 +22,14 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from appliance.apps.player_state import (
+    Answered,
+    CannotDraw,
+    NotDrawn,
+    ProbeFact,
+    RendererNamed,
+    Unanswered,
+)
 from appliance.apps.probe import (
     SHIPPED_TIMING,
     AppRunKey,
@@ -26,12 +37,12 @@ from appliance.apps.probe import (
     ProbeTiming,
 )
 from appliance.feed import Feed
-from appliance.kernel.app_facts import APP_FRAMES_BLACK
+from appliance.kernel.app_facts import NotDrawnFact
 from appliance.kernel.clock import boottime_ms
 from contracts.node_app_link import (
     MAX_NODE_LINK_BYTES,
-    NodeFramesBlackMalformed,
-    NodeFramesBlackV2,
+    NodeFramesNotDrawnMalformed,
+    NodeFramesNotDrawnV1,
     NodeRendererV2,
     encode_node_probe,
     parse_node_probe_reply,
@@ -48,9 +59,9 @@ class _Channel:
 
 
 class ProbeThread:
-    def __init__(self, feed: Feed, *, clock: Callable[[], int] = boottime_ms,
+    def __init__(self, feed: Feed, *, heard: Callable[[ProbeFact], None], clock: Callable[[], int] = boottime_ms,
                  timing: ProbeTiming = SHIPPED_TIMING):
-        self.feed, self._now, self.timing = feed, clock, timing
+        self.feed, self._heard, self._now, self.timing = feed, heard, clock, timing
         self._lock = threading.Lock()
         # Main loop -> thread (under the lock).
         self._publication: tuple[int, AppRunKey | None] = (0, None)
@@ -140,7 +151,7 @@ class ProbeThread:
                 except BlockingIOError:
                     pass
             elif self._channel is not None and key.fileobj is self._channel.connection:
-                self._receive(now)
+                self._receive()
         period = self.timing.period_ms
         if self._deadline is None:
             self._deadline = now + period
@@ -179,14 +190,14 @@ class ProbeThread:
         probes = self._probes
         if probes is None:
             return
-        for fact in probes.turn(now, late=late):
-            self.feed.append(fact.kind, fact.value)
+        if probes.turn(now, late=late):
+            self._heard(Unanswered(probes.run))
         if self._channel is not None and self._channel.run == probes.run:
             nonce = secrets.token_hex(32)
             if self._send(encode_node_probe(nonce)):
-                probes.sent(nonce, now)
+                probes.sent(nonce)
 
-    def _receive(self, now: int) -> None:
+    def _receive(self) -> None:
         channel = self._channel
         try:
             raw = channel.connection.recv(MAX_NODE_LINK_BYTES + 1)
@@ -200,25 +211,25 @@ class ProbeThread:
             return
         try:
             reply = parse_node_probe_reply(raw)
-        except NodeFramesBlackMalformed:
-            LOG.warning("broker: frames black report refused")  # the report, never the channel
+        except NodeFramesNotDrawnMalformed:
+            LOG.warning("broker: frames not drawn report refused")  # the report, never the channel
             return
         except ValueError:
             self._close("protocol")  # anything but the Player's three packets ends the channel
             return
-        if isinstance(reply, NodeFramesBlackV2):  # a fact for the judge, never progress
-            self.feed.append(APP_FRAMES_BLACK, {"run": channel.run.document(), "frames": [
-                {"output": frame.output_id, "cause": frame.cause.value} for frame in reply.frames]})
+        if isinstance(reply, NodeFramesNotDrawnV1):  # never progress
+            now = self._now()
+            self._heard(CannotDraw(channel.run, not reply.can_draw))
+            self._heard(NotDrawn(channel.run, tuple(
+                NotDrawnFact(output=frame.output_id, reason=frame.reason.value, since_ms=max(0, now - frame.for_ms))
+                for frame in reply.frames)))
             return
-        if isinstance(reply, NodeRendererV2):  # a fact for the judge, never progress
-            self.feed.append("app_renderer", {"run": channel.run.document(),
-                                              "renderer": reply.renderer})
+        if isinstance(reply, NodeRendererV2):  # never progress
+            self._heard(RendererNamed(channel.run, reply.renderer))
             return
-        nonce = reply.nonce
         probes = self._probes
-        if probes is not None and probes.run == channel.run and probes.answered(nonce, now):
-            self.feed.append("probe_answered", {"run": channel.run.document(),
-                                                "rtt_ms": probes.last_rtt_ms})
+        if probes is not None and probes.run == channel.run and probes.answered(reply.nonce):
+            self._heard(Answered(channel.run))
 
     def _send(self, packet: bytes) -> bool:
         try:

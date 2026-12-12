@@ -2,7 +2,7 @@
 kills an unanswered Player (issue #125), so there is no K.
 
 This module is stdlib only (the kernel's rule allows `contracts` and `uplink` too): the broker's
-probe clock (`appliance.apps.probe`) and the judge both import it.
+probe clock (`appliance.apps.probe`) imports it.
 """
 from __future__ import annotations
 

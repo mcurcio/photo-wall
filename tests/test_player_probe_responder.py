@@ -8,11 +8,10 @@ from queue import Empty, Queue
 
 import pytest
 
+from contracts.layers import PlayerReason
 from contracts.node_app_link import (
-    MAX_FRAMES_BLACK,
-    FrameBlack,
-    FrameBlackCause,
-    NodeFramesBlackV2,
+    FrameNotDrawnV1,
+    NodeFramesNotDrawnV1,
     NodeProbeV2,
     NodeRendererV2,
     encode_node_probe,
@@ -25,6 +24,10 @@ from player.probe_responder import RETRY_DELAYS, ProbeResponder
 
 NONCES = [format(index, "x") * 64 for index in range(1, 6)]
 BOOT_ID = "12345678-1234-1234-1234-123456789abc"
+
+
+def nothing_undrawn():
+    return NodeFramesNotDrawnV1(True, ())
 
 
 class FakeGLib:
@@ -87,14 +90,19 @@ def channel_pair():
 
 
 class Rig:
-    def __init__(self, dispatcher=None, frames_black=None):
+    def __init__(self, dispatcher=None, frames_not_drawn=None):
         self.glib = FakeGLib()
         self.dispatcher = dispatcher or MainLoopDispatcher(self.glib)
         self.player, self.broker = channel_pair()
-        self.report = None      # no executor unless a test says otherwise: nothing is sent
+        self.report = None      # what the Player says it does not draw; None: it cannot be made
         self.responder = ProbeResponder(self.dispatcher,
-                                        frames_black=frames_black or (lambda: self.report),
+                                        frames_not_drawn=frames_not_drawn or self._said,
                                         connector=lambda _path: self.player)
+
+    def _said(self):
+        if self.report is None:
+            raise ValueError("no report")       # logged and skipped: these tests count the answers alone
+        return self.report
 
     def open(self):
         self.thread = threading.Thread(target=self.responder._channel, daemon=True)
@@ -328,7 +336,7 @@ def test_todays_broker_refusal_retries_with_slow_capped_backoff():
         if len(delays) == 8:
             raise Stop
 
-    responder = ProbeResponder(MainLoopDispatcher(FakeGLib()), frames_black=lambda: None,
+    responder = ProbeResponder(MainLoopDispatcher(FakeGLib()), frames_not_drawn=nothing_undrawn,
                                connector=connector, sleep=sleep)
     with pytest.raises(Stop):
         responder._run()
@@ -364,7 +372,7 @@ def test_unavailable_socket_retries_and_a_probed_channel_resets_the_backoff():
         if len(delays) == 4:
             raise Stop
 
-    responder = ProbeResponder(MainLoopDispatcher(FakeGLib()), frames_black=lambda: None,
+    responder = ProbeResponder(MainLoopDispatcher(FakeGLib()), frames_not_drawn=nothing_undrawn,
                                connector=connector, sleep=sleep)
     with pytest.raises(Stop):
         responder._run()
@@ -378,7 +386,7 @@ def test_start_runs_one_daemon_thread_named_player_probe():
         started.set()
         raise OSError("socket_unavailable")
 
-    responder = ProbeResponder(MainLoopDispatcher(FakeGLib()), frames_black=lambda: None,
+    responder = ProbeResponder(MainLoopDispatcher(FakeGLib()), frames_not_drawn=nothing_undrawn,
                                connector=connector, sleep=lambda _s: threading.Event().wait(60))
     responder.start()
     assert started.wait(2)
@@ -393,7 +401,7 @@ def test_real_seqpacket_channel_round_trip():
     except OSError:
         pytest.skip("SOCK_SEQPACKET is Linux-only")
     glib = FakeGLib()
-    responder = ProbeResponder(MainLoopDispatcher(glib), frames_black=lambda: None,
+    responder = ProbeResponder(MainLoopDispatcher(glib), frames_not_drawn=nothing_undrawn,
                                connector=lambda _path: player)
     thread = threading.Thread(target=responder._channel, daemon=True)
     thread.start()
@@ -424,7 +432,7 @@ def replies(rig):
 
 
 def reports_of(rig):
-    return [reply.frames for reply in replies(rig) if isinstance(reply, NodeFramesBlackV2)]
+    return [reply for reply in replies(rig) if isinstance(reply, NodeFramesNotDrawnV1)]
 
 
 def answered(rig):
@@ -433,21 +441,27 @@ def answered(rig):
     rig.glib.run_idle()
 
 
-NO_PLAN = (FrameBlack("HDMI-A-1", FrameBlackCause.NO_PLAN),)
+def undrawn(reason=PlayerReason.NO_PLAN, *, for_ms=120_000, can_draw=True):
+    return NodeFramesNotDrawnV1(can_draw, (FrameNotDrawnV1("HDMI-A-1", reason, for_ms),))
 
 
-def test_the_frames_black_report_goes_once_until_it_changes():
-    """Sixty probes with no change send one packet; a change sends another. Mutation probe: send
-    on every answer."""
+NO_PLAN = undrawn()
+
+
+def test_the_report_goes_once_until_it_says_something_else_however_long_it_lasts():
+    """Sixty probes of a reason that only lasts longer send one packet; another reason, a Frame drawn
+    again and a Player that cannot draw each send one. Mutation probe: compare the whole report, its
+    `for_ms` included -> sixty packets."""
     rig = Rig()
-    rig.report = NO_PLAN
     rig.open()
-    for _ in range(60):
+    for turn in range(60):
+        rig.report = undrawn(for_ms=120_000 + turn * 1000)
         answered(rig)
     assert reports_of(rig) == [NO_PLAN]
-    rig.report = ()
-    answered(rig)
-    assert reports_of(rig) == [()]                  # an empty report: nothing is black
+    for changed in (undrawn(PlayerReason.NO_TIME), nothing_undrawn(), NodeFramesNotDrawnV1(False, ())):
+        rig.report = changed
+        answered(rig)
+        assert reports_of(rig) == [changed]
     rig.shut()
 
 
@@ -467,31 +481,6 @@ def test_a_new_channel_restates_the_report():
     rig.shut()
 
 
-def test_no_executor_sends_nothing():
-    """"Cannot tell" is not "nothing is black". Mutation probe: no executor reported as ()."""
-    rig = Rig(frames_black=lambda: None)
-    rig.open()
-    answered(rig)
-    assert reports_of(rig) == []
-    rig.shut()
-
-
-def test_no_executor_after_a_report_sends_nothing_and_the_report_stands():
-    """Mutation probe: treat a later "cannot tell" as a report to send."""
-    rig = Rig()
-    rig.report = NO_PLAN
-    rig.open()
-    answered(rig)
-    assert reports_of(rig) == [NO_PLAN]
-    rig.report = None
-    answered(rig)
-    assert reports_of(rig) == []
-    rig.report = NO_PLAN                            # unchanged since it last got through
-    answered(rig)
-    assert reports_of(rig) == []
-    rig.shut()
-
-
 def test_a_failed_send_is_retried_at_the_next_answer():
     """The answer goes (EAGAIN is the socket's, the report stays owed)."""
     rig = Rig()
@@ -501,7 +490,7 @@ def test_a_failed_send_is_retried_at_the_next_answer():
     send = rig.player.send
 
     def refuse_a_report(raw, flags=0):
-        if "frames_black" in bytes(raw).decode():
+        if "frames_not_drawn" in bytes(raw).decode():
             if not sent:
                 sent.append(raw)
                 raise BlockingIOError("EAGAIN")
@@ -515,19 +504,7 @@ def test_a_failed_send_is_retried_at_the_next_answer():
     rig.shut()
 
 
-def test_a_report_that_cannot_be_encoded_is_skipped_and_the_answer_stands():
-    too_long = tuple(FrameBlack(f"o{i:02}", FrameBlackCause.NO_PLAN) for i in range(MAX_FRAMES_BLACK + 1))
-    rig = Rig()
-    rig.report = too_long
-    rig.open()
-    rig.probe(NONCES[1])
-    rig.settle()
-    rig.glib.run_idle()
-    assert replies(rig) == [NodeProbeV2(NONCES[1])]
-    rig.shut()
-
-
-def test_an_unreportable_renderer_does_not_stop_the_frames_black_report():
+def test_an_unreportable_renderer_does_not_stop_the_report():
     """Mutation probe: report inside the renderer send's try -> an over-long name loses the card."""
     rig = Rig()
     rig.responder.gl_renderer = lambda: "x" * 500
@@ -544,12 +521,12 @@ def test_a_report_that_raises_is_logged_and_skipped(error, caplog):
     def broken():
         raise error
 
-    rig = Rig(frames_black=broken)
+    rig = Rig(frames_not_drawn=broken)
     rig.open()
     rig.probe(NONCES[2])
     rig.settle()
     with caplog.at_level(logging.WARNING, logger="photo_wall.player.probe"):
         rig.glib.run_idle()
     assert replies(rig) == [NodeProbeV2(NONCES[2])]
-    assert "frames black report skipped" in caplog.text
+    assert "frames not drawn report skipped" in caplog.text
     rig.shut()

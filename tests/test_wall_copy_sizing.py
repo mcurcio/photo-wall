@@ -14,6 +14,7 @@ coordination's preparation requests and the Planner's hydration both use).
 from __future__ import annotations
 
 from media_queue import RecordingMediaQueue
+from support.devices import node_of
 from support.frame_outputs import frame_output_of, target_of
 from support.frames import Screen, frame_create
 from support.key_content_builders import key_content
@@ -41,7 +42,7 @@ def add_frame(registry, frame_id: str, screen: Screen) -> None:
     pixels (frame box run fb-8: a Frame with no known screen asks no copy)."""
     registry.create_frame(frame_create(frame_id), by="console")
     player, _, _ = enroll(registry, count=1, size=(screen.width_px, screen.height_px))
-    registry.bind(frame_id, player["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind(frame_id, node_of(registry, player["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
 
 
 def wall(registry, *screens: tuple[str, Screen]) -> MediaRepository:

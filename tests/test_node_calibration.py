@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from pydantic import TypeAdapter
+from support.devices import node_of
 from support.position import LIGHTING
 from support.trial_bus import (
     DEVICE,
@@ -22,12 +23,14 @@ from support.trial_bus import (
 
 from central.fleet.models import NodeControlError, TrialRefusal
 from central.fleet.node_calibration import TrialBegin, TrialOperation
+from central.infra.display_store import output_documents
 from central.installation_repository import PostgresInstallationRepository
 from contracts.models import Calibration, PositionBox
 from contracts.node_calibration import (
     TrialScope,
     candidate_hash,
     canonical,
+    decode_trial_document,
     encode_trial,
     trial_document_key,
 )
@@ -120,7 +123,7 @@ def test_the_player_takes_the_envelope_and_its_terminal_expiry_holds(registry):
     trial = trial_document(registry, trials).trial
     with registry.db.transaction() as conn:
         config = PostgresInstallationRepository(registry.clock).configuration_in(
-            conn, row["player_id"], row["authority_epoch"])["bindings"][0]
+            conn, registry.inventory().players[0].id, row["authority_epoch"])["bindings"][0]
     admitted = Surface(OutputKey(uuid4(), uuid4(), config.output_id, 1, 1), NodeProcessIdentity(100, 5, uuid4()), 42,
                        config.generation, config.configuration_revision, config.frame_id)
     calibration = Calibration(revision=config.calibration.revision,
@@ -163,6 +166,28 @@ def test_the_trial_reaches_the_output_with_its_leases_as_durations(registry):
     assert kept.trial.candidate_sha256 == first.trial.candidate_sha256
 
 
+def test_a_trial_touched_after_the_source_read_the_clock_is_handed_no_more_than_its_lease(registry):
+    """The source reads the clock, then the rows: a trial begun, or kept, in between is later than
+    that reading. Mutation probe: state the leases from `now` alone -> 5250 and 110250 ms."""
+    trials = setup_trial(registry)
+
+    def stated(read_at):
+        with registry.db.transaction() as conn:
+            documents = output_documents(conn, DEVICE, read_at, trials=trials)
+        return decode_trial_document(documents[trial_document_key("HDMI-A-1")]).trial
+
+    read_at = registry.clock.utc()
+    registry.clock.advance(0.25)
+    row = begin(trials, FRAME)
+    begun = stated(read_at)
+    assert (begun.idle_ms, begun.hard_ms) == (5000, 110_000)
+    read_at = registry.clock.utc()
+    registry.clock.advance(0.25)
+    operate(trials, FRAME, UUID(row["trial_id"]), operation="keepalive", expected_sequence=1)
+    kept = stated(read_at)
+    assert (kept.idle_ms, kept.hard_ms) == (5000, 109_750)
+
+
 def test_past_the_idle_deadline_the_document_carries_no_trial(registry):
     """An idle lease that ran out leaves the document with no other write: the source projects no
     trial past it, and wakes at it (`next_deadline_in`)."""
@@ -184,7 +209,7 @@ def test_a_rebind_invalidates_the_trial_and_the_document_carries_none_at_once(re
     trials = trials_of(registry)
     trial_id = UUID(begin(trials, FRAME)["trial_id"])
     registry.unbind(FRAME, expected_generation=1, by="console")
-    registry.bind(FRAME, player["player_id"], "HDMI-A-1", expected_generation=2, by="console")
+    registry.bind(FRAME, node_of(registry, player["player_id"]), "HDMI-A-1", expected_generation=2, by="console")
     assert trial_document(registry, trials).trial is None
     assert operate(trials, FRAME, trial_id, operation="status", expected_sequence=1)["state"] == "invalidated"
 
@@ -252,7 +277,7 @@ def test_a_frame_whose_player_never_booted_a_node_is_not_admitted(registry):
     identity, _, _ = enroll(registry)
     frame(registry, "plain")
     assert registry.calibration_capability("plain")["mode"] == "not_admitted"
-    registry.bind("plain", identity["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind("plain", node_of(registry, identity["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
     assert registry.calibration_capability("plain")["mode"] == "not_admitted"
 
 

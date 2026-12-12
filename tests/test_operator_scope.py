@@ -136,7 +136,7 @@ def test_every_operator_route_of_the_real_app_requires_the_operator_login():
                      and not _guarded(route.dependant, admin) for method in route.methods}
     everyday = {(method, route.path) for route in app.routes
                 if isinstance(route, APIRoute) and _guarded(route.dependant, operate) for method in route.methods}
-    assert everyday == {("POST", "/v1/operator/node/devices/{device_id}/app-restarts")}
+    assert everyday == {("POST", "/v1/operator/node/devices/{device_id}/player-restarts")}
     assert without_admin - everyday == SESSION_ROUTES
     # Non-vacuous: the Power tab's routes are among the guarded ones.
     guarded = {(method, route.path) for route in app.routes

@@ -9,6 +9,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from hang_guard import guarded
+from page_traffic import watched
 from support.shards import in_shard, shard
 from test_registry import enroll
 
@@ -93,9 +95,12 @@ class EvidenceCollector:
 
 
 COLLECTOR = pytest.StashKey[EvidenceCollector]()
+UNCAPTURED = pytest.StashKey[object]()
 
 
 def pytest_configure(config):
+    # This process's own stderr, kept before a test's capture replaces it (pytest's faulthandler does).
+    config.stash[UNCAPTURED] = os.fdopen(os.dup(2), "w")
     config.stash[COLLECTOR] = collector = EvidenceCollector()
     config.pluginmanager.register(collector, "operator-browser-evidence")
 
@@ -106,6 +111,13 @@ def installation(registry):
     first, _, _ = enroll(registry, count=2)
     second, _, _ = enroll(registry, count=1)
     return registry, first["player_id"], second["player_id"]
+
+
+@pytest.fixture(autouse=True)
+def page_traffic(context):
+    """Every page's requests end before the server they ask stops (page_traffic.py)."""
+    with watched(context):
+        yield
 
 
 @pytest.fixture(autouse=True)
@@ -124,6 +136,17 @@ def page_errors(context, request):
     request.node.stash[BROWSER] = [browser.browser_type.name, browser.version]
     yield
     assert not errors, f"unexpected JavaScript page errors: {len(errors)}"
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_protocol(item):
+    """A browser test that hangs fails by name (hang_guard.py), its fixtures' teardown included.
+    pytest calls this hook for every collected test, whichever directory's conftest has it."""
+    if Path(__file__).parent not in item.path.parents:
+        yield
+        return
+    with guarded(item.nodeid, item.config.stash[UNCAPTURED]):
+        yield
 
 
 @pytest.hookimpl(hookwrapper=True)

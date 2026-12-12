@@ -39,11 +39,11 @@ from central.fleet.leaf_bridge import mount_bus_bridges
 from central.fleet.node_boot import NodeBootConfig
 from central.fleet.node_routes import mount_node_routes
 from central.frame_lighting.paper_profiles import LUT_RECIPE_ID
-from central.frame_status.ports import FailingStep
 from central.home_assistant_routes import mount_home_assistant_routes
 from central.home_routes import mount_home_routes
 from central.house_routes import mount_house_routes
 from central.infra.central_errors_store import PgCentralErrors
+from central.infra.commit_wakes import CommitWakes
 from central.infra.display_store import (
     PgDisplayCommands,
     PgDisplayQueries,
@@ -58,8 +58,9 @@ from central.infra.home_assistant import references as home_assistant_references
 from central.infra.home_assistant.advice import HomeAssistantAdvice
 from central.infra.home_assistant.settings import PgHomeAssistantSettings
 from central.infra.house_store import PgHouse, seed_house
-from central.infra.light_sensor_judge import PI_SOURCE, PiMeterAdvice, is_player
+from central.infra.light_sensor_judge import PI_SOURCE, PiMeterAdvice, is_node
 from central.infra.node_record_retention import NodeRecordRetention
+from central.infra.node_statement_wakes import NODE_STATEMENTS_CHANNEL
 from central.infra.oidc_provider import OidcProvider
 from central.infra.operator_session_store import PgOperators, PgOperatorSessions, SessionRetention
 from central.infra.paper_profile_store import PgPaperProfiles
@@ -70,7 +71,7 @@ from central.infra.player_contact_store import (
     opened_in,
     player_reports_in,
 )
-from central.infra.player_state_wakes import PlayerStateWakes
+from central.infra.player_state_wakes import PLAYER_STATE_CHANNEL
 from central.infra.power_store import PgPower
 from central.infra.room_light_store import PgRoomLights
 from central.infra.transaction_seal import AesGcmTransactionSeal
@@ -108,7 +109,15 @@ from central.room_light.model import RoomLightRefusal
 from central.room_light_routes import mount_room_light_routes
 from central.runtime import RuntimeConflict, Scene, SceneInUse, SceneOnWall, SceneWriteRefused
 from central.runtime_store import RuntimeStore
-from central.scheduler import Scheduler
+from central.scheduler import SCHEDULER_MAX_AGE as SCHEDULER_MAX_AGE
+from central.scheduler import (
+    JobName,
+    LoopFacts,
+    Scheduler,
+    SchedulerFacts,
+    SchedulerStatus,
+    scheduler_status,
+)
 from central.scheduler import run_scheduler as run_scheduler_until_cancelled
 from central.source_names import SourceInUse, SourceNameService
 from central.tuning_history_routes import mount_tuning_history_routes
@@ -130,15 +139,13 @@ from contracts.time import Clock, SystemClock
 
 LOG = logging.getLogger("central.app")
 
-SCHEDULER_MAX_AGE = 10.0
-
 
 class Challenge(Model):
     public_key: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 
 
 class BindingRequest(Model):
-    player_id: Identifier
+    device_id: Identifier
     output_id: Identifier
     expected_generation: int = Field(ge=0)
 
@@ -190,7 +197,7 @@ class ReportSourceForms:
 
 
 REPORT_SOURCES: Final = ReportSourceForms({home_assistant_references.SOURCE: home_assistant_references.is_entity,
-                                           PI_SOURCE: is_player},
+                                           PI_SOURCE: is_node},
                                           colour=frozenset({home_assistant_references.SOURCE}))
 
 
@@ -290,7 +297,21 @@ def create_app(
                       "last_tick": None}
     # When a Player's state may have changed: its session socket pushes it then
     # (central/infra/player_state_wakes.py), heard on one LISTEN against a real database.
-    player_state_wakes = PlayerStateWakes()
+    player_state_wakes = CommitWakes((PLAYER_STATE_CHANNEL,), "photo-wall-player-state")
+    # When the scheduler has something to look at before its own time: the same commits, and what a
+    # Node states of itself (central/infra/node_statement_wakes.py), which wakes no Player's socket.
+    scheduler_wakes = CommitWakes((PLAYER_STATE_CHANNEL, NODE_STATEMENTS_CHANNEL), "photo-wall-scheduler")
+
+    def scheduler_facts() -> SchedulerFacts:
+        """How the scheduler stands now (central/scheduler.py `scheduler_status`)."""
+        health = app.state.scheduler.health()
+        try:
+            monotonic = clock.monotonic()
+        except Exception:
+            monotonic = None
+        loop = LoopFacts(enabled=scheduler_loop["enabled"], running=scheduler_loop["running"],
+                         stopped=scheduler_loop["stopped"])
+        return SchedulerFacts(scheduler_status(loop, health, monotonic), health.steps, clock.utc())
 
     async def run_scheduler_loop():
         scheduler_loop.update(running=True, stopped=False)
@@ -298,7 +319,7 @@ def create_app(
             # Every step runs and reports on its own; a tick itself never fails. It ticks at the
             # tick's own answer or at a commit's wake (central/scheduler.py `run_scheduler`).
             await run_scheduler_until_cancelled(
-                app.state.scheduler, player_state_wakes,
+                app.state.scheduler, scheduler_wakes,
                 ticked=lambda: scheduler_loop.update(last_tick=clock.utc()))
         finally:
             scheduler_loop.update(running=False, stopped=True)
@@ -325,14 +346,15 @@ def create_app(
         if feed is not None:
             await feed.start()
         task = asyncio.create_task(run_scheduler_loop()) if run_scheduler else None
-        wakes = (asyncio.create_task(player_state_wakes.listen(db.dsn))
-                 if isinstance(db, Database) else None)
+        listening = [] if not isinstance(db, Database) else [
+            asyncio.create_task(wakes.listen(db.dsn))
+            for wakes in (player_state_wakes, *((scheduler_wakes,) if run_scheduler else ()))]
         try:
             yield
         finally:
             if feed is not None:
                 await feed.stop()
-            for running in (task, wakes):
+            for running in (task, *listening):
                 if running:
                     running.cancel()
                     try:
@@ -352,6 +374,7 @@ def create_app(
     )
     app.state.registry = registry
     app.state.player_state_wakes = player_state_wakes
+    app.state.scheduler_wakes = scheduler_wakes
     app.state.coordinator = coordinator
     app.state.operator_snapshot = operator_snapshot
     app.state.media_repository = media_repository
@@ -361,7 +384,7 @@ def create_app(
     # The operator principal: token mode (pass A: bearer or signed session cookie) or, when the
     # deployment configures an identity provider, provider mode (decision 0035). The key derives
     # from the token here, once, so a wrong-length or unencodable token fails at construction.
-    retentions = {"node-retention": NodeRecordRetention(db.transaction).prune}
+    retentions = {JobName.NODE_RETENTION: NodeRecordRetention(db.transaction).prune}
     provider_access = None
     if oidc is not None:
         provider_access = (
@@ -372,7 +395,7 @@ def create_app(
                 PgOperatorSessions(db, clock), PgOperators(db, clock), clock),
             AesGcmTransactionSeal(oidc.client_secret))
         # Sessions past their hard end, off the tick like every retention.
-        retentions["operator-session-retention"] = SessionRetention(db.transaction, clock).prune
+        retentions[JobName.OPERATOR_SESSION_RETENTION] = SessionRetention(db.transaction, clock).prune
     operator_auth = OperatorAuth(admin_token, clock, provider=provider_access)
     app.state.operator_auth = operator_auth
     admin = operator_auth.admin
@@ -385,14 +408,7 @@ def create_app(
     def control_state(identity: dict) -> dict:
         # Projection and challenge issuance share one Coordination transaction.
         def finalize(conn, delivery: dict) -> dict:
-            selection = registry.control_selection_in(
-                conn, identity["id"], identity["authority_epoch"]
-            )
-            payload = project_state(delivery, selection)
-            cue = payload["identify_output"]
-            payload["identify_expires_at"] = (
-                clock.utc() + cue["remaining_seconds"] if cue else None
-            )
+            payload = project_state(delivery)
             digest = state_digest(payload)
             payload.update(registry.issue_control_delivery_record_in(
                 conn, identity["id"], identity["authority_epoch"], digest
@@ -466,36 +482,15 @@ def create_app(
         scheduler: dict = {"enabled": scheduler_loop["enabled"],
                            "running": scheduler_loop["running"],
                            "last_tick": scheduler_loop["last_tick"]}
-        serving = database
-        degraded = False
+        facts = scheduler_facts()
+        degraded = any(step.status == "failing" for step in facts.steps.values())
         if scheduler_loop["enabled"]:
-            ticks = app.state.scheduler.health()
             scheduler["steps"] = {
                 name: {"status": step.status, "since": step.since, "reason": step.reason}
-                for name, step in sorted(ticks.steps.items())}
-            degraded = any(step.status == "failing" for step in ticks.steps.values())
-            if scheduler_loop["stopped"]:
-                status = "stopped"
-            elif ticks.last_tick_monotonic is None:
-                status = "starting"
-            elif not scheduler_loop["running"]:
-                status = "stopped"
-            else:
-                # The loop rests until its next tick is due: it is stale once that tick is late
-                # by more than SCHEDULER_MAX_AGE, never merely for resting.
-                due = ticks.due_monotonic
-                resting = 0.0 if due is None else max(0.0, due - ticks.last_tick_monotonic)
-                allowance = SCHEDULER_MAX_AGE + resting
-                try:
-                    age = clock.monotonic() - ticks.last_tick_monotonic
-                except Exception:
-                    age = allowance + 1
-                status = ("stale" if not 0 <= age <= allowance
-                          else "degraded" if degraded else "ok")
-            scheduler["status"] = status
-            serving = database and status in ("ok", "degraded")
-        else:
-            scheduler["status"] = "disabled"
+                for name, step in sorted(facts.steps.items())}
+        scheduler["status"] = facts.status
+        serving = database and facts.status in (
+            SchedulerStatus.OK, SchedulerStatus.DEGRADED, SchedulerStatus.DISABLED)
         return JSONResponse(
             {
                 "status": ("degraded" if degraded else "ok") if serving else "unavailable",
@@ -809,7 +804,7 @@ def create_app(
     def bind(frame_id: Identifier, binding: BindingRequest, by: Actor = Depends(admin)):
         return registry.bind(
             frame_id,
-            binding.player_id,
+            binding.device_id,
             binding.output_id,
             expected_generation=binding.expected_generation,
             by=by,
@@ -819,14 +814,10 @@ def create_app(
     def unbind(frame_id: Identifier, request: UnbindRequest, by: Actor = Depends(admin)):
         return registry.unbind(frame_id, expected_generation=request.expected_generation, by=by)
 
-    @app.post("/v1/operator/players/{player_id}/retire")
-    def retire(player_id: Identifier, by: Actor = Depends(admin)):
-        registry.retire(player_id, by=by)
+    @app.post("/v1/operator/node/devices/{device_id}/retire")
+    def retire(device_id: Identifier, by: Actor = Depends(admin)):
+        registry.retire(device_id, by=by)
         return {"status": "retired"}
-
-    @app.post("/v1/operator/players/{player_id}/outputs/{output_id}/identify")
-    def identify_output(player_id: Identifier, output_id: Identifier, by: Actor = Depends(admin)):
-        return registry.identify_output(player_id, output_id, by=by)
 
     @app.get("/v1/operator/runtime", dependencies=[Depends(admin)])
     def runtime_state():
@@ -945,7 +936,7 @@ def create_app(
     mount_home_assistant_routes(app, admin=admin, settings=PgHomeAssistantSettings(db, version))
     mount_central_error_routes(app, admin=admin, errors=PgCentralErrors(db, house_lock, {
         home_assistant_references.SOURCE: HomeAssistantAdvice(room_lights.galleria_birth, version),
-        PI_SOURCE: PiMeterAdvice()}, registry))
+        PI_SOURCE: PiMeterAdvice()}))
     pictures = PgPictureSessions(db)
     mount_picture_routes(app, admin=admin, queries=pictures, commands=pictures)
     mount_tuning_history_routes(app, admin=admin, queries=PgTuningHistory(db))
@@ -955,15 +946,14 @@ def create_app(
     if content is not None:
         mount_content_routes(app, content)
     mount_node_routes(app, db=db, clock=clock, admin=admin, operate=operator_auth.operate, config=node_boot,
-                      times=media_times, content=content)
+                      times=media_times, content=content, scheduler=scheduler_facts)
     # A Frame's status (decision 0036): Home's read, and the scheduler's `status` step, which keeps
     # since when each word began. It reads the scheduler's own failing steps, so it is built first.
     frame_status = PgFrameStatus(
         db, clock, times=media_times, inventory=registry.inventory_in,
         plans=lambda conn, now: coordinator.frame_plans_in(conn, now), runtime=RuntimeStore.read_in,
-        failing_steps=lambda: tuple(FailingStep(step, health.since) for step, health
-                                    in sorted(app.state.scheduler.health().steps.items())
-                                    if health.status == "failing"))
+        wake=scheduler_wakes.wake, failing_steps=lambda: tuple(
+            health.since for health in app.state.scheduler.health().steps.values() if health.status == "failing"))
     mount_home_routes(app, admin=admin, home=frame_status)
     app.state.scheduler = Scheduler(coordinator, media_application.request_measurements, clock,
                                     status=frame_status.record, retentions=retentions)

@@ -745,7 +745,7 @@ def card_ink_stays_in_the_explain_area():
     """Bench P0 (the test Pi, 2026-10-23, 3840 x 2160): the card's line 2 (a 34-character Player
     id) inked from x 1079 to 3654, past its card (1005..2805) and the Frame region (right edge
     3406). The installed overlay's own render, measure and cairo paint, the card's longest real
-    lines (appliance/health/judge.py `_card`), its text alone on a clear surface: every inked pixel
+    lines (appliance/health/cards.py), its text alone on a clear surface: every inked pixel
     lies inside the card, and the card inside the area, in the smallest Frame region the overlay
     takes (MIN_AREA), the bench's region and the whole-Display fallback. Central's card (its label
     and its two lines at the contract's longest, CENTRAL_LINE_MAX characters) is held the same way.

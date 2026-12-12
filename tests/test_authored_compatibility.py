@@ -1,6 +1,7 @@
 """PostgreSQL checks for Frame-aware authored media validation."""
 
 import pytest
+from support.devices import node_of
 from support.frame_media import seed_variant
 from support.frame_outputs import target_of
 from support.frames import frame_create
@@ -32,7 +33,7 @@ def add_frame(registry, frame_id: str, *, portrait: bool = True, bound: bool = T
     registry.create_frame(frame_create(frame_id), by="console")
     if bound:
         player, _, _ = enroll(registry, count=1, size=(width_px, height_px))
-        registry.bind(frame_id, player["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+        registry.bind(frame_id, node_of(registry, player["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
 
 
 def authored_scene(*contributions, scene_id="authored-scene"):
@@ -227,7 +228,7 @@ def test_the_candidates_route_lists_what_fits_and_counts_what_it_skips(registry)
         unbound = client.get(route, params={"frame_id": "wide"}, headers=headers)
         assert (unbound.status_code, unbound.json()) == (409, {"error": "frame_size_unknown"})
         player, _, _ = enroll(registry)
-        registry.bind("wide", player["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+        registry.bind("wide", node_of(registry, player["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
         save_position(registry, "wide")
         answer = client.get(route, params={"frame_id": "wide"}, headers=headers).json()
         assert {c["asset_id"]: c["fit"] for c in answer["candidates"]} == {

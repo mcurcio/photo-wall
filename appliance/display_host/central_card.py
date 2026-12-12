@@ -20,9 +20,8 @@ report never keeps the card up, and a new run must restate it (R4).
 loop the admission and trial, the power controller's reports the power, the picture controller's
 shell op the drawing, the bus reader the report), and a changed card goes to `send` (the runner's
 shell forwarder, which never blocks). The card goes to the overlay client by the shell's
-`central_card` event (frame protocol, pw_diagnostic_manager_v1 v6), never through the health judge:
-Central's error never goes on the health line, and the overlay client draws the health judge's card
-first, else Central's.
+`central_card` event (frame protocol, pw_diagnostic_manager_v1 v6), never through the card chooser
+(appliance/health/cards.py): the overlay client draws the Node's own card first, else Central's.
 """
 from __future__ import annotations
 

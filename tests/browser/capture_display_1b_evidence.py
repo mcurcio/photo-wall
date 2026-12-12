@@ -22,6 +22,7 @@ from console_tasks import connect, open_frame
 from operator_harness import operator_server
 from playwright.sync_api import expect
 from support.console_words import POWER
+from support.devices import node_of
 from support.frames import frame_create
 
 pytestmark = pytest.mark.skipif(
@@ -56,7 +57,7 @@ def test_before_hardware(page, registry, scheme):
 
     identity, _key, _request = enroll(registry, count=1, device_id="device-display-1b-pi")
     registry.create_frame(frame_create("lobby", x_mm=100, y_mm=100), by="console")
-    registry.bind("lobby", identity["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind("lobby", node_of(registry, identity["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
     _open(page, scheme)
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, "wall")
@@ -155,5 +156,5 @@ def test_after_power(page, registry, scheme):
         _shot(page, "after-power-did-not-answer", scheme)
 
         power = _power(open_frame(page, unbound, "power"))
-        expect(power).to_contain_text("Choose which Pi and HDMI port feeds this Frame")
+        expect(power).to_contain_text("Choose which Node and HDMI port feeds this Frame")
         _shot(page, "after-power-unbound", scheme)

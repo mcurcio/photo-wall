@@ -31,13 +31,13 @@ def save_position(registry, frame_id: str, calibration: Calibration | None = Non
     TrialRefused as Save's."""
     with registry.db.transaction() as conn:
         acquire_runtime_locks(conn)
-        row = conn.execute("SELECT f.calibration, f.generation, f.configuration_revision, f.player_id, f.output_id, "
+        row = conn.execute("SELECT f.calibration, f.generation, f.configuration_revision, f.device_id, f.output_id, "
                            "p.authority_epoch FROM frames f "
-                           "JOIN players p ON p.id=f.player_id WHERE f.id=%s", (frame_id,)).fetchone()
+                           "JOIN players p ON p.device_id=f.device_id WHERE f.id=%s", (frame_id,)).fetchone()
         if row is None:
             raise LookupError("frame_unbound")
         return registry.commit_calibration_trial_in(
-            conn, frame_id=frame_id, player_id=row["player_id"], authority_epoch=row["authority_epoch"],
+            conn, frame_id=frame_id, device_id=row["device_id"], authority_epoch=row["authority_epoch"],
             output_id=row["output_id"], binding_generation=row["generation"],
             config_revision=row["configuration_revision"],
             calibration_revision=(Calibration.model_validate(row["calibration"]).revision

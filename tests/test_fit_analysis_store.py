@@ -4,6 +4,7 @@ the analysis answers through `POST /v1/operator/photo-fit/analysis`."""
 from __future__ import annotations
 
 from fastapi.testclient import TestClient
+from support.devices import node_of
 from support.frames import frame_create
 from support.measured_photos import measure_all
 from support.photo_pools import fixture_connection, library_of, photo, seed_pool
@@ -32,7 +33,7 @@ def _reader(registry) -> PgFitAnalysisReader:
 def _wide_frame(registry, frame_id: str = "hall") -> None:
     player, _, _ = enroll(registry, count=1)
     registry.create_frame(frame_create(frame_id), by="console")
-    registry.bind(frame_id, player["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind(frame_id, node_of(registry, player["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
     save_position(registry, frame_id)
 
 

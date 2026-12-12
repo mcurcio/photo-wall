@@ -278,8 +278,8 @@ class BoardDraw:
     picture's long side over its short side in pixels (>= 1; `picture_board`); `portrait`: the
     picture is taller than wide, so the board is turned a quarter clockwise (its top at the
     picture's right); `modules`: the QR naming the port's picture change
-    (player/calibration_target.py `target_modules`), None while there is no code (no player id
-    yet, or a post-software look not on screen): every QR square then draws light."""
+    (player/calibration_target.py `target_modules`), None while there is no code (no serial,
+    or a post-software look not on screen): every QR square then draws light."""
     aspect: float
     portrait: bool
     modules: QrModules | None

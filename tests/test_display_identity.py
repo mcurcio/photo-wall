@@ -14,11 +14,14 @@ from __future__ import annotations
 import asyncio
 import base64
 import itertools
+import threading
+import time
 import uuid
 
+import psycopg
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
-from support.devices import seed_device
+from support.devices import node_of, seed_device
 from support.frames import frame_create
 from support.trial_bus import worker_trials
 
@@ -80,6 +83,16 @@ def enroll_pi(registry, serial: str) -> str:
     return registry.enroll(request)["player_id"]
 
 
+def _enrolment(registry, device_id: str) -> Enrollment:
+    key = Ed25519PrivateKey.generate()
+    public = key.public_key().public_bytes_raw().hex()
+    boot_id = str(uuid.uuid4())
+    nonce = registry.challenge(public)["nonce"]
+    outputs = tuple(OutputReport(output_id=f"HDMI-A-{i + 1}", width_px=1920, height_px=1080) for i in range(2))
+    return Enrollment(public_key=public, nonce=nonce, outputs=outputs, device_id=device_id, boot_id=boot_id,
+                      signature=base64.b64encode(key.sign(enrollment_message(nonce, outputs, device_id, boot_id))).decode())
+
+
 def _frame(registry, frame_id: str) -> str:
     registry.create_frame(frame_create(frame_id), by="console")
     return frame_id
@@ -91,7 +104,7 @@ def _generation(registry, frame_id: str) -> int:
 
 
 def _bind(registry, frame_id: str, player_id: str, output_id: str) -> None:
-    registry.bind(frame_id, player_id, output_id, expected_generation=_generation(registry, frame_id), by="console")
+    registry.bind(frame_id, node_of(registry, player_id), output_id, expected_generation=_generation(registry, frame_id), by="console")
 
 
 def _unbind(registry, frame_id: str) -> None:
@@ -116,7 +129,7 @@ def _seen(registry, player_id: str, output_id: str) -> dict:
         return conn.execute(
             "SELECT o.connected, o.display_identity AS identity, o.display_id, d.serial, d.frame_id, d.power_method, "
             "d.switch_input_on_power_on, d.never_off_on_other_input, d.modes FROM outputs o "
-            "LEFT JOIN displays d ON d.id=o.display_id WHERE o.player_id=%s AND o.output_id=%s",
+            "LEFT JOIN displays d ON d.id=o.display_id WHERE o.device_id=(SELECT device_id FROM players WHERE id=%s) AND o.output_id=%s",
             (player_id, output_id)).fetchone()
 
 
@@ -282,7 +295,7 @@ def test_the_hardware_tab_reads_the_display_on_a_frames_output(registry):
         response = client.get(f"/v1/operator/frames/{frame}/display", headers=AUTH)
         assert response.status_code == 200
         body = response.json()
-        assert (body["player_id"], body["output_id"], body["connected"]) == (pi, "HDMI-A-1", True)
+        assert (body["device_id"], body["output_id"], body["connected"]) == (node_of(registry, pi), "HDMI-A-1", True)
         assert {key: body["display"][key] for key in ("maker", "product", "name", "serial", "tied_to_frame")} == {
             "maker": "XYM", "product": 5475, "name": "MNN", "serial": None, "tied_to_frame": True}
         assert client.get(f"/v1/operator/frames/{frame}/display").status_code == 401
@@ -293,18 +306,56 @@ def test_an_unchanged_output_report_writes_nothing(registry):
     again, the report a port last stated takes no transaction id (neither a write nor a row lock);
     a changed one is recorded, stamped by the Pi. Mutation probe: write the Output row unconditionally
     in `record_report` -> a transaction id is taken and this fails."""
-    player = enroll_pi(registry, "pi-quiet")
+    player, device_id = enroll_pi(registry, "pi-quiet"), device_id_for_serial("pi-quiet")
     _bind(registry, _frame(registry, "quiet"), player, "HDMI-A-1")
     _report(registry, "pi-quiet", "HDMI-A-1", SERIAL_DISPLAY)
     report = WireReport("HDMI-A-1", True, SERIAL_DISPLAY, MODE, (), None, None, None, None, None, None)
     with registry.db.transaction() as conn:
-        record_report(conn, player, report, 5000.0)
+        record_report(conn, device_id, report, 5000.0)
         assert conn.execute("SELECT pg_current_xact_id_if_assigned() AS xid").fetchone()["xid"] is None
     changed = WireReport("HDMI-A-1", False, None, (), (), None, None, None, None, None, None)
     with registry.db.transaction() as conn:
-        record_report(conn, player, changed, 5000.0)
+        record_report(conn, device_id, changed, 5000.0)
         assert conn.execute("SELECT pg_current_xact_id_if_assigned() AS xid").fetchone()["xid"] is not None
     [row] = _sql(registry, "SELECT connected, display_reported_at, changed_at, changed_by FROM outputs "
-                           "WHERE player_id=%s AND output_id='HDMI-A-1'", (player,))
+                           "WHERE device_id=%s AND output_id='HDMI-A-1'", (device_id,))
     assert (row["connected"], row["display_reported_at"], row["changed_at"], row["changed_by"]) == (
         False, 5000.0, 5000.0, "node")
+
+
+def test_a_bind_and_an_enrolment_take_the_nodes_row_first_as_the_report_judge_does(registry):
+    """Two-session: while a judge holds the Node's `devices` row (central/infra/node_players.py
+    `hold_node_in`), a bind that moves a Frame to the Node's other port, and an enrolment, wait on that row
+    before taking `frames` or `players`, so neither can lock them in the judge's opposite order (it ended
+    in DeadlockDetected). Mutation probe: drop `hold_node_in` from Registry.bind or Registry.enroll ->
+    it never waits on the Node's row."""
+    pi = enroll_pi(registry, "pi-a")
+    device = node_of(registry, pi)
+    _bind(registry, _frame(registry, "hall"), pi, "HDMI-A-1")
+    generation = _generation(registry, "hall")
+    for name, write, row_sql in (
+            ("bind", lambda: registry.bind("hall", device, "HDMI-A-2", expected_generation=generation, by="console"),
+             "SELECT 1 FROM frames WHERE id='hall' FOR UPDATE NOWAIT"),
+            ("enrol", lambda: registry.enroll(_enrolment(registry, device)),
+             "SELECT 1 FROM players WHERE device_id=%(device)s FOR UPDATE NOWAIT")):
+        outcome: dict[str, object] = {}
+
+        def run(write=write, outcome=outcome) -> None:
+            try:
+                outcome["answer"] = write()
+            except Exception as error:   # noqa: BLE001 - reported below
+                outcome["error"] = error
+
+        with psycopg.connect(registry.db.dsn) as judge:
+            judge.execute("SELECT 1 FROM devices WHERE device_id=%s FOR NO KEY UPDATE", (device,))
+            writer = threading.Thread(target=run)
+            writer.start()
+            deadline = time.monotonic() + 10
+            while not judge.execute("SELECT 1 FROM pg_stat_activity WHERE %s = ANY(pg_blocking_pids(pid))",
+                                    (judge.info.backend_pid,)).fetchone():   # the writer waits on this judge
+                assert time.monotonic() < deadline, f"{name} never waited on the Node's row"
+                time.sleep(0.02)
+            judge.execute(row_sql, {"device": device})    # not taken: the writer waits on the Node's row first
+            judge.rollback()
+        writer.join(10)
+        assert "error" not in outcome, (name, outcome)

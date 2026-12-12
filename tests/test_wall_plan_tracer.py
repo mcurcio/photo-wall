@@ -20,6 +20,7 @@ import itertools
 from collections import defaultdict
 
 import pytest
+from support.devices import node_of
 from support.frame_media import seed_variant
 from support.frame_outputs import frame_outputs_of, target_of
 from support.frames import Screen, frame_create
@@ -218,7 +219,7 @@ def wall_players(registry):
     for frame_id, turn in (("frame-wide", 0), ("frame-tall", 90)):
         player, _, _ = enroll(registry)
         registry.create_frame(frame_create(frame_id), by="console")
-        registry.bind(frame_id, player["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+        registry.bind(frame_id, node_of(registry, player["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
         if turn:
             generation = next(frame for frame in registry.inventory().frames if frame.id == frame_id).generation
             registry.turn_frame(frame_id, turn, expected_generation=generation, by="console")

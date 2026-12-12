@@ -14,10 +14,10 @@ filters the log by source alone -> another Pi's refusal shows and the refusal ca
 import os
 
 import pytest
-from console_tasks import connect, open_frame, open_pi, player_name
+from console_tasks import connect, node_name, open_frame, open_node
 from operator_harness import operator_server
 from playwright.sync_api import expect
-from support.devices import seed_device
+from support.devices import node_of, seed_device
 from test_console_frame_page_browser import DEVICE, FRAME, _seed
 from test_frame_picture_browser import _off_thread
 
@@ -62,10 +62,11 @@ def test_a_pi_central_judges_behind_says_so_on_its_frames_lighting_tab_and_its_h
         open_frame(page, FRAME, "lighting")
         expect(page.get_by_role("region", name="Lighting", exact=True)).to_contain_text(BEHIND)
 
-        hardware = open_pi(page, player_name(registry, player_id, DRAWN_SERIAL))
-        expect(hardware.get_by_role("region", name="Light", exact=True)).to_contain_text(BEHIND)
-        expect(hardware.get_by_role("region", name="Light", exact=True)).to_contain_text(
-            "No light Sensor is wired to this Pi.")
+        hardware = open_node(page, node_name(registry, player_id, DRAWN_SERIAL))
+        expect(hardware.get_by_role("region", name="Player", exact=True)).to_contain_text(BEHIND)
+        light = hardware.get_by_role("region", name="Light Sensor", exact=True)
+        expect(light).to_contain_text("No light Sensor is wired to this Node.")
+        expect(light).not_to_contain_text(BEHIND)
 
 
 def test_a_pis_refused_readings_show_on_its_hardware_page_and_no_other_pis(page, registry):
@@ -73,13 +74,13 @@ def test_a_pis_refused_readings_show_on_its_hardware_page_and_no_other_pis(page,
     shows in its Light section with why; another Pi's and Home Assistant's do not."""
     player_id = _seed(registry)
     lights = PgRoomLights(registry.db, PgHouseLock())
-    _off_thread(lambda: lights.record_refused(PI_SOURCE, player_id, ReportRefusal.UNREADABLE))
+    _off_thread(lambda: lights.record_refused(PI_SOURCE, node_of(registry, player_id), ReportRefusal.UNREADABLE))
     _off_thread(lambda: lights.record_refused(PI_SOURCE, "another-pi", ReportRefusal.OUT_OF_RANGE))
     _off_thread(lambda: lights.record_refused("home-assistant", "photowall/light/x", ReportRefusal.OUT_OF_RANGE))
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin)
-        hardware = open_pi(page, player_name(registry, player_id))
-        refused = hardware.get_by_role("region", name="Light", exact=True).get_by_role(
+        hardware = open_node(page, node_name(registry, player_id))
+        refused = hardware.get_by_role("region", name="Light Sensor", exact=True).get_by_role(
             "list", name="Readings not recorded", exact=True)
         expect(refused.get_by_role("listitem")).to_have_count(1)
         expect(refused).to_contain_text("Not a reading Photo Wall reads: the Sensor's driver may be wrong.")

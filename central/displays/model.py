@@ -109,7 +109,7 @@ class DisplayKey:
 @dataclass(frozen=True)
 class Sighting:
     """An identity reported on one Output, now."""
-    player_id: str
+    device_id: str
     output_id: str
     identity: DisplayIdentity
 
@@ -122,8 +122,8 @@ def serial_usable(sighting: Sighting, others: Collection[Sighting],
     identity = sighting.identity
     if identity.serial is None or (identity.maker, identity.product, identity.serial) in shared:
         return False
-    here = (sighting.player_id, sighting.output_id)
-    return not any((other.player_id, other.output_id) != here
+    here = (sighting.device_id, sighting.output_id)
+    return not any((other.device_id, other.output_id) != here
                    and (other.identity.maker, other.identity.product, other.identity.serial)
                    == (identity.maker, identity.product, identity.serial) for other in others)
 

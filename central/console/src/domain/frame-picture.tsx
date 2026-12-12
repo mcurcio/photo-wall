@@ -13,6 +13,7 @@ import { LivePreviewEditor } from "../patterns/live-preview-editor";
 import { ProblemCard } from "../patterns/problem-card";
 import { TypedNumber } from "../patterns/typed-number";
 import { unitWords } from "../patterns/units";
+import { formatRoute } from "../routes.js";
 import { timeOfDay } from "../timeWords.js";
 import { Button } from "../ui/button";
 import { Disclosure } from "../ui/disclosure";
@@ -32,8 +33,6 @@ type CopyOutcome = PictureCopyResult["outcome"];
 
 export interface FramePictureProps {
   frameId: string;
-  /** The Frame's Pi's page, or null when unbound. */
-  piHref: string | null;
   /** The tab's live session (the Frame page holds it, so its LeaveGuard covers it). */
   session: PictureSession;
   /** The other Frames on the wall, for Copy. */
@@ -102,26 +101,26 @@ const PATTERN_HOW: Record<TestPattern, string> = {
   "target-post-software": `Judges Photo Wall's settings: the target goes through them. ${TARGET_HOW}`,
   "grey-ramp": "Every step should be told apart: the darkest from black, the lightest from white.",
   "black-level": "Switch Signal range between Full and Limited. Black darker on Full with every step visible: "
-    + "keep Full. Steps vanish into black on Full: choose Limited. No change: the display follows the Pi, the glow "
+    + "keep Full. Steps vanish into black on Full: choose Limited. No change: the display follows the Node, the glow "
     + "is its backlight; keep Full, it keeps all 256 steps.",
 };
 const RANGE_NAMES: Record<SignalRange, string> = { auto: "Auto", full: "Full", limited: "Limited" };
 const RANGE_OPTIONS = (["auto", "full", "limited"] as const).map((value) => ({ value, label: RANGE_NAMES[value] }));
-const AUTO_CHOOSES = "The Pi chooses: Limited for TV modes.";
-// One Weston drives every HDMI port of a Pi, so a change restarts the picture on all of them.
-const RANGE_RESTARTS = "Changing it restarts the picture on every display of this Pi: no photos until it is back.";
-const WAITING_FOR_THE_PI = "Waiting for the Pi";
-const RANGE_WAITING = `${WAITING_FOR_THE_PI}: a change restarts the picture on every display of this Pi.`;
+const AUTO_CHOOSES = "The Node chooses: Limited for TV modes.";
+// One Weston drives every HDMI port of a Node, so a change restarts the picture on all of them.
+const RANGE_RESTARTS = "Changing it restarts the picture on every display of this Node: no photos until it is back.";
+const WAITING_FOR_THE_FRAME = "Waiting for the Frame";
+const RANGE_WAITING = `${WAITING_FOR_THE_FRAME}: a change restarts the picture on every display of this Node.`;
 const NO_RANGE_SETTING = "This display's connection has no signal range setting.";
 const COPY_NO_RANGE = "Copy never copies the signal range: it follows each display.";
 
-/** A test pattern's state in words; `seconds` how long the Pi keeps one up (the view's
+/** A test pattern's state in words; `seconds` how long the Node keeps one up (the view's
  * `test_pattern_seconds`, never a literal here). */
 export function testPatternWords(view: TestPatternView, seconds: number): string {
   // The Player draws a pattern inside a Frame it has drawn (0024, Known limit): after a restart it
   // waits for the Frame's content.
-  if (view.state === "waiting") return `${WAITING_FOR_THE_PI}: it shows once the Player draws this Frame.`;
-  if (view.state === "shown") return "The Pi reports it shown on every Frame of this display.";
+  if (view.state === "waiting") return `${WAITING_FOR_THE_FRAME}: it shows once the Player draws this Frame.`;
+  if (view.state === "shown") return "The Player reports it shown on every Frame of this display.";
   return `Taken off after ${formatAge(seconds)}. Choose it again to show it.`;
 }
 
@@ -129,25 +128,25 @@ export function testPatternWords(view: TestPatternView, seconds: number): string
  * nothing Done keeps, so Done and Revert are not named (they stay disabled until something else
  * changes, and then take it off too). */
 export function testPatternEnds(seconds: number): string {
-  return `Choose Off or leave this page; the Pi takes it off by itself after ${formatAge(seconds)}.`;
+  return `Choose Off or leave this page; the Node takes it off by itself after ${formatAge(seconds)}.`;
 }
 
 /**
  * The signal range's line: `range` the one wanted (the operator's choice in this visit, else the
- * view's), `signal` the Pi's answer. While the Pi has not answered a range other than the one its
- * connector holds: waiting for the Pi (a restart is expected, never claimed); then what it sends,
+ * view's), `signal` the Node's answer. While the Node has not answered a range other than the one its
+ * connector holds: waiting for the Node (a restart is expected, never claimed); then what it sends,
  * that it could not change it (and what the display still gets), or that the connection has no
- * such setting. Auto names what the Pi chooses. No answer yet with Auto wanted: the Pi's choice, as
+ * such setting. Auto names what the Node chooses. No answer yet with Auto wanted: the Node's choice, as
  * at every start.
  */
 export function signalWords(range: SignalRange, signal: SignalView | null): string {
-  const sends = (inForce: SignalRange) => (inForce === "auto" ? AUTO_CHOOSES : `The Pi sends ${RANGE_NAMES[inForce]}.`);
+  const sends = (inForce: SignalRange) => (inForce === "auto" ? AUTO_CHOOSES : `The Node sends ${RANGE_NAMES[inForce]}.`);
   if (signal === null) return range === "auto" ? AUTO_CHOOSES : RANGE_WAITING;
   if (!signal.answered) return signal.in_force === range && signal.result === "applied" ? sends(range) : RANGE_WAITING;
   if (signal.result === "unsupported") return NO_RANGE_SETTING;
   if (signal.result === "failed") {
-    const gets = signal.in_force === "auto" ? "what the Pi chooses" : RANGE_NAMES[signal.in_force];
-    return `The Pi could not change it: the display still gets ${gets}.`;
+    const gets = signal.in_force === "auto" ? "what the Node chooses" : RANGE_NAMES[signal.in_force];
+    return `The Node could not change it: the display still gets ${gets}.`;
   }
   return signal.in_force === range ? sends(range) : RANGE_WAITING;
 }
@@ -168,7 +167,7 @@ function PrintPaperTarget() {
 /** Test pattern (#101): Off, White, Grey ramp, Black level, or a screen target (pre-software or
  * post-software, either in any order) on every Frame of this display, live while the tab is open and
  * never kept; what to do with the chosen one, the paper target's print links with a target, and its
- * state on the Pi. A pattern the Pi took off at its bound shows Off with the words to choose it again. */
+ * state on the Node. A pattern the Node took off at its bound shows Off with the words to choose it again. */
 export function TestPatternSettings({ view, session, ready }: { view: View; session: PictureSession; ready: boolean }) {
   const drafted = session.draft.pattern;
   const asked = view.test_pattern;
@@ -193,7 +192,7 @@ export function TestPatternSettings({ view, session, ready }: { view: View; sess
 }
 
 /** Signal range: Auto, Full or Limited, the display's, kept by Done and put back by Revert; never
- * copied. Its line says what the Pi made of it (`signalWords`). */
+ * copied. Its line says what the Node made of it (`signalWords`). */
 export function SignalSettings({ view, session, ready }: { view: View; session: PictureSession; ready: boolean }) {
   const range = session.draft.signal.range ?? view.signal_range;
   const words = signalWords(range, view.signal);
@@ -212,7 +211,7 @@ export function SignalSettings({ view, session, ready }: { view: View; session: 
 
 const COPY_WORDS: Record<CopyOutcome, string> = {
   copied: "Copied",
-  "no-display": "Not copied: the Pi has not reported a display there yet",
+  "no-display": "Not copied: the Node has not reported a display there yet",
   "same-display": "Not copied: it shows on this same display",
   "session-open": "Not copied: someone is adjusting that display now",
 };
@@ -256,14 +255,14 @@ export function copyWords(result: PictureCopyResult, names: Readonly<Record<stri
   return skipped.length === 0 ? COPY_WORDS[result.outcome] : `${COPY_WORDS[result.outcome]}; skipped: ${skipped.join(", ")}`;
 }
 
-function unavailableWords(session: PictureSession, piHref: string | null) {
+const RELEASES_HREF = formatRoute({ section: "releases" });
+
+function unavailableWords(session: PictureSession) {
   if (session.unavailable === null) return null;
   return (
     <>
       {session.unavailable.words}
-      {session.unavailable.code === "no_display" && piHref !== null && (
-        <>{" "}<Link href={piHref}>Open the Pi&apos;s software page</Link></>
-      )}
+      {session.unavailable.code === "no_display" && <>{" "}<Link href={RELEASES_HREF}>Open Releases</Link></>}
     </>
   );
 }
@@ -465,12 +464,12 @@ function CopyToFrames({ frameId, otherFrames, blocked, names }: {
  * Frame, set apart and never coupled. Display (hardware) is the display's own
  * settings that it offers, each untouched until someone sets it here; Photo Wall (software) changes
  * the picture Photo Wall sends and never claims to be the display's brightness. They belong to the
- * display and move with it. Every change is sent as it is made; Done keeps it once the Pi shows it,
+ * display and move with it. Every change is sent as it is made; Done keeps it once the Node shows it,
  * Revert puts back what was there. Copy to other Frames copies the kept values.
  */
-export function FramePicture({ frameId, piHref, session, otherFrames }: FramePictureProps) {
+export function FramePicture({ frameId, session, otherFrames }: FramePictureProps) {
   const { view, phase } = session;
-  const reason = unavailableWords(session, piHref);
+  const reason = unavailableWords(session);
   const ready = view !== null && phase !== "idle";
   const notes = [
     ...(session.leftAt !== null
@@ -505,7 +504,7 @@ export function FramePicture({ frameId, piHref, session, otherFrames }: FramePic
         onRevert={() => { void session.revert(); }}
         controls={controls}
         unavailable={reason === null ? undefined : { reason }}
-        status={session.waitingFor ?? "Connecting to the Pi…"}
+        status={session.waitingFor ?? "Connecting to the Frame…"}
         notes={notes}
         problem={error === null ? undefined : (
           <ProblemCard

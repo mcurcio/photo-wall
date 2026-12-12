@@ -11,6 +11,7 @@ import zlib
 from uuid import UUID
 
 from runtime_fakes import apply_procrastinate_schema
+from support.devices import node_of
 from support.frames import frame_create
 from support.photo_pools import seed_source
 
@@ -188,7 +189,7 @@ def seed_varied_frames(registry) -> tuple[str, str]:
     registry.create_frame(frame_create(WIDE_FRAME, surface_id="living", x_mm=100, y_mm=100), by="console")
     for frame_id, screen in ((TALL_FRAME, (1080, 1920)), (WIDE_FRAME, (3840, 2160))):
         player, _, _ = enroll(registry, count=1, size=screen)
-        registry.bind(frame_id, player["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+        registry.bind(frame_id, node_of(registry, player["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
     return TALL_FRAME, WIDE_FRAME
 
 

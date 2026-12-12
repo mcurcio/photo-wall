@@ -50,8 +50,8 @@ SENT_KINDS: Final = frozenset({PictureEntryKind.SENT_DRAFT, PictureEntryKind.SEN
 
 @dataclass(frozen=True)
 class Port:
-    """One HDMI port of one Pi: a sent entry's key."""
-    player_id: str
+    """One HDMI port of one Node: a sent entry's key."""
+    device_id: str
     output_id: str
 
 

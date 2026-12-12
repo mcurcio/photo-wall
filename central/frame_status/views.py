@@ -1,4 +1,4 @@
-"""Home's document and the Frame page's status shapes (decision 0036, "Home's read"). Pure.
+"""Home's document (decision 0036, "Home's read"). Pure.
 
 Instants are Central's clock (seconds since the epoch). Every value is a code, an id or a name a
 person typed; the console words the codes.
@@ -11,15 +11,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
-from central.frame_status.model import (
-    FrameStatus,
-    HouseStatus,
-    Override,
-    ProblemCode,
-    Row,
-    SetupStep,
-    StatusWord,
-)
+from central.frame_status.model import FrameStatus, HouseStatus, Override
 from contracts.identifiers import Identifier
 from contracts.models import Instant, Model
 
@@ -56,14 +48,13 @@ class NowNext(Model):
 
 class FramePlace(Model):
     """One Frame on its Wall: its name, where it hangs (its top-left, millimetres) and its size as
-    it hangs (None: not known), its Pi (its Player's id and device; None: none), what plays on it
+    it hangs (None: not known), its Node (None: none), what plays on it
     and its status."""
     frame_id: Identifier
     name: str
     x_mm: float
     y_mm: float
     size_mm: tuple[float, float] | None
-    player_id: Identifier | None = None
     device_id: Identifier | None = None
     playing: Playing | None = None
     status: FrameStatus
@@ -98,23 +89,4 @@ def home_view(*, house: HouseStatus, walls: tuple[WallView, ...], overrides: tup
     return body.model_copy(update={"change": int.from_bytes(hashlib.sha256(canonical.encode()).digest()[:6], "big")})
 
 
-class StatusChangeView(Model):
-    """One recorded change of a Frame's status: what it became, since when, and when Central
-    recorded it."""
-    word: StatusWord | None
-    setup: SetupStep | None
-    row: Row
-    problem: ProblemCode | None
-    since: Instant
-    recorded_at: Instant
-
-
-class FrameStatusView(Model):
-    """The Frame page's status: the Frame's status now and its recent changes, newest first, from
-    Central's event log (kept a week)."""
-    status: FrameStatus
-    recent: tuple[StatusChangeView, ...]
-
-
-__all__ = ["FramePlace", "FrameStatusView", "HomeView", "NowNext", "Playing", "PlayingKind", "StatusChangeView", "Upcoming",
-           "WallView", "home_view"]
+__all__ = ["FramePlace", "HomeView", "NowNext", "Playing", "PlayingKind", "Upcoming", "WallView", "home_view"]

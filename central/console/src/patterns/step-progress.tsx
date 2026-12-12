@@ -9,14 +9,17 @@ export interface ProgressStepView {
   state: "done" | "current" | "waiting" | "failed";
   /** When it happened, already worded ("21:04:07"); null: no time is known. */
   at?: string | null;
-  /** A failed step's plain reason ("No answer from the Pi by 21:14"). */
+  /** A failed step's plain reason ("No answer from the Node by 21:14"); on the last step, done, what came
+   * of it when that is not what was asked, said in place of "Finished.". */
   note?: string;
 }
 
 export interface StepProgressProps {
-  /** What is in progress, the list's name ("Restarting the photo app on Pi pw-3f2a"). */
+  /** What is in progress, the list's name ("Restarting the Player on Node pw-3f2a"). */
   label: string;
   steps: readonly ProgressStepView[];
+  /** What came of it stands beside the steps (a ProblemCard that says why): no line here says it too. */
+  told?: boolean;
 }
 
 const MARK: Record<ProgressStepView["state"], Severity> = { done: "ok", current: "notice", waiting: "unknown", failed: "alarm" };
@@ -29,7 +32,7 @@ const WORDS: Record<ProgressStepView["state"], string> = { done: "Done", current
  * says it, so a screen reader hears each move once. Nothing is shown as done before its report: a
  * step with no time yet is "Now" or "Not yet". The person may leave and come back.
  */
-export function StepProgress({ label, steps }: StepProgressProps) {
+export function StepProgress({ label, steps, told = false }: StepProgressProps) {
   const current = steps.find((step) => step.state === "current" || step.state === "failed") ?? null;
   return (
     <div className="flex min-w-0 flex-col gap-1.5 text-sm text-text">
@@ -45,11 +48,11 @@ export function StepProgress({ label, steps }: StepProgressProps) {
           </li>
         ))}
       </ol>
-      <p role="status" className="m-0 text-xs text-muted">
-        {current === null ? (steps.every((step) => step.state === "done") ? "Finished." : "")
+      {!told && <p role="status" className="m-0 text-xs text-muted">
+        {current === null ? (steps.every((step) => step.state === "done") ? steps[steps.length - 1]?.note ?? "Finished." : "")
           : current.state === "failed" ? `Stopped at “${current.label}”${current.note !== undefined ? `: ${current.note}` : "."}`
             : `Waiting for “${current.label}”.`}
-      </p>
+      </p>}
     </div>
   );
 }

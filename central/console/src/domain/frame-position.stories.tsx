@@ -27,7 +27,7 @@ const meta = {
   component: FramePosition,
   args: {
     adjustment: ADJUSTMENT, size: [1920, 1080], displayMm: [950, 540], turn: 0,
-    bound: true, piHref: "#/hardware/device-a", hardwareHref: "#/wall/frames/hall/hardware",
+    bound: true, nodeHref: "#/hardware/device-a", hardwareHref: "#/wall/frames/hall/hardware",
   },
 } satisfies Meta<typeof FramePosition>;
 
@@ -46,7 +46,7 @@ export const Square: Story = {
   },
 };
 /** A screen hung top to the right: the screen is drawn portrait, a tall box on it, and a change
- * the Pi has not shown yet. */
+ * the Node has not shown yet. */
 export const TurnedScreen: Story = {
   args: {
     turn: 90,

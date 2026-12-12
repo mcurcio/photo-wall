@@ -146,7 +146,7 @@ sold.
 >   through `sendReboot`), and **Health** is the first section: Thermal, Power and
 >   throttling, Compute, Storage, Network and Software, the host facts' one receipt line, and
 >   an "Every reported metric" disclosure. Every host value comes from G12, the fleet host
->   read, and is worded by one classifier; the [runbook](runbook.md#host-health-on-the-players-pages)
+>   read, and is worded by one classifier; the [runbook](runbook.md#the-hardware-list-and-a-nodes-page)
 >   says what each state means.
 > - **Diagnostics** is a reserved home for a future debug overlay; nothing is built for it.
 

@@ -3,13 +3,13 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { ColourLineView, RoomLightView } from "../../generated/contract";
 import { brightnessWords, colourLineWords, entryWords, idFromName, readingWords, refusalWords } from "./model";
 import { RoomLights } from "./room-lights";
-import { HEARD, HOME_ASSISTANT_STATES, PI_NAMES, ROOMS } from "./room-lights.fixtures";
+import { HEARD, HOME_ASSISTANT_STATES, NODE_NAMES, ROOMS } from "./room-lights.fixtures";
 
 const meta = {
   title: "Domain/RoomLights",
   component: RoomLights,
   args: {
-    view: ROOMS, heard: HOME_ASSISTANT_STATES.entities, piName: (id: string) => PI_NAMES[id] ?? id, since: () => "Tue 14:20", note: null,
+    view: ROOMS, heard: HOME_ASSISTANT_STATES.entities, nodeName: (id: string) => NODE_NAMES[id] ?? id, since: () => "Tue 14:20", note: null,
     onSaveLight: async () => null, onRemoveLight: async () => null, onSaveSensor: async () => null, onRemoveSensor: async () => null,
     onSaveColourSensor: async () => null, onRemoveColourSensor: async () => null,
   },

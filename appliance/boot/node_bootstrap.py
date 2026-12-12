@@ -50,12 +50,13 @@ def materialize_handoff(*, root: Path = Path("/")) -> tuple:
     # Host-only configuration is written as soon as the offer is this boot's, before the base
     # marker and ABI checks, so Host Management runs and reports their failures (boot stage
     # records). The base tag is the node's own record of the base this boot runs: the offer
-    # whose base the initramfs verified and mounted (Host Management puts it on the host line).
+    # whose base the initramfs verified and mounted; the serial says which Node it is (Host
+    # Management states both on the host line, decision 0038).
     # The host, the broker and Display speak to Central only over the bus (decision 0034, S4c):
-    # none is given Central's origin, the serial or the offer.
+    # none is given Central's origin or the offer.
     directory = root / "run/photo-wall-node"
     directory.mkdir(parents=True, mode=0o700, exist_ok=True)
-    host = {"base_tag": offer.base.tag}
+    host = {"base_tag": offer.base.tag, "serial": offer.serial}
     write_atomically(directory / "host.json", json.dumps(host).encode(), mode=0o600)
     # The bus needs only the origin and the serial, so it runs (and Central can reach it) even
     # when the checks below refuse this boot's base.

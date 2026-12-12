@@ -21,13 +21,13 @@ import {
  * pattern is never kept: it is no change to keep (`dirty` leaves it out), and Done and Revert take
  * it off as they end the session. Every
  * session begun while the tab is open is sent the whole draft, so the draft outlives a session that
- * ended by itself (the browser tab hidden, the Pi restarted, Central's idle window). Done and Revert
+ * ended by itself (the browser tab hidden, the Node restarted, Central's idle window). Done and Revert
  * clear it.
  *
  * THE SESSION RUNS WHILE THE TAB IS OPEN AND SHOWN. `open` and the browser tab visible begin a
  * session (after this page's own Revert of an earlier one is answered, so it is never read as
  * someone else's); every TICK_MS the page keeps it and reads the tab (GET …/picture), which says
- * whether the Pi has shown the latest change. Closing the tab or leaving the page ends it at once
+ * whether the Node has shown the latest change. Closing the tab or leaving the page ends it at once
  * with Revert (Central's idle window is the net). Hiding the browser tab does too, unless the
  * session shows a test pattern: then the page only stops keeping it, so the pattern stays up while
  * the operator's phone goes from the browser to its camera (owner, 2026-10-14: "It would be nice if
@@ -54,7 +54,7 @@ import {
  *
  * SHOWN. The latest change counts as shown only when nothing is waiting to be sent, a read begun
  * after the last accepted change says `shown`, and that read carries the draft's values (the signal
- * range and the test pattern among them). Central's `shown` waits for the Pi's signal answer too.
+ * range and the test pattern among them). Central's `shown` waits for the Node's signal answer too.
  * Done is offered only then; Central checks it again (`not_presented_yet`).
  */
 
@@ -67,16 +67,16 @@ export const SOFTWARE_SETTINGS = /** @type {const} */ (["contrast", "colour-temp
 
 /** Central's refusals, in the operator's words; `stops`: the session waits for the operator. */
 const REFUSALS = {
-  frame_unbound: "Choose which Pi and HDMI output feed this Frame first (Hardware tab).",
-  no_display: "The Pi has not reported a display on this HDMI port yet, so its picture waits until it does.",
+  frame_unbound: "Choose which Node and HDMI port feed this Frame first (Hardware tab).",
+  no_display: "The Node has not reported a display on this HDMI port yet, so its picture waits until it does.",
   session_open: "Someone else is adjusting this display's picture. Photo Wall connects as soon as they finish.",
   stale_sequence: "Another window changed this display's picture at the same moment.",
   not_offered: "This display does not offer that setting, so Photo Wall cannot set it.",
   out_of_range: "Photo Wall refused this value.",
-  not_presented_yet: "The Pi has not shown the latest change yet. Wait a moment, then press Done again.",
+  not_presented_yet: "The Frame has not shown the latest change yet. Wait a moment, then press Done again.",
   unreachable: "Photo Wall's server did not answer.",
 };
-// Begin refusals that leave the tab without a session until something changes on the Pi's side.
+// Begin refusals that leave the tab without a session until something changes on the Node's side.
 const UNAVAILABLE = new Set(["frame_unbound", "no_display", "unknown_frame"]);
 // The session is gone: begin again (with the draft).
 const GONE = new Set(["session_ended", "unknown_session"]);
@@ -131,7 +131,7 @@ export function hardwareValue(view, code) {
  *            light: {light?: DisplayLight}, signal: {range?: SignalRange}, pattern: {pattern?: TestPattern|null}}} Draft
  * @typedef {"idle"|"live"|"waiting"|"shown"} Phase
  *   `idle`: no session (not open, no display, or someone else's session); `live`: a session and
- *   no change to judge; `waiting`: the Pi has not shown the latest change; `shown`: it has.
+ *   no change to judge; `waiting`: the Node has not shown the latest change; `shown`: it has.
  * @typedef {{words: string, code: string}} Problem   `code` is Central's, for Details only.
  */
 
@@ -195,7 +195,7 @@ function carries(view, draft) {
  *            busy: boolean,
  *            error: Problem|null, unavailable: Problem|null, waitingFor: string|null,
  *            latest: number|null, savedAt: number|null, leftAt: number|null}}
- *   `unavailable`: why no session can begin (no Pi, no display); `waitingFor`: someone else's
+ *   `unavailable`: why no session can begin (no Node, no display); `waitingFor`: someone else's
  *   session, in words; `latest` counts this session's changes, for the bar (null: no session).
  */
 export function usePictureSession({ frameId, open }) {
@@ -457,8 +457,8 @@ export function usePictureSession({ frameId, open }) {
     change("light", "light", next);
   }, [change]);
   const changeSignalRange = useCallback((range) => change("signal", "range", range), [change]);
-  /** A test pattern, or null for none. Choosing the one the Pi took off at its bound (`ended`) asks
-   * for it again: a new edit, which restarts the Pi's bound. */
+  /** A test pattern, or null for none. Choosing the one the Node took off at its bound (`ended`) asks
+   * for it again: a new edit, which restarts the Node's bound. */
   const changeTestPattern = useCallback((pattern) => {
     const current = state.current;
     const ended = pattern !== null && current.view?.test_pattern?.pattern === pattern

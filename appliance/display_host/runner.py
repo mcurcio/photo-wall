@@ -30,6 +30,7 @@ from uuid import UUID
 from appliance.feed import Feed, answer_feed_read
 from appliance.feed_socket import FEED_READERS, FEEDS_GROUP, FeedListener
 from appliance.kernel.app_facts import APP_RUN_OP
+from appliance.kernel.clock import boottime_ms, wall_ms
 from appliance.kernel.display_paths import (
     CONTROLLER_STATE,
     DISPLAY_UNIT,
@@ -42,6 +43,7 @@ from contracts.node_calibration import decode_trial_document, trial_document_key
 from contracts.node_output import (
     OUTPUT_IDS,
     CentralCard,
+    DisplayIdentity,
     FrameRegion,
     OutputReport,
     Power,
@@ -58,6 +60,7 @@ from nodeapi.documents import Document
 from .bus import (
     DISPLAY_SLICE,
     BusImpededReports,
+    BusLayerSink,
     BusPictureSink,
     BusReportSink,
     BusTrialSink,
@@ -68,6 +71,8 @@ from .ddc import DdcChannel
 from .domain import OutputState
 from .edid import EdidReading, parse_edid, read_edid
 from .handoff import AppRun, Handoffs
+from .last_word import write_last_word
+from .layer_statements import KernelPorts, LayerStatements
 from .output_power import OutputPowerController, PiClock, ReportSink
 from .picture import (
     DdcPictureAdapter,
@@ -78,6 +83,7 @@ from .picture import (
     RestartSignal,
 )
 from .picture_list import FileOfferedCache, PictureListAsker
+from .port_memory import FilePortMemory
 from .power_methods import DdcCiAdapter, HdmiCecAdapter, SignalOffAdapter, run_tool
 from .screen_turn import ScreenTurns
 from .signal_range import DrmConnectorRanges, FileRangeRequests
@@ -146,41 +152,6 @@ def verify_process(grant: SurfaceGrant) -> bool:
         )
     except (OSError, ValueError, KeyError, IndexError, StopIteration, subprocess.SubprocessError):
         return False
-
-
-def _surface_run(surface) -> dict | None:
-    """A Surface's app run and Frame, as the feed snapshot shows it (JSON-native values only)."""
-    if surface is None:
-        return None
-    return {
-        "pid": surface.process.pid,
-        "start_ticks": surface.process.start_ticks,
-        "invocation_id": str(surface.process.invocation_id),
-        "app_epoch": surface.app_epoch,
-        "frame_id": surface.frame_id,
-    }
-
-
-def _output_document(state, handoffs: Handoffs, power: OutputPowerController | None = None) -> dict:
-    """One `OutputState` as the health judge reads it (JSON-native values only, and nothing it does
-    not read: the feed page has one packet's room, MAX_PACKET; the whole state is the ingress
-    `outputs` op's): `admitted` (the run handed the Output), `offered` (while none is admitted, the
-    run it is offered to, awaiting that run's first picture: the candidate), `holding` (the shell's
-    hold, issue #123), `not_handed_off` (why no run is wanted on it, `Handoffs.not_handed_off`'s
-    value) and `power`: the power in force on the Output as the power controller's report says it
-    (`in_force.power`), None without a report or a power in force."""
-    report = None if power is None else power.report(state.key.output_id)
-    in_force = None if report is None or report.in_force is None else report.in_force.power
-    reason = handoffs.not_handed_off(state)
-    return {
-        "output_id": state.key.output_id,
-        "connected": state.connected,
-        "admitted": _surface_run(state.admitted),
-        "offered": _surface_run(state.candidate) if state.admitted is None else None,
-        "holding": state.holding,
-        "not_handed_off": None if reason is None else reason.value,
-        "power": None if in_force is None else in_force.value,
-    }
 
 
 def feed_listener(
@@ -438,7 +409,7 @@ class CentralCardWiring:
     """Central's card on this Pi, composed once (the Frame shows Central's error when it blacks the
     Frame): the Player's `impeded` read on the bus by Display's own reader, composed with each
     owner's fact (`CentralCards`), to the shell's `central_card` op (`ShellCards`, sent again when
-    the shell announces an Output). Never through the health judge. The power controller's sink and
+    the shell announces an Output). Never through the card chooser. The power controller's sink and
     the picture controller's shell are wrapped here (`power_sink`, `picture_shell`), and the main
     loop's pass ends in `settle`."""
 
@@ -470,13 +441,15 @@ def settle(controller: Controller, backend: WestonBackend, wiring: CentralCardWi
     """The main loop's pass before it waits: every pending shell event observed, each Output's
     handoff decided (`Handoffs.settle`: the Output document's binding and the broker's run), each
     Output's Position trial settled (`Trials.settle`: its leases on this Pi's clock), then
-    Central's cards told what this pass changed (`tell_cards`; no change: nothing sent)."""
+    Central's cards told what this pass changed (`tell_cards`; no change: nothing sent) and each
+    port and its Display stated as they now are (`LayerStatements.settle`; no change: nothing put)."""
     while backend.pending:
         controller.observe()
     controller.handoffs.settle(controller.host)
     if controller.trials is not None:
         controller.trials.settle(controller.host)
     tell_cards(wiring.cards, backend)
+    controller.ports_snapshot()
 
 
 def document_feed(power: OutputPowerController, picture: PictureController,
@@ -556,13 +529,14 @@ class ShellBlackPicture:
 
 
 def power_controller(backend: WestonBackend, sink: ReportSink,
-                     ddc: DdcChannel) -> tuple[OutputPowerController, HdmiCecAdapter]:
+                     ddc: DdcChannel, drops_signal: frozenset[DisplayIdentity] = frozenset(),
+                     ) -> tuple[OutputPowerController, HdmiCecAdapter]:
     """The three methods on this Pi's tools and compositor, the shell's black picture, and the
-    controller over them."""
+    controller over them (`drops_signal`: the displays kept as leaving their port when off)."""
     cec = HdmiCecAdapter(run_tool)
     adapters = (cec, DdcCiAdapter(ddc), SignalOffAdapter(backend))
     return OutputPowerController({adapter.method: adapter for adapter in adapters}, sink, PiClock(),
-                                 ShellBlackPicture(backend)), cec
+                                 ShellBlackPicture(backend), drops_signal=drops_signal), cec
 
 
 def picture_controller(backend: WestonBackend, sink: PictureReports, ddc: DdcChannel,
@@ -583,9 +557,9 @@ def picture_controller(backend: WestonBackend, sink: PictureReports, ddc: DdcCha
 
 class Controller:
     def __init__(self, backend: WestonBackend, *, reports: OutputReporter | None = None,
-                 power: OutputPowerController | None = None, handoffs: Handoffs | None = None):
+                 layers: LayerStatements | None = None, handoffs: Handoffs | None = None):
         self.backend = backend
-        self._power = power   # each Output's power in force, for the feed snapshot
+        self._layers = layers   # what the ports and their Displays state (None: nothing is stated)
         self.host = backend.initialize()
         self.feed = Feed(256)
         self.trials: Trials | None = None
@@ -606,11 +580,10 @@ class Controller:
             type(observed).__name__, asdict(observed) if is_dataclass(observed) else observed
         )
 
-    def outputs_snapshot(self) -> list[dict]:
-        """Every Output the host knows (bounded by its `max_outputs`) with its admission and why it
-        is handed to no run, so a reader that lapped the ring or restarted learns the Output set
-        from any one read."""
-        return [_output_document(state, self.handoffs, self._power) for state in self.host.states()]
+    def ports_snapshot(self) -> list[dict]:
+        """Every port stated as it is now (`LayerStatements.settle`), and what each says: carried whole
+        by every feed page, so the card's chooser learns it from any one read."""
+        return [] if self._layers is None else self._layers.settle(self.host.states())
 
     def feed_events(self, value: dict) -> dict:
         """The feed socket's one operation: `events` (an absent `op` reads as `events`)."""
@@ -625,7 +598,7 @@ class Controller:
                 **answer_feed_read(self.feed, value),
                 "boot_id": self.host.boot_id,
                 "incarnation_id": self.host.incarnation_id,
-                "outputs": self.outputs_snapshot(),
+                "outputs": self.ports_snapshot(),
             }
         if operation == "outputs":
             return {"outputs": [asdict(state) for state in self.host.states()]}
@@ -691,7 +664,12 @@ def main() -> None:
     parser.add_argument(
         "--config", type=Path, help="base-owned systemd credential JSON; optional runtime path"
     )
+    parser.add_argument("--last-word", action="store_true",
+                        help="the unit's stop step: state every HDMI port and Display as Can't tell")
     args = parser.parse_args()
+    if args.last_word:
+        write_last_word()
+        return
     config = {}
     if args.config is not None:
         config = json.loads(args.config.read_bytes(), object_pairs_hook=_pairs)
@@ -721,8 +699,10 @@ def main() -> None:
         # One DDC/CI channel per Pi (one command at a time per port, power first), shared by power
         # and picture; each controller writes its own report key.
         ddc = DdcChannel(run_tool)
-        cards = CentralCardWiring(backend)   # Central's card, never through the health judge
-        power, cec = power_controller(backend, cards.power_sink(BusReportSink(session)), ddc)
+        cards = CentralCardWiring(backend)   # Central's card, never through the card chooser
+        memory = FilePortMemory(CONTROLLER_STATE)
+        power, cec = power_controller(backend, cards.power_sink(BusReportSink(session)), ddc,
+                                      memory.load().drops_signal)
         picture = picture_controller(backend, BusPictureSink(session), ddc, shell=cards.picture_shell(backend))
         turns = ScreenTurns(backend)        # the shell's `turn` op (WestonBackend.turn)
         regions = ShellRegions(backend)     # the shell's `region` op (WestonBackend.region)
@@ -743,7 +723,10 @@ def main() -> None:
                     feed(key, present)
         controller = Controller(backend, reports=OutputReporter(PowerObservations(power, picture, turns),
                                                                 mode=backend.current_mode),
-                                power=power, handoffs=handoffs)
+                                handoffs=handoffs, layers=LayerStatements(
+                                    kernel=KernelPorts(), displays=power, handoffs=handoffs,
+                                    mode=backend.current_mode, sink=BusLayerSink(session), memory=memory,
+                                    now_ms=boottime_ms, wall_ms=wall_ms))
         controller.trials = trials
         with (
             _stopping(power, picture, turns, regions, cards, cec),

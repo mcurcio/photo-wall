@@ -2,7 +2,7 @@ import React, { useId, useRef, useState } from "react";
 
 import { FRAME_ID_PATTERN } from "./frameIds.js";
 import { factText } from "./facts.js";
-import { frameChip, frameStatusIn, statusLine } from "./domain/frame-status.ts";
+import { frameChip, frameStatusIn } from "./domain/frame-status.ts";
 import { isBound, plannedFor } from "./join.js";
 import { pointToPlacement, project, unsizedOutlinePx } from "./projection.js";
 
@@ -354,8 +354,7 @@ export function Plan({ snapshot, surfaceId, selection, onSelect, regionRef, edit
           const selected = selection === id;
           const planned = plannedFor(snapshot?.runtime, id, isBound(framesById.get(id)));
           const plannedText = factText(planned.fact);
-          const status = frameStatusIn(snapshot, id);
-          const health = { ...frameChip(status), line: statusLine(status, { pi: null, now: snapshot?.readAt ?? null }) };
+          const health = frameChip(frameStatusIn(snapshot, id));
           return (
             <React.Fragment key={id}>
               <g
@@ -438,7 +437,7 @@ export function Plan({ snapshot, surfaceId, selection, onSelect, regionRef, edit
                   y={rect.y + 44}
                   className={`plan__health health--${health.severity}`}
                   role="img"
-                  aria-label={health.line}
+                  aria-label={health.label}
                 >
                   {health.label}
                 </text>

@@ -187,7 +187,7 @@ def test_no_console_string_says_a_retired_preview_word():
 # state is its check, so no console module reads what the refresh served for it.
 
 RETIRED_SOURCE_FIELDS = re.compile(
-    r"next_refresh|last_success|refresh_requested_revision|refresh_completed_revision|connection_ids"
+    r"next_refresh|source\w*\??\.last_success|refresh_requested_revision|refresh_completed_revision|connection_ids"
     r"|source-previews|sources/[^\"'`]*/refresh\b|sourceRefreshPath"
     r"|\bsource\w*\??\.(?:spec|status|diagnostics|counts|limited)\b"
     r"|\bspec\??\.(?:connection_ref|tags|media_types|favorites|captured_from|captured_until)\b")

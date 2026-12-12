@@ -13,7 +13,7 @@ import os
 import re
 
 import pytest
-from console_tasks import connect, current_hash, go, home_problems
+from console_tasks import connect, current_hash, go, house_problems
 from operator_harness import operator_server
 from playwright.sync_api import expect
 from runtime_fakes import apply_procrastinate_schema
@@ -169,6 +169,7 @@ def test_each_problem_says_its_sentence_and_its_fix_and_home_lists_it(page, regi
     seed, sentence, fix = PROBLEMS[problem]
     ref = _added(registry)
     seed(library, ref)
+    _added(registry, "Archive")             # another library, so the house's one card does not say it for this one
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, "photo-library")
         row = _region(page, "Family")
@@ -183,9 +184,9 @@ def test_each_problem_says_its_sentence_and_its_fix_and_home_lists_it(page, regi
         expect(row.get_by_text(re.compile(r"^Family \(Immich\): Needs a look since \w{3} \d{2}:\d{2}\.$"))
                ).to_be_visible()
 
-        # Home lists it among its problems (decision 0036), beside the house's own word for it.
+        # Home lists it among the house's problems.
         go(page, "home")
-        cards = home_problems(page).get_by_role("group", name="Needs a look").filter(has_text="Family (Immich): ")
+        cards = house_problems(page).filter(has_text="Family (Immich): ")
         expect(cards).to_have_count(1)
         expect(cards.get_by_text(sentence)).to_be_visible()
         expect(cards.get_by_text(re.compile(r"^Family \(Immich\): Needs a look since \w{3} \d{2}:\d{2}\.$"))
@@ -200,7 +201,7 @@ def test_each_problem_says_its_sentence_and_its_fix_and_home_lists_it(page, regi
         expect(_region(page, "Family").get_by_text("Connected")).to_be_visible()
         go(page, "home")
         expect(page.get_by_role("main").get_by_role("heading", level=1, name="Home", exact=True)).to_be_visible()
-        expect(home_problems(page)).to_have_count(0)
+        expect(house_problems(page)).to_have_count(0)
 
 
 def test_remove_is_refused_in_plain_words_while_a_source_uses_the_connection(page, registry, library):

@@ -41,7 +41,7 @@ d = Path("/etc/systemd/system/photo-wall-display.service.d")
 d.mkdir(parents=True, exist_ok=True)
 # The installed unit's own command with only the hardware swapped: headless instead of DRM, and
 # the fixture head loaded before the production modules, so READY=1 (systemd-notify.so, Type=)
-# and every other argument stay the package's.
+# and every other argument, its weston.ini (--config=) included, stay the package's.
 (execstart,) = [
     line.split("=", 1)[1]
     for line in Path("/lib/systemd/system/photo-wall-display.service").read_text().splitlines()
@@ -50,7 +50,7 @@ d.mkdir(parents=True, exist_ok=True)
 for production, fixture in (
     ("--backend=drm", "--backend=headless --no-outputs --renderer=pixman"),
     ("--modules=", "--modules=/usr/lib/photo-wall-fixture-head.so,"),
-    ("--idle-time=0", "--idle-time=0 --width=640 --height=480 --no-config"),
+    ("--idle-time=0", "--idle-time=0 --width=640 --height=480"),
 ):
     if execstart.count(production) != 1:
         raise AssertionError("display ExecStart lacks " + production + ": " + execstart)
@@ -101,8 +101,8 @@ if scenario == "refused":
     subprocess.run(["systemctl", "start", "photo-wall-node-handoff.service"], check=True)
     subprocess.run(["systemctl", "start", "photo-wall-bus.service"], check=True)
     # One transaction, as photo-wall-node.target pulls them in: storage refuses, so prepare
-    # (Requires= storage) and the broker (Requires= prepare) fail as
-    # dependencies without running; Host Management (After= handoff only) runs and reports.
+    # (Requires= storage) fails as a dependency without running; Host Management and the broker
+    # (After= handoff only) run and report.
     started = subprocess.run(
         [
             "systemctl",

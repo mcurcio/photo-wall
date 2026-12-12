@@ -1,7 +1,7 @@
 """The calibration target's QR on the Player (decision 0027): the modules of the code naming this
 port's picture change, encoded by segno (Debian's python3-segno, prior art: ISO/IEC 18004).
 
-The Player knows the three names the code carries: its own player id (its registration), the
+The Player knows the three names the code carries: its Node's serial (its boot context), the
 Output and the picture change (contracts/node_frame.py PictureOperations.output_id,
 picture_change), so the wire carries no QR. The screen board's layout is
 contracts.calibration_target.board_raster (OpenCV drew it at build time); the scalar reference of

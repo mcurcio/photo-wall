@@ -25,20 +25,26 @@ from central.content_routes import (
 )
 from central.content_wiring import ContentServices
 from central.db import Database, TransactionClock
-from central.fleet.app_restart import (
-    APP_RESTARTS_PATH,
-    AppRestartRefusal,
-    AppRestartsView,
-    OperatorAppRestarts,
-    parse_operator_app_restart,
-)
 from central.fleet.bytes import OfferByteReader
 from central.fleet.models import FleetError, NodeControlError, TrialRefusal, TrialRefused
 from central.fleet.node_boot import NodeBootConfig, NodeBootService
 from central.fleet.node_calibration import NodeCalibration, TrialBegin, TrialOperation
 from central.fleet.node_observations import NodeObservations
 from central.fleet.node_release_catalog import NodeReleaseCatalog
-from central.fleet.pi_reboot import OperatorReboots, parse_operator_reboot
+from central.fleet.pi_reboot import (
+    NODE_REBOOTS_PATH,
+    NodeRebootRefusal,
+    NodeRebootsView,
+    OperatorReboots,
+    parse_operator_reboot,
+)
+from central.fleet.player_restart import (
+    PLAYER_RESTARTS_PATH,
+    OperatorPlayerRestarts,
+    PlayerRestartRefusal,
+    PlayerRestartsView,
+    parse_operator_player_restart,
+)
 from central.fleet.position_views import PositionRestore
 from central.frame_lighting.model import FrameLightingRefused
 from central.frame_lighting.paper_profiles import LUT_RECIPE_ID
@@ -46,6 +52,7 @@ from central.infra.frame_lighting_store import PgFrameLighting
 from central.infra.player_versions import PgPlayerVersions
 from central.registry import Registry
 from central.request_body import capped_body
+from central.scheduler import SchedulerFacts
 from contracts.central_api import InstallRefusal, InstallStarted
 from contracts.node_boot import MAX_NODE_BOOT_BYTES, encode_node_boot_offer, parse_node_boot_request
 from contracts.node_link import SERIAL_PATTERN
@@ -62,7 +69,7 @@ _OPERATION: TypeAdapter[TrialOperation] = TypeAdapter(TrialOperation)
 
 
 MAX_REBOOT_BYTES = 1024   # the operator's reboot body: a command id and a one-word reason
-MAX_APP_RESTART_BYTES = 256   # the operator's Restart app body: a request id
+MAX_PLAYER_RESTART_BYTES = 256   # the operator's Restart Player body: a request id
 
 
 def _trial_body[T](adapter: TypeAdapter[T], raw: bytes) -> T:
@@ -79,14 +86,16 @@ def _trial_body[T](adapter: TypeAdapter[T], raw: bytes) -> T:
 def mount_node_routes(app: FastAPI, *, db: Database, clock: Clock,
                       admin: Callable[..., None], config: NodeBootConfig,
                       times: TransactionClock, content: ContentServices | None = None,
-                      operate: Callable[..., None] | None = None) -> None:
+                      operate: Callable[..., None] | None = None,
+                      scheduler: Callable[[], SchedulerFacts]) -> None:
     """`operate`: the dependency an everyday action asks for (decision 0036; central/operator_auth.py
-    `OperatorAuth.operate`), `admin` where the caller has none."""
+    `OperatorAuth.operate`), `admin` where the caller has none. `scheduler`: how Central's scheduler
+    stands now, for Central's own state on the fleet host read."""
     operate = admin if operate is None else operate
-    observations = NodeObservations(db)
+    observations = NodeObservations(db, scheduler)
     bytes_reader = OfferByteReader(content.reader if content else None)
     reboots = OperatorReboots(db, content.publisher if content else None)
-    app_restarts = OperatorAppRestarts(db, content.publisher if content else None)
+    player_restarts = OperatorPlayerRestarts(db, content.publisher if content else None)
     # Each Pi's version needs the cache's readiness: without content services (a fake database) no
     # release is ready, so no boot is offered and the Releases routes are not mounted.
     readiness = content.readiness if content else None
@@ -194,32 +203,38 @@ def mount_node_routes(app: FastAPI, *, db: Database, clock: Clock,
         return await invoke(lambda: trials.restore(frame_id, trial_id, entry_id=restore.entry_id,
                                                    expected_sequence=restore.expected_sequence, by=by))
 
-    @app.post("/v1/operator/node/devices/{device_id}/reboots")
+    @app.get(NODE_REBOOTS_PATH, dependencies=[Depends(admin)],
+             response_model=NodeRebootsView)
+    async def reboot_progress(device_id: str) -> NodeRebootsView:
+        """The Node's newest reboot and its progress: asked, accepted, online again."""
+        return await invoke(reboots.newest, device_id)
+
+    @app.post(NODE_REBOOTS_PATH)
     async def reboot(device_id: str, request: Request, by: Actor = Depends(admin)):
-        """The operator's reboot over the bus (S4a's `RebootPi`): {"command_id", "reason"}."""
+        """Reboot (decision 0038): {"command_id", "reason"}; `NodeRebootRefusal` has each refusal."""
         raw = await body(request, MAX_REBOOT_BYTES)
         try:
             command = parse_operator_reboot(loads_object(raw, max_bytes=MAX_REBOOT_BYTES))
         except ValueError as exc:
-            raise NodeControlError("invalid_operator_reboot", 422) from exc
+            raise NodeControlError(NodeRebootRefusal.INVALID.value, 422) from exc
         return await invoke(lambda: reboots.request_operator_reboot(device_id, command, by=by))
 
-    @app.post(APP_RESTARTS_PATH)
-    async def app_restart(device_id: str, request: Request, by: Actor = Depends(operate)):
-        """Restart app (decision 0036), an everyday action, so it asks for `operate`: {"request_id"};
-        one job to the Pi's app broker, never repeated."""
-        raw = await body(request, MAX_APP_RESTART_BYTES)
+    @app.post(PLAYER_RESTARTS_PATH)
+    async def player_restart(device_id: str, request: Request, by: Actor = Depends(operate)):
+        """Restart Player (decision 0038), an everyday action, so it asks for `operate`: {"request_id"};
+        one job to the Node, never repeated."""
+        raw = await body(request, MAX_PLAYER_RESTART_BYTES)
         try:
-            command = parse_operator_app_restart(loads_object(raw, max_bytes=MAX_APP_RESTART_BYTES))
+            command = parse_operator_player_restart(loads_object(raw, max_bytes=MAX_PLAYER_RESTART_BYTES))
         except ValueError as exc:
-            raise NodeControlError(AppRestartRefusal.INVALID.value, 422) from exc
-        return await invoke(lambda: app_restarts.request(device_id, command, by=by))
+            raise NodeControlError(PlayerRestartRefusal.INVALID.value, 422) from exc
+        return await invoke(lambda: player_restarts.request(device_id, command, by=by))
 
-    @app.get(APP_RESTARTS_PATH, dependencies=[Depends(admin)],
-             response_model=AppRestartsView)
-    async def app_restart_progress(device_id: str) -> AppRestartsView:
-        """The Pi's newest restart and its progress: requested, app stopped, app started, showing."""
-        return await invoke(app_restarts.newest, device_id)
+    @app.get(PLAYER_RESTARTS_PATH, dependencies=[Depends(admin)],
+             response_model=PlayerRestartsView)
+    async def player_restart_progress(device_id: str) -> PlayerRestartsView:
+        """The Node's newest Restart Player and its progress: asked, stopped, starting up, running."""
+        return await invoke(player_restarts.newest, device_id)
 
     @app.get("/v1/operator/node/hosts", dependencies=[Depends(admin)])
     async def fleet_hosts():

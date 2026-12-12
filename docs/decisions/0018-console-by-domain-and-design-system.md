@@ -23,7 +23,7 @@ The console is cut by feature domain, not by box. Each domain is a bounded conte
 
 | Domain | The one question | Facts it owns | Actions it owns |
 |---|---|---|---|
-| **Wall setup** | Is every Frame placed, bound to an Output and calibrated? | placement, Binding, calibration, Frame profile, setup state, free Outputs | Edit layout, Bind, Unbind, Identify Panel, Calibrate |
+| **Wall setup** | Is every Frame placed, bound to an Output and calibrated? | placement, Binding, calibration, Frame profile, setup state, free Outputs | Edit layout, Bind, Unbind, Calibrate (Identify Panel was removed on 2026-12-11) |
 | **Screens** | What is each Frame presenting now, and why? | live health, the Run on top, Why, what Display Host reports | none |
 | **Now** | Which Runs are active, and is media flowing? | Runs and Activations, media pipeline | Show now, finish and cancel a Run |
 | **Show creating** | What will the show be? | Scenes, Programs, Sources | create, edit, delete |
@@ -53,7 +53,7 @@ A design language (tokens) and a catalog of primitives, patterns and domain comp
 |---|---|---|---|
 | Pages | `pages/` | compositions per route | domain components and patterns |
 | Domain components | `domain/` | one domain's model rendered through patterns (FactLine, PiHeader, WallPlan) | one domain's model |
-| Patterns | `patterns/` | recurring layouts (EntityList, EntityPage, FocusFilter, LinkToOwner, HealthBadge) | plain data and links, no console model |
+| Patterns | `patterns/` | recurring layouts (EntityList, EntityPage, LayerStatus, LinkToOwner, HealthBadge) | plain data and links, no console model |
 | Primitives | `ui/` | Button, Table, StatusChip, Dialog (shadcn output on Base UI) | no Photo Wall concept |
 | Tokens | `design/` | `tokens.css` and its TypeScript module: the only place a raw value lives | nothing |
 

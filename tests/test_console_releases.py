@@ -1,16 +1,16 @@
-"""Fleet › Releases, its pure parts: a version per Player (Q2 A, 2026-10-16). The words of
-domain/releases/model.ts (each release with its readiness and the Players that boot it next, each
-Player with its version, "newest ready" when Central keeps none for it, its previous, an install's
+"""Fleet › Releases, its pure parts: a version per Node (Q2 A, 2026-10-16). The words of
+domain/releases/model.ts (each release with its readiness and the Nodes that start it next, each
+Node with its version, "newest ready" when Central keeps none for it, its previous, an install's
 progress and what its host reported running), Update the wall's one send function
 (releases.js `sendWallVersion`, judged on the newest read) and Install's request
-(domain/releases/api.ts `installOnPlayer`, one POST for one Player), bundled by the console's own
+(domain/releases/api.ts `installOnPlayer`, one POST for one Node), bundled by the console's own
 esbuild and run under Node with `fetch` recorded. Source scans hold that no console code names
 the boot selection's route, that Update the wall's PUT has one caller, and that Install is sent
-only from the Releases page, one Player at a time. The browser half is
+only from the Releases page, one Node at a time. The browser half is
 tests/browser/test_releases_browser.py.
 
-Mutation probes: `playerRows` drops "newest ready" for a Player with no version of its own -> the
-player case fails; `sendWallVersion` skips its `wallRefusal` -> the unlisted case sends a PUT;
+Mutation probes: `versionRows` drops "newest ready" for a Node with no version of its own -> the
+Node case fails; `sendWallVersion` skips its `wallRefusal` -> the unlisted case sends a PUT;
 Update the wall calls `installOnPlayer` -> the one-caller scan fails.
 """
 
@@ -40,7 +40,7 @@ const APP = "9f8e7d".padEnd(64, "0");
 const release = (version, extra = {}) => ({ version, stable: true, problem: null, base_tag: version,
   app_environment_sha256: APP, in_window: true, readiness: "ready", readiness_reason: null, missing_bytes: 0,
   discovered_at: 700, ...extra });
-const player = (serial, name, extra = {}) => ({ serial, player_id: `p-${serial}`, name, version: "v2.0.0", chosen: true,
+const player = (serial, name, extra = {}) => ({ serial, device_id: `device-${serial}`, name, version: "v2.0.0", chosen: true,
   previous: "v1.0.0", install: null, running: "v2.0.0", ...extra });
 const view = (extra = {}) => ({ read_at: 1000, default: "v2.0.0",
   releases: [release("v3.0.0", { stable: false, readiness: "not_downloaded", missing_bytes: 1200000000 }),
@@ -53,9 +53,9 @@ const view = (extra = {}) => ({ read_at: 1000, default: "v2.0.0",
   ...extra });
 
 out.releases = model.releaseRows(view()).map(({ release: _, ...row }) => row);
-out.players = model.playerRows(view());
-out.noneReady = model.playerRows(view({ default: null }))[1].version;
-out.restarting = model.playerRows(view({ players: [player("S9", "Den", { install: "restarting" })] }))[0].install;
+out.players = model.versionRows(view());
+out.noneReady = model.versionRows(view({ default: null }))[1].version;
+out.restarting = model.versionRows(view({ players: [player("S9", "Den", { install: "restarting" })] }))[0].install;
 const allOn = view({ players: [player("S1", "Hall"), player("S2", "Lobby")] });
 out.wallOn = [model.wallOn(allOn, "v2.0.0"), model.wallOn(view(), "v2.0.0"), model.wallOn(view({ players: [] }), "v2.0.0"),
   model.wallOn(view({ players: [player("S2", "Lobby", { chosen: false })] }), "v2.0.0")];
@@ -158,9 +158,9 @@ def test_each_release_lists_its_readiness_and_the_players_that_boot_it_next(out)
     rows = {row["version"]: row for row in out["releases"]}
     assert list(rows) == ["v3.0.0", "v2.0.0", "v1.5.0", "v1.2.0", "v1.1.0", "v1.0.0"]
     assert rows["v2.0.0"] == {"version": "v2.0.0", "readiness": "Ready", "contents": "Base v2.0.0 · app 9f8e7d…",
-                              "prerelease": False, "deployable": True, "bootedBy": ["Hall", "Lobby"], "isDefault": True}
+                              "prerelease": False, "deployable": True, "bootedBy": ["Node S1", "Node S2"], "isDefault": True}
     assert rows["v3.0.0"]["readiness"] == "Not downloaded" and rows["v3.0.0"]["prerelease"] is True
-    assert rows["v1.5.0"]["readiness"] == "Downloading · 2.5 GB left" and rows["v1.5.0"]["bootedBy"] == ["Stairs"]
+    assert rows["v1.5.0"]["readiness"] == "Downloading · 2.5 GB left" and rows["v1.5.0"]["bootedBy"] == ["Node S3"]
     assert rows["v1.2.0"]["readiness"] == "Failed: digest mismatch"
     assert rows["v1.1.0"] == {"version": "v1.1.0", "readiness": "Rejected: node release invalid", "contents": None,
                               "prerelease": False, "deployable": False, "bootedBy": [], "isDefault": False}
@@ -169,13 +169,13 @@ def test_each_release_lists_its_readiness_and_the_players_that_boot_it_next(out)
 
 def test_each_player_says_its_version_newest_ready_when_none_is_chosen_its_install_and_what_it_runs(out):
     hall, lobby, stairs = out["players"]
-    assert hall == {"serial": "S1", "name": "Hall", "playerId": "p-S1", "version": "v2.0.0", "previous": "v1.0.0",
+    assert hall == {"serial": "S1", "name": "Node S1", "version": "v2.0.0", "previous": "v1.0.0",
                     "install": None, "running": "Base v2.0.0"}
     assert lobby["version"] == "v2.0.0 · newest ready"
-    assert lobby["previous"] is None and lobby["running"] == "Not reported on this boot"
+    assert lobby["previous"] is None and lobby["running"] == "Not reported on this start"
     assert stairs["version"] == "v1.5.0" and stairs["install"] == "Installing v1.5.0: Central is downloading it"
-    assert out["restarting"] == "Installing v2.0.0: the Player is restarting onto it"
-    assert out["noneReady"] == "No release is ready to boot"
+    assert out["restarting"] == "Installing v2.0.0: the Node is restarting onto it"
+    assert out["noneReady"] == "No release is ready to start"
 
 
 def test_the_wall_is_on_a_release_only_when_every_player_chose_it(out):
@@ -184,13 +184,13 @@ def test_the_wall_is_on_a_release_only_when_every_player_chose_it(out):
     assert out["target"] == ["v2.0.0", "v2.0.0", None]
 
 
-def test_the_readiness_line_says_what_a_booting_player_meets(out):
+def test_the_readiness_line_says_what_a_starting_node_meets(out):
     assert out["lines"] == [
         "Ready: Central has every file of v2.0.0.",
-        "Downloading: Central still has 2.5 GB of v1.5.0 to download; a Player that boots it before then waits for "
+        "Downloading: Central still has 2.5 GB of v1.5.0 to download; a Node that starts it before then waits for "
         "the download.",
-        "Not downloaded: a Player that boots v3.0.0 waits while Central downloads it.",
-        "Failed: Central could not download v1.2.0 (digest mismatch); a Player that boots it waits while Central "
+        "Not downloaded: a Node that starts v3.0.0 waits while Central downloads it.",
+        "Failed: Central could not download v1.2.0 (digest mismatch); a Node that starts it waits while Central "
         "tries again.",
         "Central did not serve whether v1.0.0 is downloaded.",
     ]
@@ -199,9 +199,9 @@ def test_the_readiness_line_says_what_a_booting_player_meets(out):
 
 def test_every_install_refusal_has_its_own_sentence_and_a_lost_answer_is_unknown(out):
     assert out["refusals"] == [
-        "Central does not know this Player.",
+        "Central does not know this Node.",
         "Central's list of releases has no such release.",
-        "Central cannot put this release on a Player: its upload was refused.",
+        "Central cannot put this release on a Node: its upload was refused.",
         "Central refused it (http_422).",
     ]
     # No answer, or a gateway's 5xx, is lost (unknown), never a refusal.
@@ -212,10 +212,10 @@ def test_update_the_wall_judges_the_newest_read_and_sends_one_put_of_the_version
     wall = out["wall"]
     for case in ("unread", "unlisted", "rejected"):
         assert wall[case]["outcome"] == "changed" and wall[case]["puts"] == 0, case
-    assert wall["current"] == {"outcome": "done", "message": "Every Player boots v2.0.0 from its next boot on.",
+    assert wall["current"] == {"outcome": "done", "message": "Every Node starts v2.0.0 from its next start on.",
                                "code": None, "puts": 1}
     assert wall["refused"] == {"outcome": "refused", "code": "not_deployable", "puts": 1,
-                               "message": "Central cannot put this release on a Player: its upload was refused."}
+                               "message": "Central cannot put this release on a Node: its upload was refused."}
     assert wall["gateway"]["outcome"] == wall["lost"]["outcome"] == "unknown"
     assert out["wallBodies"] == [{"url": "/v1/operator/releases/wall", "method": "PUT", "body": {"version": "v2.0.0"}}] * 4
     assert out["settled"] == ["done", "changed", "changed"]

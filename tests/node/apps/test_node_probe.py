@@ -18,12 +18,8 @@ LONG_MS = 36000  # a long unanswered stretch, a whole number of periods (past th
 RUN = AppRunKey(uuid4(), 4242, 31751781, 1)
 
 
-def kinds(facts):
-    return [fact.kind for fact in facts]
-
-
 def run_unanswered(clock, start, end, *, late=lambda now: False):
-    """Turn every T from start (exclusive) to end (inclusive) with no answer; facts by time."""
+    """Turn every T from start (exclusive) to end (inclusive) with no answer: unanswered, by time."""
     return {now: clock.turn(now, late=late(now)) for now in range(start + T, end + 1, T)}
 
 
@@ -40,86 +36,65 @@ def test_run_key_is_taken_from_a_running_app_by_attribute():
                               "start_ticks": 31751781, "app_epoch": 3}
 
 
-def test_healthy_run_answered_every_period_reports_nothing():
+def test_healthy_run_answered_every_period_is_never_unanswered():
     clock = ProbeClock(RUN, 0)
     for turn in range(1, 60):
-        now = turn * T
-        assert clock.turn(now, late=False) == ()
+        assert clock.turn(turn * T, late=False) is False
         nonce = f"{turn:064x}"
-        clock.sent(nonce, now)
-        assert clock.answered(nonce, now + 15)
-        assert clock.last_rtt_ms == 15
+        clock.sent(nonce)
+        assert clock.answered(nonce)
 
 
 def test_stale_nonce_is_not_an_answer():
     clock = ProbeClock(RUN, 0)
     first, second = "a" * 64, "b" * 64
-    clock.sent(first, 2000)
-    assert not clock.answered("c" * 64, 2010)  # never sent
-    clock.sent(second, 4000)
-    assert clock.answered(second, 4010)
-    assert not clock.answered(first, 4020)  # older than the answered one
-    assert not clock.answered(second, 4030)  # already answered
+    clock.sent(first)
+    assert not clock.answered("c" * 64)  # never sent
+    clock.sent(second)
+    assert clock.answered(second)
+    assert not clock.answered(first)  # older than the answered one
+    assert not clock.answered(second)  # already answered
     other = ProbeClock(AppRunKey(uuid4(), 1, 2, 1), 0)
-    assert not other.answered(second, 4040)  # another run's nonce
-    # Stale answers between turns never reset the unanswered time.
-    counted = []
-    for now in range(4000 + T, 4000 + LONG_MS + 2 * T, T):
-        assert not clock.answered(first, now - 1)
-        assert not clock.answered("d" * 64, now - 1)
-        counted += [(now, fact.value["unanswered_ms"]) for fact in clock.turn(now, late=False)]
-    assert counted and all(unanswered == now - 4010 for now, unanswered in counted)  # since 4010
+    assert not other.answered(second)  # another run's nonce
+    # Stale answers between turns never reset the misses.
+    unanswered = {}
+    for now in range(STARTUP_BUDGET_MS, STARTUP_BUDGET_MS + LONG_MS, T):
+        assert not clock.answered(first)
+        assert not clock.answered("d" * 64)
+        unanswered[now] = clock.turn(now, late=False)
+    # The first turn judges the interval that held the answer; then every turn is a miss.
+    assert [now for now, missed in unanswered.items() if not missed] == list(
+        range(STARTUP_BUDGET_MS, STARTUP_BUDGET_MS + MISS_LIMIT * T, T))
 
 
-def test_no_unanswered_fact_before_the_startup_budget():
+def test_no_channel_since_launch_is_unanswered_every_period_from_the_startup_budget_on():
+    """Issue #125: nothing kills, so a run that never answers only stays unanswered."""
     clock = ProbeClock(RUN, 10000)
-    facts = run_unanswered(clock, 10000, 10000 + STARTUP_BUDGET_MS + 2 * T)
-    before = [now for now, got in facts.items() if got and now < 10000 + STARTUP_BUDGET_MS]
-    assert before == []
-    at_budget = facts[10000 + STARTUP_BUDGET_MS]
-    assert kinds(at_budget) == ["probe_unanswered"]
-    assert at_budget[0].value == {"run": RUN.document(), "unanswered_ms": STARTUP_BUDGET_MS,
-                                  "misses": STARTUP_BUDGET_MS // T}
-
-
-def test_no_channel_since_launch_is_unanswered_every_period_and_nothing_more():
-    """Issue #125: nothing kills, so a run that never answers is only ever `probe_unanswered`,
-    every T from the startup budget on, its unanswered time growing."""
-    clock = ProbeClock(RUN, 0)
-    facts = run_unanswered(clock, 0, LONG_MS + 6 * T)
-    assert {kind for got in facts.values() for kind in kinds(got)} == {"probe_unanswered"}
-    assert all("probe_unanswered" in kinds(got) for now, got in facts.items() if now >= STARTUP_BUDGET_MS)
-    assert facts[LONG_MS + 6 * T][0].value["unanswered_ms"] == LONG_MS + 6 * T
+    unanswered = run_unanswered(clock, 10000, 10000 + LONG_MS + 6 * T)
+    assert all(missed is (now >= 10000 + STARTUP_BUDGET_MS) for now, missed in unanswered.items())
 
 
 def test_after_k_counted_misses_unanswered_every_period_until_answered():
     clock = ProbeClock(RUN, 0)
-    clock.sent("a" * 64, STARTUP_BUDGET_MS)
-    assert clock.answered("a" * 64, STARTUP_BUDGET_MS + 5)
-    start = STARTUP_BUDGET_MS + 5
-    reported = []
+    clock.sent("a" * 64)
+    assert clock.answered("a" * 64)
+    start = STARTUP_BUDGET_MS
     # The first turn after an answer judges the interval that held it: not a miss.
-    for turn in range(1, MISS_LIMIT + 5):
-        got = clock.turn(start + turn * T, late=False)
-        reported.append(bool(got))
-        if got:
-            assert got[0].value["misses"] == turn - 1
-            assert got[0].value["unanswered_ms"] == turn * T
+    reported = [clock.turn(start + turn * T, late=False) for turn in range(1, MISS_LIMIT + 5)]
     assert reported == [False] * MISS_LIMIT + [True] * 4
-    clock.sent("b" * 64, start + 9 * T)
-    assert clock.answered("b" * 64, start + 9 * T + 5)
-    assert clock.turn(start + 10 * T, late=False) == ()
+    clock.sent("b" * 64)
+    assert clock.answered("b" * 64)
+    assert clock.turn(start + 10 * T, late=False) is False
 
 
 def test_late_intervals_are_not_counted():
-    clock = ProbeClock(RUN, 0)
-    # Every other turn ran late: only half the time is counted.
-    facts = run_unanswered(clock, 0, 2 * LONG_MS, late=lambda now: now % (2 * T) == 0)
-    assert facts[2 * LONG_MS][0].value["unanswered_ms"] == LONG_MS
+    # Every other turn ran late: it takes twice the turns to run out of misses.
+    clock = ProbeClock(RUN, -STARTUP_BUDGET_MS)
+    unanswered = run_unanswered(clock, 0, LONG_MS, late=lambda now: now % (2 * T) == 0)
+    assert min(now for now, missed in unanswered.items() if missed) == (2 * MISS_LIMIT - 1) * T
     late_only = ProbeClock(RUN, 0)
-    facts = run_unanswered(late_only, 0, 3 * LONG_MS, late=lambda now: True)
-    assert all(got == () for got in facts.values())
-    # One very late turn (a suspended broker) is not unanswered time either.
+    assert not any(run_unanswered(late_only, 0, 3 * LONG_MS, late=lambda now: True).values())
+    # One very late turn (a suspended broker) is not a miss either.
     stalled = ProbeClock(RUN, 0)
-    assert stalled.turn(STARTUP_BUDGET_MS + 10 * LONG_MS, late=True) == ()
-    assert stalled.turn(STARTUP_BUDGET_MS + 10 * LONG_MS + T, late=False) == ()
+    assert stalled.turn(STARTUP_BUDGET_MS + 10 * LONG_MS, late=True) is False
+    assert stalled.turn(STARTUP_BUDGET_MS + 10 * LONG_MS + T, late=False) is False

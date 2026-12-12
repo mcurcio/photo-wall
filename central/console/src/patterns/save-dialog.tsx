@@ -8,14 +8,11 @@ import { Note } from "./fact-row";
 /**
  * An answer that ends the dialog: only Close remains, so nothing is ever resent. `each` lists a
  * sequence's result per item, as a list named `each.label`. With a `title`, the dialog becomes its
- * outcome: the title says what was done, the form (its warnings) goes, the words and the list read
- * as the body does, and focus is on Close.
+ * outcome: the title says what was done, the form (its warnings) goes, the list comes next, then
+ * what is left to do (`ended`), if anything, and focus is on Close.
  */
-export interface Ended {
-  ended: string;
-  each?: { label: string; lines: readonly string[] };
-  title?: string;
-}
+export type Ended = { each?: { label: string; lines: readonly string[] } }
+  & ({ title: string; ended?: string } | { title?: undefined; ended: string });
 
 /**
  * What an add, a change, a remove or a confirm came to. null: taken, the dialog closes. string:
@@ -94,15 +91,28 @@ export function SaveDialog({
       <Stack>
         {ended?.title === undefined && children({ busy, edited })}
         {problem !== null && <Note live>{problem}</Note>}
-        {ended !== null && (ended.title === undefined ? <Note live>{ended.ended}</Note>
-          : <p role="status" className="m-0">{ended.ended}</p>)}
-        {ended?.each !== undefined && (
-          <ul aria-label={ended.each.label} className="m-0 list-disc pl-5 text-sm">
-            {ended.each.lines.map((line, index) => <li key={index}>{line}</li>)}
-          </ul>
-        )}
+        {ended !== null && (ended.title === undefined ? (
+          <>
+            <Note live>{ended.ended}</Note>
+            <EachResult {...ended} />
+          </>
+        ) : (
+          <div role="status" className="flex flex-col gap-3">
+            <EachResult {...ended} />
+            {ended.ended !== undefined && <p className="m-0">{ended.ended}</p>}
+          </div>
+        ))}
       </Stack>
     </Dialog>
+  );
+}
+
+/** A sequence's result for each item. */
+function EachResult({ each }: Ended) {
+  return each === undefined ? null : (
+    <ul aria-label={each.label} className="m-0 list-disc pl-5 text-sm">
+      {each.lines.map((line, index) => <li key={index}>{line}</li>)}
+    </ul>
   );
 }
 

@@ -1,5 +1,5 @@
-"""Central's errors' operator API shapes (the console's Needs attention source rows and the Frame
-page's "Central's error"). Instants are Central's clock (seconds since the epoch)."""
+"""Central's errors' operator API shape (the room lights in doubt, on Home and House › Lights), and what a Frame's
+Player says of them (an input of its status). Instants are Central's clock (seconds since the epoch)."""
 from __future__ import annotations
 
 from typing import Annotated, Literal
@@ -50,11 +50,5 @@ class FrameImpeded(Model):
 FrameImpediment = Annotated[FrameNotReported | FrameClear | FrameImpeded, Field(discriminator="kind", title="FrameImpediment")]
 
 
-class FrameImpedimentView(Model):
-    """What a Frame's Player last said about Central's error on it."""
-    frame_id: Identifier
-    impediment: FrameImpediment
-
-
-__all__ = ["CentralErrorsView", "FrameClear", "FrameImpeded", "FrameImpediment", "FrameImpedimentView",
-           "FrameNotReported", "SourceAttentionView"]
+__all__ = ["CentralErrorsView", "FrameClear", "FrameImpeded", "FrameImpediment", "FrameNotReported",
+           "SourceAttentionView"]

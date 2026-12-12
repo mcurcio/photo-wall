@@ -15,6 +15,7 @@ from central.infra.display_store import (
     frame_display_mm,
     frame_readiness,
 )
+from central.infra.node_players import ENROLLED_PLAYERS, node_of_player_in
 from contracts.frame_lighting import FrameLighting
 from contracts.models import Calibration, OutputBinding
 from contracts.time import Clock
@@ -46,23 +47,24 @@ class PostgresInstallationRepository:
             return None
         digest = hashlib.sha256(token.encode()).hexdigest()
         return conn.execute(
-            "SELECT id,authority_epoch FROM players WHERE token_hash=%s AND retired_at IS NULL",
+            f"SELECT p.id,p.authority_epoch FROM {ENROLLED_PLAYERS} WHERE p.token_hash=%s",  # noqa: S608
             (digest,),
         ).fetchone()
 
     @staticmethod
     def bound_player_count_in(conn) -> int:
-        """Number of players adopted into a frame (named by a Frame's binding, `frames.player_id`).
+        """Number of players adopted into a frame: the Nodes a Frame's binding names (`frames.device_id`),
+        each with the one Player bound through it.
 
         A Frame's binding is the sole "bound" signal: a player that netboots or
         enrolls but is never adopted into a frame is named by none and is excluded, and
-        `Registry.retire` unbinds a retired player's Frames, so retired players
+        `Registry.retire` refuses a bound player, so retired players
         are excluded too. These are the same columns `configuration_in`/`inventory`
         derive `is_bound` from -- the count is not re-deriving that logic, it
         aggregates the same rows.
         """
         return conn.execute(
-            "SELECT count(DISTINCT player_id) AS n FROM frames"
+            "SELECT count(DISTINCT device_id) AS n FROM frames"
         ).fetchone()["n"]
 
     def active_sessions_in(self, conn) -> tuple[dict, ...]:
@@ -71,7 +73,7 @@ class PostgresInstallationRepository:
         `Coordinator._configuration`)."""
         return tuple(
             conn.execute(
-                "SELECT id,authority_epoch FROM players WHERE retired_at IS NULL ORDER BY id"
+                f"SELECT p.id,p.authority_epoch FROM {ENROLLED_PLAYERS} ORDER BY p.id"  # noqa: S608
             ).fetchall()
         )
 
@@ -79,11 +81,10 @@ class PostgresInstallationRepository:
     def session_is_current_in(
         conn, player_id: str, authority_epoch: int, *, lock: bool = False
     ) -> bool:
-        suffix = " FOR SHARE" if lock else ""
+        suffix = " FOR SHARE OF p" if lock else ""
         return (
             conn.execute(
-                "SELECT 1 FROM players WHERE id=%s AND authority_epoch=%s "
-                "AND retired_at IS NULL" + suffix,
+                f"SELECT 1 FROM {ENROLLED_PLAYERS} WHERE p.id=%s AND p.authority_epoch=%s" + suffix,  # noqa: S608
                 (player_id, authority_epoch),
             ).fetchone()
             is not None
@@ -92,7 +93,7 @@ class PostgresInstallationRepository:
     def configuration_in(
         self, conn, player_id: str, authority_epoch: int, *, lock: bool = True
     ) -> dict[str, list[OutputBinding]] | None:
-        """The Player's bindings (`output_binding` of each), and those whose Frame is ready, under
+        """The bindings of the Player's Node (`output_binding` of each), and those whose Frame is ready, under
         a share lock on its session and Frames; None when the session is not current.
         The one query of a Player's configuration (Registry.configuration_in delegates here).
         `lock=False` reads the same without the share locks, for a caller that writes nothing
@@ -102,8 +103,8 @@ class PostgresInstallationRepository:
         rows = conn.execute(
             f"SELECT f.*,{POSITION_COLUMNS},{DISPLAY_SIZE_COLUMNS} FROM frames f "  # noqa: S608
             f"{SEEN_DISPLAY_JOIN} {DISPLAY_SIZE_JOIN} "
-            "WHERE f.player_id=%s ORDER BY f.output_id" + (" FOR SHARE OF f" if lock else ""),
-            (player_id,),
+            "WHERE f.device_id=%s ORDER BY f.output_id" + (" FOR SHARE OF f" if lock else ""),
+            (node_of_player_in(conn, player_id),),
         ).fetchall()
         bindings = [output_binding(row) for row in rows]
         return {

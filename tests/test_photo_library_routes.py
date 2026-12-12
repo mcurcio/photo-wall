@@ -13,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from psycopg.types.json import Jsonb
 from runtime_fakes import apply_procrastinate_schema
+from support.devices import node_of
 from support.frames import frame_create
 from support.photo_pools import seed_source
 
@@ -200,9 +201,9 @@ def test_a_pool_photos_facts_say_which_frames_the_preview_holds(client, registry
     player, _, _ = enroll(registry, count=2)
     for frame_id in ("attic", "lounge", "study"):
         registry.create_frame(frame_create(frame_id), by="console")
-    registry.bind("lounge", player["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind("lounge", node_of(registry, player["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
     save_position(registry, "lounge")
-    registry.bind("study", player["player_id"], "HDMI-A-2", expected_generation=0, by="console")
+    registry.bind("study", node_of(registry, player["player_id"]), "HDMI-A-2", expected_generation=0, by="console")
     save_position(registry, "study", Calibration(fit=PositionBox(width=600 / 1920, height=800 / 1080)))
 
     unknown = test_client.get(PHOTOS + shown.asset_id, headers=AUTH).json()["frames"]

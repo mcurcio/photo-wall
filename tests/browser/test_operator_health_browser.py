@@ -23,15 +23,18 @@ from console_tasks import (
     frame_heading,
     frame_name,
     go,
-    home_problems,
+    house_problems,
     house_word,
+    look_rows,
     open_frame,
+    port_choice,
     visible_page,
 )
 from operator_harness import (
     SNAPSHOT,
     RequestGate,
     assert_fits_width,
+    link_lost,
     operator_server,
     report_presenting,
     report_readiness,
@@ -40,6 +43,7 @@ from operator_harness import (
     tile_status,
 )
 from playwright.sync_api import expect
+from support.devices import node_of
 from support.frames import frame_create
 from support.position import PORTRAIT_ON_WIDE, save_position
 from test_registry import ADMIN, enroll
@@ -52,20 +56,13 @@ pytestmark = pytest.mark.skipif(
 FRAME = "lobby-left"
 # A time of day as the console says it.
 TIME = r"\d\d:\d\d(:\d\d)?"
-STARTING = "Getting ready since {time} · Starting: no report yet"
-NOT_HEARD = "Can't tell since {time} · Can't reach its Pi since {time}: it stopped reporting."
-
-
-def _line(words):
-    """A status line with any time of day where `words` says `{time}`."""
-    return re.compile("^" + re.escape(words).replace(re.escape("{time}"), TIME) + "$")
 
 
 def _bound_frame(registry, frame_id=FRAME, *, x_mm=100, commissioned=True):
     """A placed frame bound to a fresh Player's connected HDMI-A-1; returns the Player id."""
     identity, _key, _request = enroll(registry, count=1)
     registry.create_frame(frame_create(frame_id, x_mm=x_mm, y_mm=100), by="console")
-    registry.bind(frame_id, identity["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind(frame_id, node_of(registry, identity["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
     if commissioned:
         save_position(registry, frame_id, PORTRAIT_ON_WIDE)
     return identity["player_id"]
@@ -83,12 +80,6 @@ def _severity(level):
     return re.compile(rf"\bhealth--{level}\b")
 
 
-def _frame_problems(page):
-    """Home's cards for Central's Frame problems here (Pis it can't hear). A Pi's own host faults
-    are listed after them (tests/browser/test_host_health_browser.py) and are not counted."""
-    return home_problems(page).get_by_role("group").filter(has_text=re.compile(r": Can't tell since"))
-
-
 def _home_tile(page, registry, frame_id):
     """The Frame's tile on Home: a group named by the Frame's name, and its link of that name."""
     name = frame_name(registry, frame_id)
@@ -102,64 +93,49 @@ def test_a_presenting_frame_reads_showing_on_the_wall_and_on_its_page(page, regi
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, "wall")
         label = _health(page)
-        expect(label).to_have_accessible_name(_line("Showing since {time}"))
+        expect(label).to_have_accessible_name("Showing")
         expect(label).to_have_text("Showing")
         expect(label).to_have_class(_severity("ok"))
 
-        # The Frame page's header reads the same status; its Hardware tab says when its Pi reported.
+        # The Frame page's header reads the same status; its Hardware tab's Details say when its Player reported.
         page.get_by_role("button", name=f"Frame {FRAME}", exact=True).click()
         inspector = visible_page(page)
         expect(inspector.locator("header [data-severity]")).to_have_text(re.compile(r"Showing$"))
         expect(inspector.locator("header [data-severity]")).to_have_attribute("data-severity", "ok")
         inspector.get_by_role("tab", name="Hardware", exact=True).click()
-        expect(inspector.get_by_role("tabpanel")).to_contain_text("The Pi: Reporting")
-        port = inspector.get_by_role("region", name="Pi and HDMI port", exact=True)
+        port = inspector.get_by_role("region", name="Node and HDMI port", exact=True)
         port.get_by_role("button", name="Details", exact=True).click()
-        expect(port).to_contain_text("Player app last reported 2 s ago")
+        expect(port).to_contain_text("Player last reported 2 s ago")
 
         # Honesty: Showing is what the Pi reports it presents, never a claim about the panel. The
-        # one "connected" allowed is the Hardware tab's Panel record, worded as Central's record
-        # at the last enrollment (console DDD §19), never as liveness.
-        for claim in ("LIVE", "online", r"connected(?! at the Player app's last enrollment)"):
+        # one "connected" allowed is the Hardware tab's Panel, worded as what the Pi's Display Host
+        # reported and when (decision 0038), never as the photo app's liveness.
+        for claim in ("LIVE", "online", r"connected(?! now · first received)"):
             expect(page.get_by_text(re.compile(claim))).to_have_count(0)
-        expect(page.get_by_text(re.compile("Panel connected at the Player app's last enrollment"))
+        expect(page.get_by_text(re.compile("Display Host reported Panel connected now"))
                ).to_have_count(1)
 
 
-def test_a_pi_not_heard_past_the_threshold_reads_cant_tell(page, registry):
+def test_a_pi_whose_link_went_reads_cant_tell_and_a_silent_session_alone_does_not(page, registry):
     player_id = _bound_frame(registry)
-    report_presenting(registry, player_id)
+    _bound_frame(registry, "session-silent", x_mm=500)
+    for frame_player in registry.inventory().players:
+        report_presenting(registry, frame_player.id)
     registry.clock.advance(60)
+    link_lost(registry, player_id)
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, "wall")
-        # The tile shows the word, so it fits; since when and why are in its name. What its Pi
-        # reported before is no guide to it now: Can't tell, never Showing and never an alarm.
+        # The tile says the word alone, so it fits. What its Node
+        # stated before is no guide to it now: Can't tell, never Showing and never an alarm. The other
+        # Player's session is as silent, and its Node states that it runs: Showing (decision 0038).
+        expect(_health(page, "session-silent")).to_have_text("Showing")
         label = _health(page)
         expect(label).to_have_text("Can't tell")
-        expect(label).to_have_accessible_name(_line(NOT_HEARD))
+        expect(label).to_have_accessible_name("Can't tell")
         expect(label).to_have_class(_severity("unknown"))
         text = label.bounding_box()
         tile = page.get_by_role("button", name=f"Frame {FRAME}", exact=True).bounding_box()
         assert text["x"] + text["width"] <= tile["x"] + tile["width"], (text, tile)
-
-
-def test_a_silent_players_binding_line_links_to_its_player_page_without_a_node_read(page, registry):
-    player_id = _bound_frame(registry)
-    report_readiness(registry, player_id)
-    registry.clock.advance(60)
-    with operator_server(registry.db, registry.clock) as origin:
-        # The shell's one fleet host read is not a page's node record read.
-        node_reads = []
-        page.on("request", lambda request: node_reads.append(request.url)
-                if "/v1/operator/node/" in request.url
-                and "/v1/operator/node/hosts" not in request.url else None)
-        connect(page, origin, "wall")
-        inspector = open_frame(page, FRAME, "hardware")
-        expect(inspector).to_contain_text("The Pi: Not heard from lately")
-        link = inspector.get_by_role("link", name="See why on its page", exact=True)
-        expect(link).to_have_attribute("href", re.compile(r"^#/hardware/device-"))
-        page.wait_for_timeout(200)
-        assert node_reads == [], "the Wall read node records"
 
 
 def test_an_enrolled_pi_without_a_report_never_reads_ok(page, registry):
@@ -171,12 +147,12 @@ def test_an_enrolled_pi_without_a_report_never_reads_ok(page, registry):
         connect(page, origin, "wall")
         # Enrolled 5 s ago: Getting ready, not ok, although positioned and drawn on the plan.
         recent = _health(page, "overdue-pending")
-        expect(recent).to_have_accessible_name(_line(STARTING))
+        expect(recent).to_have_accessible_name("Getting ready")
         expect(recent).to_have_text("Getting ready")
         expect(recent).to_have_class(_severity("notice"))
-        # Enrolled 55 s ago and still not heard: past the silence limit nothing can be said of it.
+        # Enrolled 55 s ago and still nothing said: past the silence limit nothing can be said of it.
         stale = _health(page, "fresh")
-        expect(stale).to_have_accessible_name(_line(NOT_HEARD))
+        expect(stale).to_have_accessible_name("Can't tell")
         expect(stale).to_have_class(_severity("unknown"))
 
 
@@ -218,21 +194,20 @@ def test_a_frame_whose_position_is_not_checked_is_a_todo_not_a_problem(page, reg
         # Setup is not status: it counts for nothing in the house word and raises no problem.
         expect(house_word(page)).to_have_accessible_name("House: All good")
         go(page, "home")
-        expect(home_problems(page)).to_have_count(0)
+        expect(house_problems(page)).to_have_count(0)
+        expect(look_rows(page)).to_have_count(0)
 
 
 def test_the_threshold_is_centrals_not_a_constant_in_the_console(page, registry):
     """45 s sits between the old 36.5 s threshold and Central's 51 s."""
-    older = _bound_frame(registry, "older", x_mm=100)
-    newer = _bound_frame(registry, "newer", x_mm=500)
-    report_presenting(registry, older)
+    _bound_frame(registry, "older", x_mm=100)
     registry.clock.advance(7)
-    report_presenting(registry, newer)
+    _bound_frame(registry, "newer", x_mm=500)
     registry.clock.advance(45)
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, "wall")
-        expect(_health(page, "newer")).to_have_accessible_name(_line("Showing since {time}"))
-        expect(_health(page, "older")).to_have_accessible_name(_line(NOT_HEARD))
+        expect(_health(page, "newer")).to_have_accessible_name("Getting ready")
+        expect(_health(page, "older")).to_have_accessible_name("Can't tell")
 
 
 # --- Polling and the write fence (pass 2 §7). The page clock is paused, so the 5 s poll
@@ -255,10 +230,10 @@ def test_a_backend_change_shows_after_one_poll(page, registry):
     player_id = _bound_frame(registry)
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, "wall", paused_at=registry.clock.utc())
-        expect(_health(page)).to_have_accessible_name(_line(STARTING))
+        expect(_health(page)).to_have_accessible_name("Getting ready")
         report_presenting(registry, player_id)
         page.clock.run_for(5000)
-        expect(_health(page)).to_have_accessible_name(_line("Showing since {time}"))
+        expect(_health(page)).to_have_accessible_name("Showing")
 
 
 def test_a_hidden_tab_does_not_poll_and_refreshes_on_return(page, registry):
@@ -282,7 +257,7 @@ def test_a_stale_poll_is_dropped_after_a_newer_refresh(page, registry):
     player_id = _bound_frame(registry)
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, "wall", paused_at=registry.clock.utc())
-        expect(_health(page)).to_have_accessible_name(_line(STARTING))
+        expect(_health(page)).to_have_accessible_name("Getting ready")
         stale = page.request.get(origin + "/v1/operator/snapshot",
                                  headers={"Authorization": "Bearer " + ADMIN}).text()
         gate = RequestGate(page, SNAPSHOT)
@@ -332,14 +307,13 @@ def test_a_poll_in_flight_when_a_bind_completes_is_dropped_and_polling_continues
     identity, _key, _request = enroll(registry, count=1)
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, "wall", paused_at=registry.clock.utc())
-        expect(_health(page)).to_have_text("Needs a Pi")
+        expect(_health(page)).to_have_text("Needs a Node")
         inspector = open_frame(page, FRAME, "hardware")
 
         writes = RequestGate(page, "**/v1/operator/frames/*/binding")
         reads = RequestGate(page, SNAPSHOT)
         writes.holding = True
-        handle = identity["player_id"][-6:]
-        inspector.get_by_role("radio", name=f"{handle} · HDMI 1 · Free", exact=True).check()
+        port_choice(inspector, f"Node {node_of(registry, identity['player_id'])}").check()
         inspector.get_by_role("button", name=f"Connect Frame {FRAME}", exact=True).click()
         writes.wait_held()
 
@@ -357,7 +331,7 @@ def test_a_poll_in_flight_when_a_bind_completes_is_dropped_and_polling_continues
         # The poll now answers with post-bind data, but it overlapped the write: dropped.
         reads.release(0)
         _settle(page)
-        expect(health).to_contain_text("Needs a Pi")
+        expect(health).to_contain_text("Needs a Node")
         # The refresh the bind issued lands: fed by a Pi now, its Position still to check.
         reads.release(0)
         expect(health).to_contain_text("Check its Position")
@@ -374,8 +348,8 @@ def test_a_poll_in_flight_when_a_bind_completes_is_dropped_and_polling_continues
 
 
 def _seed_attention(registry):
-    """Two Frames whose Pis went silent (one also with its Position unchecked: setup comes first),
-    one Frame whose Pi enrolled long ago and was never heard, one heard Frame with its Position
+    """Two Frames whose Pis' links went (one also with its Position unchecked: setup comes first),
+    one Frame whose Pi enrolled long ago and stated nothing, one heard Frame with its Position
     unchecked, one unbound Frame, and one Frame showing."""
     silent_a = _bound_frame(registry, "silent-a", x_mm=100, commissioned=False)
     silent_b = _bound_frame(registry, "silent-b", x_mm=500)
@@ -383,6 +357,8 @@ def _seed_attention(registry):
         report_presenting(registry, player_id)
     _bound_frame(registry, "never-reported", x_mm=2100)
     registry.clock.advance(240)
+    for player_id in (silent_a, silent_b):
+        link_lost(registry, player_id)
     heard = _bound_frame(registry, "to-commission", x_mm=900, commissioned=False)
     fine = _bound_frame(registry, "all-good", x_mm=1300)
     for player_id in (heard, fine):
@@ -394,30 +370,28 @@ def test_home_lists_the_problems_and_leaves_setup_to_the_wall(page, registry):
     _seed_attention(registry)
     with operator_server(registry.db, registry.clock) as origin:
         sign_in(page, origin)
-        # Problems only: the two Frames whose Pi Central can't hear. Setup is no problem.
+        # Only what needs a look: the two Frames nothing is known of. Setup has no row.
         expect(house_word(page)).to_have_accessible_name("House: Can't tell")
         expect(page.get_by_role("main").get_by_role("group", name="House", exact=True)).to_contain_text(
             "2 Frames can't tell, 1 showing, 3 to set up")
-        cards = _frame_problems(page)
-        expect(cards).to_have_count(2)
+        expect(look_rows(page)).to_have_count(2)
         for frame_id in ("never-reported", "silent-b"):
-            card = cards.filter(has_text=f"{frame_name(registry, frame_id)}: ")
-            expect(card).to_contain_text(re.compile(rf"Can't tell since {TIME}\."))
-            expect(card).to_contain_text("it stopped reporting. Photo Wall keeps trying to reach it.")
+            row = look_rows(page).filter(has_text=frame_name(registry, frame_id))
+            expect(row).to_contain_text(re.compile(rf"Can't tell\s*since {TIME}\s*Find the cause"))
         for frame_id, step in (("silent-a", "Check its Position"), ("to-commission", "Check its Position"),
-                               ("no-player", "Needs a Pi")):
+                               ("no-player", "Needs a Node")):
             expect(_home_tile(page, registry, frame_id).locator("[data-severity]")).to_have_attribute(
                 "data-severity", "todo")
             expect(_home_tile(page, registry, frame_id)).to_contain_text(step)
         # The unbound and unpositioned Frames are the Wall's To finish items (G2).
         go(page, "wall")
         expect(page.get_by_role("list", name="To finish", exact=True).get_by_role("listitem")
-               ).to_have_text(["no-player · needs a Player Hardware",
+               ).to_have_text(["no-player · needs a Node Hardware",
                                "silent-a · needs calibration Position",
                                "to-commission · needs calibration Position"])
 
 
-def test_a_home_tile_opens_the_tab_showing_the_cause_and_focuses_the_frame_page(
+def test_a_home_tile_opens_the_frames_overview_and_focuses_the_frame_page(
         page, registry):
     _seed_attention(registry)
     with operator_server(registry.db, registry.clock) as origin:
@@ -428,14 +402,14 @@ def test_a_home_tile_opens_the_tab_showing_the_cause_and_focuses_the_frame_page(
             "aria-selected", "true")
         expect(frame_heading(page, frame_name(registry, "all-good"))).to_be_focused()
 
-        # A Home tile opens it at the tab its status is about: a Pi Central can't hear, on Hardware.
+        # A Home tile opens it there too, whatever is wrong: no tab of it says the cause.
         house_word(page).click()
         name = frame_name(registry, "silent-b")
         _home_tile(page, registry, "silent-b").get_by_role("link", name=name, exact=True).click()
-        expect(page.get_by_role("tab", name="Hardware", exact=True)).to_have_attribute(
+        expect(page.get_by_role("tab", name="Overview", exact=True)).to_have_attribute(
             "aria-selected", "true")
         expect(frame_heading(page, name)).to_be_focused()
-        assert page.evaluate("window.location.hash") == "#/wall/frames/silent-b/hardware"
+        assert page.evaluate("window.location.hash") == "#/wall/frames/silent-b/overview"
 
 
 def test_a_home_tiles_focus_request_is_spent_once_and_not_replayed_on_remount(page, registry):
@@ -468,28 +442,30 @@ def test_a_pi_awaiting_its_first_report_is_getting_ready_and_never_all_good(page
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, "wall")
         settling = _health(page, "just-enrolled")
-        expect(settling).to_have_accessible_name(_line(STARTING))
+        expect(settling).to_have_accessible_name("Getting ready")
         expect(settling).to_have_class(_severity("notice"))
         expect(house_word(page)).to_have_accessible_name("House: Getting ready")
         go(page, "home")
         expect(page.get_by_role("main").get_by_role("group", name="House", exact=True)).to_contain_text(
             "2 Frames getting ready")
-        expect(home_problems(page)).to_have_count(0)
+        expect(house_problems(page)).to_have_count(0)
+        expect(look_rows(page)).to_have_count(0)
 
 
-def test_a_stale_scheduler_shows_on_centrals_pill_and_each_frame_keeps_its_own_problem(page, registry):
+def test_a_stale_scheduler_shows_on_centrals_pill_and_each_frame_keeps_its_own_row(page, registry):
     _seed_attention(registry)
     page.route("**/healthz", lambda route: route.fulfill(
         status=503, content_type="application/json",
         body='{"status": "unavailable", "database": true, "protocol": 1, "scheduler": '
              '{"enabled": true, "running": true, "status": "stale", "last_tick": null, '
              '"error": null}}'))
+    page.route("**/v1/operator/node/hosts", lambda route: route.abort())
     with operator_server(registry.db, registry.clock) as origin:
         sign_in(page, origin)
-        expect(page.get_by_role("status", name="Central health: scheduler stale")).to_have_text(
-            "Central: scheduler stale")
-        # The pill is /healthz's; Home's problems are Central's statuses, one per Frame.
-        expect(_frame_problems(page)).to_have_count(2)
+        # What Central cannot say of itself is read from /healthz (decision 0038, step 6).
+        expect(page.get_by_role("status", name="Central", exact=True)).to_contain_text("Central: At fault")
+        # The pill is Central's; Home's rows are the Frames' own statuses.
+        expect(look_rows(page)).to_have_count(2)
 
 
 # --- Layout and theme (pass 2 §6).
@@ -520,7 +496,7 @@ def test_a_phone_width_page_never_scrolls_sideways(page, registry):
     page.set_viewport_size({"width": 390, "height": 844})
     with operator_server(registry.db, registry.clock) as origin:
         sign_in(page, origin)
-        expect(_frame_problems(page)).to_have_count(2)
+        expect(look_rows(page)).to_have_count(2)
         assert_fits_width(page, "home")
         go(page, "wall")
         page.get_by_role("button", name="Frame silent-b", exact=True).click()
@@ -538,7 +514,7 @@ def test_the_console_follows_a_light_colour_scheme(page, registry):
     _seed_attention(registry)
     with operator_server(registry.db, registry.clock) as origin:
         sign_in(page, origin)
-        expect(home_problems(page)).to_be_visible()
+        expect(look_rows(page).first).to_be_visible()
         background = "() => getComputedStyle(document.body).backgroundColor"
         page.emulate_media(color_scheme="dark")
         dark = page.evaluate(background)

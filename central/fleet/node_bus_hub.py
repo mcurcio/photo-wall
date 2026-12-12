@@ -23,7 +23,10 @@ HUB_LOOK_SECONDS bounds moves that install on.
 
 Presence (S4): every look whose `HubAdmin.linked()` answered records, in one transaction, which
 enrolled Nodes' leaves the hub holds and that the hub was reachable; a look that did not reach the
-hub records it unreachable (`central.fleet.node_bus_presence`). Each is written only when it changes
+hub records it unreachable (`central.fleet.node_bus_presence`). A leaf the hub does not hold is
+recorded gone only by a look at the hub the last look also saw: at the first look at a hub that came
+back (or at the worker's first), the Nodes' leaves are still coming back, so only the leaves it holds
+are recorded, and the next look (a leaf linking moves the hub; at most HUB_LOOK_SECONDS) records the rest. Each is written only when it changes
 (decision 0034): the console judges how fresh they are from the worker's queue heartbeat.
 """
 from __future__ import annotations
@@ -190,13 +193,14 @@ class FleetHub:
         if self._writer is None:
             self._writer = await WallWriter.connect(self._hub_url, self._wall_table, self._marks)
         identity = await self._admin.identity()
+        whole = self._seen is not None and self._seen[0] == identity   # this hub held its leaves at the last look
         if identity != self._loaded:
             await self._admin.reload()
             await self._writer.ensure()
             self._wall_ensured = True
             self._loaded = identity
         linked = await self._admin.linked()
-        await asyncio.to_thread(self._record_presence, linked)
+        await asyncio.to_thread(self._record_presence, linked, whole)
         self._seen = (identity, linked)
         stray = linked - {account_id(serial) for serial in serials}
         if stray:   # retired: a reload keeps a removed account's leaf (erratum E-E3D-S2-2)
@@ -206,12 +210,13 @@ class FleetHub:
         with self._db.transaction() as conn:
             return enrolled_serials_in(conn)
 
-    def _record_presence(self, linked: frozenset[str]) -> None:
-        """One transaction: whether the hub holds each enrolled device's leaf, and that the hub
-        was reachable; each written only when it changed."""
+    def _record_presence(self, linked: frozenset[str], whole: bool) -> None:
+        """One transaction: whether the hub holds each enrolled device's leaf (only those it holds unless
+        `whole`), and that the hub was reachable; each written only when it changed."""
         with self._db.transaction() as conn:
             record_presence_in(conn, {device_id: account in linked
-                                      for device_id, account in _enrolled_accounts_in(conn).values()},
+                                      for device_id, account in _enrolled_accounts_in(conn).values()
+                                      if whole or account in linked},
                                self._clock.utc())
             record_hub_reachable_in(conn, True, times=self._times)
 

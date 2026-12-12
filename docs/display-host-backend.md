@@ -40,7 +40,7 @@ The page (with the health card, the debug overlay; [Player architecture](player-
 shows bounded predefined status text, the physical Output ID and actual
 pixel dimensions, `Frame binding unconfirmed`, and, since 1c, brightness with where it
 acts (the controller's line, sent with the `picture` op below; nothing when it has none).
-Registry binding-name/freshness adoption and Identify/calibration overlays remain
+Registry binding-name/freshness adoption and calibration overlays remain
 separate integration work. App pixels cannot set these diagnostic strings.
 
 ## Authority and presentation evidence
@@ -136,12 +136,10 @@ questions, each answered once: liveness is the lease (above); the hold is asked 
   the lease and the handoff are untouched. **Hold return** lowers the slate.
 - **Event `hold`** on every change and when the handoff completes:
   `{"event":"hold","output":<OutputKey>,"holding":bool,"evidence":"picture_plane"|"display_drawing"|null}`.
-  The controller keeps it (`weston.py` `HoldFact`, `domain.py` `DisplayHost.hold`) and puts
-  `holding` and the in-force `power` in each display feed snapshot, from which the health judge
-  raises `nothing_to_show`; with them, the run the Output is offered to while none is admitted
-  (`offered`) and why it is handed to no run (`not_handed_off`: `no_frame`, `no_run`;
-  `handoff.py` `not_handed_off`), from which the judge names the cause (`no_frame_placed`,
-  `screen_not_told`).
+  The controller keeps it (`weston.py` `HoldFact`, `domain.py` `DisplayHost.hold`) and
+  states from it, with the power in force and why the Output is handed to no run
+  (`handoff_cause.py` `NotHandedOff`), whether a picture is drawn on the port and, when not, why
+  ([below](#what-the-controller-states-of-each-port-and-display)).
 
 CI: `tests/native_display_smoke.py` (a picture plane holds; a ground-only app loses the screen to
 the slate and keeps its grant on ping answers; Display's drawing takes the slate off),
@@ -161,6 +159,14 @@ systemd's, not a poll or a retry in either process:
   and execs Weston, so the main PID is Weston's. `WatchdogSec=10s`: the module pings
   from Weston's event loop at half that interval, so a hung compositor is aborted
   (SIGABRT) and restarted like a crashed one.
+- Weston starts, and stays up, with no screen connected, and draws on a screen that
+  appears later with no restart. Its packaged configuration
+  ([`weston.ini`](../appliance/display_host/weston.ini), `--config=`) says `[core]
+  require-outputs=none`; by default (`any`) its DRM frontend exits 1 when it enabled no
+  Output, and the unit then spent its start limit and stayed failed (the test Pi,
+  2026-12-11). So no screen is never an exit. What this gives up: a connected screen that
+  Weston cannot enable no longer fails the unit either; Weston's log says why, and the
+  shell announces no Output for it.
 - `photo-wall-display-controller.service` has `BindsTo=` and `After=` the display
   unit, and the display unit `Wants=` it. Each Weston incarnation therefore gets
   one controller, started after its READY=1 and stopped when it ends; the next
@@ -189,7 +195,8 @@ unit ever starts it (`BindsTo=`, `Requires=`, `Requisite=` and `PartOf=` would e
 a restart of Weston into a restart of the Player; the broker is its one owner). The broker
 judges Weston up only while the display unit is active with no job pending, so a restart
 in progress never counts as the Player's own exit. Each launch records the display's
-`InvocationID`. No automatic restarts ([Player architecture](player-architecture.md#processes-and-supervision),
+`InvocationID`, the one the run is seen under once the start looks at it (a spawn that met
+a queued Weston restart waits it out and runs under the new Weston). No automatic restarts ([Player architecture](player-architecture.md#processes-and-supervision),
 issue #125): one rule, `start_for_display` ([`broker.py`](../appliance/apps/broker.py)),
 serves whichever launch is current, and it starts the same environment again under the same
 operation only when Display restarted Weston on purpose under that launch. Before its restart,
@@ -197,7 +204,10 @@ operation only when Display restarted Weston on purpose under that launch. Befor
 `/run/photo-wall-display-restart/restarted` (`display_paths.py` `PURPOSEFUL_RESTART`, written to
 `restarted.partial`, then renamed); the run starts again only when that mark names the launch's
 Weston, a newer incarnation is up, and the run was not first seen absent under its own Weston.
-Until PID1 has unloaded the old unit nothing starts, and the next turn asks again. A Weston
+Until PID1 has unloaded the old unit nothing starts, and the next turn asks again. A start whose
+run Display's restart stopped before the start saw it (the restart queued as the run began) is
+judged the same way, so it is that restart's one start; any other start whose run no look saw
+(a Weston crash in the spawn, a launch that names no Weston) could not start. A Weston
 crash, or a Player that died while its Weston lived, starts nothing: the Player stays down under
 the debug overlay's card until a person reboots. The node-pid1 success scenario runs three signal
 range restarts under a linked Player (each starts it again), then crashes the Player and then
@@ -349,6 +359,37 @@ states what the Player presents under it on the line's `trial-<port>` state key 
 The candidate hash covers the scope, never the whole admitted Surface. A controller restart can
 time a lease once more from the document's redelivery (at most the 110 s hard lease; Central
 clears the document at its own deadline).
+
+### What the controller states of each port and Display
+
+Two statements per HDMI connector the kernel lists, on the `display` line
+([0038](decisions/0038-the-node-api-and-what-each-view-shows.md#as-built-steps-5-and-6);
+[`contracts/node_ports.py`](../contracts/node_ports.py)): `port-<output>` and `display-<output>`,
+put at each attach and on each change, each change also a record. They are worked out on the main
+loop's pass: [`layer_statements.py`](../appliance/display_host/layer_statements.py) gathers the
+facts from their owners, and the rules are pure, in
+[`layer_states.py`](../appliance/display_host/layer_states.py).
+
+- **The port** is Connected, Disconnected or Can't tell, with the picture size Weston runs and
+  whether a picture is drawn: the Output is handed to a run and held (above). When nothing is drawn
+  it says why where it knows: off on purpose, no Frame placed, no Player's run. It keeps since when
+  a picture has been due and since when nothing has been drawn, and states each only once it has
+  lasted `FIRST_PHOTO_WINDOW_MS` (120 s).
+- **The Display** is judged by its own last answer alone (CEC or DDC/CI, when its power was last
+  asked; nothing is asked for the statement). One that has answered before and does not now is Not
+  responding; one that never did is Can't tell.
+- **Kept over a restart of the controller,** which follows Weston's
+  ([`port_memory.py`](../appliance/display_host/port_memory.py), one JSON file in RAM): the port's
+  two times, so a Weston crash does not hide a card for two minutes, and which displays leave their
+  port when switched off, so that one is not reported as a fault.
+- **The same port words go into the display feed's snapshot,** from which the card on the dark
+  screen is chosen ([Player architecture](player-architecture.md#the-debug-overlay)), so the card
+  needs no bus.
+- **The stop step** ([`last_word.py`](../appliance/display_host/last_word.py), the unit's
+  `ExecStopPost=`, after a crash too) rewrites both statements as Can't tell. The line's other keys
+  answer Central's documents and stand.
+- A time is kept on the Node's running clock and stated as a set time of its wall clock; it is
+  stated anew only when the wall clock is stepped ([`contracts/since_clock.py`](../contracts/since_clock.py)).
 
 ### Grant events
 
@@ -505,7 +546,7 @@ CI proves the op in `tests/native_display_smoke.py` and the controller's use of 
 
 The overlay client (`overlay/client.py`) is the private client's per-Output health layer, above the
 app and below the black picture. **With the tint off it is unmapped**: a tint-off page commits a
-NULL buffer, and the judge hears it presented once the compositor has processed that commit (a
+NULL buffer, and the health judge hears it presented once the compositor has processed that commit (a
 `wl_display.sync` after it). Nothing of the health layer covers the Player's pictures, so they stay
 on display planes ([0029](decisions/0029-render-planes.md)); a mapped transparent layer over them,
 as before, made Weston composite the whole screen. **With the tint on** it shows one whole-Output

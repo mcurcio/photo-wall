@@ -58,7 +58,7 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any, Final, Literal
+from typing import Any, ClassVar, Final, Literal
 
 from contracts.display_turn import DisplayTurn, is_turn
 from contracts.node_protocol import token
@@ -229,7 +229,7 @@ _FRAME_ID_LONGEST: Final = 96                   # a Frame id's longest token (th
 
 @dataclass(frozen=True)
 class OutputBinding:
-    """The Frame bound to the Output as Central's Registry holds it (frames.player_id/output_id):
+    """The Frame bound to the Output as Central's Registry holds it (frames.device_id/output_id):
     its id, its generation (frames.generation: bind, unbind, a turn and a new screen size raise it)
     and its configuration revision (frames.configuration_revision: a Position Save raises it). The
     Display Host hands the Output to the Player for exactly this Frame (decision 0034, S4b)."""
@@ -283,6 +283,8 @@ class DisplayIdentity:
     product: int
     name: str
     serial: str | None
+    # As a field of a pydantic model (contracts/node_ports.py) it takes exactly these fields.
+    __pydantic_config__: ClassVar = {"extra": "forbid"}
 
     def __post_init__(self) -> None:
         """ValueError("display_identity") unless maker matches [A-Z]{3}, 0 <= product <= 65535,

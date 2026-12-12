@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final
 
+from contracts.equipment import normalized_serial
 from contracts.node_protocol import counter, token
 
 # -- Sheets (millimetres: the PDF's page; the boards themselves are measured in squares) --
@@ -56,7 +57,7 @@ NEAR_BLACK_STEPS: Final = tuple(range(1, 17))           # raw codes k of 255 bes
 
 # -- The code (a QR, the owner's idea; OpenCV's detector reads it) --
 
-CODE_PREFIX: Final = "PWCT2"               # the code text's first word: Photo Wall calibration target, v2
+CODE_PREFIX: Final = "PWCT3"               # the code text's first word: Photo Wall calibration target, v3
 QR_ERROR: Final = "m"                      # segno's error correction level (15 %)
 QR_QUIET_MODULES: Final = 4                # QR's quiet zone (ISO/IEC 18004), drawn white
 
@@ -81,17 +82,19 @@ SHEETS_MM: Final[Mapping[PaperSize, tuple[float, float]]] = {
 @dataclass(frozen=True)
 class TargetCode:
     """What the screen board's QR copies name: the port and its picture change, the key of Central's
-    sent picture entry (GET /v1/operator/players/{player_id}/outputs/{output_id}/picture-changes/
-    {picture_change})."""
-    player_id: str
+    sent picture entry (GET /v1/operator/node/devices/{device_id}/outputs/{output_id}/picture-changes/
+    {picture_change}, the device id made of the serial: contracts.equipment). `serial`: the Node's,
+    as contracts.equipment.normalized_serial writes it."""
+    serial: str
     output_id: str
     picture_change: int
 
     def __post_init__(self) -> None:
-        """ValueError("target_code") unless player_id and output_id are node tokens
+        """ValueError("target_code") unless `serial` is a normalized serial, output_id a node token
         (contracts.node_protocol.token) and picture_change an int >= 1 (never a bool)."""
         try:
-            token(self.player_id)
+            if normalized_serial(self.serial.encode()) != self.serial:
+                raise ValueError("serial")
             token(self.output_id)
             counter(self.picture_change, 1)
         except ValueError:
@@ -103,9 +106,9 @@ QrModules = tuple[tuple[bool, ...], ...]
 
 
 def code_text(code: TargetCode) -> str:
-    """The QR's text: CODE_PREFIX, player_id, output_id and the decimal picture_change, joined by
-    single spaces (a node token holds no space). Pure."""
-    return f"{CODE_PREFIX} {code.player_id} {code.output_id} {code.picture_change}"
+    """The QR's text: CODE_PREFIX, serial, output_id and the decimal picture_change, joined by
+    single spaces (neither a serial nor a node token holds a space). Pure."""
+    return f"{CODE_PREFIX} {code.serial} {code.output_id} {code.picture_change}"
 
 
 def parsed_code(text: str) -> TargetCode | None:

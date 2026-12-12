@@ -30,6 +30,7 @@ from uplink_fakes import FakeTransport, central, finding, located
 from contracts.enrollment import OutputReport
 from player.central_link import Session
 from player.service import (
+    BootContext,
     PlayerConfig,
     PlayerService,
     Registration,
@@ -470,6 +471,9 @@ class _Part:
     def __init__(self, *_args, **_kwargs):
         pass
 
+    def set_node(self, serial):
+        pass
+
     def close(self):
         pass
 
@@ -509,7 +513,8 @@ def _main_until_the_loop(tmp_path, monkeypatch, *, saved) -> tuple[list[str], li
     monkeypatch.setitem(sys.modules, "gi.repository", repository)
     monkeypatch.setattr(signal, "signal", lambda *_: None)
     monkeypatch.setattr("player.service.load_identity", lambda: "identity")
-    monkeypatch.setattr("player.service.hardware_boot_context", lambda: None)
+    monkeypatch.setattr("player.service.hardware_boot_context", lambda: BootContext(
+        device_id="device-" + "0" * 64, run_id="00000000-0000-4000-8000-000000000000"))
     monkeypatch.setattr("player.service.discover_outputs",
                         lambda: types.SimpleNamespace(outputs=DISCOVERED, fault=None))
     for name in ("Gpu", "FitPass", "PatternPass", "PlaneRenderer", "FrameLoop"):

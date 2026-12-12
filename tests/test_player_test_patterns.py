@@ -107,7 +107,7 @@ def test_no_pattern_paints_outside_the_frame(pattern):
     placement = Placement(20, 25, 40, 30)
     lit = lights()
     # A calibration target's board, drawn across the whole picture: none of it past the Frame.
-    board = picture_board(placement, target_modules(TargetCode("p-" + "0" * 32, "HDMI-A-1", 1)))
+    board = picture_board(placement, target_modules(TargetCode("10000000abcd1234", "HDMI-A-1", 1)))
     lifted = operations(.5, pattern=pattern)
     inside_lit = outside = 0
     for i in range(80):

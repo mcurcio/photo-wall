@@ -1,7 +1,6 @@
 import React from "react";
 
 import { frameChip, frameStatusIn } from "./domain/frame-status.ts";
-import { ReadinessNotice } from "./ReadinessNotice.jsx";
 
 /**
  * Frame status badges on the Now page: one per Frame, its status as Central serves it, drawn
@@ -28,7 +27,6 @@ export function FrameHealthBadges({ snapshot }) {
             >
               {`${frame.id}: ${health.label}`}
             </span>
-            <ReadinessNotice snapshot={snapshot} frameId={frame.id} />
           </div>
         );
       })}

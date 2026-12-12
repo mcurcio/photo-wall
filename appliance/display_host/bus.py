@@ -16,8 +16,9 @@ stream). Its three streams:
   per Output (`layout-<output_id>`), which a release that lists it applies with no new stream.
 - `KV_state_display`, the state bucket the controller writes: one Output report per Output
   (`output_report_key`), one picture report per Output (`picture_report_key`) and one trial report
-  per Output (`trial_report_key`: what the admitted surface presents under a trial) beside `birth`
-  and `outbox`.
+  per Output (`trial_report_key`: what the admitted surface presents under a trial), and the two
+  statements per HDMI port (contracts/node_ports.py, decision 0038: `port_state_key` the port's,
+  `display_state_key` its Display's), beside `birth` and `outbox`.
 - `RECORD_display`, the circular record buffer: `display.record.power` (one `PowerAttempt` per
   attempt) and the session's own `display.record.call`. The display component registers no method.
 
@@ -67,6 +68,16 @@ from contracts.node_picture import (
     picture_document_key,
     picture_report_key,
 )
+from contracts.node_ports import (
+    DISPLAY_STATE_BYTES,
+    PORT_STATE_BYTES,
+    DisplayState,
+    PortState,
+    display_state_key,
+    encode_display_state,
+    encode_port_state,
+    port_state_key,
+)
 from contracts.node_state import PLAYER_LINE
 from nodeapi.buffers import KeyTable, Slice, desired_bucket, event_buffer, state_bucket
 from nodeapi.node import NodeSession, Release, StateReader
@@ -78,7 +89,9 @@ DISPLAY_VERSION: Final = "1.0.0"                   # the display component's rel
 POWER_RECORD: Final = "record.power"               # emit subject of a PowerAttempt, under the line
 DISPLAY_STATE: Final = KeyTable({**{output_report_key(output): OUTPUT_REPORT_BYTES for output in OUTPUT_IDS},
                                  **{picture_report_key(output): PICTURE_REPORT_BYTES for output in OUTPUT_IDS},
-                                 **{trial_report_key(output): TRIAL_REPORT_BYTES for output in OUTPUT_IDS}})
+                                 **{trial_report_key(output): TRIAL_REPORT_BYTES for output in OUTPUT_IDS},
+                                 **{port_state_key(output): PORT_STATE_BYTES for output in OUTPUT_IDS},
+                                 **{display_state_key(output): DISPLAY_STATE_BYTES for output in OUTPUT_IDS}})
 DISPLAY_DESIRED: Final = KeyTable({**{output_document_key(output): OUTPUT_DOCUMENT_BYTES for output in OUTPUT_IDS},
                                    **{picture_document_key(output): PICTURE_DOCUMENT_BYTES for output in OUTPUT_IDS},
                                    **{region_document_key(output): REGION_DOCUMENT_BYTES for output in OUTPUT_IDS},
@@ -142,6 +155,27 @@ class BusTrialSink:
 
     def put_trial(self, report: TrialReport) -> None:
         self._session.state.put(trial_report_key(report.output_id), encode_trial_report(report))
+
+
+class BusLayerSink:
+    """`layer_statements.LayerSink` on the display session: each port's and Display's statement is its
+    own state key, put only when it differs from the last one put (the main loop states them on every
+    pass). It only queues on the session, so it never blocks."""
+
+    def __init__(self, session: NodeSession) -> None:
+        self._session = session
+        self._said: dict[str, PortState | DisplayState] = {}
+
+    def put_port(self, state: PortState) -> None:
+        self._put(port_state_key(state.output_id), state, encode_port_state)
+
+    def put_display(self, state: DisplayState) -> None:
+        self._put(display_state_key(state.output_id), state, encode_display_state)
+
+    def _put(self, key: str, state: PortState | DisplayState, encode: Callable[..., bytes]) -> None:
+        if self._said.get(key) != state:
+            self._said[key] = state
+            self._session.state.put(key, encode(state))
 
 
 class BusImpededReports:

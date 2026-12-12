@@ -34,10 +34,11 @@ import {
 import { SceneList } from "./SceneList.jsx";
 import { SaveBar } from "./patterns/save-bar.tsx";
 import { SCENE, SCHEDULE, scene as sceneWords } from "./showWords.js";
-import { FramesStep, KindStep, MediaStep, PhotosStep, PlaybackStep, ReviewStep } from "./SceneSteps.jsx";
+import { FramesStep, KindStep, MediaStep, PhotosStep, PlaybackStep, ReviewStep, SceneTroubles } from "./SceneSteps.jsx";
 import { useCandidates } from "./useCandidates.js";
 import { useHouseCropLimit } from "./domain/photo-fit.ts";
 import { raiseAction, useFitRead } from "./domain/photo-fit-board.tsx";
+import { scenePhotoLines, scenePhotoLinesFrom } from "./domain/scene-photo-lines.ts";
 import { useSourceCheck } from "./useSourceCheck.js";
 
 const EMPTY = {};
@@ -502,7 +503,8 @@ export function SceneFlow({ snapshot, route, navigate, rememberScene, markDraft,
   const views = {
     kind: () => <KindStep {...stepProps} />,
     photos: () => (
-      <PhotosStep {...stepProps} sources={sources} onNewSource={newSource} sourceReadiness={sourceReadiness} fit={fit} />
+      <PhotosStep {...stepProps} sources={sources} onNewSource={newSource} sourceReadiness={sourceReadiness} fit={fit}
+        lines={scenePhotoLines(snapshot, editingId ?? undefined)} linesFrom={scenePhotoLinesFrom(snapshot)} />
     ),
     frames: () => (
       <FramesStep {...stepProps} snapshot={snapshot} onToggle={toggleTarget} fit={sourceKey === "" ? null : fit} />
@@ -559,6 +561,9 @@ export function SceneFlow({ snapshot, route, navigate, rememberScene, markDraft,
       noun="Scene"
       sectionLabel="Scenes"
       unavailableReason={UNAUTHORABLE_REASON}
+      unavailableDetail={
+        <SceneTroubles lines={scenePhotoLines(snapshot, editedId(flow.routeKey) ?? undefined)} linesFrom={scenePhotoLinesFrom(snapshot)} />
+      }
       confirm={confirm}
       problems={problems}
       writeRef={saveRef}

@@ -1,9 +1,12 @@
 import { fact, LAYER_NAMES } from "./facts.js";
 import {
-  ageAt, formatAge, NO_PANEL_AT_ENROLLMENT, outputStates, playerSerial, playersInOrder, playerStanding,
+  ageAt, formatAge, NO_PANEL_AT_ENROLLMENT, NO_PANEL_NOW, PANEL_NOW, piHandle, playerSerial, playersInOrder, playerStanding, portName,
 } from "./health.js";
 import { frameForOutput } from "./join.js";
 import { formatRoute } from "./routes.js";
+
+// The handle's one definition is health.js's.
+export { piHandle };
 
 /**
  * The Players list's read model (console DDD §9, Q1 = A: one home per box): one row per
@@ -31,73 +34,73 @@ import { formatRoute } from "./routes.js";
 /** The boot-records read failed: serials and boxes seen only at boot may be out of date. */
 export const BOOT_FACTS_UNAVAILABLE = "Boot records unavailable";
 
-export const RETIRED_NOT_READ = "Not read: this Pi is retired";
-
-// A handle is this many trailing characters of the serial or device id (as health.js handles).
-const HANDLE_LENGTH = 6;
+export const RETIRED_NOT_READ = "Not read: this Node is retired";
 
 /**
- * A box's handle, what Retire asks the person to type: the last six characters of its serial
- * (the box's claim), or of its device id when Central holds no serial for it. Its name
- * ({@link playerName}) always ends with it.
- *
- * @param {string} deviceId
- * @param {string|null} serial
- * @returns {string}
- */
-export function piHandle(deviceId, serial) {
-  return (serial || deviceId).slice(-HANDLE_LENGTH);
-}
-
-/**
- * A box's name, the one every page, dialog and progress title reads:
- * "Pi <its handle>" (the last six of its serial), or "Pi <device id>" when Central holds no
- * serial for it; either way it ends with {@link piHandle}.
- *
- * @param {string} deviceId
- * @param {string|null} serial
- * @returns {string}
- */
-export function playerName(deviceId, serial) {
-  return `Pi ${serial ? piHandle(deviceId, serial) : deviceId}`;
-}
-
-/**
- * A Registry Player's name by its id (`playerName` of its box, its serial from the boot records
- * when given), or its id when the snapshot holds no such Player.
+ * The enrolled Player on a Node, for what is the Player's own (its liveness, its epoch, its
+ * readiness, its id): never a retired one; null when the Node has none.
  *
  * @param {object|null} snapshot
- * @param {string} playerId
- * @param {{devices?: Map<string, object>}|null} [bootFacts]
- * @returns {string}
+ * @param {string|null|undefined} deviceId
+ * @returns {{id: string, authority_epoch: number, last_seen: number}|null} the Registry Player row
  */
-export function playerNameById(snapshot, playerId, bootFacts = null) {
-  const player = (snapshot?.inventory?.players ?? []).find((candidate) => candidate.id === playerId);
-  return typeof player?.device_id === "string"
-    ? playerName(player.device_id, playerSerial(snapshot, bootFacts, playerId) ?? player.serial ?? null)
-    : playerId;
+export function playerOfNode(snapshot, deviceId) {
+  return (snapshot?.inventory?.players ?? [])
+    .find((player) => player.device_id === deviceId && player.retired_at == null) ?? null;
+}
+
+/** Whether the snapshot lists a Player, retired or not, on this Node. */
+function listed(snapshot, deviceId) {
+  return (snapshot?.inventory?.players ?? []).some((player) => player.device_id === deviceId);
 }
 
 /**
- * The Pi page's address (`#/hardware/<device-id>`) of a Registry Player, or null when the snapshot
- * does not list it. A link only: it reads nothing.
+ * A Node's page's address (`#/hardware/<device-id>[/<part>]`), or null when the snapshot lists no
+ * Player on the Node. A link only: it reads nothing.
  *
  * @param {object|null} snapshot
- * @param {string} playerId
+ * @param {string} deviceId
+ * @param {import("./routes.js").Part} [part]
  * @returns {string|null}
  */
-export function piHref(snapshot, playerId) {
-  const player = (snapshot?.inventory?.players ?? []).find((candidate) => candidate.id === playerId);
-  return typeof player?.device_id === "string"
-    ? formatRoute({ section: "hardware", id: player.device_id })
-    : null;
+export function piHref(snapshot, deviceId, part) {
+  return listed(snapshot, deviceId) ? formatRoute({ section: "hardware", id: deviceId, part }) : null;
 }
 
-/** The Frames bound to a Player's Outputs, by output id. */
-function boundFrames(snapshot, playerId) {
+/**
+ * The Node's name as Hardware and Releases say it, "Node 3f2a9c": the name Central serves
+ * (contracts/node_link.py `node_name`), for a Node its host read does not hold. It ends with {@link piHandle}.
+ *
+ * @param {string} deviceId
+ * @param {string|null} serial
+ * @returns {string}
+ */
+export function nodeName(deviceId, serial) {
+  return `Node ${serial ? piHandle(deviceId, serial) : deviceId}`;
+}
+
+/**
+ * What feeds a Frame, "Node 3f2a9c, HDMI 1", and that port's place on the Node's page (null: the snapshot
+ * lists no Player there); null for a Frame no Node feeds.
+ *
+ * @param {object|null} snapshot
+ * @param {{devices?: Map<string, object>}|null} bootFacts
+ * @param {{device_id?: string|null, output_id?: string|null}|null|undefined} frame
+ * @returns {{name: string, href: string|null}|null}
+ */
+export function fedBy(snapshot, bootFacts, frame) {
+  if (frame?.device_id == null || frame.output_id == null) return null;
+  return {
+    name: `${nodeName(frame.device_id, playerSerial(bootFacts, frame.device_id))}, ${portName(frame.output_id)}`,
+    href: piHref(snapshot, frame.device_id, frame.output_id),
+  };
+}
+
+/** The Frames bound to a Node's Outputs, by output id. */
+function boundFrames(snapshot, deviceId) {
   return (snapshot?.inventory?.outputs ?? [])
-    .filter((output) => output.player_id === playerId)
-    .map((output) => ({ output, frame: frameForOutput(snapshot, playerId, output.output_id) }))
+    .filter((output) => output.device_id === deviceId)
+    .map((output) => ({ output, frame: frameForOutput(snapshot, deviceId, output.output_id) }))
     .filter(({ frame }) => frame !== null)
     .map(({ output, frame }) => ({ frameId: frame.id, outputId: output.output_id }))
     .sort((a, b) => (a.outputId < b.outputId ? -1 : a.outputId > b.outputId ? 1 : 0));
@@ -117,17 +120,17 @@ export function playersByDevice(snapshot, bootFacts) {
   for (const player of playersInOrder(snapshot)) {
     if (seen.has(player.device_id)) continue;
     seen.add(player.device_id);
-    const standing = playerStanding(snapshot, player.id);
-    const serial = playerSerial(snapshot, bootFacts, player.id);
+    const standing = playerStanding(snapshot, player.device_id);
+    const serial = playerSerial(bootFacts, player.device_id);
     rows.push(Object.freeze({
       deviceId: player.device_id,
       player,
       standing: standing.state,
       standingLabel: standing.label,
-      name: playerName(player.device_id, serial),
+      name: nodeName(player.device_id, serial),
       handle: piHandle(player.device_id, serial),
       serial,
-      frames: boundFrames(snapshot, player.id),
+      frames: boundFrames(snapshot, player.device_id),
     }));
   }
   const unenrolled = [...(bootFacts?.devices?.values() ?? [])]
@@ -139,69 +142,50 @@ export function playersByDevice(snapshot, bootFacts) {
       player: null,
       standing: "not-enrolled",
       standingLabel: "Seen at boot, not enrolled",
-      name: playerName(row.device_id, row.serial || null),
+      name: nodeName(row.device_id, row.serial || null),
       handle: piHandle(row.device_id, row.serial || null),
       serial: row.serial || null,
-      frames: [],
+      frames: boundFrames(snapshot, row.device_id),
     }));
   }
   return rows;
 }
 
 /**
- * The Panel on one Output as Central recorded it at the Player app's last enrollment, in ONE
- * wording for fleet and Wall (console DDD §19). Enrollment first marks every Output
- * `connected=false`, then writes the Outputs the Player app listed (`registry.py`), so
+ * The Panel on one Output, in ONE wording for fleet and Wall (console DDD §19): as the Node's Display
+ * Host reports it now, once it has (`reportedAt`; a `reported` fact with its first receipt, decision
+ * 0038); else as Central recorded it at the Player's last enrollment. Enrollment first marks every Output
+ * `connected=false`, then writes the Outputs the Player listed (`registry.py`), so
  * `connected=false` is Central's own record (`set`), not a report; only `connected=true`
- * comes from the Player app (`reported`, first receipt). Both may be stale.
+ * comes from the Player (`reported`, first receipt). Both may be stale.
  *
  * @param {object|null} observation the Output's served `observation`
  * @param {number|null} readAt the snapshot's `inventory.read_at`
  * @param {number|null} enrolledAt the Player's `last_seen` (Central's enrollment record)
+ * @param {number|null} [reportedAt] the Output's `reported_at`: when Central recorded the Display
+ *   Host's report `observation` is; null while it is the enrollment's
  * @returns {import("./facts.js").Fact}
  */
-export function panelAtEnrollment(observation, readAt, enrolledAt) {
+export function panelAtEnrollment(observation, readAt, enrolledAt, reportedAt = null) {
+  if (reportedAt != null && observation != null) {
+    return fact({ kind: "reported", source: LAYER_NAMES.display_host, receipt: "first",
+      value: observation.connected === true ? PANEL_NOW : NO_PANEL_NOW,
+      receivedAt: reportedAt, readAt, field: "reported_at" });
+  }
   if (observation?.connected === true) {
     return fact({ kind: "reported", source: LAYER_NAMES.player_runtime, receipt: "first",
-      value: "Panel connected at the Player app's last enrollment (may be stale)",
+      value: "Panel connected at the Player's last enrollment (may be stale)",
       receivedAt: enrolledAt, readAt, field: "last_seen" });
   }
   if (observation?.connected === false) {
     return fact({ kind: "set", value: NO_PANEL_AT_ENROLLMENT,
       receivedAt: enrolledAt, readAt });
   }
-  return fact({ kind: "unknown", why: "Central holds no Panel record from the Player app's last enrollment" });
+  return fact({ kind: "unknown", why: "Central holds no Panel record from the Player's last enrollment" });
 }
 
 /**
- * Whether the console offers Identify on one HDMI port (console DDD §19), the one rule every
- * home uses (domain/hdmi-port.tsx: the Frame page's chooser and a Pi's HDMI ports). Central
- * identifies any connected, unbound Output of an active Player (`registry.py`
- * `identify_output`), whatever the Player's standing, so a Bound Player's free second Output
- * is offered. A port that feeds a Frame is not offered at all: its Frame
- * already says which display it is. Whether the Player app offered the capability at enrollment
- * is not served; a refusal names it (equipmentApi.js `identifyOutput`).
- *
- * @param {object|null} snapshot
- * @param {string} playerId
- * @param {string} outputId
- * @returns {{offer: true}|{offer: false, reason: string}|{absent: true}} absent for a port that
- *   feeds a Frame, a retired Player, or a Player or Output the snapshot does not list
- */
-export function identifyOffer(snapshot, playerId, outputId) {
-  const output = outputStates(snapshot, playerId).find((entry) => entry.outputId === outputId);
-  switch (output?.state) {
-    case "free":
-      return { offer: true };
-    case "no-display":
-      return { offer: false, reason: "Connect a display and restart the photo app" };
-    default:
-      return { absent: true };
-  }
-}
-
-/**
- * When the Player app last enrolled, as Central recorded it (console DDD §19, R3): a `set`
+ * When the Player last enrolled, as Central recorded it (console DDD §19, R3): a `set`
  * fact, because `last_seen` is Central's enrollment record, not a report. The age is Central's
  * read time minus Central's record time.
  *
@@ -211,12 +195,12 @@ export function identifyOffer(snapshot, playerId, outputId) {
  */
 export function enrolledFact(player, readAt) {
   if (player == null) {
-    return fact({ kind: "unknown", why: "the Player app has not enrolled" });
+    return fact({ kind: "unknown", why: "the Player has not enrolled" });
   }
   const age = ageAt(readAt, player.last_seen);
   if (Number.isNaN(age)) {
     return fact({ kind: "unknown", why: "Central's enrollment record time is not served" });
   }
   return fact({ kind: "set",
-    value: `Player app enrolled ${formatAge(Math.max(0, age))} ago (authority epoch ${player.authority_epoch})` });
+    value: `Enrolled ${formatAge(Math.max(0, age))} ago (authority epoch ${player.authority_epoch})` });
 }

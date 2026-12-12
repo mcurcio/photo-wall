@@ -324,7 +324,7 @@ def test_ddc_off_writes_standby_and_reads_it_back_on_writes_on(display):
 def test_a_ddc_display_that_does_not_answer_did_not_answer(display):
     display.script(ddc=False)
     adapter = ddc(display)
-    assert adapter.probe(OUTPUT, timeout=5) is False
+    assert adapter.read(OUTPUT, timeout=5) is None
     assert adapter.set(OUTPUT, Power.OFF, timeout=10) is PowerResult.DID_NOT_ANSWER
 
 
@@ -345,10 +345,10 @@ def test_cec_off_sends_standby_and_reads_power_status_not_acknowledged_did_not_a
 def test_signal_off_stops_the_signal_through_the_compositor():
     compositor = Compositor()
     adapter = SignalOffAdapter(compositor)
-    assert adapter.probe(OUTPUT, timeout=5) is True
+    assert adapter.read(OUTPUT, timeout=5) is Power.ON
     assert adapter.set(OUTPUT, Power.OFF, timeout=5) is PowerResult.SIGNAL_STOPPED
     assert compositor.asked == [(OUTPUT, Power.OFF)] and adapter.read(OUTPUT, timeout=5) is Power.OFF
-    assert adapter.probe("HDMI-A-2", timeout=5) is False
+    assert adapter.read("HDMI-A-2", timeout=5) is None
 
 
 def test_a_hanging_tool_did_not_answer_within_its_timeout(display):
@@ -438,7 +438,7 @@ def test_a_blip_after_a_ddc_standby_writes_nothing(display, running):
 
 
 class HeldProbe:
-    """An adapter whose first probe waits until the test lets it go: a look still probing."""
+    """An adapter whose first read waits until the test lets it go: a look still probing."""
 
     def __init__(self, adapter) -> None:
         self.adapter = adapter
@@ -446,11 +446,11 @@ class HeldProbe:
         self.probing = threading.Event()
         self.go = threading.Event()
 
-    def probe(self, output_id, *, timeout):
+    def read(self, output_id, *, timeout):
         if not self.probing.is_set():
             self.probing.set()
             assert self.go.wait(15)
-        return self.adapter.probe(output_id, timeout=timeout)
+        return self.adapter.read(output_id, timeout=timeout)
 
     def __getattr__(self, name):
         return getattr(self.adapter, name)

@@ -3,7 +3,8 @@
 `newest_first` is the one newest-first release order (the window, the stable deployments, the
 release list); `window` is the newest stable releases Central keeps downloaded besides every Pi's
 versions; `newest_ready_stable` is the release a Pi with no version boots; `kept` is what Central
-keeps downloaded (a version per Pi, Q2 A, 2026-10-16).
+keeps downloaded (a version per Pi, Q2 A, 2026-10-16); `install_restarting` is whether an install is
+restarting its Pi now.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from typing import TypeVar
 
 from central.kernel.ports import Readiness
 from central.kernel.types import release_version
+from contracts.central_api import InstallProgress
 
 # How many of the newest stable node releases Central keeps downloaded besides every Pi's versions.
 WINDOW_SIZE = 3
@@ -56,6 +58,14 @@ def kept(window: Iterable[str], versions: Iterable[str], previous: Iterable[str]
     releases), every Pi's version and every Pi's previous version. The ONE definition of the keep
     set (0010)."""
     return frozenset(window) | frozenset(versions) | frozenset(previous)
+
+
+def install_restarting(install: InstallProgress | None, since: float | None, now: float, *, allowed: float) -> bool:
+    """Whether an install is restarting its Pi: its `restarting` step, for `allowed` seconds at most from
+    when the step began (a step with no known beginning is not counted: it has no end either).
+    `downloading` is Central fetching the release: nothing has happened on the Pi yet. The ONE rule
+    of it: a Frame's status (central/frame_status/policy.py) and Hardware (central/fleet/needs_you.py)."""
+    return install == "restarting" and since is not None and now - since <= allowed
 
 
 def _order_key(tag: str) -> tuple[int, int, int, bool, str] | None:

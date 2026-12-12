@@ -77,7 +77,7 @@ class FrameDisplayView(Model):
     """GET /v1/operator/frames/{frame_id}/display: the Hardware tab's Display and display-changed card."""
     frame_id: Identifier
     readiness: Readiness
-    player_id: Identifier | None
+    device_id: Identifier | None
     output_id: Identifier | None
     display: DisplayView | None                   # the Display last seen on the bound Output; None: none yet
     position_display: DisplayView | None          # the Display the latest Position commit names; differs when changed
@@ -121,7 +121,7 @@ class FramePowerView(Model):
     """GET /v1/operator/frames/{frame_id}/power: the Power tab."""
     frame_id: Identifier
     status: PowerStatus
-    player_id: Identifier | None
+    device_id: Identifier | None
     output_id: Identifier | None
     display_id: UUID | None                       # the Display last seen on the bound Output
     power_method: PowerMethod | None              # its setting; None = best detected
@@ -133,7 +133,7 @@ class FramePowerView(Model):
     result: PowerResult | None                    # the Pi's, for the request Central has in force (model.power_result)
     in_force: InForceView | None                  # what the Pi says it is carrying out
     linked: bool | None                           # whether Central's hub holds the Pi's link now (presence)
-    last_heard_at: Instant | None                 # while not linked: when Central's hub saw the link go (presence)
+    last_heard_at: Instant | None                 # while not linked: when Central recorded the Node's newest statement
 
 
 class PowerTestAccepted(Model):

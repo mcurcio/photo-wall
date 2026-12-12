@@ -115,8 +115,8 @@ const why = (frames) => media.whyNothingNew({
   runtime: { programs: runtime.programs, current: { runs: runtime.current.runs,
     contributions: [{ ...intent("a", "xmas", "r-prog", "r-prog"), kind: "media", asset_refs: ["x"] }] } },
   inventory: { frames }, media: {} }, "a")[0];
-out.intended = why([{ id: "a", player_id: "p", output_id: "o" }]);
-out.intendedUnbound = why([{ id: "a", player_id: null, output_id: null }]);
+out.intended = why([{ id: "a", device_id: "p", output_id: "o" }]);
+out.intendedUnbound = why([{ id: "a", device_id: null, output_id: null }]);
 
 // Zoned clock times (TZ=America/Los_Angeles, en-US): every clock time names its zone.
 const winter = Date.UTC(2027, 0, 12, 2, 0, 0) / 1000;  // 18:00 PST on 11 Jan
@@ -243,7 +243,7 @@ DISPLAY_FORMATTERS = re.compile(r"toLocaleTimeString|toLocaleString|toLocaleDate
 RETIRED_WORDS = ("Scheduled:", "Intended scene", "Now showing", "Central's plan",
                  "Why each frame shows what it does", "meant to show", "No Scene is intended",
                  "No contributions target",
-                 # Liveness names its layer, the Player app, in its one `reported` wording
+                 # Liveness names its layer, the Player, in its one `reported` wording
                  # (health.js `livenessFact`): never "Player silent" or "last heard".
                  "Player silent", "last heard", "Last heard")
 

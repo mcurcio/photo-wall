@@ -6,7 +6,7 @@ import React from "react";
  *
  * First-run is inferred from Plane A: an installation with no Frames yet has an
  * empty canvas, so the banner points the installer at the first steps (draw a
- * Frame, power on one Pi, bind the Frame to one of its Outputs, calibrate the
+ * Frame, power on one Node, bind the Frame to one of its Outputs, calibrate the
  * Frame — slice 2 §5). It renders only while there are no Frames, and has no
  * dismissal: it leaves by itself when the first Frame exists, and the Wall's To
  * finish list takes over (G2). **Add first frame** calls `onAddFirstFrame`, with
@@ -28,7 +28,7 @@ export function Guidance({ snapshot, onAddFirstFrame }) {
       aria-label="Getting started"
     >
       <p className="console__guidance-text">
-        Add a frame, power on one Pi, bind the frame to one of its outputs, then
+        Add a frame, power on one Node, bind the frame to one of its outputs, then
         calibrate the Frame. To show photos, make a Scene targeting that Frame,
         then Show now or Schedule it.
       </p>

@@ -1,6 +1,6 @@
 """Display's published overlay language: what to draw on an Output's health layer, and what was shown.
 
-PURE, stdlib only. The judge (appliance.health) sends an `OverlayInstruction` per Output; the overlay
+PURE, stdlib only. The judge (the card chooser, appliance/health/cards.py) sends an `OverlayInstruction` per Output; the overlay
 client answers a `PresentedReport` once that serial is really presented. Both are bounded at
 construction, so no out-of-bounds value can be encoded, and parsing refuses anything else
 (unknown or duplicate keys, wrong types, over-long text) with one code per message.

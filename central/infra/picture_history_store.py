@@ -8,7 +8,7 @@ naming who appended the entry (`by`):
   the Display's row lock, which it takes itself too (FOR NO KEY UPDATE; a no-op under a caller's
   stronger lock): the number is the Display's newest kept number + 1.
 - `append_sent_in`: called only by display_store `output_documents` when a port's picture_change
-  rises; idempotent on (player_id, output_id, picture_change).
+  rises; idempotent on (device_id, output_id, picture_change).
 Each trims its own key to the newest central/tuning_history/bounds.py KEPT_ENTRIES (kept, per
 Display) or SENT_ENTRIES (sent, per port) after appending. Every `at` is `clock_timestamp()` in the
 INSERT (PostgreSQL's clock). An entry's picture is stored under the displays columns' names
@@ -42,7 +42,7 @@ from contracts.tuning import TestPattern
 # Both kinds read under one shape, so every reader decodes an entry alike (`_entry`): a kept entry
 # has no port, Frame or test pattern; a sent entry's number is its port's picture_change.
 _ENTRY: Final = ("SELECT h.id, h.display_id, COALESCE(h.number, h.picture_change) AS number, h.entry_kind AS kind, "
-                 "h.at, h.session_id, h.restored_from, h.picture, h.player_id, h.output_id, h.frame_id, h.test_pattern "
+                 "h.at, h.session_id, h.restored_from, h.picture, h.device_id, h.output_id, h.frame_id, h.test_pattern "
                  "FROM picture_history h")
 _KEPT: Final = _ENTRY + " WHERE h.kind='kept'"
 _SENT: Final = _ENTRY + " WHERE h.kind='sent'"
@@ -78,18 +78,18 @@ def append_sent_in(conn: Any, port: Port, picture_change: int, *, display_id: UU
         raise ValueError("picture_history_kind")
     pattern = record.test_pattern
     conn.execute(
-        "INSERT INTO picture_history(id, kind, player_id, output_id, picture_change, display_id, frame_id, entry_kind, "
+        "INSERT INTO picture_history(id, kind, device_id, output_id, picture_change, display_id, frame_id, entry_kind, "
         "at, by, session_id, restored_from, picture, test_pattern) "
         "VALUES (%s, 'sent', %s, %s, %s, %s, %s, %s, clock_timestamp(), %s, %s, %s, %s, %s) "
-        "ON CONFLICT (player_id, output_id, picture_change) WHERE kind='sent' DO NOTHING",
-        (uuid.uuid4(), port.player_id, port.output_id, picture_change, display_id, frame_id, record.kind.value,
+        "ON CONFLICT (device_id, output_id, picture_change) WHERE kind='sent' DO NOTHING",
+        (uuid.uuid4(), port.device_id, port.output_id, picture_change, display_id, frame_id, record.kind.value,
          by, record.session_id, record.restored_from, Jsonb(picture_fields(record.picture)),
          None if pattern is None else pattern.value))
-    conn.execute("DELETE FROM picture_history WHERE kind='sent' AND player_id=%(player)s AND output_id=%(output)s "
+    conn.execute("DELETE FROM picture_history WHERE kind='sent' AND device_id=%(device)s AND output_id=%(output)s "
                  "AND picture_change <= (SELECT picture_change FROM picture_history WHERE kind='sent' "
-                 "AND player_id=%(player)s AND output_id=%(output)s ORDER BY picture_change DESC "
+                 "AND device_id=%(device)s AND output_id=%(output)s ORDER BY picture_change DESC "
                  "OFFSET %(keep)s LIMIT 1)",
-                 {"player": port.player_id, "output": port.output_id, "keep": retention.SENT_ENTRIES})
+                 {"device": port.device_id, "output": port.output_id, "keep": retention.SENT_ENTRIES})
 
 
 def latest_kept_in(conn: Any, display_id: UUID) -> PictureEntry | None:
@@ -99,15 +99,15 @@ def latest_kept_in(conn: Any, display_id: UUID) -> PictureEntry | None:
 
 def latest_sent_in(conn: Any, port: Port) -> PictureEntry | None:
     """The port's newest sent entry (by picture_change); None when it has none."""
-    return _one(conn, _SENT + " AND h.player_id=%s AND h.output_id=%s ORDER BY h.picture_change DESC LIMIT 1",
-                (port.player_id, port.output_id))
+    return _one(conn, _SENT + " AND h.device_id=%s AND h.output_id=%s ORDER BY h.picture_change DESC LIMIT 1",
+                (port.device_id, port.output_id))
 
 
 def sent_entry_in(conn: Any, port: Port, picture_change: int) -> PictureEntry | None:
     """The port's sent entry for `picture_change` (its key); None when it has none (never sent, or
     trimmed)."""
-    return _one(conn, _SENT + " AND h.player_id=%s AND h.output_id=%s AND h.picture_change=%s",
-                (port.player_id, port.output_id, picture_change))
+    return _one(conn, _SENT + " AND h.device_id=%s AND h.output_id=%s AND h.picture_change=%s",
+                (port.device_id, port.output_id, picture_change))
 
 
 def picture_entry_in(conn: Any, entry_id: UUID) -> PictureEntry | None:
@@ -147,7 +147,7 @@ def _entry(row: Mapping[str, Any]) -> PictureEntry:
     pattern = row["test_pattern"]
     return PictureEntry(
         row["id"], row["display_id"], row["number"], row["at"].astimezone(UTC),
-        None if row["player_id"] is None else Port(row["player_id"], row["output_id"]), row["frame_id"],
+        None if row["device_id"] is None else Port(row["device_id"], row["output_id"]), row["frame_id"],
         PictureRecord(PictureEntryKind(row["kind"]), picture, row["session_id"], row["restored_from"],
                       None if pattern is None else TestPattern(pattern), light_recorded))
 

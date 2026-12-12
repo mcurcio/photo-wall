@@ -1,5 +1,5 @@
-"""Screenshots of Central's error in the console: Needs attention's room lights in doubt, House ›
-Lights' "Can't read since …" and "Link closed since …", and the Frame page's "Central's error".
+"""Screenshots of Central's error in the console: Home's room lights in doubt, House ›
+Lights' "Can't read since …" and "Link closed since …".
 
 Not a test (no `test_` prefix, so CI never collects it). Run it by path, against a built console and
 the test database, as the browser tier runs (AGENTS.md Verify):
@@ -18,10 +18,10 @@ import os
 from pathlib import Path
 
 import pytest
-from console_tasks import connect, open_frame
+from console_tasks import connect
 from operator_harness import operator_server
 from playwright.sync_api import expect
-from test_central_error_console_browser import FRAME, _serve, lights_view
+from test_central_error_console_browser import _serve, lights_view
 from test_console_frame_page_browser import _seed
 
 pytestmark = pytest.mark.skipif(
@@ -66,12 +66,3 @@ def test_house_lights(page, registry, scheme):
         connect(page, origin, "lights")
         expect(page.get_by_role("table", name="In the house", exact=True)).to_be_visible()
         _shot(page, "house-lights", scheme)
-
-
-@pytest.mark.parametrize("scheme", SCHEMES)
-def test_frame_overview(page, registry, scheme):
-    _open(page, registry, scheme)
-    with operator_server(registry.db, registry.clock) as origin:
-        connect(page, origin)
-        open_frame(page, FRAME, "overview")
-        _shot(page, "frame-overview", scheme)

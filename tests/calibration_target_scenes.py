@@ -78,7 +78,7 @@ CANVAS_PX: Final = 48                   # the screen canvas's pixels a square (a
 GLASS_T: Final = 0.92                   # the Frame glass's transmission
 BORDER_MM: Final = 25.0                 # the Frame's border round the opening
 CARD_MM: Final = 6.0                    # the black card beyond the paper on every side, by default
-CODE: Final = TargetCode("pi-wall-1", "HDMI-A-1", 41)
+CODE: Final = TargetCode("10000000abcd1234", "HDMI-A-1", 41)
 TV43: Final = (950.0, 535.0)            # a 43-inch 16:9 opening
 FIVE_INCH: Final = (110.0, 62.0)        # a 5-inch 16:9 opening
 

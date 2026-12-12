@@ -9,12 +9,20 @@ Pi's version and previous.
 """
 from __future__ import annotations
 
-import asyncio
 from uuid import uuid4
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from runtime_fakes import apply_procrastinate_schema
+from support.pi_reboots import (
+    BOOT,
+    NEXT_BOOT,
+    RecordingReboot,
+    StatingNode,
+    ask_reboot,
+    run_queued,
+)
 from test_node_boot import enroll
 from test_node_release_catalog import store_files
 from test_node_release_ingest import Upstream, make_sync_world, node_upload, sync
@@ -22,17 +30,20 @@ from test_registry import ADMIN
 
 from central.app import create_app
 from central.content_catalog.catalog import device_id_for_serial
+from central.fleet.pi_reboot import (
+    NODE_REBOOT_SECONDS,
+    RebootFailure,
+    RebootStateName,
+    newest_reboot_in,
+)
 from central.infra.job_queue import task_name
-from central.infra.node_link_store import PgLinkStores
-from central.infra.node_releases import wanted_deployments
+from central.infra.node_releases import RELEASES_CHANNEL, wanted_deployments
 from central.infra.player_versions import InstallEnds, installs_in
 from central.kernel.job_types import RebootPi
+from contracts.layers import NodeRebootOutcome
 from contracts.node_boot import NodeBootRequestV2, encode_node_boot_request, parse_node_boot_offer
-from contracts.node_link import Pipe
-from contracts.node_state import HOST_BASE_KEY, HOST_LINE, HostBase, encode_host_base
-from nodeapi.buffers import state_prefix, state_stream
-from nodeapi.epoch import Token
-from nodeapi.pull import Batch, Read
+from contracts.node_state import HOST_LINE
+from nodeapi.buffers import state_stream
 
 HEADERS = {"Authorization": "Bearer " + ADMIN}
 A, B = "pi-a", "pi-b"
@@ -125,51 +136,147 @@ def test_update_the_wall_sets_every_pi_and_restarts_none(registry, wall):
 
 def _reboots(registry) -> list[dict]:
     """The queued `RebootPi` jobs' fields."""
-    return [{key: row["args"][key] for key in ("device_id", "reason", "by")} for row in _rows(
+    return [{key: row["args"][key] for key in ("device_id", "reason", "by", "boot", "version")} for row in _rows(
         registry, "SELECT args FROM procrastinate_jobs WHERE task_name=%s AND status='todo' ORDER BY id",
         (task_name(RebootPi),))]
 
 
-def _host_states_base(registry, serial: str, tag: str, seq: int) -> None:
-    """`serial`'s host line states `tag` as its base, recorded by the real link store as the
-    worker's NodeLink records it, with the install's judge."""
-    read = Read(Token("epoch", seq), state_prefix(HOST_LINE) + HOST_BASE_KEY, {},
-                encode_host_base(HostBase(base_tag=tag)))
-    asyncio.run(PgLinkStores(registry.db, {state_stream(HOST_LINE): InstallEnds()}).store(serial, Pipe.FLEET).commit(
-        state_stream(HOST_LINE), Batch((read,), Token("epoch", seq), False)))
+DEVICE = device_id_for_serial(A)
 
 
-def test_an_install_restarts_its_pi_once_ready_and_ends_when_its_host_line_states_the_version(registry, wall):
-    """Mutation probes: `_restart` publishes nothing -> no reboot queued; RebootPi queued per every
-    field -> two reboots queued; `_running` reads a constant -> the install never ends."""
+@pytest.fixture
+def node(registry, wall) -> StatingNode:
+    """A's Node online, stating v2.1.0 and its boot, its statements judged as the worker judges them."""
+    stating = StatingNode(registry.db, registry.clock, A, DEVICE, judges={state_stream(HOST_LINE): InstallEnds()})
+    stating.states(BOOT, "v2.1.0")
+    return stating
+
+
+def _step(registry) -> str | None:
+    """The step of A's install, as a Frame's status reads it."""
+    with registry.db.read_snapshot() as conn:
+        return installs_in(conn).get(DEVICE, (None, None))[0]
+
+
+def _answer(registry, outcome: NodeRebootOutcome | None) -> None:
+    pi = RecordingReboot()
+    pi.outcome = outcome
+    run_queued(registry.db, DEVICE, pi=pi)
+
+
+def _reboot_of(registry):
+    with registry.db.read_snapshot() as conn:
+        return newest_reboot_in(conn, DEVICE).reboot
+
+
+def test_an_install_restarts_its_pi_once_ready_and_ends_when_its_node_states_a_boot_of_the_version(registry, wall, node):
+    """Mutation probes: `_reboot` publishes nothing -> no reboot queued; RebootPi queued per every
+    field -> two reboots queued; `_ended` reads a constant -> the install never ends."""
     client, world, uploads, _ = wall
-    _host_states_base(registry, A, "v2.1.0", 1)
     assert _install(client, A, "v2.2.0").json()["install"] == "downloading"   # not ready: no restart yet
     assert _reboots(registry) == []
     versions = client.app.state.player_versions
     versions.advance_installs()
     assert _pis(client)[A]["install"] == "downloading"
-    device, asked_at = device_id_for_serial(A), registry.clock.utc()
+    asked_at = registry.clock.utc()
     with registry.db.read_snapshot() as conn:      # a Frame's status reads the step and since when
-        assert installs_in(conn) == {device: ("downloading", asked_at)}
+        assert installs_in(conn) == {DEVICE: ("downloading", asked_at)}
     registry.clock.advance(100)
     store_files(world, uploads["v2.2.0"])
     versions.advance_installs()
     assert _pis(client)[A]["install"] == "restarting"
     with registry.db.read_snapshot() as conn:      # the step's own beginning, not the install's
-        assert installs_in(conn) == {device: ("restarting", asked_at + 100)}
-    assert _reboots(registry) == [{"device_id": device, "reason": "install:v2.2.0", "by": "central"}]
-    # A second Install while that reboot is queued queues no second one.
+        assert installs_in(conn) == {DEVICE: ("restarting", asked_at + 100)}
+    assert _reboots(registry) == [{"device_id": DEVICE, "reason": "install:v2.2.0", "by": "central", "boot": BOOT,
+                                   "version": "v2.2.0"}]
+    # A second Install of it while that reboot is under way is that one, queued or run.
     assert _install(client, A, "v2.2.0").json()["install"] == "restarting"
     assert len(_reboots(registry)) == 1
+    _answer(registry, NodeRebootOutcome.ACCEPTED)
+    assert _install(client, A, "v2.2.0").json()["install"] == "restarting"
+    assert _reboots(registry) == []
+    node.states(BOOT, "v2.1.0", wrong=())
     versions.advance_installs()
-    assert _pis(client)[A]["install"] == "restarting"   # its host still states the old base
-    # A's next boot: its host line states the version's base, and the install ends.
-    _host_states_base(registry, A, "v2.2.0", 2)
+    assert _step(registry) == "restarting"         # still the boot it was asked of
+    # A's next boot is of the version, and the install ends.
+    node.states(NEXT_BOOT, "v2.2.0")
     versions.advance_installs()
-    assert _pis(client)[A]["install"] is None
-    with registry.db.read_snapshot() as conn:
-        assert installs_in(conn) == {}
+    assert _pis(client)[A]["install"] is None and _step(registry) is None
+    assert _reboot_of(registry).state is RebootStateName.DONE
+
+
+def test_an_install_ends_on_a_boot_of_another_version_and_its_reboot_says_so(registry, wall, node):
+    """Acceptance 7."""
+    client, *_ = wall
+    assert _install(client, A, "v2.0.0").json()["install"] == "restarting"
+    _answer(registry, NodeRebootOutcome.ACCEPTED)
+    node.states(NEXT_BOOT, "v2.1.0")
+    client.app.state.player_versions.advance_installs()
+    assert _step(registry) is None
+    assert (_reboot_of(registry).version, _reboot_of(registry).failure) == ("v2.0.0", RebootFailure.OTHER_VERSION)
+    assert (_pis(client)[A]["version"], _offer(client, A).base.tag) == ("v2.0.0", "v2.0.0")     # its next boot takes it
+
+
+def test_an_install_of_a_pi_central_does_not_hear_keeps_the_version_and_ends_not_delivered(registry, wall):
+    """Acceptance 8: there is no boot to name, so nobody is asked."""
+    client, *_ = wall
+    assert _install(client, A, "v2.0.0").json()["install"] == "restarting"
+    pi = RecordingReboot()
+    job = run_queued(registry.db, DEVICE, pi=pi)
+    assert pi.asked == [] and (job.boot, job.version) == ("", "v2.0.0")
+    client.app.state.player_versions.advance_installs()
+    assert _step(registry) is None and _pis(client)[A]["version"] == "v2.0.0"
+    assert _reboot_of(registry).failure is RebootFailure.NOT_DELIVERED
+
+
+def test_an_install_ends_once_its_reboot_is_late_and_the_reboot_goes_on_being_read(registry, wall, node):
+    """A release from before the Node stated its boot (a rollback) never says it started, so nothing else
+    would end its install (the test Node, 2026-12-10: "restarting onto it" for ever). Mutation probe: leave
+    LATE out of `_ENDED` -> the install never ends."""
+    client, *_ = wall
+    _install(client, A, "v2.0.0")
+    _answer(registry, NodeRebootOutcome.ACCEPTED)
+    client.app.state.player_versions.advance_installs()
+    assert _step(registry) == "restarting"
+    with registry.db.transaction() as conn:
+        conn.execute("UPDATE events SET recorded_at = recorded_at - %s WHERE kind='link-action'", (NODE_REBOOT_SECONDS + 1,))
+    assert _reboot_of(registry).state is RebootStateName.LATE
+    client.app.state.player_versions.advance_installs()
+    assert _step(registry) is None and _pis(client)[A]["version"] == "v2.0.0"
+    node.states(NEXT_BOOT, "v2.0.0")                         # it was only slow
+    assert _reboot_of(registry).state is RebootStateName.DONE
+
+
+def test_an_install_waits_for_another_reboot_of_its_pi_that_is_queued(registry, wall, node):
+    client, *_ = wall
+    ask_reboot(registry.db, registry.clock, DEVICE, uuid4())
+    assert _install(client, A, "v2.0.0").json()["install"] == "downloading"
+    versions = client.app.state.player_versions
+    versions.advance_installs()
+    assert _step(registry) == "downloading" and [job["version"] for job in _reboots(registry)] == [""]
+    _answer(registry, None)
+    versions.advance_installs()
+    assert _step(registry) == "restarting" and [job["version"] for job in _reboots(registry)] == ["v2.0.0"]
+
+
+def test_what_ends_an_install_wakes_the_look_that_ends_it(registry, wall, node):
+    """Its Node's statement, and an outcome that brings none (not delivered); a person's reboot wakes nothing."""
+    client, *_ = wall
+    with psycopg.connect(registry.db.dsn, autocommit=True) as heard:
+        heard.execute(f"LISTEN {RELEASES_CHANNEL}")
+
+        def woken() -> int:
+            return len(list(heard.notifies(timeout=.2)))
+        ask_reboot(registry.db, registry.clock, DEVICE, uuid4())
+        _answer(registry, None)
+        node.states(BOOT, "v2.1.0", wrong=())
+        assert woken() == 0
+        _install(client, A, "v2.0.0")
+        assert woken() > 0
+        _answer(registry, None)
+        assert woken() > 0
+        node.states(NEXT_BOOT, "v2.0.0")
+        assert woken() > 0
 
 
 def test_the_keep_set_holds_every_pis_version_and_previous(registry, wall):

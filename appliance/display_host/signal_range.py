@@ -56,7 +56,7 @@ from contracts.node_output import OUTPUT_IDS
 from contracts.node_picture import SignalRange, SignalResult
 from contracts.strict_json import loads_object
 
-from .power_methods import _connectors
+from .power_methods import connectors
 
 PROPERTY: Final = "Broadcast RGB"
 PROPERTY_VALUES: Final[Mapping[SignalRange, str]] = MappingProxyType({
@@ -204,7 +204,7 @@ class DrmConnectorRanges:
         no such connector or it has no PROPERTY; UNREADABLE (logged) when the connector_id, libdrm
         or the card node does not open, or an ioctl fails."""
         answer = RangeUnknown.NO_PROPERTY
-        for directory in _connectors(self._drm_root, output_id):
+        for directory in connectors(self._drm_root, output_id):
             try:
                 connector = int((directory / "connector_id").read_text().strip())
                 card = directory.name.split("-", 1)[0]

@@ -7,9 +7,9 @@ import { usePolledRead } from "./polledRead.js";
 import { answerOutcome, answerUnknown, UNKNOWN_MESSAGE } from "./sendOutcome.js";
 
 /**
- * Fleet › Releases: the releases Central observed and a version per Player (Q2 A, 2026-10-16),
+ * Fleet › Releases: the releases Central observed and a version per Node (Q2 A, 2026-10-16),
  * with the requests the Releases page and Update the wall send. Central keeps no wall-wide
- * selection: each Player boots its own version, and one with none boots the newest ready stable
+ * selection: each Node starts its own version, and one with none starts the newest ready stable
  * release. The pure words are domain/releases/model.ts; the routes are domain/releases/api.ts.
  *
  * THE READ (`useReleaseRead`): GET /v1/operator/releases (ReleasesView), through the shared
@@ -69,12 +69,12 @@ export function answerLost(error) {
 
 // --- Update the wall's one write.
 
-/** What Update the wall did, in its one wording: every Player's version is `version`. */
-export const wallVersionWords = (version) => `Every Player boots ${version} from its next boot on.`;
+/** What Update the wall did, in its one wording: every Node's version is `version`. */
+export const wallVersionWords = (version) => `Every Node starts ${version} from its next start on.`;
 
-/** Update the wall's scope: every Player's own version, no reboot by itself. */
-export const WALL_SCOPE = "Every Player Central knows boots this release from its next boot on. A Player that "
-  + "enrols later boots the newest ready release until it is given one.";
+/** Update the wall's scope: every Node's own version, no reboot by itself. */
+export const WALL_SCOPE = "Every Node Central knows starts this release from its next start on. A Node that "
+  + "enrols later starts the newest ready release until it is given one.";
 
 /**
  * Why `version` may not be put on the wall on `read`, or null: not read, not listed, or rejected.
@@ -92,7 +92,7 @@ export function wallRefusal(read, version) {
 
 /**
  * THE one send path for Update the wall: judge the version on `releases.latest()` at the
- * moment of sending; PUT only when `wallRefusal` allows it. Every Player's version becomes
+ * moment of sending; PUT only when `wallRefusal` allows it. Every Node's version becomes
  * `version`; nothing is rebooted by this request.
  *
  * @param {string} version
@@ -110,7 +110,7 @@ export async function sendWallVersion(version, releases) {
 
 /**
  * How an Update the wall whose answer was lost settled, on the first read started after the
- * answer: every Player on `version` is done; anything else is changed.
+ * answer: every Node on `version` is done; anything else is changed.
  *
  * @param {string} version
  * @param {import("./generated/contract").ReleasesView|null} read
@@ -119,7 +119,7 @@ export async function sendWallVersion(version, releases) {
 export function wallSettled(version, read) {
   return read != null && wallOn(read, version)
     ? { outcome: "done", message: wallVersionWords(version), code: null }
-    : { outcome: "changed", message: "The Players' versions changed meanwhile; review them.", code: null };
+    : { outcome: "changed", message: "The Nodes' versions changed meanwhile; review them.", code: null };
 }
 
 // --- Check GitHub releases now.

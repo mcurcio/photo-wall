@@ -12,7 +12,9 @@ player/mainloop.py `FrameLoop` on the screens' connection, whose turn reads the 
 (`PlaneRenderer.frame`) and then finishes (`PlaneRenderer.finish`), answering `PlaneRenderer.due`.
 It also measures the connected Outputs' modes (player/output_discovery.py `measured`), dispatching
 the connection until Weston announced every one or `mode_wait` seconds passed, so the Player enrolls
-with their sizes.
+with their sizes. Every part is made whether or not a screen is connected (decision 0038): none is an
+Output's own, so one Weston announces later draws from its first present on, with no second start and
+no new enrollment (which would raise the authority epoch and black the Frames already showing).
 
 Any part that cannot be made (no Weston, no render node, a GL program that does not link) leaves
 the Player registrable without a picture: player/rendering.py `UnavailableRenderer`, the fault
@@ -95,13 +97,12 @@ def _modes(screens: PlaneScreens, output_ids: tuple[str, ...], wait: float) -> d
 def start_renderer(glib, dispatcher: MainLoopDispatcher, luts: LutSource,
                    outputs: tuple[OutputReport, ...], *, socket: str | None = None,
                    mode_wait: float = MODE_WAIT) -> RendererRoot:
-    """Build and wire the new path (module docstring) for the connected Outputs among `outputs`;
-    `socket` is Weston's (None: $WAYLAND_DISPLAY). Never raises for a part that cannot be made: the
-    root then holds `UnavailableRenderer` and the fault "native_initialization" (no connected
-    Output: `UnavailableRenderer` and no fault, as discovery already reported "outputs_missing")."""
+    """Build and wire the drawing path (module docstring), screens connected or not: an Output that
+    Weston announces later draws from its first present on, with no second start. `socket` is Weston's
+    (None: $WAYLAND_DISPLAY). Waits at most `mode_wait` seconds for the modes of the Outputs connected
+    now (none: no wait). Never raises for a part that cannot be made: the root then holds
+    `UnavailableRenderer` and the fault "native_initialization", the only case it does."""
     connected = tuple(output.output_id for output in outputs if output.connected)
-    if not connected:
-        return RendererRoot(UnavailableRenderer(), outputs)
     parts: dict[str, Any] = {}
     try:
         screens = parts["screens"] = PlaneScreens(socket=socket)

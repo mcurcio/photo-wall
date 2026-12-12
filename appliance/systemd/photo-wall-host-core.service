@@ -8,6 +8,9 @@ After=photo-wall-node-handoff.service
 [Service]
 Type=simple
 ExecStart=/usr/bin/python3 -I -B /usr/lib/photo-wall/node/host-core
+# However HostCore ends, what is wrong with the Node is left reading Can't tell (decision 0038;
+# appliance/host/last_word.py). `-`: with the bus down nothing is written, and the stop goes on.
+ExecStopPost=-/usr/bin/python3 -I -B /usr/lib/photo-wall/node/host-core --last-word
 Restart=always
 RestartSec=2
 User=root

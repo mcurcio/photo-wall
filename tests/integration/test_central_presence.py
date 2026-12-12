@@ -1,33 +1,27 @@
-"""The console reads whether a Node's leaf is linked to Central's hub (E3d S4; E3b design §13
+"""Central reads whether a Node's leaf is linked to Central's hub (E3d S4; E3b design §13
 Deferrals "Presence for the console"; 0017 Open item "Presence", leaf state only: E-E3D-CUT-8).
 
 S2's bed with one enrolled Node: `FleetHub` writes the hub's configuration, a real nats-server hub
 starts from it, and the Node is a real bus on the shipped configuration whose leaf dials the hub.
-Central's read is the fleet host read (the Hardware pages' one source, erratum E-CDS-FIX-10), and
-its `bus_link` is rendered by the console's own `busLinkFact` (facts.js,
-under Node). Presence and the hub's reachability are written only when they change (decision
+Central's read is `bus_links_in`, which a Node's reach is read from (`node_reach`: Hardware's, and a
+Frame's status). Presence and the hub's reachability are written only when they change (decision
 0034); how fresh they are comes from the worker's queue heartbeat (a `procrastinate_workers` row,
-inserted here as a running worker's would be). 1: the leaf links: the hub reachable, linked, the
-fact derived "linked". 2: the Node bus crashes: not linked with a later changed_at; it restarts:
-linked again. 3: the hub stops: "Central cannot reach its hub". 4: the worker's heartbeat ages past
-30 s: "Central's worker is not running".
+inserted here as a running worker's would be). 1: the leaf links: the hub reachable, linked. 2: the Node bus crashes: not linked; it restarts:
+linked again. 3: the hub stops: `unreachable`. 4: the worker's heartbeat ages past
+30 s: `worker_stopped`.
 """
 from __future__ import annotations
 
 import asyncio
-import json
-import subprocess
-from pathlib import Path
 
 from integration.bus_servers import BusServer, _free_port, node_server, until
 from support.devices import seed_device
-from test_console_flow import _require_node
 
 from central.content_catalog.catalog import device_id_for_serial
 from central.db import Database
 from central.fleet.node_bus_accounts import HubListeners
 from central.fleet.node_bus_hub import FleetHub
-from central.fleet.node_observations import NodeObservations
+from central.fleet.node_bus_presence import BusLink, bus_links_in
 from central.infra.node_link_store import PgWallMarks
 from nodeapi.buffers import KeyTable
 
@@ -35,13 +29,6 @@ SERIAL = "serial-presence-1"
 DEVICE = device_id_for_serial(SERIAL)
 WALL_TABLE = KeyTable({"timing": 4096})
 SETTLE_SECONDS = 10
-FACTS = Path(__file__).parents[2] / "central/console/src/facts.js"
-RENDER = r"""
-const { busLinkFact, factText } = await import(process.argv[1]);
-const value = busLinkFact(JSON.parse(process.argv[2]), JSON.parse(process.argv[3]));
-console.log(JSON.stringify([value.kind, factText(value)]));
-"""
-
 
 def _worker_beat(db: Database, seconds_ago: float) -> None:
     """The worker's one queue heartbeat, `seconds_ago` by the database's clock."""
@@ -56,16 +43,7 @@ def _enrol(db: Database, serial: str) -> None:
         seed_device(conn, device_id_for_serial(serial), serial)
 
 
-def _rendered(bus_link: dict, read_at: float) -> list[str]:
-    """[kind, wording] of the console's `busLinkFact` for this read."""
-    result = subprocess.run(["node", "--input-type=module", "-e", RENDER, "--", FACTS.as_uri(),
-                             json.dumps(bus_link), json.dumps(read_at)],
-                            capture_output=True, text=True, timeout=30, check=True)
-    return json.loads(result.stdout)
-
-
-def test_the_console_reads_whether_a_node_is_linked(database, tmp_path):
-    _require_node()
+def test_central_reads_whether_a_node_is_linked(database, tmp_path):
     _enrol(database, SERIAL)
     _worker_beat(database, 0)
     config_dir = tmp_path / "hub-config"
@@ -81,24 +59,18 @@ def test_the_console_reads_whether_a_node_is_linked(database, tmp_path):
     node = node_server(tmp_path, SERIAL, hub)
     fleet = FleetHub(database, hub.client_url, config_path, listeners, WALL_TABLE,
                      PgWallMarks(database, lambda: None), [])
-    hosts = NodeObservations(database)
 
-    def hardware_read() -> dict:
-        """The fleet host read, the Hardware pages' one source of the link (E-CDS-FIX-10)."""
-        document = hosts.fleet_hosts()
-        [device] = [device for device in document["devices"] if device["device_id"] == DEVICE]
-        return {"read_at": document["read_at"], "bus_link": device["bus_link"]}
+    def link_read() -> BusLink:
+        with database.read_snapshot() as conn:
+            return bus_links_in(conn, (DEVICE,))[DEVICE]
 
-    async def read() -> tuple[float, dict]:
-        page = await asyncio.to_thread(hardware_read)
-        return page["read_at"], page["bus_link"]
+    async def read() -> BusLink:
+        return await asyncio.to_thread(link_read)
 
-    def link_is(linked: bool, after: float | None = None):
+    def link_is(linked: bool):
         async def check():
-            read_at, bus_link = await read()
-            if bus_link["linked"] is linked and (after is None or bus_link["changed_at"] > after):
-                return read_at, bus_link
-            return None
+            bus_link = await read()
+            return bus_link if bus_link["linked"] is linked else None
         return check
 
     async def run() -> None:
@@ -110,42 +82,32 @@ def test_the_console_reads_whether_a_node_is_linked(database, tmp_path):
             hub.start()
             node.start()
 
-            # 1. The leaf links: Central reads the hub reachable and the Node linked, and the
-            # console says so.
-            read_at, bus_link = await until(link_is(True), SETTLE_SECONDS, "Central reads the Node linked")
+            # 1. The leaf links: Central reads the hub reachable and the Node linked.
+            bus_link = await until(link_is(True), SETTLE_SECONDS, "Central reads the Node linked")
             assert bus_link["hub"] == "reachable"
-            kind, text = _rendered(bus_link, read_at)
-            assert kind == "derived" and text.startswith("linked for "), text
 
-            # 2. The Node bus crashes: not linked, with a later changed_at; it restarts: linked again.
+            # 2. The Node bus crashes: not linked; it restarts: linked again.
             node.crash()
-            _, down = await until(link_is(False, after=bus_link["changed_at"]), SETTLE_SECONDS,
-                                  "Central reads the crashed Node not linked")
-            read_at, _ = await read()
-            assert _rendered(down, read_at)[1].startswith("not linked for ")
+            down = await until(link_is(False), SETTLE_SECONDS, "Central reads the crashed Node not linked")
+            assert down["hub"] == "reachable"
             node.start()
-            await until(link_is(True, after=down["changed_at"]), SETTLE_SECONDS,
-                        "Central reads the restarted Node linked")
+            await until(link_is(True), SETTLE_SECONDS, "Central reads the restarted Node linked")
 
             # 3. The hub stops: FleetHub's next look records it unreachable.
             hub.stop()
 
             async def unreachable():
-                read_at, bus_link = await read()
-                return (read_at, bus_link) if bus_link["hub"] == "unreachable" else None
+                bus_link = await read()
+                return bus_link if bus_link["hub"] == "unreachable" else None
 
-            read_at, cut = await until(unreachable, SETTLE_SECONDS, "Central reads its hub unreachable")
-            assert _rendered(cut, read_at) == ["unknown", "Unknown: Central cannot reach its hub"]
+            await until(unreachable, SETTLE_SECONDS, "Central reads its hub unreachable")
 
             # 4. The worker's heartbeat ages past STALLED_WORKER_SECONDS: its bus task is not
             # running, whatever the hub's last state.
             stop.set()
             await asyncio.wait_for(running, 30)
             _worker_beat(database, 31)
-            read_at, stopped = await read()
-            assert _rendered(stopped, read_at) == ["unknown", "Unknown: Central's worker is not running"]
-            page = await asyncio.to_thread(hardware_read)
-            assert page["bus_link"] == stopped
+            assert (await read())["hub"] == "worker_stopped"
         finally:
             stop.set()
             await asyncio.wait_for(running, 30)

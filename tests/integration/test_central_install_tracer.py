@@ -1,6 +1,6 @@
 """The install tracer (the Home Assistant system design, draft 4, Q2 A: "each node can use its own
 version"): Install on one Pi, called as Home Assistant calls it at Central's door, changes only that
-Pi's next boot offer, and its installed version follows the base that Pi boots.
+Pi's next boot offer, and its installed version is what its Node states.
 
 Real composition: Central's app under uvicorn (its door relayed to the hub), the worker as
 `media.worker` runs it with its Node bus from `build_node_bus` (Central's hub session inside, serving
@@ -13,14 +13,14 @@ its offer named.
 2. As Home Assistant: installPlayer(A, newer) answers InstallStarted.
 3. A's next boot offer is the newer release's base, B's still the older one's; Central's `versions`
    shows A chosen at the newer release and B unchanged.
-4. HostCore on A's Node, on the base its offer named: its `base`, read through A's read-only door,
-   is the newer release (the Player device's installed version follows its Pi).
+4. HostCore on A's Node, on the base its offer named: what it states as its version, read through A's
+   read-only door, is the newer release (the Player device's installed version follows its Pi).
 5. installPlayer for a serial Central never enrolled answers InstallRefused(unknown_player).
 
-The reboot (decision 0034, S4a): Install from the console's route on a Pi whose host is on its bus
+The reboot (decisions 0034 and 0038): Install from the console's route on a Pi whose host is on its bus
 queues one `RebootPi`, which the worker's job runtime runs over A's fleet-pipe link: A's host is
-asked to reboot once, the ask is one `events` row, and the install ends when A's host line states
-the new release's base. The operator's reboot (S4c) is the same job: the console's reboot route
+asked to reboot once, of the boot it states, and the install ends when A's Node states another boot, of
+the new release. The operator's reboot (S4c) is the same job: the console's reboot route
 queues it, A's host is asked over its link, and the device read lists it asked.
 """
 from __future__ import annotations
@@ -35,6 +35,7 @@ from test_node_release_catalog import store_files
 from test_node_release_ingest import Upstream, make_sync_world, node_upload, sync
 
 from appliance.host.bus import host_session
+from appliance.host.reboot import RebootAsks
 from central.content_catalog.catalog import device_id_for_serial
 from central.fleet.pi_reboot import RebootPiHandler
 from central.infra.asset_records import PgAssetRecords
@@ -55,7 +56,7 @@ from contracts.node_boot import (
     encode_node_boot_request,
     parse_node_boot_offer,
 )
-from contracts.node_state import HOST_BASE_KEY, HOST_LINE, decode_host_base
+from contracts.node_state import HOST_LINE, HOST_NODE_KEY, NodeReboot, NodeState, decode_node_state
 from contracts.time import SystemClock
 from nodeapi.buffers import state_prefix, state_stream
 
@@ -63,6 +64,11 @@ A, B = "serial-install-a", "serial-install-b"
 OLDER, NEWER = "v2.0.0", "v2.1.0"
 FIRST_SECONDS = 30   # the worker reaches the hub and its hub session puts Central's state
 SECONDS = 10
+
+
+def _node(serial: str, tag: str) -> NodeState:
+    """What HostCore states of a Node that booted `tag`: a new boot each time."""
+    return NodeState(serial=serial, version=tag, boot=str(uuid4()))
 
 
 def _boot(central: CentralOrigin, serial: str) -> NodeBootOfferV2:
@@ -95,9 +101,9 @@ def _rows(database, sql: str, params=()) -> list[dict]:
         return conn.execute(sql, params).fetchall()
 
 
-def test_install_reboots_its_pi_over_its_link_and_ends_when_its_host_line_states_the_version(registry, tmp_path):
-    """Mutation probes: `_restart` publishes nothing (the old reboot_for_install path) -> the host is
-    never asked; `_running` reads a constant -> the install never ends."""
+def test_install_reboots_its_pi_over_its_link_and_ends_when_its_node_states_a_boot_of_the_version(registry, tmp_path):
+    """Mutation probes: `_reboot` publishes nothing -> the host is never asked; `_ended` reads a
+    constant -> the install never ends."""
     database = registry.db
     upstream, older, newer = Upstream(), node_upload(OLDER), node_upload(NEWER)
     for upload in (older, newer):
@@ -118,31 +124,41 @@ def test_install_reboots_its_pi_over_its_link_and_ends_when_its_host_line_states
         [row] = _rows(database, "SELECT install FROM devices WHERE device_id=%s", (device,))
         return row["install"]
 
-    def base_recorded(tag: str):
+    def version_recorded(tag: str):
         async def check() -> bool:
             rows = await asyncio.to_thread(_rows, database, "SELECT data FROM node_states WHERE device_id=%s "
-                                           "AND subject=%s", (device, state_prefix(HOST_LINE) + HOST_BASE_KEY))
-            return bool(rows) and decode_host_base(bytes(rows[0]["data"])).base_tag == tag
+                                           "AND subject=%s", (device, state_prefix(HOST_LINE) + HOST_NODE_KEY))
+            return bool(rows) and decode_node_state(bytes(rows[0]["data"])).version == tag
         return check
 
     async def run() -> None:
         await asyncio.to_thread(_boot, central, A)
         await asyncio.to_thread(central.call, "PUT", "/v1/operator/releases/wall", json={"version": OLDER})
-        asked: list[str] = []
-        host = host_session(OLDER, url=node.client_url, reboot=asked.append)
+        asked: list[NodeReboot] = []
+
+        def a_boot_of(tag: str):
+            """HostCore on a fresh boot of A from `tag`; each ask its loop takes is in `asked`."""
+            state = _node(A, tag)
+            asks = RebootAsks(boot=state.boot)
+            return state.boot, host_session(state, url=node.client_url, reboot=asks.ask,
+                                            accepted=lambda: asked.append(asks.take()))
+
+        def asked_for() -> list[tuple[str, str]]:
+            return [(ask.reason, ask.boot) for ask in asked]
+        older_boot, host = a_boot_of(OLDER)
         host.start()
         stoppers.append(lambda: asyncio.to_thread(host.stop))
         running = worker(database.dsn, hub, tmp_path, runtime=_reboot_runtime(database))
         running.start()
         stoppers.append(running.stop)
-        await until(base_recorded(OLDER), FIRST_SECONDS, "A's fleet link records its host's base")
+        await until(version_recorded(OLDER), FIRST_SECONDS, "A's fleet link records its Node's statement")
 
         answer = await asyncio.to_thread(central.call, "POST", f"/v1/operator/players/{A}/install",
                                          json={"version": NEWER})
         assert answer.json()["install"] == "restarting", answer.text
 
         async def rebooted() -> bool:
-            return asked == [f"install:{NEWER}"]
+            return asked_for() == [(f"install:{NEWER}", older_boot)]
         await until(rebooted, SECONDS, "A's host is asked to reboot over its link")
 
         async def recorded():
@@ -151,20 +167,20 @@ def test_install_reboots_its_pi_over_its_link_and_ends_when_its_host_line_states
             return rows or None
         [row] = await until(recorded, SECONDS, "the reboot ask is recorded")
         assert row["body"]["pipe"] == "fleet"
-        assert {key: row["body"]["body"][key] for key in ("reason", "delivered")} == {
-            "reason": f"install:{NEWER}", "delivered": True}
+        assert {key: row["body"]["body"][key] for key in ("reason", "delivered", "outcome", "version")} == {
+            "reason": f"install:{NEWER}", "delivered": True, "outcome": "accepted", "version": NEWER}
         assert install_of() == "restarting"
 
-        # A reboots onto the newer release: its host line states the newer base, and the install ends.
+        # A reboots onto the newer release: its Node states the new boot and version, and the install ends.
         await asyncio.to_thread(host.stop)
-        host = host_session(NEWER, url=node.client_url, reboot=asked.append)
+        newer_boot, host = a_boot_of(NEWER)
         host.start()
         stoppers.append(lambda: asyncio.to_thread(host.stop))
 
         async def ended() -> bool:
             return await asyncio.to_thread(install_of) is None
-        await until(ended, SECONDS, "A's install ends once its host line states the newer base")
-        assert asked == [f"install:{NEWER}"]
+        await until(ended, SECONDS, "A's install ends once its Node states a boot of the newer release")
+        assert len(asked) == 1
         assert len(_rows(database, "SELECT id FROM procrastinate_jobs WHERE task_name=%s",
                          (task_name(RebootPi),))) == 1
         assert running.running()
@@ -176,15 +192,16 @@ def test_install_reboots_its_pi_over_its_link_and_ends_when_its_host_line_states
         assert answer.json() == {"duplicate": False}, answer.text
 
         async def operator_asked() -> bool:
-            return asked == [f"install:{NEWER}", "console/2026-11-18"]
+            return asked_for()[1:] == [("console/2026-11-18", newer_boot)]
         await until(operator_asked, SECONDS, "A's host is asked the operator's reboot over its link")
 
         async def listed():
             read = await asyncio.to_thread(central.call, "GET", f"/v1/operator/node/devices/{device}")
-            newest = read.json()["reboot_commands"][0]
-            return newest if newest["command_id"] == command_id and newest["delivered"] is True else None
-        newest = await until(listed, SECONDS, "the device read lists the operator's reboot as asked")
-        assert (newest["reason"], newest["outstanding"]) == ("console/2026-11-18", False)
+            newest = read.json()["reboot"]
+            taken = {step["step"] for step in newest["steps"] if step["at"] is not None}
+            return newest if newest["request_id"] == command_id and "accepted" in taken else None
+        newest = await until(listed, SECONDS, "the device read shows the operator's reboot as accepted")
+        assert (newest["reason"], newest["version"], newest["failure"]) == ("console/2026-11-18", None, None)
 
     async def main() -> None:
         try:
@@ -254,16 +271,17 @@ def test_install_on_one_pi_changes_only_that_pis_boot_and_installed_version(regi
             assert (shown.pis[B].version, shown.pis[B].chosen, shown.pis[B].install) == (OLDER, True, None)
 
             # 4. HostCore on A's Node, on the base A's offer named: its installed version, through A's door.
-            host = host_session(offer_a.base.tag, url=node.client_url, reboot=lambda _reason: None)
+            state = _node(A, offer_a.base.tag)
+            host = host_session(state, url=node.client_url, reboot=RebootAsks(boot=state.boot).ask, accepted=lambda: None)
             host.start()
             stoppers.append(lambda: asyncio.to_thread(host.stop))
             reader = await PiReader.at(node, A, SECONDS)
             stoppers.append(reader.close)
 
             async def installed():
-                raw = await reader.get(state_stream(HOST_LINE), state_prefix(HOST_LINE) + HOST_BASE_KEY)
-                return None if raw is None else decode_host_base(raw)
-            assert (await until(installed, SECONDS, "A's host line holds its base")).base_tag == NEWER
+                raw = await reader.get(state_stream(HOST_LINE), state_prefix(HOST_LINE) + HOST_NODE_KEY)
+                return None if raw is None else decode_node_state(raw)
+            assert (await until(installed, SECONDS, "A's host line holds its Node's statement")).version == NEWER
 
             # 5. A serial Central never enrolled.
             assert await house.install("serial-never-enrolled", NEWER) == InstallRefused(

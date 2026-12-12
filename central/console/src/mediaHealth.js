@@ -284,12 +284,12 @@ export function whyNothingNew(snapshot, frameId, check = null, pools = {}) {
     text: worker === null ? "Its state was not served." : `The media worker ${worker.label}.`,
   });
   // The Frame's status as Central serves it (domain/frame-status.ts): only Showing or Resting passes.
-  const listed = (snapshot?.inventory?.frames ?? []).some((frame) => frame.id === frameId);
+  const listed = (snapshot?.inventory?.frames ?? []).find((frame) => frame.id === frameId);
   const status = frameStatusIn(snapshot, frameId);
   steps.push({
     title: "Frame health",
-    state: listed && frameChip(status).severity === "ok" ? "ok" : "stop",
-    text: listed ? statusLine(status, { pi: null, now: snapshot?.readAt ?? null }) : `${frameId} is not in the inventory.`,
+    state: listed !== undefined && frameChip(status).severity === "ok" ? "ok" : "stop",
+    text: listed !== undefined ? `${listed?.name ?? frameId}: ${statusLine(status, snapshot?.readAt ?? null)}` : `${frameId} is not in the inventory.`,
   });
 
   const first = steps.findIndex((step) => step.state === "stop");

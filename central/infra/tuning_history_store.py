@@ -93,11 +93,11 @@ class PgTuningHistory:
                                   position=positions[0] if positions else None,
                                   picture=pictures[0] if pictures else None)
 
-    def sent_picture_entry(self, player_id: str, output_id: str, picture_change: int) -> PictureEntryView:
+    def sent_picture_entry(self, device_id: str, output_id: str, picture_change: int) -> PictureEntryView:
         """HistoryRefused("unknown_entry", 404). The sent entry under picture_history's port key
         (`sent_entry_in`), answered as the picture history answers it."""
         with self._db.transaction() as conn:
-            entry = sent_entry_in(conn, Port(player_id, output_id), picture_change)
+            entry = sent_entry_in(conn, Port(device_id, output_id), picture_change)
             if entry is None:
                 raise HistoryRefused("unknown_entry", 404)
             return _picture_views_in(conn, (entry,))[0]

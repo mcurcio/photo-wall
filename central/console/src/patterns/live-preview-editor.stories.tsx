@@ -28,7 +28,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Nothing changed: the Pi presents the saved values. */
+/** Nothing changed: the Frame presents the saved values. */
 export const Clean: Story = {};
 
 /** A change sent, not yet presented: Done waits, and says why. */
@@ -40,7 +40,7 @@ export const Acknowledged: Story = { args: { dirty: true } };
 export const Unavailable: Story = {
   args: {
     unavailable: {
-      reason: "Photo Wall could not check this Frame's Pi.",
+      reason: "Photo Wall could not check this Frame.",
       action: { label: "Try again", onAction: () => {} },
     },
   },
@@ -51,7 +51,7 @@ export const WithProblem: Story = {
     dirty: true,
     latestRevision: null,
     ack: null,
-    status: "Your changes are not being sent to the Pi.",
+    status: "Your changes are not being sent to the Frame.",
     problem: (
       <ProblemCard
         scope="central"

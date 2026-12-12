@@ -1124,7 +1124,7 @@ def test_a_frame_whose_screen_size_is_not_known_has_no_candidates_and_the_others
         targets = form.get_by_role("group", name="Target Frames", exact=True)
         expect(targets).to_have_accessible_description(
             f"No candidates for {LOBBY_FRAME} yet: its screen size is not known yet. "
-            "Choose another frame, or wait until its Pi reports its screen.")
+            "Choose another frame, or wait until its Node reports its screen.")
 
 
 # --- Final review: a write belongs to the draft it was sent from.

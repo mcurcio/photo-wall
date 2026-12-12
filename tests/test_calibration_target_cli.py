@@ -17,6 +17,7 @@ from PIL import Image
 
 from central.displays.views import PictureEntryView
 from contracts.calibration_target import TargetCode
+from contracts.equipment import equipment_device_id
 from contracts.node_picture import NEUTRAL_SOFTWARE
 from contracts.tuning import TestPattern
 from scripts.calibration_target import __main__ as command
@@ -258,7 +259,8 @@ def transport(monkeypatch: pytest.MonkeyPatch):
     return seen, answers
 
 
-ROUTE = f"/v1/operator/players/{CODE.player_id}/outputs/{CODE.output_id}/picture-changes/{CODE.picture_change}"
+ROUTE = (f"/v1/operator/node/devices/{equipment_device_id('pi', CODE.serial.encode())}"
+         f"/outputs/{CODE.output_id}/picture-changes/{CODE.picture_change}")
 
 
 def test_the_sent_entry_is_read_with_the_admin_token(transport) -> None:

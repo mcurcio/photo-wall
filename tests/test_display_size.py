@@ -65,7 +65,7 @@ def _sized(registry, serial: str, output_id: str, size_mm: tuple[int, int] | Non
 
 def _display_size(registry, player_id: str, output_id: str) -> tuple[int | None, int | None]:
     [row] = _sql(registry, "SELECT d.width_mm, d.height_mm FROM outputs o JOIN displays d "
-                           "ON d.id=o.display_id WHERE o.player_id=%s AND o.output_id=%s", (player_id, output_id))
+                           "ON d.id=o.display_id WHERE o.device_id=(SELECT device_id FROM players WHERE id=%s) AND o.output_id=%s", (player_id, output_id))
     return row["width_mm"], row["height_mm"]
 
 

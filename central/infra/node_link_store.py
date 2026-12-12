@@ -8,7 +8,8 @@ different epoch or a higher sequence), then the stream's cursor inside the Node'
 so a crash mid-drain resumes from the cursor. Two workers that overlap in a rolling deploy write the
 same keys; the cursor is last write wins. Central records before it judges: nothing here interprets
 a record, and a stream's `RecordJudge` (injected) reads only the Reads its commit stored, in that
-commit. Times are PostgreSQL's (`DatabaseTransactionClock`), never a Node's.
+commit. A state outlives neither its stream nor its epoch: `reached` drops what an earlier start of the
+Node's bus stated, in the transaction that marks the pipe reached (decision 0038). Times are PostgreSQL's (`DatabaseTransactionClock`), never a Node's.
 
 Every call runs its SQL in a worker thread behind one gate per process (`PgLinkStores`), so at most
 LINK_STORE_CONCURRENCY store calls hold or wait for a pooled connection: the rest wait in the event
@@ -40,9 +41,10 @@ from central.infra.events import (
     link_action_in,
     record_events_in,
 )
+from central.infra.node_statement_wakes import notify_node_statement_in
 from central.infra.singletons import Singleton
-from contracts.node_link import Pipe
-from nodeapi.buffers import KV_OPERATION_HEADER
+from contracts.node_link import STORE_LINES, Pipe
+from nodeapi.buffers import KV_OPERATION_HEADER, state_stream
 from nodeapi.envelope import message_id
 from nodeapi.epoch import Token
 from nodeapi.pull import Batch, Gap, Read
@@ -223,6 +225,48 @@ class PgLinkStore:
                 " changed_at=EXCLUDED.changed_at, changed_by=EXCLUDED.changed_by",
                 {"device": self._device_id, "stream": stream, "key": key, "value": value,
                  "at": _CLOCK.now_in(conn)})
+        await self._stores.run(body)
+
+    async def reached(self, epochs: Mapping[str, str]) -> None:
+        """The pipe's streams now (stream -> epoch): the states kept of this pipe's lines whose stream
+        is not there or whose epoch differs are dropped, and every state of a line the Node's store no
+        longer has (nothing would ever read or replace it); the other pipe's are kept. Then the pipe is
+        in `node_links.reached_pipes`.
+        The mark is read first, so a Node already reached costs no write (decision 0033). A state dropped
+        or the mark set changes what a Frame's word is composed from, so it wakes the scheduler."""
+        lines = [state_stream(line.name) for line in STORE_LINES.values() if line.pipe is self._pipe]
+        every = [state_stream(line.name) for line in STORE_LINES.values()]
+
+        def body(conn) -> None:
+            dropped = conn.execute(
+                "DELETE FROM node_states s WHERE s.device_id=%s AND (s.stream <> ALL(%s) OR (s.stream = ANY(%s)"
+                " AND NOT EXISTS (SELECT 1 FROM unnest(%s::text[], %s::text[]) AS now_there(stream, epoch)"
+                " WHERE now_there.stream = s.stream AND now_there.epoch = s.epoch)))",
+                (self._device_id, every, lines, list(epochs), list(epochs.values()))).rowcount
+            if dropped:
+                notify_node_statement_in(conn)
+            if conn.execute("SELECT 1 FROM node_links WHERE device_id=%s AND %s = ANY(reached_pipes)",
+                            (self._device_id, self._pipe.value)).fetchone() is not None:
+                return
+            notify_node_statement_in(conn)
+            conn.execute(
+                "INSERT INTO node_links (device_id, reached_pipes, created_at, created_by, changed_at, changed_by)"
+                " VALUES (%(device)s, ARRAY[%(pipe)s], %(at)s, 'central', %(at)s, 'central')"
+                " ON CONFLICT (device_id) DO UPDATE SET reached_pipes = node_links.reached_pipes || %(pipe)s::text,"
+                " changed_at=EXCLUDED.changed_at, changed_by=EXCLUDED.changed_by"
+                " WHERE NOT %(pipe)s = ANY(node_links.reached_pipes)",
+                {"device": self._device_id, "pipe": self._pipe.value, "at": _CLOCK.now_in(conn)})
+        await self._stores.run(body)
+
+    async def unreached(self) -> None:
+        """The pipe out of `node_links.reached_pipes`, which wakes the scheduler; nothing written when it
+        is not in it."""
+        def body(conn) -> None:
+            if conn.execute(
+                    "UPDATE node_links SET reached_pipes = array_remove(reached_pipes, %(pipe)s), changed_at=%(at)s,"
+                    " changed_by='central' WHERE device_id=%(device)s AND %(pipe)s = ANY(reached_pipes)",
+                    {"device": self._device_id, "pipe": self._pipe.value, "at": _CLOCK.now_in(conn)}).rowcount:
+                notify_node_statement_in(conn)
         await self._stores.run(body)
 
 

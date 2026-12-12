@@ -315,7 +315,7 @@ def test_a_position_drafted_as_a_mat_opening_changes_what_fits_before_done(page,
     # _seed keeps a rectangle half the screen wide (room for the editor to move); this test's Frame
     # output is the whole 1,920 x 1,080 screen, so its saved Position is the full-width rectangle.
     save_position(registry, FRAME, Calibration(fit=PositionBox()), expected_revision=2)
-    sessions = FakeSessions(page, registry)
+    FakeSessions(page, registry)
     library = library_of(registry)
     ref = connected(library)
     saved_source(registry, library, "holiday", SourceQuery(connection_ref=ref))
@@ -326,39 +326,35 @@ def test_a_position_drafted_as_a_mat_opening_changes_what_fits_before_done(page,
     from test_operator_showrunner_browser import _runtime
     _runtime(registry).command("set_scene", Scene(scene_id=SCENE_ID, loop=True, contributions=(
         Contribution(target=f"frame:{FRAME}", source_refs=(SOURCE,)),)), by="console")
-    try:
-        with operator_server(registry.db, registry.clock) as origin:
-            sign_in(page, origin)
-            # On the Overview the Frame output's pixels are a Details fact, never the Display's.
-            open_frame(page, FRAME, "overview")
-            row = page.get_by_role("region", name="Photos", exact=True).get_by_role("article", name=f"Frame {FRAME}")
-            expect(row).to_contain_text("1 of 2 fit")
-            expect(row).not_to_contain_text("Frame output")
-            row.get_by_role("button", name="Details", exact=True).click()
-            expect(row).to_contain_text("Frame output 1,920 × 1,080 px, 16:9")
-            expect(row).not_to_contain_text("display")
-            position = open_frame(page, FRAME, "position").get_by_role("region", name="Where the picture sits on the screen", exact=True)
-            expect(_bar(page).get_by_role("status")).to_have_text(PRESENTED)
-            # The line says what the Frame is judged at; its pixels are under Details (design fix
-            # round 4), in the board the line opens.
-            expect(position.get_by_role("button", name=re.compile(
-                rf"^1 of 2 fit {FRAME} · That one photo stays up · Judged at its Frame output as you set it, 16:9$"
-                ))).to_be_visible()
-            expect(position).not_to_contain_text("1,920 × 1,080 px")
-            # A 960 x 540 opening in the screen's top-left corner (its width and height set apart).
-            position.get_by_label("Width", exact=True).fill("960")
-            position.get_by_label("Height", exact=True).fill("540")
-            line = position.get_by_role("button", name=re.compile(
-                rf"^2 of 2 fit {FRAME} · Judged at its Frame output as you set it, 16:9$"))
-            expect(line).to_be_visible()
-            expect(position).not_to_contain_text("960 × 540 px")
-            line.click()
-            sheet = page.get_by_role("dialog", name=f"Scene {SCENE_ID} on this Frame, as you are setting it")
-            sheet.get_by_role("button", name="Details", exact=True).click()
-            expect(sheet).to_contain_text("Frame output 960 × 540 px, 16:9")
-    finally:
-        page.unroute_all(behavior="ignoreErrors")
-        del sessions
+    with operator_server(registry.db, registry.clock) as origin:
+        sign_in(page, origin)
+        # On the Overview the Frame output's pixels are a Details fact, never the Display's.
+        open_frame(page, FRAME, "overview")
+        row = page.get_by_role("region", name="Photos", exact=True).get_by_role("article", name=f"Frame {FRAME}")
+        expect(row).to_contain_text("1 of 2 fit")
+        expect(row).not_to_contain_text("Frame output")
+        row.get_by_role("button", name="Details", exact=True).click()
+        expect(row).to_contain_text("Frame output 1,920 × 1,080 px, 16:9")
+        expect(row).not_to_contain_text("display")
+        position = open_frame(page, FRAME, "position").get_by_role("region", name="Where the picture sits on the screen", exact=True)
+        expect(_bar(page).get_by_role("status")).to_have_text(PRESENTED)
+        # The line says what the Frame is judged at; its pixels are under Details (design fix
+        # round 4), in the board the line opens.
+        expect(position.get_by_role("button", name=re.compile(
+            rf"^1 of 2 fit {FRAME} · That one photo stays up · Judged at its Frame output as you set it, 16:9$"
+            ))).to_be_visible()
+        expect(position).not_to_contain_text("1,920 × 1,080 px")
+        # A 960 x 540 opening in the screen's top-left corner (its width and height set apart).
+        position.get_by_label("Width", exact=True).fill("960")
+        position.get_by_label("Height", exact=True).fill("540")
+        line = position.get_by_role("button", name=re.compile(
+            rf"^2 of 2 fit {FRAME} · Judged at its Frame output as you set it, 16:9$"))
+        expect(line).to_be_visible()
+        expect(position).not_to_contain_text("960 × 540 px")
+        line.click()
+        sheet = page.get_by_role("dialog", name=f"Scene {SCENE_ID} on this Frame, as you are setting it")
+        sheet.get_by_role("button", name="Details", exact=True).click()
+        expect(sheet).to_contain_text("Frame output 960 × 540 px, 16:9")
 
 
 def test_show_now_and_the_sources_list_say_it_in_one_line_that_opens_the_board(page, registry):

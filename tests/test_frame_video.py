@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 from psycopg.types.json import Jsonb
+from support.devices import node_of
 from support.frame_media import seed_variant
 from support.frames import frame_create
 from support.migrations import migrate_before
@@ -37,7 +38,7 @@ def _client(registry) -> TestClient:
 def _ready_frame(registry, *, video: bool = True) -> None:
     player, _, _ = enroll(registry, count=1, size=DISPLAY)
     registry.create_frame(frame_create("hall", video=video), by="console")
-    registry.bind("hall", player["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind("hall", node_of(registry, player["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
     save_position(registry, "hall")
 
 

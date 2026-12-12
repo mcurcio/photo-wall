@@ -37,12 +37,18 @@ The rules it owns (one home each):
   that reads as wanted gives `confirmed` with no write; after a DDC/CI standby blip the display
   reappears, reads standby, and is left alone: no loop.
 - **Best detected:** a document method of `best-detected` resolves to the first method of
-  `METHOD_PRECEDENCE` that answered the read-only check (`probe`); none answered gives
+  `METHOD_PRECEDENCE` that answered the read-only check (`read`); none answered gives
   `not-supported`.
 - **#118:** with `never_off_on_other_input`, an off is refused with `another-input` when the
   method says the display shows another input; when it cannot tell (None), the off goes ahead.
 - **#117:** with `switch_input_on_power_on`, an on is followed by `claim_input` (its failure does
   not change the power result).
+- **What the display itself answered** (decision 0038, step 5): kept per display, from the asks
+  above alone and never one more: the check's first reading, the read before a write, the confirmed
+  read-back, the other-input answer. A signal-off result and a black picture are the Pi's doing,
+  never an answer. Another display on the port starts anew. `display_facts` states it;
+  appliance/display_host/layer_states.py judges it. A display that leaves its port while the power
+  in force has it off is remembered as one that drops its signal when off.
 - Never DDC/CI "hard off" (VCP D6 = 5); never a retry loop: one attempt per trigger.
 """
 from __future__ import annotations
@@ -51,12 +57,15 @@ import logging
 import math
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Final, Protocol
 
+from appliance.display_host.layer_states import DisplayAnswer, DisplayFacts
 from appliance.display_host.power_timetable import acts_on_new_document, next_set_time, wanted
+from appliance.kernel.clock import boottime_ms
+from contracts.layers import DisplayWord
 from contracts.node_output import (
     BEST_DETECTED,
     METHOD_PRECEDENCE,
@@ -96,7 +105,7 @@ class PiClock:
     """The Pi's own clocks and a real wait (the production Clock)."""
 
     def monotonic(self) -> float:
-        return time.monotonic()
+        return boottime_ms() / 1000      # the Node's running clock, as its statements' times are
 
     def time(self) -> float:
         return time.time()
@@ -112,15 +121,10 @@ class PowerMethodAdapter(Protocol):
     @property
     def method(self) -> PowerMethod: ...
 
-    def probe(self, output_id: str, *, timeout: float) -> bool:
-        """Whether the display on `output_id` answers this method's read-only check (CEC: give
-        device power status; DDC/CI: getvcp D6; signal off: the compositor has the Output). Reads
-        only, never writes."""
-        ...
-
     def read(self, output_id: str, *, timeout: float) -> Power | None:
-        """The display's power as this method reads it; None when it gives no answer. Signal off
-        reads the compositor's own output power, which says nothing about the panel."""
+        """The display's power as this method reads it (CEC: give device power status; DDC/CI: getvcp
+        D6); None when it gives no answer. Signal off reads the compositor's own output power, which
+        says nothing about the panel (None: the compositor has no such Output)."""
         ...
 
     def set(self, output_id: str, power: Power, *, timeout: float) -> PowerResult:
@@ -225,10 +229,27 @@ def _resolve(choice: MethodChoice, answers: tuple[PowerMethod, ...]) -> PowerMet
     return choice if choice in answers else None
 
 
+_WORDS: Final = {Power.ON: DisplayWord.ON, Power.OFF: DisplayWord.OFF}
+_Heard = Callable[[DisplayWord | None], None]      # what the display answered to one ask; None: nothing
+
+
+@dataclass
+class _Display:
+    """The display on one port, as the controller has heard it; guarded by the controller's lock.
+    Another display taking its place is another `_Display`, so a look still under way on the old one
+    says nothing of the new."""
+    identity: DisplayIdentity | None = None
+    answer: DisplayAnswer | None = None
+    asked_in_vain: bool = False
+    drops_signal: bool = False
+    last_change: PowerResult | None = None
+
+
 @dataclass
 class _Port:
     """One Output as the controller knows it; guarded by the controller's lock."""
     connected: bool = False
+    display: _Display = field(default_factory=_Display)      # the one there now, else the last one seen
     identity: DisplayIdentity | None = None
     modes: tuple[DisplayMode, ...] = ()
     size_mm: tuple[int, int] | None = None
@@ -247,7 +268,9 @@ class OutputPowerController:
     """Every Output's power, from its document, through the adapters, to the sink."""
 
     def __init__(self, adapters: Mapping[PowerMethod, PowerMethodAdapter], sink: ReportSink, clock: Clock,
-                 black: BlackPicture) -> None:
+                 black: BlackPicture, *, drops_signal: frozenset[DisplayIdentity] = frozenset()) -> None:
+        """`drops_signal`: the displays known to leave their port when they are switched off."""
+        self._drops_signal = drops_signal
         self._adapters = dict(adapters)
         self._black = black
         self._sink = sink
@@ -308,6 +331,10 @@ class OutputPowerController:
             first = output_id not in self._ports
             port = self._ports.setdefault(output_id, _Port())
             appeared = connected and not port.connected
+            if connected and identity != port.display.identity:
+                port.display = _Display(identity, drops_signal=identity in self._drops_signal)
+            elif port.connected and not connected and self._switched_off(port):
+                port.display.drops_signal = True
             port.connected, port.identity, port.modes, port.size_mm = connected, identity, modes, size_mm
             port.current_mode = current_mode
             if first:
@@ -320,6 +347,32 @@ class OutputPowerController:
         """The Output's latest report as last put (None before the first)."""
         with self._wake:
             return self._reports.get(output_id)
+
+    def display_facts(self, output_id: str) -> DisplayFacts:
+        """What the Display on the Output has answered so far (`connected` None: no such Output yet).
+        Thread-safe, never blocks; asks nothing."""
+        with self._wake:
+            port = self._ports.get(output_id)
+            if port is None:
+                return DisplayFacts(output_id, None, None, None, False, False, None)
+            display = port.display
+            return DisplayFacts(output_id, port.connected, display.identity, display.answer, display.asked_in_vain,
+                                display.drops_signal, display.last_change)
+
+    def _switched_off(self, port: _Port) -> bool:
+        """Under the lock: the power in force now has the display itself off (a black picture leaves it
+        on). Read now and not from the last look: the write that turns it off may still be under way."""
+        if port.document is None:
+            return False
+        decision = in_force(port.document, port.started, self._clock.monotonic(), self._clock.time())
+        return decision.power is Power.OFF and not _black_picture(port.document, decision.in_force)
+
+    def _hear(self, display: _Display, word: DisplayWord | None) -> None:
+        """What `display` itself answered to the newest thing asked of it (None: nothing)."""
+        with self._wake:
+            display.asked_in_vain = word is None
+            if word is not None:
+                display.answer = DisplayAnswer(word, int(self._clock.monotonic() * 1000))
 
     # -- the worker: one look at a time, never under the lock ------------------------------
 
@@ -377,10 +430,16 @@ class OutputPowerController:
         force. One attempt, never a retry. A disconnected Output is still looked at: some displays
         drop hot-plug for the whole of standby and still answer DDC/CI or CEC."""
         began = self._clock.monotonic()
-        answers = tuple(method for method in METHOD_PRECEDENCE if method in self._adapters
-                        and self._adapters[method].probe(output_id, timeout=PROBE_SECONDS))
         with self._wake:
-            port = self._ports.setdefault(output_id, _Port())
+            display = self._ports.setdefault(output_id, _Port()).display
+        read = {method: self._adapters[method].read(output_id, timeout=PROBE_SECONDS)
+                for method in METHOD_PRECEDENCE if method in self._adapters}
+        answers = tuple(method for method, power in read.items() if power is not None)
+        asked = [power for method, power in read.items() if method is not PowerMethod.SIGNAL_OFF]
+        if asked:
+            self._hear(display, next((_WORDS[power] for power in asked if power is not None), None))
+        with self._wake:
+            port = self._ports[output_id]
             document, now = port.document, self._clock.monotonic()
             # This look reads the latest document, so a change that arrived while it probed is
             # carried out here: its pending look would be a second attempt for the same change.
@@ -400,8 +459,8 @@ class OutputPowerController:
             if carried.kind is InForceKind.TEST and carried.request_id is not None:
                 port.started.setdefault(carried.request_id, now)
         method = _resolve(document.method, answers)
-        black_picture = (carried.kind is InForceKind.TIMETABLE
-                         and document.power.darkness is Darkness.BLACK_PICTURE)
+        black_picture = _black_picture(document, carried)
+        changed: PowerResult | None = None       # what the power change itself came to; None: none was made
         if black_picture and power is Power.OFF:
             # Black picture's off: the curtain is the whole of it; no power method runs.
             confirmed = self._black.show(output_id, True, timeout=WRITE_SECONDS)
@@ -411,7 +470,7 @@ class OutputPowerController:
             confirmed = self._black.show(output_id, False, timeout=WRITE_SECONDS)
             result = PowerResult.CONFIRMED if confirmed else PowerResult.DID_NOT_ANSWER
         elif method is None:
-            result = PowerResult.DID_NOT_ANSWER if answers else PowerResult.NOT_SUPPORTED
+            result = changed = PowerResult.DID_NOT_ANSWER if answers else PowerResult.NOT_SUPPORTED
             black = power is Power.OFF and result is PowerResult.NOT_SUPPORTED   # showing black otherwise
             if self._curtain(output_id, black) is False and black:
                 result = PowerResult.DID_NOT_ANSWER      # nothing turned it off: the photos stay up
@@ -420,7 +479,8 @@ class OutputPowerController:
             # when it reads off): a test, or a night with displays turned off, may have left it off.
             lowered = (self._black.show(output_id, False, timeout=WRITE_SECONDS) if black_picture
                        else self._curtain(output_id, False))
-            result = _carry_out(self._adapters[method], output_id, power, document)
+            result = changed = _carry_out(self._adapters[method], output_id, power, document,
+                                          lambda word: self._hear(display, word))
             if lowered is False:
                 result = PowerResult.DID_NOT_ANSWER      # the display is on; the shell kept black up
         elapsed_ms = max(0, round((self._clock.monotonic() - began) * 1000))
@@ -428,6 +488,8 @@ class OutputPowerController:
             port.answers, port.method = answers, method
             port.for_change, port.result = document.change, result
             port.in_force, port.acted = carried, _carried(carried)
+            if changed is not None:
+                display.last_change = changed
             self._put(output_id, port)
         self._sink.emit_attempt(PowerAttempt(output_id, document.change, carried, method, result, elapsed_ms))
 
@@ -439,20 +501,37 @@ class OutputPowerController:
         return None
 
 
-def _carry_out(adapter: PowerMethodAdapter, output_id: str, power: Power,
-               document: OutputDocument) -> PowerResult:
-    """Read first; write only when the display reads other than `power`."""
+def _black_picture(document: OutputDocument, carried: InForce | None) -> bool:
+    """Whether what is in force is carried out by the shell's black curtain, the display left on."""
+    return (carried is not None and carried.kind is InForceKind.TIMETABLE
+            and document.power.darkness is Darkness.BLACK_PICTURE)
+
+
+def _carry_out(adapter: PowerMethodAdapter, output_id: str, power: Power, document: OutputDocument,
+               heard: _Heard) -> PowerResult:
+    """Read first; write only when the display reads other than `power`. `heard` is told what the
+    display itself answered to each ask; signal off asks it nothing."""
+    if adapter.method is PowerMethod.SIGNAL_OFF:
+        heard = _nothing
     if (power is Power.OFF and document.never_off_on_other_input
             and adapter.showing_other_input(output_id, timeout=READ_SECONDS) is True):
+        heard(DisplayWord.ANOTHER_INPUT)
         return PowerResult.ANOTHER_INPUT
-    if adapter.read(output_id, timeout=READ_SECONDS) is power:
+    reads = adapter.read(output_id, timeout=READ_SECONDS)
+    heard(None if reads is None else _WORDS[reads])
+    if reads is power:
         return PowerResult.SIGNAL_STOPPED if adapter.method is PowerMethod.SIGNAL_OFF else PowerResult.CONFIRMED
     result = adapter.set(output_id, power, timeout=WRITE_SECONDS)
+    heard(_WORDS[power] if result is PowerResult.CONFIRMED else None)
     # #117 only after a write: an input write may bounce hot-plug, and a bounce is a new look.
     if (power is Power.ON and document.switch_input_on_power_on
             and result in (PowerResult.CONFIRMED, PowerResult.SIGNAL_STOPPED)):
         adapter.claim_input(output_id, timeout=WRITE_SECONDS)
     return result
+
+
+def _nothing(_word: DisplayWord | None) -> None:
+    """Signal off's `heard`: the compositor answered, not the display."""
 
 
 __all__ = ["PROBE_SECONDS", "READ_SECONDS", "TICK_SECONDS", "WRITE_SECONDS", "BlackPicture", "Clock", "Decision",

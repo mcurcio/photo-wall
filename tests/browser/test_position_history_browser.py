@@ -131,8 +131,7 @@ class HistorySessions(LightingSessions):
 
 @pytest.fixture
 def sessions(page, registry):
-    yield HistorySessions(page, registry)
-    page.unroute_all(behavior="ignoreErrors")
+    return HistorySessions(page, registry)
 
 
 def _history(page):

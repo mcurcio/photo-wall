@@ -4,7 +4,6 @@ import ast
 import asyncio
 import base64
 import contextlib
-import copy
 import functools
 import hashlib
 import itertools
@@ -24,8 +23,12 @@ import pytest
 import tls_fixture as tls
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from pydantic import ValidationError
+from support.devices import node_of
 from support.position import PORTRAIT_ON_WIDE, save_position
 from test_executor import binding, layer
+from test_plane_renderer import FakeDevice, FakeFitter, FakePatterns, FakeStill, Ports
+from test_player_probe_responder import NONCES, replies
+from test_player_probe_responder import Rig as ProbeRig
 from uplink_fakes import FakeReply, FakeTransport, central, finding
 from websockets.datastructures import Headers
 from websockets.exceptions import InvalidStatus
@@ -34,6 +37,7 @@ from websockets.http11 import Response as Http11Response
 from central.db import ProcessTransactionClock
 from contracts.continuation import continuation_assignment_id
 from contracts.enrollment import Enrollment, OutputReport, enrollment_message
+from contracts.layers import PlayerReason
 from contracts.models import (
     Commit,
     Continuation,
@@ -42,8 +46,10 @@ from contracts.models import (
     PlayerConfiguration,
     Revocation,
 )
-from contracts.player_control import ControlSelection
+from contracts.node_app_link import FrameNotDrawnV1, NodeFramesNotDrawnV1
+from contracts.node_state import FrameNotDrawn
 from contracts.time import ManualClock
+from player import renderer_root
 from player.executor import AcquisitionStopped
 from player.identity import load_identity
 from player.luts import PlayerLuts
@@ -54,11 +60,15 @@ from player.output_discovery import (
     output_app_id,
     weston_ini,
 )
-from player.rendering import PrepareResult, PresentationResult, RecordingRenderer
+from player.rendering import (
+    PrepareResult,
+    PresentationResult,
+    RecordingRenderer,
+    UnavailableRenderer,
+)
 from player.service import (
     MAX_JSON,
     BootContext,
-    IdentifyOutput,
     MainLoopLate,
     PlayerConfig,
     PlayerService,
@@ -370,7 +380,8 @@ class Server:
         return self.state
 
 
-async def rig(tmp_path, *, server=None, negotiate=False, clock=None, probe=True, **options):
+async def rig(tmp_path, *, server=None, negotiate=False, clock=None, probe=True, outputs=(), renderer=None,
+              **options):
     """`clock` is the Pi's; a `server` built on another stands for Central's clock apart from it."""
     directory = tmp_path / "cache"
     directory.mkdir(mode=0o700, exist_ok=True)
@@ -379,7 +390,7 @@ async def rig(tmp_path, *, server=None, negotiate=False, clock=None, probe=True,
     config = PlayerConfig(central_origin="http://central", cache_dir=str(directory),
                           cache_bytes=1024**2)
     client = httpx.AsyncClient(transport=httpx.MockTransport(server), trust_env=False)
-    service = PlayerService(config, load_identity(), (), RecordingRenderer(), immediate,
+    service = PlayerService(config, load_identity(), outputs, renderer or RecordingRenderer(), immediate,
         find_central=finding("http://central"), trust=TRUST, clock=clock,
         client=client, time_client=client,
         websocket_connect=server.connect, boot_context=boot_context(), luts=PlayerLuts(), **options)
@@ -450,10 +461,10 @@ def test_player_negotiates_before_state_and_acknowledges_ordered_v2(tmp_path):
     asyncio.run(check())
 
 
-def test_the_player_offers_no_capability_and_an_identify_cue_changes_nothing(tmp_path):
-    """s3-page decision 1: nothing shows on an Output without a Frame, so the hello offers no
-    `identify_output` (Central then refuses the console's Identify), and a cue in a State, even
-    under a selection that names it, reaches nothing."""
+def test_the_player_reads_the_state_of_a_central_older_or_newer_than_it(tmp_path):
+    """A Node is updated before Central, so a state may hold what this Player does not know: Identify's
+    two fields, removed on 2026-12-11, or anything newer. It reads what it knows and draws the same; what it
+    must have is still refused when missing. Mutation probe: remove `extra="ignore"` -> it refuses the state."""
     async def check():
         service, server = await rig(tmp_path)
         try:
@@ -461,24 +472,20 @@ def test_the_player_offers_no_capability_and_an_identify_cue_changes_nothing(tmp
             hello = json.loads(next(request.content for request in server.requests
                                     if request.url.path == "/v1/player/hello"))
             assert (hello["schemas"], hello["capabilities"]) == ([2], [])
-            service._control_selection = ControlSelection(
-                authority_epoch=service.registration.authority_epoch, schema=2,
-                capabilities=("identify_output",))
-            service.outputs = (OutputReport(output_id="hdmi2", width_px=1920,
-                                            height_px=1080, connected=True),)
             config = PlayerConfiguration(player_id=service.registration.player_id,
                 authority_epoch=service.registration.authority_epoch,
                 configuration_revision=2, bindings=(), enabled_outputs=())
-            plain = delivered(configuration=config, plan=None, commits=(), revocations=())
-            assert service._apply_state(plain) == "applied"
-            renderer = copy.deepcopy(vars(service.renderer))
-            cue = IdentifyOutput(request_id="identify-1", output_id="hdmi2",
-                authority_epoch=service.registration.authority_epoch, remaining_seconds=10)
-            cued = delivered(configuration=config, plan=None, commits=(), revocations=(),
-                             identify_output=cue, identify_expires_at=service.clock.utc() + 10)
-            assert service._apply_state(cued) == "applied"
-            service.tick_main()
-            assert vars(service.renderer) == renderer
+            known = delivered(configuration=config, plan=None, commits=(), revocations=()).model_dump(mode="json")
+            older = {**known, "identify_expires_at": service.clock.utc() + 10, "identify_output": {
+                "request_id": "identify-1", "output_id": "hdmi2", "authority_epoch": config.authority_epoch,
+                "remaining_seconds": 10}}
+            for sent in (known, {**known, "identify_output": None, "identify_expires_at": None}, older,
+                         {**known, "from_a_newer_central": {"any": "thing"}}):
+                assert service._state(sent) == service._state(known)
+            assert service._apply_state(service._state(older)) == "applied"
+            for needed in known:
+                with pytest.raises(ValueError):
+                    service._state({key: value for key, value in known.items() if key != needed})
         finally:
             await close(service)
     asyncio.run(check())
@@ -1750,9 +1757,9 @@ def test_every_player_failure_code_has_console_recovery_wording():
     """A code the console does not know falls back to the generic wording silently, so the
     operator would never read a new code's recovery. (main_loop_late is a health fault, never a
     readiness failure code: E-G8-8 decision.)"""
-    source = (Path(__file__).resolve().parents[1] / "central/console/src/readinessRecovery.js"
+    source = (Path(__file__).resolve().parents[1] / "central/console/src/domain/readiness-words.ts"
               ).read_text()
-    table = source[source.index("const RECOVERY"):source.index("});")]
+    table = source[source.index("const CODES"):source.index("} as const;")]
     known = set(re.findall(r"^  ([a-z_]+):", table, re.MULTILINE))
     codes = _player_failure_codes()
     assert {"capacity", "decode", "download", "integrity"} <= codes
@@ -2127,7 +2134,7 @@ def test_retired_key_refusal_never_rotates_identity(tmp_path, monkeypatch):
             keys.append(json.loads(request.content)["public_key"])
             if len(keys) == 3:
                 seen.set()
-            return httpx.Response(403, json={"error": "retired_player"})
+            return httpx.Response(403, json={"error": "retired_device"})
         await service.link.client.aclose()
         service.link.client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
         service.link.time_client = service.link.client
@@ -2341,7 +2348,7 @@ def test_real_central_http_media_commit_outage_rejoin_and_renewal(registry, tmp_
             socket_task = asyncio.create_task(service._websocket_loop())
             await until(lambda: service._configuration is not None)
             assert service._plan is None
-            registry.bind("portrait", registered.player_id, "HDMI-A-1", expected_generation=0, by="console")
+            registry.bind("portrait", node_of(registry, registered.player_id), "HDMI-A-1", expected_generation=0, by="console")
             save_position(registry, "portrait", PORTRAIT_ON_WIDE)
             schedule(app.state.coordinator, ["portrait"], starts=1000, media=True)
             await until(lambda: service._plan is not None and service._plan.layers)
@@ -2432,14 +2439,44 @@ def test_real_central_http_media_commit_outage_rejoin_and_renewal(registry, tmp_
         assert not thread.is_alive()
 
 
-def test_frames_black_with_no_executor_cannot_tell(tmp_path):
-    """None, never (): an empty report would claim nothing is black."""
+def test_why_a_frame_is_not_drawn_is_stated_on_the_line_and_the_probe_channel_once_it_has_lasted(tmp_path):
+    """Decision 0038, step 5: nothing at 119 s; at 121 s the line says the reason and when it began, and
+    the probe channel the same reason with how long already. Mutation probe: give the report the time of
+    the turn instead of the reason's -> the `since` fails."""
+    clock = ManualClock(100)
+
+    async def scenario():
+        service, server = await rig(tmp_path, clock=clock, wall_ms=lambda: 1_791_842_400_000 + int(
+            (clock.monotonic() - began) * 1000))
+        try:
+            server.offer(revision=2, layers=(layer(data=server.data, end=290),))
+            await server.push(service)
+            assert service.frame_reports().frames[0].not_drawn is None
+            assert service.frames_not_drawn() == NodeFramesNotDrawnV1(True, ())
+            clock.advance(119)
+            assert service.frame_reports().frames[0].not_drawn is None
+            clock.advance(2)
+            stated = service.frame_reports().frames[0]
+            assert stated.showing is False and stated.not_drawn == FrameNotDrawn(
+                reason=PlayerReason.PHOTO_NOT_ARRIVED, since="2026-10-12T22:00:00Z")
+            assert service.frames_not_drawn() == NodeFramesNotDrawnV1(True, (
+                FrameNotDrawnV1(stated.output_id, PlayerReason.PHOTO_NOT_ARRIVED, 121_000),))
+        finally:
+            await close(service)
+
+    began = clock.monotonic()
+    asyncio.run(scenario())
+
+
+def test_a_player_with_no_renderer_says_it_cannot_draw_at_once_even_before_it_registers(tmp_path):
+    """`can_draw` waits for no window, and no executor means nothing was ever asked of this Player."""
     async def scenario():
         service, _server = await rig(tmp_path)
         try:
-            assert service.frames_black() is not None
             service.executor = None
-            assert service.frames_black() is None
+            assert service.frames_not_drawn() == NodeFramesNotDrawnV1(True, ())
+            service.renderer = UnavailableRenderer()
+            assert service.frames_not_drawn() == NodeFramesNotDrawnV1(False, ())
         finally:
             await close(service)
 
@@ -2755,6 +2792,92 @@ async def _drawn_still(tmp_path):
     server.offer(commits=(commit,))
     await server.push(service)
     return service, server
+
+
+def _root_with_no_screen(monkeypatch, clock):
+    """The real renderer root and PlaneRenderer, started with nothing plugged in, over
+    test_plane_renderer's fakes of the screens, the GPU, the passes and the decode: the root, the
+    ports, and its frame loop's turn."""
+    ports, turns = Ports(clock.monotonic), []
+
+    class Loop:
+        def __init__(self, _glib, _fd, turn):
+            turns.append(turn)
+
+        def wake(self):
+            pass
+
+        def stop(self):
+            pass
+
+    device = FakeDevice()
+    device.gl, device.renderer, device.close = None, "V3D 7.1", lambda: None
+    monkeypatch.setattr(renderer_root, "PlaneScreens", lambda socket=None: ports)
+    monkeypatch.setattr(renderer_root, "Gpu", lambda: device)
+    monkeypatch.setattr(renderer_root, "FitPass", lambda _gl: FakeFitter())
+    monkeypatch.setattr(renderer_root, "PatternPass", lambda _gl: FakePatterns())
+    monkeypatch.setattr(renderer_root, "StillDecode", lambda _path, region: FakeStill(region.size))
+    monkeypatch.setattr(renderer_root, "PlaneRenderer",
+                        functools.partial(renderer_root.PlaneRenderer, clock=clock.monotonic))
+    monkeypatch.setattr(renderer_root, "FrameLoop", Loop)
+    outputs = (OutputReport(output_id="hdmi1", width_px=0, height_px=0, connected=False),)
+    return renderer_root.start_renderer(None, None, PlayerLuts(), outputs), ports, turns[0]
+
+
+def test_a_player_started_with_no_screen_answers_probes_then_draws_in_the_same_enrollment(tmp_path, monkeypatch):
+    """Decision 0038, through the root, the renderer, the executor and the service: with no screen
+    the Player enrolls, answers the probe and waits; once Weston announces the port's screen its
+    Frame's photo is prepared, granted and drawn by the same process under the same registration
+    (a new enrollment raises the authority epoch and blacks the Frames already showing). Mutation
+    probes: bring back the root's early return; enroll again when a screen appears."""
+    clock = ManualClock(100)
+
+    async def check():
+        root, ports, turn = _root_with_no_screen(monkeypatch, clock)
+        assert root.fault is None
+        service, server = await rig(tmp_path, clock=clock, outputs=root.outputs, renderer=root.renderer)
+
+        async def ticks(count):
+            for _ in range(count):
+                clock.advance(1 / 60)
+                turn()
+                service.tick_main()
+                await asyncio.sleep(0)
+
+        try:
+            service._feedback()
+            assert await service.download(service._jobs[0])
+            await ticks(60)
+            assert service._feedback().prepared == () and service.executor.failures == ()
+            probes = ProbeRig(frames_not_drawn=service.frames_not_drawn)
+            probes.open()
+            probes.probe(NONCES[0])
+            probes.settle()
+            probes.glib.run_idle()
+            answer, said = replies(probes)
+            probes.shut()
+            assert answer.nonce == NONCES[0]
+            assert said == NodeFramesNotDrawnV1(True, ())       # not for long yet
+            assert service.executor.frames_not_drawn() == {"hdmi1": PlayerReason.PHOTO_NOT_ARRIVED}
+
+            ports.plug("hdmi1")
+            await ticks(60)
+            readiness = service._feedback()
+            assert readiness.prepared == ("picture",)
+            commit = Commit(plan_id="offered", revision=1, authority_epoch=1, assignment_ids=("picture",),
+                            readiness_sequence=readiness.sequence, committed_at=clock.utc())
+            server.state = delivered(configuration=server.state.configuration, plan=server.state.plan,
+                                     commits=(commit,), revocations=())
+            await server.push(service)
+            await ticks(60)
+            assert ports.seen["hdmi1"][-1] == ["picture"]
+            assert service.executor.frames_not_drawn() == {}
+            assert len(server.proofs) == 1 and server.proofs[0].outputs == root.outputs
+            assert service.registration.authority_epoch == 1
+        finally:
+            await close(service)
+            root.close()
+    asyncio.run(check())
 
 
 def test_a_still_photo_reaches_central_once_while_central_commits_then_answers_lock_busy(

@@ -25,13 +25,13 @@ from test_fleet_attempts import (
 
 from central.content_catalog.catalog import device_id_for_serial
 from central.db import Database
+from central.fleet.device_fence import claim_new_device
 from central.fleet.models import NodeControlError
 from central.fleet.node_boot import (
     NODE_AUDIENCE,
     NodeBootConfig,
     NodeBootService,
     NodeDeployment,
-    claim_new_device,
 )
 from central.infra.player_versions import PgPlayerVersions
 from central.kernel.ports import AssetReadiness, Readiness

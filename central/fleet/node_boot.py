@@ -10,8 +10,10 @@ base and, when selected, the app root; no other root. No offer receipt proves do
 """
 from __future__ import annotations
 
+import logging
+from collections.abc import Collection
 from dataclasses import dataclass
-from typing import Final
+from typing import Any, Final
 from uuid import UUID, uuid4
 
 from central.content_catalog.catalog import device_id_for_serial, sanitize_serial
@@ -26,7 +28,7 @@ from central.content_catalog.deployment import (
 )
 from central.content_catalog.ports import PlayerVersions
 from central.db import Database
-from central.fleet.device_fence import fence_in, standing_in
+from central.fleet.device_fence import claim_new_device, fence_in, standing_in
 from central.fleet.models import NodeControlError, OfferAsset
 from central.infra.transactions import PgTransaction
 from contracts.node_boot import (
@@ -39,22 +41,14 @@ from contracts.node_boot import (
 from contracts.node_protocol import token
 from contracts.time import Clock
 
+log = logging.getLogger(__name__)
+
 # One Central per wall, so the audience is the product, not an installation name.
 NODE_AUDIENCE: Final = "photo-wall"
 
 # The offer's policy revision (contracts/node_boot.py): a wall-wide selection's revision once; with a
 # version per Pi there is no such revision, and the field stays on the wire at 1.
 OFFER_POLICY_REVISION: Final = 1
-
-
-def claim_new_device(conn, *, device_id: str, serial: str, now: float) -> None:
-    """Insert the device for a serial seen for the first time, at generation 1 with its audit
-    fields (by "node"); a known device is a no-op. No quota."""
-    if conn.execute("SELECT 1 FROM devices WHERE device_id=%s", (device_id,)).fetchone():
-        return
-    conn.execute("INSERT INTO devices(device_id,serial,first_seen,last_seen,generation,created_at,created_by,"
-                 "changed_at,changed_by) VALUES(%s,%s,%s,%s,1,%s,'node',%s,'node') ON CONFLICT(device_id) DO NOTHING",
-                 (device_id, serial, now, now, now, now))
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,3 +133,18 @@ class NodeBootService:
                 raise NodeControlError("node_artifact_unconfigured", 404)
             return OfferAsset("environment", offer.base.tag, ref.environment_sha256,
                               ref.environment_sha256, ref.size_bytes, "sealed-environment-v2")
+
+
+def offered_releases_in(conn: Any, device_ids: Collection[str]) -> dict[str, str]:
+    """device id -> the release Central offered at that device's newest boot that got an offer: its base's
+    tag, the release's own (above), in the caller's transaction. A device never offered one is absent.
+    Read-only; an offer that does not parse is logged and left out."""
+    found: dict[str, str] = {}
+    for row in conn.execute("SELECT DISTINCT ON (device_id) device_id, offer_payload FROM node_boot_offers"
+                            " WHERE device_id = ANY(%s) AND offer_payload IS NOT NULL"
+                            " ORDER BY device_id, created_at DESC", (list(device_ids),)).fetchall():
+        try:
+            found[row["device_id"]] = parse_node_boot_offer(bytes(row["offer_payload"])).base.tag
+        except ValueError:
+            log.warning("boot offer of %s not parsed", row["device_id"])
+    return found

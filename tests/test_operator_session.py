@@ -468,7 +468,7 @@ def test_every_operator_route_but_the_session_routes_depends_on_admin(registry):
     guarded = {route: bool(found) for route, found in guards.items()}
     assert len(guarded) > 20
     assert {route for route, found in guards.items() if operate in found} == {
-        ("/v1/operator/node/devices/{device_id}/app-restarts", ("POST",))}
+        ("/v1/operator/node/devices/{device_id}/player-restarts", ("POST",))}
     # Decision 0035: the door also answers how to sign in (open) and who is signed in (guarded).
     open_routes = {(SESSION_PATH, ("POST",)), (SESSION_PATH, ("DELETE",)), (SIGN_IN_PATH, ("GET",))}
     for (path, methods), has_admin in guarded.items():

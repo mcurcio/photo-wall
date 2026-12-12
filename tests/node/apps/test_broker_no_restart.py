@@ -102,7 +102,7 @@ def test_an_exit_under_its_own_weston_stays_down():
     assert (record.phase, record.fault, record.exited_under) == ("down", "process_exited",
                                                                  str(UUID(WESTON_1)))
     driver.display, driver.purposeful = WESTON_2, PurposefulRestart(WESTON_1)  # even on purpose
-    assert turns(broker).phase == "down"
+    assert turns(broker).phase == "down" and not broker.display_restarting()
     driver.display, driver.purposeful = WESTON_3, None      # or a crash
     assert turns(broker).phase == "down"
     assert starts(driver) == 1
@@ -114,12 +114,18 @@ def test_a_weston_display_restarted_on_purpose_starts_the_run_once():
     once PID1 unloaded the old unit the run starts once, as a new epoch for the new Weston."""
     broker, driver = cold()
     driver.running, driver.display = None, None             # the restart job is running
+    assert not broker.display_restarting()                  # the run lives
     record = turns(broker, 3)
     assert (record.phase, record.exited_under) == ("exited", None)
-    driver.display, driver.purposeful, driver.collected = WESTON_2, PurposefulRestart(WESTON_1), False
+    assert not broker.display_restarting()                  # a crash, for all its mark says
+    driver.purposeful = PurposefulRestart(WESTON_1)
+    assert broker.display_restarting()                      # Display's own, its new Weston not up yet
+    driver.display, driver.collected = WESTON_2, False
     assert turns(broker, 3).phase == "exited" and starts(driver) == 1   # the old unit is still loaded
+    assert broker.display_restarting()
     driver.collected = True
     record = broker.reconcile()
+    assert not broker.display_restarting()
     assert record.phase == "running" and record.exited_under is None and starts(driver) == 2
     assert driver.launched() == Launch(2, WESTON_2, 0)
     assert turns(broker).phase == "running" and starts(driver) == 2
@@ -182,6 +188,15 @@ def test_the_driver_reads_displays_mark(tmp_path, text):
     mark = tmp_path / "restarted"
     mark.write_text(text)
     assert driver_reading(mark).purposeful_restart() == PurposefulRestart(WESTON_1)
+
+
+@pytest.mark.parametrize("state, reads", [("inactive", True), ("activating", True), ("active", True), ("failed", False)])
+def test_a_mark_whose_weston_will_not_come_is_no_mark(tmp_path, monkeypatch, state, reads):
+    """PID1 gave the display unit up (its start limit): the Player is not waiting for it any more."""
+    mark = tmp_path / "restarted"
+    mark.write_text(WESTON_1)
+    monkeypatch.setattr(linux, "systemctl_show", lambda unit, properties: {"ActiveState": state})
+    assert (driver_reading(mark).purposeful_restart() is not None) is reads
 
 
 @pytest.mark.parametrize("case", ["absent", "empty", "uuid", "long", "binary", "symlink", "directory"])

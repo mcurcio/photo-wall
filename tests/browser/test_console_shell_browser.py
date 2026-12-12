@@ -25,15 +25,15 @@ from console_tasks import (
     LABELS,
     add_source,
     author_scene,
-    bottom_tabs,
     choose_source,
     connect,
     current_hash,
     frame_heading,
     frame_name,
     go,
-    home_problems,
     house_word,
+    look_rows,
+    more_tab,
     scene_continue,
     scene_form,
     section_heading,
@@ -47,12 +47,14 @@ from operator_harness import (
     RequestGate,
     drive_poll,
     operator_server,
+    report_presenting,
     report_readiness,
     sign_in,
     submit_sign_in,
 )
 from photo_seed import connected, library_of
 from playwright.sync_api import expect
+from support.devices import node_of
 from support.frames import frame_create
 from support.position import PORTRAIT_ON_WIDE, save_position
 from test_operator_showrunner_browser import (
@@ -102,7 +104,7 @@ def _bound_commissioned(registry, frame_id, *, x_mm=100, commissioned=True):
     """A placed frame bound to a fresh, heard Player's HDMI-A-1."""
     identity, _key, _request = enroll(registry, count=1)
     _frame(registry, frame_id, x_mm=x_mm)
-    registry.bind(frame_id, identity["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind(frame_id, node_of(registry, identity["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
     if commissioned:
         save_position(registry, frame_id, PORTRAIT_ON_WIDE)
     report_readiness(registry, identity["player_id"])
@@ -283,7 +285,7 @@ def test_back_and_forward_move_between_sections(page, registry):
 def test_the_poll_keeps_running_across_sections(page, registry):
     identity, _key, _request = enroll(registry, count=1)
     _frame(registry, "first")
-    registry.bind("first", identity["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind("first", node_of(registry, identity["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
     save_position(registry, "first", PORTRAIT_ON_WIDE)
     reads = []
     legacy_reads = []
@@ -301,7 +303,7 @@ def test_the_poll_keeps_running_across_sections(page, registry):
         badge = page.get_by_role("group", name="Frame health", exact=True).get_by_label(
             re.compile(r"^Frame first: "))
         # The badge is the one Frame chip (domain/frame-status.ts) of the status Central serves:
-        # a Pi enrolled and not heard yet.
+        # a Player enrolled just now that has said nothing yet.
         expect(badge).to_have_accessible_name("Frame first: Getting ready")
         for section in ("wall", "home", "hardware", "schedule"):
             go(page, section)
@@ -310,11 +312,10 @@ def test_the_poll_keeps_running_across_sections(page, registry):
             assert len(reads) == count + 1, section
         assert legacy_reads == [], "the console polled a separate domain read"
         # A poll applied while Now is hidden is there when it is shown again.
-        report_readiness(registry, identity["player_id"])
+        report_presenting(registry, identity["player_id"])
         drive_poll(page)
         go(page, "now")
-        # Heard now, with no report about the Frame's picture: nothing is claimed.
-        expect(badge).to_have_accessible_name("Frame first: Can't tell")
+        expect(badge).to_have_accessible_name("Frame first: Showing")
 
 
 def test_a_malformed_aggregate_keeps_the_last_whole_snapshot(page, registry):
@@ -423,10 +424,10 @@ def test_no_show_fleet_or_neutral_route_holds_display_controls(page, registry):
 # --- Home's tiles lead to the Frame page.
 
 
-def test_home_links_each_frame_to_the_tab_showing_its_cause(page, registry):
-    # Decision 0036 ("What Home replaces"): Home is the one list of what is wrong. A silent Pi is
-    # a problem whose cause shows on the Frame page's Hardware tab; an unbound Frame and one
-    # whose Position is not checked are setup, on a `todo` chip, never a problem.
+def test_home_lists_the_frame_that_needs_a_look_and_its_tile_opens_its_page(page, registry):
+    # Home is the one list of what needs a look. A Node nothing was heard of is
+    # a row whose cause is that Node's to say; an unbound Frame and one
+    # whose Position is not checked are setup, on a `todo` chip, never a row.
     _bound_commissioned(registry, "silent", x_mm=900)
     registry.clock.advance(240)
     _frame(registry, "no-player", x_mm=100)
@@ -438,22 +439,20 @@ def test_home_links_each_frame_to_the_tab_showing_its_cause(page, registry):
         _expect_on(page, "home")
 
         name = frame_name(registry, "silent")
-        # One Frame problem (a Pi's own host faults are listed after it, and are not Frame problems).
-        problems = home_problems(page).get_by_role("group").filter(has_text=": Can't tell since")
-        expect(problems).to_have_count(1)
-        expect(problems).to_contain_text(f"{name}: Can't tell since")
+        expect(look_rows(page)).to_have_count(1)
+        expect(look_rows(page)).to_contain_text(re.compile(rf"^{re.escape(name)}\W*Can't tell\s*since "))
         tiles = page.get_by_role("region", name="Wall 1", exact=True)
-        for frame_id, setup in (("no-player", "Needs a Pi"), ("to-commission", "Check its Position")):
+        for frame_id, setup in (("no-player", "Needs a Node"), ("to-commission", "Check its Position")):
             expect(tiles.get_by_role("group", name=frame_name(registry, frame_id), exact=True)).to_contain_text(setup)
         tile = tiles.get_by_role("group", name=name, exact=True).get_by_role("link", name=name, exact=True)
-        expect(tile).to_have_attribute("href", "#/wall/frames/silent/hardware")
+        expect(tile).to_have_attribute("href", "#/wall/frames/silent/overview")
         tile.click()
 
         _expect_on(page, "wall")
-        expect(page.get_by_role("tab", name="Hardware", exact=True)).to_have_attribute(
+        expect(page.get_by_role("tab", name="Overview", exact=True)).to_have_attribute(
             "aria-selected", "true")
         expect(frame_heading(page, name)).to_be_focused()
-        assert current_hash(page) == "#/wall/frames/silent/hardware"
+        assert current_hash(page) == "#/wall/frames/silent/overview"
 
 
 # --- The drawer below 768 px, opened by the bottom tabs' More.
@@ -465,7 +464,7 @@ def test_the_drawer_traps_focus_closes_on_escape_and_a_link_focuses_the_page_hea
     page.set_viewport_size(NARROW)
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin)
-        menu = bottom_tabs(page).get_by_role("button", name="More", exact=True)
+        menu = more_tab(page)
         expect(menu).to_be_visible()
         expect(page.get_by_role("navigation", name="Sections", exact=True)).to_be_hidden()
 
@@ -505,7 +504,7 @@ def test_the_drawer_slides_in_unless_reduced_motion_is_asked(page, registry):
     animation = "getComputedStyle(document.querySelector('dialog[open]')).animationName"
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin)
-        menu = bottom_tabs(page).get_by_role("button", name="More", exact=True)
+        menu = more_tab(page)
         menu.click()
         assert page.evaluate(animation) == "drawer-in"
         page.keyboard.press("Escape")

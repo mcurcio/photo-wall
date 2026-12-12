@@ -1,7 +1,5 @@
 """The fleet views' pure parts (console DDD §5 rule 2, §9, §11; bead B1): facts.js (`fact`,
-`factText`), players.js (`playersByDevice`) and nodeRead.js's model (`layerEvidence`,
-`hostStart`), run under Node as tests/test_console_flow.py runs the
-flow kit. Without Node it skips on a developer machine, but FAILS where the checks are meant
+`factText`) and players.js (`playersByDevice`), run under Node as tests/test_console_flow.py runs the flow kit. Without Node it skips on a developer machine, but FAILS where the checks are meant
 to run in full (`CI` or `PHOTO_WALL_BROWSER_TESTS` set). The browser half is
 tests/browser/test_player_page_browser.py.
 """
@@ -17,7 +15,6 @@ SRC = Path(__file__).parents[1] / "central/console/src"
 SCRIPT = r"""
 const facts = await import(process.argv[1]);
 const players = await import(process.argv[2]);
-const node = await import(process.argv[3]);
 const { fact, factText } = facts;
 const out = {};
 const text = (spec) => factText(fact(spec));
@@ -72,13 +69,13 @@ const snapshot = { inventory: {
       retired_at: 900 },
   ],
   outputs: [
-    { player_id: "p-b", output_id: "HDMI-A-2", observation: { connected: true } },
-    { player_id: "p-b", output_id: "HDMI-A-1", observation: { connected: true } },
-    { player_id: "p-a", output_id: "HDMI-A-1", observation: { connected: true } },
+    { device_id: "device-b", output_id: "HDMI-A-2", observation: { connected: true } },
+    { device_id: "device-b", output_id: "HDMI-A-1", observation: { connected: true } },
+    { device_id: "device-a", output_id: "HDMI-A-1", observation: { connected: true } },
   ],
   frames: [
-    { id: "lobby", player_id: "p-b", output_id: "HDMI-A-1", generation: 1 },
-    { id: "hall", player_id: null, output_id: null, generation: 0 },
+    { id: "lobby", device_id: "device-b", output_id: "HDMI-A-1", generation: 1 },
+    { id: "hall", device_id: null, output_id: null, generation: 0 },
   ],
 } };
 const bootFacts = { loaded: true, unavailable: false, devices: new Map([
@@ -93,91 +90,45 @@ out.rows = players.playersByDevice(snapshot, bootFacts).map((row) => ({
 out.noBootFacts = players.playersByDevice(snapshot, null).map((row) => row.deviceId);
 out.empty = players.playersByDevice(null, null);
 
-// --- layerEvidence: three rows, each fact labelled; the host's from its line (decision 0034).
-const read = { read_at: 2000, boot_claims: [
-  { kernel_boot_id: "boot-2", first_received_at: 1400, offer_refusal: null },
-  { kernel_boot_id: "boot-1", first_received_at: 100, offer_refusal: null },
-], host: { epoch: "start-2", born_at: 1400, received_at: 1996 } };
-const reporting = { read, readAt: 2000, error: null };
-const rows = (nodeDevice, playerId = "p-a") =>
-  node.layerEvidence({ nodeDevice, snapshot, playerId }).map((row) => ({
-    key: row.key, layer: row.layer, level: row.level,
-    facts: row.facts.map((entry) => [entry.label, factText(entry.fact)]),
-    details: row.details,
-  }));
-out.layers = rows(reporting);
-out.silentApp = rows(reporting, "p-b").map((row) => row.facts[0][1]);
-out.noHostLine = rows({ ...reporting, read: { ...read, host: null } }).map((row) => row.facts[0][1]);
-out.noHostValue = rows({ ...reporting, read: { ...read, host: { ...read.host, received_at: null } } })
-  .map((row) => row.facts[0][1]);
-// An unreachable read mid-session is an ordinary failed read (Part E §25).
-out.disabled = rows({ read: null, readAt: null,
-                      error: { code: "unanswered", status: null } }).map((row) => row.facts[0][1]);
-out.noRecord = rows({ read: null, readAt: null,
-                      error: { code: "node_device_unavailable", status: 403 } }).map((row) => row.facts[0][1]);
-out.notYet = rows({ read: null, readAt: null, error: null }).map((row) => row.facts[0][1]);
-out.notEnrolled = rows(reporting, null)[1].facts;
-// Central reads no reports from a retired Player: its null last_report_at is not "no report".
-out.retiredApp = rows(reporting, "p-r")[1].facts;
-// Payload drift (a field of the wrong type) throws, for the section's boundary to contain.
-out.drift = (() => {
-  try { node.layerEvidence({ nodeDevice: reporting, snapshot: { inventory: { players: 5 } },
-                             playerId: "p-a" }); return "rendered"; }
-  catch { return "threw"; }
-})();
-
-// --- hostStart: the host line's start as Central keeps it, never linked to a request.
-const start = (nodeDevice) => {
-  const result = node.hostStart(nodeDevice);
-  return { epoch: result.epoch ?? null, text: factText(result.fact ?? result.none) };
-};
-out.start = [
-  start(reporting),
-  start({ ...reporting, read: { ...read, host: null } }),
-  start({ read: null, error: { code: "unanswered", status: null } }),
-];
 // --- panelAtEnrollment: one wording; connected=false is Central's own record, not a report.
 out.panel = [
   factText(players.panelAtEnrollment({ connected: true, width_px: 1920 }, 160, 100)),
   factText(players.panelAtEnrollment({ connected: false }, 160, 100)),
   players.panelAtEnrollment({ connected: false }, 160, 100).kind,
   factText(players.panelAtEnrollment(null, 160, 100)),
-];
-// --- busLinkFact: the Node API link as Central's inference, or unknown; never throws.
-const link = (busLink, readAt) => {
-  const value = facts.busLinkFact(busLink, readAt);
-  return [value.kind, factText(value)];
-};
-out.busLink = [
-  link({ linked: true, changed_at: 100, hub: "reachable" }, 300),
-  link({ linked: false, changed_at: 280, hub: "reachable" }, 300),
-  link({ linked: true, changed_at: 100, hub: "unreachable" }, 300),
-  link({ linked: true, changed_at: 100, hub: "worker_stopped" }, 300),
-  link({ linked: null, changed_at: null, hub: "no_hub" }, 300),
-  link({ linked: null, changed_at: null, hub: "reachable" }, 300),
-  link(undefined, 300),
-  link({ linked: true, changed_at: 100, hub: "reachable" }, null),
-  link({ linked: "yes", changed_at: "x", hub: {} }, 300),
+  factText(players.panelAtEnrollment({ connected: true }, 160, 100, 130)),
+  factText(players.panelAtEnrollment({ connected: false }, 160, 100, 130)),
 ];
 // --- The owner's standing words and the Pi page's address (one-pi-page §2 D18, D19).
 const health = await import(new URL("./health.js", process.argv[2]).href);
 const fed = (outputs, frames) => ({ inventory: { read_at: 1000,
   players: [{ id: "p-1", device_id: "device-1", registered_at: 40, last_seen: 40, retired_at: null }],
-  outputs: outputs.map((id) => ({ player_id: "p-1", output_id: id, observation: { connected: true } })),
-  frames: frames.map(([id, output]) => ({ id, player_id: "p-1", output_id: output, generation: 1 })) } });
+  outputs: outputs.map((id) => ({ device_id: "device-1", output_id: id, observation: { connected: true } })),
+  frames: frames.map(([id, output]) => ({ id, device_id: "device-1", output_id: output, generation: 1 })) } });
 out.standing = [
-  health.playerStanding(fed(["HDMI-A-1", "HDMI-A-2"], [["a", "HDMI-A-1"], ["b", "HDMI-A-2"]]), "p-1").label,
-  health.playerStanding(fed(["HDMI-A-1", "HDMI-A-2", "HDMI-A-3"], [["a", "HDMI-A-1"]]), "p-1").label,
-  health.playerStanding(fed(["HDMI-A-1"], []), "p-1").label,
+  health.playerStanding(fed(["HDMI-A-1", "HDMI-A-2"], [["a", "HDMI-A-1"], ["b", "HDMI-A-2"]]), "device-1").label,
+  health.playerStanding(fed(["HDMI-A-1", "HDMI-A-2", "HDMI-A-3"], [["a", "HDMI-A-1"]]), "device-1").label,
+  health.playerStanding(fed(["HDMI-A-1"], []), "device-1").label,
 ];
 // A retired Pi's age is read from its own `retired_at` on Central's read; without either, no age.
 const retired = (retiredAt, readAt) => ({ inventory: { read_at: readAt, players: [{ id: "p-1", device_id: "device-1",
   registered_at: 40, last_seen: 40, retired_at: retiredAt }], outputs: [], frames: [] } });
 out.retired = [
-  health.playerStanding(retired(1000 - 3 * 86400, 1000), "p-1").label,
-  health.playerStanding(retired(900, null), "p-1").label,
+  health.playerStanding(retired(1000 - 3 * 86400, 1000), "device-1").label,
+  health.playerStanding(retired(900, null), "device-1").label,
 ];
-out.href = [players.piHref(fed([], []), "p-1"), players.piHref(fed([], []), "p-2")];
+out.href = [players.piHref(fed([], []), "device-1"), players.piHref(fed([], []), "p-1")];
+// --- playerOfNode: the enrolled Player on a Node, for what is the Player's own (decision 0038, step 4).
+out.playerOfNode = ["device-a", "device-r", "device-z", null].map(
+  (id) => players.playerOfNode(snapshot, id)?.id ?? null);
+// Two Nodes with a port of one name: each Frame is on its own Node's.
+const { boundOutput, frameForOutput } = await import(new URL("./join.js", process.argv[2]).href);
+out.join = [frameForOutput(snapshot, "device-a", "HDMI-A-1"), frameForOutput(snapshot, "device-b", "HDMI-A-1")?.id,
+  boundOutput(snapshot, "lobby").device_id];
+// A Node with ports and no enrolled Player: its ports read as any other's.
+const alone = { inventory: { read_at: 1000, players: [], frames: [],
+  outputs: [{ device_id: "device-n", output_id: "HDMI-A-1", observation: { connected: true } }] } };
+out.alone = [health.outputStates(alone, "device-n")[0].state];
 console.log(JSON.stringify(out));
 """
 
@@ -186,7 +137,7 @@ def _run():
     _require_node()
     result = subprocess.run(
         ["node", "--input-type=module", "-e", SCRIPT, "--", (SRC / "facts.js").as_uri(),
-         (SRC / "players.js").as_uri(), (SRC / "nodeRead.js").as_uri()],
+         (SRC / "players.js").as_uri()],
         capture_output=True, text=True, timeout=30, check=True)
     return json.loads(result.stdout)
 
@@ -241,72 +192,23 @@ def test_players_by_device_has_one_row_per_box_including_boxes_seen_only_at_boot
     out = _run()
     assert out["rows"] == [
         {"deviceId": "device-a", "player": "p-a", "standing": "unbound",
-         "standingLabel": "Feeds no Frame · enrolled 16 min ago", "name": "Pi ffee42",
+         "standingLabel": "Feeds no Frame · enrolled 16 min ago", "name": "Node ffee42",
          "frames": []},
         {"deviceId": "device-b", "player": "p-b", "standing": "bound",
-         "standingLabel": "Feeds 1 Frame · HDMI 2 free", "name": "Pi device-b",
+         "standingLabel": "Feeds 1 Frame · HDMI 2 free", "name": "Node device-b",
          "frames": [{"frameId": "lobby", "outputId": "HDMI-A-1"}]},
         {"deviceId": "device-r", "player": "p-r", "standing": "retired",
-         "standingLabel": "Retired 1 min ago", "name": "Pi device-r", "frames": []},
+         "standingLabel": "Retired 1 min ago", "name": "Node device-r", "frames": []},
         {"deviceId": "device-y", "player": None, "standing": "not-enrolled",
-         "standingLabel": "Seen at boot, not enrolled", "name": "Pi device-y",
+         "standingLabel": "Seen at boot, not enrolled", "name": "Node device-y",
          "frames": []},
         {"deviceId": "device-z", "player": None, "standing": "not-enrolled",
-         "standingLabel": "Seen at boot, not enrolled", "name": "Pi ffee99",
+         "standingLabel": "Seen at boot, not enrolled", "name": "Node ffee99",
          "frames": []},
     ]
     # Without boot facts the enrolled boxes remain; nothing is invented.
     assert out["noBootFacts"] == ["device-a", "device-b", "device-r"]
     assert out["empty"] == []
-
-
-def test_layer_evidence_has_two_labelled_rows_bottom_up():
-    """S4c-2a-iii and 2a-iv: the host's row reads its line (no session, no host sample); App
-    Manager, the App Effect Broker and Display Host, which reported in the device read only on the
-    old path, have no row. Mutation probe: bring back the Display Host row -> the layer list
-    differs, fails."""
-    out = _run()
-    layers = out["layers"]
-    assert [(row["layer"], row["level"]) for row in layers] == [
-        ("Host Management", "L0"), ("Player app", "L2")]
-    assert layers[0]["facts"] == [["Last reported", "Host Management last reported 4 s ago"]]
-    assert layers[0]["details"] == [
-        "Line start start-2",
-        "Source: Host Management's line as Central keeps it. It states a value only when it changes."]
-    assert layers[1]["facts"] == [
-        ["Last reported", "Unknown: no readiness report on the current enrollment (epoch 3)"]]
-    assert "Enrolled 10 min ago (enrollment is not a report)" in layers[1]["details"]
-
-
-def test_a_silent_app_with_a_reporting_host_shows_both_ages():
-    out = _run()
-    # p-b's last readiness report is 10 s old against the snapshot's read time.
-    assert out["silentApp"][0] == "Host Management last reported 4 s ago"
-    assert out["silentApp"][1] == "Player app last reported 10 s ago"
-
-
-def test_layer_evidence_names_what_it_cannot_read():
-    out = _run()
-    assert out["noHostLine"][0] == "Unknown: no Host Management line heard"
-    assert out["noHostValue"][0] == "Unknown: host.received_at not served"
-    disabled = "Unknown: the node read failed (unanswered)"
-    assert out["disabled"][0] == disabled
-    assert out["disabled"][1] == "Unknown: no readiness report on the current enrollment (epoch 3)"
-    assert out["noRecord"][0] == "Unknown: no current node record for this box"
-    assert out["notYet"][0] == "Unknown: not read yet"
-    assert out["notEnrolled"] == [["Last reported", "Unknown: this box has not enrolled"]]
-    assert out["retiredApp"] == [
-        ["Last reported", "Unknown: Central does not read reports from a retired Player"]]
-    assert out["drift"] == "threw"
-
-
-def test_the_host_start_is_the_lines_or_none():
-    out = _run()
-    assert out["start"] == [
-        {"epoch": "start-2", "text": "Host Management reported line start start-2 · first received 10 min ago"},
-        {"epoch": None, "text": "No Host Management line heard"},
-        {"epoch": None, "text": "Unknown: the node read failed (unanswered)"},
-    ]
 
 
 def test_no_console_string_names_the_retired_equipment_page():
@@ -339,25 +241,25 @@ def test_no_console_string_words_central_intent_as_device_truth():
 
 def test_the_panel_at_enrollment_has_one_wording_and_its_true_truth_kind():
     assert _run()["panel"] == [
-        "Player app reported Panel connected at the Player app's last enrollment (may be stale) "
+        "Player reported Panel connected at the Player's last enrollment (may be stale) "
         "· first received 1 min ago",
-        "No Panel listed as connected at the Player app's last enrollment (may be stale) · recorded 1 min ago",
+        "No Panel listed as connected at the Player's last enrollment (may be stale) · recorded 1 min ago",
         "set",
-        "Unknown: Central holds no Panel record from the Player app's last enrollment",
+        "Unknown: Central holds no Panel record from the Player's last enrollment",
+        # Once the Pi's Display Host reports the Output, the words are its, and say now (decision 0038).
+        "Display Host reported Panel connected now · first received 30 s ago",
+        "Display Host reported No Panel connected now · first received 30 s ago",
     ]
 
 
-def test_the_node_api_link_reads_as_centrals_inference_or_unknown():
-    # Linked and not linked on a reachable hub; one wording per other hub state; a reachable hub
-    # that has not seen this Node; then the unlabelled reads, each unknown naming what is missing.
-    assert _run()["busLink"] == [
-        ["derived", "linked for 3 min (Central's inference: Central's hub holds this Node's leaf)"],
-        ["derived", "not linked for 20 s (Central's inference: Central's hub does not hold this Node's leaf)"],
-        ["unknown", "Unknown: Central cannot reach its hub"],
-        ["unknown", "Unknown: Central's worker is not running"],
-        ["unknown", "Unknown: Central runs no hub"],
-        ["unknown", "Unknown: Central's hub has not looked for this Node yet"],
-        ["unknown", "Unknown: the Node API link is not served"],
-        ["unknown", "Unknown: Central's read time is not served"],
-        ["unknown", "Unknown: the hub's state is not served"],
-    ]
+def test_the_players_own_facts_are_found_through_its_node_never_a_retired_players():
+    assert _run()["playerOfNode"] == ["p-a", None, None, None]
+
+
+def test_a_frame_and_a_port_meet_on_the_node_and_the_port():
+    """Mutation: join on the port's name alone, and the other Node's HDMI 1 takes the Frame."""
+    assert _run()["join"] == [None, "lobby", "device-b"]
+
+
+def test_a_node_with_ports_and_no_enrolled_player_is_shown():
+    assert _run()["alone"] == ["free"]

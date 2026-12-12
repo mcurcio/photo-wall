@@ -1,12 +1,14 @@
 """Current-authority readiness projection against real PostgreSQL state."""
 
 from psycopg.types.json import Jsonb
+from support.devices import node_of
 from support.frames import frame_create
 from support.player_state import heard_in
 from support.position import PORTRAIT_ON_WIDE, save_position
 from test_registry import enroll
 
 from central.coordination import Coordinator
+from central.fleet.device_fence import fence_in, retire_in
 from central.infra.player_contact_store import player_reports_in
 from central.readiness_diagnostics import project_readiness_diagnostics
 from contracts.liveness import SILENT_AFTER_SECONDS
@@ -20,7 +22,7 @@ def _seed(registry):
         frame_id = f"diagnostic-frame-{index}"
         registry.create_frame(frame_create(frame_id), by="console")
         output_id = f"HDMI-A-{index + 1}"
-        registry.bind(frame_id, player_id, output_id, expected_generation=0, by="console")
+        registry.bind(frame_id, node_of(registry, player_id), output_id, expected_generation=0, by="console")
         save_position(registry, frame_id, PORTRAIT_ON_WIDE)
     bindings = tuple(registry.configuration_for(player_id, epoch)["bindings"])
     Coordinator(registry.db, registry.clock).configuration(player_id, epoch)
@@ -179,3 +181,18 @@ def test_projection_suppresses_failures_for_ended_layers(registry):
     _report(registry, plan, [Failure(assignment_id=ended_layers[0].assignment_id, code="decode")])
 
     assert _project(registry) == ()
+
+
+def test_projection_leaves_out_a_retired_nodes_player(registry):
+    """The Node's retirement alone: its Player's epoch has not moved, and it was heard a moment ago.
+    Mutation probe: read `players` without ENROLLED_PLAYERS -> the failure is still listed."""
+    identity, bindings, layers, _, device_id = _seed(registry)
+    plan = _offer(registry, identity, bindings, layers)
+    _report(registry, plan, [Failure(assignment_id=layers[0].assignment_id, code="decode")])
+    assert len(_project(registry)) == 1
+    now = registry.clock.utc()
+    with registry.db.transaction() as conn:
+        heard = player_reports_in(conn, now)
+        retire_in(fence_in(conn, device_id, "change"), now, by="console")
+        assert project_readiness_diagnostics(conn, read_at=now, heard=heard,
+                                             frames=registry.inventory_in(conn, now).frames) == ()

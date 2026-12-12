@@ -41,7 +41,7 @@ SCREEN = (64, 48)
 PLACEMENT = Placement(16, 15, 32, 18)
 LANDSCAPE = PLACEMENT                       # 32 x 18: the board's aspect is the placement's pixels'
 PORTRAIT = Placement(16, 7, 18, 32)
-MODULES = target_modules(TargetCode("p-" + "0123456789abcdef" * 2, "HDMI-A-1", 3))
+MODULES = target_modules(TargetCode("10000000abcd1234", "HDMI-A-1", 3))
 LIGHTING = FrameLighting(mat_depth_mm=8, paper=Paper(whiteness=.9, ink_density=1.8), lights=(
     WashLight(light="room", lux=200, reference=AT_FULL),
     FarLight(light="lamp", lux=600, reference=AT_FULL, from_degrees=20, steep_degrees=30, softness_degrees=20)))

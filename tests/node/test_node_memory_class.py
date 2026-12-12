@@ -239,13 +239,16 @@ def test_the_app_unit_scores_500_for_the_global_oom_killer():
 
 # --- base units ----------------------------------------------------------------------------
 
-def test_prepare_requires_handoff_and_storage_and_the_owners_require_prepare():
+def test_prepare_requires_handoff_and_storage_and_the_broker_waits_for_neither_prepare_nor_its_end():
     prepare = _unit("photo-wall-node-prepare.service")["Unit"]
     assert {"photo-wall-node-handoff.service", "photo-wall-node-storage.service"} <= set(_words(prepare["Requires"]))
     assert {"photo-wall-node-handoff.service", "photo-wall-node-storage.service"} <= set(_words(prepare["After"]))
     unit = _unit("photo-wall-app-broker.service")["Unit"]
-    assert "photo-wall-node-prepare.service" in _words(unit.get("Requires", []))
-    assert "photo-wall-node-prepare.service" in _words(unit["After"])
+    # The broker speaks for the Player while its software is prepared, and when that failed (decision
+    # 0038): it reads the stage records itself (appliance/kernel/node_start.py).
+    assert "photo-wall-node-prepare.service" not in _words(unit.get("Requires", [])) + _words(unit["After"])
+    assert "photo-wall-node-handoff.service" in _words(unit["After"])
+    assert "photo-wall-app-broker.service" not in _words(prepare.get("Before", []))
 
 
 @pytest.mark.parametrize("name", BASE_SERVICES)

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Run the native display harnesses (tests/native_display_smoke.py, then
+"""Run the native display harnesses (tests/native_no_screen_harness.py, then
+tests/native_display_smoke.py, then
 tests/native_screen_harness.py, then tests/native_fit_pass_harness.py, then
 tests/native_picture_e2e_harness.py) in a Linux arm64 container.
 
@@ -12,7 +13,8 @@ photo-wall-node-display and photo-wall-frame-client installed from the local rep
 (debian-packaging/build-repo.sh's output; decision 0019) and so their Depends (Weston, the
 overlay client's pywayland and pycairo, which the harness also reads pixels and checks the
 private protocol with), plus photo-wall-player, whose Depends are the Player's Debian runtime
-(GStreamer, PyGObject, PyOpenGL, pydantic). The smoke holds the shell to its client contract; the
+(GStreamer, PyGObject, PyOpenGL, pydantic). The no-screen harness starts the compositor with no
+Output on the packaged weston.ini and draws on the first that appears; the smoke holds the shell to its client contract; the
 screen harness holds the frame client's screens (the pictures on their planes, the trial
 overlay); the fit pass harness holds the fit and pattern passes, on software GL, to
 player/geometry.py's reference; the picture end-to-end harness drives an Output document's
@@ -132,7 +134,8 @@ def run_argv(tag: str, name: str, repository: Path = REPOSITORY) -> list[str]:
             "-v", f"{repository / 'tests'}:/smoke:ro",
             "-v", f"{repository / 'player'}:/repo/player:ro",
             "-v", f"{repository / 'contracts'}:/repo/contracts:ro",
-            tag, "/bin/sh", "-c", "/usr/bin/python3 /smoke/native_display_smoke.py"
+            tag, "/bin/sh", "-c", "/usr/bin/python3 /smoke/native_no_screen_harness.py"
+            " && /usr/bin/python3 /smoke/native_display_smoke.py"
             " && /usr/bin/python3 /smoke/native_screen_harness.py"
             " && /usr/bin/python3 /smoke/native_fit_pass_harness.py"
             " && /usr/bin/python3 /smoke/native_picture_e2e_harness.py"]

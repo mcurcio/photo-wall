@@ -1,4 +1,4 @@
-import type { FramePlace, FrameStatus, HomeView, Override, Problem } from "../generated/contract";
+import type { CausePlace, FramePlace, FrameStatus, HomeView, Override, Problem } from "../generated/contract";
 
 /* Home's document in a few states, for the catalogue: a living room wall and a hall, at 21:10 on the
    house clock (Europe/London, a winter evening, so house time is UTC). Every time is Central's. */
@@ -8,27 +8,25 @@ const at = (hour: number, minute: number, day = 22) => Date.UTC(2026, 10, day, h
 /** Central's time of the read. */
 export const NOW = at(21, 10);
 
-export const PIS = { "device-a": "Pi 3f2a9c", "device-b": "Pi 77c0d1" } as const;
-
 const EVENINGS = { kind: "program" as const, name: "Evenings", scene_id: "evenings", program_id: "evenings", until: at(23, 0) };
 
 function status(frameId: string, over: Partial<FrameStatus> = {}): FrameStatus {
-  return { frame_id: frameId, word: "showing", setup: null, since: at(17, 0), because: { row: "showing" }, can: [], ...over };
+  return { frame_id: frameId, word: "showing", setup: null, since: at(17, 0), because: { row: "showing" }, ...over };
 }
 
 function place(frameId: string, name: string, x: number, y: number, size: [number, number] | null, device: string | null,
   over: Partial<FrameStatus> = {}, playing: FramePlace["playing"] = EVENINGS): FramePlace {
   return { frame_id: frameId, name, x_mm: x, y_mm: y, size_mm: size, device_id: device,
-    player_id: device === null ? null : `player-${device}`, playing, status: status(frameId, over) };
+    playing, status: status(frameId, over) };
 }
 
 const RESTING: Partial<FrameStatus> = { word: "resting", since: at(21, 0), because: { row: "resting", power: "night-off", until: at(7, 0, 23) } };
 
 function home(frames: { living: FramePlace[]; hall: FramePlace[] }, word: HomeView["house"]["word"], problems: Problem[] = [],
-  overrides: Override[] = []): HomeView {
+  overrides: Override[] = [], rows: string[] = []): HomeView {
   return {
     change: 1,
-    house: { word, problems },
+    house: { word, problems, frames: rows },
     walls: [
       { surface_id: "living", name: "Living room wall", room: "Living room", frames: frames.living },
       { surface_id: "hall", name: "Hall", room: "Upstairs", frames: frames.hall },
@@ -51,51 +49,62 @@ const HALL = [
   place("hall-right", "Hall right", 700, 0, [600, 400], "device-b", RESTING, null),
 ];
 
-/** Every Frame showing or resting. */
+/** Every Frame showing or resting, however its Nodes are: a hot one changes nothing here. */
 export const ALL_GOOD = home({ living: LIVING, hall: HALL }, "all-good");
 
-const APP_GONE: Problem = {
-  part: "photo app", code: "app-absent", since: at(21, 4), doing: null, frame_id: "door",
-  fix: { kind: "restart-app", device_id: "device-b" },
-  evidence: { layer: "health-verdict", detail: "app_absent", at: at(21, 4), pi_time: "2026-11-22T21:04:02Z" },
-};
-const PI_GONE: Problem = {
-  part: "pi", code: "pi-not-linked", since: at(21, 4), doing: "reconnecting", frame_id: "window",
-  fix: { kind: "open", page: "pi", id: "device-a" }, evidence: { layer: "presence", at: at(21, 4) },
-};
-const LIBRARY: Problem = {
-  part: "immich", code: "library-needs-a-look", since: at(3, 39), doing: "keeps-playing", frame_id: "living-left",
-  fix: { kind: "check-now", connection_ref: "immich" }, evidence: { layer: "library", detail: "key_rejected", at: at(3, 39) },
-};
+/** The same wall with some Frames in another state, and what Home lists of them in Central's order. */
+function living(...changed: FramePlace[]): FramePlace[] {
+  return LIVING.map((place) => changed.find((each) => each.frame_id === place.frame_id) ?? place);
+}
 
-/** One Frame of each word, a Frame in setup, and their problems worst first. */
-export const PROBLEMS = home({
-  living: [
+const atNode = (device: string, part: string): CausePlace => ({ kind: "node", device_id: device, part: part as "node" });
+
+const PLAYER_GONE: Partial<FrameStatus> = { word: "not-showing", since: at(21, 4), because: { row: "dark" }, cause_at: atNode("device-a", "player") };
+const NODE_GONE: Partial<FrameStatus> = { word: "cant-tell", since: at(20, 51), because: { row: "pi-not-heard" }, cause_at: atNode("device-b", "node") };
+const LEFT = place("living-left", "Living room left", 0, 0, [1100, 620], "device-a", PLAYER_GONE);
+const WINDOW = place("window", "By the window", 1200, 0, [520, 900], "device-a", PLAYER_GONE);
+
+/** One Frame of each word and a Frame in setup: what Home lists, worst first as Central orders it. */
+export const NOT_SHOWING = home({
+  living: living(
     place("living-left", "Living room left", 0, 0, [1100, 620], "device-a",
-      { word: "needs-a-look", since: at(3, 39), because: { row: "showing-with-trouble" }, problem: LIBRARY }),
-    place("window", "By the window", 1200, 0, [520, 900], "device-a",
-      { word: "cant-tell", since: at(21, 4), because: { row: "pi-not-heard" }, problem: PI_GONE, can: ["reboot-pi"] }, null),
-    place("door", "By the door", 1800, 0, [520, 900], "device-b",
-      { word: "not-showing", since: at(21, 4), because: { row: "dark" }, problem: APP_GONE, can: ["reboot-pi", "restart-app"] }),
-  ],
+      { word: "needs-a-look", since: at(3, 39), because: { row: "showing-with-trouble" }, cause_at: { kind: "library" } }),
+    WINDOW,
+    place("door", "By the door", 1800, 0, [520, 900], "device-b", NODE_GONE),
+  ),
   hall: [
     place("hall-left", "Hall left", 0, 0, [600, 400], "device-b",
       { word: "getting-ready", since: at(21, 8), because: { row: "dark" }, progress: { step: "preparing-photos", done: 3, total: 12 } }),
     place("hall-right", "Hall right", 700, 0, [600, 400], null,
       { word: null, setup: "needs-a-pi", because: { row: "setup" } }, null),
   ],
-}, "not-showing", [APP_GONE, PI_GONE, LIBRARY]);
+}, "not-showing", [], [], ["window", "door", "living-left"]);
 
-const HUB: Problem = {
-  part: "central", code: "hub-unreachable", since: at(20, 58), doing: "reconnecting", frame_id: null,
-  fix: { kind: "open", page: "central", id: null }, evidence: { layer: "hub", detail: "unreachable", at: at(20, 58) },
-  explains: ["living-left", "window", "door", "hall-left", "hall-right"],
-};
+/** One Node darkens both Frames it feeds: two rows, one address. */
+export const TWO_FRAMES = home({ living: living(LEFT, WINDOW), hall: HALL }, "not-showing", [], [], ["window", "living-left"]);
+
+/** Dark, and no layer says why. */
+export const CAUSE_NOT_KNOWN = home({ living: living({ ...WINDOW, status: { ...WINDOW.status, cause_at: null } }), hall: HALL },
+  "not-showing", [], [], ["window"]);
+
+/** A restart of one Player: Getting ready, with no row. */
+export const RESTARTING = home({
+  living: living(
+    place("living-left", "Living room left", 0, 0, [1100, 620], "device-a",
+      { word: "getting-ready", since: at(21, 9), because: { row: "on-the-way" }, progress: { step: "rebooting" } }),
+    place("window", "By the window", 1200, 0, [520, 900], "device-a",
+      { word: "getting-ready", since: at(21, 9), because: { row: "on-the-way" }, progress: { step: "rebooting" } }),
+  ),
+  hall: HALL,
+}, "getting-ready");
+
+const HUB: Problem = { code: "hub-unreachable", since: at(20, 58), cause_at: { kind: "central" },
+  explains: ["living-left", "window", "door", "hall-left", "hall-right"] };
 const cantHear = (frame: FramePlace): FramePlace => ({ ...frame, playing: null,
-  status: status(frame.frame_id, { word: "cant-tell", since: at(20, 58), because: { row: "central-cant-hear" } }) });
+  status: status(frame.frame_id, { word: "cant-tell", since: at(20, 58), because: { row: "central-cant-hear" }, cause_at: { kind: "central" } }) });
 
-/** Central can't hear any Pi: one house problem, not one card a Frame. */
-export const HOUSE_PROBLEM = home({ living: LIVING.map(cantHear), hall: HALL.map(cantHear) }, "cant-tell", [HUB]);
+/** Central can't reach any Node: one card for the house, and no row. */
+export const HOUSE_TROUBLE = home({ living: LIVING.map(cantHear), hall: HALL.map(cantHear) }, "cant-tell", [HUB]);
 
 const HOLD: Override = { kind: "power-hold", id: "hold-1", frame_ids: ["hall-left", "hall-right"], power: "off", by: null,
   started_at: at(20, 0), until: at(23, 0) };
@@ -105,17 +114,17 @@ const held = (frame: FramePlace): FramePlace => ({ ...frame,
 /** All off on the hall until 23:00: the hold with its way back. */
 export const HELD = home({ living: LIVING, hall: HALL.map(held) }, "all-good", [], [HOLD]);
 
-/** A failure during intended darkness (finding F1): Needs a look, and when it won't show. */
+/** A failure while its display is off on purpose (finding F1): Needs a look, and when it won't show. */
 export const WONT_SHOW = home({
   living: LIVING,
   hall: [
     place("hall-left", "Hall left", 0, 0, [600, 400], "device-b", {
       word: "needs-a-look", since: at(21, 4), because: { row: "wont-show", power: "night-off", until: at(7, 0, 23) },
-      problem: { ...APP_GONE, frame_id: "hall-left" }, can: ["restart-app"],
+      cause_at: atNode("device-b", "player"),
     }, null),
     HALL[1],
   ],
-}, "needs-a-look", [{ ...APP_GONE, frame_id: "hall-left" }]);
+}, "needs-a-look", [], [], ["hall-left"]);
 
 /** No Frame yet. */
 export const EMPTY: HomeView = { change: 0, house: { word: "all-good", problems: [] }, walls: [], overrides: [], now_next: [] };

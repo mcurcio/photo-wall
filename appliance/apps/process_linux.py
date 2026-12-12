@@ -22,7 +22,7 @@ from appliance.apps.device_grants import DeviceGrant, player_device_grants
 from appliance.apps.environment import mounted_root
 from appliance.apps.lifecycle_storage import primitive, running_from
 from appliance.apps.stop_linux import STOP_TIMEOUT_SECONDS
-from appliance.kernel.app_facts import PLAYER_UID
+from appliance.kernel.app_facts import PLAYER_UID, PLAYER_UNIT
 from appliance.kernel.boot_store import BootStore
 from appliance.kernel.capacity import ROOT_IMAGES, line
 from appliance.kernel.clock import boottime_ms
@@ -40,7 +40,7 @@ from contracts.node_boot import APP_PACKAGE
 from contracts.node_protocol import NodeProcessIdentity
 
 LOG = logging.getLogger(__name__)
-UNIT = "photo-wall-node-player.service"
+UNIT = PLAYER_UNIT
 # pw-display's fixed id (the base's sysusers.d, debian/photo-wall-node.sysusers): the Player joins
 # it to traverse WAYLAND_DIRECTORY (0750) and connect to the socket.
 PW_DISPLAY_GID = 10005
@@ -186,7 +186,19 @@ class SystemdAppProcessDriver:
     def purposeful_restart(self) -> PurposefulRestart | None:
         """Display's mark (PURPOSEFUL_RESTART, written by photo-wall-display-signal.service
         before it restarts Weston): a regular file, never a symlink, at most 64 bytes, its text
-        stripped. Anything else, absent included, is None; never raises."""
+        stripped. Anything else, absent included, is None; so is a mark whose display unit has failed
+        (its start limit: no Weston is coming). Never raises."""
+        mark = self._purposeful_mark()
+        return None if mark is None or self._display_failed() else mark
+
+    def _display_failed(self) -> bool:
+        """Whether PID1 gave the display unit up; one that cannot be read now is not known to be."""
+        try:
+            return systemctl_show(DISPLAY_UNIT, DISPLAY_PROPERTIES)["ActiveState"] == "failed"
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return False
+
+    def _purposeful_mark(self) -> PurposefulRestart | None:
         try:
             descriptor = os.open(self.purposeful, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         except OSError:
@@ -396,8 +408,8 @@ class SystemdAppProcessDriver:
         previous = self.store.read("launch")
         self._await_unit_unloaded(previous)
         epoch = previous["epoch"] + 1 if previous else 1
-        # Read before the spawn: a Weston Display restarts on purpose in between costs one spare
-        # start (its mark names the Weston recorded here), never a missed one.
+        # Read before the spawn, and made the Weston the run is under once a look sees it
+        # (`_run_under`): a run cut short before any look stays the victim of the Weston up here.
         launch = {"environment": primitive(environment), "operation_id": str(operation_id),
                   "epoch": epoch, "running": None, "display": self.display_incarnation(),
                   "started_ms": boottime_ms()}
@@ -421,7 +433,22 @@ class SystemdAppProcessDriver:
             except (ValueError, FileNotFoundError):
                 observed = None
             if observed is not None:
-                self.store.write("launch", {**launch, "running": primitive(observed)})
+                display = self._run_under(observed, environment, operation_id, epoch, launch["display"])
+                self.store.write("launch", {**launch, "display": display, "running": primitive(observed)})
                 return observed
             time.sleep(0.05)
         raise ValueError("app_start_outcome_unknown")
+
+    def _run_under(self, observed: RunningApp, environment: AppEnvironmentRefV2, operation_id: UUID,
+                   epoch: int, at_spawn: str | None) -> str | None:
+        """The Weston incarnation the run `start` just saw is under: the one settled while the same
+        run is seen again (a run never outlives its Weston, StopPropagatedFrom=), else `at_spawn`.
+        A spawn that met a queued Weston restart (no Weston settled at the spawn: `at_spawn` None)
+        waits it out (After=; a restart job orders like a stop) and runs under the new Weston,
+        whose next purposeful restart must name this launch (`broker.taken_by_display`)."""
+        try:
+            display = self.display_incarnation()
+            again = self._observe(environment, operation_id, epoch)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return at_spawn
+        return display if display is not None and again == observed else at_spawn

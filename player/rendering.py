@@ -88,9 +88,9 @@ class PresentationResult:
 
 class Renderer(Protocol):
     gl_renderer: str | None  # GL_RENDERER once a GL context exists; None without GL
-    can_draw: bool  # False only for UnavailableRenderer: no picture can ever be made
+    can_draw: bool  # False only for UnavailableRenderer: a part could not be made, so no picture ever is
 
-    def set_player(self, player_id: str | None) -> None: ...   # the Player's registered id; None: none yet
+    def set_node(self, serial: str | None) -> None: ...   # the Node's serial; None: none (a demo)
 
     def set_room_lights(self, document: RoomLightsDocument) -> None: ...   # every Output draws with it
 
@@ -118,13 +118,14 @@ class Renderer(Protocol):
 
 
 class UnavailableRenderer:
-    """No picture can be made (player/renderer_root.py): registration remains possible without
-    falsely acknowledging native output."""
+    """A part of the drawing path could not be made (player/renderer_root.py), and nothing else: a
+    Player with no screen connected has its renderer. Registration remains possible without falsely
+    acknowledging native output."""
 
     gl_renderer = None  # no GL context: nothing to report
-    can_draw = False    # every Frame it is given stays black (player/frame_black.py NO_RENDERER)
+    can_draw = False    # every Frame it is given stays black (player/frame_black.py)
 
-    def set_player(self, player_id: str | None) -> None:
+    def set_node(self, serial: str | None) -> None:
         pass
 
     def set_room_lights(self, document: RoomLightsDocument) -> None:
@@ -179,8 +180,8 @@ class RecordingRenderer:
         self.grants: dict[str, str] = {}
         self.patterns: set[str] = set()     # the Outputs showing a pattern ground (a test sets it)
 
-    def set_player(self, player_id: str | None) -> None:
-        self.player_id = player_id
+    def set_node(self, serial: str | None) -> None:
+        self.serial = serial
 
     def set_room_lights(self, document: RoomLightsDocument) -> None:
         self.room_lights.append(document)

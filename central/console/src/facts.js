@@ -48,7 +48,7 @@ export const LAYER_NAMES = Object.freeze({
   app_manager: "App Manager",
   app_effect_broker: "App Effect Broker",
   display_host: "Display Host",
-  player_runtime: "Player app",
+  player_runtime: "Player",
 });
 
 /** A served code in words: `node_offer_superseded` -> "node offer superseded". */
@@ -184,53 +184,4 @@ export function factText(value, { receipt = true } = {}) {
     default:
       return "Unknown: not a fact";
   }
-}
-
-/** What Central serves of its hub with each `bus_link` (node_bus_presence.py `HubState`), worded. */
-const HUB_WORDS = {
-  no_hub: "Central runs no hub",
-  worker_stopped: "Central's worker is not running",
-  unreachable: "Central cannot reach its hub",
-};
-
-/**
- * The Node API link fact (E3d presence; leaf state only): whether Central's hub holds this Node's
- * leaf, from a read's served `bus_link` ({linked, changed_at, hub}; `changed_at` Central's clock)
- * and that read's `read_at`. The hub's state first: hub "no_hub" → unknown "Central runs no hub";
- * "worker_stopped" → unknown "Central's worker is not running"; "unreachable" → unknown "Central
- * cannot reach its hub"; any other value but "reachable" → unknown "the hub's state is not served".
- * Then derived "linked for <age>" / "not linked for <age>" (Central's inference: Central's hub holds
- * / does not hold this Node's leaf), aged from `changed_at`, or unknown "Central's hub has not
- * looked for this Node yet". Rendered under the label "Node API link". Never throws; it informs and
- * never gates.
- *
- * @param {{linked: boolean|null, changed_at: number|null, hub: "no_hub"|"worker_stopped"|"unreachable"|"reachable"}|null|undefined} busLink
- * @param {number|null|undefined} readAt
- * @returns {Fact}
- */
-export function busLinkFact(busLink, readAt) {
-  const state = busLinkState(busLink, readAt);
-  if ("unknown" in state) return unknown(state.unknown);
-  return state.linked
-    ? fact({ kind: "derived", value: `linked for ${state.age}`, basis: "Central's hub holds this Node's leaf" })
-    : fact({ kind: "derived", value: `not linked for ${state.age}`, basis: "Central's hub does not hold this Node's leaf" });
-}
-
-/**
- * The one judgement of a Node's bus link that {@link busLinkFact} words (and domain/bus-link.ts
- * `piConnection` words for the Pi page): whether Central's hub holds the Node's leaf and for how
- * long, or why that cannot be told.
- *
- * @param {{linked: boolean|null, changed_at: number|null, hub: string}|null|undefined} busLink
- * @param {number|null|undefined} readAt
- * @returns {{linked: boolean, age: string}|{unknown: string}}
- */
-export function busLinkState(busLink, readAt) {
-  if (typeof busLink !== "object" || busLink === null) return { unknown: "the Node API link is not served" };
-  const { linked, changed_at: changedAt, hub } = busLink;
-  if (Object.hasOwn(HUB_WORDS, hub)) return { unknown: HUB_WORDS[hub] };
-  if (hub !== "reachable") return { unknown: "the hub's state is not served" };
-  if (!isTime(readAt)) return { unknown: "Central's read time is not served" };
-  if (typeof linked !== "boolean" || !isTime(changedAt)) return { unknown: "Central's hub has not looked for this Node yet" };
-  return { linked, age: formatAge(Math.max(0, readAt - changedAt)) };
 }

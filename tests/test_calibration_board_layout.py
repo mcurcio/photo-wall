@@ -33,7 +33,7 @@ from contracts.calibration_target import (
 )
 from contracts.node_output import OUTPUT_IDS
 
-PLAYER_ID = "p-" + "0123456789abcdef" * 2
+SERIAL = "10000000abcd1234"
 SIZES = {Surface.SCREEN: (SCREEN_ROWS, SCREEN_COLUMNS_MAX), Surface.PAPER: (PAPER_ROWS, PAPER_COLUMNS)}
 
 
@@ -154,25 +154,26 @@ def test_screen_columns_refuses_an_aspect_under_one(aspect):
 @pytest.mark.parametrize("output_id", OUTPUT_IDS)
 @pytest.mark.parametrize("change", [1, 2**63 - 1])
 def test_code_text_round_trips(output_id, change):
-    code = TargetCode(PLAYER_ID, output_id, change)
+    code = TargetCode(SERIAL, output_id, change)
     text = code_text(code)
-    assert text == f"PWCT2 {PLAYER_ID} {output_id} {change}"
+    assert text == f"PWCT3 {SERIAL} {output_id} {change}"
     assert parsed_code(text) == code
 
 
 @pytest.mark.parametrize("text", [
-    f"PWCT1 {PLAYER_ID} HDMI-A-1 3", f"PWCT2 {PLAYER_ID} HDMI-A-1", f"PWCT2 {PLAYER_ID} HDMI-A-1 3 4",
-    f"PWCT2 {PLAYER_ID} HDMI-A-1 0", f"PWCT2 {PLAYER_ID} HDMI-A-1 01", f"PWCT2 {PLAYER_ID} HDMI-A-1 -1",
-    "PWCT2 -bad HDMI-A-1 3", f"PWCT2 {PLAYER_ID} HDMI A-1 3", f"PWCT2  {PLAYER_ID} HDMI-A-1 3",
-    f"PWCT2 {PLAYER_ID} HDMI-A-1 {2**63}", f"PWCT2 {PLAYER_ID} HDMI-A-1 3 ", "", "https://example.com",
+    f"PWCT2 p-{'0123456789abcdef' * 2} HDMI-A-1 3", f"PWCT2 {SERIAL} HDMI-A-1 3", f"PWCT3 {SERIAL} HDMI-A-1", f"PWCT3 {SERIAL} HDMI-A-1 3 4",
+    f"PWCT3 {SERIAL} HDMI-A-1 0", f"PWCT3 {SERIAL} HDMI-A-1 01", f"PWCT3 {SERIAL} HDMI-A-1 -1",
+    f"PWCT3 {SERIAL.upper()} HDMI-A-1 3", f"PWCT3 {SERIAL} HDMI A-1 3", f"PWCT3  {SERIAL} HDMI-A-1 3",
+    f"PWCT3 {SERIAL} HDMI-A-1 {2**63}", f"PWCT3 {SERIAL} HDMI-A-1 3 ", "", "https://example.com",
 ])
 def test_parsed_code_refuses_anything_else(text):
     assert parsed_code(text) is None
 
 
 @pytest.mark.parametrize("fields", [
-    (PLAYER_ID, "HDMI-A-1", 0), (PLAYER_ID, "HDMI-A-1", True), (PLAYER_ID, "HDMI-A-1", -1),
-    (PLAYER_ID, "HDMI-A-1", 2**63), ("bad id", "HDMI-A-1", 1), (PLAYER_ID, "", 1), (PLAYER_ID, "HDMI-A-1", 1.0),
+    (SERIAL, "HDMI-A-1", 0), (SERIAL, "HDMI-A-1", True), (SERIAL, "HDMI-A-1", -1),
+    (SERIAL, "HDMI-A-1", 2**63), ("bad id", "HDMI-A-1", 1), ("10000000ABCD1234", "HDMI-A-1", 1), ("", "HDMI-A-1", 1), (SERIAL, "", 1),
+    (SERIAL, "HDMI-A-1", 1.0),
 ])
 def test_target_code_refuses_a_bad_field(fields):
     with pytest.raises(ValueError, match="target_code"):

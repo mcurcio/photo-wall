@@ -4,7 +4,7 @@ Each test drives Central's real `OutputReportJudge` with the worker's `OutputLos
 (`support.output_report.report_modes`, the reads a hub's link store commits) and reads what the
 Runtime serves (`Coordinator.output_interruptions_in`). Lock order: a report that changes no bound
 Output's connection takes no fleet-wide lock (issue #127); one that does takes Coordination and
-Runtime before the Node's `players` row.
+Runtime before the Node's `devices` row.
 """
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ import psycopg
 import pytest
 from psycopg.rows import dict_row
 from support.database import waiting_backends
+from support.devices import node_of
 from support.output_report import report_modes
 from test_registry import enroll, frame
 
@@ -30,7 +31,7 @@ def _bound(registry, frame_id="lost-frame", output_id=OUTPUT):
     """An enrolled Node whose Outputs report connected, with `frame_id` bound to `output_id`."""
     player, _, _ = enroll(registry, device_id=DEVICE, size=MODE)
     frame(registry, frame_id)
-    registry.bind(frame_id, player["player_id"], output_id, expected_generation=0, by="console")
+    registry.bind(frame_id, node_of(registry, player["player_id"]), output_id, expected_generation=0, by="console")
     return player["player_id"]
 
 
@@ -71,9 +72,9 @@ def test_a_bound_output_reported_disconnected_is_lost_once_and_restored_when_con
 def test_the_ledger_judges_a_loss_once(registry):
     """The ledger's own rule, beside the judge's: an unresolved loss of the bound Frame is never
     written again (its `changed_at` stands), and resolving needs one."""
-    player_id = _bound(registry)
+    _bound(registry)
     ledger = OutputLossLedger()
-    args = dict(player_id=player_id, output_id=OUTPUT, cause_layer="display_host",
+    args = dict(device_id=DEVICE, output_id=OUTPUT, cause_layer="display_host",
                 cause_kind="output_disconnected", detail={})
     with registry.db.transaction() as conn:
         acquire_runtime_locks(conn)
@@ -81,16 +82,16 @@ def test_the_ledger_judges_a_loss_once(registry):
     with registry.db.transaction() as conn:
         acquire_runtime_locks(conn)
         assert not ledger.lost_in(conn, **args, at=200.0)
-        assert ledger.restored_in(conn, player_id=player_id, output_id=OUTPUT, at=300.0)
-        assert not ledger.restored_in(conn, player_id=player_id, output_id=OUTPUT, at=400.0)
+        assert ledger.restored_in(conn, device_id=DEVICE, output_id=OUTPUT, at=300.0)
+        assert not ledger.restored_in(conn, device_id=DEVICE, output_id=OUTPUT, at=400.0)
     [loss] = _losses(registry)
     assert (loss["changed_at"], loss["resolved_at"]) == (300.0, 300.0)
 
 
 def test_the_ledger_needs_the_runtime_locks(registry):
-    player_id = _bound(registry)
+    _bound(registry)
     with registry.db.transaction() as conn, pytest.raises(ValueError, match="output_loss_runtime_locks_required"):
-        OutputLossLedger().restored_in(conn, player_id=player_id, output_id=OUTPUT, at=1.0)
+        OutputLossLedger().restored_in(conn, device_id=DEVICE, output_id=OUTPUT, at=1.0)
 
 
 def test_an_unbound_outputs_disconnect_writes_no_loss(registry):
@@ -106,7 +107,7 @@ def test_a_rebind_while_disconnected_leaves_no_loss_behind(registry):
     _disconnect(registry)
     registry.unbind("lost-frame", expected_generation=1, by="console")
     frame(registry, "replacement")
-    registry.bind("replacement", player_id, OUTPUT, expected_generation=0, by="console")
+    registry.bind("replacement", node_of(registry, player_id), OUTPUT, expected_generation=0, by="console")
     assert [row["frame_id"] for row in _losses(registry)] == ["lost-frame"]
     assert _served(registry) == []   # the replacement inherits nothing
     _connect(registry)
@@ -169,8 +170,8 @@ def test_a_disconnect_waits_for_coordination_then_writes_the_loss(registry):
     assert [row["frame_id"] for row in _losses(registry)] == ["lost-frame"]
 
 
-def test_the_advisory_locks_precede_the_players_row(registry):
-    """A Coordinator-ordered transaction (Coordination, then the Node's `players` row) beside the
+def test_the_advisory_locks_precede_the_nodes_row(registry):
+    """A Coordinator-ordered transaction (Coordination, then the Node's `devices` row) beside the
     judge on a disconnect: the judge waits on Coordination holding no row, so both finish."""
     _bound(registry)
     holder = _holding_coordination(registry)
@@ -178,7 +179,7 @@ def test_the_advisory_locks_precede_the_players_row(registry):
         thread, errors = _in_thread(lambda: _disconnect(registry))
         assert _waiting_on_coordination(registry)
         holder.execute("SET LOCAL lock_timeout='3s'")
-        holder.execute("SELECT id FROM players WHERE device_id=%s FOR SHARE", (DEVICE,))
+        holder.execute("SELECT 1 FROM devices WHERE device_id=%s FOR SHARE", (DEVICE,))
         holder.commit()
     finally:
         holder.close()

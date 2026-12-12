@@ -10,7 +10,7 @@ import { apiWrite } from "./apiWrite.js";
  *            tied_to_frame: boolean, modes: ModeView[], power_method: string|null,
  *            switch_input_on_power_on: boolean, never_off_on_other_input: boolean}} DisplayView
  * @typedef {{frame_id: string, readiness: "unbound"|"display-changed"|"position-needed"|"ready",
- *            player_id: string|null, output_id: string|null, display: DisplayView|null,
+ *            device_id: string|null, output_id: string|null, display: DisplayView|null,
  *            position_display: DisplayView|null, connected: boolean|null,
  *            reported_at: number|null}} FrameDisplayView
  */

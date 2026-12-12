@@ -12,8 +12,8 @@ const tile = (name: string, label = "Showing", severity: "ok" | "alarm" | "notic
 const LIVING: WallMapFrame[] = [
   { key: "left", x: 0, y: 0, size: [1100, 620], tile: tile("Living room left") },
   { key: "tall-1", x: 1200, y: 0, size: [520, 900], tile: tile("By the window", "Resting", "ok", "Night off until 07:00") },
-  { key: "tall-2", x: 1800, y: 0, size: [520, 900], tile: tile("By the door", "Not showing", "alarm", "The photo app is not running on the Pi.") },
-  { key: "small", x: 0, y: 700, size: [700, 400], tile: tile("Under the shelf", "Getting ready", "notice", "Preparing photos · 3 of 12") },
+  { key: "tall-2", x: 1800, y: 0, size: [520, 900], tile: tile("By the door", "Not showing", "alarm", null) },
+  { key: "small", x: 0, y: 700, size: [700, 400], tile: tile("Under the shelf", "Getting ready", "notice", "Preparing photos, 3 of 12") },
 ];
 
 const meta = {
@@ -40,7 +40,7 @@ export const TwoWalls: Story = {
       <WallMap name="Hall" room="Upstairs" below={<NowNextStrip now="Default Scene: family" next={null} />}
         frames={[
           { key: "a", x: 0, y: 0, size: [600, 400], tile: tile("Hall left", "Showing", "ok", "Default Scene: family") },
-          { key: "b", x: 700, y: 0, size: [600, 400], tile: tile("Hall right", "Can't tell", "unknown", "Can't reach Pi 3f2a9c since 21:04.") },
+          { key: "b", x: 700, y: 0, size: [600, 400], tile: tile("Hall right", "Can't tell", "unknown", null) },
         ]} />
     </div>
   ),
@@ -49,7 +49,7 @@ export const TwoWalls: Story = {
 export const Empty: Story = { args: { frames: [], below: undefined } };
 /** A Frame whose size is not known: the wall is not drawn to scale, and says so. */
 export const NotToScale: Story = {
-  args: { frames: [...LIVING.slice(0, 2), { key: "new", x: 0, y: 0, size: null, tile: tile("New Frame", "Needs a Pi", "todo", "Choose which Pi and HDMI port feeds this Frame") }] },
+  args: { frames: [...LIVING.slice(0, 2), { key: "new", x: 0, y: 0, size: null, tile: tile("New Frame", "Needs a Node", "todo", "Choose which Node and HDMI port feeds this Frame") }] },
 };
 /** The first read is on its way: skeleton tiles in the Frames' places. */
 export const Loading: Story = { args: { loading: true } };

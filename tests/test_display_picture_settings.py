@@ -136,7 +136,7 @@ def _picture_report(registry, *, offered: tuple[HardwareSetting, ...] | None = O
 
 def _display(registry, player_id: str, output_id: str = "HDMI-A-1") -> dict:
     [row] = _sql(registry, "SELECT d.* FROM outputs o JOIN displays d ON d.id=o.display_id "
-                           "WHERE o.player_id=%s AND o.output_id=%s", (player_id, output_id))
+                           "WHERE o.device_id=(SELECT device_id FROM players WHERE id=%s) AND o.output_id=%s", (player_id, output_id))
     return row
 
 

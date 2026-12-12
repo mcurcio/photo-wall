@@ -4,7 +4,7 @@ import { useConfirm } from "./ConfirmAction.jsx";
 import { installOnPlayer } from "./domain/releases/api";
 import { FactLine } from "./domain/fact-line.tsx";
 import {
-  deployable, installWords, playerRows, readinessLine, refusalWords, releaseRows, updateTarget,
+  deployable, installWords, versionRows, readinessLine, refusalWords, releaseRows, updateTarget,
 } from "./domain/releases/model";
 import { clock, fact } from "./facts.js";
 import { answerLost, sendCatalogCheck, useReleaseRead } from "./releases.js";
@@ -35,8 +35,8 @@ function ReadLine({ releases }) {
 }
 
 /**
- * One Player's Install: a release Central may put on (newest first) and the button that opens
- * the one confirmation. Install changes this Player only (owner, 2026-10-16: "Updates can also be
+ * One Node's Install: a release Central may put on (newest first) and the button that opens
+ * the one confirmation. Install changes this Node only (owner, 2026-10-16: "Updates can also be
  * triggered by the Player device and apply only to that device").
  */
 function InstallControl({ read, row, onInstall }) {
@@ -57,15 +57,15 @@ function InstallControl({ read, row, onInstall }) {
   );
 }
 
-/** Every Player with the release it boots next, its previous, an install's progress and what its host reported. */
-function PlayersSection({ read, onInstall }) {
-  const rows = playerRows(read);
-  if (rows.length === 0) return <p className="roster__empty">Central knows no Player yet.</p>;
+/** Every Node with the release it starts next, its previous, an install's progress and what its host reported. */
+function NodesSection({ read, onInstall }) {
+  const rows = versionRows(read);
+  if (rows.length === 0) return <p className="roster__empty">Central knows no Node yet.</p>;
   return (
-    <ul className="player__commands" aria-label="Players">
+    <ul className="player__commands" aria-label="Nodes">
       {rows.map((row) => (
         <li key={row.serial} className="player__command" aria-label={row.name}>
-          <p className="player__state">{`${row.name} · boots ${row.version}`}</p>
+          <p className="player__state">{`${row.name} · starts ${row.version}`}</p>
           {row.previous !== null && <p className="roster__note">{`Previous: ${row.previous}`}</p>}
           <p className="roster__note">{`Running: ${row.running}`}</p>
           {row.install !== null && <p className="player__state" role="status">{row.install}</p>}
@@ -78,7 +78,7 @@ function PlayersSection({ read, onInstall }) {
 
 /**
  * The releases Central observed: one row per version, newest first, each with its readiness and
- * the Players that boot it next, and one verb, "Put vX on the wall…", which opens Update the wall
+ * the Nodes that start it next, and one verb, "Put vX on the wall…", which opens Update the wall
  * for it (the one confirmation lives there). A Rejected release has none.
  */
 function CatalogSection({ read, checking, onCheck }) {
@@ -95,11 +95,11 @@ function CatalogSection({ read, checking, onCheck }) {
               <p>{`Release ${row.version}`}</p>
               {row.prerelease && <p className="roster__note">Pre-release: listed, not downloaded ahead</p>}
               {row.contents !== null && <p className="roster__note">{row.contents}</p>}
-              <FactLine label="Download" suffix="not proof a Player holds it" fact={row.readiness === null
+              <FactLine label="Download" suffix="not proof a Node holds it" fact={row.readiness === null
                 ? fact({ kind: "unknown", why: "Central did not serve whether it is downloaded" })
                 : fact({ kind: "set", value: row.readiness })} />
-              {row.isDefault && <p className="roster__note">Newest ready: a Player with no version of its own boots it</p>}
-              {row.bootedBy.length > 0 && <p className="player__state">{`Booted next by ${row.bootedBy.join(", ")}`}</p>}
+              {row.isDefault && <p className="roster__note">Newest ready: a Node with no version of its own starts it</p>}
+              {row.bootedBy.length > 0 && <p className="player__state">{`Started next by ${row.bootedBy.join(", ")}`}</p>}
               {row.deployable && (
                 <a href={formatRoute({ section: "releases", flow: "update", id: row.version })}>
                   {`Put ${row.version} on the wall…`}
@@ -115,7 +115,7 @@ function CatalogSection({ read, checking, onCheck }) {
 
 /**
  * The release sections: one read feeds them all (releases.js `useReleaseRead`); Install sends
- * one request for one Player.
+ * one request for one Node.
  */
 function ReleaseRecords() {
   const releases = useReleaseRead();
@@ -143,7 +143,7 @@ function ReleaseRecords() {
       body: (
         <>
           <p>{`Only ${row.name} changes: it restarts onto ${version}, and every Frame it drives is blank while it `
-            + "restarts. Every other Player keeps its own version."}</p>
+            + "restarts. Every other Node keeps its own version."}</p>
           <p>{readinessLine(release)}</p>
         </>
       ),
@@ -179,8 +179,8 @@ function ReleaseRecords() {
       {confirmation("roster__status-line")}
       {read !== null && (
         <>
-          <SectionBoundary title="Players" resetKey={readAt}>
-            <PlayersSection read={read} onInstall={onInstall} />
+          <SectionBoundary title="Nodes" resetKey={readAt}>
+            <NodesSection read={read} onInstall={onInstall} />
           </SectionBoundary>
           <SectionBoundary title="Release catalog" resetKey={readAt}>
             <CatalogSection read={read} checking={checking} onCheck={onCheck} />
@@ -193,8 +193,8 @@ function ReleaseRecords() {
 
 /**
  * Fleet › Releases: the releases Central observed and downloads by itself, and a version per
- * Player (Q2 A, 2026-10-16): each Player boots its own version, or the newest ready release when
- * it has none; Install puts a release on one Player, Update the wall on every Player.
+ * Node (Q2 A, 2026-10-16): each Node starts its own version, or the newest ready release when
+ * it has none; Install puts a release on one Node, Update the wall on every Node.
  */
 export function ReleasesPage() {
   return (

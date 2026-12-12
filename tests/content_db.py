@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal
 
-from support.devices import seed_device
+from support.devices import node_of, seed_device
 from test_registry import enroll, frame
 
 from central.assets.store import CacheStore
@@ -60,7 +60,7 @@ def bind_a_player(registry) -> None:
     """One enrolled player bound to a frame: `bound_player_count` becomes 1."""
     identity, _, _ = enroll(registry)
     frame(registry)
-    registry.bind("portrait", identity["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind("portrait", node_of(registry, identity["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
 
 
 class Reads:

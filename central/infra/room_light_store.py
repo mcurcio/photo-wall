@@ -355,8 +355,8 @@ def _refusal_in(conn: Any, source: Source, address: str, reason: ReportRefusal) 
 def _take_missed_in(conn: Any, house: HouseLock) -> None:
     """Every Pi reading the host line recorded and its facts did not take (its savepoint failed, or no
     Sensor named it then), so the host line's record, not the facts, decides a Pi's reading."""
-    for player_id, reading in missed_readings_in(conn):
-        _reading_in(conn, house, SensorRef(source=PI_SOURCE, address=player_id), reading)
+    for device_id, reading in missed_readings_in(conn):
+        _reading_in(conn, house, SensorRef(source=PI_SOURCE, address=device_id), reading)
 
 
 class PgRoomLights:
@@ -471,12 +471,12 @@ class PgRoomLights:
             now = _CLOCK.now_in(conn)
             latest = latest_values_in(conn, PLAYER_LINE, ROOM_LIGHTS_DRAWN_KEY)
         players = []
-        for value in sorted(latest, key=lambda each: each.player_id):
+        for value in latest:
             report = value.decoded(lambda data: decoded(RoomLightsDrawn, data, ROOM_LIGHTS_DRAWN_BYTES,
                                                         "room_lights_drawn"), "drawn report")
             if report is None:
                 continue
-            players.append(PlayerDrawnView(player_id=value.player_id, reported_at=value.recorded_at,
+            players.append(PlayerDrawnView(device_id=value.device_id, reported_at=value.recorded_at,
                                            state=drawn_state(report, now - value.recorded_at, digest_now)))
         return DrawnView(players=tuple(players))
 

@@ -19,7 +19,7 @@ export const Todo: Story = { args: { text: "Frame lobby-left · needs calibratio
 export const Plain: Story = { args: { text: "Frame lobby-left", severity: undefined } };
 export const Unknown: Story = { args: { text: "Player …a1b2c3 · host health not read", severity: "unknown" } };
 
-/** A Pi's bound Frames, each a link to its Binding on the Wall. */
+/** A Node's bound Frames, each a link to its Binding on the Wall. */
 export const Several: Story = {
   render: () => (
     <OwnerLinks

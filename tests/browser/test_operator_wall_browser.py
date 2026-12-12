@@ -36,6 +36,7 @@ from operator_harness import (
 from playwright.sync_api import expect
 from support.console_words import SCENE as SCENE_WORDS
 from support.console_words import SCHEDULE
+from support.devices import node_of
 from support.frames import frame_create
 from support.house_time import window_program
 from test_display_identity import MODE, SERIAL_DISPLAY, _bind, enroll_pi
@@ -106,8 +107,8 @@ def _seed_now_showing(registry):
     registry.create_frame(frame_create(OFFLINE, x_mm=600, y_mm=100), by="console")
     # Compound-key bindings: same player, different outputs. frameHealth() must
     # resolve each frame to its OWN (player_id, output_id) port.
-    registry.bind(SHOWING, player_id, "HDMI-A-1", expected_generation=0, by="console")
-    registry.bind(OFFLINE, player_id, "HDMI-A-2", expected_generation=0, by="console")
+    registry.bind(SHOWING, node_of(registry, player_id), "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind(OFFLINE, node_of(registry, player_id), "HDMI-A-2", expected_generation=0, by="console")
 
     # A looping Scene targeting frame:SHOWING, activated at the current (frozen)
     # clock so the projected RunView is in body phase and visible[] carries the
@@ -146,8 +147,7 @@ def test_tile_shows_the_planned_fact_frame_health_and_never_claims_live(page, re
         expect(showing).not_to_contain_text("Ending (outro)")
         # Its Position was never checked: setup, in Central's words (decision 0036, row 1).
         expect(tile_health(page, SHOWING)).to_have_text("Check its Position")
-        expect(tile_health(page, SHOWING)).to_have_accessible_name(
-            "Check its Position · Check where the picture sits on its display")
+        expect(tile_health(page, SHOWING)).to_have_accessible_name("Check its Position")
 
         # The second frame shares the Player and resolves to its own port and its own status
         # (compound-key join). Its bound output reported no display at the last enrollment; since
@@ -184,7 +184,7 @@ def test_clicking_a_frame_opens_its_page_at_overview_with_hardware_and_position(
         # Hardware: the bound Player and Output, read through the frame's FrameInventory row.
         inspector.get_by_role("tab", name="Hardware", exact=True).click()
         expect(inspector).to_contain_text("HDMI 1")
-        inspector.get_by_role("region", name="Pi and HDMI port", exact=True).get_by_role(
+        inspector.get_by_role("region", name="Node and HDMI port", exact=True).get_by_role(
             "button", name="Details", exact=True).click()
         expect(inspector).to_contain_text(player_id)
 
@@ -223,7 +223,7 @@ def test_an_unbound_frames_planned_fact_says_central_sends_it_no_layers(page, re
         page.get_by_role("button", name="Frame spare-frame", exact=True).click()
         expect(frame_heading(page, frame_name(registry, "spare-frame"))).to_be_visible()
         inspector = visible_page(page)
-        expect(inspector).to_contain_text("No Pi feeds this Frame yet, so Photo Wall sends it nothing.")
+        expect(inspector).to_contain_text("No Node feeds this Frame yet, so Photo Wall sends it nothing.")
         inspector.get_by_role("region", name="Now", exact=True).get_by_role(
             "button", name="Details", exact=True).click()
         expect(inspector).to_contain_text(planned)
@@ -240,7 +240,7 @@ def test_the_frame_page_guides_content_authoring_from_its_frame(page, registry):
         expect(inspector.get_by_role("tab", name="Overview", exact=True)).to_have_attribute(
             "aria-selected", "true")
 
-        expect(inspector).to_contain_text("No Pi feeds this Frame yet, so Photo Wall sends it nothing.")
+        expect(inspector).to_contain_text("No Node feeds this Frame yet, so Photo Wall sends it nothing.")
         inspector.get_by_role("region", name="Now", exact=True).get_by_role(
             "button", name="Details", exact=True).click()
         expect(inspector).to_contain_text(NOTHING_PLANNED)
@@ -589,7 +589,7 @@ def _seed_bound(registry):
     identity, _key, _request = enroll(registry, count=1)
     player_id = identity["player_id"]
     registry.create_frame(frame_create(BOUND, x_mm=100, y_mm=100), by="console")
-    registry.bind(BOUND, player_id, "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind(BOUND, node_of(registry, player_id), "HDMI-A-1", expected_generation=0, by="console")
     return player_id
 
 
@@ -797,11 +797,10 @@ def test_health_pill_renders_a_health_state(page, registry):
     with operator_server(registry.db, registry.clock) as origin:
         sign_in(page, origin)
 
-        # The /healthz pill reports central reachable (DB up in the test harness),
-        # located by its accessible name, not by coordinates.
-        expect(
-            page.get_by_role("status", name="Central health: ok")
-        ).to_be_visible(timeout=12000)
+        # Central's word in the top bar, and the way to what it says of itself.
+        word = page.get_by_role("status", name="Central", exact=True).get_by_role("link", name=re.compile(r"^Central: \S"))
+        expect(word).to_be_visible(timeout=12000)
+        expect(word).to_have_attribute("href", "#/hardware")
 
 
 def test_guidance_banner_leaves_by_itself_when_the_first_frame_exists(page, registry):
@@ -898,9 +897,9 @@ def test_to_finish_lists_each_frames_missing_step_with_its_link(page, registry):
         listing = page.get_by_role("list", name="To finish", exact=True)
         expect(listing.get_by_role("listitem")).to_have_text([
             f"{ORIGIN} · not on the plan Edit layout",
-            f"{ORIGIN} · needs a Player Hardware",
-            f"{PLACED} · needs a Player Hardware",
-            f"{OTHER_SURFACE} · needs a Player Hardware",
+            f"{ORIGIN} · needs a Node Hardware",
+            f"{PLACED} · needs a Node Hardware",
+            f"{OTHER_SURFACE} · needs a Node Hardware",
         ])
         listing.get_by_role("link", name=f"Hardware: {PLACED}", exact=True).click()
         expect(page.get_by_role("tab", name="Hardware", exact=True)).to_have_attribute(

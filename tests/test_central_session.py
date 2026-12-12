@@ -5,6 +5,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
+from support.devices import node_of
 from support.frames import frame_body
 from support.house_time import UTC_HOUSE, set_house
 from test_coordination import setup_players
@@ -127,22 +128,22 @@ def test_program_save_checks_the_path_identity(registry):
     assert response.status_code == 422
 
 
-def test_operator_unbind_endpoint_reverses_binding_and_updates_pending_queue(registry):
-    player, _, _ = enroll(registry)
+def test_operator_unbind_endpoint_reverses_binding(registry):
+    _, _, enrollment = enroll(registry)
+    device_id = enrollment.device_id
     app = create_app(registry.db, registry.clock, ADMIN)
     operator = {"Authorization": "Bearer " + ADMIN}
     with TestClient(app) as client:
         assert client.post("/v1/operator/frames", json=frame_body("portrait"), headers=operator).status_code == 201
-        binding = {"player_id": player["player_id"], "output_id": "HDMI-A-1", "expected_generation": 0}
+        binding = {"device_id": device_id, "output_id": "HDMI-A-1", "expected_generation": 0}
         assert client.put("/v1/operator/frames/portrait/binding", json=binding, headers=operator).status_code == 200
         inventory = client.get("/v1/operator/inventory", headers=operator).json()
-        assert next(p for p in inventory["players"] if p["id"] == player["player_id"])["is_bound"] is True
+        assert inventory["frames"][0]["device_id"] == device_id
         response = client.request("DELETE", "/v1/operator/frames/portrait/binding",
                                   json={"expected_generation": 1}, headers=operator)
         assert response.status_code == 200 and response.json()["generation"] == 2
         inventory = client.get("/v1/operator/inventory", headers=operator).json()
-        assert next(p for p in inventory["players"] if p["id"] == player["player_id"])["is_bound"] is False
-        assert inventory["frames"][0]["player_id"] is None
+        assert inventory["frames"][0]["device_id"] is None
         again = client.request("DELETE", "/v1/operator/frames/portrait/binding",
                                json={"expected_generation": 2}, headers=operator)
         assert again.status_code == 404 and again.json()["error"] == "not_bound"
@@ -165,7 +166,7 @@ def test_live_session_rejects_retired_or_wrong_epoch_authority(registry):
             registry.unbind("frame-0", expected_generation=1, by="console")
             unbound = connection.receive_json()
             assert (unbound["type"], unbound["configuration"]["bindings"]) == ("state", [])
-            registry.retire(player["player_id"], by="console")
+            registry.retire(node_of(registry, player["player_id"]), by="console")
             with pytest.raises(WebSocketDisconnect) as retired:
                 connection.receive_json()
             assert retired.value.code == 1008

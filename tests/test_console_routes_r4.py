@@ -11,7 +11,7 @@ through `wallRoutes.jsx`. The browser half (tests/browser/test_console_shell_bro
 visits every sample path.
 
 G1 (console DDD §49) by the same graph: the worklists (Needs attention, the Wall's To finish
-list), the one host classifier they read and the Overview host chip import models, never a page
+list), a Node's own words and Find the cause import models, never a page
 module (a route table, the shell or a `*Page.jsx`) and never a write module (`WRITE_MODULES`),
 followed transitively. A worklist only links; the write lives in the home it links to.
 
@@ -33,7 +33,7 @@ an error, not a skip. The self-tests below give both small synthetic sources.
 S1 (console design system) by the same scan and bundler, over every module of the catalog
 layers: imports point down only, `pages -> domain -> patterns -> ui -> design`, and the
 design, primitive and pattern layers import no console module outside the layers (no
-model: `facts`, `health`, `hostHealth`, `join`, `players`, `routes`). TypeScript's type-only
+model: `facts`, `health`, `join`, `players`, `routes`). TypeScript's type-only
 imports count too. The legacy modules at the top of src/ may import any layer.
 
 The round trip runs routes.js itself under Node (a pure module, no React), which the console
@@ -75,19 +75,13 @@ SHARED_WITH_SHOW = {
     "ConfirmAction.jsx",  # every confirmation
     "PrecedenceExplanation.jsx",  # Central's Runs on a frame: Frame Overview and the Now page's Why
     "equipmentApi.js",  # the equipment reads and writes
-    # A Pi's HDMI port, written once (one-pi-page S2, S3): the Frame page's Hardware tab binds,
-    # identifies and disconnects through it; the Pi page lists each port read-only and identifies a
-    # free one. The answer's shape and its fold into a dialog's outcome, pure.
-    "hdmi-port.tsx",
+    # An equipment write's answer and its fold into a dialog's outcome, pure.
     "equipment.ts",
     "sendOutcome.js",  # the one outcome pattern: UNKNOWN_MESSAGE, CHANGED_MESSAGE, held requests
     "fact-line.tsx",  # the one fact renderer: the Binding facet's Panel at enrollment (§19)
-    "hosts-read.ts",  # the fleet host read's shape (a type): the host link and the Hardware pages
     "framesApi.js",
     "projection.js",
     "routeSamples.json",  # every route table's sample paths
-    "ReadinessNotice.jsx",  # shared read-only Player failure explanation
-    "readinessRecovery.js",  # plain-language failure mapping; no controls
     "useMutate.js",  # refresh after a write
     "sourceNames.js",  # a Source's plain name: the Show side's lists and the Frame page's Photos
     # The Fit board (follow-ups C1): one read of how a selection fits the Frames, hosted by the
@@ -105,12 +99,13 @@ SHARED_WITH_SHOW = {
     "placement.js",
     "turn-words.ts",
     "libraryApi.js",  # the photo sheet's one photo's facts
+    # (The fleet host read's shape, domain/hosts-read.ts, is the shell's own too: its menu count and
+    # Central's word are read from it, decision 0038.)
     # (A Frame's status in words, domain/frame-status.ts, is the shell's own since decision 0036:
     # its top bar says the house word.)
-    # The one host classifier and the Pis' names: Home's list of a Pi's own faults (the neutral
-    # table), the Hardware pages and the Frame page's host chip. Words and judgements, no write.
-    "hostHealth.js",
+    # The Nodes' names and their pages' addresses. Words, no write.
     "players.js",
+    "find-the-cause.tsx",  # the one link from a Frame to its cause: Home's rows and cards, the Frame's page
     # Display power's one copy home (Night off, holds, Resting, the power line): the week page and
     # the Frame page's Why, Power tab and status chip. Words only.
     "powerWords.js",
@@ -134,12 +129,12 @@ SHARED_WITH_SHOW = {
 # Every write path reaches `apiWrite.js`, so a closure that holds none of these holds no write.
 WRITE_MODULES = {"apiWrite.js", "framesApi.js", "ConfirmAction.jsx", "useMutate.js",
                  "equipmentApi.js"}
-# G1's list modules (console DDD §49): the Wall's To finish list and model, the one host
-# classifier, the Overview host chip, and the one module that words a Frame's status. Needs
+# G1's list modules (console DDD §49): the Wall's To finish list and model, Central's
+# statements of a Node's own health, Find the cause, and the one module that words a Frame's status. Needs
 # attention's three (its page, its list and the strip) went when Home took their place (decision
 # 0036); Home itself is a page, and its writes are its own.
-G1_LIST_MODULES = ["WallUnfinished.jsx", "unfinished.js", "hostHealth.js", "domain/host-health-link.tsx",
-                   "domain/frame-status.ts"]
+G1_LIST_MODULES = ["WallUnfinished.jsx", "unfinished.js", "domain/node-words.ts", "domain/port-choice.ts",
+                   "domain/frame-status.ts", "domain/find-the-cause.tsx"]
 # The shell's own page-level modules, besides the route tables and every `*Page.jsx`.
 SHELL_PAGES = {"main.jsx", "App.jsx", "Shell.jsx"}
 # sceneTargets.js is not listed: since S1 join.js reads a Run's origin from showState.js, which
@@ -552,7 +547,7 @@ def _wall_only(graph):
 @pytest.mark.parametrize("table", ["show", "fleet", "neutral"])
 def test_show_fleet_and_neutral_routes_never_reach_the_wall_only_closure(graph, table):
     modules = reachable(graph, TABLES[table])
-    assert "health.js" in modules  # the walk reached past the table itself
+    assert "routes.js" in modules  # the walk reached past the table itself
     assert not modules & _wall_only(graph), sorted(modules & _wall_only(graph))
     naming = sorted(module.name for module in graph
                     if module.name in modules and CALIBRATION_ROUTE in module.read_text())
@@ -585,17 +580,6 @@ def test_the_modules_shared_with_the_show_side_are_declared_and_control_nothing(
     assert not (SHARED_WITH_SHOW | _catalog(graph)) & DISPLAY_CONTROLS
 
 
-@pytest.mark.parametrize("table", ["show", "fleet", "neutral"])
-def test_readiness_guidance_is_shared_without_reaching_display_controls(graph, table):
-    modules = reachable(graph, TABLES[table])
-    # Home (the neutral table) words a report on its own problem card: the mapping, not the notice.
-    # The fleet table reaches the mapping through Update the wall (updateWall.js); the Pi page shows no
-    # readiness per port (one-pi-page §2 D5), so neither it nor Home reaches the notice.
-    shared = {"readinessRecovery.js"} if table in ("neutral", "fleet") else {"ReadinessNotice.jsx", "readinessRecovery.js"}
-    assert shared <= modules
-    assert not modules & DISPLAY_CONTROLS
-
-
 def test_the_wall_routes_do_reach_display_controls(graph):
     # Positive control: the closure holds the Frame page, its Position tab and the calibration
     # write, where they are meant to be.
@@ -620,20 +604,20 @@ def test_g1_list_modules_are_in_the_graph_and_the_homes_do_reach_writes(graph):
     # drop out of the check silently), and the homes the lists link to own the writes.
     names = {module.name for module in graph}
     assert {Path(name).name for name in G1_LIST_MODULES} <= names
-    assert "apiWrite.js" in reachable(graph, "pages/pi-page.tsx")
+    assert "apiWrite.js" in reachable(graph, "pages/node-page.tsx")
     assert "framesApi.js" in reachable(graph, "LayoutEditor.jsx")
 
 
-def test_g1_catches_the_classifier_reaching_the_polling_hook(tmp_path):
-    # A mutation of the guarded files, in a copy: the classifier importing its lookup from the
+def test_g1_catches_a_list_module_reaching_the_polling_hook(tmp_path):
+    # A mutation of the guarded files, in a copy: the lookup's module importing the
     # polling hook again (as batch 4 first did) puts the write primitive in the closure of
     # every list that reads it, and the check names it.
     src = tmp_path / "src"
     shutil.copytree(SRC, src)
-    assert not g1_forbidden(scan_closure(src / "domain/host-health-link.tsx", tmp_path))
-    classifier = src / "hostHealth.js"
-    classifier.write_text('import { useFleetHosts } from "./fleetHosts.js";\n' + classifier.read_text())
-    for name in ("hostHealth.js", "domain/host-health-link.tsx"):
+    assert not g1_forbidden(scan_closure(src / "domain/port-choice.ts", tmp_path))
+    lookup = src / "domain/hosts-read.ts"
+    lookup.write_text('import { useFleetHosts } from "../fleetHosts.js";\n' + lookup.read_text())
+    for name in ("domain/hosts-read.ts", "domain/port-choice.ts"):
         assert "apiWrite.js" in g1_forbidden(scan_closure(src / name, tmp_path)), name
 
 
@@ -696,8 +680,10 @@ ROUTES = [
 ] + [
     {"section": "hardware", "id": "device-" + "a" * 64},
     {"section": "hardware", "id": "a/b ç?#%"},
-    {"section": "hardware", "pi": "device-" + "a" * 64},
-    {"section": "hardware", "pi": "a/b ç?#%&=+"},
+    {"section": "hardware", "id": "device-a", "part": "node"},
+    {"section": "hardware", "id": "device-a", "part": "player"},
+    {"section": "hardware", "id": "device-a", "part": "HDMI-A-1"},
+    {"section": "hardware", "id": "a/b ç", "part": "not/a part?"},
     {"section": "now", "flow": "show", "step": "review"},
     {"section": "scenes", "flow": "new", "step": "kind"},
     {"section": "scenes", "flow": "new", "step": "kind", "initialTarget": "portrait-1"},
@@ -736,9 +722,9 @@ INVALID_HASHES = [
     # No aliases and no Players list: the retired Equipment and Players pages' bookmarks are gone,
     # and one Pi has one page (one-pi-page S3): its Software and screens page's bookmark is gone too.
     "#/players", "#/equipment", "#/players?pi=x", "#/players/device-" + "a" * 64, "#/players/x",
-    # A focus is one non-empty `pi` on the Hardware list alone (design rule H2).
-    "#/hardware?pi=", "#/hardware?pi=a&pi=b", "#/hardware?pi=a&other=b", "#/hardware?other=x",
-    "#/hardware/x?pi=y", "#/hardware/a/b", "#/now?pi=x", "#/releases?pi=x",
+    # The Hardware list has no focus (decision 0038, step 6): every Node is on it, worst first.
+    "#/hardware?pi=x", "#/hardware?other=x",
+    "#/hardware/x?pi=y", "#/hardware/a/b/c", "#/hardware/a/", "#/hardware/a/b?pi=y", "#/now?pi=x", "#/releases?pi=x",
 ]
 INVALID_ROUTES = [
     {"section": "nope"}, {"section": "now", "tab": "hardware", "id": "x"},
@@ -757,7 +743,10 @@ INVALID_ROUTES = [
     {"section": "releases", "flow": "update", "id": "v1", "skipped": ["a", "a"]},
     {"section": "releases", "flow": "update", "id": "v1", "skipped": [""]},
     {"section": "players"}, {"section": "hardware", "id": "x", "pi": "y"}, {"section": "now", "pi": "x"},
-    {"section": "hardware", "pi": ""},
+    {"section": "hardware", "pi": "x"},
+    # A part is a Node's page's own: never without the Node, nor on another section.
+    {"section": "hardware", "part": "node"}, {"section": "hardware", "id": "x", "part": ""},
+    {"section": "releases", "part": "node"}, {"section": "wall", "id": "x", "tab": "overview", "part": "node"},
     {"section": "scenes", "flow": "new", "step": "kind", "initialTarget": "x", "pi": "y"},
 ]
 
@@ -803,7 +792,7 @@ def test_routes_parse_format_and_round_trip():
 LAYERS = ("pages", "domain", "patterns", "ui", "design")
 # Layers that know no Photo Wall concept: they import no console module outside the layers.
 MODEL_FREE = {"patterns", "ui", "design"}
-MODELS = {"facts.js", "health.js", "hostHealth.js", "join.js", "players.js", "routes.js"}
+MODELS = {"facts.js", "health.js", "join.js", "players.js", "routes.js"}
 # What a page or a domain component may import from outside the catalog: the models, the node
 # read and the one polled read (hooks, no markup), the one request function, Central's generated
 # contract, the one time formatter and the copy homes (no markup). Anything else that renders markup
@@ -816,8 +805,7 @@ PAGE_IMPORTS = MODELS | {"nodeRead.js", "polledRead.js", "apiWrite.js", "contrac
 LEGACY_MARKUP: set[str] = set()
 # The Frame page's modules, each with the legacy modules it alone may import, until they move
 # to the catalog: the page composes the bind chooser and the live adjustment (a hook); the
-# Overview the two read-only explanations the Now page shares, the readiness report and the
-# Frame id rule; the Frame profile its write and refresh-after-write; the live adjustment's
+# Overview the read-only explanation the Now page shares and the Frame id rule; the Frame profile its write and refresh-after-write; the live adjustment's
 # view the hook's type. No other page or domain module may import any of them.
 FRAME_PAGE_IMPORTS = {
     "frame-page.tsx": {"BindingFacet.jsx", "liveAdjustment.js", "pictureSession.js", "framesApi.js", "useMutate.js"},
@@ -827,8 +815,7 @@ FRAME_PAGE_IMPORTS = {
     # The Position as a box (frame box run fb-4): its pixels, moves and words, the editor's and
     # History's one home, by the same rule.
     "position-box.ts": {"placement.js"},
-    "frame-overview.tsx": {"PrecedenceExplanation.jsx", "ReadinessNotice.jsx", "readinessRecovery.js",
-                           "frameIds.js"},
+    "frame-overview.tsx": {"PrecedenceExplanation.jsx", "frameIds.js"},
     # The Hardware tab's Frame facts (frame box run fb-11, fb-14): the Shows videos write and
     # refresh-after-write, and the box's size on the Display (placement.js).
     "frame-facts.tsx": {"framesApi.js", "useMutate.js"},
@@ -840,6 +827,8 @@ FRAME_PAGE_IMPORTS = {
     # to Position (the display-changed card asks only for the Position check, frame box run fb-11).
     "frame-display.tsx": {"displayApi.js", "useRoute.js", "useSnapshot.js"},
     "live-adjustment.tsx": {"liveAdjustment.js"},
+    # Central in words (decision 0038, step 6): the type of the shell's /healthz read.
+    "central-words.ts": {"useSnapshot.js"},
     "frame-power.tsx": {"powerApi.js"},
     # The Picture and Position tabs' Histories (configuration snapshots K1, K2): their reads (with
     # their polling), the picture routes' types (a Restore's answer) and the live adjustment's
@@ -865,6 +854,8 @@ PHOTO_PAGE_IMPORTS = {
     "photo-sheet.tsx": {"libraryApi.js"},
     # A failed check as the error template where a Source is chosen or shown (Scene, Show now).
     "source-check-problem.tsx": {"sourceWords.js"},
+    # What the last planning pass could not do with a Scene's photos names the Source it was.
+    "scene-photo-lines.ts": {"sourceNames.js"},
 }
 # Power and the week's pages, each with the legacy modules it alone may import: their routes and
 # the one polled read. The Frame's Why reads its power result (powerApi.js) and the house's zone.
@@ -1029,14 +1020,13 @@ def test_pages_and_domain_components_import_only_models_and_declared_legacy_mark
     assert frame == DECLARED_IMPORTS, frame
 
 
-def test_one_pi_page_owns_reboot_retire_restart_app_health_and_hdmi_ports(graph):
-    # H1, one-pi-page S3: one page per Pi holds everything done to it; the Software and screens
-    # page is gone, and no other module renders a Pi's Retire or Disconnect every Frame.
+def test_one_page_owns_a_nodes_reboot_retire_restart_and_ports(graph):
+    # H1, one-pi-page S3, decision 0038: one page per Node holds everything done to it, each layer its
+    # own section; no other module renders a Node's Retire or Disconnect every Frame.
     assert not (SRC / "PlayerPage.jsx").exists()
-    page = set(re.findall(r"\w+", (SRC / "pages/pi-page.tsx").read_text()))
-    assert {"PiProgress", "RebootHistory", "RetireDialog", "DisconnectAllDialog", "HostHealthPanel", "PortRow",
-            "PiSoftware", "PiConnection"} <= page
-    assert '"restart-app"' in (SRC / "pages/pi-page.tsx").read_text()
+    page = set(re.findall(r"\w+", (SRC / "pages/node-page.tsx").read_text()))
+    assert {"PiProgress", "NodeLayer", "PlayerLayer", "PortLayer", "RetireDialog", "DisconnectAllDialog"} <= page
+    assert '"restart-player"' in (SRC / "pages/node-page.tsx").read_text()
     confirm = (SRC / "ConfirmAction.jsx").read_text()
     for gone in ("retireRequest", "unbindAllRequest"):
         assert not re.search(rf"export function {gone}\b", confirm), gone

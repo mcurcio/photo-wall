@@ -8,14 +8,13 @@ queued; a newer nonce overwrites the pending one, and nothing is answered when
 the probe lane refuses. The channel carries no command authority.
 
 Once per channel, after an answer, it also reports the GL renderer the Player
-draws with (`renderer`, as soon as the renderer knows it): the health judge
-raises `software_renderer` when that is not the GPU.
+draws with (`renderer`, as soon as the renderer knows it): the broker notes when
+that is not the GPU.
 
-After an answer it also states which Frames are black while content is wanted
-(`frames_black`), only when that differs from the last it got through on this
-channel, so a channel open restates it and a failed send is retried at the next
-answer. "Cannot tell" (no executor) sends nothing: an empty report means nothing
-is black.
+After an answer it also states whether the Player can draw and why it draws
+nothing on a Frame (`frames_not_drawn`), only when that differs from the last it
+got through on this channel (a reason that has only lasted longer does not), so a
+channel open restates it and a failed send is retried at the next answer.
 """
 from __future__ import annotations
 
@@ -31,8 +30,8 @@ from typing import Protocol
 from contracts.node_app_link import (
     MAX_NODE_LINK_BYTES,
     PLAYER_PROBE_SOCKET,
-    FrameBlack,
-    encode_node_frames_black,
+    NodeFramesNotDrawnV1,
+    encode_node_frames_not_drawn,
     encode_node_probe_answer,
     encode_node_probe_open,
     encode_node_renderer,
@@ -55,9 +54,14 @@ class Dispatcher(Protocol):
     def lane(self, slots: int) -> Dispatcher: ...
 
 
+def _says(report: NodeFramesNotDrawnV1) -> tuple:
+    """What a report says, how long already aside."""
+    return report.can_draw, tuple((frame.output_id, frame.reason) for frame in report.frames)
+
+
 class ProbeResponder:
     def __init__(self, dispatcher: Dispatcher, *,
-                 frames_black: Callable[[], tuple[FrameBlack, ...] | None],
+                 frames_not_drawn: Callable[[], NodeFramesNotDrawnV1],
                  path: Path = Path(PLAYER_PROBE_SOCKET),
                  connector: Callable[[Path], socket.socket] = root_socket,
                  sleep: Callable[[float], None] = time.sleep,
@@ -66,8 +70,8 @@ class ProbeResponder:
         self.dispatcher = dispatcher.lane(1)
         self.gl_renderer = gl_renderer  # read on the main thread, where the renderer lives
         self._renderer_sent = False  # this channel already carried the renderer
-        self.frames_black = frames_black  # read on the main thread too
-        self._black_sent: tuple[FrameBlack, ...] | None = None  # the last report this channel got
+        self.frames_not_drawn = frames_not_drawn  # read on the main thread too
+        self._said: tuple | None = None  # what the last report this channel got said (`_says`)
         self.path, self.connector, self.sleep = path, connector, sleep
         self._lock = threading.Lock()
         self._connection: socket.socket | None = None
@@ -108,7 +112,7 @@ class ProbeResponder:
             if connection.send(opening) != len(opening):
                 raise ValueError("probe_open_short")
             with self._lock:
-                self._connection, self._renderer_sent, self._black_sent = connection, False, None
+                self._connection, self._renderer_sent, self._said = connection, False, None
             while True:
                 raw = connection.recv(MAX_NODE_LINK_BYTES + 1)
                 if not raw:
@@ -162,22 +166,23 @@ class ProbeResponder:
                     self._renderer_sent = True
             except (OSError, ValueError):
                 pass    # EAGAIN, a closing channel or an unreportable name: the next probe tries again
-            self._report_frames_black()
+            self._report_not_drawn()
 
-    def _report_frames_black(self) -> None:
+    def _report_not_drawn(self) -> None:
         """The report, on change, whatever became of the answer and the renderer's report. Called
         holding the lock. A failed send stays owed for the next answer; a report that cannot be
         made or encoded is logged and skipped, and never reaches the probe path."""
         try:
-            report = self.frames_black()
-            if report is None or report == self._black_sent:
+            report = self.frames_not_drawn()
+            says = _says(report)
+            if says == self._said:
                 return
-            self._connection.send(encode_node_frames_black(report), socket.MSG_DONTWAIT)
-            self._black_sent = report
+            self._connection.send(encode_node_frames_not_drawn(report), socket.MSG_DONTWAIT)
+            self._said = says
         except OSError:
             pass    # EAGAIN or a closing channel: the next answer tries again
         except Exception as error:     # any fault of the report: "cannot tell" until it can
-            LOG.warning("player: frames black report skipped: %s", type(error).__name__)
+            LOG.warning("player: frames not drawn report skipped: %s", type(error).__name__)
 
 
 __all__ = ["RETRY_DELAYS", "Dispatcher", "ProbeResponder"]

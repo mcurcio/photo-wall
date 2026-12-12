@@ -17,10 +17,9 @@ import { FRAME_ID_PATTERN } from "./frameIds.js";
  *   #/wall/frames/<id>/<tab>       {section: "wall", id, tab} one Frame's page at a tab
  *   #/wall/frames/<id>             {section: "wall", id, tab: "overview"}: a Frame route with
  *                                  no tab opens Overview; never formatted
- *   #/hardware                     {section: "hardware"} every Pi's health and link
- *   #/hardware?pi=<device-id>      {section: "hardware", pi} the list focused on one Pi (H2:
- *                                  focus lives only in the address)
- *   #/hardware/<device-id>         {section: "hardware", id} one Pi's page
+ *   #/hardware                     {section: "hardware"} Central's own state, and every Node
+ *   #/hardware/<device-id>         {section: "hardware", id} one Node's page
+ *   #/hardware/<device-id>/<part>  {section: "hardware", id, part}: the Node's page at that part
  *   #/releases/update/<tag>        {section: "releases", flow: "update", id} Update the wall
  *   #/releases/update/<tag>/skip/<player-id>[/<player-id>…]  … with the Players the operator
  *                                  skipped in Keep's plan (Part E §25a)
@@ -38,10 +37,10 @@ import { FRAME_ID_PATTERN } from "./frameIds.js";
  * @typedef {"new"|"edit"|"show"|"update"} Flow
  * @typedef {"overview"|"position"|"lighting"|"picture"|"power"|"hardware"} Tab
  * @typedef {"layout"} Mode
+ * @typedef {"node"|"player"|string} Part   "node", "player", or a port's id ("HDMI-A-1"); one the page
+ *                                  does not draw opens it at its top
  * @typedef {{section: Section, id?: string, flow?: Flow, step?: string, tab?: Tab,
- *            mode?: Mode, initialTarget?: string, skipped?: string[],
- *            pi?: string}} Route
- *   `pi` is the Pi a Hardware list is focused on (its device id).
+ *            mode?: Mode, part?: Part, initialTarget?: string, skipped?: string[]}} Route
  *   `skipped` is the Players an Update the wall journey must never reboot, in the order the operator skipped them, none repeated (its URL holds
  *   only the operator's choices, never progress: Part E §25a). An empty `skipped` is the same
  *   route as none.
@@ -103,7 +102,7 @@ const WALL_MODES = new Set(["layout"]);
 // The sections whose flow starts at `#/<section>/new/<step>`.
 const NEW_FLOWS = new Set(["scenes", "sources", "schedule"]);
 
-const KEYS = ["section", "id", "flow", "step", "tab", "mode", "initialTarget", "skipped", "pi"];
+const KEYS = ["section", "id", "flow", "step", "tab", "mode", "part", "initialTarget", "skipped"];
 
 /**
  * Parse a location hash (with or without its leading "#") into a Route, or null.
@@ -138,8 +137,7 @@ export function parseRoute(hash) {
     return null;
   }
   if (rest.length === 0) {
-    if (query === "") return { section };
-    return section === "hardware" ? focusRoute(section, query) : null;
+    return query === "" ? { section } : null;
   }
   if (query !== "" && !(section === "scenes" && rest.length === 2 && rest[0] === "new")) {
     return null;
@@ -155,6 +153,9 @@ export function parseRoute(hash) {
   }
   if (section === "hardware" && rest.length === 1) {
     return { section, id: rest[0] };
+  }
+  if (section === "hardware" && rest.length === 2) {
+    return { section, id: rest[0], part: rest[1] };
   }
   if (section === "releases" && rest[0] === "update" && rest.length >= 2) {
     return updateRoute(rest[1], rest.slice(2));
@@ -177,14 +178,6 @@ export function parseRoute(hash) {
   return null;
 }
 
-/** A list focused on one Pi (`?pi=<device-id>`, exactly one non-empty `pi`), or null. */
-function focusRoute(section, query) {
-  const params = new URLSearchParams(query);
-  const pis = params.getAll("pi");
-  if ([...params].length !== 1 || pis.length !== 1 || pis[0] === "") return null;
-  return { section, pi: pis[0] };
-}
-
 /** An Update the wall route from its tag and the segments after it, or null. */
 function updateRoute(id, tail) {
   const route = { section: "releases", flow: "update", id };
@@ -201,7 +194,7 @@ function updateRoute(id, tail) {
  * @returns {string}
  */
 export function formatRoute(route) {
-  const { section, id, flow, step, tab, mode, initialTarget, skipped, pi } = route ?? {};
+  const { section, id, flow, step, tab, mode, part, initialTarget, skipped } = route ?? {};
   if (initialTarget !== undefined &&
       (section !== "scenes" || flow !== "new" || tab !== undefined ||
         !FRAME_ID_PATTERN.test(initialTarget))) {
@@ -219,6 +212,8 @@ export function formatRoute(route) {
       ...(Array.isArray(skipped) && skipped.length > 0 ? ["skip", ...skipped] : [])];
   } else if (flow !== undefined) {
     parts = [section, flow, step];
+  } else if (part !== undefined) {
+    parts = [section, id, part];
   } else if (id !== undefined) {
     parts = [section, id];
   } else {
@@ -226,8 +221,7 @@ export function formatRoute(route) {
   }
   const path =
     "#/" + parts.map((part) => encodeURIComponent(typeof part === "string" ? part : "")).join("/");
-  const query = initialTarget !== undefined ? `target=${encodeURIComponent(initialTarget)}`
-    : pi !== undefined ? `pi=${encodeURIComponent(typeof pi === "string" ? pi : "")}` : null;
+  const query = initialTarget !== undefined ? `target=${encodeURIComponent(initialTarget)}` : null;
   const hash = query === null ? path : `${path}?${query}`;
   const parsed = parseRoute(hash);
   if (parsed === null || !sameRoute(parsed, route)) {

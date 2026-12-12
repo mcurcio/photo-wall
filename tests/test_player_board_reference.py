@@ -33,7 +33,7 @@ from player.calibration_target import target_modules
 from player.geometry import BoardDraw, board_point, board_signal, picture_board
 from scripts.calibration_target.boards import charuco_board, marker_squares
 
-CODE = TargetCode("p-" + "0123456789abcdef" * 2, "HDMI-A-1", 3)
+CODE = TargetCode("10000000abcd1234", "HDMI-A-1", 3)
 MODULES = target_modules(CODE)
 WIDE = Placement(0, 0, 1920, 1080)
 TALL = Placement(0, 0, 1080, 1920)                  # the same picture, hung tall

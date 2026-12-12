@@ -18,10 +18,8 @@ from psycopg.types.json import Jsonb
 from pydantic import Field, StrictBool
 
 from central.actor import Actor
-from central.central_errors.ports import BoundOutput
 from central.db import Database
-from central.fleet.device_fence import fence_in, retire_in
-from central.fleet.frame_dark import frame_dark
+from central.fleet.device_fence import claim_new_device, fence_in, retire_in
 from central.fleet.models import TrialRefusal, TrialRefused
 from central.fleet.position_history import (
     created_record,
@@ -44,12 +42,17 @@ from central.infra.display_store import (
     output_observation_in,
     resolve_output,
 )
-from central.infra.health_report_store import health_reports_in
-from central.infra.output_wakes import notify_nodes_in
+from central.infra.node_players import (
+    ENROLLED_PLAYERS,
+    NODE_S_PLAYER,
+    every_player_in,
+    hold_node_in,
+)
+from central.infra.output_wakes import notify_node_in
 from central.infra.player_state_wakes import notify_if_written_in
 from central.infra.position_history_store import record_created_in, write_position_in, write_turn_in
 from central.infra.power_store import forget_frame_in
-from central.infra.transactions import PgTransaction, pg_connection
+from central.infra.transactions import PgTransaction
 from central.installation_models import (
     FrameInventory,
     InstallationInventory,
@@ -61,7 +64,6 @@ from central.installation_models import (
 )
 from central.installation_ports import InstallationSessions
 from central.installation_repository import PostgresInstallationRepository
-from central.kernel.transactions import Transaction
 from central.transaction_locks import acquire_runtime_locks, holds_runtime_locks_in
 from contracts.display_turn import DisplayTurn
 from contracts.enrollment import Enrollment as Enrollment
@@ -77,7 +79,6 @@ from contracts.models import (
     TargetIdentifier,
     frame_size_mm,
 )
-from contracts.node_health import HealthReport
 from contracts.node_picture import UPGRADE_DISPLAY_LIGHT
 from contracts.player_control import (
     SCHEMA,
@@ -92,17 +93,15 @@ from contracts.player_control import (
 from contracts.time import Clock
 
 
-def _frame_inventory(row: Mapping[str, Any], health: Mapping[str, HealthReport]) -> FrameInventory:
+def _frame_inventory(row: Mapping[str, Any]) -> FrameInventory:
     """One Frame's inventory row from a frames row selected with POSITION_COLUMNS and SCREEN_COLUMNS:
     its readiness, its screen, the Display's size and the Frame's size on the wall
-    (`frame_size_mm` of its box and that size, as its screen hangs; None when no size is known), and
-    whether its bound Output is dark by its Pi's newest health verdict (`health`, by player id)."""
+    (`frame_size_mm` of its box and that size, as its screen hangs; None when no size is known)."""
     display_mm = frame_display_mm(row)
     return FrameInventory.model_validate(
-        {**{key: value for key, value in row.items() if key not in POSITION_FACTS + SCREEN_FACTS},
+        {**{key: value for key, value in row.items() if key not in (*POSITION_FACTS, *SCREEN_FACTS)},
          "generation": row["generation"], "readiness": frame_readiness(row), "screen_px": frame_screen_px(row), "display_mm": display_mm,
-         "size_mm": frame_size_mm(Calibration.model_validate(row["calibration"]).fit, display_mm, row["turn"]),
-         "dark": frame_dark(health.get(row["player_id"]), row["output_id"])})
+         "size_mm": frame_size_mm(Calibration.model_validate(row["calibration"]).fit, display_mm, row["turn"])})
 
 
 class RegistryError(Exception):
@@ -150,12 +149,12 @@ class FrameTurnChange(Model):
     expected_generation: int = Field(ge=0)
 
 
-def _wake_nodes_of(conn, *player_ids: str | None) -> None:
-    """Wake the Output document source of each named Player's Node (None skipped), on commit: every
+def _wake_nodes(conn, *device_ids: str | None) -> None:
+    """Wake the Output document source of each named Node (None skipped), on commit: every
     write that changes which Frame an Output carries, a bound Frame's turn, or its Position (the
     Frame region document, issue #124) calls it."""
-    for player_id in dict.fromkeys(player_id for player_id in player_ids if player_id is not None):
-        notify_nodes_in(conn, "SELECT device_id FROM players WHERE id=%s", (player_id,))
+    for device_id in dict.fromkeys(device_id for device_id in device_ids if device_id is not None):
+        notify_node_in(conn, device_id)
 
 
 def _smallest_free(conn, table: str, word: str) -> str:
@@ -251,8 +250,6 @@ _CONTROL_FACTS = ("authority_epoch", "status", "issued_sequence", "pending_id", 
 
 
 class Registry:
-    IDENTIFY_OUTPUT_TTL_SECONDS = 15
-
     def __init__(self, db: Database, clock: Clock, *, lighting: FrameLightingCheck,
                  installation: InstallationSessions | None = None):
         """`lighting`: the Frame-lighting check every lighting write goes through (the composition
@@ -308,14 +305,14 @@ class Registry:
                 raise RegistryError("expired_or_used_challenge", 403)
             # Serial enrollment has no OS command authority. It must still respect permanent
             # device retirement: it acts under the device fence that retirement changes under.
-            # A device never offered (a Compose or demo Player) is unrecorded and admitted.
-            standing = fence_in(conn, request.device_id, "act").standing()
-            if standing.kind == "unavailable":
+            # A Node never offered (a Compose or demo Player's) is recorded here, with no serial.
+            fenced = fence_in(conn, request.device_id, "act")
+            claim_new_device(conn, device_id=request.device_id, serial=None, now=now)
+            if fenced.standing().kind == "unavailable":
                 raise RegistryError("retired_device", 403)
-            old = conn.execute("SELECT * FROM players WHERE device_id=%s FOR UPDATE",
+            hold_node_in(conn, request.device_id)    # the first row lock, as the report judge's (node_players.py)
+            old = conn.execute("SELECT 1 FROM players WHERE device_id=%s FOR UPDATE",
                                (request.device_id,)).fetchone()
-            if old and old["retired_at"] is not None:
-                raise RegistryError("retired_player", 403)
             if old:
                 conn.execute("UPDATE players SET public_key=%s,token_hash=%s,last_seen=%s,"
                              "authority_epoch=authority_epoch+1,changed_at=%s,changed_by='node' WHERE id=%s",
@@ -326,8 +323,8 @@ class Registry:
                              "VALUES(%s,%s,%s,%s,%s,%s,%s,'node',%s,'node')",
                              (player_id, request.public_key, token_hash, now, now,
                               request.device_id, now, now))
-            observe_outputs_in(conn, player_id, {output.output_id: output.model_dump()
-                                                 for output in request.outputs}, now)
+            observe_outputs_in(conn, request.device_id, {output.output_id: output.model_dump()
+                                                         for output in request.outputs}, now)
             epoch = conn.execute("SELECT authority_epoch FROM players WHERE id=%s",
                                  (player_id,)).fetchone()["authority_epoch"]
             # Negotiation belongs to this enrollment epoch, never to the serial or package tag.
@@ -346,8 +343,8 @@ class Registry:
             raise RegistryError("unauthorized", 401)
         digest = hashlib.sha256(token.encode()).hexdigest()
         with self.db.transaction() as conn:
-            row = conn.execute("SELECT id,authority_epoch FROM players WHERE token_hash=%s "
-                               "AND retired_at IS NULL", (digest,)).fetchone()
+            row = conn.execute(f"SELECT p.id,p.authority_epoch FROM {ENROLLED_PLAYERS} WHERE p.token_hash=%s",  # noqa: S608
+                               (digest,)).fetchone()
             if not row:
                 raise RegistryError("unauthorized", 401)
             return row
@@ -360,11 +357,11 @@ class Registry:
         unchanged state or a re-sent acknowledgment never waits on, or for, node admission's
         `FOR SHARE` (2026-11-16: a write per poll)."""
         row = conn.execute(
-            "SELECT authority_epoch,retired_at FROM players WHERE id=%s"
-            + (" FOR UPDATE" if lock else ""),
+            f"SELECT p.authority_epoch FROM {ENROLLED_PLAYERS} WHERE p.id=%s"  # noqa: S608
+            + (" FOR UPDATE OF p" if lock else ""),
             (player_id,),
         ).fetchone()
-        if not row or row["retired_at"] is not None or row["authority_epoch"] != epoch:
+        if not row or row["authority_epoch"] != epoch:
             raise RegistryError("stale_authority", 403)
 
     @staticmethod
@@ -411,21 +408,6 @@ class Registry:
                 "offered_capabilities": list(request.capabilities)}, now)
             return selection
 
-    def control_selection(self, player_id: str, epoch: int) -> ControlSelection:
-        with self.db.transaction() as conn:
-            return self.control_selection_in(conn, player_id, epoch)
-
-    def control_selection_in(self, conn, player_id: str, epoch: int) -> ControlSelection:
-        """The epoch's negotiated selection, read under a caller-owned Coordination
-        transaction when issuing state. State is served only after the hello. A read: no row
-        lock."""
-        self._control_player(conn, player_id, epoch, lock=False)
-        row = self._control_session_in(conn, player_id)
-        if not row or row["authority_epoch"] != epoch or row["status"] != "negotiated":
-            raise RegistryError("control_negotiation_required")
-        return ControlSelection(authority_epoch=epoch, schema=SCHEMA,
-                                capabilities=tuple(row["capabilities"]))
-
     def issue_control_delivery_record(self, player_id: str, epoch: int,
                                       digest: str) -> dict:
         """Persist a challenge and sequence before sending either state transport."""
@@ -434,7 +416,8 @@ class Registry:
 
     def issue_control_delivery_record_in(self, conn, player_id: str, epoch: int,
                                          digest: str) -> dict:
-        """Issue under the caller's Coordinator lock, atomic with its projected state. The same
+        """Issue under the caller's Coordinator lock, atomic with its projected state, and only to a
+        session that has said hello (RegistryError control_negotiation_required). The same
         state again is the same delivery, read without a row lock or a write; only a new one
         row-locks the Player and is written."""
         for lock in (False, True):
@@ -442,7 +425,7 @@ class Registry:
             now = self.clock.utc()      # sampled after any wait for the row lock
             row = self._control_session_in(conn, player_id)
             if not row or row["authority_epoch"] != epoch or row["status"] != "negotiated":
-                raise RegistryError("control_protocol_mismatch")
+                raise RegistryError("control_negotiation_required")
             if (row["pending_id"] and row["pending_digest"] == digest
                     and row["pending_expires"] > now):
                 return ControlDelivery(delivery_id=row["pending_id"],
@@ -544,51 +527,12 @@ class Registry:
     def control_fact(self, player_id: str) -> dict | None:
         """Read provenance-labelled app-control history without readiness inference."""
         with self.db.transaction() as conn:
-            row = conn.execute("SELECT authority_epoch, control_session FROM players WHERE id=%s "
-                               "AND retired_at IS NULL", (player_id,)).fetchone()
+            row = conn.execute(f"SELECT p.authority_epoch, p.control_session FROM {ENROLLED_PLAYERS} WHERE p.id=%s",  # noqa: S608
+                               (player_id,)).fetchone()
         session = None if row is None else row["control_session"]
         if session is None or session["authority_epoch"] != row["authority_epoch"]:
             return None
         return {fact: session[fact] for fact in _CONTROL_FACTS}
-
-    def identify_output(self, player_id: str, output_id: str, *, by: Actor) -> dict:
-        """Ask one active, connected, unbound Output to identify itself briefly: one request per
-        Player, kept in its show state (`player_show_state.identify`, its epoch inside it), which
-        Coordination's delivery serves and clears once spent."""
-        now = self.clock.utc()
-        request_id = uuid.uuid4()
-        expires_at = now + self.IDENTIFY_OUTPUT_TTL_SECONDS
-        with self._equipment_write() as conn:
-            player = conn.execute(
-                "SELECT authority_epoch, control_session FROM players WHERE id=%s AND retired_at IS NULL "
-                "FOR UPDATE", (player_id,),
-            ).fetchone()
-            if not player:
-                raise RegistryError("unknown_or_retired_player", 404)
-            session = player["control_session"]
-            if (session is None or session["authority_epoch"] != player["authority_epoch"]
-                    or session["status"] != "negotiated" or "identify_output" not in session["capabilities"]):
-                raise RegistryError("identify_unsupported")
-            observation = output_observation_in(conn, player_id, output_id, lock=True)
-            if observation is None:
-                raise RegistryError("unknown_output", 404)
-            if not observation.get("connected", False):
-                raise RegistryError("output_disconnected")
-            if conn.execute("SELECT 1 FROM frames WHERE player_id=%s AND output_id=%s",
-                            (player_id, output_id)).fetchone():
-                raise RegistryError("output_bound")
-            request = {"request_id": str(request_id), "output_id": output_id,
-                       "authority_epoch": player["authority_epoch"], "created_at": now,
-                       "expires_at": expires_at}
-            conn.execute(
-                "INSERT INTO player_show_state(player_id,authority_epoch,identify,created_at,"
-                "created_by,changed_at,changed_by) VALUES(%s,%s,%s,%s,%s,%s,%s) "
-                "ON CONFLICT(player_id) DO UPDATE SET identify=EXCLUDED.identify,"
-                "changed_at=EXCLUDED.changed_at,changed_by=EXCLUDED.changed_by",
-                (player_id, player["authority_epoch"], Jsonb(request), now, by, now, by),
-            )
-        return {"request_id": str(request_id), "output_id": output_id,
-                "expires_at": expires_at}
 
     def create_frame(self, frame: FrameCreate, *, by: Actor) -> dict:
         """A new Frame at the default Position (`Calibration()`: the whole screen), showing videos as
@@ -650,35 +594,34 @@ class Registry:
                 raise RegistryError("unknown_wall", 404)
         return WallInventory.model_validate(row)
 
-    def bind(self, frame_id: str, player_id: str, output_id: str, *, expected_generation: int,
+    def bind(self, frame_id: str, device_id: str, output_id: str, *, expected_generation: int,
              by: Actor) -> dict:
-        """Bind the Frame to the Player's Output (`frames.player_id`, `output_id`; one Frame per
-        Output: output_already_bound 409)."""
+        """Bind the Frame to the Node's Output (`frames.device_id`, `output_id`; one Frame per Output:
+        output_already_bound 409; unknown_or_retired_node 404). It acts under the Node's fence, which
+        retirement changes under, so a bind and a retire serialize."""
         try:
             with self._equipment_write() as conn:
-                # Common lock ordering for bind and retire avoids transferring retired equipment.
-                player = conn.execute("SELECT retired_at FROM players WHERE id=%s FOR UPDATE",
-                                      (player_id,)).fetchone()
-                if not player or player["retired_at"] is not None:
-                    raise RegistryError("unknown_or_retired_player", 404)
+                if fence_in(conn, device_id, "act").standing().kind == "unavailable":
+                    raise RegistryError("unknown_or_retired_node", 404)
+                hold_node_in(conn, device_id)    # the first row lock, as the report judge's (node_players.py)
                 frame = conn.execute("SELECT * FROM frames WHERE id=%s FOR UPDATE",
                                      (frame_id,)).fetchone()
                 if not frame:
                     raise RegistryError("unknown_frame", 404)
-                if output_observation_in(conn, player_id, output_id) is None:
+                if output_observation_in(conn, device_id, output_id) is None:
                     raise RegistryError("unknown_output", 404)
-                if (frame["player_id"], frame["output_id"]) == (player_id, output_id):
+                if (frame["device_id"], frame["output_id"]) == (device_id, output_id):
                     return {"generation": frame["generation"], "changed": False}
                 if frame["generation"] != expected_generation:
                     raise RegistryError("binding_generation_conflict")
-                row = conn.execute("UPDATE frames SET player_id=%s,output_id=%s,generation=generation+1,"
+                row = conn.execute("UPDATE frames SET device_id=%s,output_id=%s,generation=generation+1,"
                                    "configuration_revision=configuration_revision+1,changed_at=%s,changed_by=%s "
                                    "WHERE id=%s RETURNING generation",
-                                   (player_id, output_id, self.clock.utc(), by, frame_id)).fetchone()
+                                   (device_id, output_id, self.clock.utc(), by, frame_id)).fetchone()
                 # The Output now carries this Frame (its timetable and turn), and the one it left
                 # carries none: wake both Nodes' document sources, on commit.
-                _wake_nodes_of(conn, player_id, frame["player_id"])
-                resolve_output(conn, player_id, output_id)   # the display there, under this binding
+                _wake_nodes(conn, device_id, frame["device_id"])
+                resolve_output(conn, device_id, output_id)   # the display there, under this binding
                 return {**row, "changed": True}
         except UniqueViolation as exc:
             raise RegistryError("output_already_bound") from exc
@@ -690,12 +633,12 @@ class Registry:
             frame = conn.execute("SELECT * FROM frames WHERE id=%s FOR UPDATE", (frame_id,)).fetchone()
             if not frame:
                 raise RegistryError("unknown_frame", 404)
-            if frame["player_id"] is None:
+            if frame["device_id"] is None:
                 raise RegistryError("not_bound", 404)
             if frame["generation"] != expected_generation:
                 raise RegistryError("binding_generation_conflict")
-            _wake_nodes_of(conn, frame["player_id"])   # its Output now carries no Frame (turn 0)
-            row = conn.execute("UPDATE frames SET player_id=NULL,output_id=NULL,generation=generation+1,"
+            _wake_nodes(conn, frame["device_id"])   # its Output now carries no Frame (turn 0)
+            row = conn.execute("UPDATE frames SET device_id=NULL,output_id=NULL,generation=generation+1,"
                                "configuration_revision=configuration_revision+1,changed_at=%s,changed_by=%s "
                                "WHERE id=%s RETURNING generation",
                                (self.clock.utc(), by, frame_id)).fetchone()
@@ -727,11 +670,11 @@ class Registry:
         generation and configuration_revision (a Position made for the other hanging needs checking:
         readiness POSITION_NEEDED until the next Save) and appends the kept-turn-changed Position history
         entry (`write_turn_in`: the Position as it is, made for the new turn, so Restore refuses the
-        entries made for the old one) and wakes the bound Player's Node's document source (`notify_nodes_in`), so its Output
+        entries made for the old one) and wakes the bound Node's document source (`notify_node_in`), so its Output
         document carries the turn without waiting for a deadline; answers {..., "changed": True}.
         Never touches the Position, the binding or the lighting."""
         with self._equipment_write() as conn:
-            frame = conn.execute("SELECT generation, turn, player_id FROM frames WHERE id=%s FOR UPDATE",
+            frame = conn.execute("SELECT generation, turn, device_id FROM frames WHERE id=%s FOR UPDATE",
                                  (frame_id,)).fetchone()
             if not frame:
                 raise RegistryError("unknown_frame", 404)
@@ -741,7 +684,7 @@ class Registry:
                 return {"frame_id": frame_id, "turn": turn, "generation": frame["generation"],
                         "changed": False}
             row = {"generation": write_turn_in(conn, frame_id, turn, now=self.clock.utc(), by=by)}
-            _wake_nodes_of(conn, frame["player_id"])
+            _wake_nodes(conn, frame["device_id"])
             return {"frame_id": frame_id, "turn": turn, **row, "changed": True}
 
     def delete_frame(self, frame_id: str, *, conn, references: Mapping[str, tuple[str, ...]],
@@ -766,7 +709,7 @@ class Registry:
         frame = conn.execute("SELECT * FROM frames WHERE id=%s FOR UPDATE", (frame_id,)).fetchone()
         if not frame:
             raise RegistryError("unknown_frame", 404)
-        if frame["player_id"] is not None:
+        if frame["device_id"] is not None:
             raise RegistryError("frame_bound")
         if references.get("scene_ids") or references.get("queued_activation_ids"):
             raise RegistryError("frame_referenced", 409, details={
@@ -778,58 +721,44 @@ class Registry:
         forget_frame_in(conn, frame_id, by=by)
         return {"status": "deleted"}
 
-    def retire(self, player_id: str, *, by: Actor) -> None:
-        """Retire a Player permanently. Refuses (409 player_bound), for every caller,
-        while any of its Outputs is bound: replacement is unbind, then retire.
+    def retire(self, device_id: str, *, by: Actor) -> None:
+        """Retire a Node permanently, and its Player with it when one enrolled. Refuses (409
+        node_bound), for every caller, while any of its Outputs is bound: replacement is unbind,
+        then retire; a Node Central never recorded is unknown_node 404.
 
-        The binding check runs AFTER the Player row lock, which bind takes first
-        too, so a bind and a retire serialize. Under READ COMMITTED (the default;
+        The binding check runs AFTER the Node's fence (`change`), which bind acts under,
+        so a bind and a retire serialize. Under READ COMMITTED (the default;
         central/db.py sets no isolation) the check is a new statement after any lock
         wait and sees a bind that committed during it. Retiring twice is a no-op."""
         with self._equipment_write() as conn:
-            identity = conn.execute("SELECT device_id FROM players WHERE id=%s",
-                                    (player_id,)).fetchone()
-            if identity is None:
-                raise RegistryError("unknown_player", 404)
-            device_id = identity["device_id"]
             fenced = fence_in(conn, device_id, "change")
-            now = self.clock.utc()
-            player = conn.execute("SELECT * FROM players WHERE id=%s FOR UPDATE", (player_id,)).fetchone()
-            if player["retired_at"] is not None:
+            node = conn.execute("SELECT retired_at FROM devices WHERE device_id=%s", (device_id,)).fetchone()
+            if node is None:
+                raise RegistryError("unknown_node", 404)
+            if node["retired_at"] is not None:
                 return
-            if conn.execute("SELECT 1 FROM frames WHERE player_id=%s LIMIT 1",
-                            (player_id,)).fetchone():
-                raise RegistryError("player_bound")
-            # A Player that never booted from a node offer (a Compose or demo Player) has no
-            # `devices` row; retirement writes its canonical tombstone.
+            now = self.clock.utc()
+            if conn.execute("SELECT 1 FROM frames WHERE device_id=%s LIMIT 1",
+                            (device_id,)).fetchone():
+                raise RegistryError("node_bound")
             retire_in(fenced, now, by=by)
-            conn.execute("UPDATE players SET retired_at=%s,authority_epoch=authority_epoch+1,"
-                         "changed_at=%s,changed_by=%s WHERE id=%s", (now, now, by, player_id))
+            # The Node's retirement is its Player's; the epoch ends a session open at this moment.
+            conn.execute("UPDATE players SET authority_epoch=authority_epoch+1,changed_at=%s,changed_by=%s "
+                         "WHERE device_id=%s", (now, by, device_id))
 
     @staticmethod
     def calibration_mode_in(conn, frame_id: str) -> str:
-        """`native_trial` when the Frame's bound Player's device has had a boot offer answered with
+        """`native_trial` when the Frame's bound Node has had a boot offer answered with
         an offer (node_boot_offers.offer_payload IS NOT NULL); otherwise `not_admitted`: a Player
         that never booted from a node offer (a Compose or demo Player) has no calibration
         protocol. A later refused offer does not withdraw the capability."""
         row = conn.execute(
-            "SELECT EXISTS(SELECT 1 FROM frames f JOIN players p ON p.id=f.player_id "
-            "JOIN node_boot_offers o ON o.device_id=p.device_id AND o.offer_payload IS NOT NULL "
+            "SELECT EXISTS(SELECT 1 FROM frames f "
+            "JOIN node_boot_offers o ON o.device_id=f.device_id AND o.offer_payload IS NOT NULL "
             "WHERE f.id=%s) AS native",
             (frame_id,),
         ).fetchone()
         return "native_trial" if row["native"] else "not_admitted"
-
-    @staticmethod
-    def bound_output_within(tx: Transaction, frame_id: str) -> BoundOutput | None:
-        """central_errors.ports FrameOutputs: the Frame's bound, not retired Player's device and
-        Output; None when unbound or the Player has no device."""
-        row = pg_connection(tx).execute(
-            "SELECT f.output_id, p.device_id FROM frames f JOIN players p ON p.id = f.player_id "
-            "AND p.retired_at IS NULL WHERE f.id=%s", (frame_id,)).fetchone()
-        if row is None or row["device_id"] is None:
-            return None
-        return BoundOutput(device_id=row["device_id"], output_id=row["output_id"])
 
     def calibration_capability(self, frame_id: str) -> dict:
         with self.db.transaction() as conn:
@@ -837,7 +766,7 @@ class Registry:
                 raise RegistryError("unknown_frame", 404)
             return {"mode": self.calibration_mode_in(conn, frame_id)}
 
-    def commit_calibration_trial_in(self, conn, *, frame_id: str, player_id: str,
+    def commit_calibration_trial_in(self, conn, *, frame_id: str, device_id: str,
             authority_epoch: int, output_id: str, binding_generation: int,
             config_revision: int, calibration_revision: int,
             calibration: Calibration, lighting: FrameLighting, session_id: uuid.UUID | None,
@@ -851,20 +780,20 @@ class Registry:
         first, then the Save's kept-saved entry
         (the trial's `session_id`, and `restored_from` when its draft came from a Restore), in this
         transaction. A box always lies on its screen (contracts/frame_fit.py `FrameBox`), so Save
-        reads no screen size and checks nothing about where the box lies. It wakes the bound Player's
+        reads no screen size and checks nothing about where the box lies. It wakes the bound
         Node's document source on commit, so its Frame region document (issue #124) carries the saved
         box without waiting for a deadline.
         """
         if not holds_runtime_locks_in(conn):
             raise RegistryError("calibration_runtime_locks_required")
-        row = conn.execute("SELECT f.*,p.authority_epoch,p.retired_at "
-                           "FROM frames f JOIN players p ON p.id=f.player_id "
+        row = conn.execute("SELECT f.*,p.authority_epoch "  # noqa: S608
+                           f"FROM frames f {NODE_S_PLAYER.format(table='f')} "
                            "WHERE f.id=%s FOR UPDATE OF f",
                            (frame_id,)).fetchone()
-        if row is None or row["retired_at"] is not None or (
-            row["player_id"], row["authority_epoch"], row["output_id"], row["generation"],
+        if row is None or (
+            row["device_id"], row["authority_epoch"], row["output_id"], row["generation"],
             row["configuration_revision"]
-        ) != (player_id, authority_epoch, output_id, binding_generation, config_revision):
+        ) != (device_id, authority_epoch, output_id, binding_generation, config_revision):
             raise TrialRefused(TrialRefusal.CALIBRATION_BASELINE_CHANGED)
         current = Calibration.model_validate(row["calibration"])
         if current.revision != calibration_revision:
@@ -876,7 +805,7 @@ class Registry:
                                                        restored_from=restored_from), calibration=committed,
                           now=now, by=by)
         commit_position(conn, frame_id, now=now, by=by)
-        _wake_nodes_of(conn, player_id)
+        _wake_nodes(conn, device_id)
         return committed
 
     def bindings_for(self, player_id: str, epoch: int, *, include_unvalidated=False) -> list[OutputBinding]:
@@ -902,20 +831,16 @@ class Registry:
 
     def inventory_in(self, conn, now: float) -> InstallationInventory:
         """Read inventory in a caller-owned transaction; safe in read-only snapshots."""
-        players = conn.execute("SELECT id,device_id,authority_epoch,registered_at,last_seen,retired_at,health "
-                               "FROM players ORDER BY registered_at,id").fetchall()
+        players = every_player_in(conn)
         outputs = observed_outputs_in(conn)
         frames = conn.execute("SELECT f.id,f.name,f.surface_id,f.x_mm,f.y_mm,f.video,"  # noqa: S608
                               "f.calibration,f.lighting,f.turn,f.configuration_revision,"
-                              f"f.player_id,f.output_id,{POSITION_COLUMNS},{SCREEN_COLUMNS} FROM frames f "
+                              f"f.device_id,f.output_id,{POSITION_COLUMNS},{SCREEN_COLUMNS} FROM frames f "
                               f"{SCREEN_JOIN} ORDER BY f.id").fetchall()
-        bound_player_ids = {frame["player_id"] for frame in frames if frame["player_id"] is not None}
-        health = health_reports_in(conn)
         return InstallationInventory(
-            players=tuple(PlayerInventory.model_validate({**row, "is_bound": row["id"] in bound_player_ids})
-                         for row in players),
+            players=tuple(PlayerInventory.model_validate(row) for row in players),
             outputs=tuple(OutputInventory.model_validate(row) for row in outputs),
-            frames=tuple(_frame_inventory(row, health) for row in frames),
+            frames=tuple(_frame_inventory(row) for row in frames),
             walls=tuple(WallInventory.model_validate(row) for row in conn.execute(
                 "SELECT surface_id, name, room FROM walls ORDER BY surface_id").fetchall()),
         )

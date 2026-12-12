@@ -35,6 +35,7 @@ E4. A change made while the hub is away (a House > Lights edit) reaches the call
 from __future__ import annotations
 
 import asyncio
+from uuid import uuid4
 
 from fastapi.testclient import TestClient
 from integration.bus_servers import hub_server, node_server, until
@@ -45,11 +46,12 @@ from integration.room_light_rig import (
     Worker,
     light_sensor_root,
 )
-from support.devices import seed_device
+from support.devices import node_of, seed_device
 from support.player_state import player_state
 from test_registry import ADMIN, enroll, frame, hello
 
 from appliance.host.host_runner import start_host_bus
+from appliance.host.reboot import RebootAsks
 from central.app import create_app
 from central.content_catalog.catalog import device_id_for_serial
 from central.infra.home_assistant.references import colour_temperature_sensor, light_reporter
@@ -80,6 +82,7 @@ from contracts.home_assistant import (
     HomeAssistantUnavailable,
     encode_galleria_birth,
 )
+from contracts.node_state import NodeState
 from contracts.room_light import (
     LIGHT_SENSOR_KEY,
     Dimmer,
@@ -136,7 +139,7 @@ def test_room_light_reaches_the_player_through_the_real_composition(registry, tm
     player, _, _ = enroll(registry, device_id=device_id)
     hello(registry, player)
     frame(registry, "hall")
-    registry.bind("hall", player["player_id"], "HDMI-A-1", expected_generation=0, by="console")
+    registry.bind("hall", node_of(registry, player["player_id"]), "HDMI-A-1", expected_generation=0, by="console")
     player_headers = {"Authorization": "Bearer " + player["token"]}
 
     hub = hub_server(tmp_path, [SERIAL])
@@ -189,7 +192,9 @@ def test_room_light_reaches_the_player_through_the_real_composition(registry, tm
             worker.start()
             stoppers.append(worker.stop)
             nonlocal host
-            host = start_host_bus("base-room-light", reboot=lambda _reason: None, url=node.client_url,
+            state = NodeState(serial=SERIAL, version="base-room-light", boot=str(uuid4()))
+            host = start_host_bus(state, reboot=RebootAsks(boot=state.boot).ask, accepted=lambda: None,
+                                  url=node.client_url,
                                   iio_root=light_sensor_root(tmp_path, LUX))
             followed = Player(tmp_path / "player", node.client_url)
             followed.start()
@@ -250,7 +255,7 @@ def test_room_light_reaches_the_player_through_the_real_composition(registry, tm
             await until(reading_recorded, SECONDS, "Central records the Pi's light reading")
             await asyncio.to_thread(host.meter.stop)   # no new reading from here on
             await asyncio.to_thread(call, "PUT", f"{HOUSE_SENSORS}/hall-meter", json=Sensor(
-                name="Hall meter", at=SensorRef(source=PI_SOURCE, address=player["player_id"])))
+                name="Hall meter", at=SensorRef(source=PI_SOURCE, address=device_id_for_serial(SERIAL))))
             await asyncio.to_thread(call, "PUT", f"{HOUSE_LIGHTS}/window", json=MeasuredLight(
                 name="Window", sensor="hall-meter", colour=TypedColour(kelvin=6500)))
             window = MeasuredEntry(colour=KelvinColour(kelvin=6500), state=Measured(lux=LUX), doubt=None)

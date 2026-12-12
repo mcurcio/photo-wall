@@ -79,7 +79,10 @@ def _lock_in(conn: Any) -> None:
 
 def night_off_in(conn: Any) -> NightOff:
     """The stored Night off, its revision the document's (migration 118 copies 089's row)."""
-    document, revision = _document_in(conn)
+    return _night_off(*_document_in(conn))
+
+
+def _night_off(document: _PowerPolicyDocument, revision: int) -> NightOff:
     return NightOff(**document.night_off.model_dump(), revision=revision)
 
 
@@ -113,8 +116,9 @@ def power_policy_in(conn: Any, now: float) -> PowerPolicy:
     rows = conn.execute(
         f"SELECT frame_id, {_HOLD_COLUMNS} FROM power_holds WHERE ends_at IS NULL OR ends_at > %s",  # noqa: S608
         (now,)).fetchall()
-    return PowerPolicy(night_off_in(conn), holds=_holds(rows),
-                       zone_confirmed=house_settings_in(conn).zone_confirmed, hold_lasts=hold_lasts_in(conn))
+    document, revision = _document_in(conn)
+    return PowerPolicy(_night_off(document, revision), holds=_holds(rows),
+                       zone_confirmed=house_settings_in(conn).zone_confirmed, hold_lasts=document.hold_lasts)
 
 
 def wanted_off_in(conn: Any, frame_id: str, start: float, end: float) -> bool:

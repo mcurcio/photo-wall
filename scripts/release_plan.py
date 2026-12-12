@@ -432,6 +432,7 @@ SUITES: Final = (
     Suite("node-pid1", packages=("node-display-deb", "release-roots", "node-debs"),
           paths=("tests/test_node_pid1.py", "tests/node_pid1_*", "tests/node_pid1_fixture/**",
                  "tests/node/apps/test_environment_image.py", "tests/debs/test_roots.py",
+                 "tests/native_no_screen_harness.py", "tests/native_no_screen_head.c",
                  "tests/native_display_smoke.py", "tests/native_display_probe.c",
                  "tests/native_screen_harness.py", "tests/native_fit_pass_harness.py",
                  "tests/native_picture_e2e_harness.py", "tests/harness_device.py",
