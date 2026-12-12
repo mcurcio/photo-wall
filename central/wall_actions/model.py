@@ -166,13 +166,15 @@ class NeverShowRequest(Model):
 class NeverShowEntry(Model):
     """One entry of the Never show list: the photo's current asset id (for its thumbnail), its kind and
     when it was taken (its words: "Photo from 3 Mar 2025"), each None when the library no longer has
-    it, and when and by whom it was listed."""
+    it, and when and by whom it was listed (`by_name`: that person's name as their identity provider last
+    stated it; None: `by` names no operator Central knows by name)."""
     entry_id: UUID
     asset_id: Identifier | None
     kind: Literal["image", "video"] | None
     taken_at: Instant | None
     listed_at: Instant
     by: Actor
+    by_name: str | None = None
 
 
 class NeverShowAdded(Model):

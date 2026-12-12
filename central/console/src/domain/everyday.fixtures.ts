@@ -1,6 +1,9 @@
 import type { FramePlace, HomeView, Override } from "../generated/contract";
 import { ALL_GOOD, NOW } from "./home.fixtures";
 
+/** Who asked: an operator as Central records them (central/actor.py), served with their name. */
+export const MATT = "person:op_abcdefghijklmnop";
+
 /* Home's document with the everyday actions (decision 0036, As built: slice 3), for the catalogue: the same
    living room wall and hall as home.fixtures.ts, each lit Frame with the photo Central's plan shows and what
    Central accepts of it now (`can`). Every time is Central's. */
@@ -35,8 +38,8 @@ export const EVERYDAY = withAsks(ALL_GOOD);
 export const SECURED = withAsks(ALL_GOOD, (place) => (place.frame_id === "living-left"
   ? { photo: photo(place.frame_id, true), can: ["never-show", "pause"] } : {}));
 
-const PAUSE: Override = { kind: "pause", id: "7a3c1e9b-5f2d-4b8a-9c6e-1d2f3a4b5c6d", frame_ids: ["window"], by: "Matt",
-  started_at: NOW - 360, until: NOW + 3240 };
+const PAUSE: Override = { kind: "pause", id: "7a3c1e9b-5f2d-4b8a-9c6e-1d2f3a4b5c6d", frame_ids: ["window"],
+  by: MATT, by_name: "Matt", started_at: NOW - 360, until: NOW + 3240 };
 
 /** "By the window" paused for an hour: Showing, "Paused until 22:04", its banner with Carry on. */
 export const PAUSED: HomeView = {
@@ -56,7 +59,7 @@ export const PAUSED_UNDER_NIGHT_OFF: HomeView = {
 
 const GARDEN = { kind: "show-now" as const, name: "Garden", scene_id: "garden", until: NOW + 3240 };
 const TAKEOVER: Override = { kind: "takeover", id: "run-garden-1", frame_ids: ["living-left", "window"], name: "Garden",
-  by: "Matt", started_at: NOW - 360, until: NOW + 3240 };
+  by: MATT, by_name: "Matt", started_at: NOW - 360, until: NOW + 3240 };
 
 /** Show now of "Garden" on two Frames until 22:04: its banner with Back to normal. */
 export const SHOW_NOW_RUNNING: HomeView = {

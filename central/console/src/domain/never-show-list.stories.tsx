@@ -14,9 +14,9 @@ function photo(width: number, height: number): string {
 }
 
 const ENTRIES: NeverShowEntry[] = [
-  { entry_id: "e1", asset_id: "portrait", kind: "image", taken_at: Date.UTC(2025, 2, 3) / 1000, listed_at: NOW - 600, by: "Matt" },
+  { entry_id: "e1", asset_id: "portrait", kind: "image", taken_at: Date.UTC(2025, 2, 3) / 1000, listed_at: NOW - 600, by: "person:op_abcdefghijklmnop", by_name: "Matt" },
   { entry_id: "e2", asset_id: "landscape", kind: "video", taken_at: Date.UTC(2024, 7, 12) / 1000, listed_at: NOW - 86400, by: "console" },
-  { entry_id: "e3", asset_id: null, kind: null, taken_at: null, listed_at: NOW - 3 * 86400, by: "person:op_abcdefghijklmnop" },
+  { entry_id: "e3", asset_id: null, kind: null, taken_at: null, listed_at: NOW - 3 * 86400, by: "person:op_qrstuvwxyz234567" },
 ];
 
 const meta = {

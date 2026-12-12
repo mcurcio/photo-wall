@@ -128,7 +128,7 @@ export function NeverShowList({
               <MediaCard title={title}
                 mosaic={entry.asset_id === null ? [] : [{ key: entry.asset_id, src: thumbnail(entry.asset_id), alt: title }]}
                 emptyText="Deleted in Immich"
-                line={`Added ${sinceTime(entry.listed_at, now ?? undefined)} by ${actorWords(entry.by)}`}
+                line={`Added ${sinceTime(entry.listed_at, now ?? undefined)} by ${actorWords(entry.by, entry.by_name)}`}
                 footer={(
                   <Stack>
                     {problem !== undefined && (

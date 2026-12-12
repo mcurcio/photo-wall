@@ -74,6 +74,7 @@ from central.infra.central_errors_store import impeded_reports_in
 from central.infra.display_store import power_facts_of_frames_in
 from central.infra.events import frame_status_in
 from central.infra.frame_report_store import RecordedFrameReports, frame_reports_in
+from central.infra.operator_session_store import operator_names_in
 from central.infra.photo_library_store import PgPhotoLibrary
 from central.infra.planning_outcome_store import PgPlanningOutcome
 from central.infra.player_versions import installs_in
@@ -385,8 +386,9 @@ class PgStatusReading:
         pauses in force (central/infra/wall_action_store.py `pauses_in`: who asked and until when),
         then the takeovers: each Show now Run that wins a Frame (central/why/explain.py's kinds
         rule), by whom it was started and until its end (`RunView.started_by`, `RunView.ends_at`).
-        Who set a hold is not in the hold's own shape yet (`HoldSource`), so its `by` is None. A
-        Frame takes the first that names it, so Power wins."""
+        Who set a hold is not in the hold's own shape yet (`HoldSource`), so its `by` is None. Each
+        `by` that names an operator carries that person's name (`operator_names_in`). A Frame takes
+        the first that names it, so Power wins."""
         frame_ids = [frame.id for frame in self.inventory.frames]
         holds: dict[tuple, list[str]] = {}
         for frame_id in frame_ids:
@@ -411,7 +413,9 @@ class PgStatusReading:
                               started_at=None if run is None else run.started_at,
                               until=None if run is None else run.ends_at)
                      for run_id, frames in sorted(takeovers.items()))
-        return tuple(found)
+        names = operator_names_in(self._conn, (override.by for override in found))
+        return tuple(override.model_copy(update={"by_name": names.get(override.by)}) if override.by in names
+                     else override for override in found)
 
     def failing_steps(self) -> tuple[float | None, ...]:
         return self._failing_steps()

@@ -717,6 +717,16 @@ def _how_long(form):
     return form.get_by_role("radiogroup", name="How long", exact=True)
 
 
+def _change_how_long(form):
+    """How long is asked once (UX §6): its answer row, whose Change opens the three choices in place."""
+    group = _how_long(form)
+    expect(group).to_have_count(0)
+    expect(form.get_by_label("Your answers", exact=True)).to_contain_text("How long")
+    form.get_by_role("button", name="Change How long", exact=True).click()
+    expect(group).to_be_visible()
+    return group
+
+
 def test_show_now_on_chosen_frames_with_an_end(page, registry):
     """The flow (UX §6): the Scene's Frames all ticked, one unticked, an end chosen; the button's
     words follow How long; only the ticked Frame is sent, with its end; the outcome names the Scene,
@@ -740,7 +750,7 @@ def test_show_now_on_chosen_frames_with_an_end(page, registry):
         expect(frames_row).to_contain_text(f"{VALID_FRAME}: ")     # the words, then its chip
         expect(frames_row).not_to_contain_text(INVALID_FRAME)
 
-        how_long = _how_long(form)
+        how_long = _change_how_long(form)
         expect(how_long.get_by_role("radio")).to_have_count(2)  # no Night off tonight: absent
         how_long.get_by_role("radio", name="Until I stop it", exact=True).click()
         expect(form.get_by_role("button", name="Show until I stop it", exact=True)).to_be_visible()
@@ -770,7 +780,7 @@ def test_until_night_off_absent_without_one(page, registry):
         connect(page, origin, "now")
         form = start_show_now(page, SCENE_ID)
         form.get_by_role("button", name="Continue", exact=True).click()
-        expect(_how_long(form).get_by_role("radio")).to_have_count(2)
+        expect(_change_how_long(form).get_by_role("radio")).to_have_count(2)
         expect(form.get_by_text(re.compile(POWER["nightOff"]))).to_have_count(0)
 
         bearer = {"Authorization": "Bearer " + ADMIN}

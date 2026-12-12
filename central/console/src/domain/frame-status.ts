@@ -345,7 +345,7 @@ export function overrideView(override: Override, names: Readonly<Record<string, 
   places: readonly FramePlace[] = []):
 { kind: OverrideKind; label: string; title: string; frames: string; back: string } {
   const until = override.until != null ? instantWords(override.until, now) : null;
-  const by = override.by != null && override.by !== "" ? ` — by ${actorWords(override.by)}` : "";
+  const by = override.by != null && override.by !== "" ? ` — by ${actorWords(override.by, override.by_name)}` : "";
   const covered = places.filter((place) => override.frame_ids.includes(place.frame_id));
   const nightOff = covered.length > 0 && covered.every(({ status }) => status.word === "resting" && status.because.power === "night-off");
   const title = override.kind === "power-hold"
