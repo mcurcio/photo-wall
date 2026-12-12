@@ -24,18 +24,25 @@ export interface WallTileProps {
   /** A request in progress on this Frame, drawn under its line: an `AckBadge`, or an inline `ProblemCard`. */
   ask?: React.ReactNode;
   /** What the Frame presents (a fluid `FrameTile`), drawn per UX.md: above the words, edge to edge; or, on a wall
-   * drawn to scale (`WallMap`'s `data-scaled`), filling the tile's box behind an opaque strip of the words, the
-   * menu on an opaque round backing at the top right. None (a Frame in setup): the tile as without one. */
+   * drawn to scale (`WallMap`'s `data-scaled`), filling the tile's box with the words on a compact opaque strip
+   * along its foot (the name and chip on one row where they fit, the line beside the request), so the photo's
+   * middle stays in view, and the menu on an opaque round backing at the top right. None (a Frame in setup): the
+   * tile as without one. */
   picture?: React.ReactNode;
 }
 
 // On a wall drawn to scale (WallMap marks it `data-scaled` on its `group/map`), a tile with a picture stacks the
 // picture and the words in one grid cell: the picture fills the box, the words are an opaque strip at its foot.
+// The strip is compact, so the photo stays the tile's subject: its words flow in a row that wraps (the name and the
+// chip side by side, then the line and the request side by side, each where it fits), tighter padding, one line.
 const SCALED_PICTURE = "col-start-1 row-start-1 overflow-hidden rounded-t-card group-data-scaled/map:size-full group-data-scaled/map:rounded-card";
 const SCALED_WORDS = cn(
   "col-start-1 row-start-1 group-data-scaled/map:self-end group-data-scaled/map:rounded-b-card",
   "group-data-scaled/map:border-t group-data-scaled/map:border-line",
+  "group-data-scaled/map:flex-row group-data-scaled/map:flex-wrap group-data-scaled/map:items-center",
+  "group-data-scaled/map:gap-x-2 group-data-scaled/map:gap-y-1 group-data-scaled/map:px-2.5 group-data-scaled/map:py-2",
 );
+const SCALED_LINE = "group-data-scaled/map:line-clamp-1";
 const SCALED_MENU = cn(
   "group-data-scaled/map:absolute group-data-scaled/map:top-1 group-data-scaled/map:right-1 group-data-scaled/map:m-0",
   "group-data-scaled/map:rounded-pill group-data-scaled/map:bg-surface-raised",
@@ -48,7 +55,8 @@ const SCALED_MENU = cn(
  * chip's words, never a colour of the tile, and a tile whose read is not current is sunk and dashed
  * with since when, never drawn as if it were. A request asked of the Frame from here shows under its line
  * (`ask`), above the tile's link, so its Try again can be pressed. What the Frame presents (`picture`) sits above
- * the words, or, to scale, fills the tile behind them; a tap on it opens the Frame's page too.
+ * the words, or, to scale, fills the tile with the words on a compact strip at its foot; a tap on it opens the
+ * Frame's page too.
  */
 export function WallTile({ name, href, onOpen, chip, line, stale, menu, ask, picture }: WallTileProps) {
   const pictured = picture != null;
@@ -88,7 +96,7 @@ export function WallTile({ name, href, onOpen, chip, line, stale, menu, ask, pic
           <StatusChip severity={chip.severity}>{chip.label}</StatusChip>
         </span>
         {line !== null && (
-          <span className="line-clamp-2 min-w-0 text-xs wrap-anywhere text-muted">
+          <span className={cn("line-clamp-2 min-w-0 text-xs wrap-anywhere text-muted", pictured && SCALED_LINE)}>
             {line}
           </span>
         )}

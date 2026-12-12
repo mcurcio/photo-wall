@@ -133,7 +133,8 @@ export interface FrameTileProps {
   /** Its height in pixels; its width follows its shape. Ignored when `fluid`. */
   height?: number;
   /** It fills its parent's width and takes its height from its shape; in a parent of a set height it fills that
-   * too, its photo cut to cover it. */
+   * too, its photo cut to cover it. Its parent draws its edge (a WallTile's border and corners): it draws none of
+   * its own, and nobody-can-tell is a dashed outline inset in it. */
   fluid?: boolean;
   /** The tile's accessible name ("Hall, 9:16"). */
   label: string;
@@ -149,8 +150,8 @@ export interface FrameTileProps {
 /**
  * FrameTile (follow-ups C1): a Frame drawn at its output's shape, filled with one photo cropped
  * as that Frame would crop it (its window scaled to fill the tile), or empty, saying why: dashed when
- * nobody can tell, solid when there is nothing. Fluid, it fills its box (a tile on Home); else it is
- * `height` high.
+ * nobody can tell, solid when there is nothing. Fluid, it fills its box (a tile on Home), whose edge is the box's;
+ * else it is `height` high, with its own edge.
  */
 export function FrameTile({
   aspect, lead, height = 96, fluid = false, label, emptyText = "Nothing fits", empty = "unknown", faded = false,
@@ -172,15 +173,18 @@ export function FrameTile({
     );
   }
   const words = lead === null && emptyText !== "" ? emptyText : null;
+  const unknown = lead === null && empty === "unknown";
+  // Why it holds no photo, on its drawing's root, so a reader (a browser test) asks which empty shape is drawn.
+  const emptyKind = lead === null ? empty : undefined;
   const picture = (
-    <svg role={decorative ? undefined : "img"} aria-hidden={decorative ? true : undefined}
+    <svg role={decorative ? undefined : "img"} aria-hidden={decorative ? true : undefined} data-empty={fluid ? undefined : emptyKind}
       aria-label={decorative ? undefined : lead !== null ? `${label}: ${lead.alt}` : words === null ? label : `${label}: ${words}`}
       width={fluid ? undefined : width} height={fluid ? undefined : height} viewBox={`0 0 ${W} ${H}`}
       preserveAspectRatio={fluid ? "xMidYMid slice" : "xMidYMid meet"}
       className={cn("block shrink-0", fluid && "col-start-1 row-start-1 size-full")}>
       <defs>
         <clipPath id={clip}>
-          <rect x={0} y={0} width={W} height={H} rx={3} />
+          <rect x={0} y={0} width={W} height={H} rx={fluid ? 0 : 3} />
         </clipPath>
       </defs>
       <g clipPath={`url(#${clip})`}>
@@ -188,9 +192,11 @@ export function FrameTile({
           className={cn("fill-surface-sunken", lead === null && empty === "loading" && "motion-safe:animate-pulse")} />
         {image}
       </g>
-      <rect x={0.5} y={0.5} width={W - 1} height={H - 1} rx={3}
-        className="fill-none stroke-line-input" strokeWidth={1} vectorEffect="non-scaling-stroke"
-        strokeDasharray={lead === null && empty === "unknown" ? "4 3" : undefined} />
+      {!fluid && (
+        <rect x={0.5} y={0.5} width={W - 1} height={H - 1} rx={3}
+          className="fill-none stroke-line-input" strokeWidth={1} vectorEffect="non-scaling-stroke"
+          strokeDasharray={unknown ? "4 3" : undefined} />
+      )}
       {!fluid && words !== null && width >= 64 ? (
         <text x={W / 2} y={H / 2} textAnchor="middle" dominantBaseline="middle"
           className="fill-muted text-xs">{words}</text>
@@ -199,10 +205,14 @@ export function FrameTile({
   );
   if (!fluid) return picture;
   // Fluid, the words are text at their own size over the drawing, never scaled with it: both in one grid cell,
-  // nothing positioned, so what is drawn over the tile (WallTile's words strip) stays above it.
+  // nothing positioned, so what is drawn over the tile (WallTile's words strip) stays above it. Its edge is its
+  // box's; nobody-can-tell is a dashed outline inset from that edge at its own size, never a second border on it.
   return (
-    <div className="grid size-full min-w-0 grid-cols-1 grid-rows-1">
+    <div data-empty={emptyKind} className="grid size-full min-w-0 grid-cols-1 grid-rows-1">
       {picture}
+      {unknown && (
+        <span aria-hidden="true" className="col-start-1 row-start-1 m-2 rounded-input border border-dashed border-line-input" />
+      )}
       {words !== null && (
         <span aria-hidden="true" className="col-start-1 row-start-1 self-center p-2 text-center text-xs text-muted">
           {words}

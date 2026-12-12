@@ -76,7 +76,7 @@ export const Loading: Story = { args: { loading: true } };
 /** At phone width: the same tiles two across; nothing scrolls sideways. */
 export const Phone: Story = { parameters: { phone: true } };
 
-/** What each Node presents, to scale: each photo fills its Frame's box behind the opaque strip of its words. */
+/** What each Node presents, to scale: each photo fills its Frame's box, its words on a compact strip at its foot. */
 export const OneWallPictures: Story = { args: { frames: PICTURED } };
 /** Two walls with pictures, each to scale. */
 export const TwoWallsPictures: Story = {
