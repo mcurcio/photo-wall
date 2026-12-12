@@ -43,6 +43,7 @@ from central.db import Database
 from central.infra.node_link_store import PgLinkStores
 from central.infra.node_links import NodeLinks
 from contracts.node_link import Pipe, account_id, central_user
+from contracts.time import ManualClock
 from nodeapi.epoch import epoch_of
 from nodeapi.node import NodeSession, Release
 
@@ -334,3 +335,90 @@ def test_central_records_every_node_fact_once(database, tmp_path):
         content.stop()
         node.stop()
         hub.stop()
+
+
+async def _last_heard(db: Database) -> float | None:
+    rows = await _rows(db, "SELECT last_heard_at FROM node_links WHERE device_id=%s", (DEVICE_ID,))
+    return rows[0]["last_heard_at"] if rows else None
+
+
+def test_last_heard_is_the_last_answered_read(database, tmp_path):
+    """A Node's last heard is Central's time of the last read its bus answered, told when the link loses
+    it, never the time of the loss (the bench: a quiet Node read "last heard" hours before it went).
+    Central's clock reads 100 while the Node answers and 200 once it is stopped (SIGSTOP: a powered-off
+    Pi sends nothing); the link loses it seconds later, at 200.
+
+    Mutation probe: pass `clock.utc()` at the unreach instead of the last read's time -> 200, fails."""
+    with database.transaction() as conn:
+        seed_device(conn, DEVICE_ID, SERIAL)
+    hub = hub_server(tmp_path, [SERIAL])
+    node = node_server(tmp_path, SERIAL, hub)
+    display = NodeSession("display", line_slices()["display"], DISPLAY, url=node.client_url)
+    clock = ManualClock(100.0)
+    hub.start()
+    node.start()
+
+    async def run() -> None:
+        links = NodeLinks(Pipe.FLEET, hub.client_url, PgLinkStores(database), Projection(), clock=clock)
+        stop = asyncio.Event()
+        running = asyncio.create_task(links.run(stop))
+        try:
+            display.start()
+            await links.track([SERIAL])
+
+            async def fleet_reached():
+                return "fleet" in await _reached(database)
+            await until(fleet_reached, SECONDS, "the fleet pipe is reached")
+            await asyncio.sleep(2.5)                      # past a drain and a look: reads answered at 100
+            assert await _last_heard(database) is None     # never written per read
+            node.pause()
+            try:
+                await asyncio.sleep(.3)                   # a reply already on its way lands at 100
+                clock.advance(100.0)
+
+                async def lost():
+                    heard = await _last_heard(database)
+                    return heard if "fleet" not in await _reached(database) and heard is not None else None
+                assert await until(lost, SECONDS, "the link loses the stopped Node") == 100.0
+            finally:
+                node.resume()
+        finally:
+            stop.set()
+            await asyncio.wait_for(running, SECONDS)
+            await asyncio.to_thread(display.stop)
+
+    try:
+        asyncio.run(run())
+    finally:
+        display.stop()
+        node.stop()
+        hub.stop()
+
+
+def test_unreach_without_a_read_keeps_last_heard(database):
+    """A link that read nothing before it lost the Node (it started, or failed its first reconcile) keeps
+    the last heard Central has; an older time never replaces a newer one (the other pipe's link told it);
+    an unreach that changes nothing writes nothing (decision 0033).
+
+    Mutation probe: write `last_heard` as given, without GREATEST/COALESCE -> None, fails."""
+    with database.transaction() as conn:
+        seed_device(conn, DEVICE_ID, SERIAL)
+    fleet = PgLinkStores(database).store(SERIAL, Pipe.FLEET)
+
+    async def run() -> None:
+        await fleet.reached({})
+        await fleet.unreached(100.0)
+        assert (await _last_heard(database), await _reached(database)) == (100.0, set())
+        await fleet.reached({})
+        await fleet.unreached(None)
+        assert (await _last_heard(database), await _reached(database)) == (100.0, set())
+        before = await _versions(database)
+        await fleet.unreached(None)
+        await fleet.unreached(50.0)
+        await fleet.unreached(100.0)
+        assert await _versions(database) == before, "an unreach that changed nothing was written"
+        assert await _last_heard(database) == 100.0
+        await fleet.unreached(150.0)
+        assert await _last_heard(database) == 150.0
+
+    asyncio.run(run())

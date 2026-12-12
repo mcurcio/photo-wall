@@ -19,6 +19,7 @@ from typing import Protocol
 from central.content_catalog.catalog import device_id_for_serial
 from central.infra.node_link_store import PgLinkStores
 from contracts.node_link import Pipe
+from contracts.time import Clock, SystemClock
 from nodeapi.hub import DocumentSource, HubUnavailable, NodeLink, run_link
 
 log = logging.getLogger(__name__)
@@ -36,8 +37,12 @@ class NodeLinks:
     """Every tracked Node's link on one pipe, each a long-lived task (never a job, never a process per
     Node): a serial that joins gets a link, one that leaves has its link stopped; records are kept."""
 
-    def __init__(self, pipe: Pipe, hub_url: str, stores: PgLinkStores, documents: DocumentSources) -> None:
+    def __init__(self, pipe: Pipe, hub_url: str, stores: PgLinkStores, documents: DocumentSources, *,
+                 clock: Clock | None = None) -> None:
+        """`clock` (default SystemClock()): Central's, which times each link's last answered read of its
+        Node, kept as the Node's last heard (`nodeapi.hub.LinkStore.unreached`)."""
         self._pipe = Pipe(pipe)
+        self._clock = clock or SystemClock()
         self._hub_url = hub_url
         self._stores = stores
         self._documents = documents
@@ -53,7 +58,8 @@ class NodeLinks:
             stop = asyncio.Event()
             task = asyncio.create_task(
                 run_link(self._hub_url, serial, self._pipe, self._stores.store(serial, self._pipe),
-                         self._documents.source(serial, self._pipe), stop, linked=self._linked(serial)),
+                         self._documents.source(serial, self._pipe), stop, clock=self._clock,
+                         linked=self._linked(serial)),
                 name=f"node-link {self._pipe} {serial}")
             task.add_done_callback(self._ended)
             self._links[serial] = (stop, task)

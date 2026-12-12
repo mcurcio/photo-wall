@@ -104,6 +104,10 @@ log = logging.getLogger(__name__)
 # CAP_DAC_OVERRIDE, can connect through its supplementary group), and any peer not uid 0 is refused.
 FEED_SOCKET = Path("/run/photo-wall-display-feed/feed.sock")
 INGRESS_MODE: Final = 0o660
+# The stop, on systemd's SIGTERM, well inside a second: Weston's restart (a signal range change) waits for
+# it, with the screen blank. Every worker is told to stop and none is waited for (`_stopping`), then the
+# CEC addresses are given back, each `cec-ctl --clear` (one per CEC device) bounded by CEC_CLEAR_SECONDS.
+CEC_CLEAR_SECONDS: Final = 0.25
 
 
 def _unit(unit: str) -> dict[str, str]:
@@ -432,9 +436,9 @@ class CentralCardWiring:
         self.shell.start()
         self.impeded.start()
 
-    def stop(self) -> None:
-        self.shell.stop()
-        self.impeded.stop()
+    def stop(self, timeout: float = 5.0) -> None:
+        self.shell.stop(timeout)
+        self.impeded.stop(timeout)
 
 
 def settle(controller: Controller, backend: WestonBackend, wiring: CentralCardWiring) -> None:
@@ -639,7 +643,13 @@ def answer_ingress(connection: socket.socket, controller: Controller, *, root: i
 
 class _stopping:
     """Stops the controllers', the screen turns', the regions' and the cards' workers and the report
-    reader, and gives back the CEC addresses on the way out."""
+    reader, and gives back the CEC addresses on the way out, well inside a second: each is told to stop
+    (its `stop` with no wait) and none is joined, then CEC `--clear` runs once, bounded
+    (CEC_CLEAR_SECONDS). Every worker is a daemon thread and writes its files whole (a partial file
+    replaced), so one still in a DDC/CI, CEC or shell call goes with the process and leaves nothing half
+    written; its tool is in the unit's cgroup, which systemd stops with it. One stop after another, each
+    joined up to its own 5 s, held the controller (and Weston's restart behind it) for seconds whenever a
+    worker was in such a call."""
 
     def __init__(self, power: OutputPowerController, picture: PictureController, turns: ScreenTurns,
                  regions: ShellRegions, cards: CentralCardWiring, cec: HdmiCecAdapter) -> None:
@@ -650,12 +660,9 @@ class _stopping:
         return None
 
     def __exit__(self, *_exc: object) -> None:
-        self._power.stop()
-        self._picture.stop()
-        self._turns.stop()
-        self._regions.stop()
-        self._cards.stop()
-        self._cec.close()
+        for worker in (self._power, self._picture, self._turns, self._regions, self._cards):
+            worker.stop(timeout=0)   # told, never joined: none waits behind another
+        self._cec.close(timeout=CEC_CLEAR_SECONDS)
 
 
 def main() -> None:
