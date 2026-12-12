@@ -388,6 +388,13 @@ facts from their owners, and the rules are pure, in
 - **The stop step** ([`last_word.py`](../appliance/display_host/last_word.py), the unit's
   `ExecStopPost=`, after a crash too) rewrites both statements as Can't tell. The line's other keys
   answer Central's documents and stand.
+- **The controller stops at once on systemd's SIGTERM** (`runner.py` `_stopping`): every worker
+  (power, picture, screen turns, regions, Central's card) is told to stop and none is waited for, then
+  each CEC device's `cec-ctl --clear` runs once, bounded by `CEC_CLEAR_SECONDS` (0.25 s). Weston's
+  restart for a signal range change waits for this stop with the screen blank; it used to join each
+  worker in turn, up to 5 s each, so a worker in a DDC/CI, CEC or shell call held it for seconds
+  (about 10.7 s on the test Node). Every worker is a daemon thread and writes its files whole, so one
+  cut off mid-call leaves nothing half written.
 - A time is kept on the Node's running clock and stated as a set time of its wall clock; it is
   stated anew only when the wall clock is stepped ([`contracts/since_clock.py`](../contracts/since_clock.py)).
 

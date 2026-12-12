@@ -66,6 +66,14 @@ from nodeapi.hub import DOOR_CLOSES_SUBJECT
 
 FLEET_SYSTEM_USER: Final = "fleet"
 SYSTEM_ACCOUNT: Final = "SYS"
+# The hub's own ping on its WebSocket listener: every Node's leaf (through Central's relay) and Home
+# Assistant's door. nats-server closes a connection at the third ping in a row it sent unanswered
+# (ping_max, its default 2), and sends none while the other side spoke within the interval, so a Node
+# whose link died silently (a powered-off Pi sends no FIN) loses its leaf within 4 x 3 s; with
+# FleetHub's look (HUB_PING_SECONDS) it reads Offline within the 15 s decision 0038 states. Without it
+# the server's default (2 min) applied, and the hub held a silent leaf until the relay under it closed
+# (uvicorn's WebSocket keepalive, up to 40 s): the bench's 33 s.
+HUB_PING_INTERVAL: Final = "3s"
 
 # The WALL mirror's delivery subjects, exported as a stream; its consumer API and flow control are
 # the services contracts.node_link lists (WALL_CONSUMER_SERVICES, WALL_FLOW_CONTROL_SERVICES).
@@ -119,7 +127,8 @@ def hub_configuration(serials: Iterable[str], listeners: HubListeners) -> str:
         },
         "accounts": accounts,
         "system_account": SYSTEM_ACCOUNT,
-        "websocket": {"host": listeners.websocket_host, "port": listeners.websocket_port, "no_tls": True},
+        "websocket": {"host": listeners.websocket_host, "port": listeners.websocket_port, "no_tls": True,
+                      "ping_interval": HUB_PING_INTERVAL},
         # No S2 on any leaf: nats-server wraps a compressed leaf's bytes, WebSocket frames and all, in
         # an S2 stream, which Central's leaf bridge (a WebSocket relay, central/fleet/leaf_bridge.py)
         # cannot carry. The accepting side's "off" turns it off whatever a Node offers (E-E3D-S3-1).

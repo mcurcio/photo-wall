@@ -13,7 +13,7 @@ from support.devices import node_of, seed_device
 from support.node_statements import hardware
 from test_fleet_attempts import DEVICE_ID, SERIAL
 from test_node_boot import cold_setup
-from test_registry import ADMIN, enroll
+from test_registry import ADMIN, enroll, frame
 
 from central.app import create_app
 from central.db import ProcessTransactionClock
@@ -25,6 +25,7 @@ from central.fleet.node_bus_presence import (
     record_presence_in,
 )
 from central.fleet.node_observations import host_facts_in
+from central.infra.display_store import PgDisplayQueries
 from central.infra.node_link_store import PgLinkStores
 from contracts.layers import NodeFault, PlayerWord, StartStepName
 from contracts.node_boot import NodeBootRequestV2
@@ -230,39 +231,42 @@ def test_each_nodes_own_link_reads_linked_unlinked_and_never_seen(registry):
     assert [_device(read, each)["layers"]["node"]["reach"] for each in links] == ["online", "offline", "cant_tell"]
 
 
-def test_last_heard_is_when_central_recorded_the_nodes_newest_statement_and_stays_while_it_is_offline(registry):
-    """The bench: "last heard" read when Central noticed the Node gone (its leaf dropped some 30 s after the
-    network went), and went back to nothing while the Node still read Offline. It is Central's own time
-    of the newest statement it recorded from the Node, any line, and stays until the Node is reached again.
+def test_last_heard_is_the_same_on_the_node_and_power_pages(registry):
+    """A Node's last heard is Central's time of its last read the Node answered, as its link told the store
+    when it lost the Node (`node_links.last_heard_at`): never the Node's newest statement, which on a quiet
+    Node can be hours older, nor when the hub noticed its leaf go. The Node's page and its Frame's power page
+    serve the one value, by the one rule: only while the Node reads Offline.
 
-    Mutation probes: serve presence's change time -> 900.0, fails; read one line's statements only -> the
-    Player's later one is missed, fails."""
+    Mutation probes: read `max(recorded_at)` again in display_store.py (or in `bus_links_in`) -> the newest
+    statement's time, fails; serve it while linked and not read (Can't tell) -> fails."""
     boots = _rig(registry)
     Host(registry, boots)
+    enroll(registry, count=1, device_id=DEVICE_ID)
+    frame(registry, "hall")
+    registry.bind("hall", DEVICE_ID, "HDMI-A-1", expected_generation=0, by="console")
     with registry.db.transaction() as conn:
         record_presence_in(conn, {DEVICE_ID: True}, 100.0)
         record_hub_reachable_in(conn, True, times=ProcessTransactionClock(registry.clock))
         conn.execute("INSERT INTO procrastinate_workers (last_heartbeat) VALUES (now())")
-    reached(registry, SERIAL, HOST_LINE, APPS_LINE)
+    reached(registry, SERIAL, HOST_LINE)
     metrics_on_line(registry, SERIAL, 50.0, 1)
-    boot = str(uuid4())
-    player = PlayerState(state=PlayerWord.RUNNING, boot=boot, run=f"{boot}.1", version="2.1.0", notes=(),
-                         last_restart=None)
-    on_line(registry, SERIAL, PLAYER_STATE_KEY, encode_player_state(player), 1, line=APPS_LINE)
+
+    def both() -> tuple[str, float | None, float | None]:
+        node = _device(hardware(registry).fleet_hosts())["layers"]["node"]
+        return node["reach"], node["last_heard"], PgDisplayQueries(registry.db).frame_power("hall").last_heard_at
+
+    assert both() == ("online", None, None)
+    store = PgLinkStores(registry.db, {}).store(SERIAL, Pipe.FLEET)
+    _in_a_thread(store.unreached(1791000123.5))          # the link's last answered read, told as it lost the Node
+    assert both() == ("cant_tell", None, None)           # the leaf still held: not Offline yet
+    with registry.db.transaction() as conn:
+        record_presence_in(conn, {DEVICE_ID: False}, 900.0)      # its leaf went, noticed later
+    assert both() == ("offline", 1791000123.5, 1791000123.5)
     with registry.db.transaction() as conn:
         newest = conn.execute("SELECT max(recorded_at) AS at FROM node_states WHERE device_id=%s",
                               (DEVICE_ID,)).fetchone()["at"]
-        player_at = conn.execute("SELECT recorded_at AS at FROM node_states WHERE device_id=%s AND stream=%s",
-                                 (DEVICE_ID, state_stream(APPS_LINE))).fetchone()["at"]
-    assert newest == player_at
-    assert _device(hardware(registry).fleet_hosts())["layers"]["node"]["last_heard"] is None     # online: heard now
-    with registry.db.transaction() as conn:
-        record_presence_in(conn, {DEVICE_ID: False}, 900.0)      # its leaf went, noticed later
-    _in_a_thread(PgLinkStores(registry.db, {}).store(SERIAL, Pipe.FLEET).unreached())
-    node = _device(hardware(registry).fleet_hosts())["layers"]["node"]
-    assert (node["reach"], node["last_heard"]) == ("offline", newest)
-    with registry.db.transaction() as conn:
-        assert bus_links_in(conn, (DEVICE_ID,))[DEVICE_ID]["last_heard"] == newest
+        assert newest != 1791000123.5
+        assert bus_links_in(conn, (DEVICE_ID,))[DEVICE_ID]["last_heard"] == 1791000123.5
 
 
 def test_g12_serves_each_nodes_layers_as_they_state_themselves(registry):

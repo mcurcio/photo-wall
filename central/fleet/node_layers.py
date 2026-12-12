@@ -88,8 +88,8 @@ class NodeLayerView(Model):
     """The Node: whether Central reaches it, and what it states of itself: its release, this start of
     it, its kind and how far its start got (each None unless online and stated), and what is `wrong`
     with it (`cant_tell` unless online and stated). `since`: when Central recorded that statement.
-    `last_heard`: while it is offline, when Central recorded the newest statement it kept from it (its own
-    clock; None: none kept). `offered_release`: the release Central offered at its last boot (its boot
+    `last_heard`: while it is offline, Central's time of its last read of the Node that the Node's bus
+    answered (`BusLink.last_heard`; None: none kept). `offered_release`: the release Central offered at its last boot (its boot
     offer's base tag), Central's own record, which names what an older release that states no version runs
     (None: Central offered it none)."""
     reach: NodeReach

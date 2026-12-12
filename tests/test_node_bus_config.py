@@ -278,7 +278,8 @@ def test_node_accounts_import_only_the_wall_set_and_export_nothing():
     # And the same longest control line, so a subject Central writes into a Node is no longer than one
     # a local client writes: the reply envelope covers both (E-W1-TD-6).
     assert config["max_control_line"] == NODE_MAX_CONTROL_LINE == _bytes(node["max_control_line"])
-    assert config["websocket"] == {"host": "0.0.0.0", "port": 8080, "no_tls": True}
+    # The hub's own ping closes a silent leaf (a powered-off Pi) so the Node reads Offline within 15 s.
+    assert config["websocket"] == {"host": "0.0.0.0", "port": 8080, "no_tls": True, "ping_interval": "3s"}
     # No leaf compression: an S2-wrapped leaf cannot cross Central's WebSocket relay (E-E3D-S3-1).
     assert config["leafnodes"] == {"host": "127.0.0.1", "port": 7422, "compression": "off"}
     assert "http" not in config

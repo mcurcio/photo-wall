@@ -26,7 +26,9 @@ The link reconciles when it comes up, when a reader is lost or its stream goes a
 `birth` is drained, and when the bus's stream names differ from those its last reconcile listed: a
 line created after it is drained within about 2 s. `run_link` is the one way
 Central runs a NodeLink: it owns the client (Central imports no NATS type), connects as Central's
-user in the Node's account, and connects again until stopped.
+user in the Node's account, and connects again until stopped. A NodeLink keeps Central's time
+(`clock`) of the last read the Node's bus answered and tells the store of it once, when it loses the
+Node (`LinkStore.unreached`): the Node's last heard, never written per read.
 
 WallWriter keeps WALL in the hub's wall account: absent (the hub restarted empty), it is created at
 Central's mark + 1 + WALL_MARGIN and every wall document is put again. The mark is recorded after
@@ -87,6 +89,7 @@ from contracts.node_link import (
     Pipe,
     central_user,
 )
+from contracts.time import Clock, SystemClock
 from nodeapi.buffers import (
     BIRTH_KEY,
     KV_OPERATION_HEADER,
@@ -138,9 +141,12 @@ class LinkStore(Protocol):
         # every state kept of this pipe whose stream is not listed or whose epoch differs is dropped, then
         # the pipe is marked reached. Nothing is written when nothing changes.
 
-    async def unreached(self) -> None: ...
+    async def unreached(self, last_heard: float | None = None) -> None: ...
         # when a link starts, loses its client, or fails to reconcile or to read: the pipe is not reached.
-        # Written only on a change. Never by a link asked to stop: `NodeLink.run`.
+        # Written only on a change. Never by a link asked to stop: `NodeLink.run`. `last_heard`: Central's
+        # clock (`Clock.utc`) at the last read of this pipe the Node's bus answered in the link run that
+        # ended (None: it read nothing, and the time already kept stands). Called once per unreach,
+        # never per read.
 
 
 class DocumentSource(Protocol):
@@ -167,8 +173,12 @@ _SERVICE_ERROR: Final = "Nats-Service-Error-Code"   # nats.micro's error reply h
 class NodeLink:
     """One Node, one pipe: reconcile, drain, assert, call, discover."""
 
-    def __init__(self, client: Client, pipe: Pipe, store: LinkStore, documents: DocumentSource) -> None:
+    def __init__(self, client: Client, pipe: Pipe, store: LinkStore, documents: DocumentSource, *,
+                 clock: Clock | None = None) -> None:
+        """`clock` (default SystemClock()) times each read the Node's bus answered (`_heard`)."""
         self._client = client
+        self._clock = clock or SystemClock()
+        self._read_at: float | None = None                  # Central's clock at the last answered read
         self._pipe = Pipe(pipe)
         self._store = store
         self._documents = documents
@@ -186,6 +196,7 @@ class NodeLink:
         epochs: dict[str, str] = {}
         desired: list[str] = []
         names = await self._stream_names()
+        self._heard()
         self._listed = frozenset(names)
         for name in names:
             try:
@@ -282,14 +293,14 @@ class NodeLink:
         asked to stop leaves the mark as it is: in a rolling deploy another worker's link holds the
         same Node, and that Central's worker stopped is read from its own heartbeat."""
         delay = _BACKOFF[0]
-        await self._store.unreached()
+        await self._store.unreached(self._read_at)
         try:
             while not stop.is_set() and not self._client.is_closed:
                 try:
                     epochs = await self.reconcile()
                 except (nats.errors.Error, asyncio.TimeoutError) as error:
                     log.info("reconcile: %r", error)
-                    await self._store.unreached()
+                    await self._store.unreached(self._read_at)
                     await _pause(stop, delay)
                     delay = min(delay * 2, _BACKOFF[1])
                     continue
@@ -318,7 +329,7 @@ class NodeLink:
                 else:
                     delay = _BACKOFF[0]
             if not stop.is_set():
-                await self._store.unreached()   # the client closed under the link
+                await self._store.unreached(self._read_at)   # the client closed under the link
         finally:
             if not self._client.is_closed:
                 for reader in self._readers.values():
@@ -344,7 +355,9 @@ class NodeLink:
         while not stop.is_set() and not again.is_set():
             await _pause(stop, _NAMES_SECONDS)
             try:
-                if frozenset(await self._stream_names()) != self._listed:
+                names = frozenset(await self._stream_names())
+                self._heard()
+                if names != self._listed:
                     again.set()
             except (nats.errors.Error, asyncio.TimeoutError) as error:   # the drains see the link down too
                 log.info("names: %r", error)
@@ -365,10 +378,12 @@ class NodeLink:
             except (nats.errors.Error, asyncio.TimeoutError) as error:
                 if not self._client.is_closed:
                     log.info("drain %s: %r", stream, error)
-                    await self._store.unreached()
+                    await self._store.unreached(self._read_at)
                 failed.set()
                 again.set()
                 return
+            if batch.items or not batch.recreated:   # an answer; a silent pull is an empty `recreated` one
+                self._heard()
             if batch.items or batch.cursor != committed:
                 await self._store.commit(stream, batch)
                 committed = batch.cursor
@@ -376,6 +391,10 @@ class NodeLink:
                 isinstance(item, Read) and item.subject.rsplit(".", 1)[-1] == BIRTH_KEY for item in batch.items)
             if batch.recreated or born:
                 again.set()
+
+    def _heard(self) -> None:
+        """The Node's bus answered a read: Central's time of it, told the store at the next `unreached`."""
+        self._read_at = self._clock.utc()
 
     async def call(self, component: str, method: str, payload: bytes, *, timeout: float) -> bytes:
         """Call `<component>.method.<method>` as Central; the outcome goes to the action log. No
@@ -438,14 +457,16 @@ class NodeLink:
 
 
 async def run_link(url: str, serial: str, pipe: Pipe, store: LinkStore, documents: DocumentSource,
-                   stop: asyncio.Event, *, linked: Callable[[NodeLink | None], None] | None = None) -> None:
+                   stop: asyncio.Event, *, clock: Clock | None = None,
+                   linked: Callable[[NodeLink | None], None] | None = None) -> None:
     """One Node's link on one pipe, as Central's user in the Node's hub account (central_user(serial),
     inboxes under CENTRAL_INBOX_PREFIX): connect, retrying with the NodeLink backoff until `stop`; run
     NodeLink(...).run(stop); connect again if the client closed; close the client on `stop`. The client
     reconnects forever. A store error propagates (Central's process is what failed); a hub that does not
     answer never raises out of here. Callers never see a nats type. `linked` is handed each NodeLink
-    while it runs (for `call`) and None once it ended. The pipe is not reached until a link has read it,
-    so what an earlier process marked goes before the first connect."""
+    while it runs (for `call`) and None once it ended; `clock` (default SystemClock()) times the reads each
+    NodeLink tells the store of when it loses the Node (`LinkStore.unreached`). The pipe is not reached
+    until a link has read it, so what an earlier process marked goes before the first connect."""
     delay = _BACKOFF[0]
     await store.unreached()
     while not stop.is_set():
@@ -457,7 +478,7 @@ async def run_link(url: str, serial: str, pipe: Pipe, store: LinkStore, document
             delay = min(delay * 2, _BACKOFF[1])
             continue
         delay = _BACKOFF[0]
-        link = NodeLink(client, pipe, store, documents)
+        link = NodeLink(client, pipe, store, documents, clock=clock)
         if linked is not None:
             linked(link)
         try:

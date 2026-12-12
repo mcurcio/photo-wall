@@ -529,9 +529,20 @@ class FileLinkStore:
         if self.reach() != dict(epochs):
             self._append([{"kind": "reach", "epochs": dict(epochs)}])
 
-    async def unreached(self) -> None:
+    async def unreached(self, last_heard: float | None = None) -> None:
+        """The pipe not reached, and `last_heard` kept unless the one kept is not older (`last_heard`)."""
+        rows = []
         if self.reach() is not None:
-            self._append([{"kind": "reach", "epochs": None}])
+            rows.append({"kind": "reach", "epochs": None})
+        if last_heard is not None and (self.last_heard() is None or self.last_heard() < last_heard):
+            rows.append({"kind": "heard", "at": last_heard})
+        if rows:
+            self._append(rows)
+
+    def last_heard(self) -> float | None:
+        """Central's time of the link's last answered read, as the newest `unreached` told it."""
+        rows = self.rows("heard")
+        return rows[-1]["at"] if rows else None
 
     def reach(self) -> dict[str, str] | None:
         """The epochs the pipe is reached in now; None while it is not."""
@@ -633,7 +644,8 @@ class PrefixProxy:
     unchanged, upgrade and all, and answers 404 to any other. Plain asyncio: one task per direction.
     With `tls` it terminates TLS on its listener before it reads the request path, as an https
     ingress does; upstream stays plain. `drop` discards every byte in both directions for a while and `sever` cuts every link through it,
-    as a Wi-Fi stall and a dropped uplink do."""
+    as a Wi-Fi stall and a dropped uplink do. A close is a byte too: one side's close during a drop reaches
+    the other only when the drop ends (the hub's own ping closes its side of a silent leaf first)."""
 
     def __init__(self, upstream_port: int, prefix: str, *, tls: ssl.SSLContext | None = None) -> None:
         self.upstream_port = upstream_port
@@ -700,4 +712,6 @@ class PrefixProxy:
         except (ConnectionError, OSError):
             pass
         finally:
+            if (silent := self._dropping_until - time.monotonic()) > 0:
+                await asyncio.sleep(silent)
             writer.close()

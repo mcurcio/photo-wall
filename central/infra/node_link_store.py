@@ -9,7 +9,9 @@ so a crash mid-drain resumes from the cursor. Two workers that overlap in a roll
 same keys; the cursor is last write wins. Central records before it judges: nothing here interprets
 a record, and a stream's `RecordJudge` (injected) reads only the Reads its commit stored, in that
 commit. A state outlives neither its stream nor its epoch: `reached` drops what an earlier start of the
-Node's bus stated, in the transaction that marks the pipe reached (decision 0038). Times are PostgreSQL's (`DatabaseTransactionClock`), never a Node's.
+Node's bus stated, in the transaction that marks the pipe reached (decision 0038). Times are PostgreSQL's
+(`DatabaseTransactionClock`), never a Node's, except a Node's last heard (`node_links.last_heard_at`,
+migration 140): Central's worker's clock at the link's last answered read, told once, at `unreached`.
 
 Every call runs its SQL in a worker thread behind one gate per process (`PgLinkStores`), so at most
 LINK_STORE_CONCURRENCY store calls hold or wait for a pooled connection: the rest wait in the event
@@ -258,14 +260,21 @@ class PgLinkStore:
                 {"device": self._device_id, "pipe": self._pipe.value, "at": _CLOCK.now_in(conn)})
         await self._stores.run(body)
 
-    async def unreached(self) -> None:
-        """The pipe out of `node_links.reached_pipes`, which wakes the scheduler; nothing written when it
-        is not in it."""
+    async def unreached(self, last_heard: float | None = None) -> None:
+        """The pipe out of `node_links.reached_pipes`, and `last_heard` (Central's time of the link's last
+        answered read; None: it read nothing) kept as `node_links.last_heard_at` unless the one kept is
+        not older: both pipes' links tell it, and it only moves forward. One statement; nothing written
+        when the pipe is not reached and the time would not move (decision 0033). A write wakes the
+        scheduler."""
         def body(conn) -> None:
             if conn.execute(
-                    "UPDATE node_links SET reached_pipes = array_remove(reached_pipes, %(pipe)s), changed_at=%(at)s,"
-                    " changed_by='central' WHERE device_id=%(device)s AND %(pipe)s = ANY(reached_pipes)",
-                    {"device": self._device_id, "pipe": self._pipe.value, "at": _CLOCK.now_in(conn)}).rowcount:
+                    "UPDATE node_links SET reached_pipes = array_remove(reached_pipes, %(pipe)s),"
+                    " last_heard_at = GREATEST(COALESCE(last_heard_at, %(heard)s), %(heard)s),"
+                    " changed_at=%(at)s, changed_by='central' WHERE device_id=%(device)s"
+                    " AND (%(pipe)s = ANY(reached_pipes) OR last_heard_at < %(heard)s"
+                    " OR (last_heard_at IS NULL AND %(heard)s::double precision IS NOT NULL))",
+                    {"device": self._device_id, "pipe": self._pipe.value, "heard": last_heard,
+                     "at": _CLOCK.now_in(conn)}).rowcount:
                 notify_node_statement_in(conn)
         await self._stores.run(body)
 

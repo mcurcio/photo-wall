@@ -171,7 +171,7 @@ from central.displays.views import (
     light_view,
     software_view,
 )
-from central.fleet.node_bus_presence import bus_links_in
+from central.fleet.node_bus_presence import bus_links_in, node_reach
 from central.house_time.calculator import day_start, house_date
 from central.infra.house_store import house_time_in
 from central.infra.listen import listen
@@ -1191,9 +1191,10 @@ class PgDisplayQueries:
                                                          for_seconds=live.for_seconds, ends_at=live.ends_at),
             result=power_result(test=test, document=document, report=report, now=now),
             in_force=in_force_view(report, house, live, now), linked=linked,
-            # While unlinked: Central's time of the Node's newest statement (node_bus_presence.py
-            # `BusLink`), never when the hub noticed its leaf go.
-            last_heard_at=presence["last_heard"] if linked is False else None)
+            # While the Node reads Offline, by the Node page's own rule (node_reach): Central's time of
+            # its last answered read of the Node (node_bus_presence.py `BusLink`).
+            last_heard_at=presence["last_heard"]
+            if presence is not None and node_reach(presence) == "offline" else None)
 
 
 @dataclass(frozen=True)
