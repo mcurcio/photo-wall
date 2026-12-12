@@ -91,8 +91,8 @@ def test_a_frame_shown_states_no_reason() -> None:
 
 
 class _FrameReportBefore0038(Model):
-    """A Frame report as a Central before decision 0038 reads it (origin/main, closed to unknown
-    fields): a Player's report must still decode there while the Frame is drawn."""
+    """A Frame report as a Central before decision 0038 reads it (closed to unknown fields): a
+    Player's report must still decode there while the Frame is drawn and presents no photo."""
     frame_id: str
     generation: int
     output_id: str
@@ -109,6 +109,7 @@ def test_a_frame_with_no_reason_reads_under_a_central_from_before_the_reason() -
     drawn = node_state.FrameReport(frame_id="hall", generation=1, output_id="HDMI-A-1", showing=True, light_lux=None)
     raw = node_state.encode_frame_reports(node_state.FrameReports(frames=(drawn,)))
     assert b"not_drawn" not in raw
+    assert b"presenting" not in raw
     assert node_state.decode_frame_reports(raw).frames == (drawn,)
     assert _FrameReportsBefore0038.model_validate_json(raw, strict=True).frames[0].showing
 

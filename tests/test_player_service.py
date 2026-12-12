@@ -42,15 +42,17 @@ from contracts.models import (
     Commit,
     Continuation,
     Observation,
+    PhotoCrop,
     Plan,
     PlayerConfiguration,
     Revocation,
 )
 from contracts.node_app_link import FrameNotDrawnV1, NodeFramesNotDrawnV1
 from contracts.node_state import FrameNotDrawn
+from contracts.photo_crop import CENTRED, crop_window
 from contracts.time import ManualClock
 from player import renderer_root
-from player.executor import AcquisitionStopped
+from player.executor import AcquisitionStopped, PresentedLayer
 from player.identity import load_identity
 from player.luts import PlayerLuts
 from player.mainloop import CONTROL, DispatchRefused, LoopLate, MainLoopDispatcher
@@ -78,6 +80,7 @@ from player.service import (
     Unauthorized,
     _ChunkBridge,
     _json,
+    _presenting,
     central_finder,
     load_config,
 )
@@ -2520,6 +2523,47 @@ def test_presenting_is_put_once_per_new_layer(tmp_path):
         finally:
             await close(service)
     asyncio.run(check())
+
+
+def test_presenting_states_the_layers_own_crop_at_the_frames_drawn_shape(tmp_path):
+    """Decision 0039, "cropped as the Frame crops it": a 4:3 photo cropped to its top on a 16:9 Frame states the
+    window the crop names at the shape the screen drew (contracts/photo_crop.py `crop_window`), not the whole photo
+    and not the centred window. Mutation probes: ignore the layer's crop -> the centred window; state the photo's own
+    shape -> the whole photo."""
+    async def check():
+        service, server = await rig(tmp_path)
+        line = service.line = _RecordedLine()
+        try:
+            top = PhotoCrop(offset=0.0)
+            base = layer(data=server.data, end=150, awaits_grant=False)
+            four_three = base.variant.model_copy(update={"width": 1440, "height": 1080})
+            cropped = base.model_copy(update={"variant": four_three, "crop": top})
+            server.offer(revision=2, layers=(cropped,))
+            await server.push(service)
+            service._feedback()
+            for job in tuple(service._jobs):
+                assert await service.download(job)
+            service._feedback()
+            service.tick_main()
+            [stated] = line.frames[-1].frames
+            assert stated.presenting is not None
+            aspect = service.renderer.drawn_aspect(stated.output_id)
+            assert stated.presenting.aspect == pytest.approx(aspect) == pytest.approx(1920 / 1080)
+            assert stated.presenting.window == pytest.approx(crop_window(top, 1440, 1080, aspect))
+            assert stated.presenting.window != pytest.approx(crop_window(CENTRED, 1440, 1080, aspect))
+            assert stated.presenting.window[3] == pytest.approx(0.75)      # the top three quarters of the photo
+        finally:
+            await close(service)
+    asyncio.run(check())
+
+
+def test_presenting_states_no_photo_before_the_screen_has_drawn_the_frames_shape():
+    """A presented layer with no drawn shape (the screen has committed no placement yet) states no photo: a window
+    needs the Frame's shape. Mutation probe: drop the aspect-None guard in `_presenting` -> it raises."""
+    shown = PresentedLayer(layer(), 100.0)
+    assert _presenting(shown, None) is None
+    stated = _presenting(shown, 16 / 9)
+    assert stated is not None and stated.since == 100.0 and stated.aspect == pytest.approx(16 / 9)
 
 
 def test_a_player_with_no_renderer_says_it_cannot_draw_at_once_even_before_it_registers(tmp_path):

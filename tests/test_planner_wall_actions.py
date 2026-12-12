@@ -487,3 +487,73 @@ def test_a_one_photo_scene_keeps_showing_after_a_skip():
     following = [entry for entry in second.plan if entry.frame_id == "a" and entry.start == 28]
     assert [entry.asset_id for entry in following] == ["x1"]
     assert not [span for span in second.for_player("player").unfilled if span.start <= 28 < span.end]
+
+
+def test_a_turn_replanned_by_two_skips_withdraws_the_id_between():
+    """Two photos, so the turn after Skip 1's successor is re-planned holding the one photo left, which Skip 2 then
+    skips on the successor: that turn is re-planned again, under `successor_id(its first new id, Skip 2's)`, and the
+    id between is withdrawn, at that pass and every pass after (an offer withdrawn by no one would stand as a lock the
+    plan does not use). With both photos skipped, that turn holds one of them (the fallback), and the next pass keeps
+    it under its id rather than re-plan it again. Mutation probes: drop `applied.withdrawn.add(offered)` in
+    `_after_successor` -> the third pass leaves a lock outside the projection; drop
+    `applied.withdrawn.update(chain[1:-1])` in `_apply_skips` -> the fourth does; drop the `before` check in
+    `_after_successor` -> the fourth re-plans the turn under yet another id."""
+    two_photos = FOUR[:2]
+    instance = scene(ALONE, cycle=28, order="shuffle", no_repeat_days=7)
+    first = plan(instance, ALONE, two_photos)
+    history = history_of(first)
+    shown = on(first, "a", 28)
+    one = Skip(skip_id=FIRST_SKIP, frame_id="a", kind="skip", at=28, skipped=shown.assignment_id,
+               avoid=photo_of(first, history, shown), by=BY)
+    second = plan(instance, ALONE, two_photos, now=28, locks=layers(first), history=history,
+                  actions=WallActions(skips=(one,)))
+    history = merged(history, history_of(second))
+    successor = on(second, "a", 28)
+    turn = next(layer for layer in layers(first) if layer.frame_id == "a" and layer.start == successor.end)
+    between = successor_id(turn.assignment_id, str(FIRST_SKIP))
+    assert between in {layer.assignment_id for layer in layers(second)}      # Skip 1 re-planned the turn
+    two = Skip(skip_id=SECOND_SKIP, frame_id="a", kind="skip", at=30, skipped=successor.assignment_id,
+               avoid=photo_of(second, history, successor), by=BY)
+    locks = layers(first) + layers(second)
+    third = plan(instance, ALONE, two_photos, now=30, locks=locks, history=history,
+                 actions=WallActions(skips=(one, two)))
+    newest = successor_id(between, str(SECOND_SKIP))
+    ids = {layer.assignment_id for layer in layers(third)}
+    assert newest in ids and between not in ids
+    assert "lock_outside_projection" not in {d.code for d in third.diagnostics}
+    history = merged(history, history_of(third))
+    fourth = plan(instance, ALONE, two_photos, now=31, locks=locks + layers(third), history=history,
+                  actions=WallActions(skips=(one, two)))
+    ids = {layer.assignment_id for layer in layers(fourth)}
+    assert newest in ids and between not in ids
+    assert "lock_outside_projection" not in {d.code for d in fourth.diagnostics}
+
+
+def test_skip_2s_successor_never_shows_skip_1s_photo():
+    """Skip 2 inside Skip 1's successor: one successor from Skip 2 on, which avoids both skipped photos (a shuffled
+    pool of four, where it would otherwise take Skip 1's photo back). Mutation probe: drop `avoid |= earlier.avoid`
+    in `_apply_skips` -> Skip 1's photo is back on the Frame."""
+    _, _, history, (one, two), third = _two_skips(1, 10)
+    successor = on(third, "a", 10)
+    assert successor.start == 10
+    later = merged(history, history_of(third))
+    assert photo_of(third, later, successor) not in {one.avoid, two.avoid}
+
+
+def test_a_hand_placed_next_turn_keeps_its_offer_after_a_skip():
+    """A Frame whose Scene places its one photo by hand: Skip leaves its own turn unfilled, and the next turn, offered
+    holding that same photo, keeps its offer under its own id (a hand-placed turn keeps its photo,
+    `_after_successor`). Mutation probe: let `_after_successor` re-plan a hand-placed turn -> its offer is withdrawn."""
+    hand = {"a": FrameSetup("wide", authored=("x1",))}
+    only = FOUR[:1]
+    instance = scene(hand, cycle=28)
+    first = plan(instance, hand, FOUR, authored=only)
+    history = history_of(first)
+    shown = on(first, "a", 10)
+    action = Skip(skip_id=FIRST_SKIP, frame_id="a", kind="skip", at=10, skipped=shown.assignment_id,
+                  avoid=photo_of(first, history, shown), by=BY)
+    second = plan(instance, hand, FOUR, now=10, locks=layers(first), history=history,
+                  actions=WallActions(skips=(action,)), authored=only)
+    following = next(layer for layer in layers(first) if layer.frame_id == "a" and layer.start == 28)
+    assert action.avoid == "x1"
+    assert on(second, "a", 28) == following

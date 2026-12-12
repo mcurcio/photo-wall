@@ -54,18 +54,48 @@ export async function readHome(previous) {
   }
 }
 
+/** How long after a refused reconnect the changes stream is opened again: doubling from the first, up to the last. */
+const HOME_REOPEN_MS = Object.freeze({ first: 1000, most: 30000 });
+
 /**
  * Listen to Home's changes stream (CONSTANTS.HOME_CHANGES_PATH, Server-Sent Events; decision 0039): `onChange` on
- * each CONSTANTS.HOME_CHANGE_EVENT and on every (re)open, since events sent while closed are lost. The browser's
- * EventSource reconnects by itself (Central's `retry:` says how soon). The event carries no document (Event
- * Notification): Home's document stays the one `readHome` reads. Returns the close function.
+ * each CONSTANTS.HOME_CHANGE_EVENT and on every (re)open, since events sent while closed are lost. The event carries
+ * no document (Event Notification): Home's document stays the one `readHome` reads. Returns the close function.
+ *
+ * Two kinds of cut. A connection cut (a proxy closing an idle stream, Central stopping) the browser's EventSource
+ * reconnects by itself, after Central's `retry:`. A reconnect answered with anything but a stream (a 502 or 503 while
+ * Central rolls out behind an ingress, a 401) makes EventSource give up for good (the HTML standard's "fail the
+ * connection"): then this opens a new one after HOME_REOPEN_MS, doubling while it keeps failing and starting again
+ * from the first once one opens. A signed-out tab closes it (useSnapshot.js).
  *
  * @param {() => void} onChange
  * @returns {() => void}
  */
 export function watchHome(onChange) {
-  const stream = new EventSource(CONSTANTS.HOME_CHANGES_PATH);
-  stream.addEventListener("open", onChange);
-  stream.addEventListener(CONSTANTS.HOME_CHANGE_EVENT, onChange);
-  return () => stream.close();
+  let stream = null;
+  let reopen = null;
+  let wait = HOME_REOPEN_MS.first;
+  const open = () => {
+    reopen = null;
+    stream = new EventSource(CONSTANTS.HOME_CHANGES_PATH);
+    stream.addEventListener("open", () => {
+      wait = HOME_REOPEN_MS.first;
+      onChange();
+    });
+    stream.addEventListener(CONSTANTS.HOME_CHANGE_EVENT, onChange);
+    stream.addEventListener("error", () => {
+      if (stream.readyState === EventSource.CLOSED && reopen === null) {
+        reopen = setTimeout(open, wait);
+        wait = Math.min(wait * 2, HOME_REOPEN_MS.most);
+      }
+    });
+  };
+  open();
+  return () => {
+    if (reopen !== null) {
+      clearTimeout(reopen);
+      reopen = null;
+    }
+    stream.close();
+  };
 }

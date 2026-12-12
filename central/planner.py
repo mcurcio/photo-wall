@@ -523,14 +523,16 @@ def _apply_skips(applied: _Applied, frames: _Frames, skips: Sequence[Skip],
     # A turn re-planned after a successor keeps its newest offered id, the successor over or not.
     replaced = applied.aside | set(applied.renamed)     # by a pause, or by these skips' successors
     causes = [str(skip.skip_id) for skip in skips]
+    before: dict[str, str] = {}     # each re-planned turn's offered id before its newest
     for intent in frames.on.get("frame:" + skips[0].frame_id, ()):
         own = assignment_id(intent)
         if own not in replaced and len(chain := _offered_chain(own, causes, locks)) > 1:
             applied.renamed[own] = chain[-1]
             applied.withdrawn.update(chain[1:-1])
+            before[own] = chain[-2]
     for successor, skip in kept:
         applied.successors.append(successor)
-        _after_successor(applied, frames, successor, str(skip.skip_id), locks, now, replaced)
+        _after_successor(applied, frames, successor, str(skip.skip_id), locks, now, replaced, before)
 
 
 def _offered_chain(own: str, causes: Sequence[str], locks: Mapping[str, Layer]) -> list[str]:
@@ -547,13 +549,16 @@ def _offered_chain(own: str, causes: Sequence[str], locks: Mapping[str, Layer]) 
 
 
 def _after_successor(applied: _Applied, frames: _Frames, successor: _Successor, cause: str,
-                     locks: Mapping[str, Layer], now: float, replaced: set[str]) -> None:
+                     locks: Mapping[str, Layer], now: float, replaced: set[str],
+                     before: Mapping[str, str]) -> None:
     """The same Run's next turn on the Frame after a Skip's successor passes over the skipped photos
     (central/wall_plan/assignment.py `Slot.pass_over`: taken only when nothing else fits and is
     free, so the Frame is never blank for them). Offered holding
     one of them and not started, its layer is withdrawn and the turn re-planned under
     `successor_id(its offered id, cause)`, as Never show withdraws an unstarted lock; a lock of
-    another photo is kept. A hand-placed turn keeps its photo, and a turn another action already
+    another photo is kept, and so is one this skip re-planned already (`before` names the id it was
+    re-planned from): it passed over these photos, so one it holds is the fallback, never withdrawn
+    again at the next pass. A hand-placed turn keeps its photo, and a turn another action already
     replaces (`replaced`) is that action's."""
     following = frames.next_turn(successor.intent)
     if following is None or following.asset_refs:
@@ -565,6 +570,8 @@ def _after_successor(applied: _Applied, frames: _Frames, successor: _Successor, 
     offered = applied.renamed.get(own, own)
     lock = locks.get(offered)
     if lock is None or lock.presentation != "media" or lock.variant is None:
+        return
+    if own in before and successor_id(before[own], cause) == offered:
         return
     if lock.start > now and lock.variant.asset_id in successor.avoid:
         applied.renamed[own] = successor_id(offered, cause)

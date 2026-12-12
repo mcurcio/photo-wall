@@ -191,6 +191,8 @@ def test_pi_reads_round_trip() -> None:
     assert contract.decode_birth(node_state.encode_birth(BIRTH)) == BIRTH.model_dump(mode="json")
     stated = FRAME_REPORTS.model_dump(mode="json")
     stated["frames"][0].pop("not_drawn")    # left out while None (contracts/node_state.py encode_frame_reports)
+    for frame in stated["frames"]:
+        frame.pop("presenting")
     assert contract.decode_frame_reports(node_state.encode_frame_reports(FRAME_REPORTS)) == stated
     assert contract.decode_light_sensor(r.encode_light_sensor(reading)) == reading.model_dump(mode="json")
     unavailable = r.LightSensorReading(reading=r.Unavailable())
