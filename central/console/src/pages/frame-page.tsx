@@ -1,8 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { BindingFacet } from "../BindingFacet.jsx";
 import { FrameDisplay } from "../domain/frame-display";
-import { frameHeader, type HomeHeld, frameStatusIn } from "../domain/frame-status";
+import type { WallAsk } from "../domain/everyday-words";
+import { frameActions } from "../domain/frame-actions";
+import { askOn, type FrameCommands, press as pressAction, useFrameAsks, usePauseSeconds } from "../domain/frame-asks";
+import { frameHeader, type HomeHeld, framePlaces, frameStatusIn, staleSince, tileLine } from "../domain/frame-status";
+import { FrameAskSlot } from "../domain/frame-ask-slot";
+import { useNeverShowToast } from "../domain/never-show-list";
 import { FrameNotReached } from "../domain/frame-not-reached";
 import { FrameOverview } from "../domain/frame-overview";
 import { FrameLightingTab } from "../domain/frame-lighting/frame-lighting-tab";
@@ -28,6 +33,8 @@ import { useFrameAdjustment } from "../liveAdjustment.js";
 import { renameFrame } from "../framesApi.js";
 import { EntityHeader } from "../patterns/entity-header";
 import { EmptyState, EntityPage } from "../patterns/entity-page";
+import { UndoToast } from "../patterns/undo-toast";
+import { homeCommands } from "../homeCommands.js";
 import { LeaveGuard } from "../patterns/leave-guard";
 import { usePictureSession } from "../pictureSession.js";
 import { useMutate } from "../useMutate.js";
@@ -37,6 +44,9 @@ import { formatRoute, routeIdName, type Tab } from "../routes.js";
 import { sinceTime } from "../timeWords.js";
 import { Tabs } from "../ui/tabs";
 import { FramePageHeader, type RenameAnswer } from "./frame-page-header";
+
+/** The Frame's everyday actions: the port Home's tiles press through too (homeCommands.js). */
+const commands = homeCommands as unknown as FrameCommands;
 
 export interface FramePageProps {
   snapshot: object | null;
@@ -158,6 +168,20 @@ export function FramePage({ snapshot, refreshFailed, bootFacts, hosts, frameId, 
   // A tab shown reads Why again: what it says is as of now, not the last poll's.
   useEffect(() => { void rereadWhy(); }, [tab, rereadWhy]);
   const mutate = useMutate() as <T>(op: () => Promise<T>) => Promise<T>;
+  // The everyday actions (decision 0036, slice 3): Home's list for this Frame, its request in progress, the toast.
+  const held = snapshot as HomeHeld | null;
+  const home = held?.home ?? null;
+  const places = useMemo(() => framePlaces(home), [home]);
+  const place = places.find((each) => each.frame_id === frameId);
+  useFrameAsks(home === null ? null : places, held?.readAt ?? null);
+  const pauseSeconds = usePauseSeconds(commands.readEverydayDefaults);
+  const { toast, shown } = useNeverShowToast({ undo: commands.undoNeverShow, places, onChanged: () => {} });
+  const onAsk = (action: WallAsk) => {
+    if (place === undefined) return;
+    void pressAction(place, action, commands, { pauseSeconds }).then((outcome) => {
+      if (outcome.kind === "never-show") shown(outcome.added, place.name);
+    });
+  };
   const picture = usePictureSession({ frameId, open: tab === "picture" && frame !== undefined });
   // The shown tab's live session, if it has one: the one a tab change would leave.
   const guarded = session ? adjustment : tab === "picture" ? picture : null;
@@ -197,7 +221,6 @@ export function FramePage({ snapshot, refreshFailed, bootFacts, hosts, frameId, 
   const walls = new Set(frames.map((candidate) => candidate.surface_id));
   // The Frame's status is Central's one answer (Home's read, domain/frame-status.ts), Resting
   // included: never worked out here.
-  const held = snapshot as HomeHeld | null;
   const status = frameHeader(held, refreshFailed, frameId);
   const unreached = status.cause !== null && frameStatusIn(held, frameId)?.word === "cant-tell" ? status.cause : null;
   const nodeHref = isBound(frame) ? piHref(snapshot, frame.device_id as string) : null;
@@ -206,7 +229,15 @@ export function FramePage({ snapshot, refreshFailed, bootFacts, hosts, frameId, 
       <FramePageHeader name={frame.name ?? frameId} status={status} wall={walls.size > 1 ? frame.surface_id : null}
         fedBy={fedBy(snapshot, bootFacts, frame)}
         back={back} headingRef={headingRef}
-        onRename={(next) => mutate(() => renameFrame(frameId, next)) as Promise<RenameAnswer>} />
+        onRename={(next) => mutate(() => renameFrame(frameId, next)) as Promise<RenameAnswer>}
+        actions={place === undefined || place.status.setup !== null ? undefined : {
+          frameId, onAsk,
+          entries: frameActions(place, askOn(frameId), { stale: staleSince(held, refreshFailed) !== null, pauseSeconds }),
+        }}
+        ask={place === undefined ? undefined : (
+          <FrameAskSlot ask={askOn(frameId)} place={place} onRetry={() => { const ask = askOn(frameId); if (ask !== undefined) onAsk(ask.action); }} />
+        )}
+        paused={place?.status.override?.kind === "pause" && place.status.word === "showing" ? tileLine(place, held?.readAt ?? null) : null} />
     }>
       <LeaveGuard
         open={leaving !== null}
@@ -281,6 +312,9 @@ export function FramePage({ snapshot, refreshFailed, bootFacts, hosts, frameId, 
           </>
         )}
       </Tabs>
+      {toast !== null && (
+        <UndoToast key={toast.key} message={toast.message} onUndo={toast.onUndo} onExpire={toast.onExpire} seconds={toast.seconds} />
+      )}
     </EntityPage>
   );
 }

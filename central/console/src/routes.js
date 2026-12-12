@@ -7,6 +7,8 @@ import { FRAME_ID_PATTERN } from "./frameIds.js";
  *
  *   #/now                          {section: "now"}
  *   #/now/show/<step>              {section: "now", flow: "show", step}
+ *   #/now/show/<step>?target=<frame-id>  Show now with that one Frame chosen ("Show now here…")
+ *   #/never-show                   {section: "never-show"} the Never show list
  *   #/scenes/new/<step>            {section: "scenes", flow: "new", step}
  *   #/scenes/new/<step>?target=<frame-id>  new Scene with an initial Frame selection
  *   #/scenes/<id>/edit/<step>      {section: "scenes", id, flow: "edit", step}
@@ -33,7 +35,7 @@ import { FRAME_ID_PATTERN } from "./frameIds.js";
  * `sameRoute(parseRoute(formatRoute(r)), r)` holds, and it throws for a value that is
  * not a Route, so a caller's mistake cannot write an unparseable hash.
  *
- * @typedef {"home"|"now"|"scenes"|"schedule"|"sources"|"wall"|"hardware"|"releases"|"photo-library"|"photo-fit"|"house"|"lights"|"home-assistant"|"paper-profiles"|"people-and-access"} Section
+ * @typedef {"home"|"now"|"scenes"|"schedule"|"sources"|"never-show"|"wall"|"hardware"|"releases"|"photo-library"|"photo-fit"|"house"|"lights"|"home-assistant"|"paper-profiles"|"people-and-access"} Section
  * @typedef {"new"|"edit"|"show"|"update"} Flow
  * @typedef {"overview"|"position"|"lighting"|"picture"|"power"|"hardware"} Tab
  * @typedef {"layout"} Mode
@@ -79,6 +81,7 @@ export const SECTIONS = Object.freeze([
   "scenes",
   "schedule",
   "sources",
+  "never-show",
   "hardware",
   "releases",
   "photo-library",
@@ -101,6 +104,16 @@ const WALL_MODES = new Set(["layout"]);
 
 // The sections whose flow starts at `#/<section>/new/<step>`.
 const NEW_FLOWS = new Set(["scenes", "sources", "schedule"]);
+
+/** The one query a route takes, `?target=<frame-id>`: the Frame a new Scene, or Show now, starts with. */
+function targetOf(query) {
+  const params = new URLSearchParams(query);
+  const targets = params.getAll("target");
+  return [...params].length === 1 && targets.length === 1 && FRAME_ID_PATTERN.test(targets[0]) ? targets[0] : null;
+}
+
+/** Whether a route may carry `initialTarget`: a new Scene's flow, or the Show now flow. */
+const takesTarget = (section, flow) => (section === "scenes" && flow === "new") || (section === "now" && flow === "show");
 
 const KEYS = ["section", "id", "flow", "step", "tab", "mode", "part", "initialTarget", "skipped"];
 
@@ -139,7 +152,7 @@ export function parseRoute(hash) {
   if (rest.length === 0) {
     return query === "" ? { section } : null;
   }
-  if (query !== "" && !(section === "scenes" && rest.length === 2 && rest[0] === "new")) {
+  if (query !== "" && !(rest.length === 2 && takesTarget(section, rest[0]))) {
     return null;
   }
   if (section === "wall" && rest.length === 1 && WALL_MODES.has(rest[0])) {
@@ -160,17 +173,11 @@ export function parseRoute(hash) {
   if (section === "releases" && rest[0] === "update" && rest.length >= 2) {
     return updateRoute(rest[1], rest.slice(2));
   }
-  if (section === "now" && rest.length === 2 && rest[0] === "show") {
-    return { section, flow: "show", step: rest[1] };
-  }
-  if (NEW_FLOWS.has(section) && rest.length === 2 && rest[0] === "new") {
-    if (query === "") return { section, flow: "new", step: rest[1] };
-    const params = new URLSearchParams(query);
-    const targets = params.getAll("target");
-    if ([...params].length !== 1 || targets.length !== 1 || !FRAME_ID_PATTERN.test(targets[0])) {
-      return null;
-    }
-    return { section, flow: "new", step: rest[1], initialTarget: targets[0] };
+  if (rest.length === 2 && ((section === "now" && rest[0] === "show") || (NEW_FLOWS.has(section) && rest[0] === "new"))) {
+    const route = { section, flow: rest[0], step: rest[1] };
+    if (query === "") return route;
+    const target = targetOf(query);
+    return target === null ? null : { ...route, initialTarget: target };
   }
   if ((section === "scenes" || section === "sources" || section === "schedule") && rest.length === 3 && rest[1] === "edit") {
     return { section, id: rest[0], flow: "edit", step: rest[2] };
@@ -196,7 +203,7 @@ function updateRoute(id, tail) {
 export function formatRoute(route) {
   const { section, id, flow, step, tab, mode, part, initialTarget, skipped } = route ?? {};
   if (initialTarget !== undefined &&
-      (section !== "scenes" || flow !== "new" || tab !== undefined ||
+      (!takesTarget(section, flow) || tab !== undefined ||
         !FRAME_ID_PATTERN.test(initialTarget))) {
     throw new Error(`not a console route: ${JSON.stringify(route)}`);
   }

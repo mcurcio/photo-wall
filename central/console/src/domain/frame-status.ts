@@ -17,6 +17,7 @@ import type {
 import type { Verdict } from "../patterns/health-badge.tsx";
 import { formatRoute } from "../routes.js";
 import { instantWords } from "../timeWords.js";
+import { actorWords } from "./everyday-words.ts";
 
 // --- The six words, their severity and their order (design language §6).
 
@@ -336,17 +337,23 @@ export function houseProblemView(problem: Problem, now: number | null): { verdic
 
 /**
  * An override as its banner says it: a hold ("Off — by Matt · until 23:00"), a takeover ("Showing
- * “Holiday” until 22:04") or a pause ("Paused until 22:04"), and the Frames it covers by name.
+ * “Holiday” — by Matt until 22:04") or a pause ("Paused — by Matt until 22:04"), and the Frames it covers
+ * by name. Power wins over a pause (finding F3): with `places`, a pause whose every Frame rests for Night
+ * off says so ("Paused until 22:04 · the display is off for Night off"); its word stays Central's.
  */
-export function overrideView(override: Override, names: Readonly<Record<string, string>>, now: number | null):
+export function overrideView(override: Override, names: Readonly<Record<string, string>>, now: number | null,
+  places: readonly FramePlace[] = []):
 { kind: OverrideKind; label: string; title: string; frames: string; back: string } {
   const until = override.until != null ? instantWords(override.until, now) : null;
-  const by = override.by != null && override.by !== "" ? ` — by ${override.by}` : "";
+  const by = override.by != null && override.by !== "" ? ` — by ${actorWords(override.by)}` : "";
+  const covered = places.filter((place) => override.frame_ids.includes(place.frame_id));
+  const nightOff = covered.length > 0 && covered.every(({ status }) => status.word === "resting" && status.because.power === "night-off");
   const title = override.kind === "power-hold"
     ? `${override.power === "on" ? "On" : "Off"}${by}${until !== null ? ` · until ${until}` : " · until you resume"}`
     : override.kind === "takeover"
-      ? `Showing “${override.name ?? "Show now"}”${by}${until !== null ? ` until ${until}` : ""}`
-      : `Paused${by}${until !== null ? ` until ${until}` : ""}`;
+      ? `Showing “${override.name ?? "Show now"}”${by}${until !== null ? ` until ${until}` : " until you stop it"}`
+      : nightOff ? `Paused${until !== null ? ` until ${until}` : ""} · the display is off for Night off`
+        : `Paused${by}${until !== null ? ` until ${until}` : ""}`;
   return {
     kind: override.kind,
     label: OVERRIDE_WORDS[override.kind].label,

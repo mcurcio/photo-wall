@@ -1,11 +1,14 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type * as React from "react";
 
+import type { WallAsk } from "../domain/everyday-words";
+import { askOn, type FrameCommands, press as pressAction, useFrameAsks, usePauseSeconds } from "../domain/frame-asks";
 import { framePlaces, type HomeHeld, staleSince } from "../domain/frame-status";
-import { HomeBoard, type HomeState } from "../domain/home-board";
+import { type Everyday, HomeBoard, type HomeState } from "../domain/home-board";
+import { useNeverShowToast } from "../domain/never-show-list";
 import { LibraryHealthCard } from "../domain/library-health-card";
 import { SourcesInDoubt, type SourcesRead, sourcesToShow } from "../domain/room-lights/sources-in-doubt";
-import type { Override } from "../generated/contract";
+import type { FramePlace, Override } from "../generated/contract";
 import { formatRoute, isPlainClick } from "../routes.js";
 import { sinceTime } from "../timeWords.js";
 import { Link } from "../ui/link";
@@ -16,9 +19,11 @@ type Sent = { ok: true } | { ok: false; error: string };
  * Home's writes, handed in by its route (homeCommands.js): each is its owner's own route. The page
  * and its domain components name no write themselves.
  */
-export interface HomeCommands {
+export interface HomeCommands extends FrameCommands {
   hold: (power: "on" | "off", requestId: string) => Promise<Sent>;
   resumeSchedule: (frameIds: string[]) => Promise<Sent>;
+  /** Back to normal: a Show now finishes, so each Frame shows what its schedule has now. */
+  backToNormal: (runId: string) => Promise<Sent>;
 }
 
 export interface HomePageProps {
@@ -48,7 +53,8 @@ function notChanged(error: string): string {
 /**
  * Home (`#/home`, T1; decision 0036): the console's landing. It shows Home's one document (read
  * with the snapshot, every 5 s and at once after an action: finding F2) through `HomeBoard`, and
- * owns only what a press starts: All off and All on, and Resume schedule.
+ * owns only what a press starts: All off and All on, the banners' ways back, the everyday actions of a tile's
+ * menu (each a request kept outside the page, domain/frame-asks.ts) and the toast after Never show.
  *
  * What is wrong with the house itself comes first: Central's own problems, then what the console's other
  * reads found and Central's status does not carry: the room lights Central is in doubt of, and a photo library
@@ -64,6 +70,8 @@ export function HomePage({
   const [said, setSaid] = useState<string | null>(null);
 
   const places = useMemo(() => framePlaces(home), [home]);
+  useFrameAsks(home === null ? null : places, now);
+  const pauseSeconds = usePauseSeconds(commands.readEverydayDefaults);
   const names = useMemo(() => Object.fromEntries(places.map((place) => [place.frame_id, place.name])), [places]);
 
   const state: HomeState = snapshot === null ? { kind: "loading" }
@@ -79,7 +87,27 @@ export function HomePage({
     setBusy(false);
   };
   const onHold = (power: "on" | "off") => void press(() => commands.hold(power, uuid()), `Holding every display ${power}.`);
-  const onResume = (override: Override) => void press(() => commands.resumeSchedule([...override.frame_ids]), "Schedule resumed.");
+  const ways = useMemo(() => ({
+    "power-hold": async (override: Override) => {
+      const answer = await commands.resumeSchedule([...override.frame_ids]);
+      if (answer.ok) setSaid("Schedule resumed.");
+      return answer;
+    },
+    pause: (override: Override) => commands.carryOn(override.id).then((answer) => (answer.ok ? { ok: true as const } : answer)),
+    takeover: (override: Override) => commands.backToNormal(override.id),
+  }), [commands]);
+  const pressed = useCallback(() => { void refresh().catch(() => {}); }, [refresh]);
+  const { toast, shown: neverShown } = useNeverShowToast({ undo: commands.undoNeverShow, places, onChanged: pressed });
+  const everyday: Everyday = {
+    askOn,
+    pauseSeconds,
+    onAsk: (place: FramePlace, action: WallAsk) => {
+      void pressAction(place, action, commands, { pauseSeconds }).then((outcome) => {
+        if (outcome.kind === "never-show") neverShown(outcome.added, place.name);
+        pressed();
+      });
+    },
+  };
   const frameLink = (frameId: string) => (
     <Link href={formatRoute({ section: "wall", id: frameId, tab: "overview" })}>{names[frameId] ?? frameId}</Link>
   );
@@ -97,7 +125,7 @@ export function HomePage({
 
   return (
     <HomeBoard state={state} now={now} busy={busy} said={said}
-      onHold={onHold} onResume={onResume}
+      onHold={onHold} ways={ways} onPressed={pressed} everyday={everyday} toast={toast}
       onOpenFrame={(frameId, event) => { if (isPlainClick(event)) onVisitFrame(frameId); }}
       more={more} />
   );

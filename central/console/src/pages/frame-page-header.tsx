@@ -1,6 +1,8 @@
 import { useState } from "react";
 import type * as React from "react";
 
+import type { WallAsk } from "../domain/everyday-words";
+import { type FrameActionEntry, headerActions } from "../domain/frame-actions";
 import { FindTheCause } from "../domain/find-the-cause";
 import type { FrameHeaderView } from "../domain/frame-status";
 import { EntityHeader } from "../patterns/entity-header";
@@ -8,7 +10,8 @@ import { Note } from "../patterns/fact-row";
 import { Button } from "../ui/button";
 import { Field, TextInput } from "../ui/field";
 import { Link } from "../ui/link";
-import { Inline } from "../ui/stack";
+import { Menu } from "../ui/menu";
+import { Buttons, Inline } from "../ui/stack";
 
 /** Central's refusal of a Frame name (central/registry.py `rename_frame`), in words. */
 const NAME_REFUSALS: Record<string, string> = {
@@ -72,21 +75,56 @@ export interface FramePageHeaderProps {
   back: { text: string; href: string };
   headingRef?: React.Ref<HTMLHeadingElement>;
   onRename: (next: string) => Promise<RenameAnswer>;
+  /** What may be pressed on the Frame (domain/frame-actions.ts `frameActions`, Home's list), and the press. */
+  actions?: { frameId: string; entries: readonly FrameActionEntry[]; onAsk: (action: WallAsk) => void };
+  /** The request in progress on the Frame, under the actions (an `AckBadge`, or an inline `ProblemCard`). */
+  ask?: React.ReactNode;
+  /** While the Frame is paused: "Paused until 22:04", in its line beside what feeds it. */
+  paused?: string | null;
+}
+
+/** The header's actions: Skip and Pause (or Carry on) as buttons, the rest in More ("More actions for Hall"). */
+function FrameActions({ name, frameId, entries, onAsk }: { name: string } & NonNullable<FramePageHeaderProps["actions"]>) {
+  const { buttons, menu } = headerActions(entries, frameId);
+  return (
+    <Buttons>
+      {buttons.map((entry) => entry.kind === "action" && (
+        <Button key={entry.action} variant={entry.action === "skip" ? "primary" : undefined} disabled={entry.busy === true}
+          onClick={() => onAsk(entry.action)}>
+          {entry.label}
+        </Button>
+      ))}
+      {menu.length > 0 && (
+        <Menu label={`More actions for ${name}`} items={menu.map((entry) => (entry.kind === "link"
+          ? { label: entry.label, href: entry.href } : { label: entry.label, onAction: () => onAsk(entry.action) }))} />
+      )}
+    </Buttons>
+  );
 }
 
 /** The Frame page's header: its name (the page's heading), its status with since when and Find the cause, Rename,
- * its wall and what feeds it. */
-export function FramePageHeader({ name, status, wall, fedBy, back, headingRef, onRename }: FramePageHeaderProps) {
+ * its wall, what feeds it and whether it is paused, and the everyday actions Central accepts of it now: the
+ * same list as its tile's menu on Home (decision 0036, slice 3), never a Node's action. */
+export function FramePageHeader({ name, status, wall, fedBy, back, headingRef, onRename, actions, ask, paused = null }: FramePageHeaderProps) {
+  const line = [wall !== null, fedBy !== null, paused !== null].some(Boolean);
   return (
     <EntityHeader title={name} level={1} headingRef={headingRef} back={back}
       status={status.chip === null ? null : { ...status.chip, receipt: null }} since={status.since ?? undefined}
-      way={status.cause === null ? undefined : <FindTheCause at={status.cause.at} name={name} />}>
+      way={status.cause === null ? undefined : <FindTheCause at={status.cause.at} name={name} />}
+      actions={actions === undefined ? undefined : (
+        <>
+          <FrameActions name={name} frameId={actions.frameId} entries={actions.entries} onAsk={actions.onAsk} />
+          {ask}
+        </>
+      )}>
       <FrameName key={name} name={name} onRename={onRename} />
-      {(wall !== null || fedBy !== null) && (
+      {line && (
         <Note>
-          {wall !== null && `On the “${wall}” wall`}
-          {wall !== null && fedBy !== null && " · "}
-          {fedBy !== null && (fedBy.href === null ? `Fed by ${fedBy.name}` : <Link href={fedBy.href}>{`Fed by ${fedBy.name}`}</Link>)}
+          {[
+            wall !== null && `On the “${wall}” wall`,
+            fedBy !== null && (fedBy.href === null ? `Fed by ${fedBy.name}` : <Link key="fed" href={fedBy.href}>{`Fed by ${fedBy.name}`}</Link>),
+            paused,
+          ].filter((part) => part !== false && part !== null).flatMap((part, index) => (index === 0 ? [part] : [" · ", part]))}
         </Note>
       )}
     </EntityHeader>

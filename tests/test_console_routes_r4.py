@@ -106,6 +106,16 @@ SHARED_WITH_SHOW = {
     # The Nodes' names and their pages' addresses. Words, no write.
     "players.js",
     "find-the-cause.tsx",  # the one link from a Frame to its cause: Home's rows and cards, the Frame's page
+    # The everyday actions (decision 0036, As built: slice 3): one list of what may be pressed on a Frame, one store
+    # of what was asked, one request-in-progress slot, the Never show toast and one port of the routes, for Home's
+    # tiles and the Frame page's header alike. Each press is a wall action or Back to normal, never a display control;
+    # the port reaches All off and All on through the week page's module, which the Frame page does not call.
+    "frame-actions.ts",
+    "frame-asks.ts",
+    "frame-ask-slot.tsx",
+    "never-show-list.tsx",
+    "homeCommands.js",
+    "powerScheduleApi.js",
     # Display power's one copy home (Night off, holds, Resting, the power line): the week page and
     # the Frame page's Why, Power tab and status chip. Words only.
     "powerWords.js",
@@ -634,7 +644,7 @@ def test_each_route_table_takes_its_sections_and_samples_from_its_own_group(tabl
 def test_every_section_is_in_exactly_one_route_table():
     sections = [section for group in SAMPLES.values() for section in group]
     assert sorted(sections) == sorted(
-        ["now", "scenes", "schedule", "sources", "wall", "hardware", "releases",
+        ["now", "scenes", "never-show", "schedule", "sources", "wall", "hardware", "releases",
          "photo-library", "photo-fit", "house", "lights", "home-assistant", "paper-profiles",
          "people-and-access", "home"])
 
@@ -675,9 +685,10 @@ console.log(JSON.stringify(out));
 
 ROUTES = [
     {"section": section} for section in
-    ("now", "scenes", "schedule", "sources", "wall", "hardware", "releases", "photo-library",
+    ("now", "scenes", "never-show", "schedule", "sources", "wall", "hardware", "releases", "photo-library",
      "photo-fit", "lights", "home-assistant", "paper-profiles", "people-and-access", "home")
 ] + [
+    {"section": "now", "flow": "show", "step": "scene", "initialTarget": "hall"},
     {"section": "hardware", "id": "device-" + "a" * 64},
     {"section": "hardware", "id": "a/b ç?#%"},
     {"section": "hardware", "id": "device-a", "part": "node"},
@@ -808,7 +819,8 @@ LEGACY_MARKUP: set[str] = set()
 # Overview the read-only explanation the Now page shares and the Frame id rule; the Frame profile its write and refresh-after-write; the live adjustment's
 # view the hook's type. No other page or domain module may import any of them.
 FRAME_PAGE_IMPORTS = {
-    "frame-page.tsx": {"BindingFacet.jsx", "liveAdjustment.js", "pictureSession.js", "framesApi.js", "useMutate.js"},
+    "frame-page.tsx": {"BindingFacet.jsx", "liveAdjustment.js", "pictureSession.js", "framesApi.js", "useMutate.js",
+                       "homeCommands.js"},
     # The Picture tab (1c K1): its routes, the session hook's type and a display level's words
     # (0022 R11); Position (render redesign S5): the placement rule it judges every change by.
     "frame-picture.tsx": {"pictureApi.js", "pictureSession.js", "levelWords.js"},
