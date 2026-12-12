@@ -5,13 +5,21 @@ routed still being answered, and remembers nothing about it. Mutation probe: `op
 stopping without `stop_requests_to` -> the route handler's `route.fetch()` runs against a server
 that is down, and the first three cases fail every time. `page_traffic.py` without `keep_refusing`
 -> the two cases that end their routes after the stop fail with "Route is already handled!".
+`stop_requests_to` without closing the page's streams -> the server waits out its whole grace for Home's
+changes stream and the stream case fails.
 """
 
 import os
 import time
 
 import pytest
-from operator_harness import RequestGate, operator_server
+from operator_harness import (
+    GRACE_SECONDS,
+    RequestGate,
+    home_stream_settled,
+    operator_server,
+    sign_in,
+)
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("PHOTO_WALL_BROWSER_TESTS") != "1",
@@ -149,3 +157,13 @@ def test_a_page_moves_on_to_the_next_server(page, registry):
             page.evaluate(ASK, READ)
             assert _answer(page) == 200
         assert len(seen) == served
+
+
+def test_a_stream_the_page_holds_open_does_not_hold_the_server(page, registry):
+    """Home's changes stream (decision 0039) never ends by itself: the page closes it, so the server stops at
+    once instead of waiting its grace out for it."""
+    with operator_server(registry.db, registry.clock) as origin:
+        with home_stream_settled(page):
+            sign_in(page, origin)
+        stopping = time.monotonic()
+    assert time.monotonic() - stopping < GRACE_SECONDS / 2
