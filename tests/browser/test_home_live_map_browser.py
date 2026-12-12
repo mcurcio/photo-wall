@@ -33,7 +33,13 @@ from urllib.parse import quote, urlsplit
 
 import pytest
 from home_house import home_server
-from operator_harness import assert_fits_width, sign_in
+from operator_harness import (
+    assert_fits_width,
+    drive_poll,
+    home_stream_settled,
+    pause_page_clock,
+    sign_in,
+)
 from PIL import Image
 from playwright.sync_api import expect
 
@@ -50,6 +56,8 @@ SOON = 15_000                       # ms: what does not ride the changes stream 
 PROMPT = 2_000                      # ms: the tile changes within about 2 s of the Node's statement (roadmap 3b-ii)
 TIME = r"\d\d:\d\d(:\d\d)?"
 THUMBNAILS = "/v1/operator/library/thumbnails/"
+RETRY_AFTER = 1                     # s: a busy thumbnail's Retry-After, as Central answers it while it fetches
+REOPEN_MS = 1000                    # how soon a refused changes stream is opened again at first (homeApi.js HOME_REOPEN_MS)
 
 
 def _picture() -> bytes:
@@ -94,7 +102,7 @@ class Origin:
                 route.fulfill(status=404, json={"error": "thumbnail_not_found"})
             elif self.busy.get(asset, 0) > 0:
                 self.busy[asset] -= 1
-                route.fulfill(status=503, json={"error": "thumbnail_busy"}, headers={"Retry-After": "1"})
+                route.fulfill(status=503, json={"error": "thumbnail_busy"}, headers={"Retry-After": str(RETRY_AFTER)})
             else:
                 route.fulfill(status=200, content_type="image/jpeg", body=PICTURE, headers=SERVED)
         else:
@@ -117,6 +125,11 @@ def _drawn(scope, asset: str):
 
 def _ask(page, name, words, timeout=SOON):
     expect(_tile(page, name).get_by_role("status")).to_contain_text(words, timeout=timeout)
+
+
+def _painted(page):
+    """Once the page has drawn two frames since now: what a render begun before it would show is on screen."""
+    page.evaluate("() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
 
 
 def _open_home(page, origin):
@@ -158,16 +171,19 @@ def test_after_a_skip_the_tile_changes_within_two_seconds_of_the_statement(page,
     with home_server(registry) as (origin, house):
         pi = _hall(house)
         seen = Origin(page, origin)
-        _open_home(page, origin)
+        page.clock.install(time=registry.clock.utc())      # paused below, once the menu has done its part
+        with home_stream_settled(page):
+            _open_home(page, origin)
         tile = _tile(page, "Hall")
         one = house.asset_of("one")
         expect(_drawn(tile, one)).to_have_count(1, timeout=SOON)
         _skip(page, "Hall")
         _ask(page, "Hall", "Sent, waiting for the Frame")
+        page.clock.pause_at(page.evaluate("Date.now()") / 1000 + 1)    # the 5 s read runs when the test runs it
         # The next photo offered: Central's plan has it, the Node has not presented it.
         assignment = house.photo_on(pi, "hall", "two", presented=False)
         two = house.asset_of("two")
-        page.wait_for_timeout(6000)                         # a 5 s read or more: the Node's photo, still waiting
+        drive_poll(page)                                    # a 5 s read: the Node's photo, still waiting
         expect(_drawn(tile, one)).to_have_count(1)
         _ask(page, "Hall", "Sent, waiting for the Frame", timeout=0)
         house.presents(pi, "hall", "two", assignment=assignment)    # the Node states the next photo
@@ -201,7 +217,7 @@ def test_the_old_picture_stays_until_the_new_one_has_loaded(page, registry):
         while two not in seen.held and time.monotonic() < deadline:
             page.wait_for_timeout(50)
         assert two in seen.held, "the next picture was never asked for"
-        page.wait_for_timeout(1000)                         # its picture held back for a second: the old one stays
+        _painted(page)                                      # its picture held back, the page drawn: the old one stays
         expect(_drawn(tile, one)).to_have_count(1)
         expect(_drawn(tile, house.asset_of("two"))).to_have_count(0)
         seen.release(two)
@@ -231,7 +247,7 @@ def test_a_photo_from_before_a_gap_never_comes_back_while_the_next_one_loads(pag
         while two not in seen.held and time.monotonic() < deadline:
             page.wait_for_timeout(50)
         assert two in seen.held, "the next picture was never asked for"
-        page.wait_for_timeout(1000)                         # two's picture held back: one's must not return meanwhile
+        _painted(page)                                      # two's picture held back: one's must not return meanwhile
         expect(_drawn(tile, one)).to_have_count(0)
         expect(tile.locator("image")).to_have_count(0)
         seen.release(two)
@@ -255,14 +271,17 @@ def test_a_refused_reconnect_of_the_changes_stream_is_opened_again(page, registr
                 route.continue_()
 
         page.route(f"**{CHANGES}", changes)
+        pause_page_clock(page, registry.clock.utc())       # the reopen's wait runs when the test runs it
         _open_home(page, origin)
         tile = _tile(page, "Hall")
         expect(_drawn(tile, house.asset_of("one"))).to_have_count(1, timeout=SOON)
+        # The refusal's wait, run until the stream is asked again (the wait begins once the refusal is heard).
         deadline = time.monotonic() + SOON / 1000
-        while len(streams) < 2 and time.monotonic() < deadline:
-            page.wait_for_timeout(50)
-        assert len(streams) >= 2, "the refused stream was never opened again"
-        page.wait_for_timeout(500)                          # the reopened stream's answer begins
+        while len(streams) < 2:
+            assert time.monotonic() < deadline, "the refused stream was never opened again"
+            page.clock.run_for(REOPEN_MS)
+            page.wait_for_timeout(20)
+        # The reopened stream reads Home as it opens, so a statement made before it has opened is read all the same.
         assignment = house.photo_on(pi, "hall", "two", presented=False)
         house.presents(pi, "hall", "two", assignment=assignment)
         expect(_drawn(tile, house.asset_of("two"))).to_have_count(1, timeout=PROMPT)
@@ -278,8 +297,15 @@ def test_a_thumbnail_central_is_still_fetching_is_drawn_once_it_answers(page, re
         seen = Origin(page, origin)
         one = quote(house.asset_of("one"), safe="")
         seen.busy[one] = 2                                  # the picture's ask, and the status's
+        pause_page_clock(page, registry.clock.utc())       # the Retry-After's wait runs when the test runs it
         _open_home(page, origin)
         tile = _tile(page, "Hall")
+        # The Retry-After's wait, run until the picture is asked once more (the wait begins once the 503 is read).
+        deadline = time.monotonic() + SOON / 1000
+        while seen.thumbnails.count(one) < 3:
+            assert time.monotonic() < deadline, "the picture was never asked again after its Retry-After"
+            page.clock.run_for(RETRY_AFTER * 1000)
+            page.wait_for_timeout(20)
         expect(_drawn(tile, house.asset_of("one"))).to_have_count(1, timeout=SOON)
         expect(tile).not_to_contain_text("Photo not available")
         assert seen.thumbnails.count(one) >= 3 and seen.busy[one] == 0
@@ -304,12 +330,15 @@ def test_frames_without_a_presented_photo_draw_their_empty_shape(page, registry)
         house.display_answers(study, "study", PowerResult.CONFIRMED, Power.OFF)    # Study held off, and off: Resting
         seen = Origin(page, origin)
         seen.missing.add(quote(house.asset_of("gone"), safe=""))
-        _open_home(page, origin)
+        pause_page_clock(page, registry.clock.utc())       # the 5 s read runs when the test runs it
+        with home_stream_settled(page):
+            _open_home(page, origin)
 
         expect(_drawn(_tile(page, "Kitchen"), house.asset_of("one"))).to_have_count(1, timeout=SOON)
         stairs_tile = _tile(page, "Stairs")
         expect(_drawn(stairs_tile, house.asset_of("two"))).to_have_count(1, timeout=SOON)
         house.unreached(stairs)                             # Can't tell, with the page open: no last-known photo
+        drive_poll(page)                                    # a Node's reach rides the 5 s read
         expect(stairs_tile.locator("[data-severity]")).to_have_text(re.compile(r"Can't tell$"), timeout=SOON)
         expect(stairs_tile.locator("[data-empty=unknown]")).to_have_count(1)
         expect(stairs_tile.locator("image")).to_have_count(0)

@@ -12,6 +12,10 @@ all). So a server asks here first, `stop_requests_to(origin)`, while it still an
 - a test may still `unroute` or `unroute_all`: the refusals stay, so the page's interception never
   goes off. Playwright lets every request go on when it turns a page's interception off, and
   refusing one of those afterwards fails: "Route is already handled!".
+- each stream a page holds open to that origin (an `EventSource`: Home's changes stream, decision
+  0039, which the console opens on sign-in) is closed by the page, as a page left behind would. The
+  server waits for every response still being sent before it stops, and a stream never ends by
+  itself: left open, it held each stop for the server's whole grace (operator_harness.GRACE_SECONDS).
 
 The `context` each test gets is watched by tests/browser/conftest.py and every server of the harness
 stops this way (`operator_harness.operator_server`), so no test does anything about it.
@@ -21,9 +25,27 @@ import functools
 import time
 from contextlib import contextmanager
 
+from playwright.sync_api import Error as PlaywrightError
+
 # How long a running route handler may take to end once its server is asked to stop. The server
 # still answers it, so only a handler that waits for something else ever takes this long.
 HANDLER_SECONDS = 10
+
+# Before any script of a page's document: each EventSource it opens is kept, so it can be closed.
+_KEEP_STREAMS = """(() => {
+    if (!window.EventSource || window.__testStreams) return;
+    const streams = window.__testStreams = new Set();
+    window.EventSource = class extends window.EventSource {
+        constructor(...args) { super(...args); streams.add(this); }
+        close() { streams.delete(this); super.close(); }
+    };
+})()"""
+# The page closes each stream it holds to `origin`.
+_CLOSE_STREAMS = """(origin) => {
+    for (const stream of window.__testStreams || []) {
+        if (stream.url.startsWith(origin + "/")) stream.close();
+    }
+}"""
 
 _watched = []
 
@@ -51,6 +73,7 @@ class _Traffic:
         self._stopped = set()   # the origins whose servers have stopped, or are about to
         self._running = []      # the URL each running route handler is answering
         self._followed = {}     # a test's handler -> the one Playwright calls in its place
+        context.add_init_script(_KEEP_STREAMS)
         for target in (context, *context.pages):
             self._follow(target)
         context.on("page", self._follow)
@@ -110,6 +133,11 @@ class _Traffic:
         if self._context.is_closed():
             return
         self._context.route(origin + "/**", _refuse)
+        for page in self._context.pages:
+            try:
+                page.evaluate(_CLOSE_STREAMS, origin)
+            except PlaywrightError:
+                pass    # closed, or between documents: the document that held a stream is gone with it
         deadline = time.monotonic() + HANDLER_SECONDS
         while self._running:
             assert time.monotonic() < deadline, f"route handlers did not end: {self._running}"
