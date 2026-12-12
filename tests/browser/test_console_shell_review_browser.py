@@ -29,7 +29,7 @@ from console_tasks import (
     show_now,
     visit,
 )
-from operator_harness import SNAPSHOT, RequestGate, home_stream_settled, operator_server, sign_in
+from operator_harness import SNAPSHOT, RequestGate, operator_server, sign_in
 from playwright.sync_api import expect
 from support.devices import node_of
 from support.frames import frame_create
@@ -404,8 +404,7 @@ def test_the_snapshot_status_is_busy_exactly_while_a_read_is_in_flight(page, reg
     poller's single-flight slot (a tick finding the previous poll unsettled is skipped)."""
     _seed(registry)
     with operator_server(registry.db, registry.clock) as origin:
-        with home_stream_settled(page):     # the read the changes stream asks as it opens is not the one held here
-            connect(page, origin, "now")
+        connect(page, origin, "now")
         status = page.get_by_role("group", name="Snapshot status", exact=True)
         expect(status).not_to_have_attribute("aria-busy", "true")
         gate = RequestGate(page, SNAPSHOT)
