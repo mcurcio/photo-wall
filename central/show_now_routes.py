@@ -9,13 +9,15 @@
 | GET | /v1/operator/everyday-defaults | — | EverydayDefaults |
 | PUT | /v1/operator/everyday-defaults | EverydayDefaults | EverydayDefaults |
 
-Show now and Back to normal are everyday actions and ask for `operate`; the ends' and the defaults'
-reads ask `admin` (read), the defaults' write `admin` (configure); cancel stays `admin`. Refusals
+Show now and Back to normal are everyday actions and ask for `operate` (a forced Show now, which
+overrides another Run's protected Frames, `configure` too: 403 `forbidden` without it); the ends'
+and the defaults' reads ask `admin` (read), the defaults' write `admin` (configure); cancel stays `admin`. Refusals
 answer `{"error": <ShowNowRefusal>}` with the status `REFUSAL_STATUS` gives it; the Runtime's other
 conflicts keep central/app.py's answer (409).
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any, Final, Protocol
 
 from fastapi import Depends, FastAPI, Query, Request
@@ -24,6 +26,7 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 from central.actor import Actor
+from central.operator_access.model import Permission
 from central.request_body import capped_body
 from central.runtime import Admission, RuntimeConflict, RuntimeView
 from central.runtime_store import RuntimeStore
@@ -78,9 +81,11 @@ def _refused(code: ShowNowRefusal) -> JSONResponse:
     return JSONResponse({"error": code.value}, status_code=REFUSAL_STATUS[code])
 
 
-def mount_show_now_routes(app: FastAPI, *, admin: Any, operate: Any, runtime: RuntimeStore,
-                          show_now: ShowNowStore) -> None:
-    """Declare the routes above on `app`."""
+def mount_show_now_routes(app: FastAPI, *, admin: Any, operate: Any, holds: Callable[[Request, Permission], bool],
+                          runtime: RuntimeStore, show_now: ShowNowStore) -> None:
+    """Declare the routes above on `app`. `holds` (central/operator_auth.py `OperatorAuth.holds`)
+    answers whether the admitted principal also holds a permission: Show now asks `operate`, and a
+    forced one, which overrides another Run's protected Frames, asks `configure` too."""
 
     def start(request: ShowNowRequest, by: Actor) -> Admission:
         # "Until Night off" is read before the Runtime's locks (a READ ONLY transaction of its own)
@@ -102,6 +107,8 @@ def mount_show_now_routes(app: FastAPI, *, admin: Any, operate: Any, runtime: Ru
         try:
             body = await capped_body(raw, MAX_SHOW_NOW_BYTES, lambda: ShowNowRefused(ShowNowRefusal.INVALID))
             request = ShowNowRequest.model_validate_json(body)
+            if request.force and not holds(raw, "configure"):
+                return JSONResponse({"error": "forbidden"}, status_code=403)
             return await run_in_threadpool(start, request, by)
         except ValidationError:
             return _refused(ShowNowRefusal.INVALID)

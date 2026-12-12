@@ -34,6 +34,7 @@ TABLES = {
     "PlayerRestartRefusal": [("domain/restart-words.ts", "RESTART_REFUSALS")],
     "NodeRebootRefusal": [("domain/reboot.ts", "NODE_REBOOT_REFUSALS")],
     "WallActionRefusal": [("domain/everyday-words.ts", "REFUSAL_WORDS")],
+    "ShowNowRefusal": [("showNowModel.js", "REFUSAL_WORDS")],
 }
 # Contexts the console never receives: the drawn report is the Player's PUT, answered to its bearer.
 NOT_SHOWN = {"DrawnReportRefusal"}

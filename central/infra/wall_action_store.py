@@ -439,8 +439,7 @@ _RETENTION: Final[tuple[tuple[str, str], ...]] = (
 
 
 class WallActionRetention:
-    """A retention step for the scheduler, not wired yet (its step needs a `JobName` member of its own,
-    which the console contract carries; .claude/errata.md, slice W): every skip whose
+    """The scheduler's `wall-action-retention` step (central/app.py, every RETENTION_EVERY): every skip whose
     `at`, and every pause whose end (its Carry on, else its `ends_at`), is more than
     `ACTIONS_KEPT_SECONDS` before Central's now is deleted, in whole bounded batches through
     `drain`, outside the coordinator's locks. A skip or pause of the last day is never deleted; the

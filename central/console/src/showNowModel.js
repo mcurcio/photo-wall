@@ -134,6 +134,9 @@ export function activationAnswer(result) {
   if (result === null || result.status >= 500) {
     return { kind: "unknown" };
   }
+  if (result.error === "invalid_show_now") {
+    return { kind: "kept", text: REFUSAL_WORDS.invalid_show_now };
+  }
   if (result.ok || result.status === 409 || result.error === "invalid_command" ||
       (result.error !== null && result.error in REFUSAL_WORDS)) {
     return { kind: "known" };
@@ -156,14 +159,18 @@ export function activationAnswer(result) {
 }
 
 /**
- * Central's refusals of a Show now about its Scene, its Frames or its end, in words
- * (central/show_now.py `ShowNowRefusal`; never "Run", "Activation" or "admission"). The
- * request's own refusal (`invalid_show_now`) is not here: it keeps the draft.
+ * Central's refusals of a Show now, in words (central/show_now.py `ShowNowRefusal`, every code
+ * of the generated contract; never "Run", "Activation" or "admission"). Those about the Scene,
+ * its Frames or its end end the flow; the request's own (`invalid_show_now`) keeps the draft
+ * ({@link activationAnswer}).
+ *
+ * @type {Readonly<Record<import("./generated/contract").ShowNowRefusal, string>>}
  */
 export const REFUSAL_WORDS = Object.freeze({
   unknown_scene: "Not started: this Scene no longer exists.",
   frames_not_in_scene: "Not started: a chosen Frame is no longer one of this Scene's.",
   no_night_off: "Not started: none of the chosen Frames turns off tonight. Choose another end.",
+  invalid_show_now: "Not started: Central could not read the request. Nothing reached the wall.",
 });
 
 /**

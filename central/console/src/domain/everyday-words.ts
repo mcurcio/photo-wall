@@ -12,11 +12,16 @@ import { zoneName } from "../timeWords.js";
 /** What may be asked of a Frame now: Central's `FramePlace.can` (the contract names no type of its own). */
 export type WallAsk = NonNullable<FramePlace["can"]>[number];
 
-/** What a refusal's words may name: the Frame, the Scene a photo is kept for, and which action it was. */
+/** Every press whose refusal these words say: the Frame's actions, Show again on the Never show list, and the
+ * banners' ways back (Resume schedule, Back to normal; a pause's is Carry on). */
+export type RefusedAction = WallAsk | "show-again" | "resume" | "back-to-normal";
+
+/** What a refusal's words may name: which press it was (required, so a sentence never says another
+ * action's "Not …"), the Frame or the photo it was about, and the Scene a photo is kept for. */
 export interface RefusalContext {
+  action: RefusedAction;
   frame: string;
   scene?: string;
-  action?: WallAsk;
 }
 
 /** How long a pause lasts, in a menu's words: "1 hour", "30 min", "2 h". */
@@ -41,12 +46,15 @@ export function actionLabel(action: WallAsk, pauseSeconds: number): string {
 export const LINK_WORDS = { showNow: "Show now here…", why: "Why is this playing?", open: "Open Frame" } as const;
 
 /** What a refused action did not do, as a sentence starts. */
-const NOT_DONE: Record<WallAsk, string> = {
+const NOT_DONE: Record<RefusedAction, string> = {
   skip: "Not skipped",
   previous: "Not changed",
   pause: "Not paused",
   "carry-on": "Not changed",
   "never-show": "Not added to the Never show list",
+  "show-again": "Not changed",
+  resume: "Not resumed",
+  "back-to-normal": "Not back to normal",
 };
 
 /**
@@ -70,7 +78,7 @@ export const REFUSAL_WORDS: Record<WallActionRefusal, string> = {
 
 const REFUSALS = new Set<string>(Object.keys(REFUSAL_WORDS));
 
-const not = (ctx: RefusalContext) => NOT_DONE[ctx.action ?? "skip"];
+const not = (ctx: RefusalContext) => NOT_DONE[ctx.action];
 
 /** A sentence of `REFUSAL_WORDS` (or another) for one press: its placeholders filled. */
 const filled = (words: string, ctx: RefusalContext) => words
@@ -84,7 +92,7 @@ export function refusalWords(error: string, ctx: RefusalContext): string {
   if (REFUSALS.has(error)) return filled(REFUSAL_WORDS[error as WallActionRefusal], ctx);
   if (error === "forbidden") return "Your account can't change what plays. Ask the house's owner.";
   if (error === "lock_busy") return filled("{not}: Central is busy. Try again.", ctx);
-  return "Not sent: Central did not answer. Try again.";
+  return `${not(ctx)}: Central did not answer. Try again.`;
 }
 
 /** A refusal whose fix is to press again (a new request): Central did not answer, or was busy. */

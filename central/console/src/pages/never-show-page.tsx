@@ -65,7 +65,7 @@ export function NeverShowPage({ commands, now }: NeverShowPageProps) {
     const answer = await commands.showAgain(entry.entry_id);
     if (!answer.ok && answer.error !== "not_listed") {
       setGone((was) => new Set([...was].filter((id) => id !== entry.entry_id)));
-      setRefused((was) => ({ ...was, [entry.entry_id]: refusalWords(answer.error, { frame: title }) }));
+      setRefused((was) => ({ ...was, [entry.entry_id]: refusalWords(answer.error, { action: "show-again", frame: title }) }));
       setToast(null);
       return;
     }

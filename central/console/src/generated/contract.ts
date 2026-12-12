@@ -320,7 +320,7 @@ export interface InstallStarted {
   version: ReleaseTag;
 }
 
-export type JobName = "runtime" | "planning" | "settle" | "status" | "measurement" | "node-retention" | "operator-session-retention";
+export type JobName = "runtime" | "planning" | "settle" | "status" | "measurement" | "node-retention" | "operator-session-retention" | "wall-action-retention";
 
 export interface KelvinColour {
   kelvin: StatedKelvin;

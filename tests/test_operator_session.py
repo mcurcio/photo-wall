@@ -468,7 +468,15 @@ def test_every_operator_route_but_the_session_routes_depends_on_admin(registry):
     guarded = {route: bool(found) for route, found in guards.items()}
     assert len(guarded) > 20
     assert {route for route, found in guards.items() if operate in found} == {
-        ("/v1/operator/node/devices/{device_id}/player-restarts", ("POST",))}
+        ("/v1/operator/node/devices/{device_id}/player-restarts", ("POST",)),
+        # Decision 0036, slice 3: Show now and Back to normal, and the wall actions.
+        ("/v1/operator/activations", ("POST",)),
+        ("/v1/operator/runs/{run_id}/finish", ("POST",)),
+        ("/v1/operator/frames/{frame_id}/skips", ("POST",)),
+        ("/v1/operator/pauses", ("POST",)),
+        ("/v1/operator/pauses/{pause_id}", ("DELETE",)),
+        ("/v1/operator/never-show", ("POST",)),
+        ("/v1/operator/never-show/{entry_id}", ("DELETE",))}
     # Decision 0035: the door also answers how to sign in (open) and who is signed in (guarded).
     open_routes = {(SESSION_PATH, ("POST",)), (SESSION_PATH, ("DELETE",)), (SIGN_IN_PATH, ("GET",))}
     for (path, methods), has_admin in guarded.items():

@@ -35,7 +35,7 @@ from operator_harness import (
 )
 from photo_seed import connected, filled, library_of, saved_source
 from playwright.sync_api import expect
-from support.console_words import scene_words
+from support.console_words import POWER, scene_words
 from support.house_time import LONDON, set_house
 from test_operator_showrunner_browser import (
     INVALID_FRAME,
@@ -771,7 +771,7 @@ def test_until_night_off_absent_without_one(page, registry):
         form = start_show_now(page, SCENE_ID)
         form.get_by_role("button", name="Continue", exact=True).click()
         expect(_how_long(form).get_by_role("radio")).to_have_count(2)
-        expect(form.get_by_text(re.compile("Night off"))).to_have_count(0)
+        expect(form.get_by_text(re.compile(POWER["nightOff"]))).to_have_count(0)
 
         bearer = {"Authorization": "Bearer " + ADMIN}
         stored = page.request.get(origin + "/v1/operator/power/night-off", headers=bearer).json()
