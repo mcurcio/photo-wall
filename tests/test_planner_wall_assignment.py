@@ -14,6 +14,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from itertools import combinations
 
+import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from support.frame_outputs import frame_outputs_of
@@ -394,6 +395,27 @@ def test_unmeasured_photos_are_never_placed_and_are_requested_in_rank_order():
     projection = plan(scene(frames), frames, photos, limits=PlannerLimits(max_measurements=3))
     assert [m.asset_id for m in projection.measurements] == ["raw-9", "raw-8", "raw-7"]
     assert {entry.asset_id for entry in projection.plan} == {"ready"}
+
+
+@pytest.mark.parametrize(("limits", "pair"), [
+    (PlannerLimits(max_measurements=1), (photo("a", "wide", is_measured=False), photo("b", "wide", is_measured=False))),
+    (PlannerLimits(max_acquisitions=1), (photo("a", "wide", prepared=False), photo("b", "wide", prepared=False))),
+], ids=["measured", "prepared"])
+def test_a_slot_a_photo_was_asked_for_is_on_its_way_and_one_past_the_cap_is_not(limits, pair):
+    """Two hand-placed photos each waiting to be measured (or prepared), with room to ask for one:
+    every slot of the Frame whose photo was asked for is `photo_on_its_way`, its span says so and it
+    raises no diagnostic; the other Frame's photo was never asked for, so its slots are
+    `no_photo_free`, a planning issue. Mutation probes: never mark a measured slot awaited, mark
+    one past the measurement or the preparation cap awaited, or not the later slots of a photo
+    already asked for."""
+    frames = {"left": FrameSetup("wide", authored=("a",)), "right": FrameSetup("wide", authored=("b",))}
+    projection = plan(scene(frames), frames, [], authored=pair, plan_seconds=300, limits=limits)
+    reasons = {frame: {entry.reason for entry in entries if entry.state == "unfilled"}
+               for frame, entries in by_frame(projection).items()}
+    assert reasons == {"left": {"no_photo_free"}, "right": {"photo_on_its_way"}}
+    assert {(span.output_id, span.on_its_way) for span in projection.for_player("player").unfilled} == {
+        ("out-left", False), ("out-right", True)}
+    assert {diagnostic.target for diagnostic in projection.diagnostics} == {"frame:left"}
 
 
 def due(candidate: Candidate) -> Candidate:
