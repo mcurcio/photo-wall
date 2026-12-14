@@ -6,6 +6,7 @@ its `lock_timeout` and is answered 503 `lock_busy` with `Retry-After`, never a r
 """
 
 import logging
+import re
 import threading
 import time
 from types import SimpleNamespace
@@ -85,7 +86,21 @@ def test_a_lone_timeout_still_names_the_holder(registry, caplog):
         finally:
             holder.rollback()
     assert answer.status_code == 503, answer.text
-    assert f"pid={holder_pid}" in caplog.text
+    # An idle holder waits for its client, and on no other backend. Mutation probe: drop
+    # `waiting_for` or `blocked_by` from the logged line -> not found.
+    assert re.search(rf"pid={holder_pid} .* waiting_for=Client:ClientRead blocked_by=\[\] ",
+                     caplog.text), caplog.text
+
+
+def test_a_holder_that_waits_for_nothing_has_no_wait_event():
+    """A holder running on the CPU has no wait event: PostgreSQL leaves `wait_event_type` null, and
+    the holder reads `wait_event=None`, never "None:None". Mutation probe: format the pair
+    whatever its type -> "None:None"."""
+    row = {"pid": 7, "application_name": None, "transaction_seconds": 1.5, "state": "active",
+           "wait_event_type": None, "wait_event": None, "blocked_by": None, "query": None}
+    conn = SimpleNamespace(execute=lambda *_: SimpleNamespace(fetchall=lambda: [row]))
+    (holder,) = lock_holders_in(conn)
+    assert (holder.wait_event, holder.blocked_by, holder.application, holder.query) == (None, (), "", "")
 
 
 def test_a_holder_s_age_is_its_transaction_s_age_now(registry):
@@ -131,6 +146,11 @@ def test_a_coordination_holder_waiting_on_the_media_lock_names_who_it_waits_for(
             _wait_for_a_waiter(dsn)
             with psycopg.connect(dsn, autocommit=True, row_factory=psycopg.rows.dict_row) as look:
                 holders = {h.pid: h for h in lock_holders_in(look)}
+            # A request that times out behind the planner logs whom the planner waits on.
+            caplog.set_level(logging.WARNING, logger="central.lock_waits")
+            app = create_app(registry.db, registry.clock, ADMIN, run_scheduler=False)
+            with TestClient(app, raise_server_exceptions=False) as client:
+                answer = _move_a_frame(client)
         finally:
             media.rollback()
             planner.join(timeout=30)
@@ -142,6 +162,10 @@ def test_a_coordination_holder_waiting_on_the_media_lock_names_who_it_waits_for(
             alone.rollback()
     waiting = holders[pids["planner"]]
     assert (waiting.wait_event, waiting.blocked_by) == ("Lock:advisory", (media_pid,))
+    assert answer.status_code == 503, answer.text
+    # Mutation probe: drop `waiting_for` or `blocked_by` from the logged line -> not found.
+    assert re.search(rf"pid={pids['planner']} .* waiting_for=Lock:advisory blocked_by=\[{media_pid}\] ",
+                     caplog.text), caplog.text
     assert holders[media_pid].blocked_by == ()
     assert alone_pid in named
 

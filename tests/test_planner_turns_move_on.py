@@ -10,7 +10,8 @@ photo a pass asks for is made `MADE_AFTER` seconds later, through the store the 
 it with, and a pass runs then only if that commit woke the scheduler.
 
 Mutation probes: offer a stand-in however far its slot is (central/planner.py `_settle_slot`) -> a
-turn after the copies are made repeats a photo the Run showed; send no wake from a made copy
+turn after the copies are made repeats a photo the Run showed; hold a stand-in back however near
+its slot is -> a turn of the Run is left without a photo while its copies never come; send no wake from a made copy
 (central/infra/asset_records.py `record_produced`) or a measurement
 (central/infra/key_content_store.py `record_measured`) -> no wake heard. The picked tier's turns
 are held by tests/test_planner_order.py `test_the_picked_tier_takes_turns_least_recently_picked_first`.
@@ -19,15 +20,21 @@ from __future__ import annotations
 
 import hashlib
 import math
+import time
 
 import psycopg
 import pytest
+from fastapi.testclient import TestClient
 from support.frame_media import seed_variant
 from support.measured_photos import measure_all
 from support.photo_pools import photo, seed_pool
 from test_coordination import setup_players
+from test_registry import ADMIN
 
+from central.app import create_app
 from central.coordination import Coordinator
+from central.db import ProcessTransactionClock
+from central.infra.key_content_store import PgKeyContent
 from central.infra.planning_wakes import PLANNING_INPUTS_CHANNEL
 from central.infra.player_state_wakes import PLAYER_STATE_CHANNEL
 from central.infra.shown_history_store import PgShownHistory
@@ -76,8 +83,9 @@ class _Scheduler:
     asked, reports each started layer presented, and keeps, for each turn (its start and Run), the
     photo the last pass before it offered."""
 
-    def __init__(self, registry, coordinator, unmade) -> None:
+    def __init__(self, registry, coordinator, unmade, made_after: float = MADE_AFTER) -> None:
         self.registry, self.coordinator, self.unmade = registry, coordinator, dict(unmade)
+        self.made_after = made_after     # math.inf: no copy asked for is ever made
         self.asked: dict[str, float] = {}
         self.woken = 0           # passes a made copy's commit started
         self.turns: dict[tuple[float, str], str] = {}      # (start, run id) -> photo
@@ -117,13 +125,13 @@ class _Scheduler:
 
     def drive(self, until: float) -> None:
         while (now := self.registry.clock.utc()) < until:
-            made_at = min((at + MADE_AFTER for asset, at in self.asked.items()
+            made_at = min((at + self.made_after for asset, at in self.asked.items()
                            if asset in self.unmade), default=math.inf)
             step = min(self.wake_at, made_at, until)
             self.registry.clock.advance(max(step - now, 0))
             if step == made_at:
                 due = [asset for asset, at in self.asked.items()
-                       if asset in self.unmade and at + MADE_AFTER <= step]
+                       if asset in self.unmade and at + self.made_after <= step]
                 _make(self.registry, [self.unmade.pop(asset) for asset in due])
                 if self._woken():
                     self.woken += 1
@@ -142,6 +150,14 @@ def _turns_of_the_run(scheduler: _Scheduler, started: float, until: float,
     run_id = min(turn for turn in scheduler.turns if turn[0] >= started)[1]
     return sorted((start, asset) for (start, run), asset in scheduler.turns.items()
                   if run == run_id and asset in mine and start < until)
+
+
+def _every_turn_shows(turns: list[tuple[float, str]], started: float, until: float,
+                      turn: float) -> None:
+    """Rule 4, a Frame always has content: every turn of the Run, from its start to `until`, was
+    offered one of its photos."""
+    expected = [started + n * turn for n in range(math.ceil((until - started) / turn))]
+    assert [start for start, _ in turns] == expected, turns
 
 
 @pytest.mark.parametrize("save_and_apply_now", [False, True])
@@ -165,7 +181,7 @@ def test_a_frame_moves_on_to_a_new_photo_each_turn(registry, save_and_apply_now)
         scheduler.close()
     turns = _turns_of_the_run(scheduler, started, started + RUN_FOR, mine)
     assert scheduler.woken > 0      # a made copy is planned when it lands, not at the next step
-    assert len(turns) >= 6, turns
+    _every_turn_shows(turns, started, started + RUN_FOR, TURN if save_and_apply_now else 120)
     # No photo stays on the Frame longer than one turn.
     assert all(first[1] != second[1] for first, second in zip(turns, turns[1:])), turns
     # Every turn starting after the first copies are made shows a photo the Run has not shown yet.
@@ -177,12 +193,69 @@ def test_a_frame_moves_on_to_a_new_photo_each_turn(registry, save_and_apply_now)
             seen.append(asset)
 
 
-def test_a_measured_photo_wakes_the_scheduler(registry):
+def test_a_stand_in_is_offered_once_its_turn_is_near_when_its_photo_never_comes(registry):
+    """The copies asked for never arrive (the media worker is down): each turn of the Run is still
+    offered, a stand-in from the Scene's two prepared photos, once it starts within the stand-in
+    lead, so the Frame is never left without content while it waits. Mutation probe: hold a
+    stand-in back however near its slot is (central/planner.py `_settle_slot`) -> the turns after
+    the first two are unfilled."""
+    coordinator, mine, unmade = _wall(registry)
+    scheduler = _Scheduler(registry, coordinator, unmade, made_after=math.inf)
+    try:
+        registry.clock.advance(5)
+        started = registry.clock.utc()
+        coordinator.runtime.command("activate", "b1", "show-now-1", started, by="console",
+                                    frames=frame_targets(("frame-0",)))
+        scheduler.pass_()
+        scheduler.drive(started + RUN_FOR)
+    finally:
+        scheduler.close()
+    assert scheduler.unmade, "no copy asked for is made in this test"
+    turns = _turns_of_the_run(scheduler, started, started + RUN_FOR, mine)
+    _every_turn_shows(turns, started, started + RUN_FOR, 120)
+    assert {asset for _, asset in turns} <= mine - set(scheduler.unmade), turns
+
+
+def test_a_measured_photo_and_a_failed_measurement_wake_the_scheduler(registry):
     """A measurement's commit wakes the scheduler as a made copy's does: a pass may now judge and
-    place the photo. Mutation probe: drop the NOTIFY from `record_measured` -> nothing heard."""
-    item = photo("measured", taken_at=900, width=2160, height=3840)
-    seed_pool(registry, "album:1", [item])
+    place the photo; so does a failed one, whose slot no longer waits for it. Mutation probes: drop
+    the NOTIFY from `record_measured` or from `record_failed` -> nothing heard."""
+    measured = photo("measured", taken_at=900, width=2160, height=3840)
+    failed = photo("failed", taken_at=901, width=2160, height=3840)
+    seed_pool(registry, "album:1", [measured, failed])
     with psycopg.connect(registry.db.dsn, autocommit=True) as listen:
         listen.execute(f"LISTEN {PLANNING_INPUTS_CHANNEL}")
+        measure_all(registry, [measured])
+        assert any(True for _ in listen.notifies(timeout=2, stop_after=1)), "a measurement"
+        list(listen.notifies(timeout=0.2))
+        PgKeyContent(registry.db, times=ProcessTransactionClock(registry.clock)).record_failed(
+            failed.asset_id, "decode")
+        assert any(True for _ in listen.notifies(timeout=2, stop_after=1)), "a failed measurement"
+
+
+def test_the_apps_scheduler_ticks_when_a_photo_is_measured(registry):
+    """Through the app's own scheduler loop (central/app.py, the real LISTEN and rests): a planning
+    input's commit starts a tick at once, not at the loop's next rest, a minute away. Mutation
+    probe: drop `PLANNING_INPUTS_CHANNEL` from the app's `scheduler_wakes` -> no tick."""
+    item = photo("measured", taken_at=900, width=2160, height=3840)
+    seed_pool(registry, "album:1", [item])
+    app = create_app(registry.db, registry.clock, ADMIN, run_scheduler=True)
+    ticked: list[float] = []
+    tick = app.state.scheduler.tick
+
+    def counted() -> float:
+        answer = tick()
+        ticked.append(time.monotonic())
+        return answer
+    app.state.scheduler.tick = counted
+
+    def until(holds, seconds: float, what: str) -> None:
+        deadline = time.monotonic() + seconds
+        while not holds():
+            assert time.monotonic() < deadline, what
+            time.sleep(.02)
+    with TestClient(app):
+        until(lambda: ticked and time.monotonic() - ticked[-1] >= 2.5, 20, "the loop rests")
+        ticks = len(ticked)
         measure_all(registry, [item])
-        assert any(True for _ in listen.notifies(timeout=2, stop_after=1))
+        until(lambda: len(ticked) > ticks, 5, "the measurement's commit starts a tick")

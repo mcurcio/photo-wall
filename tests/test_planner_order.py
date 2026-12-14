@@ -221,6 +221,18 @@ def test_scene_passes_take_the_highest_pass_across_shown_rows_and_live_selection
     assert scene_passes(WallHistory()) == {}
 
 
+def test_a_photo_picked_twice_in_the_pass_was_last_picked_at_its_latest_start():
+    """The picked tier ranks least recently picked first (`tier_key`), so a photo shown twice in
+    the pass ranks by its later turn, whichever row the history lists first. Mutation probe: `min`
+    for `max` in `scene_passes`, or the last row listed wins -> an earlier start."""
+    history = WallHistory(
+        shown=(showing("p", start=NOW - 100), showing("p", start=NOW - 300),
+               showing("q", start=NOW - 200)),
+        selected=(showing("q", start=NOW + 10),),
+    )
+    assert scene_passes(history)["scene"].picked_at == {"p": NOW - 100, "q": NOW + 10}
+
+
 def test_last_shown_at_is_each_photos_latest_end_on_any_frame_and_scene():
     history = WallHistory(shown=(
         showing("p", start=NOW - 500, end=NOW - 400, frame="frame-1"),
