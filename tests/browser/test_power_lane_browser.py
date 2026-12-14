@@ -8,7 +8,8 @@ bands twelve or thirteen hours away. The test clock is Wednesday 14 Oct 2026, 12
 Mutation probes: P-lane-local (place band edges from the browser's zone: `houseLocal` with the
 browser's zone, or Date parsing of the band's instants) -> the 23:00 bands are drawn elsewhere and
 named for other times; P-no-reload (the editor retries a 409 at the current revision) -> the stale
-tab's 21:00 overwrites 22:30.
+tab's 21:00 overwrites 22:30; P-save-at-view (Save sends the revision last read, not the one its
+draft began at) -> the stale tab, having re-read, saves 21:00 over 22:30.
 """
 
 import os
@@ -39,6 +40,8 @@ pytestmark = pytest.mark.skipif(
 )
 
 NOON = at(LONDON, "2026-10-14T12:00")       # a Wednesday
+# The week page re-reads with each snapshot, every 5 s: a wait for that re-read, with room for the read.
+SNAPSHOT_REREAD_MS = 12_000
 DAYS = ("Mon 12 Oct", "Tue 13 Oct", "Wed 14 Oct", "Thu 15 Oct", "Fri 16 Oct", "Sat 17 Oct", "Sun 18 Oct")
 
 
@@ -142,14 +145,20 @@ def test_night_off_saves_moves_the_lane_and_a_stale_tab_reloads(page, registry):
         second.goto(origin + "/console#/schedule")
         stale = night_off_editor(second)
         expect(stale.get_by_label("Turn off", exact=True)).to_have_value("23:00")
+        # The other tab starts its edit before this tab's save. An untouched editor takes each
+        # re-read (the week page re-reads with every snapshot, every 5 s): only a draft begun at an
+        # older revision is stale, so the edit comes first, whatever the time between the steps.
+        stale.get_by_label("Turn off", exact=True).fill("21:00")
 
         editor.get_by_label("Turn off", exact=True).fill("22:30")
         button(editor, "saveNightOff").click()
         expect(editor.get_by_role("status")).to_have_text("Saved. The displays follow it from its next off or on.")
         expect(night_off_band(page, "Wed 14 Oct", "Wed 14 Oct 22:30 – Thu 15 Oct 07:00")).to_have_count(1)
 
-        # The other tab opened Night off before that save: its Save is refused, never overwrites.
-        stale.get_by_label("Turn off", exact=True).fill("21:00")
+        # The other tab's draft began before that save: its Save is refused, never overwrites, also
+        # once the tab has re-read the saved Night off (its lane moves under the draft).
+        expect(night_off_band(second, "Wed 14 Oct", "Wed 14 Oct 22:30 – Thu 15 Oct 07:00")).to_have_count(
+            1, timeout=SNAPSHOT_REREAD_MS)
         with second.expect_response(lambda r: r.url.endswith("/power/night-off") and r.request.method == "PUT") as sent:
             button(stale, "saveNightOff").click()
         assert sent.value.status == 409
