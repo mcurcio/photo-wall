@@ -124,6 +124,8 @@ def booting(tmp_path, monkeypatch):
     driver.verify = lambda environment: True                          # the staged root's own tests
     clock = SimpleNamespace(now=0.0)
     monkeypatch.setattr(linux, "systemctl_show", pid1.show)
+    # PID1 holds the unit whenever `systemctl show` would not have to load it (issue #136).
+    monkeypatch.setattr(linux, "unit_loaded", lambda name: pid1.show(name)["LoadState"] != "not-found")
     monkeypatch.setattr(linux.subprocess, "run", pid1.run)
     monkeypatch.setattr(linux, "read_proc_start_ticks", lambda proc, pid: pid1.ticks.get(pid))
     monkeypatch.setattr(linux, "process_root_matches", lambda *args: True)

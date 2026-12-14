@@ -47,6 +47,8 @@ PW_DISPLAY_GID = 10005
 APP_PROPERTIES = ("LoadState", "ActiveState", "SubState", "MainPID", "InvocationID", "ControlGroup",
                   "RootDirectory")
 DISPLAY_PROPERTIES = ("ActiveState", "InvocationID", "Job")
+# What `systemctl show` answers for a unit PID1 does not hold; every other property is empty.
+NOT_LOADED = {"LoadState": "not-found", "ActiveState": "inactive", "SubState": "dead", "MainPID": "0"}
 # A unit between states: nothing is known about its process this turn (AppUnitSettling).
 SETTLING_STATES = frozenset({"activating", "deactivating", "reloading"})
 
@@ -73,6 +75,20 @@ def systemctl_show(unit: str, properties: tuple[str, ...] = APP_PROPERTIES) -> d
     elif rows.get("MainPID", "0") != "0":
         raise ValueError("process_invocation_missing")
     return rows
+
+
+def unit_loaded(unit: str) -> bool:
+    """Whether PID1 holds `unit` now, in any state. `systemctl list-units` reads only the units PID1
+    holds, where `systemctl show` of a name it does not hold asks it to load that name, and a
+    collected transient unit's load logs "Failed to open /run/systemd/transient/..." each time
+    (issue #136)."""
+    result = subprocess.run(["/usr/bin/systemctl", "list-units", "--all", "--plain", "--no-legend",
+                             "--full", "--", unit],
+                            capture_output=True, text=True, timeout=5, check=True,
+                            env={"PATH": "/usr/bin", "LANG": "C"})
+    if len(result.stdout) > 16384:
+        raise ValueError("process_observation_bound")
+    return any(unit in line.split() for line in result.stdout.splitlines())
 
 
 def process_root_matches(proc: Path, pid: int, root: Path) -> bool:
@@ -154,6 +170,8 @@ class SystemdAppProcessDriver:
         self.cgroups, self.images = cgroups, images
         self.mounter = mounter if mounter is not None else SystemdImageMounter()
         self.abi = dict(base_abi=base_abi, graphics_abi=graphics_abi, plugin_abi=plugin_abi)
+        # The last look found the app's unit not loaded (`_look`).
+        self._unloaded = False
 
     def verify(self, environment: AppEnvironmentRefV2) -> bool:
         if environment.deb_name != APP_PACKAGE:
@@ -223,9 +241,21 @@ class SystemdAppProcessDriver:
         self.verify(environment)
         self.store.write("selected", {"environment": primitive(environment)})
 
+    def _look(self) -> dict[str, str]:
+        """The app's unit as `systemctl show` states it, the broker's look every turn. Once a look
+        found it not loaded (a run that ended and was collected, `systemd-run --collect`), later
+        looks ask `unit_loaded` first and answer NOT_LOADED while PID1 still does not hold it, so a
+        Player that stays down (issue #125) no longer has PID1 log a failed load ten times a second
+        (issue #136). The answer is the one `systemctl show` gives for a name PID1 does not hold."""
+        if self._unloaded and not unit_loaded(UNIT):
+            return {name: NOT_LOADED.get(name, "") for name in APP_PROPERTIES}
+        rows = systemctl_show(UNIT)
+        self._unloaded = rows["LoadState"] == "not-found"
+        return rows
+
     def _observe(self, environment: AppEnvironmentRefV2, operation_id: UUID,
                  epoch: int) -> RunningApp | None:
-        rows = systemctl_show(UNIT)
+        rows = self._look()
         if rows["LoadState"] == "not-found" or (rows["ActiveState"] in ("inactive", "failed") and rows["MainPID"] == "0"):
             return None
         if rows["ActiveState"] in SETTLING_STATES:
@@ -259,7 +289,7 @@ class SystemdAppProcessDriver:
         that is not the launch's, or one with no launch, raises ForeignAppUnit."""
         launch = self.store.read("launch")
         if launch is None:
-            rows = systemctl_show(UNIT)
+            rows = self._look()
             if rows["LoadState"] == "not-found" or (rows["MainPID"] == "0" and rows["ActiveState"] in ("inactive", "failed")):
                 return None
             raise ForeignAppUnit("untracked_app_process")
