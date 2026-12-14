@@ -20,12 +20,19 @@ rolls back the whole change. Schema migration and runtime locks use distinct key
 `Coordinator` serializes plan/readiness/commit changes under a second transaction
 lock. Lock order is coordinator, runtime (when needed), current Player rows,
 Output and Frame rows, then media quota/reference lock. **No read takes a lock that a writer
-waits for while holding another**: the media lock (`MEDIA_LOCK`) is taken only by short writes
-(offer and lock checks, a Pi's media grant, a Source's save, the planning pass's Source activity,
-eviction per file), and every operator read of the media (`GET /v1/operator/media`, a Source's
-candidates, the authored photos' check) reads one READ ONLY snapshot without it. A Coordination
-holder that waits for the media lock therefore waits on a write, never on a read's whole-pool work
-(the bench of 2026-12-13: a Save and apply now and a Pi's request refused `lock_busy` together). Registry's enrollment,
+waits for while holding another**: the media lock (`MEDIA_LOCK`) is taken only by writers, and
+every operator read of the media (`GET /v1/operator/media`, a Source's candidates, the authored
+photos' check) reads one READ ONLY snapshot without it (held for every read of the media
+repository and every operator read route by `tests/test_media_reads_lock_free.py`). Its takers:
+the offer and lock checks, a Pi's media grant, a Scene's authored check and a Source's save, each
+under Coordination; the scheduler's measurement requests (`request_measurements`); eviction, per
+file; and the planning pass, which takes it at its Source activity and holds it, under
+Coordination, through the Scene lines, the projection and its preparation requests until it
+commits: the whole pass. Every taker on a request's path takes Coordination first, so the pass's
+long hold of the media lock adds no wait to a request that its Coordination hold does not already
+make; it delays only the worker's eviction. A Coordination holder that waits for the media lock
+therefore waits on a write, never on a read's whole-pool work (the bench of 2026-12-13: a Save and
+apply now and a Pi's request refused `lock_busy` together). Registry's enrollment,
 binding, placement, calibration, profile, deletion and retirement
 writes serialize through the coordinator lock; equipment writes also take Runtime's
 lock before their row locks. Media grants take the coordinator lock before

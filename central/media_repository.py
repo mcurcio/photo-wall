@@ -259,9 +259,10 @@ class MediaRepository:
 
     @contextmanager
     def transaction(self):
-        """A writer's transaction, holding MEDIA_LOCK. The lock is for short writes alone: no read
-        takes it (they read in `db.read_snapshot()`), so a Coordination holder that waits for it
-        waits on a write, never on an operator's read (docs/module-coordination.md)."""
+        """A writer's transaction, holding MEDIA_LOCK. The lock is for writers alone (the planning
+        pass among them, which holds it for its whole pass under Coordination): no read takes it
+        (they read in `db.read_snapshot()`), so a Coordination holder that waits for it waits on a
+        write, never on an operator's read (docs/module-coordination.md, its takers listed there)."""
         with self.db.transaction() as conn:
             conn.execute("SET LOCAL lock_timeout='5s'")
             conn.execute("SET LOCAL statement_timeout='10s'")
