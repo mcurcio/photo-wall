@@ -242,6 +242,16 @@ def test_an_unfilled_span_crosses_the_wire():
     assert Plan.model_validate(plan.model_dump(mode="json")) == plan
 
 
+def test_a_photo_on_its_way_is_said_only_on_its_span():
+    """A span whose photo Central is preparing carries `on_its_way`; any other span reads as before."""
+    plan = _plan(unfilled=(UnfilledSpan(output_id="hdmi1", start=0, end=10, on_its_way=True),
+                           UnfilledSpan(output_id="hdmi1", start=10, end=20)))
+    assert plan.model_dump(mode="json")["unfilled"] == [
+        {"output_id": "hdmi1", "start": 0, "end": 10, "on_its_way": True},
+        {"output_id": "hdmi1", "start": 10, "end": 20}]
+    assert Plan.model_validate(plan.model_dump(mode="json")) == plan
+
+
 def test_an_unfilled_span_ends_after_it_starts_and_names_a_bound_output():
     with pytest.raises(ValidationError):
         UnfilledSpan(output_id="hdmi1", start=10, end=10)

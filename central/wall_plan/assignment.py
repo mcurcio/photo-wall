@@ -32,7 +32,9 @@ augmenting paths; Kuhn-Munkres for the placement):
    content"): the line's first photo of its pool whose key content is not known (not measured
    yet, measured at no current analysis, or its measurement failed) that passes the size-only
    part of the fit rule (`shape_fit`), is usable and is free, with the centred crop; inside the
-   preparation window an unprepared one is asked to be prepared instead. Otherwise unfilled.
+   preparation window an unprepared one is asked to be prepared instead. Otherwise unfilled:
+   `photo_on_its_way` when the walk asked to measure or prepare a photo for the slot (a later pass
+   places it: a normal change of what plays, never trouble), else why no photo could be placed.
 Measurement requests (`WallPlan.measure`, at most `limits.max_measurements`): the photos the walk
 found unmeasured, in the order it met them, then the photos it judged whose key is `due` a new
 measurement (`Measured.due`, the key-content store's rule: an older analysis version, or a
@@ -176,7 +178,8 @@ class Placed(Model):
 
 UnfilledReason = Literal[
     "no_photo_fits",        # nothing in the slot's pool fits its Frame
-    "no_photo_free",        # photos fit, but each is on screen elsewhere, unmeasured or unprepared
+    "no_photo_free",        # photos fit, but each is on screen elsewhere (or could not be asked for)
+    "photo_on_its_way",     # a photo for it is asked to be measured or prepared: a later pass places it
     "authored_no_eligible_alternative",   # no hand-placed photo fits (as before 5a)
 ]
 
@@ -579,6 +582,9 @@ class _Walk:
         # Judged photos whose key is due a new measurement, in the order the walk judged them.
         self.due: dict[str, None] = {}
         self.prepare: dict[str, tuple[list[str], float]] = {}
+        # The slots a measurement or a preparation was asked for (`_request`): left unfilled, each
+        # is `photo_on_its_way`.
+        self.awaited: set[str] = set()
         self.reserved: frozenset[str] = frozenset()
         # Caches within this call. A slot's class is what its standings depend on (its pool,
         # Frame target, crop limit and side of the preparation window), numbered once per slot so a
@@ -647,9 +653,7 @@ class _Walk:
             if requested < depth:
                 self._request(standing, asset_id, slot)
                 requested += 1
-        self.unfilled[slot.slot_id] = Unfilled(
-            slot_id=slot.slot_id,
-            reason="no_photo_free" if possible else "authored_no_eligible_alternative")
+        self._unfilled(slot, "no_photo_free" if possible else "authored_no_eligible_alternative")
 
     def _instant(self, group: list[Slot]) -> None:
         """Steps 2 to 5 for the Scene-line slots starting at one instant; a slot whose `prefer`red
@@ -735,8 +739,13 @@ class _Walk:
             candidate = self.candidates.get(asset_id)
             if candidate is not None and self._take_again(slot, candidate, repeat=False):
                 return
+        self._unfilled(slot, "no_photo_free" if possible else "no_photo_fits")
+
+    def _unfilled(self, slot: Slot, reason: UnfilledReason) -> None:
+        """Leave `slot` without a photo: `photo_on_its_way` when one was asked for it, else `reason`."""
         self.unfilled[slot.slot_id] = Unfilled(
-            slot_id=slot.slot_id, reason="no_photo_free" if possible else "no_photo_fits")
+            slot_id=slot.slot_id,
+            reason="photo_on_its_way" if slot.slot_id in self.awaited else reason)
 
     def _unjudged(self, slot: Slot) -> bool:
         """Step 5's last resort: place the line's first photo of the slot's pool whose key
@@ -839,15 +848,21 @@ class _Walk:
             tentative=slot.start >= self.window.preparation_end and candidate.variant is None)
 
     def _request(self, standing: _Standing, asset_id: str, slot: Slot) -> None:
+        """Ask for `asset_id`'s measurement or prepared copy for `slot`, within the pass's caps; a
+        slot a photo was asked for is awaited (`awaited`)."""
         if standing == "measure":
             if asset_id not in self.measure and len(self.measure) < self.limits.max_measurements:
                 self.measure[asset_id] = None
+            if asset_id in self.measure:
+                self.awaited.add(slot.slot_id)
             return
         need = self.prepare.get(asset_id)
         if need is None:
             if len(self.prepare) < self.limits.max_preparations:
                 self.prepare[asset_id] = ([slot.slot_id], slot.start)
+                self.awaited.add(slot.slot_id)
             return
+        self.awaited.add(slot.slot_id)
         slot_ids, earliest = need
         if slot.slot_id not in slot_ids:
             slot_ids.append(slot.slot_id)

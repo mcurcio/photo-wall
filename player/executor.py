@@ -969,12 +969,18 @@ class Executor:
                     own_drawing=self.renderer.patterned(binding.output_id),
                     renderer_ok=self.renderer.can_draw,
                     has_plan=has_plan, clock_ok=clock_ok, due=due,
-                    unfilled=plan is not None and any(
-                        span.output_id == binding.output_id and self._in_force(span.start, span.end, now)
-                        for span in plan.unfilled))
+                    **self._unfilled_now(plan, binding.output_id, now))
                 if reason is not None:
                     found[binding.output_id] = reason
             return found
+
+    def _unfilled_now(self, plan: Plan | None, output_id: str, now: float) -> dict[str, bool]:
+        """`frame_black`'s two readings of the plan's unfilled spans in force on `output_id`: one no
+        photo can be placed in (`unfilled`), or one whose photo Central is preparing (`on_its_way`)."""
+        spans = [] if plan is None else [span for span in plan.unfilled if span.output_id == output_id
+                                         and self._in_force(span.start, span.end, now)]
+        return {"unfilled": any(not span.on_its_way for span in spans),
+                "on_its_way": any(span.on_its_way for span in spans)}
 
     @staticmethod
     def _continuation_unheld(plan: Plan, output_id: str, now: float) -> list[DueLayer]:

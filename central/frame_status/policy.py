@@ -339,6 +339,10 @@ def preparing(facts: FrameFacts) -> bool:
 
 
 def _preparing_photos(facts: FrameFacts, because: Because) -> _Found:
+    """Getting ready, preparing photos: with its Player's count while it prepares them, else (Central
+    preparing a photo on its way) with none."""
+    if not preparing(facts):
+        return _Found(StatusWord.GETTING_READY, because, progress=Progress(step=ProgressStep.PREPARING_PHOTOS))
     return _Found(StatusWord.GETTING_READY, because, progress=Progress(
         step=ProgressStep.PREPARING_PHOTOS, done=facts.preparation.prepared, total=facts.preparation.planned))
 
@@ -357,7 +361,7 @@ def _dark(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | None:
         return None if not _unplugged(facts) else _Found(
             StatusWord.NOT_SHOWING, because, trouble=_Trouble(ProblemCode.DISPLAY_DISCONNECTED))
     cause = _UNPREPARED if stopped and facts.player_unprepared else CAUSES.get(code, UNKNOWN_CAUSE)
-    if cause.preparing and preparing(facts):
+    if cause.preparing and (preparing(facts) or facts.awaited):
         return _preparing_photos(facts, because)
     if cause.code is None:
         return _Found(cause.word, because, progress=None if cause.progress is None else Progress(step=cause.progress))
@@ -388,13 +392,14 @@ def _nothing_wanted(facts: FrameFacts, house: HouseFacts, now: float) -> _Found 
 
 def _not_on_screen(facts: FrameFacts, house: HouseFacts, now: float) -> _Found | None:
     """10: the Frame report says its picture is not on screen while one is to play, with no cause stated
-    yet: Getting ready while its Player only just enrolled or its photos are being prepared, else Not showing."""
+    yet: Getting ready while its Player only just enrolled or its photos are being prepared (by its Player, or by
+    Central for a photo on its way), else Not showing."""
     if not _reports_black(facts) or not facts.wanted:
         return None
     because = Because(row=Row.NOT_ON_SCREEN)
     if _just_enrolled(facts, now):
         return _Found(StatusWord.GETTING_READY, because, progress=Progress(step=ProgressStep.STARTING))
-    if preparing(facts):
+    if preparing(facts) or facts.awaited:
         return _preparing_photos(facts, because)
     return _Found(StatusWord.NOT_SHOWING, because, trouble=_Trouble(ProblemCode.PICTURE_NOT_ON_SCREEN))
 
@@ -406,7 +411,8 @@ def _planning_problem(code: str) -> ProblemCode:
 def _trouble_while_showing(facts: FrameFacts, now: float) -> _Trouble | None:
     """Row 11's causes, the first that holds: no photo could be placed, a planning issue, a source's
     connection needs a look, Central's continuation played past the limit. The Node's own health is
-    never one: its photos play, and Hardware says it."""
+    never one: its photos play, and Hardware says it; nor is a photo on its way (`awaited`), a normal
+    change of what plays."""
     if facts.unfilled:
         return _Trouble(ProblemCode.NO_PHOTO_PLACED)
     if facts.planning:

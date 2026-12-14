@@ -309,7 +309,8 @@ def _after_end(intent: Intent, *, still: bool) -> AfterEnd:
     return layer_after_end(intent.after_end, "image" if still else "video")
 
 
-# The diagnostic each unfilled slot inside the preparation horizon raises.
+# The diagnostic each unfilled slot inside the preparation horizon raises; a photo on its way
+# raises none (central/planning_codes.py: no code for what the Planner does by design).
 _UNFILLED_CODES: dict[UnfilledReason, ScenePlanningCode] = {
     "no_photo_fits": ScenePlanningCode.NO_ELIGIBLE_CANDIDATES,
     "no_photo_free": ScenePlanningCode.NO_PHOTO_FREE,
@@ -657,6 +658,7 @@ class _ProjectionBuilder:
         self.cut: float | None = None
         self.cues: dict[str, CueMember] = {}
         self.wanted: dict[str, tuple[str, UnfilledSpan]] = {}   # media Intents inside the horizon
+        self.awaited: set[str] = set()     # slots left unfilled with a photo on its way
         # Decision 0032, set by `plan`: the walk's committed extents and each offered media
         # layer's photo, for the continuation lists.
         self.on_screen: tuple = ()
@@ -792,9 +794,11 @@ class _ProjectionBuilder:
                 output_id=owner[1].output_id, start=intent.shows_from, end=intent.interval_end))
 
     def _unfilled(self, player: str, layers: Sequence[Layer]) -> tuple[UnfilledSpan, ...]:
-        """`player`'s wanted showings that have no layer and are not past the cut, one span each."""
+        """`player`'s wanted showings that have no layer and are not past the cut, one span each,
+        `on_its_way` where a photo was asked for its slot (`awaited`)."""
         placed = {layer.assignment_id for layer in layers}
-        spans = [span for identity, (owner, span) in self.wanted.items()
+        spans = [span.model_copy(update={"on_its_way": identity in self.awaited})
+                 for identity, (owner, span) in self.wanted.items()
                  if owner == player and identity not in placed
                  and not self.past_cut(span.start, identity)]
         return tuple(sorted(spans, key=lambda span: (span.output_id, span.start)))
@@ -1148,7 +1152,9 @@ class _ProjectionBuilder:
         placement = placed.get(slot.slot_id)
         if placement is None:
             reason = unfilled[slot.slot_id]
-            if inside:
+            if reason == "photo_on_its_way":
+                self.awaited.add(slot.slot_id)
+            elif inside:
                 self.diagnose(_UNFILLED_CODES[reason], intent=intent, assignment=slot.slot_id)
             return PlannedPhoto(**entry, state="unfilled", reason=reason), None, None
         candidate = candidates[placement.asset_id]

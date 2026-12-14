@@ -611,7 +611,7 @@ def test_a_scenes_photos_step_says_what_the_last_planning_pass_could_not_do_with
     assert said["evening"] == [
         "Frame f3: none of its chosen photos fits it.",
         "Hall: no photo fits it.",
-        "Kitchen: every photo that fits is on another Frame, or is not prepared yet.",
+        "Kitchen: every photo that fits is on another Frame.",
         "A photo of holidays could not be prepared.",
         "Central could not plan it: Its Frames have no common size.",
         "Hall: no HDMI port feeds it, so Central plans nothing for it.",

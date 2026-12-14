@@ -427,6 +427,18 @@ def test_row_11_showing_with_trouble_needs_a_look_by_cause_and_row_10_wins_over_
     assert row(**UNFILLED, **NOT_ON_SCREEN) is Row.NOT_ON_SCREEN
 
 
+def test_a_photo_on_its_way_is_no_trouble_and_a_black_frame_waiting_for_it_is_getting_ready():
+    """A span whose photo Central is preparing (`awaited`) is a normal change of what plays: a showing
+    Frame stays Showing, and a black one reads Getting ready, preparing photos, never Needs a look
+    (bench of 2026-12-12, errata E-LM-F-11). A span no photo can be placed in beside it still speaks.
+    Mutation probe: read `awaited` as `unfilled` in `_trouble_while_showing` -> Needs a look."""
+    assert (row(awaited=True), problem(awaited=True)) == (Row.SHOWING, None)
+    waiting = status(**NOT_ON_SCREEN, awaited=True)
+    assert (waiting.word, waiting.because.row, waiting.progress.step) == (
+        StatusWord.GETTING_READY, Row.NOT_ON_SCREEN, ProgressStep.PREPARING_PHOTOS)
+    assert problem(awaited=True, **UNFILLED) is ProblemCode.NO_PHOTO_PLACED
+
+
 def test_row_12_showing_for_centrals_generation_is_showing_and_row_11_wins_over_it():
     found = status()
     assert (found.word, found.because.row, found.cause_at, found.progress) == (StatusWord.SHOWING, Row.SHOWING, None, None)
