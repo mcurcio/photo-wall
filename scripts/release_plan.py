@@ -326,6 +326,8 @@ PACKAGES: Final = (
 # Every tracked path no package claims must match one of these, so a new top-level directory or
 # script fails tests/test_release_plan.py until someone decides whether it ships.
 NOT_SHIPPED: Final = (
+    # The license text: no package or image carries it yet (a follow-up).
+    "LICENSE",
     "*.md", "docs/**", "tests/**", ".claude/**", ".codegraph/**", ".gitignore", "compose.yaml",
     ".github/workflows/checks.yml", ".github/workflows/software-e2e.yml",
     ".github/workflows/pipeline.yml",           # owner ruling: see the manifest's head
