@@ -19,7 +19,7 @@ interface Read {
 /** What a Frame was left without, after its name. */
 const FRAME_LINES: Readonly<Record<string, string>> = {
   no_eligible_candidates: "no photo fits it.",
-  no_photo_free: "every photo that fits is on another Frame, or is not prepared yet.",
+  no_photo_free: "every photo that fits is on another Frame.",
   authored_no_eligible_alternative: "none of its chosen photos fits it.",
 };
 const NOT_PREPARED = "asset_preparation_failed";

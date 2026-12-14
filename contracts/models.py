@@ -331,10 +331,21 @@ class UnfilledSpan(Model):
     """A span of plan time a Frame wanted a photo and Central could place none (no photo fits, no
     screen known, a Source empty, a Scene line that failed): the Plan's own record, so "nothing
     due" on a Frame always means nothing was wanted there. Read by the Player's Frame-black rule
-    (player/frame_black.py), never by what it draws."""
+    (player/frame_black.py), never by what it draws. `on_its_way`: Central asked for a photo for
+    it (measured or prepared: central/wall_plan/assignment.py `photo_on_its_way`) and places it on
+    a later pass, a normal change of what plays and no trouble; serialised only when true, so a
+    plan without one reads as before."""
     output_id: Identifier
     start: Instant
     end: Instant
+    on_its_way: bool = False
+
+    @model_serializer(mode="wrap")
+    def serialize_on_its_way(self, handler):
+        value = handler(self)
+        if not self.on_its_way:
+            value.pop("on_its_way", None)
+        return value
 
     @model_validator(mode="after")
     def interval(self) -> Self:

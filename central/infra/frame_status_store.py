@@ -343,7 +343,12 @@ class PgStatusReading:
         return {frame_id: tuple(issues) for frame_id, issues in found.items()}
 
     def unfilled(self) -> frozenset[str]:
-        return frozenset(frame_id for frame_id, plan in self._plans.items() if plan.unfilled)
+        return frozenset(frame_id for frame_id, plan in self._plans.items()
+                         if any(not span.on_its_way for span in plan.unfilled))
+
+    def awaited(self) -> frozenset[str]:
+        return frozenset(frame_id for frame_id, plan in self._plans.items()
+                         if any(span.on_its_way for span in plan.unfilled))
 
     def wanted(self) -> frozenset[str]:
         """Each Frame whose visible Intent is media (central/runtime.py `RuntimeView.for_target`)."""

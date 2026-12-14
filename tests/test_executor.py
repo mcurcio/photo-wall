@@ -1263,6 +1263,14 @@ def test_frames_not_drawn_an_unfilled_span_is_no_content_only_while_it_lasts(tmp
     assert "hdmi1" not in black(rig)
 
 
+def test_frames_not_drawn_a_photo_on_its_way_has_not_arrived(tmp_path):
+    """A span whose photo Central is still preparing is a photo not arrived, never "no photo for this
+    Frame". Mutation probe: read every span in force as `unfilled` (`Executor._unfilled_now`)."""
+    rig = Rig(tmp_path)
+    rig.offer(unfilled=(UnfilledSpan(output_id="hdmi1", start=100, end=150, on_its_way=True),))
+    assert black(rig)["hdmi1"] is PlayerReason.PHOTO_NOT_ARRIVED
+
+
 def test_frames_not_drawn_with_no_configuration_is_no_report(tmp_path):
     rig = Rig(tmp_path)
     fresh = Executor("other", rig.cache, rig.renderer, rig.clock, rig.show_clock)

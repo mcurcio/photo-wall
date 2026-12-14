@@ -77,7 +77,7 @@ Each is read through a port in `central/frame_status/ports.py`. None is new know
 | Is its picture on screen | the Player line's `FrameReport` (`showing`, `generation`, `continuing_since`) | showing for Central's generation, or not |
 | Does Central black it | `central_errors/compose.py` `impediment` | impeded, clear, or not reported |
 | Is something on the way | `infra/player_versions.py` (an install), `fleet/pi_reboot.py` (a reboot), preparation | the step and its count |
-| Did planning place a photo | `planning_outcome.py` `issues_of`; the Plan's `unfilled` spans | this Frame's issues and spans |
+| Did planning place a photo | `planning_outcome.py` `issues_of`; the Plan's `unfilled` spans (a span with a photo on its way is no trouble: [amended 2026-12-12](#amended-2026-12-12-a-photo-on-its-way-is-no-trouble)) | this Frame's issues and spans |
 | Are its photo sources healthy | `photo_library/model.py` `LibraryHealth`, for the connections its playing Scene reads | needs a look, with which problem |
 | Its Pi's own health | `fleet/node_observations.py` | throttled, storage low, the wall clock in doubt |
 | An override here | power holds; this decision's pauses; the Runtime's takeover Run | which, by whom, until when |
@@ -100,7 +100,7 @@ First match wins. A row names the word, and what the console says under it. Rows
 | 8 | The Pi's verdict says dark, by cause (the cause table below) | **Not showing**, or **Getting ready** for a cause that ends by itself | by cause |
 | 9 | Central blacks the Frame (its impediment) | **Not showing** | central |
 | 10 | The Frame report says its picture is not on screen, with no verdict yet | **Not showing** | photo app |
-| 11 | Showing, and: no photo could be placed (an unfilled span), a planning issue, a source's connection needs a look, its Pi's health, or it has played Central's continuation past the limit | **Needs a look** | by cause |
+| 11 | Showing, and: no photo could be placed (an unfilled span with no photo on its way), a planning issue, a source's connection needs a look, its Pi's health, or it has played Central's continuation past the limit | **Needs a look** | by cause |
 | 12 | Showing for Central's generation | **Showing** | — |
 | 13 | Nothing above | **Can't tell** since the last report | pi |
 
@@ -149,6 +149,10 @@ HomeView
 
 - **Transport.** The console has no push channel today; every view polls ([runbook](../runbook.md)). Home reads this document on the snapshot's 5 s cadence, at once after an action, and with `If-None-Match` on `change` so an unchanged wall costs no body. Nothing in the shape assumes polling: a push stream sends the same document. That stream is [3b-ii](../roadmap.md#3b-ii-the-live-map)'s, whose "within about 2 seconds" needs it.
 - **Finding F2:** the design language says every view updates by push and lists the polled exceptions. Home joins that list until 3b-ii.
+
+## Amended 2026-12-12: a photo on its way is no trouble
+
+The live map's bench (2026-12-12, errata E-LM-F-11): for 8 s after Show now, while Central prepared the new Scene's 4K photo, the Frame read **Needs a look**, "no photo placed", over the photo still on screen, and the planning outcome named the Scene's `no_photo_free`. A normal change of what plays is not an alarm. A slot the Planner asked a measurement or a prepared copy for ends `photo_on_its_way` (`central/wall_plan/assignment.py`), raises no planning diagnostic, and its span says `on_its_way` (`contracts/models.py` `UnfilledSpan`). Row 11 counts only the spans no photo is on its way to (`FrameFacts.unfilled`); a black Frame waiting for one (`FrameFacts.awaited`) reads **Getting ready**, preparing photos, in rows 8 and 10; the Pi's own Frame-black rule calls such a span a photo not arrived, never "no photo for this Frame" (`player/frame_black.py`). Until 2026-12-12 the cross-Scene repeat hid it on a change of Scene (errata E-HA-F-5). What it gives up: a preparation that never ends while the media worker is down stays "on its way" on Home with no alarm of its own there; the worker's own health facet says it, and a Frame black for it past the first-photo window still reads Not showing on the wall. A made copy wakes no planning pass of its own yet: the pass that places it comes at the scheduler's next wake (the next renewal boundary, a Player's report, or its idle ceiling).
 
 ## Amended 2026-12-11: a Frame's word from the layers
 

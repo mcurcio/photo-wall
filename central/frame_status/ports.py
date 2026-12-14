@@ -126,7 +126,8 @@ class FrameFacts:
     on_the_way: OnTheWay = OnTheWay()
     preparation: Preparation | None = None
     planning: tuple[PlanningTrouble, ...] = ()
-    unfilled: bool = False                       # its plan holds a span, not yet over, where a photo was wanted and none placed
+    unfilled: bool = False                       # its plan holds a span, not yet over, where a photo was wanted and none can be placed
+    awaited: bool = False                        # its plan holds a span, not yet over, whose photo Central is preparing (on its way)
     sources: tuple[SourceTrouble, ...] = ()
     override: Override | None = None
     scene_id: str | None = None                  # the Scene playing on it now (where its cause is stated)
@@ -239,7 +240,13 @@ class PlanningFacts(Protocol):
         ...
 
     def unfilled(self) -> frozenset[str]:
-        """The Frames whose plan holds an unfilled span not yet over (contracts/models.py `UnfilledSpan`)."""
+        """The Frames whose plan holds an unfilled span not yet over that no photo is on its way to
+        (contracts/models.py `UnfilledSpan`)."""
+        ...
+
+    def awaited(self) -> frozenset[str]:
+        """The Frames whose plan holds an unfilled span not yet over with a photo on its way
+        (`UnfilledSpan.on_its_way`): a normal change of what plays, never trouble."""
         ...
 
 
@@ -294,7 +301,8 @@ def facts_of(reading: StatusReading) -> tuple[dict[str, FrameFacts], HouseFacts]
     off, at_fault = reading.off_on_purpose(), reading.at_fault()
     pictures, impediments = reading.pictures(), reading.impediments()
     on_the_way, preparation, planning = reading.on_the_way(), reading.preparation(), reading.planning()
-    unfilled, scenes, sources = reading.unfilled(), reading.playing_scenes(), reading.sources()
+    unfilled, awaited = reading.unfilled(), reading.awaited()
+    scenes, sources = reading.playing_scenes(), reading.sources()
     overrides, wanted = reading.overrides(), reading.wanted()
     libraries, library_count = reading.libraries()
     frames = {}
@@ -310,7 +318,7 @@ def facts_of(reading: StatusReading) -> tuple[dict[str, FrameFacts], HouseFacts]
             impediment=impediments.get(frame_id),
             on_the_way=on_the_way.get(device_id, OnTheWay()) if device_id is not None else OnTheWay(),
             preparation=preparation.get(frame_id), planning=planning.get(frame_id, ()),
-            unfilled=frame_id in unfilled, sources=sources.get(frame_id, ()),
+            unfilled=frame_id in unfilled, awaited=frame_id in awaited, sources=sources.get(frame_id, ()),
             override=next((each for each in overrides if frame_id in each.frame_ids), None),
             scene_id=scenes.get(frame_id), wanted=frame_id in wanted)
     house = HouseFacts(hub=reading.hub(), libraries=libraries, library_count=library_count,

@@ -265,7 +265,11 @@ def test_missing_source_diagnosed_and_missing_variant_requests_deduplicated_acqu
     assert len(result.acquisitions) == 1
     assert len(result.acquisitions[0].assignment_ids) == 6
     assert result.acquisitions[0].earliest_start == 0
-    assert {d.code for d in result.diagnostics} == {"no_photo_free"}
+    # The photo is on its way (asked to be prepared): no planning issue, and every span says so.
+    assert result.diagnostics == ()
+    spans = [span for proposal in result.players for span in proposal.unfilled]
+    assert spans and all(span.on_its_way for span in spans)
+    assert {photo.reason for photo in result.plan if photo.state == "unfilled"} == {"photo_on_its_way"}
     missing = propose(instance, pools={})
     assert "source_missing" in {d.code for d in missing.diagnostics}
 

@@ -89,6 +89,7 @@ from central.infra.events import link_action_in
 from central.infra.frame_status_store import PgFrameStatus, PgStatusReading
 from central.infra.home_wakes import HOME_CHANNEL
 from central.infra.house_store import seed_house
+from central.infra.planning_outcome_store import PgPlanningOutcome
 from central.infra.player_contact_store import closed_in, opened_in
 from central.infra.power_store import PgPower
 from central.infra.shown_history_store import PgShownHistory
@@ -647,6 +648,52 @@ def test_home_carries_photo_can_and_overrides(registry):
     assert (pause.id, pause.frame_ids, pause.by, pause.until) == (str(view.pause_id), ("hall",), OPERATOR, view.until)
     takeover = next(each for each in home.overrides if each.kind is OverrideKind.TAKEOVER)
     assert (takeover.frame_ids, takeover.by, takeover.until) == (("hall",), OPERATOR, ends_at)
+
+
+def test_a_show_now_whose_photos_central_is_preparing_is_no_trouble(registry):
+    """The bench of 2026-12-12 (errata E-LM-F-11): for 8 s after Show now, while Central prepared the
+    new Scene's photo (4K, never shown), the Frame read Needs a look, "no photo placed", over the photo
+    still on screen. A photo on its way is a normal change of what plays: the Frame keeps Showing with
+    no problem, the planning pass names nothing for it and the house names no problem; once the copy
+    is made the next pass places it. Mutation probe: leave the slot `no_photo_free` (central/wall_plan/
+    assignment.py `_unfilled`, its `awaited` ignored) -> Needs a look, `no-photo-placed`."""
+    _wall(registry)
+    evenings = [photo(f"e{index}", taken_at=registry.clock.utc() - index, width=3840, height=2160)
+                for index in range(3)]
+    seed_pool(registry, "library:1", evenings)
+    measure_all(registry, evenings)
+    for index, item in enumerate(evenings):
+        seed_variant(registry, item.asset_id, f"{index:064x}")
+    party = [photo(f"party{index}", taken_at=registry.clock.utc() - index, width=3840, height=2160)
+             for index in range(3)]
+    seed_pool(registry, "party:1", party)
+    measure_all(registry, party)                     # measured, its copies not made yet
+    _plays(registry)
+    coordinator = Coordinator(registry.db, registry.clock)
+    coordinator.advance()
+    frames_say(registry, SERIAL, frame_report("hall"))
+    assert _reading_of(registry)[:2] == (StatusWord.SHOWING, Row.SHOWING)
+    coordinator.runtime.command("set_scene", Scene(scene_id="party", loop=True, cycle_seconds=60, contributions=(
+        Contribution(target="frame:hall", kind="media", source_refs=("party:1",)),)), by="console")
+    registry.clock.advance(5)
+    coordinator.runtime.activate("party", "show-now-1", by=OPERATOR, frames=None,
+                                 ends_at=lambda now: now + 600)
+    coordinator.advance()
+    word, row, problem, *_ = _reading_of(registry)
+    assert (word, row, problem) == (StatusWord.SHOWING, Row.SHOWING, None)
+    with registry.db.read_snapshot() as conn:
+        plans = Coordinator.frame_plans_in(conn, registry.clock.utc())
+    assert plans["hall"].unfilled and all(span.on_its_way for span in plans["hall"].unfilled)
+    home = _status(registry).home()
+    assert home.house.problems == ()
+    with registry.db.read_snapshot() as conn:
+        assert PgPlanningOutcome.read_in(conn).issues == ()
+    for index, item in enumerate(party):             # the worker made the copies
+        seed_variant(registry, item.asset_id, f"{index + 10:064x}")
+    registry.clock.advance(1)
+    coordinator.advance()
+    placed = _place(_status(registry).home(), "hall").photo
+    assert placed is not None and placed.asset_id in {item.asset_id for item in party}
 
 
 def _place(home: HomeView, frame_id: str):
