@@ -909,14 +909,24 @@ def test_done_and_revert_never_flicker_while_the_session_is_kept(page, registry,
 
 def test_a_passing_refusal_keeps_the_session_and_clears_itself(page, registry, sessions):
     """A refusal that passes (the Pi was briefly away) is shown while the page keeps the session
-    and keeps trying, and goes away once Central answers again: the session never lapses."""
+    and keeps trying, and goes away once Central answers again: the session never lapses.
+
+    The alert lives one keepalive tick (TICK_MS, 500 ms), no longer than Playwright's poll, so
+    each alert is recorded as the page inserts it and the test reads the record."""
     _seed(registry)
     with operator_server(registry.db, registry.clock) as origin:
         sign_in(page, origin)
         frame = open_frame(page, FRAME, "position")
         expect(_bar(page).get_by_role("status")).to_have_text(PRESENTED)
+        frame.evaluate("""section => {
+            window.alerts = [];
+            new MutationObserver(() => section.querySelectorAll('[role="alert"]').forEach((alert) => {
+                if (!window.alerts.includes(alert.textContent)) window.alerts.push(alert.textContent);
+            })).observe(section, { subtree: true, childList: true, characterData: true });
+        }""")
         sessions.fail["keepalive"] = (409, "trial_display_unavailable")
-        expect(frame.get_by_role("alert")).to_contain_text("This Frame can't be reached. Photo Wall keeps trying.")
+        page.wait_for_function("text => window.alerts.some((alert) => alert.includes(text))",
+                               arg="This Frame can't be reached. Photo Wall keeps trying.", timeout=5_000)
         expect(frame.get_by_role("alert")).to_have_count(0)
         page.wait_for_timeout(IDLE_SECONDS * 2 * 1000)
         assert sessions.count("begin") == 1, sessions.sent
