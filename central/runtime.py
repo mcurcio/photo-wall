@@ -318,9 +318,10 @@ class RunView(FrozenModel):
     # The root Run's activation identity ("program:...", "default:..." or Show now's); None for a
     # child, and for a Run admitted before Power and the week.
     activation_id: str | None = None
-    # Decision 0036, slice 3: when the Run stops by itself (its Scene's duration, its Program window's
-    # end, a Show now's end or a requested finish: `_Run.stop_at`; None: no end known), and who started
-    # a Show now (the 0035 actor; None for a Program's, the Default Scene's and a child Run).
+    # Decision 0036, slice 3: when the Run gives its Frames back, by the stops it has now (its Scene's
+    # duration, its Program window's end, a Show now's end, Finish or a graceful finish), the
+    # very instant the wall keeps (`_released_at`, from `_Run.body_ends_at`; None: no end known), and
+    # who started a Show now (the 0035 actor; None for a Program's, the Default Scene's and a child Run).
     ends_at: FiniteFloat | None = None
     started_by: str | None = None
 
@@ -423,8 +424,9 @@ class _Run(_MutableModel):
     activation_id: str | None = None
     scheduled_finish_at: FiniteFloat | None = None
     # Decision 0036, slice 3: a Show now's chosen Frame targets (None: every Frame of its Scene; its
-    # `scene` is then already `narrowed` to them), its end (natural completion there, `stop_at`) and
-    # who started it (the 0035 actor; None for a Program's, the Default Scene's and a child Run).
+    # `scene` is then already `narrowed` to them), and who started it (the 0035 actor; None for a
+    # Program's, the Default Scene's and a child Run). `ends_at`: the end a person chose for a Show
+    # now, which cuts the turn holding it (`turn_end`); a child Run takes its parent's.
     frames: frozenset[str] | None = None
     ends_at: FiniteFloat | None = None
     started_by: str | None = None
@@ -466,6 +468,40 @@ class _Run(_MutableModel):
             times.append(origin + self.scene.duration_seconds)
         return min((t for t in times if t is not None), default=None)
 
+    @property
+    def turn_end(self) -> float:
+        """When the current body turn ends: its cut, or a Show now's chosen end inside it
+        (`ends_at`), which cuts it there: the end a person chose is the end the wall keeps."""
+        return self.cycle_end if self.ends_at is None else min(self.cycle_end, self.ends_at)
+
+    @property
+    def body_ends_at(self) -> float | None:
+        """When the Run's body ends, by the stops it has now (None: none yet): the one answer for
+        when the wall's Run ends, which `RunView.ends_at` serves and `Runtime._process` keeps.
+        A Show now's chosen end (`ends_at`) ends it there. Every other stop (a Program window's end,
+        the Scene's duration, Finish, a graceful finish beneath a successor) lets the turn holding
+        it play to its cut, or the next turn when the stop falls inside the dissolve into it
+        (`_last_turn`)."""
+        if self.body_done_at is not None:
+            return self.body_done_at
+        stop = self.stop_at
+        if stop is None:
+            return None
+        if self.ends_at is not None and self.ends_at <= stop:
+            return self.ends_at
+        cycle = self.scene.cycle_seconds
+        if not self.scene.loop:
+            turn = self.cycle_index
+        else:
+            turn = max(self.cycle_index, math.floor((stop - self.started_at) / cycle))
+            start = self.started_at + turn * cycle
+            if stop == start and turn > self.cycle_index:
+                return stop                         # a stop on a turn's cut ends the turn before
+            if stop > start + cycle - _turn_lead(self.scene):
+                turn += 1                           # inside the dissolve: the next photo plays
+        end = self.started_at + (turn + 1) * cycle
+        return end if self.ends_at is None else min(end, self.ends_at)
+
 
 def _turn_lead(scene: Scene) -> float:
     """How long before its turn a photo that follows another of its Run starts to show: a
@@ -473,14 +509,15 @@ def _turn_lead(scene: Scene) -> float:
     return scene.transition.seconds if scene.transition.style == "cross_fade" else 0.0
 
 
-def _last_turn(run: _Run, stop: float | None) -> bool:
-    """Whether the Run's current body turn is its last, the Run stopping at `stop` (design rule
-    1: a turn begins when its photo starts to show). It is when the Scene does not loop, or the
-    stop comes no later than the next photo would start to show (the cut less a cross-fade), or
-    is the cut itself; a stop inside a dissolve lets the photo dissolving in play its turn, so
-    nothing snaps back."""
-    if not run.scene.loop:
+def _last_turn(run: _Run) -> bool:
+    """Whether the Run's current body turn is its last (design rule 1: a turn begins when its
+    photo starts to show). It is when the Scene does not loop, when a Show now's chosen end falls
+    inside it (`_Run.turn_end`: the turn is cut there), or when another stop comes no later than the next
+    photo would start to show (the cut less a cross-fade), or is the cut itself; a stop inside a
+    dissolve lets the photo dissolving in play its turn, so nothing snaps back."""
+    if not run.scene.loop or (run.ends_at is not None and run.ends_at <= run.cycle_end):
         return True
+    stop = run.stop_at
     return stop is not None and (stop <= run.cycle_end - _turn_lead(run.scene) or stop == run.cycle_end)
 
 
@@ -513,7 +550,8 @@ def _transition_at(run: _Run, contribution: Contribution, start: float,
     seconds = scene.transition.seconds
     if scene.transition.style == "fade_out_and_in":
         if run.phase == "body":
-            return start, seconds / 2, seconds / 2
+            half = min(seconds, end - start) / 2   # a turn a person's end cuts may be shorter
+            return start, half, half
         if contribution.kind == "black":
             return start, 0.0, 0.0
         fade_in = min(seconds / 2, end - start)
@@ -523,9 +561,10 @@ def _transition_at(run: _Run, contribution: Contribution, start: float,
         fade_in = min(seconds, end - shows_from)
         return shows_from, fade_in, (end - shows_from - fade_in if contribution.kind == "media" else 0.0)
     shows_from = start - seconds if run.cycle_index > 0 else start
-    if not _last_turn(run, run.stop_at) or _ending_dissolves(scene, contribution.target):
-        return shows_from, seconds, 0.0
-    return shows_from, seconds, min(seconds, end - shows_from - seconds)
+    fade_in = min(seconds, end - shows_from)    # a turn a person's end cuts may be shorter
+    if not _last_turn(run) or _ending_dissolves(scene, contribution.target):
+        return shows_from, fade_in, 0.0
+    return shows_from, fade_in, min(seconds, end - shows_from - fade_in)
 
 
 def _may_hold_to_the_end(run: _Run, contribution: Contribution) -> bool:
@@ -538,7 +577,18 @@ def _may_hold_to_the_end(run: _Run, contribution: Contribution) -> bool:
         return False
     if any(ending.target == contribution.target for ending in run.scene.outro_contributions):
         return False
-    return _last_turn(run, run.stop_at)
+    return _last_turn(run)
+
+
+def _released_at(run: _Run) -> float | None:
+    """When the Run gives its Frames back, by the stops it has now: its body's end
+    (`_Run.body_ends_at`) and its ending's seconds after it (a child Run's ending is its own)."""
+    if run.ended_at is not None:
+        return run.ended_at
+    if run.phase == "outro":
+        return run.outro_started_at + run.scene.outro_seconds
+    body = run.body_ends_at
+    return None if body is None else body + run.scene.outro_seconds
 
 
 class _Queued(_MutableModel):
@@ -1285,7 +1335,8 @@ class Runtime:
         answered id is answered as before). `frames` None: every Frame of the Scene (Programs and the
         Default Scene). Otherwise a subset of the Scene's Frame targets, else
         RuntimeConflict('frames_not_in_scene'); the Run plays the Scene `narrowed` to them. `ends_at`:
-        the Run's scheduled finish (natural completion), after `now`. `by`: the 0035 actor, kept as
+        the end a person chose, after `now`: the Run's body ends there, cutting the turn on screen,
+        and its ending plays (natural completion). `by`: the 0035 actor, kept as
         the Run's `started_by`. Repeat policies judge per Frame (decision 0036, As built: slice 3,
         `_repeats`): `ignore` only when a Run of the Scene covers every chosen Frame, `restart`
         cancels only the Runs of the Scene whose Frames are all chosen, `queue` waits for the Runs of
@@ -1360,6 +1411,9 @@ class Runtime:
         return covering, replaced, waiting
 
     def finish(self, run_id: str, now: float) -> RuntimeView:
+        """Finish (Back to normal): the Run finishes gracefully from `now`, the turn on screen
+        playing to its cut (`_last_turn`), then its ending; the end it serves is that one
+        (`RunView.ends_at`). `cancel` ends it at once with no ending."""
         now = _finite(now)
         if self._state.now is not None and now < self._state.now:
             raise ValueError("Runtime cannot move backwards in UTC")
@@ -1540,7 +1594,7 @@ class Runtime:
             local_order=local_order, descendant_sequence=0 if parent else local_order,
             program_id=program_id, program_ends_at=program_end,
             activation_id=None if parent else identity,
-            frames=frames, ends_at=ends_at, started_by=started_by,
+            frames=frames, ends_at=parent.ends_at if parent else ends_at, started_by=started_by,
         )
         self._state.runs[run_id] = run
         if parent:
@@ -1551,8 +1605,12 @@ class Runtime:
         if run.phase != "body" or run.finish_requested_at is not None:
             return
         run.finish_requested_at = at
+        cut = run.ends_at is not None and run.ends_at <= at     # a chosen end ends its children too
         for child_id in list(run.children):
-            self._request_finish(self._state.runs[child_id], at)
+            child = self._state.runs[child_id]
+            if cut:
+                child.ends_at = at if child.ends_at is None else min(child.ends_at, at)
+            self._request_finish(child, at)
 
     def _end(self, run: _Run, at: float, phase: Literal["completed", "cancelled"]) -> None:
         run.phase, run.ended_at = phase, at
@@ -1602,7 +1660,7 @@ class Runtime:
                 if run.finish_requested_at is None and run.stop_at is not None:
                     events.append(run.stop_at)
                 if run.body_done_at is None:
-                    events.append(run.cycle_end)
+                    events.append(run.turn_end)
                     if run.finish_requested_at is None:
                         events.extend(
                             run.cycle_start + child.delay_seconds
@@ -1646,9 +1704,9 @@ class Runtime:
                         self._end(run, end, "completed")
                         changed = True
                     continue
-                if run.body_done_at is None and run.cycle_end <= at:
-                    if run.finish_requested_at is not None and _last_turn(run, run.finish_requested_at):
-                        run.body_done_at = run.cycle_end
+                if run.body_done_at is None and run.turn_end <= at:
+                    if run.finish_requested_at is not None and _last_turn(run):
+                        run.body_done_at = run.turn_end
                     else:
                         run.cycle_index += 1
                         run.launched_children.clear()
@@ -1747,7 +1805,7 @@ class Runtime:
             if not run.active or (run.phase == "body" and run.body_done_at is not None):
                 continue
             start = run.outro_started_at if run.phase == "outro" else run.cycle_start
-            end = start + (run.scene.outro_seconds if run.phase == "outro" else run.scene.cycle_seconds)
+            end = start + run.scene.outro_seconds if run.phase == "outro" else run.turn_end
             definitions = run.scene.outro_contributions if run.phase == "outro" else run.scene.contributions
             position = max(0.0, now - start)
             for contribution in definitions:
@@ -1798,7 +1856,7 @@ class Runtime:
                 started_at=r.started_at, phase=r.phase, participants=r.scene.participants,
                 children=tuple(r.children), finish_requested_at=r.finish_requested_at,
                 ended_at=r.ended_at, program_id=r.program_id, priority=r.priority,
-                activation_id=r.activation_id, ends_at=r.stop_at, started_by=r.started_by,
+                activation_id=r.activation_id, ends_at=_released_at(r), started_by=r.started_by,
             ) for r in runs),
             contributions=tuple(intents), visible=tuple(winners[k] for k in sorted(winners)),
         )
