@@ -42,7 +42,10 @@ class ControlDelivery(Model):
     delivery_sequence: int = Field(ge=1, le=2**63 - 1)
 
 
-# What a session may offer beyond the envelope: nothing now. Both sides still negotiate it.
+# What a session may offer beyond the envelope: nothing now. Both sides still negotiate it. A field
+# added inside the state Central sends goes only to a session that negotiated it here: every Model is
+# closed to unknown fields, so an older Player refuses a whole state holding one (held by
+# tests/test_player_control_protocol.py `test_a_player_is_sent_only_what_every_player_reads`).
 CAPABILITIES: Final[tuple[str, ...]] = ()
 
 

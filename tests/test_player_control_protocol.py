@@ -2,6 +2,7 @@
 
 import re
 import threading
+import typing
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -10,17 +11,22 @@ from pydantic import ValidationError
 from starlette.websockets import WebSocketDisconnect
 from support.devices import node_of
 from support.player_state import player_state
-from support.position import LIGHTING
+from support.position import LIGHTING, PORTRAIT_ON_WIDE, save_position
 from test_registry import ADMIN, enroll, frame
 
 from central.app import create_app
+from central.coordination import Coordinator
 from central.player_control_protocol import project_state, state_digest
 from central.registry import RegistryError
 from contracts.models import (
+    Commit,
     Layer,
+    Model,
     OutputBinding,
     Plan,
     PlayerConfiguration,
+    Revocation,
+    UnfilledSpan,
     Variant,
 )
 from contracts.photo_crop import CENTRED
@@ -368,3 +374,124 @@ def test_every_session_is_sent_the_after_state_and_this_player_reads_it():
     sent = {**state, "delivery_id": "1" * 32, "delivery_sequence": 1,  # as finalize adds them
             "server_time": 0.0}                                         # as timed_state adds it
     assert PlayerService._state(sent).plan == plan
+
+
+class _UnfilledSpanBeforeOnItsWay(Model):
+    """An unfilled span as a Player released before `on_its_way` reads it (closed to unknown fields,
+    as every Model): a newer Central meets it while its Pi keeps its release until Install."""
+    output_id: str
+    start: float
+    end: float
+
+
+class _PlanBeforeOnItsWay(Plan):
+    unfilled: tuple[_UnfilledSpanBeforeOnItsWay, ...] = ()
+
+
+def test_an_older_player_reads_every_plan_this_central_sends_it():
+    """A span a photo is on its way to is Central's own record: no Player is sent it, so a Player on
+    an older release reads the state (bench of 2026-12-13: it refused the whole state, ValidationError,
+    and dropped its session for each Show now of photos Central was preparing), and reads nothing
+    wanted there, no trouble; the span no photo can be placed in still reaches it. Mutation probes:
+    send the plan whole (`sent_plan`), or drop every unfilled span."""
+    configuration, plan = after_end_plan()
+    plan = plan.model_copy(update={"unfilled": (
+        UnfilledSpan(output_id="HDMI-A-1", start=0, end=10, on_its_way=True),
+        UnfilledSpan(output_id="HDMI-A-1", start=10, end=20))})
+    with pytest.raises(ValidationError, match="Extra inputs"):
+        _PlanBeforeOnItsWay.model_validate(plan.model_dump(mode="json"))     # the older model is closed
+    state = project_state({"configuration": configuration, "plan": plan, "commits": (), "revocations": ()})
+    older = _PlanBeforeOnItsWay.model_validate(state["plan"], strict=False)
+    assert [(span.start, span.end) for span in older.unfilled] == [(10, 20)]
+    sent = {**state, "delivery_id": "1" * 32, "delivery_sequence": 1, "server_time": 0.0}
+    assert PlayerService._state(sent).plan.unfilled == (UnfilledSpan(output_id="HDMI-A-1", start=10, end=20),)
+
+
+def test_a_photo_on_its_way_reaches_no_player_through_its_session(registry):
+    """Through Central's session socket: the plan offer holds a span a photo is on its way to and one
+    no photo can be placed in; the Player is sent the second alone. Mutation probe: project the
+    plan as offered (central/player_control_protocol.py `project_state`)."""
+    player, _, _ = enroll(registry)
+    frame(registry, "portrait")
+    registry.bind("portrait", node_of(registry, player["player_id"]), "HDMI-A-1",
+                  expected_generation=0, by="console")
+    save_position(registry, "portrait", PORTRAIT_ON_WIDE)
+    binding = registry.bindings_for(player["player_id"], player["authority_epoch"])[0]
+    now = registry.clock.utc()
+    plan = Plan(plan_id="plan", revision=1, player_id=player["player_id"],
+                authority_epoch=player["authority_epoch"], issued_at=now, valid_from=now,
+                valid_until=now + 20, bindings=(binding,), layers=(),
+                unfilled=(UnfilledSpan(output_id=binding.output_id, start=now, end=now + 10, on_its_way=True),
+                          UnfilledSpan(output_id=binding.output_id, start=now + 10, end=now + 20)))
+    with registry.db.transaction() as conn:
+        Coordinator(registry.db, registry.clock)._offer(conn, plan, {})
+    app = create_app(registry.db, registry.clock, ADMIN)
+    offer = {"authority_epoch": player["authority_epoch"], "schemas": [2], "capabilities": []}
+    with TestClient(app) as client:
+        assert client.post("/v1/player/hello", json=offer,
+                           headers={"Authorization": "Bearer " + player["token"]}).status_code == 200
+        sent = player_state(client, player["token"])["plan"]["unfilled"]
+    assert sent == [{"output_id": binding.output_id, "start": now + 10, "end": now + 20}]
+
+
+def _fields_sent(model: type, found: dict[str, list[str]]) -> dict[str, list[str]]:
+    """Each model reachable from `model`, by name, with the wire names of its fields."""
+    if model.__name__ not in found:
+        found[model.__name__] = sorted(info.alias or name for name, info in model.model_fields.items())
+        for info in model.model_fields.values():
+            for inner in _models_in(info.annotation):
+                _fields_sent(inner, found)
+    return found
+
+
+def _models_in(annotation) -> list[type]:
+    if isinstance(annotation, type) and issubclass(annotation, Model):
+        return [annotation]
+    return [model for argument in typing.get_args(annotation) for model in _models_in(argument)]
+
+
+# What every Player Central serves reads of the state, model by model: each Model is closed to unknown
+# fields, so a field added inside the state is refused, the whole state with it, by every Player whose
+# release predates it. Central's own records are left out of what it sends (`sent_plan`).
+_EVERY_PLAYER_READS = {
+    "PlayerConfiguration": ["authority_epoch", "bindings", "configuration_revision", "enabled_outputs",
+                            "player_id", "protocol"],
+    "OutputBinding": ["calibration", "configuration_revision", "display_mm", "frame_id", "generation",
+                      "lighting", "output_id"],
+    "Calibration": ["fit", "revision"],
+    "PositionBox": ["height", "left", "mode", "top", "width"],
+    "FrameLighting": ["lights", "mat_depth_mm", "paper"],
+    "WashLight": ["kind", "light", "lux", "reference"],
+    "AtFull": ["kind"],
+    "AtReading": ["kind", "lux"],
+    "FarLight": ["from_degrees", "kind", "light", "lux", "reference", "softness_degrees", "steep_degrees"],
+    "CloseLight": ["across_mm", "inner_beam_degrees", "kind", "light", "lux", "out_mm", "outer_beam_degrees",
+                   "reference", "up_mm"],
+    "Paper": ["ink_density", "profile", "whiteness"],
+    "Plan": ["authority_epoch", "bindings", "continuations", "issued_at", "layers", "plan_id", "player_id",
+             "protocol", "revision", "unfilled", "valid_from", "valid_until"],
+    "Layer": ["admission_order", "after_end", "assignment_id", "awaits_grant", "binding_generation", "crop", "end",
+              "fade_in", "fade_out", "frame_id", "media_origin", "opacity", "output_id", "presentation", "priority",
+              "required", "root_order", "run_id", "start", "variant"],
+    "Variant": ["asset_id", "duration", "height", "media_type", "recipe_id", "sha256", "size", "width"],
+    "PhotoCrop": ["offset"],
+    "UnfilledSpan": ["end", "output_id", "start"],
+    "Continuation": ["fade_in", "fade_out", "lead", "output_id", "photos", "run_id", "seconds", "start", "until"],
+    "Commit": ["assignment_ids", "authority_epoch", "committed_at", "plan_id", "readiness_sequence", "revision"],
+    "Revocation": ["assignment_ids", "authority_epoch", "mode", "plan_id", "revision", "sequence"],
+}
+_CENTRALS_OWN = {"UnfilledSpan": ["on_its_way"]}     # never sent (`sent_plan`)
+
+
+def test_a_player_is_sent_only_what_every_player_reads():
+    """The class of the bench's refusal (2026-12-13): the fields of the state Central sends are the ones
+    every Player it serves reads, Central's own records apart. A field added inside the state fails
+    here: send it only to a session that negotiated it (contracts/player_control.py CAPABILITIES),
+    or leave it out of what is sent as Central's own, then record it here. Mutation probe: add a
+    field to `UnfilledSpan` -> it fails."""
+    found: dict[str, list[str]] = {}
+    for model in (PlayerConfiguration, Plan, Commit, Revocation):
+        _fields_sent(model, found)
+    sent = {name: [field for field in fields if field not in _CENTRALS_OWN.get(name, [])]
+            for name, fields in found.items()}
+    assert sent == _EVERY_PLAYER_READS

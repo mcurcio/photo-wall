@@ -696,6 +696,31 @@ def test_a_show_now_whose_photos_central_is_preparing_is_no_trouble(registry):
     assert placed is not None and placed.asset_id in {item.asset_id for item in party}
 
 
+def test_a_black_frame_waiting_for_a_photo_central_is_preparing_is_getting_ready(registry):
+    """A Frame whose only Scene's photos are measured and not prepared yet, black: its plan holds
+    only spans a photo is on its way to and no layer its Player could be preparing, and its Player,
+    sent no such span (central/player_control_protocol.py `sent_plan`), states no reason. It reads
+    Getting ready, preparing photos, never Not showing. Mutation probe: read no Frame as awaited
+    (`PgStatusReading.awaited`) -> Not showing, picture not on screen."""
+    _wall(registry)
+    party = [photo(f"party{index}", taken_at=registry.clock.utc() - index, width=3840, height=2160)
+             for index in range(3)]
+    seed_pool(registry, "party:1", party)
+    measure_all(registry, party)                     # measured, its copies not made yet
+    runtime = Coordinator(registry.db, registry.clock).runtime
+    runtime.command("set_scene", Scene(scene_id="party", loop=True, cycle_seconds=60, contributions=(
+        Contribution(target="frame:hall", kind="media", source_refs=("party:1",)),)), by="console")
+    runtime.command("activate", "party", "now-1", registry.clock.utc(), by="console")
+    Coordinator(registry.db, registry.clock).advance()
+    with registry.db.read_snapshot() as conn:
+        plan = Coordinator.frame_plans_in(conn, registry.clock.utc())["hall"]
+    assert (plan.layers, all(span.on_its_way for span in plan.unfilled)) == (0, True)
+    frames_say(registry, SERIAL, frame_report("hall", showing=False))
+    word, row, problem, _, step = _reading_of(registry)
+    assert (word, row, problem, step) == (
+        StatusWord.GETTING_READY, Row.NOT_ON_SCREEN, None, ProgressStep.PREPARING_PHOTOS)
+
+
 def _place(home: HomeView, frame_id: str):
     return next(place for wall in home.walls for place in wall.frames if place.frame_id == frame_id)
 

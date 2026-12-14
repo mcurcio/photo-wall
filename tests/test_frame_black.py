@@ -24,9 +24,9 @@ def layer(order=1, *, presentation="media", secured=True, prepared=True, startab
 
 
 def judged(*due, showing=False, own_drawing=False, renderer_ok=True, has_plan=True, clock_ok=True,
-           unfilled=False, on_its_way=False):
+           unfilled=False):
     return frame_black(showing=showing, own_drawing=own_drawing, renderer_ok=renderer_ok, has_plan=has_plan,
-                       clock_ok=clock_ok, due=due, unfilled=unfilled, on_its_way=on_its_way)
+                       clock_ok=clock_ok, due=due, unfilled=unfilled)
 
 
 @pytest.mark.parametrize("kept_black", [
@@ -59,14 +59,6 @@ def test_nothing_due_is_silent_unless_a_photo_was_wanted():
     """Mutation probe: no due layer treated as NO_PHOTO_FOR_IT without a span."""
     assert judged(unfilled=False) is None
     assert judged(unfilled=True) is PlayerReason.NO_PHOTO_FOR_IT
-
-
-def test_a_photo_central_is_still_preparing_has_not_arrived_and_is_never_no_photo_for_it():
-    """A span whose photo is on its way (Central asked for it to be prepared) is a photo not arrived
-    yet, as one of the Player's own, never "no photo for this Frame"; a span no photo can be placed in
-    beside it still says so. Mutation probe: read every span as `unfilled` (NO_PHOTO_FOR_IT)."""
-    assert judged(on_its_way=True) is PlayerReason.PHOTO_NOT_ARRIVED
-    assert judged(unfilled=True, on_its_way=True) is PlayerReason.NO_PHOTO_FOR_IT
 
 
 def test_the_topmost_due_layer_decides_and_a_black_layer_is_deliberate():
