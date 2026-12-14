@@ -113,6 +113,24 @@ def catalog_origin():
     server.shutdown()
 
 
+# Every picture a story asks for is drawn before it is looked at, whatever its loading takes: the console's own
+# pictures on their way arrived (ui/use-loaded-src.ts `picturesArrived`: a picture swaps in only once it has loaded,
+# so until then nothing on the page holds it), then every image on the page loaded and decoded. A lazy image below
+# the view is not asked for. Mutation probe: drop this wait and slow HTMLImageElement.decode -> the live map's
+# stories (pages-home--*, the Frame page header's picture) are shot without their photo.
+# A full-page capture then resizes the page while it captures (Chromium's captureBeyondViewport, to 1 x 1 and back),
+# so a layout that follows its own width (WallMap) mounts its tiles anew mid-capture, after this wait: that such a
+# picture is drawn at once, never loaded again, is useLoadedSrc's own rule. Mutation probe: start every useLoadedSrc
+# from nothing -> pages-home--wont-show is shot without Hall left's photo (CI, 2026-12-13).
+PICTURES_DRAWN = """async () => {
+  await window.picturesArrived();
+  const asked = [...document.querySelectorAll('img, image')].filter(e => !(e instanceof HTMLImageElement
+    && e.loading === 'lazy' && e.getBoundingClientRect().top >= window.innerHeight));
+  await Promise.all(asked.map(e => e.decode().catch(() => undefined)));
+  return true;
+}"""
+
+
 def differing_share(actual, expected):
     if actual.size != expected.size:
         return 1.0
@@ -140,6 +158,7 @@ def test_story_renders_clean_passes_axe_and_matches_its_baseline(
     # The scheme decorator sets the attribute while the story renders; the screenshot waits for it.
     page.wait_for_function("scheme => document.documentElement.dataset.scheme === scheme", arg=scheme)
     page.evaluate("document.fonts.ready")
+    page.wait_for_function(PICTURES_DRAWN)
     if story in THROWS:
         assert [p for p in problems if THROWS[story] in p], f"{story} no longer throws"
     else:
