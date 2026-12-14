@@ -332,6 +332,41 @@ def test_one_players_inconsistent_lock_leaves_the_others_offered(registry, wall,
     assert (two["player_id"], "inconsistent_content_lock") in unavailable(caplog)
 
 
+def test_save_and_apply_now_raises_no_planning_issue(registry, wall):
+    """A plain Save and apply now (bench of 2026-12-12, errata E-LM-F-11: "Central: At fault" and
+    Home's "Needs a look" for 6.7 min) raises nothing: the replaced Run's offered future is
+    withdrawn by the next offer, which is no planning issue, so the planning outcome is empty,
+    Central's own state on Hardware names nothing and Home names no house problem, while the new
+    offer still keeps the replaced Run's turn on screen. Mutation probe: restore the unused-lock
+    diagnostic in `_ProjectionBuilder.result` (`lock_outside_projection` for a lock this pass did
+    not place) -> an issue, `planning_left_out`, and a house problem."""
+    from central.fleet import central_layer
+
+    app, client = wall
+    (player,) = players(registry, 1)
+    put_scene(client, scene("a", "frame-0", 30))
+    old_run = activate(client, "a")
+    app.state.scheduler.tick()
+    before = offered(app, player)
+    assert len(before.layers) > 2
+    registry.clock.advance(5)
+    stored = client.get("/v1/operator/runtime", headers=BEARER).json()["definitions"]["a"]
+    response = client.post("/v1/operator/scenes/a/apply-now", headers=BEARER,
+                           json={**stored, "revision": stored["revision"] + 1, "cycle_seconds": 45})
+    assert response.status_code == 200, response.text
+    app.state.scheduler.tick()
+    after = offered(app, player)
+    assert old_run in {layer.run_id for layer in after.layers}      # the turn on screen stays
+    assert {layer.run_id for layer in after.layers} - {old_run}     # and the new Run follows it
+    with registry.db.transaction() as conn:
+        outcome = PgPlanningOutcome.read_in(conn)
+    assert outcome.issues == ()
+    assert list(central_layer._planning(outcome)) == []
+    home = client.get("/v1/operator/home", headers=BEARER).json()
+    # No Player reports a picture here, so the house is still Getting ready: never Needs a look.
+    assert (home["house"]["word"], home["house"]["problems"]) == ("getting-ready", []), home["house"]
+
+
 def test_a_wall_of_129_players_is_coordinated(registry, wall):
     """No count of Players bounds the Coordinator: 129 Players, each with its Frame, are all
     offered. Mutation probe: re-add the 128-Player `player_limit` to `Coordinator._players`."""

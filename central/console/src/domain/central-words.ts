@@ -7,7 +7,7 @@
  */
 import type { Severity } from "../design/tokens";
 import { CONSTANTS } from "../generated/contract.ts";
-import type { CentralFaultCode, CentralFaultView, CentralLayerView, JobName, PlanningIssue } from "../generated/contract.ts";
+import type { CentralFaultCode, CentralFaultView, CentralLayerView, CentralPlanningCode, JobName, PlanningIssue } from "../generated/contract.ts";
 import type { LayerChip, LayerSay } from "../patterns/layer-status.tsx";
 import { formatRoute } from "../routes.js";
 import { hoursWords } from "../timeWords.js";
@@ -40,18 +40,19 @@ export const JOB_WORDS: Record<JobName, string> = {
 
 const sceneHref = (scene: string): string => formatRoute({ section: "scenes", id: scene, flow: "edit", step: "photos" });
 
-/** What Central could not work out of itself, one issue (central/planning_codes.py `centrals_own`), for
- * Details: a refused Scene with the reason the Planner words, a cut plan, else one plain line. */
-const PLANNING_LINES: Readonly<Record<string, string>> = {
+/** What Central could not work out of itself, one issue (central/planning_codes.py `CentralPlanningCode`,
+ * closed: a code Central adds and this does not word fails the typecheck), for Details: a refused Scene
+ * with the reason the Planner words, a cut plan, else its plain line. A Scene's own code never reaches
+ * Central's section (central/fleet/central_layer.py), so it has the Scene's one line. */
+const PLANNING_LINES: Readonly<Record<CentralPlanningCode, string>> = {
   intent_refused: "A Scene could not be planned",
   plan_shortened: "The coming hour was cut short to keep planning within its limits",
   frame_unbound: "A Scene names a Frame that no HDMI port feeds",
   lock_stale_authority: "A photo kept for a Scene that has stopped is still held",
-  lock_outside_projection: "A photo kept for a Scene that has stopped is still held",
-  lock_expired: "A photo kept for a Scene that has stopped is still held",
 };
+const centralCode = (code: PlanningIssue["code"]): code is CentralPlanningCode => Object.hasOwn(PLANNING_LINES, code);
 export function planningIssueWords({ code, scene_id: scene, reason }: PlanningIssue): LayerSay {
-  const lead = Object.hasOwn(PLANNING_LINES, code) ? PLANNING_LINES[code] : "Part of it could not be planned";
+  const lead = centralCode(code) ? PLANNING_LINES[code] : "Part of it could not be planned";
   const why = code === "intent_refused" && reason ? `: ${reason.replace(/\.$/, "")}.` : ".";
   return { text: `${lead}${why}`, links: scene == null ? undefined : [{ text: "Open the Scene", href: sceneHref(scene), onward: true }] };
 }

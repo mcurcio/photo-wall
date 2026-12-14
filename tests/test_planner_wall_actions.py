@@ -106,7 +106,6 @@ def test_successor_id_is_new_and_stable():
     third = plan(instance, FRAMES, PHOTOS, now=11, locks=layers(first) + layers(second), history=history,
                  actions=actions)
     assert on(third, "a", 11) == successor
-    assert "lock_outside_projection" not in {d.code for d in third.diagnostics}
 
 
 def test_skip_avoids_its_photo_and_holds_it_off_other_frames():
@@ -461,7 +460,6 @@ def test_the_next_turns_lock_is_withdrawn_only_for_the_skipped_photo():
     fourth = plan(instance, ALONE, FOUR, now=successor.end + 1, locks=locks + layers(third), history=later,
                   actions=WallActions(skips=(one, two)))
     assert on(fourth, "a", successor.end + 1) == replaced
-    assert "lock_outside_projection" not in {d.code for d in fourth.diagnostics}
     # Its lock holds another photo: kept as offered.
     _, locks, history, _, kept = _two_skips(5, 8)
     successor = on(kept, "a", 8)
@@ -520,13 +518,11 @@ def test_a_turn_replanned_by_two_skips_withdraws_the_id_between():
     newest = successor_id(between, str(SECOND_SKIP))
     ids = {layer.assignment_id for layer in layers(third)}
     assert newest in ids and between not in ids
-    assert "lock_outside_projection" not in {d.code for d in third.diagnostics}
     history = merged(history, history_of(third))
     fourth = plan(instance, ALONE, two_photos, now=31, locks=locks + layers(third), history=history,
                   actions=WallActions(skips=(one, two)))
     ids = {layer.assignment_id for layer in layers(fourth)}
     assert newest in ids and between not in ids
-    assert "lock_outside_projection" not in {d.code for d in fourth.diagnostics}
 
 
 def test_skip_2s_successor_never_shows_skip_1s_photo():
