@@ -45,13 +45,13 @@ def _ids(photos) -> set[str]:
     return {item.asset_id for item in photos}
 
 
-def _two_scenes_over_the_default(registry) -> Coordinator:
-    """Scenes 'bench' (the Default Scene) and 'now' on two Frames, each on its own Source; planned
-    and offered once."""
+def _two_scenes_over_the_default(registry, cycle: float = CYCLE) -> Coordinator:
+    """Scenes 'bench' (the Default Scene) and 'now' on two Frames, each on its own Source, of
+    `cycle` seconds a turn; planned and offered once."""
     coordinator = Coordinator(registry.db, registry.clock)
     for scene_id in ("bench", "now"):
         coordinator.runtime.command("set_scene", Scene(
-            scene_id=scene_id, loop=True, cycle_seconds=CYCLE, contributions=tuple(
+            scene_id=scene_id, loop=True, cycle_seconds=cycle, contributions=tuple(
                 Contribution(target=f"frame:frame-{index}", kind="media", source_refs=(f"{scene_id}:1",))
                 for index in range(2))), by="console")
     coordinator.runtime.command("set_default_scene", "bench", registry.clock.utc(), by="console")
@@ -90,16 +90,47 @@ def test_show_now_over_the_default_scene_draws_its_own_scenes_photos(registry, a
     registry.clock.advance(5)
     started = registry.clock.utc()
     coordinator.runtime.command("activate", "now", "show-now-1", started, by="console",
-                                frames=frame_targets(("frame-0",)), ends_at=started + 120)
+                                frames=frame_targets(("frame-0",)), ends_at=started + 100)
     coordinator.advance()
     for _ in range(3):          # each turn of the Show now: its own Scene's photo on frame-0 alone
         assert now_of(registry, actions, "frame-0").photo.asset_id in mine
         assert now_of(registry, actions, "frame-1").photo.asset_id in bench
         registry.clock.advance(CYCLE / 2)
         coordinator.advance()
-    registry.clock.advance(started + 121 - registry.clock.utc())
+    registry.clock.advance(started + 101 - registry.clock.utc())
     coordinator.advance()
     assert now_of(registry, actions, "frame-0").photo.asset_id in bench
+
+
+def test_show_now_ends_at_the_end_it_was_given_not_at_its_turn_s_cut(registry):
+    """The bench of 2026-12-12 (errata E-LM-F-11): a Show now of 60 s on a Scene of 120 s turns ran
+    120 s while Home's takeover said "until" the 60 s. The end the Run serves is the end it keeps:
+    its turn is planned and offered ending at its end, and the Default Scene is back on frame-0 just
+    after it. Mutation probe: end the body at the turn's cut (central/runtime.py `_process`,
+    `body_done_at = cycle_end`, and `_view` over the whole turn) -> the Show now's photo until 120 s."""
+    setup_players(registry, count=2)
+    bench, mine = _ids(_pool(registry, "bench", 6)), _ids(_pool(registry, "now", 2))
+    coordinator = _two_scenes_over_the_default(registry, cycle=120)
+    actions = PgWallActions(registry.db, registry.clock)
+    registry.clock.advance(5)
+    started = registry.clock.utc()
+    coordinator.runtime.command("activate", "now", "show-now-1", started, by="console",
+                                frames=frame_targets(("frame-0",)), ends_at=started + 60)
+    coordinator.advance()
+    run = next(run for run in coordinator.runtime.read().advance(started).runs
+               if run.activation_id == "show-now-1")
+    assert run.ends_at == started + 60
+    showing = now_of(registry, actions, "frame-0").photo
+    assert (showing.asset_id in mine, showing.end) == (True, started + 60)
+    registry.clock.advance(30)
+    coordinator.advance()
+    assert now_of(registry, actions, "frame-0").photo.asset_id in mine
+    registry.clock.advance(31)
+    coordinator.advance()
+    assert now_of(registry, actions, "frame-0").photo.asset_id in bench
+    ended = next(run for run in coordinator.runtime.read().advance(registry.clock.utc()).runs
+                 if run.activation_id == "show-now-1")
+    assert ended.ended_at == started + 60
 
 
 def test_show_now_never_draws_another_scenes_photo_while_its_own_are_unready(registry):

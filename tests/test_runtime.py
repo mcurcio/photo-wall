@@ -488,6 +488,26 @@ def test_explicit_finish_future_instant_allows_earlier_delayed_child():
     assert get_run(runtime.advance(23), root).ended_at == 23
 
 
+def test_a_show_now_s_end_ends_its_children_with_it():
+    """A Show now's chosen end ends the Run's children with it: the child launched at 3 s plays
+    until the end at 8 s, never its 20 s turn. Mutation probe: let a child Run keep no end of its
+    own (`_admit` without the parent's `ends_at`) -> the child plays to 23 s and the root ends then."""
+    runtime = Runtime(house=UTC_HOUSE)
+    runtime.set_scene(Scene(
+        scene_id="root", cycle_seconds=10, loop=True,
+        children=(Child(
+            scene=Scene(scene_id="child", cycle_seconds=20, contributions=(media(),)),
+            delay_seconds=3,
+        ),),
+    ))
+    root = runtime.activate("root", "root", 0, ends_at=8).run_id
+    playing = runtime.advance(5).for_target("frame:left")
+    assert (playing.scene_id, playing.interval_start, playing.interval_end) == ("child", 3, 8)
+    view = runtime.advance(9)
+    assert view.for_target("frame:left") is None
+    assert get_run(view, root).ended_at == 8
+
+
 @pytest.mark.parametrize("with_child", [False, True])
 def test_protected_ownership_releases_before_successor_at_exact_boundary(with_child):
     runtime = Runtime(house=UTC_HOUSE)
@@ -1446,18 +1466,18 @@ def test_a_stop_inside_a_dissolve_lets_that_photo_play_its_turn():
     """Design rule 1 (a turn begins when its photo starts to show): Finish at 8.5 s, inside the
     second photo's dissolve, ends the Run after the second photo's turn, which is its last
     (fading out); Finish at 6 s, before it, ends it at the first photo's cut; a Program ending
-    exactly at a cut ends it there. Mutation probe: end the body at the cut the stop falls
+    exactly at a cut ends it there. The end each serves from Finish on is the end it keeps. Mutation probe: end the body at the cut the stop falls
     before (the Run ends at 10 s)."""
     inside = _playing(CROSS)
     run = inside.activate("scene", "scene", 0).run_id
-    inside.finish(run, 8.5)
+    assert get_run(inside.finish(run, 8.5), run).ends_at == 20      # the end it serves is the one it keeps
     assert _turns(inside, 30)[-2:] == [("body", 0, 0, 3, 0), ("body", 10, 7, 3, 3)]
     assert get_run(inside.advance(20), run).phase == "completed"
     assert get_run(inside.advance(20), run).ended_at == 20
 
     before = _playing(CROSS)
     run = before.activate("scene", "scene", 0).run_id
-    before.finish(run, 6)
+    assert get_run(before.finish(run, 6), run).ends_at == 10
     assert _turns(before, 30) == [("body", 0, 0, 3, 3)]
     assert get_run(before.advance(10), run).ended_at == 10
 
@@ -1680,9 +1700,9 @@ def test_a_queued_show_now_starts_on_its_frames_when_the_run_on_them_ends():
 
 
 def test_show_now_finishes_at_its_end():
-    """The Run ends at its end by natural completion: the turn on screen plays out, then the Run
-    ends and the schedule's current state is revealed; the view serves its end and starter.
-    Mutation probe: leave `stop_at` ignoring `ends_at` -> the Run never ends."""
+    """The Run ends at its end by natural completion (its 3600 s fall on a turn's cut here), then
+    the schedule's current state is revealed; the view serves its end and starter. Mutation probe:
+    leave `stop_at` ignoring `ends_at` -> the Run never ends."""
     runtime = Runtime(house=UTC_HOUSE)
     runtime.set_scene(_wall())
     runtime.set_scene(Scene(scene_id="calm", loop=True, contributions=(media("frame:hall", "calm:v1"),)))
@@ -1695,6 +1715,48 @@ def test_show_now_finishes_at_its_end():
     ended = get_run(runtime.advance(3600), admission.run_id)
     assert (ended.phase, ended.finish_requested_at, ended.ended_at) == ("completed", 3600, 3600)
     assert runtime.advance(3601).for_target(HALL).scene_id == "calm"
+
+
+def test_a_show_now_s_end_cuts_the_turn_on_screen_and_is_the_end_served():
+    """A Show now's end of 60 s on a Scene of 120 s turns ends the Run at 60 s, and the end the view
+    serves from its first instant is that same 60 s (bench of 2026-12-12, errata E-LM-F-11: asked
+    60 s, ran 120 s while Home said the 60 s); its child Scene ends with it. Back to normal (Finish)
+    serves the end it keeps, its turn's cut. Mutation probe: end the body at the turn's cut (`body_done_at = cycle_end`)
+    -> the hall shows the Show now until 120 s."""
+    runtime = Runtime(house=UTC_HOUSE)
+    runtime.set_scene(_wall(cycle_seconds=120))
+    runtime.set_scene(Scene(scene_id="calm", loop=True, contributions=(media("frame:hall", "calm:v1"),)))
+    runtime.set_default_scene("calm", 0)
+    admission = runtime.activate("garden", "garden-now", 0, frames=frozenset({HALL}), ends_at=60)
+    assert get_run(runtime.advance(1), admission.run_id).ends_at == 60
+    showing = runtime.advance(59).for_target(HALL)
+    assert (showing.root_id, showing.interval_end) == (admission.run_id, 60)
+    assert runtime.advance(61).for_target(HALL).scene_id == "calm"
+    assert get_run(runtime.advance(61), admission.run_id).ended_at == 60
+
+    # Back to normal (Finish) lets the turn on screen play to its cut, and serves that end.
+    stopped = Runtime(house=UTC_HOUSE)
+    stopped.set_scene(_wall(cycle_seconds=120))
+    stopped.set_scene(Scene(scene_id="calm", loop=True, contributions=(media("frame:hall", "calm:v1"),)))
+    stopped.set_default_scene("calm", 0)
+    run = stopped.activate("garden", "garden-now", 0, frames=frozenset({HALL})).run_id
+    assert get_run(stopped.advance(1), run).ends_at is None
+    assert get_run(stopped.finish(run, 20), run).ends_at == 120
+    assert get_run(stopped.advance(121), run).ended_at == 120
+
+
+def test_a_show_now_s_end_inside_a_dissolve_ends_there_with_no_photo_dissolving_in():
+    """A Show now's chosen end at 8.5 s, inside where the next photo would dissolve in (cross-fade 3 s, 10 s
+    turns): the first turn is the last, cut at 8.5 s and fading out to it; no photo dissolves in to
+    snap back. Mutation probe: let the dissolve rule decide (`_last_turn` ignoring `ends_at`) -> a
+    second turn is planned."""
+    runtime = Runtime(house=UTC_HOUSE)
+    runtime.set_scene(Scene(scene_id="scene", cycle_seconds=10, loop=True, transition=CROSS,
+                            contributions=(media(),)))
+    run = runtime.activate("scene", "scene", 0, ends_at=8.5).run_id
+    assert _turns(runtime, 30) == [("body", 0, 0, 3, 3)]
+    assert get_run(runtime.advance(1), run).ends_at == 8.5
+    assert get_run(runtime.advance(9), run).ended_at == 8.5
 
 
 def test_an_end_before_the_start_is_refused():
