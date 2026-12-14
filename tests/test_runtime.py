@@ -1,4 +1,5 @@
 import json
+import math
 from datetime import UTC, datetime
 
 import pytest
@@ -1757,6 +1758,102 @@ def test_a_show_now_s_end_inside_a_dissolve_ends_there_with_no_photo_dissolving_
     assert _turns(runtime, 30) == [("body", 0, 0, 3, 3)]
     assert get_run(runtime.advance(1), run).ends_at == 8.5
     assert get_run(runtime.advance(9), run).ended_at == 8.5
+
+
+def _one(*, cycle=10.0, loop=True, transition=None, duration=None, ending=0.0, children=()):
+    """A Runtime with one Scene "scene" on frame:left (`ending` its ending's seconds)."""
+    runtime = Runtime(house=UTC_HOUSE)
+    outro = {"outro_seconds": ending, "outro_contributions": (media(after_end="keep_nothing"),)} if ending else {}
+    runtime.set_scene(Scene(scene_id="scene", cycle_seconds=cycle, loop=loop, duration_seconds=duration,
+                            transition=transition or Transition(), children=children,
+                            contributions=(media(),), **outro))
+    return runtime
+
+
+def _child(delay, cycle, *, loop=False):
+    return Child(scene=Scene(scene_id=f"child-{delay}", cycle_seconds=cycle, loop=loop,
+                             contributions=(media("frame:right"),)), delay_seconds=delay)
+
+
+def _served_and_kept(runtime, run, steps, *, look_at, until):
+    """The end `run` serves at `look_at`, after `steps` (instant, "finish" | "cancel"), and the
+    instant the Runtime ends it, read after `until`."""
+    for at, command in steps:
+        getattr(runtime, command)(run, at)
+    served = get_run(runtime.advance(look_at), run).ends_at
+    return served, get_run(runtime.advance(until), run).ended_at
+
+
+@pytest.mark.parametrize(("case", "build", "ends_at", "steps", "look_at", "expected"), [
+    # A duration on a turn's cut ends the turn before it; one mid-turn plays the turn to its cut;
+    # one inside a dissolve lets the photo dissolving in play its turn.
+    ("duration on a cut", lambda: _one(duration=30), None, (), 1, 30),
+    ("duration mid-turn", lambda: _one(duration=25), None, (), 1, 30),
+    ("duration in a dissolve", lambda: _one(duration=28.5, transition=CROSS), None, (), 1, 40),
+    # Floats: a cut the quotient's floor lands one turn short of (3 turns of 5.6 s), and a stop
+    # just before a cut it lands one turn past (7 turns of 1.1 s).
+    ("duration on a float cut", lambda: _one(cycle=5.6, duration=3 * 5.6,
+                                             transition=Transition(style="cross_fade", seconds=0.5)),
+     None, (), 1, 3 * 5.6),
+    ("duration just before a float cut", lambda: _one(cycle=1.1, duration=math.nextafter(7 * 1.1, 0)),
+     None, (), 0.5, 7 * 1.1),
+    # A Show now's chosen end cuts the turn; Finish before it lets its turn play to the earlier of
+    # its cut and the chosen end, also from inside a dissolve.
+    ("chosen end, Finish before it", lambda: _one(cycle=120), 60, ((20, "finish"),), 21, 60),
+    ("chosen end, Finish inside a dissolve", lambda: _one(transition=CROSS), 15, ((8.5, "finish"),), 9, 15),
+    # An ending plays after the body, served before it and while it plays.
+    ("ending, served before it", lambda: _one(duration=25, ending=4), None, (), 1, 34),
+    ("ending, served while it plays", lambda: _one(duration=25, ending=4), None, (), 31, 34),
+    # A Scene that does not loop ends with its turn, whatever stop is later or none at all.
+    ("no loop, chosen end after its turn", lambda: _one(loop=False), 30, (), 1, 10),
+    ("no loop, no stop", lambda: _one(loop=False), None, (), 1, 10),
+    # A Run waits for its child Runs: one playing past its body, and one its body launches later.
+    ("a child outliving Finish", lambda: _one(loop=False, children=(_child(3, 20),)), None,
+     ((5, "finish"),), 6, 23),
+    ("a child still to come", lambda: _one(duration=25, children=(_child(3, 20),)), None, (), 1, 43),
+    ("no child after its finish", lambda: _one(duration=25, children=(_child(6, 20),)), None, (), 1, 36),
+    ("an ending after a child, served while it plays",
+     lambda: _one(loop=False, ending=4, children=(_child(3, 20),)), None, (), 24, 27),
+    ("a looping child still to come", lambda: _one(duration=25, children=(_child(3, 7, loop=True),)),
+     None, (), 1, 31),
+    ("a looping child its parent's stop reaches", lambda: _one(duration=25, children=(_child(3, 7, loop=True),)),
+     None, (), 5, 31),
+    # Cancel ends it at once.
+    ("cancel", lambda: _one(duration=25), None, ((5, "cancel"),), 6, 5),
+])
+def test_every_run_serves_the_end_it_keeps(case, build, ends_at, steps, look_at, expected):
+    """The end a Run serves (`RunView.ends_at`, Home's "until") is the instant the Runtime ends it,
+    by the stops it has then: one rule (`_Run.body_end`) both ends the body and serves its end
+    (verifier of 2026-12-13: a Scene that does not loop served 30 or None and ended at 10; a Run
+    whose child outlived Finish served 10 and ended at 23). Mutation probes: drop the turn-cut return,
+    the float corrections, the chosen end's `min`, the no-loop return, the children or the ending
+    from `_released_at` -> a case fails."""
+    runtime = build()
+    run = runtime.activate("scene", "scene", 0, ends_at=ends_at).run_id
+    assert _served_and_kept(runtime, run, steps, look_at=look_at, until=200) == (expected, expected), case
+
+
+@pytest.mark.parametrize("transition", [Transition(style="fade_out_and_in", seconds=4),
+                                        Transition(style="cross_fade", seconds=4)])
+def test_a_turn_a_chosen_end_cuts_short_fades_within_it(transition):
+    """A Show now's end 1 s into its first turn (4 s transitions, 10 s turns): the photo's fades fit
+    in that 1 s. Mutation probes: fade out and in over half the Transition's seconds, or a
+    cross-fade in over all of them, whatever the turn's length -> its fades outlast the turn."""
+    runtime = _one(transition=transition)
+    runtime.activate("scene", "scene", 0, ends_at=1)
+    [(phase, start, shows_from, fade_in, fade_out)] = _turns(runtime, 5)
+    assert (phase, start, shows_from) == ("body", 0, 0)
+    assert 0 < fade_in + fade_out <= 1
+
+
+def test_back_to_normal_before_a_chosen_end_wakes_the_scheduler_at_that_end():
+    """Finish at 20 on a Show now ending at 60 on 120 s turns: the Runtime's next event is the
+    chosen end, the cut of the turn on screen, so the scheduler wakes there with no timer.
+    Mutation probe: list the turn's own cut (`cycle_end`) as the event -> it wakes at 120."""
+    runtime = _one(cycle=120)
+    run = runtime.activate("scene", "scene", 0, ends_at=60).run_id
+    runtime.finish(run, 20)
+    assert runtime.next_event_at(20) == 60
 
 
 def test_an_end_before_the_start_is_refused():
