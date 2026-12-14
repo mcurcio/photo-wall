@@ -14,8 +14,8 @@ coordinator's `Advance.wake_at` (the Runtime's next event, the planner's next re
 next due cue), never later than SCHEDULER_IDLE_SECONDS, which bounds a missed wake; a tick with a
 failing step tries again after SCHEDULER_MIN_SECONDS. Between ticks the loop (`run_scheduler`)
 rests until then or until a wake (a commit's NOTIFY: a Player's state or what a Node states of
-itself changed, or a Home read found a status not kept yet; central/infra/commit_wakes.py), whichever
-comes first, and never ticks twice within SCHEDULER_MIN_SECONDS.
+itself changed, a copy was made or a photo measured, central/infra/planning_wakes.py, or a Home read
+found a status not kept yet; central/infra/commit_wakes.py), whichever comes first, and never ticks twice within SCHEDULER_MIN_SECONDS.
 
 Retention is never inside the tick: `retain` runs each retention in the order wired, one step per
 key ("node-retention": node records and events, central/infra/node_record_retention.py;

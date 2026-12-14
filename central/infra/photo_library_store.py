@@ -195,7 +195,10 @@ def _line_order_sql(order: Order) -> str:
     """The SQL interpreter of central/wall_plan/order.py's tiers and `ORDERS[order]` (the Python
     one is `order_key`); tests/test_order_sql_conformance.py holds the two equal."""
     terms = ["CASE WHEN m.asset_id=ANY(%(picked)s::text[]) THEN %(tier_picked)s "
-             "WHEN m.asset_id=ANY(%(recent)s::text[]) THEN %(tier_recent)s ELSE %(fresh)s END"]
+             "WHEN m.asset_id=ANY(%(recent)s::text[]) THEN %(tier_recent)s ELSE %(fresh)s END",
+             # Inside the picked tier, least recently picked first (`tier_key`); 0 outside it.
+             "COALESCE((SELECT p.at FROM unnest(%(picked)s::text[],%(picked_at)s::float8[]) "
+             "AS p(id,at) WHERE p.id=m.asset_id),0)"]
     for term in ORDERS[order]:
         expression = _ORDER_FIELDS[term.field]
         if term.on_this_day_only:
@@ -833,7 +836,8 @@ class PgPhotoLibrary:
         params: dict[str, Any] = {
             "pools": list(q.pool_keys), "after": q.after, "scene": q.scene_id,
             "pass": q.pass_number, "sep": SHUFFLE_SEPARATOR, "today": q.today.strftime("%m-%d"), "zone": q.house.zone,
-            "picked": sorted(q.picked), "recent": sorted(q.recent), "limit": q.limit,
+            "picked": sorted(q.picked_at), "picked_at": [q.picked_at[a] for a in sorted(q.picked_at)],
+            "recent": sorted(q.recent), "limit": q.limit,
             "fresh": TIER_FRESH, "tier_recent": TIER_RECENT, "tier_picked": TIER_PICKED}
         mark = None
         if q.after is not None:

@@ -125,13 +125,22 @@ class PlannerLimits(Model):
     max_measurements: int = Field(default=64, ge=0)
     # Follow-up S3: a Scene's line is read `hydrate_factor` members per slot at a time.
     hydrate_factor: int = Field(default=4, ge=1, le=64)
+    # A stand-in (central/wall_plan/assignment.py `Placed.stand_in`) is offered only for a slot
+    # starting within this many seconds of the pass; further out its slot waits for the photo
+    # asked for (`photo_on_its_way`). Coordination sets it to two renewal steps (`over`).
+    stand_in_lead_seconds: float = Field(default=60, gt=0, allow_inf_nan=False)
 
     @classmethod
-    def over(cls, plan_seconds: float, horizon_seconds: float) -> PlannerLimits:
+    def over(cls, plan_seconds: float, horizon_seconds: float,
+             renewal_seconds: float) -> PlannerLimits:
         """The budgets of a wall plan reading `plan_seconds` ahead, re-planned every
         `horizon_seconds` (roadmap 5a): the Runtime's transition budget was sized for one
-        preparation horizon, so the plan gets it that many times over."""
-        return cls(max_events=cls().max_events * math.ceil(plan_seconds / horizon_seconds))
+        preparation horizon, so the plan gets it that many times over. A pass runs at every
+        renewal step (`renewal_seconds`) while a Player has layers, so a slot two steps away is
+        planned again at least once before it is one step away: a stand-in offered then leaves its
+        Player a whole step to secure a photo already prepared."""
+        return cls(max_events=cls().max_events * math.ceil(plan_seconds / horizon_seconds),
+                   stand_in_lead_seconds=2 * renewal_seconds)
 
 
 class AcquisitionRequest(Model):
@@ -244,7 +253,8 @@ def eligible(candidate: Candidate, target: FitTarget, crop_limit: float,
 
 
 # What Central may revise on a layer it has already offered (each offered layer is a lock:
-# its content and interval are fixed): the arbitration; the fade-out, which a Finish or a
+# its content and interval are fixed, as a Player secures it once it holds its bytes; so a
+# stand-in is offered only near its start, `_settle_slot`): the arbitration; the fade-out, which a Finish or a
 # follower revises (`runtime._may_hold_to_the_end`); and the after-state, which is not content
 # (a Run's after-states are fixed by its Scene; migration 071 left in-flight endings'
 # offered layers at "leave_as_is" while their Scene says "keep_nothing"); and whether it awaits a
@@ -989,12 +999,13 @@ class _ProjectionBuilder:
         recent = recent_assets(shown_at, selection.no_repeat_days, now=now)
         shape = shape_bounds(tuple(classes.values()))
 
-        def read(pass_number: int, picked: frozenset[str], limit: int) -> LineAnswer:
+        def read(pass_number: int, picked_at: dict[str, float], limit: int) -> LineAnswer:
             if not pool_keys:
                 return LineAnswer()
             return self.lines.line(LineQuery(
                 pool_keys=pool_keys, scene_id=scene_id, pass_number=pass_number,
-                order=selection.order, after=scene_pass.last_shown, now=now, picked=picked, recent=recent,
+                order=selection.order, after=scene_pass.last_shown, now=now, picked_at=picked_at,
+                recent=recent,
                 shape=shape, limit=limit, house=self.house,
                 never=tuple(sorted(self.actions.never))))
 
@@ -1005,7 +1016,7 @@ class _ProjectionBuilder:
                 for slot in classes.values())
 
         limit = len(items) * self.limits.hydrate_factor
-        answer = read(scene_pass.pass_number, scene_pass.picked, limit)
+        answer = read(scene_pass.pass_number, scene_pass.picked_at, limit)
         # Read deeper while the batch holds fewer useful photos than the line has slots
         # (and the line goes on): a sparse batch would otherwise fill every slot by
         # repeating the few it found, where a whole-pool read rotates through the fitting
@@ -1013,14 +1024,14 @@ class _ProjectionBuilder:
         while (len(answer.members) == limit
                and sum(serves(member, useful_for) for member in answer.members) < len(items)):
             limit *= 2
-            answer = read(scene_pass.pass_number, scene_pass.picked, limit)
+            answer = read(scene_pass.pass_number, scene_pass.picked_at, limit)
         whole = len(answer.members) < limit
         complete = whole or answer.members[-1].candidate.asset_id in scene_pass.picked
         known = {member.candidate.asset_id: member for member in answer.members}
         pickable = {asset_id for asset_id, member in known.items()
                     if serves(member, fits_slot)}
         if not whole and complete and len(pickable - scene_pass.picked) <= len(items):
-            for member in read(scene_pass.pass_number + 1, frozenset(), limit).members:
+            for member in read(scene_pass.pass_number + 1, {}, limit).members:
                 if member.candidate.asset_id not in known:
                     known[member.candidate.asset_id] = member
                     if serves(member, fits_slot):
@@ -1150,6 +1161,13 @@ class _ProjectionBuilder:
         entry = dict(assignment_id=slot.slot_id, frame_id=slot.frame_id,
                      start=slot.start, end=slot.end)
         placement = placed.get(slot.slot_id)
+        if (placement is not None and placement.stand_in and inside
+                and slot.start >= window.now + self.limits.stand_in_lead_seconds):
+            # A repeat held back while the photo asked for its slot is on its way: a later pass,
+            # woken when that photo lands (central/infra/planning_wakes.py), places it, and one
+            # inside the lead offers the stand-in, so the Frame is never left without content.
+            placement = None
+            unfilled = {slot.slot_id: "photo_on_its_way"}
         if placement is None:
             reason = unfilled[slot.slot_id]
             if reason == "photo_on_its_way":

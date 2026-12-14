@@ -16,10 +16,12 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
+from central.infra.planning_wakes import notify_planning_input_in
 from central.infra.transactions import pg_connection
 from central.kernel.assets import (
     Asset,
     AssetKey,
+    AssetKind,
     AssetReady,
     AssetReference,
     MediaReady,
@@ -127,6 +129,8 @@ class PgAssetRecords:
              key.kind.keyed_by_content),
         ).rowcount
         if written:
+            if key.kind is AssetKind.MEDIA_VARIANT:   # a pass may now place the photo it was made for
+                notify_planning_input_in(conn)
             return
         row = conn.execute(
             "SELECT produced_size, produced_sha256, produced_detail FROM assets "

@@ -66,6 +66,7 @@ from central.infra.oidc_provider import OidcProvider
 from central.infra.operator_session_store import PgOperators, PgOperatorSessions, SessionRetention
 from central.infra.paper_profile_store import PgPaperProfiles
 from central.infra.photo_library_store import PgPhotoLibrary
+from central.infra.planning_wakes import PLANNING_INPUTS_CHANNEL
 from central.infra.player_contact_store import (
     closed_in,
     disconnected_all_in,
@@ -294,9 +295,11 @@ def create_app(
     # When a Player's state may have changed: its session socket pushes it then
     # (central/infra/player_state_wakes.py), heard on one LISTEN against a real database.
     player_state_wakes = CommitWakes((PLAYER_STATE_CHANNEL,), "photo-wall-player-state")
-    # When the scheduler has something to look at before its own time: the same commits, and what a
-    # Node states of itself (central/infra/node_statement_wakes.py), which wakes no Player's socket.
-    scheduler_wakes = CommitWakes((PLAYER_STATE_CHANNEL, NODE_STATEMENTS_CHANNEL), "photo-wall-scheduler")
+    # When the scheduler has something to look at before its own time: the same commits, what a
+    # Node states of itself (central/infra/node_statement_wakes.py), which wakes no Player's socket,
+    # and a made copy or a measured photo a pass may now place (central/infra/planning_wakes.py).
+    scheduler_wakes = CommitWakes((PLAYER_STATE_CHANNEL, NODE_STATEMENTS_CHANNEL, PLANNING_INPUTS_CHANNEL),
+                                  "photo-wall-scheduler")
     # When Home's document may have changed (decision 0039, central/infra/home_wakes.py): a Frame's presented
     # layer stored by the worker's link, or a Frame's word kept by the scheduler, in whichever process.
     home_wakes = CommitWakes((HOME_CHANNEL,), "photo-wall-home")
