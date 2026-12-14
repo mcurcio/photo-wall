@@ -33,6 +33,7 @@ from central.catalog import Candidate
 from central.house_time.calculator import house_date
 from central.house_time.model import HouseTime
 from central.installation_models import FrameOutput
+from central.planning_codes import CentralPlanningCode, PlanningCode, ScenePlanningCode
 from central.runtime import (
     DEFAULT_PREFIX,
     PROGRAM_PREFIX,
@@ -174,7 +175,7 @@ class PlannedPhoto(Model):
 
 
 class Diagnostic(Model):
-    code: str
+    code: PlanningCode      # closed: central/planning_codes.py, which also says who states it
     target: str | None = None
     assignment_id: str | None = None
     source_ref: str | None = None
@@ -309,10 +310,10 @@ def _after_end(intent: Intent, *, still: bool) -> AfterEnd:
 
 
 # The diagnostic each unfilled slot inside the preparation horizon raises.
-_UNFILLED_CODES: dict[UnfilledReason, str] = {
-    "no_photo_fits": "no_eligible_candidates",
-    "no_photo_free": "no_photo_free",
-    "authored_no_eligible_alternative": "authored_no_eligible_alternative",
+_UNFILLED_CODES: dict[UnfilledReason, ScenePlanningCode] = {
+    "no_photo_fits": ScenePlanningCode.NO_ELIGIBLE_CANDIDATES,
+    "no_photo_free": ScenePlanningCode.NO_PHOTO_FREE,
+    "authored_no_eligible_alternative": ScenePlanningCode.AUTHORED_NO_ELIGIBLE_ALTERNATIVE,
 }
 
 
@@ -346,8 +347,7 @@ class _Held:
 @dataclass(slots=True)
 class _Applied:
     """What the wall actions in force change in one pass (`_apply_wall_actions`): showings set aside
-    (`aside`, by their own ids), showings re-identified (`renamed`; `withdrawn`, an id a skip had
-    re-planned a turn under and re-plans again), the successors and held layers
+    (`aside`, by their own ids), showings re-identified (`renamed`), the successors and held layers
     that replace them, the photos each hand-placed showing avoids (`avoid`, Never show for a Run
     admitted after the listing), the photos each showing's line passes over (`pass_over`, a Skip's
     on its Frame's next turn), the photos held off every other Frame meanwhile (`reserved`),
@@ -355,7 +355,6 @@ class _Applied:
 
     aside: set[str] = field(default_factory=set)
     renamed: dict[str, str] = field(default_factory=dict)
-    withdrawn: set[str] = field(default_factory=set)
     successors: list[_Successor] = field(default_factory=list)
     held: list[_Held] = field(default_factory=list)
     avoid: dict[str, frozenset[str]] = field(default_factory=dict)
@@ -528,7 +527,6 @@ def _apply_skips(applied: _Applied, frames: _Frames, skips: Sequence[Skip],
         own = assignment_id(intent)
         if own not in replaced and len(chain := _offered_chain(own, causes, locks)) > 1:
             applied.renamed[own] = chain[-1]
-            applied.withdrawn.update(chain[1:-1])
             before[own] = chain[-2]
     for successor, skip in kept:
         applied.successors.append(successor)
@@ -575,8 +573,6 @@ def _after_successor(applied: _Applied, frames: _Frames, successor: _Successor, 
         return
     if lock.start > now and lock.variant.asset_id in successor.avoid:
         applied.renamed[own] = successor_id(offered, cause)
-        if offered != own:
-            applied.withdrawn.add(offered)
 
 
 def _apply_never(applied: _Applied, actions: WallActions, frames: _Frames,
@@ -638,11 +634,9 @@ class _ProjectionBuilder:
         actions: _Applied | None = None,
     ) -> None:
         self.house = house          # On this day's date (roadmap 2b)
-        # Decision 0036, slice 3: what the wall actions change this pass; `withdrawn` collects the
-        # offered layers they withdraw (no `lock_outside_projection` for those), `fixed_photos` the
+        # Decision 0036, slice 3: what the wall actions change this pass; `fixed_photos` the
         # photo of each layer they keep whole (a held layer, an offered successor).
         self.actions = actions or _Applied()
-        self.withdrawn: set[str] = set()
         self.fixed_photos: dict[str, str] = {}
         self.offered_fixed: list[PlannedPhoto] = []
         self.limits, self.sources, self.lines, self.authored, self.locks = (
@@ -688,7 +682,7 @@ class _ProjectionBuilder:
                 self.frames[target] = (player, binding)
 
     def diagnose(
-        self, code: str, *, intent: Intent | None = None,
+        self, code: PlanningCode, *, intent: Intent | None = None,
         assignment: str | None = None, source: str | None = None, reason: str | None = None,
     ) -> None:
         """Record one diagnostic, once per (code, Intent, assignment, Source, reason); past
@@ -712,7 +706,7 @@ class _ProjectionBuilder:
         except a lock (already offered content, never withdrawn by a budget), and the plan is
         valid no further than the cut (`result`)."""
         self.cut = instant if self.cut is None else min(self.cut, instant)
-        self.diagnose("plan_shortened", reason=reason)
+        self.diagnose(CentralPlanningCode.PLAN_SHORTENED, reason=reason)
 
     def past_cut(self, start: float, identity: str) -> bool:
         """Whether a showing starting to show at `start` is left out by the cut (`cut_at`)."""
@@ -723,15 +717,17 @@ class _ProjectionBuilder:
         naming its Scene and Run, and no cue waits on it."""
         if identity is not None:
             self.cues.pop(identity, None)
-        self.diagnose("intent_refused", intent=intent, reason=_refusal(error))
+        self.diagnose(CentralPlanningCode.INTENT_REFUSED, intent=intent, reason=_refusal(error))
 
     def _source_diagnostics(self, intent: Intent, identity: str) -> None:
         for source in intent.source_refs if not intent.asset_refs else ():
             line = self.sources.get(source)
             if line is None:
-                self.diagnose("source_missing", intent=intent, assignment=identity, source=source)
+                self.diagnose(ScenePlanningCode.SOURCE_MISSING, intent=intent, assignment=identity,
+                              source=source)
             elif line.empty:
-                self.diagnose("source_empty" if line.ready else "source_not_ready",
+                self.diagnose(ScenePlanningCode.SOURCE_EMPTY if line.ready
+                              else ScenePlanningCode.SOURCE_NOT_READY,
                               intent=intent, assignment=identity, source=source)
             else:   # judged over the photos this pass reads (`_failure_diagnostics`)
                 self.failure_checks.append((intent, identity, source))
@@ -770,13 +766,11 @@ class _ProjectionBuilder:
         preparation horizon (or a lock) whose layer awaits a grant (its Run's first turn,
         decision 0032) is a cue member; one that raises adds nothing. A wall action's `successor`
         is planned the same way under its own id, never awaiting a grant and never a cue member;
-        a showing an action set aside or re-identified withdraws its own offered layer."""
+        a showing an action set aside or re-identified is not placed under its own id, so the next
+        offer withdraws that layer."""
         if not _in_window(intent, window):
             return
-        own = assignment_id(intent)
         identity = successor.identity if successor is not None else self.identity_of(intent)
-        if identity != own and successor is None:
-            self.withdrawn.add(own)
         if identity is None or identity in self.seen:
             return
         self.seen.add(identity)
@@ -811,7 +805,7 @@ class _ProjectionBuilder:
         owner = self.frames.get(intent.target)
         if owner is None:
             if inside:
-                self.diagnose("frame_unbound", intent=intent, assignment=identity)
+                self.diagnose(CentralPlanningCode.FRAME_UNBOUND, intent=intent, assignment=identity)
             return
         player, binding = owner
         fields = self._layer_fields(intent, binding, identity)
@@ -826,7 +820,8 @@ class _ProjectionBuilder:
                 getattr(locked, field) != value
                 for field, value in fields.items() if field not in REVISABLE
             ) or locked.presentation != expected_kind:
-                self.diagnose("lock_stale_authority", intent=intent, assignment=identity)
+                self.diagnose(CentralPlanningCode.LOCK_STALE_AUTHORITY, intent=intent,
+                              assignment=identity)
                 return
             revised = {**fields, "after_end": _after_end(
                 intent, still=locked.variant is not None and locked.variant.media_type != "video/mp4")}
@@ -1039,7 +1034,8 @@ class _ProjectionBuilder:
             line = self.sources[source]
             read = self.read_by_key.get(line.pool_key or "", {})
             if any(candidate.preparation_failure for candidate in read.values()):
-                self.diagnose("asset_preparation_failed", intent=intent, assignment=identity,
+                self.diagnose(ScenePlanningCode.ASSET_PREPARATION_FAILED, intent=intent,
+                              assignment=identity,
                               source=source)
 
     def _fit_slot_budget(self, budget: int) -> None:
@@ -1239,14 +1235,6 @@ class _ProjectionBuilder:
         now, horizon_end = window.now, window.preparation_end
         planned, acquisitions, measurements = self.plan(
             window, history, max_clock_uncertainty, reserved, frame_uncertainty)
-        for identity, lock in self.locks.items():
-            if identity not in self.used_locks and identity not in self.withdrawn:
-                # Absence from this horizon alone is not permission to erase a
-                # secured lock. Coordination owns cancellation/expiry and pins.
-                self.diagnose(
-                    "lock_expired" if lock.end <= now else "lock_outside_projection",
-                    assignment=identity,
-                )
         continuations = self._continuations(intents, known_until, max_clock_uncertainty,
                                             frame_uncertainty)
         players = tuple(PlayerProposal(
@@ -1362,10 +1350,6 @@ def project(
         authored=authored_candidates, locks=locked_assignments, limits=limits,
         settings=settings, frame_outputs=frame_outputs, house=runtime.house, actions=applied,
     )
-    builder.withdrawn.update(skip.skipped for skip in actions.skips)
-    builder.withdrawn.update(applied.withdrawn)
-    builder.withdrawn.update(held.layer.assignment_id for pause in actions.pauses
-                             for held in pause.held)
     if timeline.until < end:
         builder.cut_at(timeline.until, "runtime_events")
     # Layers inside the preparation horizon past `max_assignments`: cut at one instant.

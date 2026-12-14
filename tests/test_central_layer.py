@@ -103,7 +103,7 @@ def test_what_stands_between_central_and_the_nodes(hub, fault, state):
 
 
 @pytest.mark.parametrize(("outcome", "scene"), [
-    (PlanningOutcomeView(issues=(PlanningIssue(code="frame_time_unfilled", target="frame:hall"),
+    (PlanningOutcomeView(issues=(PlanningIssue(code="frame_unbound", target="frame:hall"),
                                  PlanningIssue(code="source_empty", scene_id="mornings"),
                                  PlanningIssue(code="intent_refused", scene_id="evenings")), since=50.0),
      {"scene_id": "evenings"}),

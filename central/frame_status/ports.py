@@ -16,6 +16,7 @@ from central.central_errors.views import FrameImpediment
 from central.displays.model import Readiness
 from central.frame_status.model import Override, ProblemCode, Row, SetupStep, StatusWord
 from central.kernel.transactions import Transaction
+from central.planning_codes import PlanningCode
 from central.power.model import PowerBecause
 from contracts.fault_order import FaultLayer
 from contracts.layers import PlayerWord, PortConnection
@@ -93,7 +94,7 @@ class Preparation:
 class PlanningTrouble:
     """One planning issue on the Frame (central/planning_outcome.py `PlanningIssue`), its code the
     Planner's own; `since` when the issue set it belongs to began."""
-    code: str
+    code: PlanningCode
     scene_id: str | None
     since: float | None
 

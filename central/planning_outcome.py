@@ -11,11 +11,12 @@ from __future__ import annotations
 from typing import Protocol
 
 from central.planner import Projection
+from central.planning_codes import PlanningCode
 from contracts.models import Instant, Model
 
 
 class PlanningIssue(Model):
-    code: str
+    code: PlanningCode
     target: str | None = None
     scene_id: str | None = None
     run_id: str | None = None

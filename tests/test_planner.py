@@ -338,7 +338,7 @@ def test_cancelled_and_stale_generation_locks_do_not_restore_output():
     instance.cancel(lock.run_id, 1)
     cancelled = propose(instance, now=1, locks={lock.assignment_id: lock})
     assert layers(cancelled) == ()
-    assert "lock_outside_projection" in {d.code for d in cancelled.diagnostics}
+    assert cancelled.diagnostics == ()      # withdrawn by the next offer: no planning issue
 
 
 def test_stable_recent_cycle_variety_and_snapshot_order_independence():

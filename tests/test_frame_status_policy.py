@@ -418,7 +418,7 @@ def test_row_11_showing_with_trouble_needs_a_look_by_cause_and_row_10_wins_over_
     for changes, code in (
             ({"planning": (PlanningTrouble("no_photo_free", "evenings", NOW - 50),)}, ProblemCode.PLANNING_ISSUE),
             ({"planning": (PlanningTrouble("source_empty", None, None),)}, ProblemCode.SOURCE_TROUBLE),
-            ({"planning": (PlanningTrouble("a_code_of_tomorrow", None, None),)}, ProblemCode.PLANNING_ISSUE),
+            ({"planning": (PlanningTrouble("plan_shortened", None, None),)}, ProblemCode.PLANNING_ISSUE),
             ({"sources": (LIBRARY,)}, ProblemCode.LIBRARY_NEEDS_A_LOOK), ({"picture": long}, ProblemCode.CONTINUING_PAST_LIMIT)):
         assert (row(**changes), problem(**changes)) == (Row.SHOWING_WITH_TROUBLE, code)
     within = Picture(showing=True, continuing_since=NOW - CONTINUATION_LIMIT_SECONDS)
@@ -709,7 +709,7 @@ def test_a_failing_scheduler_and_a_planning_issue_naming_no_frame_are_house_prob
         (ProblemCode.PLANNING_ISSUE, NOW - 20, SCENE)]        # a Scene is named: it leads there
     # Two of the Planner's codes that make one problem at one place are one card, with the earliest since.
     two = HouseFacts(hub=Hub("reachable"), planning=(PlanningTrouble("plan_shortened", None, NOW - 5),
-                                                     PlanningTrouble("lock_outside_projection", None, NOW - 30)))
+                                                     PlanningTrouble("intent_refused", None, NOW - 30)))
     assert [(each.code, each.since, each.cause_at) for each in house_status((), two, NOW, NAMES).problems] == [
         (ProblemCode.PLANNING_ISSUE, NOW - 30, CENTRAL)]
 

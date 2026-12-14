@@ -73,6 +73,8 @@ export interface CentralLayerView {
 
 export type CentralLine = string;
 
+export type CentralPlanningCode = "intent_refused" | "plan_shortened" | "frame_unbound" | "lock_stale_authority";
+
 export type CentralWord = "working" | "starting" | "at_fault";
 
 export interface CentralWords {
@@ -556,7 +558,7 @@ export interface PictureValuesView {
 }
 
 export interface PlanningIssue {
-  code: string;
+  code: ScenePlanningCode | CentralPlanningCode;
   reason?: string | null;
   run_id?: string | null;
   scene_id?: string | null;
@@ -827,6 +829,8 @@ export interface SceneCause {
   kind: "scene";
   scene_id: string;
 }
+
+export type ScenePlanningCode = "source_missing" | "source_empty" | "source_not_ready" | "asset_preparation_failed" | "no_eligible_candidates" | "no_photo_free" | "authored_no_eligible_alternative";
 
 export interface SensedColour {
   kind: "colour-sensor";
