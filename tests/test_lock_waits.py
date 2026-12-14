@@ -17,8 +17,9 @@ from support.database import waiting_backends
 from test_registry import ADMIN
 
 from central.app import create_app
+from central.db import MEDIA_LOCK
 from central.lock_waits import lock_holders_in, mount_lock_refusal
-from central.transaction_locks import acquire_runtime_locks
+from central.transaction_locks import COORDINATION_LOCK, acquire_runtime_locks
 
 
 def _wait_for_a_waiter(dsn):
@@ -85,6 +86,64 @@ def test_a_lone_timeout_still_names_the_holder(registry, caplog):
             holder.rollback()
     assert answer.status_code == 503, answer.text
     assert f"pid={holder_pid}" in caplog.text
+
+
+def test_a_holder_s_age_is_its_transaction_s_age_now(registry):
+    """A holder's `transaction_seconds` is read on PostgreSQL's clock now (`clock_timestamp()`),
+    never at the start of the reading transaction: read in a transaction older than the holder's,
+    the age is still not negative. The bench of 2026-12-13 logged -0.3 s. Mutation probe:
+    `now() - xact_start` -> a negative age."""
+    dsn = registry.db.dsn
+    with psycopg.connect(dsn, row_factory=psycopg.rows.dict_row) as look:
+        look.execute("SELECT 1")                    # the reading transaction begins here
+        time.sleep(0.3)
+        with psycopg.connect(dsn, row_factory=psycopg.rows.dict_row) as holder:
+            acquire_runtime_locks(holder)
+            holder_pid = holder.execute("SELECT pg_backend_pid() AS pid").fetchone()["pid"]
+            (found,) = [h for h in lock_holders_in(look) if h.pid == holder_pid]
+            holder.rollback()
+        look.rollback()
+    assert found.transaction_seconds is not None and found.transaction_seconds >= 0
+
+
+def test_a_coordination_holder_waiting_on_the_media_lock_names_who_it_waits_for(registry, caplog):
+    """A Coordination holder that waits for the media lock is logged with its own wait and the
+    pids it waits on, and the media lock's holder is named among Central's locks even once nobody
+    else waits: the transaction that kept Coordination busy is never hidden. Mutation probe: drop
+    MEDIA_LOCK from the named locks -> the media holder is not listed once its waiter is gone."""
+    dsn = registry.db.dsn
+    with psycopg.connect(dsn, row_factory=psycopg.rows.dict_row) as media:
+        media.execute("SELECT pg_advisory_xact_lock(%s)", (MEDIA_LOCK,))
+        media_pid = media.execute("SELECT pg_backend_pid() AS pid").fetchone()["pid"]
+        pids = {}
+
+        def coordination_then_media():
+            with psycopg.connect(dsn, row_factory=psycopg.rows.dict_row) as planner:
+                pids["planner"] = planner.execute("SELECT pg_backend_pid() AS pid").fetchone()["pid"]
+                planner.execute("SET lock_timeout='30s'")
+                planner.execute("SELECT pg_advisory_xact_lock(%s)", (COORDINATION_LOCK,))
+                planner.execute("SELECT pg_advisory_xact_lock(%s)", (MEDIA_LOCK,))
+                planner.rollback()
+
+        planner = threading.Thread(target=coordination_then_media)
+        planner.start()
+        try:
+            _wait_for_a_waiter(dsn)
+            with psycopg.connect(dsn, autocommit=True, row_factory=psycopg.rows.dict_row) as look:
+                holders = {h.pid: h for h in lock_holders_in(look)}
+        finally:
+            media.rollback()
+            planner.join(timeout=30)
+        with psycopg.connect(dsn, row_factory=psycopg.rows.dict_row) as alone:
+            alone.execute("SELECT pg_advisory_xact_lock(%s)", (MEDIA_LOCK,))
+            alone_pid = alone.execute("SELECT pg_backend_pid() AS pid").fetchone()["pid"]
+            with psycopg.connect(dsn, autocommit=True, row_factory=psycopg.rows.dict_row) as look:
+                named = [h.pid for h in lock_holders_in(look)]
+            alone.rollback()
+    waiting = holders[pids["planner"]]
+    assert (waiting.wait_event, waiting.blocked_by) == ("Lock:advisory", (media_pid,))
+    assert holders[media_pid].blocked_by == ()
+    assert alone_pid in named
 
 
 def test_a_failed_read_of_the_holders_still_answers_lock_busy(caplog):

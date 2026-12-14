@@ -6,9 +6,12 @@ The central application owns this module, its PostgreSQL schema, and integration
 
 `Coordinator` depends on the public `CoordinationMedia` port for authored candidates, offer pinning, grant acquisition, and expiry. It does not call media repository private methods or read/write media tables. The media implementation owns its SQL and locks. Installation/registry, Runtime, Planner, coordination, and media operations enter through named application operations with caller-bounded transactions; one domain does not reach into another domain's private storage.
 
-`RuntimeStore` restores the pure Runtime from a single PostgreSQL snapshot under a
+`RuntimeStore` restores the pure Runtime from a single PostgreSQL snapshot; a writer does so under a
 transaction advisory lock, applies one command/current-time advance, then persists
-the complete snapshot and revision. Admission IDs, snapshotted Scene trees and
+the complete snapshot and revision. A read of the Runtime (`RuntimeStore.read`: the operator's
+Runtime read, a Frame's "in use" check) takes no lock: it restores one READ ONLY snapshot of what
+was last committed, so it never queues behind the writers nor is refused `lock_busy`; only a
+transaction that writes from what it read takes the locks (`read_locked`). Admission IDs, snapshotted Scene trees and
 Program boundaries therefore survive process restart. No in-memory Runtime is an
 independent authority. Future projection runs on a copy and does not persist future
 activation or Actuator effects. Commands validate before committing; a failure
@@ -16,7 +19,13 @@ rolls back the whole change. Schema migration and runtime locks use distinct key
 
 `Coordinator` serializes plan/readiness/commit changes under a second transaction
 lock. Lock order is coordinator, runtime (when needed), current Player rows,
-Output and Frame rows, then media quota/reference lock. Registry's enrollment,
+Output and Frame rows, then media quota/reference lock. **No read takes a lock that a writer
+waits for while holding another**: the media lock (`MEDIA_LOCK`) is taken only by short writes
+(offer and lock checks, a Pi's media grant, a Source's save, the planning pass's Source activity,
+eviction per file), and every operator read of the media (`GET /v1/operator/media`, a Source's
+candidates, the authored photos' check) reads one READ ONLY snapshot without it. A Coordination
+holder that waits for the media lock therefore waits on a write, never on a read's whole-pool work
+(the bench of 2026-12-13: a Save and apply now and a Pi's request refused `lock_busy` together). Registry's enrollment,
 binding, placement, calibration, profile, deletion and retirement
 writes serialize through the coordinator lock; equipment writes also take Runtime's
 lock before their row locks. Media grants take the coordinator lock before
@@ -52,8 +61,11 @@ Coordination or Runtime lock. A Player exit or a surface invalidation no longer 
 **A lock that times out is a retryable refusal** (`central/lock_waits.py` `mount_lock_refusal`,
 mounted once by `create_app` over the operator and node routes): any request whose transaction
 hit `LockNotAvailable` answers 503 `{"error": "lock_busy"}` with `Retry-After: 1`, never a raw
-500, after logging the holders of every advisory lock someone waits for, read on a connection of
-its own. What an operator does with it: [runbook › Node control](runbook.md#node-control).
+500, after logging the holders of Central's own locks (Coordination, Runtime and the media lock)
+and of every advisory lock someone waits for, read on a connection of its own: each with its
+transaction's age on PostgreSQL's clock now (`clock_timestamp()`), what it waits for itself and
+the pids it waits on (`pg_blocking_pids`), so a holder that is itself waiting names who kept the
+line waiting. What an operator does with it: [runbook › Node control](runbook.md#node-control).
 
 A row, and a projected Commit, changes only when its meaning changes. A readiness report writes
 the Player's feedback row; it rewrites a grant (`execution_commits`), a group's status or the

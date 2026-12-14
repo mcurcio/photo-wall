@@ -259,6 +259,9 @@ class MediaRepository:
 
     @contextmanager
     def transaction(self):
+        """A writer's transaction, holding MEDIA_LOCK. The lock is for short writes alone: no read
+        takes it (they read in `db.read_snapshot()`), so a Coordination holder that waits for it
+        waits on a write, never on an operator's read (docs/module-coordination.md)."""
         with self.db.transaction() as conn:
             conn.execute("SET LOCAL lock_timeout='5s'")
             conn.execute("SET LOCAL statement_timeout='10s'")
@@ -400,7 +403,7 @@ class MediaRepository:
         `not_measured`, how many of those listed are not measured yet.
         """
         limit = settings.crop_limit if crop_limit is None else crop_limit
-        with self.transaction() as conn:
+        with self.db.read_snapshot() as conn:
             pool = self.source_pools_in(conn, {source_ref}).get(source_ref)
             if pool is None:
                 raise RegistryError("source_not_found", 404)
@@ -434,15 +437,21 @@ class MediaRepository:
 
     def author_authored_candidates(self, source_ref: str, asset_ids: tuple[str, ...]) -> dict:
         """Check that the photos are members of the Source revision's pool (nothing is
-        written: a Scene keeps their ids, `authored_in`)."""
-        with self.transaction() as conn:
-            return self.author_candidates_in(conn, source_ref, asset_ids)
+        written: a Scene keeps their ids, `authored_in`); a read, so no lock."""
+        with self.db.read_snapshot() as conn:
+            return self._members_of_pool_in(conn, source_ref, asset_ids)
+
+    @classmethod
+    def author_candidates_in(cls, conn, source_ref: str, asset_ids: tuple[str, ...]) -> dict:
+        """Validate authored refs in a Scene save's transaction, serialized with the media's
+        writers (MEDIA_LOCK): each must be a member of the Source revision's pool. Writes
+        nothing; answers {"asset_refs", "created": 0}."""
+        conn.execute("SELECT pg_advisory_xact_lock(%s)", (MEDIA_LOCK,))
+        return cls._members_of_pool_in(conn, source_ref, asset_ids)
 
     @staticmethod
-    def author_candidates_in(conn, source_ref: str, asset_ids: tuple[str, ...]) -> dict:
-        """Validate authored refs on a caller-owned transaction: each must be a member of the
-        Source revision's pool. Writes nothing; answers {"asset_refs", "created": 0}."""
-        conn.execute("SELECT pg_advisory_xact_lock(%s)", (MEDIA_LOCK,))
+    def _members_of_pool_in(conn, source_ref: str, asset_ids: tuple[str, ...]) -> dict:
+        """Each of `asset_ids` is a member of the Source revision's pool, or the refusal."""
         if not 1 <= len(asset_ids) <= 1000 or len(asset_ids) != len(set(asset_ids)):
             raise RegistryError("invalid_authored_candidates", 422)
         if conn.execute("SELECT 1 FROM media_sources WHERE source_ref=%s AND draft IS NULL",
@@ -587,8 +596,8 @@ class MediaRepository:
         return {candidate.asset_id: candidate for candidate in hydrated}
 
     def health(self) -> dict:
-        """Worker check-in, cache and the preparations by their latest outcome."""
-        with self.transaction() as conn:
+        """Worker check-in, cache and the preparations by their latest outcome; a read, no lock."""
+        with self.db.read_snapshot() as conn:
             return self.health_in(conn)
 
     def worker_running(self) -> bool:
@@ -598,8 +607,8 @@ class MediaRepository:
             return worker_running_in(conn)
 
     def media_read(self) -> dict:
-        """`GET /v1/operator/media`: Sources, health and their `read_at` in one transaction."""
-        with self.transaction() as conn:
+        """`GET /v1/operator/media`: Sources, health and their `read_at` in one snapshot, no lock."""
+        with self.db.read_snapshot() as conn:
             return self.media_read_in(conn)
 
     def media_read_in(self, conn) -> dict:

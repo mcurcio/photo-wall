@@ -57,28 +57,24 @@ def test_advance_samples_clock_after_both_serialization_locks(registry, monkeypa
     assert coordinator.runtime.read().export_state()["now"] is None
 
 
-def test_runtime_read_waits_for_writer_then_returns_committed_state(registry):
+def test_a_runtime_read_takes_no_lock_and_reads_the_committed_state(registry):
+    """A read of the Runtime is one READ ONLY snapshot and takes neither writer's lock
+    (docs/module-coordination.md): while a writer holds Coordination and Runtime with a change not
+    yet committed, `read()` answers at once with the state last committed, and the operator's
+    Runtime read answers 200, never 503 lock_busy. The bench of 2026-12-13 saw a read queue behind
+    the writers and be refused. Mutation probe: take `acquire_runtime_locks` in `read()` -> the
+    read waits out the writer and the route answers 503."""
     store = RuntimeStore(registry.db, registry.clock)
-    entering = Event()
-
-    def read_after_signal():
-        entering.set()
-        return store.read()
-
-    with ThreadPoolExecutor(max_workers=1) as workers:
+    app = create_app(registry.db, registry.clock, ADMIN, run_scheduler=False)
+    with TestClient(app, raise_server_exceptions=False) as client, ThreadPoolExecutor(max_workers=2) as workers:
         with store.edit(by="console", command="set_scene") as runtime:
             runtime.set_scene(Scene(scene_id="written-under-lock", loop=True))
-            pending = workers.submit(read_after_signal)
-            assert entering.wait(4)
-            with pytest.raises(TimeoutError):
-                pending.result(timeout=.1)
-        observed = pending.result(timeout=4)
-
-    assert "written-under-lock" in observed.export_state()["scenes"]
-    with registry.db.transaction() as conn:
-        assert conn.execute("SELECT revision FROM runtime_state WHERE singleton").fetchone()[
-            "revision"
-        ] == 1
+            observed = workers.submit(store.read).result(timeout=2)
+            answer = workers.submit(client.get, "/v1/operator/runtime",
+                                    headers={"Authorization": "Bearer " + ADMIN}).result(timeout=2)
+        assert observed.export_state()["scenes"] == {}
+        assert answer.status_code == 200, answer.text
+    assert "written-under-lock" in store.read().export_state()["scenes"]
 
 
 def test_direct_runtime_command_waits_for_coordination_lock(registry):

@@ -407,7 +407,9 @@ class Coordinator:
 
     @contextmanager
     def serialized_runtime_read(self):
-        """Hold Coordination and Runtime locks while inspecting current Runtime state."""
+        """Hold Coordination and Runtime locks while inspecting current Runtime state, for a
+        caller that writes in the same transaction (a Frame's removal); a plain read takes no lock
+        (`RuntimeStore.read`)."""
         with self._transaction() as conn:
             yield conn, self.runtime.read_locked(conn)
 
