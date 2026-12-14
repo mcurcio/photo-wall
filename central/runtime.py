@@ -320,7 +320,7 @@ class RunView(FrozenModel):
     activation_id: str | None = None
     # Decision 0036, slice 3: when the Run gives its Frames back, by the stops it has now (its Scene's
     # duration, its Program window's end, a Show now's end, Finish or a graceful finish), the
-    # very instant the wall keeps (`_released_at`, from `_Run.body_ends_at`; None: no end known), and
+    # very instant the wall keeps (`_released_at`, from `_Run.body_end`; None: no end known), and
     # who started a Show now (the 0035 actor; None for a Program's, the Default Scene's and a child Run).
     ends_at: FiniteFloat | None = None
     started_by: str | None = None
@@ -476,30 +476,33 @@ class _Run(_MutableModel):
 
     @property
     def body_ends_at(self) -> float | None:
-        """When the Run's body ends, by the stops it has now (None: none yet): the one answer for
-        when the wall's Run ends, which `RunView.ends_at` serves and `Runtime._process` keeps.
-        A Show now's chosen end (`ends_at`) ends it there. Every other stop (a Program window's end,
-        the Scene's duration, Finish, a graceful finish beneath a successor) lets the turn holding
-        it play to its cut, or the next turn when the stop falls inside the dissolve into it
-        (`_last_turn`)."""
-        if self.body_done_at is not None:
-            return self.body_done_at
-        stop = self.stop_at
+        """When the Run's body ends, by the stops it has now (`body_end`)."""
+        return self.body_end(self.stop_at)
+
+    def body_end(self, stop: float | None) -> float | None:
+        """When the Run's body ends if `stop` is its earliest stop (None: none yet): the one rule for
+        which turn is its last, which `_last_turn` (so `Runtime._process`, which ends the body)
+        and the served end (`_released_at`) both read. A Scene that does not loop ends with its
+        turn; a Show now's chosen end (`ends_at`) cuts the turn holding it there. Every other stop
+        (a Program window's end, the Scene's duration, Finish, a graceful finish, its parent's
+        finish) lets the turn holding it play to its cut, or the next turn when the stop falls
+        inside the dissolve into it; a stop on a turn's cut ends the turn before it. Once its body
+        is done (`body_done_at`, set by this rule) it answers that same instant."""
+        if not self.scene.loop:
+            return self.turn_end
         if stop is None:
             return None
-        if self.ends_at is not None and self.ends_at <= stop:
-            return self.ends_at
-        cycle = self.scene.cycle_seconds
-        if not self.scene.loop:
-            turn = self.cycle_index
-        else:
-            turn = max(self.cycle_index, math.floor((stop - self.started_at) / cycle))
-            start = self.started_at + turn * cycle
-            if stop == start and turn > self.cycle_index:
-                return stop                         # a stop on a turn's cut ends the turn before
-            if stop > start + cycle - _turn_lead(self.scene):
-                turn += 1                           # inside the dissolve: the next photo plays
-        end = self.started_at + (turn + 1) * cycle
+        cycle, origin = self.scene.cycle_seconds, self.started_at
+        turn = max(self.cycle_index, math.floor((stop - origin) / cycle))
+        while turn > self.cycle_index and origin + turn * cycle > stop:
+            turn -= 1                               # the floor of a float quotient one too high
+        while origin + (turn + 1) * cycle <= stop:
+            turn += 1                               # or one too low
+        if turn > self.cycle_index and stop == origin + turn * cycle:
+            return stop                             # a stop on a turn's cut ends the turn before
+        if stop > origin + (turn + 1) * cycle - _turn_lead(self.scene):
+            turn += 1                               # inside the dissolve: the next photo plays
+        end = origin + (turn + 1) * cycle
         return end if self.ends_at is None else min(end, self.ends_at)
 
 
@@ -511,14 +514,8 @@ def _turn_lead(scene: Scene) -> float:
 
 def _last_turn(run: _Run) -> bool:
     """Whether the Run's current body turn is its last (design rule 1: a turn begins when its
-    photo starts to show). It is when the Scene does not loop, when a Show now's chosen end falls
-    inside it (`_Run.turn_end`: the turn is cut there), or when another stop comes no later than the next
-    photo would start to show (the cut less a cross-fade), or is the cut itself; a stop inside a
-    dissolve lets the photo dissolving in play its turn, so nothing snaps back."""
-    if not run.scene.loop or (run.ends_at is not None and run.ends_at <= run.cycle_end):
-        return True
-    stop = run.stop_at
-    return stop is not None and (stop <= run.cycle_end - _turn_lead(run.scene) or stop == run.cycle_end)
+    photo starts to show): the turn its body ends with by the stops it has now (`_Run.body_end`)."""
+    return run.body_ends_at == run.turn_end
 
 
 def _ending_dissolves(scene: Scene, target: str) -> bool:
@@ -580,15 +577,42 @@ def _may_hold_to_the_end(run: _Run, contribution: Contribution) -> bool:
     return _last_turn(run)
 
 
-def _released_at(run: _Run) -> float | None:
-    """When the Run gives its Frames back, by the stops it has now: its body's end
-    (`_Run.body_ends_at`) and its ending's seconds after it (a child Run's ending is its own)."""
+def _released_at(run: _Run, runs: Mapping[str, _Run], inherited: float | None = None) -> float | None:
+    """When the Run gives its Frames back, by the stops it has now (None: none yet), read from the
+    rules `Runtime._process` ends it by: its body's end (`_Run.body_end`, its parent's finish
+    `inherited` among its stops), then each child Run it waits for, those playing and those its
+    body still launches (`_children_to_come`), then its ending's seconds."""
     if run.ended_at is not None:
         return run.ended_at
     if run.phase == "outro":
         return run.outro_started_at + run.scene.outro_seconds
-    body = run.body_ends_at
-    return None if body is None else body + run.scene.outro_seconds
+    stop = min((t for t in (run.stop_at, inherited) if t is not None), default=None)
+    body = run.body_end(stop)
+    if body is None:
+        return None
+    finish = run.finish_requested_at
+    if finish is None:
+        finish = stop if run.scene.loop else min(t for t in (stop, run.turn_end) if t is not None)
+    children = [*(runs[child_id] for child_id in run.children), *_children_to_come(run, finish)]
+    ends = [body, *(_released_at(child, runs, finish) for child in children)]
+    return None if None in ends else max(ends) + run.scene.outro_seconds
+
+
+def _children_to_come(run: _Run, finish: float) -> list[_Run]:
+    """The child Runs `run`'s body launches before its finish at `finish` (`Runtime._process`: a
+    child starts its delay into its parent's turn, which is shorter than the turn, and strictly
+    before the finish, which comes no later than a chosen end), each as it will be admitted, for
+    `_released_at` alone. One launched already is listed again: a child it waits for anyway."""
+    if run.finish_requested_at is not None:
+        return []
+    cycle, coming = run.scene.cycle_seconds, []
+    turn = run.cycle_index
+    while (start := run.started_at + turn * cycle) < finish:
+        coming.extend(_Run.model_construct(scene=child.scene, started_at=start + child.delay_seconds,
+                                           ends_at=run.ends_at)
+                      for child in run.scene.children if start + child.delay_seconds < finish)
+        turn += 1
+    return coming
 
 
 class _Queued(_MutableModel):
@@ -1605,12 +1629,8 @@ class Runtime:
         if run.phase != "body" or run.finish_requested_at is not None:
             return
         run.finish_requested_at = at
-        cut = run.ends_at is not None and run.ends_at <= at     # a chosen end ends its children too
         for child_id in list(run.children):
-            child = self._state.runs[child_id]
-            if cut:
-                child.ends_at = at if child.ends_at is None else min(child.ends_at, at)
-            self._request_finish(child, at)
+            self._request_finish(self._state.runs[child_id], at)
 
     def _end(self, run: _Run, at: float, phase: Literal["completed", "cancelled"]) -> None:
         run.phase, run.ended_at = phase, at
@@ -1856,7 +1876,7 @@ class Runtime:
                 started_at=r.started_at, phase=r.phase, participants=r.scene.participants,
                 children=tuple(r.children), finish_requested_at=r.finish_requested_at,
                 ended_at=r.ended_at, program_id=r.program_id, priority=r.priority,
-                activation_id=r.activation_id, ends_at=_released_at(r), started_by=r.started_by,
+                activation_id=r.activation_id, ends_at=_released_at(r, self._state.runs), started_by=r.started_by,
             ) for r in runs),
             contributions=tuple(intents), visible=tuple(winners[k] for k in sorted(winners)),
         )
