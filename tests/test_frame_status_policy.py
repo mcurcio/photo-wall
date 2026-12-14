@@ -34,6 +34,7 @@ from central.frame_status.model import (
     Override,
     OverrideKind,
     ProblemCode,
+    Progress,
     ProgressStep,
     Row,
     SceneCause,
@@ -437,6 +438,12 @@ def test_a_photo_on_its_way_is_no_trouble_and_a_black_frame_waiting_for_it_is_ge
     assert (waiting.word, waiting.because.row, waiting.progress.step) == (
         StatusWord.GETTING_READY, Row.NOT_ON_SCREEN, ProgressStep.PREPARING_PHOTOS)
     assert problem(awaited=True, **UNFILLED) is ProblemCode.NO_PHOTO_PLACED
+    # Its Player still says "no photo for this Frame" from a plan before Central asked for the photo:
+    # Getting ready as well, with no count (Central prepares it, not the Player). Mutation probe:
+    # let row 8 ignore `awaited` (`_dark`) -> Needs a look, no photos.
+    stale = status(dark=PLAYER_REASON_CODES[PlayerReason.NO_PHOTO_FOR_IT], awaited=True)
+    assert (stale.word, stale.because.row, stale.progress) == (
+        StatusWord.GETTING_READY, Row.DARK, Progress(step=ProgressStep.PREPARING_PHOTOS))
 
 
 def test_row_12_showing_for_centrals_generation_is_showing_and_row_11_wins_over_it():

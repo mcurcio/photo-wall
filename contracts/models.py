@@ -333,8 +333,9 @@ class UnfilledSpan(Model):
     due" on a Frame always means nothing was wanted there. Read by the Player's Frame-black rule
     (player/frame_black.py), never by what it draws. `on_its_way`: Central asked for a photo for
     it (measured or prepared: central/wall_plan/assignment.py `photo_on_its_way`) and places it on
-    a later pass, a normal change of what plays and no trouble; serialised only when true, so a
-    plan without one reads as before."""
+    a later pass, a normal change of what plays and no trouble: Central's own record, read by Home
+    and never sent to a Player (central/player_control_protocol.py `sent_plan`). Serialised only
+    when true, so a plan offer without one reads as before."""
     output_id: Identifier
     start: Instant
     end: Instant

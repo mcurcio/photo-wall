@@ -36,12 +36,10 @@ class DueLayer:
 
 
 def frame_black(*, showing: bool, own_drawing: bool, renderer_ok: bool, has_plan: bool, clock_ok: bool,
-                due: Sequence[DueLayer], unfilled: bool, on_its_way: bool) -> PlayerReason | None:
+                due: Sequence[DueLayer], unfilled: bool) -> PlayerReason | None:
     """Why this Frame is black, or None when it is not, or is black on purpose. No renderer
     (`renderer_ok` false: it can draw nothing) decides first; then the topmost due layer; with none
-    due, an unfilled span says a photo was wanted and none can be placed (`unfilled`), or that Central
-    is still preparing the photo it will place (`on_its_way`: the photo has not arrived, as one of its
-    own not prepared yet). "Cannot be drawn" is a failure only:
+    due, an unfilled span says a photo was wanted and none placed. "Cannot be drawn" is a failure only:
     the renderer refused the photo, or it could be drawn and was not for DRAWN_WITHIN_SECONDS. One
     still being made ready has not arrived: the reason it had the moment before, so its time stands."""
     if showing or own_drawing:
@@ -51,9 +49,7 @@ def frame_black(*, showing: bool, own_drawing: bool, renderer_ok: bool, has_plan
     if not has_plan:
         return PlayerReason.NO_PLAN
     if not due:
-        if unfilled:
-            return PlayerReason.NO_PHOTO_FOR_IT
-        return PlayerReason.PHOTO_NOT_ARRIVED if on_its_way else None
+        return PlayerReason.NO_PHOTO_FOR_IT if unfilled else None
     top = max(due, key=lambda layer: layer.order)
     if top.presentation == "black":
         return None
