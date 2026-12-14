@@ -77,6 +77,8 @@ def broker_turn(tmp_path, monkeypatch):
                                            purposeful=tmp_path / "restarted")
     unit = Unit(driver, running)
     monkeypatch.setattr(linux, "systemctl_show", unit.show)
+    # PID1 holds the unit whenever `systemctl show` would not have to load it (issue #136).
+    monkeypatch.setattr(linux, "unit_loaded", lambda name: unit.show(name)["LoadState"] != "not-found")
     monkeypatch.setattr(linux, "read_proc_start_ticks", lambda proc, pid: unit.ticks.get(pid))
     monkeypatch.setattr(linux, "process_root_matches", lambda *args: True)
     monkeypatch.setattr(linux, "boottime_ms", lambda: 50_000)       # CLOCK_BOOTTIME is Linux-only
