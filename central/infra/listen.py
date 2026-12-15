@@ -16,11 +16,12 @@ log = logging.getLogger(__name__)
 
 async def listen(dsn: str, channel: str | tuple[str, ...], *, application: PoolName,
                  connected: Callable[[], None], notified: Callable[[str], None],
-                 retry_seconds: float) -> None:
+                 retry_seconds: float, disconnected: Callable[[], None] = lambda: None) -> None:
     """Until cancelled: LISTEN `channel` (or each of several) on an autocommit connection of its own
     (named `application`); `connected()` after every (re)connect, since notifications sent while
-    none listened are lost; `notified(payload)` for each notification. A lost connection is logged
-    and dialled again after `retry_seconds`."""
+    none listened are lost; `notified(payload)` for each notification; `disconnected()` once a
+    connection is lost or never made, and when cancelled. A lost connection is logged and dialled
+    again after `retry_seconds`."""
     channels = (channel,) if isinstance(channel, str) else channel
     while True:
         try:
@@ -32,6 +33,10 @@ async def listen(dsn: str, channel: str | tuple[str, ...], *, application: PoolN
                     notified(notify.payload)
         except Exception as error:   # the caller's own recheck keeps it correct meanwhile
             log.warning("%s LISTEN connection lost: %s", ",".join(channels), error)
+        except BaseException:        # cancelled: nobody listens any more
+            disconnected()
+            raise
+        disconnected()
         await asyncio.sleep(retry_seconds)
 
 

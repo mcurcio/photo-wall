@@ -148,11 +148,11 @@ def test_a_transaction_fences_its_one_device_again_but_never_upgrades_or_fences_
             fence_in(conn, DEVICE_ID, "change")
         with pytest.raises(RuntimeError, match="device_fence_held"):
             fence_in(conn, "another-device", "act")
-        conn.commit()                                  # the fence ends with its transaction
+    with registry.db.transaction() as conn:           # the fence ends with its transaction
         assert fence_in(conn, "another-device", "change").standing().kind == "unavailable"   # never recorded
         with pytest.raises(RuntimeError, match="device_fence_held"):
             fence_in(conn, DEVICE_ID, "act")
-        conn.commit()
+    with registry.db.transaction() as conn:
         fence_in(conn, DEVICE_ID, "change")
         assert fence_in(conn, DEVICE_ID, "act").generation() == 1
 

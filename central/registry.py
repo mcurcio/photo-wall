@@ -49,6 +49,7 @@ from central.infra.node_players import (
     hold_node_in,
 )
 from central.infra.output_wakes import notify_node_in
+from central.infra.player_identities import notify_identity_changed_in
 from central.infra.player_state_wakes import notify_if_written_in
 from central.infra.position_history_store import record_created_in, write_position_in, write_turn_in
 from central.infra.power_store import forget_frame_in
@@ -325,6 +326,8 @@ class Registry:
                               request.device_id, now, now))
             observe_outputs_in(conn, request.device_id, {output.output_id: output.model_dump()
                                                          for output in request.outputs}, now)
+            # The token and epoch changed: every Central drops the identities it kept.
+            notify_identity_changed_in(conn)
             epoch = conn.execute("SELECT authority_epoch FROM players WHERE id=%s",
                                  (player_id,)).fetchone()["authority_epoch"]
             # Negotiation belongs to this enrollment epoch, never to the serial or package tag.
@@ -745,6 +748,7 @@ class Registry:
             # The Node's retirement is its Player's; the epoch ends a session open at this moment.
             conn.execute("UPDATE players SET authority_epoch=authority_epoch+1,changed_at=%s,changed_by=%s "
                          "WHERE device_id=%s", (now, by, device_id))
+            notify_identity_changed_in(conn)
 
     @staticmethod
     def calibration_mode_in(conn, frame_id: str) -> str:

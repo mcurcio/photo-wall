@@ -30,6 +30,7 @@ from central.infra.media_cache_records import PgMediaVariantUse
 from central.infra.photo_library_store import PgPhotoLibrary
 from central.infra.runtime import (
     COMPLETION_NOT_RECORDED,
+    FETCH_POLL_SECONDS,
     WORKER_EXITED,
     JobRuntime,
     until_stopped,
@@ -260,6 +261,7 @@ async def _media_queue(app, additional_context: dict) -> None:
         concurrency=4,
         additional_context=additional_context,
         install_signal_handlers=False,
+        fetch_job_polling_interval=FETCH_POLL_SECONDS,
     )
 
 

@@ -18,17 +18,33 @@ _LISTEN_RETRY_SECONDS: Final = 1.0
 class CommitWakes:
     """A count of wakes, so a waiter never misses one that came between two waits: `wake` from any
     thread, `after` on the event loop, `listen` for every process's commits on `channels`, on one
-    connection named `application`."""
+    connection named `application`. `listening` says whether that LISTEN is up now: while it is
+    not, a NOTIFY can be lost, so a reader that caches on these wakes trusts nothing."""
 
     def __init__(self, channels: tuple[str, ...], application: PoolName) -> None:
         self._channels, self._application = channels, application
         self._lock = threading.Lock()
         self._count = 0
+        self._listening = False
         self._waiters: list[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = []
 
     def count(self) -> int:
         with self._lock:
             return self._count
+
+    @property
+    def listening(self) -> bool:
+        with self._lock:
+            return self._listening
+
+    def _connected(self) -> None:
+        with self._lock:
+            self._listening = True
+        self.wake()
+
+    def _disconnected(self) -> None:
+        with self._lock:
+            self._listening = False
 
     def wake(self, _payload: str = "") -> None:
         with self._lock:
@@ -53,7 +69,8 @@ class CommitWakes:
         """Until cancelled: LISTEN on one connection of its own, waking on each NOTIFY and on every
         (re)connect (notifications sent while none listened are lost)."""
         await listen(dsn, self._channels, application=self._application,
-                     connected=self.wake, notified=self.wake, retry_seconds=_LISTEN_RETRY_SECONDS)
+                     connected=self._connected, notified=self.wake, disconnected=self._disconnected,
+                     retry_seconds=_LISTEN_RETRY_SECONDS)
 
 
 __all__ = ["CommitWakes"]
