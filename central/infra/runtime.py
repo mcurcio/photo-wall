@@ -59,12 +59,6 @@ logger = logging.getLogger(__name__)
 
 HEARTBEAT_SECONDS: Final = 10.0
 STALLED_WORKER_SECONDS: Final = 30.0
-FETCH_POLL_SECONDS: Final = 30.0
-"""How often a Procrastinate worker asks for a job when nothing woke it (procrastinate's default 5 s,
-2026-12-15: 24 of an idle install's ~65 transactions a minute across the two workers). A job deferred
-to run now wakes its worker at once by NOTIFY (`listen_notify`), so this bounds only a job deferred
-for later (`schedule_at`: a retry's backoff, a check's due time) and a NOTIFY lost while the worker's
-LISTEN reconnected: such a job starts up to this long after it is due. Both workers use it."""
 
 
 def worker_running_in(conn: Any) -> bool:
@@ -194,7 +188,6 @@ class JobRuntime:
                         install_signal_handlers=False,
                         update_heartbeat_interval=HEARTBEAT_SECONDS,
                         stalled_worker_timeout=STALLED_WORKER_SECONDS,
-                        fetch_job_polling_interval=FETCH_POLL_SECONDS,
                     ), lambda: self._stopping), name="worker jobs")
                 ]
                 if self._stopping:  # stop() raced the start
