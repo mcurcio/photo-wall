@@ -15,6 +15,7 @@ import re
 from pathlib import Path
 from uuid import uuid4
 
+import psycopg
 import pytest
 from support.devices import node_of, seed_device
 from support.node_statements import hardware
@@ -72,14 +73,14 @@ def test_a_nodes_ports_are_recorded_before_its_player_enrols_and_are_there_for_i
 
 @pytest.mark.db
 def test_a_node_with_no_player_is_woken_for_a_change_every_timetable_follows(registry):
-    with registry.db.transaction() as conn:
-        seed_device(conn, DEVICE, SERIAL)
-        seed_device(conn, "retired", "retired", retired_at=5)
-        conn.execute("LISTEN photo_wall_output_documents")
-        wake_every_node_in(conn)
-        conn.commit()
-        assert [notice.payload for notice in conn.notifies(timeout=2, stop_after=1)] == [DEVICE]
-        assert [notice.payload for notice in conn.notifies(timeout=0.1)] == []
+    with psycopg.connect(registry.db.dsn, autocommit=True) as listener:
+        listener.execute("LISTEN photo_wall_output_documents")
+        with registry.db.transaction() as conn:
+            seed_device(conn, DEVICE, SERIAL)
+            seed_device(conn, "retired", "retired", retired_at=5)
+            wake_every_node_in(conn)
+        assert [notice.payload for notice in listener.notifies(timeout=2, stop_after=1)] == [DEVICE]
+        assert [notice.payload for notice in listener.notifies(timeout=0.1)] == []
 
 
 @pytest.mark.db
