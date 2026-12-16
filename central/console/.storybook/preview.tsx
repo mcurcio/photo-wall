@@ -2,6 +2,17 @@ import type { Decorator, Preview } from "@storybook/react-vite";
 
 // The app's one stylesheet entry, so a member looks the same here and in the app.
 import "../src/styles.css";
+import { picturesArrived } from "../src/ui/use-loaded-src";
+
+declare global {
+  interface Window {
+    /** The catalogue's screenshot walk (tests/browser/test_console_catalog_browser.py) waits on it before it looks. */
+    picturesArrived?: () => Promise<void>;
+  }
+}
+
+/** What a story's pictures came to, for a reader outside the page: every picture on its way drawn. */
+window.picturesArrived = picturesArrived;
 
 /**
  * The colour scheme: the toolbar sets `data-scheme` on the root, the attribute

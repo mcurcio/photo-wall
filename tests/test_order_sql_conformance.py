@@ -70,8 +70,10 @@ def test_sql_and_python_rank_every_order_tier_and_wrap_alike(line):
     tied = next(p.asset_id for p in photos if p.taken_at == photos[7].taken_at
                 and p.asset_id != photos[0].asset_id)
     afters = (None, photos[3].asset_id, tied, photos[31].asset_id, "not-in-the-line")
-    tiers = ((frozenset(), frozenset()),
-             (frozenset(ids[::3]), frozenset(ids[1::4])))
+    # Picked when: some at one instant (the pass order breaks the tie), the rest apart.
+    tiers = (({}, frozenset()),
+             ({asset: NOW - (index % 4) * 60 for index, asset in enumerate(ids[::3])},
+              frozenset(ids[1::4])))
     compared = 0
     with registry.db.transaction() as conn:
         for order in ORDERS:
@@ -83,7 +85,7 @@ def test_sql_and_python_rank_every_order_tier_and_wrap_alike(line):
                                 query = LineQuery(
                                     pool_keys=tuple(sorted(keys)), scene_id="scene",
                                     pass_number=pass_number, order=order, after=after,
-                                    now=NOW, picked=picked, recent=recent, shape=shape,
+                                    now=NOW, picked_at=picked, recent=recent, shape=shape,
                                     limit=limit)
                                 sql = PgPhotoLibrary.ranked_line_in(conn, query)
                                 memory = python.line(query)

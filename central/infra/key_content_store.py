@@ -36,6 +36,7 @@ from pydantic import ValidationError
 
 from central.db import Database, TransactionClock
 from central.infra.photo_library_store import library_assets_in
+from central.infra.planning_wakes import notify_planning_input_in
 from central.media_queue import MediaTaskQueue
 from central.photo_library.model import LibraryAsset
 from central.registry import RegistryError
@@ -155,6 +156,7 @@ class PgKeyContent:
             conn.execute(_WRITE, (key.analysis_version, "measured",
                                   Jsonb(key.model_dump(mode="json")), None, now, again,
                                   asset_id))
+            notify_planning_input_in(conn)   # a pass may now judge and place the photo
 
     def record_failed(self, asset_id: str, reason: MeasureFailure) -> None:
         """KeyContentWriter.record_failed; nothing when the asset is gone. A photo with a
@@ -170,3 +172,4 @@ class PgKeyContent:
             else:
                 conn.execute(_WRITE, (ANALYSIS_VERSION, "failed", None, reason, now,
                                       now + MEASURE_RETRY_SECONDS, asset_id))
+                notify_planning_input_in(conn)   # its slot no longer waits for it

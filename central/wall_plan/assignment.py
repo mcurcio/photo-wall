@@ -23,7 +23,11 @@ augmenting paths; Kuhn-Munkres for the placement):
    matching giving each kept photo its own slot (an augmenting path exists).
 4. The kept photos are placed on the slots by least total `crop_share` (a minimum-cost perfect
    matching of the kept set; ties by slot id then asset id). Each placement is picked in its
-   Scene's line, its crop is the fit rule's, and its extent is recorded.
+   Scene's line at its slot's start, its crop is the fit rule's, and its extent is recorded. A
+   placement of a photo already picked in its pass, on a slot another photo was asked for, is a
+   stand-in (`Placed.stand_in`): the Planner offers it only once its slot is near, so a photo
+   asked for takes the slot when it lands rather than a repeat locked turns ahead. A photo whose
+   own measurement or copy is all its slot asked for stands in for nothing.
 5. A slot left without a photo takes its Frame's previous photo again when that photo is its own
    (in its pool: a Scene owns its sources, so a Frame never keeps another Scene's photo in a slot
    of this one), still fits and is usable (a repeat on the same Frame never breaks rule 1). Failing
@@ -174,6 +178,10 @@ class Placed(Model):
     pass_number: int | None = Field(default=None, ge=1)    # None for a hand-placed slot
     repeat: bool = False      # step 5: the Frame's previous photo again
     tentative: bool = False   # after the preparation window, its variant not ready yet
+    # A stand-in: a photo already picked in its Scene's pass, placed while another photo was asked
+    # for this slot (`awaited`). The Planner offers it only once the slot is near (central/planner.py
+    # `PlannerLimits.stand_in_lead_seconds`), so the photo asked for takes the slot when it lands.
+    stand_in: bool = False
 
 
 UnfilledReason = Literal[
@@ -582,9 +590,9 @@ class _Walk:
         # Judged photos whose key is due a new measurement, in the order the walk judged them.
         self.due: dict[str, None] = {}
         self.prepare: dict[str, tuple[list[str], float]] = {}
-        # The slots a measurement or a preparation was asked for (`_request`): left unfilled, each
-        # is `photo_on_its_way`.
-        self.awaited: set[str] = set()
+        # The slots a measurement or a preparation was asked for (`_request`), each with the photos
+        # asked for it: left unfilled, each is `photo_on_its_way`.
+        self.awaited: dict[str, set[str]] = {}
         self.reserved: frozenset[str] = frozenset()
         # Caches within this call. A slot's class is what its standings depend on (its pool,
         # Frame target, crop limit and side of the preparation window), numbered once per slot so a
@@ -690,8 +698,9 @@ class _Walk:
         by_id = {slot.slot_id: slot for slot in group}
         for slot_id in sorted(matched):
             slot, asset_id = by_id[slot_id], matched[slot_id]
+            again = self.lines[slot.scene_id].picked(asset_id)
             self._place(slot, self.candidates[asset_id], verdicts[(slot_id, asset_id)],
-                        pass_number=self._pick(slot.scene_id, asset_id))
+                        pass_number=self._pick(slot, asset_id), again=again)
         for slot in group:
             if slot.slot_id not in matched:
                 self._repeat_or_unfilled(slot, possible=slot.slot_id in possible)
@@ -716,11 +725,12 @@ class _Walk:
         standing, verdict = self._standing(candidate, slot)
         if standing != "take" or not self._free(candidate, slot):
             return False
+        again = repeat or self.lines[slot.scene_id].picked(candidate.asset_id)
         try:
-            pass_number = self._pick(slot.scene_id, candidate.asset_id)
+            pass_number = self._pick(slot, candidate.asset_id)
         except KeyError:   # in the slot's pool but not read into its line (Previous's photo)
             pass_number = self.lines[slot.scene_id].pass_number
-        self._place(slot, candidate, verdict, pass_number=pass_number, repeat=repeat)
+        self._place(slot, candidate, verdict, pass_number=pass_number, repeat=repeat, again=again)
         return True
 
     def _repeat_or_unfilled(self, slot: Slot, *, possible: bool) -> None:
@@ -778,10 +788,11 @@ class _Walk:
                     self._request("prepare", asset_id, slot)
                     requested += 1
                 continue
+            again = self.lines[slot.scene_id].picked(asset_id)
             self._place(slot, candidate, Fits(
                 crop=CENTRED, crop_share=crop_share(candidate.original_width,
                                                     candidate.original_height, target.aspect),
-                interest_kept=1.0), pass_number=self._pick(slot.scene_id, asset_id))
+                interest_kept=1.0), pass_number=self._pick(slot, asset_id), again=again)
             return True
         return False
 
@@ -836,7 +847,11 @@ class _Walk:
                               self.wall.extent(slot.frame_id, showing))
 
     def _place(self, slot: Slot, candidate: Candidate, verdict: Fits | None, *,
-               pass_number: int | None, repeat: bool = False) -> None:
+               pass_number: int | None, repeat: bool = False, again: bool = False) -> None:
+        """Place `candidate` on `slot`. `again`: the photo was already picked in the slot's pass
+        (or is the Frame's previous one), so on a slot another photo was asked for it is a
+        stand-in. A photo whose own measurement or copy was the slot's only ask stands in for
+        nothing: no other photo is on its way for the slot."""
         if verdict is None:
             raise AssertionError("a placement always carries the fit rule's verdict")
         self.wall.add(slot.frame_id, _Showing(
@@ -845,7 +860,8 @@ class _Walk:
         self.placed[slot.slot_id] = Placed(
             slot_id=slot.slot_id, asset_id=candidate.asset_id, crop=verdict.crop,
             pass_number=pass_number, repeat=repeat,
-            tentative=slot.start >= self.window.preparation_end and candidate.variant is None)
+            tentative=slot.start >= self.window.preparation_end and candidate.variant is None,
+            stand_in=again and bool(self.awaited.get(slot.slot_id, set()) - {candidate.asset_id}))
 
     def _request(self, standing: _Standing, asset_id: str, slot: Slot) -> None:
         """Ask for `asset_id`'s measurement or prepared copy for `slot`, within the pass's caps; a
@@ -854,19 +870,23 @@ class _Walk:
             if asset_id not in self.measure and len(self.measure) < self.limits.max_measurements:
                 self.measure[asset_id] = None
             if asset_id in self.measure:
-                self.awaited.add(slot.slot_id)
+                self._await(slot, asset_id)
             return
         need = self.prepare.get(asset_id)
         if need is None:
             if len(self.prepare) < self.limits.max_preparations:
                 self.prepare[asset_id] = ([slot.slot_id], slot.start)
-                self.awaited.add(slot.slot_id)
+                self._await(slot, asset_id)
             return
-        self.awaited.add(slot.slot_id)
+        self._await(slot, asset_id)
         slot_ids, earliest = need
         if slot.slot_id not in slot_ids:
             slot_ids.append(slot.slot_id)
         self.prepare[asset_id] = (slot_ids, min(earliest, slot.start))
+
+    def _await(self, slot: Slot, asset_id: str) -> None:
+        """`asset_id` was asked for `slot`: the slot is awaited."""
+        self.awaited.setdefault(slot.slot_id, set()).add(asset_id)
 
     def _line_ranked(self, scene_id: str) -> tuple[str, ...]:
         """`SceneLine.ranked`, read again only after a pick changed the line."""
@@ -877,9 +897,10 @@ class _Walk:
             self._ranked[scene_id] = cached
         return cached[1]
 
-    def _pick(self, scene_id: str, asset_id: str) -> int:
-        pass_number = self.lines[scene_id].pick(asset_id)
-        self._picks[scene_id] = self._picks.get(scene_id, 0) + 1
+    def _pick(self, slot: Slot, asset_id: str) -> int:
+        """`asset_id` picked in `slot`'s Scene line, at the slot's start."""
+        pass_number = self.lines[slot.scene_id].pick(asset_id, at=slot.start)
+        self._picks[slot.scene_id] = self._picks.get(slot.scene_id, 0) + 1
         return pass_number
 
 

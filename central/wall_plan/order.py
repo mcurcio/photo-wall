@@ -15,10 +15,15 @@ Rules this module owns (one home each):
   newest year first, then the rest in shuffle order.
 - **A Scene's pass** (`scene_passes`): from the history, its current pass number (the highest
   among its shown rows and live selections; 1 when it has none), the assets picked in that pass
-  (shown in it, or selected in it by a live offered layer), and its last shown asset.
+  (shown in it, or selected in it by a live offered layer) with when each was last picked (the
+  latest start of its rows in the pass), and its last shown asset.
 - **Tiers** (`SceneLine.ranked`): (0) not picked in this pass and not shown on any Frame within
   the Scene's no_repeat_days of `now`; (1) not picked in this pass but shown within them;
-  (2) picked in this pass. Within a tier, the pass sequence.
+  (2) picked in this pass. Within tiers 0 and 1, the pass sequence; within tier 2, least recently
+  picked first (the history's picks, then this plan's, each at its slot's start), then the pass
+  sequence. So once no photo the pass has not picked can be taken, the picked ones take turns:
+  a Frame never takes one picked photo turn after turn while another is there to take (the bench
+  of 2026-12-13: one photo four turns running while the Scene's other copies were being made).
 - **Rolling a pass** (`SceneLine.pick`): when every `pickable` asset is picked in the current
   pass, the next pass starts: pass number + 1, nothing picked, a new pass sequence.
 - **The orders as data** (follow-up S3, `ORDERS`): each order's sort keys, declared once and
@@ -88,10 +93,17 @@ class WallHistory(Model):
 
 
 class ScenePass(Model):
+    """A Scene's current pass: its number, when each asset picked in it was last picked (the
+    latest start of its rows in the pass), and its last shown asset."""
+
     scene_id: str
     pass_number: PassNumber = Field(default=1, ge=1)
-    picked: frozenset[str] = frozenset()
+    picked_at: dict[str, float] = Field(default_factory=dict)
     last_shown: str | None = None
+
+    @property
+    def picked(self) -> frozenset[str]:
+        return frozenset(self.picked_at)
 
 
 def scene_passes(history: WallHistory) -> dict[str, ScenePass]:
@@ -101,10 +113,11 @@ def scene_passes(history: WallHistory) -> dict[str, ScenePass]:
     current: dict[str, PassNumber] = {}
     for row in rows:
         current[row.scene_id] = max(current.get(row.scene_id, 1), row.pass_number)
-    picked: dict[str, set[str]] = {scene_id: set() for scene_id in current}
+    picked: dict[str, dict[str, float]] = {scene_id: {} for scene_id in current}
     for row in rows:
         if row.pass_number == current[row.scene_id]:
-            picked[row.scene_id].add(row.asset_id)
+            at = picked[row.scene_id]
+            at[row.asset_id] = max(at.get(row.asset_id, row.start), row.start)
     last: dict[str, PhotoShowing] = {}
     for row in history.shown:
         held = last.get(row.scene_id)
@@ -112,7 +125,7 @@ def scene_passes(history: WallHistory) -> dict[str, ScenePass]:
             last[row.scene_id] = row
     return {
         scene_id: ScenePass(
-            scene_id=scene_id, pass_number=pass_number, picked=frozenset(picked[scene_id]),
+            scene_id=scene_id, pass_number=pass_number, picked_at=picked[scene_id],
             last_shown=last[scene_id].asset_id if scene_id in last else None,
         )
         for scene_id, pass_number in current.items()
@@ -173,11 +186,20 @@ TIER_RECENT: Final = 1
 TIER_PICKED: Final = 2
 
 
-def tier_of(asset_id: str, picked: frozenset[str] | set[str], recent: frozenset[str]) -> int:
+def tier_of(asset_id: str, picked: Mapping[str, float] | frozenset[str] | set[str],
+            recent: frozenset[str]) -> int:
     """An asset's tier: picked in this pass, else shown within the no-repeat window, else fresh."""
     if asset_id in picked:
         return TIER_PICKED
     return TIER_RECENT if asset_id in recent else TIER_FRESH
+
+
+def tier_key(asset_id: str, picked_at: Mapping[str, float], recent: frozenset[str]) -> tuple:
+    """The rank an asset's tier gives it, before the pass order: its tier, and inside the picked
+    tier when it was last picked (least recently first; 0 outside it). The SQL interpreter is
+    central/infra/photo_library_store.py `_line_order_sql`."""
+    tier = tier_of(asset_id, picked_at, recent)
+    return tier, picked_at[asset_id] if tier == TIER_PICKED else 0.0
 
 
 def recent_assets(shown_at: Mapping[str, float], no_repeat_days: float, *,
@@ -286,7 +308,7 @@ class ShapeBounds(Model):
 
 class LineQuery(Model):
     """One read of a Scene's line: the members of `pool_keys` that `shape` admits, ranked by tier
-    (`tier_of` over `picked` and `recent`) then the pass order (`ORDERS[order]` for `scene_id`
+    (`tier_key` over `picked_at` and `recent`) then the pass order (`ORDERS[order]` for `scene_id`
     and `pass_number`; the wrap mark is `after`, looked up in the line; On this day's date is
     `now`'s date on `house`'s calendar), the first `limit`, leaving out every asset id in `never`
     (the Never show list's, decision 0036 slice 3). Capture time and size are read at query time."""
@@ -297,7 +319,7 @@ class LineQuery(Model):
     order: Order
     after: str | None = None
     now: Instant
-    picked: frozenset[str] = frozenset()
+    picked_at: dict[str, float] = Field(default_factory=dict)   # picked in this pass: when, last
     recent: frozenset[str] = frozenset()
     shape: ShapeBounds
     limit: int = Field(ge=1)
@@ -383,7 +405,7 @@ class PoolLines:
         admitted = [candidate for candidate in members.values()
                     if candidate.asset_id not in never and query.shape.admits(
                         candidate.kind, candidate.original_width, candidate.original_height)]
-        admitted.sort(key=lambda c: (tier_of(c.asset_id, query.picked, query.recent), order(c)))
+        admitted.sort(key=lambda c: (*tier_key(c.asset_id, query.picked_at, query.recent), order(c)))
         return LineAnswer(members=tuple(
             LineMember(candidate=candidate, pools=frozenset(pools[candidate.asset_id]))
             for candidate in admitted[:query.limit]), after=after)
@@ -431,7 +453,7 @@ class SceneLine:
         self._today, self._house = today, house
         self._recent = recent_assets(shown_at, selection.no_repeat_days, now=now)
         self._pass = scene_pass.pass_number
-        self._picked = set(scene_pass.picked)
+        self._picked: dict[str, float] = dict(scene_pass.picked_at)
         self._sequence: tuple[str, ...] = ()
         # A pass the history already completed (its last pick ended the previous plan) is over.
         if not self._roll():
@@ -443,10 +465,10 @@ class SceneLine:
                              today=self._today, house=self._house)
 
     def _roll(self) -> bool:
-        if not self._complete or not self._pickable or not self._pickable <= self._picked:
+        if not self._complete or not self._pickable or not self._pickable <= self._picked.keys():
             return False
         self._pass += 1
-        self._picked = set()
+        self._picked = {}
         self._complete = self._whole
         self._sequence = self._pass_sequence()
         return True
@@ -456,19 +478,24 @@ class SceneLine:
         return self._pass
 
     def ranked(self) -> tuple[str, ...]:
-        """Every candidate's asset id, tiers first, then the pass sequence (module docstring)."""
+        """Every candidate's asset id, tiers first (the picked tier least recently picked first),
+        then the pass sequence (module docstring)."""
         position = {asset_id: index for index, asset_id in enumerate(self._sequence)}
         return tuple(sorted(self._sequence, key=lambda a: (
-            tier_of(a, self._picked, self._recent), position[a])))
+            *tier_key(a, self._picked, self._recent), position[a])))
 
-    def pick(self, asset_id: str) -> PassNumber:
-        """Record that a slot of this Scene took `asset_id` in the current pass; return that pass
-        number. Rolls to the next pass once every pickable asset is picked (after recording).
-        Picking an asset already picked in this pass (a repeat) is allowed and changes nothing
-        but the return. KeyError for an asset not in the line."""
+    def picked(self, asset_id: str) -> bool:
+        """Whether `asset_id` is picked in the current pass."""
+        return asset_id in self._picked
+
+    def pick(self, asset_id: str, *, at: float) -> PassNumber:
+        """Record that a slot of this Scene starting at `at` took `asset_id` in the current pass;
+        return that pass number. Rolls to the next pass once every pickable asset is picked (after
+        recording). Picking an asset already picked in this pass (a repeat) is allowed; it moves
+        when the asset was last picked to `at` when later. KeyError for an asset not in the line."""
         if asset_id not in self._candidates:
             raise KeyError(asset_id)
         picked_in = self._pass
-        self._picked.add(asset_id)
+        self._picked[asset_id] = max(self._picked.get(asset_id, at), at)
         self._roll()
         return picked_in

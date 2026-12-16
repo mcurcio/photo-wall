@@ -79,31 +79,31 @@ def test_the_pass_rolls_exactly_when_the_last_pickable_photo_is_picked():
     photos = pool(3)
     scene_line = line(photos)
     order = scene_line.ranked()
-    assert [scene_line.pick(order[0]), scene_line.pick(order[1])] == [1, 1]
+    assert [scene_line.pick(order[0], at=NOW + 1), scene_line.pick(order[1], at=NOW + 2)] == [1, 1]
     assert scene_line.pass_number == 1
-    assert scene_line.pick(order[2]) == 1
+    assert scene_line.pick(order[2], at=NOW + 3) == 1
     assert scene_line.pass_number == 2
     # The new pass starts with nothing picked: every photo is back in the first tier.
     assert sorted(scene_line.ranked()) == sorted(order)
-    assert scene_line.pick(scene_line.ranked()[0]) == 2
+    assert scene_line.pick(scene_line.ranked()[0], at=NOW + 4) == 2
 
 
 def test_an_unpickable_photo_never_holds_a_pass_open():
     photos = pool(3)
     scene_line = line(photos, pickable={"photo-00", "photo-01"})
-    scene_line.pick("photo-00")
+    scene_line.pick("photo-00", at=NOW + 5)
     assert scene_line.pass_number == 1
-    scene_line.pick("photo-01")
+    scene_line.pick("photo-01", at=NOW + 6)
     assert scene_line.pass_number == 2
 
 
 def test_a_repeat_in_the_pass_changes_nothing_and_an_unknown_photo_is_refused():
     scene_line = line(pool(2))
-    assert scene_line.pick("photo-00") == 1
-    assert scene_line.pick("photo-00") == 1
+    assert scene_line.pick("photo-00", at=NOW + 7) == 1
+    assert scene_line.pick("photo-00", at=NOW + 8) == 1
     assert scene_line.pass_number == 1
     with pytest.raises(KeyError):
-        scene_line.pick("not-in-the-line")
+        scene_line.pick("not-in-the-line", at=NOW + 9)
     with pytest.raises(ValueError):
         line(pool(2), pickable={"not-in-the-line"})
 
@@ -111,9 +111,9 @@ def test_a_repeat_in_the_pass_changes_nothing_and_an_unknown_photo_is_refused():
 def test_a_pass_the_history_completed_is_over_before_the_next_pick():
     photos = pool(2)
     scene_line = line(photos, scene_pass=ScenePass(
-        scene_id="scene", pass_number=4, picked=frozenset({"photo-00", "photo-01"})))
+        scene_id="scene", pass_number=4, picked_at={"photo-00": NOW - 2, "photo-01": NOW - 1}))
     assert scene_line.pass_number == 5
-    assert scene_line.pick(scene_line.ranked()[0]) == 5
+    assert scene_line.pick(scene_line.ranked()[0], at=NOW + 10) == 5
 
 
 # 3. Tiers.
@@ -135,10 +135,27 @@ def test_a_photo_picked_in_this_pass_ranks_last_even_after_recently_shown_ones()
     order = sequence(photos)
     picked, recent = order[0], order[1]
     scene_line = line(photos, SceneSelection(no_repeat_days=7),
-                      scene_pass=ScenePass(scene_id="scene", picked=frozenset({picked})),
+                      scene_pass=ScenePass(scene_id="scene", picked_at={picked: NOW - 1}),
                       shown_at={recent: NOW - DAY})
     ranked = scene_line.ranked()
     assert ranked[-2:] == (recent, picked)
+
+
+def test_the_picked_tier_takes_turns_least_recently_picked_first():
+    """Once no photo the pass has not picked can be taken, the picked ones take turns: the one
+    picked longest ago ranks first, whatever the pass order, and a pick moves it behind the
+    others (the bench of 2026-12-13: one photo four turns running while another picked one was
+    ready). Mutation probe: rank the picked tier by the pass order alone -> `first` stays first."""
+    photos = pool(4)
+    order = sequence(photos)
+    first, second = order[0], order[1]
+    scene_line = line(photos, scene_pass=ScenePass(
+        scene_id="scene", picked_at={first: NOW + 100, second: NOW}), pickable={first, second, order[2]})
+    assert scene_line.ranked()[-2:] == (second, first)
+    scene_line.pick(second, at=NOW + 200)
+    assert scene_line.ranked()[-2:] == (first, second)
+    scene_line.pick(first, at=NOW + 300)
+    assert scene_line.ranked()[-2:] == (second, first)
 
 
 # 4. A repeat rather than nothing.
@@ -198,10 +215,22 @@ def test_scene_passes_take_the_highest_pass_across_shown_rows_and_live_selection
     )
     passes = scene_passes(history)
     assert passes["scene"] == ScenePass(scene_id="scene", pass_number=3,
-                                        picked=frozenset({"p4"}), last_shown="p3")
+                                        picked_at={"p4": NOW + 10}, last_shown="p3")
     assert passes["other"] == ScenePass(scene_id="other", pass_number=1,
-                                        picked=frozenset({"q1", "q2"}), last_shown="q1")
+                                        picked_at={"q1": NOW - 50, "q2": NOW + 10}, last_shown="q1")
     assert scene_passes(WallHistory()) == {}
+
+
+def test_a_photo_picked_twice_in_the_pass_was_last_picked_at_its_latest_start():
+    """The picked tier ranks least recently picked first (`tier_key`), so a photo shown twice in
+    the pass ranks by its later turn, whichever row the history lists first. Mutation probe: `min`
+    for `max` in `scene_passes`, or the last row listed wins -> an earlier start."""
+    history = WallHistory(
+        shown=(showing("p", start=NOW - 100), showing("p", start=NOW - 300),
+               showing("q", start=NOW - 200)),
+        selected=(showing("q", start=NOW + 10),),
+    )
+    assert scene_passes(history)["scene"].picked_at == {"p": NOW - 100, "q": NOW + 10}
 
 
 def test_last_shown_at_is_each_photos_latest_end_on_any_frame_and_scene():

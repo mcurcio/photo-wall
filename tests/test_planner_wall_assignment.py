@@ -566,6 +566,21 @@ def test_prepared_photos_play_centred_while_none_is_measured():
     assert_never_on_two_frames(frames, projection)
 
 
+def test_a_scenes_one_unmeasured_photo_fills_every_turn_while_its_measurement_is_asked_for():
+    """A photo placed on a slot that asked only for that same photo's measurement is no stand-in:
+    nothing else is on its way for the slot, so holding it back past the stand-in lead would leave
+    the Frame without content (CI of 2026-12-13, tests/test_frame_video.py: KeyError None). Mutation
+    probe: mark a placement a stand-in on any awaited slot, whatever photo was asked for -> the
+    turns from the lead to the end of the preparation window are `photo_on_its_way`."""
+    frames = {"left": FrameSetup("wide")}
+    only = photo("only", "wide", is_measured=False)
+    projection = plan(scene(frames), frames, [only])
+    assert [m.asset_id for m in projection.measurements] == ["only"]
+    assert len(projection.plan) > 3
+    assert {entry.asset_id for entry in projection.plan} == {"only"}, [
+        (entry.start, entry.asset_id) for entry in projection.plan]
+
+
 def test_a_lock_with_no_recorded_selection_still_holds_its_photo():
     """A lock offered before 5a has no selection row, so the history does not name its photo:
     the Planner finds it by the prepared copy the lock draws, and no other Frame takes that photo

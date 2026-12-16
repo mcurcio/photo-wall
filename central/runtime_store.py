@@ -93,8 +93,11 @@ class RuntimeStore:
         notify_if_written_in(conn)
 
     def read(self) -> Runtime:
-        with self.db.transaction() as conn:
-            return self.read_locked(conn)
+        """The Runtime as last committed, in one READ ONLY snapshot: a read takes no lock, so it
+        never waits in line with the writers nor is refused lock_busy (docs/module-coordination.md).
+        A caller that writes in the same transaction reads with `read_locked`."""
+        with self.db.read_snapshot() as conn:
+            return self.read_in(conn)
 
     @staticmethod
     def read_in(conn) -> Runtime:
@@ -105,7 +108,8 @@ class RuntimeStore:
         return Runtime.restore(row["snapshot"], house=house) if row is not None else Runtime(house=house)
 
     def read_locked(self, conn) -> Runtime:
-        """Read current state while serializing with Runtime writers, without saving it."""
+        """Read current state while serializing with Runtime writers, without saving it: only for
+        a transaction that writes what it decides from it (a plain read is `read`)."""
         acquire_runtime_locks(conn)
         return self.read_in(conn)
 
