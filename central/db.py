@@ -6,7 +6,7 @@ from pathlib import Path
 from threading import Lock
 from typing import Any, Literal, Protocol
 
-from psycopg.conninfo import make_conninfo
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool, TooManyRequests
 
@@ -19,7 +19,18 @@ MIGRATIONS = Path(__file__).with_name("migrations")
 REQUEST_LOCK_TIMEOUT = "5s"
 REQUEST_STATEMENT_TIMEOUT = "10s"
 """A request's limits: every `transaction()` gives up a lock after 5 s and cancels a statement after
-10 s, so a stalled commit answers 503 `lock_busy` instead of holding the pool."""
+10 s, so a stalled commit answers 503 `lock_busy` instead of holding the pool. They are the pool's
+connections' own settings, given once when each connects (`request_options`), not two `SET LOCAL`s
+in every transaction (2026-12-15: two of a one-row lookup's five statements). Nothing sets them for a
+session, so a pooled connection keeps them; a transaction that needs others sets its own `SET LOCAL`
+(a migration does)."""
+
+
+def request_options(dsn: str) -> str:
+    """The connection's `options` with the request limits added to any `dsn` already gives."""
+    given = conninfo_to_dict(dsn).get("options") or ""
+    limits = f"-c lock_timeout={REQUEST_LOCK_TIMEOUT} -c statement_timeout={REQUEST_STATEMENT_TIMEOUT}"
+    return f"{given} {limits}".strip()
 
 MIGRATION_LOCK_TIMEOUT = "15min"
 """A migration run is not a request: it runs at start, before Central serves, and one statement may
@@ -40,6 +51,7 @@ PoolName = Literal[
     "photo-wall-schema",           # central/media_queue.py: the schema-install lock connection
     "photo-wall-lock-waits",       # central/lock_waits.py: naming a lock's holders
     "photo-wall-player-state",     # LISTEN, central/app.py: the Player sockets' wakes
+    "photo-wall-player-identity",  # LISTEN, central/app.py: the kept Player identities' drops
     "photo-wall-scheduler",        # LISTEN, central/app.py: the scheduler's wakes
     "photo-wall-home",             # LISTEN, central/app.py: Home's changes (decision 0039)
     "photo-wall-output-documents", # LISTEN, central/infra/display_store.py
@@ -128,7 +140,7 @@ class Database:
         self.dsn = dsn
         self._pool = ConnectionPool(
             with_application_name(dsn, application_name),
-            kwargs={"row_factory": dict_row, "connect_timeout": 5},
+            kwargs={"row_factory": dict_row, "connect_timeout": 5, "options": request_options(dsn)},
             min_size=0,
             max_size=pool_size,
             timeout=5,
@@ -163,15 +175,16 @@ class Database:
             except TooManyRequests:
                 self._pool.check()   # the refusal grows the pool when nothing else is
                 raise
-            conn.execute(f"SET LOCAL lock_timeout='{REQUEST_LOCK_TIMEOUT}'")
-            conn.execute(f"SET LOCAL statement_timeout='{REQUEST_STATEMENT_TIMEOUT}'")
+            # BEGIN now, as the two SET LOCALs once did: a caller's own `conn.transaction()` is then
+            # a savepoint inside this transaction, never a transaction of its own that commits at
+            # its end (and Procrastinate's defer on this connection is one such caller).
+            held.enter_context(conn.transaction())
             yield conn
 
     @contextmanager
     def read_snapshot(self):
         """One READ ONLY, REPEATABLE READ transaction: every statement reads the same committed
-        state and none takes a lock. `SET TRANSACTION` precedes the first data query; the
-        `SET LOCAL` timeouts do not establish the snapshot."""
+        state and none takes a lock. `SET TRANSACTION` is the transaction's first statement."""
         with self.transaction() as conn:
             conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             yield conn

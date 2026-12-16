@@ -127,6 +127,10 @@ PLAYER_RELAUNCH_SECONDS = 60
 # about 2 s; this watch is long enough to see any start a turn or a unit collection would make.
 PLAYER_STAYS_DOWN_SECONDS = 15
 BROKER_LAUNCH = "/run/photo-wall-app-broker/launch.json"  # the broker's current launch record
+# What PID1 logs when asked to load the collected Player unit's name (issue #136), and how long
+# `down_player_is_quiet` listens for it: the broker looks ten times a second.
+TRANSIENT_LOAD_FAILURE = "Failed to open /run/systemd/transient/photo-wall-node-player.service"
+QUIET_SECONDS = 5
 # The dark scenario: the debug overlay's card shows within CARD_SECONDS of the signal (k misses
 # of T plus the Player's 5 s window for a frozen one; that window for a dead one), and nothing
 # starts the Player again within STAYS_DARK_SECONDS of it (the removed kill came at K = 35 s).
@@ -524,6 +528,18 @@ class Node:
         (self.work / (name + ".json")).write_text(json.dumps(
             {"before": before, "epoch": epoch, "watched": watched[-3:]}, sort_keys=True))
 
+    def down_player_is_quiet(self):
+        """Issue #136: while the Player stays down, the broker's looks (ten a second) do not make
+        PID1 load the collected unit's name, which logs a failed load each time. Nothing else looks
+        at the unit meanwhile (this test's own `systemctl show` would log too)."""
+        def failed_loads() -> int:
+            return self.run("journalctl", "--no-pager", "-b").count(TRANSIENT_LOAD_FAILURE)
+        first = failed_loads()
+        time.sleep(QUIET_SECONDS)
+        logged = failed_loads() - first
+        (self.work / "down-player-quiet.json").write_text(json.dumps({"logged": logged}))
+        assert logged <= 1, ("the broker's looks load the collected Player unit", logged)
+
     def player_stays_down_after_crashes(self):
         """The Player dies on its own (SIGSEGV), Weston untouched: nothing starts it again, and
         a Weston crash after that does not either (no mark from Display names the Player's
@@ -535,6 +551,7 @@ class Node:
         self.run("systemctl", "kill", "--signal=SIGSEGV", PLAYER_UNIT)
         self.player_stays_down(before, epoch, time.monotonic() + PLAYER_STAYS_DOWN_SECONDS,
                                "player-after-crash")
+        self.down_player_is_quiet()
         self.recover_display("SIGSEGV", "display-after-player-crash")
         self.player_stays_down(before, epoch, time.monotonic() + PLAYER_STAYS_DOWN_SECONDS,
                                "player-after-display-crash")

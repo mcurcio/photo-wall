@@ -58,3 +58,18 @@ Commits an hour in scope go from about 9,350 to 5,760 (execution events' retenti
 - An existing library row's `changed_at` is the last pass that saw it; existing pool rows carry the migration's time; a current link's `created_at` is its admission.
 - The reconciler still scans the work table every tick: an index on unfinished work would make every completion a full (non-HOT) update.
 - **Not trimmed:** `node_link_records` (51 MB): the runbook gives it to E5; its reader needs the newest record per key at any age.
+
+## Amended 2026-12-15: the quiet install's statement count
+
+| # | The owner's words | Source |
+|---|---|---|
+| P3 | "My deployed photo-wall instance is making almost 500 database queries per minute, even though my installation is pretty quiet at the moment." | chat, 2026-12-15 |
+| P4 | "Can we do all of them?" (the fixes below, and the console's poll, which follows on its own) | chat, 2026-12-15 |
+
+Measured on a local Central and worker with `pg_stat_statements` (top-level statements, one enrolled Player asking the time once a second, no hub): **565 statements and 118 transactions a minute before, 320 and 48 after** (that run also polled for jobs every 30 s, about 20 statements a minute of the drop, which this change no longer makes: see 3). Each source and its fix:
+
+1. **The Player's time, once a second, read the database** (`player/service.py` `_time_loop`): each ask named its Player by its token in a transaction of its own, five statements, 300 a minute per Pi. Which Player a token names is now kept in the web process until an enrolment or a retirement commits (`central/infra/player_identities.py` `PlayerIdentities`, on the NOTIFY `photo_wall_player_identity` that both send, `notify_identity_changed_in`). Kept only while its LISTEN is up (`CommitWakes.listening`); a refusal is never kept. A Player's session socket also wakes on that NOTIFY, so a retirement heard after the state's own wake still ends the session.
+2. **Every transaction set its two limits** (`SET LOCAL lock_timeout`, `statement_timeout`): two of a one-row lookup's five statements. They are now the pool's connection options, set once when each connects (`central/db.py` `request_options`); the limits are unchanged and a migration still sets its own.
+3. **Both Procrastinate workers ask for a job every 5 s** although a job deferred to run now wakes them by NOTIFY. Left as it is: a worker asks again only on a NOTIFY or that poll, never when a job ends, so a job held back by its lock (a check queued while the same check runs) or due a moment later waits for the next poll. At 30 s, the Immich connection's re-check after a changed address missed its 15 s (`test_immich_connection.py`); the poll is what bounds that wait.
+
+Not measured here and unchanged: what a Pi's bus writes (`node_states`, a transaction per drained batch) and what each photo change costs (an observation, the session's state). The open console's 5 s poll (`/v1/operator/snapshot` and Home, about 450 statements a minute on an empty install) is the next change.

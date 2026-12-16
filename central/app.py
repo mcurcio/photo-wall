@@ -73,6 +73,7 @@ from central.infra.player_contact_store import (
     opened_in,
     player_reports_in,
 )
+from central.infra.player_identities import PLAYER_IDENTITY_CHANNEL, PlayerIdentities
 from central.infra.player_state_wakes import PLAYER_STATE_CHANNEL
 from central.infra.power_store import PgPower
 from central.infra.room_light_store import PgRoomLights
@@ -295,6 +296,10 @@ def create_app(
     # When a Player's state may have changed: its session socket pushes it then
     # (central/infra/player_state_wakes.py), heard on one LISTEN against a real database.
     player_state_wakes = CommitWakes((PLAYER_STATE_CHANNEL,), "photo-wall-player-state")
+    # Which Player a token names, kept until an enrolment or a retirement commits
+    # (central/infra/player_identities.py): the Player's once-a-second time ask reads no database.
+    identities = PlayerIdentities(registry.authenticate,
+                                  CommitWakes((PLAYER_IDENTITY_CHANNEL,), "photo-wall-player-identity"))
     # When the scheduler has something to look at before its own time: the same commits, what a
     # Node states of itself (central/infra/node_statement_wakes.py), which wakes no Player's socket,
     # and a made copy or a measured photo a pass may now place (central/infra/planning_wakes.py).
@@ -350,7 +355,8 @@ def create_app(
         task = asyncio.create_task(run_scheduler_loop()) if run_scheduler else None
         listening = [] if not isinstance(db, Database) else [
             asyncio.create_task(wakes.listen(db.dsn))
-            for wakes in (player_state_wakes, home_wakes, *((scheduler_wakes,) if run_scheduler else ()))]
+            for wakes in (player_state_wakes, identities.wakes, home_wakes,
+                          *((scheduler_wakes,) if run_scheduler else ()))]
         try:
             yield
         finally:
@@ -407,7 +413,7 @@ def create_app(
     def player(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
         if not credentials:
             raise RegistryError("unauthorized", 401)
-        return registry.authenticate(credentials.credentials)
+        return identities.authenticate(credentials.credentials)
 
     def control_state(identity: dict) -> dict:
         # Projection and challenge issuance share one Coordination transaction.
@@ -638,7 +644,7 @@ def create_app(
             return
         token = authorization.removeprefix("Bearer ")
         try:
-            identity = await asyncio.to_thread(registry.authenticate, token)
+            identity = await asyncio.to_thread(identities.authenticate, token)
         except RegistryError:
             await websocket.close(code=1008)
             return
@@ -675,32 +681,41 @@ def create_app(
         # only when its delivery differs from the last one sent. The Player never asks for it.
         sent: tuple | None = None
         seen = player_state_wakes.count()
+        # The kept identities' drops wake the socket too: an enrolment or a retirement is heard on its
+        # own LISTEN, which may come after the state's, so the reauthentication runs again on it.
+        identity_seen = identities.wakes.count()
         receiving = asyncio.ensure_future(websocket.receive_text())
         waking: asyncio.Future | None = None
+        dropping: asyncio.Future | None = None
         opened = False
         try:
             await asyncio.to_thread(contact, opened_in)
             opened = True
             while True:
                 # Reauthenticate existing sessions too, including token rotation/retirement.
-                current = await asyncio.to_thread(registry.authenticate, token)
+                current = await asyncio.to_thread(identities.authenticate, token)
                 if current != identity:
                     raise RegistryError("stale_authority", 403)
                 state = await asyncio.to_thread(timed_state, identity)
                 # A re-enrollment during projection must not keep this old session alive.
-                if await asyncio.to_thread(registry.authenticate, token) != identity:
+                if await asyncio.to_thread(identities.authenticate, token) != identity:
                     raise RegistryError("stale_authority", 403)
                 delivery = (state["delivery_id"], state["delivery_sequence"])
                 if delivery != sent:
                     await websocket.send_json({"type": "state", **state})
                     sent = delivery
                 waking = asyncio.ensure_future(player_state_wakes.after(seen))
-                done, _ = await asyncio.wait((receiving, waking),
+                dropping = asyncio.ensure_future(identities.wakes.after(identity_seen))
+                done, _ = await asyncio.wait((receiving, waking, dropping),
                                              return_when=asyncio.FIRST_COMPLETED)
                 if waking in done:
                     seen = waking.result()
                 else:
                     waking.cancel()
+                if dropping in done:
+                    identity_seen = dropping.result()
+                else:
+                    dropping.cancel()
                 if receiving in done:
                     raw = receiving.result()
                     receiving = asyncio.ensure_future(websocket.receive_text())
@@ -710,7 +725,7 @@ def create_app(
         except (RegistryError, ValueError):
             await websocket.close(code=1008)
         finally:
-            for pending in (receiving, waking):
+            for pending in (receiving, waking, dropping):
                 if pending is not None and not pending.done():
                     pending.cancel()
             if opened:
