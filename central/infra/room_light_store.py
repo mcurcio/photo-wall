@@ -258,10 +258,13 @@ def _document(setup: _RoomLightSetup, facts: Facts, clock: HouseClock,
                                 responses)
 
 
-def document_in(conn: Any) -> RoomLightsDocument:
+def document_in(conn: Any,
+                responses: Mapping[RoomLightId, Callable[[float], float]] | None = None) -> RoomLightsDocument:
     """The room-lights document now (policy.room_lights_document over the stored setup and facts,
-    each light through its measured response, `lamp_tables.responses_in`)."""
-    return _document(setup_in(conn), facts_in(conn), _clock_in(conn), responses_in(conn))
+    each light through its measured response, `lamp_tables.responses_in`). `responses`, when
+    given, stands in for the stored ones (a reader of a database before migration 142)."""
+    return _document(setup_in(conn), facts_in(conn), _clock_in(conn),
+                     responses_in(conn) if responses is None else responses)
 
 
 def responses_changing_in(conn: Any, house: HouseLock, write: Callable[[], None], *, by: Actor) -> bool:

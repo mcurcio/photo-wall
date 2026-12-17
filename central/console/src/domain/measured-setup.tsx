@@ -17,16 +17,23 @@ import type { PictureSession } from "./frame-picture";
 const RUNNING_MS = 2000;
 const IDLE_MS = 10000;
 
-/** The Frame's display setup, read every 2 s while a run goes and every 10 s otherwise. */
-export function useDisplaySetup(frameId: string, running: boolean): {
+/** The Frame's display setup, read every 2 s while a run goes and every 10 s otherwise, and only while `shown`
+ * (the Frame page holds it, so the Picture tab's stories take it as a prop). */
+export function useDisplaySetup(frameId: string, shown: boolean): {
   setup: DisplaySetupView | null; refresh: () => Promise<void>;
 } {
+  const [running, setRunning] = useState(false);
   const load = useCallback(async (previous: DisplaySetupView | null) => {
     const answer = await readDisplaySetup(frameId);
     return answer.ok ? answer.data : previous;
   }, [frameId]);
-  const { value, refresh } = usePolledRead(load, { cadenceMs: running ? RUNNING_MS : IDLE_MS, initial: null });
-  return { setup: value as DisplaySetupView | null, refresh };
+  const { value, refresh } = usePolledRead(load, {
+    cadenceMs: running ? RUNNING_MS : IDLE_MS, skip: !shown, initial: null,
+  });
+  const setup = value as DisplaySetupView | null;
+  const state = setup?.run?.state ?? null;
+  useEffect(() => setRunning(state === "running"), [state]);
+  return { setup, refresh };
 }
 
 /** Placing the meter and the card: the one home of these words. */

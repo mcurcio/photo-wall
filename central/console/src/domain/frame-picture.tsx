@@ -28,7 +28,7 @@ import { Slider } from "../ui/slider";
 import { Inline, Stack } from "../ui/stack";
 import { Switch } from "../ui/switch";
 import { meterPresent, runPhase, statusLine } from "./display-setup";
-import { MeasuredSetup, useDisplaySetup } from "./measured-setup";
+import { MeasuredSetup } from "./measured-setup";
 
 /** The Picture tab's live session, as pictureSession.js serves it. */
 export type PictureSession = ReturnType<typeof usePictureSession>;
@@ -41,6 +41,10 @@ export interface FramePictureProps {
   session: PictureSession;
   /** The other Frames on the wall, for Copy. */
   otherFrames: readonly string[];
+  /** The Frame's display setup (`useDisplaySetup`, held by the Frame page), null until read. */
+  setup: DisplaySetupView | null;
+  /** Read the display setup again (after Done, Revert or a run's start or stop). */
+  onSetupChanged: () => void;
 }
 
 export const DISPLAY_GROUP = "Display (hardware)";
@@ -583,7 +587,7 @@ function CopyToFrames({ frameId, otherFrames, blocked, names }: {
  * display and move with it. Every change is sent as it is made; Done keeps it once the Node shows it,
  * Revert puts back what was there. Copy to other Frames copies the kept values.
  */
-export function FramePicture({ frameId, session, otherFrames }: FramePictureProps) {
+export function FramePicture({ frameId, session, otherFrames, setup, onSetupChanged }: FramePictureProps) {
   const { view, phase } = session;
   const reason = unavailableWords(session);
   const ready = view !== null && phase !== "idle";
@@ -602,10 +606,7 @@ export function FramePicture({ frameId, session, otherFrames }: FramePictureProp
     const timer = setInterval(() => setNow(Date.now() / 1000), 5000);
     return () => clearInterval(timer);
   }, []);
-  const [running, setRunning] = useState(false);
-  const { setup, refresh } = useDisplaySetup(frameId, running);
   const runAt = setup === null ? "none" : runPhase(setup, session.sessionId);
-  useEffect(() => setRunning(runAt === "running"), [runAt]);
   const forYou = runAt === "for-you" && setup?.run != null ? setup.run.run_id : null;
   const showMeasured = setup !== null && (measuring || runAt === "running" || forYou !== null);
 
@@ -616,19 +617,19 @@ export function FramePicture({ frameId, session, otherFrames }: FramePictureProp
     else if (byEye) await recordByEye(frameId, { parts: ["display", "signal-range", "shadows"] });
     setByEye(false);
     setMeasuring(false);
-    void refresh();
+    onSetupChanged();
   };
   const revert = async () => {
     await session.revert();
     if (forYou !== null) await revertRun(forYou);
     setByEye(false);
     setMeasuring(false);
-    void refresh();
+    onSetupChanged();
   };
 
   const controls = view === null ? <Note>Reading the display&apos;s picture…</Note> : showMeasured && setup !== null ? (
     <MeasuredSetup frameId={frameId} setup={setup} session={session} ready={ready} now={now}
-      onChanged={() => { void refresh(); }} onLeave={() => setMeasuring(false)} />
+      onChanged={onSetupChanged} onLeave={() => setMeasuring(false)} />
   ) : setupStep !== null ? (
     <DisplaySetup view={view} session={session} ready={ready} step={setupStep} onStep={setSetupStep}
       onLeave={() => setSetupStep(null)} />
