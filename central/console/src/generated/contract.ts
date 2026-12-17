@@ -30,6 +30,10 @@ export interface BulbColour {
   typed_kelvin: TypedKelvin;
 }
 
+export interface ByEyeRequest {
+  parts: ("display" | "signal-range" | "shadows" | "white")[];
+}
+
 export interface Calibration {
   fit?: PositionBox;
   revision?: number;
@@ -124,6 +128,12 @@ export interface ColourSensorView {
   sensor: ColourSensor;
 }
 
+export interface CorrectionEdit {
+  expected_sequence: number;
+  matrix: number[];
+  tone: number[][];
+}
+
 export interface Dimmer {
   brightness: number;
   kind: "dimmer";
@@ -156,6 +166,15 @@ export interface DisplayNeed {
 export interface DisplayRefView {
   id: string;
   name: string;
+}
+
+export interface DisplaySetupView {
+  display_id: string | null;
+  found: FoundView[];
+  frame_id: string;
+  meter: MeterView | null;
+  run: RunView | null;
+  status: SetupStatusView;
 }
 
 export type DisplayWord = "on" | "off" | "another_input" | "not_responding" | "cant_tell";
@@ -199,6 +218,15 @@ export interface FixedLight {
   colour: SensedColourSource;
   kind: "fixed";
   name: string;
+}
+
+export interface FoundView {
+  against: string;
+  at: number;
+  how: string;
+  note: string | null;
+  part: string;
+  spread: number | null;
 }
 
 export interface FrameLighting {
@@ -325,6 +353,10 @@ export interface InstallStarted {
 
 export type JobName = "runtime" | "planning" | "settle" | "status" | "measurement" | "node-retention" | "operator-session-retention" | "wall-action-retention";
 
+export interface KeepRequest {
+  shadows_judged?: boolean;
+}
+
 export interface KelvinColour {
   kelvin: StatedKelvin;
   kind: "kelvin";
@@ -380,6 +412,16 @@ export interface MeasuredLight {
   kind: "measured";
   name: string;
   sensor: SensorId;
+}
+
+export interface MeterView {
+  camera: string;
+  cells: (number | null)[];
+  colorimeter: boolean;
+  columns?: number;
+  device_id: string;
+  recorded_at: number;
+  rows?: number;
 }
 
 export type NeedSeverity = "alarm" | "notice";
@@ -825,6 +867,26 @@ export interface RoomLightsView {
 
 export type Row = "setup" | "central-cant-hear" | "on-the-way" | "pi-not-heard" | "resting" | "wont-show" | "display-stayed-on" | "dark" | "central-blacks" | "nothing-wanted" | "not-on-screen" | "showing-with-trouble" | "showing" | "nothing-known";
 
+export interface RunRequest {
+  card_cells: number[];
+  session_id: string;
+}
+
+export interface RunStarted {
+  run_id: string;
+}
+
+export interface RunView {
+  card_cells: number[];
+  ended_at: number | null;
+  failure: string | null;
+  run_id: string;
+  session_id: string;
+  started_at: number;
+  state: "running" | "waiting-for-person" | "done" | "reverted" | "stopped" | "failed";
+  steps: StepView[];
+}
+
 export interface SceneCause {
   kind: "scene";
   scene_id: string;
@@ -866,6 +928,17 @@ export interface SessionView {
   name: string | null;
   provider: string | null;
   roles: "owner"[];
+}
+
+export interface SetupStatusView {
+  additivity_off: boolean;
+  daylight: "none" | "learning" | "learned";
+  display_corrected: boolean | null;
+  exact_colour: boolean;
+  how: "not-set-up" | "by-eye" | "measured" | "colorimeter";
+  lamps_after_dark: number;
+  lamps_learned: number;
+  set_at: number | null;
 }
 
 export type SetupStep = "needs-a-pi" | "display-changed" | "check-position";
@@ -942,6 +1015,13 @@ export type StatedKelvin = number;
 
 export type StatusWord = "not-showing" | "cant-tell" | "needs-a-look" | "getting-ready" | "showing" | "resting";
 
+export interface StepView {
+  numbers: Record<string, number>;
+  outcome: string | null;
+  state: string;
+  step: string;
+}
+
 export type TestPattern = "white" | "grey-ramp" | "black-level" | "target-pre-software" | "target-post-software" | "patch-raw" | "patch";
 
 export interface TrialBegin {
@@ -1015,6 +1095,12 @@ export const LIMITS = {
       maximum: 10000,
       minimum: 2000,
       multipleOf: 100,
+    },
+  },
+  ByEyeRequest: {
+    parts: {
+      maxItems: 4,
+      minItems: 1,
     },
   },
   Calibration: {
@@ -1091,6 +1177,20 @@ export const LIMITS = {
   ColourSensorView: {
     id: {
       pattern: "^[a-z0-9][a-z0-9-]{0,31}$",
+    },
+  },
+  CorrectionEdit: {
+    expected_sequence: {
+      integer: true,
+      minimum: 1,
+    },
+    matrix: {
+      maxItems: 9,
+      minItems: 9,
+    },
+    tone: {
+      maxItems: 3,
+      minItems: 3,
     },
   },
   Dimmer: {
@@ -1473,6 +1573,12 @@ export const LIMITS = {
       pattern: "^[a-z0-9][a-z0-9-]{0,31}$",
     },
   },
+  RunRequest: {
+    card_cells: {
+      maxItems: 432,
+      minItems: 1,
+    },
+  },
   SceneCause: {
     scene_id: {
       pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
@@ -1669,6 +1775,8 @@ export const CONSTANTS = {
   MATCHED_LUX_MIN: 10,
   MATTE_INK: 1.6,
   MAT_DEPTH_MM_MAX: 20,
+  METER_COLUMNS: 24,
+  METER_ROWS: 18,
   NEVER_SHOW_ENTRY_PATH: "/v1/operator/never-show/{entry_id}",
   NEVER_SHOW_PATH: "/v1/operator/never-show",
   NEVER_SHOW_UNDO_SECONDS: 10,
@@ -1693,6 +1801,8 @@ export const CONSTANTS = {
   SHOW_NOW_SECONDS_MAX: 86400,
   SHOW_NOW_SECONDS_MIN: 60,
   SKIPS_PATH: "/v1/operator/frames/{frame_id}/skips",
+  TONE_KNOTS: 33,
+  TONE_MAX: 65535,
   TRANSITION_FREE_SECONDS: 5,
   WHITENESS_MIN: 0.5,
 } as const;

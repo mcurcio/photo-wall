@@ -42,6 +42,7 @@ from central.fleet.player_restart import BusPlayerRestart, PlayerRestarter
 from central.frame_lighting.paper_profiles import LUT_RECIPE_ID
 from central.hub_api import central_state, hub_methods
 from central.infra.central_state import PgCentralStateReads, PgStateWakes
+from central.infra.display_setup_store import DISPLAY_SETUP_CHANNEL
 from central.infra.display_store import (
     REPORT_STREAM,
     DisplayDocuments,
@@ -204,7 +205,7 @@ class NodeBus:
             notified=lambda _payload: self._room_lights_changed(), retry_seconds=_LISTEN_RETRY_SECONDS),
             name="node-bus room light wakes")
         fleet_listening = asyncio.create_task(listen(
-            self._db.dsn, (PLAYER_STATE_CHANNEL, RELEASES_CHANNEL), application=_FLEET_LISTEN_APPLICATION,
+            self._db.dsn, (PLAYER_STATE_CHANNEL, RELEASES_CHANNEL, DISPLAY_SETUP_CHANNEL), application=_FLEET_LISTEN_APPLICATION,
             connected=self._fleet_changed, notified=lambda _payload: self._fleet_changed(),
             retry_seconds=_LISTEN_RETRY_SECONDS), name="node-bus fleet wakes")
         try:

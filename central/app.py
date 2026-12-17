@@ -35,6 +35,7 @@ from central.content_wiring import ContentServices, build_content_services
 from central.coordination import CoordinationLimits, Coordinator
 from central.db import Database, DatabaseTransactionClock, ProcessTransactionClock, TransactionClock
 from central.display_routes import mount_display_routes, mount_picture_routes
+from central.display_setup_routes import mount_display_setup_routes
 from central.fleet.leaf_bridge import mount_bus_bridges
 from central.fleet.node_boot import NodeBootConfig
 from central.fleet.node_routes import mount_node_routes
@@ -44,6 +45,8 @@ from central.home_routes import mount_home_routes
 from central.house_routes import mount_house_routes
 from central.infra.central_errors_store import PgCentralErrors
 from central.infra.commit_wakes import CommitWakes
+from central.infra.display_setup_ports import DisplaySetupRunner
+from central.infra.display_setup_store import PgDisplaySetup
 from central.infra.display_store import (
     PgDisplayCommands,
     PgDisplayQueries,
@@ -331,9 +334,13 @@ def create_app(
         finally:
             scheduler_loop.update(running=False, stopped=True)
 
+    display_setup = PgDisplaySetup(db)
+
     @asynccontextmanager
     async def lifespan(app):
         db.migrate()
+        if isinstance(db, Database):    # a setup run lives in the process that started it (decision 0041)
+            display_setup.fail_orphans()
         if isinstance(db, Database):
             # This process holds every Player socket (decision 0034): none is open before it
             # accepts one, whatever a Central that stopped without closing its sockets left.
@@ -948,6 +955,9 @@ def create_app(
         PI_SOURCE: PiMeterAdvice()}))
     pictures = PgPictureSessions(db)
     mount_picture_routes(app, admin=admin, queries=pictures, commands=pictures)
+    mount_display_setup_routes(app, admin=admin, store=display_setup,
+                               runner=DisplaySetupRunner(db, pictures, display_setup,
+                                                                  lamps_source=home_assistant_references.SOURCE))
     mount_tuning_history_routes(app, admin=admin, queries=PgTuningHistory(db))
     mount_calibration_target_routes(app, admin=admin)
     mount_paper_profile_routes(app, admin=admin, player=player,

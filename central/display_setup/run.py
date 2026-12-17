@@ -333,7 +333,10 @@ class SetupRun:
 
     def _daylight_sample(self, card: Xyz, reading: MeterReading) -> None:
         now = self._clock.now()
-        elevation, azimuth = self._sky.sun(now)
+        sun = self._sky.sun(now)
+        if sun is None:
+            return
+        elevation, azimuth = sun
         self.result.daylight_samples.append(DaylightSample(now, card, elevation, azimuth, self._sky.cloud()))
         del reading
 
@@ -420,6 +423,9 @@ class SetupRun:
         return None
 
     def _daylight(self) -> str | None:
+        if self._sky.sun(self._clock.now()) is None:
+            self._end(Step.DAYLIGHT, StepState.SKIPPED, "no-place")
+            return None
         if not self.result.daylight_samples:
             _, card, reading = self._measure((0, 0, 0))
             self._daylight_sample(card, reading)

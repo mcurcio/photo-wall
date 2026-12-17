@@ -26,7 +26,14 @@ from pydantic import BaseModel, TypeAdapter
 
 from central.central_errors.views import CentralErrorsView
 from central.content_catalog.views import ReleasesView, VersionChoice
-from central.displays.views import LightView, PictureHistoryView
+from central.display_setup.views import (
+    ByEyeRequest,
+    DisplaySetupView,
+    KeepRequest,
+    RunRequest,
+    RunStarted,
+)
+from central.displays.views import CorrectionEdit, LightView, PictureHistoryView
 from central.fleet.central_layer import (
     CentralFaultView,
     CentralJobView,
@@ -117,6 +124,7 @@ from central.wall_actions.model import (
     WallActionRefusal,
 )
 from contracts.central_api import InstallRefusal, InstallStarted
+from contracts.display_correction import TONE_KNOTS, TONE_MAX
 from contracts.frame_lighting import (
     BEAM_DEGREES_MAX,
     CLOSE_REACH_MM,
@@ -137,6 +145,7 @@ from contracts.kelvin import (
     KELVIN_TABLE_MIN,
     KELVIN_TABLE_STEP,
 )
+from contracts.meter import METER_COLUMNS, METER_ROWS
 from contracts.models import PREPARE_SECONDS
 from contracts.node_picture import (
     MATCHED_LUX_MAX,
@@ -156,14 +165,16 @@ from contracts.room_light import (
 
 CONSOLE_BODIES: Final[tuple[type[BaseModel], ...]] = (   # bodies the console sends (and RoomLight, a union)
     Sensor, ColourSensor, TrialBegin, TrialEdit, TrialStep, FrameLighting, PositionRestore, VersionChoice, FrameTurnChange,
-    FrameVideoChange, SkipRequest, PauseRequest, NeverShowRequest, ShowNowRequest, EverydayDefaults)
+    FrameVideoChange, SkipRequest, PauseRequest, NeverShowRequest, ShowNowRequest, EverydayDefaults,
+    RunRequest, KeepRequest, ByEyeRequest, CorrectionEdit)
 CONSOLE_VIEWS: Final[tuple[type[BaseModel], ...]] = (    # answers the console reads
     RoomLightsView, DrawnView, RefusedReportsView, PaperProfileView, PaperProfilesView,
     PositionHistoryView, PictureHistoryView, LightView, HomeAssistantStatesView, ReleasesView, InstallStarted,
     CentralErrorsView, SignInView, SessionView, LoggedOut, AccessView, HomeView,
     PlayerRestartsView, NodeLayersView, NodeRebootsView,
     NodeNeed, PlayerNeed, PortNeed, DisplayNeed, NeedsYouCount, FrameNamed, CentralJobView, CentralFaultView, CentralLayerView,
-    SkipAccepted, PauseView, NeverShowAdded, NeverShowListView, ShowNowEnds)
+    SkipAccepted, PauseView, NeverShowAdded, NeverShowListView, ShowNowEnds,
+    DisplaySetupView, RunStarted)
 CONSOLE_ALIASES: Final[Mapping[str, object]] = {     # named types a view's fields take, by their name
     "Lux": Lux, "LightColour": LightColour, "Reading": Reading, "NeedsYou": NeedsYou}
 # The seconds of each photo a Transition must leave free: the Player's preparation time
@@ -199,6 +210,8 @@ CONSOLE_CONSTANTS: Final[Mapping[str, float | int | str]] = {
     "PAUSE_SECONDS_MIN": PAUSE_SECONDS_MIN, "PAUSE_SECONDS_MAX": PAUSE_SECONDS_MAX,
     "SHOW_NOW_SECONDS_MIN": SHOW_NOW_SECONDS_MIN, "SHOW_NOW_SECONDS_MAX": SHOW_NOW_SECONDS_MAX,
     "NEVER_SHOW_UNDO_SECONDS": NEVER_SHOW_UNDO_SECONDS,
+    # Decision 0041, display setup: the meter's grid (the card tap) and the correction's tone curves.
+    "METER_COLUMNS": METER_COLUMNS, "METER_ROWS": METER_ROWS, "TONE_KNOTS": TONE_KNOTS, "TONE_MAX": TONE_MAX,
 }
 CONSOLE_REFUSALS: Final[tuple[type[StrEnum], ...]] = (   # each context's closed refusal enum
     RoomLightRefusal, FrameLightingRefusal, PaperProfileRefusal, ReportRefusal, DrawnReportRefusal, TrialRefusal,

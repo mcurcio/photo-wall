@@ -16,6 +16,7 @@ from central.displays.picture_history import PictureEntry, PictureEntryKind
 from central.house_time.calculator import local_date_time
 from central.house_time.model import HouseTime, LocalDateTime
 from central.installation_models import FrameRefView
+from contracts.display_correction import TONE_MAX
 from contracts.models import Identifier, Instant, Model
 from contracts.node_output import (
     InForceKind,
@@ -259,6 +260,16 @@ class LightEdit(Model):
     0028), live in the session, kept by Done, put back by Revert, copied by Copy."""
     matched_lux: MatchedLux
     black: PanelBlack
+    expected_sequence: Annotated[int, Field(ge=1)]
+
+
+class CorrectionEdit(Model):
+    """POST /v1/operator/picture-sessions/{session_id}/correction-edits: the Display's correction
+    (decision 0041; contracts/display_correction.py, its wire shape: three tone curves of TONE_KNOTS
+    codes and a 3x3 matrix by rows), live in the session, kept by Done, put back by Revert."""
+    tone: Annotated[tuple[tuple[Annotated[int, Field(ge=0, le=TONE_MAX)], ...], ...],
+                    Field(min_length=3, max_length=3)]
+    matrix: Annotated[tuple[float, ...], Field(min_length=9, max_length=9)]
     expected_sequence: Annotated[int, Field(ge=1)]
 
 

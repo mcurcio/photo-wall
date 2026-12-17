@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Final
+from typing import Any, Final
 from uuid import UUID
 
 Xyz = tuple[float, float, float]
@@ -158,3 +158,52 @@ class DaylightSample:
     elevation: float
     azimuth: float
     cloud: float | None
+
+
+# ---- Plain JSON (the store's columns; Central's own, never a wire to a Pi) ----
+
+def lamp_json(table: LampTable) -> dict[str, Any]:
+    return {"levels": list(table.levels), "card": [list(xyz) for xyz in table.card], "glare": table.glare,
+            "spread": table.spread}
+
+
+def lamp_of(light_id: str, value: Mapping[str, Any]) -> LampTable:
+    return LampTable(light_id=light_id, levels=tuple(int(level) for level in value["levels"]),
+                     card=tuple((float(x), float(y), float(z)) for x, y, z in value["card"]),
+                     glare=float(value["glare"]), spread=float(value["spread"]))
+
+
+def sample_json(sample: DaylightSample) -> dict[str, Any]:
+    return {"at": sample.at, "card": list(sample.card), "elevation": sample.elevation, "azimuth": sample.azimuth,
+            "cloud": sample.cloud}
+
+
+def sample_of(value: Mapping[str, Any]) -> DaylightSample:
+    x, y, z = value["card"]
+    cloud = value.get("cloud")
+    return DaylightSample(at=float(value["at"]), card=(float(x), float(y), float(z)),
+                          elevation=float(value["elevation"]), azimuth=float(value["azimuth"]),
+                          cloud=None if cloud is None else float(cloud))
+
+
+def step_json(record: StepRecord) -> dict[str, Any]:
+    return {"step": record.step.value, "state": record.state.value, "outcome": record.outcome,
+            "numbers": dict(record.numbers)}
+
+
+def step_of(value: Mapping[str, Any]) -> StepRecord:
+    return StepRecord(step=Step(value["step"]), state=StepState(value["state"]), outcome=value.get("outcome"),
+                      numbers={str(k): float(v) for k, v in (value.get("numbers") or {}).items()})
+
+
+def found_json(found: Found) -> dict[str, Any]:
+    return {"how": found.how.value, "against": found.against.value, "spread": found.spread,
+            "run": None if found.run is None else str(found.run), "at": found.at, "note": found.note}
+
+
+def found_of(value: Mapping[str, Any]) -> Found:
+    run = value.get("run")
+    spread = value.get("spread")
+    return Found(how=How(value["how"]), against=Against(value["against"]),
+                 spread=None if spread is None else float(spread), run=None if run is None else UUID(str(run)),
+                 at=float(value["at"]), note=value.get("note"))

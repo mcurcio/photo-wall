@@ -23,7 +23,7 @@ CREATE TABLE display_setup_runs (
     frame_id    TEXT NOT NULL REFERENCES frames(id) ON DELETE CASCADE,
     display_id  UUID NOT NULL REFERENCES displays(id) ON DELETE CASCADE,
     session_id  UUID NOT NULL,
-    state       TEXT NOT NULL CHECK (state IN ('running', 'waiting-for-person', 'kept', 'reverted',
+    state       TEXT NOT NULL CHECK (state IN ('running', 'waiting-for-person', 'done', 'reverted',
                                                 'stopped', 'failed')),
     steps       JSONB NOT NULL CHECK (jsonb_typeof(steps) = 'array'),
     result      JSONB NULL CHECK (jsonb_typeof(result) = 'object'),

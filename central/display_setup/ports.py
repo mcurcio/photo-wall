@@ -82,8 +82,9 @@ class Lamps(Protocol):
 
 
 class Sky(Protocol):
-    def sun(self, at: float) -> tuple[float, float]:
-        """(elevation, azimuth) in degrees at `at`, from the house's place."""
+    def sun(self, at: float) -> tuple[float, float] | None:
+        """(elevation, azimuth) in degrees at `at`, from the house's place; None while the house
+        has no place (Settings › House), so no daylight is learned."""
 
     def cloud(self) -> float | None:
         """The weather's cloud cover now (0..1), None with no weather entity."""

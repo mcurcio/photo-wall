@@ -106,6 +106,7 @@ from central.displays.picture import (
     PictureSession,
     copied,
     default_picture,
+    edited_correction,
     edited_hardware,
     edited_light,
     edited_signal_range,
@@ -142,6 +143,7 @@ from central.displays.ports import DisplayRefused, OutputLosses, TrialInForce, T
 from central.displays.views import (
     ChoiceView,
     CopyOutcome,
+    CorrectionEdit,
     DisplayPowerSettings,
     DisplayView,
     FrameDisplayView,
@@ -200,6 +202,7 @@ from central.installation_models import FrameOutput
 from central.live_session import Lease, begin_lease
 from central.power.timetable import frame_timetable, unbound_timetable
 from central.transaction_locks import acquire_runtime_locks
+from contracts.display_correction import correction_from_wire
 from contracts.models import Calibration, frame_output, frame_size_mm
 from contracts.node_calibration import TrialDocument, encode_trial_document, trial_document_key
 from contracts.node_link import Pipe
@@ -1466,6 +1469,20 @@ class PgPictureSessions:
             _row, session, now = self._session_in(conn, session_id)
             changed = edited_light(session, DisplayLight(matched_lux=edit.matched_lux, black=edit.black),
                                    expected_sequence=edit.expected_sequence, now=now)
+            self._write_session_in(conn, changed, now, by=by)
+        return PictureSequence(sequence=changed.sequence)
+
+    def edit_correction(self, session_id: UUID, edit: CorrectionEdit, *, by: Actor) -> PictureSequence:
+        """The Display's correction, live on the Display. unknown_session, session_ended,
+        stale_sequence, out_of_range."""
+        try:
+            correction = correction_from_wire({"tone": [list(curve) for curve in edit.tone],
+                                               "matrix": list(edit.matrix)})
+        except ValueError:
+            raise PictureRefused("out_of_range", 422) from None
+        with self._db.transaction() as conn:
+            _row, session, now = self._session_in(conn, session_id)
+            changed = edited_correction(session, correction, expected_sequence=edit.expected_sequence, now=now)
             self._write_session_in(conn, changed, now, by=by)
         return PictureSequence(sequence=changed.sequence)
 
