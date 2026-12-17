@@ -21,8 +21,7 @@ Its rows are stamped by the database's clock, so its cut is that clock's too
 (`clock_timestamp()` in the statement): a clock is compared only with itself. Its walk passes no
 kept row.
 
-Not here: `node_states` holds one row per Pi's state key and needs none
-(`central/infra/node_link_store.py`).
+Not here: what a Pi states of itself, which is never in PostgreSQL (decision 0042).
 """
 
 from __future__ import annotations

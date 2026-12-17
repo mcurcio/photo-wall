@@ -3,8 +3,8 @@ CentralErrors from what Central already keeps, never a copy. What is in doubt is
 (central/infra/room_light_store.py), which Frames name each light the house's
 (central/frame_lighting/ports.py HouseLock), what to do each source's adapter's (`SourceAdvice`,
 composed by central/app.py). What each Player said of them (`impeded_reports_in`, an input of a Frame's
-status) is the newest record of its Player line's IMPEDED_KEY (contracts/node_impeded.py) in node_states
-(central/infra/node_link_latest.py).
+status) is the newest value of its Player line's IMPEDED_KEY (contracts/node_impeded.py), as the Player
+states it (central/infra/node_link_latest.py).
 """
 from __future__ import annotations
 

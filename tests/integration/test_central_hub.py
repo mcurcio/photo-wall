@@ -36,6 +36,7 @@ from integration.bus_servers import (
     wall_writer,
 )
 from support.devices import seed_device
+from support.heard_states import HeardStates
 
 from central.content_catalog.catalog import device_id_for_serial
 from central.db import Database
@@ -92,11 +93,16 @@ async def _rows(db: Database, sql: str, params: tuple = ()) -> list[dict]:
     return await asyncio.to_thread(run)
 
 
+_HEARD = HeardStates()   # what the links drained of every state bucket (the link stores none, decision 0042)
+
+
 async def _records(db: Database, serial: str, stream: str) -> list[dict]:
-    """An event stream's `events` records, or a state bucket's newest value per key (`node_states`)."""
-    source = "node_states WHERE" if stream.startswith("KV_") else "events WHERE kind='record' AND"
-    rows = await _rows(db, f"SELECT epoch, seq, subject, data FROM {source} device_id=%s AND stream=%s "
-                           "ORDER BY epoch, seq", (device_id_for_serial(serial), stream))
+    """An event stream's `events` records, or a state bucket's newest value per key as the links drained it."""
+    if stream.startswith("KV_"):
+        return [{key: row[key] for key in ("epoch", "seq", "subject", "data")}
+                for row in _HEARD.rows(device_id_for_serial(serial), stream)]
+    rows = await _rows(db, "SELECT epoch, seq, subject, data FROM events WHERE kind='record' AND device_id=%s"
+                           " AND stream=%s ORDER BY epoch, seq", (device_id_for_serial(serial), stream))
     return [{**row, "data": bytes(row["data"])} for row in rows]
 
 
@@ -145,7 +151,7 @@ def test_fleet_keeps_the_hub_with_the_enrolled_set(database, tmp_path):
     sessions = {serial: NodeSession("display", display, RELEASE, url=nodes[serial].client_url, reads_wall=True)
                 for serial in (FIRST, SECOND)}
     documents = _TimingWall(b"timing-1")
-    stores = PgLinkStores(database)
+    stores = PgLinkStores(database, _HEARD.judges())
     projection = Projection()
     links = [NodeLinks(pipe, hub.client_url, stores, projection) for pipe in (Pipe.FLEET, Pipe.SHOW)]
     fleet = FleetHub(database, hub.client_url, config_path, listeners, WALL_TABLE,

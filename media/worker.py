@@ -27,6 +27,7 @@ from central.fleet.player_restart import NoHubPlayerRestart
 from central.infra.house_store import seed_house
 from central.infra.key_content_store import PgKeyContent
 from central.infra.media_cache_records import PgMediaVariantUse
+from central.infra.node_link_latest import read_from as read_node_states_from
 from central.infra.photo_library_store import PgPhotoLibrary
 from central.infra.runtime import (
     COMPLETION_NOT_RECORDED,
@@ -282,6 +283,9 @@ async def _run_workers(media: Awaitable[None], runtime: JobRuntime, bus: NodeBus
     loop = asyncio.get_running_loop()
     stopping = False
     bus_stop = asyncio.Event()
+    # Every task here reads what Nodes state from the bus's own watch (decision 0042); with no hub,
+    # the process's empty default: no Node was heard.
+    undo_node_states = read_node_states_from(bus.mirror) if bus is not None else None
 
     def stopped() -> bool:
         return stopping
@@ -305,6 +309,8 @@ async def _run_workers(media: Awaitable[None], runtime: JobRuntime, bus: NodeBus
     finally:
         for number in _STOP_SIGNALS:
             loop.remove_signal_handler(number)
+        if undo_node_states is not None:
+            undo_node_states()
 
 
 def build_repository(dsn: str, clock: Clock | None = None, *,

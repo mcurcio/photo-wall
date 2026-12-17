@@ -37,6 +37,7 @@ from integration.bus_servers import (
 )
 from nats.js.errors import NotFoundError
 from support.devices import seed_device
+from support.heard_states import HeardStates
 
 from central.content_catalog.catalog import device_id_for_serial
 from central.db import Database
@@ -65,7 +66,7 @@ class _Worker:
     """One Central worker's bus side: the fleet and show supervisors over one Database."""
 
     def __init__(self, db: Database, hub: BusServer, projection: Projection) -> None:
-        stores = PgLinkStores(db)
+        stores = PgLinkStores(db, _HEARD.judges())
         self.supervisors = [NodeLinks(pipe, hub.client_url, stores, projection) for pipe in (Pipe.FLEET, Pipe.SHOW)]
         self.stop = asyncio.Event()
         self.running = [asyncio.create_task(supervisor.run(self.stop)) for supervisor in self.supervisors]
@@ -86,14 +87,20 @@ async def _rows(db: Database, sql: str, params: Sequence[object] = ()) -> list[d
     return await asyncio.to_thread(run)
 
 
+_HEARD = HeardStates()   # what the links drained of every state bucket (the link stores none, decision 0042)
+
+
 async def _records(db: Database, stream: str, epoch: str | None = None) -> list[dict]:
     """The stream's recorded rows, by (epoch, seq); one epoch's when named. An event stream's are its
-    `events` records; a state bucket's are its newest value per key (`node_states`)."""
-    table = ("SELECT epoch, seq, subject, NULL AS message_id, data FROM node_states" if stream.startswith("KV_")
-             else "SELECT epoch, seq, subject, message_id, data FROM events WHERE kind='record' AND")
-    where = " WHERE" if stream.startswith("KV_") else ""
-    rows = await _rows(db, f"{table}{where} device_id=%s AND stream=%s ORDER BY epoch, seq", (DEVICE_ID, stream))
-    return [{**row, "data": bytes(row["data"])} for row in rows if epoch is None or row["epoch"] == epoch]
+    `events` records; a state bucket's are its newest value per key as the links drained it."""
+    if stream.startswith("KV_"):
+        rows = [{"epoch": row["epoch"], "seq": row["seq"], "subject": row["subject"], "message_id": None,
+                 "data": row["data"]} for row in _HEARD.rows(DEVICE_ID, stream)]
+    else:
+        rows = [{**row, "data": bytes(row["data"])} for row in await _rows(
+            db, "SELECT epoch, seq, subject, message_id, data FROM events WHERE kind='record' AND device_id=%s"
+                " AND stream=%s ORDER BY epoch, seq", (DEVICE_ID, stream))]
+    return [row for row in rows if epoch is None or row["epoch"] == epoch]
 
 
 async def _gaps(db: Database) -> list[tuple]:
@@ -150,9 +157,7 @@ async def _reached_both(db: Database) -> bool:
 
 async def _versions(db: Database) -> list[dict]:
     """Every row a link writes about the Node, with its version: equal before and after, no write."""
-    return [*await _rows(db, "SELECT xmin::text AS version FROM node_links WHERE device_id=%s", (DEVICE_ID,)),
-            *await _rows(db, "SELECT subject, xmin::text AS version FROM node_states WHERE device_id=%s"
-                             " ORDER BY subject", (DEVICE_ID,))]
+    return await _rows(db, "SELECT xmin::text AS version FROM node_links WHERE device_id=%s", (DEVICE_ID,))
 
 
 def _central_connections(hub: BusServer) -> int:
@@ -315,9 +320,8 @@ def test_central_records_every_node_fact_once(database, tmp_path):
                 stream: after_seq for stream, _, after_seq, _ in unknown}
             assert not any(task.done() for task in worker.running)
             await until(lambda: _reached_both(database), SECONDS, "both pipes are reached again")
-            kept = {row["epoch"] for row in await _rows(
-                database, "SELECT DISTINCT epoch FROM node_states WHERE device_id=%s", (DEVICE_ID,))}
-            assert kept and not kept & {epoch for _, epoch in ended}, "a state of the ended bus is kept"
+            # What the ended bus stated is each process's copy's to drop (decision 0042):
+            # tests/integration/test_central_node_state_mirror.py.
         finally:
             for session in (display, content):
                 await asyncio.to_thread(session.stop)

@@ -34,7 +34,7 @@ central/infra/house_store.py), so a Settings › House save that changes them ra
 central/infra/events.py, kept a week).
 
 What each Player drew with is judged on read from its newest `room-lights-drawn` value on the
-Player line (`node_states`), never copied.
+Player line (central/infra/node_link_latest.py), never copied.
 """
 from __future__ import annotations
 

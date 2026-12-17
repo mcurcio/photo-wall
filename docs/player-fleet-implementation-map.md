@@ -80,7 +80,7 @@ The console's host-health surfaces read one admin route; Host Management states 
 |---|---|---|
 | Node cadence: metrics put on the `host` line's `metrics` key only when a band of `HOST_METRIC_BANDS`, a flag, a count, the set of metrics or the fault changes, never more often than every interval; facts on the `facts` key when they change | `appliance/host/bus.py` `HostLine` | at most one put per 15 s |
 
-Central records each value through the link store (`node_states`, the newest per key); a restated value is a no-op. No intake cap, no coalescing and no `intake_full`: the bus carries only changes.
+Central reads each value on its own watch of the Node and keeps the newest per key in memory ([0042](decisions/0042-centrals-read-model-and-api-map.md)); a restated value is a no-op. No intake cap, no coalescing and no `intake_full`: the bus carries only changes.
 
 **G12 · `GET /v1/operator/node/hosts`** (`central/fleet/node_observations.py` `NodeObservations.fleet_hosts`), admin only, one read-only snapshot taking no fleet or device lock; retired and revoked devices are omitted. It serves `read_at` (the database's clock, the one every receipt here was stamped by), `central` (Central's own state), `needs_you` (the count), and per device `device_id`, `serial`, `name` and:
 

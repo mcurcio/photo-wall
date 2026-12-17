@@ -124,11 +124,10 @@ def test_install_reboots_its_pi_over_its_link_and_ends_when_its_node_states_a_bo
         [row] = _rows(database, "SELECT install FROM devices WHERE device_id=%s", (device,))
         return row["install"]
 
-    def version_recorded(tag: str):
+    def version_recorded(running, tag: str):
         async def check() -> bool:
-            rows = await asyncio.to_thread(_rows, database, "SELECT data FROM node_states WHERE device_id=%s "
-                                           "AND subject=%s", (device, state_prefix(HOST_LINE) + HOST_NODE_KEY))
-            return bool(rows) and decode_node_state(bytes(rows[0]["data"])).version == tag
+            stated = running.mirror.newest(device, state_stream(HOST_LINE), state_prefix(HOST_LINE) + HOST_NODE_KEY)
+            return stated is not None and decode_node_state(stated.data).version == tag
         return check
 
     async def run() -> None:
@@ -151,7 +150,7 @@ def test_install_reboots_its_pi_over_its_link_and_ends_when_its_node_states_a_bo
         running = worker(database.dsn, hub, tmp_path, runtime=_reboot_runtime(database))
         running.start()
         stoppers.append(running.stop)
-        await until(version_recorded(OLDER), FIRST_SECONDS, "A's fleet link records its Node's statement")
+        await until(version_recorded(running, OLDER), FIRST_SECONDS, "the worker hears A's Node statement")
 
         async def heard_by_central() -> bool:
             """Central's own process reads the Node's statement too (it watches the Node itself, decision 0042)."""

@@ -1,12 +1,16 @@
-"""What a Node states on its bus, recorded by Central's real link store as the worker's fleet-pipe
-NodeLink records it: the Node, its Player, each HDMI port, its Display and the Player's Frame
-reports (contracts/node_state.py, node_player.py, node_ports.py). One home for the tests and the
-browser's house (tests/browser/home_house.py)."""
+"""What a Node states on its bus, as Central hears it: committed by Central's real link store as the
+worker's fleet-pipe NodeLink drains it (its judges run), and held in the copy Central's readers read
+when no process set its own (`central_mirror`, decision 0042): the Node, its Player, each HDMI port,
+its Display and the Player's Frame reports (contracts/node_state.py, node_player.py, node_ports.py).
+One home for the tests and the browser's house (tests/browser/home_house.py). Each test starts with an
+empty copy (tests/conftest.py)."""
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from itertools import count
 from types import MappingProxyType
 from typing import Any, Final
@@ -15,7 +19,9 @@ from central.content_catalog.catalog import device_id_for_serial
 from central.db import DatabaseTransactionClock
 from central.fleet.node_bus_presence import record_hub_reachable_in, record_presence_in
 from central.fleet.node_observations import NodeObservations
+from central.infra.node_link_latest import read_by_default
 from central.infra.node_link_store import PgLinkStores
+from central.infra.node_state_mirror import NodeStateMirror
 from central.scheduler import JobName, SchedulerFacts, SchedulerStatus, StepHealth
 from contracts.layers import (
     DisplayWord,
@@ -27,7 +33,7 @@ from contracts.layers import (
     PortPicture,
     PortReason,
 )
-from contracts.node_link import STORE_LINES
+from contracts.node_link import STORE_LINES, Pipe
 from contracts.node_output import DisplayIdentity
 from contracts.node_player import APPS_LINE, PLAYER_STATE_KEY, PlayerState, encode_player_state
 from contracts.node_ports import (
@@ -69,12 +75,89 @@ def _in_a_thread(work: Any) -> None:
         worker.submit(asyncio.run, work).result()
 
 
-def says(registry: Any, serial: str, line: str, key: str, value: bytes, judges: Mapping[str, Any] = MappingProxyType({})) -> None:
-    """`serial`'s `line` puts `value` under its state `key` (`judges`: Central's, by stream, as its worker wires them)."""
+class _HeardClock:
+    """The wall clock, but `ago` seconds earlier while a test says so (`heard_ago`)."""
+
+    def __init__(self) -> None:
+        self.ago = 0.0
+
+    def utc(self) -> float:
+        return time.time() - self.ago
+
+    def monotonic(self) -> float:
+        return time.monotonic()
+
+
+_HEARD_AT = _HeardClock()
+_COPY: list[tuple[NodeStateMirror, Callable[[], None]]] = []
+
+
+def central_mirror() -> NodeStateMirror:
+    """The copy of what Nodes state that this test's Central reads, made on first use; it stamps what
+    it hears with the wall clock, as Central's does."""
+    if not _COPY:
+        mirror = NodeStateMirror(clock=_HEARD_AT)
+        _COPY.append((mirror, read_by_default(mirror)))
+    return _COPY[0][0]
+
+
+@contextmanager
+def heard_ago(seconds: float) -> Iterator[None]:
+    """What Central hears inside is stamped `seconds` before now: a value long heard."""
+    _HEARD_AT.ago = seconds
+    try:
+        yield
+    finally:
+        _HEARD_AT.ago = 0.0
+
+
+def forget_central_mirror() -> None:
+    """Back to the process's own default copy (tests/conftest.py, after each test)."""
+    while _COPY:
+        _COPY.pop()[1]()
+
+
+def stated(device_id: str, line: str, key: str, value: bytes, headers: Mapping[str, str] = MappingProxyType({})) -> Read:
+    """Central hears `device_id`'s `line` put `value` under its state `key`; the Read it heard."""
     token, stream = Token(EPOCH, next(_SEQUENCE)), state_stream(line)
-    read = Read(token, state_prefix(line) + key, {}, value)
-    pipe = STORE_LINES[line].pipe
-    _in_a_thread(PgLinkStores(registry.db, dict(judges)).store(serial, pipe).commit(stream, Batch((read,), token, False)))
+    read = Read(token, state_prefix(line) + key, dict(headers), value)
+    central_mirror().device(device_id).stated(stream, (read,))
+    return read
+
+
+def link_commits(db: Any, serial: str, pipe: Pipe, stream: str, batch: Batch,
+                 judges: Mapping[str, Any] = MappingProxyType({})) -> None:
+    """The worker's `pipe` link drains `batch` of `serial`'s `stream`, as Central hears it: each Read of a
+    state stream into the test's copy (`central_mirror`), then the link store's commit, its judges run."""
+    if stream.startswith("KV_"):
+        device_id = device_id_for_serial(serial)
+        assert device_id is not None, serial
+        reads = tuple(item for item in batch.items if isinstance(item, Read))
+        if reads:
+            central_mirror().device(device_id).stated(stream, reads)
+    _in_a_thread(PgLinkStores(db, dict(judges)).store(serial, pipe).commit(stream, batch))
+
+
+def link_reached(db: Any, serial: str, pipe: Pipe, epochs: Mapping[str, str]) -> None:
+    """The worker's `pipe` link reads `serial`'s bus, whose state streams of that pipe are `epochs`, as
+    Central hears it: the test's copy drops that pipe's streams not there or of another epoch (a watch
+    hears it so), then the link store marks the pipe reached."""
+    device_id = device_id_for_serial(serial)
+    assert device_id is not None, serial
+    mirror = central_mirror()
+    of_pipe = {state_stream(line.name) for line in STORE_LINES.values() if line.pipe is pipe}
+    kept = {stream: epoch for stream, epoch in mirror.epochs(device_id).items()
+            if stream not in of_pipe and stream in {state_stream(line.name) for line in STORE_LINES.values()}}
+    mirror.device(device_id).epochs({**kept, **epochs})
+    _in_a_thread(PgLinkStores(db, {}).store(serial, pipe).reached(epochs))
+
+
+def says(registry: Any, serial: str, line: str, key: str, value: bytes, judges: Mapping[str, Any] = MappingProxyType({}),
+         headers: Mapping[str, str] = MappingProxyType({})) -> None:
+    """`serial`'s `line` puts `value` under its state `key` (`judges`: Central's, by stream, as its worker wires them)."""
+    token = Token(EPOCH, next(_SEQUENCE))
+    read = Read(token, state_prefix(line) + key, dict(headers), value)
+    link_commits(registry.db, serial, STORE_LINES[line].pipe, state_stream(line), Batch((read,), token, False), judges)
 
 
 def node_says(registry: Any, state: NodeState) -> None:
@@ -108,8 +191,8 @@ def on_the_hub(registry: Any, *serials: str, linked: bool = True, at: float = 90
 def read_by_central(registry: Any, serial: str) -> None:
     """Central's links have read `serial`'s bus since it started, every line of it."""
     for pipe in {line.pipe for line in STORE_LINES.values()}:
-        _in_a_thread(PgLinkStores(registry.db, {}).store(serial, pipe).reached(
-            {state_stream(line.name): EPOCH for line in STORE_LINES.values() if line.pipe is pipe}))
+        link_reached(registry.db, serial, pipe,
+                     {state_stream(line.name): EPOCH for line in STORE_LINES.values() if line.pipe is pipe})
 
 
 def hardware(registry: Any, status: SchedulerStatus = SchedulerStatus.OK,

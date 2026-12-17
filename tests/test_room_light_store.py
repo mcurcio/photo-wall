@@ -13,6 +13,7 @@ import psycopg
 import pytest
 from psycopg.conninfo import make_conninfo
 from support.devices import seed_device
+from support.node_statements import link_commits
 from test_registry import enroll
 
 from central.content_catalog.catalog import device_id_for_serial
@@ -21,7 +22,7 @@ from central.infra import room_light_store
 from central.infra.frame_lighting_store import PgHouseLock
 from central.infra.home_assistant.settings import PgHomeAssistantSettings
 from central.infra.light_sensor_judge import HOST_STATE_STREAM, PI_SOURCE, LightSensorJudge
-from central.infra.node_link_store import PgLinkStores, PgWallMarks
+from central.infra.node_link_store import PgWallMarks
 from central.infra.room_light_store import PgRoomLights
 from central.room_light.model import (
     ADDRESS_MAX,
@@ -225,9 +226,9 @@ def _pi(registry) -> dict:
 
 def _record_host_line(registry, judge, value: bytes, seq: int = 1) -> None:
     """One host-line record, committed by the real link store with `judge` as the host line's judge."""
-    stores = PgLinkStores(registry.db, {HOST_STATE_STREAM: judge})
     read = Read(Token("epoch", seq), state_prefix("host") + LIGHT_SENSOR_KEY, {}, value)
-    asyncio.run(stores.store(SERIAL, Pipe.FLEET).commit(HOST_STATE_STREAM, Batch((read,), Token("epoch", seq), False)))
+    link_commits(registry.db, SERIAL, Pipe.FLEET, HOST_STATE_STREAM, Batch((read,), Token("epoch", seq), False),
+                 {HOST_STATE_STREAM: judge})
 
 
 def test_a_reading_that_fails_never_rolls_back_the_host_lines_record(registry, monkeypatch):
@@ -245,7 +246,7 @@ def test_a_reading_that_fails_never_rolls_back_the_host_lines_record(registry, m
     monkeypatch.setattr(room_light_store, "_reading_in", failing)
     _record_host_line(registry, LightSensorJudge(PgRoomLights(registry.db, PgHouseLock())),
                       encode_light_sensor(LightSensorReading(reading=Measured(lux=5.0))))
-    assert _sql(registry, "SELECT seq FROM node_states WHERE stream=%s", (HOST_STATE_STREAM,)) == [{"seq": 1}]
+    assert _sql(registry, "SELECT (cursors -> %s ->> 'seq')::int AS seq FROM node_links", (HOST_STATE_STREAM,)) == [{"seq": 1}]
     monkeypatch.undo()
     assert _sql(registry, "SELECT facts FROM room_light_facts WHERE source=%s", (PI_SOURCE,)) == []
     lights.current()
@@ -269,7 +270,7 @@ def test_a_refusal_that_fails_never_rolls_back_the_host_lines_record(registry, m
 
     monkeypatch.setattr(room_light_store, "_refusal_in", failing)
     _record_host_line(registry, LightSensorJudge(PgRoomLights(registry.db, PgHouseLock())), b"not a reading")
-    assert _sql(registry, "SELECT seq FROM node_states WHERE stream=%s", (HOST_STATE_STREAM,)) == [{"seq": 1}]
+    assert _sql(registry, "SELECT (cursors -> %s ->> 'seq')::int AS seq FROM node_links", (HOST_STATE_STREAM,)) == [{"seq": 1}]
 
 
 def test_the_home_assistant_page_reads_when_each_entity_was_heard_and_its_name(registry):

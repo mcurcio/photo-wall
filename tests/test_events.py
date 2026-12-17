@@ -1,11 +1,11 @@
 """Central's event log and the bus store (decision 0034, slice S2c; central/infra/events.py,
 central/infra/node_link_store.py): every Pi event, gap and link action is logged once (kept a week:
-tests/test_node_record_retention.py); only the newest value per state key is kept; a pipe's
-cursors stay its own; the WALL mark never lowers.
+tests/test_node_record_retention.py); a state value is judged once, past the cursor, and never kept
+(decision 0042); a pipe's cursors stay its own; the WALL mark never lowers.
 
 Mutation probes (S2c): remove ON CONFLICT DO NOTHING from `record_events_in` -> the repeat raises
-(#2); drop the `WHERE` guard from the node_states upsert -> an older seq replayed overwrites the
-newer (#1); return every pipe's cursors from `cursors()` -> the fleet store answers the show
+(#2); judge every Read of a state batch (drop `_past`) -> the batch drained again is judged twice
+(#1); return every pipe's cursors from `cursors()` -> the fleet store answers the show
 stream (#4); write any mark unconditionally -> a lower mark lands (#5).
 """
 from __future__ import annotations
@@ -94,17 +94,22 @@ def test_refusals_read_newest_first_by_source(registry):
         assert [r.address for r in refusals_in(conn, None, 2)] == ["p2", "light.a"]
 
 
-def _states(registry) -> list[tuple]:
-    with registry.db.transaction() as conn:
-        return [(row["subject"], row["epoch"], row["seq"], row["removed"], bytes(row["data"]))
-                for row in conn.execute("SELECT subject, epoch, seq, removed, data FROM node_states "
-                                        "WHERE device_id=%s ORDER BY subject", (DEVICE,)).fetchall()]
+class _Taken:
+    """A judge that keeps the (subject, epoch, seq) of every Read it is handed."""
+
+    def __init__(self) -> None:
+        self.reads: list[tuple[str, str, int]] = []
+
+    def judge_in(self, conn, device_id, stream, items) -> None:
+        self.reads.extend((read.subject, read.token.epoch, read.token.seq) for read in items)
 
 
-def test_the_store_keeps_only_the_newest_value_per_state_key(registry):
-    """S2c #1: an older value replayed, or the same one again, changes nothing; a new epoch replaces."""
+def test_a_state_read_is_judged_once_past_the_cursor_and_never_stored(registry):
+    """S2c #1, decision 0042: a batch drained again, or an older value replayed, is not judged again; a new
+    epoch is; no value is stored, nothing is logged."""
     _device(registry)
-    store = PgLinkStores(registry.db).store(SERIAL, Pipe.FLEET)
+    taken = _Taken()
+    store = PgLinkStores(registry.db, {STATE: taken}).store(SERIAL, Pipe.FLEET)
 
     def commit(*reads: Read) -> None:
         asyncio.run(store.commit(STATE, Batch(reads, reads[-1].token, False)))
@@ -112,13 +117,14 @@ def test_the_store_keeps_only_the_newest_value_per_state_key(registry):
     a, b = "$KV.state_display.a", "$KV.state_display.b"
     commit(Read(Token("e1", 1), a, {}, b"a1"), Read(Token("e1", 2), b, {}, b"b2"),
            Read(Token("e1", 3), a, {}, b"a3"))
-    commit(Read(Token("e1", 3), a, {}, b"a3"))   # the same value again
+    commit(Read(Token("e1", 3), a, {}, b"a3"))   # the same batch again
     commit(Read(Token("e1", 1), a, {}, b"a1"))   # an older value replayed
-    assert _states(registry) == [(a, "e1", 3, False, b"a3"), (b, "e1", 2, False, b"b2")]
+    assert taken.reads == [(a, "e1", 1), (b, "e1", 2), (a, "e1", 3)]
     commit(Read(Token("e2", 1), b, {KV_OPERATION_HEADER: "DEL"}, b""))
-    assert _states(registry) == [(a, "e1", 3, False, b"a3"), (b, "e2", 1, True, b"")]
+    assert taken.reads[3:] == [(b, "e2", 1)]
     with registry.db.transaction() as conn:
         assert conn.execute("SELECT count(*) AS n FROM events WHERE kind='record'").fetchone()["n"] == 0
+        assert conn.execute("SELECT to_regclass('node_states') AS t").fetchone()["t"] is None
 
 
 def test_event_reads_and_gaps_of_a_commit_go_to_events(registry):
