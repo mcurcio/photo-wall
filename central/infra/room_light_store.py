@@ -52,6 +52,7 @@ from central.frame_lighting.ports import HouseLock
 from central.house_time.model import HouseClock
 from central.infra.events import refusal_in, refusals_in
 from central.infra.house_store import house_settings_in
+from central.infra.lamp_tables import responses_in
 from central.infra.light_sensor_judge import PI_SOURCE, missed_readings_in
 from central.infra.node_link_latest import latest_values_in
 from central.infra.room_light_rows import (
@@ -251,13 +252,25 @@ def _clock_in(conn: Any) -> HouseClock:
     return HouseClock(ZoneInfo(settings.time.zone), settings.clock)
 
 
-def _document(setup: _RoomLightSetup, facts: Facts, clock: HouseClock) -> RoomLightsDocument:
-    return room_lights_document(lights_of(setup), setup.sensors, setup.colour_sensors, facts, setup.change, clock)
+def _document(setup: _RoomLightSetup, facts: Facts, clock: HouseClock,
+              responses: Mapping[RoomLightId, Callable[[float], float]]) -> RoomLightsDocument:
+    return room_lights_document(lights_of(setup), setup.sensors, setup.colour_sensors, facts, setup.change, clock,
+                                responses)
 
 
 def document_in(conn: Any) -> RoomLightsDocument:
-    """The room-lights document now (policy.room_lights_document over the stored setup and facts)."""
-    return _document(setup_in(conn), facts_in(conn), _clock_in(conn))
+    """The room-lights document now (policy.room_lights_document over the stored setup and facts,
+    each light through its measured response, `lamp_tables.responses_in`)."""
+    return _document(setup_in(conn), facts_in(conn), _clock_in(conn), responses_in(conn))
+
+
+def responses_changing_in(conn: Any, house: HouseLock, write: Callable[[], None], *, by: Actor) -> bool:
+    """Run `write` (which changes the lamp tables) under the house's lock and, when the document
+    changes with it, raise its change and wake the WALL writer (decision 0041 §5). True when it did."""
+    house.changing_within(PgTransaction(conn))
+    before = document_in(conn)
+    write()
+    return _changed_in(conn, before, by)
 
 
 def _changed_in(conn: Any, before: RoomLightsDocument, by: Actor) -> bool:
@@ -291,8 +304,9 @@ def _report_in[F: (LightFacts, ReadingFacts, ColourFacts)](
                          (judged.heard_at, kind, reference.source, reference.address))
         return "unchanged"
     clock = _clock_in(conn)
-    if dict(_document(setup, _with(facts, reference, judged), clock).lights) == dict(
-            _document(setup, facts, clock).lights):                        # 4, the facts alone
+    responses = responses_in(conn)
+    if dict(_document(setup, _with(facts, reference, judged), clock, responses).lights) == dict(
+            _document(setup, facts, clock, responses).lights):                        # 4, the facts alone
         _put_facts_in(conn, reference, judged, now, reference.source)
         return "unchanged"
     house.changing_within(PgTransaction(conn))                             # 4, the document changes
@@ -561,7 +575,7 @@ def _setup_saved_in(conn: Any, house: HouseLock, saved: _RoomLightSetup, by: Act
     item names any more, and take a Pi reading its new Sensor names from the host line's record."""
     before = document_in(conn)
     facts = facts_in(conn)
-    if dict(_document(saved, facts, _clock_in(conn)).lights) != dict(before.lights):
+    if dict(_document(saved, facts, _clock_in(conn), responses_in(conn)).lights) != dict(before.lights):
         saved = saved.model_copy(update={"change": saved.change + 1})
         conn.execute("SELECT pg_notify(%s, '')", (ROOM_LIGHTS_CHANNEL,))
     ROOM_LIGHT_SETUP.write_in(conn, saved, by=by, times=_CLOCK)
@@ -573,6 +587,7 @@ def _view_in(conn: Any, house: HouseLock) -> RoomLightsView:
     setup = setup_in(conn)
     lights, sensors, colour_sensors, facts = lights_of(setup), setup.sensors, setup.colour_sensors, facts_in(conn)
     clock = _clock_in(conn)
+    responses = responses_in(conn)
     named = house.naming_within(PgTransaction(conn)).lights
 
     def reporter_facts(light: RoomLight) -> LightFacts | ReadingFacts | None:
@@ -585,7 +600,8 @@ def _view_in(conn: Any, house: HouseLock) -> RoomLightsView:
 
     def light_view(light_id: RoomLightId, light: RoomLight) -> RoomLightView:
         kept = reporter_facts(light)
-        return RoomLightView(id=light_id, light=light, entry=entry_of(light, facts, sensors, colour_sensors, clock),
+        return RoomLightView(id=light_id, light=light, entry=entry_of(light, facts, sensors, colour_sensors, clock,
+                                                                      responses.get(light_id)),
                              heard_at=None if kept is None else kept.heard_at,
                              doubt=None if kept is None else doubt_view(kept.doubt),
                              colour=colour_line(light, facts, colour_sensors), named_by=named.get(light_id, ()))

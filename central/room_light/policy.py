@@ -13,7 +13,7 @@ Central never bounds a stated colour to what a screen draws (the Pi does, player
 """
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 
 from central.house_time.model import HouseClock
@@ -214,13 +214,16 @@ def colour_of(light: RoomLight, facts: Facts, colour_sensors: Mapping[ColourSens
 # ---- What each light reads as now ----
 
 def entry_of(light: RoomLight, facts: Facts, sensors: Mapping[SensorId, Sensor],
-             colour_sensors: Mapping[ColourSensorId, ColourSensor], clock: HouseClock) -> RoomLightEntry:
+             colour_sensors: Mapping[ColourSensorId, ColourSensor], clock: HouseClock,
+             response: Callable[[float], float] | None = None) -> RoomLightEntry:
     """`light` as the document's entry of its kind, with its references' kept facts: a FixedLight is
     always on, at full; a ReportedLight takes its reporter's last stated Dimmer; a MeasuredLight its
     Sensor's last stated reading; each at `colour_of`. Never stated (or no such Sensor): NotReported.
     The doubt travels only from the reference its brightness comes from (the reporter, the Sensor),
     worded on the house's `clock` (`doubt_words`); a colour doubt never does. A colour never decides
-    a state. Pure."""
+    a state. `response`: the light's measured dimming response (decision 0041 §5, a display setup
+    run's lamp table): the share of its full light at a stated brightness, in place of reading the
+    stated brightness as linear; None keeps it linear. Pure."""
     colour = colour_of(light, facts, colour_sensors)
     if isinstance(light, FixedLight):
         assert isinstance(colour, KelvinColour)
@@ -235,18 +238,24 @@ def entry_of(light: RoomLight, facts: Facts, sensors: Mapping[SensorId, Sensor],
                              else _words(light.name, kept.doubt, reading, clock, sensor=True))
     kept_light = facts.lights.get(light.reporter)
     state = None if kept_light is None else kept_light.state
-    return ReportedEntry(colour=colour, state=NotReported() if state is None else state.value,
+    stated = None if state is None else state.value
+    if stated is not None and response is not None and stated.on:
+        stated = Dimmer(on=True, brightness=min(1.0, max(0.0, response(stated.brightness))))
+    return ReportedEntry(colour=colour, state=NotReported() if stated is None else stated,
                          doubt=None if kept_light is None or kept_light.doubt is None
                          else doubt_words(light.name, kept_light.doubt, state, clock))
 
 
 def room_lights_document(lights: Mapping[RoomLightId, RoomLight], sensors: Mapping[SensorId, Sensor],
                          colour_sensors: Mapping[ColourSensorId, ColourSensor], facts: Facts,
-                         change: int, clock: HouseClock) -> RoomLightsDocument:
+                         change: int, clock: HouseClock,
+                         responses: Mapping[RoomLightId, Callable[[float], float]] | None = None) -> RoomLightsDocument:
     """The document every Pi draws with: every room light's entry (`entry_of`, worded on the house's
-    `clock`). The same for every Pi."""
+    `clock`, each reported light through its measured `responses` entry, if any). The same for every Pi."""
+    responses = responses or {}
     return RoomLightsDocument(change=change, lights={
-        light_id: entry_of(light, facts, sensors, colour_sensors, clock) for light_id, light in sorted(lights.items())})
+        light_id: entry_of(light, facts, sensors, colour_sensors, clock, responses.get(light_id))
+        for light_id, light in sorted(lights.items())})
 
 
 def measured_by(lights: Mapping[RoomLightId, RoomLight], sensor_id: SensorId) -> RoomLightId | None:

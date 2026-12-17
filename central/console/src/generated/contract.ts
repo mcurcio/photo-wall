@@ -351,7 +351,7 @@ export interface InstallStarted {
   version: ReleaseTag;
 }
 
-export type JobName = "runtime" | "planning" | "settle" | "status" | "measurement" | "node-retention" | "operator-session-retention" | "wall-action-retention";
+export type JobName = "runtime" | "planning" | "settle" | "status" | "measurement" | "node-retention" | "operator-session-retention" | "wall-action-retention" | "daylight-model";
 
 export interface KeepRequest {
   shadows_judged?: boolean;
@@ -1755,6 +1755,7 @@ export const CONSTANTS = {
   CLOSE_REACH_MM: 5000,
   COLOUR_SENSORS_MAX: 32,
   CONTINUATION_LIMIT_SECONDS: 3600,
+  DAYLIGHT_SOURCE: "daylight-model",
   EVERYDAY_DEFAULTS_PATH: "/v1/operator/everyday-defaults",
   FRAME_LIGHTS_MAX: 4,
   GLOSS_INK: 2.3,

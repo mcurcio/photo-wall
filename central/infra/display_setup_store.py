@@ -39,7 +39,6 @@ from central.display_setup.model import (
     found_json,
     found_of,
     lamp_json,
-    lamp_of,
     sample_json,
     sample_of,
     step_json,
@@ -56,8 +55,11 @@ from central.display_setup.views import (
 )
 from central.displays.ports import DisplayRefused
 from central.infra.display_store import SEEN_DISPLAY_JOIN
+from central.infra.frame_lighting_store import PgHouseLock
+from central.infra.lamp_tables import lamp_tables_in
 from central.infra.light_sensor_judge import HOST_LINE
 from central.infra.node_link_latest import latest_values_in
+from central.infra.room_light_store import responses_changing_in
 from contracts.central_api import LAMP_ASK_SECONDS, LampAsk, LampAsks
 from contracts.meter import METER_KEY, MeterReading, decode_meter_reading
 
@@ -180,11 +182,14 @@ class PgDisplaySetup:
     @staticmethod
     def _keep_house_in(conn: Any, frame_id: str, display_id: UUID, run_id: UUID, result: RunResult,
                        now: float) -> None:
-        for light_id, table in result.lamp_tables.items():
-            conn.execute(
-                "INSERT INTO lamp_tables (frame_id, light_id, lamp, run_id, at) VALUES (%s, %s, %s, %s, %s)"
-                " ON CONFLICT (frame_id, light_id) DO UPDATE SET lamp=EXCLUDED.lamp, run_id=EXCLUDED.run_id,"
-                " at=EXCLUDED.at", (frame_id, light_id, Jsonb(lamp_json(table)), run_id, now))
+        def write_tables() -> None:
+            for light_id, table in result.lamp_tables.items():
+                conn.execute(
+                    "INSERT INTO lamp_tables (frame_id, light_id, lamp, run_id, at) VALUES (%s, %s, %s, %s, %s)"
+                    " ON CONFLICT (frame_id, light_id) DO UPDATE SET lamp=EXCLUDED.lamp, run_id=EXCLUDED.run_id,"
+                    " at=EXCLUDED.at", (frame_id, light_id, Jsonb(lamp_json(table)), run_id, now))
+        if result.lamp_tables:   # the room-lights document reads them: its change rises with them
+            responses_changing_in(conn, PgHouseLock(), write_tables, by="central")
         known = {round(float(r["at"]), 3) for r in conn.execute(
             "SELECT (sample->>'at')::float AS at FROM daylight_samples WHERE frame_id=%s", (frame_id,)).fetchall()}
         for sample in result.daylight_samples:
@@ -350,16 +355,6 @@ def found_in(conn: Any, display_id: UUID) -> dict[str, Found]:
     return {row["part"]: found_of({**row, "run": row["run_id"]}) for row in conn.execute(
         "SELECT part, how, against, spread, run_id, at, note FROM display_found WHERE display_id=%s",
         (display_id,)).fetchall()}
-
-
-def lamp_tables_in(conn: Any, frame_id: str | None = None) -> dict[str, LampTable]:
-    """Each room light's table at `frame_id` (every Frame's, newest per light, when None)."""
-    if frame_id is None:
-        rows = conn.execute("SELECT DISTINCT ON (light_id) light_id, lamp FROM lamp_tables"
-                            " ORDER BY light_id, at DESC").fetchall()
-    else:
-        rows = conn.execute("SELECT light_id, lamp FROM lamp_tables WHERE frame_id=%s", (frame_id,)).fetchall()
-    return {row["light_id"]: lamp_of(row["light_id"], row["lamp"]) for row in rows}
 
 
 def daylight_samples_in(conn: Any, frame_id: str) -> tuple[DaylightSample, ...]:

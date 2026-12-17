@@ -8,7 +8,16 @@ from uuid import uuid4
 
 from test_position_history_store import AUTH, Node, _client, _see_display, _sql
 
-from central.display_setup.model import ASK_LEVELS, Against, Found, How, LampTable, RunState, Step, StepState
+from central.display_setup.model import (
+    ASK_LEVELS,
+    Against,
+    Found,
+    How,
+    LampTable,
+    RunState,
+    Step,
+    StepState,
+)
 from central.display_setup.run import RunResult
 from central.displays.ports import DisplayRefused
 from central.infra.central_state import PgCentralStateReads
@@ -113,3 +122,41 @@ def test_the_correction_is_a_live_session_edit_and_a_bad_one_is_refused(registry
         assert view.status_code == 200 and view.json()["display_id"] == str(display)
     [row] = _sql(registry, "SELECT picture_session FROM displays WHERE id=%s", (display,))
     assert row["picture_session"]["draft"]["correction"]["tone"][0][16] == 33000
+
+
+def test_a_daylight_sensor_reads_the_virtual_sun_once_learned(registry):
+    """Decision 0041 §6: a Sensor named (daylight-model, <frame>) takes the learned sun's estimate as
+    its reading at the scheduler's step; nothing while the house has no place or nothing is learned."""
+    from psycopg.types.json import Jsonb
+
+    from central.display_setup.daylight import clear_sky_lux, sun_position
+    from central.display_setup.model import DaylightSample, sample_json
+    from central.infra.daylight_model import DAYLIGHT_SOURCE, DaylightModel
+    from central.infra.frame_lighting_store import PgHouseLock
+    from central.infra.room_light_store import PgRoomLights, facts_in
+    from central.room_light.model import SensorRef
+
+    _open(registry)
+    lights = PgRoomLights(registry.db, PgHouseLock())
+    noon = 1_781_870_400.0      # 2026-06-19 12:00 UTC
+    with _client(registry) as client:
+        sensor = client.put("/v1/operator/house/sensors/window", headers=AUTH, json={
+            "name": "Window", "at": {"source": DAYLIGHT_SOURCE, "address": FRAME}})
+        assert sensor.status_code == 200, sensor.text
+        model = DaylightModel(registry.db, lights, now=lambda: noon)
+        assert model.record() == 0, "no place: nothing recorded"
+        house = client.get("/v1/operator/house", headers=AUTH).json()
+        draft = {"time": {"zone": house["time"]["zone"], "place": {"latitude": 51.5, "longitude": -0.1}},
+                 "units": house["units"], "clock": house["clock"]}
+        saved = client.put("/v1/operator/house", headers=AUTH, json=draft)
+        assert saved.status_code == 200, saved.text
+    assert model.record() == 0, "nothing learned yet"
+    elevation, azimuth = sun_position(51.5, -0.1, noon)
+    y = clear_sky_lux(elevation) * 0.01 * 0.18 / 3.141592653589793      # a window letting 1 % in
+    sample = DaylightSample(noon - 86400 * 2, (y, y, y), elevation, azimuth, None)
+    _sql(registry, "INSERT INTO daylight_samples (frame_id, sample, at) VALUES (%s, %s, %s)",
+         (FRAME, Jsonb(sample_json(sample)), sample.at))
+    assert model.record() == 1
+    with registry.db.read_snapshot() as conn:
+        kept = facts_in(conn).readings[SensorRef(source=DAYLIGHT_SOURCE, address=FRAME)]
+    assert kept.reading is not None and kept.reading.value.lux > 0

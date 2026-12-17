@@ -71,6 +71,7 @@ from central.frame_lighting.views import PaperProfilesView, PaperProfileView
 from central.frame_status.policy import CONTINUATION_LIMIT_SECONDS
 from central.frame_status.views import HomeView
 from central.home_routes import HOME, HOME_CHANGE_EVENT, HOME_CHANGES
+from central.infra.daylight_model import DAYLIGHT_SOURCE
 from central.infra.home_assistant import references
 from central.infra.home_assistant.views import HomeAssistantStatesView
 from central.infra.light_sensor_judge import PI_SOURCE
@@ -211,7 +212,7 @@ CONSOLE_CONSTANTS: Final[Mapping[str, float | int | str]] = {
     "SHOW_NOW_SECONDS_MIN": SHOW_NOW_SECONDS_MIN, "SHOW_NOW_SECONDS_MAX": SHOW_NOW_SECONDS_MAX,
     "NEVER_SHOW_UNDO_SECONDS": NEVER_SHOW_UNDO_SECONDS,
     # Decision 0041, display setup: the meter's grid (the card tap) and the correction's tone curves.
-    "METER_COLUMNS": METER_COLUMNS, "METER_ROWS": METER_ROWS, "TONE_KNOTS": TONE_KNOTS, "TONE_MAX": TONE_MAX,
+    "DAYLIGHT_SOURCE": DAYLIGHT_SOURCE, "METER_COLUMNS": METER_COLUMNS, "METER_ROWS": METER_ROWS, "TONE_KNOTS": TONE_KNOTS, "TONE_MAX": TONE_MAX,
 }
 CONSOLE_REFUSALS: Final[tuple[type[StrEnum], ...]] = (   # each context's closed refusal enum
     RoomLightRefusal, FrameLightingRefusal, PaperProfileRefusal, ReportRefusal, DrawnReportRefusal, TrialRefusal,

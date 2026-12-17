@@ -45,6 +45,7 @@ from central.home_routes import mount_home_routes
 from central.house_routes import mount_house_routes
 from central.infra.central_errors_store import PgCentralErrors
 from central.infra.commit_wakes import CommitWakes
+from central.infra.daylight_model import DAYLIGHT_SOURCE, DaylightModel, is_frame_address
 from central.infra.display_setup_ports import DisplaySetupRunner
 from central.infra.display_setup_store import PgDisplaySetup
 from central.infra.display_store import (
@@ -198,7 +199,7 @@ class ReportSourceForms:
 
 
 REPORT_SOURCES: Final = ReportSourceForms({home_assistant_references.SOURCE: home_assistant_references.is_entity,
-                                           PI_SOURCE: is_node},
+                                           PI_SOURCE: is_node, DAYLIGHT_SOURCE: is_frame_address},
                                           colour=frozenset({home_assistant_references.SOURCE}))
 
 
@@ -945,6 +946,7 @@ def create_app(
     mount_program_routes(app, admin=admin, runtime=runtime_store)
     mount_why_routes(app, admin=admin, queries=PgWhy(db, times=media_times))
     room_lights = PgRoomLights(db, house_lock)
+    retentions[JobName.DAYLIGHT_MODEL] = DaylightModel(db, room_lights).record
     house = PgHouse(db, times=media_times, room_lights=room_lights, runtime=runtime_store)
     mount_house_routes(app, admin=admin, queries=house, commands=house)
     mount_room_light_routes(app, admin=admin, lights=room_lights, sources=REPORT_SOURCES)
