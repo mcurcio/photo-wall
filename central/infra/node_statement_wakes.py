@@ -14,6 +14,7 @@ the light on its wall, which daylight moves all day.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any, Final
 
 from central.infra.frames_changes import FramesChanges
@@ -64,10 +65,14 @@ class StatementWakes:
         self._frames = FramesChanges(_said)     # each Node's last `frames` value, as a Frame's word reads it
 
     def judge_in(self, conn: Any, device_id: str, stream: str, items: tuple[Read, ...]) -> None:
-        changed = [item.subject for item in items if item.subject in _STATEMENTS
-                   and (item.subject != _FRAMES or self._frames.changed(device_id, item))]
-        if changed:
+        if self.changed(device_id, items):
             notify_node_statement_in(conn)
+
+    def changed(self, device_id: str, items: Sequence[Read]) -> bool:
+        """Whether `items` change a statement a Frame's word is composed from: the one rule, which the
+        web process's mirror wakes its scheduler by too (decision 0042)."""
+        return any([item.subject in _STATEMENTS and (item.subject != _FRAMES or self._frames.changed(device_id, item))
+                    for item in items])
 
 
 __all__ = ["NODE_STATEMENTS_CHANNEL", "STATEMENT_STREAMS", "StatementWakes", "notify_node_statement_in"]

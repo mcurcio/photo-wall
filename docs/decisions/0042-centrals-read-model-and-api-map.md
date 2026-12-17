@@ -1,7 +1,7 @@
 <!-- page-kind: decision -->
 # 0042 — Central's read model and API map: Node state from the bus, views pushed
 
-**Date:** 2026-12-17 · **Page kind:** decision · **Status:** accepted by the owner, 2026-12-17; not built. **Layer:** system (where Central keeps what the Nodes state, how the console learns of a change, and which transport carries which kind of traffic). **Builds on:** [0017](0017-node-redesign-r3.md) C13 and C20 (the worker records each Node's bus), [0033](0033-central-write-load.md) (Central's write load), [0034](0034-central-schema-consolidation.md) (`node_states`, migration 119), [0037](0037-each-layer-states-itself.md) and [0038](0038-the-node-api-and-what-each-view-shows.md) (each layer states itself; Central consumes), [0039](0039-the-live-map.md) (Home's changes stream).
+**Date:** 2026-12-17 · **Page kind:** decision · **Status:** accepted by the owner, 2026-12-17; [step 1 built](#as-built-step-1), steps 2 to 6 not built. **Layer:** system (where Central keeps what the Nodes state, how the console learns of a change, and which transport carries which kind of traffic). **Builds on:** [0017](0017-node-redesign-r3.md) C13 and C20 (the worker records each Node's bus), [0033](0033-central-write-load.md) (Central's write load), [0034](0034-central-schema-consolidation.md) (`node_states`, migration 119), [0037](0037-each-layer-states-itself.md) and [0038](0038-the-node-api-and-what-each-view-shows.md) (each layer states itself; Central consumes), [0039](0039-the-live-map.md) (Home's changes stream).
 
 **Decision owner:** the owner. His words are quoted; everything else here is a design choice, revisable.
 
@@ -13,6 +13,7 @@
 | "i'd argue that this is the wrong design altogether. First off, the nodes are the source of truth and should emit their data via NATS (on change at a minimum, potentially also via occasional cron-like pushes). Thus, Central should have easy access to the data without going to the database at all. The data could be pulled from the nodes directly, or from a Central cache. It almost begs the question of whether we need the node data replicated to the Central database at all...?" | owner, 2026-12-16, chat, on the console's 5 s poll | guidance | this record |
 | "i want the proposal to map out an API -- what is on NATS/websocket, what is on graphql/REST?" | owner, 2026-12-16, chat | guidance | [the API map](#the-api-map) |
 | "Approved" | owner, 2026-12-17, chat, to the seven questions below, each with its recommendation | decision | every recommendation taken |
+| "Each Pi directly, as written" | owner, 2026-12-17, decision card, to "Where should the web process read each Pi's state from?" (the other option: the worker puts each value it drains into a bucket on the hub, which the web process watches) | decision | [step 1](#as-built-step-1): the web process reads each Pi itself |
 | "the goal is for NATS to become *the API*" | owner, 2026-10-16, [#106](https://github.com/mcurcio/photo-wall/pull/106) | guidance | reads move onto NATS |
 | "Only what Home Assistant uses moves onto NATS; the console stays on HTTP" | owner, 2026-10-16, Q3 A ([central_api.py](../../contracts/central_api.py)) | decision, revised here | revised for the console's reads only; its writes stay on HTTP |
 
@@ -94,3 +95,22 @@ Each its own pull request, shippable alone; steps 1 to 3 change no API.
 | 4. Push | Views published with a version on Central's WebSocket; the 5 s and 15 s polls go. | the browser tests step on events, not the poll clock |
 | 5. The console on NATS | Auth callout minting a read-only browser user from the operator's session; the console reads view keys through the door. | a signed-out tab is refused; a signed-in one reads only view keys |
 | 6. The Player's traffic | Its own record (question 6). | that record |
+
+## As built: step 1
+
+The web process reads each Pi itself, as the owner chose. The worker is unchanged and still writes `node_states`.
+
+- **The reader.** `nodeapi/hub.py` `NodeWatch` and `run_node_watch`: one client per enrolled Node, as Central's user in the Node's hub account (the user the worker's links connect as, so the hub's configuration is unchanged). The hub refuses Central a push consumer across the leaf, so each state stream of both pipes is read by the link's own pull reader (`CursorReader`, `StartAt.LAST_PER_SUBJECT`): each subject's newest value, then every change. It records nothing and keeps no cursor across a connection. Two readers per Pi now cross the leaf, the worker's and this one.
+- **The copy.** `central/infra/node_state_mirror.py` `NodeStateMirror`, with the link store's rules: one value per key, replaced only by a higher sequence in the same epoch; a new epoch or a stream the bus no longer holds drops its values; a removed key reads as removed. Its times are the wall clock's when a value arrived, which is the database's as deployed.
+- **Who is watched.** `central/fleet/node_watches.py` `NodeWatches` follows the enrolled set (`enrolled_serials_in`) at start, at each enrolment or retirement, at a Node's first boot offer and at least every `HUB_LOOK_SECONDS`. The first boot offer is a new wake: `claim_new_device` notifies `photo_wall_node_enrolled` when a Node with a serial joins (`central/fleet/device_fence.py`), so a new Pi's watch starts at once.
+- **Who reads it.** Every reader of `central/infra/node_link_latest.py` takes its values from the mirror inside the web process's own work (its lifespan, the scheduler it starts, each request and socket), set by `read_from` on a context variable; the enrolled devices and their Players are still read in the caller's transaction. Anything else (the worker, a web process with no hub, a test) reads `node_states`. The worker's readers move with step 2.
+- **Wakes.** A value the mirror hears wakes the scheduler and Home by the worker's own rules (`StatementWakes.changed`, `PresentingWakes.changed`), so a Frame's word never waits for the worker's NOTIFY to race this copy. The worker's NOTIFYs stay.
+- **Setting.** The web process watches only with `PHOTO_WALL_HUB_URL` set, the worker's own setting; without it nothing changes. The deployment sets it for the web container in mcurcio/iac.
+
+| What is held | Test |
+|---|---|
+| Every reader gets the same values from the mirror as from `node_states`: first values and a change, a removed key, a bus killed and started empty, a retired Node | `tests/integration/test_central_node_state_mirror.py` |
+| The mirror's rules: sequence, epoch, a stream gone, removed, `heard` after storing | `tests/test_node_state_mirror.py` |
+| Every end-to-end Central test runs the web process on the mirror (`CentralOrigin` passes the hub's client URL) | `tests/integration/test_central_*.py` |
+
+**Not proven:** the bench. Nobody has watched a Pi from a deployed web process yet. The statement count does not fall at this step: the web process still reads who is enrolled per read, and the worker still writes `node_states`. Step 2 removes the writes.

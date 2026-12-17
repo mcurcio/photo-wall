@@ -11,6 +11,7 @@ Player.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any, Final
 
 from central.infra.frames_changes import FramesChanges
@@ -46,9 +47,13 @@ class PresentingWakes:
         self._frames = FramesChanges(_presented)
 
     def judge_in(self, conn: Any, device_id: str, stream: str, items: tuple[Read, ...]) -> None:
-        changed = [item for item in items if item.subject == _FRAMES and self._frames.changed(device_id, item)]
-        if changed:
+        if self.changed(device_id, items):
             notify_home_in(conn)
+
+    def changed(self, device_id: str, items: Sequence[Read]) -> bool:
+        """Whether `items` change a layer a Frame presents: the one rule, which the web process's mirror
+        wakes Home by too (decision 0042)."""
+        return any([item.subject == _FRAMES and self._frames.changed(device_id, item) for item in items])
 
 
 __all__ = ["HOME_CHANNEL", "PresentingWakes", "notify_home_in"]
