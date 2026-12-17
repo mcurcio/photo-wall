@@ -69,6 +69,8 @@ const SESSION: PictureSession = {
   latest: 0,
   savedAt: null,
   leftAt: null,
+  adoptRun: () => {},
+  sessionId: "5b7f0c1e-2d4a-4f6b-9c8e-1a2b3c4d5e6f",
 };
 
 const meta = {

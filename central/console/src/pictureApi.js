@@ -33,7 +33,7 @@ import { apiWrite } from "./apiWrite.js";
  * @typedef {"auto"|"full"|"limited"} SignalRange   Which numbers the Node's HDMI signal uses for black
  *   and white (display tuning): Auto the Node's choice, Full 0-255, Limited 16-235.
  * @typedef {"applied"|"unsupported"|"failed"} SignalResult
- * @typedef {"white"|"grey-ramp"|"black-level"|"target-pre-software"|"target-post-software"} TestPattern
+ * @typedef {"white"|"grey-ramp"|"black-level"|"target-pre-software"|"target-post-software"|"patch-raw"|"patch"} TestPattern
  *   The two targets are the screen target (calibration targets, decision 0026): drawn raw, through no
  *   Photo Wall step (pre-software), or through them (post-software); either, in any order.
  * @typedef {"letter"|"a4"|"4x6"} PaperSize   The paper the paper target is printed on (4x6: a 4 x 6 in
