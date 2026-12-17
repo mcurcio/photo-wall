@@ -14,6 +14,10 @@ mistakes a busy device for an unavailable one. No fence is taken inside a SAVEPO
 back would forget the held fence while PostgreSQL keeps its lock. Reads take no fence: they read
 `standing_in` from one READ ONLY snapshot (`Database.read_snapshot`).
 
+A Node's first row, or its serial filled in, notifies NODE_ENROLLED_CHANNEL when the transaction
+commits: the web process's watch of every Node (central/fleet/node_watches.py, decision 0042) starts
+the new Node's watch then, not at its next look.
+
 Lock order: Coordination -> Runtime -> device fence -> devices insert. The release writer's lock is taken alone.
 
 Every writer of `devices.retired_at` and `devices.generation` holds `change` (`retire_in` here),
@@ -33,6 +37,7 @@ from psycopg.errors import LockNotAvailable
 from central.actor import Actor
 from central.fleet.models import FleetError, NodeControlError
 
+NODE_ENROLLED_CHANNEL: Final = "photo_wall_node_enrolled"   # payload: empty; a Node with a serial joined
 DEVICE_FENCE_CLASS: Final = 734118329
 # The transaction-local record of the fence it holds, `<strength>:<device_id>` (`set_config`'s
 # is_local): cheaper than reading pg_locks on every node request.
@@ -120,6 +125,10 @@ def claim_new_device(conn: Any, *, device_id: str, serial: str | None, now: floa
     elif known["serial"] is None and serial is not None:
         conn.execute("UPDATE devices SET serial=%s,changed_at=%s,changed_by='node' WHERE device_id=%s AND serial IS NULL",
                      (serial, now, device_id))
+    else:
+        return
+    if serial is not None:
+        conn.execute("SELECT pg_notify(%s, '')", (NODE_ENROLLED_CHANNEL,))
 
 
 def retire_in(fenced: FencedTransaction, now: float, *, by: Actor) -> None:

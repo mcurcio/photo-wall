@@ -153,6 +153,13 @@ def test_install_reboots_its_pi_over_its_link_and_ends_when_its_node_states_a_bo
         stoppers.append(running.stop)
         await until(version_recorded(OLDER), FIRST_SECONDS, "A's fleet link records its Node's statement")
 
+        async def heard_by_central() -> bool:
+            """Central's own process reads the Node's statement too (it watches the Node itself, decision 0042)."""
+            read = await asyncio.to_thread(central.call, "GET", "/v1/operator/node/hosts")
+            return any(each["device_id"] == device and each["layers"]["node"]["version"] == OLDER
+                       for each in read.json()["devices"])
+        await until(heard_by_central, SECONDS, "Central's process hears A's Node statement")
+
         answer = await asyncio.to_thread(central.call, "POST", f"/v1/operator/players/{A}/install",
                                          json={"version": NEWER})
         assert answer.json()["install"] == "restarting", answer.text

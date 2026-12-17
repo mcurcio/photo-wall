@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import mimetypes
@@ -35,9 +36,11 @@ from central.content_wiring import ContentServices, build_content_services
 from central.coordination import CoordinationLimits, Coordinator
 from central.db import Database, DatabaseTransactionClock, ProcessTransactionClock, TransactionClock
 from central.display_routes import mount_display_routes, mount_picture_routes
+from central.fleet.device_fence import NODE_ENROLLED_CHANNEL
 from central.fleet.leaf_bridge import mount_bus_bridges
 from central.fleet.node_boot import NodeBootConfig
 from central.fleet.node_routes import mount_node_routes
+from central.fleet.node_watches import NodeWatches
 from central.frame_lighting.paper_profiles import LUT_RECIPE_ID
 from central.home_assistant_routes import mount_home_assistant_routes
 from central.home_routes import mount_home_routes
@@ -57,11 +60,13 @@ from central.infra.frame_status_store import PgFrameStatus
 from central.infra.home_assistant import references as home_assistant_references
 from central.infra.home_assistant.advice import HomeAssistantAdvice
 from central.infra.home_assistant.settings import PgHomeAssistantSettings
-from central.infra.home_wakes import HOME_CHANNEL
+from central.infra.home_wakes import HOME_CHANNEL, PresentingWakes
 from central.infra.house_store import PgHouse, seed_house
 from central.infra.light_sensor_judge import PI_SOURCE, PiMeterAdvice, is_node
+from central.infra.node_link_latest import read_from as read_node_states_from
 from central.infra.node_record_retention import NodeRecordRetention
-from central.infra.node_statement_wakes import NODE_STATEMENTS_CHANNEL
+from central.infra.node_state_mirror import NodeStateMirror
+from central.infra.node_statement_wakes import NODE_STATEMENTS_CHANNEL, StatementWakes
 from central.infra.oidc_provider import OidcProvider
 from central.infra.operator_session_store import PgOperators, PgOperatorSessions, SessionRetention
 from central.infra.paper_profile_store import PgPaperProfiles
@@ -199,6 +204,24 @@ REPORT_SOURCES: Final = ReportSourceForms({home_assistant_references.SOURCE: hom
                                           colour=frozenset({home_assistant_references.SOURCE}))
 
 
+class _NodeStatesFrom:
+    """ASGI middleware: every request and socket of this app reads what Nodes state from the web
+    process's own mirror (central/infra/node_link_latest.py `read_from`, decision 0042)."""
+
+    def __init__(self, app, mirror: NodeStateMirror) -> None:
+        self._app, self._mirror = app, mirror
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] not in ("http", "websocket"):
+            await self._app(scope, receive, send)
+            return
+        undo = read_node_states_from(self._mirror)
+        try:
+            await self._app(scope, receive, send)
+        finally:
+            undo()
+
+
 def create_app(
     db: Database | None = None,
     clock: Clock | None = None,
@@ -211,6 +234,7 @@ def create_app(
     node_boot: NodeBootConfig = NodeBootConfig(),
     media_times: TransactionClock | None = None,
     hub_leaf_url: str | None = None,
+    hub_url: str | None = None,
     central_version: str | None = None,
     oidc: OidcSettings | None = None,
     identity_provider: IdentityProvider | None = None,
@@ -223,7 +247,11 @@ def create_app(
     token mode and a partial setting stops Central here. `identity_provider`: the provider's
     client; None is the OpenID Connect client for `oidc` (a test passes its fake). With a
     provider, `admin_token` (`PHOTO_WALL_ADMIN_TOKEN`) is the optional break-glass token;
-    without one it is required."""
+    without one it is required.
+
+    `hub_url`: the hub's client URL (`PHOTO_WALL_HUB_URL`, the worker's own setting). With one, this
+    process watches every enrolled Node itself and reads what each states from memory (decision 0042,
+    central/fleet/node_watches.py); without one it reads the worker's `node_states`."""
     run_scheduler = clock is None if run_scheduler is None else run_scheduler
     clock_injected = clock
     owns_db = db is None
@@ -308,6 +336,24 @@ def create_app(
     # When Home's document may have changed (decision 0039, central/infra/home_wakes.py): a Frame's presented
     # layer stored by the worker's link, or a Frame's word kept by the scheduler, in whichever process.
     home_wakes = CommitWakes((HOME_CHANNEL,), "photo-wall-home")
+    # What each Node states, watched by this process itself when it has a hub (decision 0042, step 1).
+    # A value it hears wakes the scheduler and Home by the worker's own rules, so neither waits for
+    # the worker's NOTIFY to reach this copy first.
+    hub_url = hub_url or os.environ.get("PHOTO_WALL_HUB_URL")
+    node_states: tuple[NodeStateMirror, NodeWatches] | None = None
+    # When the enrolled set may have changed: an enrolment or retirement (a Player state commit) or
+    # a Node's first boot offer (central/fleet/device_fence.py).
+    node_watch_wakes = CommitWakes((PLAYER_STATE_CHANNEL, NODE_ENROLLED_CHANNEL), "photo-wall-node-watches")
+    if hub_url and isinstance(db, Database):
+        statements, presenting = StatementWakes(), PresentingWakes()
+
+        def heard(device_id: str, _stream: str, reads) -> None:
+            if statements.changed(device_id, reads):
+                scheduler_wakes.wake()
+            if presenting.changed(device_id, reads):
+                home_wakes.wake()
+        mirror = NodeStateMirror(heard=(heard,))   # its times on the wall clock, as the link store stamps the database's
+        node_states = (mirror, NodeWatches(db, hub_url, mirror))
 
     def scheduler_facts() -> SchedulerFacts:
         """How the scheduler stands now (central/scheduler.py `scheduler_status`)."""
@@ -352,14 +398,26 @@ def create_app(
                 os.environ, lambda path: Path(path).read_text(encoding="utf-8")))
         if feed is not None:
             await feed.start()
+        undo_node_states = None
+        watching = None
+        if node_states is not None:
+            undo_node_states = read_node_states_from(node_states[0])
+            watching = asyncio.create_task(node_states[1].run(node_watch_wakes))
         task = asyncio.create_task(run_scheduler_loop()) if run_scheduler else None
         listening = [] if not isinstance(db, Database) else [
             asyncio.create_task(wakes.listen(db.dsn))
             for wakes in (player_state_wakes, identities.wakes, home_wakes,
-                          *((scheduler_wakes,) if run_scheduler else ()))]
+                          *((scheduler_wakes,) if run_scheduler else ()),
+                          *((node_watch_wakes,) if node_states is not None else ()))]
         try:
             yield
         finally:
+            if watching is not None:
+                watching.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await watching
+            if undo_node_states is not None:
+                undo_node_states()
             if feed is not None:
                 await feed.stop()
             for running in (task, *listening):
@@ -380,6 +438,8 @@ def create_app(
         redoc_url=None,
         openapi_url=None,
     )
+    if node_states is not None:
+        app.add_middleware(_NodeStatesFrom, mirror=node_states[0])
     app.state.registry = registry
     app.state.player_state_wakes = player_state_wakes
     app.state.scheduler_wakes = scheduler_wakes

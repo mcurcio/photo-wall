@@ -30,6 +30,10 @@ user in the Node's account, and connects again until stopped. A NodeLink keeps C
 (`clock`) of the last read the Node's bus answered and tells the store of it once, when it loses the
 Node (`LinkStore.unreached`): the Node's last heard, never written per read.
 
+A NodeWatch reads one Node's state, every line of both pipes, for a reader that keeps it in memory
+(the web process, decision 0042): each subject's newest value, then each change, through the link's
+own pull reader, recording nothing. `run_node_watch` runs one as `run_link` runs a link.
+
 WallWriter keeps WALL in the hub's wall account: absent (the hub restarted empty), it is created at
 Central's mark + 1 + WALL_MARGIN and every wall document is put again. The mark is recorded after
 each acknowledgement, so a crash between the two loses at most the writes in flight, which the
@@ -423,17 +427,7 @@ class NodeLink:
         return services
 
     async def _stream_names(self) -> list[str]:
-        names: list[str] = []
-        while True:
-            reply = await self._client.request(f"$JS.{NODE_DOMAIN}.API.STREAM.NAMES",
-                                               json.dumps({"offset": len(names)}).encode(), timeout=_REQUEST_SECONDS)
-            answer = json.loads(reply.data)
-            if "error" in answer:
-                raise APIError.from_error(answer["error"])
-            page = answer.get("streams") or []
-            names += page
-            if not page or len(names) >= answer.get("total", 0):
-                return names
+        return await _stream_names(self._client)
 
     async def _gather(self, subject: str) -> list[Mapping[str, object]]:
         """Every reply to one request within _DISCOVER_SECONDS, on a wildcard inbox (the hub lets
@@ -488,6 +482,158 @@ async def run_link(url: str, serial: str, pipe: Pipe, store: LinkStore, document
                 linked(None)
             await _close(client)
         await _pause(stop, _BACKOFF[0])   # the client closed under the link: connect again
+
+
+class StateSink(Protocol):
+    """Where a NodeWatch hands what one Node states (decision 0042): its state streams' newest values,
+    never recorded by the watch itself."""
+
+    def epochs(self, epochs: Mapping[str, str]) -> None:
+        """Every state stream the Node's bus holds now, stream -> epoch: a stream not named, or named in
+        another epoch than the values held for it, has ended and its values are dropped."""
+
+    def stated(self, stream: str, reads: Sequence[Read]) -> None:
+        """Values the Node stated on `stream`, in its order: each the newest for its subject so far."""
+
+
+class NodeWatch:
+    """One Node's state, every line of both pipes, read for a reader that keeps it in memory
+    (decision 0042, step 1): beside the worker's NodeLinks, never instead of them. It records nothing,
+    keeps no cursor across a connection and asserts no document: each state stream is read from each
+    subject's newest value (`StartAt.LAST_PER_SUBJECT`) and then followed. A stream's new epoch (the
+    Node's bus started anew) starts it again at each subject's newest, and the sink drops the old
+    epoch's values. Reads are the link's (`CursorReader`, a pull on a wildcard inbox within the
+    connection's byte budget), so a watch is held to the same leaf contract as a link."""
+
+    def __init__(self, client: Client, sink: StateSink) -> None:
+        self._client = client
+        self._sink = sink
+        self._jetstream = client.jetstream(domain=NODE_DOMAIN)
+        self._readers: dict[str, CursorReader] = {}
+        self._listed: frozenset[str] = frozenset()
+
+    async def reconcile(self) -> Mapping[str, str]:
+        """Stream -> epoch for every state stream on the Node's bus, handed to the sink; a reader is
+        kept per stream, and one whose stream is gone is closed."""
+        epochs: dict[str, str] = {}
+        names = await _stream_names(self._client)
+        self._listed = frozenset(names)
+        for name in names:
+            try:
+                info = await self._jetstream.stream_info(name)
+            except NotFoundError:
+                continue
+            if role_of(info.config) is Role.STATE:
+                epochs[name] = epoch_of(info)
+        for stream in [stream for stream in self._readers if stream not in epochs]:
+            await self._readers.pop(stream).close()
+        for stream in epochs:
+            if stream not in self._readers:
+                self._readers[stream] = CursorReader(self._client, stream, None, start=StartAt.LAST_PER_SUBJECT,
+                                                     domain=NODE_DOMAIN)
+        self._sink.epochs(epochs)
+        return MappingProxyType(epochs)
+
+    async def run(self, stop: asyncio.Event) -> None:
+        """Reconcile, then follow every state stream until `stop` or the client closes; reconcile again
+        when a stream went absent, a read failed or the bus's stream names changed. A sink error
+        propagates; a Node that does not answer is retried with backoff, its values kept."""
+        delay = _BACKOFF[0]
+        try:
+            while not stop.is_set() and not self._client.is_closed:
+                try:
+                    await self.reconcile()
+                except (nats.errors.Error, asyncio.TimeoutError) as error:
+                    log.info("watch reconcile: %r", error)
+                    await _pause(stop, delay)
+                    delay = min(delay * 2, _BACKOFF[1])
+                    continue
+                if not self._readers:   # no line applied yet: look again
+                    await _pause(stop, _BACKOFF[1])
+                    continue
+                again, failed = asyncio.Event(), asyncio.Event()
+                follows = [asyncio.create_task(self._follow(stream, reader, stop, again, failed))
+                           for stream, reader in self._readers.items()]
+                looking = asyncio.create_task(self._look(stop, again))
+                try:
+                    await asyncio.gather(*follows)
+                finally:
+                    looking.cancel()
+                    await asyncio.gather(looking, return_exceptions=True)
+                if failed.is_set():
+                    await _pause(stop, delay)
+                    delay = min(delay * 2, _BACKOFF[1])
+                else:
+                    delay = _BACKOFF[0]
+        finally:
+            if not self._client.is_closed:
+                for reader in self._readers.values():
+                    await reader.close()
+
+    async def _look(self, stop: asyncio.Event, again: asyncio.Event) -> None:
+        """Set `again` once the bus's stream names differ from those the last reconcile listed."""
+        while not stop.is_set() and not again.is_set():
+            await _pause(stop, _NAMES_SECONDS)
+            try:
+                if frozenset(await _stream_names(self._client)) != self._listed:
+                    again.set()
+            except (nats.errors.Error, asyncio.TimeoutError) as error:   # the follows see it too
+                log.info("watch names: %r", error)
+
+    async def _follow(self, stream: str, reader: CursorReader, stop: asyncio.Event, again: asyncio.Event,
+                      failed: asyncio.Event) -> None:
+        while not stop.is_set() and not again.is_set():
+            try:
+                batch = await reader.read(DRAIN_BATCH, timeout=DRAIN_TIMEOUT_SECONDS)
+            except StreamAbsent:
+                again.set()
+                return
+            except (nats.errors.Error, asyncio.TimeoutError) as error:
+                if not self._client.is_closed:
+                    log.info("watch %s: %r", stream, error)
+                failed.set()
+                again.set()
+                return
+            reads = [item for item in batch.items if isinstance(item, Read)]
+            if reads:
+                self._sink.stated(stream, reads)
+
+
+async def run_node_watch(url: str, serial: str, sink: StateSink, stop: asyncio.Event) -> None:
+    """One Node's NodeWatch, as Central's user in the Node's hub account (the user `run_link` connects
+    as, inboxes under CENTRAL_INBOX_PREFIX): connect, retrying with backoff until `stop`; run the watch;
+    connect again if the client closed; close the client on `stop`. A sink error propagates; a hub that
+    does not answer never raises out of here."""
+    delay = _BACKOFF[0]
+    while not stop.is_set():
+        try:
+            client = await _connect(url, central_user(serial), inbox_prefix=CENTRAL_INBOX_PREFIX)
+        except HubUnavailable as error:
+            log.info("watch %s: connect: %s", serial, error)
+            await _pause(stop, delay)
+            delay = min(delay * 2, _BACKOFF[1])
+            continue
+        delay = _BACKOFF[0]
+        try:
+            await NodeWatch(client, sink).run(stop)
+        finally:
+            await _close(client)
+        await _pause(stop, _BACKOFF[0])
+
+
+async def _stream_names(client: Client) -> list[str]:
+    """Every stream name on the Node's bus, page by page (one bounded STREAM.NAMES reply each)."""
+    names: list[str] = []
+    while True:
+        reply = await client.request(f"$JS.{NODE_DOMAIN}.API.STREAM.NAMES",
+                                     json.dumps({"offset": len(names)}).encode(), timeout=_REQUEST_SECONDS)
+        answer = json.loads(reply.data)
+        if "error" in answer:
+            raise APIError.from_error(answer["error"])
+        page = answer.get("streams") or []
+        names += page
+        if not page or len(names) >= answer.get("total", 0):
+            return names
 
 
 async def _connect(url: str, user: str, **options: object) -> Client:
