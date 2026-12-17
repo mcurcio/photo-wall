@@ -11,7 +11,9 @@ Output:
   set in Photo Wall, by MCCS code (an absent code is "as the display has it": nothing is written);
   `software`, Photo Wall's group (contrast, colour temperature and gamma), always all present;
   `light`, the Display's light (`DisplayLight`: the matched lux and the panel's black, the fixed
-  point the Player's physics dims from).
+  point the Player's physics dims from); `correction` (schema major 13, decision 0041), the
+  Display's tone curves and colour matrix (contracts/display_correction.py), identity unless a setup
+  run or a person set them.
 - The **picture report** (Pi -> Central, the state bucket, key `picture_report_key(output_id)`):
   the identity of the display `offered` describes; `offered`, the settings on the picture list the
   display answered when the Pi asked (None: not known yet; (): asked, it offers none); `results`,
@@ -67,9 +69,14 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Any, Final
 
+from contracts.display_correction import (
+    IDENTITY_CORRECTION,
+    DisplayCorrection,
+    correction_from_wire,
+)
 from contracts.kelvin import KELVIN_WHITE
 from contracts.node_output import OUTPUT_IDS, DisplayIdentity
-from contracts.tuning import TestPattern
+from contracts.tuning import Level, TestPattern, valid_level
 from contracts.wire_codec import decode, encode, fields_of, list_of, object_of, require, whole
 
 VcpCode = str                                   # VCP_CODE_PATTERN, and on PICTURE_LIST wherever it is used
@@ -100,7 +107,7 @@ PANEL_BLACK_MAX: Final = 0.05
 TEST_PATTERN_SECONDS: Final = 600               # the Pi takes a test pattern off this long after it first
                                                 # received its ask (design rule 1; a placeholder, bench-tuned)
 
-PICTURE_DOCUMENT_BYTES: Final = 1024            # a picture document's largest encoding
+PICTURE_DOCUMENT_BYTES: Final = 4096            # a picture document's largest encoding (1024 before the correction, major 13)
 PICTURE_REPORT_BYTES: Final = 32768             # a picture report's largest encoding (30 settings, 16 choices each)
 
 # The picture list (decision 0022): ddcutil's colour feature group plus sharpness, less its
@@ -171,10 +178,13 @@ class TestPatternAsk:
 
     pattern: TestPattern
     ask: int
+    level: Level | None = None      # a patch pattern's level (decision 0041), else None
 
     def __post_init__(self) -> None:
-        """ValueError("test_pattern") unless pattern is a TestPattern and ask an int >= 1."""
-        require(isinstance(self.pattern, TestPattern) and whole(self.ask, 1), "test_pattern")
+        """ValueError("test_pattern") unless pattern is a TestPattern, ask an int >= 1 and level
+        valid for the pattern (contracts/tuning.py `valid_level`)."""
+        require(isinstance(self.pattern, TestPattern) and whole(self.ask, 1)
+                and valid_level(self.pattern, self.level), "test_pattern")
 
 
 @dataclass(frozen=True)
@@ -328,19 +338,21 @@ class PictureDocument:
     signal_range: SignalRange = SignalRange.AUTO
     test_pattern: TestPatternAsk | None = None
     light: DisplayLight = field(kw_only=True)      # always present, never defaulted
+    correction: DisplayCorrection = field(default=IDENTITY_CORRECTION, kw_only=True)   # decision 0041, major 13
 
     def __post_init__(self) -> None:
         """ValueError("picture_document") unless output_id is in OUTPUT_IDS, picture_change >= 1,
         every hardware code is on PICTURE_LIST with an int value in 0..LEVEL_MAX, software is a
-        SoftwarePicture, signal_range a SignalRange, test_pattern None or a TestPatternAsk and light a
-        DisplayLight."""
+        SoftwarePicture, signal_range a SignalRange, test_pattern None or a TestPatternAsk, light a
+        DisplayLight and correction a DisplayCorrection."""
         require(self.output_id in OUTPUT_IDS and whole(self.picture_change, 1)
                 and isinstance(self.hardware, Mapping)
                 and all(code in PICTURE_LIST and whole(value, 0, LEVEL_MAX) for code, value in self.hardware.items())
                 and isinstance(self.software, SoftwarePicture)
                 and isinstance(self.signal_range, SignalRange)
                 and (self.test_pattern is None or isinstance(self.test_pattern, TestPatternAsk))
-                and isinstance(self.light, DisplayLight), "picture_document")
+                and isinstance(self.light, DisplayLight)
+                and isinstance(self.correction, DisplayCorrection), "picture_document")
 
 
 @dataclass(frozen=True)
@@ -434,7 +446,8 @@ def decode_picture_document(raw: bytes) -> PictureDocument:
                                   "software": SoftwarePicture(**fields_of(SoftwarePicture, value["software"])),
                                   "signal_range": SignalRange(value["signal_range"]),
                                   "test_pattern": _test_pattern_ask(value["test_pattern"]),
-                                  "light": DisplayLight(**fields_of(DisplayLight, value["light"]))})
+                                  "light": DisplayLight(**fields_of(DisplayLight, value["light"])),
+                                  "correction": correction_from_wire(value["correction"])})
 
     return decode(raw, PICTURE_DOCUMENT_BYTES, PictureDocument, build, "picture_document")
 
@@ -509,7 +522,9 @@ def _test_pattern_ask(value: object) -> TestPatternAsk | None:
     if value is None:
         return None
     ask = fields_of(TestPatternAsk, value)
-    return TestPatternAsk(**{**ask, "pattern": TestPattern(ask["pattern"])})
+    level = ask["level"]
+    return TestPatternAsk(**{**ask, "pattern": TestPattern(ask["pattern"]),
+                             "level": None if level is None else tuple(list_of(level))})
 
 
 def _signal_report(value: object) -> SignalReport | None:

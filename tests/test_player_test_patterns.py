@@ -19,7 +19,7 @@ from contracts.room_light import (
     KelvinColour,
     RoomLightsDocument,
 )
-from contracts.tuning import TestPattern
+from contracts.tuning import PATCH_PATTERNS, TestPattern
 from player.calibration_target import target_modules
 from player.geometry import (
     BLACK_LEVEL_STEPS,
@@ -50,7 +50,8 @@ def lights():
 
 
 def operations(slope=1.0, *, rgb=(1.0, 1.0, 1.0), pattern=None) -> PictureOperations:
-    return PictureOperations("HDMI-A-1", 1, rgb, slope, 1.0, DISPLAY, test_pattern=pattern)
+    return PictureOperations("HDMI-A-1", 1, rgb, slope, 1.0, DISPLAY, test_pattern=pattern,
+                             test_level=(128, 128, 128) if pattern in PATCH_PATTERNS else None)
 
 
 def test_white_is_the_tvs_own_white_through_the_displays_steps_only():

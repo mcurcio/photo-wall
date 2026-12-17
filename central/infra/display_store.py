@@ -602,7 +602,9 @@ def write_picture(conn: Any, display_id: UUID, record: PictureRecord, *, by: Act
     unrecorded = unrecorded_record(latest_kept_in(conn, display_id), stored_picture(row))
     if unrecorded is not None:
         append_kept_in(conn, display_id, unrecorded, by=by)
-    fields = {**picture_fields(record.picture), "hardware_picture": Jsonb(dict(record.picture.hardware))}
+    fields = picture_fields(record.picture)
+    fields = {**fields, "hardware_picture": Jsonb(dict(record.picture.hardware)),
+              "correction": None if fields["correction"] is None else Jsonb(fields["correction"])}
     conn.execute(f"UPDATE displays SET {', '.join(f + '=%s' for f in PICTURE_FIELDS)}, "  # noqa: S608
                  "changed_at=%s, changed_by=%s WHERE id=%s",
                  (*(fields[f] for f in PICTURE_FIELDS), _CLOCK.now_in(conn), by, display_id))
@@ -629,7 +631,10 @@ def picture_session(row: Mapping[str, Any]) -> PictureSession | None:
                           frozenset(stored["touched_hardware"]),
                           frozenset(software_touch(name) for name in stored["touched_software"]),
                           Lease(stored["idle_until"], None),
-                          None if pattern is None else TestPatternAsk(TestPattern(pattern), stored["test_pattern_ask"]),
+                          None if pattern is None else TestPatternAsk(
+                              TestPattern(pattern), stored["test_pattern_ask"],
+                              None if stored.get("test_pattern_level") is None
+                              else tuple(stored["test_pattern_level"])),
                           None if stored["restored_from"] is None else UUID(stored["restored_from"]))
 
 
@@ -642,6 +647,7 @@ def _session_json(session: PictureSession) -> dict[str, Any]:
             "idle_until": session.lease.idle_until, "hardware_before": dict(session.hardware_before),
             "test_pattern": None if pattern is None else pattern.pattern.value,
             "test_pattern_ask": None if pattern is None else pattern.ask,
+            "test_pattern_level": None if pattern is None or pattern.level is None else list(pattern.level),
             "restored_from": None if session.restored_from is None else str(session.restored_from)}
 
 
@@ -1475,7 +1481,7 @@ class PgPictureSessions:
         with self._db.transaction() as conn:
             _row, session, now = self._session_in(conn, session_id)
             changed = edited_test_pattern(session, edit.test_pattern, expected_sequence=edit.expected_sequence,
-                                          now=now)
+                                          now=now, level=edit.level)
             self._write_session_in(conn, changed, now, by=by)
         return PictureSequence(sequence=changed.sequence)
 

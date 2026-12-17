@@ -53,10 +53,14 @@ either side); every pixel outside is exactly opaque black.
    and unread), Grey ramp, Black level, both calibration targets with the QR of a fixed TargetCode
    and with none (the two differ), and the commissioning grid (the far light's mat shadow), also
    through the LUT, sampled between its grid points there, so held to LUT_BETWEEN_GRID_POINTS; at
-   90 the target is 48 x 64.
+   90 the target is 48 x 64. The measuring patches (decision 0041): Patch raw and Patch at one
+   level, the opening flat.
 11. a_pattern_target_needs_its_board: ValueError("board"), nothing drawn.
 12. a_wrong_pattern_target_size_is_refused: the unturned screen's target at 90 is
    ValueError("pattern_target_size"), nothing drawn.
+13. the_correction_matches_the_reference: the Grey ramp through a non-identity correction (decision
+   0041: the colour matrix first, the tone curves last) is held to the reference, and differs from
+   the uncorrected ramp.
 """
 import dataclasses
 import math
@@ -71,6 +75,7 @@ from harness_device import context, read_rgba, texture_framebuffer  # noqa: E402
 gl = context()      # before any player import: PyOpenGL resolves on it
 
 from contracts.calibration_target import TargetCode  # noqa: E402
+from contracts.display_correction import TONE_KNOTS, TONE_MAX, DisplayCorrection  # noqa: E402
 from contracts.frame_fit import Placement  # noqa: E402
 from contracts.frame_lighting import (  # noqa: E402
     AT_FULL,
@@ -84,7 +89,7 @@ from contracts.models import PhotoCrop  # noqa: E402
 from contracts.node_frame import PictureOperations  # noqa: E402
 from contracts.node_picture import DisplayLight  # noqa: E402
 from contracts.room_light import FixedEntry, KelvinColour, RoomLightsDocument  # noqa: E402
-from contracts.tuning import TARGET_PATTERNS, TestPattern  # noqa: E402
+from contracts.tuning import PATCH_PATTERNS, TARGET_PATTERNS, TestPattern  # noqa: E402
 from player.calibration_target import target_modules  # noqa: E402
 from player.fit_pass import FitPass, FitRequest, FitSource, target_size  # noqa: E402
 from player.geometry import (  # noqa: E402
@@ -402,10 +407,10 @@ TARGET_CODE = TargetCode("10000000abcd1234", "screen", 3)
 MODULES = target_modules(TARGET_CODE)
 
 
-def pattern_request(pattern: TestPattern | None, *, turn=0, lut=None, modules=None) -> PatternRequest:
+def pattern_request(pattern: TestPattern | None, *, turn=0, lut=None, modules=None, level=None) -> PatternRequest:
     board = picture_board(PLACEMENT, modules) if pattern in TARGET_PATTERNS else None
     return PatternRequest(size=SCREEN, placement=PLACEMENT, turn=turn,
-                          operations=dataclasses.replace(OPERATIONS, test_pattern=pattern),
+                          operations=dataclasses.replace(OPERATIONS, test_pattern=pattern, test_level=level),
                           lights=picture_lights(LIGHTING, ROOM, WIDE_MM, OPERATIONS.light), lut=lut, board=board)
 
 
@@ -465,9 +470,26 @@ def pattern_matches_the_reference(name: str, pattern: TestPattern | None, turn: 
         if pattern in TARGET_PATTERNS:      # the QR's modules reach the screen
             uncoded = pattern_compare(pattern_request(pattern, turn=turn, lut=options.get("lut")))
             assert uncoded != drawn, ("the code changes nothing", name)
-        assert len({drawn[i:i + 4] for i in range(0, len(drawn), 4)}) > 2, ("flat", name)
+        if pattern not in PATCH_PATTERNS:   # a patch is flat by design
+            assert len({drawn[i:i + 4] for i in range(0, len(drawn), 4)}) > 2, ("flat", name)
     case.__name__ = f"pattern_{name}_turn_{turn}_matches_the_reference"
     return case
+
+
+# A non-identity correction (decision 0041): a lifted, per-channel tone curve and a near-identity
+# matrix, each row summing to 1.
+CORRECTION = DisplayCorrection(
+    tone=tuple(tuple(min(TONE_MAX, round(TONE_MAX * (k / (TONE_KNOTS - 1)) ** power)) for k in range(TONE_KNOTS))
+               for power in (0.9, 1.0, 1.15)),
+    matrix=(0.9, 0.08, 0.02, 0.03, 0.95, 0.02, 0.0, 0.05, 0.95))
+
+
+def the_correction_matches_the_reference() -> None:
+    """The grey ramp through a non-identity correction equals `display_steps`' tone and matrix, and
+    differs from the uncorrected ramp."""
+    request = pattern_request(TestPattern.GREY_RAMP)
+    corrected = dataclasses.replace(request, operations=dataclasses.replace(request.operations, correction=CORRECTION))
+    assert pattern_compare(corrected) != pattern_compare(request), "the correction changes nothing"
 
 
 def pattern_refused(request: PatternRequest, size: tuple[int, int], reason: str) -> None:
@@ -504,6 +526,8 @@ PATTERN_CASES = tuple(
         ("target_pre_software", TestPattern.TARGET_PRE_SOFTWARE, {"modules": MODULES}),
         ("target_post_software", TestPattern.TARGET_POST_SOFTWARE, {"modules": MODULES}),
         ("commissioning_grid", None, {}),
+        ("patch_raw", TestPattern.PATCH_RAW, {"level": (200, 64, 3)}),
+        ("patch", TestPattern.PATCH, {"level": (200, 64, 3)}),
         ("commissioning_grid_through_the_lut", None, {"lut": LUT, "tolerance": LUT_BETWEEN_GRID_POINTS})))
 
 
@@ -512,7 +536,7 @@ CASES = (turn_matches_the_reference(0, 0), turn_matches_the_reference(90, 1), tu
          transparency_is_stored_pre_multiplied, black_is_opaque_black, bt709_is_decoded_as_video,
          a_wrong_target_size_is_refused, both_passes_carry_the_one_look, textures_are_deleted_through_gles3,
          a_still_decodes_on_gstreamer, *PATTERN_CASES, a_pattern_target_needs_its_board,
-         a_wrong_pattern_target_size_is_refused)
+         a_wrong_pattern_target_size_is_refused, the_correction_matches_the_reference)
 
 
 def main() -> None:

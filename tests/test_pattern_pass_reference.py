@@ -11,12 +11,13 @@ from unittest.mock import MagicMock
 import pytest
 
 from contracts.calibration_target import TargetCode
+from contracts.colour import srgb_to_linear
 from contracts.frame_fit import Placement
 from contracts.frame_lighting import AT_FULL, FarLight, FrameLighting, Paper, WashLight
 from contracts.node_frame import PictureOperations
 from contracts.node_picture import DisplayLight
 from contracts.room_light import FixedEntry, KelvinColour, RoomLightsDocument
-from contracts.tuning import SIGNAL_LEVELS, TestPattern
+from contracts.tuning import PATCH_PATTERNS, SIGNAL_LEVELS, TestPattern
 from player.calibration_target import target_modules
 from player.fit_pass import target_size
 from player.geometry import (
@@ -51,8 +52,12 @@ DISPLAY = DisplayLight(250.0, .01)
 LIGHTS = picture_lights(LIGHTING, ROOM, (598.0, 336.0), DISPLAY)   # a 27" 16:9 picture, mm
 
 
+PATCH_LEVEL = (200, 64, 3)
+
+
 def operations(pattern: TestPattern | None) -> PictureOperations:
-    return PictureOperations("HDMI-A-1", 3, (.9, .95, 1.0), .8, 24 / 22, DISPLAY, test_pattern=pattern)
+    return PictureOperations("HDMI-A-1", 3, (.9, .95, 1.0), .8, 24 / 22, DISPLAY, test_pattern=pattern,
+                             test_level=PATCH_LEVEL if pattern in PATCH_PATTERNS else None)
 
 
 def ground(pattern: TestPattern | None, x: int, y: int, turn: int = 0, board=None):
@@ -121,6 +126,16 @@ def test_outside_the_placement_every_ground_is_black(pattern, turn):
             else:
                 inside += 1
     assert inside == PLACEMENT.width * PLACEMENT.height
+
+
+def test_a_raw_patch_is_its_level_and_a_patch_goes_through_the_displays_steps():
+    """Decision 0041's measuring patches: raw is the level's codes exactly; through the steps it is
+    `display_steps` of the level decoded, then dithered."""
+    centre = (PLACEMENT.x + PLACEMENT.width // 2, PLACEMENT.y + PLACEMENT.height // 2)
+    assert ground(TestPattern.PATCH_RAW, *centre)[:3] == tuple(v / 255 for v in PATCH_LEVEL)
+    expected = display_steps(tuple(srgb_to_linear(v / 255) for v in PATCH_LEVEL), operations(TestPattern.PATCH))
+    assert ground(TestPattern.PATCH, *centre)[:3] == pytest.approx(
+        tuple(min(1.0, max(0.0, dithered(v, *centre))) for v in expected))
 
 
 def test_white_is_the_displays_white_inside_the_placement():

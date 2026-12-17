@@ -276,6 +276,9 @@ class TestPatternEdit(Model):
 
     test_pattern: TestPattern | None
     expected_sequence: Annotated[int, Field(ge=1)]
+    # A measuring patch's level, each channel's code 0..255 (decision 0041); None for any other pattern.
+    level: tuple[Annotated[int, Field(ge=0, le=255)], Annotated[int, Field(ge=0, le=255)],
+                 Annotated[int, Field(ge=0, le=255)]] | None = None
 
 
 class SignalView(Model):

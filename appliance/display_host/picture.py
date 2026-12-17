@@ -119,6 +119,7 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Final, Protocol
 
+from contracts.display_correction import IDENTITY_CORRECTION, DisplayCorrection
 from contracts.kelvin import kelvin_white
 from contracts.node_frame import PictureOperations, encode_picture_operations
 from contracts.node_output import OUTPUT_IDS, DisplayIdentity
@@ -141,7 +142,7 @@ from contracts.node_picture import (
     VcpCode,
     WriteResult,
 )
-from contracts.tuning import TestPattern
+from contracts.tuning import PATCH_PATTERNS, Level, TestPattern
 
 from .ddc import DdcChannel, Urgency, VcpAnswer, answer_value, parse_terse
 from .picture_list import ASK_AGAIN_SECONDS, OfferedCache, PictureAsk, with_current
@@ -166,16 +167,20 @@ _HISTORY: Final = 16                # picture changes remembered per Output for 
 log = logging.getLogger(__name__)
 
 def operations_for(output_id: str, picture_change: int, software: SoftwarePicture, light: DisplayLight,
-                   test_pattern: TestPattern | None) -> PictureOperations:
-    """The Player's operations for one Output's software group and the Display's light (the
-    module's rule); `test_pattern` rides as given; the bound is the controller's
-    (`pattern_in_force`). Pure."""
+                   test_pattern: TestPattern | None,
+                   correction: DisplayCorrection = IDENTITY_CORRECTION,
+                   test_level: Level | None = None) -> PictureOperations:
+    """The Player's operations for one Output's software group, the Display's light and its
+    correction (decision 0041, carried as it is) (the module's rule); `test_pattern` rides as given;
+    the bound is the controller's (`pattern_in_force`). Pure."""
     return PictureOperations(output_id=output_id, picture_change=picture_change,
                              rgb_multipliers=kelvin_white(software.colour_temperature_kelvin),
                              contrast_slope=software.contrast_percent / SOFTWARE_PERCENT_NEUTRAL,
                              gamma_exponent=software.gamma_tenths / GAMMA_TENTHS_NEUTRAL,
                              light=light,
-                             test_pattern=test_pattern)
+                             test_pattern=test_pattern,
+                             correction=correction,
+                             test_level=test_level if test_pattern in PATCH_PATTERNS else None)
 
 
 def pattern_in_force(ask: TestPatternAsk | None, received: float | None, now: float) -> TestPattern | None:
@@ -565,8 +570,10 @@ class PictureController:
 
     def _operations(self, output_id: str, port: _Port, document: PictureDocument) -> PictureOperations:
         """Under the lock: the Player's operations for `document` now, the pattern within its bound."""
+        pattern = self._pattern(port)
+        level = port.pattern_ask.level if pattern is not None and port.pattern_ask is not None else None
         return operations_for(output_id, document.picture_change, document.software, document.light,
-                              self._pattern(port))
+                              pattern, document.correction, level)
 
     def _pattern_ended(self, port: _Port) -> bool:
         """Under the lock: the shell last took a pattern the bound has since ended."""

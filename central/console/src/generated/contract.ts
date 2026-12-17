@@ -942,7 +942,7 @@ export type StatedKelvin = number;
 
 export type StatusWord = "not-showing" | "cant-tell" | "needs-a-look" | "getting-ready" | "showing" | "resting";
 
-export type TestPattern = "white" | "grey-ramp" | "black-level" | "target-pre-software" | "target-post-software";
+export type TestPattern = "white" | "grey-ramp" | "black-level" | "target-pre-software" | "target-post-software" | "patch-raw" | "patch";
 
 export interface TrialBegin {
   calibration?: Calibration | null;
