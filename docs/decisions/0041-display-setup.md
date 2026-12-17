@@ -75,7 +75,7 @@ Each lamp is learned alone: off, then 25, 50, 75 and 100 %, then off, reading th
 
 Light adds: any combination is predicted as the sum of the tables. The run ends the lamps with an **additivity check**: two random combinations, measured and predicted; past 3 % the status says so.
 
-What the run writes: each lamp's **response** (its share of full light at each ask level, `contracts/room_light.py` `LampResponse`) on the room light, which the Player uses in place of the linear dimmer; and the measured lux at full on each Frame light of the Frame's lighting. FRAME_LIGHTS_MAX rises from 4 to 8, so six lamps and a window fit one Frame (the loop stops at the Frame's own count, so a Frame with fewer lights costs no more; the render bench checks eight).
+What the run writes: each lamp's **response** (its share of full light at each ask level, `contracts/room_light.py` `LampResponse`) on the room light, which the Player uses in place of the linear dimmer; and the measured lux at full on each Frame light of the Frame's lighting. FRAME_LIGHTS_MAX stays 4 for now (see As built): raising it is bound by the display host's lighting and trial buffers and the shader's per-pixel cost, so it waits for the render bench.
 
 ### 5. Software corrects only what is left
 
@@ -98,7 +98,7 @@ The console's **Set up this display** (slice 1 built the by-eye pass) gains **St
 - **Camera colour is approximate** until a colorimeter has read that display model once (validation: camera-only ΔE 3 to 6 on saturated colours).
 - **The meter is temporary equipment:** a Node on a tripod, removed after the run. Daylight learns only while a meter is out (or from Home Assistant's lux, if one is added later).
 - **A lamp Home Assistant cannot dim** is a two-level table (off and on).
-- **Six or more lamps per Frame** rely on FRAME_LIGHTS_MAX 8; the render bench must show eight lights hold the frame time before merge.
+- **More than four lights per Frame** wait on FRAME_LIGHTS_MAX: every lamp is learned and its response kept, but a Frame's lighting still holds four.
 - **The Player's shader change needs render-bench evidence on the Pi** before merge; this environment cannot reach the test Pi.
 - **Not chosen:** a meter reached over HTTP (0037 makes each device state itself on its bus); a power-law dimmer (the validation found tables twice as accurate); a cloud-cover question in the flow (the owner's rule).
 
@@ -115,3 +115,21 @@ All in #176, per the owner.
 | 5 | Lamps: `LampAsks`, Galleria's executor and restore, lamp tables, the additivity check, the after-dark re-check, `LampResponse` |
 | 6 | Daylight: the virtual sun, clear stretches, weather, spread and shrink, the modelled reporter |
 | 7 | Exact colour: the colorimeter reading, the matrix fit, the per-model camera correction |
+
+## As built (#176)
+
+Where the build differs from the decision above, and what it leaves for the bench:
+
+| Area | As built |
+|---|---|
+| Run host | A run is a thread in Central's web process (`central/infra/display_setup_ports.py` `DisplaySetupRunner`) over the pure `central/display_setup` package and its ports (Picture, Meter, Lamps, Sky, Clock). One open run per Display (a partial unique index). A restart fails any run left open (`fail_orphans`), and Galleria puts the lamps back when the ask expires. |
+| Storage | Migration 142: `displays.correction`, `display_setup_runs` (steps, result, the card's cells, the lamp ask), `display_found`, `lamp_tables`, `daylight_samples`, `camera_corrections`. The house's facts (lamp tables, daylight samples, the camera correction, the lamp and daylight Found records) are kept when the measured steps end; the Display's own records only at Keep (the person's Done). |
+| Routes | `GET /v1/operator/frames/{id}/display-setup`; `POST …/display-setup/runs`, `…/runs/{id}/stop`, `/keep`, `/revert`; `POST …/display-setup/by-eye`; `POST /picture-sessions/{id}/correction-edits`. |
+| Lamp responses | Kept in `lamp_tables`; the room-lights document applies each light's response to its stated dimmer level (`central/room_light/policy.py` `entry_of`), so every Player gets the measured share. One extra small read per room-light report. |
+| Daylight | A modelled Sensor (source `daylight-model`, address the Frame's id) on the room-lights document, recorded every 5 min by the scheduler step `daylight-model` with the shrunk estimate. No weather source is wired yet: the cloud cover is always unknown, so the estimate carries the wider spread (1.2 stops at the 95th percentile) and shrinks more. |
+| After dark | A lamp whose bracket is too noisy is marked "check after dark" in its Found record and the status; the person runs setup again after dark. The automatic re-check at sun -6 degrees is not built. |
+| All settings | The existing Picture sections stay the place to change each part by hand; a hand change through the by-eye pass records the parts it touched as by eye. A per-part Found view is not built. |
+| FRAME_LIGHTS_MAX | Stays 4 (the display host's 1536-byte lighting and 4096-byte trial buffers, and the shader cost). Raising it is a follow-up that needs the render bench. |
+| Simulated hardware | `central/display_setup/simulated.py` (a panel, a meter, lamps and a sky) drives the run end to end in the tests. |
+
+Not proven here (bench): the Player's shader change on the Pi (render bench), the camera stack (Picamera2) in the Node image, the IMX708 colour constants against a colorimeter, `spotread` with the Display Pro HL, a whole run against a real display and Home Assistant.
