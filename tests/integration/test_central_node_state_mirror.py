@@ -1,10 +1,10 @@
-"""The web process's own watch of every Node answers as the worker's records do (decision 0042, step 1).
+"""A process's own watch of every Node answers as the worker's links drain it (decision 0042).
 
 A real hub on Fleet's generated configuration, a real Node bus on the shipped configuration, and two
 real Node sessions on both pipes (`display`, fleet; `content`, show). The worker's two NodeLinks
-supervisors record the Node in `node_states`; beside them, the web process's `NodeWatches` keep the
-same Node in a `NodeStateMirror`. Every reader of `central/infra/node_link_latest.py` gets the same
-values from either source: 1. after the first values and a change; 2. after a key is removed (a KV
+supervisors drain the Node, a test judge keeping what they took (support/heard_states.py); beside
+them, `NodeWatches` keep the same Node in a `NodeStateMirror`. Every reader of
+`central/infra/node_link_latest.py` gets the same values from either source: 1. after the first values and a change; 2. after a key is removed (a KV
 operation, read as removed); 3. after the bus is killed and starts empty, when neither keeps a value
 of the ended bus (decision 0038); 4. a retired Node's watch stops and its values go. Each value heard
 reaches the mirror's `heard` callbacks.
@@ -25,6 +25,7 @@ from integration.bus_servers import (
     until,
 )
 from support.devices import seed_device
+from support.heard_states import HeardStates
 
 from central.content_catalog.catalog import device_id_for_serial
 from central.db import Database
@@ -78,8 +79,8 @@ class _Projection:
         await asyncio.Event().wait()
 
 
-def _answers(db: Database, mirror: NodeStateMirror | None) -> dict:
-    """What every reader gets, per key: (device, sequence, removed, value), through `mirror` or the records."""
+def _answers(db: Database, mirror: NodeStateMirror) -> dict:
+    """What every reader gets, per key: (device, sequence, removed, value), through `mirror`."""
     undo = read_from(mirror)
     try:
         with db.transaction() as conn:
@@ -90,7 +91,7 @@ def _answers(db: Database, mirror: NodeStateMirror | None) -> dict:
             for key, values in found.items()}
 
 
-def test_the_web_process_reads_what_a_node_states_as_the_worker_records_it(database, tmp_path):
+def test_a_process_reads_what_a_node_states_as_the_worker_drains_it(database, tmp_path):
     with database.transaction() as conn:
         seed_device(conn, DEVICE_ID, SERIAL)
     hub = hub_server(tmp_path, [SERIAL])
@@ -101,6 +102,7 @@ def test_the_web_process_reads_what_a_node_states_as_the_worker_records_it(datab
     hub.start()
     node.start()
     heard: list[tuple[str, str, int]] = []
+    drained = HeardStates()
     mirror = NodeStateMirror(heard=(lambda device_id, stream, reads: heard.append((device_id, stream, len(reads))),))
 
     async def linked() -> None:
@@ -110,7 +112,7 @@ def test_the_web_process_reads_what_a_node_states_as_the_worker_records_it(datab
 
     async def agree(what: str, expect=None) -> dict:
         async def check():
-            recorded = await asyncio.to_thread(_answers, database, None)
+            recorded = await asyncio.to_thread(_answers, database, drained.mirror)
             mirrored = await asyncio.to_thread(_answers, database, mirror)
             if recorded != mirrored or (expect is not None and not expect(recorded)):
                 return None
@@ -120,7 +122,7 @@ def test_the_web_process_reads_what_a_node_states_as_the_worker_records_it(datab
     async def run() -> None:
         await linked()
         node_client = await local(node)
-        stores = PgLinkStores(database)
+        stores = PgLinkStores(database, drained.judges())
         links = [NodeLinks(pipe, hub.client_url, stores, _Projection()) for pipe in (Pipe.FLEET, Pipe.SHOW)]
         stop = asyncio.Event()
         running = [asyncio.create_task(supervisor.run(stop)) for supervisor in links]

@@ -28,12 +28,12 @@ from integration.bus_servers import BusServer, line_slices, node_server, until
 from support.devices import node_of, seed_device
 
 from central.content_catalog.catalog import device_id_for_serial
-from central.db import Database
 from central.fleet.node_bus_accounts import FLEET_SYSTEM_USER
 from central.fleet.node_bus_hub import HUB_LISTENERS
 from central.frame_lighting.paper_profiles import LUT_RECIPE_ID
 from central.infra.central_state import CENTRAL_STATE_LOOK_SECONDS
 from central.infra.frame_lighting_store import PgFrameLighting, PgHouseLock
+from central.infra.node_link_latest import read_from
 from central.infra.room_light_store import PgRoomLights
 from central.node_bus_wiring import HUB_CONFIG_ENV, HUB_URL_ENV, build_node_bus
 from central.registry import Registry
@@ -107,13 +107,9 @@ def _streams() -> set[str]:
             for stream in account.get("stream_detail") or []}
 
 
-async def _born(db: Database) -> bool:
-    def read() -> bool:
-        with db.transaction() as conn:
-            return conn.execute(
-                "SELECT 1 FROM node_states WHERE device_id=%s AND stream='KV_state_display' "
-                "AND subject='$KV.state_display.birth'", (device_id_for_serial(SERIAL),)).fetchone() is not None
-    return await asyncio.to_thread(read)
+async def _born(bus) -> bool:
+    """The worker heard the Node's birth (its bus's own watch, decision 0042)."""
+    return bus.mirror.newest(device_id_for_serial(SERIAL), "KV_state_display", "$KV.state_display.birth") is not None
 
 
 class _IdleRuntime:
@@ -156,6 +152,7 @@ def test_the_worker_keeps_the_hub_and_records_a_node(database, tmp_path, monkeyp
     lights = PgRoomLights(database, PgHouseLock())
 
     async def run() -> None:
+        read_from(bus.mirror)     # House > Lights read here as the worker hears the Node (decision 0042)
         worker = asyncio.create_task(_run_workers(asyncio.Event().wait(), _IdleRuntime(), bus))
         try:
             async def written():
@@ -164,7 +161,7 @@ def test_the_worker_keeps_the_hub_and_records_a_node(database, tmp_path, monkeyp
             hub.start()
             node.start()
             session.start()
-            await until(lambda: _born(database), 30, "the Node's birth is recorded")
+            await until(lambda: _born(bus), 30, "the worker hears the Node's birth")
 
             async def walled():
                 return WALL_STREAM in await asyncio.to_thread(_streams)

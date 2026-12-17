@@ -21,7 +21,6 @@ from central.fleet.pi_reboot import (
 )
 from central.infra.asset_records import PgAssetRecords
 from central.infra.job_queue import pending_in
-from central.infra.node_link_store import PgLinkStores
 from central.infra.outcomes import JobOutcomes
 from central.infra.publisher import ProcrastinatePublisher
 from central.infra.transactions import PgTransactions
@@ -40,6 +39,7 @@ from contracts.time import Clock
 from nodeapi.buffers import state_prefix, state_stream
 from nodeapi.epoch import Token
 from nodeapi.pull import Batch, Read
+from support.node_statements import link_commits, link_reached
 
 BOOT, NEXT_BOOT = "11111111-2222-3333-4444-555555555555", "99999999-2222-3333-4444-555555555555"
 
@@ -56,13 +56,13 @@ class StatingNode:
     store as the worker's NodeLink commits it (`judges`: the worker's, by stream)."""
 
     def __init__(self, db: Database, clock: Clock, serial: str, device_id: str, *, judges=None) -> None:
-        self._links = PgLinkStores(db, judges or {}).store(serial, Pipe.FLEET)
+        self._db, self._judges = db, judges or {}
         self._serial, self._seq = serial, 1000       # past any seq a test commits on this line itself
         with db.transaction() as conn:
             record_presence_in(conn, {device_id: True}, 1.0)
             record_hub_reachable_in(conn, True, times=ProcessTransactionClock(clock))
             conn.execute("INSERT INTO procrastinate_workers (last_heartbeat) VALUES (now())")
-        off_thread(self._links.reached, {state_stream(HOST_LINE): "epoch"})
+        link_reached(db, serial, Pipe.FLEET, {state_stream(HOST_LINE): "epoch"})
 
     def states(self, boot: str = BOOT, version: str = "v2.1.0", *, wrong: NodeWrong = CANT_TELL, record: bool = True,
                key: bool = True) -> None:
@@ -73,12 +73,13 @@ class StatingNode:
         for wanted, stream, subject in ((record, "RECORD_host", f"{HOST_LINE}.{HOST_NODE_RECORD}"),
                                         (key, state_stream(HOST_LINE), state_prefix(HOST_LINE) + HOST_NODE_KEY)):
             if wanted:
-                off_thread(self._links.commit, stream, Batch((Read(token, subject, {}, value),), token, False))
+                link_commits(self._db, self._serial, Pipe.FLEET, stream, Batch((Read(token, subject, {}, value),), token, False),
+                             self._judges)
 
 
     def silent(self) -> None:
         """Its bus started anew and it states nothing of itself, as on a release from before it could."""
-        off_thread(self._links.reached, {state_stream(HOST_LINE): "older"})
+        link_reached(self._db, self._serial, Pipe.FLEET, {state_stream(HOST_LINE): "older"})
 
 
 class RecordingReboot:

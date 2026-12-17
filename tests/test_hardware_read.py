@@ -22,6 +22,7 @@ from support.node_statements import (
     PORT,
     SINCE,
     black_port,
+    central_mirror,
     display_says,
     display_state,
     frame_report,
@@ -54,6 +55,8 @@ from central.infra.player_versions import installs_restarting_in
 from central.infra.power_store import PgPower
 from contracts.layers import DisplayWord, NodeFault, PlayerReason, PlayerStopped, PlayerWord
 from contracts.node_link import Pipe, node_name
+from nodeapi.epoch import Token
+from nodeapi.pull import Read
 
 ADMIN = "hardware-read-operator-" + "x" * 32
 HEADERS = {"Authorization": f"Bearer {ADMIN}"}
@@ -224,15 +227,11 @@ def test_a_node_read_again_loses_the_states_of_lines_it_no_longer_has_and_no_oth
     """A line this release's Nodes no longer have (the `health` line went so) keeps its last state for ever otherwise."""
     one, other = node(registry, "c0ffee01", "hall"), node(registry, "c0ffee02")
     well(registry, one, "hall")
-    with registry.db.transaction() as conn:
-        for device in (one.device, other.device):
-            conn.execute("INSERT INTO node_states (device_id, stream, subject, epoch, seq, removed, headers, data, recorded_at) "
-                         "VALUES (%s, 'KV_state_gone', 'x', %s, 1, false, '{}', '', 1.0)", (device, EPOCH))
+    for device in (one.device, other.device):
+        central_mirror().device(device).stated("KV_state_gone", (Read(Token(EPOCH, 1), "x", {}, b""),))
 
     def kept() -> dict[str, set[str]]:
-        with registry.db.transaction() as conn:
-            rows = conn.execute("SELECT device_id, stream FROM node_states").fetchall()
-        return {device: {row["stream"] for row in rows if row["device_id"] == device} for device in (one.device, other.device)}
+        return {device: set(central_mirror().epochs(device)) for device in (one.device, other.device)}
     before = kept()
     read_by_central(registry, one.serial)
     assert kept() == {one.device: before[one.device] - {"KV_state_gone"}, other.device: before[other.device]}

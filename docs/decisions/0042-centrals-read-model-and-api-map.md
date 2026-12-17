@@ -1,7 +1,7 @@
 <!-- page-kind: decision -->
 # 0042 — Central's read model and API map: Node state from the bus, views pushed
 
-**Date:** 2026-12-17 · **Page kind:** decision · **Status:** accepted by the owner, 2026-12-17; [step 1 built](#as-built-step-1), steps 2 to 6 not built. **Layer:** system (where Central keeps what the Nodes state, how the console learns of a change, and which transport carries which kind of traffic). **Builds on:** [0017](0017-node-redesign-r3.md) C13 and C20 (the worker records each Node's bus), [0033](0033-central-write-load.md) (Central's write load), [0034](0034-central-schema-consolidation.md) (`node_states`, migration 119), [0037](0037-each-layer-states-itself.md) and [0038](0038-the-node-api-and-what-each-view-shows.md) (each layer states itself; Central consumes), [0039](0039-the-live-map.md) (Home's changes stream).
+**Date:** 2026-12-17 · **Page kind:** decision · **Status:** accepted by the owner, 2026-12-17; [step 1](#as-built-step-1) and [step 2](#as-built-step-2) built, steps 3 to 6 not built. **Layer:** system (where Central keeps what the Nodes state, how the console learns of a change, and which transport carries which kind of traffic). **Builds on:** [0017](0017-node-redesign-r3.md) C13 and C20 (the worker records each Node's bus), [0033](0033-central-write-load.md) (Central's write load), [0034](0034-central-schema-consolidation.md) (`node_states`, migration 119), [0037](0037-each-layer-states-itself.md) and [0038](0038-the-node-api-and-what-each-view-shows.md) (each layer states itself; Central consumes), [0039](0039-the-live-map.md) (Home's changes stream).
 
 **Decision owner:** the owner. His words are quoted; everything else here is a design choice, revisable.
 
@@ -114,3 +114,22 @@ The web process reads each Pi itself, as the owner chose. The worker is unchange
 | Every end-to-end Central test runs the web process on the mirror (`CentralOrigin` passes the hub's client URL) | `tests/integration/test_central_*.py` |
 
 **Not proven:** the bench. Nobody has watched a Pi from a deployed web process yet. The statement count does not fall at this step: the web process still reads who is enrolled per read, and the worker still writes `node_states`. Step 2 removes the writes.
+
+## As built: step 2
+
+`node_states` is gone (migration 142). Each process that reads what a Node states watches every Node itself and keeps its own copy; nothing of a Node's present state is in PostgreSQL.
+
+- **The worker watches too.** `central/node_bus_wiring.py` `NodeBus` runs its own `NodeWatches` into its own `NodeStateMirror` (`NodeBus.mirror`), beside its links, on the same wakes as the web process's (`photo_wall_player_state`, `photo_wall_node_enrolled`). The worker's work reads from it: the bus task sets it itself, and `media/worker.py` `_run_workers` sets it for the job runtime (a reboot's or an install's `heard_node_in`, the release catalog, calibration's documents, a missed light reading). Three readers per Pi cross the leaf now: the worker's links, the worker's watch, the web process's watch. **Open:** this is the recommended answer to how the worker reads, put to the owner on 2026-12-17; the other answers were to run the judges off the watch, or to have the worker's jobs ask the web process.
+- **The link stores no state value.** `central/infra/node_link_store.py` still drains every state stream, for its judges, and keeps the stream's cursor in `node_links`. A judge is handed only the Reads past the cursor the commit replaced, read and set in one statement that locks the row, so a batch drained twice (two workers overlapping) is judged once, as when the `node_states` upsert decided it. `reached` no longer drops values: each copy drops a stream's values when its epoch changes or the stream goes (decision 0038), and tells its `heard` callbacks with no Reads, which wake the web process's scheduler and Home.
+- **The readers.** `central/infra/node_link_latest.py` reads only a copy: the one its context set, or the process's default, which nothing watches into (a process with no hub has heard no Node). The enrolled devices are still read in the caller's transaction, one statement per read.
+- **Tests.** A test states values into the default copy (`tests/support/node_statements.py` `stated`, `says`, `link_commits`, `link_reached`), fresh for each test (`tests/conftest.py`); a test that watches a link itself keeps what it drained with `tests/support/heard_states.py`.
+
+| What is held | Test |
+|---|---|
+| A process's watch answers as the worker's links drain the Node: first values, a change, a removed key, a bus killed and started empty, a retired Node | `tests/integration/test_central_node_state_mirror.py` |
+| A state Read is judged once past the cursor, an older replay or a batch drained again never; nothing is stored | `tests/test_events.py` |
+| A dropped stream reaches the copy's callbacks with no Reads | `tests/test_node_state_mirror.py` |
+| The table set Central runs on: 128's but `node_states` | `tests/test_migration_128.py` |
+| The worker's job, bus and House › Lights reads run on the worker's own copy | `tests/integration/test_central_install_tracer.py`, `test_central_worker_hub.py`, `test_central_room_light_tracer.py` |
+
+**Not proven:** the bench, and the statement count with one Player drawing photos, which is this step's own proof in [Steps](#steps).

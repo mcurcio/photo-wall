@@ -1,8 +1,7 @@
-"""Each Player's newest Frame reports, read from what Central already records (decision 0036).
+"""Each Player's newest Frame reports, as the Player states them (decisions 0036, 0042).
 
-Central records every value it reads from a Node's bus (node_states, migration 119), the Player
-line's included, the newest value per state key; the record is the one source, so nothing here
-keeps a copy. The newest value of the Player line's FRAMES_KEY per Node with an enrolled Player is decoded; a
+The newest value per state key of each Node's lines, the Player line's included, is read where the
+process keeps it (central/infra/node_link_latest.py); nothing here keeps a copy. The newest value of the Player line's FRAMES_KEY per Node with an enrolled Player is decoded; a
 removed key reads as no Frame drawn, and a value that does not decode as no report for that Node
 (logged once per read).
 """

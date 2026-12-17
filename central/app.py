@@ -251,7 +251,7 @@ def create_app(
 
     `hub_url`: the hub's client URL (`PHOTO_WALL_HUB_URL`, the worker's own setting). With one, this
     process watches every enrolled Node itself and reads what each states from memory (decision 0042,
-    central/fleet/node_watches.py); without one it reads the worker's `node_states`."""
+    central/fleet/node_watches.py); without one it has heard no Node."""
     run_scheduler = clock is None if run_scheduler is None else run_scheduler
     clock_injected = clock
     owns_db = db is None
@@ -336,7 +336,7 @@ def create_app(
     # When Home's document may have changed (decision 0039, central/infra/home_wakes.py): a Frame's presented
     # layer stored by the worker's link, or a Frame's word kept by the scheduler, in whichever process.
     home_wakes = CommitWakes((HOME_CHANNEL,), "photo-wall-home")
-    # What each Node states, watched by this process itself when it has a hub (decision 0042, step 1).
+    # What each Node states, watched by this process itself when it has a hub (decision 0042).
     # A value it hears wakes the scheduler and Home by the worker's own rules, so neither waits for
     # the worker's NOTIFY to reach this copy first.
     hub_url = hub_url or os.environ.get("PHOTO_WALL_HUB_URL")
@@ -348,11 +348,12 @@ def create_app(
         statements, presenting = StatementWakes(), PresentingWakes()
 
         def heard(device_id: str, _stream: str, reads) -> None:
-            if statements.changed(device_id, reads):
+            # A stream dropped (no reads) may change any word composed from it.
+            if not reads or statements.changed(device_id, reads):
                 scheduler_wakes.wake()
-            if presenting.changed(device_id, reads):
+            if not reads or presenting.changed(device_id, reads):
                 home_wakes.wake()
-        mirror = NodeStateMirror(heard=(heard,))   # its times on the wall clock, as the link store stamps the database's
+        mirror = NodeStateMirror(heard=(heard,))
         node_states = (mirror, NodeWatches(db, hub_url, mirror))
 
     def scheduler_facts() -> SchedulerFacts:
@@ -441,6 +442,8 @@ def create_app(
     if node_states is not None:
         app.add_middleware(_NodeStatesFrom, mirror=node_states[0])
     app.state.registry = registry
+    # What this process heard each Node state (None: no hub, so no Node heard), for a fixture's look.
+    app.state.node_state_mirror = None if node_states is None else node_states[0]
     app.state.player_state_wakes = player_state_wakes
     app.state.scheduler_wakes = scheduler_wakes
     app.state.home_wakes = home_wakes

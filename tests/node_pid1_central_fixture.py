@@ -46,6 +46,7 @@ from central.fleet.node_observations import host_facts_in
 from central.fleet.pi_reboot import REBOOT_KINDS, RebootPiHandler
 from central.infra.asset_records import PgAssetRecords
 from central.infra.node_link_latest import latest_values_in
+from central.infra.node_link_latest import read_from as read_node_states_from
 from central.infra.node_releases import deployment_jobs
 from central.infra.runtime import JobRuntime
 from central.infra.transactions import PgTransactions
@@ -145,6 +146,7 @@ def worker_bus_and_hub(dsn, workdir):
     failures = []
 
     async def both():
+        read_node_states_from(bus.mirror)    # the jobs read what the bus's own watch heard, as in media.worker
         jobs = asyncio.create_task(runtime.run(), name="worker jobs")
         try:
             await bus.run(stop)
@@ -182,6 +184,15 @@ def worker_bus_and_hub(dsn, workdir):
             raise RuntimeError("worker_bus_failed") from failures[0]
         if thread.is_alive():
             raise RuntimeError("worker_bus_stop_timeout")
+
+
+def _birth_epoch(mirror) -> str | None:
+    """The epoch of the host line's state stream whose birth Central heard; None before it heard one
+    (or with no hub)."""
+    stream = state_stream(HOST_LINE)
+    if mirror is None or mirror.newest(DEVICE_ID, stream, state_prefix(HOST_LINE) + BIRTH_KEY) is None:
+        return None
+    return mirror.epochs(DEVICE_ID).get(stream)
 
 
 def _record_every_file(db, store, records, transactions, deployment_id, archives):
@@ -250,7 +261,9 @@ def _central_fixture(registry, components_dir, extra_refs_and_archives, workdir,
         cache_root=workdir,
         content=content,
         hub_leaf_url=HUB_LEAF_URL if hub is not None else None,
+        hub_url=HUB_URL if hub is not None else None,     # it watches every Node itself, as deployed
     )
+    mirror = app.state.node_state_mirror
     base = NodeBaseRefV2(BASE_TAG, "8" * 64, "9" * 64, 1024, original.base_abi, original.graphics_abi,
                          original.plugin_abi)
     deployments, tags = {}, {}
@@ -316,9 +329,6 @@ def _central_fixture(registry, components_dir, extra_refs_and_archives, workdir,
         authenticate(request)
         with registry.db.transaction() as conn:
             presence = bus_links_in(conn, [DEVICE_ID])[DEVICE_ID]
-            birth = conn.execute("SELECT epoch FROM node_states WHERE device_id=%s AND stream=%s AND subject=%s",
-                                 (DEVICE_ID, state_stream(HOST_LINE), state_prefix(HOST_LINE) + BIRTH_KEY)
-                                 ).fetchone()
             stated = kept_node_in(conn, DEVICE_ID)
             device = conn.execute(
                 "SELECT d.install, r.tag FROM devices d LEFT JOIN node_releases r USING(deployment_id) "
@@ -329,7 +339,7 @@ def _central_fixture(registry, components_dir, extra_refs_and_archives, workdir,
         frame = next((each for each in inventory.frames if each.id == FRAME_ID), None)
         return {
             "linked": presence["linked"] is True,
-            "host_epoch": None if birth is None else str(birth["epoch"]),
+            "host_epoch": _birth_epoch(mirror),
             "base_tag": None if stated is None else stated[1].version,
             "version": None if device is None else device["tag"],
             "install": None if device is None else device["install"],
@@ -399,6 +409,7 @@ def _central_fixture(registry, components_dir, extra_refs_and_archives, workdir,
             "fixture_token": token,
             "admin_token": token,
             "app": app,
+            "mirror": mirror,
             "registry": registry,
             "hub": hub,
             "tags": tags,

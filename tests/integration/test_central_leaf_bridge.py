@@ -31,6 +31,7 @@ from integration.bus_servers import (
     until,
 )
 from support.devices import seed_device
+from support.heard_states import HeardStates
 from test_registry import ADMIN
 from websockets.asyncio.client import connect
 from websockets.exceptions import InvalidStatus
@@ -104,11 +105,16 @@ def _enrol(db: Database, serial: str) -> None:
         seed_device(conn, device_id_for_serial(serial), serial)
 
 
+_HEARD = HeardStates()   # what the link drained of every state bucket (the link stores none, decision 0042)
+
+
 async def _records(db: Database, stream: str) -> list[dict]:
+    if stream.startswith("KV_"):
+        return [{"subject": row["subject"], "data": row["data"]} for row in _HEARD.rows(device_id_for_serial(SERIAL), stream)]
+
     def run() -> list[dict]:
         with db.transaction() as conn:
-            source = "node_states WHERE" if stream.startswith("KV_") else "events WHERE kind='record' AND"
-            return conn.execute(f"SELECT subject, data FROM {source} device_id=%s AND stream=%s "
+            return conn.execute("SELECT subject, data FROM events WHERE kind='record' AND device_id=%s AND stream=%s "
                                 "ORDER BY epoch, seq", (device_id_for_serial(SERIAL), stream)).fetchall()
     return [{**row, "data": bytes(row["data"])} for row in await asyncio.to_thread(run)]
 
@@ -122,7 +128,7 @@ def test_a_node_leaf_links_through_centrals_origin(database, tmp_path, monkeypat
     # The Node's own code derives its leaf URL (bus_environment.leaf_url: "/" + LEAF_PATH) from this origin.
     node = node_server(tmp_path, SERIAL, hub, leaf_port=central.port)
     session = NodeSession("display", line_slices()["display"], RELEASE, url=node.client_url, reads_wall=True)
-    links = NodeLinks(Pipe.FLEET, hub.client_url, PgLinkStores(database), Projection())
+    links = NodeLinks(Pipe.FLEET, hub.client_url, PgLinkStores(database, _HEARD.judges()), Projection())
     unbridged = _Central(database, _free_port(), None)
 
     async def linked() -> int | None:

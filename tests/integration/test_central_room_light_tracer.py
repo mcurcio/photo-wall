@@ -245,14 +245,9 @@ def test_room_light_reaches_the_player_through_the_real_composition(registry, tm
 
             # E3: the Pi's reading, recorded before its Sensor exists, is the Sensor's light once set up.
             async def reading_recorded():
-                def read() -> bool:
-                    with database.transaction() as conn:
-                        return conn.execute(
-                            "SELECT 1 FROM node_states WHERE device_id=%s AND stream=%s AND subject=%s",
-                            (device_id, state_stream("host"), state_prefix("host") + LIGHT_SENSOR_KEY),
-                        ).fetchone() is not None
-                return await asyncio.to_thread(read)
-            await until(reading_recorded, SECONDS, "Central records the Pi's light reading")
+                return worker.mirror.newest(device_id, state_stream("host"),
+                                            state_prefix("host") + LIGHT_SENSOR_KEY) is not None
+            await until(reading_recorded, SECONDS, "the worker hears the Pi's light reading")
             await asyncio.to_thread(host.meter.stop)   # no new reading from here on
             await asyncio.to_thread(call, "PUT", f"{HOUSE_SENSORS}/hall-meter", json=Sensor(
                 name="Hall meter", at=SensorRef(source=PI_SOURCE, address=device_id_for_serial(SERIAL))))

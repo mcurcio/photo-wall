@@ -1,7 +1,7 @@
 """119 (decision 0034, slice S2c): the seven bus tables become `node_links`, `node_states` and
 `events`, and the WALL mark the `singletons` document 'wall_mark'.
 
-The migration's SQL runs on a test database at head after dropping 119's three tables, deleting
+The migration's SQL runs on a test database at head after dropping 119's tables still there, deleting
 'wall_mark' and recreating the seven tables as 118 left them, seeded with two devices.
 
 Mutation probe (S2c #1): drop `DISTINCT ON` from 119's node_states copy -> the copy violates the
@@ -36,7 +36,7 @@ CREATE TABLE node_bus_presence (
 
 
 def _at_118(conn) -> None:
-    conn.execute("DROP TABLE node_links, node_states, events")
+    conn.execute("DROP TABLE node_links, events")   # node_states: dropped since, by 142 (decision 0042)
     conn.execute("DELETE FROM singletons WHERE name='wall_mark'")
     conn.execute(AT_118)
     for device in (A, B):
@@ -104,7 +104,7 @@ def test_119_moves_the_bus_store_into_three_tables(registry):
 
 def test_119_with_nothing_recorded_writes_nothing(registry):
     with registry.db.transaction() as conn:
-        conn.execute("DROP TABLE node_links, node_states, events")
+        conn.execute("DROP TABLE node_links, events")   # node_states: dropped since, by 142 (decision 0042)
         conn.execute("DELETE FROM singletons WHERE name='wall_mark'")
         conn.execute(AT_118)
         conn.execute(MIGRATION.read_text())

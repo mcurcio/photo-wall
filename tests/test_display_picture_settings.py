@@ -24,6 +24,7 @@ import asyncio
 from typing import Final
 
 from fastapi.testclient import TestClient
+from support.node_statements import link_commits
 from support.position import PORTRAIT_ON_WIDE, save_position
 from support.trial_bus import worker_trials
 from test_display_identity import (
@@ -130,8 +131,8 @@ def _picture_report(registry, *, offered: tuple[HardwareSetting, ...] | None = O
     token = Token(EPOCH, next(_SEQ))
     read = Read(token, "$KV.state_display." + picture_report_key(output_id), {},
                 encode_picture_report(report) if data is None else data)
-    stores = PgLinkStores(registry.db, {REPORT_STREAM: OutputReportJudge(DisplayWakes(), losses=OutputLossLedger())})
-    asyncio.run(stores.store(serial, Pipe.FLEET).commit(REPORT_STREAM, Batch((read,), token, False)))
+    link_commits(registry.db, serial, Pipe.FLEET, REPORT_STREAM, Batch((read,), token, False),
+                 {REPORT_STREAM: OutputReportJudge(DisplayWakes(), losses=OutputLossLedger())})
 
 
 def _display(registry, player_id: str, output_id: str = "HDMI-A-1") -> dict:

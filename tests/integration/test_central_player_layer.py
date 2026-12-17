@@ -161,8 +161,7 @@ def test_a_nodes_player_is_read_and_restarted_and_never_read_from_an_ended_bus(r
         await reads("online", "running", "the Player runs")
         await asyncio.to_thread(again.session.stop)
         await asyncio.to_thread(first.stop)
-        with database.transaction() as conn:
-            ended = {row["epoch"] for row in conn.execute("SELECT DISTINCT epoch FROM node_states").fetchall()}
+        ended = set(running.mirror.epochs(DEVICE).values())     # the worker's copy (decision 0042)
         node.crash()
         away = await reads("offline", "cant_tell", "Central reads the Node away")
         assert away["node"]["version"] is None
@@ -179,8 +178,7 @@ def test_a_nodes_player_is_read_and_restarted_and_never_read_from_an_ended_bus(r
             await back()
             await asyncio.sleep(.1)
         assert {word for _, word in seen} == {"cant_tell"}, seen
-        with database.transaction() as conn:
-            kept = {row["epoch"] for row in conn.execute("SELECT DISTINCT epoch FROM node_states").fetchall()}
+        kept = set(running.mirror.epochs(DEVICE).values())
         assert kept and not kept & ended
         assert running.running()
 

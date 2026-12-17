@@ -41,7 +41,7 @@ from support.devices import node_of, seed_device
 from support.frame_media import seed_variant
 from support.frames import frame_create
 from support.house_time import UTC_HOUSE, set_house
-from support.node_statements import DARK, black_port, port_state
+from support.node_statements import DARK, black_port, link_commits, port_state
 from support.output_answers import carried_out, report_judges
 from support.photo_pools import fixture_connection, library_of, seed_pool, seed_source
 from support.photo_pools import photo as library_photo
@@ -423,9 +423,8 @@ class House:
 
     def _commit(self, pi: Pi, pipe: Pipe, stream: str, subject: str, value: bytes, judges=None) -> None:
         token = Token(_EPOCH, next(_SEQ))
-        stores = PgLinkStores(self.db, judges or {})
-        off_thread(asyncio.run, stores.store(pi.serial, pipe).commit(
-            stream, Batch((Read(token, subject, {}, value),), token, False)))
+        off_thread(link_commits, self.db, pi.serial, pipe, stream, Batch((Read(token, subject, {}, value),), token, False),
+                   judges or {})
 
     def shows(self, pi: Pi, **showing: bool) -> None:
         """The Player's Frame reports: each of the Pi's Frames showing its picture, but those

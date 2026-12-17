@@ -248,7 +248,7 @@ def test_whether_central_reaches_a_node_wakes_only_when_it_changed(registry, nod
     assert heard.since() == 0
     says(registry, SERIAL, APPS_LINE, PLAYER_STATE_KEY, encode_player_state(player_state()))
     asyncio.run(fleet.reached({stream: "another start" for stream in epochs}))
-    assert heard.since() == 1                       # what an earlier start stated is dropped
+    assert heard.since() == 0     # what an earlier start stated is each copy's to drop and wake for (decision 0042)
     asyncio.run(fleet.unreached())
     asyncio.run(fleet.unreached())
     assert heard.since() == 1

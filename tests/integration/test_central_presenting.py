@@ -75,9 +75,9 @@ _FRAMES = state_prefix(PLAYER_LINE) + FRAMES_KEY
 
 
 class CountedWakes(PresentingWakes):
-    """The worker's `PresentingWakes`, counting the `frames` values each commit stored: the Player line's
-    `node_states` writes of that key (the link store hands a judge only the Reads its commit stored), and the
-    last one."""
+    """The worker's `PresentingWakes`, counting the `frames` values each commit took: the Player line's
+    values of that key past the link's cursor (the link store hands a judge only the Reads its commit took,
+    never a repeat), and the last one."""
     stored = 0
     last: FrameReports | None = None
 
@@ -214,7 +214,7 @@ async def _wall(registry, tmp_path, monkeypatch) -> AsyncIterator[Wall]:
 
 def test_the_player_states_the_photo_it_presents_and_central_serves_it(registry, tmp_path, monkeypatch):
     """Home serves the Player's statement verbatim, and follows it photo by photo; each change is one
-    `node_states` write of `frames` (the light held still), and none while the photo stays."""
+    `frames` value the worker's link takes (the light held still), and none while the photo stays."""
     async def scenario() -> None:
         async with _wall(registry, tmp_path, monkeypatch) as wall:
             hall = await wall.presents("a-1")
