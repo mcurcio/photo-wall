@@ -13,7 +13,8 @@ still be seen): the one presented is always the topmost.
 
 Mutation probes: make `presented` pick the bottom-most visible layer -> the first test never sees a-2; serve
 `presenting.asset_id` as the Immich asset id in Home's document -> the second test's ids and thumbnail fail; drop
-`PresentingWakes` from `record_judges` -> the third test hears no event.
+`PresentingWakes` from `record_judges` and from the web process's mirror (central/app.py `heard`) -> the third test
+hears no event.
 """
 from __future__ import annotations
 

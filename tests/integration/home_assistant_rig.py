@@ -50,12 +50,14 @@ TICK_SECONDS = 0.033   # the Player's GLib tick period (player/mainloop.py: a 33
 class CentralOrigin:
     """Central's HTTP process: `create_app` (on `clock`, the registry's) under uvicorn on one loopback
     port, in its own thread and event loop, with the hub's leaf URL, from which Central derives its
-    door. `call` is an operator's (or a booting Pi's) request to its routes."""
+    door, and the hub's client URL, through which it watches every enrolled Node itself (decision 0042).
+    `call` is an operator's (or a booting Pi's) request to its routes."""
 
     def __init__(self, database: Database, clock: Clock, hub: BusServer, *, cache_root: Path | None = None) -> None:
         self.port = _free_port()
         self._app = create_app(database, clock, ADMIN, run_scheduler=False, cache_root=cache_root,
-                               hub_leaf_url=f"ws://127.0.0.1:{hub.websocket_port}/leafnode")
+                               hub_leaf_url=f"ws://127.0.0.1:{hub.websocket_port}/leafnode",
+                               hub_url=hub.client_url)
         self._server: uvicorn.Server | None = None
         self._thread: threading.Thread | None = None
         self._http = httpx.Client(base_url=f"http://127.0.0.1:{self.port}", trust_env=False, timeout=10)
