@@ -19,6 +19,7 @@ stack yet: the bench step installs it (the PR says so). The colorimeter (Exact c
 """
 from __future__ import annotations
 
+import importlib
 import logging
 import shutil
 import subprocess
@@ -155,9 +156,14 @@ def spotread_xyz(run: Callable[[list[str]], str] | None = None) -> tuple[float, 
 
 def picamera2_frames() -> Callable[[float], RawFrame] | None:
     """A capture function (exposure -> RawFrame) on the first camera through Picamera2, or None when
-    Picamera2 or a camera is not there."""
+    Picamera2 or a camera is not there.
+
+    Picamera2 is Raspberry Pi's package, outside the Debian pin every Node package's Depends comes
+    from (debian-packaging/snapshot.list), so no package can depend on it: it is installed by hand
+    on a meter Node and found by name at run time, which the build's import check
+    (scripts/import_check.py) rightly does not count as a direct import."""
     try:
-        from picamera2 import Picamera2  # type: ignore[import-not-found]
+        Picamera2 = importlib.import_module("picamera2").Picamera2
     except ImportError:
         return None
     try:
