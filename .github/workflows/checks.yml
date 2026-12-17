@@ -135,10 +135,15 @@ jobs:
       - name: Run Galleria's tests
         run: '"$RUNNER_TEMP/galleria-venv/bin/python" -m pytest -q --tb=short --durations=10 galleria_tests'
 
-  # Central's bus tests start real hubs and Nodes (E-E3D-CC1-3).
+  # Central's bus tests start real hubs and Nodes (E-E3D-CC1-3). Two shards (PHOTO_WALL_TEST_SHARD,
+  # tests/support/shards.py): one leg had grown to its 8 minutes with setup (#173, #176).
   db:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - id: docker-hub-mirror
@@ -166,6 +171,7 @@ jobs:
           # empty/restricted, so gate (b) skips (its guard treats an empty token as
           # unset) -- the correct safe behavior.
           PHOTO_WALL_RELEASE_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PHOTO_WALL_TEST_SHARD: ${{ matrix.shard }}/2
         run: |
           .venv/bin/python scripts/test_local.py -q --tb=short --durations=25 \
             -m "db and not immich" -n 4 --dist loadgroup
