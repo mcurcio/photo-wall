@@ -111,6 +111,8 @@ def constants() -> dict[str, object]:
         "RELEASES_KEY": central_api.RELEASES_KEY,
         "VERSIONS_KEY": central_api.VERSIONS_KEY,
         "STATES_EPOCH_KEY": central_api.STATES_EPOCH_KEY,
+        "LAMP_ASKS_KEY": central_api.LAMP_ASKS_KEY,
+        "LAMP_ASK_SECONDS": central_api.LAMP_ASK_SECONDS,
         "CENTRAL_STATE_TABLE": dict(central_api.CENTRAL_STATE_TABLE),
         "INSTALL_PLAYER": central_api.INSTALL_PLAYER,
         "INSTALL_PLAYER_SUBJECT": (f"{central_api.CENTRAL_COMPONENT}.{node_link.METHOD_TOKEN}."
@@ -300,7 +302,7 @@ def galleria_contract() -> str:
 # (contracts/strict_json.py, contracts/wire_codec.py `encode`, contracts/node_link.py
 # `bus_server_name`); tests/test_galleria_contract.py binds each to its twin.
 _TEMPLATE: Final = '''
-CentralStateValue = CentralBirth | Installation | Listening | RoomLightsListing | Releases | Versions | StatesEpoch
+CentralStateValue = (CentralBirth | Installation | Listening | RoomLightsListing | Releases | Versions | StatesEpoch\n                     | LampAsks)
 
 
 def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:

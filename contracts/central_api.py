@@ -32,6 +32,11 @@ value is read from the same Central services the console's routes call.
   document's entries, with their names).
 - RELEASES_KEY `Releases`: Central's catalog, newest first.
 - VERSIONS_KEY `Versions`: what each Node is to boot, and an install's progress.
+- LAMP_ASKS_KEY `LampAsks`: the room lights a display setup run asks Home Assistant to set now
+  (decision 0041 §5), each with its level, and when the asks lapse. Galleria keeps what each light
+  was before the first ask of a run and puts it back once the asks are empty, lapse, or name another
+  run; Central learns a light's level only from the state Home Assistant then reports. Empty when no
+  run asks anything.
 - STATES_EPOCH_KEY `StatesEpoch`: the epoch of Home Assistant's states bucket. Written by Central's
   hub session when it creates or finds the bucket; a publisher that last published every state into
   another epoch publishes them all again (the republish trigger after a hub restart).
@@ -102,6 +107,7 @@ ROOM_LIGHTS_KEY: Final = "room-lights"
 RELEASES_KEY: Final = "releases"
 VERSIONS_KEY: Final = "versions"
 STATES_EPOCH_KEY: Final = "states-epoch"
+LAMP_ASKS_KEY: Final = "lamp-asks"
 # key -> its largest value in bytes: the bucket's key table (nodeapi.buffers KeyTable), every value
 # under the leaf's largest stored message.
 CENTRAL_STATE_TABLE: Final = MappingProxyType({
@@ -112,12 +118,15 @@ CENTRAL_STATE_TABLE: Final = MappingProxyType({
     RELEASES_KEY: 8 * 1024,
     VERSIONS_KEY: 32 * 1024,
     STATES_EPOCH_KEY: 128,
+    LAMP_ASKS_KEY: 4 * 1024,
 })
 FRAMES_MAX: Final = 256                   # Frames one Installation lists
 PLAYERS_MAX: Final = 128                  # Nodes one Installation lists (the fleet's ceiling)
 LISTENED_MAX: Final = 96                  # entities the setup names (room lights + Sensors + colour sensors)
 RELEASES_LISTED: Final = 20               # the newest releases Central lists
 NAME_MAX: Final = 128
+LAMP_ASKS_MAX: Final = 16                 # room lights one run steps at once
+LAMP_ASK_SECONDS: Final = 120             # an ask lapses this long after Central last put it (a run puts it again sooner)
 
 # A release's tag: `v` + SemVer 2.0.0 without build metadata (central/kernel/types.py release_version
 # judges precedence; this is only the wire's form).
@@ -180,6 +189,23 @@ class RoomLightsListing(Model):
     """Every room light, in House › Lights order, at the room-lights document's `change`."""
     change: int = Field(ge=1)
     lights: tuple[RoomLightListing, ...] = Field(max_length=ROOM_LIGHTS_MAX)
+
+
+class LampAsk(Model):
+    """One room light's ask: off, or on at `brightness_percent` (Home Assistant's light.turn_on
+    brightness_pct). Colour is left as the light has it."""
+    entity_id: EntityId
+    on: bool
+    brightness_percent: int | None = Field(default=None, ge=1, le=100)
+
+
+class LampAsks(Model):
+    """What a display setup run asks of the room lights now (decision 0041 §5). `run`: the run's
+    id (None, with no lamps: nothing asked); `until`: Unix seconds after which the asks lapse and
+    every light goes back."""
+    run: str | None = Field(default=None, max_length=64)
+    until: int = Field(default=0, ge=0)
+    lamps: tuple[LampAsk, ...] = Field(default=(), max_length=LAMP_ASKS_MAX)
 
 
 class ReleaseListing(Model):
@@ -257,10 +283,10 @@ class _Answer(Model):
 STATE_MODELS: Final = MappingProxyType({
     BIRTH_KEY: CentralBirth, INSTALLATION_KEY: Installation, LISTENING_KEY: Listening,
     ROOM_LIGHTS_KEY: RoomLightsListing, RELEASES_KEY: Releases, VERSIONS_KEY: Versions,
-    STATES_EPOCH_KEY: StatesEpoch,
+    STATES_EPOCH_KEY: StatesEpoch, LAMP_ASKS_KEY: LampAsks,
 })
 CentralStateValue = (CentralBirth | Installation | Listening | RoomLightsListing | Releases | Versions
-                     | StatesEpoch)
+                     | StatesEpoch | LampAsks)
 
 
 def encode_central_state(key: str, value: CentralStateValue) -> bytes:
@@ -303,11 +329,11 @@ __all__ = [
     "CENTRAL_STATE_STREAM", "CENTRAL_STATE_TABLE", "CENTRAL_USER", "DOOR_PATH", "FRAMES_MAX",
     "HOME_ASSISTANT_PUBLISH", "HOME_ASSISTANT_STATES_BUCKET", "HOME_ASSISTANT_STATES_PREFIX",
     "HOME_ASSISTANT_STATES_STREAM", "HOME_ASSISTANT_SUBSCRIBE", "HOME_ASSISTANT_USER", "INSTALLATION_KEY",
-    "INSTALL_BYTES", "INSTALL_PLAYER", "LISTENED_MAX", "LISTENING_KEY", "NAME_MAX", "PLAYERS_MAX",
+    "INSTALL_BYTES", "INSTALL_PLAYER", "LAMP_ASKS_KEY", "LAMP_ASKS_MAX", "LAMP_ASK_SECONDS", "LISTENED_MAX", "LISTENING_KEY", "NAME_MAX", "PLAYERS_MAX",
     "RELEASES_KEY", "RELEASES_LISTED", "RELEASE_TAG_PATTERN", "ROOM_LIGHTS_KEY", "STATES_EPOCH_KEY",
     "STATE_MODELS", "VERSIONS_KEY", "CentralBirth", "CentralStateValue", "DrivenBy", "FrameListing",
     "InstallAnswer", "InstallPlayer", "InstallProgress", "InstallRefusal", "InstallRefused", "InstallStarted",
-    "Installation", "Listening", "Name", "PiVersion", "PlayerListing", "ReadinessState", "ReleaseListing",
+    "Installation", "LampAsk", "LampAsks", "Listening", "Name", "PiVersion", "PlayerListing", "ReadinessState", "ReleaseListing",
     "ReleaseTag", "Releases", "RoomLightListing", "RoomLightsListing", "Serial", "StatesEpoch", "Versions",
     "decode_central_state", "decode_install_answer", "decode_install_player", "encode_central_state",
     "encode_install_answer", "encode_install_player",
