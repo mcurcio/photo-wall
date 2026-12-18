@@ -18,6 +18,7 @@ from console_tasks import connect, node_name, open_frame, open_node
 from operator_harness import operator_server
 from playwright.sync_api import expect
 from support.devices import node_of, seed_device
+from support.node_statements import stated
 from test_console_frame_page_browser import DEVICE, FRAME, _seed
 from test_frame_picture_browser import _off_thread
 
@@ -28,7 +29,6 @@ from central.room_light.model import ReportRefusal
 from contracts.node_state import PLAYER_LINE, ROOM_LIGHTS_DRAWN_KEY
 from contracts.room_light import ROOM_LIGHTS_DRAWN_BYTES, RoomLightsDrawn
 from contracts.wire_codec import encode
-from nodeapi.buffers import state_prefix, state_stream
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("PHOTO_WALL_BROWSER_TESTS") != "1",
@@ -41,15 +41,12 @@ DRAWN_SERIAL = "10000000c0ffee0d"   # the Pi's devices row, which its line's rec
 
 
 def _drawn_on_line(registry, report: RoomLightsDrawn) -> None:
-    """The Player's `room-lights-drawn` value on its line, as Central's link records it (node_states):
-    Central judges it on read."""
+    """The Player's `room-lights-drawn` value on its line, as Central hears it (decision 0042): Central
+    judges it on read."""
     with registry.db.transaction() as conn:
         seed_device(conn, DEVICE, DRAWN_SERIAL)
-        conn.execute("INSERT INTO node_states(device_id, stream, subject, epoch, seq, removed, headers, data, "
-                     "recorded_at) VALUES (%s, %s, %s, 'epoch', 1, false, '{}', %s, "
-                     "EXTRACT(EPOCH FROM clock_timestamp()))",
-                     (DEVICE, state_stream(PLAYER_LINE), state_prefix(PLAYER_LINE) + ROOM_LIGHTS_DRAWN_KEY,
-                      encode(report.model_dump(mode="json"), ROOM_LIGHTS_DRAWN_BYTES, "room_lights_drawn_too_large")))
+    stated(DEVICE, PLAYER_LINE, ROOM_LIGHTS_DRAWN_KEY,
+           encode(report.model_dump(mode="json"), ROOM_LIGHTS_DRAWN_BYTES, "room_lights_drawn_too_large"))
 
 
 def test_a_pi_central_judges_behind_says_so_on_its_frames_lighting_tab_and_its_hardware_page(page, registry):

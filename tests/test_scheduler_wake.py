@@ -275,7 +275,7 @@ def test_an_install_wakes_fleethubs_look_through_the_workers_listen(registry, ve
 
     bus = NodeBus(Database(registry.db.dsn, application_name="photo-wall-test"), fleet, (Links(),),
                   DisplayWakes(), RoomLightsWall(Documents()), hub_session=hub_session,
-                  state_wakes=PgStateWakes())
+                  state_wakes=PgStateWakes(), hub_url="nats://127.0.0.1:9")   # no hub: each watch keeps trying
     loop = asyncio.new_event_loop()
     stop = asyncio.Event()
     worker = threading.Thread(target=lambda: loop.run_until_complete(bus.run(stop)))

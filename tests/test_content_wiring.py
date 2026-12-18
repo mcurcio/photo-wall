@@ -24,6 +24,7 @@ from central.content_wiring import (
 )
 from central.fleet.pi_reboot import NoHubReboot
 from central.fleet.player_restart import NoHubPlayerRestart
+from central.infra.node_state_mirror import NodeStateMirror
 from central.infra.outcome_feed import OutcomeFeed
 from central.infra.queue_ops import QueueRescue
 from central.infra.runtime import JobRuntime
@@ -208,6 +209,8 @@ def test_a_failing_node_bus_ends_the_worker_with_its_failure():
     from media.worker import _media_queue, _run_workers
 
     class BrokenBus:
+        mirror = NodeStateMirror()
+
         async def run(self, stop: asyncio.Event) -> None:
             raise RuntimeError("hub_store_failed")
 

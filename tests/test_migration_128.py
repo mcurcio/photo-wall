@@ -8,8 +8,8 @@ schema: 40 domain tables and `schema_migrations` (41), and Procrastinate's four 
 outlives the admission that named it.
 
 The last test holds the whole table set of the database Central runs on today: 128's 41, each
-table a later migration added (`SINCE`, by migration), and Procrastinate's four. A migration that
-adds or drops a table states it there.
+table a later migration added (`SINCE`, by migration) but those one dropped (`GONE`), and
+Procrastinate's four. A migration that adds or drops a table states it there.
 
 Mutation probe: leave `node_sessions` out of 128's DROP -> the table list differs, fails.
 """
@@ -42,12 +42,15 @@ CENTRAL = frozenset({
     "runtime_state", "shown_photos", "singletons", "walls", "schema_migrations"})
 # Every table a migration after 128 added, by migration. 131 (decision 0035): who signs in. 132
 # (decision 0036): since when each Frame's status has stood. 141 (decision 0036, slice 3): the wall
-# actions. 142 (decision 0041): display setup runs, how each part was set, lamp tables, daylight
+# actions. 143 (decision 0041): display setup runs, how each part was set, lamp tables, daylight
 # samples and camera corrections.
 SINCE = {"131": frozenset({"operators", "operator_sessions"}), "132": frozenset({"frame_status"}),
          "141": frozenset({"frame_skips", "frame_pauses", "never_show"}),
-         "142": frozenset({"display_setup_runs", "display_found", "lamp_tables", "daylight_samples",
+         "143": frozenset({"display_setup_runs", "display_found", "lamp_tables", "daylight_samples",
                            "camera_corrections"})}
+# Every one of 128's tables a migration after it dropped, by migration. 142 (decision 0042): what a Node
+# states of itself leaves PostgreSQL.
+GONE = {"142": frozenset({"node_states"})}
 PROCRASTINATE = frozenset({"procrastinate_events", "procrastinate_jobs", "procrastinate_periodic_defers",
                            "procrastinate_workers"})
 
@@ -110,10 +113,12 @@ def test_128_drops_the_old_paths_20_tables_and_leaves_the_decisions_schema(datab
 
 
 def test_central_runs_on_128s_tables_those_added_since_and_procrastinates(registry):
-    """The database Central runs on (its template holds Procrastinate's schema): 128's 41, the
-    two of 131, the one of 132, the three of 141, the five of 142, and Procrastinate's four: 56."""
-    added = frozenset().union(*SINCE.values())
+    """The database Central runs on (its template holds Procrastinate's schema): 128's 41 but the one
+    142 dropped, the two of 131, the one of 132, the three of 141, the five of 143, and Procrastinate's
+    four: 55."""
+    added, gone = frozenset().union(*SINCE.values()), frozenset().union(*GONE.values())
     assert added.isdisjoint(CENTRAL | PROCRASTINATE) and len(added) == 11
+    assert gone <= CENTRAL and len(gone) == 1
     with registry.db.transaction() as conn:
         tables = _tables(conn)
-    assert tables == CENTRAL | added | PROCRASTINATE and len(tables) == 56
+    assert tables == (CENTRAL - gone) | added | PROCRASTINATE and len(tables) == 55

@@ -12,6 +12,7 @@ import asyncio
 
 import httpx
 from support.devices import node_of
+from support.node_statements import heard_ago
 from test_executor import binding
 from test_player_service import TRUST, Server, boot_context, close, immediate, rig
 from uplink_fakes import finding
@@ -200,9 +201,9 @@ def test_a_running_session_sends_no_drawn_report_over_http(tmp_path, monkeypatch
 
 def test_central_judges_the_newest_drawn_value_on_the_line_by_its_age_on_read(registry):
     """Decision 0034: Central keeps no copy of the drawn report; House › Lights judges the Player's
-    newest `room-lights-drawn` value as its link recorded it (node_states), by when it was recorded
-    on the database's clock. Mutation probe (S2d #5): `drawn` reading a fixed old recorded_at -> the
-    fresh report reads not reported."""
+    newest `room-lights-drawn` value as Central heard it (decision 0042), by when it was heard on the
+    wall clock. Mutation probe (S2d #5): `drawn` reading a fixed old recorded_at -> the fresh report
+    reads not reported."""
     from test_room_light_routes import drawn_player, put_drawn
 
     from central.infra.frame_lighting_store import PgHouseLock
@@ -215,6 +216,6 @@ def test_central_judges_the_newest_drawn_value_on_the_line_by_its_age_on_read(re
     put_drawn(registry, RoomLightsDrawn(drawn=now, following=True), 2)          # the newest value wins
     [drawn] = lights.drawn().players
     assert (drawn.device_id, drawn.state) == (node_of(registry, player["player_id"]), "drawn")
-    with registry.db.transaction() as conn:
-        conn.execute("UPDATE node_states SET recorded_at = recorded_at - %s", (ROOM_LIGHTS_DRAWN_LEASE_SECONDS + 1,))
+    with heard_ago(ROOM_LIGHTS_DRAWN_LEASE_SECONDS + 1):
+        put_drawn(registry, RoomLightsDrawn(drawn=now, following=True), 3)
     assert lights.drawn().players[0].state == "not-reported"                    # stale

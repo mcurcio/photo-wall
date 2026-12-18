@@ -23,6 +23,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 from support.devices import node_of, seed_device
 from support.frames import frame_create
+from support.node_statements import link_commits
 from support.trial_bus import worker_trials
 
 from central.app import create_app
@@ -119,8 +120,8 @@ def _report(registry, serial: str, output_id: str, identity: DisplayIdentity | N
     token = Token(EPOCH, next(_SEQ))
     read = Read(token, "$KV.state_display." + output_report_key(output_id), {},
                 encode_output_report(report) if data is None else data)
-    stores = PgLinkStores(registry.db, {REPORT_STREAM: OutputReportJudge(DisplayWakes(), losses=OutputLossLedger())})
-    asyncio.run(stores.store(serial, Pipe.FLEET).commit(REPORT_STREAM, Batch((read,), token, False)))
+    link_commits(registry.db, serial, Pipe.FLEET, REPORT_STREAM, Batch((read,), token, False),
+                 {REPORT_STREAM: OutputReportJudge(DisplayWakes(), losses=OutputLossLedger())})
 
 
 def _seen(registry, player_id: str, output_id: str) -> dict:
@@ -280,7 +281,7 @@ def test_an_undecodable_report_is_skipped_and_the_rest_recorded(registry):
     pi = enroll_pi(registry, "pi-a")
     _report(registry, "pi-a", "HDMI-A-1", None, data=b'{"not": "a report"}')
     assert _seen(registry, pi, "HDMI-A-1")["connected"] is None   # the enrolled Output, no report recorded
-    assert len(_sql(registry, "SELECT 1 FROM node_states WHERE stream=%s", (REPORT_STREAM,))) == 1
+    assert _sql(registry, "SELECT cursors ? %s AS drained FROM node_links", (REPORT_STREAM,)) == [{"drained": True}]
 
 
 def test_the_hardware_tab_reads_the_display_on_a_frames_output(registry):

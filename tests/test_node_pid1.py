@@ -1502,7 +1502,7 @@ def test_node_pid1_dark(node_pid1_inputs, node_host, registry, tmp_path):
             killed = node.stays_dark(
                 "SIGKILL", "app_absent", ABSENT_LINE, "dark-kill",
                 then=lambda: node.recover_display("SIGSEGV", "dark-display-crash"))
-            received = await_cause(fixture["registry"].db, work, "dark-cause", "app_absent", JOIN_SECONDS)
+            received = await_cause(fixture["mirror"], work, "dark-cause", "app_absent", JOIN_SECONDS)
             (work / "dark.json").write_text(json.dumps(
                 {"limit": limit, "sigstop": frozen, "introspect": introspected["capture"], "kill": killed,
                  "recorded": received}, sort_keys=True))
@@ -1511,17 +1511,15 @@ def test_node_pid1_dark(node_pid1_inputs, node_host, registry, tmp_path):
             node.capture_and_remove(fixture, sys.exc_info()[1])
 
 
-def stated_rows(db):
-    """The Player's and DARK_OUTPUT's port's newest statements as Central recorded them from the Node
-    (node_states, the newest value per state key); None for one it has not."""
-    def newest(conn, line, key, decode):
-        row = conn.execute("SELECT data FROM node_states WHERE device_id=%s AND stream=%s AND subject=%s",
-                           (DEVICE_ID, state_stream(line), state_prefix(line) + key)).fetchone()
-        return None if row is None else decode(bytes(row["data"]))
+def stated_rows(mirror):
+    """The Player's and DARK_OUTPUT's port's newest statements as Central heard them from the Node (its
+    copy, decision 0042); None for one it has not."""
+    def newest(line, key, decode):
+        stated = mirror.newest(DEVICE_ID, state_stream(line), state_prefix(line) + key)
+        return None if stated is None or stated.removed else decode(stated.data)
 
-    with db.transaction() as conn:
-        return (newest(conn, APPS_LINE, PLAYER_STATE_KEY, decode_player_state),
-                newest(conn, "display", port_state_key(DARK_OUTPUT), decode_port_state))
+    return (newest(APPS_LINE, PLAYER_STATE_KEY, decode_player_state),
+            newest("display", port_state_key(DARK_OUTPUT), decode_port_state))
 
 
 def cause_of(player, port):
@@ -1536,12 +1534,12 @@ def cause_of(player, port):
     return None if one is None else one.code
 
 
-def await_cause(db, work, name, code, seconds):
+def await_cause(mirror, work, name, code, seconds):
     """The two statements once they name `code`, written to <name>.json; fails past `seconds` (a leaf
     links up to about 40 s after boot, erratum E-E3D-S2-3)."""
     deadline = time.monotonic() + seconds
     while True:
-        player, port = stated_rows(db)
+        player, port = stated_rows(mirror)
         found = cause_of(player, port)
         if found == code or time.monotonic() > deadline:
             break
@@ -1552,14 +1550,14 @@ def await_cause(db, work, name, code, seconds):
     return recorded
 
 
-def link_rows(db):
-    """What Central's database holds about the Node's bus: the records (each state key's newest
-    value and every event record), gaps and cursors its NodeLinks committed, and its presence
-    (whether Fleet's last look saw the hub hold the leaf)."""
+def link_rows(fixture):
+    """What Central holds about the Node's bus: in its database every event record, gap and cursor its
+    NodeLinks committed and its presence (whether Fleet's last look saw the hub hold the leaf); in its
+    copy (decision 0042) the epoch of each state stream it heard, and whether it heard the host's birth."""
+    db, mirror = fixture["registry"].db, fixture["mirror"]
     with db.transaction() as conn:
         records = conn.execute(
-            "SELECT stream,epoch,seq,subject,recorded_at FROM node_states WHERE device_id=%(d)s "
-            "UNION ALL SELECT stream,epoch,seq,subject,recorded_at FROM events "
+            "SELECT stream,epoch,seq,subject,recorded_at FROM events "
             "WHERE kind='record' AND device_id=%(d)s ORDER BY recorded_at,stream,seq",
             {"d": DEVICE_ID}).fetchall()
         gaps = conn.execute(
@@ -1571,14 +1569,16 @@ def link_rows(db):
             "WHERE l.device_id=%s ORDER BY c.key", (DEVICE_ID,)).fetchall()
         presence = bus_links_in(conn, [DEVICE_ID])[DEVICE_ID]
     return {"records": [dict(row) for row in records], "gaps": [dict(row) for row in gaps],
-            "cursors": [dict(row) for row in cursors], "presence": presence}
+            "cursors": [dict(row) for row in cursors], "presence": presence,
+            "states": mirror.epochs(DEVICE_ID),
+            "birth": mirror.newest(DEVICE_ID, HOST_STATE_STREAM, BIRTH_SUBJECT) is not None}
 
 
-def await_links(db, work, name, until, seconds):
+def await_links(fixture, work, name, until, seconds):
     """link_rows once `until(rows)` holds, written to <name>.json; fails past `seconds`."""
     deadline = time.monotonic() + seconds
     while True:
-        rows = link_rows(db)
+        rows = link_rows(fixture)
         if until(rows) or time.monotonic() > deadline:
             break
         time.sleep(0.5)
@@ -1588,10 +1588,8 @@ def await_links(db, work, name, until, seconds):
 
 
 def born_in(epoch):
-    """Central recorded the host's birth in this epoch of its state stream."""
-    return lambda rows: any(
-        (row["stream"], row["epoch"], row["subject"]) == (HOST_STATE_STREAM, epoch, BIRTH_SUBJECT)
-        for row in rows["records"])
+    """Central heard the host's birth in this epoch of its state stream."""
+    return lambda rows: rows["birth"] and rows["states"].get(HOST_STATE_STREAM) == epoch
 
 
 def ended(cursors):
@@ -1661,7 +1659,7 @@ def test_node_pid1_join(node_pid1_inputs, node_host, registry, tmp_path):
 
             def linked(born):
                 # 1. Before the kill: the first epoch's birth is in Central's DB, the leaf linked.
-                rows = await_links(db, first.work, "links-enrolled",
+                rows = await_links(fixture, first.work, "links-enrolled",
                                    lambda rows: born_in(born["epoch"])(rows) and rows["presence"]["linked"],
                                    JOIN_SECONDS)
                 evidence["reading_at_kill"] = rows["cursors"]
@@ -1669,7 +1667,7 @@ def test_node_pid1_join(node_pid1_inputs, node_host, registry, tmp_path):
             born, reborn = first.verify_bus(before_kill=linked)
             assert evidence["reading_at_kill"], "Central read no stream before the kill"
             # 2. The kill ended every epoch Central was reading; the new one is recorded.
-            rows = await_links(db, first.work, "links-after-kill",
+            rows = await_links(fixture, first.work, "links-after-kill",
                                lambda rows: born_in(reborn["epoch"])(rows)
                                and ended(evidence["reading_at_kill"])(rows), JOIN_SECONDS)
             evidence.update(born=born, reborn=reborn, reading_at_reboot=rows["cursors"])
@@ -1683,7 +1681,7 @@ def test_node_pid1_join(node_pid1_inputs, node_host, registry, tmp_path):
             # 3. The reboot's empty bus: a new epoch recorded, the last one ended with gap rows.
             born_b = second._host_birth(time.monotonic() + JOIN_SECONDS)
             assert born_b["epoch"] not in (born["epoch"], reborn["epoch"]), born_b
-            await_links(db, second.work, "links-after-reboot",
+            await_links(fixture, second.work, "links-after-reboot",
                         lambda rows: born_in(born_b["epoch"])(rows)
                         and ended(evidence["reading_at_reboot"])(rows) and rows["presence"]["linked"],
                         JOIN_SECONDS)
@@ -1708,7 +1706,7 @@ def test_node_pid1_join(node_pid1_inputs, node_host, registry, tmp_path):
             await_true(lambda: account_id(SERIAL) in leaf_connections(hub), left(),
                        "the restarted hub holds the Node's leaf")
             evidence["hub_restart_to_current_seconds"] = time.monotonic() - restarted
-            await_links(db, second.work, "links-after-hub-restart",
+            await_links(fixture, second.work, "links-after-hub-restart",
                         lambda rows: rows["presence"]["linked"], max(left(), 1))
             (work / "join.json").write_text(json.dumps(evidence, sort_keys=True, default=str))
             print("PASS real PID1/Central phase", phase, "evidence", work, flush=True)

@@ -38,11 +38,10 @@ from contracts.node_state import (
     FrameReports,
     encode_frame_reports,
 )
-from nodeapi.buffers import state_prefix, state_stream
 from nodeapi.epoch import Token
 from nodeapi.pull import Read
 from support.devices import node_of, seed_device
-from support.node_statements import player_state, port_state
+from support.node_statements import player_state, port_state, stated
 from support.position import PORTRAIT_ON_WIDE, save_position
 
 SERIAL = "abcdef1234567890"                     # the Pi's box, as the fleet tests' rig names it
@@ -77,7 +76,7 @@ def bound_node(registry, *, device_id: str = DEVICE, frames: tuple[str, ...] = (
 
 def draw(registry, device_id: str = DEVICE, frames: tuple[str, ...] | None = None) -> None:
     """The Player's `frames` report: each of `frames` (default every Frame bound to the Pi's Player)
-    at its binding's generation, as Central's link records it (`node_states`)."""
+    at its binding's generation, as Central hears it (decision 0042)."""
     with registry.db.transaction() as conn:
         rows = conn.execute("SELECT id, generation, output_id FROM frames WHERE device_id=%s ORDER BY id", (device_id,)).fetchall()
         reports = FrameReports(frames=tuple(
@@ -104,11 +103,7 @@ def online(registry, device_id: str) -> None:
 
 def _states(conn, device_id: str, line: str, key: str, value: bytes, now: float) -> None:
     """`device_id`'s `line` holds `value` under `key`, for a device with or without a serial."""
-    conn.execute(
-        "INSERT INTO node_states(device_id, stream, subject, epoch, seq, removed, headers, data, recorded_at) "
-        "VALUES (%s, %s, %s, 'epoch', %s, false, '{}', %s, %s) ON CONFLICT (device_id, stream, subject) DO UPDATE "
-        "SET seq=EXCLUDED.seq, data=EXCLUDED.data, recorded_at=EXCLUDED.recorded_at",
-        (device_id, state_stream(line), state_prefix(line) + key, next(_SEQ), value, now))
+    stated(device_id, line, key, value)
 
 
 def documents_in(conn, trials: NodeCalibration, device_id: str = DEVICE) -> dict[str, bytes]:

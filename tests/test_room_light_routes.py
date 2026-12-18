@@ -4,18 +4,17 @@ references whose address form the source's adapter judges, and the Player's repo
 on its bus line, as Central's link records it) judged on read against the document now."""
 from __future__ import annotations
 
-import asyncio
 from importlib.metadata import PackageNotFoundError
 
 import pytest
 from fastapi.testclient import TestClient
 from support.devices import node_of, seed_device
+from support.node_statements import link_commits
 from test_registry import ADMIN, enroll
 
 from central.app import create_app
 from central.content_catalog.catalog import device_id_for_serial
 from central.infra.frame_lighting_store import PgHouseLock
-from central.infra.node_link_store import PgLinkStores
 from central.infra.room_light_store import PgRoomLights
 from central.room_light.model import (
     ColourSensorRef,
@@ -146,8 +145,7 @@ def put_drawn(registry, report: RoomLightsDrawn, seq: int) -> None:
     stream = state_stream(PLAYER_LINE)
     read = Read(Token("epoch", seq), state_prefix(PLAYER_LINE) + ROOM_LIGHTS_DRAWN_KEY, {},
                 encode(report.model_dump(mode="json"), ROOM_LIGHTS_DRAWN_BYTES, "room_lights_drawn_too_large"))
-    asyncio.run(PgLinkStores(registry.db, {}).store(SERIAL, Pipe.SHOW).commit(
-        stream, Batch((read,), Token("epoch", seq), False)))
+    link_commits(registry.db, SERIAL, Pipe.SHOW, stream, Batch((read,), Token("epoch", seq), False))
 
 
 def drawn_player(registry) -> dict:

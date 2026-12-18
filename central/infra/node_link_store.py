@@ -3,13 +3,12 @@
 
 One `PgLinkStore` per (Node, pipe) link. A drained batch is one transaction: its gaps and event
 records into `events` (central/infra/events.py, keyed (Node, stream, epoch, sequence), so a repeat
-is a no-op), each state value into `node_states` (the newest per state key, replaced only by a
-different epoch or a higher sequence), then the stream's cursor inside the Node's `node_links` row,
-so a crash mid-drain resumes from the cursor. Two workers that overlap in a rolling deploy write the
+is a no-op), then the stream's cursor inside the Node's `node_links` row, so a crash mid-drain
+resumes from the cursor. A state value is not stored: each process that reads one watches the Node
+itself (decision 0042); the link drains state streams for their judges alone. Two workers that overlap in a rolling deploy write the
 same keys; the cursor is last write wins. Central records before it judges: nothing here interprets
 a record, and a stream's `RecordJudge` (injected) reads only the Reads its commit stored, in that
-commit. A state outlives neither its stream nor its epoch: `reached` drops what an earlier start of the
-Node's bus stated, in the transaction that marks the pipe reached (decision 0038). Times are PostgreSQL's
+commit. Times are PostgreSQL's
 (`DatabaseTransactionClock`), never a Node's, except a Node's last heard (`node_links.last_heard_at`,
 migration 140): Central's worker's clock at the link's last answered read, told once, at `unreached`.
 
@@ -45,8 +44,7 @@ from central.infra.events import (
 )
 from central.infra.node_statement_wakes import notify_node_statement_in
 from central.infra.singletons import Singleton
-from contracts.node_link import STORE_LINES, Pipe
-from nodeapi.buffers import KV_OPERATION_HEADER, state_stream
+from contracts.node_link import Pipe
 from nodeapi.envelope import message_id
 from nodeapi.epoch import Token
 from nodeapi.pull import Batch, Gap, Read
@@ -57,6 +55,20 @@ LINK_STORE_CONCURRENCY: Final = 4   # store calls in flight at once across every
 _T = TypeVar("_T")
 _CLOCK: Final = DatabaseTransactionClock()
 _KV_STREAM_PREFIX: Final = "KV_"   # a KV bucket's stream: its records are state, the newest per key kept
+
+
+class _Repeat:
+    """A batch whose cursor the stream already had."""
+
+
+_REPEAT: Final = _Repeat()
+
+
+def _past(token: Token, before: Token | None | _Repeat) -> bool:
+    """Whether a state Read at `token` is new past the cursor `before`: a new epoch, or a higher sequence."""
+    if isinstance(before, _Repeat):
+        return False
+    return before is None or token.epoch != before.epoch or token.seq > before.seq
 
 
 class RecordJudge(Protocol):
@@ -134,12 +146,10 @@ class PgLinkStore:
         return await self._stores.run(body)
 
     async def commit(self, stream: str, batch: Batch) -> None:
-        """One transaction, in this order: gaps -> `gap_events_in`; Reads of a 'KV_' stream ->
-        `node_states` upsert, a row replaced only by a different epoch or a higher seq, the batch in
-        sequence order; Reads of any other stream -> `record_events_in`. The judge sees exactly the
-        Reads this commit stored (a state that replaced its key, or an event inserted), never a
-        repeat; then the cursor, set or removed inside node_links.cursors with one statement (no
-        read-modify-write)."""
+        """One transaction: gaps -> `gap_events_in`; then for a 'KV_' stream the cursor, and its Reads past
+        the cursor it replaced are the ones taken (no value is stored, decision 0042); for any other
+        stream its Reads -> `record_events_in`, the events inserted are the ones taken, then the cursor.
+        The judge sees exactly the Reads taken, never a repeat, though two drains overlap."""
         judge = self._stores.judge(stream)
         reads = [item for item in batch.items if isinstance(item, Read)]   # in sequence order
 
@@ -148,56 +158,54 @@ class PgLinkStore:
             gap_events_in(conn, [GapEvent(self._device_id, stream, item.epoch, item.after, item.count, now)
                                  for item in batch.items if isinstance(item, Gap)])
             if stream.startswith(_KV_STREAM_PREFIX):
-                stored = self._states_in(conn, stream, reads, now)
+                before = self._cursor_in(conn, stream, batch.cursor, now)
+                stored = frozenset((read.token.epoch, read.token.seq) for read in reads if _past(read.token, before))
             else:
                 stored = record_events_in(conn, [
                     RecordEvent(self._device_id, stream, read.token.epoch, read.token.seq, read.subject,
                                 message_id(read.headers), dict(read.headers or {}), read.data, now)
                     for read in reads])
+                self._cursor_in(conn, stream, batch.cursor, now)
             if judge is not None and stored:
                 judge.judge_in(conn, self._device_id, stream, tuple(
                     read for read in reads if (read.token.epoch, read.token.seq) in stored))
-            if batch.cursor is None:
-                conn.execute(
-                    "UPDATE node_links SET cursors = cursors - %(stream)s, changed_at=%(at)s,"
-                    " changed_by='central' WHERE device_id=%(device)s AND cursors ? %(stream)s",
-                    {"stream": stream, "at": now, "device": self._device_id})
-            else:
-                cursor = Jsonb({"pipe": self._pipe.value, "epoch": batch.cursor.epoch,
-                                "seq": batch.cursor.seq})
-                conn.execute(
-                    "INSERT INTO node_links (device_id, cursors, created_at, created_by, changed_at,"
-                    " changed_by) VALUES (%(device)s, jsonb_build_object(%(stream)s::text, %(cursor)s::jsonb),"
-                    " %(at)s, 'central', %(at)s, 'central') ON CONFLICT (device_id) DO UPDATE"
-                    " SET cursors = jsonb_set(node_links.cursors, ARRAY[%(stream)s::text], %(cursor)s::jsonb),"
-                    " changed_at=EXCLUDED.changed_at, changed_by=EXCLUDED.changed_by"
-                    " WHERE node_links.cursors -> %(stream)s::text IS DISTINCT FROM %(cursor)s::jsonb",
-                    {"device": self._device_id, "stream": stream, "cursor": cursor, "at": now})
+
         await self._stores.run(body)
 
-    def _states_in(self, conn: Any, stream: str, reads: list[Read], now: float) -> frozenset[tuple[str, int]]:
-        """Each Read upserted as its key's newest value, in sequence order; answers the (epoch, seq)
-        of the Reads stored (inserted, or replacing an older value of their key)."""
-        if not reads:
-            return frozenset()
-        stored: set[tuple[str, int]] = set()
-        with conn.cursor() as cursor:
-            cursor.executemany(
-                "INSERT INTO node_states (device_id, stream, subject, epoch, seq, removed, headers, data,"
-                " recorded_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)"
-                " ON CONFLICT (device_id, stream, subject) DO UPDATE SET epoch=EXCLUDED.epoch,"
-                " seq=EXCLUDED.seq, removed=EXCLUDED.removed, headers=EXCLUDED.headers,"
-                " data=EXCLUDED.data, recorded_at=EXCLUDED.recorded_at"
-                " WHERE node_states.epoch <> EXCLUDED.epoch OR node_states.seq < EXCLUDED.seq"
-                " RETURNING epoch, seq",
-                [(self._device_id, stream, read.subject, read.token.epoch, read.token.seq,
-                  KV_OPERATION_HEADER in (read.headers or {}), Jsonb(dict(read.headers or {})),
-                  read.data, now) for read in reads], returning=True)
-            while True:
-                stored.update((row["epoch"], row["seq"]) for row in cursor.fetchall())
-                if not cursor.nextset():
-                    break
-        return frozenset(stored)
+    def _cursor_in(self, conn: Any, stream: str, cursor: Token | None, now: float) -> Token | None | _Repeat:
+        """The stream's cursor set to `cursor` (removed when None) inside node_links.cursors, in one
+        statement that locks the row and answers the cursor it replaced (None: none), or `_REPEAT` when it
+        already was `cursor` (another drain took this batch). A Node with no row yet gets one."""
+        if cursor is None:
+            conn.execute(
+                "UPDATE node_links SET cursors = cursors - %(stream)s, changed_at=%(at)s,"
+                " changed_by='central' WHERE device_id=%(device)s AND cursors ? %(stream)s",
+                {"stream": stream, "at": now, "device": self._device_id})
+            return None
+        value = Jsonb({"pipe": self._pipe.value, "epoch": cursor.epoch, "seq": cursor.seq})
+        params = {"device": self._device_id, "stream": stream, "cursor": value, "at": now}
+        for _ in range(2):
+            row = conn.execute(
+                "UPDATE node_links SET cursors = jsonb_set(node_links.cursors, ARRAY[%(stream)s::text], %(cursor)s::jsonb),"
+                " changed_at=%(at)s, changed_by='central'"
+                " FROM (SELECT cursors -> %(stream)s::text AS cursor FROM node_links WHERE device_id=%(device)s"
+                " FOR UPDATE) AS replaced WHERE node_links.device_id=%(device)s"
+                " AND node_links.cursors -> %(stream)s::text IS DISTINCT FROM %(cursor)s::jsonb"
+                " RETURNING replaced.cursor AS before", params).fetchone()
+            if row is not None:
+                break
+            if conn.execute(       # no row yet, or the cursor already this batch's
+                    "INSERT INTO node_links (device_id, cursors, created_at, created_by, changed_at, changed_by)"
+                    " VALUES (%(device)s, jsonb_build_object(%(stream)s::text, %(cursor)s::jsonb), %(at)s, 'central',"
+                    " %(at)s, 'central') ON CONFLICT (device_id) DO NOTHING RETURNING 1", params).fetchone() is not None:
+                return None
+            if conn.execute("SELECT 1 FROM node_links WHERE device_id=%(device)s"
+                            " AND cursors -> %(stream)s::text = %(cursor)s::jsonb", params).fetchone() is not None:
+                return _REPEAT
+        else:
+            return _REPEAT
+        before = row["before"]
+        return None if before is None else Token(before["epoch"], int(before["seq"]))
 
     async def action(self, kind: str, body: Mapping[str, object]) -> None:
         """nodeapi's action log: one `events` row of kind 'link-action'."""
@@ -230,23 +238,12 @@ class PgLinkStore:
         await self._stores.run(body)
 
     async def reached(self, epochs: Mapping[str, str]) -> None:
-        """The pipe's streams now (stream -> epoch): the states kept of this pipe's lines whose stream
-        is not there or whose epoch differs are dropped, and every state of a line the Node's store no
-        longer has (nothing would ever read or replace it); the other pipe's are kept. Then the pipe is
-        in `node_links.reached_pipes`.
-        The mark is read first, so a Node already reached costs no write (decision 0033). A state dropped
-        or the mark set changes what a Frame's word is composed from, so it wakes the scheduler."""
-        lines = [state_stream(line.name) for line in STORE_LINES.values() if line.pipe is self._pipe]
-        every = [state_stream(line.name) for line in STORE_LINES.values()]
+        """The pipe is in `node_links.reached_pipes`. The mark is read first, so a Node already reached
+        costs no write (decision 0033). The mark set changes what a Frame's word is composed from, so it
+        wakes the scheduler. A state an earlier start of the Node's bus stated is dropped by each copy
+        that watches it (central/infra/node_state_mirror.py), not here."""
 
         def body(conn) -> None:
-            dropped = conn.execute(
-                "DELETE FROM node_states s WHERE s.device_id=%s AND (s.stream <> ALL(%s) OR (s.stream = ANY(%s)"
-                " AND NOT EXISTS (SELECT 1 FROM unnest(%s::text[], %s::text[]) AS now_there(stream, epoch)"
-                " WHERE now_there.stream = s.stream AND now_there.epoch = s.epoch)))",
-                (self._device_id, every, lines, list(epochs), list(epochs.values()))).rowcount
-            if dropped:
-                notify_node_statement_in(conn)
             if conn.execute("SELECT 1 FROM node_links WHERE device_id=%s AND %s = ANY(reached_pipes)",
                             (self._device_id, self._pipe.value)).fetchone() is not None:
                 return

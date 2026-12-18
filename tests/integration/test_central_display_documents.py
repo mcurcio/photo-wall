@@ -24,6 +24,7 @@ import asyncio
 from integration.bus_servers import hub_server, leaf_connections, node_server, until
 from support.devices import node_of
 from support.frames import frame_create
+from support.heard_states import HeardStates
 from support.trial_bus import worker_trials
 from test_display_identity import enroll_pi
 
@@ -113,7 +114,8 @@ def test_a_nodes_output_documents_and_reports_cross_the_display_line(database, t
         # listen here too. A connect wakes all, so a key nobody holds counts the connect alone.
         connects = wakes.count(_LISTEN_PROBE)
         listening = asyncio.create_task(wakes.listen(database.dsn))
-        stores = PgLinkStores(database, {REPORT_STREAM: OutputReportJudge(wakes, losses=OutputLossLedger())})
+        heard = HeardStates()   # what the link drained (it stores no state value, decision 0042)
+        stores = PgLinkStores(database, heard.judges({REPORT_STREAM: OutputReportJudge(wakes, losses=OutputLossLedger())}))
         links = NodeLinks(Pipe.FLEET, hub.client_url, stores, 
                          DisplayDocuments(stores, wakes, times=DatabaseTransactionClock(), trials=worker_trials(database)))
         stop = asyncio.Event()
@@ -145,9 +147,9 @@ def test_a_nodes_output_documents_and_reports_cross_the_display_line(database, t
             [seen] = await until(judged, SECONDS, "the report judged onto the Output row")
             assert (seen["connected"], seen["frame_id"]) == (True, "kitchen")
             assert (seen["width_mm"], seen["height_mm"]) == (950, 540)   # the Display's size, from the bus
-            recorded = rows("SELECT data FROM node_states WHERE device_id=%s AND stream=%s "
-                            "AND subject LIKE '%%.output-HDMI-A-1'", (device_id_for_serial(SERIAL), REPORT_STREAM))
-            assert [bytes(row["data"]) for row in recorded] == [_report("HDMI-A-1")]
+            recorded = [row for row in heard.rows(device_id_for_serial(SERIAL), REPORT_STREAM)
+                        if row["subject"].endswith(".output-HDMI-A-1")]
+            assert [row["data"] for row in recorded] == [_report("HDMI-A-1")]
 
             # (3) A report from an Output with no row: its document follows the judge's wake, once
             # the link settled (its reconcile after draining the session's birth), so no reconcile

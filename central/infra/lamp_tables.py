@@ -1,4 +1,4 @@
-"""The lamp tables a display setup run measures (decision 0041 §5; migration 142 `lamp_tables`), read
+"""The lamp tables a display setup run measures (decision 0041 §5; migration 143 `lamp_tables`), read
 by the room-lights document as each light's dimming response. One read, shared by the display setup
 store (which writes them) and the room-light store (which reads them), so neither imports the other.
 

@@ -5,10 +5,9 @@ reference of its source; a stated report clears either; the rows in doubt; what 
 Player said on its line."""
 from __future__ import annotations
 
-import asyncio
-
 from fastapi.testclient import TestClient
 from support.devices import node_of, seed_device
+from support.node_statements import link_commits
 from test_registry import ADMIN, enroll, frame, hello
 
 from central.app import create_app
@@ -34,7 +33,6 @@ from central.infra.light_sensor_judge import (
     LightSensorJudge,
     PiMeterAdvice,
 )
-from central.infra.node_link_store import PgLinkStores
 from central.infra.room_light_store import PgRoomLights
 from central.room_light.model import (
     ColourSensor,
@@ -206,9 +204,8 @@ def _pi(registry, serial: str = SERIAL) -> dict:
 
 
 def _record(registry, stream: str, subject: str, value: bytes, seq: int, judges=None, serial: str = SERIAL) -> None:
-    stores = PgLinkStores(registry.db, judges or {})
     read = Read(Token("epoch", seq), subject, {}, value)
-    asyncio.run(stores.store(serial, Pipe.FLEET).commit(stream, Batch((read,), Token("epoch", seq), False)))
+    link_commits(registry.db, serial, Pipe.FLEET, stream, Batch((read,), Token("epoch", seq), False), judges or {})
 
 
 def test_a_pi_s_unreadable_reading_doubts_its_sensor_without_rolling_back_the_host_line(registry):
@@ -221,8 +218,8 @@ def test_a_pi_s_unreadable_reading_doubts_its_sensor_without_rolling_back_the_ho
     window = lights.current().lights["window"]
     assert window.doubt is not None and window.doubt.line1.startswith("Photo Wall can't read Window")
     with registry.db.transaction() as conn:
-        assert conn.execute("SELECT count(*) AS n FROM node_states WHERE stream=%s",
-                            (HOST_STATE_STREAM,)).fetchone()["n"] == 1
+        assert conn.execute("SELECT cursors -> %s AS c FROM node_links WHERE device_id=%s",
+                            (HOST_STATE_STREAM, device_id_for_serial(SERIAL))).fetchone()["c"]["seq"] == 1
 
 
 def test_the_lights_in_doubt_and_what_each_player_says_read_what_central_keeps(registry):

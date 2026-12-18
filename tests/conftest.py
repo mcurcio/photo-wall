@@ -145,6 +145,15 @@ def pytest_terminal_summary(terminalreporter, config):
             terminalreporter.write_line(reason)
 
 
+@pytest.fixture(autouse=True)
+def _central_hears_afresh():
+    """Each test's Central starts having heard no Node (support/node_statements.py `central_mirror`)."""
+    yield
+    statements = sys.modules.get("support.node_statements")
+    if statements is not None:
+        statements.forget_central_mirror()
+
+
 @pytest.fixture(scope="session")
 def database_provisioner(request):
     """The root of every database fixture (support/database.py): skips without

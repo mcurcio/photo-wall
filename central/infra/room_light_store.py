@@ -34,7 +34,7 @@ central/infra/house_store.py), so a Settings › House save that changes them ra
 central/infra/events.py, kept a week).
 
 What each Player drew with is judged on read from its newest `room-lights-drawn` value on the
-Player line (`node_states`), never copied.
+Player line (central/infra/node_link_latest.py), never copied.
 """
 from __future__ import annotations
 
@@ -262,7 +262,7 @@ def document_in(conn: Any,
                 responses: Mapping[RoomLightId, Callable[[float], float]] | None = None) -> RoomLightsDocument:
     """The room-lights document now (policy.room_lights_document over the stored setup and facts,
     each light through its measured response, `lamp_tables.responses_in`). `responses`, when
-    given, stands in for the stored ones (a reader of a database before migration 142)."""
+    given, stands in for the stored ones (a reader of a database before migration 143)."""
     return _document(setup_in(conn), facts_in(conn), _clock_in(conn),
                      responses_in(conn) if responses is None else responses)
 

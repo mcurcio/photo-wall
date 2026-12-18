@@ -5,7 +5,7 @@ central/infra/picture_history_store.py read and write it alike without importing
 
 Room light (decision 0028, migration 099) removed the print look's sliders and the Display's LUT and
 added the Display's light (`matched_lux`, `panel_black`). A history entry written before 099 has no
-light: `entry_picture` says so. Display setup (decision 0041, migration 142) added `correction`,
+light: `entry_picture` says so. Display setup (decision 0041, migration 143) added `correction`,
 JSON, NULL for the identity (so every row and entry from before reads as the identity).
 """
 from __future__ import annotations

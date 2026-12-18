@@ -1,12 +1,12 @@
-"""The web process's watch of every enrolled Node (decision 0042, step 1): one `nodeapi.hub` NodeWatch
-per enrolled serial, each feeding `central/infra/node_state_mirror.py`, so the web process reads what a
-Node states from memory instead of from the worker's `node_states` rows.
+"""A process's watch of every enrolled Node (decision 0042): one `nodeapi.hub` NodeWatch per enrolled
+serial, each feeding `central/infra/node_state_mirror.py`, so the process reads what a Node states from
+memory. The web process (central/app.py) and the worker (central/node_bus_wiring.py) each run one.
 
 It follows the enrolled set as FleetHub's look does in the worker (`enrolled_serials_in`): at start, at
-each wake its caller hands it (the Player state commits every enrolment and retirement is, heard on
-the web process's own LISTEN) and at most HUB_LOOK_SECONDS after the last look, which bounds a missed
+each wake its caller hands it (the Player state commits every enrolment and retirement is, and a Node's
+first boot offer, heard on the process's own LISTEN) and at most HUB_LOOK_SECONDS after the last look, which bounds a missed
 wake. A serial that joins gets a watch; one that leaves has its watch stopped and its values dropped.
-A watch never ends by itself (it reconnects); one that raises is a failure of the web process and ends
+A watch never ends by itself (it reconnects); one that raises is a failure of the process and ends
 `run`. Each watch connects as the worker's links do, Central's user in the Node's hub account, so the
 hub's configuration is unchanged.
 """
@@ -35,7 +35,7 @@ class Wakes(Protocol):
 
 
 class NodeWatches:
-    """Every enrolled Node's watch, each a long-lived task of the web process."""
+    """Every enrolled Node's watch, each a long-lived task of the process."""
 
     def __init__(self, db: Database, hub_url: str, mirror: NodeStateMirror) -> None:
         self._db = db

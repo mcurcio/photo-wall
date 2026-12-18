@@ -34,14 +34,17 @@ from central import cache_layout
 from central.content_wiring import build_release_services
 from central.coordination import OutputLossLedger
 from central.db import Database, DatabaseTransactionClock, PoolName
+from central.fleet.device_fence import NODE_ENROLLED_CHANNEL
 from central.fleet.node_bus_hub import HUB_LISTENERS, FleetHub
 from central.fleet.node_calibration import NodeCalibration, TrialReportJudge
 from central.fleet.node_release_catalog import NodeReleaseCatalog
+from central.fleet.node_watches import NodeWatches
 from central.fleet.pi_reboot import BusPiReboot, PiReboot
 from central.fleet.player_restart import BusPlayerRestart, PlayerRestarter
 from central.frame_lighting.paper_profiles import LUT_RECIPE_ID
 from central.hub_api import central_state, hub_methods
 from central.infra.central_state import PgCentralStateReads, PgStateWakes
+from central.infra.commit_wakes import CommitWakes
 from central.infra.display_setup_store import DISPLAY_SETUP_CHANNEL
 from central.infra.display_store import (
     REPORT_STREAM,
@@ -54,6 +57,7 @@ from central.infra.home_assistant.states import HomeAssistantListener
 from central.infra.home_wakes import PresentingWakes
 from central.infra.light_sensor_judge import HOST_STATE_STREAM, LightSensorJudge
 from central.infra.listen import listen
+from central.infra.node_link_latest import read_from as read_node_states_from
 from central.infra.node_link_store import (
     LINK_STORE_CONCURRENCY,
     AllJudges,
@@ -63,6 +67,7 @@ from central.infra.node_link_store import (
 )
 from central.infra.node_links import NodeLinks
 from central.infra.node_releases import RELEASES_CHANNEL
+from central.infra.node_state_mirror import NodeStateMirror
 from central.infra.node_statement_wakes import STATEMENT_STREAMS, StatementWakes
 from central.infra.player_state_wakes import PLAYER_STATE_CHANNEL
 from central.infra.player_versions import InstallEnds, PgPlayerVersions
@@ -146,12 +151,13 @@ class RoomLightsWall:
 
 
 class NodeBus:
-    """The worker's side of every Node's bus: FleetHub, the fleet and show NodeLinks, and the one
-    LISTEN connection that wakes their Output documents on another process's command."""
+    """The worker's side of every Node's bus: FleetHub, the fleet and show NodeLinks, the LISTEN
+    connection that wakes their Output documents on another process's command, and the worker's own
+    watch of what every Node states (`mirror`, decision 0042), which its work reads from."""
 
     def __init__(self, db: Database, fleet: FleetHub, links: Sequence[NodeLinks], wakes: DisplayWakes,
                  room_lights: RoomLightsWall, *, hub_session: Callable[[asyncio.Event], Awaitable[None]],
-                 state_wakes: PgStateWakes) -> None:
+                 state_wakes: PgStateWakes, hub_url: str) -> None:
         self._db = db
         self._fleet = fleet
         self._links = tuple(links)
@@ -159,6 +165,9 @@ class NodeBus:
         self.room_lights = room_lights
         self._hub_session = hub_session
         self._state_wakes = state_wakes
+        self.mirror = NodeStateMirror()
+        self._watches = NodeWatches(db, hub_url, self.mirror)
+        self._watch_wakes = CommitWakes((PLAYER_STATE_CHANNEL, NODE_ENROLLED_CHANNEL), "photo-wall-node-watches")
 
     def pi_reboot(self) -> PiReboot:
         """A Node's reboot over its fleet-pipe link (the worker's `RebootPi` handler's)."""
@@ -183,7 +192,15 @@ class NodeBus:
 
     async def run(self, stop: asyncio.Event) -> None:
         """Until `stop` or the first failure; then FleetHub stops, then both supervisors, then the
-        bus's database closes. Raises the first failure."""
+        watches, then the bus's database closes. Raises the first failure. Its own work reads what Nodes
+        state from `mirror`; the worker's other work sets it itself (media/worker.py)."""
+        undo = read_node_states_from(self.mirror)
+        try:
+            await self._run(stop)
+        finally:
+            undo()
+
+    async def _run(self, stop: asyncio.Event) -> None:
         failures: list[BaseException] = []
 
         def ended(task: asyncio.Task[None]) -> None:
@@ -196,7 +213,8 @@ class NodeBus:
                        for links in self._links]
         walling = asyncio.create_task(self.room_lights.run(fleet_stop, self._fleet), name="node-bus room lights")
         serving = asyncio.create_task(self._hub_session(fleet_stop), name="node-bus central on its hub")
-        for task in (fleet, *supervisors, walling, serving):
+        watching = asyncio.create_task(self._watches.run(self._watch_wakes), name="node-bus node watches")
+        for task in (fleet, *supervisors, walling, serving, watching):
             task.add_done_callback(ended)
         stopping = asyncio.create_task(stop.wait())
         listening = asyncio.create_task(self._wakes.listen(self._db.dsn), name="node-bus document wakes")
@@ -208,22 +226,28 @@ class NodeBus:
             self._db.dsn, (PLAYER_STATE_CHANNEL, RELEASES_CHANNEL, DISPLAY_SETUP_CHANNEL), application=_FLEET_LISTEN_APPLICATION,
             connected=self._fleet_changed, notified=lambda _payload: self._fleet_changed(),
             retry_seconds=_LISTEN_RETRY_SECONDS), name="node-bus fleet wakes")
+        watch_listening = asyncio.create_task(self._watch_wakes.listen(self._db.dsn), name="node-bus watch wakes")
         try:
-            await asyncio.wait((stopping, fleet, *supervisors, walling, serving), return_when=asyncio.FIRST_COMPLETED)
+            await asyncio.wait((stopping, fleet, *supervisors, walling, serving, watching),
+                               return_when=asyncio.FIRST_COMPLETED)
         finally:
             stopping.cancel()
             listening.cancel()
             room_listening.cancel()
             fleet_listening.cancel()
+            watch_listening.cancel()
             fleet_stop.set()
             await asyncio.wait((walling, serving))
             await asyncio.wait((fleet,))
             links_stop.set()
             await asyncio.wait(supervisors)
+            watching.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await watching
             for links in self._links:   # a supervisor that failed no longer stops what a last look started
                 with contextlib.suppress(Exception):
                     await links.track(())
-            await asyncio.wait((listening, room_listening, fleet_listening))
+            await asyncio.wait((listening, room_listening, fleet_listening, watch_listening))
             await asyncio.to_thread(self._db.close)
         if failures:
             raise failures[0]
@@ -295,4 +319,4 @@ def build_node_bus(dsn: str, env: Mapping[str, str]) -> NodeBus | None:
         return serve_hub(hub_url, stop, version=central_version(), state=central_state(reads, state_wakes),
                          listened=HomeAssistantListener(room_lights, room_lights, room_lights), methods=hub_methods(versions))
 
-    return NodeBus(db, fleet, links, wakes, wall, hub_session=hub_session, state_wakes=state_wakes)
+    return NodeBus(db, fleet, links, wakes, wall, hub_session=hub_session, state_wakes=state_wakes, hub_url=hub_url)

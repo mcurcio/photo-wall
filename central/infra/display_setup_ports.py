@@ -4,7 +4,8 @@ the runner that drives one run in a thread of Central's web process.
 - `SessionPicture`: the Frame's live picture session, through the same commands the Picture tab's
   routes call (`PgPictureSessions`); every edit waits until the Pi reports it presented.
 - `NodeMeter`: the newest meter reading a Node states on its host line (contracts/meter.py), read
-  from `node_states` as Central recorded it.
+  from the web process's own copy of what Nodes state (decision 0042; the run's thread carries the
+  starting request's context, so it reads the same copy).
 - `HomeAssistantLamps`: the room lights Home Assistant reports, asked through Central's `lamp-asks`
   hub state (Galleria sets them, custom_components/galleria/lamps.py) and waited on through the
   state Home Assistant then reports; the asks are put again every LAMP_REFRESH_SECONDS while held.
@@ -17,6 +18,7 @@ the runner that drives one run in a thread of Central's web process.
 """
 from __future__ import annotations
 
+import contextvars
 import logging
 import threading
 import time
@@ -310,8 +312,11 @@ class DisplaySetupRunner:
                        sky=HouseSky(self._db), clock=clock, progress=self._progress(opened.run_id))
         with self._lock:
             self._stops[opened.run_id] = stop
-        threading.Thread(target=self._run, args=(opened.run_id, run), name=f"display-setup {opened.run_id}",
-                         daemon=True).start()
+        # The request's context goes with the run: it names the process's copy of what Nodes state
+        # (central/infra/node_link_latest.py `read_from`), which a new thread would not otherwise see.
+        context = contextvars.copy_context()
+        threading.Thread(target=context.run, args=(self._run, opened.run_id, run),
+                         name=f"display-setup {opened.run_id}", daemon=True).start()
         return opened.run_id
 
     def _progress(self, run_id: UUID) -> Callable[[RunResult], None]:

@@ -1,4 +1,4 @@
-"""Display setup's repository (decision 0041; migration 142): the tables `display_setup_runs`,
+"""Display setup's repository (decision 0041; migration 143): the tables `display_setup_runs`,
 `display_found`, `lamp_tables`, `daylight_samples` and `camera_corrections`, read and written here
 alone. The correction itself is part of the Display's picture (central/infra/picture_columns.py) and
 goes through the picture session like every other picture edit.

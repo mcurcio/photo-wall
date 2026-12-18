@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 from support.devices import node_of, seed_device
-from support.node_statements import hardware
+from support.node_statements import central_mirror, hardware, link_commits, link_reached
 from test_fleet_attempts import DEVICE_ID, SERIAL
 from test_node_boot import cold_setup
 from test_registry import ADMIN, enroll, frame
@@ -62,18 +62,24 @@ def _in_a_thread(work):
         worker.submit(asyncio.run, work).result()
 
 
+def _recorded() -> dict[str, float]:
+    """Subject -> when Central heard the host line's newest value of it."""
+    stream = state_stream(HOST_LINE)
+    with_values = central_mirror()
+    return {subject: stated.recorded_at for subject in (state_prefix(HOST_LINE) + key for key in (HOST_METRICS_KEY, HOST_FACTS_KEY))
+            if (stated := with_values.newest(DEVICE_ID, stream, subject)) is not None}
+
+
 def reached(registry, serial, *lines, epoch="epoch"):
     """Central's fleet link has read `serial`'s bus, whose `lines` have state buckets of `epoch`."""
-    _in_a_thread(PgLinkStores(registry.db, {}).store(serial, Pipe.FLEET).reached(
-        {state_stream(line): epoch for line in lines}))
+    link_reached(registry.db, serial, Pipe.FLEET, {state_stream(line): epoch for line in lines})
 
 
 def on_line(registry, serial, key, value, seq, *, line=HOST_LINE):
     """`serial`'s `line` (the host's unless named) states `value` under `key`, recorded by Central's real link store as the
     worker's fleet-pipe NodeLink records it."""
     read = Read(Token("epoch", seq), state_prefix(line) + key, {}, value)
-    _in_a_thread(PgLinkStores(registry.db, {}).store(serial, Pipe.FLEET).commit(
-        state_stream(line), Batch((read,), Token("epoch", seq), False)))
+    link_commits(registry.db, serial, Pipe.FLEET, state_stream(line), Batch((read,), Token("epoch", seq), False))
 
 
 def metrics_on_line(registry, serial, temperature, seq):
@@ -108,9 +114,7 @@ def test_g12_serves_what_the_host_line_states(registry):
     on_line(registry, SERIAL, HOST_FACTS_KEY, encode_host_facts_state(FACTS), 2)
     read = observations.fleet_hosts()
     served = _device(read)
-    with registry.db.transaction() as conn:
-        recorded = {row["subject"]: row["recorded_at"] for row in conn.execute(
-            "SELECT subject, recorded_at FROM node_states WHERE device_id=%s", (DEVICE_ID,)).fetchall()}
+    recorded = _recorded()
     assert served["host"] == {"received_at": recorded[state_prefix(HOST_LINE) + HOST_METRICS_KEY],
                               "fault_code": None,
                               "metrics": [{"name": "soc_temperature", "value": 81.2,
@@ -147,9 +151,7 @@ def test_the_device_read_states_the_host_line_and_nothing_of_the_old_path(regist
     assert set(read) == {"device_id", "device_generation", "read_at", "host", "boot_claims",
                          "reboot", "physical_output"}
     assert read["reboot"] is None
-    with registry.db.transaction() as conn:
-        recorded = {row["subject"]: row["recorded_at"] for row in conn.execute(
-            "SELECT subject, recorded_at FROM node_states WHERE device_id=%s", (DEVICE_ID,)).fetchall()}
+    recorded = _recorded()
     assert read["host"] == {"received_at": recorded[state_prefix(HOST_LINE) + HOST_METRICS_KEY]}
     assert read["boot_claims"][0]["kernel_boot_id"]
 
@@ -270,10 +272,8 @@ def test_last_heard_is_the_same_on_the_node_and_power_pages(registry):
     with registry.db.transaction() as conn:
         record_hub_reachable_in(conn, True, times=ProcessTransactionClock(registry.clock))
     assert both() == ("offline", 1791000123.5, 1791000123.5)
+    assert max(_recorded().values()) != 1791000123.5
     with registry.db.transaction() as conn:
-        newest = conn.execute("SELECT max(recorded_at) AS at FROM node_states WHERE device_id=%s",
-                              (DEVICE_ID,)).fetchone()["at"]
-        assert newest != 1791000123.5
         assert bus_links_in(conn, (DEVICE_ID,))[DEVICE_ID]["last_heard"] == 1791000123.5
 
 
@@ -313,8 +313,7 @@ def test_g12_serves_each_nodes_layers_as_they_state_themselves(registry):
     assert _device(observations.fleet_hosts())["layers"]["node"] == {
         "reach": "online", "version": None, "boot": None, "kind": None, "start": None, "wrong": "cant_tell",
         "since": None, "last_heard": None, "offered_release": offered}
-    with registry.db.transaction() as conn:
-        assert conn.execute("SELECT count(*) AS n FROM node_states WHERE device_id=%s", (DEVICE_ID,)).fetchone()["n"] == 0
+    assert central_mirror().epochs(DEVICE_ID) == {}
 
 
 def test_the_hubs_reachability_is_written_only_when_it_changes(registry):

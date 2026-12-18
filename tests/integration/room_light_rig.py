@@ -127,6 +127,11 @@ class Worker:
     def running(self) -> bool:
         return self._task is not None and not self._task.done()
 
+    @property
+    def mirror(self):
+        """What the worker heard each Node state (its bus's own watch, decision 0042)."""
+        return self._bus.mirror
+
     async def stop(self) -> None:
         if self._task is None:
             return
