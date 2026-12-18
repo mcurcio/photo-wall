@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { formatAge } from "../health.js";
 import { levelWords } from "../levelWords.js";
+import { keepRun, recordByEye, revertRun } from "../displaySetupApi";
+import type { DisplaySetupView } from "../generated/contract";
 import { copyPicture, paperTargetUrl } from "../pictureApi.js";
 import type {
   HardwareSettingView, PaperSize, PictureCopyResult, SignalRange, SignalView, SoftwareSetting, TestPattern, TestPatternView,
@@ -25,6 +27,8 @@ import { Select } from "../ui/select";
 import { Slider } from "../ui/slider";
 import { Inline, Stack } from "../ui/stack";
 import { Switch } from "../ui/switch";
+import { meterPresent, runPhase, statusLine } from "./display-setup";
+import { MeasuredSetup } from "./measured-setup";
 
 /** The Picture tab's live session, as pictureSession.js serves it. */
 export type PictureSession = ReturnType<typeof usePictureSession>;
@@ -37,6 +41,10 @@ export interface FramePictureProps {
   session: PictureSession;
   /** The other Frames on the wall, for Copy. */
   otherFrames: readonly string[];
+  /** The Frame's display setup (`useDisplaySetup`, held by the Frame page), null until read. */
+  setup: DisplaySetupView | null;
+  /** Read the display setup again (after Done, Revert or a run's start or stop). */
+  onSetupChanged: () => void;
 }
 
 export const DISPLAY_GROUP = "Display (hardware)";
@@ -73,11 +81,16 @@ export const PATTERN_NAMES: Record<TestPattern, string> = {
   "black-level": "Black level",
   "target-pre-software": "Target: pre-software",
   "target-post-software": "Target: post-software",
+  "patch-raw": "Measuring patch, display only",
+  patch: "Measuring patch",
 };
+// The measuring patches are a setup run's own (decision 0041): it names their level, so they are not offered here.
+const PATCHES: ReadonlySet<TestPattern> = new Set<TestPattern>(["patch-raw", "patch"]);
 // Six choices: a Select (design language §4: a SegmentedControl holds two to five).
 const PATTERN_OPTIONS: readonly { value: TestPattern | typeof OFF; label: string }[] = [
   { value: OFF, label: "Off" },
-  ...(Object.keys(PATTERN_NAMES) as TestPattern[]).map((value) => ({ value, label: PATTERN_NAMES[value] })),
+  ...(Object.keys(PATTERN_NAMES) as TestPattern[]).filter((value) => !PATCHES.has(value))
+    .map((value) => ({ value, label: PATTERN_NAMES[value] })),
 ];
 // The two screen targets (calibration targets, decision 0026), either in any order (owner,
 // 2026-10-13: "thats the users choice -- not something that the software enforces"): the tab never
@@ -100,6 +113,8 @@ const PATTERN_HOW: Record<TestPattern, string> = {
   "target-pre-software": `Judges the display's own settings: the target skips every Photo Wall step. ${TARGET_HOW}`,
   "target-post-software": `Judges Photo Wall's settings: the target goes through them. ${TARGET_HOW}`,
   "grey-ramp": "Every step should be told apart: the darkest from black, the lightest from white.",
+  "patch-raw": "A flat colour the setup measures with the meter, through none of Photo Wall's steps.",
+  patch: "A flat colour the setup measures with the meter, through Photo Wall's steps.",
   "black-level": "Switch Signal range between Full and Limited. Black darker on Full with every step visible: "
     + "keep Full. Steps vanish into black on Full: choose Limited. No change: the display follows the Node, the glow "
     + "is its backlight; keep Full, it keeps all 256 steps.",
@@ -270,7 +285,7 @@ function unavailableWords(session: PictureSession) {
 /** One display setting: a slider per level, a picker per list of choices (its choices and "As the
  * display has it"), a line with no control for a setting the display answers but lists nothing for,
  * or one it no longer offers; a hand-back ("As the display has it: …") wherever a value is set. */
-function HardwareSettingRow({ row, session, ready, offeredKnown }: {
+export function HardwareSettingRow({ row, session, ready, offeredKnown }: {
   row: HardwareSettingView; session: PictureSession; ready: boolean; offeredKnown: boolean;
 }) {
   const { draft } = session;
@@ -385,6 +400,111 @@ export function PhotoWallSettings({ view, session, ready }: { view: View; sessio
   );
 }
 
+/** Set up this display's steps, in order: each step's title, the test pattern it shows (null: none,
+ * the photos) and what to do, by eye. The one home of these words; the console design links here. */
+export const SETUP_STEPS: readonly { title: string; pattern: TestPattern | null; how: string }[] = [
+  {
+    title: "The display's own menu",
+    pattern: null,
+    how: "On the display's remote or buttons, choose the Movie or Standard picture mode, and turn off Eco, dynamic "
+      + "contrast, automatic brightness and extra sharpness. They change the picture by themselves, and Photo Wall "
+      + "can't reach them from here.",
+  },
+  { title: "Signal range", pattern: "black-level", how: PATTERN_HOW["black-level"] },
+  {
+    title: "Brightness and contrast",
+    pattern: "grey-ramp",
+    how: "Contrast: raise it until the lightest steps merge into white, then lower it until each is told apart again. "
+      + "Brightness: lower it until the darkest step merges into black, then raise it until that step is just visible.",
+  },
+  {
+    title: "Shadows",
+    pattern: "grey-ramp",
+    how: "Move Gamma until the steps look evenly spaced from black to white, the darkest still told apart from black.",
+  },
+  {
+    title: "Check and keep",
+    pattern: null,
+    how: "Look at the photos for a moment. Press Done to keep this picture, or Revert to put back what was there.",
+  },
+];
+/** The display's own settings the Brightness and contrast step offers, by code (contracts/node_picture.py). */
+const SETUP_HARDWARE: readonly string[] = ["10", "12"];
+const SETUP_NOT_OFFERED = "This display doesn't offer them to Photo Wall: set them on its own menu instead.";
+
+/**
+ * Set up this display: the Picture tab's guided pass by eye (owner, 2026-12-17: "simple to use and
+ * optionally powerful"), the same live session as the full tab, so Done and Revert keep or put back
+ * all of it. One step at a time, each showing its own test pattern, in the order that makes each
+ * judgement rest on the one before: the display's own menu, the signal range, the display's own
+ * brightness and contrast, then Photo Wall's gamma, then the photos. `step` is an index of
+ * SETUP_STEPS; `onStep` moves to another, `onLeave` back to every setting (the draft stays).
+ */
+export function DisplaySetup({ view, session, ready, step, onStep, onLeave }: {
+  view: View; session: PictureSession; ready: boolean; step: number;
+  onStep: (next: number) => void; onLeave: () => void;
+}) {
+  const current = SETUP_STEPS[step];
+  const { changeTestPattern } = session;
+  // Each step shows its own pattern as it opens; Check and keep takes the pattern off for the photos.
+  useEffect(() => {
+    if (ready) changeTestPattern(current.pattern);
+  }, [ready, current.pattern, changeTestPattern]);
+  const rows = view.hardware.filter((row) => SETUP_HARDWARE.includes(row.code) && row.offered?.range.kind === "level");
+  const gamma = session.draft.software.gamma ?? view.software.gamma_tenths;
+  const last = step === SETUP_STEPS.length - 1;
+  return (
+    <Stack>
+      <Note>{`Set up this display · step ${step + 1} of ${SETUP_STEPS.length}`}</Note>
+      <FactGroup title={current.title}>
+        <Stack>
+          <Note>{current.how}</Note>
+          {current.pattern === "black-level" && <SignalSettings view={view} session={session} ready={ready} />}
+          {step === 2 && (rows.length === 0
+            ? <Note>{view.offered_known ? SETUP_NOT_OFFERED : CHECKING}</Note>
+            : rows.map((row) => (
+              <HardwareSettingRow key={row.code} row={row} session={session} ready={ready} offeredKnown={view.offered_known} />
+            )))}
+          {step === 3 && (
+            <Field label="Gamma">
+              <Slider min={1.8} max={2.6} step={0.1} unit="" disabled={!ready} value={gamma / 10}
+                format={(shown) => shown.toFixed(1)}
+                onPreview={(next) => session.changeSoftware("gamma", Math.round(next * 10))}
+                onCommit={(next) => session.changeSoftware("gamma", Math.round(next * 10))} />
+            </Field>
+          )}
+        </Stack>
+      </FactGroup>
+      <Inline>
+        {step > 0 && <Button variant="ghost" onClick={() => onStep(step - 1)}>Back</Button>}
+        {!last && <Button onClick={() => onStep(step + 1)}>Next</Button>}
+        <Button variant="ghost" onClick={onLeave}>Show every setting</Button>
+      </Inline>
+    </Stack>
+  );
+}
+
+/** The way into Set up this display, above every setting: how it was set up (decision 0041 §2), the
+ * guided pass by eye, and Measure with the meter while a meter sends pictures. */
+function SetupEntry({ onStart, onMeasure, ready, setup, now }: {
+  onStart: () => void; onMeasure: () => void; ready: boolean; setup: DisplaySetupView | null; now: number;
+}) {
+  const metered = setup !== null && meterPresent(setup, now);
+  return (
+    <FactGroup title="Set up this display">
+      <Stack>
+        {setup !== null && <FactRow label="How it was set up" tone="derived">{statusLine(setup.status)}</FactRow>}
+        <Note>A short guided pass by eye, about two minutes: the display&apos;s own settings first, then Photo Wall&apos;s.</Note>
+        {metered && <Note>Or measure it with the meter, about fifteen minutes: the display, then the room&apos;s lights, then Photo Wall&apos;s correction.</Note>}
+        <Inline>
+          <Button disabled={!ready} onClick={onStart}>Set up this display</Button>
+          {metered && <Button disabled={!ready} onClick={onMeasure}>Measure with the meter</Button>}
+        </Inline>
+      </Stack>
+    </FactGroup>
+  );
+}
+
 /** Copy to other Frames (#119): all of Photo Wall's values and the display settings set here, never position. */
 function CopyToFrames({ frameId, otherFrames, blocked, names }: {
   frameId: string; otherFrames: readonly string[]; blocked: string | null; names: Readonly<Record<string, string>>;
@@ -467,7 +587,7 @@ function CopyToFrames({ frameId, otherFrames, blocked, names }: {
  * display and move with it. Every change is sent as it is made; Done keeps it once the Node shows it,
  * Revert puts back what was there. Copy to other Frames copies the kept values.
  */
-export function FramePicture({ frameId, session, otherFrames }: FramePictureProps) {
+export function FramePicture({ frameId, session, otherFrames, setup, onSetupChanged }: FramePictureProps) {
   const { view, phase } = session;
   const reason = unavailableWords(session);
   const ready = view !== null && phase !== "idle";
@@ -478,9 +598,45 @@ export function FramePicture({ frameId, session, otherFrames }: FramePictureProp
     ...(session.savedAt !== null && !session.dirty ? [`Saved at ${timeOfDay(session.savedAt)}.`] : []),
   ];
   const { error } = session;
+  const [setupStep, setSetupStep] = useState<number | null>(null);
+  const [byEye, setByEye] = useState(false);
+  const [measuring, setMeasuring] = useState(false);
+  const [now, setNow] = useState(() => Date.now() / 1000);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now() / 1000), 5000);
+    return () => clearInterval(timer);
+  }, []);
+  const runAt = setup === null ? "none" : runPhase(setup, session.sessionId);
+  const forYou = runAt === "for-you" && setup?.run != null ? setup.run.run_id : null;
+  const showMeasured = setup !== null && (measuring || runAt === "running" || forYou !== null);
 
-  const controls = view === null ? <Note>Reading the display&apos;s picture…</Note> : (
+  const done = async () => {
+    const kept = await session.done();
+    if (!kept) return;
+    if (forYou !== null) await keepRun(forYou, { shadows_judged: true });
+    else if (byEye) await recordByEye(frameId, { parts: ["display", "signal-range", "shadows"] });
+    setByEye(false);
+    setMeasuring(false);
+    onSetupChanged();
+  };
+  const revert = async () => {
+    await session.revert();
+    if (forYou !== null) await revertRun(forYou);
+    setByEye(false);
+    setMeasuring(false);
+    onSetupChanged();
+  };
+
+  const controls = view === null ? <Note>Reading the display&apos;s picture…</Note> : showMeasured && setup !== null ? (
+    <MeasuredSetup frameId={frameId} setup={setup} session={session} ready={ready} now={now}
+      onChanged={onSetupChanged} onLeave={() => setMeasuring(false)} />
+  ) : setupStep !== null ? (
+    <DisplaySetup view={view} session={session} ready={ready} step={setupStep} onStep={setSetupStep}
+      onLeave={() => setSetupStep(null)} />
+  ) : (
     <Stack>
+      <SetupEntry ready={ready} setup={setup} now={now} onStart={() => { setByEye(true); setSetupStep(0); }}
+        onMeasure={() => setMeasuring(true)} />
       <Note>These settings belong to the display that feeds this Frame and move with it.</Note>
       <TestPatternSettings view={view} session={session} ready={ready} />
       <SignalSettings view={view} session={session} ready={ready} />
@@ -500,8 +656,8 @@ export function FramePicture({ frameId, session, otherFrames }: FramePictureProp
         ack={session.latest !== null && phase === "shown" ? { revision: session.latest, at: null } : null}
         dirty={session.dirty}
         busy={session.busy}
-        onDone={() => { void session.done(); }}
-        onRevert={() => { void session.revert(); }}
+        onDone={() => { void done(); }}
+        onRevert={() => { void revert(); }}
         controls={controls}
         unavailable={reason === null ? undefined : { reason }}
         status={session.waitingFor ?? "Connecting to the Frame…"}

@@ -2,8 +2,9 @@
 (player/fit_pass.py) and the pattern pass (player/pattern_pass.py) (render redesign, run ledgers
 .claude/runs/render-planes/s1-page.md and s3-page.md):
 the Frame's paper under the room's light and the mat shadow (`irradiance`, `paper_reflectance`,
-`paper_signal`), the paper profile's LUT, the fixed highlight rolloff, white balance, sRGB encode,
-contrast, gamma, clamp and dither, each step as player/geometry.py states it.
+`paper_signal`), the paper profile's LUT, the fixed highlight rolloff, the correction's colour
+matrix, white balance, sRGB encode, contrast, gamma, clamp, the correction's tone curve (decision
+0041) and dither, each step as player/geometry.py states it.
 
 Rules this module owns (one home each): the look's GLSL functions (`LOOK_GLSL`) and their uniforms
 (`look_uniforms`), the LUT's texture unit and its upload (`LUT_UNIT`, `upload_lut`). Rules it does
@@ -15,6 +16,7 @@ from __future__ import annotations
 
 from typing import Any, Final
 
+from contracts.display_correction import TONE_KNOTS, TONE_MAX
 from contracts.frame_lighting import FRAME_LIGHTS_MAX, SHEET_WHITENESS
 from contracts.lut import LUT_GRID
 from contracts.node_frame import PictureOperations
@@ -29,12 +31,17 @@ _LOOK_CONSTANTS = (
     + f"const float LUT_GRID = {float(LUT_GRID)!r};\n"
     f"const float SHEET_WHITENESS = {SHEET_WHITENESS!r};\n"
     f"const float HIGHLIGHT_KNEE = {HIGHLIGHT_KNEE!r};\n"
+    f"#define TONE_KNOTS {TONE_KNOTS}\n"
     f"const float BAYER_4[16] = float[16]({', '.join(f'{float(rank)!r}' for rank in BAYER_4)});\n")
 
 LOOK_GLSL: Final[str] = """
 precision highp sampler3D;
 """ + _LOOK_CONSTANTS + """
 uniform vec3 rgb_multipliers;
+uniform int matrix_on;
+uniform mat3 colour_matrix;
+uniform int tone_on;
+uniform vec3 tone_knots[TONE_KNOTS];
 uniform float contrast_slope;
 uniform float gamma_exponent;
 uniform float matched_lux;
@@ -147,10 +154,21 @@ vec3 lit_signal(vec3 photo, vec2 opening_uv) {
     vec3 lit = reflectance*irradiance(opening_uv)/(SHEET_WHITENESS*matched_lux);
     return highlight_rolled(max((lit-panel_black)/(1.0-panel_black), 0.0));
 }
+// contracts/display_correction.py `tone_at` on each channel: linear between TONE_KNOTS knots.
+vec3 toned(vec3 value) {
+    vec3 x = clamp(value, 0.0, 1.0)*float(TONE_KNOTS-1);
+    ivec3 i = min(ivec3(x), ivec3(TONE_KNOTS-2));
+    vec3 t = x-vec3(i);
+    return vec3(mix(tone_knots[i.r].r, tone_knots[i.r+1].r, t.r),
+                mix(tone_knots[i.g].g, tone_knots[i.g+1].g, t.g),
+                mix(tone_knots[i.b].b, tone_knots[i.b+1].b, t.b));
+}
 // geometry.py `display_steps`, then `dithered` at `dither_at` (a pixel counted from the image's top).
 vec3 displayed(vec3 signal, ivec2 dither_at) {
+    if (matrix_on == 1) signal = max(colour_matrix*signal, 0.0);
     vec3 contrasted = (srgb_encoded(signal*rgb_multipliers)-0.5)*contrast_slope+0.5;
     vec3 adjusted = clamp(pow(max(contrasted, 0.0), vec3(gamma_exponent)), 0.0, 1.0);
+    if (tone_on == 1) adjusted = toned(adjusted);
     ivec2 at = dither_at & 3;
     return clamp(adjusted+((BAYER_4[at.y*4+at.x]+0.5)/16.0-0.5)/255.0, 0.0, 1.0);
 }
@@ -186,6 +204,13 @@ def look_uniforms(gl: Any, program: int, operations: PictureOperations, lights: 
         return gl.glGetUniformLocation(program, name)
 
     gl.glUniform3f(uniform("rgb_multipliers"), *operations.rgb_multipliers)
+    correction = operations.correction
+    gl.glUniform1i(uniform("matrix_on"), 0 if correction.matrix_is_identity else 1)
+    # GLSL's mat3 is column-major; the contract's matrix is row-major, so it goes transposed.
+    gl.glUniformMatrix3fv(uniform("colour_matrix"), 1, gl.GL_TRUE, list(correction.matrix))
+    gl.glUniform1i(uniform("tone_on"), 0 if correction.tone_is_identity else 1)
+    gl.glUniform3fv(uniform("tone_knots"), TONE_KNOTS,
+                    [knot / TONE_MAX for k in range(TONE_KNOTS) for knot in (c[k] for c in correction.tone)])
     gl.glUniform1f(uniform("contrast_slope"), operations.contrast_slope)
     gl.glUniform1f(uniform("gamma_exponent"), operations.gamma_exponent)
     gl.glUniform1f(uniform("matched_lux"), operations.light.matched_lux)

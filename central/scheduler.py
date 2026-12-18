@@ -64,6 +64,7 @@ class JobName(StrEnum):
     NODE_RETENTION = "node-retention"
     OPERATOR_SESSION_RETENTION = "operator-session-retention"
     WALL_ACTION_RETENTION = "wall-action-retention"
+    DAYLIGHT_MODEL = "daylight-model"           # decision 0041 §6: each daylight Sensor's modelled reading
 
 
 class SchedulerStatus(StrEnum):

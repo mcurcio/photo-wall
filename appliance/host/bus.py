@@ -6,7 +6,9 @@ statement: which Node, its release, this start of it and what is wrong with it; 
 change of it also one HOST_NODE_RECORD, so a reader following a Reboot misses no boot; `facts` and `metrics` (contracts/node_host_facts.py `HostFactsState`,
 contracts/node_observation.py `HostMetricsState`; put by `HostLine`, decision 0034) and, on a Pi
 with a wired light meter, LIGHT_SENSOR_KEY (contracts/room_light.py `LightSensorReading`; put by
-appliance/host/light_sensor.py `start_light_meter`). Anyone reads them:
+appliance/host/light_sensor.py `start_light_meter`) and, on a Pi with a camera, METER_KEY
+(contracts/meter.py `MeterReading`, decision 0041; put by appliance/host/meter.py
+`start_camera_meter`). Anyone reads them:
 Central through its link, Home Assistant through the Pi's read-only door. The session connects
 forever on its own thread and attaches at every connect, so after a bus restart (which starts empty)
 the line, `birth` and `node` are back in the new epoch with no help from Central. HostCore never
@@ -27,6 +29,7 @@ from functools import partial
 from typing import Final
 
 from contracts.layers import NodeRebootOutcome
+from contracts.meter import METER_BYTES, METER_KEY
 from contracts.node_host_facts import HostFactsState, encode_host_facts_state
 from contracts.node_link import NODE_BUS_URL, STORE_LINES
 from contracts.node_observation import (
@@ -62,7 +65,7 @@ HOST_SCHEMA_MAJOR: Final = 1                      # the major of the line's reco
 # The host line's state table beside birth and outbox.
 HOST_STATE: Final = KeyTable({HOST_NODE_KEY: HOST_NODE_BYTES,
                               LIGHT_SENSOR_KEY: LIGHT_SENSOR_BYTES, HOST_FACTS_KEY: HOST_FACTS_BYTES,
-                              HOST_METRICS_KEY: HOST_METRICS_BYTES})
+                              HOST_METRICS_KEY: HOST_METRICS_BYTES, METER_KEY: METER_BYTES})
 
 
 def _host_slice() -> Slice:

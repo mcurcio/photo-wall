@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -717,3 +718,63 @@ async def test_the_flow_says_when_the_door_does_not_answer_or_is_not_central(has
     with patch.object(CentralDoor, "connect", AsyncMock(return_value=door)):
         result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_ORIGIN: ORIGIN})
     assert result["errors"] == {"base": "not_central"}
+
+
+# ---- A display setup run's lamp asks (decision 0041 §5) ----
+
+def lamp_asks(run: str | None, until: float, lamps: list[dict[str, Any]]) -> bytes:
+    return wire(contract.LAMP_ASKS_KEY, {"run": run, "until": int(until), "lamps": lamps})
+
+
+async def test_lamp_asks_set_the_lights_and_put_them_back_when_they_end(hass: HomeAssistant, entry: MockConfigEntry,
+                                                                        door: FakeDoor) -> None:
+    calls: list[tuple[str, str, dict[str, Any]]] = []
+
+    async def record(call: Any) -> None:
+        calls.append((call.domain, call.service, dict(call.data)))
+
+    for domain, service in (("light", "turn_on"), ("light", "turn_off"), ("scene", "create"),
+                            ("scene", "turn_on"), ("scene", "delete")):
+        hass.services.async_register(domain, service, record)
+    until = time.time() + 120
+    door.state[contract.LAMP_ASKS_KEY] = lamp_asks("run-1", until, [
+        {"entity_id": "light.lamp", "on": True, "brightness_percent": 50},
+        {"entity_id": "light.overheads", "on": False}])
+    await read_all(hass, entry)
+    assert calls == [
+        ("scene", "create", {"scene_id": "galleria_lamps_0", "snapshot_entities": ["light.lamp", "light.overheads"]}),
+        ("light", "turn_on", {"entity_id": "light.lamp", "brightness_pct": 50}),
+        ("light", "turn_off", {"entity_id": "light.overheads"})]
+
+    calls.clear()
+    await read_all(hass, entry)
+    assert calls == [], "the same asks set nothing again"
+
+    door.state[contract.LAMP_ASKS_KEY] = lamp_asks("run-1", until, [
+        {"entity_id": "light.lamp", "on": False}, {"entity_id": "light.overheads", "on": False}])
+    await read_all(hass, entry)
+    assert calls == [("light", "turn_off", {"entity_id": "light.lamp"})]
+
+    calls.clear()
+    door.state[contract.LAMP_ASKS_KEY] = lamp_asks(None, 0, [])
+    await read_all(hass, entry)
+    assert calls == [("scene", "turn_on", {"entity_id": "scene.galleria_lamps_0"}),
+                     ("scene", "delete", {"entity_id": "scene.galleria_lamps_0"})]
+
+
+async def test_lamp_asks_lapse_while_central_cannot_be_read(hass: HomeAssistant, entry: MockConfigEntry,
+                                                            door: FakeDoor) -> None:
+    calls: list[tuple[str, str]] = []
+
+    async def record(call: Any) -> None:
+        calls.append((call.domain, call.service))
+
+    for domain, service in (("light", "turn_on"), ("scene", "create"), ("scene", "turn_on"), ("scene", "delete")):
+        hass.services.async_register(domain, service, record)
+    door.state[contract.LAMP_ASKS_KEY] = lamp_asks("run-1", time.time() + 1, [
+        {"entity_id": "light.lamp", "on": True, "brightness_percent": 25}])
+    await read_all(hass, entry)
+    calls.clear()
+    door.down = True
+    await entry.runtime_data.central.lamps.lapse(time.time() + 5)
+    assert calls == [("scene", "turn_on"), ("scene", "delete")]

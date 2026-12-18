@@ -5,7 +5,8 @@ central/infra/picture_history_store.py read and write it alike without importing
 
 Room light (decision 0028, migration 099) removed the print look's sliders and the Display's LUT and
 added the Display's light (`matched_lux`, `panel_black`). A history entry written before 099 has no
-light: `entry_picture` says so.
+light: `entry_picture` says so. Display setup (decision 0041, migration 143) added `correction`,
+JSON, NULL for the identity (so every row and entry from before reads as the identity).
 """
 from __future__ import annotations
 
@@ -13,6 +14,7 @@ from collections.abc import Mapping
 from typing import Any, Final
 
 from central.displays.picture import DisplayPicture
+from contracts.display_correction import IDENTITY_CORRECTION, correction_from_wire, correction_wire
 from contracts.node_picture import (
     PICTURE_LIST,
     UPGRADE_DISPLAY_LIGHT,
@@ -25,7 +27,7 @@ from contracts.node_picture import (
 # them. A session's draft and a history entry's picture are stored under the same names.
 PICTURE_FIELDS: Final[tuple[str, ...]] = (
     "hardware_picture", "software_contrast_percent", "colour_temperature_kelvin", "gamma_tenths", "signal_range",
-    "matched_lux", "panel_black")
+    "matched_lux", "panel_black", "correction")
 PICTURE_COLUMNS: Final[str] = ", ".join("d." + field for field in PICTURE_FIELDS)
 
 
@@ -49,7 +51,9 @@ def entry_picture(row: Mapping[str, Any]) -> tuple[DisplayPicture, bool]:
                           SoftwarePicture(contrast_percent=row["software_contrast_percent"],
                                           colour_temperature_kelvin=row["colour_temperature_kelvin"],
                                           gamma_tenths=row["gamma_tenths"]),
-                          SignalRange(row["signal_range"]), light), recorded
+                          SignalRange(row["signal_range"]), light,
+                          IDENTITY_CORRECTION if row.get("correction") is None
+                          else correction_from_wire(row["correction"])), recorded
 
 
 def picture_fields(picture: DisplayPicture) -> dict[str, Any]:
@@ -59,7 +63,8 @@ def picture_fields(picture: DisplayPicture) -> dict[str, Any]:
             "software_contrast_percent": software.contrast_percent,
             "colour_temperature_kelvin": software.colour_temperature_kelvin, "gamma_tenths": software.gamma_tenths,
             "signal_range": picture.signal_range.value,
-            "matched_lux": picture.light.matched_lux, "panel_black": picture.light.black}
+            "matched_lux": picture.light.matched_lux, "panel_black": picture.light.black,
+            "correction": None if picture.correction == IDENTITY_CORRECTION else correction_wire(picture.correction)}
 
 
 __all__ = ["PICTURE_COLUMNS", "PICTURE_FIELDS", "entry_picture", "picture_fields", "stored_picture"]

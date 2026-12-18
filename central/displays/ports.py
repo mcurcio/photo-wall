@@ -11,6 +11,7 @@ from uuid import UUID
 
 from central.actor import Actor
 from central.displays.views import (
+    CorrectionEdit,
     DisplayPowerSettings,
     FrameDisplayView,
     FramePictureView,
@@ -104,6 +105,11 @@ class PictureCommands(Protocol):
     def edit_light(self, session_id: UUID, edit: LightEdit, *, by: Actor) -> PictureSequence:
         """The Display's light (decision 0028), live on the Display: kept by Done, put back by
         Revert. unknown_session, session_ended, stale_sequence."""
+        ...
+
+    def edit_correction(self, session_id: UUID, edit: CorrectionEdit, *, by: Actor) -> PictureSequence:
+        """The Display's correction (decision 0041), live on the Display: kept by Done, put back by
+        Revert. unknown_session, session_ended, stale_sequence, out_of_range."""
         ...
 
     def edit_signal_range(self, session_id: UUID, edit: SignalRangeEdit, *, by: Actor) -> PictureSequence:

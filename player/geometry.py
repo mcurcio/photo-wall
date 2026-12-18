@@ -61,6 +61,7 @@ from contracts.calibration_target import (
     screen_columns,
 )
 from contracts.colour import srgb_to_linear
+from contracts.display_correction import matrix_applied, tone_at
 from contracts.display_turn import TURNS, DisplayTurn, wayland_transform
 from contracts.frame_fit import Placement
 from contracts.frame_lighting import (
@@ -90,7 +91,7 @@ from contracts.room_light import (
     RoomLightEntry,
     RoomLightsDocument,
 )
-from contracts.tuning import SIGNAL_LEVELS, TARGET_PATTERNS, TestPattern
+from contracts.tuning import PATCH_PATTERNS, SIGNAL_LEVELS, TARGET_PATTERNS, TestPattern
 
 Matrix = tuple[float, float, float, float, float, float, float, float, float]
 Linear = tuple[float, float, float]     # linear-light RGB, each 0..1
@@ -239,6 +240,14 @@ BLACK_LEVEL_STEPS: Final = 20     # raw steps 1..20 beside black 0
 BLACK_LEVEL_PATCH: Final = 0.6    # the lit share of a Black level cell, in u and in the band's v, centred
 
 
+def patch_signal(level: tuple[int, int, int] | None) -> Linear:
+    """A measuring patch's ENCODED signal (decision 0041): each channel's code / SIGNAL_LEVELS, the
+    whole opening. ValueError("test_level") for None. Pure."""
+    if level is None:
+        raise ValueError("test_level")
+    return (level[0] / SIGNAL_LEVELS, level[1] / SIGNAL_LEVELS, level[2] / SIGNAL_LEVELS)
+
+
 def pattern_signal(pattern: TestPattern, u: float, v: float) -> Linear:
     """The pattern's ENCODED signal (0..1 per channel, equal channels) at the Frame's picture point
     (u, v), 0..1 across and down the picture as it hangs, so the pattern hangs with the Frame
@@ -344,7 +353,9 @@ def final_pixel(photo: Linear, operations: PictureOperations, *, inside: bool, l
     and TARGET_POST_SOFTWARE (s = board_signal(*board_point(*opening_uv, board), board)) replace
     the photo's signal with srgb_to_linear of theirs and go through white balance, contrast, gamma,
     the clamp and the dither only, never the room's light, the paper or the mat. BLACK_LEVEL and
-    TARGET_PRE_SOFTWARE are the raw signal, through no step. A pattern without `opening_uv` is
+    TARGET_PRE_SOFTWARE are the raw signal, through no step. The measuring patches (decision 0041):
+    PATCH_RAW is `patch_signal` of the operations' `test_level`, raw; PATCH is it through the
+    Display's steps, the correction included. A pattern without `opening_uv` is
     ValueError("opening_uv"); a calibration target without `board` ValueError("board").
 
     A contrast result below 0 meets the exponent as 0 (a power of a negative number is undefined,
@@ -364,8 +375,9 @@ def final_pixel(photo: Linear, operations: PictureOperations, *, inside: bool, l
     elif pattern is not None:
         if opening_uv is None:
             raise ValueError("opening_uv")
-        encoded = pattern_signal(pattern, *opening_uv)
-        if pattern is TestPattern.BLACK_LEVEL:
+        encoded = (patch_signal(operations.test_level) if pattern in PATCH_PATTERNS
+                   else pattern_signal(pattern, *opening_uv))
+        if pattern in (TestPattern.BLACK_LEVEL, TestPattern.PATCH_RAW):
             return (*encoded, 1.0) if inside else (0.0, 0.0, 0.0, 1.0)
         signal = tuple(srgb_to_linear(value) for value in encoded)
     elif lights is None:
@@ -384,14 +396,20 @@ def final_pixel(photo: Linear, operations: PictureOperations, *, inside: bool, l
 
 
 def display_steps(signal: Linear, operations: PictureOperations) -> Linear:
-    """The Display's own steps on a linear signal (a share of the TV's white): x rgb_multipliers,
-    sRGB encode, contrast about 0.5, gamma exponent, clamp; the encoded result. The one home of the
-    tail every pixel and every look pattern shares (`final_pixel`); the calibration reader predicts
-    a post-software target with it. Pure."""
+    """The Display's own steps on a linear signal (a share of the TV's white): the correction's
+    matrix, x rgb_multipliers, sRGB encode, contrast about 0.5, gamma exponent, clamp, then the
+    correction's tone curve per channel (decision 0041: the display's inverse, after the person's
+    taste); the drive value. The one home of the tail every pixel and every look pattern shares
+    (`final_pixel`); the setup run predicts a corrected target with it. Pure."""
+    correction = operations.correction
+    if not correction.matrix_is_identity:
+        signal = matrix_applied(correction.matrix, signal)
+    toned = not correction.tone_is_identity
     pixel = []
-    for value, multiplier in zip(signal, operations.rgb_multipliers, strict=True):
+    for value, multiplier, curve in zip(signal, operations.rgb_multipliers, correction.tone, strict=True):
         value = (encode_srgb(value * multiplier) - .5) * operations.contrast_slope + .5
-        pixel.append(min(1.0, max(0.0, value) ** operations.gamma_exponent))
+        value = min(1.0, max(0.0, value) ** operations.gamma_exponent)
+        pixel.append(tone_at(curve, value) if toned else value)
     return tuple(pixel)
 
 

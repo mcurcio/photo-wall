@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from central.display_setup.model import ASK_LEVELS, LampTable
 from central.house_time.model import HouseClock
 from central.room_light.model import (
     COLOUR_SENSORS_MAX,
@@ -106,6 +107,22 @@ def test_each_light_reads_its_references_kept_facts():
     assert entry_of(BULB, facts, SENSORS, {}, ZONE) == ReportedEntry(
         colour=RgbColour(rgb=(1.0, 0.5, 0.0)), state=Dimmer(on=True, brightness=0.25), doubt=None)
     assert entry_of(WINDOW, facts, SENSORS, {}, ZONE) == MeasuredEntry(colour=KELVIN, state=Measured(lux=240.0), doubt=None)
+
+
+def test_a_measured_lamp_reads_through_its_response_and_off_stays_off():
+    """Decision 0041 §5: a lamp table's response replaces the linear reading of a stated brightness.
+    Mutation probe: ignore `response` -> the half-way lamp reads 0.5."""
+    table = LampTable("spot", ASK_LEVELS, tuple((y, y, y) for y in (0.0, 5.0, 20.0, 50.0, 100.0)), 0.0, 0.01)
+
+    def response(share: float) -> float:
+        return table.share(share * 100)
+
+    on = Facts(lights={SPOT_REF: _light(Dimmer(on=True, brightness=0.5), RgbColour(rgb=(1.0, 0.5, 0.0)))},
+               readings={}, colours={})
+    assert entry_of(SPOT, on, SENSORS, {}, ZONE, response).state == Dimmer(on=True, brightness=0.2)
+    off = Facts(lights={SPOT_REF: _light(Dimmer(on=False, brightness=0.0), RgbColour(rgb=(1.0, 0.5, 0.0)))},
+                readings={}, colours={})
+    assert entry_of(SPOT, off, SENSORS, {}, ZONE, response).state == Dimmer(on=False, brightness=0.0)
 
 
 def test_no_word_or_no_sensor_is_not_reported():

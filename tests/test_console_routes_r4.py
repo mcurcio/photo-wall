@@ -827,7 +827,9 @@ FRAME_PAGE_IMPORTS = {
                        "homeCommands.js"},
     # The Picture tab (1c K1): its routes, the session hook's type and a display level's words
     # (0022 R11); Position (render redesign S5): the placement rule it judges every change by.
-    "frame-picture.tsx": {"pictureApi.js", "pictureSession.js", "levelWords.js"},
+    "frame-picture.tsx": {"pictureApi.js", "pictureSession.js", "levelWords.js", "displaySetupApi.ts"},
+    # The measured pass of Set up this display (decision 0041): its routes.
+    "measured-setup.tsx": {"displaySetupApi.ts"},
     # The Position as a box (frame box run fb-4): its pixels, moves and words, the editor's and
     # History's one home, by the same rule.
     "position-box.ts": {"placement.js"},

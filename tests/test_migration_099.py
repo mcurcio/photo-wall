@@ -106,7 +106,7 @@ def test_099_upgrades_every_frame_to_the_python_upgrade_rule(database_provisione
                 offered = conn.execute("SELECT manifest FROM plan_offers").fetchone()["manifest"]["bindings"]
                 assert [FrameLighting.model_validate(each["lighting"]) for each in offered] == [
                     expected["hall"], upgrade_lighting(UPGRADE_DISPLAY_LIGHT, 2.5, 1.0)]
-                document = document_in(conn)
+                document = document_in(conn, responses={})  # lamp_tables arrive in 143
                 # Migration 120 moves the room lights into `singletons` 'room_light_setup'.
                 assert list(lights_in(conn).items()) == [
                     (UPGRADE_ROOM_LIGHT_ID, FixedLight(name=UPGRADE_ROOM_LIGHT_NAME, colour=TypedColour(kelvin=6500)))]
