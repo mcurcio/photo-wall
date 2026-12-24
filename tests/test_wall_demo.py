@@ -844,6 +844,10 @@ def test_rejoined_player_ready_requires_fresh_epoch_and_post_rejoin_draw():
     report["authority_epoch"] = 2
     assert rejoined_player_ready(old, report, 100.0)
 
+    # Enrolled, with an Output still to draw: not ready yet, never a failed run.
+    assert not rejoined_player_ready(old, {**report, "outputs": 2}, 100.0)
+    assert not rejoined_player_ready(old, {**report, "events": []}, 100.0)
+
 
 def test_delete_secured_original_refuses_empty_selection_without_mutation():
     events = []
