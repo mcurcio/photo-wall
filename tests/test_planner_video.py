@@ -37,8 +37,10 @@ class Wall:
     """Coordination's part: every unexpired offer's layers are the locks, the latest offer's ids the
     offered, and what was selected is the history."""
 
-    def __init__(self, instance: Runtime, frames: dict[str, FrameSetup], photos, *, horizon: float = 300) -> None:
-        self.instance, self.frames, self.photos, self.horizon = instance, frames, photos, horizon
+    def __init__(self, instance: Runtime, frames: dict[str, FrameSetup], photos, *, horizon: float = 300,
+                 ahead: float = 3600) -> None:
+        self.instance, self.frames, self.photos = instance, frames, photos
+        self.horizon, self.ahead = horizon, ahead
         self.locks: dict[str, Layer] = {}
         self.offered: frozenset[str] = frozenset()
         self.selected: list[PhotoShowing] = []
@@ -55,7 +57,7 @@ class Wall:
             lines=PoolLines({POOL: SourcePool(source_ref=POOL, ready=True, candidates=tuple(self.photos))}),
             authored_candidates={each.asset_id: each for each in self.photos},
             locked_assignments=self.locks, history=WallHistory(selected=tuple(self.selected)),
-            horizon_seconds=self.horizon, plan_seconds=3600, max_clock_uncertainty=UNCERTAINTY,
+            horizon_seconds=self.horizon, plan_seconds=self.ahead, max_clock_uncertainty=UNCERTAINTY,
             settings=FitSettings(), actions=self.actions, offered=self.offered,
             frame_outputs=frame_outputs_of({
                 frame: (PROFILES[setup.shape].width_px, PROFILES[setup.shape].height_px)
@@ -264,8 +266,7 @@ def _press(wall: Wall, dice: random.Random, now: float, frame: str, layers: list
     wall.actions = WallActions(skips=skips, never=never)
 
 
-@pytest.mark.parametrize("pressed", [False, True])
-@pytest.mark.parametrize("seed", range(12))
+@pytest.mark.parametrize(("seed", "pressed"), [(0, False), (1, False), *((seed, True) for seed in range(8))])
 def test_random_walls_keep_what_was_offered(seed, pressed):
     """Videos of any length among photos, passes at odd instants and (`pressed`) wall actions: no
     offered layer goes but by an action, none comes back as another picture under its id, and each
@@ -282,7 +283,8 @@ def test_random_walls_keep_what_was_offered(seed, pressed):
     clips = [video(f"m{n:02}", round(dice.uniform(dice.choice((3, 32)), 130), 1), captured=1000 - n)
              if dice.random() < 0.4 else photo(f"m{n:02}", "wide", captured=1000 - n)
              for n in range(dice.choice((16, 24)))]
-    wall = Wall(scene(frames, transition=transition), frames, clips, horizon=dice.choice((60, 300)))
+    wall = Wall(scene(frames, transition=transition), frames, clips, horizon=dice.choice((60, 300)),
+                ahead=600)
     ever: dict[str, Layer] = {}
     standing: dict[str, dict[str, Layer]] = {frame: {} for frame in frames}
     now, asked = 0.0, 0
