@@ -67,6 +67,7 @@ from uuid import UUID
 
 from central.displays.hardware import copied_hardware, edit_refusal
 from central.live_session import Lease, StaleSequence, next_sequence, touched
+from contracts.display_correction import IDENTITY_CORRECTION, DisplayCorrection, correction_wire
 from contracts.node_picture import (
     NEUTRAL_SOFTWARE,
     PICTURE_LIST,
@@ -81,7 +82,7 @@ from contracts.node_picture import (
     TestPatternAsk,
     VcpCode,
 )
-from contracts.tuning import TestPattern
+from contracts.tuning import Level, TestPattern, valid_level
 
 PICTURE_IDLE_SECONDS: Final = 5.0     # a picture session ends this long after its last edit or keepalive
 TEST_PATTERN_IDLE_SECONDS: Final = 60.0   # ... while it asks a test pattern (`idle_seconds`)
@@ -142,11 +143,13 @@ class DisplayPicture:
     """The Display record's picture: `hardware`, only codes set in Photo Wall (treat as read-only);
     `software`, always complete; `signal_range`, the Pi's HDMI signal range for this display (no
     default: every constructor decides, and Copy keeps the target's); `light`, the Display's light
-    (decision 0028)."""
+    (decision 0028); `correction`, the Display's tone curves and colour matrix (decision 0041),
+    measured for this display alone, so Copy keeps the target's."""
     hardware: Mapping[VcpCode, int]
     software: SoftwarePicture
     signal_range: SignalRange
     light: DisplayLight
+    correction: DisplayCorrection = IDENTITY_CORRECTION
 
 
 @dataclass(frozen=True)
@@ -249,6 +252,19 @@ def edited_light(session: PictureSession, light: DisplayLight, *, expected_seque
                    lease=_touched(session, now))
 
 
+def edited_correction(session: PictureSession, correction: DisplayCorrection, *, expected_sequence: int,
+                      now: float) -> PictureSession:
+    """The session after the correction's edit (decision 0041: a setup run's fit, a hand edit in All
+    settings, or Reset to identity): the draft's correction, live on the Display, kept by Done and put
+    back by Revert. PictureRefused: session_ended, stale_sequence, out_of_range 422 (not a
+    DisplayCorrection; what is valid is the contract's)."""
+    sequence = _next(session, expected_sequence, now)
+    if not isinstance(correction, DisplayCorrection):
+        raise PictureRefused("out_of_range", 422)
+    return replace(session, sequence=sequence, draft=replace(session.draft, correction=correction),
+                   lease=_touched(session, now))
+
+
 def edited_signal_range(session: PictureSession, signal_range: SignalRange, *, expected_sequence: int,
                         now: float) -> PictureSession:
     """The session after the signal range's edit: the draft's range, live on the Display, kept by
@@ -262,14 +278,17 @@ def edited_signal_range(session: PictureSession, signal_range: SignalRange, *, e
 
 
 def edited_test_pattern(session: PictureSession, pattern: TestPattern | None, *, expected_sequence: int,
-                        now: float) -> PictureSession:
+                        now: float, level: Level | None = None) -> PictureSession:
     """The session after the test pattern's edit: `test_pattern` the ask (`pattern`, this edit's
-    sequence, so asking again gives a new ask the Pi bounds afresh), or None (off); the draft is
-    untouched. PictureRefused: session_ended, stale_sequence, out_of_range 422 (not a TestPattern)."""
+    sequence, so asking again gives a new ask the Pi bounds afresh; a measuring patch's `level`,
+    decision 0041), or None (off); the draft is untouched. PictureRefused: session_ended,
+    stale_sequence, out_of_range 422 (not a TestPattern, or a level the pattern does not take)."""
     sequence = _next(session, expected_sequence, now)
     if pattern is not None and not isinstance(pattern, TestPattern):
         raise PictureRefused("out_of_range", 422)
-    ask = None if pattern is None else TestPatternAsk(pattern, sequence)
+    if not valid_level(pattern, level):
+        raise PictureRefused("out_of_range", 422)
+    ask = None if pattern is None else TestPatternAsk(pattern, sequence, level)
     return _kept(replace(session, sequence=sequence, test_pattern=ask), now)
 
 
@@ -285,15 +304,20 @@ def picture_document(output_id: str, picture_change: int, picture: DisplayPictur
     """The Output's picture document at `picture_change`: `picture`'s four groups and the live
     session's `test_pattern` (`session_test_pattern`)."""
     return PictureDocument(output_id, picture_change, dict(picture.hardware), picture.software,
-                           picture.signal_range, test_pattern, light=picture.light)
+                           picture.signal_range, test_pattern, light=picture.light, correction=picture.correction)
 
 
 def picture_digest(picture: DisplayPicture, test_pattern: TestPatternAsk | None) -> str:
-    """sha256 hex of the canonical {hardware, software, signal_range, light, test_pattern}; the
-    projector raises the Output's `picture_change` when it differs, so any of them moving raises it."""
+    """sha256 hex of the canonical {hardware, software, signal_range, light, test_pattern} and, when it
+    is not the identity, the correction (so a Display that never had one keeps its digest across the
+    upgrade to decision 0041); the projector raises the Output's `picture_change` when it differs, so
+    any of them moving raises it."""
     pattern = None if test_pattern is None else {"pattern": test_pattern.pattern.value, "ask": test_pattern.ask}
-    body = {"hardware": dict(picture.hardware), "software": asdict(picture.software),
-            "signal_range": picture.signal_range.value, "light": asdict(picture.light), "test_pattern": pattern}
+    body: dict[str, object] = {
+        "hardware": dict(picture.hardware), "software": asdict(picture.software),
+        "signal_range": picture.signal_range.value, "light": asdict(picture.light), "test_pattern": pattern}
+    if picture.correction != IDENTITY_CORRECTION:
+        body["correction"] = correction_wire(picture.correction)
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
@@ -308,7 +332,7 @@ def carries(document: PictureDocument | None, picture: DisplayPicture) -> bool:
     read: it is never the draft's."""
     return (document is not None and dict(document.hardware) == dict(picture.hardware)
             and document.software == picture.software and document.signal_range == picture.signal_range
-            and document.light == picture.light)
+            and document.light == picture.light and document.correction == picture.correction)
 
 
 def hardware_answered(hardware: Mapping[VcpCode, int], document: PictureDocument | None,
@@ -385,11 +409,12 @@ def copied(source: DisplayPicture, target: DisplayPicture, *,
     """(`target` with `source`'s software and light and the copied hardware merged over the
     target's, the source codes skipped in picture-list order): `hardware.copied_hardware` decides
     which hardware values carry over; a skipped code, and every target code the source does not set,
-    stays as it is on the target, and so does the target's signal range (it follows each display)."""
+    stays as it is on the target, and so do the target's signal range (it follows each display) and
+    its correction (measured for that display alone; decision 0041)."""
     hardware, skipped = copied_hardware(source.hardware, source_offered=source_offered,
                                         target_offered=target_offered)
     return DisplayPicture(_in_list_order({**target.hardware, **hardware}), source.software,
-                          target.signal_range, source.light), skipped
+                          target.signal_range, source.light, target.correction), skipped
 
 
 def with_befores(session: PictureSession, report: PictureReport) -> PictureSession:
@@ -430,7 +455,8 @@ def restored(session: PictureSession, *, entry_id: UUID, entry_display_id: UUID,
       code `picture` does not set is "as the display has it";
     - software and signal range: `picture`'s;
     - light: `picture`'s when `light_recorded`, else the draft's own (`light_kept`: the entry was
-      written before the Display had a light).
+      written before the Display had a light);
+    - correction: `picture`'s (an entry from before decision 0041 reads as the identity).
     The test pattern is never restored (the session's ask stays). Every hardware code and software
     setting whose draft value changed joins the touched sets (so Revert puts the display back),
     `restored_from` becomes `entry_id`, and the lease is touched."""
@@ -441,7 +467,7 @@ def restored(session: PictureSession, *, entry_id: UUID, entry_display_id: UUID,
     skipped = tuple(code for code in PICTURE_LIST if code in picture.hardware and code not in hardware)
     before = session.draft
     draft = DisplayPicture(_in_list_order(hardware), picture.software, picture.signal_range,
-                           picture.light if light_recorded else before.light)
+                           picture.light if light_recorded else before.light, picture.correction)
     touched_hardware = {code for code in {*before.hardware, *draft.hardware}
                         if before.hardware.get(code) != draft.hardware.get(code)}
     touched_software = {setting for setting, field in _SOFTWARE_FIELDS.items()

@@ -27,6 +27,7 @@ from appliance.host.host_linux import (
 )
 from appliance.host.last_word import write_last_word
 from appliance.host.light_sensor import IIO_ROOT, LightMeter, start_light_meter
+from appliance.host.meter import CameraMeter, start_camera_meter
 from appliance.host.node_health import NodeHealthJudge, NodeReadings, start_stated
 from appliance.host.reboot import RebootAsks
 from appliance.kernel.clock import boot_id
@@ -119,23 +120,30 @@ def begin_reboot(asks: RebootAsks, driver: SystemdRebootDriver) -> None:
 
 @dataclass(frozen=True)
 class HostBus:
-    """HostCore on the Node's bus: its host-line session and the wired light meter feeding it."""
+    """HostCore on the Node's bus: its host-line session, the wired light meter and the camera meter
+    (decision 0041; None without a camera) feeding it."""
     session: BusSession
     meter: LightMeter
+    camera: CameraMeter | None = None
 
     def stop(self) -> None:
         self.meter.stop()
+        if self.camera is not None:
+            self.camera.stop()
         self.session.stop()
 
 
 def start_host_bus(node: NodeState, *, reboot: Callable[[NodeReboot], NodeRebootOutcome],
-                   accepted: Callable[[], None], url: str = NODE_BUS_URL, iio_root: Path = IIO_ROOT) -> HostBus:
+                   accepted: Callable[[], None], url: str = NODE_BUS_URL, iio_root: Path = IIO_ROOT,
+                   camera: bool = True) -> HostBus:
     """The host component on the Node's bus (appliance/host/bus.py `host_session`, which says what `reboot`
     and `accepted` are), on its own thread and never waited on, stating `node`, and a wired light meter,
-    if any, on its own thread onto the host line's state; both started (it returns at once)."""
+    if any, and a camera meter, if the Node has a camera and `camera`, each on its own thread onto the
+    host line's state; all started (it returns at once)."""
     session = host_session(node, url=url, reboot=reboot, accepted=accepted)
     session.start()
-    return HostBus(session, start_light_meter(session.state.put, root=iio_root))
+    return HostBus(session, start_light_meter(session.state.put, root=iio_root),
+                   start_camera_meter(session.state.put) if camera else None)
 
 
 def main() -> None:

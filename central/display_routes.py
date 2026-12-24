@@ -13,6 +13,7 @@ slices C1-C3; a composition-root module like library_routes.py). One route per q
 | POST | /v1/operator/picture-sessions/{session_id}/hardware-edits | HardwareEdit | PictureSequence | 404 unknown_session, 410 session_ended, 409 stale_sequence, not_offered, 422 out_of_range |
 | POST | /v1/operator/picture-sessions/{session_id}/software-edits | SoftwareEdit | PictureSequence | 404, 410, 409 stale_sequence, 422 out_of_range |
 | POST | /v1/operator/picture-sessions/{session_id}/light-edits | LightEdit | PictureSequence | 404, 410, 409 stale_sequence |
+| POST | /v1/operator/picture-sessions/{session_id}/correction-edits | CorrectionEdit | PictureSequence | 404 unknown_session, 410 session_ended, 409 stale_sequence, 422 out_of_range |
 | POST | /v1/operator/picture-sessions/{session_id}/signal-range-edits | SignalRangeEdit | PictureSequence | 404 unknown_session, 410 session_ended, 409 stale_sequence, 422 (a value outside SignalRange) |
 | POST | /v1/operator/picture-sessions/{session_id}/test-pattern-edits | TestPatternEdit | PictureSequence | 404 unknown_session, 410 session_ended, 409 stale_sequence, 422 (a value outside TestPattern) |
 | POST | /v1/operator/picture-sessions/{session_id}/keepalive | | PictureSessionView | 404, 410 |
@@ -50,6 +51,7 @@ from central.displays.ports import (
     PictureQueries,
 )
 from central.displays.views import (
+    CorrectionEdit,
     DisplayPowerSettings,
     FrameDisplayView,
     FramePictureView,
@@ -145,6 +147,11 @@ def mount_picture_routes(app: FastAPI, *, admin: Any, queries: PictureQueries, c
               response_model=PictureSequence)
     def edit_light(session_id: UUID, request: LightEdit, by: Actor = Depends(admin)) -> PictureSequence:
         return commands.edit_light(session_id, request, by=by)
+
+    @app.post(PICTURE_SESSIONS + "{session_id}/correction-edits", dependencies=[Depends(admin)],
+              response_model=PictureSequence)
+    def edit_correction(session_id: UUID, request: CorrectionEdit, by: Actor = Depends(admin)) -> PictureSequence:
+        return commands.edit_correction(session_id, request, by=by)
 
     @app.post(PICTURE_SESSIONS + "{session_id}/signal-range-edits", dependencies=[Depends(admin)],
               response_model=PictureSequence)

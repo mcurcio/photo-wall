@@ -194,7 +194,8 @@ function carries(view, draft) {
  *            restore: (entryId: string) => Promise<{ok: true, result: import("./pictureApi.js").PictureRestoreResult}|{ok: false, error: string}>,
  *            busy: boolean,
  *            error: Problem|null, unavailable: Problem|null, waitingFor: string|null,
- *            latest: number|null, savedAt: number|null, leftAt: number|null}}
+ *            latest: number|null, savedAt: number|null, leftAt: number|null,
+ *            adoptRun: () => void, sessionId: string|null}}
  *   `unavailable`: why no session can begin (no Node, no display); `waitingFor`: someone else's
  *   session, in words; `latest` counts this session's changes, for the bar (null: no session).
  */
@@ -213,6 +214,9 @@ export function usePictureSession({ frameId, open }) {
   const [busy, setBusy] = useState(false);
   const [savedAt, setSavedAt] = useState(/** @type {number|null} */ (null));
   const [leftAt, setLeftAt] = useState(/** @type {number|null} */ (null));
+  // A setup run (decision 0041) changed this session's picture through Central, not through the draft:
+  // Done must keep it and Revert put it back, so the session counts as changed until one of them.
+  const [adopted, setAdopted] = useState(false);
   // Read by the loop between renders. `taken`: what this session has accepted; `wrote` counts
   // accepted writes and `readFor` is the count a read began after, so a read older than the last
   // write never says shown. `flight` is the request in flight; `acting` holds the loop.
@@ -487,6 +491,7 @@ export function usePictureSession({ frameId, open }) {
     }
     setSession(null);
     setDraft(EMPTY);
+    setAdopted(false);
     setError(null);
     setSavedAt(Date.now() / 1000);
     state.current.waitUntil = 0;
@@ -533,19 +538,27 @@ export function usePictureSession({ frameId, open }) {
     const open_ = state.current.session;
     setSession(null);
     setDraft(EMPTY);
+    setAdopted(false);
     setError(null);
     if (open_ !== null) await end(open_);
     state.current.waitUntil = 0;
   }), [act, end, setDraft, setSession]);
 
-  const dirty = !isEmpty(draft);
+  const dirty = !isEmpty(draft) || adopted;
+  /** A setup run changed the picture in this session (Done keeps it, Revert puts it back). */
+  const adoptRun = useCallback(() => {
+    setAdopted(true);
+    state.current.wrote += 1;
+    setShownRead(false);
+    setChanges((count) => count + 1);
+  }, []);
   const pending = session !== null && nextWrite(draft, taken) !== null;
   const shown = session !== null && !pending && shownRead && view !== null && carries(view, draft);
   /** @type {Phase} */
   const phase = session === null ? "idle" : shown ? "shown" : dirty ? "waiting" : "live";
   return {
     view, phase, draft, dirty, changeHardware, changeSoftware, changeLight, changeSignalRange, changeTestPattern, done,
-    revert, restore, busy, error, unavailable, waitingFor,
+    revert, restore, busy, error, unavailable, waitingFor, adoptRun, sessionId: session?.session_id ?? null,
     latest: session === null ? null : changes, savedAt, leftAt,
   };
 }

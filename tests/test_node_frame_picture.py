@@ -18,12 +18,12 @@ from contracts.node_frame import (
     picture_change_text,
 )
 from contracts.node_picture import DisplayLight
-from contracts.tuning import TestPattern
+from contracts.tuning import PATCH_PATTERNS, TestPattern
 
 LIGHT = DisplayLight(matched_lux=1000.0, black=0.0003)
 WARM = PictureOperations("HDMI-A-1", 6, (1.0, 0.7114, 0.4250), 0.5, 24 / 22, LIGHT)
-V8_FIELDS = {"output_id", "picture_change", "rgb_multipliers", "contrast_slope", "gamma_exponent", "light",
-             "test_pattern"}
+V9_FIELDS = {"output_id", "picture_change", "rgb_multipliers", "contrast_slope", "gamma_exponent", "light",
+             "test_pattern", "correction", "test_level"}
 
 
 def _operations(**changes) -> PictureOperations:
@@ -40,11 +40,11 @@ def test_operations_round_trip(operations):
     assert encode_picture_operations(decode_picture_operations(raw)) == raw
 
 
-def test_v8_carries_exactly_its_seven_fields():
+def test_v9_carries_exactly_its_nine_fields():
     """The sliders and the Display's LUT are gone (owner, 2026-10-15, Q2: "the paper replaces
-    them"); the Display's light rides in their place."""
+    them"); the Display's light rides in their place; v9 adds the correction (decision 0041)."""
     value = json.loads(encode_picture_operations(WARM))
-    assert set(value) == V8_FIELDS
+    assert set(value) == V9_FIELDS
     assert value["light"] == {"matched_lux": 1000.0, "black": 0.0003}
     for old in ("light_factor", "saturation", "highlight_knee", "black_floor", "lut"):
         with pytest.raises(ValueError, match="^picture_operations$"):
@@ -119,7 +119,8 @@ def test_v6_operations_carry_the_test_pattern_and_round_trip():
     """Mutation probe: decode the pattern as its plain string (not TestPattern(...)) -> the
     operations' validator refuses every pattern."""
     for pattern in TestPattern:
-        operations = _operations(test_pattern=pattern)
+        operations = _operations(test_pattern=pattern,
+                                 test_level=(1, 2, 3) if pattern in PATCH_PATTERNS else None)
         raw = encode_picture_operations(operations)
         assert json.loads(raw)["test_pattern"] == pattern.value
         assert decode_picture_operations(raw) == operations

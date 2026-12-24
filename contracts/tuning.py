@@ -8,7 +8,8 @@ both, as a LUT's name lives in contracts/lut.py: contracts/node_picture.py impor
 contracts/kelvin.py, which imports contracts/node_frame.py.
 
 Rules this module owns (one home each): which test patterns exist and their wire values; the
-signal's top code a raw step is counted in (SIGNAL_LEVELS).
+signal's top code a raw step is counted in (SIGNAL_LEVELS); which patterns carry a level and what
+a valid level is (`PATCH_PATTERNS`, `valid_level`; decision 0041).
 
 Rules it does NOT own: when one is up and its bound (contracts/node_picture.py, Central's
 central/displays/picture.py, the Pi's appliance/display_host/picture.py), how the Player lays one
@@ -41,6 +42,10 @@ class TestPattern(StrEnum):
     BLACK_LEVEL = "black-level"     # PLUGE-like (ITU-R BT.814): raw 0 with raw steps 1..20
     TARGET_PRE_SOFTWARE = "target-pre-software"     # the screen board, raw: the display alone
     TARGET_POST_SOFTWARE = "target-post-software"   # the screen board through Photo Wall's steps
+    # Display setup's measuring patches (decision 0041): the whole opening one colour, its level
+    # (each channel a code 0..SIGNAL_LEVELS) carried beside the pattern (`PATCH_PATTERNS`).
+    PATCH_RAW = "patch-raw"         # raw, as BLACK_LEVEL: the bare panel is measured
+    PATCH = "patch"                 # through Photo Wall's steps, the correction too: the check
 
 
 SIGNAL_LEVELS: Final = 255     # an 8-bit output's top code (the test Pi: output_bpc 8): raw step k is k / SIGNAL_LEVELS
@@ -50,4 +55,18 @@ TARGET_PATTERNS: Final[frozenset[TestPattern]] = frozenset(
     {TestPattern.TARGET_PRE_SOFTWARE, TestPattern.TARGET_POST_SOFTWARE})
 
 
-__all__ = ["SIGNAL_LEVELS", "TARGET_PATTERNS", "TestPattern"]
+# The patterns that carry a level (decision 0041); every other pattern carries none.
+PATCH_PATTERNS: Final[frozenset[TestPattern]] = frozenset({TestPattern.PATCH_RAW, TestPattern.PATCH})
+Level = tuple[int, int, int]
+
+
+def valid_level(pattern: TestPattern | None, level: object) -> bool:
+    """`level` is three ints (never bools) in 0..SIGNAL_LEVELS for a patch pattern, and None for any
+    other pattern (or none)."""
+    if pattern in PATCH_PATTERNS:
+        return (isinstance(level, tuple) and len(level) == 3
+                and all(type(v) is int and 0 <= v <= SIGNAL_LEVELS for v in level))
+    return level is None
+
+
+__all__ = ["PATCH_PATTERNS", "SIGNAL_LEVELS", "TARGET_PATTERNS", "Level", "TestPattern", "valid_level"]
