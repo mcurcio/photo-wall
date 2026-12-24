@@ -89,3 +89,37 @@ def test_the_generator_refuses_a_foreign_continuation_an_empty_window_and_a_nega
         continuation_layers(plan, continuation, held={"a"}, start=10, end=10)
     with pytest.raises(ValueError, match="negative slot"):
         continuation_assignment_id(continuation, -1, "a")
+
+
+def _with_video(duration, **fields):
+    plan, _ = _plan(**fields)
+    clip = Variant(asset_id="asset-b", recipe_id="e" * 64, sha256="a" * 64, size=20, media_type="video/mp4",
+                   width=30, height=20, duration=duration)
+    layers = tuple(Layer(**{**layer.model_dump(), "variant": clip, "after_end": "leave_as_is"})
+                   if layer.assignment_id == "b" else layer for layer in plan.layers)
+    plan = plan.model_copy(update={"layers": layers})
+    return plan, plan.continuations[0]
+
+
+def test_a_video_slot_lasts_the_video_and_the_next_starts_its_lead_before_the_end():
+    """Decision 0043, cut off from Central too."""
+    plan, continuation = _with_video(25)
+    held = {"a", "b", "c"}
+    layers = continuation_layers(plan, continuation, held=held, start=30, end=100)
+    assert [(layer.start, layer.end) for layer in layers] == [
+        (29, 40), (39, 64), (63, 74), (73, 84), (83, 108)]
+    late = continuation_layers(plan, continuation, held=held, start=10_000, end=10_050)
+    assert all(earlier.end - 1 == later.start for earlier, later in zip(late, late[1:]))
+    assert late[0].start <= 10_000 < late[0].end
+    # Central names each slot without knowing what the Player held.
+    for some in (held, {"b"}, {"a", "b"}):
+        for layer in continuation_layers(plan, continuation, held=some, start=10_000, end=10_050):
+            found = continuation_source(plan, layer.assignment_id, at=layer.start + 1)
+            assert found is not None and found[2].variant == layer.variant
+
+
+def test_a_video_shorter_than_its_two_fades_holds_its_last_frame():
+    plan, continuation = _with_video(1.5)
+    layers = continuation_layers(plan, continuation, held={"b"}, start=30, end=33)
+    assert [(layer.start, layer.end) for layer in layers] == [(29, 31), (30, 32), (31, 33), (32, 34)]
+    assert layers[0].position(31) == 1.5

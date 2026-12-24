@@ -784,6 +784,9 @@ class Coordinator:
                 reserved=reserved,
                 frame_uncertainty=frame_uncertainty,
                 actions=actions,
+                offered=frozenset(
+                    layer.assignment_id for plans in offers.values() if plans
+                    for layer in max(plans, key=lambda plan: (plan.issued_at, plan.revision)).layers),
             )
             groups = self._groups(conn, projection, now, horizon_end, configurations)
             for proposal in projection.players:

@@ -286,6 +286,12 @@ class Intent(FrozenModel):
     after_end: AfterEnd = "leave_as_is"
     actuator_value: Unit | None = None
     phase: Literal["body", "outro"]
+    # Decision 0043, for the Planner alone (not served), which gives a video its own end: the Scene's
+    # seconds per photo, how long before its turn a following photo starts to show
+    # (`_turn_lead`), and the latest a video may play to (`_plays_until`; None: its own end).
+    turn_seconds: Seconds = Field(default=0, exclude=True)
+    lead_seconds: Seconds = Field(default=0, exclude=True)
+    plays_until: FiniteFloat | None = Field(default=None, exclude=True)
     # Roadmap 5a: the Intent's own Scene's selection (a child Scene's is its own), copied by
     # `timeline` (slice O1); the Planner reads it.
     selection: SceneSelection = SceneSelection()
@@ -510,6 +516,18 @@ def _turn_lead(scene: Scene) -> float:
     """How long before its turn a photo that follows another of its Run starts to show: a
     cross-fade's seconds; none for fade out and in."""
     return scene.transition.seconds if scene.transition.style == "cross_fade" else 0.0
+
+
+def _plays_until(run: _Run, contribution: Contribution) -> float | None:
+    """The latest a video in the Run's current turn may play to (decision 0043): the end a person
+    chose for a Show now, and the start of its Scene's ending on its Frame once the Run's end is
+    known. None: to its own end, past the Run's too, since the turn holding a stop plays out."""
+    ends = [run.ends_at]
+    if run.phase == "outro" or any(ending.target == contribution.target
+                                   for ending in run.scene.outro_contributions):
+        ends.append(run.outro_started_at + run.scene.outro_seconds if run.phase == "outro"
+                    else run.body_ends_at)
+    return min((end for end in ends if end is not None), default=None)
 
 
 def _last_turn(run: _Run) -> bool:
@@ -1862,6 +1880,8 @@ class Runtime:
                     fade_in_seconds=fade_in, fade_out_seconds=fade_out,
                     after_end=after_end,
                     actuator_value=value, phase=run.phase,
+                    turn_seconds=run.scene.cycle_seconds, lead_seconds=_turn_lead(run.scene),
+                    plays_until=_plays_until(run, contribution),
                     selection=run.scene.selection,
                 ))
         winners: dict[str, Intent] = {}

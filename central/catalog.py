@@ -14,6 +14,9 @@ class Candidate(Model):
     original_width: int = Field(gt=0)
     original_height: int = Field(gt=0)
     captured_at: Instant
+    # A video's length as the library states it, for planning it before it is prepared (decision
+    # 0043); its prepared copy's wins once there is one. None for an image.
+    duration: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     variant: Variant | None = None
     preparation_failure: str | None = Field(default=None, pattern=r"^[a-z_]{1,64}$")
     # Roadmap 5a: its key content (central/wall_plan/key_content.py), hydrated at read time like

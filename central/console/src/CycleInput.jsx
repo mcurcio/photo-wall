@@ -12,7 +12,8 @@ import { Field } from "./Field.jsx";
  */
 export function CycleField({ problems, seconds, onSeconds }) {
   return (
-    <Field id={problems.idFor("cycle")} label={PLAYBACK_LABELS.cycle} reason={problems.reasonFor("cycle")}>
+    <Field id={problems.idFor("cycle")} label={PLAYBACK_LABELS.cycle} reason={problems.reasonFor("cycle")}
+      hint={PLAYBACK_LABELS.cycleHint}>
       {(props) => (
         <span className="field__with-unit">
           <input

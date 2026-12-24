@@ -516,6 +516,7 @@ class PoolMember(Model):
     taken_at: Instant
     width: int = Field(gt=0, strict=True)
     height: int = Field(gt=0, strict=True)
+    duration: float | None = Field(default=None, gt=0, allow_inf_nan=False)    # a video's, seconds
 
 
 class InPool(Model):

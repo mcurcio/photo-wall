@@ -24,7 +24,7 @@ import hashlib
 import json
 import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from pydantic import Field
@@ -51,6 +51,7 @@ from central.wall_plan.assignment import (
     Slot,
     UnfilledReason,
     WallLimits,
+    WallPlan,
     candidate_shape_fit,
     fits_slot,
     frame_clock_uncertainty,
@@ -82,6 +83,7 @@ from central.wall_plan.order import (
     scene_passes,
 )
 from central.wall_plan.selection import crop_limit_of
+from central.wall_plan.video_turns import AFTER_VIDEO, JOIN, Turn, after_video_id, turn_after
 from contracts.models import (
     AfterEnd,
     Continuation,
@@ -372,6 +374,9 @@ class _Applied:
     pass_over: dict[str, frozenset[str]] = field(default_factory=dict)
     reserved: list[Reservation] = field(default_factory=list)
     never: frozenset[str] = frozenset()
+    # Decision 0043 (`_apply_videos`): offered layers kept whole that no turn of this pass names (a
+    # video whose own turn is over, or the picture after one).
+    kept: list[Layer] = field(default_factory=list)
 
 
 def show_now_starts(runs: Iterable[RunView], target: str) -> tuple[float, ...]:
@@ -619,6 +624,110 @@ def _apply_never(applied: _Applied, actions: WallActions, frames: _Frames,
                 applied.renamed[own] = renamed
 
 
+# --- Videos already offered (decision 0043) --------------------------------------------------------
+
+def _is_video(layer: Layer) -> bool:
+    return layer.variant is not None and layer.variant.duration is not None
+
+
+def _apply_videos(applied: _Applied, showings: Sequence[Intent], runs: Sequence[RunView],
+                  locks: Mapping[str, Layer], offered: frozenset[str], actions: WallActions,
+                  now: float) -> None:
+    """The videos Central offered, as changes to this pass, after the wall actions': each keeps its
+    own end, sets aside its Run's turns on its Frame it runs into, and is followed by the turn
+    after it (central/wall_plan/video_turns.py), as the pass that placed it planned it. A video whose own turn is over, and the
+    picture after one, are kept while on screen and in their Player's latest offer (`offered`), past their
+    Run's end too, unless the Run was cancelled or its Scene's ending has covered them; one a wall
+    action withdrew is not. Pure."""
+    phases = {run.run_id: run.phase for run in runs}
+    withdrawn = ({skip.skipped for skip in actions.skips}
+                 | {held.layer.assignment_id for pause in actions.pauses for held in pause.held})
+    turns: dict[tuple[str, str], list[Intent]] = {}
+    covered: set[tuple[str, str]] = set()     # where a Scene's ending is drawn at full
+    for intent in sorted(showings, key=lambda i: i.interval_start):
+        key = (intent.run_id, intent.target)
+        if intent.phase == "outro":
+            if intent.shows_from + intent.fade_in_seconds <= now:
+                covered.add(key)
+        elif intent.kind == "media":
+            turns.setdefault(key, []).append(intent)
+    named: dict[tuple[str, str], dict[str, Intent | None]] = {}
+    for key, intents in turns.items():
+        named[key] = {applied.renamed.get(own, own): intent for intent in intents
+                      if (own := assignment_id(intent)) not in applied.aside}
+    for successor in applied.successors:
+        named.setdefault((successor.intent.run_id, successor.intent.target), {})[
+            successor.identity] = None
+    found: dict[tuple[str, str], list[Layer]] = {}
+    for identity, layer in locks.items():
+        key = (layer.run_id, f"frame:{layer.frame_id}")
+        if layer.presentation != "media" or layer.end <= now:
+            continue
+        if identity in named.get(key, {}):
+            if _is_video(layer):
+                found.setdefault(key, []).append(layer)
+        elif (identity in offered and identity not in withdrawn and layer.start <= now
+              and (_is_video(layer) or identity.startswith(AFTER_VIDEO))
+              and phases.get(layer.run_id, "cancelled") != "cancelled" and key not in covered):
+            found.setdefault(key, []).append(layer)
+    for key, layers in found.items():
+        reached = -math.inf
+        for layer in sorted(layers, key=lambda layer: layer.start):
+            if layer.start >= reached - JOIN or layer.assignment_id not in named.get(key, {}):
+                reached = max(reached, _keep_video(
+                    applied, layer, named.get(key, {}), turns.get(key, ()), locks, now))
+
+
+def _keep_video(applied: _Applied, layer: Layer, named: Mapping[str, Intent | None],
+                turns: Sequence[Intent], locks: Mapping[str, Layer], now: float) -> float:
+    """One offered video (or the picture after one) and what follows it, to the first turn not
+    offered yet or that is no video's; answers when the last of them starts to be replaced."""
+    if layer.assignment_id not in named:
+        applied.kept.append(layer)
+    while True:
+        own = named.get(layer.assignment_id)
+        after = None
+        if turns:
+            after = turn_after(layer.end, [Turn(assignment_id(t), t.interval_start, t.interval_end)
+                                           for t in turns], turns[0].turn_seconds)
+        rejoined = None if after is None else next(
+            t for t in turns if assignment_id(t) == after.rejoins.turn_id)
+        reach = layer.end if after is None else after.end
+        for turn in turns:
+            if (turn is not own and turn.interval_start < reach - JOIN
+                    and turn.interval_end > layer.start + turn.lead_seconds + JOIN
+                    and (own is None or turn.interval_start > own.interval_start)):
+                applied.aside.add(assignment_id(turn))
+                applied.renamed.pop(assignment_id(turn), None)
+        if after is None or rejoined is None:
+            return layer.end
+        identity = after_video_id(layer.assignment_id)
+        lock = locks.get(identity)
+        if (lock is not None and lock.variant is not None and lock.start > now
+                and lock.variant.asset_id in applied.never):
+            identity, lock = after_video_id(layer.assignment_id, lock.variant.asset_id), None
+            lock = locks.get(identity)
+        if lock is not None:
+            applied.kept.append(lock)
+            layer = lock
+            continue
+        lead = min(rejoined.lead_seconds, (layer.end - layer.start) / 2)
+        applied.successors.append(_Successor(identity=identity, intent=_after_video(
+            rejoined, layer.end, after.end, lead)))
+        return layer.end - lead
+
+
+def _after_video(rejoined: Intent, turn: float, end: float, lead: float) -> Intent:
+    """The turn after a video ending at `turn`: the one it rejoins, from there to `end`, shown from
+    `lead` before it. Never its Run's first turn, so it waits for no grant."""
+    half = (end - turn + lead) / 2
+    return rejoined.model_copy(update={
+        "interval_start": turn, "shows_from": turn - lead, "interval_end": end,
+        "cycle_index": max(1, rejoined.cycle_index),
+        "fade_in_seconds": min(rejoined.fade_in_seconds, half),
+        "fade_out_seconds": min(rejoined.fade_out_seconds, half)})
+
+
 @dataclass(frozen=True, slots=True)
 class _Pending:
     """A media slot waiting for the wall assignment, with what its layer needs."""
@@ -667,6 +776,12 @@ class _ProjectionBuilder:
         self.pool_refs: dict[str, tuple[str, ...]] = {}
         self.cut: float | None = None
         self.cues: dict[str, CueMember] = {}
+        # Decision 0043: every showing planned, by id, each video at its own end; and the ids of the
+        # pictures that follow an offered video.
+        self.turns: dict[str, Intent] = {}
+        self.after_videos = frozenset(
+            [successor.identity for successor in self.actions.successors]
+            + [layer.assignment_id for layer in self.actions.kept])
         self.wanted: dict[str, tuple[str, UnfilledSpan]] = {}   # media Intents inside the horizon
         self.awaited: set[str] = set()     # slots left unfilled with a photo on its way
         # Decision 0032, set by `plan`: the walk's committed extents and each offered media
@@ -786,6 +901,8 @@ class _ProjectionBuilder:
         if identity is None or identity in self.seen:
             return
         self.seen.add(identity)
+        intent = self._as_offered(intent, identity)
+        self.turns[identity] = intent
         self._want(intent, window, identity)
         self._place(intent, window, identity, successor)
         if successor is None and intent.cycle_index == 0 and (
@@ -793,6 +910,18 @@ class _ProjectionBuilder:
             self.cues[identity] = CueMember(
                 assignment_id=identity, root_id=intent.root_id, target=intent.target,
                 shows_from=intent.shows_from, interval_end=intent.interval_end)
+
+    def _as_offered(self, intent: Intent, identity: str) -> Intent:
+        """`intent` with the end its offered video has (decision 0043), which no longer fades out
+        when a cross-fade follows it; any other showing as it is."""
+        lock = self.locks.get(identity)
+        if lock is None or not _is_video(lock) or intent.kind != "media":
+            return intent
+        followed = intent.lead_seconds > 0 and (
+            after_video_id(identity) in self.after_videos or lock.end < intent.interval_end - JOIN)
+        fade_out = 0.0 if followed else min(intent.fade_out_seconds,
+                                            max(0.0, lock.end - lock.start - lock.fade_in))
+        return intent.model_copy(update={"interval_end": lock.end, "fade_out_seconds": fade_out})
 
     def _want(self, intent: Intent, window: PlanWindow, identity: str) -> None:
         """Record an Intent inside the preparation horizon on a bound Frame, before anything can
@@ -870,7 +999,10 @@ class _ProjectionBuilder:
                 assignment_id(intent), frozenset()),
             pass_over=frozenset() if successor is not None else self.actions.pass_over.get(
                 assignment_id(intent), frozenset()),
-            prefer=successor.prefer if successor is not None else None))
+            prefer=successor.prefer if successor is not None else None,
+            run=intent.run_id, lead=intent.lead_seconds, turn=intent.interval_start,
+            seconds=intent.turn_seconds, fade_out=intent.fade_out_seconds,
+            plays_until=intent.plays_until))
         if not authored:
             self.pool_refs[pool] = intent.source_refs
         self.pending.append(pending)
@@ -1110,12 +1242,14 @@ class _ProjectionBuilder:
                 asset_id=selected.get(identity) if layer.presentation == "media" else None,
                 start=layer.start, end=layer.end, fade_in=layer.fade_in,
                 after_end=layer.after_end))
+        self._before_offered()
         current_pass = {scene_id: line.pass_number for scene_id, line in lines.items()}
         wall = plan_wall(tuple(item.slot for item in self.pending), tuple(self.fixed),
                          history.kept, candidates, lines, pools, window=window,
                          max_clock_uncertainty=max_clock_uncertainty, limits=wall_limits,
                          settings=self.settings, reserved=(*reserved, *self.actions.reserved),
                          frame_uncertainty=frame_uncertainty, never=self.actions.never)
+        self._take_videos(wall, window)
         self.on_screen = wall.on_screen
         self.photo_of = {identity: asset_id for identity, asset_id in selected.items()
                          if identity in self.used_locks}
@@ -1150,6 +1284,52 @@ class _ProjectionBuilder:
                         for need in sorted(wall.prepare, key=lambda need: need.asset_id)]
         measurements = [MeasureRequest(asset_id=asset_id) for asset_id in wall.measure]
         return planned, acquisitions, measurements
+
+    def _before_offered(self) -> None:
+        """Each slot told when its Run's next picture already offered on its Frame takes its turn
+        (decision 0043: a video does not run into one)."""
+        starts: dict[tuple[str, str], list[float]] = {}
+        for identity in self.used_locks:
+            if (intent := self.turns.get(identity)) is not None:
+                starts.setdefault((intent.run_id, intent.target), []).append(intent.interval_start)
+        self.pending = [replace(item, slot=item.slot.model_copy(update={"before": min(
+            (at for at in starts.get((item.intent.run_id, item.intent.target), ())
+             if at > item.intent.interval_start), default=None)})) for item in self.pending]
+
+    def _take_videos(self, wall: WallPlan, window: PlanWindow) -> None:
+        """The turns the walk's videos changed (decision 0043): those set aside are no longer
+        planned, each video ends at its own end, and each slot made after one is planned as the
+        turn it rejoins, under its own id."""
+        items = {item.slot.slot_id: item for item in self.pending}
+        for slot in wall.made:
+            rejoined = items.get(slot.rejoins)
+            if rejoined is None or self.past_cut(slot.start, slot.slot_id):
+                continue
+            intent = rejoined.intent.model_copy(update={
+                "interval_start": slot.turn, "shows_from": slot.start, "interval_end": slot.end,
+                "cycle_index": max(1, rejoined.intent.cycle_index),
+                "fade_in_seconds": slot.fade_in, "fade_out_seconds": slot.fade_out})
+            binding = self.frames[intent.target][1]
+            items[slot.slot_id] = _Pending(
+                intent=intent, player_id=rejoined.player_id, slot=slot,
+                fields=self._layer_fields(intent, binding, slot.slot_id))
+            self.turns[slot.slot_id] = intent
+            self._want(intent, window, slot.slot_id)
+        for identity in wall.aside:
+            for known in (items, self.turns, self.wanted, self.cues):
+                known.pop(identity, None)
+        for placed in wall.placed:
+            item = items.get(placed.slot_id)
+            if item is None or placed.end is None:
+                continue
+            update = {"interval_end": placed.end, "fade_out_seconds": placed.fade_out}
+            self.turns[placed.slot_id] = item.intent.model_copy(update=update)
+            items[placed.slot_id] = replace(item, fields={
+                **item.fields, "end": placed.end, "fade_out": placed.fade_out},
+                slot=item.slot.model_copy(update={"end": placed.end}))
+            if (cue := self.cues.get(placed.slot_id)) is not None:
+                self.cues[placed.slot_id] = cue.model_copy(update={"interval_end": placed.end})
+        self.pending = list(items.values())
 
     def _settle_slot(self, item: _Pending, window: PlanWindow, placed: Mapping, unfilled: Mapping,
                      candidates: Mapping[str, Candidate], current_pass: Mapping[str, int],
@@ -1225,7 +1405,8 @@ class _ProjectionBuilder:
                     continue
                 first, until = segment
                 lead = first.interval_start - first.shows_from
-                seconds = first.interval_end - first.interval_start
+                # The Scene's pace: this turn itself may be the shorter one after a video.
+                seconds = first.turn_seconds or first.interval_end - first.interval_start
                 if lead > seconds:
                     continue
                 found.append(ContinuationSegment(
@@ -1253,13 +1434,13 @@ class _ProjectionBuilder:
                                   guard=guard)
 
     def result(self, window: PlanWindow, history: WallHistory,
-               max_clock_uncertainty: float, *, intents: Sequence[Intent] = (),
+               max_clock_uncertainty: float, *,
                known_until: float = math.inf, reserved: Sequence[Reservation] = (),
                frame_uncertainty: Mapping[str, float] | None = None) -> Projection:
         now, horizon_end = window.now, window.preparation_end
         planned, acquisitions, measurements = self.plan(
             window, history, max_clock_uncertainty, reserved, frame_uncertainty)
-        continuations = self._continuations(intents, known_until, max_clock_uncertainty,
+        continuations = self._continuations(tuple(self.turns.values()), known_until, max_clock_uncertainty,
                                             frame_uncertainty)
         players = tuple(PlayerProposal(
             player_id=player,
@@ -1303,8 +1484,12 @@ def project(
     reserved: Sequence[Reservation] = (),
     frame_uncertainty: Mapping[str, float] | None = None,
     actions: WallActions = WallActions(),
+    offered: frozenset[str] | None = None,
 ) -> Projection:
     """Build complete-cycle proposals without changing any supplied state.
+
+    `offered` (decision 0043): the layers of each Player's latest offer, by id; None: every lock. A
+    video, or the picture after one, plays on past the turn that placed it only while it is in it.
 
     `actions` (decision 0036, slice 3): a lock withdrawn by a skip, a pause or a listing is not
     kept; its successor carries `successor_id(anchor_id, cause)` (cause: the skip's, pause's or
@@ -1368,6 +1553,8 @@ def project(
         locked_assignments, history, now,
         lambda frame_id: 2 * frame_clock_uncertainty(frame_id, max_clock_uncertainty,
                                                      frame_uncertainty))
+    _apply_videos(applied, showings, timeline.views[0].runs, locked_assignments,
+                  frozenset(locked_assignments) if offered is None else offered, actions, now)
     builder = _ProjectionBuilder(
         bindings_by_player=bindings_by_player,
         sources=lines.sources(runtime.planning_source_refs()), lines=lines,
@@ -1384,6 +1571,8 @@ def project(
         builder.cut_at(cutoff, "assignments")
     for held in applied.held:   # a pause's held layers first: nothing beneath them is planned
         builder.fix(held.layer, held.asset_id, window, selection=_held_selection(held, history))
+    for layer in applied.kept:
+        builder.fix(layer, builder.lock_photo(layer, history), window)
     for successor in applied.successors:
         try:
             if successor.lock is not None:
@@ -1401,7 +1590,7 @@ def project(
         except Exception as error:   # noqa: BLE001 - the per-Intent bulkhead
             builder.refuse(intent, error, identity)
     known_until = timeline.until if builder.cut is None else min(timeline.until, builder.cut)
-    return builder.result(window, history, max_clock_uncertainty, intents=showings,
+    return builder.result(window, history, max_clock_uncertainty,
                           known_until=known_until, reserved=reserved,
                           frame_uncertainty=frame_uncertainty)
 
