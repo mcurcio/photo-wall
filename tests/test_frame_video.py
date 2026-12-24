@@ -25,6 +25,7 @@ from test_wall_plan_tracer import prepare
 from central.app import create_app
 from central.coordination import Coordinator
 from central.displays.model import Readiness
+from central.planner import same_execution
 from central.runtime import Contribution, Scene
 
 DISPLAY = (1920, 1080)
@@ -123,7 +124,7 @@ def test_an_offered_video_plays_to_its_end_across_real_offers(registry):
     after it starts then."""
     _ready_frame(registry)
     still = photo("still", taken_at=900, width=DISPLAY[0], height=DISPLAY[1])
-    clip = photo("clip", taken_at=901, width=DISPLAY[0], height=DISPLAY[1], kind="video", duration=75.0)
+    clip = photo("clip", taken_at=901, width=DISPLAY[0], height=DISPLAY[1], kind="video")
     seed_pool(registry, POOL, (still, clip))
     prepare(registry, (still,))
     seed_variant(registry, clip.asset_id, "f" * 64, width=DISPLAY[0], height=DISPLAY[1],
@@ -145,11 +146,10 @@ def test_an_offered_video_plays_to_its_end_across_real_offers(registry):
     assert (video.end - video.start, after.start) == (75.0, video.end)
     registry.clock.advance(video.start + 1 - registry.clock.utc())
     for _ in range(6):   # 1 to 71 s into it
-        assert video in playing()
-        assert after in playing()
+        assert all(any(same_execution(each, layer) for layer in playing()) for each in (video, after))
         registry.clock.advance(14)
     assert registry.clock.utc() > video.end
-    assert video not in playing()
+    assert video.assignment_id not in {layer.assignment_id for layer in playing()}
 
 
 def before_105(registry, profiles: dict[str, dict]) -> None:

@@ -760,8 +760,9 @@ class Coordinator:
             selections = runtime.planning_selections()
             history = self.shown.wall_history_in(
                 conn, selections, now=now,
-                window_seconds=86400 * max(
-                    (selection.no_repeat_days for selection in selections.values()), default=0),
+                # At least the plan's span, so a turn whose video is over is known to be (0043).
+                window_seconds=max(self.limits.plan_seconds, 86400 * max(
+                    (selection.no_repeat_days for selection in selections.values()), default=0)),
             )
             projection = project(
                 runtime,

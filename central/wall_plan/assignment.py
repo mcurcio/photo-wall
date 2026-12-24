@@ -87,7 +87,7 @@ from central.wall_plan.fit import (
 from central.wall_plan.fit_settings import FitSettings
 from central.wall_plan.key_content import KeyContent, Measured, MeasureFailed
 from central.wall_plan.order import KeptStill, SceneLine, ShapeBounds, ShapeClass
-from central.wall_plan.video_turns import JOIN, Turn, after_video_id, turn_after
+from central.wall_plan.video_turns import JOIN, SHORTEST, Turn, after_video_id, turn_after
 from contracts.models import (
     AfterEnd,
     Fraction,
@@ -120,6 +120,9 @@ class WallLimits(Model):
     max_measurements: int = Field(default=64, ge=0)
     max_preparations: int = Field(default=256, ge=0)
     max_slots: int = Field(default=8192, ge=1)
+    # Decision 0043: the slots videos may add. Past it, in time order, a video is planned as a photo
+    # is, to its slot's end: only far-off, tentative turns, planned again before they are offered.
+    max_after_videos: int = Field(default=2048, ge=0)
 
 
 class Slot(Model):
@@ -150,7 +153,7 @@ class Slot(Model):
     # step 5 takes one when nothing else fits and is free, so the Frame is never blank for it.
     pass_over: frozenset[Identifier] = frozenset()
     # Decision 0043, what a video here needs. `run`: whose turns on this Frame it sets aside (its
-    # Run's id; "": a slot of no Run, whose video ends with it). `lead`: how long before a turn its
+    # Run's body or ending; "": a slot of no Run, whose video ends with it). `lead`: how long before a turn its
     # picture starts to show; `turn`: when this slot's own turn starts (None: at `start`);
     # `seconds`: the Scene's per photo; `fade_out`: this slot's; `plays_until`: a video is cut
     # there; `before`: when the Run's next picture already offered on this Frame takes its turn.
@@ -632,12 +635,11 @@ class _Walk:
         self._ranked: dict[str, tuple[int, tuple[str, ...]]] = {}
         self._picks: dict[str, int] = {}
         # Decision 0043: the slots still to walk, each Run's turns on each Frame in order, what
-        # the videos placed so far added and set aside, and how many slots there are in all.
+        # the videos placed so far added and set aside.
         self.queue: list[tuple[float, str, Slot]] = []
         self.turns: dict[tuple[str, str], list[Slot]] = {}
         self.made: list[Slot] = []
         self.aside: set[str] = set()
-        self.count = 0
 
     def run(self, slots: Sequence[Slot], fixed: Sequence[FixedShowing],
             kept: Sequence[KeptStill], reserved: Sequence[Reservation] = ()) -> WallPlan:
@@ -650,7 +652,6 @@ class _Walk:
             self.wall.add_kept(still)
         hand_placed = [slot for slot in slots if not slot.pool]
         self.reserved = frozenset(asset for slot in hand_placed for asset in slot.authored)
-        self.count = len(slots)
         for slot in sorted(slots, key=_turn_start):
             if slot.run:
                 self.turns.setdefault((slot.run, slot.frame_id), []).append(slot)
@@ -693,7 +694,8 @@ class _Walk:
         """When a video on `slot` ends (decision 0043), were nothing offered in its way; None for a
         photo, a slot of no Run and a video whose length is not known: the slot's end."""
         duration = candidate.variant.duration if candidate.variant is not None else candidate.duration
-        if candidate.kind != "video" or duration is None or not slot.run:
+        if (candidate.kind != "video" or duration is None or not slot.run
+                or len(self.made) >= self.limits.max_after_videos):
             return None
         end = slot.start + video_seconds(duration, slot.lead)
         return end if slot.plays_until is None else max(min(end, slot.plays_until),
@@ -703,7 +705,10 @@ class _Walk:
         end = self._video_end(candidate, slot)
         if end is None:
             return slot.end
-        return end if slot.before is None else min(end, max(slot.before, slot.end))
+        if slot.before is None or end < slot.before - SHORTEST:
+            return end
+        # Cut there, or its last frame held the moment until then: too short a time for a picture.
+        return max(slot.before, slot.end) if end > slot.before else slot.before
 
     def _finishes(self, candidate: Candidate, slot: Slot) -> bool:
         """Whether nothing already offered on the Frame would cut the candidate short."""
@@ -719,8 +724,6 @@ class _Walk:
         following = turns[at:]
         after = turn_after(end, [Turn(each.slot_id, _turn_start(each), each.end)
                                  for each in following], slot.seconds)
-        if after is not None and self.count >= self.limits.max_slots:
-            after = None                    # the plan is full: it holds its last frame
         reach = end if after is None else after.end
         gone = [each for each in following[1:] if _turn_start(each) < reach - JOIN]
         self.aside.update(each.slot_id for each in gone)
@@ -731,12 +734,11 @@ class _Walk:
             lead = min(slot.lead, (end - slot.start) / 2)
             half = (after.end - end + lead) / 2
             made = rejoined.model_copy(update={
-                "slot_id": after_video_id(slot.slot_id), "start": end - lead, "turn": end,
+                "slot_id": after_video_id(slot.slot_id, after.end), "start": end - lead, "turn": end,
                 "end": after.end, "fade_in": min(rejoined.fade_in, half),
                 "fade_out": min(rejoined.fade_out, half), "rejoins": rejoined.slot_id,
                 "avoid": frozenset(), "prefer": None, "pass_over": slot.pass_over | slot.avoid})
             self.made.append(made)
-            self.count += 1
             heapq.heappush(self.queue, (made.start, made.slot_id, made))
             kept.insert(at + 1, made)
         self.turns[(slot.run, slot.frame_id)] = kept

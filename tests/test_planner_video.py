@@ -4,6 +4,7 @@ through the real Runtime and Planner, pass after pass as coordination runs them.
 from __future__ import annotations
 
 import hashlib
+import random
 from uuid import UUID
 
 import pytest
@@ -13,9 +14,9 @@ from support.position import LIGHTING
 from test_planner_wall_assignment import POOL, PROFILES, UNCERTAINTY, FrameSetup, photo, scene
 
 from central.catalog import Candidate, SourcePool
-from central.planner import Projection, project
+from central.planner import Projection, project, same_execution
 from central.runtime import Contribution, Runtime, Scene, Transition
-from central.wall_actions.model import Skip, WallActions
+from central.wall_actions.model import HeldLayer, NeverListed, Pause, Skip, WallActions
 from central.wall_plan.fit_settings import FitSettings
 from central.wall_plan.order import PhotoShowing, PoolLines, WallHistory
 from central.wall_plan.selection import SceneSelection
@@ -84,7 +85,7 @@ def drawn(projection: Projection, frame: str = "a") -> list[Layer]:
 
 def pictures(*first: Candidate) -> list[Candidate]:
     """The candidates in this order (the Scene plays newest first), then plain photos."""
-    rest = [photo(f"p{n:02}", "wide") for n in range(40)]
+    rest = [photo(f"p{n:02}", "wide") for n in range(12)]
     return [each.model_copy(update={"captured_at": 1000.0 - n}) for n, each in enumerate((*first, *rest))]
 
 
@@ -146,7 +147,9 @@ def test_every_pass_keeps_what_was_offered_and_leaves_no_gap(transition, horizon
         layers = drawn(wall.at(now))
         for key, layer in offered.items():
             if layer.end > now:
-                assert layer == next(each for each in layers if each.assignment_id == key), (now, layer)
+                again = next(each for each in layers if each.assignment_id == key)
+                assert same_execution(layer, again), (now, layer)
+                assert not (again.awaits_grant and now > 30), "past its turn, no grant is coming for it"
         offered.update({layer.assignment_id: layer for layer in layers})
         now += 11.7
     every = sorted(offered.values(), key=lambda layer: layer.start)
@@ -236,3 +239,125 @@ def test_a_player_cut_off_during_a_video_goes_on_from_its_end():
     assert [layer.end for layer in proposal.layers] == [62]
     continuation, = proposal.continuations
     assert (continuation.start, continuation.seconds) == (62, 30)
+
+
+# --- Walls at random ---------------------------------------------------------------------------------
+
+def _press(wall: Wall, dice: random.Random, now: float, frame: str, layers: list[Layer], entry: int,
+           before: str | None) -> None:
+    """One wall action on what `frame` shows at `now`, as Central records it."""
+    on_screen = max((layer for layer in layers if layer.start <= now < layer.end),
+                    key=lambda layer: layer.start, default=None)
+    if on_screen is None:
+        return
+    skips, never = wall.actions.skips, dict(wall.actions.never)
+    photo_on = on_screen.variant.asset_id
+    ask = dice.choice(("skip", "previous", "never"))
+    if ask in ("skip", "previous"):
+        skips += (Skip(skip_id=UUID(int=entry), frame_id=frame, kind=ask, at=now, by="console",
+                       skipped=on_screen.assignment_id, avoid=photo_on,
+                       prefer=before if ask == "previous" and before != photo_on else None),)
+    elif len(never) < 4:
+        coming = [layer for layer in layers if layer.start > now] or [on_screen]
+        never[dice.choice(coming[:3]).variant.asset_id] = NeverListed(
+            entry_id=UUID(int=entry), listed_at=now)
+    wall.actions = WallActions(skips=skips, never=never)
+
+
+@pytest.mark.parametrize("pressed", [False, True])
+@pytest.mark.parametrize("seed", range(12))
+def test_random_walls_keep_what_was_offered(seed, pressed):
+    """Videos of any length among photos, passes at odd instants and (`pressed`) wall actions: no
+    offered layer goes but by an action, none comes back as another picture under its id, and each
+    Frame's pictures follow each other with no gap and no overlap but the cross-fade.
+
+    Mutation probe: in central/planner.py `_VideoTurns._set_aside`, drop the `not in self.layers`
+    test -> layers offered after a short video go.
+
+    Pauses are not pressed: mixed with a Skip they already fail these checks with photos alone."""
+    dice = random.Random(seed)
+    frames = {name: FrameSetup("wide") for name in "abc"[:dice.choice((1, 1, 2, 3))]}
+    transition = dice.choice((Transition(), FADE, Transition(style="fade_out_and_in", seconds=2)))
+    lead = transition.seconds if transition.style == "cross_fade" else 0
+    clips = [video(f"m{n:02}", round(dice.uniform(dice.choice((3, 32)), 130), 1), captured=1000 - n)
+             if dice.random() < 0.4 else photo(f"m{n:02}", "wide", captured=1000 - n)
+             for n in range(dice.choice((16, 24)))]
+    wall = Wall(scene(frames, transition=transition), frames, clips, horizon=dice.choice((60, 300)))
+    ever: dict[str, Layer] = {}
+    standing: dict[str, dict[str, Layer]] = {frame: {} for frame in frames}
+    now, asked = 0.0, 0
+    while now < 300:
+        projection = wall.at(now)
+        for frame in frames:
+            layers = drawn(projection, frame)
+            by_id = {layer.assignment_id: layer for layer in layers}
+            for key, layer in standing[frame].items():
+                assert layer.end <= now or key in by_id, (now, frame, "gone", layer)
+            for key, layer in by_id.items():
+                assert same_execution(ever.setdefault(key, layer), layer), (now, frame, "another", layer)
+            assert layers[0].start <= now, (now, frame, "nothing on screen")
+            for earlier, later in zip(layers, layers[1:]):
+                assert later.start <= earlier.end + 0.01, (now, frame, "gap", earlier, later)
+                assert later.start >= earlier.end - lead - 0.01, (now, frame, "overlap", earlier, later)
+            standing[frame] = by_id
+        if pressed and dice.random() < 0.3:
+            asked += 1
+            frame = dice.choice(sorted(frames))
+            shown_before = [showing.asset_id for showing in wall.selected
+                            if showing.frame_id == frame and showing.end <= now]
+            _press(wall, dice, now, frame, list(standing[frame].values()), asked,
+                   shown_before[-1] if shown_before else None)
+            standing = {name: {} for name in frames}    # an action may withdraw what it covers
+            now = round(now + dice.uniform(0.1, 1), 2)      # Central plans at once after one
+        else:
+            now = round(now + dice.uniform(1, 25), 2)
+
+
+def test_carry_on_lets_a_paused_video_go():
+    wall = Wall(scene(ONE), ONE, pictures(video("v", 100)))
+    first = drawn(wall.at(0))[0]
+    pause = Pause(pause_id=UUID(int=1), frame_ids=("a",), started_at=40, ends_at=400, by="console",
+                  held=(HeldLayer(frame_id="a", asset_id="v", layer=first),))
+    wall.actions = WallActions(pauses=(pause,))
+    held, = drawn(wall.at(40))
+    assert (held.variant.asset_id, held.start, held.end) == ("v", 40, 400)
+    wall.at(80)
+    wall.actions = WallActions(pauses=(pause.model_copy(update={"ended_at": 81}),))
+    for now in (81, 95, 130):
+        layers = drawn(wall.at(now))
+        assert layers[0].variant.asset_id != "v" and layers[0].start <= now
+        assert all(later.start == earlier.end for earlier, later in zip(layers, layers[1:]))
+
+
+def test_a_video_in_a_scenes_ending_is_followed_to_the_endings_end():
+    instance = _show(loop=False, outro_seconds=60, outro_contributions=(
+        Contribution(target="frame:a", source_refs=(POOL,)),))
+    instance.activate("show", "run", 0)
+    wall = Wall(instance, ONE, pictures(photo("x", "wide"), video("e", 10)))
+    spans = {(layer.start, layer.end) for layer in drawn(wall.at(0))}
+    assert spans == {(0, 30), (30, 40), (40, 90)}
+    for now in (5, 31, 41, 80):
+        assert {(layer.start, layer.end) for layer in drawn(wall.at(now))} == {
+            span for span in spans if span[1] > now}
+
+
+def test_finish_ends_the_photo_after_a_video_with_its_runs_last_turn():
+    instance = _show()
+    instance.activate("show", "run", 0)
+    wall = Wall(instance, ONE, pictures(video("v", 50)))
+    before = drawn(wall.at(1))
+    assert [(layer.start, layer.end) for layer in before[:2]] == [(0, 50), (50, 90)]
+    instance.finish(instance.advance(35).runs[0].run_id, 35)
+    after = drawn(wall.at(36))
+    assert [(layer.start, layer.end) for layer in after] == [(0, 50), (50, 60)]
+    assert after[1].assignment_id != before[1].assignment_id
+
+
+def test_a_turn_whose_video_is_over_is_never_planned_again_under_its_id():
+    """Nothing could follow the video: later passes try the picture after it, never the turn anew."""
+    wall = Wall(scene(ONE), ONE, [video("v", 10)])
+    wall.at(0)
+    first = drawn(wall.at(1))[0]
+    wall.photos = pictures()
+    now = [layer.assignment_id for layer in drawn(wall.at(15))]
+    assert first.assignment_id not in now

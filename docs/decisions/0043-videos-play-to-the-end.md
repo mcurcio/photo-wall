@@ -41,7 +41,8 @@ A Scene of videos only therefore plays them one after another, each in full, and
 | The Scene has an ending on that Frame | Cut when the ending starts; covered by it when Finish came after the video was offered |
 | Skip, Cancel, Pause, or another show on top | As today. A video a Skip brings plays to its end too |
 | A child Scene ends | Its video ends with it: the Runtime keeps no record of an ended child |
-| The next picture on the Frame was already offered | Another picture is taken; the video only when the Frame would stay empty, cut short |
+| The next picture on the Frame was already offered | Another picture is taken; the video only when the Frame would stay empty, cut short. A video brought back with Previous was asked for, so it is taken, and cut there |
+| Finish, and the photo after a video has not started | That photo ends with the Run's last turn |
 
 ### No new setting, no migration
 
@@ -52,9 +53,9 @@ A Scene of videos only therefore plays them one after another, each in full, and
 | Piece | Change |
 |---|---|
 | `central/catalog.py` `Candidate`, the pool reads | carry a video's duration, so an unprepared video is planned at its length; the prepared copy's wins once it exists |
-| `central/wall_plan/video_turns.py` | the rejoining rule and the id of the picture after a video (prefix `after-video-`), worked out from the video's id, so every pass derives the same one |
+| `central/wall_plan/video_turns.py` | the rejoining rule and the id of the picture after a video (prefix `after-video-`), worked out from the video's id and the turn it ends with, so every pass finds an offered one again |
 | `central/wall_plan/assignment.py` | the walk goes from a list fixed up front to a queue ordered by start: a video sets its Run's later turns aside and queues the slot after it. A photo never being on two Frames at once is judged over the placement's own span |
-| `central/planner.py` `_apply_videos` | an offered video sets the same turns aside in later passes, after the wall actions are applied; one whose own turn is over stays while it is in its Player's latest offer |
+| `central/planner.py` `_apply_videos` | what Central offered is the fact: an offered layer is never set aside, the picture after an offered video is found by its id, and only turns not offered yet are set aside or added. A video whose own turn is over stays while it is in its Player's latest offer, and a turn whose video is over is never planned again under its id |
 | `central/runtime.py` `Intent` | three facts for the Planner, not served: the Scene's seconds, the transition's lead, and the latest a video may play to |
 | `contracts/continuation.py` | a slot lasts its own picture, read from the plan's layer, so a Player cut off from Central plays videos in full too. No field was added; the slot's number is now readable in its layer's id |
 | `player/decode.py`, `Layer.position` | a video holds its last frame rather than starting again |
@@ -68,6 +69,7 @@ Central and the Player are released together: the continuation's slots are worke
 - Videos over 300 s are still left out of the library's pools ([media module](../module-media.md)), so no video holds a Frame for more than five minutes.
 - Two videos in a row decode two at once during the transition. The bench measured room for this ([0029](0029-render-planes.md)), but the join has not been checked on the fireplace TV.
 - Roadmap 5b planned to cap videos at 30 seconds. That contradicts playing to the end, so the cap is gone; the share of videos in a slideshow stays in 5b.
+- A plan holds at most 2,048 pictures after videos; past that, far ahead, a video is drafted at its turn's length and planned again before it is offered.
 - Pausing a video holds the Frame on it, and once it has played out, on its last frame.
 - While a Player is cut off and still downloading, a change in what it holds can move later slots of a list with videos; those already made stand.
 
@@ -77,4 +79,4 @@ Central and the Player are released together: the continuation's slots are worke
 
 ## Evidence
 
-`tests/test_planner_video.py` runs the Runtime and the Planner pass after pass; `tests/test_continuation.py` covers a Player cut off. **NOT RUN:** the [render bench](../runbook.md#the-render-bench-and-pi-testing-before-merge), and a look at the join between two videos on a real screen.
+`tests/test_planner_video.py` runs the Runtime and the Planner pass after pass, on random walls too, with and without Skip, Previous and Never show: nothing offered vanishes or changes, and a Frame has no gap and no overlap; `tests/test_continuation.py` covers a Player cut off. **NOT RUN:** the [render bench](../runbook.md#the-render-bench-and-pi-testing-before-merge), and a look at the join between two videos on a real screen.

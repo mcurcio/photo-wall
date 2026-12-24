@@ -6,9 +6,9 @@ Rules this module owns (one home each):
 - **Rejoining** (`turn_after`): the picture after a video ending inside a turn lasts to that turn's
   end when at least half a turn is left, else to the next one's: Skip's rule
   (central/wall_actions/policy.py `cut_anchor`).
-- **Its name** (`after_video_id`): worked out from the video's assignment id, so every pass names it
-  alike, and told from every other id by its prefix, so it is known for what it is once the video
-  and the turn it was worked out from are over.
+- **Its name** (`after_video_id`): worked out from the video's assignment id and its own end, so an
+  offered picture is found again from its video at every pass, whatever turns are left, and one with
+  another end has another name (a Player refuses new content under an id it holds).
 
 How long a video lasts is contracts/models.py `video_seconds`. Pure.
 """
@@ -46,10 +46,10 @@ class After:
     rejoins: Turn
 
 
-def after_video_id(video_id: str, cause: str = "") -> str:
-    """The assignment id of the picture after the video `video_id`; `cause` names the one that
-    replaces it (a Never show entry)."""
-    canonical = json.dumps([video_id, cause], separators=(",", ":"))
+def after_video_id(video_id: str, end: float, cause: str = "") -> str:
+    """The assignment id of the picture after the video `video_id`, lasting to `end`. With `cause` (a
+    Never show entry), `video_id` is the picture's own id and the answer its replacement's."""
+    canonical = json.dumps([video_id, end, cause], separators=(",", ":"), allow_nan=False)
     return AFTER_VIDEO + hashlib.sha256(canonical.encode()).hexdigest()[:32]
 
 
