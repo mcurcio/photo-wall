@@ -7,8 +7,10 @@ owns it, never by an assumed number, and its path is the kernel's own `DEVNAME`:
 - the GPU's **render node** (`/sys/class/drm/renderD*` whose driver is `v3d`), so Mesa renders on
   the GPU; never a `card*` node: raw DRM/KMS (mode setting, scanout) stays the compositor's;
 - the **HEVC stateless decoder** (`/sys/class/video4linux/video*` named `rpi-hevc-dec`) and the
-  media-controller node(s) of the same device (`/sys/class/media/media*`), which the V4L2
-  request API needs.
+  media-controller node(s) of the same device, which the V4L2 request API needs: without one
+  GStreamer registers no decoder and every video is refused. The kernel's media devices are a bus,
+  not a class (`/sys/bus/media/devices/media*`), and an entry has no `device` link: its device is
+  the directory it resolves into.
 
 `/dev/dma_heap` is not granted: V4L2 stateless decode allocates its buffers through the decoder
 (MMAP, exported as dma-buf), and the base leaves the heaps root-only.
@@ -54,7 +56,7 @@ def _gid(name: str) -> int | None:
 
 
 def _devname(entry: Path) -> str | None:
-    """`/dev/<DEVNAME>` from the class entry's uevent (the kernel's own node path)."""
+    """`/dev/<DEVNAME>` from the sysfs entry's uevent (the kernel's own node path)."""
     try:
         lines = (entry / "uevent").read_text().splitlines()
     except OSError:
@@ -79,6 +81,14 @@ def _device(entry: Path) -> Path | None:
         return None
 
 
+def _parent(entry: Path) -> Path | None:
+    """The device a bus entry was registered under: the directory its real path is in."""
+    try:
+        return entry.resolve(strict=True).parent
+    except OSError:
+        return None
+
+
 def _name(entry: Path) -> str | None:
     try:
         return (entry / "name").read_text().strip()
@@ -99,8 +109,8 @@ def player_device_grants(sysfs: Path = Path("/sys"), *,
     for entry in decoders:
         if path := _devname(entry):
             found.append((path, VIDEO_GROUP))
-    for entry in sorted((sysfs / "class" / "media").glob("media*")):
-        if _device(entry) in devices and (path := _devname(entry)):
+    for entry in sorted((sysfs / "bus" / "media" / "devices").glob("media*")):
+        if _parent(entry) in devices and (path := _devname(entry)):
             found.append((path, VIDEO_GROUP))
     grants = []
     for path, group in found:
