@@ -2,8 +2,10 @@
 
 The sysfs tree is the Pi 5's as read on the test Pi (75628d0c, kernel 6.18, 2026-10-09):
 v3d owns card0 and renderD128, vc4-drm owns card1 (the display controller), and the HEVC
-decoder (a module the v0.22.1 base does not yet load) registers a video node and its
-media-controller node on one platform device.
+decoder registers a video node and its media-controller node on one platform device. The media
+node's layout is the same Pi's as read on 2026-12-24: the kernel has no `media` class, only the
+`media` bus, and the entry sits directly under its platform device with no `device` link. The tree
+here once gave media nodes the class layout, so every video was refused on the Pi while this passed.
 """
 from pathlib import Path
 from types import SimpleNamespace
@@ -40,6 +42,17 @@ def node(sysfs: Path, klass: str, name: str, device: str, driver: str, *, title:
     (sysfs / "class" / klass / name).symlink_to(entry)
 
 
+def media_node(sysfs: Path, name: str, device: str) -> None:
+    """A media controller as the kernel registers it: on the `media` bus, under its platform device
+    (made by `node`), with no class entry and no `device` link."""
+    entry = sysfs / "devices/platform/axi" / device / name
+    entry.mkdir()
+    (entry / "uevent").write_text(f"MAJOR=1\nMINOR=2\nDEVNAME={name}\n")
+    bus = sysfs / "bus/media/devices"
+    bus.mkdir(parents=True, exist_ok=True)
+    (bus / name).symlink_to(entry)
+
+
 @pytest.fixture
 def pi5(tmp_path):
     sysfs = tmp_path / "sys"
@@ -47,9 +60,9 @@ def pi5(tmp_path):
     node(sysfs, "drm", "renderD128", "1002000000.v3d", "v3d", devname="dri/renderD128")
     node(sysfs, "drm", "card1", "axi:gpu", "vc4-drm", devname="dri/card1")
     node(sysfs, "video4linux", "video19", "1000800000.codec", "rpi-hevc-dec", title="rpi-hevc-dec")
-    node(sysfs, "media", "media0", "1000800000.codec", "rpi-hevc-dec")
+    media_node(sysfs, "media1", "1000800000.codec")
     node(sysfs, "video4linux", "video0", "1f00128000.csi", "rp1-cfe", title="rp1-cfe-csi2_ch0")
-    node(sysfs, "media", "media1", "1f00128000.csi", "rp1-cfe")
+    media_node(sysfs, "media0", "1f00128000.csi")
     return sysfs
 
 
@@ -57,7 +70,7 @@ def test_the_pi5_grants_are_the_v3d_render_node_and_the_hevc_decoder(pi5):
     assert player_device_grants(pi5, group_id=GROUPS.get) == (
         DeviceGrant("/dev/dri/renderD128", RENDER_GID),
         DeviceGrant("/dev/video19", VIDEO_GID),
-        DeviceGrant("/dev/media0", VIDEO_GID))
+        DeviceGrant("/dev/media1", VIDEO_GID))
 
 
 def test_a_render_node_of_another_driver_and_a_missing_group_are_not_granted(tmp_path):
@@ -84,8 +97,8 @@ def test_the_unit_keeps_private_devices_and_grants_exactly_the_nodes(pi5):
     props = app_unit_properties(Path("/r"), player_device_grants(pi5, group_id=GROUPS.get))
     assert "PrivateDevices=yes" in props
     assert [p for p in props if p.startswith("DeviceAllow=")] == [
-        "DeviceAllow=/dev/dri/renderD128 rw", "DeviceAllow=/dev/video19 rw", "DeviceAllow=/dev/media0 rw"]
-    assert "BindReadOnlyPaths=/dev/dri/renderD128 /dev/video19 /dev/media0" in props
+        "DeviceAllow=/dev/dri/renderD128 rw", "DeviceAllow=/dev/video19 rw", "DeviceAllow=/dev/media1 rw"]
+    assert "BindReadOnlyPaths=/dev/dri/renderD128 /dev/video19 /dev/media1" in props
     assert f"SupplementaryGroups={VIDEO_GID} {RENDER_GID} 10005" in props
     assert not any("card" in p or "dma_heap" in p or "char-drm" in p for p in props)
     assert not any(p.startswith(("BindPaths=", "DevicePolicy=")) for p in props)
