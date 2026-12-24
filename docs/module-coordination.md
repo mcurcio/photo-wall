@@ -113,8 +113,11 @@ it is not a playback observation or proof of visible output.
 Offers use a stable per-epoch plan ID and increasing revisions, retaining exact
 manifests until their execution lease expires, or longer while the Player may still be cycling
 one: an offer at or past the revision of the Player's latest readiness with a continuation whose
-`until` is open or still ahead is kept (`_cleanup`, [0032](decisions/0032-the-player-continues-centrals-plan.md)). At most 64 outstanding offers are
-allowed per Player epoch; missing acknowledgment produces backpressure and degraded
+`until` is open or still ahead is kept (`_cleanup`, [0032](decisions/0032-the-player-continues-centrals-plan.md)). A lease lasts to the end of the
+offer's longest layer, so an offer goes sooner once it holds nothing of its own (`_drop_superseded`): the
+Player's latest readiness names a later revision, the offer's own preparation horizon has passed, and every
+layer it has still to end is in a later kept offer, up to the acknowledged one. At most 64 outstanding offers are
+allowed per Player epoch; missing acknowledgment produces backpressure, logged as a warning, and degraded
 health. Horizon renewal is quantized to 30 seconds while retaining at least the
 configured 300-second preparation horizon. A manifest change may produce an
 earlier revision. Neither an acknowledgment timeout nor changed live membership
