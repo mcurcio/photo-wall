@@ -31,8 +31,10 @@ from test_plane_renderer import (
     named,
 )
 
+from contracts.frame_lighting import AT_FULL, FrameLighting, Paper, WashLight
 from contracts.models import Continuation, Variant
 from contracts.photo_crop import PhotoCrop
+from contracts.room_light import FixedEntry, KelvinColour, RoomLightsDocument
 from player.plane_renderer import PlaneRenderer
 from player.planes import Screen
 
@@ -585,3 +587,48 @@ def test_a_rejoin_whose_new_layer_still_decodes_keeps_the_held_picture(tmp_path)
     assert [local.layer.assignment_id for local in rig.renderer.outputs["hdmi1"].layers] == ["c"]
     assert {o.status for o in observations if o.assignment_id == "c"} == {"presented"}
     assert not any(o.assignment_id == "a" for o in observations if o.observed_at >= 112)
+
+
+def test_a_clip_finished_again_for_new_room_lights_never_shows_what_it_covers(tmp_path):
+    """The room lights change while a clip plays over a Scene's photo, and the covered photo is
+    finished for them first: until the clip is too, the screen keeps the clip's finished picture,
+    never the photo beneath (seen on a Pi as the Scene beneath for a tenth of a second, about one
+    light change in four), and the clip stays ready, so its grant stands."""
+    lit = framed(lighting=FrameLighting(mat_depth_mm=0, paper=Paper(whiteness=.9, ink_density=2),
+                                        lights=(WashLight(light="room", lux=200, reference=AT_FULL),)))
+    wall = Wall(tmp_path, bindings=(lit,))
+    clock = wall.plan.clock.monotonic
+    late: dict[int, float] = {}                     # a clip's draw's fence -> when it signals
+    draw, fence = wall.fitter.draw, wall.device.fence
+    drawing_clip = [False]
+
+    def drawn(request, target):
+        drawing_clip[0] = request.source.external
+        draw(request, target)
+
+    def fenced():
+        made = fence()
+        if drawing_clip[0]:
+            late[made] = clock() + 3 * FRAME
+        drawing_clip[0] = False
+        return made
+
+    wall.fitter.draw, wall.device.fence = drawn, fenced
+    wall.device.signalled = lambda made: clock() >= late.get(made, 0)
+    beneath = layer("beneath", data=b"beneath", variant=jpeg(b"beneath"), start=100, end=200, awaits_grant=False)
+    clip = layer("clip", data=b"clip", video=True, start=100, end=200, priority=10, awaits_grant=False)
+    wall.plan.offer(beneath, clip, valid_until=200)
+    wall.plan.secure("beneath", b"beneath")
+    wall.plan.secure("clip", b"clip")
+    observations = []
+    tick = wall.plan.executor.tick
+    wall.plan.executor.tick = lambda: observations.extend(tick())
+    wall.run(103)
+    observations.clear()                            # the clip plays; anything reported from now on is a change
+    for change, kelvin in enumerate((6500, 3000, 5000, 4000), start=1):
+        wall.renderer.set_room_lights(RoomLightsDocument(change=change, lights={
+            "room": FixedEntry(colour=KelvinColour(kelvin=kelvin))}))
+        wall.run(103 + change)
+        assert wall.fitter.draws[-1][0].source.external
+    assert observations == []
+    assert wall.plan.executor.readiness().prepared == ("beneath", "clip")
