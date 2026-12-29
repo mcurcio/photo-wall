@@ -168,8 +168,9 @@ def _refusal_code(exc: Exception) -> str:
 
 def _left_out(player_id: str, code: str, *, failed: bool = True) -> None:
     """One Player left out of a planning pass, logged (`offer_unavailable`): `failed` when its
-    configuration, lock or offer failed (a warning), else an offer withheld by rule
-    (`plan_shortened`, `offer_backpressure`). Nothing is stored: the next pass decides afresh,
+    configuration, lock or offer failed, or its unacknowledged offers reached the limit
+    (`offer_backpressure`) (a warning), else an offer withheld by rule (`plan_shortened`).
+    Nothing is stored: the next pass decides afresh,
     and what the pass itself could not plan is the planning outcome (central/planning_outcome.py)."""
     LOG.log(logging.WARNING if failed else logging.INFO,
             "offer_unavailable: player %s left out of this pass (%s)", player_id, code)
@@ -875,7 +876,7 @@ class Coordinator:
         ):
             return
         if len(previous) >= self.limits.max_offers:
-            _left_out(proposal.player_id, "offer_backpressure", failed=False)
+            _left_out(proposal.player_id, "offer_backpressure")
             return
         revision = conn.execute(
             "SELECT COALESCE(max(revision),0)+1 AS revision FROM plan_offers "
@@ -969,6 +970,7 @@ class Coordinator:
                     "AND revision=%s",
                     (*session, offer["revision"]),
                 )
+        self._drop_superseded(conn, now)
         conn.execute(
             "DELETE FROM coordination_groups g WHERE valid_until<=%s "
             "AND NOT EXISTS(SELECT 1 FROM execution_commits c WHERE c.group_id=g.id)",
@@ -985,6 +987,48 @@ class Coordinator:
                     "WHERE player_id=%s AND authority_epoch=%s",
                     (now, *session),
                 )
+
+    def _drop_superseded(self, conn, now: float) -> None:
+        """Drop each unexpired offer that no longer holds anything of its own. An offer is valid to
+        the end of its longest layer, so under an hour-long turn every renewal's offer would stay
+        for the hour and fill `max_offers`, which bounds the offers a Player has not acknowledged.
+        One goes when the Player's latest readiness names a later revision, its own preparation
+        horizon has passed (until then a late "presented" may still name it), and every layer it
+        has still to end is in a later offer that is kept, up to the acknowledged one: so no
+        content lock and no variant's pin goes with it."""
+        horizon = self.limits.horizon_seconds + self.limits.renewal_seconds
+        for session in conn.execute(
+            "SELECT s.player_id,s.authority_epoch,(s.readiness->>'revision')::bigint AS acknowledged "
+            "FROM player_show_state s WHERE s.readiness IS NOT NULL AND EXISTS("
+            "SELECT 1 FROM plan_offers o WHERE (o.player_id,o.authority_epoch)="
+            "(s.player_id,s.authority_epoch) AND o.revision<(s.readiness->>'revision')::bigint "
+            "AND o.created_at<=%s AND o.valid_until>%s)",
+            (now - horizon, now),
+        ).fetchall():
+            key = (session["player_id"], session["authority_epoch"])
+            held: dict[str, Layer] = {}
+            for offer in conn.execute(
+                "SELECT revision,created_at,manifest FROM plan_offers WHERE player_id=%s "
+                "AND authority_epoch=%s AND revision<=%s AND valid_until>%s ORDER BY revision DESC",
+                (*key, session["acknowledged"], now),
+            ).fetchall():
+                try:
+                    plan = Plan.model_validate(offer["manifest"])
+                except ValidationError:
+                    continue   # `_offers` names it; it goes when it expires
+                running = [layer for layer in plan.layers if layer.end > now]
+                if (offer["revision"] < session["acknowledged"]
+                        and offer["created_at"] <= now - horizon
+                        and all(layer.assignment_id in held
+                                and same_execution(held[layer.assignment_id], layer)
+                                for layer in running)):
+                    for table in ("execution_commits", "plan_offers"):
+                        conn.execute(
+                            f"DELETE FROM {table} WHERE player_id=%s AND authority_epoch=%s "
+                            "AND revision=%s", (*key, offer["revision"]))
+                    continue
+                for layer in running:
+                    held.setdefault(layer.assignment_id, layer)
 
     @staticmethod
     def _observed_layer(plan: Plan, observation: Observation) -> tuple[Layer, bool] | None:

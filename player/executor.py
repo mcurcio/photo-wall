@@ -853,8 +853,12 @@ class Executor:
                 result = self.renderer.prepare(pictures[assignment.layer.assignment_id],
                                                self._binding(assignment.layer.output_id))
                 self._renderer_residents.add(assignment.layer.assignment_id)
-                if result.status == "pending" and assignment.deferred:
-                    # Its decode for the reveal is in flight: still ready, its grant kept.
+                if result.status == "pending" and (
+                        assignment.deferred or (assignment.started and assignment.prepared)):
+                    # Its decode for the reveal is in flight, or a picture already playing is being
+                    # finished again (the room lights, the picture settings or its Position changed):
+                    # still ready, its grant kept. The screen keeps the finished picture meanwhile
+                    # (`present` answers "pending"), never what the layer covers.
                     assignment.failure = None
                     continue
                 if result.status != "prepared" and (assignment.prepared or assignment.committed):
