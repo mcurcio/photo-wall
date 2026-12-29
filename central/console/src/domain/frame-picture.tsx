@@ -406,9 +406,9 @@ export const SETUP_STEPS: readonly { title: string; pattern: TestPattern | null;
   {
     title: "The display's own menu",
     pattern: null,
-    how: "On the display's remote or buttons, choose the Movie or Standard picture mode, and turn off Eco, dynamic "
-      + "contrast, automatic brightness and extra sharpness. They change the picture by themselves, and Photo Wall "
-      + "can't reach them from here.",
+    how: "On the display's remote or buttons, choose the Filmmaker or Movie picture mode (Standard if it has "
+      + "neither), set sharpness to 0, and turn off Eco, dynamic contrast, automatic brightness and motion "
+      + "smoothing. They change the picture by themselves, and Photo Wall can't reach them from here.",
   },
   { title: "Signal range", pattern: "black-level", how: PATTERN_HOW["black-level"] },
   {
