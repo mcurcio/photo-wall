@@ -239,7 +239,7 @@ void main() {
 
 def _fragment(lut_on: bool) -> str:
     """The pass's fragment shader for one step set (`PatternPass.__init__`)."""
-    return _FRAGMENT.replace(_STEP_SWITCHES, f"const int lut_on = {int(lut_on)};\n")
+    return _FRAGMENT.replace(_STEP_SWITCHES, f"const int lut_on = {int(lut_on)};\nconst int roll_on = 1;\n")
 
 
 class PatternPass:

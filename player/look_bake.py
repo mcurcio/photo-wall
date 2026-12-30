@@ -7,8 +7,8 @@ A still is finished once, so it never bakes: only a video has a `BakedLook`.
 
 Rules this module owns (one home each):
 - **What is baked.** The light map holds, for each pixel of the target as it is laid out,
-  `light_share` (the blank paper under the room's light, as a share of the TV's white); the curve
-  table holds `display_curve` (encode, contrast, gamma, clamp, tone), one row per channel.
+  `light_share` (the blank paper under the room's light, as a share of the TV's white) and, in its
+  alpha, what the dither adds there, which saves the frame working it out; the curve table holds `display_curve` (encode, contrast, gamma, clamp, tone), one row per channel.
   Both are drawn with player/look_shader.py's own functions, so the formulas keep one home.
 - **How it is stored**: square roots, in half floats. A square root spreads the steps as the eye
   does: the map keeps the root of the share; the table's place is the root of its signal.
@@ -63,7 +63,7 @@ SRGB_FOOT: Final = 0.0031308    # the linear signal where sRGB's straight foot e
 
 _MAP_MAIN = """
 void main() {
-    color = vec4(sqrt(light_share(picture_point())), 1.0);
+    color = vec4(sqrt(light_share(picture_point())), dither_step(ivec2(gl_FragCoord.xy)));
 }
 """
 _CURVE_MAIN = """
@@ -284,7 +284,7 @@ class LookBake:
 
     def _program(self, main: str) -> int:
         return self._link("#version 300 es\nprecision highp float;\nprecision highp int;\nout vec4 color;\n"
-                          "const int lut_on = 0;\n" + LOOK_GLSL + self._picture_point + main)
+                          "const int lut_on = 0;\nconst int roll_on = 1;\n" + LOOK_GLSL + self._picture_point + main)
 
     def _link_both(self) -> None:
         self._curve_program = self._curve_program or self._program(_CURVE_MAIN)
@@ -312,16 +312,20 @@ class LookBake:
             look.map_size, look.map_texture, look.map_framebuffer = size, 0, 0
         if not look.map_texture:
             look.map_texture, look.map_framebuffer = self._texture(size, gl.GL_RGBA16F, gl.GL_NEAREST)
-        self._start(look.map_framebuffer, size, self._map_program, request)
+        self._start(look.map_framebuffer, size, self._map_program, request, keep=first > 0)
         for name, value in zip(("picture_origin", "picture_per_x", "picture_per_y"), axes, strict=True):
             gl.glUniform2f(gl.glGetUniformLocation(self._map_program, name), *value)
         gl.glEnable(gl.GL_SCISSOR_TEST)
         gl.glScissor(0, first, size[0], end - first)
         gl.glDrawArrays(gl.GL_TRIANGLES, 0, 3)
 
-    def _start(self, framebuffer: int, size: tuple[int, int], program: int, request: BakeRequest) -> None:
+    def _start(self, framebuffer: int, size: tuple[int, int], program: int, request: BakeRequest, *,
+               keep: bool = False) -> None:
+        """`keep`: what the texture already holds is still wanted (a light map's earlier bands)."""
         gl = self._gl
         gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, framebuffer)
+        if not keep:
+            gl.glInvalidateFramebuffer(gl.GL_FRAMEBUFFER, 1, [gl.GL_COLOR_ATTACHMENT0])
         gl.glViewport(0, 0, *size)
         gl.glDisable(gl.GL_BLEND)
         gl.glBindVertexArray(self._vertex_array)
