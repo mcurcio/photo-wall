@@ -20,8 +20,12 @@ Rules this module owns (one home each):
   is never read for it: the caller draws the exact look meanwhile, so no frame shows a light that
   has gone.
 - **The map is drawn in BANDS** (`step`), one per frame, so a light that changes while a video
-  plays spreads the work over a few frames; `bake` draws what is left at once, for a video that is
-  not playing yet.
+  plays spreads the work over a few frames; `whole` draws what is left at once, for a video that is
+  not playing yet. **A band is drawn only for a light that held since the last frame**: while a
+  light keeps changing (a lamp fading, a light dragged in Position) a map would be thrown away
+  unread, so none is begun and a frame costs the exact look alone.
+- **A GPU that refuses** a texture or a program of the baked look (`refuse`) leaves its video the
+  exact look; nothing fails.
 - **A table that is not good enough is not used** (`curve_error`): a steep contrast, a low gamma or
   a sharp tone correction can bend more within one step of the table than CURVE_TOLERANCE allows.
 
@@ -54,12 +58,8 @@ CURVE_UNIT: Final = 3           # the curve table's
 BAKED_CONSTANTS: Final = f"const float CURVE_SIZE = {float(CURVE_SIZE)!r};\n"
 
 _MAP_MAIN = """
-uniform vec2 picture_origin;
-uniform vec2 picture_per_x;
-uniform vec2 picture_per_y;
 void main() {
-    vec2 picture = picture_origin+gl_FragCoord.x*picture_per_x+gl_FragCoord.y*picture_per_y;
-    color = vec4(sqrt(light_share(picture)), 1.0);
+    color = vec4(sqrt(light_share(picture_point())), 1.0);
 }
 """
 _CURVE_MAIN = """
@@ -95,9 +95,10 @@ Axes = Sequence[tuple[float, ...]]
 
 @dataclass
 class BakedLook:
-    """One video's baked look: its light map (`map_key` what it is drawn for, `rows` of it drawn so
-    far) and its curve table (`curve_key`; `curve_good` whether it is close enough to read).
+    """One video's baked look: `asked`, what the last frame wanted a map for; its light map
+    (`map_key` what it is drawn for, `rows` of it drawn so far) and its curve table (`curve_key`; `curve_good` whether it is close enough to read).
     `refused` once the GPU would not make one: the video keeps the exact look."""
+    asked: tuple | None = None
     map_key: tuple | None = None
     map_size: tuple[int, int] = (0, 0)
     map_texture: int = 0
@@ -124,7 +125,8 @@ def even_share(request: BakeRequest) -> tuple[float, float, float] | None:
 def curve_error(operations: PictureOperations) -> float:
     """The most the curve table can be out by for `operations`, in levels of 256: between two
     entries it is read as a straight line, so the error is largest where the curve bends within one
-    step, at contrast's two clamps and at each knot of the tone correction. Pure."""
+    step, at contrast's two clamps and at each knot of the tone correction. A low gamma is steepest
+    just past a clamp, so the steps beside a clamp's are judged too. Pure."""
     last = CURVE_SIZE - 1
     tone = operations.correction
     channels = (0,) if tone.tone_is_identity else (0, 1, 2)
@@ -137,16 +139,19 @@ def curve_error(operations: PictureOperations) -> float:
         if not 0 <= encoded <= 1 or (tone.tone_is_identity and 0 < knot < TONE_KNOTS - 1):
             continue
         place = math.sqrt(srgb_to_linear(encoded)) * last
-        start = min(int(place), last - 1)
+        bend = min(int(place), last - 1)
+        beside = 1 if knot in (0, TONE_KNOTS - 1) else 0
         for channel in channels:
             def exact(at: float, channel: int = channel) -> float:
                 return display_curve((at / last) ** 2, channel, operations)
 
-            low, high = exact(start), exact(start + 1)
-            for share in (0.0, 1 / 16, 1 / 8, 1 / 4, 1 / 2):        # from the bend to either end
-                for end in (start, start + 1):
-                    at = place + (end - place) * share
-                    worst = max(worst, abs(exact(at) - (low + (high - low) * (at - start))))
+            for start in range(max(bend - beside, 0), min(bend + beside, last - 1) + 1):
+                low, high = exact(start), exact(start + 1)
+                nearest = min(max(place, start), start + 1)
+                for share in (0.0, 1 / 16, 1 / 8, 1 / 4, 1 / 2):    # from the bend to either end
+                    for end in (start, start + 1):
+                        at = nearest + (end - nearest) * share
+                        worst = max(worst, abs(exact(at) - (low + (high - low) * (at - start))))
     return worst * 255
 
 
@@ -159,15 +164,27 @@ def _curve_key(operations: PictureOperations) -> tuple:
 
 
 class LookBake:
-    """Bakes looks on the current GL context (module rules). Its two programs are linked on the
-    first bake: a Player that shows no video needs neither."""
+    """Bakes looks on the current GL context (module rules). Its two programs are linked by the
+    first `prepare`: a Player that shows no video needs neither. `picture_point` is the GLSL of
+    player/fit_pass.py's map from a target's pixel to the picture, which owns it."""
 
-    def __init__(self, gl: Any, link: Linker, vertex_array: int) -> None:
+    def __init__(self, gl: Any, link: Linker, vertex_array: int, picture_point: str) -> None:
         self._gl = gl
         self._link = link
         self._vertex_array = vertex_array
+        self._picture_point = picture_point
         self._map_program = 0
         self._curve_program = 0
+
+    def prepare(self, look: BakedLook) -> None:
+        """Link both bake programs now, so that a light which changes while `look`'s video plays
+        links none."""
+        self._attempt(look, self._link_both)
+
+    def refuse(self, look: BakedLook) -> None:
+        """`look`'s video keeps the exact look from now on; its textures are given back."""
+        self.forget(look)
+        look.refused = True
 
     def ready(self, look: BakedLook, request: BakeRequest, size: tuple[int, int]) -> bool:
         """Whether `look` can be read for `request` on a target of `size` now; its curve table is
@@ -186,10 +203,15 @@ class LookBake:
     def step(self, look: BakedLook, request: BakeRequest, size: tuple[int, int], axes: Axes, *,
              whole: bool = False) -> None:
         """Draw the next band of `look`'s light map for `request` (`whole`: all that is left),
-        starting again when it was for something else; nothing when `request` reads no map."""
+        starting again when it was for something else; nothing when `request` reads no map, or on
+        the first frame that asks for a new one (module rule, a light that held)."""
         if look.refused or not look.curve_good or even_share(request) is not None:
             return
-        if look.map_key != (key := _map_key(request, size)):
+        key = _map_key(request, size)
+        held, look.asked = look.asked == key, key
+        if not (whole or held):
+            return
+        if look.map_key != key:
             look.map_key, look.rows = key, 0
         height = size[1]
         if look.rows >= height:
@@ -239,18 +261,20 @@ class LookBake:
             failed = True
         gl.glDisable(gl.GL_SCISSOR_TEST)
         if failed:
-            self.forget(look)
-            look.refused = True
+            self.refuse(look)
         return not failed
 
     def _program(self, main: str) -> int:
         return self._link("#version 300 es\nprecision highp float;\nprecision highp int;\nout vec4 color;\n"
-                          "const int lut_on = 0;\n" + BAKED_CONSTANTS + LOOK_GLSL + main)
+                          "const int lut_on = 0;\n" + BAKED_CONSTANTS + LOOK_GLSL + self._picture_point + main)
+
+    def _link_both(self) -> None:
+        self._curve_program = self._curve_program or self._program(_CURVE_MAIN)
+        self._map_program = self._map_program or self._program(_MAP_MAIN)
 
     def _draw_curve(self, look: BakedLook, request: BakeRequest) -> None:
         gl = self._gl
-        if not self._curve_program:
-            self._curve_program = self._program(_CURVE_MAIN)
+        self._link_both()
         if not look.curve_texture:
             look.curve_texture, look.curve_framebuffer = self._texture((CURVE_SIZE, 1), gl.GL_LINEAR)
         self._start(look.curve_framebuffer, (CURVE_SIZE, 1), self._curve_program, request)
@@ -259,8 +283,7 @@ class LookBake:
     def _draw_map(self, look: BakedLook, request: BakeRequest, size: tuple[int, int], axes: Axes,
                   first: int, end: int) -> None:
         gl = self._gl
-        if not self._map_program:
-            self._map_program = self._program(_MAP_MAIN)
+        self._link_both()
         if look.map_size != size:
             self._delete(look.map_texture, look.map_framebuffer)
             look.map_size, look.map_texture, look.map_framebuffer = size, 0, 0
@@ -308,6 +331,7 @@ class LookBake:
     def _forget_map(self, look: BakedLook) -> None:
         self._delete(look.map_texture, look.map_framebuffer)
         look.map_key, look.map_size, look.map_texture, look.map_framebuffer, look.rows = None, (0, 0), 0, 0, 0
+        look.asked = None
 
     def _delete(self, texture: int, framebuffer: int) -> None:
         if framebuffer:

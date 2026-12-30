@@ -33,17 +33,18 @@ Rules, each with one home in the code:
 - **Only videos bake.** A photo is drawn once, so baking it would only add work.
 - **Even light needs no map.** When every light is a wash, the light is one colour for the whole picture.
 - **A look is read only when it was baked for exactly what is being drawn.** The room's light changes while a video plays; each frame until the new light is baked is drawn the exact way, as before this change. So a new light shows at once, the video does not freeze, and an old light is never drawn.
-- **A bake is spread out while a video plays**, a quarter of the map with each frame, and done whole while the video is still being prepared.
-- **The table is not used where it would show.** `curve_error` bounds the table's error for the Display's settings; over 0.3 of a level of 256 (a gamma near 0.5 with high contrast, a very steep tone curve), the curve is worked out per pixel.
-- **A GPU that refuses the textures draws the exact way** for that video. Nothing fails.
+- **A bake is spread out while a video plays**, a quarter of the map with each frame, and done whole while the video is still being prepared. It begins once the light has held for one frame, so a lamp that is fading costs no wasted bakes.
+- **The table is not used where it would show.** `curve_error` bounds the table's error for the Display's settings; over 0.3 of a level of 256 (a very steep tone curve; no contrast and gamma the console offers reaches it alone), the curve is worked out per pixel.
+- **A GPU that refuses a texture or a baked program draws the exact way** for that video. Nothing fails.
 
 The exact look stays the reference: the bake and both draws are made from the same GLSL functions ([`player/look_shader.py`](../../player/look_shader.py)), and [`player/geometry.py`](../../player/geometry.py) stays the one scalar model.
 
 ## What it costs
 
 - **Memory:** 8 bytes a pixel for each playing video: 17 MB at 1080p, 51 MB at 2995 x 2140, 66 MB at 3840 x 2160. Twice that while one video fades into another.
-- **After a light change** four frames cost more than before: the exact look plus a quarter of the bake. At 1080p there is room. At 4K a frame or two may be dropped; the bench must say.
-- **Shader programs:** three are linked for the first video instead of one, while it is prepared.
+- **After a light change** the first frame costs what it did before this change, and the next four cost more: the exact look plus a quarter of the bake. The bench times those frames (`changing`).
+- **While a light keeps changing** (a lamp fading, a light dragged in Position) every frame costs the exact look, as before this change. At 4K that is over the time a frame has, so such a video drops frames until the light settles.
+- **Shader programs:** five are linked for the first video instead of one, while it is prepared. How long that takes on the Pi is not measured. Switching the paper profile on or off while a video plays links its programs then, as before.
 
 ## Two 4K videos at once
 
@@ -66,6 +67,6 @@ Not on one Pi at full sharpness, by estimate: two videos at 2995 x 2140 need abo
 
 ## Proof
 
-- **In CI** (software GL, `tests/native_fit_pass_harness.py`): seven baked scenes within one level of the scalar reference (mat shadow, spotlight, even light, correction, paper profile, screens turned 90 and 270 degrees); a changed light is right on its first frame and baked over the next four; a steep curve and a refusing GPU take the exact path.
+- **In CI** (software GL, `tests/native_fit_pass_harness.py`): seven baked scenes within one level of the scalar reference (mat shadow, spotlight, even light, correction, screens turned 90 and 270 degrees; the paper profile's within its own two levels); one look taken through changes of light, matched light, turn, size, contrast, gamma and correction is right on every frame; a light that keeps changing bakes nothing; a playing video links nothing when a lamp comes on; a steep curve, and a GPU that refuses a texture or a program, take the exact path.
 - **In tests:** `tests/test_look_bake.py` (the table's error is never judged smaller than it is) and `tests/test_plane_renderer.py` (baked before it plays, forgotten when it goes, never for a photo).
 - **On the Pi, not run yet:** `python3 -m scripts.render_bench.look_cost` times each case, one video and two ([runbook](../runbook.md#the-render-bench-and-pi-testing-before-merge)), then the render bench as for any render change.

@@ -227,7 +227,7 @@ transparency (a PNG) pre-multiplied. Within one level of 256 of the reference.
   `player/look_bake.py`): its light, summed over the Frame's lights, is a texture of the finish
   size, and the Display's curves are a table, so a frame reads them instead of working them out.
   Baked whole before the video starts; after a change (a room light, a setting) each frame is drawn
-  the exact way until the new bake is done, a quarter with each frame. A still never bakes.
+  the exact way until the new bake is done, a quarter with each frame once the light holds. A still never bakes.
 - **A still's decode holds only its window** (`player/decode.py` `StillDecode`,
   `player/planes.py` `still_region`): `filesrc ! decodebin ! videocrop ! videoconvertscale !
   RGBA appsink` cuts Central's crop window from the copy and scales it to the finish size on the
@@ -371,7 +371,7 @@ busy.
 
 | Tier | What it proves |
 |---|---|
-| Unit (pure) | the turn and placement (`tests/test_display_turn.py`, `tests/test_frame_placement.py`), strengths, composition and the finish size (`tests/test_planes.py`), the budget (`tests/test_controller_budget.py`), the renderer through fakes of its ports (`tests/test_plane_renderer.py`), when a baked look may be read (`tests/test_look_bake.py`), the screens' bridge (`tests/test_plane_screen.py`), the fit and pattern passes' scalar references (`tests/test_fit_pass_reference.py`, `tests/test_pattern_pass_reference.py`), `sand_modifier` and the libraries the GPU loads (`tests/test_player_gpu.py`, `tests/test_player_decode.py`), the pacer and the main loop's sources (`tests/test_player_pacing.py`, `tests/test_player_mainloop.py`), the bench's timeline and verdict (`tests/test_render_bench.py`) |
+| Unit (pure) | the turn and placement (`tests/test_display_turn.py`, `tests/test_frame_placement.py`), strengths, composition and the finish size (`tests/test_planes.py`), the budget (`tests/test_controller_budget.py`), the renderer through fakes of its ports (`tests/test_plane_renderer.py`), when a curve table is good enough and light needs no map (`tests/test_look_bake.py`), the screens' bridge (`tests/test_plane_screen.py`), the fit and pattern passes' scalar references (`tests/test_fit_pass_reference.py`, `tests/test_pattern_pass_reference.py`), `sand_modifier` and the libraries the GPU loads (`tests/test_player_gpu.py`, `tests/test_player_decode.py`), the pacer and the main loop's sources (`tests/test_player_pacing.py`, `tests/test_player_mainloop.py`), the bench's timeline and verdict (`tests/test_render_bench.py`) |
 | Display harness (CI `node-pid1` `display-harness`, built packages, headless Weston) | the shell's window alpha, turn and amber (`tests/native_display_smoke.py`); the screens, planes, ground, only-what-changed, feedback under a fade burst and a picture enlarged to its placement (`tests/native_screen_harness.py`); the fit and pattern passes on software GL within one level of the reference (`tests/native_fit_pass_harness.py`); an Output document to Weston's pixels and back to the report through the whole path (`tests/native_picture_e2e_harness.py`, on `tests/harness_device.py`'s memfd device) |
 | Release roots (CI `debs`) | every library `player/gpu.py` `LIBRARIES` names loads in the built app root |
 | Pi only (render bench) | planes, plane alpha in the kernel, glitch bits, GBM targets, SAND128 import, the hardware decoder, the turn without a copy, fade cadence |

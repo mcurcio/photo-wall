@@ -17,7 +17,7 @@ import statistics
 import sys
 import time
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Final
 
@@ -62,12 +62,14 @@ _CORRECTION: Final = DisplayCorrection(
 @dataclass(frozen=True)
 class Case:
     """One thing measured: the finish `size`, how many `lights`, a `corrected` Display or not, the
-    look `baked` or exact, and how many `videos` are finished per frame time."""
+    look `baked` or exact, how many `videos` are finished per frame time, and whether the light is
+    `changing`: no frame reads a bake, and most draw a band of one as well."""
     size: tuple[int, int]
     lights: int
     corrected: bool
     baked: bool
     videos: int
+    changing: bool = False
 
 
 def cases(size: tuple[int, int]) -> Iterator[Case]:
@@ -78,6 +80,7 @@ def cases(size: tuple[int, int]) -> Iterator[Case]:
                 yield Case(finished, lights, True, baked, 1)
         yield Case(finished, 1, False, False, 1)        # as October's bench measured it: no correction
         yield Case(finished, 3, True, True, 2)
+        yield Case(finished, 3, True, True, 1, changing=True)
 
 
 def request(case: Case, source: Any) -> Any:
@@ -93,8 +96,10 @@ def request(case: Case, source: Any) -> Any:
 
 def measure(case: Case, source: Any, fitter: Any, gl: Any, targets: list[Any], frames: int) -> list[float]:
     """The seconds each of `frames` frame times took to finish on the GPU, `case.videos` draws each."""
-    from player.look_bake import BakedLook
+    from player.look_bake import BANDS, BakedLook
     fit = request(case, source)
+    dimmed = replace(fit, lights=replace(fit.lights, lights=tuple(
+        replace(light, rgb=tuple(value / 2 for value in light.rgb)) for light in fit.lights.lights)))
     looks = [BakedLook() if case.baked else None for _ in range(case.videos)]
     try:
         for look in looks:
@@ -104,9 +109,11 @@ def measure(case: Case, source: Any, fitter: Any, gl: Any, targets: list[Any], f
                     raise RuntimeError("look_not_baked")
         times = []
         for frame in range(frames + 5):
+            # A light is drawn exactly once, then with each of its BANDS: then it changes again.
+            now = dimmed if case.changing and frame // (BANDS + 1) % 2 == 0 else fit
             began = time.perf_counter()
             for index, look in enumerate(looks):
-                fitter.draw(fit, targets[(frame + index) % len(targets)], look)
+                fitter.draw(now, targets[(frame + index) % len(targets)], look)
             gl.glFinish()
             times.append(time.perf_counter() - began)
         return times[5:]                        # the first few link and allocate
@@ -121,7 +128,7 @@ def report(case: Case, times: list[float]) -> dict[str, Any]:
     ordered = sorted(times)
     slowest = ordered[min(len(ordered) - 1, int(len(ordered) * 0.99))]
     return {"size": list(case.size), "lights": case.lights, "corrected": case.corrected, "baked": case.baked,
-            "videos": case.videos, "median_ms": round(statistics.median(times) * 1000, 2),
+            "videos": case.videos, "changing": case.changing, "median_ms": round(statistics.median(times) * 1000, 2),
             "p99_ms": round(slowest * 1000, 2), "keeps_30": slowest < FRAME_SECONDS}
 
 
