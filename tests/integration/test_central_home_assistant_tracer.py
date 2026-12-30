@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import asyncio
 
-from integration.bus_servers import hub_server, node_server, until
+from integration.bus_servers import hub_server, node_server, until, until_walled
 from integration.home_assistant_rig import (
     BoundPlayer,
     CentralOrigin,
@@ -94,6 +94,7 @@ def test_a_home_assistant_light_reaches_its_frame_read_through_the_pis_door(regi
         running = worker(database.dsn, hub, tmp_path)
         running.start()
         stoppers.append(running.stop)
+        await until_walled(hub, FIRST_SECONDS)   # the Player's WALL mirror finds its origin at once
         followed = BoundPlayer(tmp_path / "player", node.client_url, bindings)
         followed.start()
         stoppers.append(followed.stop)

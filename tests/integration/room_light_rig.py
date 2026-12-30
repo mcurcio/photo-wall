@@ -95,9 +95,14 @@ class HomeAssistant:
         await until(taken, 10, f"the hub takes {entity}'s state")
 
     async def central(self, key: str) -> bytes | None:
-        """Central's state `key`: one STREAM.MSG.GET by last subject (None: not written)."""
-        reply = await self.client.request(f"{CENTRAL_DOOR_API_PREFIX}.STREAM.MSG.GET.{CENTRAL_STATE_STREAM}",
-                                          json.dumps({"last_by_subj": CENTRAL_STATE_PREFIX + key}).encode(), timeout=2)
+        """Central's state `key`: one STREAM.MSG.GET by last subject (None: not written, or nothing
+        answers while the hub reloads its accounts)."""
+        try:
+            reply = await self.client.request(
+                f"{CENTRAL_DOOR_API_PREFIX}.STREAM.MSG.GET.{CENTRAL_STATE_STREAM}",
+                json.dumps({"last_by_subj": CENTRAL_STATE_PREFIX + key}).encode(), timeout=2)
+        except nats.errors.NoRespondersError:
+            return None
         message = json.loads(reply.data).get("message")
         return None if message is None else base64.b64decode(message["data"])
 

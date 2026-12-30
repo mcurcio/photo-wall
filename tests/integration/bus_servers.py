@@ -407,6 +407,25 @@ async def wall_writer(hub: BusServer) -> Client:
     return await _connect(hub.client_url, user=WALL_WRITER_USER, password=WALL_WRITER_USER)
 
 
+async def until_walled(hub: BusServer, seconds: float) -> None:
+    """Wait until Central has created WALL on the running `hub`, which it does once the hub has
+    reloaded its accounts. A Node reader that creates its WALL mirror before that is served late: the
+    Node's server asks the hub again some 12 s after "stream not found", and over 30 s after a
+    request the reload lost."""
+    client = await wall_writer(hub)
+
+    async def walled() -> bool:
+        try:
+            await client.jetstream().stream_info(WALL_STREAM)
+        except (nats.errors.Error, asyncio.TimeoutError):   # not created yet; reloading
+            return False
+        return True
+    try:
+        await until(walled, seconds, "Central creates WALL on its hub")
+    finally:
+        await client.close()
+
+
 async def local(node: BusServer, **options) -> Client:
     """A Node component's client: no credentials (no_auth_user)."""
     return await _connect(node.client_url, **options)
