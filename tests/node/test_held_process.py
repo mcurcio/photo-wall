@@ -12,12 +12,14 @@ import socket
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
 from node.test_node_linux_adapters import store
 from test_node_boot import environment
 
+from appliance.apps import broker_runner
 from appliance.apps import process_linux as linux
 from appliance.apps.broker import AppUnitSettling, RunningApp
 from appliance.apps.broker_runner import app_driver
@@ -178,6 +180,48 @@ def test_a_refused_process_is_granted_nothing_and_not_held(display):
     assert backend.grants == {} and open_descriptors() == before
 
 
+@pytest.mark.parametrize(("decide", "refusal"), [
+    (lambda backend, grant: backend.allow(grant), "display_process_not_verified"),
+    (lambda backend, grant: backend.candidate(grant.surface), "display_grant_stale"),
+    (lambda backend, grant: backend.revise(grant.surface, uuid4(), ttl_ms=1000), "revision_process_stale"),
+    (lambda backend, grant: backend.release_diagnostic(grant.surface, "buffer-1", uuid4()), "display_grant_stale"),
+], ids=["grant", "candidate", "revision", "release"])
+def test_a_decision_is_never_made_on_the_hold_alone(display, decide, refusal):
+    """The process still runs and is held, and systemd no longer vouches for it. Mutation probe: ask
+    `process_alive` in any one of the four -> it is not refused."""
+    backend, _shell, checks, grant = display
+    backend.allow(grant)
+    checks.answer = False
+    with pytest.raises(ValueError, match=f"^{refusal}$"):
+        decide(backend, grant)
+    assert checks.asked == 2
+
+
+def test_a_process_is_held_from_before_its_check(child):
+    """It ends, its pid free for another, just as its check passes. Mutation probe: open the hold
+    after the check -> nothing is held, and the next frame asks for a second full check."""
+    asked = []
+
+    def check(grant):
+        asked.append(grant)
+        child.end()
+        return True
+    granted = GrantedProcess(check)
+    grant = SurfaceGrant(_surface(Shell(child.identity).identity), UID, True)
+    assert granted.verify(grant) and not granted.alive(grant)
+    assert len(asked) == 1
+
+
+def test_decisions_leave_one_descriptor_open(child):
+    """Mutation probe: keep the hold a new one replaces -> 20 more descriptors."""
+    granted = GrantedProcess(Checks())
+    grant = SurfaceGrant(_surface(Shell(child.identity).identity), UID, True)
+    assert granted.verify(grant)
+    before = open_descriptors()
+    assert all(granted.verify(grant) for _ in range(20))
+    assert open_descriptors() == before
+
+
 def test_every_decision_is_checked_in_full_and_a_refusal_drops_the_hold(child):
     """Mutation probe: answer `verify` from the hold -> the second refusal passes."""
     checks = Checks()
@@ -197,6 +241,16 @@ def test_another_process_or_user_is_checked_in_full(child):
     assert granted.verify(SurfaceGrant(surface, UID, True))
     checks.answer = False
     assert not granted.alive(SurfaceGrant(surface, UID + 1, True)) and checks.asked == 2
+    checks.answer = True
+    assert granted.verify(SurfaceGrant(surface, UID, True))
+    checks.answer = False
+    other = Child()
+    try:
+        # Mutation probe: match the user alone -> the held process answers for the other one.
+        assert not granted.alive(SurfaceGrant(_surface(Shell(other.identity).identity), UID, True))
+        assert checks.asked == 4
+    finally:
+        other.end()
 
 
 def test_a_process_that_cannot_be_held_is_checked_in_full_each_time(child, monkeypatch, caplog):
@@ -292,7 +346,7 @@ def test_a_process_that_outlives_its_unit_is_still_the_run(child):
 
 
 def test_the_brokers_loop_starts_no_program_while_the_app_runs(child, tmp_path, monkeypatch):
-    """The driver `broker_runner.main` uses, over the real systemd driver: a run is shown twice by
+    """`app_driver`, over the real systemd driver: a run is shown twice by
     its one full look, and never again. Mutation probe: `app_driver` without the hold -> 200 shows."""
     run, group = running(child), f"/photowallapp.slice/{linux.UNIT}"
     roots = Path("/run/photo-wall-node-storage/app-roots")
@@ -312,3 +366,28 @@ def test_the_brokers_loop_starts_no_program_while_the_app_runs(child, tmp_path, 
         assert len(shows) == 2
     finally:
         boot.close()
+
+
+def test_the_broker_is_built_on_the_held_run(tmp_path, monkeypatch):
+    """`main` itself. Mutation probe: give the broker systemd's driver without the hold."""
+    boot, built = uuid4(), []
+
+    class Built(Exception):
+        pass
+
+    def broker(**parts):
+        built.append(parts["driver"])
+        raise Built
+    config = tmp_path / "cold.json"
+    config.write_text(json.dumps({"boot_id": str(boot), "offer_id": str(uuid4()), "operation_id": str(uuid4()),
+                                  "environment": primitive(environment("a")), "base_abi": "base-v2",
+                                  "graphics_abi": "graphics-v2", "plugin_abi": "plugins-v2"}))
+    monkeypatch.setattr(sys, "argv", ["app-broker", "--config", str(config)])
+    monkeypatch.setattr(Path, "lstat", lambda path: SimpleNamespace(st_uid=0, st_mode=0o100600))
+    monkeypatch.setattr(broker_runner, "boot_id", lambda: boot)
+    monkeypatch.setattr(broker_runner, "BootStore", lambda *args, **kwargs: None)
+    monkeypatch.setattr(broker_runner, "FileEffectJournal", lambda store: None)
+    monkeypatch.setattr(broker_runner, "AppEffectBroker", broker)
+    with pytest.raises(Built):
+        broker_runner.main()
+    assert type(built[0]) is HeldRunDriver
