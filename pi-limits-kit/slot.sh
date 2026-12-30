@@ -6,7 +6,7 @@
 #
 #   HEAD=<repo at PR 187's head>  BASE=<repo at df6813e7>  KIT=<this folder>  OUT=<results folder>
 #   FIRE=<3000x2140 clip>  UHD=<3840x2160 clip>  CASTLE=<castle clip 1704x1216>
-#   bash slot.sh all        # or one step: head2995 head3840 base2995 limits2995 limits3840 castle two beside counts trace
+#   bash slot.sh all        # or one step: head2995 head3840 base2995 limits2995 limits3840 castle two beside floor counts trace
 #
 # Dark time, by estimate: head2995 4, head3840 5, base2995 4, limits2995 6, limits3840 7, castle 2,
 # two 4, beside 4, counts 1, trace 1: about 38 minutes of runs.
@@ -40,6 +40,11 @@ step() {
                 sleep 3; bench beside1_2995 --video "$FIRE" --size 2995x2140 --only none --sources video; wait
                 for n in a b; do ( cd "$HEAD" && PYTHONPATH="$HEAD" $PY "$KIT/decode_beside.py" "$FIRE" 45 ) > "$OUT/beside2$n.decoder.jsonl" 2>&1 & done
                 sleep 3; bench beside2_2995 --video "$FIRE" --size 2995x2140 --only none --sources video; wait ;;
+    floor)      # the least a GPU pass can do: picture x small shade map, small 3D colour table, dither
+                bench floor_2995 --video "$FIRE" --size 2995x2140 --only floor_none,floor17,floor33,floor33f
+                bench floor_3840 --video "$UHD" --size 3840x2160 --only floor_none,floor17,floor33,floor33f --sources video
+                bench floor_two_2995 --video "$FIRE" --size 2995x2140 --videos 2 --only floor_none,floor33 --sources video
+                bench floor_two_3840 --video "$UHD" --size 3840x2160 --videos 2 --only floor_none,floor33 --sources video ;;
     counts)     # the Pi's own Mesa counts the instructions of every program it links
                 note "start counts"
                 ( cd "$HEAD" && PYTHONPATH="$HEAD" V3D_DEBUG=shaderdb $PY "$KIT/limits_bench.py" --video "$FIRE" --size 2995x2140 --frames 5 --sources video ) > "$OUT/counts.jsonl" 2> "$OUT/counts.shaderdb.txt"

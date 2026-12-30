@@ -31,22 +31,30 @@ each saving is read against a neighbour on a Pi whose heat drifts. Variants:
     shape_lean        shape_map with lean_uv, lean_place and the paper's constants folded into those numbers
 Each variant's line for the video source also has `bake_ms`: one whole bake of the look, finished.
     clear_instead     glClear where the head invalidates (should cost the same)
+  the floor (NOT the same picture: a timing of the least a GPU pass of this shape can do):
+    floor_none        read the picture, multiply by a 256 x 256 shade map, add a dither read from a table
+    floor17           and look the result up in a 3D colour table, 17 a side, bytes
+    floor33           the same, 33 a side, bytes
+    floor33f          the same, 33 a side, half floats
 """
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import statistics
 import subprocess
 import sys
+from array import array
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import player.fit_pass as F
 import player.look_bake as B
+
+import player.fit_pass as F
 from contracts.frame_lighting import SHEET_WHITENESS
 from scripts.render_bench import look_cost as L
 
@@ -281,10 +289,96 @@ def lean_rest() -> None:
     lean_uv(), lean_place(), lean_map()
 
 
+# The floor: the least a GPU pass of this shape can do. Read the picture, multiply by one small smooth
+# shade map, look the result up in one small 3D colour table, add a dither read from a 4 x 4 table.
+# Nothing of the head's look is left in the frame's program, so this is NOT the same picture: a timing.
+FLOOR_UNITS = {"floor_shade": 5, "floor_table": 6, "floor_dither": 7}   # past the Player's own 0 to 3
+_FLOOR: dict[Any, int] = {}        # the floor's textures, made once (one GL context a process)
+_FLOOR_MAIN = """
+uniform sampler2D floor_shade;
+uniform highp sampler3D floor_table;
+uniform sampler2D floor_dither;
+uniform vec2 floor_fold;
+void main() {
+    vec2 picture = picture_point();
+    vec3 shaded = texture(media, mix(window.xy, window.zw, picture)).rgb*texture(floor_shade, picture).rgb;
+    vec3 stored = FLOOR_TABLE;
+    color = vec4(stored+texelFetch(floor_dither, ivec2(gl_FragCoord.xy) & 3, 0).r, 1.0);
+}
+"""
+_BAYER = (0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5)
+
+
+def _floor_texture(gl: Any, name: str, key: Any, target: int, sampling: int, upload: Callable[[], None]) -> int:
+    """The floor's texture `key`, made on its own unit so no other unit's binding is touched."""
+    gl.glActiveTexture(gl.GL_TEXTURE0 + FLOOR_UNITS[name])
+    if key not in _FLOOR:
+        _FLOOR[key] = int(gl.glGenTextures(1))
+        gl.glBindTexture(target, _FLOOR[key])
+        for parameter in (gl.GL_TEXTURE_MIN_FILTER, gl.GL_TEXTURE_MAG_FILTER):
+            gl.glTexParameteri(target, parameter, sampling)
+        for parameter in (gl.GL_TEXTURE_WRAP_S, gl.GL_TEXTURE_WRAP_T, gl.GL_TEXTURE_WRAP_R):
+            gl.glTexParameteri(target, parameter, gl.GL_CLAMP_TO_EDGE)
+        upload()
+    gl.glBindTexture(target, _FLOOR[key])
+    return _FLOOR[key]
+
+
+def floor(cells: int = 33, floats: bool = False) -> None:
+    """`cells` a side of the colour table (0: no table at all), stored as half floats or as bytes."""
+    def edit(steps: Any, text: str) -> str:
+        if steps.kind == "exact" or not steps.video:
+            return text
+        head, found, _ = text.rpartition("void main() {")
+        if not found or "vec2 picture_point()" not in head or "uniform vec4 window;" not in head:
+            raise DoesNotApply("the frame program's main, picture_point or window")
+        table = "texture(floor_table, shaded*floor_fold.x+floor_fold.y).rgb" if cells else "shaded"
+        return head + _FLOOR_MAIN.replace("FLOOR_TABLE", table)
+
+    def binder(gl: Any, look: Any, request: Any, program: int) -> None:
+        def shade() -> None:        # 256 x 256, smooth: brightest in the middle, a little warm
+            data = array("f")
+            for y in range(256):
+                for x in range(256):
+                    lit = 0.7 + 0.3 * math.sin(math.pi * x / 255) * math.sin(math.pi * y / 255)
+                    data.extend((lit, lit * 0.97, lit * 0.9, 1.0))
+            gl.glTexImage2D(gl.GL_TEXTURE_2D, 0, gl.GL_RGBA16F, 256, 256, 0, gl.GL_RGBA, gl.GL_FLOAT, data.tobytes())
+
+        def table() -> None:        # a mild tone curve per channel, red along x, green along y, blue along z
+            curve = [(step / (cells - 1)) ** 1.1 for step in range(cells)]
+            cellsof = [(curve[r], curve[g], curve[b], 1.0) for b in range(cells) for g in range(cells) for r in range(cells)]
+            if floats:
+                data, stored, kind = array("f", (v for cell in cellsof for v in cell)).tobytes(), gl.GL_RGBA16F, gl.GL_FLOAT
+            else:
+                data = bytes(round(v * 255) for cell in cellsof for v in cell)
+                stored, kind = gl.GL_RGBA8, gl.GL_UNSIGNED_BYTE
+            gl.glTexImage3D(gl.GL_TEXTURE_3D, 0, stored, cells, cells, cells, 0, gl.GL_RGBA, kind, data)
+
+        def dither() -> None:       # the 4 x 4 ranks as a step of one level of 256, around zero
+            data = array("f", (((rank + 0.5) / 16 - 0.5) / 255 for rank in _BAYER)).tobytes()
+            gl.glTexImage2D(gl.GL_TEXTURE_2D, 0, gl.GL_R16F, 4, 4, 0, gl.GL_RED, gl.GL_FLOAT, data)
+
+        _floor_texture(gl, "floor_shade", "shade", gl.GL_TEXTURE_2D, gl.GL_LINEAR, shade)
+        if cells:
+            _floor_texture(gl, "floor_table", (cells, floats), gl.GL_TEXTURE_3D, gl.GL_LINEAR, table)
+            _put(gl, program, "floor_fold", (cells - 1) / cells, 0.5 / cells)
+        _floor_texture(gl, "floor_dither", "dither", gl.GL_TEXTURE_2D, gl.GL_NEAREST, dither)
+        gl.glActiveTexture(gl.GL_TEXTURE0)
+        for name, unit in FLOOR_UNITS.items():
+            if (place := gl.glGetUniformLocation(program, name)) >= 0:
+                gl.glUniform1i(place, unit)
+    EDITS.append(edit)
+    BINDERS.append(binder)
+
+
+FLOORS: dict[str, Callable[[], None]] = {
+    "floor_none": lambda: floor(0), "floor17": lambda: floor(17), "floor33": floor,
+    "floor33f": lambda: floor(33, floats=True)}
 VARIANTS: dict[str, Callable[[], None]] = {
     "no_invalidate": no_invalidate, "video_uniform": video_uniform, "dither_computed": dither_computed,
     "roll_other": roll_other, "lean_uv": lean_uv, "lean_place": lean_place, "lean_map": lean_map,
-    "lean_rest": lean_rest, "shape_map": shape_map, "shape_lean": shape_lean, "clear_instead": clear_instead}
+    "lean_rest": lean_rest, "shape_map": shape_map, "shape_lean": shape_lean, "clear_instead": clear_instead,
+    **FLOORS}
 OTHER_PICTURE = {("roll_other", True)}     # (variant, the case's peak is above 1): a timing, not the same picture
 
 
@@ -523,7 +617,8 @@ def check(args: argparse.Namespace) -> int:
                         line["drawn"] = len(set(shown[0::4])) > 4       # not one flat colour
                     else:
                         line["against_as_built"] = apart = difference(reference[source_name, lights], shown)
-                        other = (name, line["peak"] > 1) in OTHER_PICTURE
+                        other = (name, line["peak"] > 1) in OTHER_PICTURE or name in FLOORS
+                        line["drawn"] = len(set(shown[0::4])) > 4
                         line["verdict"] = "other picture, by design" if other else (
                             "same" if apart["max_levels"] <= 1 else "DIFFERS")
                         failed += line["verdict"] == "DIFFERS"
