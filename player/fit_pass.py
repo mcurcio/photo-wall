@@ -42,7 +42,7 @@ from contracts.display_turn import DisplayTurn, hanging
 from contracts.models import PhotoCrop
 from contracts.node_frame import PictureOperations
 from player.geometry import FrameLights, buffer_to_picture, fit_source_uv
-from player.look_bake import BAKED_CONSTANTS, BakedLook, LookBake, even_share
+from player.look_bake import BakedLook, LookBake, even_share
 from player.look_shader import LOOK_GLSL, LUT_UNIT, look_uniforms, upload_lut
 
 SourceEncoding = Literal["srgb", "bt709"]
@@ -132,25 +132,24 @@ _BAKED_LOOK = "baked_look(linear, ivec2(gl_FragCoord.xy))"
 # The look from its baked parts (player/look_bake.py): LOOK_GLSL's own steps, with `light_share` read
 # from the light map (or one colour) and `display_curve` from the curve table.
 _BAKED = "// The baked look: _fragment writes it here.\n"
-_BAKED_GLSL = BAKED_CONSTANTS + """
+_BAKED_GLSL = """
 const int light_even = LIGHT_EVEN;
 precision highp sampler2D;
 uniform sampler2D light_map;
 uniform sampler2D curve_table;
+uniform float curve_size;
 uniform vec3 even_share;
-float curve_place(float root) {
-    return (root*(CURVE_SIZE-1.0)+0.5)/CURVE_SIZE;
-}
 vec3 baked_look(vec3 linear, ivec2 at) {
     vec3 share = even_share;
     if (light_even == 0) {
         vec3 root = texelFetch(light_map, at, 0).rgb;
         share = root*root;
     }
-    vec3 place = sqrt(clamp(balanced(printed(linear, share)), 0.0, 1.0));
-    return dithered(vec3(texture(curve_table, vec2(curve_place(place.r), 0.5)).r,
-                         texture(curve_table, vec2(curve_place(place.g), 0.5)).g,
-                         texture(curve_table, vec2(curve_place(place.b), 0.5)).b), at);
+    vec3 root = sqrt(clamp(balanced(printed(linear, share)), 0.0, 1.0));
+    vec3 place = (root*(curve_size-1.0)+0.5)/curve_size;        // a row per channel
+    return dithered(vec3(texture(curve_table, vec2(place.r, 0.5/3.0)).r,
+                         texture(curve_table, vec2(place.g, 1.5/3.0)).r,
+                         texture(curve_table, vec2(place.b, 2.5/3.0)).r), at);
 }
 """
 _FRAGMENT = """#version 300 es

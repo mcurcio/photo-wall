@@ -114,7 +114,7 @@ from player.geometry import (  # noqa: E402
     picture_lights,
     placement_uv,
 )
-from player.look_bake import CURVE_TOLERANCE, BakedLook, curve_error, even_share  # noqa: E402
+from player.look_bake import BakedLook, curve_size, even_share  # noqa: E402
 from player.look_shader import LOOK_GLSL  # noqa: E402
 from player.pattern_pass import PatternPass, PatternRequest  # noqa: E402
 
@@ -692,7 +692,7 @@ def a_playing_video_links_nothing() -> None:
 def a_curve_too_steep_for_the_table_is_drawn_exactly() -> None:
     fit, look = video(contrast_slope=1.6, gamma_exponent=.5), BakedLook()
     try:
-        assert curve_error(fit.operations) > CURVE_TOLERANCE, curve_error(fit.operations)
+        assert curve_size(fit.operations) is None
         PASS.bake(look, fit)
         assert not baked_ready(look, fit) and not look.refused, look
         compare(fit, look=look)
@@ -762,6 +762,7 @@ def a_gpu_that_refuses_the_baked_program_draws_the_exact_look() -> None:
 BAKED_CASES = tuple(baked_matches_the_reference(name, lighting, **options) for name, lighting, options in (
     ("mat_shadow", LIGHTING, {}), ("spotlight", SPOTLIT, {}), ("even_light", EVEN, {}),
     ("correction", SPOTLIT, {"correction": CORRECTION}), ("paper_lut", LIGHTING, {"lut": LUT}),
+    ("larger_table", SPOTLIT, {"contrast_slope": 1.3, "gamma_exponent": .8}),
     ("turn_90", SPOTLIT, {"turn": 90}), ("turn_270", LIGHTING, {"turn": 270})))
 
 
