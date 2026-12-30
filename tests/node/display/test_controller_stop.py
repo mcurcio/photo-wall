@@ -59,6 +59,8 @@ class Cec:
 
 class Backend:
     def __init__(self, channel, **kwargs):
+        # A presented frame is checked by the held process, never by a program (decision 0046).
+        assert kwargs["process_alive"].__qualname__ == "GrantedProcess.alive", kwargs
         self.output_listeners = []
         self.current_mode = lambda output_id: None
 

@@ -452,7 +452,8 @@ def main() -> None:
                                preexec_fn=lambda: (os.setgid(PLAYER_UID), os.setuid(PLAYER_UID)),
                                stdout=player_log, stderr=subprocess.STDOUT)
         alive = lambda grant: pathlib.Path(f"/proc/{grant.surface.process.pid}").exists()  # noqa: E731
-        backend = WestonBackend(channel, display_uid=0, compositor_pid=weston.pid, verify_process=alive)
+        backend = WestonBackend(channel, display_uid=0, compositor_pid=weston.pid, verify_process=alive,
+                                process_alive=alive)
         host = backend.initialize()
 
         def pump(wanted, seconds: float = 10.0):

@@ -70,6 +70,7 @@ from .central_card import CentralCards
 from .ddc import DdcChannel
 from .domain import OutputState
 from .edid import EdidReading, parse_edid, read_edid
+from .granted_process import GrantedProcess
 from .handoff import AppRun, Handoffs
 from .last_word import write_last_word
 from .layer_statements import KernelPorts, LayerStatements
@@ -122,7 +123,8 @@ def _unit(unit: str) -> dict[str, str]:
 
 
 def verify_process(grant: SurfaceGrant) -> bool:
-    """Bracket kernel identity with the base-owned service manager invocation."""
+    """Bracket kernel identity with the base-owned service manager invocation. Two `systemctl`
+    starts: for a decision, never for each presented frame (`GrantedProcess`)."""
     try:
         before = _unit("photo-wall-node-player.service")
         process = grant.surface.process
@@ -697,11 +699,13 @@ def main() -> None:
     session.start()
     with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as channel:
         channel.connect(str(args.runtime / "control.sock"))
+        granted = GrantedProcess(verify_process)
         backend = WestonBackend(
             channel,
             display_uid=os.getuid(),
             compositor_pid=int(peer["MainPID"]),
-            verify_process=verify_process,
+            verify_process=granted.verify,
+            process_alive=granted.alive,
         )
         # One DDC/CI channel per Pi (one command at a time per port, power first), shared by power
         # and picture; each controller writes its own report key.

@@ -217,7 +217,8 @@ def test_screen_turns_over_the_real_backend_sends_the_turn_op_and_confirms_on_th
     with ours, theirs:
         shell = Shell(theirs)
         backend = WestonBackend(ours, display_uid=os.getuid(), compositor_pid=os.getpid(),
-                                verify_process=lambda grant: True)
+                                verify_process=lambda grant: True,
+                                process_alive=lambda grant: True)
         backend.initialize()
         backend.dispatch()                                # the shell's Output
         playing = shell.play(1, confirmed)

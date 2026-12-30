@@ -18,6 +18,7 @@ from appliance.apps.broker import AppEffectBroker, ColdStart, EffectRecord, Fore
 from appliance.apps.bus import APPS_SLICE, BusPlayerLine, apps_session
 from appliance.apps.descriptors import DESCRIPTOR_SAMPLE_MS, descriptor_use
 from appliance.apps.display_runs import DisplayRuns
+from appliance.apps.held_run import HeldRunDriver
 from appliance.apps.last_word import write_last_word
 from appliance.apps.lifecycle_storage import FileEffectJournal
 from appliance.apps.player_state import KeptRun, PlayerJudge, ProbeFact
@@ -336,7 +337,8 @@ class BrokerLoop:
             self.player.judge.descriptors(run, use.open, use.soft_limit, now)
 
     def _observe(self):
-        """(known, current): one `driver.current()` per turn; unknown when it cannot be read."""
+        """(known, current): one more `driver.current()` this turn (while the run it holds lives,
+        one kernel call: `HeldRunDriver`); unknown when it cannot be read."""
         try:
             return True, self.driver.current()
         except (OSError, ValueError):
@@ -367,7 +369,8 @@ def main() -> None:
     store = BootStore(Path("/run/photo-wall-app-broker"), boot_id=kernel_boot_id,
                       policy={"offer_id": value["offer_id"], "environment": value["environment"]})
     measured = {key: value[key] for key in ("base_abi", "graphics_abi", "plugin_abi")}
-    driver = SystemdAppProcessDriver(Path("/run/photo-wall-node-storage/app-roots"), store, **measured)
+    driver = HeldRunDriver(
+        SystemdAppProcessDriver(Path("/run/photo-wall-node-storage/app-roots"), store, **measured))
     broker = AppEffectBroker(boot_id=kernel_boot_id, offer_id=UUID(value["offer_id"]),
                             authorized_environment=environment,
                             journal=FileEffectJournal(store), driver=driver)
