@@ -15,10 +15,14 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
+from node.test_node_linux_adapters import store
 from test_node_boot import environment
 
+from appliance.apps import process_linux as linux
 from appliance.apps.broker import AppUnitSettling, RunningApp
+from appliance.apps.broker_runner import app_driver
 from appliance.apps.held_run import HeldRunDriver
+from appliance.apps.lifecycle_storage import primitive
 from appliance.display_host.granted_process import GrantedProcess
 from appliance.display_host.weston import (
     CompositorPresentation,
@@ -26,6 +30,7 @@ from appliance.display_host.weston import (
     WestonBackend,
     _surface,
 )
+from appliance.kernel import held_process
 from appliance.kernel.held_process import HeldProcess
 from appliance.process_identity import read_proc_start_ticks
 from contracts.node_protocol import NodeProcessIdentity
@@ -194,15 +199,18 @@ def test_another_process_or_user_is_checked_in_full(child):
     assert not granted.alive(SurfaceGrant(surface, UID + 1, True)) and checks.asked == 2
 
 
-def test_a_process_that_cannot_be_held_is_checked_in_full_each_time(child, monkeypatch):
+def test_a_process_that_cannot_be_held_is_checked_in_full_each_time(child, monkeypatch, caplog):
     def refuse(pid):
         raise OSError("no pidfd")
     monkeypatch.setattr(os, "pidfd_open", refuse)
+    monkeypatch.setattr(held_process, "_told", set())
     checks = Checks()
     granted = GrantedProcess(checks)
     grant = SurfaceGrant(_surface(Shell(child.identity).identity), UID, True)
     assert granted.verify(grant) and granted.alive(grant) and granted.alive(grant)
     assert checks.asked == 3
+    assert [record.getMessage() for record in caplog.records].count(
+        "a process cannot be held (no pidfd); it is checked in full each time") == 1
 
 
 # -- The app broker -----------------------------------------------------------------------------
@@ -270,3 +278,37 @@ def test_a_pid_taken_by_another_process_is_not_held(child):
     driver.current()
     driver.current()
     assert inner.looks == 2 and open_descriptors() == before
+
+
+def test_a_process_that_outlives_its_unit_is_still_the_run(child):
+    """systemd gave the unit up with its process stuck in the kernel: the accepted difference."""
+    inner = Driver(running(child))
+    driver = HeldRunDriver(inner)
+    first = driver.current()
+    inner.found = None
+    assert driver.current() == first
+    child.end()
+    assert driver.current() is None
+
+
+def test_the_brokers_loop_starts_no_program_while_the_app_runs(child, tmp_path, monkeypatch):
+    """The driver `broker_runner.main` uses, over the real systemd driver: a run is shown twice by
+    its one full look, and never again. Mutation probe: `app_driver` without the hold -> 200 shows."""
+    run, group = running(child), f"/photowallapp.slice/{linux.UNIT}"
+    roots = Path("/run/photo-wall-node-storage/app-roots")
+    rows = dict(LoadState="loaded", ActiveState="active", SubState="running", MainPID=str(run.process.pid),
+                InvocationID=str(run.process.invocation_id), ControlGroup=group,
+                RootDirectory=str(roots / run.environment.environment_sha256 / "rootfs"))
+    shows = []
+    monkeypatch.setattr(linux, "systemctl_show", lambda unit: shows.append(unit) or dict(rows))
+    monkeypatch.setattr(linux, "process_root_matches", lambda *args: True)
+    monkeypatch.setattr(linux.Path, "read_text", lambda path: f"0::{group}\n")     # /proc/<pid>/cgroup
+    boot = store(tmp_path / "broker", uuid4())
+    try:
+        boot.write("launch", {"environment": primitive(run.environment), "operation_id": str(run.operation_id),
+                              "epoch": 1, "running": primitive(run), "display": None, "started_ms": 0})
+        driver = app_driver(boot, base_abi="base-v2", graphics_abi="graphics-v2", plugin_abi="plugins-v2")
+        assert all(driver.current() == run for _ in range(100))
+        assert len(shows) == 2
+    finally:
+        boot.close()

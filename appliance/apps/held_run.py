@@ -25,7 +25,9 @@ class HeldRunDriver:
 
     While the unit stops, its process still running, `current` answers the run where a full look
     raises AppUnitSettling; both leave the broker waiting, and the look after the process ended is a
-    full one. A run that cannot be held is looked at in full every time."""
+    full one. A process stuck in the kernel that outlives its unit (systemd gave the unit up) is
+    still answered, where a full look finds no run: the Player then reads Not responding, not
+    Stopped, until the process ends (decision 0046). A run that cannot be held is looked at in full every time."""
 
     def __init__(self, driver: AppProcessDriver, *, proc: Path = Path("/proc")) -> None:
         self._driver, self._proc = driver, proc

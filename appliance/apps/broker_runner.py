@@ -347,6 +347,11 @@ class BrokerLoop:
             return False, None
 
 
+def app_driver(store: BootStore, **measured: str) -> HeldRunDriver:
+    """The broker's driver: systemd's, with the current run held (decision 0046)."""
+    return HeldRunDriver(SystemdAppProcessDriver(Path("/run/photo-wall-node-storage/app-roots"), store, **measured))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=Path("/run/photo-wall-node/cold.json"))
@@ -369,8 +374,7 @@ def main() -> None:
     store = BootStore(Path("/run/photo-wall-app-broker"), boot_id=kernel_boot_id,
                       policy={"offer_id": value["offer_id"], "environment": value["environment"]})
     measured = {key: value[key] for key in ("base_abi", "graphics_abi", "plugin_abi")}
-    driver = HeldRunDriver(
-        SystemdAppProcessDriver(Path("/run/photo-wall-node-storage/app-roots"), store, **measured))
+    driver = app_driver(store, **measured)
     broker = AppEffectBroker(boot_id=kernel_boot_id, offer_id=UUID(value["offer_id"]),
                             authorized_environment=environment,
                             journal=FileEffectJournal(store), driver=driver)

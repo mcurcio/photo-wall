@@ -7,8 +7,12 @@ becomes of its pid (decision 0046).
 """
 from __future__ import annotations
 
+import logging
 import os
 import select
+
+LOG = logging.getLogger(__name__)
+_told: set[str] = set()   # why a process could not be held, each told once
 
 
 class HeldProcess:
@@ -24,7 +28,12 @@ class HeldProcess:
         process held."""
         try:
             return cls(os.pidfd_open(pid))
-        except (OSError, ValueError):
+        except (ProcessLookupError, ValueError):
+            return None   # nobody has it: no fault
+        except OSError as error:
+            if str(error) not in _told:
+                _told.add(str(error))
+                LOG.warning("a process cannot be held (%s); it is checked in full each time", error)
             return None
 
     def running(self) -> bool:
