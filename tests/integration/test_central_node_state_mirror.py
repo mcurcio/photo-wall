@@ -160,12 +160,11 @@ def test_a_process_reads_what_a_node_states_as_the_worker_drains_it(database, tm
             node.start()
             await linked()
             node_client = await local(node)
-            found = await agree(
+            # Each component's birth comes back on its own, so both are waited for.
+            births = (("display", "birth"), ("content", "birth"))
+            await agree(
                 "both sources hold only the new bus's values",
-                lambda found: all(found[key] for key in (("display", "birth"), ("content", "birth")))
-                and found[("display", "birth")] != ended[("display", "birth")])
-            assert all(value not in ended[key] for key, values in found.items() for value in values
-                       if key[1] == "birth")
+                lambda found: all(found[key] and not set(found[key]) & set(ended[key]) for key in births))
 
             # 4. A retired Node's watch stops and its values go.
             with database.transaction() as conn:
