@@ -25,6 +25,11 @@ each saving is read against a neighbour on a Pi whose heat drifts. Variants:
     lean_place        the curve table's place as one multiply-add
     lean_map          the light map holds the share times the paper's constants, not its square root
     lean_rest         those three together
+    shape_map         the light map holds each placed light's shape (up to three), not the lights' sum:
+                      a lamp's brightness and colour are then plain numbers, so a room light that
+                      changes needs no new map (the design PR 187 is moving to)
+    shape_lean        shape_map with lean_uv, lean_place and the paper's constants folded into those numbers
+Each variant's line for the video source also has `bake_ms`: one whole bake of the look, finished.
     clear_instead     glClear where the head invalidates (should cost the same)
 """
 from __future__ import annotations
@@ -42,6 +47,7 @@ from typing import Any
 
 import player.fit_pass as F
 import player.look_bake as B
+from contracts.frame_lighting import SHEET_WHITENESS
 from scripts.render_bench import look_cost as L
 
 
@@ -192,19 +198,83 @@ def lean_map() -> None:
     # less panel_black, times panel_gain.
     B._MAP_MAIN = swap(B._MAP_MAIN, "sqrt(light_share(picture_point()))",
                        "light_share(picture_point())*((1.0-paper_black)*panel_gain)")
-    baked = swap(F._BAKED_GLSL, "share = light.rgb*light.rgb;", "share = light.rgb;")
-    baked = swap(baked, "balanced(printed(linear, share))",
+    F._BAKED_GLSL = swap(F._BAKED_GLSL, "share = light.rgb*light.rgb;", "share = light.rgb;")
+    _paper_in_share()
+
+
+def _paper_black(lights: Any) -> float:
+    return 10 ** -lights.paper.ink_density if lights is not None else 0.0
+
+
+def _paper_in_share() -> None:
+    """The frame's side of a share that already holds (1-paper_black)*panel_gain."""
+    baked = swap(F._BAKED_GLSL, "balanced(printed(linear, share))",
                  "balanced(light_even == 0 ? highlight_rolled(max((paper_k+(lut_on == 1 ? lut_applied(linear)"
                  " : linear))*share-black_gain, 0.0)) : printed(linear, share))")
     F._BAKED_GLSL = swap(baked, "uniform vec3 even_share;",
                          "uniform vec3 even_share;\nuniform float paper_k;\nuniform float black_gain;")
 
     def setter(gl: Any, program: int, operations: Any, lights: Any) -> None:
-        paper_black = 10 ** -lights.paper.ink_density if lights is not None else 0.0
+        paper_black = _paper_black(lights)
         black = operations.light.black
         _put(gl, program, "paper_k", paper_black / (1 - paper_black))
         _put(gl, program, "black_gain", black / (1 - black))
     SETTERS.append(setter)
+
+
+_SHAPE_MAIN = """
+void main() {
+    vec2 m = picture_point()*mat_size;
+    vec3 shapes = vec3(0.0);
+    int slot = 0;
+    for (int j = 0; j < FRAME_LIGHTS_MAX; j++) {
+        if (j >= light_count) break;
+        if (light_kind[j] == LIGHT_WASH) continue;
+        float shape = light_kind[j] == LIGHT_CLOSE ? close_shape(j, m) : 1.0;
+        float value = shape > 0.0 ? shape*reached(j, m) : 0.0;
+        if (slot == 0) shapes.r = value; else if (slot == 1) shapes.g = value; else shapes.b = value;
+        slot++;
+    }
+    color = vec4(shapes, dither_step(ivec2(gl_FragCoord.xy)));
+}
+"""
+
+
+def shape_map(folded: bool = False) -> None:
+    # The map: the share of each placed light that reaches the pixel (irradiance's own shape*reached),
+    # one light a channel. The frame adds them up with each light's colour, and the washes' sum.
+    swap(B._MAP_MAIN, "sqrt(light_share(picture_point()))", "")
+    swap(B._MAP_MAIN, "dither_step(ivec2(gl_FragCoord.xy))", "")
+    B._MAP_MAIN = _SHAPE_MAIN
+    baked = swap(F._BAKED_GLSL, "share = light.rgb*light.rgb;",
+                 "share = shape_base+light.r*shape_rgb[0]+light.g*shape_rgb[1]+light.b*shape_rgb[2];")
+    F._BAKED_GLSL = swap(baked, "uniform vec3 even_share;",
+                         "uniform vec3 even_share;\nuniform vec3 shape_base;\nuniform vec3 shape_rgb[3];")
+
+    def setter(gl: Any, program: int, operations: Any, lights: Any) -> None:
+        if lights is None:
+            return
+        scale = lights.paper.whiteness / (SHEET_WHITENESS * operations.light.matched_lux)
+        if folded:
+            scale *= (1 - _paper_black(lights)) / (1 - operations.light.black)
+        base, placed = [0.0, 0.0, 0.0], []
+        for light in lights.lights:
+            if light.kind == "wash":
+                base = [have + scale * more for have, more in zip(base, light.rgb, strict=True)]
+            else:
+                placed.append([scale * value for value in light.rgb])
+        if len(placed) > 3:
+            raise DoesNotApply("more than three placed lights")
+        placed += [[0.0, 0.0, 0.0]] * (3 - len(placed))
+        if (place := gl.glGetUniformLocation(program, "shape_base")) >= 0:
+            gl.glUniform3f(place, *base)
+        if (place := gl.glGetUniformLocation(program, "shape_rgb")) >= 0:
+            gl.glUniform3fv(place, 3, [value for rgb in placed for value in rgb])
+    SETTERS.append(setter)
+
+
+def shape_lean() -> None:
+    shape_map(folded=True), _paper_in_share(), lean_uv(), lean_place()
 
 
 def lean_rest() -> None:
@@ -214,7 +284,7 @@ def lean_rest() -> None:
 VARIANTS: dict[str, Callable[[], None]] = {
     "no_invalidate": no_invalidate, "video_uniform": video_uniform, "dither_computed": dither_computed,
     "roll_other": roll_other, "lean_uv": lean_uv, "lean_place": lean_place, "lean_map": lean_map,
-    "lean_rest": lean_rest, "clear_instead": clear_instead}
+    "lean_rest": lean_rest, "shape_map": shape_map, "shape_lean": shape_lean, "clear_instead": clear_instead}
 OTHER_PICTURE = {("roll_other", True)}     # (variant, the case's peak is above 1): a timing, not the same picture
 
 
@@ -279,6 +349,26 @@ def drawn(gl: Any, fitter: Any, case: Any, source: Any, target: Any) -> bytes:
         fitter.forget(look)
 
 
+def bake_ms(gl: Any, fitter: Any, case: Any, source: Any) -> float:
+    """One whole bake of `case`'s look, finished, in ms (the second of two: the first also links)."""
+    import time
+    fit = L.request(case, source)
+    spent = 0.0
+    for _ in range(2):
+        look = B.BakedLook()
+        try:
+            gl.glFinish()
+            began = time.perf_counter()
+            fitter.bake(look, fit)
+            gl.glFinish()
+            spent = time.perf_counter() - began
+            if look.refused or not look.curve_entries:
+                raise RuntimeError("look_not_baked")
+        finally:
+            fitter.forget(look)
+    return round(spent * 1000, 2)
+
+
 def difference(a: bytes, b: bytes) -> dict[str, Any]:
     """How far two pictures are apart, in levels of 256 (alpha left out)."""
     try:
@@ -337,6 +427,8 @@ def time_all(args: argparse.Namespace) -> int:
                                     reference[source_name, lights] = shown
                                 elif (source_name, lights) in reference:
                                     line["against_as_built"] = difference(reference[source_name, lights], shown)
+                            if source_name == "video":
+                                line["bake_ms"] = bake_ms(gl, fitter, case, source)
                             times = sorted(L.measure(case, source, fitter, gl, targets, args.frames))
                             line.update(median_ms=round(statistics.median(times) * 1000, 2),
                                         p10_ms=round(times[len(times) // 10] * 1000, 2),

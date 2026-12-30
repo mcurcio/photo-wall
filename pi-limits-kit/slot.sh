@@ -8,8 +8,8 @@
 #   FIRE=<3000x2140 clip>  UHD=<3840x2160 clip>  CASTLE=<castle clip 1704x1216>
 #   bash slot.sh all        # or one step: head2995 head3840 base2995 limits2995 limits3840 castle two beside counts trace
 #
-# Dark time, by estimate: head2995 4, head3840 5, base2995 4, limits2995 5, limits3840 6, castle 2,
-# two 3, beside 4, counts 1, trace 1: about 35 minutes of runs.
+# Dark time, by estimate: head2995 4, head3840 5, base2995 4, limits2995 6, limits3840 7, castle 2,
+# two 4, beside 4, counts 1, trace 1: about 38 minutes of runs.
 set -u
 : "${HEAD:?}" "${KIT:?}" "${OUT:?}" "${FIRE:?}" "${UHD:?}"
 BASE=${BASE:-}; CASTLE=${CASTLE:-}
@@ -32,8 +32,8 @@ step() {
     limits2995) bench limits_2995 --video "$FIRE" --size 2995x2140 --parity ;;
     limits3840) bench limits_3840 --video "$UHD" --size 3840x2160 --parity ;;
     castle)     [ -n "$CASTLE" ] && bench limits_castle_2995 --video "$CASTLE" --size 2995x2140 --sources video ;;
-    two)        bench two_2995 --video "$FIRE" --size 2995x2140 --videos 2 --only lean_rest --sources video
-                bench two_3840 --video "$UHD" --size 3840x2160 --videos 2 --only lean_rest --sources video ;;
+    two)        bench two_2995 --video "$FIRE" --size 2995x2140 --videos 2 --only lean_rest,shape_lean --sources video
+                bench two_3840 --video "$UHD" --size 3840x2160 --videos 2 --only lean_rest,shape_lean --sources video ;;
     beside)     # the decoder at work beside the drawing: none, one stream, two streams
                 bench beside0_2995 --video "$FIRE" --size 2995x2140 --only none --sources video
                 ( cd "$HEAD" && PYTHONPATH="$HEAD" $PY "$KIT/decode_beside.py" "$FIRE" 45 ) > "$OUT/beside1.decoder.jsonl" 2>&1 &

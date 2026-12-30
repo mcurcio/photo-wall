@@ -31,7 +31,7 @@ told it is V3D 7.1).
     HEAD=<repo at PR 187's head> BASE=<repo at df6813e7> KIT=<this folder> OUT=<results folder> \
     FIRE=<3000x2140 clip> UHD=<3840x2160 clip> CASTLE=<1704x1216 clip> bash slot.sh all
 
-About 35 minutes of runs. If time runs short, the order of value is: head2995, limits2995, head3840,
+About 38 minutes of runs. If time runs short, the order of value is: head2995, limits2995, head3840,
 limits3840, beside, two, base2995, castle, counts, trace.
 
 ## What each number is held to
@@ -48,6 +48,8 @@ Instructions the baked video program runs per pixel (offline count; `counts` giv
 | lean_place | 115 | 96 |
 | lean_map | 111 | 91 |
 | lean_rest | 104 | 83 |
+| shape_map (each placed light's shape in the map) | 126 | 107 |
+| shape_lean (shape_map with the lean steps) | 118 | 100 |
 
 Forecast: one instruction per pixel costs 0.104 to 0.13 ms at 2995x2140 and 0.135 to 0.165 ms at
 3840x2160 (16 QPUs, 4 pixels each, 960 MHz). So at 2995x2140, three lights:
@@ -62,6 +64,8 @@ Forecast: one instruction per pixel costs 0.104 to 0.13 ms at 2995x2140 and 0.13
 | lean_place | -0.2 to -0.26 |
 | lean_map | -0.6 to -0.8 |
 | lean_rest | -1.35 to -1.7; at two lights -1.6 to -2.0 |
+| shape_map | +0.9 to +1.2 |
+| shape_lean | +0.1 to +0.13 |
 | clear_instead | 0 |
 
 The test that decides most: `video_uniform`. If it costs under 0.6 ms, instructions are not what
