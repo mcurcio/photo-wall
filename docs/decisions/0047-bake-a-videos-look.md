@@ -20,6 +20,8 @@ A photo is finished once. A video is finished once per decoded frame, and each t
 
 **Heat is the same problem.** On 2026-12-30 the fireplace Pi played 1704 x 1216 clips in a lit room at about 80°C, its GPU 50% busy, and at times slowed itself down for heat. The night before, dark and on an older version, the GPU was 30% busy. So less work per frame is worth having at today's video size too, not only at 4K. How many degrees it saves is not known.
 
+**The look is one of three GPU jobs a frame.** Measured on that Pi the same day: about 17 ms of GPU time a frame in the lit room and about 10 ms in the dark, in three jobs. From Mesa's source, two of them turn the decoder's own picture layout into one the GPU can sample, once for brightness and once for colour (`v3d_sand8_blit`), on every draw. They depend on the video's size, not on the lights, and this change does not touch them. Nobody has timed them apart.
+
 ## Decision
 
 Work the unchanging parts out once and keep them as textures: the video's **baked look** ([`player/look_bake.py`](../../player/look_bake.py)).
@@ -51,7 +53,7 @@ The exact look stays the reference: the bake and both draws are made from the sa
 
 ## Two 4K videos at once
 
-Not on one Pi at full sharpness, by estimate: two videos at 2995 x 2140 need about 38 to 52 ms of the 33 ms. That holds for two Displays and for a fade between two videos. Two at 1080p fit. One Pi per Display is the way to full 4K on both.
+Not on one Pi at full sharpness, by estimate: two videos at 2995 x 2140 need about 38 to 52 ms of the 33 ms, before the layout conversions. That holds for two Displays and for a fade between two videos. Two at 1080p fit. One Pi per Display is the way to full 4K on both.
 
 ## Alternatives
 
@@ -66,7 +68,7 @@ Not on one Pi at full sharpness, by estimate: two videos at 2995 x 2140 need abo
 ## What this leaves
 
 - **The video size limit is unchanged**: at most 1080p's pixel count. Raising it waits for the timing below, and belongs to [0045](0045-convert-only-what-does-not-fit.md).
-- **The times are estimates.** The shader's instruction count, from Mesa's own compiler for this GPU, gives about 19 to 26 ms at 2995 x 2140. Memory traffic can make it slower.
+- **The times are estimates.** The shader's instruction count, from Mesa's own compiler for this GPU, gives about 19 to 26 ms at 2995 x 2140 for the look alone. The two layout conversions come on top and grow with the video's size, so a 4K video may not fit in 33 ms. Memory traffic can make it slower still.
 
 ## Proof
 
