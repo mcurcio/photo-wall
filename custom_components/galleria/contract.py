@@ -24,8 +24,11 @@ ROOM_LIGHTS_KEY: Final = 'room-lights'
 RELEASES_KEY: Final = 'releases'
 VERSIONS_KEY: Final = 'versions'
 STATES_EPOCH_KEY: Final = 'states-epoch'
+LAMP_ASKS_KEY: Final = 'lamp-asks'
+LAMP_ASK_SECONDS: Final = 120
 CENTRAL_STATE_TABLE: Final = {'birth': 256,
  'installation': 65536,
+ 'lamp-asks': 4096,
  'listening': 32768,
  'releases': 8192,
  'room-lights': 65536,
@@ -252,6 +255,18 @@ class KelvinColour(TypedDict):
     kelvin: float
 
 
+class LampAsk(TypedDict):
+    entity_id: str
+    on: bool
+    brightness_percent: NotRequired[int | None]
+
+
+class LampAsks(TypedDict):
+    run: NotRequired[str | None]
+    until: NotRequired[int]
+    lamps: NotRequired[list[LampAsk]]
+
+
 class LastRestart(TypedDict):
     request_id: str
     step: PlayerRestartStep
@@ -423,6 +438,7 @@ class Versions(TypedDict):
 
 _CENTRAL_STATE_ROOTS: Final = {'birth': 'CentralBirth',
  'installation': 'Installation',
+ 'lamp-asks': 'LampAsks',
  'listening': 'Listening',
  'releases': 'Releases',
  'room-lights': 'RoomLightsListing',
@@ -649,6 +665,22 @@ _SCHEMAS: Final[dict[str, Any]] = {'Birth': {'additionalProperties': False,
                                  'kind': {'const': 'kelvin', 'type': 'string'}},
                   'required': ['kelvin'],
                   'type': 'object'},
+ 'LampAsk': {'additionalProperties': False,
+             'properties': {'brightness_percent': {'anyOf': [{'maximum': 100,
+                                                              'minimum': 1,
+                                                              'type': 'integer'},
+                                                             {'type': 'null'}]},
+                            'entity_id': {'maxLength': 255,
+                                          'pattern': '^[a-z0-9_]+\\.[a-z0-9_]+$',
+                                          'type': 'string'},
+                            'on': {'type': 'boolean'}},
+             'required': ['entity_id', 'on'],
+             'type': 'object'},
+ 'LampAsks': {'additionalProperties': False,
+              'properties': {'lamps': {'items': {'$ref': 'LampAsk'}, 'maxItems': 16, 'type': 'array'},
+                             'run': {'anyOf': [{'maxLength': 64, 'type': 'string'}, {'type': 'null'}]},
+                             'until': {'minimum': 0, 'type': 'integer'}},
+              'type': 'object'},
  'LastRestart': {'additionalProperties': False,
                  'properties': {'new_run': {'anyOf': [{'pattern': '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\\.[1-9][0-9]{0,18}$',
                                                        'type': 'string'},
@@ -877,7 +909,8 @@ _SCHEMAS: Final[dict[str, Any]] = {'Birth': {'additionalProperties': False,
               'type': 'object'}}
 
 
-CentralStateValue = CentralBirth | Installation | Listening | RoomLightsListing | Releases | Versions | StatesEpoch
+CentralStateValue = (CentralBirth | Installation | Listening | RoomLightsListing | Releases | Versions | StatesEpoch
+                     | LampAsks)
 
 
 def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:

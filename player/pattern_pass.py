@@ -68,7 +68,8 @@ from player.look_shader import LOOK_GLSL, LUT_UNIT, look_uniforms, upload_lut
 
 PATTERN_CODES: Final[Mapping[TestPattern | None, int]] = {
     None: 0, TestPattern.WHITE: 1, TestPattern.GREY_RAMP: 2, TestPattern.BLACK_LEVEL: 3,
-    TestPattern.TARGET_PRE_SOFTWARE: 4, TestPattern.TARGET_POST_SOFTWARE: 5}
+    TestPattern.TARGET_PRE_SOFTWARE: 4, TestPattern.TARGET_POST_SOFTWARE: 5,
+    TestPattern.PATCH_RAW: 6, TestPattern.PATCH: 7}
 """Each pattern's code in the pass's GLSL (`#define PATTERN_<NAME> <code>`); None, 0: the commissioning
 grid (`PATTERN_COMMISSIONING_GRID`). The one home of the codes."""
 
@@ -130,6 +131,7 @@ precision highp int;
 out vec4 color;
 """ + _STEP_SWITCHES + _PATTERN_CONSTANTS + LOOK_GLSL + """
 uniform int pattern_code;           // PATTERN_CODES
+uniform vec3 patch_level;           // a measuring patch's encoded level (geometry.py `patch_signal`)
 // geometry.py `buffer_to_picture` over the whole screen, affine in the target's pixels: the screen's
 // fractions at the target's origin and per pixel along x and y (the turn is in these three).
 uniform vec2 screen_origin;
@@ -221,9 +223,12 @@ void main() {
     vec3 encoded;
     if (pattern_code == PATTERN_TARGET_PRE_SOFTWARE || pattern_code == PATTERN_TARGET_POST_SOFTWARE)
         encoded = vec3(board_signal(board_point(uv)));
+    else if (pattern_code == PATTERN_PATCH_RAW || pattern_code == PATTERN_PATCH)
+        encoded = patch_level;
     else
         encoded = pattern_signal(uv);
-    if (pattern_code == PATTERN_BLACK_LEVEL || pattern_code == PATTERN_TARGET_PRE_SOFTWARE) {
+    if (pattern_code == PATTERN_BLACK_LEVEL || pattern_code == PATTERN_TARGET_PRE_SOFTWARE
+            || pattern_code == PATTERN_PATCH_RAW) {
         color = vec4(encoded, 1.0);
         return;
     }
@@ -347,6 +352,9 @@ class PatternPass:
                 return gl.glGetUniformLocation(program, name)
 
             gl.glUniform1i(uniform("pattern_code"), PATTERN_CODES[pattern])
+            level = request.operations.test_level
+            gl.glUniform3f(uniform("patch_level"), *((0.0,) * 3 if level is None
+                                                    else (channel / SIGNAL_LEVELS for channel in level)))
             gl.glUniform2f(uniform("screen_origin"), *origin)
             gl.glUniform2f(uniform("screen_per_x"), *per_x)
             gl.glUniform2f(uniform("screen_per_y"), *per_y)

@@ -73,7 +73,7 @@ from contracts.wire_codec import (
     whole,
 )
 
-SCHEMA_MAJOR: Final = 12                        # the display line's schema major (birth, envelope); 11 from the Frame region
+SCHEMA_MAJOR: Final = 13                        # the display line's schema major (birth, envelope); 12 before the picture correction (0041)
                                                 # and the current mode (#124); 12 from the Position trial's keys and the
                                                 # Output document's binding (decision 0034, S4b)
 DISPLAY_MM_MAX: Final = 2550                    # an EDID base block states at most 255 cm a side

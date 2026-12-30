@@ -16,6 +16,7 @@ from central.displays.picture_history import PictureEntry, PictureEntryKind
 from central.house_time.calculator import local_date_time
 from central.house_time.model import HouseTime, LocalDateTime
 from central.installation_models import FrameRefView
+from contracts.display_correction import TONE_MAX
 from contracts.models import Identifier, Instant, Model
 from contracts.node_output import (
     InForceKind,
@@ -262,6 +263,16 @@ class LightEdit(Model):
     expected_sequence: Annotated[int, Field(ge=1)]
 
 
+class CorrectionEdit(Model):
+    """POST /v1/operator/picture-sessions/{session_id}/correction-edits: the Display's correction
+    (decision 0041; contracts/display_correction.py, its wire shape: three tone curves of TONE_KNOTS
+    codes and a 3x3 matrix by rows), live in the session, kept by Done, put back by Revert."""
+    tone: Annotated[tuple[tuple[Annotated[int, Field(ge=0, le=TONE_MAX)], ...], ...],
+                    Field(min_length=3, max_length=3)]
+    matrix: Annotated[tuple[float, ...], Field(min_length=9, max_length=9)]
+    expected_sequence: Annotated[int, Field(ge=1)]
+
+
 class SignalRangeEdit(Model):
     """POST /v1/operator/picture-sessions/{session_id}/signal-range-edits: the Display's signal range
     (decision 0024), live in the session, kept by Done, put back by Revert."""
@@ -276,6 +287,9 @@ class TestPatternEdit(Model):
 
     test_pattern: TestPattern | None
     expected_sequence: Annotated[int, Field(ge=1)]
+    # A measuring patch's level, each channel's code 0..255 (decision 0041); None for any other pattern.
+    level: tuple[Annotated[int, Field(ge=0, le=255)], Annotated[int, Field(ge=0, le=255)],
+                 Annotated[int, Field(ge=0, le=255)]] | None = None
 
 
 class SignalView(Model):

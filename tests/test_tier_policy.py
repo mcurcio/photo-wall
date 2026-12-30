@@ -67,6 +67,30 @@ def test_named_10():
 
 def test_named_11():
     pass
+
+@pytest.mark.xdist_group("one-system")
+def test_grouped_0():
+    pass
+
+@pytest.mark.xdist_group("one-system")
+def test_grouped_1():
+    pass
+
+@pytest.mark.xdist_group("one-system")
+def test_grouped_2():
+    pass
+
+@pytest.mark.xdist_group("one-system")
+def test_grouped_3():
+    pass
+
+@pytest.mark.xdist_group("one-system")
+def test_grouped_4():
+    pass
+
+@pytest.mark.xdist_group("one-system")
+def test_grouped_5():
+    pass
 """
 
 
@@ -120,5 +144,9 @@ def test_the_shards_run_every_test_once_and_keep_a_tests_cases_together(tmp_path
     # -> its twelve cases land in one shard.
     each = {test for test in whole if "test_each_case[" in test}
     assert len(each) == 12 and each & first and each & second
+    # Tests in one xdist group (one system, in order) share a shard. Mutation probe: hash each
+    # function's own name -> the six split.
+    grouped = {test for test in whole if "test_grouped_" in test}
+    assert len(grouped) == 6 and (grouped <= first or grouped <= second)
     malformed = run_probe(tmp_path, "--collect-only", ci=False, shard="3/2")
     assert malformed.returncode != 0 and "PHOTO_WALL_TEST_SHARD must be index/count" in malformed.stderr

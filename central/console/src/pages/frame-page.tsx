@@ -16,6 +16,7 @@ import type { PaperProfileChoice } from "../domain/frame-lighting/model";
 import { FrameDraftFit, FramePhotos } from "../domain/frame-photos";
 import { listPaperProfiles } from "../domain/paper-profiles/api";
 import { FramePicture } from "../domain/frame-picture";
+import { useDisplaySetup } from "../domain/measured-setup";
 import { PictureHistory } from "../domain/picture-history";
 import { PositionHistory } from "../domain/position-history";
 import { FramePosition, type PixelSize } from "../domain/frame-position";
@@ -184,6 +185,7 @@ export function FramePage({ snapshot, refreshFailed, bootFacts, hosts, frameId, 
     });
   };
   const picture = usePictureSession({ frameId, open: tab === "picture" && frame !== undefined });
+  const displaySetup = useDisplaySetup(frameId, tab === "picture" && frame !== undefined);
   // The shown tab's live session, if it has one: the one a tab change would leave.
   const guarded = session ? adjustment : tab === "picture" ? picture : null;
   const headingRef = useRef<HTMLHeadingElement | null>(null);
@@ -291,7 +293,8 @@ export function FramePage({ snapshot, refreshFailed, bootFacts, hosts, frameId, 
         )}
         {tab === "picture" && (
           <>
-            <FramePicture frameId={frameId} session={picture}
+            <FramePicture frameId={frameId} session={picture} setup={displaySetup.setup}
+              onSetupChanged={() => { void displaySetup.refresh(); }}
               otherFrames={frames.filter((other) => other.id !== frameId).map((other) => other.id)} />
             {/* The display's input on both tabs (decision 0022 R10): Power's own row. */}
             <FrameInput key={`${frameId}:input`} frameId={frameId} />

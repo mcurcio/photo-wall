@@ -5,6 +5,7 @@ unavailable (the design's rule: a copy would be a cache serving while its source
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
@@ -19,6 +20,7 @@ from .const import DOMAIN, POLL_SECONDS
 from .contract import (
     CENTRAL_BIRTH_KEY,
     INSTALLATION_KEY,
+    LAMP_ASKS_KEY,
     RELEASES_KEY,
     ROOM_LIGHTS_KEY,
     STATES_EPOCH_KEY,
@@ -34,6 +36,7 @@ from .contract import (
     node_name,
 )
 from .door import CentralDoor, DoorUnavailable
+from .lamps import LampKeeper
 from .pi import PiReading, read_pi
 from .states import StatePublisher
 
@@ -71,12 +74,14 @@ class CentralSnapshot:
 
 class CentralCoordinator(DataUpdateCoordinator[CentralSnapshot]):
     """Central's state keys, decoded, every POLL_SECONDS. A states epoch other than the one the
-    publisher last published every state into publishes them all again."""
+    publisher last published every state into publishes them all again. Central's lamp asks are
+    applied at each read (lamps.py); while Central cannot be read they lapse on their own."""
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry, door: CentralDoor, publisher: StatePublisher) -> None:
         super().__init__(hass, _LOGGER, config_entry=entry, name=f"{DOMAIN} central", update_interval=_INTERVAL)
         self.door = door
         self._publisher = publisher
+        self.lamps = LampKeeper(hass)
 
     async def _value(self, key: str) -> Any:
         raw = await self.door.read(key)
@@ -91,9 +96,12 @@ class CentralCoordinator(DataUpdateCoordinator[CentralSnapshot]):
     async def _async_update_data(self) -> CentralSnapshot:
         try:
             values = {key: await self._value(key) for key in (
-                CENTRAL_BIRTH_KEY, INSTALLATION_KEY, ROOM_LIGHTS_KEY, RELEASES_KEY, VERSIONS_KEY, STATES_EPOCH_KEY)}
+                CENTRAL_BIRTH_KEY, INSTALLATION_KEY, ROOM_LIGHTS_KEY, RELEASES_KEY, VERSIONS_KEY, STATES_EPOCH_KEY,
+                LAMP_ASKS_KEY)}
         except DoorUnavailable as error:
+            await self.lamps.lapse(time.time())
             raise UpdateFailed(f"Central's door: {error}") from error
+        await self.lamps.apply(values[LAMP_ASKS_KEY], time.time())
         epoch = values[STATES_EPOCH_KEY]["epoch"] if values[STATES_EPOCH_KEY] is not None else None
         if epoch is not None and epoch != self._publisher.published_epoch:
             await self._publisher.publish_all()

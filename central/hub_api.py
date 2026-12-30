@@ -25,6 +25,7 @@ from central.content_catalog.ports import PlayerVersions, VersionRefused
 from contracts.central_api import (
     INSTALL_PLAYER,
     INSTALLATION_KEY,
+    LAMP_ASKS_KEY,
     LISTENING_KEY,
     RELEASES_KEY,
     ROOM_LIGHTS_KEY,
@@ -32,6 +33,7 @@ from contracts.central_api import (
     Installation,
     InstallRefused,
     InstallStarted,
+    LampAsks,
     Listening,
     Releases,
     RoomLightsListing,
@@ -60,6 +62,8 @@ class CentralStateReads(Protocol):
 
     def versions(self) -> Versions: ...
 
+    def lamp_asks(self) -> LampAsks: ...
+
 
 class StateWakes(Protocol):
     """When any read above may have changed: the database's NOTIFY of a write that changes one (the
@@ -86,7 +90,8 @@ class _CentralState:
                 LISTENING_KEY: encode_central_state(LISTENING_KEY, reads.listening()),
                 ROOM_LIGHTS_KEY: encode_central_state(ROOM_LIGHTS_KEY, reads.room_lights()),
                 RELEASES_KEY: encode_central_state(RELEASES_KEY, reads.releases()),
-                VERSIONS_KEY: encode_central_state(VERSIONS_KEY, reads.versions())}
+                VERSIONS_KEY: encode_central_state(VERSIONS_KEY, reads.versions()),
+                LAMP_ASKS_KEY: encode_central_state(LAMP_ASKS_KEY, reads.lamp_asks())}
 
     async def changed(self) -> None:
         if not self._returned:   # at once the first time

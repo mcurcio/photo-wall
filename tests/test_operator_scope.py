@@ -121,7 +121,7 @@ def test_the_environment_configures_the_provider_and_a_partial_setting_stops_cen
     for name in ("ISSUER", "CLIENT_ID", "CLIENT_SECRET"):
         monkeypatch.delenv("PHOTO_WALL_OIDC_" + name)
     token_mode = create_app(db, ManualClock(0), ADMIN, run_scheduler=False)
-    assert list(token_mode.state.scheduler.retentions) == ["node-retention", "wall-action-retention"]
+    assert list(token_mode.state.scheduler.retentions) == ["node-retention", "wall-action-retention", "daylight-model"]
 
 
 def test_every_operator_route_of_the_real_app_requires_the_operator_login():

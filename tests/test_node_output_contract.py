@@ -90,8 +90,8 @@ CANONICAL = (b'{"binding":{"configuration_revision":7,"frame_id":"kitchen","gene
 REGION = FrameRegion("kitchen", (1080, 1920), OutputRect(0, 420, 1080, 1080))
 
 
-def test_the_display_line_is_schema_12():
-    assert SCHEMA_MAJOR == 12
+def test_the_display_line_is_schema_13():
+    assert SCHEMA_MAJOR == 13
 
 
 @pytest.mark.parametrize("value, encode, decode", [

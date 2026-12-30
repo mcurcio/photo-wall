@@ -1,9 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import {
-  FramePicture, panelBlackWords, type PATTERN_NAMES, PhotoWallSettings, type PictureSession, SignalSettings, signalWords,
+  DisplaySetup, FramePicture, panelBlackWords, type PATTERN_NAMES, PhotoWallSettings, type PictureSession, SignalSettings, signalWords,
   TestPatternSettings, testPatternWords,
 } from "./frame-picture";
+
+import type { DisplaySetupView } from "../generated/contract";
 
 type View = NonNullable<PictureSession["view"]>;
 type Row = View["hardware"][number];
@@ -69,12 +71,14 @@ const SESSION: PictureSession = {
   latest: 0,
   savedAt: null,
   leftAt: null,
+  adoptRun: () => {},
+  sessionId: "5b7f0c1e-2d4a-4f6b-9c8e-1a2b3c4d5e6f",
 };
 
 const meta = {
   title: "Domain/FramePicture",
   component: FramePicture,
-  args: { frameId: "lobby", session: SESSION, otherFrames: ["hall", "stairs"] },
+  args: { frameId: "lobby", session: SESSION, otherFrames: ["hall", "stairs"], setup: null, onSetupChanged: () => {} },
 } satisfies Meta<typeof FramePicture>;
 
 export default meta;
@@ -261,3 +265,28 @@ export const SignalFailed: Story = {
 export const SignalUnsupported: Story = {
   render: () => signal({ signal_range: "full", signal: { in_force: "auto", result: "unsupported", answered: true } }, "full"),
 };
+
+const setup = (step: number, view: Partial<View> = {}) => (
+  <DisplaySetup view={{ ...VIEW, ...view }} session={{ ...SESSION, latest: 1 }} ready step={step}
+    onStep={() => {}} onLeave={() => {}} />
+);
+/** Set up this display, step 1: the display's own menu, by hand; no pattern. */
+export const SetupMenu: Story = { render: () => setup(0) };
+/** Step 2: the signal range against the Black level. */
+export const SetupSignalRange: Story = { render: () => setup(1) };
+/** Step 3: the display's own brightness and contrast against the Grey ramp, the two it offers. */
+export const SetupBrightnessAndContrast: Story = { render: () => setup(2) };
+/** Step 3 on a display that offers neither to Photo Wall: set them on its own menu. */
+export const SetupBrightnessNotOffered: Story = { render: () => setup(2, { hardware: [PRESET, MODE] }) };
+/** Step 4: Photo Wall's gamma for the shadows. */
+export const SetupShadows: Story = { render: () => setup(3) };
+/** Step 5: the photos, then Done or Revert. */
+export const SetupCheck: Story = { render: () => setup(4) };
+
+/** A display set up with the meter: how each part was set, above Set up this display. */
+const MEASURED: DisplaySetupView = {
+  frame_id: "lobby", display_id: "8b9e4f2d-1c3a-4b5e-8f7d-2a6c9e0b1d34", meter: null, run: null, found: [],
+  status: { how: "measured", display_corrected: false, exact_colour: false, lamps_learned: 6, lamps_after_dark: 0,
+    additivity_off: false, daylight: "learning", set_at: 1_797_480_000 },
+};
+export const SetUpMeasured: Story = { args: { setup: MEASURED } };

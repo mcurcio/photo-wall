@@ -346,6 +346,12 @@ def v1() -> FakeRelease:
 # -- scenarios, in order ---------------------------------------------------------------------------
 
 
+def _wipe_apps(pods):
+    """No app blob cached, whichever tests ran before (a sharded leg runs some of this module)."""
+    if (pods.cache / "apps").exists():
+        shutil.rmtree(pods.cache / "apps")
+
+
 def test_a4a_unknown_content_is_404_on_both_pods(pods):
     for pod in PODS:
         response = httpx.get(pods.procs[pod].url + pods.artifact_path(str(uuid4())), timeout=10)
@@ -416,7 +422,7 @@ def test_a1b_request_driven_miss_on_both_pods_downloads_once(pods, v1):
     """Flow (c) proper: nothing running; 8 Nodes on both pods miss at once. One download,
     and the queue never held two pending copies of the fetch."""
     sha = environment_sha(v1)
-    shutil.rmtree(pods.cache / "apps")
+    _wipe_apps(pods)
     before, after_id = pods.origin.count(v1.tag, "environment"), pods.last_fetch_id(sha)
     pods.origin.chunk_delay = 0.05  # ~3 s for the 4 MiB blob, so every request overlaps it
     try:
@@ -448,7 +454,7 @@ def test_a2_kill_9_mid_download_is_rescued_by_the_other_worker(pods, v1):
     and the waiting Node is served. The victim is known by construction: it is the only job
     runtime when the download starts; the survivor starts while the download is held."""
     sha = environment_sha(v1)
-    shutil.rmtree(pods.cache / "apps")
+    _wipe_apps(pods)
     before, after_id = pods.origin.count(v1.tag, "environment"), pods.last_fetch_id(sha)
     pods.stop_worker("worker-2")
     pods.origin.hold = threading.Event()

@@ -7,6 +7,9 @@ which named checks are its shard's (tests/browser/conftest.py's evidence). The s
 run every collected test exactly once. A name's hash, not its measured time: no durations file to
 keep current, and over thousands of names the legs come out within a few seconds of each other.
 
+Tests sharing an xdist group (one system for a whole module, in order) shard by the group's
+name, so the group runs whole in one shard.
+
 A test marked `shard_each_case` is the exception: each parametrised case hashes by its own name
 (`test[case]`), for a test whose cases are the whole leg (the console catalog walks every story
 in one test). Only a test no shard-scoped evidence names may take it: the browser evidence counts
@@ -42,9 +45,15 @@ def in_shard(name: str, selected: tuple[int, int] | None) -> bool:
 
 
 def shard_name(item: pytest.Item) -> str:
-    """The name a test's shard is hashed from: its function's, or its case's when marked."""
+    """The name a test's shard is hashed from: its function's, or its case's when marked, or, for
+    a test outside the browser leg that runs in an xdist group (one system its tests share in
+    order: tests/conftest.py), the group's, so the group stays whole in one shard. The browser
+    leg's evidence names checks by function, so its tests keep their own names."""
     if item.get_closest_marker(EACH_CASE) is not None:
         return item.name
+    group = item.get_closest_marker("xdist_group")
+    if group is not None and item.get_closest_marker("browser") is None:
+        return str(group.args[0] if group.args else group.kwargs["name"])
     return getattr(item, "originalname", item.name)
 
 

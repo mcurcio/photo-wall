@@ -106,6 +106,7 @@ from central.displays.picture import (
     PictureSession,
     copied,
     default_picture,
+    edited_correction,
     edited_hardware,
     edited_light,
     edited_signal_range,
@@ -142,6 +143,7 @@ from central.displays.ports import DisplayRefused, OutputLosses, TrialInForce, T
 from central.displays.views import (
     ChoiceView,
     CopyOutcome,
+    CorrectionEdit,
     DisplayPowerSettings,
     DisplayView,
     FrameDisplayView,
@@ -200,6 +202,7 @@ from central.installation_models import FrameOutput
 from central.live_session import Lease, begin_lease
 from central.power.timetable import frame_timetable, unbound_timetable
 from central.transaction_locks import acquire_runtime_locks
+from contracts.display_correction import correction_from_wire
 from contracts.models import Calibration, frame_output, frame_size_mm
 from contracts.node_calibration import TrialDocument, encode_trial_document, trial_document_key
 from contracts.node_link import Pipe
@@ -602,7 +605,9 @@ def write_picture(conn: Any, display_id: UUID, record: PictureRecord, *, by: Act
     unrecorded = unrecorded_record(latest_kept_in(conn, display_id), stored_picture(row))
     if unrecorded is not None:
         append_kept_in(conn, display_id, unrecorded, by=by)
-    fields = {**picture_fields(record.picture), "hardware_picture": Jsonb(dict(record.picture.hardware))}
+    fields = picture_fields(record.picture)
+    fields = {**fields, "hardware_picture": Jsonb(dict(record.picture.hardware)),
+              "correction": None if fields["correction"] is None else Jsonb(fields["correction"])}
     conn.execute(f"UPDATE displays SET {', '.join(f + '=%s' for f in PICTURE_FIELDS)}, "  # noqa: S608
                  "changed_at=%s, changed_by=%s WHERE id=%s",
                  (*(fields[f] for f in PICTURE_FIELDS), _CLOCK.now_in(conn), by, display_id))
@@ -629,7 +634,10 @@ def picture_session(row: Mapping[str, Any]) -> PictureSession | None:
                           frozenset(stored["touched_hardware"]),
                           frozenset(software_touch(name) for name in stored["touched_software"]),
                           Lease(stored["idle_until"], None),
-                          None if pattern is None else TestPatternAsk(TestPattern(pattern), stored["test_pattern_ask"]),
+                          None if pattern is None else TestPatternAsk(
+                              TestPattern(pattern), stored["test_pattern_ask"],
+                              None if stored.get("test_pattern_level") is None
+                              else tuple(stored["test_pattern_level"])),
                           None if stored["restored_from"] is None else UUID(stored["restored_from"]))
 
 
@@ -642,6 +650,7 @@ def _session_json(session: PictureSession) -> dict[str, Any]:
             "idle_until": session.lease.idle_until, "hardware_before": dict(session.hardware_before),
             "test_pattern": None if pattern is None else pattern.pattern.value,
             "test_pattern_ask": None if pattern is None else pattern.ask,
+            "test_pattern_level": None if pattern is None or pattern.level is None else list(pattern.level),
             "restored_from": None if session.restored_from is None else str(session.restored_from)}
 
 
@@ -1463,6 +1472,20 @@ class PgPictureSessions:
             self._write_session_in(conn, changed, now, by=by)
         return PictureSequence(sequence=changed.sequence)
 
+    def edit_correction(self, session_id: UUID, edit: CorrectionEdit, *, by: Actor) -> PictureSequence:
+        """The Display's correction, live on the Display. unknown_session, session_ended,
+        stale_sequence, out_of_range."""
+        try:
+            correction = correction_from_wire({"tone": [list(curve) for curve in edit.tone],
+                                               "matrix": list(edit.matrix)})
+        except ValueError:
+            raise PictureRefused("out_of_range", 422) from None
+        with self._db.transaction() as conn:
+            _row, session, now = self._session_in(conn, session_id)
+            changed = edited_correction(session, correction, expected_sequence=edit.expected_sequence, now=now)
+            self._write_session_in(conn, changed, now, by=by)
+        return PictureSequence(sequence=changed.sequence)
+
     def edit_signal_range(self, session_id: UUID, edit: SignalRangeEdit, *, by: Actor) -> PictureSequence:
         with self._db.transaction() as conn:
             _row, session, now = self._session_in(conn, session_id)
@@ -1475,7 +1498,7 @@ class PgPictureSessions:
         with self._db.transaction() as conn:
             _row, session, now = self._session_in(conn, session_id)
             changed = edited_test_pattern(session, edit.test_pattern, expected_sequence=edit.expected_sequence,
-                                          now=now)
+                                          now=now, level=edit.level)
             self._write_session_in(conn, changed, now, by=by)
         return PictureSequence(sequence=changed.sequence)
 

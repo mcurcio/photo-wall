@@ -64,6 +64,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: GalleriaConfigEntry) -> 
 async def async_unload_entry(hass: HomeAssistant, entry: GalleriaConfigEntry) -> bool:
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
+        await entry.runtime_data.central.lamps.restore()
         await entry.runtime_data.publisher.stop()
         await entry.runtime_data.door.close()
     return unloaded

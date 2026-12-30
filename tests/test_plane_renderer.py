@@ -28,7 +28,7 @@ from contracts.node_frame import neutral_operations
 from contracts.node_picture import DisplayLight
 from contracts.photo_crop import CENTRED, PhotoCrop
 from contracts.room_light import FixedEntry, KelvinColour, RoomLightsDocument
-from contracts.tuning import TestPattern
+from contracts.tuning import PATCH_PATTERNS, TestPattern
 from player import geometry as geometry_module
 from player import plane_renderer as plane_renderer_module
 from player.calibration_target import target_modules
@@ -943,7 +943,8 @@ def test_a_screen_with_nothing_to_play_still_shows_its_pattern_and_its_trial(pat
     pattern and calibration target as its ground, a trial's overlay and the trial's tag."""
     rig = Rig()
     rig.renderer.set_node("10000000abcd1234")
-    rig.screens.operations = replace(neutral_operations(OUTPUT, 4, DisplayLight(200, .01)), test_pattern=pattern)
+    rig.screens.operations = replace(neutral_operations(OUTPUT, 4, DisplayLight(200, .01)), test_pattern=pattern,
+                                     test_level=(128, 128, 128) if pattern in PATCH_PATTERNS else None)
     rig.screens.trial_now = trial(centred(0.5)) if tried else None
     result = rig.settle(fallback=True, timebase=None)
     composition, pictures, tag, change = rig.screens.commits[-1]

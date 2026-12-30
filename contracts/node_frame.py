@@ -26,6 +26,11 @@ GREY_RAMP and TARGET_POST_SOFTWARE go through white balance, contrast and gamma 
 room's light, the paper or the mat; BLACK_LEVEL and TARGET_PRE_SOFTWARE are raw. Outside every
 opening stays black.
 
+Picture operations v9 (decision 0041) carry the Display's correction (`correction`,
+contracts/display_correction.py `DisplayCorrection`): the colour matrix on the linear signal first,
+the tone curves last before dither. The raw patterns (BLACK_LEVEL, TARGET_PRE_SOFTWARE, PATCH_RAW)
+skip it too. `test_level` is a patch pattern's level (contracts/tuning.py PATCH_PATTERNS).
+
 One home each here: the operations' shape, ranges and codec; the picture change's wire text. How
 settings become operations is Display Host's (appliance/display_host/picture.py `operations_for`);
 what each operation does, in which order, is the Player's (player/geometry.py, the scalar reference
@@ -40,12 +45,18 @@ from dataclasses import dataclass, fields
 from hashlib import sha256
 from typing import Final
 
+from contracts.display_correction import (
+    IDENTITY_CORRECTION,
+    DisplayCorrection,
+    correction_from_wire,
+    correction_wire,
+)
 from contracts.node_picture import DisplayLight
 from contracts.node_protocol import counter, digest, token
 from contracts.strict_json import loads_object
-from contracts.tuning import TestPattern
+from contracts.tuning import Level, TestPattern, valid_level
 
-PICTURE_OPERATIONS_BYTES: Final = 1024    # one `picture` event's operations, encoded (v5 to v8; 512 in v4)
+PICTURE_OPERATIONS_BYTES: Final = 2048    # one `picture` event's operations, encoded (v9; 1024 in v5 to v8, 512 in v4)
 CONTRAST_SLOPE_MAX: Final = 2.0           # contrast_slope in 0..2
 GAMMA_EXPONENT_MIN: Final = 0.5           # gamma_exponent in 0.5..2
 GAMMA_EXPONENT_MAX: Final = 2.0
@@ -54,12 +65,13 @@ NO_PICTURE_CHANGE: Final = "0"            # tag_picture's text before any pictur
 
 @dataclass(frozen=True)
 class PictureOperations:
-    """What the Player's final pass does to one Output's picture (v8). The order and each step's
+    """What the Player's final pass does to one Output's picture (v9). The order and each step's
     formula are the Player's (player/geometry.py `final_pixel`); in brief: the Frame's paper under
     the room's light (from the Frame's binding and the room-lights document, never from here) as a
     signal between the panel's black and its white at the Display's matched lux (`light`), the fixed
     highlight rolloff, white balance (`rgb_multipliers`, the largest 1), encode for the screen,
-    `contrast_slope` about mid-grey (0.5), `gamma_exponent`, clamp, dither, then black outside the
+    `contrast_slope` about mid-grey (0.5), `gamma_exponent`, clamp, the correction's tone curve,
+    dither (the correction's matrix comes first, on the linear signal), then black outside the
     Output's Frame openings. `picture_change` is the picture document's change these came from,
     echoed by the Player's tag. `test_pattern`: drawn instead of the Frame's photos (the module's
     rule; the pattern's layout is player/geometry.py `pattern_signal`); None: the photos."""
@@ -70,13 +82,16 @@ class PictureOperations:
     gamma_exponent: float
     light: DisplayLight
     test_pattern: TestPattern | None = None
+    correction: DisplayCorrection = IDENTITY_CORRECTION
+    test_level: Level | None = None     # a patch pattern's level (decision 0041), else None
 
     def __post_init__(self) -> None:
         """ValueError("picture_operations") unless output_id is a node token, picture_change >= 1,
         every number is a finite float (an int is accepted and kept as given, never a bool), each
         multiplier is in (0, 1] with the largest exactly 1.0, 0 <= contrast_slope <=
         CONTRAST_SLOPE_MAX, GAMMA_EXPONENT_MIN <= gamma_exponent <= GAMMA_EXPONENT_MAX, light is a
-        DisplayLight (its ranges are its own), and test_pattern is None or a TestPattern."""
+        DisplayLight (its ranges are its own), test_pattern is None or a TestPattern, correction a
+        DisplayCorrection and test_level valid for the pattern (contracts/tuning.py `valid_level`)."""
         multipliers = self.rgb_multipliers
         try:
             token(self.output_id)
@@ -89,27 +104,31 @@ class PictureOperations:
                  and _number(self.contrast_slope, 0, CONTRAST_SLOPE_MAX)
                  and _number(self.gamma_exponent, GAMMA_EXPONENT_MIN, GAMMA_EXPONENT_MAX)
                  and isinstance(self.light, DisplayLight)
-                 and (self.test_pattern is None or isinstance(self.test_pattern, TestPattern)))
+                 and (self.test_pattern is None or isinstance(self.test_pattern, TestPattern))
+                 and isinstance(self.correction, DisplayCorrection)
+                 and valid_level(self.test_pattern, self.test_level))
         if not valid:
             raise ValueError("picture_operations")
 
 
 def neutral_operations(output_id: str, picture_change: int, light: DisplayLight) -> PictureOperations:
     """Operations that change nothing of the Display's own: multipliers (1, 1, 1), slope 1, exponent
-    1, no test pattern, with the Display's light as given."""
+    1, no test pattern, the identity correction, with the Display's light as given."""
     return PictureOperations(output_id=output_id, picture_change=picture_change, rgb_multipliers=(1.0, 1.0, 1.0),
                              contrast_slope=1.0, gamma_exponent=1.0, light=light, test_pattern=None)
 
 
 def encode_picture_operations(operations: PictureOperations) -> str:
     """Canonical JSON (sorted keys, no spaces, tuples as lists, the light as an object of its two
-    fields, a test pattern as its value, floats as Python's repr) of at most
+    fields, a test pattern as its value, the correction as {"tone", "matrix"} lists, floats as Python's repr) of at most
     PICTURE_OPERATIONS_BYTES; ValueError("picture_operations_too_large") past it (never for valid
     operations: every field at its longest fits)."""
     value = {field.name: getattr(operations, field.name) for field in fields(PictureOperations)}
     value["rgb_multipliers"] = list(operations.rgb_multipliers)
     value["light"] = {"matched_lux": operations.light.matched_lux, "black": operations.light.black}
     value["test_pattern"] = None if operations.test_pattern is None else operations.test_pattern.value
+    value["correction"] = correction_wire(operations.correction)
+    value["test_level"] = None if operations.test_level is None else list(operations.test_level)
     raw = json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
     if len(raw.encode()) > PICTURE_OPERATIONS_BYTES:
         raise ValueError("picture_operations_too_large")
@@ -117,7 +136,7 @@ def encode_picture_operations(operations: PictureOperations) -> str:
 
 
 def decode_picture_operations(raw: str) -> PictureOperations:
-    """The operations `raw` encodes (contracts.strict_json rules; exactly the seven fields, the light
+    """The operations `raw` encodes (contracts.strict_json rules; exactly the nine fields, the light
     exactly its two, a test pattern null or one of TestPattern's values); ValueError("picture_operations")
     for anything else."""
     value = loads_object(raw.encode(), max_bytes=PICTURE_OPERATIONS_BYTES) if isinstance(raw, str) else None
@@ -126,15 +145,20 @@ def decode_picture_operations(raw: str) -> PictureOperations:
     multipliers, light = value["rgb_multipliers"], value["light"]
     if not isinstance(multipliers, list) or not isinstance(light, dict) or set(light) != {"matched_lux", "black"}:
         raise ValueError("picture_operations")
-    pattern = value["test_pattern"]
+    pattern, level = value["test_pattern"], value["test_level"]
     try:
+        if level is not None:
+            if not isinstance(level, list):
+                raise ValueError("test_level")
+            level = tuple(level)
+        correction = correction_from_wire(value["correction"])
         display = DisplayLight(matched_lux=light["matched_lux"], black=light["black"])
         if pattern is not None:
             pattern = TestPattern(pattern)
     except (ValueError, TypeError) as error:
         raise ValueError("picture_operations") from error
     return PictureOperations(**{**value, "rgb_multipliers": tuple(multipliers), "light": display,
-                                "test_pattern": pattern})
+                                "test_pattern": pattern, "correction": correction, "test_level": level})
 
 
 def picture_change_text(change: int | None) -> str:

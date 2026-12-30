@@ -36,6 +36,7 @@ export const JOB_WORDS: Record<JobName, string> = {
   "node-retention": "Clearing old records",
   "operator-session-retention": "Clearing old records",
   "wall-action-retention": "Clearing old records",
+  "daylight-model": "Following the daylight",
 };
 
 const sceneHref = (scene: string): string => formatRoute({ section: "scenes", id: scene, flow: "edit", step: "photos" });

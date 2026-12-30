@@ -777,6 +777,22 @@ A Frame whose Pi did not start from Photo Wall (Central holds no node boot for i
 
 Power is on the Power tab.
 
+### Set up a display with the meter (0041)
+
+**What you need:** a spare Pi 5 enrolled as a Node, with a Camera Module 3 on a tripod facing the Frame (the whole screen and a grey card beside it in view), the camera stack installed on it (`python3-picamera2`; the image does not carry it yet), and, for Exact colour, a colorimeter with ArgyllCMS `spotread`. Room lights are switched through Home Assistant and the Galleria integration, which must be loaded.
+
+1. Open the Frame's **Picture** tab and **Set up this display**. **Measure with the meter** appears once the meter has sent a picture in the last 90 s; otherwise the pass is by eye.
+2. Tap the grey card's cells on the meter's picture, then **Start measuring**. Keep out of the camera's view. The steps show as they go; **Stop** ends the run and Galleria puts every lamp back as it was.
+3. When the steps end, set **Shadows** on the grey ramp, look at the photos, then **Done** (keeps everything) or **Revert** (keeps the house's lamp and daylight facts, drops the display's changes).
+
+| What you see | Why | What to do |
+|---|---|---|
+| "Setup stopped": the display's light kept changing | The screen or the room moved during the steady check (auto brightness, an eco mode, a passing cloud) | Turn off the display's automatic picture features in its menu, then start again |
+| "Setup stopped": the meter stopped sending pictures | No reading newer than the pattern within 45 s | Check the meter Node is online and its camera is seen (`journalctl -u` the host service: "no camera" is logged once) |
+| A lamp says "check after dark" | Daylight moved too much while it was learned | Run setup again after dark; lamps are learned again, the rest is quick |
+| Lamps stayed in the run's state | Central stopped mid-run | Galleria restores them within 2 minutes of the last ask; a Home Assistant restart mid-run loses the saved states, so set them back by hand |
+| A run shows as failed after a Central restart | Runs live in Central's web process; a restart fails any open run | Start again |
+
 ## Operator console: running the show
 
 The Show sections (**Now**, **Scenes**, **Schedule** and **Sources**) are the content-and-schedule layer: Sources, Scenes, Programs and Runs. The wording and states below are owned by the [slice 3 design](operator-console-ux-pass2-showrunner.md), and the step flows by [passes C and D](operator-console-ux-pass2-flow.md#7-the-flows-defaults-have-a-source); this section is how to use them, job by job.
