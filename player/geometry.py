@@ -404,13 +404,18 @@ def display_steps(signal: Linear, operations: PictureOperations) -> Linear:
     correction = operations.correction
     if not correction.matrix_is_identity:
         signal = matrix_applied(correction.matrix, signal)
-    toned = not correction.tone_is_identity
-    pixel = []
-    for value, multiplier, curve in zip(signal, operations.rgb_multipliers, correction.tone, strict=True):
-        value = (encode_srgb(value * multiplier) - .5) * operations.contrast_slope + .5
-        value = min(1.0, max(0.0, value) ** operations.gamma_exponent)
-        pixel.append(tone_at(curve, value) if toned else value)
-    return tuple(pixel)
+    return tuple(display_curve(value * multiplier, channel, operations)
+                 for channel, (value, multiplier) in enumerate(zip(signal, operations.rgb_multipliers, strict=True)))
+
+
+def display_curve(value: float, channel: int, operations: PictureOperations) -> float:
+    """`display_steps` from the sRGB encode on, for one `channel` (0 to 2) whose linear signal is
+    `value`: a curve of that one number alone, so the shader may read it from a table
+    (player/look_bake.py). Pure."""
+    value = (encode_srgb(value) - .5) * operations.contrast_slope + .5
+    value = min(1.0, max(0.0, value) ** operations.gamma_exponent)
+    correction = operations.correction
+    return value if correction.tone_is_identity else tone_at(correction.tone[channel], value)
 
 
 # ---- Room light: one physics path, the scalar reference player/look_shader.py mirrors ----

@@ -288,10 +288,20 @@ class FakeFitter:
     draws: list = field(default_factory=list)          # (request, target framebuffer)
     blacks: list = field(default_factory=list)
     log: list[str] = field(default_factory=list)
+    looks: list = field(default_factory=list)          # each draw's baked look (None: a still's)
+    baked: list = field(default_factory=list)          # (look, request), whole
+    forgotten: list = field(default_factory=list)
 
-    def draw(self, request, target):
+    def draw(self, request, target, look=None):
         self.log.append("draw")
         self.draws.append((request, target.framebuffer))
+        self.looks.append(look)
+
+    def bake(self, look, request):
+        self.baked.append((look, request))
+
+    def forget(self, look):
+        self.forgotten.append(look)
 
     def black(self, target):
         self.log.append("black")
@@ -1065,6 +1075,34 @@ def test_a_prepared_video_finishes_its_first_frame_once_and_starts_when_first_pr
     decode.on_frame()
     rig.renderer.finish()
     assert rig.device.imports == [1, 30]
+
+
+def test_a_videos_look_is_baked_before_it_plays_and_goes_with_it():
+    """Decision 0047: the look is baked whole while the video is prepared, never while it plays (the
+    fit pass spreads that), every frame is drawn with it, and releasing the video forgets it."""
+    rig = Rig()
+    clip = video("clip", start=100, media_origin=100)
+    decode = prepared_video(rig, clip)
+    (look, request), = rig.fitter.baked
+    assert request == rig.fitter.draws[0][0] and rig.log.count("draw") == 1
+    assert rig.present(clip).status == "presented"
+    for serial in (2, 3):
+        rig.clock.tick()
+        decode.push(serial)
+        decode.on_frame()
+        rig.renderer.finish()
+        rig.present(clip)
+    assert len(rig.fitter.baked) == 1 and len(rig.fitter.looks) == 3
+    assert all(drawn is look for drawn in rig.fitter.looks)
+    assert rig.fitter.forgotten == []
+    rig.renderer.release("clip")
+    assert rig.fitter.forgotten == [look]
+
+
+def test_a_still_is_drawn_once_and_bakes_nothing():
+    rig = Rig()
+    rig.ready(photo("still"))
+    assert rig.fitter.looks == [None] and rig.fitter.baked == []
 
 
 def test_a_video_no_commit_shows_finishes_no_frame():

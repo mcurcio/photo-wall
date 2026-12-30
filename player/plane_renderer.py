@@ -58,6 +58,9 @@ Rules this module owns (one home each):
 - **A video's targets are made together**: all VIDEO_TARGETS, at its finish size, by the `finish`
   that draws its first frame (during its prepare lead), never one by one on its first frames
   during the fade that reveals it (Pi diagnosis, milestone 3: ~10 ms of CPU and an import each).
+- **A video's look is baked before it plays** (decision 0047, player/look_bake.py): the `finish` that
+  draws a video not started yet bakes its look whole; once it plays, a changed light is drawn exactly
+  at once and baked over the next frames (player/fit_pass.py). Its baked look goes with the video.
 - **Finishing is off the present path** (s3-page decision 4): `present`, `frame` and `prepare` never
   draw, upload, import or fence; they commit and report only pictures the GPU has finished (a fence
   signalled, player/gpu.py: asked, never waited for), so no GPU work sits between a due commit and
@@ -149,6 +152,7 @@ from player.fit_pass import DrawTarget, FitRequest, FitSource, target_size
 from player.geometry import FrameLights, picture_board, picture_lights
 from player.gpu import DmabufFrame, Target
 from player.look import fade_end, look, moments, next_change
+from player.look_bake import BakedLook
 from player.luts import LutSource
 from player.pacing import DEFAULT_REFRESH, TOLERANCE, FramePacer, Word
 from player.pattern_pass import PatternRequest
@@ -241,7 +245,11 @@ class Device(Protocol):
 class Fitter(Protocol):
     """player/fit_pass.py `FitPass`, as this module uses it."""
 
-    def draw(self, request: FitRequest, target: DrawTarget) -> None: ...
+    def draw(self, request: FitRequest, target: DrawTarget, look: BakedLook | None = None) -> None: ...
+
+    def bake(self, look: BakedLook, request: FitRequest) -> None: ...
+
+    def forget(self, look: BakedLook) -> None: ...
 
     def black(self, target: DrawTarget) -> None: ...
 
@@ -365,7 +373,7 @@ class _Layer:
     a time (`uploaded` rows so far), then one picture, finished again when its key changes. A video: up to VIDEO_TARGETS pictures, the newest decoded
     frame drawn into the first the screen has released. `picture` is the newest finished picture
     and `key` what it was finished for; `drawing` a picture drawn whose fence has not signalled,
-    for `drawing_key` (a video's, of the frame `drawing_frame`); `held` is a video's frame in
+    for `drawing_key` (a video's, of the frame `drawing_frame`); `look` a video's baked look; `held` is a video's frame in
     `picture` (kept, so a new key draws it again), `waiting` a newer one not drawn yet, `started`
     whether a present has played it. `serial` counts the pictures finished (module rule, Nothing
     changed); `want` is the setting the last prepare or present asked it for, which `finish`
@@ -384,6 +392,7 @@ class _Layer:
     drawing_key: tuple | None = None
     drawing_frame: DmabufFrame | None = None
     targets: list[_Picture] = field(default_factory=list)
+    look: BakedLook = field(default_factory=BakedLook)
     held: DmabufFrame | None = None
     waiting: DmabufFrame | None = None
     started: bool = False
@@ -784,6 +793,7 @@ class PlaneRenderer:
                 entry.video.done(frame)
             self._device.forget_frames(entry.video.buffers())
             entry.video.close()
+            self._fitter.forget(entry.look)
             self._retired += entry.targets
         else:
             self._retired += [picture for picture in (entry.picture, entry.drawing) if picture is not None]
@@ -1174,7 +1184,9 @@ class PlaneRenderer:
             texture = self._device.import_frame(source)
             request = self._request(entry, FitSource(texture, True, source.size, "bt709", False), setting,
                                     entry.local.layer.crop)
-            self._fitter.draw(request, target.target)
+            if not entry.started:
+                self._fitter.bake(entry.look, request)
+            self._fitter.draw(request, target.target, entry.look)
             target.fence = self._device.fence()
             entry.drawing, entry.drawing_key, entry.drawing_frame = target, self._key(entry, setting), source
             if source is entry.waiting:

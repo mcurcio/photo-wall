@@ -1,0 +1,320 @@
+"""The look's parts that do not depend on the picture, drawn once into textures the GPU reads back
+for every frame of a video (decision 0047): the light on the Frame as a **light map**, and the
+Display's own steps as a **curve table**. A video's frame is then finished by a short program whose
+cost does not grow with the Frame's lights (player/fit_pass.py).
+
+A still is finished once, so it never bakes: only a video has a `BakedLook`.
+
+Rules this module owns (one home each):
+- **What is baked.** The light map holds, for each pixel of the target as it is laid out,
+  `light_share` (the blank paper under the room's light, as a share of the TV's white); the curve
+  table holds `display_curve` (encode, contrast, gamma, clamp, tone) for CURVE_SIZE linear signals.
+  Both are drawn with player/look_shader.py's own functions, so the formulas keep one home.
+- **How it is stored**: square roots, in half floats. A square root spreads the steps as the eye
+  does: the map keeps the root of the share; the table's place is the root of its signal.
+- **The map is one texel per finished pixel**, read unfiltered: a mat shadow's edge is as sharp as
+  the exact look draws it. A smaller map was up to 74 levels of 256 out at a hard edge.
+- **Even light needs no map** (`even_share`): when every light is a wash, the share is one colour.
+- **A look is baked for exactly what it is read for** (`ready`): the map for its lights, matched
+  light, size and turn; the table for its contrast, gamma and tone. A look not baked for a request
+  is never read for it: the caller draws the exact look meanwhile, so no frame shows a light that
+  has gone.
+- **The map is drawn in BANDS** (`step`), one per frame, so a light that changes while a video
+  plays spreads the work over a few frames; `bake` draws what is left at once, for a video that is
+  not playing yet.
+- **A table that is not good enough is not used** (`curve_error`): a steep contrast, a low gamma or
+  a sharp tone correction can bend more within one step of the table than CURVE_TOLERANCE allows.
+
+Rules it does NOT own: the formulas (player/geometry.py, mirrored by player/look_shader.py), the
+target's layout and its map to the picture (player/fit_pass.py), when a video is drawn
+(player/plane_renderer.py). GL on the current context only, as player/fit_pass.py.
+"""
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any, Final, Protocol
+
+from contracts.colour import srgb_to_linear
+from contracts.display_correction import TONE_KNOTS
+from contracts.display_turn import DisplayTurn
+from contracts.frame_lighting import SHEET_WHITENESS
+from contracts.node_frame import PictureOperations
+from player.geometry import FrameLights, display_curve
+from player.look_shader import LOOK_GLSL, look_uniforms
+
+CURVE_SIZE: Final = 4096        # the curve table's entries, over 0..1 of the root of the signal
+CURVE_TOLERANCE: Final = 0.3    # levels of 256 the table may be out by between two entries
+BANDS: Final = 4                # the frames a light map is drawn over while its video plays
+BAND_ROWS: Final = 64           # a band starts on a tile's edge (V3D's largest), so none is read back
+LIGHT_UNIT: Final = 2           # the light map's texture unit (0 the picture, 1 the paper's LUT)
+CURVE_UNIT: Final = 3           # the curve table's
+
+BAKED_CONSTANTS: Final = f"const float CURVE_SIZE = {float(CURVE_SIZE)!r};\n"
+
+_MAP_MAIN = """
+uniform vec2 picture_origin;
+uniform vec2 picture_per_x;
+uniform vec2 picture_per_y;
+void main() {
+    vec2 picture = picture_origin+gl_FragCoord.x*picture_per_x+gl_FragCoord.y*picture_per_y;
+    color = vec4(sqrt(light_share(picture)), 1.0);
+}
+"""
+_CURVE_MAIN = """
+void main() {
+    float root = (gl_FragCoord.x-0.5)/(CURVE_SIZE-1.0);
+    color = vec4(display_curve(vec3(root*root)), 1.0);
+}
+"""
+
+
+class Linker(Protocol):
+    """player/fit_pass.py's link of one fragment shader with the whole-target triangle."""
+
+    def __call__(self, fragment: str) -> int: ...
+
+
+class BakeRequest(Protocol):
+    """What a look is baked for (player/fit_pass.py `FitRequest`)."""
+
+    @property
+    def turn(self) -> DisplayTurn: ...
+
+    @property
+    def operations(self) -> PictureOperations: ...
+
+    @property
+    def lights(self) -> FrameLights: ...
+
+
+Axes = Sequence[tuple[float, ...]]
+"""player/fit_pass.py `_picture_axes`: the picture's point at a target's origin and per pixel."""
+
+
+@dataclass
+class BakedLook:
+    """One video's baked look: its light map (`map_key` what it is drawn for, `rows` of it drawn so
+    far) and its curve table (`curve_key`; `curve_good` whether it is close enough to read).
+    `refused` once the GPU would not make one: the video keeps the exact look."""
+    map_key: tuple | None = None
+    map_size: tuple[int, int] = (0, 0)
+    map_texture: int = 0
+    map_framebuffer: int = 0
+    rows: int = 0
+    curve_key: tuple | None = None
+    curve_texture: int = 0
+    curve_framebuffer: int = 0
+    curve_good: bool = False
+    refused: bool = False
+
+
+def even_share(request: BakeRequest) -> tuple[float, float, float] | None:
+    """player/look_shader.py `light_share` when it is one colour over the whole Frame (every light a
+    wash, or none); None when it is not and needs a map. Pure."""
+    lights = request.lights
+    if any(light.kind != "wash" for light in lights.lights):
+        return None
+    scale = lights.paper.whiteness / (SHEET_WHITENESS * request.operations.light.matched_lux)
+    red, green, blue = (scale * sum(light.rgb[channel] for light in lights.lights) for channel in range(3))
+    return red, green, blue
+
+
+def curve_error(operations: PictureOperations) -> float:
+    """The most the curve table can be out by for `operations`, in levels of 256: between two
+    entries it is read as a straight line, so the error is largest where the curve bends within one
+    step, at contrast's two clamps and at each knot of the tone correction. Pure."""
+    last = CURVE_SIZE - 1
+    tone = operations.correction
+    channels = (0,) if tone.tone_is_identity else (0, 1, 2)
+    slope, worst = operations.contrast_slope, 0.0
+    if slope <= 0:
+        return 0.0                              # one value throughout
+    for knot in range(TONE_KNOTS):
+        contrasted = (knot / (TONE_KNOTS - 1)) ** (1 / operations.gamma_exponent)
+        encoded = (contrasted - .5) / slope + .5
+        if not 0 <= encoded <= 1 or (tone.tone_is_identity and 0 < knot < TONE_KNOTS - 1):
+            continue
+        place = math.sqrt(srgb_to_linear(encoded)) * last
+        start = min(int(place), last - 1)
+        for channel in channels:
+            def exact(at: float, channel: int = channel) -> float:
+                return display_curve((at / last) ** 2, channel, operations)
+
+            low, high = exact(start), exact(start + 1)
+            for share in (0.0, 1 / 16, 1 / 8, 1 / 4, 1 / 2):        # from the bend to either end
+                for end in (start, start + 1):
+                    at = place + (end - place) * share
+                    worst = max(worst, abs(exact(at) - (low + (high - low) * (at - start))))
+    return worst * 255
+
+
+def _map_key(request: BakeRequest, size: tuple[int, int]) -> tuple:
+    return request.lights, request.operations.light.matched_lux, request.turn, size
+
+
+def _curve_key(operations: PictureOperations) -> tuple:
+    return operations.contrast_slope, operations.gamma_exponent, operations.correction.tone
+
+
+class LookBake:
+    """Bakes looks on the current GL context (module rules). Its two programs are linked on the
+    first bake: a Player that shows no video needs neither."""
+
+    def __init__(self, gl: Any, link: Linker, vertex_array: int) -> None:
+        self._gl = gl
+        self._link = link
+        self._vertex_array = vertex_array
+        self._map_program = 0
+        self._curve_program = 0
+
+    def ready(self, look: BakedLook, request: BakeRequest, size: tuple[int, int]) -> bool:
+        """Whether `look` can be read for `request` on a target of `size` now; its curve table is
+        drawn here when the picture settings changed (a row of CURVE_SIZE pixels: no need to
+        spread it)."""
+        if look.refused:
+            return False
+        if look.curve_key != (key := _curve_key(request.operations)):
+            look.curve_key, look.curve_good = key, curve_error(request.operations) <= CURVE_TOLERANCE
+            if look.curve_good and not self._attempt(look, lambda: self._draw_curve(look, request)):
+                return False
+        if not look.curve_good:
+            return False
+        return even_share(request) is not None or (look.map_key == _map_key(request, size) and look.rows >= size[1])
+
+    def step(self, look: BakedLook, request: BakeRequest, size: tuple[int, int], axes: Axes, *,
+             whole: bool = False) -> None:
+        """Draw the next band of `look`'s light map for `request` (`whole`: all that is left),
+        starting again when it was for something else; nothing when `request` reads no map."""
+        if look.refused or not look.curve_good or even_share(request) is not None:
+            return
+        if look.map_key != (key := _map_key(request, size)):
+            look.map_key, look.rows = key, 0
+        height = size[1]
+        if look.rows >= height:
+            return
+        band = -(-height // BANDS)
+        end = height if whole else min(height, look.rows - (-band // BAND_ROWS) * BAND_ROWS)
+        if self._attempt(look, lambda: self._draw_map(look, request, size, axes, look.rows, end)):
+            look.rows = end
+
+    def bind(self, look: BakedLook, request: BakeRequest, program: int) -> None:
+        """Point `program` (current; the one for even light when `even_share` has a colour) at `look`
+        (`ready` for `request`)."""
+        gl = self._gl
+        even = even_share(request)
+        textures = [(CURVE_UNIT, "curve_table", look.curve_texture)]
+        if even is None:
+            textures.append((LIGHT_UNIT, "light_map", look.map_texture))
+        else:
+            gl.glUniform3f(gl.glGetUniformLocation(program, "even_share"), *even)
+        for unit, name, texture in textures:
+            gl.glUniform1i(gl.glGetUniformLocation(program, name), unit)
+            gl.glActiveTexture(gl.GL_TEXTURE0 + unit)
+            gl.glBindTexture(gl.GL_TEXTURE_2D, texture)
+        gl.glActiveTexture(gl.GL_TEXTURE0)
+
+    def forget(self, look: BakedLook) -> None:
+        """Delete `look`'s textures; it is as new."""
+        self._forget_map(look)
+        self._delete(look.curve_texture, look.curve_framebuffer)
+        look.curve_key, look.curve_texture, look.curve_framebuffer, look.curve_good = None, 0, 0, False
+        look.refused = False
+
+    def close(self) -> None:
+        for program in (self._map_program, self._curve_program):
+            if program:
+                self._gl.glDeleteProgram(program)
+        self._map_program = self._curve_program = 0
+
+    def _attempt(self, look: BakedLook, draw: Any) -> bool:
+        """`draw`, whether the GPU took it; when not, `look` is refused, its textures are given back
+        and no error is left for the caller's draw to find."""
+        gl = self._gl
+        try:
+            draw()
+            failed = gl.glGetError() != gl.GL_NO_ERROR
+        except Exception:       # noqa: BLE001 - PyOpenGL raises its own types; the exact look is always there
+            failed = True
+        gl.glDisable(gl.GL_SCISSOR_TEST)
+        if failed:
+            self.forget(look)
+            look.refused = True
+        return not failed
+
+    def _program(self, main: str) -> int:
+        return self._link("#version 300 es\nprecision highp float;\nprecision highp int;\nout vec4 color;\n"
+                          "const int lut_on = 0;\n" + BAKED_CONSTANTS + LOOK_GLSL + main)
+
+    def _draw_curve(self, look: BakedLook, request: BakeRequest) -> None:
+        gl = self._gl
+        if not self._curve_program:
+            self._curve_program = self._program(_CURVE_MAIN)
+        if not look.curve_texture:
+            look.curve_texture, look.curve_framebuffer = self._texture((CURVE_SIZE, 1), gl.GL_LINEAR)
+        self._start(look.curve_framebuffer, (CURVE_SIZE, 1), self._curve_program, request)
+        gl.glDrawArrays(gl.GL_TRIANGLES, 0, 3)
+
+    def _draw_map(self, look: BakedLook, request: BakeRequest, size: tuple[int, int], axes: Axes,
+                  first: int, end: int) -> None:
+        gl = self._gl
+        if not self._map_program:
+            self._map_program = self._program(_MAP_MAIN)
+        if look.map_size != size:
+            self._delete(look.map_texture, look.map_framebuffer)
+            look.map_size, look.map_texture, look.map_framebuffer = size, 0, 0
+        if not look.map_texture:
+            look.map_texture, look.map_framebuffer = self._texture(size, gl.GL_NEAREST)
+        self._start(look.map_framebuffer, size, self._map_program, request)
+        for name, value in zip(("picture_origin", "picture_per_x", "picture_per_y"), axes, strict=True):
+            gl.glUniform2f(gl.glGetUniformLocation(self._map_program, name), *value)
+        gl.glEnable(gl.GL_SCISSOR_TEST)
+        gl.glScissor(0, first, size[0], end - first)
+        gl.glDrawArrays(gl.GL_TRIANGLES, 0, 3)
+
+    def _start(self, framebuffer: int, size: tuple[int, int], program: int, request: BakeRequest) -> None:
+        gl = self._gl
+        gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, framebuffer)
+        gl.glViewport(0, 0, *size)
+        gl.glDisable(gl.GL_BLEND)
+        gl.glBindVertexArray(self._vertex_array)
+        gl.glUseProgram(program)
+        look_uniforms(gl, program, request.operations, request.lights, dither_height=size[1], lut_bound=False)
+
+    def _texture(self, size: tuple[int, int], sampling: int) -> tuple[int, int]:
+        """A half-float texture of `size` behind a complete framebuffer. RuntimeError when the GPU
+        cannot draw into one."""
+        gl = self._gl
+        texture = int(gl.glGenTextures(1))
+        framebuffer = int(gl.glGenFramebuffers(1))
+        try:
+            gl.glActiveTexture(gl.GL_TEXTURE0)
+            gl.glBindTexture(gl.GL_TEXTURE_2D, texture)
+            for parameter, value in ((gl.GL_TEXTURE_MIN_FILTER, sampling), (gl.GL_TEXTURE_MAG_FILTER, sampling),
+                                     (gl.GL_TEXTURE_WRAP_S, gl.GL_CLAMP_TO_EDGE),
+                                     (gl.GL_TEXTURE_WRAP_T, gl.GL_CLAMP_TO_EDGE)):
+                gl.glTexParameteri(gl.GL_TEXTURE_2D, parameter, value)
+            gl.glTexStorage2D(gl.GL_TEXTURE_2D, 1, gl.GL_RGBA16F, *size)
+            gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, framebuffer)
+            gl.glFramebufferTexture2D(gl.GL_FRAMEBUFFER, gl.GL_COLOR_ATTACHMENT0, gl.GL_TEXTURE_2D, texture, 0)
+            if gl.glCheckFramebufferStatus(gl.GL_FRAMEBUFFER) != gl.GL_FRAMEBUFFER_COMPLETE:
+                raise RuntimeError("look_bake")
+        except Exception:
+            self._delete(texture, framebuffer)
+            raise
+        return texture, framebuffer
+
+    def _forget_map(self, look: BakedLook) -> None:
+        self._delete(look.map_texture, look.map_framebuffer)
+        look.map_key, look.map_size, look.map_texture, look.map_framebuffer, look.rows = None, (0, 0), 0, 0, 0
+
+    def _delete(self, texture: int, framebuffer: int) -> None:
+        if framebuffer:
+            self._gl.glDeleteFramebuffers(1, [framebuffer])
+        if texture:
+            self._gl.glDeleteTextures(1, [texture])
+
+
+__all__ = ["BANDS", "BAKED_CONSTANTS", "BakedLook", "CURVE_SIZE", "CURVE_TOLERANCE", "LookBake", "curve_error",
+           "even_share"]

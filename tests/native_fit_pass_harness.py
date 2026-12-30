@@ -61,6 +61,16 @@ either side); every pixel outside is exactly opaque black.
 13. the_correction_matches_the_reference: the Grey ramp through a non-identity correction (decision
    0041: the colour matrix first, the tone curves last) is held to the reference, and differs from
    the uncorrected ramp.
+
+The baked look (decision 0047, player/look_bake.py), a source marked bt709 as a video's:
+14. baked_<scene>_matches_the_reference: a look baked whole, then every pixel of a grey ramp and of
+   the quadrants drawn from its textures, for a mat shadow, a close spotlight brighter than the
+   TV's white, a non-identity correction, the paper's LUT, even light (no map) and a quarter turn.
+15. a_changed_light_is_drawn_at_once_and_baked_over_frames: each frame after a change equals the
+   reference for the new light; the map is whole after its bands and not before.
+16. a_curve_too_steep_for_the_table_is_drawn_exactly, and equals the reference.
+17. a_gpu_that_refuses_the_map_draws_the_exact_look: a framebuffer reported incomplete leaves the
+   video's frames equal to the reference, its textures given back.
 """
 import dataclasses
 import math
@@ -79,6 +89,7 @@ from contracts.display_correction import TONE_KNOTS, TONE_MAX, DisplayCorrection
 from contracts.frame_fit import Placement  # noqa: E402
 from contracts.frame_lighting import (  # noqa: E402
     AT_FULL,
+    CloseLight,
     FarLight,
     FrameLighting,
     Paper,
@@ -102,6 +113,7 @@ from player.geometry import (  # noqa: E402
     picture_lights,
     placement_uv,
 )
+from player.look_bake import CURVE_TOLERANCE, BakedLook, curve_error, even_share  # noqa: E402
 from player.look_shader import LOOK_GLSL  # noqa: E402
 from player.pattern_pass import PatternPass, PatternRequest  # noqa: E402
 
@@ -204,9 +216,9 @@ def reference(fit: FitRequest, size: tuple[int, int], x: int, y: int, source_alp
     return (*(value * share for value in pixel[:3]), share)
 
 
-def drawn(fit: FitRequest) -> tuple[PlainTarget, bytes]:
+def drawn(fit: FitRequest, look: BakedLook | None = None) -> tuple[PlainTarget, bytes]:
     target = PlainTarget(target_size(fit.size, fit.turn))
-    PASS.draw(fit, target)
+    PASS.draw(fit, target, look)
     return target, target.read()
 
 
@@ -215,9 +227,10 @@ def at(data: bytes, size: tuple[int, int], x: int, y: int) -> tuple[int, ...]:
     return tuple(data[offset:offset + 4])
 
 
-def compare(fit: FitRequest, source_alpha: int = 255) -> int:
-    """Draw `fit` and hold every sample to the reference; the count compared."""
-    target, data = drawn(fit)
+def compare(fit: FitRequest, source_alpha: int = 255, look: BakedLook | None = None) -> int:
+    """Draw `fit` (a video's, with its baked `look`) and hold every sample to the reference; the
+    count compared."""
+    target, data = drawn(fit, look)
     try:
         count = 0
         width, height = target.size
@@ -531,12 +544,134 @@ PATTERN_CASES = tuple(
         ("commissioning_grid_through_the_lut", None, {"lut": LUT, "tolerance": LUT_BETWEEN_GRID_POINTS})))
 
 
+# -- The baked look (cases 14-17) ------------------------------------------------------------------
+
+SPOTLIT = FrameLighting(mat_depth_mm=8, paper=Paper(whiteness=0.9, ink_density=2.3), lights=(
+    WashLight(light="room", lux=60, reference=AT_FULL),
+    CloseLight(light="lamp", lux=900, reference=AT_FULL, across_mm=60, up_mm=250, out_mm=400,
+               inner_beam_degrees=20, outer_beam_degrees=60),
+    FarLight(light="lamp", lux=200, reference=AT_FULL, from_degrees=290, steep_degrees=30, softness_degrees=2)))
+EVEN = FrameLighting(mat_depth_mm=8, paper=Paper(whiteness=0.9, ink_density=1.8), lights=(
+    WashLight(light="room", lux=150, reference=AT_FULL), WashLight(light="lamp", lux=90, reference=AT_FULL)))
+
+
+def video(lighting: FrameLighting = LIGHTING, *, turn=0, lut=None, **changes) -> FitRequest:
+    operations = dataclasses.replace(OPERATIONS, **changes)
+    fit = request(PHOTO, turn=turn, encoding="bt709", lut=lut)
+    return dataclasses.replace(fit, operations=operations, lights=picture_lights(
+        lighting, ROOM, size_mm(LANDSCAPE), operations.light))
+
+
+def baked_ready(look: BakedLook, fit: FitRequest) -> bool:
+    return PASS._bakes.ready(look, fit, target_size(fit.size, fit.turn))
+
+
+def baked_matches_the_reference(name: str, lighting: FrameLighting, **options):
+    def case() -> None:
+        fit, look = video(lighting, **options), BakedLook()
+        try:
+            PASS.bake(look, fit)
+            assert baked_ready(look, fit), ("not_baked", name, look)
+            assert bool(look.map_texture) == (even_share(fit) is None), ("map", name)
+            compare(fit, look=look)
+            for grey in (5, 40, 128, 230):          # between the quadrants' corners, dark tones too
+                flat_compare(fit, look, grey)
+        finally:
+            PASS.forget(look)
+        assert look == BakedLook(), ("kept", look)
+    case.__name__ = f"baked_{name}_matches_the_reference"
+    return case
+
+
+def flat_compare(fit: FitRequest, look: BakedLook, grey: int) -> None:
+    """Every pixel of a flat `grey` picture held to the reference."""
+    texture = int(gl.glGenTextures(1))
+    gl.glActiveTexture(gl.GL_TEXTURE0)
+    gl.glBindTexture(gl.GL_TEXTURE_2D, texture)
+    gl.glTexParameteri(gl.GL_TEXTURE_2D, gl.GL_TEXTURE_MIN_FILTER, gl.GL_NEAREST)
+    gl.glTexImage2D(gl.GL_TEXTURE_2D, 0, gl.GL_RGBA8, 1, 1, 0, gl.GL_RGBA, gl.GL_UNSIGNED_BYTE,
+                    bytes((grey, grey, grey, 255)))
+    flat = dataclasses.replace(fit, source=FitSource(texture, False, (1, 1), "bt709", False))
+    target, data = drawn(flat, look)
+    size = target.size
+    target.free()
+    gl.glDeleteTextures(1, [texture])
+    linear = (decode_channel(grey / 255, True),) * 3
+    tolerance = ONE_LEVEL if fit.lut is None else LUT_BETWEEN_GRID_POINTS
+    for y in range(size[1]):
+        for x in range(size[0]):
+            u, v = buffer_to_picture(x + .5, y + .5, size, fit.turn)
+            expected = final_pixel(linear, fit.operations, inside=True, lights=fit.lights, x=u, y=v, lut=fit.lut,
+                                   dither_at=(x, y))
+            actual = at(data, size, x, y)
+            error = max(abs(a - e * 255) for a, e in zip(actual, expected, strict=True))
+            assert error <= tolerance, ("flat", grey, x, y, actual, [round(e * 255, 3) for e in expected])
+
+
+def a_changed_light_is_drawn_at_once_and_baked_over_frames() -> None:
+    before, after, look = video(LIGHTING), video(SPOTLIT), BakedLook()
+    try:
+        PASS.bake(look, before)
+        frames = 0
+        while not baked_ready(look, after):
+            compare(after, look=look)               # drawn for the new light, whatever is baked
+            frames += 1
+            assert frames < 10, ("never_baked", look)
+        assert frames > 1, "the whole map was drawn in one frame"
+        compare(after, look=look)
+    finally:
+        PASS.forget(look)
+
+
+def a_curve_too_steep_for_the_table_is_drawn_exactly() -> None:
+    fit, look = video(contrast_slope=1.6, gamma_exponent=.5), BakedLook()
+    try:
+        assert curve_error(fit.operations) > CURVE_TOLERANCE, curve_error(fit.operations)
+        PASS.bake(look, fit)
+        assert not baked_ready(look, fit) and not look.refused, look
+        compare(fit, look=look)
+    finally:
+        PASS.forget(look)
+
+
+class RefusingGl:
+    """PyOpenGL's GLES3 whose framebuffers are never complete."""
+
+    def __getattr__(self, name: str):
+        return getattr(gl, name)
+
+    def glCheckFramebufferStatus(self, _target: int) -> int:
+        return 0
+
+
+def a_gpu_that_refuses_the_map_draws_the_exact_look() -> None:
+    global PASS
+    kept, PASS = PASS, FitPass(RefusingGl())
+    look = BakedLook()
+    try:
+        fit = video(SPOTLIT)
+        PASS.bake(look, fit)
+        assert look == BakedLook(refused=True), look
+        compare(fit, look=look)
+    finally:
+        PASS.close()
+        PASS = kept
+
+
+BAKED_CASES = tuple(baked_matches_the_reference(name, lighting, **options) for name, lighting, options in (
+    ("mat_shadow", LIGHTING, {}), ("spotlight", SPOTLIT, {}), ("even_light", EVEN, {}),
+    ("correction", SPOTLIT, {"correction": CORRECTION}), ("paper_lut", LIGHTING, {"lut": LUT}),
+    ("turn_90", SPOTLIT, {"turn": 90}), ("turn_270", LIGHTING, {"turn": 270})))
+
+
 CASES = (turn_matches_the_reference(0, 0), turn_matches_the_reference(90, 1), turn_matches_the_reference(270, 2),
          crop_offset_shows_the_photos_edge(0, {0, 2}), crop_offset_shows_the_photos_edge(1, {1, 3}),
          transparency_is_stored_pre_multiplied, black_is_opaque_black, bt709_is_decoded_as_video,
          a_wrong_target_size_is_refused, both_passes_carry_the_one_look, textures_are_deleted_through_gles3,
          a_still_decodes_on_gstreamer, *PATTERN_CASES, a_pattern_target_needs_its_board,
-         a_wrong_pattern_target_size_is_refused, the_correction_matches_the_reference)
+         a_wrong_pattern_target_size_is_refused, the_correction_matches_the_reference,
+         *BAKED_CASES, a_changed_light_is_drawn_at_once_and_baked_over_frames,
+         a_curve_too_steep_for_the_table_is_drawn_exactly, a_gpu_that_refuses_the_map_draws_the_exact_look)
 
 
 def main() -> None:
