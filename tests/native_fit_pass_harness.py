@@ -65,7 +65,8 @@ either side); every pixel outside is exactly opaque black.
 The baked look (decision 0047, player/look_bake.py), a source marked bt709 as a video's:
 14. baked_<scene>_matches_the_reference: a look baked whole, then every pixel of a grey ramp and of
    the quadrants drawn from its textures, for a mat shadow, a close spotlight brighter than the
-   TV's white, a non-identity correction, the paper's LUT, even light (no map) and a quarter turn.
+   TV's white, a non-identity correction, the paper's LUT (its flat greys against the exact
+   look), even light (no map) and a quarter turn.
 15. a_changed_light_is_drawn_at_once_and_baked_over_frames: each frame after a change equals the
    reference for the new light; the map is whole after its bands and not before.
 16. a_curve_too_steep_for_the_table_is_drawn_exactly, and equals the reference.
@@ -584,7 +585,9 @@ def baked_matches_the_reference(name: str, lighting: FrameLighting, **options):
 
 
 def flat_compare(fit: FitRequest, look: BakedLook, grey: int) -> None:
-    """Every pixel of a flat `grey` picture held to the reference."""
+    """Every pixel of a flat `grey` picture held to the reference. Through a LUT, held within a level
+    of the exact look's draw instead: software GL's own filtering between the LUT's grid points moves
+    both alike, by an amount that differs between machines (2.03 levels in CI, 1.2 elsewhere)."""
     texture = int(gl.glGenTextures(1))
     gl.glActiveTexture(gl.GL_TEXTURE0)
     gl.glBindTexture(gl.GL_TEXTURE_2D, texture)
@@ -595,17 +598,24 @@ def flat_compare(fit: FitRequest, look: BakedLook, grey: int) -> None:
     target, data = drawn(flat, look)
     size = target.size
     target.free()
+    exact = None
+    if fit.lut is not None:
+        target, exact = drawn(flat)
+        target.free()
     gl.glDeleteTextures(1, [texture])
     linear = (decode_channel(grey / 255, True),) * 3
-    tolerance = ONE_LEVEL if fit.lut is None else LUT_BETWEEN_GRID_POINTS
     for y in range(size[1]):
         for x in range(size[0]):
-            u, v = buffer_to_picture(x + .5, y + .5, size, fit.turn)
-            expected = final_pixel(linear, fit.operations, inside=True, lights=fit.lights, x=u, y=v, lut=fit.lut,
-                                   dither_at=(x, y))
+            if exact is None:
+                u, v = buffer_to_picture(x + .5, y + .5, size, fit.turn)
+                expected = tuple(value * 255 for value in final_pixel(
+                    linear, fit.operations, inside=True, lights=fit.lights, x=u, y=v, dither_at=(x, y)))
+            else:
+                expected = at(exact, size, x, y)
             actual = at(data, size, x, y)
-            error = max(abs(a - e * 255) for a, e in zip(actual, expected, strict=True))
-            assert error <= tolerance, ("flat", grey, x, y, actual, [round(e * 255, 3) for e in expected])
+            error = max(abs(a - e) for a, e in zip(actual, expected, strict=True))
+            tolerance = ONE_LEVEL if exact is None else 1       # two stored bytes: one step apart
+            assert error <= tolerance, ("flat", grey, x, y, actual, [round(e, 3) for e in expected])
 
 
 def a_changed_light_is_drawn_at_once_and_baked_over_frames() -> None:
