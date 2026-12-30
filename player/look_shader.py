@@ -120,6 +120,11 @@ float reached(int j, vec2 m) {
     if (h == 0.0) return 1.0;
     return edge_distance(m, foot/h) >= mat_depth*h/place.z ? 1.0 : 0.0;
 }
+// geometry.py `_share`: the share of light j's rgb m gets (what player/look_bake.py's light map keeps).
+float light_reach(int j, vec2 m) {
+    float shape = light_kind[j] == LIGHT_CLOSE ? close_shape(j, m) : 1.0;
+    return shape > 0.0 ? shape*reached(j, m) : 0.0;
+}
 // geometry.py `irradiance`: E at a point of the opening's unit square, rgb lux, summed over the
 // Frame's lights.
 vec3 irradiance(vec2 opening_uv) {
@@ -127,8 +132,7 @@ vec3 irradiance(vec2 opening_uv) {
     vec3 total = vec3(0.0);
     for (int j = 0; j < FRAME_LIGHTS_MAX; j++) {
         if (j >= light_count) break;
-        float shape = light_kind[j] == LIGHT_CLOSE ? close_shape(j, m) : 1.0;
-        if (shape > 0.0) total += light_rgb[j]*(shape*reached(j, m));
+        total += light_rgb[j]*light_reach(j, m);
     }
     return total;
 }
@@ -141,7 +145,7 @@ vec3 highlight_rolled(vec3 signal) {
     return signal*((1.0+t-(1.0-HIGHLIGHT_KNEE)*(1.0-t*t*peak_bend))/((1.0+t)*largest));
 }
 // The blank paper under the room's light at a point of the opening, as a share of the TV's white:
-// all of `paper_signal` the photo has no part in (what player/look_bake.py's light map keeps).
+// all of `paper_signal` the photo has no part in.
 vec3 light_share(vec2 opening_uv) {
     return irradiance(opening_uv)*(paper_white/(SHEET_WHITENESS*matched_lux));
 }

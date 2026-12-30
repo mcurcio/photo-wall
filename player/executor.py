@@ -867,7 +867,7 @@ class Executor:
                 if result.status == "pending" and (
                         assignment.deferred or (assignment.started and assignment.prepared)):
                     # Its decode for the reveal is in flight, or a picture already playing is being
-                    # finished again (the room lights, the picture settings or its Position changed):
+                    # finished again (the picture settings, its lighting or its Position changed):
                     # still ready, its grant kept. The screen keeps the finished picture meanwhile
                     # (`present` answers "pending"), never what the layer covers.
                     assignment.failure = None

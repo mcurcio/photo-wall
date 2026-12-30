@@ -67,7 +67,9 @@ The baked look (decision 0047, player/look_bake.py), a source marked bt709 as a 
    the quadrants drawn from its textures, for a mat shadow, a close spotlight brighter than the
    TV's white, a non-identity correction, the paper's LUT (its flat greys against the exact
    look), even light (no map) and a quarter turn.
-15. a_changed_light_is_drawn_at_once_and_baked_over_frames: each frame after a change equals the
+15. a_lamp_that_changes_needs_no_new_map: switched, dimmed and coloured, each frame equals the
+   reference at once, with nothing baked or linked.
+   a_moved_light_is_drawn_at_once_and_baked_over_frames: each frame after a change equals the
    reference for the new light; the map is whole after its bands and not before.
 16. a_curve_too_steep_for_the_table_is_drawn_exactly, and equals the reference.
 17. a_gpu_that_refuses_the_map_draws_the_exact_look: a framebuffer reported incomplete leaves the
@@ -100,7 +102,13 @@ from contracts.lut import LUT_BYTES, LUT_GRID, lut_offset  # noqa: E402
 from contracts.models import PhotoCrop  # noqa: E402
 from contracts.node_frame import PictureOperations  # noqa: E402
 from contracts.node_picture import DisplayLight  # noqa: E402
-from contracts.room_light import FixedEntry, KelvinColour, RoomLightsDocument  # noqa: E402
+from contracts.room_light import (  # noqa: E402
+    Dimmer,
+    FixedEntry,
+    KelvinColour,
+    ReportedEntry,
+    RoomLightsDocument,
+)
 from contracts.tuning import PATCH_PATTERNS, TARGET_PATTERNS, TestPattern  # noqa: E402
 from player.calibration_target import target_modules  # noqa: E402
 from player.fit_pass import FitPass, FitRequest, FitSource, target_size  # noqa: E402
@@ -114,7 +122,7 @@ from player.geometry import (  # noqa: E402
     picture_lights,
     placement_uv,
 )
-from player.look_bake import BakedLook, curve_size, even_share  # noqa: E402
+from player.look_bake import BakedLook, curve_size, is_even  # noqa: E402
 from player.look_shader import LOOK_GLSL  # noqa: E402
 from player.pattern_pass import PatternPass, PatternRequest  # noqa: E402
 
@@ -573,7 +581,7 @@ def baked_matches_the_reference(name: str, lighting: FrameLighting, **options):
         try:
             PASS.bake(look, fit)
             assert baked_ready(look, fit), ("not_baked", name, look)
-            assert bool(look.map_texture) == (even_share(fit) is None), ("map", name)
+            assert bool(look.map_texture) == (not is_even(fit.lights)), ("map", name)
             compare(fit, look=look)
             for grey in (5, 40, 128, 230):          # between the quadrants' corners, dark tones too
                 flat_compare(fit, look, grey)
@@ -618,7 +626,43 @@ def flat_compare(fit: FitRequest, look: BakedLook, grey: int) -> None:
             assert error <= tolerance, ("flat", grey, x, y, actual, [round(e, 3) for e in expected])
 
 
-def a_changed_light_is_drawn_at_once_and_baked_over_frames() -> None:
+def under(lighting: FrameLighting, brightness: float | None, kelvin: int = 3000, **options) -> FitRequest:
+    """`video` with the room's lamp at `brightness` (None: off)."""
+    fit = video(lighting, **options)
+    lamp = ReportedEntry(state=Dimmer(on=brightness is not None, brightness=brightness or 0),
+                         colour=KelvinColour(kelvin=kelvin), doubt=None)
+    document = ROOM.model_copy(update={"lights": {**ROOM.lights, "lamp": lamp}})
+    return dataclasses.replace(fit, lights=picture_lights(lighting, document, size_mm(LANDSCAPE), fit.operations.light))
+
+
+FOUR = FrameLighting(mat_depth_mm=8, paper=SPOTLIT.paper, lights=(
+    *SPOTLIT.lights[1:],
+    FarLight(light="room", lux=90, reference=AT_FULL, from_degrees=60, steep_degrees=35, softness_degrees=9),
+    CloseLight(light="room", lux=150, reference=AT_FULL, across_mm=-90, up_mm=200, out_mm=300,
+               inner_beam_degrees=20, outer_beam_degrees=50)))
+
+
+def a_lamp_that_changes_needs_no_new_map() -> None:
+    """Switched on from off, dimmed, coloured and off again, with up to three placed lights and with
+    four: every frame is right at once, read from the bake, and nothing is baked or linked again."""
+    for lighting in (SPOTLIT, FOUR):
+        look = BakedLook()
+        try:
+            PASS.bake(look, under(lighting, None))
+            assert look.map_texture, "a lamp that is off has no map waiting"
+            before = dataclasses.replace(look)
+            for brightness, kelvin in ((1.0, 3000), (.6, 3000), (.2, 2200), (.05, 2200), (None, 3000)):
+                fit = under(lighting, brightness, kelvin)
+                assert baked_ready(look, fit), ("a new map", brightness)
+                programs = len(PASS._programs)
+                compare(fit, look=look)
+                assert len(PASS._programs) == programs
+            assert (look.map_key, look.map_texture, look.rows) == (before.map_key, before.map_texture, before.rows)
+        finally:
+            PASS.forget(look)
+
+
+def a_moved_light_is_drawn_at_once_and_baked_over_frames() -> None:
     before, after, look = video(LIGHTING), video(SPOTLIT), BakedLook()
     try:
         PASS.bake(look, before)
@@ -655,13 +699,12 @@ def a_live_look_is_never_read_for_another_request() -> None:
     assert not any(gl.glIsTexture(texture) for texture in textures), "textures leaked"
 
 
-def a_light_that_keeps_changing_bakes_nothing() -> None:
+def a_light_that_keeps_moving_bakes_nothing() -> None:
     look = BakedLook()
     try:
         PASS.bake(look, video(EVEN))
-        for lux in range(100, 700, 100):
-            moving = FrameLighting(mat_depth_mm=8, paper=SPOTLIT.paper, lights=(
-                WashLight(light="room", lux=lux, reference=AT_FULL), *SPOTLIT.lights[1:]))
+        for depth in range(3, 9):
+            moving = FrameLighting(mat_depth_mm=depth, paper=SPOTLIT.paper, lights=SPOTLIT.lights)
             compare(video(moving), look=look)
         assert not look.map_texture, look
     finally:
@@ -669,7 +712,7 @@ def a_light_that_keeps_changing_bakes_nothing() -> None:
 
 
 def a_playing_video_links_nothing() -> None:
-    """A video prepared under even light has every program a lamp switched on can need."""
+    """A video prepared under even light has every program a lamp hung beside it can need."""
     global PASS
     kept, PASS = PASS, FitPass(gl)
     look, links = BakedLook(), []
@@ -772,8 +815,8 @@ CASES = (turn_matches_the_reference(0, 0), turn_matches_the_reference(90, 1), tu
          a_wrong_target_size_is_refused, both_passes_carry_the_one_look, textures_are_deleted_through_gles3,
          a_still_decodes_on_gstreamer, *PATTERN_CASES, a_pattern_target_needs_its_board,
          a_wrong_pattern_target_size_is_refused, the_correction_matches_the_reference,
-         *BAKED_CASES, a_changed_light_is_drawn_at_once_and_baked_over_frames,
-         a_live_look_is_never_read_for_another_request, a_light_that_keeps_changing_bakes_nothing,
+         *BAKED_CASES, a_lamp_that_changes_needs_no_new_map, a_moved_light_is_drawn_at_once_and_baked_over_frames,
+         a_live_look_is_never_read_for_another_request, a_light_that_keeps_moving_bakes_nothing,
          a_playing_video_links_nothing, a_curve_too_steep_for_the_table_is_drawn_exactly,
          a_gpu_that_refuses_the_map_draws_the_exact_look, a_gpu_that_refuses_the_baked_program_draws_the_exact_look)
 

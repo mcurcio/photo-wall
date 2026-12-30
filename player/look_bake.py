@@ -1,29 +1,36 @@
 """The look's parts that do not depend on the picture, drawn once into textures the GPU reads back
-for every frame of a video (decision 0047): the light on the Frame as a **light map**, and the
-Display's own steps as a **curve table**. A video's frame is then finished by a short program whose
+for every frame of a video (decision 0047): where the Frame's lights fall as a **light map**, and
+the Display's own steps as a **curve table**. A video's frame is then finished by a short program whose
 cost does not grow with the Frame's lights (player/fit_pass.py).
 
 A still is finished once, so it never bakes: only a video has a `BakedLook`.
 
 Rules this module owns (one home each):
-- **What is baked.** The light map holds, for each pixel of the target as it is laid out,
-  `light_share` (the blank paper under the room's light, as a share of the TV's white) and, in its
-  alpha, what the dither adds there, which saves the frame working it out; the curve table holds `display_curve` (encode, contrast, gamma, clamp, tone), one row per channel.
+- **What is baked.** The light map holds, for each pixel of the target as it is laid out, the share
+  of each placed light that reaches it (`light_reach`: its beam, its fall-off, the mat's shadow), a
+  channel per light of `FrameLights.placed`, lit or not; with three lights or fewer, its alpha holds
+  what the dither adds there. The curve table holds `display_curve` (encode, contrast, gamma, clamp, tone), one row per channel.
   Both are drawn with player/look_shader.py's own functions, so the formulas keep one home.
-- **How it is stored**: square roots, in half floats. A square root spreads the steps as the eye
-  does: the map keeps the root of the share; the table's place is the root of its signal.
+- **A room light that changes needs no new map.** How bright each light is, and its colour, are
+  numbers the program is given with each frame (`light_shares`), so a lamp switched, dimmed or
+  fading shows on the next frame at the cost of any other frame (owner, 2026-12-30: "Reacting to
+  lighting changes shouldn't hold up frame rendering"). Only what a person sets up moves the map:
+  where a light is, its beam, the mat, the Frame's size or turn.
+- **How it is stored**: half floats. The table's place is the square root of its signal, which
+  spreads the entries as the eye does.
 - **The map is one texel per finished pixel**, read unfiltered: a mat shadow's edge is as sharp as
   the exact look draws it. A smaller map was up to 74 levels of 256 out at a hard edge.
-- **Even light needs no map** (`even_share`): when every light is a wash, the share is one colour.
-- **A look is baked for exactly what it is read for** (`ready`): the map for its lights, matched
-  light, size and turn; the table for its contrast, gamma and tone. A look not baked for a request
-  is never read for it: the caller draws the exact look meanwhile, so no frame shows a light that
-  has gone.
-- **The map is drawn in BANDS** (`step`), one per frame, so a light that changes while a video
+- **Even light reads no map** (`is_even`): while only washes are lit, the share is one colour. The map
+  of the lights that are off is baked all the same, ready for when one comes on.
+- **A look is baked for exactly what it is read for** (`ready`): the map for its placed lights,
+  mat, size and turn; the table for its contrast, gamma and tone. A look not baked for a request
+  is never read for it: the caller draws the exact look meanwhile, so no frame shows a light
+  where it no longer is.
+- **The map is drawn in BANDS** (`step`), one per frame, so a light that is moved while a video
   plays spreads the work over a few frames; `whole` draws what is left at once, for a video that is
-  not playing yet. **A band is drawn only for a light that held since the last frame**: while a
-  light keeps changing (a lamp fading, a light dragged in Position) a map would be thrown away
-  unread, so none is begun and a frame costs the exact look alone.
+  not playing yet. **A band is drawn only for lights that stayed put since the last frame**: while
+  one is being dragged a map would be thrown away unread, so none is begun and a frame costs the
+  exact look alone.
 - **A GPU that refuses** a texture or a program of the baked look (`refuse`) leaves its video the
   exact look; nothing fails.
 - **The table is the smallest that is good enough** (`curve_size`, `curve_error`): a real picture reads
@@ -41,7 +48,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Final, Protocol
 
 from contracts.colour import srgb_to_linear
@@ -49,7 +56,7 @@ from contracts.display_correction import TONE_KNOTS
 from contracts.display_turn import DisplayTurn
 from contracts.frame_lighting import SHEET_WHITENESS
 from contracts.node_frame import PictureOperations
-from player.geometry import FrameLights, display_curve
+from player.geometry import NO_LIGHT, FrameLights, Linear, display_curve
 from player.look_shader import LOOK_GLSL, look_uniforms
 
 CURVE_SIZES: Final = (256, 1024, 4096)      # the curve table's entries, over 0..1 of the signal's root
@@ -61,9 +68,16 @@ CURVE_UNIT: Final = 3           # the curve table's
 
 SRGB_FOOT: Final = 0.0031308    # the linear signal where sRGB's straight foot ends
 
+# A light a hair's breadth from the wall is past a half float's range right beside it: held in range,
+# since an infinite share of a lamp that is off would be no number.
 _MAP_MAIN = """
+float reach_of(int j, vec2 m) {
+    return j < light_count ? min(light_reach(j, m), 65000.0) : 0.0;
+}
 void main() {
-    color = vec4(sqrt(light_share(picture_point())), dither_step(ivec2(gl_FragCoord.xy)));
+    vec2 m = picture_point()*mat_size;
+    color = vec4(reach_of(0, m), reach_of(1, m), reach_of(2, m),
+                 light_count > 3 ? reach_of(3, m) : dither_step(ivec2(gl_FragCoord.xy)));
 }
 """
 _CURVE_MAIN = """
@@ -116,15 +130,23 @@ class BakedLook:
     refused: bool = False
 
 
-def even_share(request: BakeRequest) -> tuple[float, float, float] | None:
-    """player/look_shader.py `light_share` when it is one colour over the whole Frame (every light a
-    wash, or none); None when it is not and needs a map. Pure."""
+def is_even(lights: FrameLights) -> bool:
+    """Whether the light is one colour over the whole Frame: only washes are lit, or nothing. Pure."""
+    return all(light.kind == "wash" for light in lights.lights)
+
+
+def light_shares(request: BakeRequest) -> tuple[Linear, tuple[Linear, ...]]:
+    """player/look_shader.py `light_share`, taken apart: what every pixel gets of the washes, and what
+    a pixel that a placed light reaches in full gets of it, one for each of `FrameLights.placed` (0
+    for one that is off), so that share = washes + the sum of placed x `light_reach`. Pure."""
     lights = request.lights
-    if any(light.kind != "wash" for light in lights.lights):
-        return None
     scale = lights.paper.whiteness / (SHEET_WHITENESS * request.operations.light.matched_lux)
-    red, green, blue = (scale * sum(light.rgb[channel] for light in lights.lights) for channel in range(3))
-    return red, green, blue
+    washes, placed = [0.0] * 3, [[0.0] * 3 for _ in lights.placed]
+    for light in lights.lights:
+        share = washes if light.kind == "wash" else placed[lights.placed.index(replace(light, rgb=NO_LIGHT))]
+        for channel in range(3):
+            share[channel] += scale * light.rgb[channel]
+    return tuple(washes), tuple(tuple(share) for share in placed)
 
 
 def curve_size(operations: PictureOperations) -> int | None:
@@ -172,7 +194,8 @@ def curve_error(operations: PictureOperations, size: int) -> float:
 
 
 def _map_key(request: BakeRequest, size: tuple[int, int]) -> tuple:
-    return request.lights, request.operations.light.matched_lux, request.turn, size
+    lights = request.lights
+    return lights.placed, lights.mat_size, lights.depth_mm, request.turn, size
 
 
 def _curve_key(operations: PictureOperations) -> tuple:
@@ -215,14 +238,14 @@ class LookBake:
             look.curve_key, look.curve_entries = key, entries
         if not look.curve_entries:
             return False
-        return even_share(request) is not None or (look.map_key == _map_key(request, size) and look.rows >= size[1])
+        return is_even(request.lights) or (look.map_key == _map_key(request, size) and look.rows >= size[1])
 
     def step(self, look: BakedLook, request: BakeRequest, size: tuple[int, int], axes: Axes, *,
              whole: bool = False) -> None:
         """Draw the next band of `look`'s light map for `request` (`whole`: all that is left),
-        starting again when it was for something else; nothing when `request` reads no map, or on
-        the first frame that asks for a new one (module rule, a light that held)."""
-        if look.refused or not look.curve_entries or even_share(request) is not None:
+        starting again when it was for something else; nothing when the Frame has no placed light, or on
+        the first frame that asks for a new one (module rule, lights that stayed put)."""
+        if look.refused or not look.curve_entries or not request.lights.placed:
             return
         key = _map_key(request, size)
         held, look.asked = look.asked == key, key
@@ -239,16 +262,17 @@ class LookBake:
             look.rows = end
 
     def bind(self, look: BakedLook, request: BakeRequest, program: int) -> None:
-        """Point `program` (current; the one for even light when `even_share` has a colour) at `look`
-        (`ready` for `request`)."""
+        """Point `program` (current; the one for even light when the light `is_even`) at `look`
+        (`ready` for `request`), and give it the lights' colours."""
         gl = self._gl
-        even = even_share(request)
         gl.glUniform1f(gl.glGetUniformLocation(program, "curve_size"), look.curve_entries)
         textures = [(CURVE_UNIT, "curve_table", look.curve_texture)]
-        if even is None:
+        washes, placed = light_shares(request)
+        gl.glUniform3f(gl.glGetUniformLocation(program, "wash_share"), *washes)
+        if not is_even(request.lights):
             textures.append((LIGHT_UNIT, "light_map", look.map_texture))
-        else:
-            gl.glUniform3f(gl.glGetUniformLocation(program, "even_share"), *even)
+            gl.glUniform3fv(gl.glGetUniformLocation(program, "placed_share"), len(placed),
+                            [value for share in placed for value in share])
         for unit, name, texture in textures:
             gl.glUniform1i(gl.glGetUniformLocation(program, name), unit)
             gl.glActiveTexture(gl.GL_TEXTURE0 + unit)
@@ -299,7 +323,7 @@ class LookBake:
             look.curve_texture = look.curve_framebuffer = look.curve_entries = 0
         if not look.curve_texture:
             look.curve_texture, look.curve_framebuffer = self._texture(size, gl.GL_R16F, gl.GL_LINEAR)
-        self._start(look.curve_framebuffer, size, self._curve_program, request)
+        self._start(look.curve_framebuffer, size, self._curve_program, request.operations, request.lights)
         gl.glUniform1f(gl.glGetUniformLocation(self._curve_program, "curve_size"), entries)
         gl.glDrawArrays(gl.GL_TRIANGLES, 0, 3)
 
@@ -312,15 +336,16 @@ class LookBake:
             look.map_size, look.map_texture, look.map_framebuffer = size, 0, 0
         if not look.map_texture:
             look.map_texture, look.map_framebuffer = self._texture(size, gl.GL_RGBA16F, gl.GL_NEAREST)
-        self._start(look.map_framebuffer, size, self._map_program, request, keep=first > 0)
+        self._start(look.map_framebuffer, size, self._map_program, request.operations,
+                    replace(request.lights, lights=request.lights.placed), keep=first > 0)
         for name, value in zip(("picture_origin", "picture_per_x", "picture_per_y"), axes, strict=True):
             gl.glUniform2f(gl.glGetUniformLocation(self._map_program, name), *value)
         gl.glEnable(gl.GL_SCISSOR_TEST)
         gl.glScissor(0, first, size[0], end - first)
         gl.glDrawArrays(gl.GL_TRIANGLES, 0, 3)
 
-    def _start(self, framebuffer: int, size: tuple[int, int], program: int, request: BakeRequest, *,
-               keep: bool = False) -> None:
+    def _start(self, framebuffer: int, size: tuple[int, int], program: int,
+               operations: PictureOperations, lights: FrameLights, *, keep: bool = False) -> None:
         """`keep`: what the texture already holds is still wanted (a light map's earlier bands)."""
         gl = self._gl
         gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, framebuffer)
@@ -330,7 +355,7 @@ class LookBake:
         gl.glDisable(gl.GL_BLEND)
         gl.glBindVertexArray(self._vertex_array)
         gl.glUseProgram(program)
-        look_uniforms(gl, program, request.operations, request.lights, dither_height=size[1], lut_bound=False)
+        look_uniforms(gl, program, operations, lights, dither_height=size[1], lut_bound=False)
 
     def _texture(self, size: tuple[int, int], stored: int, sampling: int) -> tuple[int, int]:
         """A texture of `size` in the `stored` format behind a complete framebuffer. RuntimeError when the GPU
@@ -368,4 +393,4 @@ class LookBake:
 
 
 __all__ = ["BANDS", "BakedLook", "CURVE_SIZES", "CURVE_TOLERANCE", "LookBake", "curve_error", "curve_size",
-           "even_share"]
+           "is_even", "light_shares"]

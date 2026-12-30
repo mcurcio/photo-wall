@@ -48,6 +48,12 @@ Rules this module owns (one home each):
   size (a new crop, a Position whose box changes shape, or size below the source) decodes it
   again and deletes its old texture; the turn, the picture operations, the lights and the LUT
   only draw it again from the texture it has.
+- **The room's light never holds up a picture** (`_showable`; owner, 2026-12-30: "Reacting to
+  lighting changes shouldn't hold up frame rendering"): a picture finished under the room's light as
+  it was a moment ago is still shown, and still counts as prepared, until `finish` has one for the
+  light as it is now, which the next commit shows. Everything else a picture depends on is
+  something a person set and is told of when it shows, so a present waits for that picture. A
+  playing video takes a new light with its next frame, never by drawing the frame it shows again.
 - **When a picture is finished again**: a still when anything its pixels depend on changes (its
   decode, its finish size (player/planes.py `finish_size`: the smaller of its cropped source and
   the placement, which the display controller enlarges to the placement), the turn, the crop,
@@ -278,6 +284,9 @@ class Video(Protocol):
     def done(self, frame: DmabufFrame) -> None: ...
 
     def buffers(self) -> tuple[int, ...]: ...
+
+    @property
+    def ended(self) -> bool: ...
 
     def close(self) -> None: ...
 
@@ -993,10 +1002,16 @@ class PlaneRenderer:
         return entry
 
     @staticmethod
-    def _key(entry: _Layer, setting: _Setting) -> tuple:
-        """Everything a layer's pixels depend on besides its decode (module rule)."""
-        return (setting.target(entry.local.layer), setting.screen.turn, entry.local.layer.crop, setting.placement.aspect,
-                setting.operations, setting.lights, setting.generation)
+    def _key(entry: _Layer, setting: _Setting) -> tuple[tuple, FrameLights]:
+        """Everything a layer's pixels depend on besides its decode (module rule): what a person set, and
+        the Frame's lights as the room has them now."""
+        return ((setting.target(entry.local.layer), setting.screen.turn, entry.local.layer.crop, setting.placement.aspect,
+                setting.operations, setting.drawn.lighting, setting.lights.size_mm, setting.generation), setting.lights)
+
+    def _showable(self, entry: _Layer, setting: _Setting) -> bool:
+        """Whether the layer's finished picture may be shown for `setting`: it was finished for it, the
+        room's light aside (module rule, The room's light never holds up a picture)."""
+        return entry.picture is not None and entry.key is not None and entry.key[0] == self._key(entry, setting)[0]
 
     @staticmethod
     def _request(entry: _Layer, source: FitSource, setting: _Setting, crop: PhotoCrop | None) -> FitRequest:
@@ -1012,20 +1027,18 @@ class PlaneRenderer:
 
     def _still_ready(self, entry: _Layer, setting: _Setting) -> ScreenPicture | Literal["pending"]:
         """The still's finished picture for `setting`, its finished draw taken up (one drawn for
-        what is no longer so retired); else "pending"."""
+        what a person has since changed retired); else "pending"."""
         key = self._key(entry, setting)
         if entry.drawing is not None:
-            if entry.drawing_key != key:
+            if entry.drawing_key[0] != key[0]:
                 self._retired.append(entry.drawing)     # drawn for what is no longer so
                 entry.drawing = None
             elif self._finished(entry.drawing):
                 if entry.picture is not None:
                     self._retired.append(entry.picture)
-                entry.picture, entry.key, entry.drawing = entry.drawing, key, None
+                entry.picture, entry.key, entry.drawing = entry.drawing, entry.drawing_key, None
                 entry.serial += 1
-        if entry.picture is not None and entry.key == key:
-            return entry.picture.shown
-        return "pending"
+        return entry.picture.shown if self._showable(entry, setting) else "pending"
 
     def _owed_stills(self) -> list[_Layer]:
         """The stills owed a step for what they were last asked (module rule): seen layers first,
@@ -1067,7 +1080,8 @@ class PlaneRenderer:
         started (for a new crop window or finish size, once no other still decode is in flight), its
         decode taken, a band of its rows uploaded, or its draw; whether a step was spent (a decode
         not done yet, or waiting for another, spends none)."""
-        if self._still_ready(entry, entry.want) != "pending" or entry.drawing is not None:
+        self._still_ready(entry, entry.want)
+        if not self._still_owed(entry):
             return False
         wanted = still_region(entry.local.layer, entry.want.placement)
         if entry.region != wanted:
@@ -1135,9 +1149,7 @@ class PlaneRenderer:
             entry.held, entry.picture, entry.key = entry.drawing_frame, entry.drawing, entry.drawing_key
             entry.drawing = entry.drawing_frame = None
             entry.serial += 1
-        if entry.picture is None or entry.key != self._key(entry, setting):
-            return "pending"
-        return entry.picture.shown
+        return entry.picture.shown if self._showable(entry, setting) else "pending"
 
     def _seen(self, drawn: Hashable) -> bool:
         """Whether a screen's last commit shows the picture (player/planes.py `drawn_identity`)."""
@@ -1151,12 +1163,14 @@ class PlaneRenderer:
 
     def _video_source(self, drawn: Hashable, entry: _Layer) -> DmabufFrame | None:
         """The frame `finish` draws for the video: its waiting frame (a started one's only while it
-        is seen), else its frame in `picture` again for a new setting; None when none is owed."""
+        is seen), else its frame in `picture` again for a new setting; None when none is owed. While
+        it plays, a new light alone waits for its next frame (module rule)."""
         if entry.waiting is not None and (not entry.started or self._seen(drawn)):
             return entry.waiting
-        if entry.held is not None and entry.key != self._key(entry, entry.want):
-            return entry.held
-        return None
+        if entry.held is None or entry.key == self._key(entry, entry.want):
+            return None
+        playing = entry.started and self._seen(drawn) and not entry.video.ended
+        return None if playing and self._showable(entry, entry.want) else entry.held
 
     def _video_owed(self, drawn: Hashable, entry: _Layer) -> bool:
         """Whether `finish` would draw a frame of the video now: one owed and a target free."""

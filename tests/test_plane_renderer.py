@@ -347,6 +347,7 @@ class FakeVideo:
     frames: list[DmabufFrame] = field(default_factory=list)
     returned: list[int] = field(default_factory=list)
     seeks: list[float] = field(default_factory=list)
+    ended: bool = False
 
     def push(self, serial: int) -> None:
         self.frames.append(DmabufFrame(serial, (1920, 1080), NV12, 0, (0, 0), (1920, 1920), serial, serial / 30))
@@ -1097,6 +1098,78 @@ def test_a_videos_look_is_baked_before_it_plays_and_goes_with_it():
     assert rig.fitter.forgotten == []
     rig.renderer.release("clip")
     assert len(rig.fitter.forgotten) == 1 and rig.fitter.forgotten[0] is look
+
+
+WASHED = FrameLighting(mat_depth_mm=0, paper=Paper(whiteness=.9, ink_density=2),
+                       lights=(WashLight(light="room", lux=200, reference=AT_FULL),))
+
+
+def fade_step(rig: Rig, step: int) -> None:
+    rig.renderer.set_room_lights(RoomLightsDocument(change=step + 1, lights={
+        "room": FixedEntry(colour=KelvinColour(kelvin=2000 + 100 * step))}))
+
+
+def test_a_fading_lamp_never_holds_up_a_playing_video():
+    """Owner, 2026-12-30: "Reacting to lighting changes shouldn't hold up frame rendering". The light
+    changes at every refresh: each decoded frame is still drawn once, under the newest light, and
+    shown, and no present waits. Mutation probes: compare whole keys in `_showable` -> no present is
+    answered "presented"; draw the held frame again while playing -> more draws than frames."""
+    rig, frame = Rig(), framed(lighting=WASHED)
+    clip = video("clip", start=0)
+    assert rig.renderer.prepare(clip, frame).status == "pending"
+    decode = rig.videos[-1]
+    decode.push(1)
+    rig.ready(clip, frame=frame)
+    rig.settle(clip, frame=frame)
+    draws, commits = len(rig.fitter.draws), len(rig.screens.commits)
+    for step in range(1, 21):
+        rig.clock.tick()
+        fade_step(rig, step)
+        assert rig.present(clip, frame=frame).status == "presented", step
+        assert rig.renderer.prepare(clip, frame).status == "prepared", step
+        if step % 2 == 0:
+            decode.push(step)
+        rig.renderer.finish()
+    lights = [request.lights for request, _ in rig.fitter.draws[draws:]]
+    assert len(lights) == 10 and len(set(lights)) == 10, "one draw a frame, each under a newer light"
+    assert len(rig.screens.commits) - commits >= 9, "the new frames are shown"
+
+
+def test_a_video_that_has_ended_takes_a_new_light_on_its_last_frame():
+    rig, frame = Rig(), framed(lighting=WASHED)
+    clip = video("clip", start=0)
+    rig.renderer.prepare(clip, frame)
+    decode = rig.videos[-1]
+    decode.push(1)
+    rig.ready(clip, frame=frame)
+    rig.settle(clip, frame=frame)
+    decode.ended, draws = True, len(rig.fitter.draws)
+    fade_step(rig, 1)
+    for _ in range(4):
+        rig.clock.tick()
+        rig.present(clip, frame=frame)
+        rig.renderer.finish()
+    assert len(rig.fitter.draws) == draws + 1
+
+
+def test_a_fading_lamp_never_holds_up_a_still_and_a_light_a_person_edits_is_waited_for():
+    """The still is drawn again under each light it can keep up with, its last picture shown until
+    then. An edit of the Frame's lighting is what a person is told of when it shows (a trial's
+    Applied), so a present waits for the picture that has it."""
+    rig, frame = Rig(), framed(lighting=WASHED)
+    still = photo("still", start=0)
+    rig.ready(still, frame=frame)
+    rig.settle(still, frame=frame)
+    draws = len(rig.fitter.draws)
+    for step in range(1, 11):
+        rig.clock.tick()
+        fade_step(rig, step)
+        assert rig.present(still, frame=frame).status == "presented", step
+        rig.renderer.finish()
+    assert len(rig.fitter.draws) - draws >= 4
+    brighter = WASHED.model_copy(update={"lights": (WashLight(light="room", lux=300, reference=AT_FULL),)})
+    rig.clock.tick()
+    assert rig.present(still, frame=framed(lighting=brighter)).status == "pending"
 
 
 def test_a_still_is_drawn_once_and_bakes_nothing():

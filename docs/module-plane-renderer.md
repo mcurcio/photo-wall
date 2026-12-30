@@ -224,10 +224,11 @@ transparency (a PNG) pre-multiplied. Within one level of 256 of the reference.
   lead, never on its first frames during the fade that reveals it (about 10 ms of CPU and an import
   each, milestone 3).
 - **A video's look is baked** ([0047](decisions/0047-bake-a-videos-look.md),
-  `player/look_bake.py`): its light, summed over the Frame's lights, is a texture of the finish
+  `player/look_bake.py`): where each of the Frame's placed lights falls is a texture of the finish
   size, and the Display's curves are a table, so a frame reads them instead of working them out.
-  Baked whole before the video starts; after a change (a room light, a setting) each frame is drawn
-  the exact way until the new bake is done, a quarter with each frame once the light holds. A still never bakes.
+  Baked whole before the video starts. A room light's brightness and colour are given with each frame,
+  so a lamp that changes needs no bake; after a person moves a light or changes the mat, each frame is
+  drawn the exact way until the new bake is done, a quarter with each frame. A still never bakes.
 - **A still's decode holds only its window** (`player/decode.py` `StillDecode`,
   `player/planes.py` `still_region`): `filesrc ! decodebin ! videocrop ! videoconvertscale !
   RGBA appsink` cuts Central's crop window from the copy and scales it to the finish size on the
@@ -245,6 +246,9 @@ transparency (a PNG) pre-multiplied. Within one level of 256 of the reference.
   the source) decodes the still again and deletes its old texture. Costs: a Position trial that
   changes the box's shape decodes the still again (its lag is measured on the render bench), and
   the CPU scales the window (Lanczos) instead of the GPU.
+- **The room's light never holds up a picture**: a picture finished under the room's light of a moment
+  ago stays showable until one for the light as it is now is finished. A playing video takes a new light
+  with its next frame. What a person sets is still waited for.
 - **When a picture is finished again**: a still when anything its pixels depend on changes (its
   decode, its finish size, the turn, the crop, the box's shape, the Display's picture
   operations, the Frame's lights, its LUT's generation); the turn, the picture operations, the
@@ -253,7 +257,9 @@ transparency (a PNG) pre-multiplied. Within one level of 256 of the reference.
 - **When a Frame's lights are worked out**: `prepare` and `present` ask for them on every tick, and
   `player/geometry.py` `picture_lights` works them out (its peak a 33 x 33 grid in Python) only when
   what they read changes: the Frame's lighting, its room lights' entries, its physical size or the
-  Display's light; otherwise its memo answers. The memo is never a source of truth: empty, it costs
+  Display's light; otherwise its memo answers. Each light's shape on that grid is kept apart from its brightness, so each
+  step of a fading lamp takes about 1 ms of Python where it took 7 (four lights, a cloud machine; more on
+  a Pi). The memo is never a source of truth: empty, it costs
   only time.
 - **Finishing is off the present path.** `present`, `frame` and `prepare` never draw, upload,
   import or fence. `finish`, run after a turn's commits, does the work owed: each seen video's
