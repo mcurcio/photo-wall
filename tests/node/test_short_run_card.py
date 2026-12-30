@@ -76,7 +76,7 @@ class Wall:
                            clock=lambda: self.loop.now)
         loop = BrokerLoop(broker=old.broker, store=old.store, driver=old.driver, listener=old.listener,
                           probes=probes, feeds=old.feeds, display=old.display, player=player, heard=heard,
-                          asks=RestartAsks(record.restart, boot=str(BOOT)), command=None, start=NO_NEWS, record=record,
+                          asks=RestartAsks(record.restart, boot=str(BOOT)), command=None, start=NO_NEWS, look_again=lambda: None, record=record,
                           clock=lambda: self.loop.now)
         loop.now = old.now
         self.loop = loop

@@ -50,7 +50,9 @@ configured peer UID check. The Python controller also checks the compositor PID
 against its base systemd service. The separate root-only controller ingress checks
 `SO_PEERCRED`; it is never mounted into the app environment. Candidate admission
 brackets `/proc` PID/start-time/UID/cgroup with the base service manager's MainPID
-and InvocationID. Weston independently checks the Wayland client's kernel PID/UID
+and InvocationID, and holds the process it checked; each frame the shell reports presented
+asks the kernel alone whether that process has ended, and starts no program
+([0046](decisions/0046-hold-the-players-process.md)). Weston independently checks the Wayland client's kernel PID/UID
 and current process start ticks before mapping and accepting each presentation.
 Invocation identity is supplied by the protected controller; an app ID is only a
 connector routing label, never process identity.

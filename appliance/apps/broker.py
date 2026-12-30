@@ -121,7 +121,8 @@ class AppProcessDriver(Protocol):
         """None means observed absent. Unavailable/ambiguous raises; a unit between states raises
         AppUnitSettling (an unknown turn); a unit that is not the launch's raises ForeignAppUnit.
         A run of the launch's root, cgroup and environment that the broker did not spawn is
-        adopted as the current launch (a new epoch), never an error."""
+        adopted as the current launch (a new epoch), never an error. A driver that holds the run
+        (`held_run.HeldRunDriver`) may answer it while its unit stops, until its process ends."""
         ...
 
     def stop_foreign(self) -> None:

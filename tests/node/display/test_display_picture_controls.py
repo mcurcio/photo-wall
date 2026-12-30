@@ -589,7 +589,8 @@ def test_the_backend_sends_the_picture_op_and_hands_the_shells_events_on():
 
     with ours, shell:
         backend = WestonBackend(ours, display_uid=os.getuid(), compositor_pid=os.getpid(),
-                                verify_process=lambda grant: True)
+                                verify_process=lambda grant: True,
+                                process_alive=lambda grant: True)
         backend.picture_events = Events()
         backend.initialize()
         backend.dispatch()

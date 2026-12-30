@@ -523,7 +523,8 @@ def main() -> None:
                                  preexec_fn=lambda: (os.setgid(APP_UID), os.setuid(APP_UID)),
                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=app_log)
         alive = lambda grant: pathlib.Path(f"/proc/{grant.surface.process.pid}").exists()  # noqa: E731
-        backend = WestonBackend(channel, display_uid=0, compositor_pid=weston.pid, verify_process=alive)
+        backend = WestonBackend(channel, display_uid=0, compositor_pid=weston.pid, verify_process=alive,
+                                process_alive=alive)
         host = backend.initialize()
         presented_tags: list[str] = []
         overlay_tags: list[str] = []    # each overlay_presented's frame tag (case 9)

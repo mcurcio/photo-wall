@@ -41,7 +41,8 @@ def shell():
           "power": "on"})
     with ours, theirs:
         backend = WestonBackend(ours, display_uid=os.getuid(), compositor_pid=os.getpid(),
-                                verify_process=lambda grant: True)
+                                verify_process=lambda grant: True,
+                                process_alive=lambda grant: True)
         backend.initialize()
         backend.dispatch()
         yield backend, send, output
