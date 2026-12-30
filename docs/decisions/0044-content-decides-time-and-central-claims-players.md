@@ -13,6 +13,7 @@
 | "Nodes should be generally self-contained — eventually with their own native web server — and Central is merely an optional aggregation and coordination tool." | owner, 2026-12-24, chat | guidance | [rule 3](#design-rules) |
 | "Yes, built last", with "while a node should be self-sufficient pxe nodes obviously require some central solution to host and serve their image. Don’t conflate the OS loading of pxe nodes with the runtime capabilities of the runtime app." | owner, 2026-12-29, page question 1 | requirement, reworded from his note | [R1](#requirement) |
 | "Central always wins", with "I’m imagining this as a state of the node player, like how fpp has master bs remote. Maybe central can request/claim free players? And when central also serves as the pxe host, the claim process could trigger automatically after boot?" | owner, 2026-12-29, page question 2 | guidance | [Free and Claimed](#a-player-is-free-or-claimed) |
+| "What does frame 3 show after the 45s video ends? Can we add configuration opens to — for example — hold the last frame (or the first) or loop the video?" | owner, 2026-12-29, page comment on "Wait for each other" | guidance | [when a video ends early](#when-a-video-ends-early) |
 | "Rest", with "Only visible content matters." | owner, 2026-12-29, page question 3 | guidance | [a covered show rests](#terms) |
 
 ## Requirement
@@ -83,6 +84,16 @@ A claim changes shows only. Night off, power and picture settings stay as they w
 | **In step** (default; [PR 180](https://github.com/mcurcio/photo-wall/pull/180)'s behaviour) | Photos together; a video plays to its end, then its Frame rejoins at a photo | A photo after a video runs half to one and a half times its seconds |
 | **Each on its own** | Each when its own picture ends | Frames drift apart |
 | **Wait for each other** | Together, when the longest ends | The longest video holds every Frame |
+
+### When a video ends early
+
+A second Scene setting, used only with Wait for each other: what a Frame shows from its video's end until all Frames move on. In the other paces a finished video goes straight to the next picture. The owner named the three choices; the default and the cut are proposals.
+
+| Setting | The Frame shows | Gives up |
+|---|---|---|
+| **Hold the last picture** (default) | The video's last picture, still | A clip that ends on black or mid-movement holds that |
+| **Show the first picture** | The video's first picture, still | A visible jump, unless the clip ends as it began |
+| **Loop** | The video again from its start, as often as needed | The last repeat is cut when all move on; the first play is always complete |
 
 ## Written rules this changes
 
