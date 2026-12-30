@@ -693,7 +693,8 @@ class Executor:
                                              end=self._continued_until(continuation.output_id, now)):
                 key = layer.assignment_id
                 if (key in self._assignments or key in self._cancelled
-                        or (layer.output_id, layer.start) in made):
+                        or (layer.output_id, layer.start) in made
+                        or self._over_a_made_slot(layer, continuation.lead)):
                     continue
                 found = continuation_source(plan, key, at=layer.start)
                 if found is None:
@@ -702,6 +703,16 @@ class Executor:
                 self._assignments[key] = _Assignment(
                     layer, f"pwexec:{self.player_id}:{self._last_epoch}:{key}", secured=True,
                     path=source.path, source=source.layer.assignment_id)
+
+    def _over_a_made_slot(self, layer: Layer, lead: float) -> bool:
+        """Whether a continuation's `layer` would overlap a slot already made of its Run on its
+        Output by more than their cross-fade. Videos make slots of different lengths (decision
+        0043), so a change of what is held moves the later slots; those made stand."""
+        return any(made.source is not None and made.layer.output_id == layer.output_id
+                   and made.layer.run_id == layer.run_id
+                   and made.layer.start < layer.end - lead - 1e-3
+                   and layer.start < made.layer.end - lead - 1e-3
+                   for made in self._assignments.values())
 
     def _continued_until(self, output_id: str, now: float) -> float:
         """How far ahead slots are made on `output_id`: the prepare lead, and past the end of every

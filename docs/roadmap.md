@@ -71,7 +71,7 @@ How to read the journey tables. **P** (priority): M = broken without it, S = sho
 | D3 | Photo fit | Every photo fills its Frame: smart crop keeps faces and the interesting part; a photo that would lose them does not go on that Frame. No mats, blur or pairs | M | exists | Smart crop and the Scene's Crop limit (5a); before 5a, a centred crop on every Frame (not "Nothing", as this cell said) | [5a](#5a-photo-fit-and-order) |
 | D4 | Order | Shuffle (the default), oldest first, newest first, On this day; no repeats only ranks, so a Frame never goes blank because of it | M | exists | The Scene's Order and Don't repeat within (5a); newest first, fixed, before it | [5a](#5a-photo-fit-and-order) |
 | D5 | Timing and transitions | Seconds per photo, crossfade, stagger between Frames | M | exists | Seconds per photo and the fade's length (through black, [1x](#1x-expose-what-already-exists)); no crossfade or stagger | [5b](#5b-video-captions-and-transitions) (type, stagger) |
-| D6 | Video | Muted, length cap, share of videos | M | missing | Nothing | [5b](#5b-video-captions-and-transitions) |
+| D6 | Video | Muted, played to the end, share of videos | M | partly | Muted, played to the end ([0043](decisions/0043-videos-play-to-the-end.md)) | [5b](#5b-video-captions-and-transitions) |
 | D7 | Captions | Date, place, people | S | missing | Nothing | [5b](#5b-video-captions-and-transitions) |
 
 ### E. Scheduling
@@ -136,7 +136,7 @@ Before that reorder, the owner's priority is a visibly working wall: real photo 
 | [3b-i](#3b-i-home-and-phone) | Home and phone | L | Check and act on the wall from a phone, signed in | 2a, 2b | slices 1 and 2 in [#158](https://github.com/mcurcio/photo-wall/pull/158); each layer of a Node states itself, and a Frame says its word and links to the cause, in [#165](https://github.com/mcurcio/photo-wall/pull/165); slice 3 (Skip, Never show, Pause, Show now on chosen Frames) in [#166](https://github.com/mcurcio/photo-wall/pull/166) |
 | [3b-ii](#3b-ii-the-live-map) | The live map | M | Each tile shows what its Pi presents | 3b-i | [#167](https://github.com/mcurcio/photo-wall/pull/167) |
 | [5a](#5a-photo-fit-and-order) | Photo fit and order | L | Every photo fills its Frame, never on two Frames at once; Scenes shuffle | 4 | [#82](https://github.com/mcurcio/photo-wall/pull/82) |
-| [5b](#5b-video-captions-and-transitions) | Video, captions and transitions | M | Muted, capped videos; captions on request | 5a | — |
+| [5b](#5b-video-captions-and-transitions) | Video, captions and transitions | M | A share of videos; captions on request | 5a | — |
 | [3](#3-home-assistant) | Home Assistant | L | Frames as Home Assistant devices; motion wakes a room | 2a, 2b, 3b-i | — |
 | [6](#6-setup-and-hardware-life) | Setup and hardware life | L | Fresh install to photos, and a Pi swap, without help | 1b, 2b | — |
 | [7](#7-peace-of-mind) | Peace of mind | L | Backups, safe upgrades, notifications, logs | 3b-i | — |
@@ -292,10 +292,10 @@ The owner's first ask: "Central needs another UI pass to make sure that all of t
 
 ### 5b. Video, captions and transitions
 
-- **Outcome:** videos play muted, capped at 30 seconds, at most a tenth of the slideshow; captions show date and place when turned on; crossfade, cut or slide is chosen per Scene.
+- **Outcome:** videos play muted and to the end ([0043](decisions/0043-videos-play-to-the-end.md)), at most a tenth of the slideshow; captions show date and place when turned on; crossfade, cut or slide is chosen per Scene.
 - **In scope:** D5's rest (#40, #42), D6 (#53–#55), D7 (#56–#59).
 - **Out of scope:** clock and weather overlays (#61), burn-in protection (#68).
-- **Acceptance:** CI tests `tests/test_planner_video.py` (share and cap), a Player test that renders caption text, `tests/browser/test_scene_flow_browser.py` extended. No bench step.
+- **Acceptance:** CI tests `tests/test_planner_video.py` (extended with the share), a Player test that renders caption text, `tests/browser/test_scene_flow_browser.py` extended. No bench step.
 - **Depends on:** 5a.
 - **Risks and unknowns:** the Player has no text rendering today (fonts in the image, a text overlay stage); memory on a 4 GB Pi.
 - **Size:** M.

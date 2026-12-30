@@ -52,17 +52,21 @@ taken by a Scene-line slot, by step 5's repeat or by its last resort; a slot nev
 `prefer`red photo first (Previous) when that photo is in its pool, fits, is usable and is free. A photo
 a slot `pass_over`s (a Skip's photo on the Frame's next turn) is passed over by the line's walk and by
 step 5's unjudged photo, and taken only after them and the Frame's previous photo, so a Skip never
-leaves the Frame blank on that turn. A kept still's extent stays open until a later FILLED slot on its
+leaves the Frame blank on that turn.
+Videos (decision 0043): a video lasts its own length (`_Walk._end`), not its slot's. Placing one sets
+aside its Run's later slots on that Frame it runs into (`WallPlan.aside`) and queues the slot after it
+(`WallPlan.made`, central/wall_plan/video_turns.py), walked in its turn like any other. One that could not finish
+before a picture already offered there is taken, cut short, only when the slot would stay empty. A kept still's extent stays open until a later FILLED slot on its
 Frame replaces what the Frame keeps (`contracts.on_screen.replaces_kept_at`).
 """
 from __future__ import annotations
 
+import heapq
 import math
 from bisect import bisect_left, bisect_right
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
-from itertools import groupby
 from typing import Literal
 
 from pydantic import Field
@@ -83,6 +87,7 @@ from central.wall_plan.fit import (
 from central.wall_plan.fit_settings import FitSettings
 from central.wall_plan.key_content import KeyContent, Measured, MeasureFailed
 from central.wall_plan.order import KeptStill, SceneLine, ShapeBounds, ShapeClass
+from central.wall_plan.video_turns import JOIN, SHORTEST, Turn, after_video_id, turn_after
 from contracts.models import (
     AfterEnd,
     Fraction,
@@ -90,6 +95,7 @@ from contracts.models import (
     Instant,
     Model,
     PhotoCrop,
+    video_seconds,
 )
 from contracts.on_screen import Extent, on_screen_extent, replaces_kept_at
 from contracts.photo_crop import CENTRED
@@ -114,6 +120,9 @@ class WallLimits(Model):
     max_measurements: int = Field(default=64, ge=0)
     max_preparations: int = Field(default=256, ge=0)
     max_slots: int = Field(default=8192, ge=1)
+    # Decision 0043: the slots videos may add. Past it, in time order, a video is planned as a photo
+    # is, to its slot's end: only far-off, tentative turns, planned again before they are offered.
+    max_after_videos: int = Field(default=2048, ge=0)
 
 
 class Slot(Model):
@@ -143,6 +152,20 @@ class Slot(Model):
     # Photos the line's walk passes over (a Skip's photo on the Frame's next turn); unlike `avoid`,
     # step 5 takes one when nothing else fits and is free, so the Frame is never blank for it.
     pass_over: frozenset[Identifier] = frozenset()
+    # Decision 0043, what a video here needs. `run`: whose turns on this Frame it sets aside (its
+    # Run's body or ending; "": a slot of no Run, whose video ends with it). `lead`: how long before a turn its
+    # picture starts to show; `turn`: when this slot's own turn starts (None: at `start`);
+    # `seconds`: the Scene's per photo; `fade_out`: this slot's; `plays_until`: a video is cut
+    # there; `before`: when the Run's next picture already offered on this Frame takes its turn.
+    run: str = Field(default="", max_length=160)
+    lead: float = Field(default=0, ge=0, allow_inf_nan=False)
+    turn: Instant | None = None
+    seconds: float = Field(default=0, ge=0, allow_inf_nan=False)
+    fade_out: float = Field(default=0, ge=0, allow_inf_nan=False)
+    plays_until: Instant | None = None
+    before: Instant | None = None
+    # The slot after a video: the slot whose end it takes (its fades and its Scene's facts).
+    rejoins: Identifier | None = None
 
 
 class FixedShowing(Model):
@@ -175,6 +198,9 @@ class Placed(Model):
     slot_id: Identifier
     asset_id: Identifier
     crop: PhotoCrop
+    # Decision 0043: a video's own end and fade-out; None: the slot's.
+    end: Instant | None = None
+    fade_out: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     pass_number: int | None = Field(default=None, ge=1)    # None for a hand-placed slot
     repeat: bool = False      # step 5: the Frame's previous photo again
     tentative: bool = False   # after the preparation window, its variant not ready yet
@@ -223,6 +249,10 @@ class WallPlan(Model):
     # placement past it is not one: the next pass walks with this pass's lists reserved). The
     # Planner's continuation lists keep their photos off the other Frames over them.
     on_screen: tuple[OnScreen, ...] = ()
+    # Decision 0043: the slots videos added (each after its video, in the order made) and the
+    # slots they set aside, which are neither placed nor unfilled.
+    made: tuple[Slot, ...] = ()
+    aside: frozenset[Identifier] = frozenset()
 
 
 def plan_wall(slots: Sequence[Slot], fixed: Sequence[FixedShowing], kept: Sequence[KeptStill],
@@ -604,6 +634,12 @@ class _Walk:
         self._pool_offers: dict[int, dict[str, _Offer]] = {}
         self._ranked: dict[str, tuple[int, tuple[str, ...]]] = {}
         self._picks: dict[str, int] = {}
+        # Decision 0043: the slots still to walk, each Run's turns on each Frame in order, what
+        # the videos placed so far added and set aside.
+        self.queue: list[tuple[float, str, Slot]] = []
+        self.turns: dict[tuple[str, str], list[Slot]] = {}
+        self.made: list[Slot] = []
+        self.aside: set[str] = set()
 
     def run(self, slots: Sequence[Slot], fixed: Sequence[FixedShowing],
             kept: Sequence[KeptStill], reserved: Sequence[Reservation] = ()) -> WallPlan:
@@ -614,15 +650,21 @@ class _Walk:
                                                      showing.after_end, showing.asset_id))
         for still in kept:
             self.wall.add_kept(still)
-        ordered = sorted(slots, key=lambda slot: (slot.start, slot.slot_id))
-        hand_placed = [slot for slot in ordered if not slot.pool]
+        hand_placed = [slot for slot in slots if not slot.pool]
         self.reserved = frozenset(asset for slot in hand_placed for asset in slot.authored)
-        for slot in hand_placed:
-            self._hand_placed(slot)
-        for _, group in groupby((slot for slot in ordered if slot.pool),
-                                key=lambda slot: slot.start):
-            self._instant(list(group))
+        for slot in sorted(slots, key=_turn_start):
+            if slot.run:
+                self.turns.setdefault((slot.run, slot.frame_id), []).append(slot)
+        for group in self._instants(hand_placed):
+            for slot in group:
+                self._hand_placed(slot)
+        for group in self._instants([slot for slot in slots if slot.pool]):
+            self._instant(group)
+        ordered = sorted((slot for slot in (*slots, *self.made) if slot.slot_id not in self.aside),
+                         key=lambda slot: (slot.start, slot.slot_id))
         return WallPlan(
+            made=tuple(slot for slot in self.made if slot.slot_id not in self.aside),
+            aside=frozenset(self.aside),
             placed=tuple(self.placed[slot.slot_id] for slot in ordered
                          if slot.slot_id in self.placed),
             unfilled=tuple(self.unfilled[slot.slot_id] for slot in ordered
@@ -633,6 +675,75 @@ class _Walk:
                           for asset_id, (slot_ids, earliest) in self.prepare.items()),
             on_screen=self.wall.on_screen(self.window.preparation_end),
         )
+
+    def _instants(self, slots: Sequence[Slot]) -> Iterator[list[Slot]]:
+        """The slots by start instant, earliest first, those each group's videos add included and
+        those they set aside left out."""
+        self.queue = [(slot.start, slot.slot_id, slot) for slot in slots]
+        heapq.heapify(self.queue)
+        while self.queue:
+            start, group = self.queue[0][0], []
+            while self.queue and self.queue[0][0] == start:
+                slot = heapq.heappop(self.queue)[2]
+                if slot.slot_id not in self.aside:
+                    group.append(slot)
+            if group:
+                yield group
+
+    def _video_end(self, candidate: Candidate, slot: Slot) -> float | None:
+        """When a video on `slot` ends (decision 0043), were nothing offered in its way; None for a
+        photo, a slot of no Run and a video whose length is not known: the slot's end."""
+        duration = candidate.variant.duration if candidate.variant is not None else candidate.duration
+        if (candidate.kind != "video" or duration is None or not slot.run
+                or len(self.made) >= self.limits.max_after_videos):
+            return None
+        end = slot.start + video_seconds(duration, slot.lead)
+        return end if slot.plays_until is None else max(min(end, slot.plays_until),
+                                                        math.nextafter(slot.start, math.inf))
+
+    def _end(self, candidate: Candidate, slot: Slot) -> float:
+        end = self._video_end(candidate, slot)
+        if end is None:
+            return slot.end
+        if slot.before is None or end < slot.before - SHORTEST:
+            return end
+        # Cut there, or its last frame held the moment until then: too short a time for a picture.
+        return max(slot.before, slot.end) if end > slot.before else slot.before
+
+    def _finishes(self, candidate: Candidate, slot: Slot) -> bool:
+        """Whether nothing already offered on the Frame would cut the candidate short."""
+        end = self._video_end(candidate, slot)
+        return end is None or slot.before is None or end <= slot.before + JOIN
+
+    def _after_video(self, slot: Slot, end: float) -> float:
+        """A video placed on `slot` to `end`: its Run's later turns there it runs into are set
+        aside and the slot after it is queued. Answers the video's fade-out."""
+        turns = self.turns[(slot.run, slot.frame_id)]
+        at = next(index for index, each in enumerate(turns) if each.slot_id == slot.slot_id)
+        # Its own slot first, with every later turn: the video may end within either.
+        following = turns[at:]
+        after = turn_after(end, [Turn(each.slot_id, _turn_start(each), each.end)
+                                 for each in following], slot.seconds)
+        reach = end if after is None else after.end
+        gone = [each for each in following[1:] if _turn_start(each) < reach - JOIN]
+        self.aside.update(each.slot_id for each in gone)
+        ends_with = next((each for each in reversed(following) if _turn_start(each) < end - JOIN), slot)
+        kept = [each for each in turns if each not in gone]
+        if after is not None:
+            rejoined = next(each for each in following if each.slot_id == after.rejoins.turn_id)
+            lead = min(slot.lead, (end - slot.start) / 2)
+            half = (after.end - end + lead) / 2
+            made = rejoined.model_copy(update={
+                "slot_id": after_video_id(slot.slot_id, after.end), "start": end - lead, "turn": end,
+                "end": after.end, "fade_in": min(rejoined.fade_in, half),
+                "fade_out": min(rejoined.fade_out, half), "rejoins": rejoined.slot_id,
+                "avoid": frozenset(), "prefer": None, "pass_over": slot.pass_over | slot.avoid})
+            self.made.append(made)
+            heapq.heappush(self.queue, (made.start, made.slot_id, made))
+            kept.insert(at + 1, made)
+        self.turns[(slot.run, slot.frame_id)] = kept
+        fade_out = 0.0 if after is not None and slot.lead > 0 else ends_with.fade_out
+        return min(fade_out, max(0.0, end - slot.start - slot.fade_in))
 
     def _measurements(self) -> tuple[str, ...]:
         """`WallPlan.measure`: the unmeasured requested, then the due, placed ones first."""
@@ -686,6 +797,8 @@ class _Walk:
                 if standing == "unusable" or not self._free(candidate, slot):
                     continue
                 if standing == "take":
+                    if not self._finishes(candidate, slot):
+                        continue            # step 5 takes it, cut short, before an empty slot
                     taken.append(asset_id)
                     verdicts[(slot.slot_id, asset_id)] = verdict
                     if len(taken) >= depth:
@@ -748,6 +861,14 @@ class _Walk:
         for asset_id in sorted(slot.pass_over - slot.avoid - self.never):
             candidate = self.candidates.get(asset_id)
             if candidate is not None and self._take_again(slot, candidate, repeat=False):
+                return
+        for asset_id, standing, verdict in self._line_offerable(slot):
+            candidate = self.candidates[asset_id]
+            if (standing == "take" and asset_id not in slot.avoid
+                    and not self._finishes(candidate, slot) and self._free(candidate, slot)):
+                again = self.lines[slot.scene_id].picked(asset_id)
+                self._place(slot, candidate, verdict, pass_number=self._pick(slot, asset_id),
+                            again=again)
                 return
         self._unfilled(slot, "no_photo_free" if possible else "no_photo_fits")
 
@@ -841,7 +962,7 @@ class _Walk:
         return cached[1]
 
     def _free(self, candidate: Candidate, slot: Slot) -> bool:
-        showing = _Showing(slot.start, slot.end, slot.fade_in,
+        showing = _Showing(slot.start, self._end(candidate, slot), slot.fade_in,
                            layer_after_end(slot.after_end, candidate.kind), candidate.asset_id)
         return self.wall.free(candidate.asset_id, slot.frame_id,
                               self.wall.extent(slot.frame_id, showing))
@@ -854,11 +975,15 @@ class _Walk:
         nothing: no other photo is on its way for the slot."""
         if verdict is None:
             raise AssertionError("a placement always carries the fit rule's verdict")
+        end = self._end(candidate, slot)
         self.wall.add(slot.frame_id, _Showing(
-            slot.start, slot.end, slot.fade_in,
+            slot.start, end, slot.fade_in,
             layer_after_end(slot.after_end, candidate.kind), candidate.asset_id))
         self.placed[slot.slot_id] = Placed(
             slot_id=slot.slot_id, asset_id=candidate.asset_id, crop=verdict.crop,
+            end=None if self._video_end(candidate, slot) is None else end,
+            fade_out=(None if self._video_end(candidate, slot) is None
+                      else self._after_video(slot, end)),
             pass_number=pass_number, repeat=repeat,
             tentative=slot.start >= self.window.preparation_end and candidate.variant is None,
             stand_in=again and bool(self.awaited.get(slot.slot_id, set()) - {candidate.asset_id}))
@@ -902,6 +1027,10 @@ class _Walk:
         pass_number = self.lines[slot.scene_id].pick(asset_id, at=slot.start)
         self._picks[slot.scene_id] = self._picks.get(slot.scene_id, 0) + 1
         return pass_number
+
+
+def _turn_start(slot: Slot) -> float:
+    return slot.start if slot.turn is None else slot.turn
 
 
 def _greedy(offers: Mapping[str, Sequence[str]]) -> list[str]:

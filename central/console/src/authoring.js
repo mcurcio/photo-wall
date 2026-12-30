@@ -103,6 +103,7 @@ export function identityProblems(kind, draft, existingIds) {
  */
 export const PLAYBACK_LABELS = Object.freeze({
   cycle: "Each photo shows for",
+  cycleHint: "Videos play to the end.",
   loop: "Keep repeating",
   transition: "Transition",
   fade: "Fade between photos",

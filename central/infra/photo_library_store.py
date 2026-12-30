@@ -170,10 +170,10 @@ _MARKED = _CHECK_IDS.format(kinds=" AND kind<>'seen'")
 # An in-pool row `r` joined to its photo `l` (owner item 6: the facts live once, on the photo's
 # row), and the columns of a PoolMember.
 _REVISION_JOIN = "JOIN library_assets l ON l.asset_id=r.asset_id"
-_MEMBER_COLUMNS = "r.asset_id,l.revision,l.kind,l.taken_at,l.width,l.height"
+_MEMBER_COLUMNS = "r.asset_id,l.revision,l.kind,l.taken_at,l.width,l.height,l.duration"
 
 # A Scene line's rows (follow-up S3): one per asset id of the query's pools, as `m`.
-_LINE_ROWS = ("SELECT l.asset_id,l.revision,l.kind,l.taken_at,l.width,l.height FROM "
+_LINE_ROWS = ("SELECT l.asset_id,l.revision,l.kind,l.taken_at,l.width,l.height,l.duration FROM "
               "(SELECT DISTINCT asset_id FROM photo_pool_rows WHERE pool_key=ANY(%(pools)s) "
               "AND outcome='in_pool') AS r JOIN library_assets l USING (asset_id)")
 # On this day on the house calendar (roadmap 2b): `order.py` `on_day` reads the same zone.
@@ -223,7 +223,7 @@ def _shape_sql(shape: ShapeBounds, params: dict[str, Any]) -> str:
 def _lean(row: dict, pool_keys: dict[str, list[str]]) -> LeanMember:
     return LeanMember(asset_id=row["asset_id"], revision=row["revision"], kind=row["kind"],
                       taken_at=row["taken_at"], width=row["width"], height=row["height"],
-                      pool_keys=tuple(pool_keys.get(row["asset_id"], ())))
+                      duration=row["duration"], pool_keys=tuple(pool_keys.get(row["asset_id"], ())))
 
 
 def _fold(text: str) -> str:
@@ -779,7 +779,8 @@ class PgPhotoLibrary:
         for row in rows:
             members[row["pool_key"]].append(PoolMember(
                 asset_id=row["asset_id"], revision=row["revision"], kind=row["kind"],
-                taken_at=row["taken_at"], width=row["width"], height=row["height"]))
+                taken_at=row["taken_at"], width=row["width"], height=row["height"],
+                duration=row["duration"]))
         for ref, key in keys.items():
             if key in ready:
                 answer[ref] = (tuple(members[key]), ready[key])

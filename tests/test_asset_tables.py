@@ -112,7 +112,7 @@ def test_pages_counts_and_planner_members_read_the_revision_and_its_parent(libra
         PoolMember(asset_id=photo(ref, 1, 0).asset_id, revision=f"{1:040x}", kind="image",
                    taken_at=100.0, width=3024, height=4032),
         PoolMember(asset_id=video.asset_id, revision=f"{3:040x}", kind="video", taken_at=70.0,
-                   width=1920, height=1080))
+                   width=1920, height=1080, duration=12.5))
 
 
 def test_a_step_locks_its_photos_in_immich_id_order_whatever_their_outcomes(library):

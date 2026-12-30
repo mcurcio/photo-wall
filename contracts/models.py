@@ -296,9 +296,10 @@ class Layer(Model):
     # a layer's alpha at the time of the frame it draws (player/look.py), never at a planning
     # tick's time; a video's picture is its decoder's newest sample, not a plan-time value.
     def position(self, now: float) -> float:
+        """A video plays once and then holds its last frame (decision 0043)."""
         position = max(0.0, now - self.media_origin)
         if self.variant and self.variant.duration:
-            position %= self.variant.duration
+            position = min(position, self.variant.duration)
         return position
 
     def alpha(self, now: float) -> float:
@@ -325,6 +326,14 @@ def stack_order(layer: Layer) -> tuple[int, int, int, float]:
     the later one is drawn over the earlier. Central's Planner orders a plan's layers by it and
     the Player's executor draws by it (player/executor.py `_compositions`)."""
     return (layer.priority, layer.root_order, layer.admission_order, layer.start)
+
+
+def video_seconds(duration: float, lead: float) -> float:
+    """How long a video's layer lasts (decision 0043): the whole video, the next picture showing
+    from `lead` seconds (a cross-fade's) before its end; one shorter than the two cross-fades it
+    takes part in holds its last frame until both are done. Central's wall plan and a
+    continuation's slots (contracts/continuation.py) both ask here."""
+    return max(duration, 2 * lead)
 
 
 class UnfilledSpan(Model):
@@ -359,8 +368,9 @@ class Continuation(Model):
     """Central's "repeat until E" for one Run on one Output (0017 C2; decision 0032, slice B): what
     the Frame plays past the layers its plan holds for it, until `until`, with no word from Central.
 
-    Slot k (k = 0, 1, ...) is the Run's turn at `start + k * seconds`: a layer from
-    `start + k * seconds - lead` to `start + (k + 1) * seconds`, fading in over `fade_in` and out
+    Slot 0 is the Run's turn at `start`, and each slot's turn starts where the one before ends: a
+    layer from `lead` before its turn to its turn's end, `seconds` after it for a still and as the
+    video ends for a video (`video_seconds`, decision 0043), fading in over `fade_in` and out
     over `fade_out` (the Run's steady-state Transition, central/runtime.py `_transition_at`), cut at
     `until`. Slot k shows the k-th of the listed photos the Player holds, cycling, so a photo the
     Player does not hold is skipped by the rule Central authored here, never by the Player's choice

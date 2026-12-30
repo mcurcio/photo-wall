@@ -1152,9 +1152,11 @@ def outage_checks(reports, expiry):
 
 
 def rejoined_player_ready(old, report, rejoined_at):
-    """A replacement process is ready once it re-enrolls under a fresh epoch and draws."""
+    """A replacement process is ready once it re-enrolls under a fresh epoch and draws on every
+    Output; its recorder starts empty, so an Output with no event yet is one still to draw."""
     return (report["player_id"] == old["player_id"]
             and report["authority_epoch"] > old["authority_epoch"]
+            and len({event["output_id"] for event in report["events"]}) == report["outputs"]
             and all(event["utc"] > rejoined_at and event["layers"] and not event["fallback"]
                     for event in current_outputs(report)))
 

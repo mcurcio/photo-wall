@@ -172,7 +172,8 @@ def prepare_lock(key: str) -> str:
 def _candidate_of(member: PoolMember) -> Candidate:
     """A pool photo as the Planner reads it (Immich-free; its variant is hydrated apart)."""
     return Candidate(asset_id=member.asset_id, kind=member.kind, original_width=member.width,
-                     original_height=member.height, captured_at=member.taken_at)
+                     original_height=member.height, captured_at=member.taken_at,
+                     duration=member.duration)
 
 
 @dataclass(frozen=True, slots=True)
@@ -433,7 +434,7 @@ class MediaRepository:
         photo no longer in the library is absent."""
         return {asset_id: Candidate(asset_id=asset_id, kind=asset.kind,
                                     original_width=asset.width, original_height=asset.height,
-                                    captured_at=asset.taken_at)
+                                    captured_at=asset.taken_at, duration=asset.duration)
                 for asset_id, asset in library_assets_in(conn, asset_ids).items()}
 
     def author_authored_candidates(self, source_ref: str, asset_ids: tuple[str, ...]) -> dict:
