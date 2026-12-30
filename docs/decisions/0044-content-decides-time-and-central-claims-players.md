@@ -13,7 +13,8 @@
 | "Nodes should be generally self-contained — eventually with their own native web server — and Central is merely an optional aggregation and coordination tool." | owner, 2026-12-24, chat | guidance | [rule 3](#design-rules) |
 | "Yes, built last", with "while a node should be self-sufficient pxe nodes obviously require some central solution to host and serve their image. Don’t conflate the OS loading of pxe nodes with the runtime capabilities of the runtime app." | owner, 2026-12-29, page question 1 | requirement, reworded from his note | [R1](#requirement) |
 | "Central always wins", with "I’m imagining this as a state of the node player, like how fpp has master bs remote. Maybe central can request/claim free players? And when central also serves as the pxe host, the claim process could trigger automatically after boot?" | owner, 2026-12-29, page question 2 | guidance | [Free and Claimed](#a-player-is-free-or-claimed) |
-| "What does frame 3 show after the 45s video ends? Can we add configuration opens to — for example — hold the last frame (or the first) or loop the video?" | owner, 2026-12-29, page comment on "Wait for each other" | guidance | [when a video ends early](#when-a-video-ends-early) |
+| "What does frame 3 show after the 45s video ends? Can we add configuration opens to — for example — hold the last frame (or the first) or loop the video?" | owner, 2026-12-29, page comment on the third pace | guidance | [when a video ends early](#when-a-video-ends-early) |
+| "Configuration could also allow the shortest video to lead…" | owner, 2026-12-29, page comment on the third pace | guidance | [which one leads](#one-video-leads-which-one) |
 | "Rest", with "Only visible content matters." | owner, 2026-12-29, page question 3 | guidance | [a covered show rests](#terms) |
 
 ## Requirement
@@ -28,7 +29,7 @@ A Scene is cut into equal turns first and filled second, so a video's length is 
 
 ## Design rules
 
-1. **Content decides time.** A photo ends after its seconds, a video at its end. Clock times ahead are forecasts, except those people set: a Schedule's start and end, a chosen end, a pause, a shared start or turn.
+1. **Content decides time.** A photo ends after its seconds, a video at its end, unless its Scene lets [the shortest video lead](#one-video-leads-which-one). Clock times ahead are forecasts, except those people set: a Schedule's start and end, a chosen end, a pause, a shared start or turn.
 2. **Shows do not affect each other.** One show's length, count or failure never reaches another. The exception: a photo up in one is not put on a second Frame by another.
 3. **Every show has one home**, where it was made: a Node or Central. A claim decides which side wins.
 
@@ -83,11 +84,20 @@ A claim changes shows only. Night off, power and picture settings stay as they w
 |---|---|---|
 | **In step** (default; [PR 180](https://github.com/mcurcio/photo-wall/pull/180)'s behaviour) | Photos together; a video plays to its end, then its Frame rejoins at a photo | A photo after a video runs half to one and a half times its seconds |
 | **Each on its own** | Each when its own picture ends | Frames drift apart |
-| **Wait for each other** | Together, when the longest ends | The longest video holds every Frame |
+| **One video leads** | Together, when the leading video ends | The longest makes every Frame wait; the shortest cuts longer videos |
+
+### One video leads: which one
+
+A Scene setting, used only with this pace. With only photos up, all Frames change after the photo's seconds. The default and how photos follow are proposals.
+
+| Setting | All Frames move on when | Gives up |
+|---|---|---|
+| **The longest** (default) | The longest picture ends; nothing is cut | Shorter videos end early and have time to fill |
+| **The shortest** | The shortest video ends; photos follow it, whatever their seconds | Longer videos never reach their end; a 5 s clip moves every Frame after 5 s |
 
 ### When a video ends early
 
-A second Scene setting, used only with Wait for each other: what a Frame shows from its video's end until all Frames move on. In the other paces a finished video goes straight to the next picture. The owner named the three choices; the default and the cut are proposals.
+A Scene setting, used only when the longest leads: what a Frame shows from its video's end until all Frames move on. Everywhere else a finished video goes straight to the next picture. The owner named the three choices; the default and the cut are proposals.
 
 | Setting | The Frame shows | Gives up |
 |---|---|---|
