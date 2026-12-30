@@ -187,7 +187,8 @@ def test_the_peak_is_the_brightest_paper_white_on_the_opening_not_a_bound_past_t
     """The rolloff's peak is where the paper white is brightest on the opening, the cone and the mat
     included: a spot close to the wall, its foot off the cone's aim, no longer overstates it many
     times over (the review's 22 against 3). Mutation probe: the nearest point's (d0 / d)**3 with no
-    cone -> the peak is far above every pixel's signal."""
+    cone -> the peak is far above every pixel's signal; leave `_brightest_point` out -> the lattice misses
+    the narrow spot, and its middle is drawn flat."""
     close = CloseLight(light="bookshelf-spot", lux=400, reference=AT_FULL, across_mm=200, up_mm=0, out_mm=60,
                        inner_beam_degrees=20, outer_beam_degrees=40)
     lit = picture_lights(lighting(close), document(bookshelf_spot=WHITE_ROOM), SIZE, DISPLAY)
@@ -275,6 +276,6 @@ def test_with_no_display_size_only_wash_lights_add_light():
 def test_lights_with_no_size_hold_only_washes():
     close = LitLight("close", (1.0, 1.0, 1.0), position_mm=(0.0, 0.0, 100.0), beam=(.1, .2))
     with pytest.raises(ValueError, match="frame_lights"):
-        FrameLights(size_mm=None, depth_mm=0.0, paper=UPGRADE_PAPER, lights=(close,), peak=1.0)
+        FrameLights(size_mm=None, depth_mm=0.0, paper=UPGRADE_PAPER, lights=(close,), brightest=(1.0,) * 3, peak=1.0)
     FrameLights(size_mm=None, depth_mm=0.0, paper=UPGRADE_PAPER, lights=(LitLight("wash", (1.0, 1.0, 1.0)),),
-                peak=1.0)
+                brightest=(1.0,) * 3, peak=1.0)

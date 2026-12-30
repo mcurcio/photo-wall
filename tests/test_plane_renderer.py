@@ -288,20 +288,10 @@ class FakeFitter:
     draws: list = field(default_factory=list)          # (request, target framebuffer)
     blacks: list = field(default_factory=list)
     log: list[str] = field(default_factory=list)
-    looks: list = field(default_factory=list)          # each draw's baked look (None: a still's)
-    baked: list = field(default_factory=list)          # (look, request), whole
-    forgotten: list = field(default_factory=list)
 
-    def draw(self, request, target, look=None):
+    def draw(self, request, target):
         self.log.append("draw")
         self.draws.append((request, target.framebuffer))
-        self.looks.append(look)
-
-    def bake(self, look, request):
-        self.baked.append((look, request))
-
-    def forget(self, look):
-        self.forgotten.append(look)
 
     def black(self, target):
         self.log.append("black")
@@ -546,14 +536,14 @@ def test_what_a_still_depends_on_finishes_it_again_and_nothing_else_does():
 
 
 def test_a_frames_lights_are_worked_out_only_when_what_they_read_changes(monkeypatch):
-    """The Frame's lights and peak (player/geometry.py `picture_lights`, a 33 x 33 grid in Python)
+    """The Frame's lights and peak (player/geometry.py `picture_lights`, a 17 x 17 grid in Python)
     are worked out once for what they read: the Frame's lighting, its room lights' entries, its
     physical size and the Display's light; ticks and presents with all four unchanged reuse them,
     a change to any one works them out again and the next finish draws with it. Mutation probe:
     drop the memo on `picture_lights` -> every prepare and present counts one more."""
     worked = []
-    brightest = geometry_module._brightest_white
-    monkeypatch.setattr(geometry_module, "_brightest_white", lambda *a: worked.append(a) or brightest(*a))
+    brightest = geometry_module._brightest_light
+    monkeypatch.setattr(geometry_module, "_brightest_light", lambda *a: worked.append(a) or brightest(*a))
     lighting = FrameLighting(mat_depth_mm=3, paper=Paper(whiteness=.91, ink_density=2.1), lights=(
         WashLight(light="memo-wash", lux=123.25, reference=AT_FULL),
         FarLight(light="memo-far", lux=321.5, reference=AT_FULL, from_degrees=30, steep_degrees=40,
@@ -1078,28 +1068,6 @@ def test_a_prepared_video_finishes_its_first_frame_once_and_starts_when_first_pr
     assert rig.device.imports == [1, 30]
 
 
-def test_a_videos_look_is_baked_before_it_plays_and_goes_with_it():
-    """Decision 0047: the look is baked whole while the video is prepared, never while it plays (the
-    fit pass spreads that), every frame is drawn with it, and releasing the video forgets it."""
-    rig = Rig()
-    clip = video("clip", start=100, media_origin=100)
-    decode = prepared_video(rig, clip)
-    (look, request), = rig.fitter.baked
-    assert request == rig.fitter.draws[0][0] and rig.log.count("draw") == 1
-    assert rig.present(clip).status == "presented"
-    for serial in (2, 3):
-        rig.clock.tick()
-        decode.push(serial)
-        decode.on_frame()
-        rig.renderer.finish()
-        rig.present(clip)
-    assert len(rig.fitter.baked) == 1 and len(rig.fitter.looks) == 3
-    assert all(drawn is look for drawn in rig.fitter.looks)
-    assert rig.fitter.forgotten == []
-    rig.renderer.release("clip")
-    assert len(rig.fitter.forgotten) == 1 and rig.fitter.forgotten[0] is look
-
-
 WASHED = FrameLighting(mat_depth_mm=0, paper=Paper(whiteness=.9, ink_density=2),
                        lights=(WashLight(light="room", lux=200, reference=AT_FULL),))
 
@@ -1170,12 +1138,6 @@ def test_a_fading_lamp_never_holds_up_a_still_and_a_light_a_person_edits_is_wait
     brighter = WASHED.model_copy(update={"lights": (WashLight(light="room", lux=300, reference=AT_FULL),)})
     rig.clock.tick()
     assert rig.present(still, frame=framed(lighting=brighter)).status == "pending"
-
-
-def test_a_still_is_drawn_once_and_bakes_nothing():
-    rig = Rig()
-    rig.ready(photo("still"))
-    assert rig.fitter.looks == [None] and rig.fitter.baked == []
 
 
 def test_a_video_no_commit_shows_finishes_no_frame():

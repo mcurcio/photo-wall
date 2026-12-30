@@ -35,7 +35,7 @@ from contracts.lut import LutRef
 from contracts.room_light import LUX_MAX, RoomLightId
 from contracts.wire_model import Model
 
-FRAME_LIGHTS_MAX: Final = 4                     # a cap on the final pass's per-pixel cost, and on the trial's bytes
+FRAME_LIGHTS_MAX: Final = 16                    # the light maps the Player adds up (player/look_shader.py SUM_MAPS)
 MAT_DEPTH_MM_MAX: Final = 20.0                  # allows exaggeration: a real flush 45-degree bevel casts millimetres
 CLOSE_REACH_MM: Final = 5000.0                  # a close light sits within 5 m of the Frame's centre on each axis
 BEAM_DEGREES_MAX: Final = 170.0                 # a close light's full beam angle (a bulb box's "beam angle")

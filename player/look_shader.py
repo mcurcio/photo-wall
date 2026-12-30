@@ -1,64 +1,80 @@
-"""The look in GLSL: the one shader copy of player/geometry.py's final steps, shared by the fit pass
-(player/fit_pass.py), its bakes (player/look_bake.py) and the pattern pass
-(player/pattern_pass.py) (render redesign, run ledgers
-.claude/runs/render-planes/s1-page.md and s3-page.md):
-the Frame's paper under the room's light and the mat shadow (`irradiance`, `paper_reflectance`,
-`paper_signal`), the paper profile's LUT, the fixed highlight rolloff, the correction's colour
-matrix, white balance, sRGB encode, contrast, gamma, clamp, the correction's tone curve (decision
-0041) and dither, each step as player/geometry.py states it.
+"""The look in GLSL (decision 0047): the programs that draw a look's three small textures
+(player/look_textures.py) and the one function that reads them, `LOOK_GLSL`, shared by the fit pass
+(player/fit_pass.py) and the pattern pass (player/pattern_pass.py).
 
-Rules this module owns (one home each): the look's GLSL functions (`LOOK_GLSL`) and their uniforms
-(`look_uniforms`), the LUT's texture unit and its upload (`LUT_UNIT`, `upload_lut`). Rules it does
-NOT own: the formulas (player/geometry.py); where a pixel sits in its opening, and which pixel the
-dither reads (each pass's own); the step sets (each pass compiles its programs, the LUT step a
-constant `lut_on` of its program and the highlight rolloff `roll_on`, so a step switched off costs a
-frame nothing).
+A pixel of the look is: the picture's own encoded value, times the light map at that place, looked up
+in the colour table, plus the dither. The picture keeps its full resolution; the light is smooth, so
+its map is small; everything that is the same all over the picture is in the table.
+
+    lit    = (start + (1 - start) x encoded) x light_map(place)      start = `ink_start(ink)`
+    stored = colour_table(lit) + dither
+
+The map holds the room's light over the brightest there is (`FrameLights.brightest`), as a power, so
+that multiplying an encoded value by it dims the picture as light does: an encoded value is close to
+such a power of its light. The ink's black goes in first (`start` is about ink ^ LIGHT_POWER) because
+light falls on it too; adding it after the light would turn the shadows grey.
+
+Rules this module owns (one home each): the GLSL of the light, the paper and the Display's steps, and
+the sizes and formats their textures are read at. Rules it does NOT own: the formulas
+(player/geometry.py, the scalar model these are written from); when a texture is drawn again
+(player/look_textures.py); where a pixel sits in its picture and which pixel the dither reads (each
+pass's own).
 """
 from __future__ import annotations
 
 from typing import Any, Final
 
 from contracts.display_correction import TONE_KNOTS, TONE_MAX
-from contracts.frame_lighting import FRAME_LIGHTS_MAX, SHEET_WHITENESS, Paper
 from contracts.lut import LUT_GRID
 from contracts.node_frame import PictureOperations
-from player.geometry import BAYER_4, HIGHLIGHT_KNEE, LIGHT_KINDS, UNSIZED_MAT, FrameLights
+from player.geometry import HIGHLIGHT_KNEE, LIGHT_KINDS
 
-LUT_UNIT: Final = 1     # the LUT's texture unit; unit 0 is the picture being sampled
+MAP_SIZE: Final = 256           # a light map's texels a side, over the whole picture: about 3 mm on a 43" Display
+MAP_LIGHTS: Final = 4           # the lights one map holds, one a channel
+TABLE_SIZE: Final = 17          # the colour table's points a side
+LIGHT_POWER: Final = 0.42       # close to an encoded value's own power of its light (about 1/2.4)
 
-# player/geometry.py's and the contracts' constants, written in so each has one home.
-_LOOK_CONSTANTS = (
-    f"#define FRAME_LIGHTS_MAX {FRAME_LIGHTS_MAX}\n"
-    + "".join(f"#define LIGHT_{kind.upper()} {code}\n" for code, kind in enumerate(LIGHT_KINDS))
-    + f"const float LUT_GRID = {float(LUT_GRID)!r};\n"
-    f"const float HIGHLIGHT_KNEE = {HIGHLIGHT_KNEE!r};\n"
-    f"#define TONE_KNOTS {TONE_KNOTS}\n"
-    f"const float BAYER_4[16] = float[16]({', '.join(f'{float(rank)!r}' for rank in BAYER_4)});\n")
+WHOLE_TARGET: Final = """#version 300 es
+void main() {
+    vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+    gl_Position = vec4(p*2.0-1.0, 0.0, 1.0);
+}
+"""
+"""A vertex shader: one triangle over the whole target; a fragment works from gl_FragCoord alone."""
 
-LOOK_GLSL: Final[str] = """
+_HEAD = """#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
 precision highp sampler3D;
-""" + _LOOK_CONSTANTS + """
+out vec4 color;
+"""
+
+LOOK_GLSL: Final[str] = f"""
+precision highp sampler2D;
+precision highp sampler3D;
+uniform sampler2D light_map;
+uniform sampler3D colour_table;
+uniform sampler2D dither_table;
+uniform float ink_start;            // the ink's black (`ink_start`)
+vec3 look(vec3 encoded, vec2 picture, ivec2 at) {{
+    vec3 lit = (encoded*(1.0-ink_start)+ink_start)*texture(light_map, picture).rgb;
+    return texture(colour_table, lit*{(TABLE_SIZE - 1) / TABLE_SIZE!r}+{.5 / TABLE_SIZE!r}).rgb
+        +texelFetch(dither_table, at & 3, 0).r;
+}}
+"""
+"""`vec3 look(vec3 encoded, vec2 picture, ivec2 at)`: the picture's `encoded` value at its place
+`picture` (0..1 across and down it as it hangs), as the value to store at the target's pixel `at`.
+Its uniforms are player/look_textures.py `LookTextures.bind`'s."""
+
+DISPLAY_GLSL: Final[str] = f"""
+#define TONE_KNOTS {TONE_KNOTS}
 uniform mat3 balance;               // the correction's colour matrix, each row by its white balance
 uniform int tone_on;
 uniform vec3 tone_knots[TONE_KNOTS];
 uniform float contrast_slope;
 uniform float gamma_exponent;
-uniform float share_gain;           // `share_gain` below
-uniform float panel_start;          // panel_black/(1-panel_black)
-uniform int output_height;
-uniform sampler3D lut;
-uniform vec2 mat_size;
-uniform float mat_depth;
-uniform float ink_floor;            // paper_black/(1-paper_black)
-uniform float peak;
-uniform float peak_bend;            // ((1-HIGHLIGHT_KNEE)/(peak-HIGHLIGHT_KNEE))^2; 0 at a peak of 1 or less
-uniform int light_count;
-uniform int light_kind[FRAME_LIGHTS_MAX];
-uniform vec3 light_rgb[FRAME_LIGHTS_MAX];
-uniform vec2 light_toward[FRAME_LIGHTS_MAX];
-uniform vec2 light_band[FRAME_LIGHTS_MAX];
-uniform vec3 light_position[FRAME_LIGHTS_MAX];
-uniform vec2 light_beam[FRAME_LIGHTS_MAX];
+""" + """
 vec3 srgb_encoded(vec3 value) {
     value = clamp(value, 0.0, 1.0);
     return mix(1.055*pow(value, vec3(1.0/2.4))-0.055, 12.92*value, lessThanEqual(value, vec3(0.0031308)));
@@ -66,93 +82,6 @@ vec3 srgb_encoded(vec3 value) {
 vec3 srgb_decoded(vec3 value) {
     value = clamp(value, 0.0, 1.0);
     return mix(pow((value+0.055)/1.055, vec3(2.4)), value/12.92, lessThanEqual(value, vec3(0.04045)));
-}
-float smoothstep01(float t) {
-    return t*t*(3.0-2.0*t);
-}
-// geometry.py `lut_applied`: the paper profile's LUT, fully; the grid's points sit at texel centres.
-vec3 lut_applied(vec3 value) {
-    vec3 encoded = srgb_encoded(value);
-    return srgb_decoded(texture(lut, encoded*((LUT_GRID-1.0)/LUT_GRID)+0.5/LUT_GRID).rgb);
-}
-// geometry.py `_edge_distance`: from m (mat space, mm) to the opening's edge along `toward`.
-float edge_distance(vec2 m, vec2 toward) {
-    float reach = 3.0e38;
-    if (toward.x > 0.0) reach = min(reach, (mat_size.x-m.x)/toward.x);
-    else if (toward.x < 0.0) reach = min(reach, m.x/-toward.x);
-    if (toward.y > 0.0) reach = min(reach, (mat_size.y-m.y)/toward.y);
-    else if (toward.y < 0.0) reach = min(reach, m.y/-toward.y);
-    return max(reach, 0.0);
-}
-// geometry.py `_close_shape`, in two parts that are smooth over the wall (what player/look_bake.py's
-// light map keeps): the inverse square with the angle onto the wall, and the cone's place, 0 at the
-// outer beam and 1 at the inner one.
-vec2 close_parts(int j, vec2 m) {
-    vec3 place = light_position[j];
-    vec3 aim = vec3(mat_size*0.5-place.xy, -place.z);
-    vec3 ray = vec3(m-place.xy, -place.z);
-    float d0 = length(aim);
-    float d = length(ray);
-    float phi = acos(clamp(dot(aim, ray)/(d0*d), -1.0, 1.0));
-    vec2 beam = light_beam[j];          // half the inner and outer beam, radians
-    float r = d0/d;
-    return vec2(r*r*r, (beam.y-phi)/(beam.y-beam.x));
-}
-float close_shape(int j, vec2 m) {
-    vec2 parts = close_parts(j, m);
-    return parts.x*smoothstep01(clamp(parts.y, 0.0, 1.0));
-}
-// geometry.py `_reached`: the share of light j the mat lets reach m.
-float reached(int j, vec2 m) {
-    int kind = light_kind[j];
-    if (kind == LIGHT_WASH) return 1.0;
-    if (kind == LIGHT_FAR) {
-        float s = edge_distance(m, light_toward[j]);
-        vec2 band = light_band[j];      // (dark until, lit from), mm
-        if (s >= band.y) return 1.0;
-        if (s < band.x) return 0.0;
-        return smoothstep01((s-band.x)/(band.y-band.x));
-    }
-    vec3 place = light_position[j];
-    vec2 foot = place.xy-m;
-    float h = length(foot);
-    if (h == 0.0) return 1.0;
-    return edge_distance(m, foot/h) >= mat_depth*h/place.z ? 1.0 : 0.0;
-}
-// geometry.py `irradiance`: E at a point of the opening's unit square, rgb lux, summed over the
-// Frame's lights.
-vec3 irradiance(vec2 opening_uv) {
-    vec2 m = opening_uv*mat_size;
-    vec3 total = vec3(0.0);
-    for (int j = 0; j < FRAME_LIGHTS_MAX; j++) {
-        if (j >= light_count) break;
-        float shape = light_kind[j] == LIGHT_CLOSE ? close_shape(j, m) : 1.0;
-        if (shape > 0.0) total += light_rgb[j]*(shape*reached(j, m));
-    }
-    return total;
-}
-// geometry.py `highlight_rolled`: the whole pixel scaled by its largest channel's `rolled_off` over
-// that channel, so its hue stays; one division (rolled_off's (w-t)(w+t)/w^2 is 1-t^2*peak_bend).
-vec3 highlight_rolled(vec3 signal) {
-    float largest = max(signal.r, max(signal.g, signal.b));
-    if (roll_on == 0 || peak <= 1.0 || largest <= HIGHLIGHT_KNEE) return signal;
-    float t = (min(largest, peak)-HIGHLIGHT_KNEE)*(1.0/(1.0-HIGHLIGHT_KNEE));
-    return signal*((1.0+t-(1.0-HIGHLIGHT_KNEE)*(1.0-t*t*peak_bend))/((1.0+t)*largest));
-}
-// The room's light at a point of the opening as the photo is multiplied by it: `paper_reflectance` and
-// `paper_signal` with all that is the same for every pixel gathered into `share_gain`.
-vec3 light_share(vec2 opening_uv) {
-    return irradiance(opening_uv)*share_gain;
-}
-// geometry.py `final_pixel`'s photo steps: the paper profile's LUT (the program's `lut_on` step),
-// then the photo on paper under a `share` of light (`paper_reflectance`, `paper_signal`,
-// `highlight_rolled`), as a signal.
-vec3 printed(vec3 photo, vec3 share) {
-    if (lut_on == 1) photo = lut_applied(photo);
-    return highlight_rolled(max((ink_floor+photo)*share-panel_start, 0.0));
-}
-vec3 lit_signal(vec3 photo, vec2 opening_uv) {
-    return printed(photo, light_share(opening_uv));
 }
 // contracts/display_correction.py `tone_at` on each channel: linear between TONE_KNOTS knots.
 vec3 toned(vec3 value) {
@@ -163,67 +92,158 @@ vec3 toned(vec3 value) {
                 mix(tone_knots[i.g].g, tone_knots[i.g+1].g, t.g),
                 mix(tone_knots[i.b].b, tone_knots[i.b+1].b, t.b));
 }
-// geometry.py `display_steps`' first half: the correction's colour matrix, then white balance (never
-// negative, so the clamp to 0 may follow both).
-vec3 balanced(vec3 signal) {
-    return max(balance*signal, 0.0);
-}
-// geometry.py `display_curve` on each channel: encode, contrast, gamma, clamp, tone (what
-// player/look_bake.py's curve table keeps).
-vec3 display_curve(vec3 value) {
-    vec3 contrasted = (srgb_encoded(value)-0.5)*contrast_slope+0.5;
+// geometry.py `display_steps`: the correction's matrix and white balance, encode, contrast, gamma,
+// clamp, tone.
+vec3 display_steps(vec3 signal) {
+    vec3 contrasted = (srgb_encoded(max(balance*signal, 0.0))-0.5)*contrast_slope+0.5;
     vec3 adjusted = clamp(pow(max(contrasted, 0.0), vec3(gamma_exponent)), 0.0, 1.0);
     return tone_on == 1 ? toned(adjusted) : adjusted;
 }
-// geometry.py `dithered` at `dither_at` (a pixel counted from the image's top): what it adds there.
-float dither_step(ivec2 dither_at) {
-    ivec2 at = dither_at & 3;
-    return ((BAYER_4[at.y*4+at.x]+0.5)/16.0-0.5)/255.0;
+"""
+"""`display_steps`, `srgb_encoded` and `srgb_decoded`; its uniforms are `display_uniforms`'."""
+
+LIGHTS_FRAGMENT: Final[str] = _HEAD + "".join(
+    f"#define LIGHT_{kind.upper()} {code}\n" for code, kind in enumerate(LIGHT_KINDS)) + f"""
+#define MAP_LIGHTS {MAP_LIGHTS}
+const float MAP_SIZE = {float(MAP_SIZE)!r};
+""" + """
+uniform vec2 mat_size;
+uniform float mat_depth;
+uniform int light_count;
+uniform int light_kind[MAP_LIGHTS];
+uniform vec2 light_toward[MAP_LIGHTS];
+uniform vec2 light_band[MAP_LIGHTS];
+uniform vec3 light_position[MAP_LIGHTS];
+uniform vec2 light_beam[MAP_LIGHTS];
+float smoothstep01(float t) {
+    return t*t*(3.0-2.0*t);
 }
-vec3 dithered(vec3 value, ivec2 dither_at) {
-    return clamp(value+dither_step(dither_at), 0.0, 1.0);
+// geometry.py `_edge_distance`: from m (mat space, mm) to the opening's edge along `toward`.
+float edge_distance(vec2 m, vec2 toward) {
+    float reach = 3.0e38;
+    if (toward.x > 0.0) reach = min(reach, (mat_size.x-m.x)/toward.x);
+    else if (toward.x < 0.0) reach = min(reach, m.x/-toward.x);
+    if (toward.y > 0.0) reach = min(reach, (mat_size.y-m.y)/toward.y);
+    else if (toward.y < 0.0) reach = min(reach, m.y/-toward.y);
+    return max(reach, 0.0);
 }
-vec3 displayed(vec3 signal, ivec2 dither_at) {
-    return dithered(display_curve(balanced(signal)), dither_at);
+// geometry.py `_close_shape`: the inverse square with the angle onto the wall, times the cone.
+float close_shape(int j, vec2 m) {
+    vec3 place = light_position[j];
+    vec3 aim = vec3(mat_size*0.5-place.xy, -place.z);
+    vec3 ray = vec3(m-place.xy, -place.z);
+    float d0 = length(aim);
+    float d = length(ray);
+    float phi = acos(clamp(dot(aim, ray)/(d0*d), -1.0, 1.0));
+    vec2 beam = light_beam[j];          // half the inner and outer beam, radians
+    float r = d0/d;
+    return r*r*r*smoothstep01(clamp((beam.y-phi)/(beam.y-beam.x), 0.0, 1.0));
 }
-// A window's pixel counted from its top: GL draws a window bottom-up, `output_height` rows.
-ivec2 window_pixel() {
-    return ivec2(int(gl_FragCoord.x), output_height-1-int(gl_FragCoord.y));
+// geometry.py `_reached`: the share of light j the mat lets reach m. An edge sharper than a texel is
+// drawn a texel wide, so the shadow is soft and never a staircase.
+float reached(int j, vec2 m) {
+    float texel = max(mat_size.x, mat_size.y)/MAP_SIZE;
+    if (light_kind[j] == LIGHT_FAR) {
+        vec2 band = light_band[j];      // (dark until, lit from), mm
+        if (band.y <= 0.0) return 1.0;
+        float middle = (band.x+band.y)*0.5;
+        float width = max(band.y-band.x, texel);
+        return smoothstep01(clamp((edge_distance(m, light_toward[j])-middle)/width+0.5, 0.0, 1.0));
+    }
+    vec3 place = light_position[j];
+    vec2 foot = place.xy-m;
+    float h = length(foot);
+    if (h == 0.0) return 1.0;
+    return clamp((edge_distance(m, foot/h)-mat_depth*h/place.z)/texel+0.5, 0.0, 1.0);
 }
-// The look (geometry.py `final_pixel` inside the opening): a linear photo at `opening_uv` of the
-// opening's unit square, as the encoded value to store, dithered at `dither_at`.
-vec3 look(vec3 linear, vec2 opening_uv, ivec2 dither_at) {
-    return displayed(lit_signal(linear, opening_uv), dither_at);
+void main() {
+    vec2 m = gl_FragCoord.xy/MAP_SIZE*mat_size;
+    vec4 shares = vec4(0.0);
+    for (int j = 0; j < MAP_LIGHTS; j++) {
+        if (j >= light_count) break;
+        shares[j] = (light_kind[j] == LIGHT_CLOSE ? close_shape(j, m) : 1.0)*reached(j, m);
+    }
+    color = shares;
 }
 """
-"""GLSL ES 3.00 functions, no `main` and no `#version`, for a fragment shader that declares
-`const int lut_on` and `const int roll_on` (its step set: `roll_on` 0 only where the lights' peak is
-1 or less, so nothing rolls off) before them: `vec3 look(vec3 linear, vec2 opening_uv, ivec2
-dither_at)`, its two halves `lit_signal` (the paper under the light) and `displayed` (the Display's
-steps and the dither, which the frame pass's test patterns share), `window_pixel`, `srgb_decoded`,
-and the uniforms `look_uniforms` sets."""
+"""A map of up to MAP_LIGHTS far and close lights, one a channel: each one's share of its own light at
+each place of the picture. Brightness and colour are not in it."""
+
+SUM_MAPS: Final = 4             # contracts/frame_lighting.py FRAME_LIGHTS_MAX over MAP_LIGHTS
+SUM_FRAGMENT: Final[str] = _HEAD + f"""
+#define SUM_MAPS {SUM_MAPS}
+uniform sampler2D maps[SUM_MAPS];
+uniform int map_count;
+uniform mat4x3 map_rgb[SUM_MAPS];   // each map's lights' colours, over the brightest there is
+uniform vec3 even_rgb;              // the even lights' sum, likewise
+void main() {{
+    ivec2 at = ivec2(gl_FragCoord.xy);
+    vec3 total = even_rgb;
+""" + "".join(f"    if (map_count > {k}) total += map_rgb[{k}]*texelFetch(maps[{k}], at, 0);\n"
+              for k in range(SUM_MAPS)) + f"""
+    color = vec4(pow(clamp(total, 0.0, 1.0), vec3({LIGHT_POWER!r})), 1.0);
+}}
+"""
+"""The light map a frame reads: every light's map in its colour, and the even lights, added up."""
+
+TABLE_FRAGMENT: Final[str] = _HEAD + f"""
+const float TABLE_SIZE = {float(TABLE_SIZE)!r};
+const float LIGHT_POWER = {LIGHT_POWER!r};
+const float LUT_GRID = {float(LUT_GRID)!r};
+const float HIGHLIGHT_KNEE = {HIGHLIGHT_KNEE!r};
+""" + DISPLAY_GLSL + """
+uniform int layer;                  // the table's blue
+uniform int video;                  // the picture is BT.709 video, not sRGB
+uniform float ink;                  // the ink's black, a share of the paper's white
+uniform float ink_start;
+uniform vec3 paper_white;           // the signal of white paper under the brightest light
+uniform float panel_black;
+uniform float peak;
+uniform int lut_on;
+uniform sampler3D lut;
+// geometry.py `decode_channel` with video: BT.709's transfer to linear light.
+vec3 video_decoded(vec3 value) {
+    value = clamp(value, 0.0, 1.0);
+    return mix(pow((value+0.099)/1.099, vec3(1.0/0.45)), value/4.5, lessThan(value, vec3(0.081)));
+}
+// geometry.py `lut_applied`: the paper profile's LUT, fully; the grid's points sit at texel centres.
+vec3 lut_applied(vec3 value) {
+    vec3 encoded = srgb_encoded(value);
+    return srgb_decoded(texture(lut, encoded*((LUT_GRID-1.0)/LUT_GRID)+0.5/LUT_GRID).rgb);
+}
+// geometry.py `highlight_rolled`: the whole pixel scaled by its largest channel's `rolled_off`.
+vec3 highlight_rolled(vec3 signal) {
+    float largest = max(signal.r, max(signal.g, signal.b));
+    if (peak <= 1.0 || largest <= HIGHLIGHT_KNEE) return signal;
+    float w = (peak-HIGHLIGHT_KNEE)/(1.0-HIGHLIGHT_KNEE);
+    float t = (min(largest, peak)-HIGHLIGHT_KNEE)/(1.0-HIGHLIGHT_KNEE);
+    return signal*((HIGHLIGHT_KNEE+(1.0-HIGHLIGHT_KNEE)*t*(1.0+t/(w*w))/(1.0+t))/largest);
+}
+void main() {
+    vec3 lit = vec3(floor(gl_FragCoord.xy), float(layer))/(TABLE_SIZE-1.0);
+    // What `look` multiplied, undone at full light: the picture, and below the ink's own black the ink
+    // under less light.
+    vec3 encoded = max(lit-ink_start, 0.0)/(1.0-ink_start);
+    vec3 photo = video == 1 ? video_decoded(encoded) : srgb_decoded(encoded);
+    if (lut_on == 1) photo = lut_applied(photo);
+    vec3 paper = ink*pow(min(lit/ink_start, 1.0), vec3(1.0/LIGHT_POWER))+(1.0-ink)*photo;
+    vec3 signal = max((paper*paper_white-panel_black)/(1.0-panel_black), 0.0);
+    color = vec4(display_steps(highlight_rolled(signal)), 1.0);
+}
+"""
+"""One `layer` of the colour table: a printed picture under the brightest light, as the value the
+Display is given (player/geometry.py `final_pixel`'s steps)."""
 
 
-def share_gain(operations: PictureOperations, paper: Paper) -> float:
-    """What one lux adds to the signal of a photo's white, its ink's floor aside: player/geometry.py
-    `paper_reflectance` and `paper_signal`, whiteness x (ink + (1 - ink) x photo) x lux / (SHEET_WHITENESS
-    x matched_lux), less the panel's black, over 1 - black, gathered as (ink / (1 - ink) + photo) x
-    lux x this - black / (1 - black). Pure."""
-    return (paper.whiteness * (1 - 10 ** -paper.ink_density)
-            / (SHEET_WHITENESS * operations.light.matched_lux * (1 - operations.light.black)))
+def ink_start(ink: float) -> float:
+    """Where the picture's black lies in the colour table, for `ink` (the ink's black as a share of
+    the paper's white): its LIGHT_POWER, moved to the nearest of the table's points above 0. The
+    display's curve is steepest there, so black between two points would be drawn off its colour. Pure."""
+    return max(1, round(ink ** LIGHT_POWER * (TABLE_SIZE - 1))) / (TABLE_SIZE - 1)
 
 
-def look_uniforms(gl: Any, program: int, operations: PictureOperations, lights: FrameLights | None, *,
-                  dither_height: int, lut_bound: bool) -> None:
-    """Set `LOOK_GLSL`'s uniforms in `program` (current) for `operations` and the Frame's `lights`
-    (None: no light, every pixel black as player/geometry.py `final_pixel` has it), the dither
-    counting rows from the top of a `dither_height`-row image, the LUT step on when `lut_bound` (its
-    texture bound on LUT_UNIT).
-
-    `dither_height` is `window_pixel`'s; a pass whose rows run top-down passes its own pixel to
-    `look`. `lut_bound` points the `lut` sampler at LUT_UNIT (never unit 0, where the picture's
-    sampler of another type sits); the step itself is the program's `lut_on`, compiled true exactly
-    when the LUT is bound, so with it false the sampler is unread and left unset."""
+def display_uniforms(gl: Any, program: int, operations: PictureOperations) -> None:
+    """Set `DISPLAY_GLSL`'s uniforms in `program` (current) for `operations`."""
     def uniform(name: str) -> int:
         return gl.glGetUniformLocation(program, name)
 
@@ -236,54 +256,10 @@ def look_uniforms(gl: Any, program: int, operations: PictureOperations, lights: 
                     [knot / TONE_MAX for k in range(TONE_KNOTS) for knot in (c[k] for c in correction.tone)])
     gl.glUniform1f(uniform("contrast_slope"), operations.contrast_slope)
     gl.glUniform1f(uniform("gamma_exponent"), operations.gamma_exponent)
-    gl.glUniform1f(uniform("share_gain"), 0.0 if lights is None else share_gain(operations, lights.paper))
-    gl.glUniform1f(uniform("panel_start"), operations.light.black / (1 - operations.light.black))
-    gl.glUniform1i(uniform("output_height"), dither_height)
-    if lut_bound:
-        gl.glUniform1i(uniform("lut"), LUT_UNIT)
-    present = lights.lights if lights is not None else ()
-    padded = present + (None,) * (FRAME_LIGHTS_MAX - len(present))
-    gl.glUniform2f(uniform("mat_size"), *(lights.mat_size if lights is not None else UNSIZED_MAT))
-    gl.glUniform1f(uniform("mat_depth"), lights.depth_mm if lights is not None else 0.0)
-    ink = 10 ** -lights.paper.ink_density if lights is not None else 0.0
-    gl.glUniform1f(uniform("ink_floor"), ink / (1 - ink))
-    peak = lights.peak if lights is not None else 1.0
-    gl.glUniform1f(uniform("peak"), peak)
-    gl.glUniform1f(uniform("peak_bend"),
-                   0.0 if peak <= 1 else ((1 - HIGHLIGHT_KNEE) / (peak - HIGHLIGHT_KNEE)) ** 2)
-    gl.glUniform1i(uniform("light_count"), len(present))
-    gl.glUniform1iv(uniform("light_kind"), FRAME_LIGHTS_MAX,
-                    [LIGHT_KINDS.index(light.kind) if light else 0 for light in padded])
-    gl.glUniform3fv(uniform("light_rgb"), FRAME_LIGHTS_MAX,
-                    [v for light in padded for v in (light.rgb if light else (0.0, 0.0, 0.0))])
-    gl.glUniform2fv(uniform("light_toward"), FRAME_LIGHTS_MAX,
-                    [v for light in padded for v in (light.toward if light else (0.0, 0.0))])
-    gl.glUniform2fv(uniform("light_band"), FRAME_LIGHTS_MAX,
-                    [v for light in padded for v in (light.band_mm if light else (0.0, 0.0))])
-    gl.glUniform3fv(uniform("light_position"), FRAME_LIGHTS_MAX,
-                    [v for light in padded for v in (light.position_mm if light else (0.0, 0.0, 1.0))])
-    gl.glUniform2fv(uniform("light_beam"), FRAME_LIGHTS_MAX,
-                    [v for light in padded for v in (light.beam if light else (0.0, 0.0))])
 
 
-def upload_lut(gl: Any, texture: int, table: bytes) -> None:
-    """Upload the paper profile's LUT `table` (contracts/lut.py's layout as served: red fastest,
-    then green, then blue) into the GL_TEXTURE_3D `texture`, bound on LUT_UNIT, filtered as
-    player/geometry.py `lut_sampled` reads it. Texture unit 0 is the active unit after."""
-    gl.glActiveTexture(gl.GL_TEXTURE0 + LUT_UNIT)
-    try:
-        gl.glBindTexture(gl.GL_TEXTURE_3D, texture)
-        for parameter, value in ((gl.GL_TEXTURE_MIN_FILTER, gl.GL_LINEAR),
-                                 (gl.GL_TEXTURE_MAG_FILTER, gl.GL_LINEAR),
-                                 (gl.GL_TEXTURE_WRAP_S, gl.GL_CLAMP_TO_EDGE),
-                                 (gl.GL_TEXTURE_WRAP_T, gl.GL_CLAMP_TO_EDGE),
-                                 (gl.GL_TEXTURE_WRAP_R, gl.GL_CLAMP_TO_EDGE)):
-            gl.glTexParameteri(gl.GL_TEXTURE_3D, parameter, value)
-        gl.glPixelStorei(gl.GL_UNPACK_ALIGNMENT, 1)      # a row is 33 * 3 bytes
-        gl.glTexImage3D(gl.GL_TEXTURE_3D, 0, gl.GL_RGB8, LUT_GRID, LUT_GRID, LUT_GRID, 0,
-                        gl.GL_RGB, gl.GL_UNSIGNED_BYTE, table)
-    finally:
-        gl.glActiveTexture(gl.GL_TEXTURE0)
-
-
-__all__ = ["LOOK_GLSL", "LUT_UNIT", "look_uniforms", "share_gain", "upload_lut"]
+__all__ = [
+    "DISPLAY_GLSL", "LIGHTS_FRAGMENT", "LIGHT_POWER", "LOOK_GLSL", "MAP_LIGHTS", "MAP_SIZE", "SUM_FRAGMENT",
+    "SUM_MAPS", "TABLE_FRAGMENT", "TABLE_SIZE", "WHOLE_TARGET", "display_uniforms",
+    "ink_start",
+]

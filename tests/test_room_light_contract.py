@@ -2,7 +2,10 @@
 drew with, a Frame's lighting and the Display's light, each strict and round-tripping."""
 from __future__ import annotations
 
+import base64
 import json
+import random
+import zlib
 
 import pytest
 from pydantic import ValidationError
@@ -18,7 +21,7 @@ from contracts.frame_lighting import (
     WashLight,
 )
 from contracts.lut import LutRef
-from contracts.node_calibration import MAX_LIGHTING_BYTES
+from contracts.node_calibration import lighting_fits, packed_lighting, unpacked_lighting
 from contracts.node_picture import UPGRADE_DISPLAY_LIGHT, DisplayLight
 from contracts.room_light import (
     CENTRAL_LINE_MAX,
@@ -175,16 +178,37 @@ def test_a_frame_lighting_refuses_what_has_no_physical_meaning(bad):
         bad()
 
 
-def test_the_largest_frame_lighting_fits_the_trial():
-    """Mutation probe: MAX_LIGHTING_BYTES 1024 -> four close lights with a paper profile do not fit."""
-    close = CloseLight(light="a" * 32, lux=199999.25, reference=AtReading(lux=123456.75), across_mm=-4999.25,
-                       up_mm=-4999.25,
-                       out_mm=4999.25, inner_beam_degrees=169.875, outer_beam_degrees=170.0)
-    lighting = FrameLighting(mat_depth_mm=19.5, lights=(close,) * FRAME_LIGHTS_MAX,
-                             paper=Paper(whiteness=0.912345, ink_density=2.345678,
-                                         profile=LutRef("f" * 64, "z" * 64)))
-    raw = json.dumps(lighting.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
-    assert len(raw.encode()) <= MAX_LIGHTING_BYTES
+def _full(digits: int) -> FrameLighting:
+    """FRAME_LIGHTS_MAX close lights, each its own random room light and numbers of `digits` decimals."""
+    draw = random.Random(16)
+
+    def number(low: float, high: float) -> float:
+        return round(draw.uniform(low, high), digits)
+    return FrameLighting(
+        mat_depth_mm=19.5,
+        lights=tuple(CloseLight(
+            light=f"{draw.getrandbits(128):032x}", lux=number(1, 190000), reference=AtReading(lux=number(1, 190000)),
+            across_mm=number(-5000, 5000), up_mm=number(-5000, 5000), out_mm=number(1, 5000),
+            inner_beam_degrees=number(1, 80), outer_beam_degrees=number(90, 170)) for _ in range(FRAME_LIGHTS_MAX)),
+        paper=Paper(whiteness=0.91, ink_density=2.35, profile=LutRef(f"{draw.getrandbits(256):064x}", "z" * 64)))
+
+
+def test_a_full_frame_lighting_fits_the_trial():
+    """Mutation probe: MAX_LIGHTING_BYTES 1536 -> sixteen close lights to 0.01 do not fit."""
+    lighting = _full(2)
+    assert lighting_fits(lighting)
+    assert unpacked_lighting(packed_lighting(lighting)) == lighting
+    assert not lighting_fits(_full(15))         # refused when it is saved, never cut
+
+
+@pytest.mark.parametrize("packed", [
+    None, "", "not base64!", base64.b64encode(b"not zlib").decode(),
+    base64.b64encode(zlib.compress(b"{}")).decode(), base64.b64encode(zlib.compress(b"[]")).decode(),
+    base64.b64encode(zlib.compress(b" " * 10**6)).decode(),
+    packed_lighting(FrameLighting(mat_depth_mm=0, lights=(), paper=Paper(whiteness=.9, ink_density=2)))[:-8]])
+def test_a_packed_lighting_that_is_not_one_is_refused(packed):
+    with pytest.raises(ValueError, match="trial_envelope_invalid"):
+        unpacked_lighting(packed)
 
 
 def test_the_display_light_has_physical_ranges():

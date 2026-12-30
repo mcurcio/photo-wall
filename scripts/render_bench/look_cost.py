@@ -1,6 +1,6 @@
 """`python -m scripts.render_bench.look_cost [--video V.mp4] [--size 2995x2140] [--soak 300]`: what
-finishing one video frame costs the Pi's GPU (decision 0047), for one to four lights, the exact look
-and the baked one, one video and two. Prints one JSON line per case.
+finishing one video frame costs the Pi's GPU (decision 0047), for one light, three and FRAME_LIGHTS_MAX,
+one video and two, and while a light changes with every frame. Prints one JSON line per case.
 
 Needs only the GPU: no screen, no Weston. Stop the Player first, so nothing else draws. Each frame
 is drawn as the Player draws it (player/fit_pass.py into player/gpu.py's targets) and waited for
@@ -9,11 +9,10 @@ source is that clip's first decoded frame, through the decoder's own layout, who
 part of the cost; without it, a plain 1920 x 1080 picture, which leaves that out. The temperature
 is printed with each case: a hot Pi slows down.
 
-`--soak SECONDS` measures heat instead: a video's 30 frames a second, no faster, for that long with
-the exact look, then the baked one, then the exact one again, at 1080p and at `--size`. Each part's
-line gives the GPU's busy share, the temperature at its start and end, and whether the firmware
-slowed the Pi down. The third part shows what the first owed to a Pi that was still warming up. The
-decoder and Weston are not running, so the temperatures compare the looks, not the wall.
+`--soak SECONDS` measures heat instead: a video's 30 frames a second, no faster, for that long, at
+1080p and at `--size`. Each part's line gives the GPU's busy share, the temperature at its start and
+end, and whether the firmware slowed the Pi down. The decoder and Weston are not running, so the
+temperatures are the look's, not the wall's.
 """
 from __future__ import annotations
 
@@ -24,18 +23,19 @@ import sys
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, replace
+from itertools import cycle, islice
 from pathlib import Path
 from typing import Any, Final
 
 from appliance.host.host_linux import LinuxHostSampler
 from contracts.display_correction import (
-    IDENTITY_CORRECTION,
     TONE_KNOTS,
     TONE_MAX,
     DisplayCorrection,
 )
 from contracts.frame_lighting import (
     AT_FULL,
+    FRAME_LIGHTS_MAX,
     CloseLight,
     FarLight,
     FrameLight,
@@ -68,15 +68,12 @@ _CORRECTION: Final = DisplayCorrection(
 
 @dataclass(frozen=True)
 class Case:
-    """One thing measured: the finish `size`, how many `lights`, a `corrected` Display or not, the
-    look `baked` or exact, how many `videos` are finished per frame time, and whether the
-    room's light is `changing` with every frame (a fading lamp: each reads the bake it has), or a
-    light is `moved` with every frame (a person dragging it: each draws the map it needs)."""
+    """One thing measured: the finish `size`, how many `lights`, how many `videos` are finished per
+    frame time, and whether the room's light is `changing` with every frame (a fading lamp), or a
+    light is `moved` with every frame (a person dragging it)."""
     size: tuple[int, int]
     lights: int
-    corrected: bool
-    baked: bool
-    videos: int
+    videos: int = 1
     changing: bool = False
     moved: bool = False
 
@@ -84,23 +81,21 @@ class Case:
 def cases(size: tuple[int, int]) -> Iterator[Case]:
     """What a run measures, at 1080p and at `size`. Pure."""
     for finished in ((1920, 1080), size):
-        for lights in (1, 2, 3, 4):
-            for baked in (False, True):
-                yield Case(finished, lights, True, baked, 1)
-        yield Case(finished, 1, False, False, 1)        # as October's bench measured it: no correction
-        yield Case(finished, 3, True, True, 2)
-        yield Case(finished, 3, True, True, 1, changing=True)
-        yield Case(finished, 3, True, True, 1, moved=True)
+        for lights in (1, 3, FRAME_LIGHTS_MAX):
+            yield Case(finished, lights)
+        yield Case(finished, FRAME_LIGHTS_MAX, videos=2)
+        yield Case(finished, FRAME_LIGHTS_MAX, changing=True)
+        yield Case(finished, FRAME_LIGHTS_MAX, moved=True)
 
 
 def request(case: Case, source: Any, moved_mm: int = 0) -> Any:
     """The fit pass's request for `case` (player/fit_pass.py `FitRequest`), its close light `moved_mm`."""
     from player.fit_pass import FitRequest
     operations = PictureOperations("bench", 1, (1.0, 0.97, 0.94), 1.05, 1.02, DisplayLight(250, 0.0005),
-                                   correction=_CORRECTION if case.corrected else IDENTITY_CORRECTION)
+                                   correction=_CORRECTION)
     lighting = FrameLighting(mat_depth_mm=5, paper=Paper(whiteness=0.9, ink_density=1.8), lights=tuple(
         light.model_copy(update={"across_mm": light.across_mm + moved_mm}) if isinstance(light, CloseLight) else light
-        for light in _LIGHTS[:case.lights]))
+        for light in islice(cycle(_LIGHTS), case.lights)))
     width, height = case.size
     lights = picture_lights(lighting, _ROOM, (width * MM_PER_PIXEL, height * MM_PER_PIXEL), operations.light)
     return FitRequest(source, CENTRED, width / height, case.size, 0, operations, lights, None)
@@ -108,36 +103,25 @@ def request(case: Case, source: Any, moved_mm: int = 0) -> Any:
 
 def measure(case: Case, source: Any, fitter: Any, gl: Any, targets: list[Any], frames: int) -> list[float]:
     """The seconds each of `frames` frame times took to finish on the GPU, `case.videos` draws each."""
-    from player.look_bake import BakedLook
     fit, moves = request(case, source), [request(case, source, at) for at in range(8)] if case.moved else []
 
     def dimmed(share: float) -> Any:
-        return replace(fit, lights=replace(fit.lights, lights=tuple(
-            replace(light, rgb=tuple(value * share for value in light.rgb)) for light in fit.lights.lights)))
-    looks = [BakedLook() if case.baked else None for _ in range(case.videos)]
-    try:
-        for look in looks:
-            if look is not None:
-                fitter.bake(look, fit)
-                if look.refused or not look.curve_entries:
-                    raise RuntimeError("look_not_baked")
-        times = []
-        for frame in range(frames + 5):
-            now = fit
-            if case.changing:
-                now = dimmed(1 - frame % 50 / 100)
-            elif case.moved:
-                now = moves[frame % len(moves)]
-            began = time.perf_counter()
-            for index, look in enumerate(looks):
-                fitter.draw(now, targets[(frame + index) % len(targets)], look)
-            gl.glFinish()
-            times.append(time.perf_counter() - began)
-        return times[5:]                        # the first few link and allocate
-    finally:
-        for look in looks:
-            if look is not None:
-                fitter.forget(look)
+        lights = tuple(replace(light, rgb=tuple(value * share for value in light.rgb)) for light in fit.lights.lights)
+        return replace(fit, lights=replace(fit.lights, lights=lights, peak=fit.lights.peak * share,
+                                           brightest=tuple(value * share for value in fit.lights.brightest)))
+    times = []
+    for frame in range(frames + 5):
+        now = fit
+        if case.changing:
+            now = dimmed(1 - frame % 50 / 100)
+        elif case.moved:
+            now = moves[frame % len(moves)]
+        began = time.perf_counter()
+        for index in range(case.videos):
+            fitter.draw(now, targets[(frame + index) % len(targets)])
+        gl.glFinish()
+        times.append(time.perf_counter() - began)
+    return times[5:]                        # the first few link and allocate
 
 
 def named(case: Case) -> dict[str, Any]:
@@ -153,42 +137,33 @@ def report(case: Case, times: list[float]) -> dict[str, Any]:
 
 
 def soaks(size: tuple[int, int]) -> Iterator[Case]:
-    """What a heat run plays, in order: exact, baked, exact, at 1080p and at `size`. Pure."""
+    """What a heat run plays, in order: three lights at 1080p and at `size`. Pure."""
     for finished in ((1920, 1080), size):
-        for baked in (False, True, False):
-            yield Case(finished, 3, True, baked, 1)
+        yield Case(finished, 3)
 
 
 def soak(case: Case, source: Any, fitter: Any, gl: Any, targets: list[Any], seconds: float,
          busy: Callable[[], float], host: LinuxHostSampler) -> dict[str, Any]:
     """Play `case` for `seconds` at a video's pace: the GPU's load and the Pi's heat. A frame that
     is late starts at once and counts as `late`."""
-    from player.look_bake import BakedLook
     fit = request(case, source)
-    look = BakedLook() if case.baked else None
-    if look is not None:
-        fitter.bake(look, fit)
-    try:
-        before = _heat(host)
-        busy()
-        slowed = late = frame = 0
-        began = time.perf_counter()
-        while (due := began + frame * FRAME_SECONDS) < began + seconds:
-            wait = due - time.perf_counter()
-            if wait > 0:
-                time.sleep(wait)
-            fitter.draw(fit, targets[frame % len(targets)], look)
-            gl.glFinish()
-            late += time.perf_counter() > due + FRAME_SECONDS
-            frame += 1
-            if frame % 30 == 0:
-                slowed += _heat(host)["throttled"] is True
-        return {"soak_seconds": seconds, "gpu_busy": round(busy(), 3), "late_frames": late, "frames": frame,
-                "celsius_before": before["celsius"], "celsius_after": _heat(host)["celsius"],
-                "seconds_throttled": None if before["throttled"] is None else slowed}
-    finally:
-        if look is not None:
-            fitter.forget(look)
+    before = _heat(host)
+    busy()
+    slowed = late = frame = 0
+    began = time.perf_counter()
+    while (due := began + frame * FRAME_SECONDS) < began + seconds:
+        wait = due - time.perf_counter()
+        if wait > 0:
+            time.sleep(wait)
+        fitter.draw(fit, targets[frame % len(targets)])
+        gl.glFinish()
+        late += time.perf_counter() > due + FRAME_SECONDS
+        frame += 1
+        if frame % 30 == 0:
+            slowed += _heat(host)["throttled"] is True
+    return {"soak_seconds": seconds, "gpu_busy": round(busy(), 3), "late_frames": late, "frames": frame,
+            "celsius_before": before["celsius"], "celsius_after": _heat(host)["celsius"],
+            "seconds_throttled": None if before["throttled"] is None else slowed}
 
 
 def _heat(host: LinuxHostSampler) -> dict[str, Any]:

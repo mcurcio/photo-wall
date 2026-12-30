@@ -98,7 +98,7 @@ The console's **Set up this display** (slice 1 built the by-eye pass) gains **St
 - **Camera colour is approximate** until a colorimeter has read that display model once (validation: camera-only ΔE 3 to 6 on saturated colours).
 - **The meter is temporary equipment:** a Node on a tripod, removed after the run. Daylight learns only while a meter is out (or from Home Assistant's lux, if one is added later).
 - **A lamp Home Assistant cannot dim** is a two-level table (off and on).
-- **More than four lights per Frame** wait on FRAME_LIGHTS_MAX: every lamp is learned and its response kept, but a Frame's lighting still holds four.
+- **More than four lights per Frame** came with [0047](0047-a-simpler-look.md): up to 16.
 - **The Player's shader change needs render-bench evidence on the Pi** before merge; this environment cannot reach the test Pi.
 - **Not chosen:** a meter reached over HTTP (0037 makes each device state itself on its bus); a power-law dimmer (the validation found tables twice as accurate); a cloud-cover question in the flow (the owner's rule).
 
@@ -129,7 +129,7 @@ Where the build differs from the decision above, and what it leaves for the benc
 | Daylight | A modelled Sensor (source `daylight-model`, address the Frame's id) on the room-lights document, recorded every 5 min by the scheduler step `daylight-model` with the shrunk estimate. No weather source is wired yet: the cloud cover is always unknown, so the estimate carries the wider spread (1.2 stops at the 95th percentile) and shrinks more. |
 | After dark | A lamp whose bracket is too noisy is marked "check after dark" in its Found record and the status; the person runs setup again after dark. The automatic re-check at sun -6 degrees is not built. |
 | All settings | The existing Picture sections stay the place to change each part by hand; a hand change through the by-eye pass records the parts it touched as by eye. A per-part Found view is not built. |
-| FRAME_LIGHTS_MAX | Stays 4 (the display host's 1536-byte lighting and 4096-byte trial buffers, and the shader cost). Raising it is a follow-up that needs the render bench. |
+| FRAME_LIGHTS_MAX | Stays 4 (the display host's 1536-byte lighting and 4096-byte trial buffers, and the shader cost). Raising it is a follow-up that needs the render bench. Raised to 16 by [0047](0047-a-simpler-look.md). |
 | Simulated hardware | `central/display_setup/simulated.py` (a panel, a meter, lamps and a sky) drives the run end to end in the tests. |
 
 Not proven here (bench): the Player's shader change on the Pi (render bench), the camera stack (Picamera2) in the Node image, the IMX708 colour constants against a colorimeter, `spotread` with the Display Pro HL, a whole run against a real display and Home Assistant.

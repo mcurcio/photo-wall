@@ -207,6 +207,7 @@ def recording_gl() -> MagicMock:
     gl = MagicMock()
     gl.GL_NO_ERROR = 0
     gl.glGetError.return_value = 0
+    gl.glCheckFramebufferStatus.return_value = gl.GL_FRAMEBUFFER_COMPLETE
     gl.glGetUniformLocation.side_effect = lambda program, name: name
     gl.glGenTextures.side_effect = iter(range(10, 100))
     return gl
@@ -251,16 +252,18 @@ def test_a_draw_maps_each_target_pixel_to_its_screen_point(turn):
         assert point == pytest.approx(buffer_to_picture(x + .5, y + .5, size, turn))
     assert uniforms(gl, "pattern_code") == [(PATTERN_CODES[TestPattern.GREY_RAMP],)]
     assert uniforms(gl, "placement") == [(16.0, 15.0, 32.0, 18.0)] and uniforms(gl, "screen_size") == [(64.0, 48.0)]
-    gl.glDrawArrays.assert_called_once()
+    assert gl.method_calls[-2][0] == "glDrawArrays"      # after the look's textures, the ground itself
 
 
 def test_the_qr_is_uploaded_only_when_its_modules_change():
     gl = recording_gl()
     patterns = PatternPass(gl)
-    uploads = len(gl.glTexImage2D.call_args_list)          # the board's raster, once
+    patterns.draw(request(TestPattern.WHITE), Target(SCREEN))   # the look's textures, once
+    uploads = len(gl.glTexImage2D.call_args_list)
     for modules in (MODULES, MODULES, None, MODULES):
         patterns.draw(request(TestPattern.TARGET_POST_SOFTWARE, modules=modules), Target(SCREEN))
     assert len(gl.glTexImage2D.call_args_list) == uploads + 1
-    assert uniforms(gl, "board_qr_modules") == [(len(MODULES),), (len(MODULES),), (0,), (len(MODULES),)]
+    assert uniforms(gl, "board_qr_modules") == [(0,), (len(MODULES),), (len(MODULES),), (0,), (len(MODULES),)]
+    made = gl.glGenTextures.call_count
     patterns.close()
-    assert gl.glDeleteTextures.call_count == 2              # the raster and the QR
+    assert gl.glDeleteTextures.call_count == made
