@@ -11,7 +11,8 @@ Rules this module owns (one home each): the look's GLSL functions (`LOOK_GLSL`) 
 (`look_uniforms`), the LUT's texture unit and its upload (`LUT_UNIT`, `upload_lut`). Rules it does
 NOT own: the formulas (player/geometry.py); where a pixel sits in its opening, and which pixel the
 dither reads (each pass's own); the step sets (each pass compiles its programs, the LUT step a
-constant `lut_on` of its program, so a step switched off costs a frame nothing).
+constant `lut_on` of its program and the highlight rolloff `roll_on`, so a step switched off costs a
+frame nothing).
 """
 from __future__ import annotations
 
@@ -135,7 +136,7 @@ vec3 irradiance(vec2 opening_uv) {
 // that channel, so its hue stays; one division (rolled_off's (w-t)(w+t)/w^2 is 1-t^2*peak_bend).
 vec3 highlight_rolled(vec3 signal) {
     float largest = max(signal.r, max(signal.g, signal.b));
-    if (peak <= 1.0 || largest <= HIGHLIGHT_KNEE) return signal;
+    if (roll_on == 0 || peak <= 1.0 || largest <= HIGHLIGHT_KNEE) return signal;
     float t = (min(largest, peak)-HIGHLIGHT_KNEE)*(1.0/(1.0-HIGHLIGHT_KNEE));
     return signal*((1.0+t-(1.0-HIGHLIGHT_KNEE)*(1.0-t*t*peak_bend))/((1.0+t)*largest));
 }
@@ -176,10 +177,13 @@ vec3 display_curve(vec3 value) {
     vec3 adjusted = clamp(pow(max(contrasted, 0.0), vec3(gamma_exponent)), 0.0, 1.0);
     return tone_on == 1 ? toned(adjusted) : adjusted;
 }
-// geometry.py `dithered` at `dither_at` (a pixel counted from the image's top).
-vec3 dithered(vec3 value, ivec2 dither_at) {
+// geometry.py `dithered` at `dither_at` (a pixel counted from the image's top): what it adds there.
+float dither_step(ivec2 dither_at) {
     ivec2 at = dither_at & 3;
-    return clamp(value+((BAYER_4[at.y*4+at.x]+0.5)/16.0-0.5)/255.0, 0.0, 1.0);
+    return ((BAYER_4[at.y*4+at.x]+0.5)/16.0-0.5)/255.0;
+}
+vec3 dithered(vec3 value, ivec2 dither_at) {
+    return clamp(value+dither_step(dither_at), 0.0, 1.0);
 }
 vec3 displayed(vec3 signal, ivec2 dither_at) {
     return dithered(display_curve(balanced(signal)), dither_at);
@@ -195,7 +199,8 @@ vec3 look(vec3 linear, vec2 opening_uv, ivec2 dither_at) {
 }
 """
 """GLSL ES 3.00 functions, no `main` and no `#version`, for a fragment shader that declares
-`const int lut_on` (its step set) before them: `vec3 look(vec3 linear, vec2 opening_uv, ivec2
+`const int lut_on` and `const int roll_on` (its step set: `roll_on` 0 only where the lights' peak is
+1 or less, so nothing rolls off) before them: `vec3 look(vec3 linear, vec2 opening_uv, ivec2
 dither_at)`, its two halves `lit_signal` (the paper under the light) and `displayed` (the Display's
 steps and the dither, which the frame pass's test patterns share), `window_pixel`, `srgb_decoded`,
 and the uniforms `look_uniforms` sets."""

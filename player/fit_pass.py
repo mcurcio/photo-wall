@@ -36,7 +36,7 @@ where the target's memory comes from (player/gpu.py `Targets`); when a picture i
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Final, Literal, Protocol
+from typing import Any, Final, Literal, NamedTuple, Protocol
 
 from contracts.display_turn import DisplayTurn, hanging
 from contracts.models import PhotoCrop
@@ -141,15 +141,19 @@ uniform float curve_size;
 uniform vec3 even_share;
 vec3 baked_look(vec3 linear, ivec2 at) {
     vec3 share = even_share;
+    float dither;
     if (light_even == 0) {
-        vec3 root = texelFetch(light_map, at, 0).rgb;
-        share = root*root;
+        vec4 light = texelFetch(light_map, at, 0);
+        share = light.rgb*light.rgb;
+        dither = light.a;
+    } else {
+        dither = dither_step(at);
     }
     vec3 root = sqrt(clamp(balanced(printed(linear, share)), 0.0, 1.0));
     vec3 place = (root*(curve_size-1.0)+0.5)/curve_size;        // a row per channel
-    return dithered(vec3(texture(curve_table, vec2(place.r, 0.5/3.0)).r,
-                         texture(curve_table, vec2(place.g, 1.5/3.0)).r,
-                         texture(curve_table, vec2(place.b, 2.5/3.0)).r), at);
+    return clamp(vec3(texture(curve_table, vec2(place.r, 0.5/3.0)).r,
+                      texture(curve_table, vec2(place.g, 1.5/3.0)).r,
+                      texture(curve_table, vec2(place.b, 2.5/3.0)).r)+dither, 0.0, 1.0);
 }
 """
 _FRAGMENT = """#version 300 es
@@ -160,7 +164,6 @@ out vec4 color;
 uniform SOURCE_SAMPLER media;
 // geometry.py `fit_source_uv`: the crop window (left, top, right, bottom) over the picture.
 uniform vec4 window;
-uniform int video;
 uniform int source_alpha;
 // geometry.py `decode_channel` with video: BT.709's transfer to linear light.
 vec3 video_decoded(vec3 value) {
@@ -173,7 +176,7 @@ void main() {
     vec3 linear = video == 1 ? video_decoded(sampled.rgb) : srgb_decoded(sampled.rgb);
     vec3 stored = PICTURE_LOOK;
     // A picture that carries transparency is stored pre-multiplied (AR24); an opaque one at alpha 1.
-    color = source_alpha == 1 ? vec4(stored*sampled.a, sampled.a) : vec4(stored, 1.0);
+    color = video == 0 && source_alpha == 1 ? vec4(stored*sampled.a, sampled.a) : vec4(stored, 1.0);
 }
 """
 
@@ -182,15 +185,33 @@ LookKind = Literal["exact", "map", "even"]
 """How a program gets the look: worked out in full, or baked with a light map or with even light."""
 
 
-def _fragment(external: bool, lut_on: bool, kind: LookKind) -> str:
-    """The fit pass's fragment shader for one source kind, step set and look (`FitPass._program`)."""
+class _Steps(NamedTuple):
+    """What one program is linked for. Each is a constant of its program and not a uniform: the GPU
+    works out both sides of a uniform's choice at every pixel."""
+    external: bool          # the source is an external image (a decoder's frame)
+    lut_on: bool            # the paper profile's LUT is applied
+    kind: LookKind
+    video: bool             # the source is BT.709 video, which carries no transparency
+    roll_on: bool = True    # some light can pass the paper's white (`FrameLights.peak` above 1)
+
+
+def _fragment(steps: _Steps) -> str:
+    """The fit pass's fragment shader for `steps`."""
+    external, lut_on, kind, video, roll_on = steps
     return (_FRAGMENT
             .replace(_EXTENSION, "#extension GL_OES_EGL_image_external_essl3 : require\n"
                      "precision highp samplerExternalOES;\n" if external else "")
-            .replace(_STEP_SWITCHES, f"const int lut_on = {int(lut_on)};\n")
+            .replace(_STEP_SWITCHES, f"const int lut_on = {int(lut_on)};\nconst int roll_on = {int(roll_on)};\n"
+                     f"const int video = {int(video)};\n")
             .replace(_BAKED, "" if kind == "exact" else _BAKED_GLSL.replace("LIGHT_EVEN", str(int(kind == "even"))))
             .replace(_LOOK, _EXACT_LOOK if kind == "exact" else _BAKED_LOOK)
             .replace(_SAMPLER, "samplerExternalOES" if external else "sampler2D"))
+
+
+def _exact_steps(request: FitRequest) -> _Steps:
+    """The program that works `request`'s look out in full."""
+    return _Steps(request.source.external, request.lut is not None, "exact",
+                  video=request.source.encoding == "bt709")
 
 
 def _picture_axes(size: tuple[int, int], turn: DisplayTurn) -> tuple[tuple[float, float], ...]:
@@ -214,7 +235,7 @@ class FitPass:
         The still sources' programs are linked here; an external source's on its first draw (it
         needs OES_EGL_image_external_essl3, which a context without a decoder may lack)."""
         self._gl = gl
-        self._programs: dict[tuple[bool, bool, LookKind], int] = {}
+        self._programs: dict[_Steps, int] = {}
         self._lut_texture = 0
         self._lut_table: bytes | None = None
         try:
@@ -223,20 +244,19 @@ class FitPass:
             raise FitFailed("gpu_error") from error
         self._bakes = LookBake(gl, self._link, self._vertex_array, _PICTURE_POINT)
         for lut_on in (False, True):
-            self._program(False, lut_on, "exact")
+            self._program(_Steps(external=False, lut_on=lut_on, kind="exact", video=False))
 
-    def _program(self, external: bool, lut_on: bool, kind: LookKind) -> int:
-        key = external, lut_on, kind
-        if key not in self._programs:
-            self._programs[key] = self._link(_fragment(*key))
-        return self._programs[key]
+    def _program(self, steps: _Steps) -> int:
+        if steps not in self._programs:
+            self._programs[steps] = self._link(_fragment(steps))
+        return self._programs[steps]
 
-    def _baked_program(self, look: BakedLook, external: bool, lut_on: bool, kind: LookKind) -> int | None:
+    def _baked_program(self, look: BakedLook, steps: _Steps) -> int | None:
         """A baked look's program; None when the GPU refuses it, and `look` with it."""
         if look.refused:
             return None
         try:
-            return self._program(external, lut_on, kind)
+            return self._program(steps)
         except FitFailed:
             self._bakes.refuse(look)
             return None
@@ -276,11 +296,13 @@ class FitPass:
     def bake(self, look: BakedLook, request: FitRequest) -> None:
         """Bake `look` whole for `request`, so that its next draw reads it: for a video that is not
         playing yet, whose first frame can take the time. A GPU that refuses leaves the exact look."""
-        source, lut_on = request.source, request.lut is not None
-        self._program(source.external, lut_on, "exact")
+        exact = _exact_steps(request)
+        self._program(exact)
         self._bakes.prepare(look)       # every program a changed light can need, linked before it plays
-        self._baked_program(look, source.external, lut_on, "map")
-        self._baked_program(look, source.external, lut_on, "even")
+        kinds: tuple[LookKind, ...] = "map", "even"
+        for kind in kinds:
+            for roll_on in (False, True):
+                self._baked_program(look, exact._replace(kind=kind, roll_on=roll_on))
         size = target_size(request.size, request.turn)
         if not self._bakes.ready(look, request, size):
             self._bakes.step(look, request, size, _picture_axes(size, request.turn), whole=True)
@@ -304,13 +326,14 @@ class FitPass:
         gl = self._gl
         try:
             lut_on = request.lut is not None
+            exact = _exact_steps(request)
             program = None
             if look is not None and self._bakes.ready(look, request, size):
-                program = self._baked_program(look, source.external, lut_on,
-                                              "map" if even_share(request) is None else "even")
+                program = self._baked_program(look, exact._replace(
+                    kind="map" if even_share(request) is None else "even", roll_on=request.lights.peak > 1))
             baked = program is not None
             if program is None:
-                program = self._program(source.external, lut_on, "exact")
+                program = self._program(exact)
             self._bind(target, program)
             if look is not None and baked:
                 self._bakes.bind(look, request, program)
@@ -327,7 +350,6 @@ class FitPass:
             gl.glUniform2f(uniform("picture_per_x"), *per_x)
             gl.glUniform2f(uniform("picture_per_y"), *per_y)
             gl.glUniform4f(uniform("window"), left, top, right, bottom)
-            gl.glUniform1i(uniform("video"), int(source.encoding == "bt709"))
             gl.glUniform1i(uniform("source_alpha"), int(source.alpha))
             look_uniforms(gl, program, request.operations, request.lights, dither_height=size[1],
                           lut_bound=lut_on)
@@ -345,6 +367,8 @@ class FitPass:
     def _bind(self, target: DrawTarget, program: int) -> None:
         gl = self._gl
         gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, target.framebuffer)
+        # Every pixel is drawn over: without this the GPU first loads the target's old picture.
+        gl.glInvalidateFramebuffer(gl.GL_FRAMEBUFFER, 1, [gl.GL_COLOR_ATTACHMENT0])
         gl.glViewport(0, 0, *target.size)
         gl.glDisable(gl.GL_BLEND)
         gl.glBindVertexArray(self._vertex_array)

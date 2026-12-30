@@ -28,10 +28,10 @@ Work the unchanging parts out once and keep them as textures: the video's **bake
 
 | Texture | Holds | Format | Read |
 |---|---|---|---|
-| Light map | the light on the paper at each pixel, all lights and shadows added up | RGBA16F at the finish size, square root of the value | one read, no filtering |
+| Light map | the light on the paper at each pixel, all lights and shadows added up; in the alpha, what the dither adds there | RGBA16F at the finish size, square root of the light | one read, no filtering |
 | Curve table | the Display's tone curve, contrast, gamma and encoding, per channel | R16F, a row per channel of 256, 1024 or 4096 entries, indexed by the square root of the signal | three reads, linear |
 
-What stays worked out per pixel: the crop, the decode to linear light, the paper profile, the paper's reflectance, the highlight rolloff, the white balance and correction matrix (now one matrix), and the dither. The cost no longer grows with the number of lights.
+What stays worked out per pixel: the crop, the decode to linear light, the paper profile, the paper's reflectance, the highlight rolloff, and the white balance and correction matrix (now one matrix). The cost no longer grows with the number of lights.
 
 Rules, each with one home in the code:
 
@@ -40,6 +40,8 @@ Rules, each with one home in the code:
 - **A look is read only when it was baked for exactly what is being drawn.** The room's light changes while a video plays; each frame until the new light is baked is drawn the exact way, as before this change. So a new light shows at once, the video does not freeze, and an old light is never drawn.
 - **A bake is spread out while a video plays**, a quarter of the map with each frame, and done whole while the video is still being prepared. It begins once the light has held for one frame, so a lamp that is fading costs no wasted bakes.
 - **The table is the smallest that is close enough.** `curve_error` bounds a size's error for the Display's settings; the first size within 0.3 of a level of 256 is used. 256 entries do for most settings the console offers, 4096 for a few with high contrast and low gamma. When none is close enough (a very steep tone curve), the curve is worked out per pixel. Size matters more than anything else here: a real picture reads the table all over, and one that misses the GPU's small texture cache costs more than the rest of the look.
+- **What cannot change within a program is a constant of it**: that the source is video, and that no light passes the paper's white, so no highlight rolls off. As a uniform, the GPU works out both sides at every pixel. With the dither read from the map, the video program went from 161 instructions a pixel to 98 (counted with Mesa's compiler for this GPU, no light above the paper's white, not timed).
+- **A finished target's old picture is not loaded** (`glInvalidateFramebuffer`): every draw covers it whole.
 - **A GPU that refuses a texture or a baked program draws the exact way** for that video. Nothing fails.
 
 The exact look stays the reference: the bake and both draws are made from the same GLSL functions ([`player/look_shader.py`](../../player/look_shader.py)), and [`player/geometry.py`](../../player/geometry.py) stays the one scalar model.
@@ -49,7 +51,7 @@ The exact look stays the reference: the bake and both draws are made from the sa
 - **Memory:** 8 bytes a pixel for each playing video: 17 MB at 1080p, 51 MB at 2995 x 2140, 66 MB at 3840 x 2160. Twice that while one video fades into another.
 - **After a light change** the first frame costs what it did before this change, and the next four cost more: the exact look plus a quarter of the bake. The bench times those frames (`changing`).
 - **While a light keeps changing** (a lamp fading, a light dragged in Position) every frame costs the exact look, as before this change. At 4K that is over the time a frame has, so such a video drops frames until the light settles.
-- **Shader programs:** five are linked for the first video instead of one, while it is prepared. How long that takes on the Pi is not measured. Switching the paper profile on or off while a video plays links its programs then, as before.
+- **Shader programs:** seven are linked for the first video instead of one (two for the bake, four for the baked look, the exact look for video), while it is prepared. How long that takes on the Pi is not measured. Switching the paper profile on or off while a video plays links its programs then, as before.
 
 ## Measured
 
@@ -64,7 +66,7 @@ On the fireplace Pi, 2026-12-30, GPU mostly at 960 MHz, 79 to 86°C, the decoder
 | two 1704 x 1216, at 1920 x 1080 | not timed | 25.9 | not timed |
 | two 3000 x 2140, at 2995 x 2140 | not timed | 74.4 | not timed |
 
-The last column used a trial of the table, not the code merged here, which keeps three channels in three rows of one tile. The 3840 x 2160 figures of that trial were taken on a hot Pi whose clock dropped at times.
+The last column used a trial of the table, not the code merged here, which keeps three channels in three rows of one tile and has the shorter program above. The 3840 x 2160 figures of that trial were taken on a hot Pi whose clock dropped at times.
 
 **Heat,** 9,000 frames at 30 a second at 1920 x 1080, first version: exact 68% GPU busy and 76°C in the last minute, baked 39% and 71°C, exact again 68% and 76°C. At 2995 x 2140 both kept the GPU 99% busy, so they do not compare.
 
@@ -84,10 +86,10 @@ The last column used a trial of the table, not the code merged here, which keeps
 
 - **The video size limit is unchanged**: at most 1080p's pixel count. Raising it waits for the timing below, and belongs to [0045](0045-convert-only-what-does-not-fit.md).
 - **Full 3840 x 2160 is at the limit**, with no room for the rest of the Player's work.
-- **The merged table has not been timed**, nor any frame with the decoder running beside it.
+- **The merged program and table have not been timed**, nor any frame with the decoder running beside it.
 
 ## Proof
 
 - **In CI** (software GL, `tests/native_fit_pass_harness.py`): seven baked scenes within one level of the scalar reference (mat shadow, spotlight, even light, correction, screens turned 90 and 270 degrees; the paper profile's flat greys within one level of the exact look); one look taken through changes of light, matched light, turn, size, contrast, gamma and correction is right on every frame; a light that keeps changing bakes nothing; a playing video links nothing when a lamp comes on; a steep curve, and a GPU that refuses a texture or a program, take the exact path.
 - **In tests:** `tests/test_look_bake.py` (the table's error is never judged smaller than it is) and `tests/test_plane_renderer.py` (baked before it plays, forgotten when it goes, never for a photo).
-- **On the Pi:** `python3 -m scripts.render_bench.look_cost` ([runbook](../runbook.md#the-render-bench-and-pi-testing-before-merge)) gave the numbers above. Not run: the render bench, and a repeat with the merged table.
+- **On the Pi:** `python3 -m scripts.render_bench.look_cost` ([runbook](../runbook.md#the-render-bench-and-pi-testing-before-merge)) gave the numbers above. Not run: the render bench, and a repeat with the merged program.
