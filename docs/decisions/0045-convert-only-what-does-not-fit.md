@@ -37,7 +37,7 @@ interface PlaybackProfile {        // contracts/playback_profile.py; PI_5 is the
   long_edge: number;               // 1920
   max_pixels: number;              // 2,073,600, in any shape
   max_fps: number;                 // 30
-  max_bytes: number;               // 32 MiB: the one playing and the next fit the Pi's 64 MiB cache
+  max_bytes: number;               // 32 MiB: six one-minute videos fit the Pi's 192 MiB cache
   max_keyframe_gap: Seconds;       // 4: how far off a Player may join a playing video
 }
 // media/video_check.py; pure. () fits, so repackage; else why it must be converted.
@@ -67,7 +67,7 @@ The rescue publishes a dead worker's `PrepareMedia` again **in the lane**, with 
 - **A long or busy video is converted more coarsely.** The encoder's rate is capped so that the copy stays under 32 MiB: about 3.6 Mbit/s for one minute, 0.7 for five. Before, such a copy could be too heavy for the Pi's cache and never show. A copy a little over the limit is kept, not refused.
 - **A long conversion holds back the others.** A failed one does not: it leaves the lane.
 - A repackaged copy may be **larger** than a conversion would have been, up to 32 MiB.
-- A clip above 32 MiB is converted even when all else fits: about half a minute of a phone's 1080p at its usual 8 Mbit/s or so. A larger Pi cache (step 3) raises this.
+- A clip above 32 MiB is converted even when all else fits: about half a minute of a phone's 1080p at its usual 8 Mbit/s or so. Six such videos, the one playing and five minutes ahead, fill the Pi's 192 MiB cache; a longer video could weigh more, which step 3 looks at.
 - A worker that dies twice for a reason of its own while a conversion runs fails that video until its recipe changes.
 - Jobs of types with no lane are rescued without limit, as before.
 
