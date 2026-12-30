@@ -20,6 +20,7 @@ from appliance.kernel.capacity import (
     CLASSES,
     GIB,
     LINES,
+    MEDIA_CACHE_BYTES,
     MIB,
     STORE_BYTES,
     cgroup_path,
@@ -105,6 +106,17 @@ def test_every_memory_min_is_within_its_line() -> None:
 def test_the_transient_player_unit_cap_is_the_app_line() -> None:
     caps = [p for p in app_unit_properties(Path("/r"), ()) if p.startswith("MemoryMax=")]
     assert caps == [f"MemoryMax={line('app').cap_bytes}"], caps
+
+
+def test_the_media_cache_fits_the_players_tmp_and_the_app_line() -> None:
+    # The cache is files on the Player's /tmp, whose pages the app line pays for beside the
+    # Player's own memory and its texture budget (the line's peak and floor).
+    mounts = next(p for p in app_unit_properties(Path("/r"), ()) if p.startswith("TemporaryFileSystem="))
+    tmp = re.search(r" /tmp:\S*size=(\w+)", mounts)
+    assert tmp is not None and _bytes(tmp[1]) > MEDIA_CACHE_BYTES, mounts
+    app = line("app")
+    assert app.peak_bytes is not None
+    assert app.peak_bytes + app.floor_bytes + MEDIA_CACHE_BYTES <= app.cap_bytes
 
 
 def test_the_content_line_is_what_a_board_holds_beyond_the_fixed_lines() -> None:

@@ -24,7 +24,7 @@ from appliance.apps.lifecycle_storage import primitive, running_from
 from appliance.apps.stop_linux import STOP_TIMEOUT_SECONDS
 from appliance.kernel.app_facts import PLAYER_UID, PLAYER_UNIT
 from appliance.kernel.boot_store import BootStore
-from appliance.kernel.capacity import ROOT_IMAGES, line
+from appliance.kernel.capacity import PLAYER_TMP_BYTES, ROOT_IMAGES, line
 from appliance.kernel.clock import boottime_ms
 from appliance.kernel.display_paths import (
     DISPLAY_UNIT,
@@ -149,7 +149,7 @@ def app_unit_properties(root: Path, devices: Sequence[DeviceGrant]) -> tuple[str
         "ProtectKernelTunables=yes", "ProtectKernelModules=yes", "ProtectControlGroups=yes",
         "RestrictNamespaces=yes", "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6",
         f"MemoryMax={line('app').cap_bytes}", "MemorySwapMax=0", "OOMScoreAdjust=500", "TasksMax=128", "CPUQuota=200%",
-        f"TemporaryFileSystem=/run:rw,nosuid,nodev,size=64M /run/photo-wall-wayland:rw,nosuid,nodev,noexec,size=1M,uid={PLAYER_UID},gid={PLAYER_UID},mode=0700 /tmp:rw,nosuid,nodev,size=128M",
+        f"TemporaryFileSystem=/run:rw,nosuid,nodev,size=64M /run/photo-wall-wayland:rw,nosuid,nodev,noexec,size=1M,uid={PLAYER_UID},gid={PLAYER_UID},mode=0700 /tmp:rw,nosuid,nodev,size={PLAYER_TMP_BYTES}",
         f"BindReadOnlyPaths={PurePosixPath(PROBE_SOCKET).parent}:{PurePosixPath(PLAYER_PROBE_SOCKET).parent} {WAYLAND_DIRECTORY} /etc/photo-wall/public.json:/etc/photo-wall/public.json /etc/resolv.conf:/etc/resolv.conf",
         *grants,
         "RuntimeMaxSec=infinity", "Restart=no", "KillMode=control-group",

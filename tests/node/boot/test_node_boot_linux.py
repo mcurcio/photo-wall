@@ -25,6 +25,7 @@ from uplink_fakes import FakeReply, central
 
 import appliance.netboot_init as netboot
 from appliance.boot import node_bootstrap as bootstrap
+from appliance.kernel.capacity import MEDIA_CACHE_BYTES
 from appliance.node_boot_handoff import node_nonce
 from contracts.node_boot import encode_node_boot_offer
 from uplink.origin import Origin
@@ -135,6 +136,8 @@ def test_no_app_handoff_creates_no_cold_start_authority(tmp_path, monkeypatch):
     assert not (tmp_path / "run/photo-wall-node/manager-client.json").exists()
     assert not (tmp_path / "run/photo-wall-node/broker.json").exists()
     assert json.loads((tmp_path / "run/photo-wall-node/display.json").read_bytes()) == {}
+    # The Player's own configuration carries the media cache's one budget.
+    assert json.loads((tmp_path / "etc/photo-wall/public.json").read_bytes())["cache_bytes"] == MEDIA_CACHE_BYTES
 
 
 @pytest.mark.parametrize("unsafe_staging", [False, True])
