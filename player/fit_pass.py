@@ -116,6 +116,16 @@ _SAMPLER = "SOURCE_SAMPLER"
 # A target's memory rows run top-down from GL's row 0 (a framebuffer object, unlike a window), so
 # gl_FragCoord is the target pixel as laid out (y down, centres at +0.5): `buffer_to_picture`'s
 # point and `final_pixel`'s dither_at.
+_PICTURE_POINT = """
+// geometry.py `buffer_to_picture`, affine in the target's pixels: the picture's (u, v) at the
+// target's origin and per pixel along x and y (the turn is in these three).
+uniform vec2 picture_origin;
+uniform vec2 picture_per_x;
+uniform vec2 picture_per_y;
+vec2 picture_point() {
+    return picture_origin+gl_FragCoord.x*picture_per_x+gl_FragCoord.y*picture_per_y;
+}
+"""
 _LOOK = "PICTURE_LOOK"
 _EXACT_LOOK = "look(linear, picture, ivec2(gl_FragCoord.xy))"
 _BAKED_LOOK = "baked_look(linear, ivec2(gl_FragCoord.xy))"
@@ -147,13 +157,8 @@ _FRAGMENT = """#version 300 es
 """ + _EXTENSION + """precision highp float;
 precision highp int;
 out vec4 color;
-""" + _STEP_SWITCHES + LOOK_GLSL + _BAKED + """
+""" + _STEP_SWITCHES + LOOK_GLSL + _BAKED + _PICTURE_POINT + """
 uniform SOURCE_SAMPLER media;
-// geometry.py `buffer_to_picture`, affine in the target's pixels: the picture's (u, v) at the
-// target's origin and per pixel along x and y (the turn is in these three).
-uniform vec2 picture_origin;
-uniform vec2 picture_per_x;
-uniform vec2 picture_per_y;
 // geometry.py `fit_source_uv`: the crop window (left, top, right, bottom) over the picture.
 uniform vec4 window;
 uniform int video;
@@ -164,7 +169,7 @@ vec3 video_decoded(vec3 value) {
     return mix(pow((value+0.099)/1.099, vec3(1.0/0.45)), value/4.5, lessThan(value, vec3(0.081)));
 }
 void main() {
-    vec2 picture = picture_origin+gl_FragCoord.x*picture_per_x+gl_FragCoord.y*picture_per_y;
+    vec2 picture = picture_point();
     vec4 sampled = texture(media, mix(window.xy, window.zw, picture));
     vec3 linear = video == 1 ? video_decoded(sampled.rgb) : srgb_decoded(sampled.rgb);
     vec3 stored = PICTURE_LOOK;
@@ -217,7 +222,7 @@ class FitPass:
             self._vertex_array = int(gl.glGenVertexArrays(1))
         except Exception as error:
             raise FitFailed("gpu_error") from error
-        self._bakes = LookBake(gl, self._link, self._vertex_array)
+        self._bakes = LookBake(gl, self._link, self._vertex_array, _PICTURE_POINT)
         for lut_on in (False, True):
             self._program(False, lut_on, "exact")
 
@@ -226,6 +231,16 @@ class FitPass:
         if key not in self._programs:
             self._programs[key] = self._link(_fragment(*key))
         return self._programs[key]
+
+    def _baked_program(self, look: BakedLook, external: bool, lut_on: bool, kind: LookKind) -> int | None:
+        """A baked look's program; None when the GPU refuses it, and `look` with it."""
+        if look.refused:
+            return None
+        try:
+            return self._program(external, lut_on, kind)
+        except FitFailed:
+            self._bakes.refuse(look)
+            return None
 
     def _link(self, fragment: str) -> int:
         """One program of the whole-target triangle and `fragment`; FitFailed("gpu_error", log) when
@@ -262,8 +277,11 @@ class FitPass:
     def bake(self, look: BakedLook, request: FitRequest) -> None:
         """Bake `look` whole for `request`, so that its next draw reads it: for a video that is not
         playing yet, whose first frame can take the time. A GPU that refuses leaves the exact look."""
-        for kind in ("exact", "map", "even"):       # linked now, never while it plays
-            self._program(request.source.external, request.lut is not None, kind)
+        source, lut_on = request.source, request.lut is not None
+        self._program(source.external, lut_on, "exact")
+        self._bakes.prepare(look)       # every program a changed light can need, linked before it plays
+        self._baked_program(look, source.external, lut_on, "map")
+        self._baked_program(look, source.external, lut_on, "even")
         size = target_size(request.size, request.turn)
         if not self._bakes.ready(look, request, size):
             self._bakes.step(look, request, size, _picture_axes(size, request.turn), whole=True)
@@ -287,11 +305,15 @@ class FitPass:
         gl = self._gl
         try:
             lut_on = request.lut is not None
-            baked = look is not None and self._bakes.ready(look, request, size)
-            kind: LookKind = "exact" if not baked else "map" if even_share(request) is None else "even"
-            program = self._program(source.external, lut_on, kind)
+            program = None
+            if look is not None and self._bakes.ready(look, request, size):
+                program = self._baked_program(look, source.external, lut_on,
+                                              "map" if even_share(request) is None else "even")
+            baked = program is not None
+            if program is None:
+                program = self._program(source.external, lut_on, "exact")
             self._bind(target, program)
-            if baked:
+            if look is not None and baked:
                 self._bakes.bind(look, request, program)
             if lut_on:
                 self._bind_lut(request.lut)

@@ -55,7 +55,8 @@ def test_the_tables_error_is_never_judged_smaller_than_it_is():
     draw = random.Random(47)
     steep = tuple(sorted([0, TONE_MAX, *(draw.randrange(TONE_MAX) for _ in range(TONE_KNOTS - 2))]))
     for settings in (operations(), operations(1.2, .9), operations(2.0, .5), operations(1.6, .5),
-                     operations(.4, 2.0), operations(1.1, 1.1, steep)):
+                     operations(.4, 2.0), operations(1.904, .5),
+                     operations(1.1, 1.1, steep)):
         assert true_error(settings) <= max(curve_error(settings), .05) + .05, settings
 
 
@@ -86,6 +87,7 @@ def test_the_bench_measures_every_light_count_both_ways_and_two_videos():
     for size in ((1920, 1080), (2995, 2140)):
         assert {(c.lights, c.baked) for c in measured if c.size == size and c.videos == 1 and c.corrected} == {
             (lights, baked) for lights in (1, 2, 3, 4) for baked in (False, True)}
+        assert any(c.changing for c in measured if c.size == size)
         assert any(c.videos == 2 and c.baked for c in measured if c.size == size)
 
 

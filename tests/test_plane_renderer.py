@@ -1096,7 +1096,7 @@ def test_a_videos_look_is_baked_before_it_plays_and_goes_with_it():
     assert all(drawn is look for drawn in rig.fitter.looks)
     assert rig.fitter.forgotten == []
     rig.renderer.release("clip")
-    assert rig.fitter.forgotten == [look]
+    assert len(rig.fitter.forgotten) == 1 and rig.fitter.forgotten[0] is look
 
 
 def test_a_still_is_drawn_once_and_bakes_nothing():

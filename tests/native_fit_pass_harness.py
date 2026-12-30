@@ -617,10 +617,66 @@ def a_changed_light_is_drawn_at_once_and_baked_over_frames() -> None:
             compare(after, look=look)               # drawn for the new light, whatever is baked
             frames += 1
             assert frames < 10, ("never_baked", look)
-        assert frames > 1, "the whole map was drawn in one frame"
+        assert frames > 2, "the map was begun before the light held, or drawn in one frame"
         compare(after, look=look)
     finally:
         PASS.forget(look)
+
+
+def a_live_look_is_never_read_for_another_request() -> None:
+    """One video's look through every kind of change it is baked for: each frame is right at once."""
+    dim = dataclasses.replace(OPERATIONS.light, matched_lux=OPERATIONS.light.matched_lux * 2)
+    base, small = video(SPOTLIT, turn=90), video(SPOTLIT)
+    changes = (base, video(SPOTLIT, turn=270), small,
+               dataclasses.replace(small, size=(small.size[0] // 2, small.size[1] // 2)),
+               video(SPOTLIT, light=dim), video(EVEN, light=dim), video(EVEN), video(EVEN, contrast_slope=1.4),
+               video(EVEN, contrast_slope=1.4, gamma_exponent=.8), video(EVEN, correction=CORRECTION), base)
+    look = BakedLook()
+    try:
+        PASS.bake(look, base)
+        for fit in changes:
+            for _ in range(5):
+                compare(fit, look=look)
+            assert baked_ready(look, fit), ("never_baked", fit)
+        textures = look.map_texture, look.curve_texture
+        assert all(gl.glIsTexture(texture) for texture in textures)
+    finally:
+        PASS.forget(look)
+    assert not any(gl.glIsTexture(texture) for texture in textures), "textures leaked"
+
+
+def a_light_that_keeps_changing_bakes_nothing() -> None:
+    look = BakedLook()
+    try:
+        PASS.bake(look, video(EVEN))
+        for lux in range(100, 700, 100):
+            moving = FrameLighting(mat_depth_mm=8, paper=SPOTLIT.paper, lights=(
+                WashLight(light="room", lux=lux, reference=AT_FULL), *SPOTLIT.lights[1:]))
+            compare(video(moving), look=look)
+        assert not look.map_texture, look
+    finally:
+        PASS.forget(look)
+
+
+def a_playing_video_links_nothing() -> None:
+    """A video prepared under even light has every program a lamp switched on can need."""
+    global PASS
+    kept, PASS = PASS, FitPass(gl)
+    look, links = BakedLook(), []
+    try:
+        PASS.bake(look, video(EVEN))
+        link = gl.glLinkProgram
+        gl.glLinkProgram = lambda program: (links.append(program), link(program))
+        try:
+            for _ in range(5):
+                drawn(video(SPOTLIT), look)[0].free()
+        finally:
+            gl.glLinkProgram = link
+        assert baked_ready(look, video(SPOTLIT)) and links == [], links
+    finally:
+        PASS.forget(look)
+        PASS.close()
+        PASS = kept
 
 
 def a_curve_too_steep_for_the_table_is_drawn_exactly() -> None:
@@ -658,6 +714,41 @@ def a_gpu_that_refuses_the_map_draws_the_exact_look() -> None:
         PASS = kept
 
 
+class RefusingBakedProgram:
+    """PyOpenGL's GLES3 that compiles no shader reading a curve table."""
+
+    def __init__(self) -> None:
+        self.baked: set[int] = set()
+
+    def __getattr__(self, name: str):
+        return getattr(gl, name)
+
+    def glShaderSource(self, shader: int, source: str) -> None:
+        if "curve_table" in source:
+            self.baked.add(shader)
+        gl.glShaderSource(shader, source)
+
+    def glGetShaderiv(self, shader: int, name: int) -> int:
+        return 0 if shader in self.baked else gl.glGetShaderiv(shader, name)
+
+
+def a_gpu_that_refuses_the_baked_program_draws_the_exact_look() -> None:
+    global PASS
+    kept = PASS
+    fit = video(SPOTLIT)
+    try:
+        for prepared in (True, False):              # refused while it is baked, or by a draw
+            PASS, look = FitPass(RefusingBakedProgram()), BakedLook()
+            if prepared:
+                PASS.bake(look, fit)
+            for _ in range(7):
+                compare(fit, look=look)
+            assert look == BakedLook(refused=True), look
+            PASS.close()
+    finally:
+        PASS = kept
+
+
 BAKED_CASES = tuple(baked_matches_the_reference(name, lighting, **options) for name, lighting, options in (
     ("mat_shadow", LIGHTING, {}), ("spotlight", SPOTLIT, {}), ("even_light", EVEN, {}),
     ("correction", SPOTLIT, {"correction": CORRECTION}), ("paper_lut", LIGHTING, {"lut": LUT}),
@@ -671,7 +762,9 @@ CASES = (turn_matches_the_reference(0, 0), turn_matches_the_reference(90, 1), tu
          a_still_decodes_on_gstreamer, *PATTERN_CASES, a_pattern_target_needs_its_board,
          a_wrong_pattern_target_size_is_refused, the_correction_matches_the_reference,
          *BAKED_CASES, a_changed_light_is_drawn_at_once_and_baked_over_frames,
-         a_curve_too_steep_for_the_table_is_drawn_exactly, a_gpu_that_refuses_the_map_draws_the_exact_look)
+         a_live_look_is_never_read_for_another_request, a_light_that_keeps_changing_bakes_nothing,
+         a_playing_video_links_nothing, a_curve_too_steep_for_the_table_is_drawn_exactly,
+         a_gpu_that_refuses_the_map_draws_the_exact_look, a_gpu_that_refuses_the_baked_program_draws_the_exact_look)
 
 
 def main() -> None:
