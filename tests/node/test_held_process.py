@@ -11,20 +11,26 @@ import os
 import socket
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock, call
 from uuid import UUID, uuid4
 
 import pytest
 from node.test_node_linux_adapters import store
+from node.test_node_probe_broker import loop_for, turns
 from test_node_boot import environment
 
 from appliance.apps import broker_runner
 from appliance.apps import process_linux as linux
-from appliance.apps.broker import AppUnitSettling, RunningApp
+from appliance.apps.broker import AppProcessDriver, AppUnitSettling, RunningApp
 from appliance.apps.broker_runner import app_driver
 from appliance.apps.held_run import HeldRunDriver
 from appliance.apps.lifecycle_storage import primitive
+from appliance.apps.player_state import UNANSWERED_WINDOW_MS, Answered
+from appliance.apps.probe import AppRunKey
+from appliance.apps.stop_linux import STOP_TIMEOUT_SECONDS
 from appliance.display_host.granted_process import GrantedProcess
 from appliance.display_host.weston import (
     CompositorPresentation,
@@ -34,7 +40,9 @@ from appliance.display_host.weston import (
 )
 from appliance.kernel import held_process
 from appliance.kernel.held_process import HeldProcess
+from appliance.kernel.probe_timing import MISS_LIMIT, PROBE_PERIOD_MS, STARTUP_BUDGET_MS
 from appliance.process_identity import read_proc_start_ticks
+from contracts.layers import PlayerWord
 from contracts.node_protocol import NodeProcessIdentity
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="pidfd is Linux only")
@@ -86,10 +94,10 @@ def test_a_held_process_runs_until_it_ends(child, reap):
     assert not held.running()
 
 
-def test_a_pid_nobody_has_is_not_held(child):
+def test_a_pid_nobody_has_is_not_held(child, caplog):
     child.end()
     assert HeldProcess.open(child.process.pid) is None
-    assert HeldProcess.open(0) is None
+    assert not caplog.records                               # no fault
 
 
 # -- Display ------------------------------------------------------------------------------------
@@ -198,8 +206,8 @@ def test_a_decision_is_never_made_on_the_hold_alone(display, decide, refusal):
 
 
 def test_a_process_is_held_from_before_its_check(child):
-    """It ends, its pid free for another, just as its check passes. Mutation probe: open the hold
-    after the check -> nothing is held, and the next frame asks for a second full check."""
+    """It ends, its pid free for another, just as its check passes: refused. Mutation probe: open the
+    hold after the check -> granted."""
     asked = []
 
     def check(grant):
@@ -208,8 +216,15 @@ def test_a_process_is_held_from_before_its_check(child):
         return True
     granted = GrantedProcess(check)
     grant = SurfaceGrant(_surface(Shell(child.identity).identity), UID, True)
-    assert granted.verify(grant) and not granted.alive(grant)
-    assert len(asked) == 1
+    assert not granted.verify(grant) and len(asked) == 1
+
+
+def test_a_process_that_ended_and_is_not_reaped_is_granted_nothing(child):
+    """It still has its pid, start time and main process. Mutation probe: answer the check alone ->
+    an Output is offered back to a dead Player."""
+    child.end(reap=False)
+    assert not GrantedProcess(Checks()).verify(SurfaceGrant(_surface(Shell(child.identity).identity), UID, True))
+
 
 
 def test_decisions_leave_one_descriptor_open(child):
@@ -282,6 +297,9 @@ class Driver:
         if isinstance(self.found, Exception):
             raise self.found
         return self.found
+
+    def launched(self) -> None:
+        return None
 
 
 def running(child: Child, epoch: int = 1) -> RunningApp:
@@ -369,25 +387,174 @@ def test_the_brokers_loop_starts_no_program_while_the_app_runs(child, tmp_path, 
 
 
 def test_the_broker_is_built_on_the_held_run(tmp_path, monkeypatch):
-    """`main` itself. Mutation probe: give the broker systemd's driver without the hold."""
-    boot, built = uuid4(), []
+    """`main` itself. Mutation probes: give the broker, the listener or the loop systemd's driver
+    without the hold, or the loop a `look_again` that does nothing."""
+    boot, given = uuid4(), {}
 
     class Built(Exception):
         pass
 
     def broker(**parts):
-        built.append(parts["driver"])
+        given["broker"] = parts["driver"]
+        return SimpleNamespace(journal=SimpleNamespace(current=lambda: None))
+
+    def listener(driver, path, *, probes):
+        given["listener"] = driver
+        return SimpleNamespace(close=lambda: None)
+
+    def loop(**parts):
+        given.update(loop=parts["driver"], look_again=parts["look_again"])
         raise Built
+    quiet = SimpleNamespace(start=lambda: None, stop=lambda: None, close=lambda: None)
     config = tmp_path / "cold.json"
     config.write_text(json.dumps({"boot_id": str(boot), "offer_id": str(uuid4()), "operation_id": str(uuid4()),
                                   "environment": primitive(environment("a")), "base_abi": "base-v2",
                                   "graphics_abi": "graphics-v2", "plugin_abi": "plugins-v2"}))
     monkeypatch.setattr(sys, "argv", ["app-broker", "--config", str(config)])
     monkeypatch.setattr(Path, "lstat", lambda path: SimpleNamespace(st_uid=0, st_mode=0o100600))
-    monkeypatch.setattr(broker_runner, "boot_id", lambda: boot)
-    monkeypatch.setattr(broker_runner, "BootStore", lambda *args, **kwargs: None)
-    monkeypatch.setattr(broker_runner, "FileEffectJournal", lambda store: None)
-    monkeypatch.setattr(broker_runner, "AppEffectBroker", broker)
+    for name, value in {
+        "boot_id": lambda: boot, "BootStore": lambda *args, **kwargs: quiet, "FileEffectJournal": lambda store: None,
+        "AppEffectBroker": broker, "ProbeListener": listener, "ProbeThread": lambda *args, **kwargs: quiet,
+        "apps_session": lambda *args: quiet, "BusPlayerLine": lambda session: SimpleNamespace(state=None),
+        "player_statement": lambda *args, **kwargs: None, "feed_listener": lambda *args: quiet, "BrokerLoop": loop,
+    }.items():
+        monkeypatch.setattr(broker_runner, name, value)
     with pytest.raises(Built):
         broker_runner.main()
-    assert type(built[0]) is HeldRunDriver
+    held = given["broker"]
+    assert type(held) is HeldRunDriver and given["listener"] is held and given["loop"] is held
+    assert given["look_again"] == held.look_again
+
+
+def test_an_app_that_stops_answering_is_looked_at_in_full_again(child, tmp_path, monkeypatch):
+    """The real loop, judge and probe thread. The unit is given up with its process stuck in the
+    kernel: once the Player reads Not responding the broker sees that no run is left, as it would
+    without the hold, so that the exit is not first seen later, under another Weston (issue #125).
+    Mutation probe: never ask the driver to look again -> the run is current for good."""
+    run = running(child)
+    loop, _feed, _driver, _running, boot = loop_for(tmp_path, monkeypatch, running=run)
+    inner = Driver(run)
+    held = HeldRunDriver(inner)
+    loop.driver, loop.look_again = held, held.look_again
+    told = []
+    loop.display.tell = told.append
+    try:
+        turns(loop, 1)
+        inner.found = None                                  # systemd gave the unit up
+        for _ in range(200):
+            turns(loop, 1)
+            if told[-1] is None:
+                break
+        assert told[0] is not None and told[-1] is None and held.current() is None
+        assert child.process.poll() is None                 # and it still runs
+    finally:
+        loop.probes.close()
+        boot.close()
+
+
+def test_a_killed_app_reads_not_responding_before_systemd_can_give_its_unit_up():
+    """A process past SIGKILL answers no ping, and systemd waits another stop timeout before it gives
+    the unit up. So full looks are back before a held run could hide that."""
+    unanswered = max((MISS_LIMIT + 1) * PROBE_PERIOD_MS, STARTUP_BUDGET_MS + PROBE_PERIOD_MS)
+    assert unanswered + UNANSWERED_WINDOW_MS < STOP_TIMEOUT_SECONDS * 1000
+
+
+@pytest.mark.parametrize("word", list(PlayerWord))
+def test_only_a_running_player_is_not_looked_at_in_full_again(word, child, tmp_path, monkeypatch):
+    """Mutation probe: ask again for Not responding alone."""
+    loop, _feed, _driver, _running, boot = loop_for(tmp_path, monkeypatch, running=running(child))
+    asked = []
+    loop.look_again = lambda: asked.append(True)
+    stated = loop.player.state()
+    monkeypatch.setattr(loop.player, "state", lambda: stated.model_copy(update={"state": word}))
+    try:
+        loop.turn()
+        assert bool(asked) is (word is not PlayerWord.RUNNING)
+    finally:
+        loop.probes.close()
+        boot.close()
+
+
+def test_a_running_player_is_never_looked_at_in_full_again_by_the_loop(child, tmp_path, monkeypatch):
+    """Mutation probe: ask again whatever the word -> a full look every turn."""
+    run = running(child)
+    loop, _feed, _driver, _running, boot = loop_for(tmp_path, monkeypatch, running=run)
+    inner = Driver(run)
+    held = HeldRunDriver(inner)
+    loop.driver, loop.look_again = held, held.look_again
+    try:
+        loop.turn()
+        loop.heard.put(Answered(AppRunKey.of(run)))
+        loop.turn()
+        looks = inner.looks
+        for _ in range(50):
+            loop.turn()
+        assert inner.looks <= looks + 1
+    finally:
+        loop.probes.close()
+        boot.close()
+
+
+def test_every_other_call_is_the_inner_drivers():
+    inner = Mock(spec=AppProcessDriver)
+    driver = HeldRunDriver(inner)
+    names = [name for name in vars(AppProcessDriver) if not name.startswith("_") and name != "current"]
+    given = {"verify": ("e",), "select": ("e",), "start": ("e", "o")}
+    assert len(names) == 9
+    for name in names:
+        answer = getattr(driver, name)(*given.get(name, ()))
+        assert inner.method_calls[-1] == getattr(call, name)(*given.get(name, ()))
+        if name not in ("stop", "stop_foreign", "select"):
+            assert answer is getattr(inner, name).return_value, name
+    assert len(inner.method_calls) == len(names)
+
+
+def test_the_start_time_is_read_again_once_held(child, tmp_path, monkeypatch):
+    """The pid changes hands between the look and the hold. Mutation probe: read the start time
+    before opening -> the newcomer is held as the run."""
+    pid, ticks = child.process.pid, child.identity.start_ticks
+    stat = tmp_path / str(pid) / "stat"
+    stat.parent.mkdir()
+
+    def birth(value):
+        stat.write_text(f"{pid} (x) S " + " ".join(["1"] * 18 + [str(value)] + ["0"] * 5))
+    birth(ticks)
+    opened = HeldProcess.open
+
+    def changes_hands(number):
+        birth(ticks + 1)
+        return opened(number)
+    monkeypatch.setattr(HeldProcess, "open", changes_hands)
+    inner = Driver(running(child))
+    driver = HeldRunDriver(inner, proc=tmp_path)
+    driver.current()
+    driver.current()
+    assert inner.looks == 2
+
+
+def test_an_app_that_cannot_be_held_is_looked_at_in_full_each_time(child, monkeypatch):
+    monkeypatch.setattr(HeldProcess, "open", lambda pid: None)
+    inner = Driver(running(child))
+    driver = HeldRunDriver(inner)
+    assert driver.current() == driver.current() == inner.found and inner.looks == 2
+
+
+def test_the_same_pid_with_another_start_time_is_another_process(child):
+    checks = Checks()
+    granted = GrantedProcess(checks)
+    surface = _surface(Shell(child.identity).identity)
+    assert granted.verify(SurfaceGrant(surface, UID, True))
+    checks.answer = False
+    other = replace(surface, process=replace(surface.process, start_ticks=surface.process.start_ticks + 1))
+    assert not granted.alive(SurfaceGrant(other, UID, True)) and checks.asked == 2
+
+
+def test_a_handoff_of_a_process_that_ended_releases_nothing(display, child):
+    """Mutation probe: check `presented` alone."""
+    backend, shell, _checks, grant = display
+    grant_id, exited = backend.allow(grant), []
+    backend.host.process_exited = exited.append
+    child.end()
+    shell.send({"event": "handoff_presented", "identity": shell.identity, "grant_id": str(grant_id),
+                "handoff_id": str(uuid4())})
+    assert backend.dispatch() is None and exited == [grant.surface.process]

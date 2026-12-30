@@ -25,7 +25,8 @@ class GrantedProcess:
         """The full check, for a decision: a grant, a candidate, a revision, a release. A process
         that passes is held from before its check; one that cannot be held passes all the same."""
         held = HeldProcess.open(grant.surface.process.pid)
-        passed = self._check(grant)
+        # One that ended meanwhile passes nothing: until PID1 reaps it, it still looks whole.
+        passed = self._check(grant) and (held is None or held.running())
         if held is not None and not passed:
             held.close()
             held = None

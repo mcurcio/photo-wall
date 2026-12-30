@@ -23,12 +23,12 @@ class HeldProcess:
 
     @classmethod
     def open(cls, pid: int) -> HeldProcess | None:
-        """Hold whichever process has `pid` now; None when none has, or it cannot be held. Check
-        its identity after this, never before: only then is what the check proved true of the
+        """Hold whichever process has `pid` now; None when none has, or it cannot be held. Its
+        identity is read after this (again, where it was checked before): only then is it the
         process held."""
         try:
             return cls(os.pidfd_open(pid))
-        except (ProcessLookupError, ValueError):
+        except ProcessLookupError:
             return None   # nobody has it: no fault
         except OSError as error:
             if str(error) not in _told:

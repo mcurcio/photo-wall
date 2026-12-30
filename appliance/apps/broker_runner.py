@@ -39,7 +39,7 @@ from appliance.kernel.boot_store import BootStore
 from appliance.kernel.clock import boot_id, boottime_ms, wall_ms
 from appliance.kernel.node_start import NodeStart
 from contracts.app_environment import AppEnvironmentRefV2
-from contracts.layers import StartStepName
+from contracts.layers import PlayerWord, StartStepName
 from contracts.node_app_link import PROBE_SOCKET
 from contracts.node_player import PlayerState
 from contracts.since_clock import SinceClock
@@ -161,17 +161,18 @@ class BrokerLoop:
     restarts the app by itself (issue #125). A person's
     Restart (decision 0036) is the one exception, and it is a person's: each turn hands the ask the
     bus method accepted (`asks`) to the broker once (`AppEffectBroker.restart`: one stop, one start,
-    never repeated)."""
+    never repeated). While the Player is not Running, each turn begins with a full look (`look_again`,
+    `HeldRunDriver`): a process that no longer answers may have outlived its unit."""
 
     def __init__(self, *, broker, store, driver, listener, probes: ProbeThread,
                  feeds: FeedListener, display: DisplayRuns, player: PlayerStatement,
                  heard: queue.SimpleQueue[ProbeFact], asks: RestartAsks, command: ColdStart,
-                 start: NodeStart, record: EffectRecord | None = None,
+                 start: NodeStart, look_again: Callable[[], None], record: EffectRecord | None = None,
                  clock: Callable[[], int] = boottime_ms, proc: Path = Path("/proc")):
         self.broker, self.store, self.driver = broker, store, driver
         self.listener, self.probes, self.feeds = listener, probes, feeds
         self.display, self.player, self.heard, self.asks = display, player, heard, asks
-        self.command, self.start = command, start
+        self.command, self.start, self.look_again = command, start, look_again
         self.record = record    # the journal's record, as the broker last answered it
         self.display_restarting = False  # Display's own restart took the run (`_display_took_it`)
         self.clock, self.proc = clock, proc
@@ -195,6 +196,8 @@ class BrokerLoop:
             self.probes.publish_run(run)
         self._hear()
         stated = self.player.state()
+        if stated.state is not PlayerWord.RUNNING:
+            self.look_again()
         if known:
             self.asks.current(CurrentPlayer(stated.boot, self.record is not None, stated.run))
         self._settle()
@@ -399,7 +402,8 @@ def main() -> None:
                           feeds=feeds, display=DisplayRuns(), player=player, heard=heard, asks=asks,
                           command=ColdStart(UUID(value["operation_id"]), kernel_boot_id, UUID(value["offer_id"]),
                                             environment),
-                          start=NodeStart(units_every_s=START_UNITS_SECONDS), record=record)
+                          start=NodeStart(units_every_s=START_UNITS_SECONDS), look_again=driver.look_again,
+                          record=record)
         while True:
             loop.turn()
             time.sleep(0.1)
