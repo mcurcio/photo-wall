@@ -254,6 +254,7 @@ def test_defer_passes_the_queueing_lock_and_an_asset_jobs_lock_inside_a_savepoin
     keys = job_keys(job)
     assert app.configured == [{
         "name": task_name(type(job)), "allow_unknown": False,
+        "priority": type(job).delivery.priority,
         "lock": keys.lock if holds_lock else None,
         "queueing_lock": keys.queueing_lock, "connection": conn, "schedule_at": at,
     }]

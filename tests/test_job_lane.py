@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from datetime import timedelta
 
 import procrastinate
 import pytest
@@ -15,17 +16,20 @@ from central.infra.asset_records import PgAssetRecords
 from central.infra.execution import JobExecutor
 from central.infra.job_queue import build_app, decode, defer, redeliver_async
 from central.infra.outcomes import JobOutcomes
+from central.infra.publisher import ProcrastinatePublisher
 from central.infra.queue_ops import QueueRescue
 from central.infra.runtime import JobRuntime
 from central.infra.transactions import PgTransactions, pg_connection
 from central.infra.turn import DEATHS_ALLOWED, WORKER_DIED, Turn
-from central.kernel.handling import RunAlone
+from central.kernel.handling import RunAlone, TransientFailure
 from central.kernel.jobs import Delivery, Job, QueueName, job_keys
+from central.kernel.publishing import Failed
 from contracts.time import ManualClock, SystemClock
 
 
 class Heavy(Job[None], name="test.lane_heavy",
-            delivery=Delivery(queue=QueueName.TRANSCODE, lane="test_lane")):
+            delivery=Delivery(queue=QueueName.TRANSCODE, lane="test_lane",
+                              retry=(timedelta(minutes=5),))):
     name: str
 
 
@@ -48,6 +52,8 @@ class HeavyHandler:
         self.most = max(self.most, self.running)
         try:
             await self.gate.wait()
+            if job.name == "fails":
+                raise TransientFailure("boom")
             self.done.append(job.name)
         finally:
             self.running -= 1
@@ -71,6 +77,9 @@ class Lane:
             self.dsn, [self.heavy, self.light], slots, transactions=self.transactions,
             assets=PgAssetRecords(SystemClock()), clock=SystemClock(), catalog=(Heavy, Light))
         self.app = build_app(procrastinate.SyncPsycopgConnector(conninfo=self.dsn), (Heavy, Light), None)
+        self.publisher = ProcrastinatePublisher(
+            self.dsn, transactions=self.transactions, outcomes=JobOutcomes(), feed=None,
+            assets=PgAssetRecords(SystemClock()), clock=SystemClock(), job_types=(Heavy, Light))
 
     def publish(self, *jobs, turn=Turn()):
         with self.transactions.begin() as tx:
@@ -170,6 +179,8 @@ def test_a_job_that_kills_its_worker_is_tried_once_more_alone_and_then_fails(lan
 
     async def scenario():
         await until(lambda: lane.outcome(job) is not None, "no outcome")
+        handle = await lane.publisher.publish_now(job, retry_terminal=True)  # a new request
+        assert await handle.wait(timeout=timedelta(0)) == Failed(True, WORKER_DIED, None)
     lane.run(scenario)
     assert (lane.outcome(job).status, lane.outcome(job).reason) == ("terminal", WORKER_DIED)
     assert lane.heavy.asked == lane.heavy.most == 0  # never run by this worker
@@ -196,6 +207,96 @@ def test_a_hand_over_that_merges_into_a_waiting_copy_takes_that_copy_to_the_lane
     assert lane.rows("todo") == [(job, Turn(1, alone=True, deaths=1), "lane:test_lane")]
     assert asyncio.run(hand_over(Turn(2))) is False
     assert lane.rows("todo") == [(job, Turn(2, alone=True, deaths=1), "lane:test_lane")]
+
+
+def test_a_waiting_retry_never_holds_the_lane(lane):
+    """The first conversion fails while a second request for it stands in the lane: that copy starts
+    before its backoff ends, and must wait for it outside. Mutation probe: re-publish it at its own
+    turn -> the next conversion waits five minutes."""
+    first, second = Heavy(name="fails"), Heavy(name="next")
+    lane.publish(first)
+
+    async def scenario():
+        await until(lambda: lane.heavy.running == 1, "it never ran")
+        lane.publish(first)
+        await until(lambda: lane.heavy.asked == 2 and any(
+            turn.alone for _, turn, _ in lane.rows("todo")), "the second request never queued")
+        lane.publish(second)
+        lane.heavy.gate.set()
+        await until(lambda: "next" in lane.heavy.done, "the lane is blocked")
+    lane.run(scenario)
+    assert lane.rows("todo") == [(first, Turn(1), None)]
+    assert lane.outcome(first).status == "transient"
+
+
+def test_a_job_with_a_death_counted_runs_only_alone_and_ahead_of_the_lane(lane):
+    """Mutation probes: check it beside others -> it can be blamed for their worker; no priority ->
+    a photo rescued with a dead worker waits behind every conversion."""
+    lane.heavy.gate.set()
+    lane.publish(Heavy(name="a"), Heavy(name="b"), turn=Turn(alone=True))
+    lane.publish(Heavy(name="rescued"), turn=Turn(1, deaths=1))
+
+    async def scenario():
+        await until(lambda: len(lane.heavy.done) == 3, "the lane stopped")
+    lane.run(scenario)
+    assert lane.heavy.asked == 0 and lane.heavy.done.index("rescued") < 2
+    lane.publish(Heavy(name="c"), turn=Turn(alone=True))
+    lane.publish(Heavy(name="d"), turn=Turn(alone=True, deaths=1))
+    die(lane)
+    assert [row[0].name for row in lane.rows("doing")] == ["d"]
+
+
+@pytest.mark.parametrize("ending", ["cancelled", "silent"])
+def test_a_runtime_that_ends_by_itself_does_not_wait_for_a_run_that_is_alone(
+        lane, monkeypatch, ending):
+    """Mutation probe: cancel it only for `stop()` -> the worker waits with no heartbeat."""
+    monkeypatch.setattr("central.infra.runtime.HEARTBEAT_SECONDS", .2)
+    lane.publish(Heavy(name="long"))
+
+    async def within():
+        running = asyncio.create_task(lane.runtime.run())
+        await until(lambda: lane.heavy.running == 1, "it never ran")
+        if ending == "cancelled":
+            running.cancel()
+        else:
+            async def fail(*_):
+                raise OSError("the database is away")
+            monkeypatch.setattr("procrastinate.manager.JobManager.update_heartbeat", fail)
+        await asyncio.wait({running}, timeout=10)
+        assert running.done() and (running.cancelled() or running.exception())
+    asyncio.run(within())
+    assert [row[:2] for row in lane.rows("todo")] == [(Heavy(name="long"), Turn(alone=True))]
+
+
+def test_a_failed_hand_over_is_tried_again_and_a_raced_one_keeps_its_turn(lane, monkeypatch):
+    """Mutation probes: insert once -> the job is gone with no outcome; ignore a merge that found no
+    pending copy -> the turn is gone."""
+    import central.infra.job_queue as queue
+    real, tries = queue.defer_async, []
+
+    async def flaky(app, job, turn, **kwargs):
+        tries.append(turn)
+        if len(tries) == 1:
+            raise OSError("a stale connection")
+        if len(tries) == 2:
+            return False  # merged, but the pending copy has just been fetched
+        return await real(app, job, turn, **kwargs)
+    monkeypatch.setattr(queue, "defer_async", flaky)
+    lane.publish(Heavy(name="once"))
+    lane.heavy.gate.set()
+
+    async def scenario():
+        await until(lambda: lane.heavy.done == ["once"], "the job was lost")
+    lane.run(scenario)
+    assert tries == [Turn(alone=True)] * 3 and lane.heavy.asked == 1
+
+
+def test_a_lock_taken_by_another_worker_is_no_job(lane, monkeypatch):
+    async def taken(*_):
+        raise procrastinate.exceptions.UniqueViolation(
+            "taken", constraint_name="procrastinate_jobs_lock_idx_v1", queueing_lock=None)
+    monkeypatch.setattr("procrastinate.manager.JobManager.fetch_job", taken)
+    assert asyncio.run(lane.runtime._app.job_manager.fetch_job(None, 1)) is None
 
 
 def test_turns():

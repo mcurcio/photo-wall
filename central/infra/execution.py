@@ -11,7 +11,8 @@ The outcome commits BEFORE the redelivery is requested, so a redelivered copy al
 copy that starts early inside a retry window re-publishes itself for the window's end without
 running. A handler that raises `RunAlone` hands its job to its type's lane, where one delivery runs
 at a time (`handle_alone`); that hand-over is no outcome. A job whose worker died twice is not run
-again: `terminal`, `worker_died` (`central/infra/turn.py`). `CancelledError` propagates untouched: no outcome, no redelivery.
+again: `terminal`, `worker_died` (`central/infra/turn.py`). `CancelledError` propagates untouched: no
+outcome, no redelivery.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from central.infra.turn import DEATHS_ALLOWED, WORKER_DIED, Turn
 from central.kernel.assets import AssetReady
 from central.kernel.handling import (
     Handler,
+    LaneHandler,
     ProducedFactsConflict,
     RunAlone,
     TerminalFailure,
@@ -73,7 +75,7 @@ def _handler_table(handlers: Sequence[Handler[Any, Any]],
         job_type = handler_job_type(handler)  # TypeError: hints missing, wrong or unregistered
         if job_type in table:
             raise ValueError(f"two handlers for {job_type.job_name}")
-        if (job_type.delivery.lane is None) == hasattr(handler, "handle_alone"):
+        if (job_type.delivery.lane is None) == isinstance(handler, LaneHandler):
             raise TypeError(f"{job_type.job_name}: a lane and `handle_alone` go together")
         table[job_type] = handler
     known = set(catalog)
@@ -122,11 +124,16 @@ class JobExecutor:
                 and stored.retry_not_before is not None
                 and self._clock.utc() < stored.retry_not_before
                 - EARLY_COPY_TOLERANCE.total_seconds()):
-            await self._redeliver(Redelivery(job, turn, stored.retry_not_before))
+            await self._redeliver(Redelivery(job, turn.waiting(), stored.retry_not_before))
+            return None
+        if turn.deaths and not turn.alone:
+            # Only a job that was alone can be blamed for its next dead worker.
+            await self._redeliver(Redelivery(job, turn.in_lane(), None))
             return None
 
         try:
-            result = await (handler.handle_alone(job) if turn.alone  # type: ignore[attr-defined]
+            result = await (handler.handle_alone(job)
+                            if turn.alone and isinstance(handler, LaneHandler)
                             else handler.handle(job))
             if type(job).asset_kind is not None and not isinstance(result, AssetReady):
                 raise TypeError(f"{type(job).__name__} handler returned {result!r}")

@@ -50,10 +50,11 @@ def task_name(job_type: type[Job[Any]]) -> str:
 
 
 def job_kwargs(job: Job[Any], turn: Turn) -> dict[str, Any]:
-    """The task kwargs of one delivery of `job`."""
+    """The task kwargs of one delivery of `job`; `alone` and `deaths` only when set."""
     job_keys(job)  # TypeError for an unregistered job type
-    return {**job.model_dump(mode="json"), ATTEMPT_KWARG: turn.attempt, ALONE_KWARG: turn.alone,
-            DEATHS_KWARG: turn.deaths}
+    lane = {ALONE_KWARG: turn.alone, DEATHS_KWARG: turn.deaths}
+    return {**job.model_dump(mode="json"), ATTEMPT_KWARG: turn.attempt,
+            **{name: value for name, value in lane.items() if value}}
 
 
 def decode(task_name: str, kwargs: Mapping[str, Any]) -> tuple[Job[Any], Turn]:
@@ -120,6 +121,12 @@ def _lock(job: Job[Any], turn: Turn) -> str | None:
     return job_keys(job).lock if type(job).asset_kind is not None else None
 
 
+def _priority(job_type: type[Job[Any]], turn: Turn) -> int:
+    """A job whose worker died goes ahead of its lane: it may be a photo that only ran beside the
+    culprit, and must not wait behind every conversion."""
+    return job_type.delivery.priority + (1 if turn.deaths else 0)
+
+
 def _register(app: procrastinate.App, job_type: type[Job[Any]], body: TaskBody) -> None:
     name = task_name(job_type)
     delivery = job_type.delivery
@@ -153,6 +160,7 @@ def _deferrer(app: procrastinate.App, job: Job[Any], turn: Turn, *, connection: 
     # allow_unknown=False: a type this app was not built with must never land on the
     # procrastinate "default" queue.
     return app.configure_task(task_name(type(job)), allow_unknown=False, lock=_lock(job, turn),
+                              priority=_priority(type(job), turn),
                               queueing_lock=job_keys(job).queueing_lock, connection=connection,
                               schedule_at=schedule_at)
 
@@ -203,10 +211,12 @@ _CARRY_TURN: Final = (
     f"'{ATTEMPT_KWARG}', greatest(coalesce((args ->> '{ATTEMPT_KWARG}')::int, 0), %(attempt)s::int), "
     f"'{ALONE_KWARG}', coalesce((args ->> '{ALONE_KWARG}')::boolean, false) OR %(alone)s::boolean, "
     f"'{DEATHS_KWARG}', greatest(coalesce((args ->> '{DEATHS_KWARG}')::int, 0), %(deaths)s::int)), "
+    "priority = greatest(priority, %(priority)s::int), "
     # A copy that waits for a later time must not stand in the lane until then.
     "lock = CASE WHEN %(alone)s::boolean THEN %(lock)s ELSE lock END, "
     "scheduled_at = CASE WHEN %(alone)s::boolean THEN NULL ELSE scheduled_at END "
-    "WHERE status = 'todo' AND queueing_lock = %(queueing_lock)s AND task_name = %(task_name)s")
+    "WHERE status = 'todo' AND queueing_lock = %(queueing_lock)s AND task_name = %(task_name)s RETURNING id")
+_REDELIVER_TRIES: Final = 3
 
 
 async def redeliver_async(app: procrastinate.App, job: Job[Any], turn: Turn, *,
@@ -215,14 +225,15 @@ async def redeliver_async(app: procrastinate.App, job: Job[Any], turn: Turn, *,
     pending (`todo`) copy, which then carries at least this turn.
 
     A merge must not reset the backoff, lose the lane or forget a dead worker: the pending copy may
-    be a request's `Turn()`. Called while the redelivering copy is still `doing`; an asset job's
-    lock keeps the pending copy from being fetched in between. A pending copy fetched first is no
-    longer `todo`, so it is left as it is.
+    be a request's `Turn()`. A pending copy that a worker takes between the insert and the merge
+    leaves room for a new one, so the insert is tried again.
     """
-    if await defer_async(app, job, turn, schedule_at=schedule_at):
-        return True
-    await app.connector.execute_query_async(
-        _CARRY_TURN, attempt=turn.attempt, alone=turn.alone, deaths=turn.deaths,
-        lock=_lock(job, turn), queueing_lock=job_keys(job).queueing_lock,
-        task_name=task_name(type(job)))
-    return False
+    for _ in range(_REDELIVER_TRIES):
+        if await defer_async(app, job, turn, schedule_at=schedule_at):
+            return True
+        if await app.connector.execute_query_all_async(
+                _CARRY_TURN, attempt=turn.attempt, alone=turn.alone, deaths=turn.deaths,
+                lock=_lock(job, turn), priority=_priority(type(job), turn),
+                queueing_lock=job_keys(job).queueing_lock, task_name=task_name(type(job))):
+            return False
+    raise RuntimeError("redelivery_raced")

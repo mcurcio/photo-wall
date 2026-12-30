@@ -255,7 +255,7 @@ class RowStatus:
 def guard(monkeypatch, failures, row_status="doing"):
     monkeypatch.setattr(runtime_module, "COMPLETION_RETRY_DELAYS", (0, 0, 0))
     lost = []
-    manager = runtime_module._CompletionGuard(RowStatus(row_status), lambda: lost.append(True))
+    manager = runtime_module._CompletionGuard(RowStatus(row_status), lost.append)
     finish = FlakyFinish(failures)
     monkeypatch.setattr(manager, "finish_job_by_id_async", finish)
     job = SimpleNamespace(id=5)
@@ -272,7 +272,7 @@ def test_a_completion_that_cannot_be_written_stops_the_runtime(monkeypatch):
     manager, finish, lost, job = guard(monkeypatch, failures=99)
     with pytest.raises(procrastinate.exceptions.ConnectorException):
         asyncio.run(manager.finish_job(job, "succeeded", False))
-    assert finish.calls == 4 and lost == [True]
+    assert finish.calls == 4 and lost == [runtime_module.COMPLETION_NOT_RECORDED]
 
 
 @pytest.mark.parametrize("row_status", [
@@ -284,7 +284,7 @@ def test_a_completion_that_cannot_be_written_to_an_open_or_unreadable_row_stops(
     manager, finish, lost, job = guard(monkeypatch, failures=99, row_status=row_status)
     with pytest.raises(procrastinate.exceptions.ConnectorException):
         asyncio.run(manager.finish_job(job, "succeeded", False))
-    assert lost == [True]
+    assert lost == [runtime_module.COMPLETION_NOT_RECORDED]
 
 
 @pytest.mark.parametrize("row_status", ["failed", "succeeded", "cancelled", None])
@@ -306,7 +306,7 @@ def test_a_lost_completion_ends_run_with_an_error(monkeypatch):
         running = asyncio.create_task(runtime.run())
         while len(started) < 1:
             await asyncio.sleep(0)
-        runtime._completion_lost()
+        runtime._worker_lost(runtime_module.COMPLETION_NOT_RECORDED)
         await asyncio.wait_for(running, 1)
 
     with pytest.raises(RuntimeError, match="completion_not_recorded"):

@@ -47,7 +47,9 @@ _TRANSFORMS = {
 _PIPES = {"JPEG": "jpeg_pipe", "PNG": "png_pipe", "WEBP": "webp_pipe"}
 # One picture stream and nothing about it: no sound, no metadata, no chapters, no turn.
 _PICTURES_ONLY: Final = ("-map", "0:v:0", "-an", "-sn", "-dn", "-map_metadata", "-1",
-                         "-map_chapters", "-1", "-metadata:s:v:0", "rotate=0")
+                         "-map_metadata:s:v", "-1", "-map_chapters", "-1", "-metadata:s:v:0", "rotate=0")
+# HEVC level 4.1's most in the Main tier, for both the rate and its buffer (H.265 table A.9).
+_MAIN_TIER_KBITS: Final = 20_000
 # ffprobe's packet list (about 15 bytes a picture) of the longest, fastest video accepted.
 _PACKET_LISTING_BYTES: Final = 4 * 1024**2
 _MATRICES = {
@@ -243,9 +245,11 @@ class _Deadline:
         started, loop = self.clock.monotonic(), asyncio.get_running_loop()
         left = (wall.when() or loop.time()) - loop.time()
         wall.reschedule(None)
-        yield
-        self.end += self.clock.monotonic() - started
-        wall.reschedule(loop.time() + left)
+        try:
+            yield
+        finally:
+            self.end += self.clock.monotonic() - started
+            wall.reschedule(loop.time() + left)
 
 
 def _file_hashes(path: Path, maximum: int, deadline: _Deadline | None = None) -> tuple[int, str, str]:
@@ -845,9 +849,7 @@ class Preparer:
         filter writes the colour the check found into the stream's header, where a source may
         have left it out."""
         return [str(self.ffmpeg), "-nostdin", "-hide_banner", "-v", "error", "-xerror", "-y",
-                *self._input_flags(), "-i", str(source), "-map", "0:v:0", "-an", "-sn", "-dn",
-                "-map_metadata", "-1", "-map_metadata:s:v", "-1", "-map_chapters", "-1",
-                "-c:v", "copy", "-bsf:v",
+                *self._input_flags(), "-i", str(source), *_PICTURES_ONLY, "-c:v", "copy", "-bsf:v",
                 "hevc_metadata=colour_primaries=1:transfer_characteristics=1:"
                 "matrix_coefficients=1:video_full_range_flag=0",
                 "-tag:v", "hvc1", "-movflags", "+faststart", "-f", "mp4", str(destination)]
@@ -860,6 +862,15 @@ class Preparer:
         if major and int(major.group(1)) >= 6:
             argv += ["-display_rotation", "0"]
         return argv
+
+    @staticmethod
+    def _rate_limit(profile: PlaybackProfile, duration: float) -> str:
+        """x265's bitrate ceiling (kbit/s and kbit) that keeps a copy `duration` long under the
+        profile's `max_bytes`: only a long or a busy video meets it, and is then coarser."""
+        total = profile.max_bytes * 8 / 1000 * .9  # x265 may run a little over
+        window = min(_MAIN_TIER_KBITS, total / 4)
+        rate = min(_MAIN_TIER_KBITS, (total - window) / duration)
+        return f"vbv-maxrate={max(1, int(rate))}:vbv-bufsize={max(1, int(window))}"
 
     def _convert_argv(self, source: Path, destination: Path, video: VideoFacts,
                       size: tuple[int, int], recipe: VideoRecipe, build: BuildIdentity) -> list[str]:
@@ -875,7 +886,8 @@ class Preparer:
                 "-crf", str(recipe.crf), "-profile:v", "main",
                 "-g", str(max(1, math.ceil(fps * recipe.gop_seconds))),
                 "-threads", str(threads), "-x265-params",
-                f"log-level=error:pools={threads}:level-idc={level}:high-tier=0",
+                f"log-level=error:pools={threads}:level-idc={level}:high-tier=0:"
+                + self._rate_limit(profile, video.duration),
                 "-tag:v", "hvc1", "-pix_fmt", "yuv420p",
                 "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
                 "-color_range", "tv", "-movflags", "+faststart", "-f", "mp4", str(destination)]
@@ -884,8 +896,9 @@ class Preparer:
                           recipe: VideoRecipe, deadline: _Deadline, wall: asyncio.Timeout,
                           ) -> VideoFacts:
         """The copy at `destination`, proved to be what the Pi plays and as long as its source,
-        and decoded whole; anything else is preparation_invalid. Its weight and key frames are the
-        encoder's own (`crf`, `gop_seconds`) or were checked on the source."""
+        and decoded whole; anything else is preparation_invalid. Its weight and key frames were
+        checked on the source or are the encoder's (`_rate_limit`, `gop_seconds`): a copy a little
+        over its weight is still shown."""
         made = self._video(await self._probe(destination, deadline), output=True)
         if (mismatches(made, recipe.profile, size_bytes=0, keyframe_gap=0)
                 or (made.width, made.height) != size

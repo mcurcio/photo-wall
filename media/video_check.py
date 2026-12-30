@@ -64,7 +64,7 @@ def mismatches(video: VideoFacts, profile: PlaybackProfile, *, size_bytes: int,
         Mismatch.FRAME_RATE: video.fps > profile.max_fps + _FPS_TOLERANCE,
         Mismatch.BYTES: size_bytes > profile.max_bytes,
         Mismatch.KEYFRAME_GAP: keyframe_gap > profile.max_keyframe_gap,
-        Mismatch.COLOUR_RANGE: video.full_range,
+        Mismatch.COLOUR_RANGE: video.full_range != profile.full_range,
         Mismatch.ROTATED: video.orientation != 1,
         Mismatch.PIXEL_SHAPE: video.sar != 1,
     }

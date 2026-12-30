@@ -50,6 +50,7 @@ from central.fleet.player_restart import NoHubPlayerRestart
 from central.frame_status.views import FramePlace, HomeView
 from central.home_routes import HOME, HOME_CHANGE_EVENT, HOME_CHANGES
 from central.infra.home_wakes import PresentingWakes
+from central.infra.turn import Turn
 from central.kernel.job_types import FetchLibraryThumbnail
 from central.library_routes import LIBRARY_THUMBNAIL
 from central.node_bus_wiring import HUB_CONFIG_ENV, HUB_URL_ENV
@@ -254,7 +255,7 @@ def test_home_names_only_centrals_thumbnail_of_the_presented_photo(registry, tmp
                 runtime = build_job_runtime(registry.db, registry.clock, cache_root=tmp_path / "cache", env={},
                                             thumbnails=FakeOrigin(), media_maker=PrepareMediaStub(),
                                             reboot=NoHubReboot(), player_restart=NoHubPlayerRestart())
-                assert await runtime._executor.execute(FetchLibraryThumbnail(asset_id=asset_id), 0) == "ok"
+                assert await runtime._executor.execute(FetchLibraryThumbnail(asset_id=asset_id), Turn()) == "ok"
                 served = await client.get(path, headers={**AUTH, "Sec-Fetch-Site": "same-origin"})
             assert served.status_code == 200 and served.headers["content-type"] == "image/jpeg"
             assert "location" not in served.headers

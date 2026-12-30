@@ -32,7 +32,7 @@ This is the direct play, remux and transcode split of Jellyfin and Plex, less di
 
 ```ts
 interface PlaybackProfile {        // contracts/playback_profile.py; PI_5 is the one instance
-  codec: "hevc"; codec_profile: "Main"; pixel_format: "yuv420p"; colour: "bt709-limited";
+  codec: "hevc"; codec_profile: "Main"; pixel_format: "yuv420p"; full_range: false;
   max_level: number;               // 4.1
   long_edge: number;               // 1920
   max_pixels: number;              // 2,073,600, in any shape
@@ -48,22 +48,23 @@ The 32 MiB and 4 s are first values, not measurements.
 
 Design rules:
 
-1. **One definition.** The video recipe holds the profile, the output check judges the copy by it, and the Player picks its decoder by its codec. The profile is part of a copy's name, so changing a limit judges and makes every video again, with nothing else to change.
+1. **One definition.** The video recipe holds the profile, the output check judges the copy's format, size and frame rate by it, and the Player picks its decoder by its codec. The profile is part of a copy's name, so changing a limit judges and makes every video again. A raised limit also needs what it rests on: the Pi's media cache for `max_bytes`, and the worker's memory for a larger picture (a 4K conversion fails under today's 2 GiB).
 2. **A conversion runs alone.** At most one runs, over every worker, and those waiting hold no slot, so photos and repackaging carry on beside it.
 3. **Work stops when it stalls, not when it is long.** Converting, and checking every picture of a copy, run for as long as new pictures appear, and stop after 60 seconds without one.
 
 ## How a conversion waits its turn
 
-A job type may name a **lane** (`Delivery.lane`). `PrepareMedia` starts as any job does; when its check says convert, its handler raises `RunAlone`, and the runtime publishes the job again holding procrastinate's own `lock`, named for the lane. Procrastinate runs one job per lock and leaves the rest queued (`procrastinate_fetch_job_v2`), so there is no second worker, queue or semaphore. A retry that waits for its backoff leaves the lane.
+A job type may name a **lane** (`Delivery.lane`). `PrepareMedia` starts as any job does; when its check says convert, its handler raises `RunAlone`, and the runtime publishes the job again holding procrastinate's own `lock`, named for the lane. Procrastinate runs one job per lock and leaves the rest queued (`procrastinate_fetch_job_v2`), so there is no second worker, queue or semaphore. A copy that waits for a later time never stands in the lane, and one whose worker died goes ahead of it.
 
 ## A job that kills its worker
 
-The rescue publishes a dead worker's `PrepareMedia` again **in the lane**, with the death counted; after a second death it ends `terminal`, `worker_died`. Several jobs may be running when a worker dies and nothing says which one did it, so each is tried again alone: a second death is then its own. A deploy is not a death: a stopping worker cancels the conversion it is running and publishes it again, unblamed.
+The rescue publishes a dead worker's `PrepareMedia` again **in the lane**, with the death counted; after a second death it ends `terminal`, `worker_died`. Several jobs may be running when a worker dies and nothing says which one did it, so each is tried again alone: a second death is then its own. So a job with a death counted always runs alone, and a request does not start it again (`retry_terminal` does not reach `worker_died`). A stopping worker cancels the conversion it is running and publishes it again, unblamed; any other job that outlasts the stop is killed and counted, which costs it one run alone.
 
 ## Costs
 
 - **Every video is prepared once more** (`VideoRecipe` version 5), one conversion at a time. Until its new copy is made, a video cannot show.
-- A video that must be converted is **fetched twice** from Immich: once for the check, once when its turn comes. Nothing is held while it waits.
+- A video that must be converted is **fetched twice** from Immich: once for the check, once when its turn comes. Nothing is held while it waits. One asked for again during its conversion is fetched once more, and finds the finished copy when its turn comes.
+- **A long or busy video is converted more coarsely.** The encoder's rate is capped so that the copy stays under 32 MiB: about 3.6 Mbit/s for one minute, 0.7 for five. Before, such a copy could be too heavy for the Pi's cache and never show. A copy a little over the limit is kept, not refused.
 - **A long conversion holds back the others.** A failed one does not: it leaves the lane.
 - A repackaged copy may be **larger** than a conversion would have been, up to 32 MiB.
 - A clip above 32 MiB is converted even when all else fits: about half a minute of a phone's 1080p at its usual 8 Mbit/s or so. A larger Pi cache (step 3) raises this.
@@ -76,7 +77,7 @@ The rescue publishes a dead worker's `PrepareMedia` again **in the lane**, with 
 |---|---|---|
 | 1 | Conversions one at a time, no endless re-queue, no fixed time limit | built |
 | 2 | Repackage what fits; each copy records why it was converted ([how to count them](../runbook.md#why-videos-were-converted)) | built |
-| 3 | A bench test of 4K drawing, 60 frames a second and a larger media cache on the Pi, then the profile's limits raised to what passes; the size then follows the biggest Frame that shows the video | not built |
+| 3 | A bench test of 4K drawing, 60 frames a second and a larger media cache on the Pi, then the profile's limits raised to what passes, with the worker's memory; the size then follows the biggest Frame that shows the video | not built |
 | 4 | The Player turns an upright phone recording, which is stored on its side, so it need not be converted | not built |
 
 HDR videos are still refused; showing them is separate work.

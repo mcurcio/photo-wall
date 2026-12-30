@@ -30,8 +30,12 @@ class Turn:
             raise ValueError("invalid_deaths")
 
     def retry(self) -> Turn:
-        """The next attempt, from the start: a waiting retry never holds the lane."""
-        return replace(self, attempt=self.attempt + 1, alone=False)
+        """The next attempt, from the start."""
+        return replace(self.waiting(), attempt=self.attempt + 1)
+
+    def waiting(self) -> Turn:
+        """This turn at a later time: a copy that waits for one never holds the lane."""
+        return replace(self, alone=False)
 
     def in_lane(self) -> Turn:
         return replace(self, alone=True)

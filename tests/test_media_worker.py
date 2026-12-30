@@ -110,6 +110,7 @@ class FakePreparer:
         self.prepared = []
         self.recipes = []
         self.needs_converting = ()
+        self.seconds = 0
 
     async def prepare_rendition(self, asset, rendition, destination, *, recipe=None,
                                 may_convert=True):
@@ -117,6 +118,7 @@ class FakePreparer:
         self.recipes.append(recipe)
         if self.needs_converting and not may_convert:
             raise ConversionNeeded(self.needs_converting)
+        await asyncio.sleep(self.seconds)
         source = rendition.path
         destination.write_bytes(VARIANT)
         if self.fault:
@@ -221,31 +223,28 @@ def test_failures_are_typed_and_leave_no_bytes(worker_storage, registry, fault, 
     assert not any((worker_storage.root / "media" / "blobs").iterdir())
 
 
-def test_a_video_to_convert_waits_for_its_turn_and_is_then_made_with_no_job_deadline(
+def test_a_video_to_convert_waits_for_its_turn_and_is_then_made_with_no_deadline_but_the_fetchs(
         worker_storage, registry):
-    """Mutation probes: allow converting in `handle` -> no RunAlone; keep the job deadline when
-    alone -> worker_timeout."""
+    """Mutation probes: allow converting in `handle` -> no RunAlone; hold the preparation to
+    the fetch's deadline -> worker_timeout."""
     _, key = planned(worker_storage, registry)
     source, preparer = FakeLibrary(worker_storage.clock), FakePreparer()
     preparer.needs_converting = (Mismatch.CODEC,)
-    instance = worker(worker_storage, source, preparer, limits=WorkerLimits(job_seconds=.2))
+    instance = worker(worker_storage, source, preparer, limits=WorkerLimits(fetch_seconds=.2))
     media = maker(worker_storage, instance)
     with pytest.raises(RunAlone):
         asyncio.run(media.handle(PrepareMedia(key=key)))
     assert not any((worker_storage.root / "media" / "blobs").iterdir())  # nothing held meanwhile
 
-    async def slowly():
-        source.gate = asyncio.Event()
-        asyncio.get_running_loop().call_later(.4, source.gate.set)
-        return await media.handle_alone(PrepareMedia(key=key))
-    assert asyncio.run(slowly()).size == len(VARIANT)
+    preparer.seconds = .4
+    assert asyncio.run(media.handle_alone(PrepareMedia(key=key))).size == len(VARIANT)
 
 
 def test_the_job_deadline_cancels_a_partial_download(worker_storage, registry):
     _, key = planned(worker_storage, registry)
     source = FakeLibrary(worker_storage.clock)
     source.gate = asyncio.Event()
-    instance = worker(worker_storage, source, limits=WorkerLimits(job_seconds=.2))
+    instance = worker(worker_storage, source, limits=WorkerLimits(fetch_seconds=.2))
     with pytest.raises(TransientFailure, match="worker_timeout"):
         asyncio.run(maker(worker_storage, instance).handle(PrepareMedia(key=key)))
     assert source.cancelled

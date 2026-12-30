@@ -70,7 +70,7 @@ class MediaMaker:
     def __init__(self, *, store: CacheStore, records: AssetRecords, transactions: Transactions,
                  inputs: Callable[[str], VariantInputs | None], library: LibraryWorkerStore,
                  client: Callable[[ConnectionSecret], Awaitable[LibraryClient]],
-                 preparer: PreparationClient, job_seconds: float = 330) -> None:
+                 preparer: PreparationClient, fetch_seconds: float = 330) -> None:
         self._store = store
         self._records = records
         self._transactions = transactions
@@ -78,7 +78,7 @@ class MediaMaker:
         self._library = library
         self._client = client
         self._preparer = preparer
-        self._job_seconds = job_seconds
+        self._fetch_seconds = fetch_seconds
 
     async def handle(self, job: PrepareMedia) -> MediaReady:
         """The copy, unless its video must be converted: then RunAlone."""
@@ -104,9 +104,7 @@ class MediaMaker:
         if inputs is None:
             raise TerminalFailure(VARIANT_INPUTS_UNKNOWN)
         try:
-            # Alone, each step bounds itself: the fetch by its own limit, the rest by `Preparer`.
-            async with asyncio.timeout(None if alone else self._job_seconds):
-                return await self._make(job, inputs, may_convert=alone)
+            return await self._make(job, inputs, may_convert=alone)
         except ConversionNeeded as needed:
             logger.info("%s must be converted: %s", job.key, needed)
             raise RunAlone from None
@@ -134,8 +132,10 @@ class MediaMaker:
         variant = await _blocking(self._store.temp_path, key)
         original = variant.with_name(variant.name + ".original")
         try:
-            fetched = await client.fetch_rendition(photo, plan=plan, needs=needs,
-                                                   destination=original)
+            # Preparing bounds itself, by progress for a video (`Preparer`): only the fetch is ours.
+            async with asyncio.timeout(self._fetch_seconds):
+                fetched = await client.fetch_rendition(photo, plan=plan, needs=needs,
+                                                       destination=original)
             await _blocking(self._library.record_copies, asset_id,
                             fetched.measured)
             if fetched.path.absolute() != original.absolute():

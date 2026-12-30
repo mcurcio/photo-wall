@@ -348,6 +348,7 @@ class Delivery:
     retry: tuple[timedelta, ...] = ()        # backoff delays; () = no retry
     priority: int = 0
     every: timedelta | None = None           # periodic; field-less jobs only
+    lane: str | None = None                  # its heavy runs go one at a time (0045)
 class Job(BaseModel, Generic[R]):            # frozen, extra="forbid"; R = the handler's result type
     @classmethod
     def __pydantic_init_subclass__(cls, *, name: str | None = None, delivery: Delivery | None = None,
@@ -374,9 +375,9 @@ subclassing a job type, or redefining a `Job` member (probed on pydantic 2.11.4)
 checker in CI, this is the strongest check available.
 
 **Mapping** (`central/infra/job_queue.py`, the only importer of procrastinate): task
-`"photo_wall." + name`; kwargs `model_dump(mode="json")` plus the reserved `timestamp`/`_attempt`;
-`queueing_lock` from `job_keys` for every job; the running `lock` from `_lock(job)`, which is
-`job_keys(job).lock` for an asset fetch and None otherwise; `app.periodic(cron=<every,
+`"photo_wall." + name`; kwargs `model_dump(mode="json")` plus the reserved `timestamp`, `_attempt`, `_alone` and `_deaths` (`Turn`, `central/infra/turn.py`);
+`queueing_lock` from `job_keys` for every job; the running `lock` from `_lock(job, turn)`, which is
+the type's lane for a run that is alone, `job_keys(job).lock` for any other asset fetch and None otherwise; `app.periodic(cron=<every,
 seconds-last>)`; `retry=None`. A new
 field needs a default or a new task name.
 
@@ -470,6 +471,9 @@ async def read(self, c: Candidates) -> Opened | Unavailable:   # AssetReader
 ```python
 class Handler(Protocol[J, R]):
     async def handle(self, job: J) -> R: ...
+class LaneHandler(Handler[J, R], Protocol):  # of a type with a lane
+    async def handle_alone(self, job: J) -> R: ...
+class RunAlone(Exception): ...               # raised by `handle`: this run must take the lane
 class TransientFailure(Exception):
     def __init__(self, reason: str, *, retry_after: timedelta | None = None) -> None: ...
 class TerminalFailure(Exception):
@@ -503,7 +507,7 @@ class JobRuntime:  # central.infra, concrete
 ### 10.4 Domain seams
 
 Kernel types (`central/kernel/assets.py`): `AssetKind`, `AssetKey`, `AssetReady(size, sha256)`,
-`MediaReady(AssetReady + media_type, width, height, duration)` (what a player manifest needs),
+`MediaReady(AssetReady + media_type, width, height, duration, made_from, converted_because)` (what a player manifest needs, and how the copy was made),
 `OriginLocator(url, sha256 | None, size | None)` (verifies the *download*),
 `AssetReference(owner, locator, expected_size | None, expected_digest | None)` (facts of the *produced file*;
 for an OS image the origin digest is the tarball's, not the squashfs's, so `expected_digest` is `None`),

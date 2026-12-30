@@ -22,6 +22,7 @@ import pytest
 
 from central.photo_library.model import LibraryAsset
 from central.photo_library.rendition import FrameNeed
+from contracts.playback_profile import PlaybackProfile
 from contracts.time import ManualClock
 from media.models import MediaError
 from media.prepare import (
@@ -671,6 +672,36 @@ def test_a_repackaging_that_does_not_check_out_is_converted_instead(tmp_path, na
     assert_hevc_copy(destination, native_tools)
 
 
+def test_a_failed_check_of_the_copy_leaves_time_to_convert_it(tmp_path, native_tools):
+    """Mutation probe: restore the deadline only after a good step -> preparation_timeout."""
+    source, destination = tmp_path / "original.mov", tmp_path / "variant.mp4"
+    make_fitting_video(source, native_tools)
+    marker = tmp_path / "checked"
+    tool = tool_wrapper(tmp_path / "check-fails", native_tools[0],
+                        f"if 'null' in arguments and not Path({str(marker)!r}).exists():\n"
+                        f"    Path({str(marker)!r}).touch()\n    raise SystemExit(1)")
+    result = prepare((tool, native_tools[1]), video_asset(source, native_tools), source, destination)
+    assert result.ready.converted_because == ("repackage_failed",)
+    assert_hevc_copy(destination, native_tools)
+
+
+def test_a_conversion_stays_under_the_most_a_video_may_weigh(tmp_path, native_tools):
+    """Noise, which no encoder can shrink, over its limit. Mutation probe: no rate ceiling -> the
+    copy is heavier than the original it was converted to shrink."""
+    source, destination = tmp_path / "original.mp4", tmp_path / "variant.mp4"
+    run_tool([native_tools[0], "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i",
+              "testsrc2=size=640x360:rate=30:duration=8,noise=alls=40:allf=t", "-c:v", "libx265",
+              "-preset", "ultrafast", "-crf", "24", "-pix_fmt", "yuv420p", "-g", "30",
+              "-x265-params", "log-level=error:pools=2", str(source)])
+    profile = PlaybackProfile(max_bytes=source.stat().st_size // 2)
+    asset = video_asset(source, native_tools)
+    result = asyncio.run(preparer(native_tools).prepare_rendition(
+        asset, fetched(asset, source), destination, recipe=VideoRecipe(profile=profile)))
+    assert result.ready.converted_because == ("bytes",)
+    assert .5 * profile.max_bytes < result.ready.size <= profile.max_bytes
+    assert_hevc_copy(destination, native_tools)
+
+
 def test_a_conversion_outlasts_the_deadline_while_it_makes_pictures_and_stops_when_it_stalls(
         tmp_path, native_tools):
     """Mutation probes: do not pause the deadline -> the slow one times out; never move the stall
@@ -687,8 +718,8 @@ def test_a_conversion_outlasts_the_deadline_while_it_makes_pictures_and_stops_wh
                             "        time.sleep(.5)\n"
                             f"    if {step} == 1:\n"
                             "        time.sleep(30)")
-    limits = PreparationLimits(wall_seconds=4, stall_seconds=2)
-    slow = prepare((converting(10), native_tools[1]), asset, source, tmp_path / "slow.mp4",
+    limits = PreparationLimits(wall_seconds=10, stall_seconds=3)
+    slow = prepare((converting(24), native_tools[1]), asset, source, tmp_path / "slow.mp4",
                    limits=limits)
     assert slow.ready.converted_because == ("codec", "frame_rate")
     started = time.monotonic()
