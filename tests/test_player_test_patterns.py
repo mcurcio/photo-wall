@@ -32,7 +32,7 @@ from player.geometry import (
     picture_lights,
     placement_uv,
 )
-from player.pattern_pass import PATTERN_CODES, _fragment
+from player.pattern_pass import _FRAGMENT, PATTERN_CODES
 
 SIZE_MM = (598.0, 336.0)                         # a 27" 16:9 picture's physical size
 GLOWING_TABLE = bytes([200]) * LUT_BYTES        # every colour to a bright grey: a LUT nobody misses
@@ -134,8 +134,6 @@ def test_a_pattern_needs_the_pictures_uv():
 def test_the_shader_names_every_pattern():
     assert set(PATTERN_CODES) == {None, *TestPattern} and PATTERN_CODES[None] == 0
     assert len(set(PATTERN_CODES.values())) == len(PATTERN_CODES)
-    for lut_on in (False, True):
-        source = _fragment(lut_on)
-        assert f"#define PATTERN_COMMISSIONING_GRID {PATTERN_CODES[None]}\n" in source
-        for pattern in TestPattern:
-            assert f"#define PATTERN_{pattern.name} {PATTERN_CODES[pattern]}\n" in source
+    assert f"#define PATTERN_COMMISSIONING_GRID {PATTERN_CODES[None]}\n" in _FRAGMENT
+    for pattern in TestPattern:
+        assert f"#define PATTERN_{pattern.name} {PATTERN_CODES[pattern]}\n" in _FRAGMENT

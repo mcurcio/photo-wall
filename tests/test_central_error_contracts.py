@@ -45,16 +45,16 @@ def test_the_impeded_report_round_trips():
 
 
 def test_the_largest_impeded_report_fits_its_cap():
-    """Mutation probe: IMPEDED_BYTES 16384 -> the largest valid report is refused."""
+    """Mutation probe: IMPEDED_BYTES 24576 -> the largest valid report is refused."""
     words = CentralWords(line1=WIDE * CENTRAL_LINE_MAX, line2=WIDE * CENTRAL_LINE_MAX)
     frame = Impeded(frame_id="f" * 96, output_id="o" * 128, grant_id=GRANT,
-                    lights=tuple(letter * 32 for letter in "abcd"[:FRAME_LIGHTS_MAX]), words=words)
+                    lights=tuple(letter * 32 for letter in "abcdefghijklmnop"[:FRAME_LIGHTS_MAX]), words=words)
     assert len(encode_impeded(ImpededFrames(frames=(frame,) * FRAMES_PER_PLAYER_MAX))) <= IMPEDED_BYTES
 
 
 @pytest.mark.parametrize("change", [
     lambda frame: frame.update(lights=[]),
-    lambda frame: frame.update(lights=["a", "b", "c", "d", "e"]),
+    lambda frame: frame.update(lights=[f"light{k}" for k in range(FRAME_LIGHTS_MAX + 1)]),
     lambda frame: frame.update(grant_id="not-a-grant"),
     lambda frame: frame.update(grant_id=GRANT.upper()),
     lambda frame: frame.pop("grant_id"),

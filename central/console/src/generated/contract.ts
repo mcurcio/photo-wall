@@ -1254,7 +1254,7 @@ export const LIMITS = {
   },
   FrameLighting: {
     lights: {
-      maxItems: 4,
+      maxItems: 16,
     },
     mat_depth_mm: {
       maximum: 20,
@@ -1757,7 +1757,7 @@ export const CONSTANTS = {
   CONTINUATION_LIMIT_SECONDS: 3600,
   DAYLIGHT_SOURCE: "daylight-model",
   EVERYDAY_DEFAULTS_PATH: "/v1/operator/everyday-defaults",
-  FRAME_LIGHTS_MAX: 4,
+  FRAME_LIGHTS_MAX: 16,
   GLOSS_INK: 2.3,
   HOME_ASSISTANT_SOURCE: "home-assistant",
   HOME_CHANGES_PATH: "/v1/operator/home/changes",

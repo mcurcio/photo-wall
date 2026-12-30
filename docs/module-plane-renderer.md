@@ -33,7 +33,7 @@ flowchart LR
 | Placement | [`contracts/frame_fit.py`](../contracts/frame_fit.py) `place` | a Frame's rectangle as whole pixels on its screen as it hangs |
 | The turn | [`contracts/display_turn.py`](../contracts/display_turn.py) | the four turns and their Wayland transform |
 | Fit pass | [`player/fit_pass.py`](../player/fit_pass.py), [`player/look_shader.py`](../player/look_shader.py) | one draw from the source to a finished picture; the look's one GLSL copy |
-| Baked look | [`player/look_bake.py`](../player/look_bake.py) | a video's light map and curve table: when they are made, and when they may be read |
+| Look's textures | [`player/look_textures.py`](../player/look_textures.py) | the light maps, their sum and the colour table: what each depends on, and when it is drawn again |
 | Pattern pass | [`player/pattern_pass.py`](../player/pattern_pass.py) | a test pattern, a calibration target or the commissioning grid as the screen's ground |
 | GPU device | [`player/gpu.py`](../player/gpu.py) | EGL on GBM, scan-out-able targets, decoder frame imports, fences |
 | Decoding | [`player/decode.py`](../player/decode.py) | a still's crop window to RGBA once, at its finish size; HEVC to the hardware decoder's frames |
@@ -212,7 +212,8 @@ swap width and height), so Weston shows it with a matching buffer transform and 
 photo's sRGB, a video's BT.709), then the look (`player/look_shader.py` `LOOK_GLSL`: the paper
 under the room's light and its mat shadow, the paper profile's LUT, the Display's software
 settings, encode, contrast, gamma, dither), written as stored 8-bit sRGB; a picture with
-transparency (a PNG) pre-multiplied. Within one level of 256 of the reference.
+transparency (a PNG) pre-multiplied. The picture is read at full resolution; the look is close to
+the reference, not equal to it ([0047](decisions/0047-a-simpler-look.md#how-close-is-close-enough)).
 
 - **Video has the photo look** (owner, Q1, 2026-10-17): each decoded frame goes through the same
   fit pass. A video's frames come from the Pi 5's HEVC hardware decoder as SAND128 NV12 dmabufs
@@ -223,12 +224,11 @@ transparency (a PNG) pre-multiplied. Within one level of 256 of the reference.
   one drawn, all made and imported by the `finish` that draws its first frame during its prepare
   lead, never on its first frames during the fade that reveals it (about 10 ms of CPU and an import
   each, milestone 3).
-- **A video's look is baked** ([0047](decisions/0047-bake-a-videos-look.md),
-  `player/look_bake.py`): how the Frame's close lights fall off is a small texture (256 x 256), and
-  the Display's curves are a table, so a frame reads them instead of working them out. The mat's
-  shadow is a formula per pixel. A lamp's brightness and colour are given with each frame, so a lamp
-  that changes needs no bake; after a person moves a light, the next frame draws the small map first.
-  A still never bakes.
+- **The look is three small textures** ([0047](decisions/0047-a-simpler-look.md),
+  `player/look_textures.py`): how each light falls across the picture with the mat's shadow, all of
+  them added up as the room is now, and a colour table for everything that is the same all over the
+  picture. A pixel reads the picture, the sum and the table, however many lights there are. The draw
+  that finds one out of date draws it first, so a new light shows with that frame and holds up none.
 - **A still's decode holds only its window** (`player/decode.py` `StillDecode`,
   `player/planes.py` `still_region`): `filesrc ! decodebin ! videocrop ! videoconvertscale !
   RGBA appsink` cuts Central's crop window from the copy and scales it to the finish size on the
@@ -255,10 +255,10 @@ transparency (a PNG) pre-multiplied. Within one level of 256 of the reference.
   lights and the LUT draw it again from the texture it has, with no new decode; a video on each
   new decoded frame while it is seen. Never for a fade.
 - **When a Frame's lights are worked out**: `prepare` and `present` ask for them on every tick, and
-  `player/geometry.py` `picture_lights` works them out (its peak a 33 x 33 grid in Python) only when
+  `player/geometry.py` `picture_lights` works them out (its brightest light on a 17 x 17 grid in Python) only when
   what they read changes: the Frame's lighting, its room lights' entries, its physical size or the
   Display's light; otherwise its memo answers. Each light's shape on that grid is kept apart from its brightness, so each
-  step of a fading lamp takes about 1 ms of Python where it took 7 (four lights, a cloud machine; more on
+  step of a fading lamp takes about 1 ms of Python (sixteen lights, a cloud machine; more on
   a Pi). The memo is never a source of truth: empty, it costs
   only time.
 - **Finishing is off the present path.** `present`, `frame` and `prepare` never draw, upload,
@@ -377,8 +377,8 @@ busy.
 
 | Tier | What it proves |
 |---|---|
-| Unit (pure) | the turn and placement (`tests/test_display_turn.py`, `tests/test_frame_placement.py`), strengths, composition and the finish size (`tests/test_planes.py`), the budget (`tests/test_controller_budget.py`), the renderer through fakes of its ports (`tests/test_plane_renderer.py`), when a curve table is good enough and light needs no map (`tests/test_look_bake.py`), the screens' bridge (`tests/test_plane_screen.py`), the fit and pattern passes' scalar references (`tests/test_fit_pass_reference.py`, `tests/test_pattern_pass_reference.py`), `sand_modifier` and the libraries the GPU loads (`tests/test_player_gpu.py`, `tests/test_player_decode.py`), the pacer and the main loop's sources (`tests/test_player_pacing.py`, `tests/test_player_mainloop.py`), the bench's timeline and verdict (`tests/test_render_bench.py`) |
-| Display harness (CI `node-pid1` `display-harness`, built packages, headless Weston) | the shell's window alpha, turn and amber (`tests/native_display_smoke.py`); the screens, planes, ground, only-what-changed, feedback under a fade burst and a picture enlarged to its placement (`tests/native_screen_harness.py`); the fit and pattern passes on software GL within one level of the reference (`tests/native_fit_pass_harness.py`); an Output document to Weston's pixels and back to the report through the whole path (`tests/native_picture_e2e_harness.py`, on `tests/harness_device.py`'s memfd device) |
+| Unit (pure) | the turn and placement (`tests/test_display_turn.py`, `tests/test_frame_placement.py`), strengths, composition and the finish size (`tests/test_planes.py`), the budget (`tests/test_controller_budget.py`), the renderer through fakes of its ports (`tests/test_plane_renderer.py`), the light maps' and the colour table's sizes (`tests/test_look_textures.py`), the screens' bridge (`tests/test_plane_screen.py`), the fit and pattern passes' scalar references (`tests/test_fit_pass_reference.py`, `tests/test_pattern_pass_reference.py`), `sand_modifier` and the libraries the GPU loads (`tests/test_player_gpu.py`, `tests/test_player_decode.py`), the pacer and the main loop's sources (`tests/test_player_pacing.py`, `tests/test_player_mainloop.py`), the bench's timeline and verdict (`tests/test_render_bench.py`) |
+| Display harness (CI `node-pid1` `display-harness`, built packages, headless Weston) | the shell's window alpha, turn and amber (`tests/native_display_smoke.py`); the screens, planes, ground, only-what-changed, feedback under a fade burst and a picture enlarged to its placement (`tests/native_screen_harness.py`); the fit and pattern passes on software GL against the reference (patterns within one level, the look as close as [0047](decisions/0047-a-simpler-look.md) accepts: `tests/native_fit_pass_harness.py`); an Output document to Weston's pixels and back to the report through the whole path (`tests/native_picture_e2e_harness.py`, on `tests/harness_device.py`'s memfd device) |
 | Release roots (CI `debs`) | every library `player/gpu.py` `LIBRARIES` names loads in the built app root |
 | Pi only (render bench) | planes, plane alpha in the kernel, glitch bits, GBM targets, SAND128 import, the hardware decoder, the turn without a copy, fade cadence |
 

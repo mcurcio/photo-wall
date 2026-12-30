@@ -19,7 +19,8 @@ Rules this module owns (one home each):
   the Frame's picture point (u, v) or None outside the Frame; then `final_pixel` with `inside` = the
   point is in the Frame, `opening_uv` = (u, v), the photo `commissioning_grid(u, v)` for the grid
   ((0, 0, 0) for a test pattern, which replaces it), the Frame's `lights`, its `lut`, `board` and
-  `dither_at` = (x, y); written as stored 8-bit values, opaque. Within one level of 256.
+  `dither_at` = (x, y); written as stored 8-bit values, opaque. Within one level of 256; the grid's look is close to it, as
+  a picture's is (player/fit_pass.py).
 - **The shader's pattern codes** (`PATTERN_CODES`): each TestPattern's code in the GLSL, 0 for the
   commissioning grid.
 
@@ -52,7 +53,7 @@ from contracts.display_turn import DisplayTurn
 from contracts.frame_fit import Placement
 from contracts.node_frame import PictureOperations
 from contracts.tuning import SIGNAL_LEVELS, TARGET_PATTERNS, TestPattern
-from player.fit_pass import _VERTEX, DrawTarget, FitFailed, _picture_axes, target_size
+from player.fit_pass import DrawTarget, FitFailed, _picture_axes, link_program, target_size
 from player.geometry import (
     BLACK_LEVEL_PATCH,
     BLACK_LEVEL_STEPS,
@@ -64,7 +65,8 @@ from player.geometry import (
     BoardDraw,
     FrameLights,
 )
-from player.look_shader import LOOK_GLSL, LUT_UNIT, look_uniforms, upload_lut
+from player.look_shader import DISPLAY_GLSL, LOOK_GLSL, display_uniforms
+from player.look_textures import Look, LookTextures
 
 PATTERN_CODES: Final[Mapping[TestPattern | None, int]] = {
     None: 0, TestPattern.WHITE: 1, TestPattern.GREY_RAMP: 2, TestPattern.BLACK_LEVEL: 3,
@@ -92,7 +94,7 @@ class PatternRequest:
     board: BoardDraw | None
 
 
-_BOARD_UNIT: Final = 2      # the screen board's raster (unit 0 unused; the LUT on LUT_UNIT)
+_BOARD_UNIT: Final = 2      # the screen board's raster (the look's textures: player/look_textures.py)
 _QR_UNIT: Final = 3         # the QR's modules
 
 
@@ -122,14 +124,13 @@ _PATTERN_CONSTANTS = (
     + ", ".join(f"ivec2({row}, {offset})" for row, offset in QR_COPY_PLACES) + ");\n"
     f"const int QR_SQUARES = {QR_SQUARES};\n"
     f"const float QR_QUIET_MODULES = {float(QR_QUIET_MODULES)!r};\n")
-_STEP_SWITCHES = "// The step set: _fragment writes it here.\n"
 # A target's rows run top-down from GL's row 0 (a framebuffer object), so gl_FragCoord is the target
 # pixel as laid out (y down, centres at +0.5): `buffer_to_picture`'s point and the dither's pixel.
 _FRAGMENT = """#version 300 es
 precision highp float;
 precision highp int;
 out vec4 color;
-""" + _STEP_SWITCHES + _PATTERN_CONSTANTS + LOOK_GLSL + """
+""" + _PATTERN_CONSTANTS + DISPLAY_GLSL + LOOK_GLSL + """
 uniform int pattern_code;           // PATTERN_CODES
 uniform vec3 patch_level;           // a measuring patch's encoded level (geometry.py `patch_signal`)
 // geometry.py `buffer_to_picture` over the whole screen, affine in the target's pixels: the screen's
@@ -217,7 +218,7 @@ void main() {
     // the post-software target go through the Display's steps only; the Black level and the
     // pre-software target are raw.
     if (pattern_code == PATTERN_COMMISSIONING_GRID) {
-        color = vec4(look(commissioning_grid(uv), uv, at), 1.0);
+        color = vec4(look(srgb_encoded(commissioning_grid(uv)), uv, at), 1.0);
         return;
     }
     vec3 encoded;
@@ -232,36 +233,29 @@ void main() {
         color = vec4(encoded, 1.0);
         return;
     }
-    color = vec4(displayed(srgb_decoded(encoded), at), 1.0);
+    color = vec4(display_steps(srgb_decoded(encoded))+texelFetch(dither_table, at & 3, 0).r, 1.0);
 }
 """
-
-
-def _fragment(lut_on: bool) -> str:
-    """The pass's fragment shader for one step set (`PatternPass.__init__`)."""
-    return _FRAGMENT.replace(_STEP_SWITCHES, f"const int lut_on = {int(lut_on)};\nconst int roll_on = 1;\n")
 
 
 class PatternPass:
     """The pattern pass's programs on the current GL context (module rules)."""
 
     def __init__(self, gl: Any) -> None:
-        """Compile and link the programs (one per step set: the LUT step a compile-time constant, as
-        player/fit_pass.py) and upload the screen board's raster (contracts/calibration_target.py
+        """Compile and link the program and the look's (player/look_textures.py), and upload the screen board's raster (contracts/calibration_target.py
         `board_raster(Surface.SCREEN)`, R8, once) with `gl`, PyOpenGL's GLES 3 module or one like it.
         player/fit_pass.py `FitFailed("gpu_error")` when a program does not link."""
         self._gl = gl
-        self._programs: dict[bool, int] = {}
-        self._lut_texture = 0
-        self._lut_table: bytes | None = None
+        self._program = 0
+        self._looks: LookTextures | None = None
         self._board_texture = 0
         self._qr_texture = 0
         self._qr_modules: QrModules | None = None
         self._vertex_array = 0
         try:
             self._vertex_array = int(gl.glGenVertexArrays(1))
-            for lut_on in (False, True):
-                self._programs[lut_on] = self._link(_fragment(lut_on))
+            self._program = link_program(gl, _FRAGMENT)
+            self._looks = LookTextures(gl, lambda fragment: link_program(gl, fragment))
             raster = board_raster(Surface.SCREEN)
             gl.glActiveTexture(gl.GL_TEXTURE0 + _BOARD_UNIT)
             self._board_texture = self._texture(raster.width, raster.height, raster.pixels)
@@ -275,35 +269,6 @@ class PatternPass:
         if failed:
             self.close()
             raise FitFailed("gpu_error")
-
-    def _link(self, fragment: str) -> int:
-        """One program of the pass's vertex shader (player/fit_pass.py's whole-target triangle) and
-        `fragment`; FitFailed("gpu_error", log) when either does not compile or they do not link."""
-        gl = self._gl
-        shaders: list[int] = []
-        program = 0
-        try:
-            for source, kind in ((_VERTEX, gl.GL_VERTEX_SHADER), (fragment, gl.GL_FRAGMENT_SHADER)):
-                shader = int(gl.glCreateShader(kind))
-                shaders.append(shader)
-                gl.glShaderSource(shader, source)
-                gl.glCompileShader(shader)
-                if not gl.glGetShaderiv(shader, gl.GL_COMPILE_STATUS):
-                    raise FitFailed("gpu_error", gl.glGetShaderInfoLog(shader))
-            program = int(gl.glCreateProgram())
-            for shader in shaders:
-                gl.glAttachShader(program, shader)
-            gl.glLinkProgram(program)
-            if not gl.glGetProgramiv(program, gl.GL_LINK_STATUS):
-                raise FitFailed("gpu_error", gl.glGetProgramInfoLog(program))
-        except Exception:
-            if program:
-                gl.glDeleteProgram(program)
-            raise
-        finally:
-            for shader in shaders:
-                gl.glDeleteShader(shader)
-        return program
 
     def _texture(self, width: int, height: int, data: bytes) -> int:
         """A new R8 texture of `data` (rows top first) bound on the active unit, read with
@@ -337,15 +302,16 @@ class PatternPass:
         placement = request.placement
         gl = self._gl
         try:
-            lut_on = request.lut is not None
-            program = self._programs[lut_on]
+            # First, because it draws: it binds its own framebuffer, program and textures.
+            look = self._looks.ready(Look(request.operations, request.lights, request.lut, video=False))
+            program = self._program
             gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, target.framebuffer)
             gl.glViewport(0, 0, *size)
             gl.glDisable(gl.GL_BLEND)
             gl.glBindVertexArray(self._vertex_array)
             gl.glUseProgram(program)
-            if lut_on:
-                self._bind_lut(request.lut)
+            self._looks.bind(look, program)
+            display_uniforms(gl, program, request.operations)
             modules = self._bind_board(board.modules if board is not None else None)
 
             def uniform(name: str) -> int:
@@ -367,27 +333,12 @@ class PatternPass:
             gl.glUniform1i(uniform("board_columns"), board.columns if board is not None else 0)
             gl.glUniform1f(uniform("board_aspect"), board.aspect if board is not None else 1.0)
             gl.glUniform1i(uniform("board_portrait"), int(board is not None and board.portrait))
-            look_uniforms(gl, program, request.operations, request.lights, dither_height=size[1],
-                          lut_bound=lut_on)
             gl.glDrawArrays(gl.GL_TRIANGLES, 0, 3)
             failed = gl.glGetError() != gl.GL_NO_ERROR
         except Exception as error:
             raise FitFailed("gpu_error") from error
         if failed:
             raise FitFailed("gpu_error")
-
-    def _bind_lut(self, table: bytes) -> None:
-        """The paper profile's LUT on LUT_UNIT, uploaded when it is another table than the last.
-        Texture unit 0 is the active unit after."""
-        gl = self._gl
-        if not self._lut_texture:
-            self._lut_texture, self._lut_table = int(gl.glGenTextures(1)), None
-        if self._lut_table is not table and self._lut_table != table:
-            upload_lut(gl, self._lut_texture, table)
-            self._lut_table = table
-        gl.glActiveTexture(gl.GL_TEXTURE0 + LUT_UNIT)
-        gl.glBindTexture(gl.GL_TEXTURE_3D, self._lut_texture)
-        gl.glActiveTexture(gl.GL_TEXTURE0)
 
     def _bind_board(self, modules: QrModules | None) -> int:
         """The board's raster on _BOARD_UNIT and the QR of `modules` on _QR_UNIT (R8, 255 for a dark
@@ -413,16 +364,19 @@ class PatternPass:
             gl.glActiveTexture(gl.GL_TEXTURE0)
 
     def close(self) -> None:
-        """Delete the programs and the board's and QR's textures."""
+        """Delete the program, the look's textures and the board's and QR's."""
         gl = self._gl
-        for program in self._programs.values():
-            gl.glDeleteProgram(program)
-        self._programs.clear()
-        for texture in (self._lut_texture, self._board_texture, self._qr_texture):
+        if self._program:
+            gl.glDeleteProgram(self._program)
+            self._program = 0
+        if self._looks is not None:
+            self._looks.close()
+            self._looks = None
+        for texture in (self._board_texture, self._qr_texture):
             if texture:
                 gl.glDeleteTextures(1, [texture])
-        self._lut_texture = self._board_texture = self._qr_texture = 0
-        self._lut_table = self._qr_modules = None
+        self._board_texture = self._qr_texture = 0
+        self._qr_modules = None
         if self._vertex_array:
             gl.glDeleteVertexArrays(1, [self._vertex_array])
             self._vertex_array = 0
