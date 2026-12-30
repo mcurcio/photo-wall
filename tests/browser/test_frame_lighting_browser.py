@@ -35,7 +35,7 @@ from central.infra.frame_lighting_store import PgHouseLock
 from central.infra.room_light_store import PgRoomLights
 from central.room_light.model import SensorRef
 from central.transaction_locks import acquire_runtime_locks
-from contracts.frame_lighting import FrameLighting
+from contracts.frame_lighting import FRAME_LIGHTS_MAX, FrameLighting
 from contracts.models import Calibration
 from contracts.room_light import Measured
 
@@ -292,7 +292,7 @@ def test_two_lights_keep_their_order_and_the_paper_rides_with_them(page, registr
         assert saved.paper.ink_density == 1.6
 
         add = lighting.get_by_role("button", name="Add a light", exact=True)
-        while lighting.get_by_role("group", name=re.compile(r"^Light \d$")).count() < 4:
+        while lighting.get_by_role("group", name=re.compile(r"^Light \d+$")).count() < FRAME_LIGHTS_MAX:
             add.click()
         expect(add).to_be_disabled()
-        expect(lighting).to_contain_text("A Frame takes up to 4 lights.")
+        expect(lighting).to_contain_text(f"A Frame takes up to {FRAME_LIGHTS_MAX} lights.")

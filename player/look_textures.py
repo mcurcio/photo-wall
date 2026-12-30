@@ -6,7 +6,7 @@ the commissioning grid alike.
 | Texture | Drawn again when | Texels |
 |---|---|---|
 | a light map, one for each MAP_LIGHTS lights | one of them is moved, or the mat or the Frame's size changes | 256 x 256 |
-| the lights' sum | any light changes: switched, dimmed, coloured, moved | 256 x 256 |
+| the lights' sum | any light changes: switched, dimmed, coloured, moved; or the ink or the encoding | 256 x 256 |
 | the colour table | the brightest light, the paper, the Display's settings or the source's encoding changes | 17 x 17 x 17 |
 
 Together about 1% of the pixels of a large picture, so a light that fades with every frame is drawn
@@ -29,7 +29,7 @@ from contracts.frame_lighting import FRAME_LIGHTS_MAX, SHEET_WHITENESS
 from contracts.lut import LUT_GRID
 from contracts.node_frame import PictureOperations
 from contracts.node_picture import DisplayLight
-from player.geometry import BAYER_4, LIGHT_KINDS, NO_LIGHT, FrameLights, Linear, LitLight
+from player.geometry import LIGHT_KINDS, NO_LIGHT, FrameLights, Linear, LitLight, dithered
 from player.look_shader import (
     LIGHTS_FRAGMENT,
     MAP_LIGHTS,
@@ -38,8 +38,9 @@ from player.look_shader import (
     SUM_MAPS,
     TABLE_FRAGMENT,
     TABLE_SIZE,
+    PrintCurve,
     display_uniforms,
-    ink_start,
+    print_curve,
 )
 
 LIGHT_UNIT: Final = 4           # the texture units a look is read on; units 0 to 3 are the pass's own
@@ -47,9 +48,10 @@ TABLE_UNIT: Final = 5
 DITHER_UNIT: Final = 6
 _LUT_UNIT: Final = 7            # only while a colour table is drawn
 MAPS_KEPT: Final = 16           # two Outputs' Frames at FRAME_LIGHTS_MAX, and their trials: 512 KB each
-SUMS_KEPT: Final = 4            # two Outputs' Frames and their trials
+SUMS_KEPT: Final = 8            # two Outputs' Frames and their trials, each for photos and for video
 TABLES_KEPT: Final = 8          # each for photos and for video
 DARK: Final = 1e-6              # the least brightest light, lux: a dark room's map divides by it
+BRIGHTEST_SHOWN: Final = 8      # the most light a look tells apart, over what makes paper the Display's white
 
 
 @dataclass(frozen=True)
@@ -98,19 +100,29 @@ class _Kept:
     def __init__(self, limit: int, make: Callable[[], _Drawn]) -> None:
         self._limit, self._make = limit, make
         self._drawn: OrderedDict[Hashable, _Drawn] = OrderedDict()
+        self._spare: list[_Drawn] = []
 
     def get(self, key: Hashable, draw: Callable[[_Drawn], None]) -> int:
         """The texture that shows `key`, drawn now by `draw` when none does."""
         kept = self._drawn.pop(key, None)
         if kept is None:
-            # Taken out first: a draw that fails never leaves a texture under a key it does not show.
-            kept = self._drawn.popitem(last=False)[1] if len(self._drawn) >= self._limit else self._make()
-            draw(kept)
+            full = len(self._drawn) + len(self._spare) >= self._limit
+            kept = self._spare.pop() if self._spare else (
+                self._drawn.popitem(last=False)[1] if full else self._make())
+            try:
+                draw(kept)
+            except Exception:
+                self._spare.append(kept)        # drawn over next: it shows no key
+                raise
         self._drawn[key] = kept
         return kept.texture
 
+    def make_one(self) -> None:
+        """Make the first texture before it is asked for."""
+        self._spare.append(self._make())
+
     def all(self) -> list[_Drawn]:
-        return list(self._drawn.values())
+        return [*self._drawn.values(), *self._spare]
 
 
 @dataclass(frozen=True)
@@ -118,7 +130,7 @@ class LookTexture:
     """A look ready to be read (`LookTextures.ready`)."""
     light_map: int
     colour_table: int
-    ink_start: float
+    curve: PrintCurve
 
 
 class LookTextures:
@@ -135,6 +147,7 @@ class LookTextures:
         self._tables = _Kept(TABLES_KEPT, self._cube)
         self._dither = self._dither_table()
         self._lut_texture, self._lut_table = 0, b""
+        self._maps.make_one()       # so a GPU that cannot draw half floats fails here, not at a picture
 
     def ready(self, look: Look) -> LookTexture:
         """`look`'s textures, each drawn now when none kept shows it. Leaves another framebuffer and
@@ -142,25 +155,33 @@ class LookTextures:
         lights = look.lights
         placed = [light for light in lights.lights if light.kind != "wash"]
         groups = [tuple(placed[at:at + MAP_LIGHTS]) for at in range(0, len(placed), MAP_LIGHTS)]
-        light_map = self._sums.get((lights.lights, lights.mat_size, lights.depth_mm, lights.brightest),
-                                   lambda drawn: self._draw_sum(drawn, lights, groups))
         operations, paper = look.operations, lights.paper
-        table = _TableKey(look.video, lights.brightest, lights.peak, paper.whiteness, paper.ink_density, operations.light,
+        curve = print_curve(10 ** -paper.ink_density, look.video)
+        # A spot far brighter than the rest would leave the rest a corner of the table: past
+        # BRIGHTEST_SHOWN it is drawn as that bright, which is the Display's white for all but the darkest.
+        shown = min(1.0, BRIGHTEST_SHOWN / max(lights.peak, 1.0))
+        brightest = tuple(value * shown for value in lights.brightest)
+        light_map = self._sums.get((lights.lights, lights.mat_size, lights.depth_mm, brightest, curve.power),
+                                   lambda drawn: self._draw_sum(drawn, lights, groups, brightest, curve.power))
+        table = _TableKey(look.video, brightest, lights.peak, paper.whiteness, paper.ink_density, operations.light,
                           operations.rgb_multipliers, operations.contrast_slope, operations.gamma_exponent,
                           operations.correction, look.lut)
-        return LookTexture(light_map, self._tables.get(table, lambda drawn: self._draw_table(drawn, table, operations)),
-                           ink_start(10 ** -paper.ink_density))
+        return LookTexture(light_map, self._tables.get(table, lambda drawn: self._draw_table(drawn, table, operations, curve)),
+                           curve)
 
-    def bind(self, look: LookTexture, program: int) -> None:
-        """Set `LOOK_GLSL`'s uniforms in `program` (current) to read `look`. Unit 0 is active after."""
+    def bind(self, look: LookTexture | None, program: int) -> None:
+        """Set `LOOK_GLSL`'s uniforms in `program` (current) to read `look`, or with None for a draw
+        that reads its dither alone. Unit 0 is active after."""
         gl = self._gl
-        for name, unit, kind, texture in (("light_map", LIGHT_UNIT, gl.GL_TEXTURE_2D, look.light_map),
-                                          ("colour_table", TABLE_UNIT, gl.GL_TEXTURE_3D, look.colour_table),
+        for name, unit, kind, texture in (("light_map", LIGHT_UNIT, gl.GL_TEXTURE_2D, look.light_map if look else 0),
+                                          ("colour_table", TABLE_UNIT, gl.GL_TEXTURE_3D, look.colour_table if look else 0),
                                           ("dither_table", DITHER_UNIT, gl.GL_TEXTURE_2D, self._dither)):
             gl.glActiveTexture(gl.GL_TEXTURE0 + unit)
             gl.glBindTexture(kind, texture)
             gl.glUniform1i(gl.glGetUniformLocation(program, name), unit)
-        gl.glUniform1f(gl.glGetUniformLocation(program, "ink_start"), look.ink_start)
+        if look is not None:
+            gl.glUniform1f(gl.glGetUniformLocation(program, "ink_start"), look.curve.start)
+            gl.glUniform2f(gl.glGetUniformLocation(program, "table_place"), *look.curve.place)
         gl.glActiveTexture(gl.GL_TEXTURE0)
 
     def close(self) -> None:
@@ -192,7 +213,8 @@ class LookTextures:
         gl.glUniform2fv(uniform("light_beam"), MAP_LIGHTS, [v for light in lights for v in light.beam])
         gl.glDrawArrays(gl.GL_TRIANGLES, 0, 3)
 
-    def _draw_sum(self, drawn: _Drawn, lights: FrameLights, groups: list[tuple[LitLight, ...]]) -> None:
+    def _draw_sum(self, drawn: _Drawn, lights: FrameLights, groups: list[tuple[LitLight, ...]],
+                  brightest: Linear, power: float) -> None:
         gl = self._gl
         keys = [_MapKey(tuple(replace(light, rgb=NO_LIGHT) for light in group), lights.mat_size, lights.depth_mm)
                 for group in groups]
@@ -200,7 +222,7 @@ class LookTextures:
         uniform = self._start(self._sum_program, drawn.framebuffers[0], MAP_SIZE)
 
         def share(rgb: Linear) -> list[float]:
-            return [value / max(most, DARK) for value, most in zip(rgb, lights.brightest, strict=True)]
+            return [value / max(most, DARK) for value, most in zip(rgb, brightest, strict=True)]
 
         spare = [0.0] * 3
         colours = [value for group in groups for light in group for value in share(light.rgb)]
@@ -208,6 +230,7 @@ class LookTextures:
         gl.glUniformMatrix4x3fv(uniform("map_rgb"), SUM_MAPS, gl.GL_FALSE, colours)
         gl.glUniform3f(uniform("even_rgb"), *share(tuple(
             sum(light.rgb[channel] for light in lights.lights if light.kind == "wash") for channel in range(3))))
+        gl.glUniform1f(uniform("light_power"), power)
         gl.glUniform1i(uniform("map_count"), len(maps))
         gl.glUniform1iv(uniform("maps"), SUM_MAPS, list(range(SUM_MAPS)))
         for unit, texture in enumerate(maps):
@@ -215,16 +238,17 @@ class LookTextures:
             gl.glBindTexture(gl.GL_TEXTURE_2D, texture)
         gl.glDrawArrays(gl.GL_TRIANGLES, 0, 3)
 
-    def _draw_table(self, drawn: _Drawn, key: _TableKey, operations: PictureOperations) -> None:
+    def _draw_table(self, drawn: _Drawn, key: _TableKey, operations: PictureOperations, curve: PrintCurve) -> None:
         gl = self._gl
         if key.lut is not None:
             self._bind_lut(key.lut)
         uniform = self._start(self._table_program, drawn.framebuffers[0], TABLE_SIZE)
         display_uniforms(gl, self._table_program, operations)
         gl.glUniform1i(uniform("video"), int(key.video))
-        ink = 10 ** -key.ink_density
-        gl.glUniform1f(uniform("ink"), ink)
-        gl.glUniform1f(uniform("ink_start"), ink_start(ink))
+        gl.glUniform1f(uniform("ink"), 10 ** -key.ink_density)
+        gl.glUniform1f(uniform("light_power"), curve.power)
+        gl.glUniform1f(uniform("ink_start"), curve.start)
+        gl.glUniform1f(uniform("ink_point"), curve.point)
         gl.glUniform3f(uniform("paper_white"), *(
             key.whiteness * lux / (SHEET_WHITENESS * key.light.matched_lux) for lux in key.brightest))
         gl.glUniform1f(uniform("panel_black"), key.light.black)
@@ -256,29 +280,35 @@ class LookTextures:
             gl.glTexParameteri(kind, parameter, value)
         return texture
 
-    def _framebuffer(self, attach: Callable[[], None]) -> int:
+    def _drawable(self, texture: int, attach: Callable[[int], None], layers: int = 1) -> _Drawn:
+        """`texture` with a framebuffer for each of its `layers` (`attach(layer)`); RuntimeError
+        ("look_framebuffer"), all of it deleted, when the GPU cannot draw into one."""
         gl = self._gl
-        framebuffer = int(gl.glGenFramebuffers(1))
-        gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, framebuffer)
-        attach()
-        if gl.glCheckFramebufferStatus(gl.GL_FRAMEBUFFER) != gl.GL_FRAMEBUFFER_COMPLETE:
-            raise RuntimeError("look_framebuffer")
-        return framebuffer
+        framebuffers: list[int] = []
+        for layer in range(layers):
+            framebuffers.append(int(gl.glGenFramebuffers(1)))
+            gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, framebuffers[-1])
+            attach(layer)
+            if gl.glCheckFramebufferStatus(gl.GL_FRAMEBUFFER) != gl.GL_FRAMEBUFFER_COMPLETE:
+                gl.glDeleteFramebuffers(len(framebuffers), framebuffers)
+                gl.glDeleteTextures(1, [texture])
+                raise RuntimeError("look_framebuffer")
+        return _Drawn(texture, tuple(framebuffers))
 
     def _flat(self, internal: int, kind: int, filtering: int) -> _Drawn:
         gl = self._gl
         texture = self._texture(gl.GL_TEXTURE_2D, filtering)
         gl.glTexImage2D(gl.GL_TEXTURE_2D, 0, internal, MAP_SIZE, MAP_SIZE, 0, gl.GL_RGBA, kind, None)
-        return _Drawn(texture, (self._framebuffer(lambda: gl.glFramebufferTexture2D(
-            gl.GL_FRAMEBUFFER, gl.GL_COLOR_ATTACHMENT0, gl.GL_TEXTURE_2D, texture, 0)),))
+        return self._drawable(texture, lambda _layer: gl.glFramebufferTexture2D(
+            gl.GL_FRAMEBUFFER, gl.GL_COLOR_ATTACHMENT0, gl.GL_TEXTURE_2D, texture, 0))
 
     def _cube(self) -> _Drawn:
         gl = self._gl
         texture = self._texture(gl.GL_TEXTURE_3D, gl.GL_LINEAR)
         gl.glTexImage3D(gl.GL_TEXTURE_3D, 0, gl.GL_RGB10_A2, TABLE_SIZE, TABLE_SIZE, TABLE_SIZE, 0, gl.GL_RGBA,
                         gl.GL_UNSIGNED_INT_2_10_10_10_REV, None)
-        return _Drawn(texture, tuple(self._framebuffer(lambda layer=layer: gl.glFramebufferTextureLayer(
-            gl.GL_FRAMEBUFFER, gl.GL_COLOR_ATTACHMENT0, texture, 0, layer)) for layer in range(TABLE_SIZE)))
+        return self._drawable(texture, lambda layer: gl.glFramebufferTextureLayer(
+            gl.GL_FRAMEBUFFER, gl.GL_COLOR_ATTACHMENT0, texture, 0, layer), TABLE_SIZE)
 
     def _dither_table(self) -> int:
         """player/geometry.py `dithered`'s steps, a texel per pixel of its 4 x 4 pattern."""
@@ -286,7 +316,7 @@ class LookTextures:
         texture = self._texture(gl.GL_TEXTURE_2D, gl.GL_NEAREST)
         gl.glPixelStorei(gl.GL_UNPACK_ALIGNMENT, 4)
         gl.glTexImage2D(gl.GL_TEXTURE_2D, 0, gl.GL_R32F, 4, 4, 0, gl.GL_RED, gl.GL_FLOAT,
-                        struct.pack("16f", *(((rank + .5) / 16 - .5) / 255 for rank in BAYER_4)))
+                        struct.pack("16f", *(dithered(0.0, x, y) for y in range(4) for x in range(4))))
         return texture
 
     def _bind_lut(self, table: bytes) -> None:

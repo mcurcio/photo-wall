@@ -5,16 +5,18 @@ from __future__ import annotations
 
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import create_autospec
 
 import pytest
 
 from contracts.models import PositionBox
+from player.fit_pass import FitPass
 from player.geometry import encode_srgb
 from player.plane_renderer import PlaneRenderer
 from player.planes import Screen
 from player.rendering import LocalLayer, OutputComposition
 from scripts.render_bench import timeline
-from scripts.render_bench.__main__ import _Bench
+from scripts.render_bench.__main__ import _Bench, _Counting
 from scripts.render_bench.controller import BenchController
 from scripts.render_bench.evidence import Moment, verdict
 from scripts.render_bench.kms_state import KmsPlane, driven_by, kms_planes, shown_planes
@@ -364,3 +366,11 @@ def test_a_new_grant_forgets_the_last_presented_answer():
     bench.last, bench.handed = object(), True
     bench._grant()
     assert bench.last is None and bench.handed is False
+
+
+def test_the_counted_fit_pass_draws_as_the_real_one_is_asked_to():
+    counted = _Counting(create_autospec(FitPass, instance=True))
+    counted.draw("request", "target")
+    counted.black("target")
+    assert counted.draws == 2
+    counted.fitter.draw.assert_called_once_with("request", "target")
