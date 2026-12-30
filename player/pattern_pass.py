@@ -303,7 +303,8 @@ class PatternPass:
         gl = self._gl
         try:
             # First, because it draws: it binds its own framebuffer, program and textures.
-            look = self._looks.ready(Look(request.operations, request.lights, request.lut, video=False))
+            look = self._looks.ready(Look(request.operations, request.lights, request.lut, video=False)) if (
+                pattern is None) else None
             program = self._program
             gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, target.framebuffer)
             gl.glViewport(0, 0, *size)

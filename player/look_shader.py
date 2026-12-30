@@ -6,13 +6,14 @@ A pixel of the look is: the picture's own encoded value, times the light map at 
 in the colour table, plus the dither. The picture keeps its full resolution; the light is smooth, so
 its map is small; everything that is the same all over the picture is in the table.
 
-    lit    = (start + (1 - start) x encoded) x light_map(place)      start = `ink_start(ink)`
+    lit    = (start + (1 - start) x encoded) x light_map(place)
     stored = colour_table(lit) + dither
 
 The map holds the room's light over the brightest there is (`FrameLights.brightest`), as a power, so
-that multiplying an encoded value by it dims the picture as light does: an encoded value is close to
-such a power of its light. The ink's black goes in first (`start` is about ink ^ LIGHT_POWER) because
-light falls on it too; adding it after the light would turn the shadows grey.
+that multiplying by it dims the picture as light does. That is exact for paper whose reflectance is
+such a power of `start + (1 - start) x encoded`; `print_curve` picks the power and the start that come
+closest for the print's ink and the picture's encoding. The ink's black (`start`) goes in first
+because light falls on it too; adding it after the light would turn the shadows grey.
 
 Rules this module owns (one home each): the GLSL of the light, the paper and the Display's steps, and
 the sizes and formats their textures are read at. Rules it does NOT own: the formulas
@@ -22,17 +23,22 @@ pass's own).
 """
 from __future__ import annotations
 
+import math
+from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any, Final
 
 from contracts.display_correction import TONE_KNOTS, TONE_MAX
+from contracts.frame_lighting import FRAME_LIGHTS_MAX
 from contracts.lut import LUT_GRID
 from contracts.node_frame import PictureOperations
-from player.geometry import HIGHLIGHT_KNEE, LIGHT_KINDS
+from player.geometry import HIGHLIGHT_KNEE, LIGHT_KINDS, decode_channel
 
 MAP_SIZE: Final = 256           # a light map's texels a side, over the whole picture: about 3 mm on a 43" Display
 MAP_LIGHTS: Final = 4           # the lights one map holds, one a channel
 TABLE_SIZE: Final = 17          # the colour table's points a side
-LIGHT_POWER: Final = 0.42       # close to an encoded value's own power of its light (about 1/2.4)
+POWERS: Final = (0.25, 0.5)     # the powers of light `print_curve` picks from
+MID_TONE: Final = 0.4           # the encoded value where `print_curve` meets the print exactly
 
 WHOLE_TARGET: Final = """#version 300 es
 void main() {
@@ -50,18 +56,19 @@ precision highp sampler3D;
 out vec4 color;
 """
 
-LOOK_GLSL: Final[str] = f"""
+LOOK_GLSL: Final[str] = """
 precision highp sampler2D;
 precision highp sampler3D;
 uniform sampler2D light_map;
 uniform sampler3D colour_table;
 uniform sampler2D dither_table;
-uniform float ink_start;            // the ink's black (`ink_start`)
-vec3 look(vec3 encoded, vec2 picture, ivec2 at) {{
+uniform float ink_start;            // `PrintCurve`'s
+uniform vec2 table_place;           // what puts a lit value at its place in the table: its scale, its offset
+vec3 look(vec3 encoded, vec2 picture, ivec2 at) {
     vec3 lit = (encoded*(1.0-ink_start)+ink_start)*texture(light_map, picture).rgb;
-    return texture(colour_table, lit*{(TABLE_SIZE - 1) / TABLE_SIZE!r}+{.5 / TABLE_SIZE!r}).rgb
+    return texture(colour_table, lit*table_place.x+table_place.y).rgb
         +texelFetch(dither_table, at & 3, 0).r;
-}}
+}
 """
 """`vec3 look(vec3 encoded, vec2 picture, ivec2 at)`: the picture's `encoded` value at its place
 `picture` (0..1 across and down it as it hangs), as the value to store at the target's pixel `at`.
@@ -115,6 +122,9 @@ uniform vec2 light_toward[MAP_LIGHTS];
 uniform vec2 light_band[MAP_LIGHTS];
 uniform vec3 light_position[MAP_LIGHTS];
 uniform vec2 light_beam[MAP_LIGHTS];
+float texel() {                         // mm
+    return max(mat_size.x, mat_size.y)/MAP_SIZE;
+}
 float smoothstep01(float t) {
     return t*t*(3.0-2.0*t);
 }
@@ -136,25 +146,26 @@ float close_shape(int j, vec2 m) {
     float d = length(ray);
     float phi = acos(clamp(dot(aim, ray)/(d0*d), -1.0, 1.0));
     vec2 beam = light_beam[j];          // half the inner and outer beam, radians
+    // As `reached`: an edge sharper than a texel is drawn a texel wide.
+    float width = max(beam.y-beam.x, texel()/d);
     float r = d0/d;
-    return r*r*r*smoothstep01(clamp((beam.y-phi)/(beam.y-beam.x), 0.0, 1.0));
+    return r*r*r*smoothstep01(clamp(((beam.x+beam.y)*0.5-phi)/width+0.5, 0.0, 1.0));
 }
 // geometry.py `_reached`: the share of light j the mat lets reach m. An edge sharper than a texel is
 // drawn a texel wide, so the shadow is soft and never a staircase.
 float reached(int j, vec2 m) {
-    float texel = max(mat_size.x, mat_size.y)/MAP_SIZE;
     if (light_kind[j] == LIGHT_FAR) {
         vec2 band = light_band[j];      // (dark until, lit from), mm
         if (band.y <= 0.0) return 1.0;
         float middle = (band.x+band.y)*0.5;
-        float width = max(band.y-band.x, texel);
+        float width = max(band.y-band.x, texel());
         return smoothstep01(clamp((edge_distance(m, light_toward[j])-middle)/width+0.5, 0.0, 1.0));
     }
     vec3 place = light_position[j];
     vec2 foot = place.xy-m;
     float h = length(foot);
     if (h == 0.0) return 1.0;
-    return clamp((edge_distance(m, foot/h)-mat_depth*h/place.z)/texel+0.5, 0.0, 1.0);
+    return clamp((edge_distance(m, foot/h)-mat_depth*h/place.z)/texel()+0.5, 0.0, 1.0);
 }
 void main() {
     vec2 m = gl_FragCoord.xy/MAP_SIZE*mat_size;
@@ -163,39 +174,41 @@ void main() {
         if (j >= light_count) break;
         shares[j] = (light_kind[j] == LIGHT_CLOSE ? close_shape(j, m) : 1.0)*reached(j, m);
     }
-    color = shares;
+    color = min(shares, 6.0e4);         // what a half float holds
 }
 """
 """A map of up to MAP_LIGHTS far and close lights, one a channel: each one's share of its own light at
 each place of the picture. Brightness and colour are not in it."""
 
-SUM_MAPS: Final = 4             # contracts/frame_lighting.py FRAME_LIGHTS_MAX over MAP_LIGHTS
+SUM_MAPS: Final = -(-FRAME_LIGHTS_MAX // MAP_LIGHTS)
 SUM_FRAGMENT: Final[str] = _HEAD + f"""
 #define SUM_MAPS {SUM_MAPS}
 uniform sampler2D maps[SUM_MAPS];
 uniform int map_count;
 uniform mat4x3 map_rgb[SUM_MAPS];   // each map's lights' colours, over the brightest there is
 uniform vec3 even_rgb;              // the even lights' sum, likewise
+uniform float light_power;
 void main() {{
     ivec2 at = ivec2(gl_FragCoord.xy);
     vec3 total = even_rgb;
 """ + "".join(f"    if (map_count > {k}) total += map_rgb[{k}]*texelFetch(maps[{k}], at, 0);\n"
-              for k in range(SUM_MAPS)) + f"""
-    color = vec4(pow(clamp(total, 0.0, 1.0), vec3({LIGHT_POWER!r})), 1.0);
-}}
+              for k in range(SUM_MAPS)) + """
+    color = vec4(pow(clamp(total, 0.0, 1.0), vec3(light_power)), 1.0);
+}
 """
 """The light map a frame reads: every light's map in its colour, and the even lights, added up."""
 
 TABLE_FRAGMENT: Final[str] = _HEAD + f"""
 const float TABLE_SIZE = {float(TABLE_SIZE)!r};
-const float LIGHT_POWER = {LIGHT_POWER!r};
 const float LUT_GRID = {float(LUT_GRID)!r};
 const float HIGHLIGHT_KNEE = {HIGHLIGHT_KNEE!r};
 """ + DISPLAY_GLSL + """
 uniform int layer;                  // the table's blue
 uniform int video;                  // the picture is BT.709 video, not sRGB
 uniform float ink;                  // the ink's black, a share of the paper's white
+uniform float light_power;          // `PrintCurve`'s
 uniform float ink_start;
+uniform float ink_point;            // the table's point `ink_start` lies on
 uniform vec3 paper_white;           // the signal of white paper under the brightest light
 uniform float panel_black;
 uniform float peak;
@@ -220,13 +233,14 @@ vec3 highlight_rolled(vec3 signal) {
     return signal*((HIGHLIGHT_KNEE+(1.0-HIGHLIGHT_KNEE)*t*(1.0+t/(w*w))/(1.0+t))/largest);
 }
 void main() {
-    vec3 lit = vec3(floor(gl_FragCoord.xy), float(layer))/(TABLE_SIZE-1.0);
+    vec3 place = vec3(floor(gl_FragCoord.xy), float(layer));
+    vec3 lit = max(1.0-(TABLE_SIZE-1.0-place)*(1.0-ink_start)/(TABLE_SIZE-1.0-ink_point), 0.0);
     // What `look` multiplied, undone at full light: the picture, and below the ink's own black the ink
     // under less light.
     vec3 encoded = max(lit-ink_start, 0.0)/(1.0-ink_start);
     vec3 photo = video == 1 ? video_decoded(encoded) : srgb_decoded(encoded);
     if (lut_on == 1) photo = lut_applied(photo);
-    vec3 paper = ink*pow(min(lit/ink_start, 1.0), vec3(1.0/LIGHT_POWER))+(1.0-ink)*photo;
+    vec3 paper = ink*pow(min(lit/ink_start, 1.0), vec3(1.0/light_power))+(1.0-ink)*photo;
     vec3 signal = max((paper*paper_white-panel_black)/(1.0-panel_black), 0.0);
     color = vec4(display_steps(highlight_rolled(signal)), 1.0);
 }
@@ -235,11 +249,43 @@ void main() {
 Display is given (player/geometry.py `final_pixel`'s steps)."""
 
 
-def ink_start(ink: float) -> float:
-    """Where the picture's black lies in the colour table, for `ink` (the ink's black as a share of
-    the paper's white): its LIGHT_POWER, moved to the nearest of the table's points above 0. The
-    display's curve is steepest there, so black between two points would be drawn off its colour. Pure."""
-    return max(1, round(ink ** LIGHT_POWER * (TABLE_SIZE - 1))) / (TABLE_SIZE - 1)
+@dataclass(frozen=True)
+class PrintCurve:
+    """How one ink and one encoding are read through the light map and the colour table: the `power`
+    of light the map holds, the `start` of the ink's black, and the table's `point` for it. White is
+    the last point, so both ends are exact: the display's curve is steepest at black, which between
+    two points would be drawn off its colour."""
+    power: float
+    start: float
+    point: int
+
+    @property
+    def place(self) -> tuple[float, float]:
+        """`LOOK_GLSL`'s table_place: the scale and offset that take `start` to the middle of texel
+        `point` and 1 to the middle of the last."""
+        scale = (TABLE_SIZE - 1 - self.point) / (1 - self.start) / TABLE_SIZE
+        return scale, (TABLE_SIZE - .5) / TABLE_SIZE - scale
+
+
+@lru_cache(maxsize=64)
+def print_curve(ink: float, video: bool) -> PrintCurve:
+    """The curve for `ink` (the ink's black, a share of the paper's white) and the picture's encoding:
+    (start + (1 - start) e) ^ (1 / power) with start = ink ^ power meets the print's reflectance,
+    ink + (1 - ink) decode(e), at black and white, and `power` (within POWERS) is where it does at
+    MID_TONE too, by halving. Pure."""
+    middle = ink + (1 - ink) * decode_channel(MID_TONE, video)
+    low, high = POWERS
+    for _ in range(30):
+        power = (low + high) / 2
+        start = ink ** power
+        if (start + (1 - start) * MID_TONE) ** (1 / power) > middle:
+            high = power
+        else:
+            low = power
+    power = (low + high) / 2
+    start = ink ** power
+    # Rounded up, so that no light at all (0) is still inside the table.
+    return PrintCurve(power, start, max(1, math.ceil(start * (TABLE_SIZE - 1))))
 
 
 def display_uniforms(gl: Any, program: int, operations: PictureOperations) -> None:
@@ -259,7 +305,7 @@ def display_uniforms(gl: Any, program: int, operations: PictureOperations) -> No
 
 
 __all__ = [
-    "DISPLAY_GLSL", "LIGHTS_FRAGMENT", "LIGHT_POWER", "LOOK_GLSL", "MAP_LIGHTS", "MAP_SIZE", "SUM_FRAGMENT",
-    "SUM_MAPS", "TABLE_FRAGMENT", "TABLE_SIZE", "WHOLE_TARGET", "display_uniforms",
-    "ink_start",
+    "DISPLAY_GLSL", "LIGHTS_FRAGMENT", "LOOK_GLSL", "MAP_LIGHTS", "MAP_SIZE", "SUM_FRAGMENT",
+    "POWERS", "SUM_MAPS", "TABLE_FRAGMENT", "TABLE_SIZE", "WHOLE_TARGET", "PrintCurve",
+    "display_uniforms", "print_curve",
 ]

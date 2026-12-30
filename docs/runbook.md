@@ -687,6 +687,8 @@ There is no Stage app and no Qualified fallback: a Pi's app is its version, take
 
 **Update the wall** (Releases › **Update the wall…**, or **Put vX on the wall…** on a catalog row) puts one release on the wall in three steps: Choose, Put on the wall, Done. It asks for one confirmation, which names the Nodes it will reboot and says that each Frame is blank while its Node reboots. It then sets every Node's version and reboots the Nodes it named, one at a time; the first waits until Central has downloaded the release.
 
+**More than four lights on a Frame** need every Pi on a release with [0047](decisions/0047-a-simpler-look.md): an earlier one refuses its whole setup when one of its Frames has a fifth. Update the wall first, then add the light. Before putting an earlier release back on a Pi, take its Frames' lights down to four.
+
 **A Node is back** when three things hold. Each is what the Node states, or a Frame's word from Central; the page judges nothing else:
 
 1. it states the release's version, on another start than the one it was rebooted from;

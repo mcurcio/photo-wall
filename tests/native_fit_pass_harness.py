@@ -654,15 +654,27 @@ def look_is_close_to_the_reference(name: str, lighting: FrameLighting, mean: flo
     return case
 
 
+def inked(density: float) -> FrameLighting:
+    return SPOTLIT.model_copy(update={"paper": Paper(whiteness=0.9, ink_density=density)})
+
+
 LOOK_CASES = tuple(look_is_close_to_the_reference(name, lighting, mean, most, **options)
                    for name, lighting, mean, most, options in (
     ("even_light", EVEN, 1, 2, {}), ("even_light_on_a_photo", EVEN, 1, 2, {"encoding": "srgb"}),
     ("mat_shadow", LIGHTING, 1, 9, {}), ("spotlight", SPOTLIT, 2, 10, {}),
-    ("correction", SPOTLIT, 2, 10, {"correction": CORRECTION}), ("paper_lut", LIGHTING, 1, 8, {"lut": PAPER_LUT}),
+    ("correction", SPOTLIT, 2, 10, {"correction": CORRECTION}), ("paper_lut", LIGHTING, 1.5, 9, {"lut": PAPER_LUT}),
     ("strong_contrast", SPOTLIT, 4, 19, {"contrast_slope": 1.3, "gamma_exponent": .8}),
     ("three_close_lights", many(spot(0, 250, 400), spot(-200, -260, 300, 60, 110), spot(350, 20, 700, 24, 25)), 3, 9, {}),
     ("far_lights", many(far(0, 30, 0), far(90, 25, 20), far(135, 90, 0), far(225, 12, 45)), 1.5, 5, {}),
-    ("sixteen_lights", SIXTEEN, 2, 8, {}), ("no_lights", many(), 1, 2, {}),
+    ("sixteen_lights", SIXTEEN, 2, 8, {}),
+    ("mat_shadow_on_a_photo", LIGHTING, 1.5, 9, {"encoding": "srgb"}),
+    ("spotlight_on_a_photo", SPOTLIT, 2, 11, {"encoding": "srgb"}),
+    ("sixteen_lights_on_a_photo", SIXTEEN, 2, 7, {"encoding": "srgb"}),
+    ("matte_ink", inked(1.6), 2, 12, {}), ("matte_ink_on_a_photo", inked(1.6), 3.5, 15, {"encoding": "srgb"}),
+    ("deep_ink", inked(3.52), 4, 19, {}), ("deep_ink_on_a_photo", inked(3.52), 2.5, 11, {"encoding": "srgb"}),
+    ("a_lamp_close_to_the_picture",
+     many(spot(60, 40, 30), WashLight(light="room", lux=60, reference=AT_FULL)), 4, 9, {}),
+    ("no_lights", many(), 1, 2, {}),
     ("turn_90", SPOTLIT, 2, 10, {"turn": 90}), ("turn_270", LIGHTING, 1, 9, {"turn": 270})))
 
 

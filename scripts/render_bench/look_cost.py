@@ -53,6 +53,7 @@ from scripts.render_bench.gpu_load import gpu_busy
 MM_PER_PIXEL: Final = 0.25          # a 43" 4K Display's
 FRAME_SECONDS: Final = 1 / 30
 VIDEO_WAIT: Final = 10.0
+MOVES: Final = 40                   # a dragged light's places: more than the looks the Player keeps
 
 _LIGHTS: Final[tuple[FrameLight, ...]] = (
     WashLight(light="room", lux=60, reference=AT_FULL),
@@ -103,7 +104,7 @@ def request(case: Case, source: Any, moved_mm: int = 0) -> Any:
 
 def measure(case: Case, source: Any, fitter: Any, gl: Any, targets: list[Any], frames: int) -> list[float]:
     """The seconds each of `frames` frame times took to finish on the GPU, `case.videos` draws each."""
-    fit, moves = request(case, source), [request(case, source, at) for at in range(8)] if case.moved else []
+    fit, moves = request(case, source), [request(case, source, at) for at in range(MOVES)] if case.moved else []
 
     def dimmed(share: float) -> Any:
         lights = tuple(replace(light, rgb=tuple(value * share for value in light.rgb)) for light in fit.lights.lights)

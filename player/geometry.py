@@ -405,25 +405,21 @@ def display_steps(signal: Linear, operations: PictureOperations) -> Linear:
     correction = operations.correction
     if not correction.matrix_is_identity:
         signal = matrix_applied(correction.matrix, signal)
-    return tuple(display_curve(value * multiplier, channel, operations)
-                 for channel, (value, multiplier) in enumerate(zip(signal, operations.rgb_multipliers, strict=True)))
-
-
-def display_curve(value: float, channel: int, operations: PictureOperations) -> float:
-    """`display_steps` from the sRGB encode on, for one `channel` (0 to 2) whose linear signal is
-    `value`: a curve of that one number alone. Pure."""
-    value = (encode_srgb(value) - .5) * operations.contrast_slope + .5
-    value = min(1.0, max(0.0, value) ** operations.gamma_exponent)
-    correction = operations.correction
-    return value if correction.tone_is_identity else tone_at(correction.tone[channel], value)
+    toned = not correction.tone_is_identity
+    pixel = []
+    for value, multiplier, curve in zip(signal, operations.rgb_multipliers, correction.tone, strict=True):
+        value = (encode_srgb(value * multiplier) - .5) * operations.contrast_slope + .5
+        value = min(1.0, max(0.0, value) ** operations.gamma_exponent)
+        pixel.append(tone_at(curve, value) if toned else value)
+    return tuple(pixel)
 
 
 # ---- Room light: one physics path, the scalar reference player/look_shader.py is close to ----
 
 HIGHLIGHT_KNEE: Final = 0.8         # the fixed rolloff's knee, in signal (a share of the TV's white)
 NO_LIGHT: Final[Linear] = (0.0, 0.0, 0.0)
-# The 4 x 4 ordered dither (Bayer): the threshold rank at row y % 4, column x % 4. The shader's copy
-# is written in from here (player/look_shader.py).
+# The 4 x 4 ordered dither (Bayer): the threshold rank at row y % 4, column x % 4. The shader
+# reads it from a texture (player/look_textures.py).
 BAYER_4: Final = (0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5)
 # The shader's light kind codes (player/look_shader.py writes them in).
 LIGHT_KINDS: Final = ("wash", "far", "close")
@@ -693,7 +689,7 @@ def dithered(encoded: float, x: int, y: int) -> float:
 
 # The fit pass's scalar reference (render redesign, run ledger .claude/runs/render-planes/s1-page.md):
 # one picture finished at its finish size (player/planes.py), as it hangs and turned for its screen, the look
-# applied once (player/fit_pass.py holds its shader to these within one level).
+# applied once (player/fit_pass.py's shader maps its pixels by these; its look is close to them: decision 0047).
 
 def buffer_to_picture(x: float, y: float, size: tuple[int, int], turn: DisplayTurn) -> tuple[float, float]:
     """A point (x, y) of a fit pass target laid out `size` = (width, height) pixels (pixel centres at
