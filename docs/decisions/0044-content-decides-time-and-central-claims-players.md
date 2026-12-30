@@ -1,7 +1,7 @@
 <!-- page-kind: decision -->
 # 0044 — Content decides time, and Central claims Players
 
-**Date:** 2026-12-29 · **Page kind:** decision · **Status:** proposed; merging accepts it. Nothing here is built. **Layer:** domain (the parts, what each owns, and whose shows a Player plays). **Full page:** [Playback without slots](https://claude.ai/artifact/PSmwdrqYPHtdC2gKTaXPSt), private to the owner. **Amends once accepted:** [0006](0006-central-authority-and-stateless-players.md), [0016](0016-central-and-node-relationship.md) rule 3, and the parts of the [requirements](../requirements.md) named [below](#written-rules-this-changes).
+**Date:** 2026-12-29 · **Page kind:** decision · **Status:** accepted by the owner on 2026-12-29 ("I approve of this design"). Nothing here is built. **Layer:** domain (the parts, what each owns, and whose shows a Player plays). **Full page:** [Playback without slots](https://claude.ai/artifact/PSmwdrqYPHtdC2gKTaXPSt), private to the owner. **Amends:** [0006](0006-central-authority-and-stateless-players.md), [0016](0016-central-and-node-relationship.md) rule 3, and the parts of the [requirements](../requirements.md) named [below](#written-rules-this-changes).
 
 **Decision owner:** the owner. His words are quoted; everything else is a design choice, revisable.
 
