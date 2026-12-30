@@ -30,7 +30,8 @@ class PlaybackProfile(Model):
     max_pixels: int = Field(default=2_073_600, ge=4, le=4096 * 2160, strict=True)
     max_fps: Positive = Field(default=30, le=60)
     # The most a video kept as it is may weigh, and what a conversion aims under: the one playing
-    # and the next must both fit the Pi's media cache (appliance/boot/node_bootstrap.py).
+    # and five minutes of one-minute videos ahead fit the Pi's media cache
+    # (appliance/kernel/capacity.py `MEDIA_CACHE_BYTES`; tests/test_video_check.py).
     max_bytes: int = Field(default=32 * 1024**2, ge=1, strict=True)
     # A Player joins a playing video at a key frame, so this is the furthest off it may start.
     max_keyframe_gap: Positive = Field(default=4, le=10)

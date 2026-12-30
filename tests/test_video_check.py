@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from appliance.boot.node_bootstrap import MEDIA_CACHE_BYTES
+from appliance.kernel.capacity import MEDIA_CACHE_BYTES
 from contracts.playback_profile import PI_5, PlaybackProfile
 from media.video_check import Mismatch, VideoFacts, mismatches
 
@@ -49,6 +49,6 @@ def test_a_raised_limit_lets_the_larger_video_through():
     assert judged(larger, width=3840, height=2160, level=150) == ()
 
 
-def test_two_of_the_heaviest_repackaged_videos_fit_the_pis_media_cache():
-    """The one playing and the next (player/cache.py); a heavier file could never be shown."""
-    assert 2 * PI_5.max_bytes <= MEDIA_CACHE_BYTES
+def test_five_minutes_of_the_heaviest_minute_long_videos_fit_the_pis_media_cache():
+    """The one playing and the five Central offers ahead (appliance/kernel/capacity.py)."""
+    assert 6 * PI_5.max_bytes <= MEDIA_CACHE_BYTES
