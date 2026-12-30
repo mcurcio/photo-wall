@@ -112,7 +112,7 @@ def measure(case: Case, source: Any, fitter: Any, gl: Any, targets: list[Any], f
         for look in looks:
             if look is not None:
                 fitter.bake(look, fit)
-                if look.refused or not look.curve_good:
+                if look.refused or not look.curve_entries:
                     raise RuntimeError("look_not_baked")
         times = []
         for frame in range(frames + 5):
