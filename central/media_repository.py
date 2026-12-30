@@ -136,7 +136,7 @@ def variant_recipe(recipes: HouseRecipes, kind: Kind, size: tuple[int, int],
     recipe and the video's own shape at its long edge (`need_at`), whatever `frames` and
     `settings` are, so the wall and the copy ladder never rename a video. Pure."""
     if kind == "video":
-        return recipes.video, need_at(size, recipes.video.long_edge)
+        return recipes.video, need_at(size, recipes.video.profile.long_edge)
     need = wall_need(size, fitting_outputs(kind, *size, frames, settings), settings.copy_steps,
                      settings.scaled_copy_ratio)
     return recipes.still.model_copy(update={"long_edge": need_step(need)}), need

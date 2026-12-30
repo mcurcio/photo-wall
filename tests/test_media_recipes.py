@@ -16,6 +16,7 @@ from central.installation_models import FrameOutput
 from central.media_repository import StoreLimits, variant_recipe
 from central.photo_library.rendition import FrameNeed
 from central.wall_plan.fit_settings import FitSettings
+from contracts.playback_profile import PlaybackProfile
 from media.prepare import (
     HouseRecipes,
     PreparationLimits,
@@ -48,7 +49,8 @@ def test_house_recipes_give_each_kind_its_own_and_refuse_any_other():
 
 
 @pytest.mark.parametrize("recipe", [StillRecipe(), StillRecipe(long_edge=1920), VideoRecipe(),
-                                    VideoRecipe(fps=24, crf=20, preset="slow")])
+                                    VideoRecipe(profile=PlaybackProfile(max_fps=24), crf=20,
+                                                preset="slow")])
 def test_a_stored_recipe_reads_back_as_the_model_it_was_written_by(recipe):
     assert stored_recipe(recipe.model_dump(mode="json")) == recipe
 
@@ -64,8 +66,14 @@ def test_a_recipe_the_current_models_refuse_is_none(value):
     assert stored_recipe(value) is None
 
 
-@pytest.mark.parametrize("video", [VideoRecipe(crf=18), VideoRecipe(fps=24),
-                                   VideoRecipe(long_edge=1280), VideoRecipe(preset="slow"),
+def test_a_changed_playback_profile_names_every_videos_copy_again():
+    """Raising a limit is the whole change: each video is judged, and made, again."""
+    raised = VideoRecipe(profile=PlaybackProfile(max_fps=60))
+    assert recipe_id(VideoRecipe(), NEED) != recipe_id(raised, NEED)
+
+
+@pytest.mark.parametrize("video", [VideoRecipe(crf=18), VideoRecipe(profile=PlaybackProfile(max_fps=24)),
+                                   VideoRecipe(profile=PlaybackProfile(long_edge=1280)), VideoRecipe(preset="slow"),
                                    VideoRecipe(gop_seconds=4)])
 def test_a_photos_recipe_id_does_not_change_with_the_video_recipe(video):
     still = HouseRecipes().still
@@ -75,8 +83,8 @@ def test_a_photos_recipe_id_does_not_change_with_the_video_recipe(video):
 
 @pytest.mark.parametrize(("model", "values"), [
     (StillRecipe, {"long_edge": 0}), (StillRecipe, {"jpeg_quality": 32}),
-    (VideoRecipe, {"long_edge": 1921}), (VideoRecipe, {"max_pixels": 2_073_601}),
-    (VideoRecipe, {"fps": 0}), (VideoRecipe, {"fps": 31}), (VideoRecipe, {"crf": -1}),
+    (PlaybackProfile, {"long_edge": 4097}), (PlaybackProfile, {"max_pixels": 4096 * 2160 + 1}),
+    (PlaybackProfile, {"max_fps": 0}), (PlaybackProfile, {"max_fps": 61}), (VideoRecipe, {"crf": -1}),
     (VideoRecipe, {"gop_seconds": float("nan")}), (VideoRecipe, {"preset": "ultrafast"}),
 ])
 def test_each_recipe_refuses_values_out_of_its_range(model, values):

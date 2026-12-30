@@ -25,6 +25,11 @@ the row exactly like any dead worker's. A write refused because the row is alrea
 closed it while this delivery ran; `procrastinate_finish_job_v1` accepts only `todo`/`doing`) is
 not a failure: the row holds no lock any more, rescue already re-published the job, and the
 result is dropped. Only a row still open (or an unreadable one) stops the runtime.
+
+**A stop does not wait for a run that is alone.** A conversion may take minutes, longer than a
+deploy waits before it kills the process, and a killed worker counts against the job
+(`central/infra/turn.py`). So a stop cancels it and re-publishes it at the same turn; every other
+job finishes first.
 """
 
 from __future__ import annotations
@@ -44,11 +49,11 @@ from central.infra.execution import JobExecutor, Redelivery
 from central.infra.job_queue import (
     async_connector,
     build_app,
-    carry_attempt_async,
-    defer_async,
+    redeliver_async,
 )
-from central.infra.outcomes import JobOutcomes
+from central.infra.outcomes import JobOutcomes, OutcomeStatus
 from central.infra.transactions import PgTransactions
+from central.infra.turn import Turn
 from central.kernel.handling import Handler
 from central.kernel.job_types import CATALOG
 from central.kernel.jobs import Job
@@ -165,6 +170,8 @@ class JobRuntime:
         self._owned = tuple(owned)
         self._loop: asyncio.AbstractEventLoop | None = None
         self._loops: list[asyncio.Task[None]] = []
+        self._alone: set[asyncio.Task[Any]] = set()  # the runs a stop cancels
+        self._halting = False
         self._stopping = False
         self._lost = False
 
@@ -202,7 +209,8 @@ class JobRuntime:
             raise RuntimeError(COMPLETION_NOT_RECORDED)
 
     def stop(self) -> None:
-        """Gracefully stop every loop: running jobs finish first. Idempotent; any thread."""
+        """Gracefully stop every loop: running jobs finish first, but one that runs alone is
+        cancelled and re-published. Idempotent; any thread."""
         self._stopping = True
         loop = self._loop
         if loop is None:
@@ -219,19 +227,33 @@ class JobRuntime:
     def _cancel_loops(self) -> None:
         # Cancelling `run_worker_async` makes procrastinate's Worker.run stop gracefully: it
         # stops fetching, waits for running jobs, unregisters, then re-raises (worker.py run).
-        for task in self._loops:
+        self._halting = True
+        for task in (*self._loops, *self._alone):
             task.cancel()
 
-    async def _body(self, job: Job[Any], attempt: int) -> None:
-        status = await self._executor.execute(job, attempt)
+    async def _body(self, job: Job[Any], turn: Turn) -> None:
+        status = await (self._run_alone(job, turn) if turn.alone
+                        else self._executor.execute(job, turn))
         if status in ("transient", "terminal"):
             raise RecordedFailure(status)
 
+    async def _run_alone(self, job: Job[Any], turn: Turn) -> OutcomeStatus | None:
+        """`execute`, cancelled by a stop and then re-published at the same turn."""
+        run = asyncio.create_task(self._executor.execute(job, turn))
+        self._alone.add(run)
+        if self._halting:  # fetched as the stop came
+            run.cancel()
+        try:
+            return await run
+        except asyncio.CancelledError:
+            if not self._halting:
+                raise
+            await self._redeliver(Redelivery(job, turn, None))
+            return None
+        finally:
+            self._alone.discard(run)
+
     async def _redeliver(self, redelivery: Redelivery) -> None:
-        inserted = await defer_async(self._app, redelivery.job, attempt=redelivery.attempt,
-                                     schedule_at=datetime.fromtimestamp(redelivery.not_before,
-                                                                        UTC))
-        if not inserted:
-            # Merged into the key's pending copy, which may carry attempt 0 (a request published
-            # while this delivery ran): carry the backoff forward instead of resetting it.
-            await carry_attempt_async(self._app, redelivery.job, attempt=redelivery.attempt)
+        at = redelivery.not_before
+        await redeliver_async(self._app, redelivery.job, redelivery.turn,
+                              schedule_at=None if at is None else datetime.fromtimestamp(at, UTC))

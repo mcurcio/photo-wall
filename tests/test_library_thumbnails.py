@@ -31,6 +31,7 @@ from central.content_wiring import build_job_runtime, build_library_thumbnails
 from central.fleet.pi_reboot import NoHubReboot
 from central.fleet.player_restart import NoHubPlayerRestart
 from central.infra.job_queue import _deferrer, build_app
+from central.infra.turn import Turn
 from central.kernel.handling import OriginUnavailable, TerminalFailure
 from central.kernel.job_types import CATALOG, FetchLibraryThumbnail, FetchOsImage
 from central.kernel.jobs import QueueName
@@ -78,7 +79,7 @@ def test_a_preview_tile_is_picked_after_every_other_fetch_job():
     app = build_app(InMemoryConnector(), CATALOG, None)
 
     def deferred(job):
-        return _deferrer(app, job, connection=None, schedule_at=None).job.priority
+        return _deferrer(app, job, Turn(), connection=None, schedule_at=None).job.priority
     assert deferred(FetchLibraryThumbnail(asset_id="asset-" + "a" * 64)) < deferred(
         FetchOsImage(tarball_sha256="b" * 64))
 
@@ -290,7 +291,7 @@ def test_a_servable_thumbnail_answers_within_about_two_seconds_then_serves(route
                                     thumbnails=FakeOrigin(), media_maker=PrepareMediaStub(), reboot=NoHubReboot(),
                                 player_restart=NoHubPlayerRestart())
         job = FetchLibraryThumbnail(asset_id=member.asset_id)
-        assert asyncio.run(runtime._executor.execute(job, 0)) == "ok"
+        assert asyncio.run(runtime._executor.execute(job, Turn())) == "ok"
         served = client.get(_url(member.asset_id), headers=AUTH)
     assert served.status_code == 200 and served.headers["content-type"] == "image/jpeg"
     assert served.headers["cross-origin-resource-policy"] == "same-origin"
@@ -337,7 +338,7 @@ def test_a_purged_then_regenerated_thumbnail_serves_again_and_is_not_refetched(r
             origin.colour = colour
             for stale in previews.iterdir():  # the purge
                 stale.unlink()
-            assert asyncio.run(runtime._executor.execute(job, 0)) == "ok"
+            assert asyncio.run(runtime._executor.execute(job, Turn())) == "ok"
             # The prefetch's queued job was run directly above; drop it so any publish by a
             # GET below shows up as a new queued job (a merge into it would hide one).
             _drop_thumbnail_jobs(registry.db)
@@ -371,12 +372,12 @@ def test_a_fetch_for_a_retired_record_never_blocks_the_next_preview(route, regis
     with library.db.transaction() as conn:   # the draft goes before its tile job runs
         library.remove_draft_in(conn, draft)
     assert member.asset_id not in library.retire_unwanted()  # the record is retired
-    assert asyncio.run(runtime._executor.execute(job, 0)) == "terminal"
+    assert asyncio.run(runtime._executor.execute(job, Turn())) == "terminal"
     _drop_thumbnail_jobs(registry.db)
     assert _pool_photo(library, 11)[0] == member.asset_id  # a new pool selects the same photo
     asyncio.run(thumbnails.prefetch([member.asset_id]))
     assert _thumbnail_jobs(registry.db) == 1  # the new ask is queued at once
-    assert asyncio.run(runtime._executor.execute(job, 0)) == "ok"
+    assert asyncio.run(runtime._executor.execute(job, Turn())) == "ok"
     with TestClient(app) as client:
         served = client.get(_url(member.asset_id), headers=AUTH)
     assert served.status_code == 200 and served.headers["content-type"] == "image/jpeg"

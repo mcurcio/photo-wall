@@ -25,7 +25,7 @@ from central.db import Database, ProcessTransactionClock
 from central.infra.key_content_store import MEASURE_RETRY_SECONDS, PgKeyContent
 from central.infra.transactions import PgTransactions
 from central.kernel.assets import MediaReady
-from central.kernel.handling import TerminalFailure, TransientFailure
+from central.kernel.handling import RunAlone, TerminalFailure, TransientFailure
 from central.kernel.job_types import PrepareMedia
 from central.media_queue import MEDIA_QUEUE, ProcrastinateMediaQueue
 from central.media_repository import MEDIA_SETTINGS, MediaRepository, StoreLimits
@@ -34,8 +34,9 @@ from central.wall_plan.key_content import ANALYSIS_VERSION, InterestGrid, KeyCon
 from contracts.time import Clock
 from media.library_client import FaceBox, FetchedRendition, LibraryUnavailable
 from media.models import MediaError
-from media.prepare import BuildIdentity, PreparedMedia, StillRecipe
+from media.prepare import BuildIdentity, ConversionNeeded, PreparedMedia, StillRecipe
 from media.task_queue import RetryableMediaTask, create_worker_app
+from media.video_check import Mismatch
 from media.worker import MediaWorker, WorkerLimits, _media_loop
 
 SECRET = "PUBLIC_SYNTHETIC_PRIVATE_KEY"
@@ -108,10 +109,14 @@ class FakePreparer:
         self.fault = None
         self.prepared = []
         self.recipes = []
+        self.needs_converting = ()
 
-    async def prepare_rendition(self, asset, rendition, destination, *, recipe=None):
+    async def prepare_rendition(self, asset, rendition, destination, *, recipe=None,
+                                may_convert=True):
         self.prepared.append(asset)
         self.recipes.append(recipe)
+        if self.needs_converting and not may_convert:
+            raise ConversionNeeded(self.needs_converting)
         source = rendition.path
         destination.write_bytes(VARIANT)
         if self.fault:
@@ -214,6 +219,26 @@ def test_failures_are_typed_and_leave_no_bytes(worker_storage, registry, fault, 
         asyncio.run(maker(worker_storage, instance).handle(PrepareMedia(key=key)))
     assert raised.value.reason == reason
     assert not any((worker_storage.root / "media" / "blobs").iterdir())
+
+
+def test_a_video_to_convert_waits_for_its_turn_and_is_then_made_with_no_job_deadline(
+        worker_storage, registry):
+    """Mutation probes: allow converting in `handle` -> no RunAlone; keep the job deadline when
+    alone -> worker_timeout."""
+    _, key = planned(worker_storage, registry)
+    source, preparer = FakeLibrary(worker_storage.clock), FakePreparer()
+    preparer.needs_converting = (Mismatch.CODEC,)
+    instance = worker(worker_storage, source, preparer, limits=WorkerLimits(job_seconds=.2))
+    media = maker(worker_storage, instance)
+    with pytest.raises(RunAlone):
+        asyncio.run(media.handle(PrepareMedia(key=key)))
+    assert not any((worker_storage.root / "media" / "blobs").iterdir())  # nothing held meanwhile
+
+    async def slowly():
+        source.gate = asyncio.Event()
+        asyncio.get_running_loop().call_later(.4, source.gate.set)
+        return await media.handle_alone(PrepareMedia(key=key))
+    assert asyncio.run(slowly()).size == len(VARIANT)
 
 
 def test_the_job_deadline_cancels_a_partial_download(worker_storage, registry):

@@ -26,8 +26,8 @@ This document uses two separate axes and never mixes them:
 | Many clients ask for the same missing item at once | **Request coalescing / single-flight** with a wait timeout | nginx `proxy_cache_lock` + `_timeout`, Varnish waiting list, Go `singleflight` | anyio events and timeouts |
 | Limit how many waiters one pod holds | **Bulkhead + load shedding** | resilience4j bulkheads, HTTP 503 + `Retry-After` | anyio `CapacityLimiter` |
 | Background work across a fleet | **Competing consumers + messages dispatched by type** (command messages to command handlers) | *Enterprise Integration Patterns* (Competing Consumers, Command Message, Message Dispatcher); Celery, Sidekiq, Oban: one worker binary with a registry of job types | **procrastinate 3.9.0**: a job row carries `task_name`, and the worker looks that name up in its task registry and calls the handler |
-| One producer per item; no duplicate pending work | **Unique jobs + transactional enqueue** | Oban unique jobs, Sidekiq-unique | `queueing_lock` (one pending), `lock` (one running, asset fetches only), `defer(connection=…)` (enqueue in the caller's transaction) |
-| A worker dies holding a job | **Heartbeat + re-delivery** | SQS visibility timeout, Oban Lifeline | worker heartbeats, `get_stalled_jobs()`; the job is re-published, then the stalled row is closed as failed. Rescue never retries in place (not `retry_job()`, see §10.3), and only asset fetches take the one-runner lock, so a stalled rescue never blocks the next |
+| One producer per item; no duplicate pending work | **Unique jobs + transactional enqueue** | Oban unique jobs, Sidekiq-unique | `queueing_lock` (one pending), `lock` (one running: asset fetches, and heavy runs by their lane), `defer(connection=…)` (enqueue in the caller's transaction) |
+| A worker dies holding a job | **Heartbeat + re-delivery** | SQS visibility timeout, Oban Lifeline | worker heartbeats, `get_stalled_jobs()`; the job is re-published, then the stalled row is closed as failed. Rescue never retries in place (not `retry_job()`, see §10.3), and only asset fetches and heavy runs take the one-runner lock, so a stalled rescue never blocks the next |
 | Scheduled work must run once for the fleet | **Deduplicated periodic scheduling** (no leader) | Oban cron | `@periodic` (unique key in `procrastinate_periodic_defers`) |
 | A crash must not leave a half-written file visible | **Temp file + atomic rename** | Maildir | `mkstemp` + `os.replace` |
 | A waiter needs to hear "it's ready" | **Notify with a polling fallback** | procrastinate's own `listen_notify` | Postgres `LISTEN/NOTIFY` |
@@ -489,13 +489,15 @@ class JobRuntime:  # central.infra, concrete
   over every queue on one `App` (`install_signal_handlers=False`, SIGTERM handled once): one
   heartbeat row per process, one shared concurrency (`WORKER_CONCURRENCY`); a burst on one queue
   can take every slot, and each job type's lock and queueing lock still bound its own
-  parallelism. The periodic deferrer inserts each tick once (`schema.sql:87`).
+  parallelism. A type's heavy runs take its **lane** (`Delivery.lane`), one at a time over every
+  worker and holding no slot while they wait ([0045](decisions/0045-convert-only-what-does-not-fit.md)). The periodic deferrer inserts each tick once (`schema.sql:87`).
 - **One rescue** (`QueueRescue`, S3a): the typed jobs and the media app's tasks alike, when a
   worker starts and every five minutes (`RESCUE_EVERY`); a worker is dead when it has not beaten
-  for `STALLED_WORKER_SECONDS`, the rule `worker_running_in` reads too.
+  for `STALLED_WORKER_SECONDS`, the rule `worker_running_in` reads too. A job of a type with a lane
+  is tried once more, alone, then ends `worker_died` ([0045](decisions/0045-convert-only-what-does-not-fit.md#a-job-that-kills-its-worker)).
 - **Rescue re-publishes first, then closes** the stalled row. The pending index covers only `todo`,
   and the fetch skips a `todo` row whose lock a `doing` row holds (`procrastinate_fetch_job_v2`).
-  Only an asset fetch has that lock; any other copy may start at once, and the rules make both
+  Only an asset fetch and a run in a lane have that lock; any other copy may start at once, and the rules make both
   runs converge.
 
 ### 10.4 Domain seams

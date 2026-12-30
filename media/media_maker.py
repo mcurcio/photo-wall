@@ -9,11 +9,16 @@ re-make's facts replace the record's (`AssetKind.MEDIA_VARIANT.keyed_by_content`
 A variant whose file is on disk and whole is not made again. One whose only reference is the
 legacy owner (migration 087) has no recipe to make it from: it is served while its file lasts and
 otherwise answers `legacy_variant`. Nothing is upscaled (`Preparer._size`).
+
+A video that must be converted (`ConversionNeeded`) takes its turn in the conversion lane
+(`RunAlone`, then `handle_alone`), so one is converted at a time while photos and videos that fit
+the Pi are made beside it. Its original is fetched again there: nothing is held while it waits.
 """
 
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Final, Protocol
@@ -21,7 +26,7 @@ from typing import Final, Protocol
 from central.assets.frame_media import LEGACY_OWNER
 from central.assets.store import CacheStore
 from central.kernel.assets import Asset, MediaReady
-from central.kernel.handling import TerminalFailure, TransientFailure
+from central.kernel.handling import RunAlone, TerminalFailure, TransientFailure
 from central.kernel.job_types import PrepareMedia
 from central.kernel.jobs import asset_key
 from central.kernel.ports import AssetRecords
@@ -33,7 +38,9 @@ from central.photo_library.model import ConnectionSecret, LibraryAsset
 from central.photo_library.ports import LibraryWorkerStore
 from media.library_client import FetchedRendition, LibraryClient, LibraryUnavailable, fetch_plan
 from media.models import MediaError
-from media.prepare import PreparationRecipe, PreparedMedia
+from media.prepare import ConversionNeeded, PreparationRecipe, PreparedMedia
+
+logger = logging.getLogger(__name__)
 
 LEGACY_VARIANT: Final = "legacy_variant"
 VARIANT_INPUTS_UNKNOWN: Final = "variant_inputs_unknown"
@@ -49,7 +56,8 @@ PERMANENT: Final = frozenset({
 class PreparationClient(Protocol):
     async def prepare_rendition(self, asset: LibraryAsset, rendition: FetchedRendition,
                                 destination: Path, *,
-                                recipe: PreparationRecipe | None = None) -> PreparedMedia: ...
+                                recipe: PreparationRecipe | None = None,
+                                may_convert: bool = True) -> PreparedMedia: ...
 
 
 async def _blocking(function, *args):
@@ -57,7 +65,7 @@ async def _blocking(function, *args):
 
 
 class MediaMaker:
-    """Implements `Handler[PrepareMedia, MediaReady]`."""
+    """Implements `LaneHandler[PrepareMedia, MediaReady]`."""
 
     def __init__(self, *, store: CacheStore, records: AssetRecords, transactions: Transactions,
                  inputs: Callable[[str], VariantInputs | None], library: LibraryWorkerStore,
@@ -73,6 +81,14 @@ class MediaMaker:
         self._job_seconds = job_seconds
 
     async def handle(self, job: PrepareMedia) -> MediaReady:
+        """The copy, unless its video must be converted: then RunAlone."""
+        return await self._handle(job, alone=False)
+
+    async def handle_alone(self, job: PrepareMedia) -> MediaReady:
+        """The copy, converting its video if need be: for as long as that makes progress."""
+        return await self._handle(job, alone=True)
+
+    async def _handle(self, job: PrepareMedia, *, alone: bool) -> MediaReady:
         key = asset_key(job)
         asset = await _blocking(self._get, job)
         if asset is None:
@@ -88,8 +104,12 @@ class MediaMaker:
         if inputs is None:
             raise TerminalFailure(VARIANT_INPUTS_UNKNOWN)
         try:
-            async with asyncio.timeout(self._job_seconds):
-                return await self._make(job, inputs)
+            # Alone, each step bounds itself: the fetch by its own limit, the rest by `Preparer`.
+            async with asyncio.timeout(None if alone else self._job_seconds):
+                return await self._make(job, inputs, may_convert=alone)
+        except ConversionNeeded as needed:
+            logger.info("%s must be converted: %s", job.key, needed)
+            raise RunAlone from None
         except TimeoutError:
             raise TransientFailure("worker_timeout") from None
         except LibraryUnavailable as error:
@@ -99,7 +119,8 @@ class MediaMaker:
                 raise TerminalFailure(error.code) from None
             raise TransientFailure(error.code) from None
 
-    async def _make(self, job: PrepareMedia, inputs: VariantInputs) -> MediaReady:
+    async def _make(self, job: PrepareMedia, inputs: VariantInputs, *,
+                    may_convert: bool) -> MediaReady:
         key = asset_key(job)
         photo = inputs.asset
         asset_id, _ = split_media_variant_key(job.key)
@@ -120,7 +141,8 @@ class MediaMaker:
             if fetched.path.absolute() != original.absolute():
                 raise MediaError("asset_integrity")
             prepared = await self._preparer.prepare_rendition(photo, fetched, variant,
-                                                              recipe=inputs.recipe)
+                                                              recipe=inputs.recipe,
+                                                              may_convert=may_convert)
             if prepared.original_sha256 != fetched.sha256:
                 raise MediaError("asset_integrity")
             facts = await _blocking(self._store.measure, variant)
@@ -128,6 +150,9 @@ class MediaMaker:
             if (facts.sha256, facts.size) != (ready.sha256, ready.size):
                 raise MediaError("asset_integrity")
             await _blocking(self._store.install_by_digest, variant, key, ready)
+            if ready.converted_because is not None:
+                logger.info("%s %s", job.key, "converted: " + ",".join(ready.converted_because)
+                            if ready.converted_because else "repackaged")
             return ready
         finally:
             self._store.discard(variant)

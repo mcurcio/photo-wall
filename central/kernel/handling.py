@@ -22,6 +22,17 @@ class Handler(Protocol[J_contra, R_co]):
     async def handle(self, job: J_contra) -> R_co: ...
 
 
+class LaneHandler(Handler[J_contra, R_co], Protocol):
+    """The handler of a type with a lane (`Delivery.lane`): `handle` may raise `RunAlone`, and the
+    runtime then calls `handle_alone` once the job has the lane to itself."""
+
+    async def handle_alone(self, job: J_contra) -> R_co: ...
+
+
+class RunAlone(Exception):
+    """Not a failure: this job's work is heavy, so it must take its turn in its type's lane."""
+
+
 class TransientFailure(Exception):
     """Retry later; `retry_after` (>= 0) raises the next delay above the delivery's backoff."""
 

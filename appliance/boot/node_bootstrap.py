@@ -28,6 +28,9 @@ from uplink.files import write_atomically
 STAGING_MARGIN_SECONDS = 300
 DOWNLOAD_WINDOW_SECONDS = 900
 COLD_STAGING = ".cold-staging"
+# All the media a Pi holds at once: the video playing and the next must both fit, so it bounds
+# contracts/playback_profile.py `max_bytes` (tests/test_video_check.py).
+MEDIA_CACHE_BYTES = 64 * 1024**2
 # The directories holding one mount point per staged root; PID1 creates the mount points.
 _ROOT_DIRECTORIES = ("app-roots",)
 IMAGE_POOL = "root-images"
@@ -79,7 +82,7 @@ def materialize_handoff(*, root: Path = Path("/")) -> tuple:
         write_atomically(directory / (name + ".json"), json.dumps(value, sort_keys=True).encode(), mode=0o600)
     # A public app endpoint and bounded volatile cache are configuration, not credentials.
     write_atomically(root / "etc/photo-wall/public.json", json.dumps({"schema": 1,
-        "central_origin": central, "cache_dir": "/tmp/media", "cache_bytes": 64 * 1024**2}).encode(), mode=0o644)
+        "central_origin": central, "cache_dir": "/tmp/media", "cache_bytes": MEDIA_CACHE_BYTES}).encode(), mode=0o644)
     return central, offer, abi
 
 

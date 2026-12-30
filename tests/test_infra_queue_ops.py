@@ -27,6 +27,7 @@ from central.infra.queue_ops import (
     StalledJob,
 )
 from central.infra.transactions import PgTransactions, pg_connection
+from central.infra.turn import Turn
 from central.kernel.handling import TransientFailure, handler_job_type
 from central.kernel.job_types import (
     RESCUE_EVERY,
@@ -63,7 +64,7 @@ class RecordingRescue(QueueRescue):
 
 
 def test_rescue_republishes_each_stalled_job_then_closes_it():
-    stalled = [StalledJob(7, FetchOsImage(tarball_sha256="1" * 64), 1), StalledJob(9, SyncReleases(), 0)]
+    stalled = [StalledJob(7, FetchOsImage(tarball_sha256="1" * 64), Turn(1)), StalledJob(9, SyncReleases(), Turn(0))]
     rescue = RecordingRescue(stalled)
     asyncio.run(RescueStalledJobsHandler(rescue).handle(RescueStalledJobs()))
     assert rescue.calls == ["stalled", ("republish", 7), ("close", 7),
@@ -79,7 +80,7 @@ def test_one_row_failing_to_close_does_not_abort_the_rescue_of_the_others():
             if stalled.id == 7:
                 raise procrastinate.exceptions.ConnectorException("not in doing")
 
-    stalled = [StalledJob(7, FetchOsImage(tarball_sha256="1" * 64), 1), StalledJob(9, SyncReleases(), 0)]
+    stalled = [StalledJob(7, FetchOsImage(tarball_sha256="1" * 64), Turn(1)), StalledJob(9, SyncReleases(), Turn(0))]
     rescue = Refusing(stalled)
     with pytest.raises(TransientFailure) as raised:
         asyncio.run(RescueStalledJobsHandler(rescue).handle(RescueStalledJobs()))
@@ -143,15 +144,15 @@ def test_stalled_returns_our_typed_jobs_with_their_attempt_and_every_media_task(
     media = row(1, "photo_wall.media.measure", {"asset_id": "x"}, queue="photo-wall-media")
     manager = FakeJobManager([
         media,
-        row(2, task_name(FetchOsImage), job_kwargs(ours, attempt=2)),
+        row(2, task_name(FetchOsImage), job_kwargs(ours, Turn(2))),
         row(3, "builtin:procrastinate.builtin_tasks.remove_old_jobs", {}),
         row(4, task_name(SyncReleases), {"timestamp": 60}, queue="photo-wall-fetch"),
         row(5, "photo_wall.test_not_in_catalog", {}),
     ])
     admin = admin_with(monkeypatch, manager)
     found = asyncio.run(admin.stalled())
-    assert found == [StalledJob(1, None, 0, media), StalledJob(2, ours, 2),
-                     StalledJob(4, SyncReleases(), 0)]
+    assert found == [StalledJob(1, None, Turn(0), media), StalledJob(2, ours, Turn(2)),
+                     StalledJob(4, SyncReleases(), Turn(0))]
     assert manager.calls == [("get_stalled_jobs", {"seconds_since_heartbeat": 30.0})]
 
 
@@ -164,11 +165,11 @@ def test_a_stalled_row_of_a_shape_this_code_cannot_read_is_closed_and_never_copi
     admin = admin_with(monkeypatch, manager)
     deferred = []
 
-    async def defer_async(app, job, *, attempt, schedule_at=None):
+    async def redeliver_async(app, job, turn, *, schedule_at=None):
         deferred.append(job)
         return True
 
-    monkeypatch.setattr(queue_ops, "defer_async", defer_async)
+    monkeypatch.setattr(queue_ops, "redeliver_async", redeliver_async)
     assert asyncio.run(admin.rescue()) == 1
     assert deferred == []
     assert manager.calls[-1] == ("finish", {"job_id": 6, "status": Status.FAILED, "delete_job": False})
@@ -179,15 +180,15 @@ def test_close_finishes_the_row_failed_and_republish_keeps_the_attempt(monkeypat
     admin = admin_with(monkeypatch, manager)
     deferred = []
 
-    async def defer_async(app, job, *, attempt, schedule_at=None):
-        deferred.append((job, attempt, schedule_at))
+    async def redeliver_async(app, job, turn, *, schedule_at=None):
+        deferred.append((job, turn, schedule_at))
         return True
 
-    monkeypatch.setattr(queue_ops, "defer_async", defer_async)
-    stalled = StalledJob(11, FetchOsImage(tarball_sha256="1" * 64), 2)
+    monkeypatch.setattr(queue_ops, "redeliver_async", redeliver_async)
+    stalled = StalledJob(11, FetchOsImage(tarball_sha256="1" * 64), Turn(2))
     asyncio.run(admin.republish(stalled))
     asyncio.run(admin.close(stalled))
-    assert deferred == [(stalled.job, 2, None)]
+    assert deferred == [(stalled.job, Turn(2), None)]
     assert manager.calls == [("finish", {"job_id": 11, "status": Status.FAILED,
                                          "delete_job": False})]
 
@@ -211,7 +212,7 @@ class Db:
 
     def publish(self, job, attempt=0):
         with self.transactions.begin() as tx:
-            assert defer(self.publisher_app, job, attempt=attempt, connection=pg_connection(tx))
+            assert defer(self.publisher_app, job, Turn(attempt), connection=pg_connection(tx))
 
     def legacy(self, status="doing", queue="photo-wall-media"):
         return self.sql("INSERT INTO procrastinate_jobs (queue_name, task_name, lock, args, "
@@ -262,7 +263,7 @@ def test_a_stalled_job_is_republished_then_closed_and_other_queues_rows_are_unto
     assert observed[0] == ("after_republish", None)  # the new copy waits for the lock
     assert observed[1][0] == "after_close"
     new_copy = observed[1][1]
-    assert new_copy["id"] != stalled_id and new_copy["args"] == job_kwargs(job, attempt=1)
+    assert new_copy["id"] != stalled_id and new_copy["args"] == job_kwargs(job, Turn(1))
     statuses = {r["id"]: r["status"] for r in db.sql(
         "SELECT id, status::text AS status FROM procrastinate_jobs")}
     assert statuses[stalled_id] == "failed"
@@ -301,7 +302,7 @@ def test_one_rescue_republishes_a_dead_workers_media_and_central_jobs(registry):
     statuses = {r["id"]: r["status"] for r in rows}
     assert statuses[media] == "failed" and statuses[beating] == "doing"
     todo = {r["task_name"]: r["args"] for r in rows if r["status"] == "todo"}
-    assert todo == {task_name(FetchOsImage): job_kwargs(job, attempt=1),
+    assert todo == {task_name(FetchOsImage): job_kwargs(job, Turn(1)),
                     "photo_wall.media.prepare": {"job_id": "j"}}
 
 

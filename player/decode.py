@@ -46,10 +46,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, Literal
 
+from contracts.playback_profile import PI_5
 from player.gpu import NV12, DmabufFrame
 
 DECODE_QUEUE: Final = 4         # decoded frames held ahead of the screen (bench T4)
-VIDEO_DECODER: Final = "v4l2slh265dec"                          # the Pi 5's stateless HEVC decoder
+# The parser and the Pi 5's stateless decoder of the codec Central prepares videos in: the one
+# playback profile (contracts/playback_profile.py), so a codec with no decoder here fails at import.
+VIDEO_PARSER, VIDEO_DECODER = {"hevc": ("h265parse", "v4l2slh265dec")}[PI_5.codec]
 DMABUF_CAPS: Final = "video/x-raw(memory:DMABuf),format=DMA_DRM"  # its output as dmabufs (bench T4)
 STILL_TIMEOUT: Final = 10.0     # seconds a still may take to decode before it fails
 
@@ -311,7 +314,7 @@ class VideoFrames:
         gst = self._gst
         source = _element(gst, "filesrc", location=str(location))
         demux = _element(gst, "qtdemux")
-        parse = _element(gst, "h265parse")
+        parse = _element(gst, VIDEO_PARSER)
         decoder = _element(gst, VIDEO_DECODER)
         caps = _element(gst, "capsfilter", caps=gst.Caps.from_string(DMABUF_CAPS))
         sink = self._sink = _element(gst, "appsink", sync=True, max_buffers=DECODE_QUEUE,

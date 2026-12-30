@@ -35,6 +35,7 @@ PERIODIC_CADENCES: Final[frozenset[timedelta]] = frozenset(
 )
 _MAX_RETRY_DELAY = timedelta(days=1)
 _MAX_PRIORITY = 100
+_LANE = re.compile(r"[a-z][a-z_]{0,31}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +44,8 @@ class Delivery:
     retry: tuple[timedelta, ...] = ()  # backoff delays; () = no retry; each 0 < d <= 1 day
     priority: int = 0  # -100..100
     every: timedelta | None = None  # periodic; must be in PERIODIC_CADENCES
+    # The lane its heavy runs take one at a time, over every worker (`RunAlone`); None: no such run.
+    lane: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.queue, QueueName):
@@ -56,6 +59,9 @@ class Delivery:
             raise ValueError("invalid_priority")
         if self.every is not None and self.every not in PERIODIC_CADENCES:
             raise ValueError("invalid_every")
+        if self.lane is not None and (not isinstance(self.lane, str)
+                                      or _LANE.fullmatch(self.lane) is None):
+            raise ValueError("invalid_lane")
 
 
 R = TypeVar("R")

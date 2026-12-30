@@ -30,6 +30,7 @@ from central.infra.job_queue import build_app, defer
 from central.infra.outcome_feed import OutcomeFeed
 from central.infra.outcomes import JobOutcomes, OutcomeRow
 from central.infra.transactions import PgTransactions, pg_connection
+from central.infra.turn import Turn
 from central.kernel.job_types import CATALOG
 from central.kernel.jobs import Job, R, asset_key, job_keys
 from central.kernel.ports import AssetRecords
@@ -81,7 +82,7 @@ class ProcrastinatePublisher:
             if latest is not None and latest.status == "terminal" and not retry_terminal:
                 return SettledHandle(Failed(True, latest.reason or "", None))  # PB3
             since = latest.seq if latest is not None else 0  # PB4: since first, then defer
-            defer(self._app, job, attempt=0, connection=connection)
+            defer(self._app, job, Turn(), connection=connection)
         return _OutcomeHandle(self, job, keys.lock, since, within)
 
     async def publish_now(self, job: Job[R], *, retry_terminal: bool = False) -> JobHandle[R]:
