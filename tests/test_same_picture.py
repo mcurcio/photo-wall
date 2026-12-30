@@ -602,9 +602,9 @@ def test_a_clip_finished_again_for_new_room_lights_never_shows_what_it_covers(tm
     draw, fence = wall.fitter.draw, wall.device.fence
     drawing_clip = [False]
 
-    def drawn(request, target):
+    def drawn(request, target, look=None):
         drawing_clip[0] = request.source.external
-        draw(request, target)
+        draw(request, target, look)
 
     def fenced():
         made = fence()
