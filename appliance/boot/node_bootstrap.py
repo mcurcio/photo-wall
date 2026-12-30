@@ -28,6 +28,9 @@ from uplink.files import write_atomically
 STAGING_MARGIN_SECONDS = 300
 DOWNLOAD_WINDOW_SECONDS = 900
 COLD_STAGING = ".cold-staging"
+# All the media a Pi holds at once: the video playing and the next must both fit, so it bounds
+# contracts/playback_profile.py `max_bytes` (tests/test_video_check.py).
+MEDIA_CACHE_BYTES = 64 * 1024**2
 # The directories holding one mount point per staged root; PID1 creates the mount points.
 _ROOT_DIRECTORIES = ("app-roots",)
 IMAGE_POOL = "root-images"

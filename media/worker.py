@@ -67,7 +67,7 @@ _RUNTIME_EXITS: Final = frozenset({WORKER_EXITED, COMPLETION_NOT_RECORDED})
 
 
 class WorkerLimits(Model):
-    job_seconds: Positive = Field(default=330, le=330)
+    fetch_seconds: Positive = Field(default=330, le=330)
     close_seconds: Positive = Field(default=5, le=10)
     # Roadmap 5a: one key content measurement, Immich's two answers and the saliency included.
     measure_seconds: Positive = Field(default=30, le=120)
@@ -211,7 +211,7 @@ class MediaWorker:
         return MediaMaker(store=store, records=self.repository.records,
                           transactions=transactions, inputs=self.repository.variant_inputs,
                           library=self.library, client=self._clients.for_secret,
-                          preparer=self.preparer, job_seconds=self.limits.job_seconds)
+                          preparer=self.preparer, fetch_seconds=self.limits.fetch_seconds)
 
     async def maintain(self) -> None:
         """The thumbnail sweep, the worker's error code (written only when it changes), then the

@@ -33,6 +33,7 @@ from central.infra.job_queue import (
 )
 from central.infra.outcomes import JobOutcomes
 from central.infra.transactions import PgTransactions
+from central.infra.turn import Turn
 from central.kernel.job_types import (
     CATALOG,
     FetchOsImage,
@@ -66,20 +67,20 @@ def test_decode_inverts_job_kwargs_for_every_catalog_type(attempt):
     for job in catalog_instances():
         name = task_name(type(job))
         assert name == TASK_PREFIX + type(job).job_name
-        assert decode(name, job_kwargs(job, attempt=attempt)) == (job, attempt)
+        assert decode(name, job_kwargs(job, Turn(attempt))) == (job, Turn(attempt))
 
 
 @given(st.builds(Mixed, s=st.text(), i=st.integers(), b=st.booleans(),
                  c=st.sampled_from(Colour)),
        st.integers(min_value=0, max_value=1000))
 def test_decode_inverts_job_kwargs_for_generated_jobs(job, attempt):
-    kwargs = job_kwargs(job, attempt=attempt)
+    kwargs = job_kwargs(job, Turn(attempt))
     assert kwargs[ATTEMPT_KWARG] == attempt
-    assert decode(task_name(Mixed), kwargs) == (job, attempt)
+    assert decode(task_name(Mixed), kwargs) == (job, Turn(attempt))
 
 
 def test_decode_drops_the_periodic_timestamp_and_defaults_the_attempt():
-    assert decode(task_name(SyncReleases), {"timestamp": 1_700_000_000}) == (SyncReleases(), 0)
+    assert decode(task_name(SyncReleases), {"timestamp": 1_700_000_000}) == (SyncReleases(), Turn())
 
 
 def test_decode_refuses_tasks_that_are_not_ours():
@@ -92,14 +93,14 @@ def test_decode_refuses_tasks_that_are_not_ours():
 def test_attempt_must_be_a_non_negative_int():
     for bad in (-1, True, "1", 1.0):
         with pytest.raises(ValueError, match="invalid_attempt"):
-            job_kwargs(SyncReleases(), attempt=bad)
+            job_kwargs(SyncReleases(), Turn(bad))
         with pytest.raises(ValueError, match="invalid_attempt"):
             decode(task_name(SyncReleases), {ATTEMPT_KWARG: bad})
 
 
 def test_job_kwargs_refuses_an_unregistered_job():
     with pytest.raises(TypeError):
-        job_kwargs(Job[None](), attempt=0)
+        job_kwargs(Job[None](), Turn(0))
 
 
 # -- periodic cron -------------------------------------------------------------------------------
@@ -172,20 +173,20 @@ def test_build_app_refuses_duplicates():
 def test_task_decodes_and_runs_the_body():
     seen = []
 
-    async def body(job, attempt):
-        seen.append((job, attempt))
+    async def body(job, turn):
+        seen.append((job, turn))
 
     app = build_app(connector(), (FetchOsImage, SyncReleases), body)
     job = FetchOsImage(tarball_sha256="2" * 64)
 
     async def run():
-        for name, kwargs in ((task_name(FetchOsImage), job_kwargs(job, attempt=2)),
+        for name, kwargs in ((task_name(FetchOsImage), job_kwargs(job, Turn(2))),
                              (task_name(SyncReleases), {"timestamp": 5})):
             context = SimpleNamespace(job=SimpleNamespace(task_name=name))
             await app.tasks[name](context, **kwargs)
 
     asyncio.run(run())
-    assert seen == [(job, 2), (SyncReleases(), 0)]
+    assert seen == [(job, Turn(2)), (SyncReleases(), Turn())]
 
 
 def test_publish_only_task_refuses_to_run():
@@ -249,39 +250,40 @@ def test_defer_passes_the_queueing_lock_and_an_asset_jobs_lock_inside_a_savepoin
                                                                                   holds_lock):
     app, conn = RecordingApp(), SavepointConnection()
     at = datetime(2026, 1, 1, tzinfo=UTC)
-    assert defer(app, job, attempt=1, connection=conn, schedule_at=at) is True
+    assert defer(app, job, Turn(1), connection=conn, schedule_at=at) is True
     keys = job_keys(job)
     assert app.configured == [{
         "name": task_name(type(job)), "allow_unknown": False,
+        "priority": type(job).delivery.priority,
         "lock": keys.lock if holds_lock else None,
         "queueing_lock": keys.queueing_lock, "connection": conn, "schedule_at": at,
     }]
-    assert app.deferred == [job_kwargs(job, attempt=1)]
+    assert app.deferred == [job_kwargs(job, Turn(1))]
     assert conn.savepoints == ["released"]
 
 
 def test_defer_reports_already_enqueued_as_merged_and_rolls_back_only_the_savepoint():
     app, conn = RecordingApp(raises=True), SavepointConnection()
-    assert defer(app, SyncReleases(), attempt=0, connection=conn) is False
+    assert defer(app, SyncReleases(), Turn(0), connection=conn) is False
     assert conn.savepoints == ["rolled_back"]
 
 
 def test_defer_async_uses_the_app_pool_and_reports_merges():
     app = RecordingApp()
-    assert asyncio.run(defer_async(app, SyncReleases(), attempt=2)) is True
+    assert asyncio.run(defer_async(app, SyncReleases(), Turn(2))) is True
     assert app.configured[0]["connection"] is None
     assert app.configured[0]["lock"] is None
-    assert app.deferred == [job_kwargs(SyncReleases(), attempt=2)]
+    assert app.deferred == [job_kwargs(SyncReleases(), Turn(2))]
     asset = FetchSealedEnvironment(sha256=SHA)
-    assert asyncio.run(defer_async(app, asset, attempt=0)) is True
+    assert asyncio.run(defer_async(app, asset, Turn(0))) is True
     assert app.configured[1]["lock"] == job_keys(asset).lock  # an asset fetch keeps its lock
-    assert asyncio.run(defer_async(RecordingApp(raises=True), SyncReleases(), attempt=0)) is False
+    assert asyncio.run(defer_async(RecordingApp(raises=True), SyncReleases(), Turn(0))) is False
 
 
 def test_defer_refuses_a_type_the_app_was_not_built_with():
     app = build_app(connector(), (SyncReleases,), None)
     with pytest.raises(TaskNotFound):  # never the procrastinate "default" queue
-        defer(app, PurgeFinishedJobs(), attempt=0, connection=SavepointConnection())
+        defer(app, PurgeFinishedJobs(), Turn(0), connection=SavepointConnection())
 
 
 # -- job_outcomes: validation (no DB) ------------------------------------------------------------

@@ -9,7 +9,10 @@ One delivery of a job runs its handler and ends in exactly one committed outcome
 
 The outcome commits BEFORE the redelivery is requested, so a redelivered copy always sees it. A
 copy that starts early inside a retry window re-publishes itself for the window's end without
-running. `CancelledError` propagates untouched: no outcome, no redelivery.
+running. A handler that raises `RunAlone` hands its job to its type's lane, where one delivery runs
+at a time (`handle_alone`); that hand-over is no outcome. A job whose worker died twice is not run
+again: `terminal`, `worker_died` (`central/infra/turn.py`). `CancelledError` propagates untouched: no
+outcome, no redelivery.
 """
 
 from __future__ import annotations
@@ -22,10 +25,13 @@ from datetime import timedelta
 from typing import Any, Final, Protocol
 
 from central.infra.outcomes import OutcomeRow, OutcomeStatus
+from central.infra.turn import DEATHS_ALLOWED, WORKER_DIED, Turn
 from central.kernel.assets import AssetReady
 from central.kernel.handling import (
     Handler,
+    LaneHandler,
     ProducedFactsConflict,
+    RunAlone,
     TerminalFailure,
     TransientFailure,
     handler_job_type,
@@ -47,8 +53,8 @@ FACTS_CONFLICT: Final = "facts_conflict"
 @dataclass(frozen=True, slots=True)
 class Redelivery:
     job: Job[Any]
-    attempt: int
-    not_before: float  # epoch seconds
+    turn: Turn
+    not_before: float | None  # epoch seconds; None: now
 
 
 class OutcomeWriter(Protocol):
@@ -69,6 +75,8 @@ def _handler_table(handlers: Sequence[Handler[Any, Any]],
         job_type = handler_job_type(handler)  # TypeError: hints missing, wrong or unregistered
         if job_type in table:
             raise ValueError(f"two handlers for {job_type.job_name}")
+        if (job_type.delivery.lane is None) == isinstance(handler, LaneHandler):
+            raise TypeError(f"{job_type.job_name}: a lane and `handle_alone` go together")
         table[job_type] = handler
     known = set(catalog)
     missing = sorted(t.job_name for t in known - table.keys())
@@ -99,34 +107,51 @@ class JobExecutor:
     def queues(self) -> frozenset[QueueName]:
         return self._queues
 
-    async def execute(self, job: Job[Any], attempt: int) -> OutcomeStatus | None:
-        """The committed outcome's status, or None for an early copy deferred without running."""
+    async def execute(self, job: Job[Any], turn: Turn) -> OutcomeStatus | None:
+        """The committed outcome's status, or None for a copy deferred: an early one, without
+        running, or one handed to its lane."""
         handler = self._handlers.get(type(job))
         if handler is None:
             raise TypeError(f"{type(job).__name__} is not in this executor's catalog")
         lock = job_keys(job).lock
+        if turn.deaths >= DEATHS_ALLOWED:
+            logger.error("%s killed its worker %s times; not run again", lock, turn.deaths)
+            await self._record(job, "terminal", WORKER_DIED, None)
+            return "terminal"
 
         stored = await asyncio.to_thread(self._read, lock)
         if (stored is not None and stored.status == "transient"
                 and stored.retry_not_before is not None
                 and self._clock.utc() < stored.retry_not_before
                 - EARLY_COPY_TOLERANCE.total_seconds()):
-            await self._redeliver(Redelivery(job, attempt, stored.retry_not_before))
+            await self._redeliver(Redelivery(job, turn.waiting(), stored.retry_not_before))
+            return None
+        if turn.deaths and not turn.alone:
+            # Only a job that was alone can be blamed for its next dead worker.
+            await self._redeliver(Redelivery(job, turn.in_lane(), None))
             return None
 
         try:
-            result = await handler.handle(job)
+            result = await (handler.handle_alone(job)
+                            if turn.alone and isinstance(handler, LaneHandler)
+                            else handler.handle(job))
             if type(job).asset_kind is not None and not isinstance(result, AssetReady):
                 raise TypeError(f"{type(job).__name__} handler returned {result!r}")
+        except RunAlone:
+            if turn.alone or type(job).delivery.lane is None:
+                logger.error("handler bug: %s asked for a lane it has or cannot have", lock)
+                return await self._transient(job, turn, UNCLASSIFIED_ERROR, None)
+            await self._redeliver(Redelivery(job, turn.in_lane(), None))
+            return None
         except TerminalFailure as failure:
             await self._record(job, "terminal", failure.reason, None)
             return "terminal"
         except TransientFailure as failure:
-            return await self._transient(job, attempt, failure.reason, failure.retry_after)
+            return await self._transient(job, turn, failure.reason, failure.retry_after)
         except Exception:
             logger.exception("handler bug: %s raised an unclassified exception",
                              type(job).job_name)
-            return await self._transient(job, attempt, UNCLASSIFIED_ERROR, None)
+            return await self._transient(job, turn, UNCLASSIFIED_ERROR, None)
 
         try:
             await asyncio.to_thread(self._record_ok, job, result, self._clock.utc())
@@ -137,16 +162,16 @@ class JobExecutor:
             return "terminal"
         return "ok"
 
-    async def _transient(self, job: Job[Any], attempt: int, reason: str,
+    async def _transient(self, job: Job[Any], turn: Turn, reason: str,
                          retry_after: timedelta | None) -> OutcomeStatus:
         retry = type(job).delivery.retry
         floor = retry_after if retry_after is not None else timedelta(0)
         now = self._clock.utc()
-        if attempt < len(retry):
-            delay = min(max(retry[attempt], floor), MAX_RETRY_DELAY)
+        if turn.attempt < len(retry):
+            delay = min(max(retry[turn.attempt], floor), MAX_RETRY_DELAY)
             not_before = now + delay.total_seconds()
             await self._record(job, "transient", reason, not_before, now=now)
-            await self._redeliver(Redelivery(job, attempt + 1, not_before))
+            await self._redeliver(Redelivery(job, turn.retry(), not_before))
         else:
             not_before = now + min(floor, MAX_RETRY_DELAY).total_seconds()
             await self._record(job, "transient", reason, not_before, now=now)

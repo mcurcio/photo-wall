@@ -138,10 +138,12 @@ jobs:
 
   # Central's bus tests start real hubs and Nodes (E-E3D-CC1-3). Three shards (PHOTO_WALL_TEST_SHARD,
   # tests/support/shards.py): one leg had grown to its 8 minutes with setup (#173, #176), and with
-  # two the module groups and the slowest pool tests still landed together.
+  # two the module groups and the slowest pool tests still landed together. A leg takes about 4
+  # minutes, but tests/test_two_pods.py may wait `RESCUED_WITHIN` (6.5 minutes) for the rescue's next
+  # five-minute mark, so the limit leaves room for that (#183).
   db:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:

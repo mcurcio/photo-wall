@@ -1,7 +1,9 @@
 """Queue hygiene: rescue the jobs of dead workers, purge what has finished (design §4, §10.3).
 
 **One rescue** (decision 0034, S3a): `QueueRescue` covers both apps' tasks, the job runtime's
-typed jobs (a type it was built with, re-published at the SAME attempt) and the media app's
+typed jobs (a type it was built with, re-published at the SAME attempt; one of a type with a lane
+alone and with the death counted, `Turn.after_death`, so a job that kills its worker is not
+re-queued for ever) and the media app's
 tasks on `MEDIA_QUEUE` (copied as they stand: task, arguments, lock and queueing lock, from
 attempt 0; a periodic one is only closed, its schedule defers the next run). Procrastinate's
 builtins are never rescued. A worker is dead when it has not beaten for
@@ -34,9 +36,10 @@ from procrastinate.jobs import Job as QueueRow
 from procrastinate.jobs import Status
 
 from central.infra.batched_retention import Begin, drain
-from central.infra.job_queue import async_connector, build_app, decode, defer_async, task_name
+from central.infra.job_queue import async_connector, build_app, decode, redeliver_async, task_name
 from central.infra.outcomes import JobOutcomes
 from central.infra.runtime import STALLED_WORKER_SECONDS
+from central.infra.turn import Turn
 from central.kernel.handling import TransientFailure
 from central.kernel.job_types import CATALOG, PurgeFinishedJobs, RescueStalledJobs
 from central.kernel.jobs import Job
@@ -53,14 +56,14 @@ _PERIODIC_KWARG: Final = "timestamp"
 
 @dataclass(frozen=True, slots=True)
 class StalledJob:
-    """A `doing` row of a dead worker: a typed `job` at its `attempt`, or (`job` None) a media
+    """A `doing` row of a dead worker: a typed `job` at its `turn`, or (`job` None) a media
     app's task, re-published from its `row` as it stands. `unreadable`: a task of ours this code
     cannot decode (written by an earlier release, before its job changed shape): only closed, never
     copied, so no change of a job's shape leaves a row `doing` for ever."""
 
     id: int
     job: Job[Any] | None
-    attempt: int
+    turn: Turn
     row: QueueRow | None = None
     unreadable: bool = False
 
@@ -86,9 +89,9 @@ class QueueRescue:
         so the next run looks again."""
         failed = rescued = 0
         for stalled in await self.stalled():
-            logger.warning("rescuing stalled job %s (%s, attempt %s)", stalled.id,
+            logger.warning("rescuing stalled job %s (%s, %s)", stalled.id,
                            type(stalled.job).job_name if stalled.job is not None
-                           else stalled.row.task_name if stalled.row is not None else "?", stalled.attempt)
+                           else stalled.row.task_name if stalled.row is not None else "?", stalled.turn)
             try:
                 await self.republish(stalled)
                 await self.close(stalled)
@@ -127,27 +130,28 @@ class QueueRescue:
             if row.id is None:
                 continue
             if row.queue == MEDIA_QUEUE:
-                found.append(StalledJob(row.id, None, 0, row))
+                found.append(StalledJob(row.id, None, Turn(), row))
                 continue
             if row.task_name not in self._names:
                 continue
             try:
-                job, attempt = decode(row.task_name, row.task_kwargs)
+                job, turn = decode(row.task_name, row.task_kwargs)
             except (KeyError, ValueError) as error:  # an earlier release's shape: closed, never copied
                 logger.error("stalled job %s is undecodable, closing it: %s", row.id, error)
-                found.append(StalledJob(row.id, None, 0, row, unreadable=True))
+                found.append(StalledJob(row.id, None, Turn(), row, unreadable=True))
                 continue
-            found.append(StalledJob(row.id, job, attempt))
+            found.append(StalledJob(row.id, job, turn))
         return found
 
     async def republish(self, stalled: StalledJob) -> None:
-        """A new copy: a typed job at the SAME attempt (a dead worker is not the job's failure);
+        """A new copy: a typed job at the turn after its worker's death (`Turn.after_death`);
         a media task as it stands, from attempt 0 (`defer_job_async` cannot carry `attempts`),
         an already queued copy absorbing it. A media periodic task's row, and a row this code
         cannot read, get no copy."""
         app = await self._opened()
         if stalled.job is not None:
-            await defer_async(app, stalled.job, attempt=stalled.attempt)
+            lane = type(stalled.job).delivery.lane is not None
+            await redeliver_async(app, stalled.job, stalled.turn.after_death(lane=lane))
             return
         row = stalled.row
         if stalled.unreadable or row is None or _PERIODIC_KWARG in row.task_kwargs:

@@ -24,6 +24,7 @@ from central.infra.job_queue import (
 )
 from central.infra.queue_ops import QueueRescue, RescueStalledJobsHandler
 from central.infra.transactions import PgTransactions, pg_connection
+from central.infra.turn import Turn
 from central.kernel.job_types import (
     CATALOG,
     FetchOsImage,
@@ -55,7 +56,7 @@ class Queue:
 
     def publish(self, job, attempt=0):
         with self.transactions.begin() as tx:
-            assert defer(self.app, job, attempt=attempt, connection=pg_connection(tx))
+            assert defer(self.app, job, Turn(attempt), connection=pg_connection(tx))
 
     def tick(self, job_type, timestamp):
         """Defer one periodic tick exactly as procrastinate's periodic deferrer does."""
@@ -87,8 +88,8 @@ class Queue:
 
 def run_rescue(queue, row):
     """Run the fetched rescue row through the production handler and a real `QueueRescue`."""
-    job, attempt = decode(row["task_name"], row["args"])
-    assert (job, attempt) == (RescueStalledJobs(), 0)
+    job, turn = decode(row["task_name"], row["args"])
+    assert (job, turn) == (RescueStalledJobs(), Turn())
     admin = QueueRescue(queue.dsn)
 
     async def scenario():
@@ -119,9 +120,9 @@ def test_t3_a_stalled_rescue_does_not_block_the_next_tick_which_rescues_it(regis
     statuses = queue.statuses()
     assert statuses[stalled_fetch] == statuses[stalled_rescue] == "failed"  # closed
     assert statuses[tick["id"]] == "doing"  # W2 is alive: its own run is not rescued
-    assert queue.pending(task_name(FetchOsImage)) == [job_kwargs(image, attempt=0)]
+    assert queue.pending(task_name(FetchOsImage)) == [job_kwargs(image, Turn(0))]
     assert queue.pending(task_name(RescueStalledJobs)) == [
-        job_kwargs(RescueStalledJobs(), attempt=0)]
+        job_kwargs(RescueStalledJobs(), Turn(0))]
 
 
 def test_p1_retrying_a_doing_row_in_place_violates_the_queueing_lock_so_rescue_republishes(
@@ -143,5 +144,5 @@ def test_an_asset_fetch_keeps_one_runner(registry):
     queue.publish(package)
     assert queue.fetch(FETCH, worker) is not None  # now `doing`
     queue.publish(package)  # its pending copy
-    assert queue.pending(task_name(FetchSealedEnvironment)) == [job_kwargs(package, attempt=0)]
+    assert queue.pending(task_name(FetchSealedEnvironment)) == [job_kwargs(package, Turn(0))]
     assert queue.fetch(FETCH, worker) is None  # the running copy's lock holds it back

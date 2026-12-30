@@ -894,6 +894,16 @@ The **Media pipeline** panel is at the foot of Now (it is left out while the Sho
 | Failed | "Immich could not be read: see Photo library. Photos keep playing." | The connection needs a look; its card on [Settings › Photo library](#connecting-immich) names the fix. |
 | Failed | "An album, person or tag in this Source was deleted in Immich. Photos keep playing." | Edit the Source and choose again. |
 
+<a id="why-videos-were-converted"></a>**Why videos were converted.** The worker logs each video's outcome, and each copy keeps it. To count the library by it (no reason is repackaged; a video with several reasons counts once under all of them), in Central's database:
+
+```sql
+SELECT produced_detail->'converted_because' AS because, count(*) FROM assets
+WHERE kind = 'media-variant' AND jsonb_typeof(produced_detail->'converted_because') = 'array'
+GROUP BY 1 ORDER BY 2 DESC;
+```
+
+A video that ended `worker_died` was running when its worker died, twice ([0045](decisions/0045-convert-only-what-does-not-fit.md#a-job-that-kills-its-worker)); it is not tried again until the video recipe changes.
+
 **A check never stays stuck.** A check whose next step has not begun for 15 minutes (its worker died, say) is resumed from where it stopped by the next 30-second tick, and a dead worker's unfinished media job, preparation included, is handed back to the queue within about a minute ([the media queue's rescue](module-media-worker.md#the-media-queues-rescue)). Neither needs Check now or a restart.
 
 **The pool beside the Photo source editor** words the same check with its counts: "12,400 in the pool so far · up to 41,203 in Immich" while checking ("up to" is Immich's own count, which includes partners' photos, stacked copies and exclusions), "2,301 photos · 14 videos · checked 21:04" when complete (zero here is truly empty: "No photos match."; widen the Source). Under the counts: "Immich is still reading 37 photos" (Immich has not read their size yet; they join once it has), and the photos left out by reason, "2 could not be read" (Immich's answer for that photo did not parse) and "1 is too large" (over Photo Wall's pixel, size or video-length limits). The counts are photos in the pool, not photos ready for a particular Frame.
