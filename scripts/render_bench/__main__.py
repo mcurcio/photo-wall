@@ -49,6 +49,7 @@ from contracts.models import PREPARE_SECONDS
 from scripts.render_bench import timeline
 from scripts.render_bench.controller import BenchController
 from scripts.render_bench.evidence import Moment, verdict
+from scripts.render_bench.gpu_load import gpu_busy
 from scripts.render_bench.kms_state import (
     PlaneProperties,
     display_controller,
@@ -60,7 +61,6 @@ from scripts.render_bench.registers import RegisterWatch
 from scripts.render_bench.weston_log import renderer_framebuffers
 
 WAYLAND_SOCKET: Final = Path("/run/photo-wall-display-wayland/wayland-0")
-GPU_STATS: Final = Path("/sys/devices/platform/axi/1002000000.v3d/gpu_stats")   # bench T2
 SAMPLE: Final = 0.1             # seconds between moments
 REFRESH: Final = 1 / 60         # a loop turn at least this often (the planning tick's stand-in)
 LEAD: Final = 3.0               # seconds from the start to the tracer's origin
@@ -190,32 +190,6 @@ def _probe_video(path: Path) -> timeline.Media:
     return timeline.Media(path.resolve(), "video", (width, height), duration / gst.SECOND)
 
 
-def _gpu_busy() -> Callable[[], float]:
-    """The GPU's busy share since the last call (v3d gpu_stats: each queue's timestamp and runtime,
-    in ns). OSError when the counters cannot be read: a run blind to the GPU cannot pass."""
-    def read() -> tuple[int, int]:
-        stamp = runtime = 0
-        for line in GPU_STATS.read_text().splitlines()[1:]:
-            fields = line.split()
-            if len(fields) == 4:
-                stamp, runtime = int(fields[1]), runtime + int(fields[3])
-        if not stamp:
-            raise OSError("gpu_stats")
-        return stamp, runtime
-
-    last = read()
-
-    def busy() -> float:
-        nonlocal last
-        now = read()
-        span = now[0] - last[0]
-        share = (now[1] - last[1]) / span if span > 0 else 0.0
-        last = now
-        return share
-
-    return busy
-
-
 class _Counting:
     """The fit pass, counting what it finishes (a Moment's `drawing`)."""
 
@@ -294,7 +268,7 @@ class _Bench:
             found_state, found_device = display_controller()
             args.state, args.device = args.state or found_state, args.device or found_device
         self.watch = RegisterWatch()
-        self.gpu_busy = _gpu_busy()
+        self.gpu_busy = gpu_busy()
         kms_planes(Path(args.state).read_text(), read_properties(args.device))     # readable before the run
         self.properties = PlaneProperties(args.device)
         with _as_user(args.user):

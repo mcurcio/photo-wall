@@ -1,4 +1,4 @@
-"""`python -m scripts.render_bench.look_cost [--video V.mp4] [--size 2995x2140] [--frames 120]`: what
+"""`python -m scripts.render_bench.look_cost [--video V.mp4] [--size 2995x2140] [--soak 300]`: what
 finishing one video frame costs the Pi's GPU (decision 0047), for one to four lights, the exact look
 and the baked one, one video and two. Prints one JSON line per case.
 
@@ -8,6 +8,12 @@ is drawn as the Player draws it (player/fit_pass.py into player/gpu.py's targets
 source is that clip's first decoded frame, through the decoder's own layout, whose conversion is
 part of the cost; without it, a plain 1920 x 1080 picture, which leaves that out. The temperature
 is printed with each case: a hot Pi slows down.
+
+`--soak SECONDS` measures heat instead: a video's 30 frames a second, no faster, for that long with
+the exact look, then the baked one, then the exact one again, at 1080p and at `--size`. Each part's
+line gives the GPU's busy share, the temperature at its start and end, and whether the firmware
+slowed the Pi down. The third part shows what the first owed to a Pi that was still warming up. The
+decoder and Weston are not running, so the temperatures compare the looks, not the wall.
 """
 from __future__ import annotations
 
@@ -17,10 +23,11 @@ import statistics
 import sys
 import time
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, Final
 
+from appliance.host.host_linux import LinuxHostSampler
 from contracts.display_correction import (
     IDENTITY_CORRECTION,
     TONE_KNOTS,
@@ -41,10 +48,10 @@ from contracts.node_picture import DisplayLight
 from contracts.photo_crop import CENTRED
 from contracts.room_light import FixedEntry, KelvinColour, RoomLightsDocument
 from player.geometry import picture_lights
+from scripts.render_bench.gpu_load import gpu_busy
 
 MM_PER_PIXEL: Final = 0.25          # a 43" 4K Display's
 FRAME_SECONDS: Final = 1 / 30
-TEMPERATURE: Final = Path("/sys/class/thermal/thermal_zone0/temp")
 VIDEO_WAIT: Final = 10.0
 
 _LIGHTS: Final[tuple[FrameLight, ...]] = (
@@ -123,20 +130,63 @@ def measure(case: Case, source: Any, fitter: Any, gl: Any, targets: list[Any], f
                 fitter.forget(look)
 
 
+def named(case: Case) -> dict[str, Any]:
+    """What a line says of its case. Pure."""
+    return {**asdict(case), "size": list(case.size)}
+
+
 def report(case: Case, times: list[float]) -> dict[str, Any]:
     """One case's line: milliseconds, and whether it keeps 30 frames a second. Pure."""
     ordered = sorted(times)
     slowest = ordered[min(len(ordered) - 1, int(len(ordered) * 0.99))]
-    return {"size": list(case.size), "lights": case.lights, "corrected": case.corrected, "baked": case.baked,
-            "videos": case.videos, "changing": case.changing, "median_ms": round(statistics.median(times) * 1000, 2),
-            "p99_ms": round(slowest * 1000, 2), "keeps_30": slowest < FRAME_SECONDS}
+    return {**named(case), "median_ms": round(statistics.median(times) * 1000, 2), "p99_ms": round(slowest * 1000, 2), "keeps_30": slowest < FRAME_SECONDS}
 
 
-def _temperature() -> float | None:
+def soaks(size: tuple[int, int]) -> Iterator[Case]:
+    """What a heat run plays, in order: exact, baked, exact, at 1080p and at `size`. Pure."""
+    for finished in ((1920, 1080), size):
+        for baked in (False, True, False):
+            yield Case(finished, 3, True, baked, 1)
+
+
+def soak(case: Case, source: Any, fitter: Any, gl: Any, targets: list[Any], seconds: float,
+         busy: Callable[[], float], host: LinuxHostSampler) -> dict[str, Any]:
+    """Play `case` for `seconds` at a video's pace: the GPU's load and the Pi's heat. A frame that
+    is late starts at once and counts as `late`."""
+    from player.look_bake import BakedLook
+    fit = request(case, source)
+    look = BakedLook() if case.baked else None
+    if look is not None:
+        fitter.bake(look, fit)
     try:
-        return int(TEMPERATURE.read_text()) / 1000
-    except (OSError, ValueError):
-        return None
+        before = _heat(host)
+        busy()
+        slowed = late = frame = 0
+        began = time.perf_counter()
+        while (due := began + frame * FRAME_SECONDS) < began + seconds:
+            wait = due - time.perf_counter()
+            if wait > 0:
+                time.sleep(wait)
+            fitter.draw(fit, targets[frame % len(targets)], look)
+            gl.glFinish()
+            late += time.perf_counter() > due + FRAME_SECONDS
+            frame += 1
+            if frame % 30 == 0:
+                slowed += _heat(host)["throttled"] is True
+        return {"soak_seconds": seconds, "gpu_busy": round(busy(), 3), "late_frames": late, "frames": frame,
+                "celsius_before": before["celsius"], "celsius_after": _heat(host)["celsius"],
+                "seconds_throttled": None if before["throttled"] is None else slowed}
+    finally:
+        if look is not None:
+            fitter.forget(look)
+
+
+def _heat(host: LinuxHostSampler) -> dict[str, Any]:
+    """The Pi's temperature and whether it is slowed down for heat now; None for what it does not
+    say (appliance/host/host_linux.py reads both)."""
+    readings = {name: value for name, value, *_ in (*host.throttling(), *host.sample())}
+    flags = [readings[name] for name in ("throttled_now", "soft_temperature_limit_now") if name in readings]
+    return {"celsius": readings.get("soc_temperature"), "throttled": any(flags) if flags else None}
 
 
 def _plain(gpu: Any) -> Any:
@@ -178,6 +228,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--video", type=Path, help="an HEVC clip the Pi decodes (1080p or 4K)")
     parser.add_argument("--size", type=_size, default=(2995, 2140), help="the large finish size, WIDTHxHEIGHT")
     parser.add_argument("--frames", type=int, default=120, help="frame times per case")
+    parser.add_argument("--soak", type=float, metavar="SECONDS", help="measure heat: SECONDS for each part")
     args = parser.parse_args(argv)
     from player.fit_pass import FitPass
     from player.gpu import Gpu
@@ -187,14 +238,20 @@ def main(argv: list[str] | None = None) -> int:
         fitter = FitPass(gpu.gl)
         source, close = (_plain(gpu), close) if args.video is None else _decoded(gpu, args.video)
         print(json.dumps({"gpu": gpu.renderer, "source": list(source.size), "decoded": source.external}), flush=True)
+        host = LinuxHostSampler()
+        busy = gpu_busy() if args.soak else None
         size, targets = None, []
-        for case in cases(args.size):
+        for case in soaks(args.size) if args.soak else cases(args.size):
             if case.size != size:
                 for target in targets:
                     gpu.free(target)
                 size, targets = case.size, [gpu.target(case.size, opaque=True) for _ in range(3)]
-            times = measure(case, source, fitter, gpu.gl, targets, args.frames)
-            print(json.dumps({**report(case, times), "celsius": _temperature()}), flush=True)
+            if busy is not None:
+                line = {**named(case), **soak(case, source, fitter, gpu.gl, targets, args.soak, busy, host)}
+            else:
+                times = measure(case, source, fitter, gpu.gl, targets, args.frames)
+                line = {**report(case, times), **_heat(host)}
+            print(json.dumps(line), flush=True)
         fitter.close()
     finally:
         close()
@@ -202,7 +259,7 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-__all__ = ["Case", "cases", "main", "measure", "report", "request"]
+__all__ = ["Case", "cases", "main", "measure", "named", "report", "request", "soak", "soaks"]
 
 
 if __name__ == "__main__":

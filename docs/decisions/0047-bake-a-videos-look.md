@@ -12,10 +12,13 @@
 | "a 4k image needs this calibration applied 30hz at 4k. It needs to be efficient to compute and apply." | owner, 2026-12-30, chat | guidance |
 | "The lighting adjustments should be rendered into a gpu compatible format." | owner, 2026-12-30, chat | guidance |
 | "Does that solution scale effectively to dual 4k video?" | owner, 2026-12-30, chat | question |
+| "The high temp issue and the lighting calibration optimizations might be synergistic efforts" | owner, 2026-12-30, chat | guidance |
 
 ## The problem
 
 A photo is finished once. A video is finished once per decoded frame, and each time the shader worked out the room's light again for every pixel: every light's direction, fall-off and mat shadow, then the Display's tone curves. Between two frames of one video none of that changes. On the test Pi in October a frame took about 8 ms at 1080p and about 35 ms at 3840 x 2160, where 30 frames a second leaves 33 ms. That was before the Display's correction ([0041](0041-display-setup.md)) and with few lights.
+
+**Heat is the same problem.** On 2026-12-30 the fireplace Pi played 1704 x 1216 clips in a lit room at about 80°C, its GPU 50% busy, and at times slowed itself down for heat. The night before, dark and on an older version, the GPU was 30% busy. So less work per frame is worth having at today's video size too, not only at 4K. How many degrees it saves is not known.
 
 ## Decision
 
@@ -69,4 +72,4 @@ Not on one Pi at full sharpness, by estimate: two videos at 2995 x 2140 need abo
 
 - **In CI** (software GL, `tests/native_fit_pass_harness.py`): seven baked scenes within one level of the scalar reference (mat shadow, spotlight, even light, correction, screens turned 90 and 270 degrees; the paper profile's within its own two levels); one look taken through changes of light, matched light, turn, size, contrast, gamma and correction is right on every frame; a light that keeps changing bakes nothing; a playing video links nothing when a lamp comes on; a steep curve, and a GPU that refuses a texture or a program, take the exact path.
 - **In tests:** `tests/test_look_bake.py` (the table's error is never judged smaller than it is) and `tests/test_plane_renderer.py` (baked before it plays, forgotten when it goes, never for a photo).
-- **On the Pi, not run yet:** `python3 -m scripts.render_bench.look_cost` times each case, one video and two ([runbook](../runbook.md#the-render-bench-and-pi-testing-before-merge)), then the render bench as for any render change.
+- **On the Pi, not run yet:** `python3 -m scripts.render_bench.look_cost` times each case, one video and two; with `--soak 300` it compares the GPU's load, the temperature and the slowing down, exact against baked, at 1080p and at 4K's finish size ([runbook](../runbook.md#the-render-bench-and-pi-testing-before-merge)), then the render bench as for any render change.
