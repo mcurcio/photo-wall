@@ -45,8 +45,9 @@ from __future__ import annotations
 
 import itertools
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
+from operator import mul
 from typing import Final, Literal
 
 from contracts.calibration_target import (
@@ -455,17 +456,21 @@ class FrameLights:
     millimetres), the mat's `depth_mm`, the `paper`, each light that adds light (`lights`, at most
     FRAME_LIGHTS_MAX; one adding none is left out) and the Frame's `peak`: its paper white's
     brightest signal over the opening (`_brightest_white`), the same for every pixel of the Frame,
-    so the rolloff keeps the cone's shape. ValueError("frame_lights") when `size_mm` is None and a
-    light is not a wash."""
+    so the rolloff keeps the cone's shape. `placed` is every far and close light the Frame has, lit
+    or not, with its rgb NO_LIGHT: where they are, which no lamp's brightness or colour changes
+    (player/look_bake.py draws its light map from these alone). ValueError("frame_lights") when
+    `size_mm` is None and a light is not a wash, or a lit far or close light is not in `placed`."""
     size_mm: tuple[float, float] | None
     depth_mm: float
     paper: Paper
     lights: tuple[LitLight, ...]
     peak: float
+    placed: tuple[LitLight, ...] = ()
 
     def __post_init__(self) -> None:
         """See the class docstring."""
-        if self.size_mm is None and any(lit.kind != "wash" for lit in self.lights):
+        shaped = [replace(lit, rgb=NO_LIGHT) for lit in self.lights if lit.kind != "wash"]
+        if self.size_mm is None and shaped or any(lit not in self.placed for lit in shaped):
             raise ValueError("frame_lights")
 
     @property
@@ -535,6 +540,7 @@ def _lit(light: WashLight | FarLight | CloseLight, rgb: Linear, depth: float, si
 
 
 PEAK_GRID: Final = 33     # the peak's samples a side of the opening (`_brightest_white`)
+SHARES_MEMO: Final = 32   # `_shares` results kept: every light of a Pi's Frames and their trials, spare
 
 
 def _brightest_white(lights: tuple[LitLight, ...], size: tuple[float, float], depth: float,
@@ -544,13 +550,26 @@ def _brightest_white(lights: tuple[LitLight, ...], size: tuple[float, float], de
     the opening's unit square, edges included, and at each close light's foot on the wall when that
     lies inside the opening. A wash alone is exact (the light is the same everywhere); between
     samples a brighter point may lie, and `rolled_off` takes it to the TV's white. Pure."""
-    points = [(size[0] * i / (PEAK_GRID - 1), size[1] * j / (PEAK_GRID - 1))
-              for i in range(PEAK_GRID) for j in range(PEAK_GRID)]
-    points += [(lit.position_mm[0], lit.position_mm[1]) for lit in lights if lit.kind == "close"
-               and 0 <= lit.position_mm[0] <= size[0] and 0 <= lit.position_mm[1] <= size[1]]
-    white = (paper.whiteness,) * 3
-    return max((max(paper_signal(white, _irradiance_at(lights, point, size, depth), display)) for point in points),
-               default=0.0)
+    feet = [(lit.position_mm[0], lit.position_mm[1]) for lit in lights if lit.kind == "close"
+            and 0 <= lit.position_mm[0] <= size[0] and 0 <= lit.position_mm[1] <= size[1]]
+    brightest = max((max(_irradiance_at(lights, point, size, depth)) for point in feet), default=0.0)
+    grids = [_shares(replace(lit, rgb=NO_LIGHT), size, depth) for lit in lights]
+    for channel in range(3):
+        weights = [lit.rgb[channel] for lit in lights]
+        brightest = max(brightest, max(sum(map(mul, weights, shares)) for shares in zip(*grids, strict=True))
+                        if grids else 0.0)
+    # The signal grows with the light, alike in every channel of a white: the brightest gives the peak.
+    return paper_signal((paper.whiteness,) * 3, (brightest,) * 3, display)[0]
+
+
+@lru_cache(maxsize=SHARES_MEMO)
+def _shares(place: LitLight, size: tuple[float, float], depth: float) -> tuple[float, ...]:
+    """What `_brightest_white`'s lattice gets of a light at `place` (its rgb NO_LIGHT), as shares of
+    its rgb. Kept, because a lamp that is dimmed or coloured stays where it is: working the shapes
+    out again for each step of a fade would hold up the thread that draws. Pure."""
+    points = ((size[0] * i / (PEAK_GRID - 1), size[1] * j / (PEAK_GRID - 1))
+              for i in range(PEAK_GRID) for j in range(PEAK_GRID))
+    return tuple(_share(place, point, size, depth) for point in points)
 
 
 def _smoothstep(t: float) -> float:
@@ -610,15 +629,18 @@ def irradiance(lights: FrameLights, x: float, y: float) -> Linear:
     return _irradiance_at(lights.lights, (x * size[0], y * size[1]), size, lights.depth_mm)
 
 
+def _share(lit: LitLight, point: tuple[float, float], size: tuple[float, float], depth: float) -> float:
+    """The share of `lit`'s rgb a mat-space `point` gets: its shape x `_reached`. Pure."""
+    shape = _close_shape(lit, point, size) if lit.kind == "close" else 1.0
+    return shape * _reached(lit, point, size, depth) if shape else 0.0
+
+
 def _irradiance_at(lights: tuple[LitLight, ...], point: tuple[float, float], size: tuple[float, float],
                    depth: float) -> Linear:
     """`irradiance` at a mat-space `point` (mm). Pure."""
     total = [0.0, 0.0, 0.0]
     for lit in lights:
-        shape = _close_shape(lit, point, size) if lit.kind == "close" else 1.0
-        if shape == 0:
-            continue
-        share = shape * _reached(lit, point, size, depth)
+        share = _share(lit, point, size, depth)
         for channel in range(3):
             total[channel] += lit.rgb[channel] * share
     return tuple(total)
@@ -714,16 +736,18 @@ def _frame_lights(lighting: FrameLighting, entries: tuple[RoomLightEntry | None,
     exactly what the result depends on (every argument is frozen and hashable, compared by value),
     so a memo hit is the same answer and an empty memo only costs time."""
     mat = UNSIZED_MAT if size_mm is None else size_mm
-    lights = []
+    lights, placed = [], []
     for light, entry in zip(lighting.lights, entries, strict=True):
         if size_mm is None and not isinstance(light, WashLight):
             continue
         rgb = light_on_frame(light, entry)
+        if not isinstance(light, WashLight):
+            placed.append(_lit(light, NO_LIGHT, lighting.mat_depth_mm, mat))
         if max(rgb) > 0:
             lights.append(_lit(light, rgb, lighting.mat_depth_mm, mat))
     lit = tuple(lights)
     return FrameLights(size_mm, lighting.mat_depth_mm, lighting.paper, lit,
-                       _brightest_white(lit, mat, lighting.mat_depth_mm, lighting.paper, display))
+                       _brightest_white(lit, mat, lighting.mat_depth_mm, lighting.paper, display), tuple(placed))
 
 
 # The pattern pass's scalar reference (render redesign S3, run ledger .claude/runs/render-planes/

@@ -394,6 +394,11 @@ class VideoFrames:
         if sample:
             self._native.gst_mini_object_unref(sample)
 
+    @property
+    def ended(self) -> bool:
+        """Whether the video has given its last frame since the last `seek`: no newer one will come."""
+        return self._sink is None or bool(self._sink.get_property("eos"))
+
     def buffers(self) -> tuple[int, ...]:
         """The dmabuf fds the decoder has handed out so far (player/gpu.py `forget_frames` on close)."""
         return tuple(sorted(self._fds))

@@ -5,6 +5,7 @@ look_cost.py)."""
 from __future__ import annotations
 
 import random
+from dataclasses import replace
 
 import pytest
 
@@ -29,7 +30,14 @@ from contracts.photo_crop import CENTRED
 from contracts.room_light import FixedEntry, KelvinColour, RoomLightsDocument
 from player.fit_pass import FitRequest, FitSource
 from player.geometry import display_curve, irradiance, picture_lights
-from player.look_bake import CURVE_SIZES, CURVE_TOLERANCE, curve_error, curve_size, even_share
+from player.look_bake import (
+    CURVE_SIZES,
+    CURVE_TOLERANCE,
+    curve_error,
+    curve_size,
+    is_even,
+    light_shares,
+)
 from scripts.render_bench.look_cost import FRAME_SECONDS, Case, cases, report, soaks
 
 ROOM = RoomLightsDocument(change=1, lights={"room": FixedEntry(colour=KelvinColour(kelvin=3000))})
@@ -83,9 +91,27 @@ def request(*lights) -> FitRequest:
 def test_even_light_is_one_colour_and_any_other_light_needs_a_map():
     even = request(WASH)
     expected = [value * 0.8 / (SHEET_WHITENESS * 250) for value in irradiance(even.lights, .3, .7)]
-    assert even_share(even) == pytest.approx(expected)
-    assert even_share(request()) == (0, 0, 0)
-    assert even_share(request(WASH, FAR)) is None
+    washes, placed = light_shares(even)
+    assert is_even(even.lights) and washes == pytest.approx(expected) and placed == ()
+    assert is_even(request().lights) and light_shares(request()) == ((0, 0, 0), ())
+    assert not is_even(request(WASH, FAR).lights)
+
+
+def test_a_lamp_that_is_off_keeps_its_place_and_its_map():
+    """What the map is drawn from does not change with the room's light, so no lamp needs a new one."""
+    lamp = FAR.model_copy(update={"light": "lamp"})
+    lighting = FrameLighting(mat_depth_mm=5, paper=Paper(whiteness=0.8, ink_density=1.8), lights=(WASH, lamp))
+    off = request(WASH)
+    room = ROOM.model_copy(update={"lights": {**ROOM.lights, "lamp": FixedEntry(colour=KelvinColour(kelvin=2700))}})
+    dark, lit = (replace(off, lights=picture_lights(lighting, document, (400, 300), off.operations.light))
+                 for document in (ROOM, room))
+    assert is_even(dark.lights) and not is_even(lit.lights)
+    assert dark.lights.placed == lit.lights.placed != ()
+    assert light_shares(dark)[1] == ((0, 0, 0),)
+    washes, (share,) = light_shares(lit)
+    middle = irradiance(lit.lights, .5, .5)                 # a far light reaches the middle in full
+    assert [wash + part for wash, part in zip(washes, share, strict=True)] == pytest.approx(
+        [value * 0.8 / (SHEET_WHITENESS * 250) for value in middle])
 
 
 def test_the_bench_measures_every_light_count_both_ways_and_two_videos():
@@ -94,6 +120,7 @@ def test_the_bench_measures_every_light_count_both_ways_and_two_videos():
         assert {(c.lights, c.baked) for c in measured if c.size == size and c.videos == 1 and c.corrected} == {
             (lights, baked) for lights in (1, 2, 3, 4) for baked in (False, True)}
         assert any(c.changing for c in measured if c.size == size)
+        assert any(c.moved for c in measured if c.size == size)
         assert any(c.videos == 2 and c.baked for c in measured if c.size == size)
 
 

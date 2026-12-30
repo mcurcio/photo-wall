@@ -69,14 +69,16 @@ _CORRECTION: Final = DisplayCorrection(
 @dataclass(frozen=True)
 class Case:
     """One thing measured: the finish `size`, how many `lights`, a `corrected` Display or not, the
-    look `baked` or exact, how many `videos` are finished per frame time, and whether the light is
-    `changing`: no frame reads a bake, and most draw a band of one as well."""
+    look `baked` or exact, how many `videos` are finished per frame time, and whether the
+    room's light is `changing` with every frame (a fading lamp: each reads the bake it has), or a
+    light is `moved` by a person: no frame reads a bake, and most draw a band of one as well."""
     size: tuple[int, int]
     lights: int
     corrected: bool
     baked: bool
     videos: int
     changing: bool = False
+    moved: bool = False
 
 
 def cases(size: tuple[int, int]) -> Iterator[Case]:
@@ -88,14 +90,15 @@ def cases(size: tuple[int, int]) -> Iterator[Case]:
         yield Case(finished, 1, False, False, 1)        # as October's bench measured it: no correction
         yield Case(finished, 3, True, True, 2)
         yield Case(finished, 3, True, True, 1, changing=True)
+        yield Case(finished, 3, True, True, 1, moved=True)
 
 
-def request(case: Case, source: Any) -> Any:
-    """The fit pass's request for `case` (player/fit_pass.py `FitRequest`)."""
+def request(case: Case, source: Any, depth: int = 5) -> Any:
+    """The fit pass's request for `case` (player/fit_pass.py `FitRequest`) behind a mat `depth` mm deep."""
     from player.fit_pass import FitRequest
     operations = PictureOperations("bench", 1, (1.0, 0.97, 0.94), 1.05, 1.02, DisplayLight(250, 0.0005),
                                    correction=_CORRECTION if case.corrected else IDENTITY_CORRECTION)
-    lighting = FrameLighting(mat_depth_mm=5, paper=Paper(whiteness=0.9, ink_density=1.8), lights=_LIGHTS[:case.lights])
+    lighting = FrameLighting(mat_depth_mm=depth, paper=Paper(whiteness=0.9, ink_density=1.8), lights=_LIGHTS[:case.lights])
     width, height = case.size
     lights = picture_lights(lighting, _ROOM, (width * MM_PER_PIXEL, height * MM_PER_PIXEL), operations.light)
     return FitRequest(source, CENTRED, width / height, case.size, 0, operations, lights, None)
@@ -104,9 +107,11 @@ def request(case: Case, source: Any) -> Any:
 def measure(case: Case, source: Any, fitter: Any, gl: Any, targets: list[Any], frames: int) -> list[float]:
     """The seconds each of `frames` frame times took to finish on the GPU, `case.videos` draws each."""
     from player.look_bake import BANDS, BakedLook
-    fit = request(case, source)
-    dimmed = replace(fit, lights=replace(fit.lights, lights=tuple(
-        replace(light, rgb=tuple(value / 2 for value in light.rgb)) for light in fit.lights.lights)))
+    fit, moved = request(case, source), request(case, source, depth=6)
+
+    def dimmed(share: float) -> Any:
+        return replace(fit, lights=replace(fit.lights, lights=tuple(
+            replace(light, rgb=tuple(value * share for value in light.rgb)) for light in fit.lights.lights)))
     looks = [BakedLook() if case.baked else None for _ in range(case.videos)]
     try:
         for look in looks:
@@ -116,8 +121,11 @@ def measure(case: Case, source: Any, fitter: Any, gl: Any, targets: list[Any], f
                     raise RuntimeError("look_not_baked")
         times = []
         for frame in range(frames + 5):
-            # A light is drawn exactly once, then with each of its BANDS: then it changes again.
-            now = dimmed if case.changing and frame // (BANDS + 1) % 2 == 0 else fit
+            now = fit
+            if case.changing:
+                now = dimmed(1 - frame % 50 / 100)
+            elif case.moved and frame // (BANDS + 1) % 2 == 0:
+                now = moved                     # drawn exactly once, then with each of its BANDS
             began = time.perf_counter()
             for index, look in enumerate(looks):
                 fitter.draw(now, targets[(frame + index) % len(targets)], look)
