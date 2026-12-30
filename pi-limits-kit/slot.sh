@@ -6,7 +6,7 @@
 #
 #   HEAD=<repo at PR 187's head>  BASE=<repo at df6813e7>  KIT=<this folder>  OUT=<results folder>
 #   FIRE=<3000x2140 clip>  UHD=<3840x2160 clip>  CASTLE=<castle clip 1704x1216>
-#   bash slot.sh all        # or one step: head2995 head3840 base2995 limits2995 limits3840 castle two beside floor counts trace
+#   bash slot.sh all        # or one step: head2995 head3840 base2995 limits2995 limits3840 castle two beside floor simple counts trace
 #
 # Dark time, by estimate: head2995 4, head3840 5, base2995 4, limits2995 6, limits3840 7, castle 2,
 # two 4, beside 4, counts 1, trace 1: about 38 minutes of runs.
@@ -45,6 +45,9 @@ step() {
                 bench floor_3840 --video "$UHD" --size 3840x2160 --only floor_none,floor17,floor33,floor33f --sources video
                 bench floor_two_2995 --video "$FIRE" --size 2995x2140 --videos 2 --only floor_none,floor33 --sources video
                 bench floor_two_3840 --video "$UHD" --size 3840x2160 --videos 2 --only floor_none,floor33 --sources video ;;
+    simple)     # the calibration thread's proposed simple look, beside the checkout's own baked look
+                run simple_2995 "$HEAD" $PY "$KIT/simple_look.py" --video "$FIRE" --size 2995x2140
+                run simple_3840 "$HEAD" $PY "$KIT/simple_look.py" --video "$UHD" --size 3840x2160 ;;
     counts)     # the Pi's own Mesa counts the instructions of every program it links
                 note "start counts"
                 ( cd "$HEAD" && PYTHONPATH="$HEAD" V3D_DEBUG=shaderdb $PY "$KIT/limits_bench.py" --video "$FIRE" --size 2995x2140 --frames 5 --sources video ) > "$OUT/counts.jsonl" 2> "$OUT/counts.shaderdb.txt"
