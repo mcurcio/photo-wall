@@ -128,7 +128,7 @@ def test_heavy_runs_go_one_at_a_time_and_hold_no_slot_while_they_wait(lane):
         await until(lambda: len(lane.light.done) == 6 and lane.heavy.running == 1
                     and lane.heavy.asked == 4, "the light jobs waited")
         lane.heavy.gate.set()
-        await until(lambda: len(lane.heavy.done) == 4, "the lane stopped")
+        await until(lambda: all(lane.outcome(Heavy(name=str(n))) for n in range(4)), "the lane stopped")
     lane.run(scenario)
     assert lane.heavy.most == 1 and lane.heavy.asked == 4
     assert lane.outcome(Heavy(name="0")).status == "ok"
@@ -223,7 +223,7 @@ def test_a_waiting_retry_never_holds_the_lane(lane):
             turn.alone for _, turn, _ in lane.rows("todo")), "the second request never queued")
         lane.publish(second)
         lane.heavy.gate.set()
-        await until(lambda: "next" in lane.heavy.done, "the lane is blocked")
+        await until(lambda: lane.outcome(second), "the lane is blocked")
     lane.run(scenario)
     assert lane.rows("todo") == [(first, Turn(1), None)]
     assert lane.outcome(first).status == "transient"
@@ -237,7 +237,7 @@ def test_a_job_with_a_death_counted_runs_only_alone_and_ahead_of_the_lane(lane):
     lane.publish(Heavy(name="rescued"), turn=Turn(1, deaths=1))
 
     async def scenario():
-        await until(lambda: len(lane.heavy.done) == 3, "the lane stopped")
+        await until(lambda: all(lane.outcome(Heavy(name=n)) for n in ("a", "b", "rescued")), "the lane stopped")
     lane.run(scenario)
     assert lane.heavy.asked == 0 and lane.heavy.done.index("rescued") < 2
     lane.publish(Heavy(name="c"), turn=Turn(alone=True))
@@ -286,7 +286,7 @@ def test_a_failed_hand_over_is_tried_again_and_a_raced_one_keeps_its_turn(lane, 
     lane.heavy.gate.set()
 
     async def scenario():
-        await until(lambda: lane.heavy.done == ["once"], "the job was lost")
+        await until(lambda: lane.outcome(Heavy(name="once")), "the job was lost")
     lane.run(scenario)
     assert tries == [Turn(alone=True)] * 3 and lane.heavy.asked == 1
 
