@@ -65,8 +65,8 @@ Rules this module owns (one home each):
   that draws its first frame (during its prepare lead), never one by one on its first frames
   during the fade that reveals it (Pi diagnosis, milestone 3: ~10 ms of CPU and an import each).
 - **A video's look is baked before it plays** (decision 0047, player/look_bake.py): the `finish` that
-  draws a video not started yet bakes its look whole; once it plays, a changed light is drawn exactly
-  at once and baked over the next frames (player/fit_pass.py). Its baked look goes with the video.
+  draws a video not started yet bakes its look; once it plays, a lamp that changes bakes nothing, and
+  a light that is moved has its small map drawn with the next frame. Its baked look goes with the video.
 - **Finishing is off the present path** (s3-page decision 4): `present`, `frame` and `prepare` never
   draw, upload, import or fence; they commit and report only pictures the GPU has finished (a fence
   signalled, player/gpu.py: asked, never waited for), so no GPU work sits between a due commit and

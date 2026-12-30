@@ -69,8 +69,7 @@ The baked look (decision 0047, player/look_bake.py), a source marked bt709 as a 
    look), even light (no map) and a quarter turn.
 15. a_lamp_that_changes_needs_no_new_map: switched, dimmed and coloured, each frame equals the
    reference at once, with nothing baked or linked.
-   a_moved_light_is_drawn_at_once_and_baked_over_frames: each frame after a change equals the
-   reference for the new light; the map is whole after its bands and not before.
+   a_light_moved_with_every_frame_is_right_at_once: the map it needs is drawn by the same frame.
 16. a_curve_too_steep_for_the_table_is_drawn_exactly, and equals the reference.
 17. a_gpu_that_refuses_the_map_draws_the_exact_look: a framebuffer reported incomplete leaves the
    video's frames equal to the reference, its textures given back.
@@ -122,7 +121,7 @@ from player.geometry import (  # noqa: E402
     picture_lights,
     placement_uv,
 )
-from player.look_bake import BakedLook, curve_size, is_even  # noqa: E402
+from player.look_bake import BakedLook, curve_size  # noqa: E402
 from player.look_shader import LOOK_GLSL  # noqa: E402
 from player.pattern_pass import PatternPass, PatternRequest  # noqa: E402
 
@@ -572,7 +571,7 @@ def video(lighting: FrameLighting = LIGHTING, *, turn=0, lut=None, **changes) ->
 
 
 def baked_ready(look: BakedLook, fit: FitRequest) -> bool:
-    return PASS._bakes.ready(look, fit, target_size(fit.size, fit.turn))
+    return PASS._bakes.ready(look, fit)
 
 
 def baked_matches_the_reference(name: str, lighting: FrameLighting, **options):
@@ -581,7 +580,7 @@ def baked_matches_the_reference(name: str, lighting: FrameLighting, **options):
         try:
             PASS.bake(look, fit)
             assert baked_ready(look, fit), ("not_baked", name, look)
-            assert bool(look.map_texture) == (not is_even(fit.lights)), ("map", name)
+            assert bool(look.map_texture) == any(light.kind == "close" for light in fit.lights.placed), ("map", name)
             compare(fit, look=look)
             for grey in (5, 40, 128, 230):          # between the quadrants' corners, dark tones too
                 flat_compare(fit, look, grey)
@@ -649,7 +648,7 @@ def a_lamp_that_changes_needs_no_new_map() -> None:
         look = BakedLook()
         try:
             PASS.bake(look, under(lighting, None))
-            assert look.map_texture, "a lamp that is off has no map waiting"
+            assert look.map_pairs == 1, "a lamp that is off has no map waiting"
             before = dataclasses.replace(look)
             for brightness, kelvin in ((1.0, 3000), (.6, 3000), (.2, 2200), (.05, 2200), (None, 3000)):
                 fit = under(lighting, brightness, kelvin)
@@ -657,22 +656,43 @@ def a_lamp_that_changes_needs_no_new_map() -> None:
                 programs = len(PASS._programs)
                 compare(fit, look=look)
                 assert len(PASS._programs) == programs
-            assert (look.map_key, look.map_texture, look.rows) == (before.map_key, before.map_texture, before.rows)
+            assert look == before
         finally:
             PASS.forget(look)
 
 
-def a_moved_light_is_drawn_at_once_and_baked_over_frames() -> None:
-    before, after, look = video(LIGHTING), video(SPOTLIT), BakedLook()
+def many(*lights) -> FrameLighting:
+    return FrameLighting(mat_depth_mm=8, paper=SPOTLIT.paper, lights=lights)
+
+
+def spot(across: float, up: float, out: float, inner: float = 20, outer: float = 50, lux: float = 300) -> CloseLight:
+    return CloseLight(light="room", lux=lux, reference=AT_FULL, across_mm=across, up_mm=up, out_mm=out,
+                      inner_beam_degrees=inner, outer_beam_degrees=outer)
+
+
+def a_light_moved_with_every_frame_is_right_at_once() -> None:
+    """A person drags a light, narrows its beam, deepens the mat: each frame equals the reference,
+    read from the bake, which the frame that needs it draws."""
+    look = BakedLook()
+    moves = [many(spot(-300 + 120 * step, 150 + 40 * step, 250 + 60 * step, 20 + step, 50 - 2 * step),
+                  FarLight(light="lamp", lux=90, reference=AT_FULL, from_degrees=40 * step, steep_degrees=20 + 8 * step,
+                           softness_degrees=5 * (step % 3))) for step in range(6)]
     try:
-        PASS.bake(look, before)
-        frames = 0
-        while not baked_ready(look, after):
-            compare(after, look=look)               # drawn for the new light, whatever is baked
-            frames += 1
-            assert frames < 10, ("never_baked", look)
-        assert frames > 2, "the map was begun before the light held, or drawn in one frame"
-        compare(after, look=look)
+        PASS.bake(look, video(moves[0]))
+        for step, moved in enumerate(moves):
+            fit = video(moved.model_copy(update={"mat_depth_mm": 2.0 + 3 * step}))
+            compare(fit, look=look)
+            assert look.map_key is not None and baked_ready(look, fit), ("not_baked", step)
+    finally:
+        PASS.forget(look)
+
+
+def a_lamp_within_the_mats_depth_is_drawn_exactly() -> None:
+    fit, look = video(many(spot(0, 300, 5))), BakedLook()
+    try:
+        PASS.bake(look, fit)
+        assert not baked_ready(look, fit) and not look.refused, look
+        compare(fit, look=look)
     finally:
         PASS.forget(look)
 
@@ -699,33 +719,21 @@ def a_live_look_is_never_read_for_another_request() -> None:
     assert not any(gl.glIsTexture(texture) for texture in textures), "textures leaked"
 
 
-def a_light_that_keeps_moving_bakes_nothing() -> None:
-    look = BakedLook()
-    try:
-        PASS.bake(look, video(EVEN))
-        for depth in range(3, 9):
-            moving = FrameLighting(mat_depth_mm=depth, paper=SPOTLIT.paper, lights=SPOTLIT.lights)
-            compare(video(moving), look=look)
-        assert not look.map_texture, look
-    finally:
-        PASS.forget(look)
-
-
 def a_playing_video_links_nothing() -> None:
-    """A video prepared under even light has every program a lamp hung beside it can need."""
+    """A video prepared with its lamps off has every program one that comes on can need."""
     global PASS
     kept, PASS = PASS, FitPass(gl)
     look, links = BakedLook(), []
     try:
-        PASS.bake(look, video(EVEN))
+        PASS.bake(look, under(SPOTLIT, None))
         link = gl.glLinkProgram
         gl.glLinkProgram = lambda program: (links.append(program), link(program))
         try:
             for _ in range(5):
-                drawn(video(SPOTLIT), look)[0].free()
+                drawn(under(SPOTLIT, 1.0), look)[0].free()
         finally:
             gl.glLinkProgram = link
-        assert baked_ready(look, video(SPOTLIT)) and links == [], links
+        assert baked_ready(look, under(SPOTLIT, 1.0)) and links == [], links
     finally:
         PASS.forget(look)
         PASS.close()
@@ -779,6 +787,8 @@ class RefusingBakedProgram:
     def glShaderSource(self, shader: int, source: str) -> None:
         if "curve_table" in source:
             self.baked.add(shader)
+        else:
+            self.baked.discard(shader)           # GL uses a deleted shader's name again
         gl.glShaderSource(shader, source)
 
     def glGetShaderiv(self, shader: int, name: int) -> int:
@@ -806,6 +816,11 @@ BAKED_CASES = tuple(baked_matches_the_reference(name, lighting, **options) for n
     ("mat_shadow", LIGHTING, {}), ("spotlight", SPOTLIT, {}), ("even_light", EVEN, {}),
     ("correction", SPOTLIT, {"correction": CORRECTION}), ("paper_lut", LIGHTING, {"lut": LUT}),
     ("larger_table", SPOTLIT, {"contrast_slope": 1.3, "gamma_exponent": .8}),
+    ("three_close_lights", many(spot(0, 250, 400), spot(-200, -260, 300, 60, 110), spot(350, 20, 700, 24, 25)), {}),
+    ("far_lights", many(*(FarLight(light="room", lux=80, reference=AT_FULL, from_degrees=degrees, steep_degrees=steep,
+                                   softness_degrees=soft) for degrees, steep, soft in (
+        (0, 30, 0), (90, 25, 20), (135, 90, 0), (225, 12, 45)))), {}),
+    ("no_lights", many(), {}), ("no_mat", SPOTLIT.model_copy(update={"mat_depth_mm": 0.0}), {}),
     ("turn_90", SPOTLIT, {"turn": 90}), ("turn_270", LIGHTING, {"turn": 270})))
 
 
@@ -815,8 +830,8 @@ CASES = (turn_matches_the_reference(0, 0), turn_matches_the_reference(90, 1), tu
          a_wrong_target_size_is_refused, both_passes_carry_the_one_look, textures_are_deleted_through_gles3,
          a_still_decodes_on_gstreamer, *PATTERN_CASES, a_pattern_target_needs_its_board,
          a_wrong_pattern_target_size_is_refused, the_correction_matches_the_reference,
-         *BAKED_CASES, a_lamp_that_changes_needs_no_new_map, a_moved_light_is_drawn_at_once_and_baked_over_frames,
-         a_live_look_is_never_read_for_another_request, a_light_that_keeps_moving_bakes_nothing,
+         *BAKED_CASES, a_lamp_that_changes_needs_no_new_map, a_light_moved_with_every_frame_is_right_at_once,
+         a_live_look_is_never_read_for_another_request, a_lamp_within_the_mats_depth_is_drawn_exactly,
          a_playing_video_links_nothing, a_curve_too_steep_for_the_table_is_drawn_exactly,
          a_gpu_that_refuses_the_map_draws_the_exact_look, a_gpu_that_refuses_the_baked_program_draws_the_exact_look)
 

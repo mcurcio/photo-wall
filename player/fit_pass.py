@@ -26,8 +26,7 @@ the same, enlarged.
 
 - **A video's look is read, not worked out again** (decision 0047): `draw` given a `BakedLook` uses
   the short program that reads where the lights fall and the Display's curve from its textures
-  (player/look_bake.py), once they are baked for exactly this request; until then it draws the exact
-  look, as for a still, and bakes one more band. Both programs are within one level of the reference.
+  (player/look_bake.py), baked by the draw that needs them when what they hold changed. Both programs are within one level of the reference.
 
 Rules it does NOT own: the size a picture is finished at (player/planes.py `finish_size`); the look's formulas (player/geometry.py, mirrored by player/look_shader.py);
 where the target's memory comes from (player/gpu.py `Targets`); when a picture is drawn again
@@ -42,7 +41,7 @@ from contracts.display_turn import DisplayTurn, hanging
 from contracts.models import PhotoCrop
 from contracts.node_frame import PictureOperations
 from player.geometry import FrameLights, buffer_to_picture, fit_source_uv
-from player.look_bake import BakedLook, LookBake, is_even
+from player.look_bake import MAP_SIZE, BakedLook, LookBake, is_even
 from player.look_shader import LOOK_GLSL, LUT_UNIT, look_uniforms, upload_lut
 
 SourceEncoding = Literal["srgb", "bt709"]
@@ -128,30 +127,61 @@ vec2 picture_point() {
 """
 _LOOK = "PICTURE_LOOK"
 _EXACT_LOOK = "look(linear, picture, ivec2(gl_FragCoord.xy))"
-_BAKED_LOOK = "baked_look(linear, ivec2(gl_FragCoord.xy))"
-# The look from its baked parts (player/look_bake.py): LOOK_GLSL's own steps, with `light_share`
-# summed from the light map's shapes and the lights' colours, `display_curve` read from the curve table.
+_BAKED_LOOK = "baked_look(linear, picture, ivec2(gl_FragCoord.xy))"
+# The look from its baked parts (player/look_bake.py): LOOK_GLSL's own steps, with `light_share` summed
+# from each placed light's colour, mat shadow and (a close light's) map, `display_curve` read from the
+# curve table and `dither_step` from the dither's.
 _BAKED = "// The baked look: _fragment writes it here.\n"
-_BAKED_GLSL = """
-const int light_channels = LIGHT_CHANNELS;      // the map's channels that hold a light: 0, 3 or 4
+_BAKED_GLSL = f"""
+#define PLACED (CLOSE_LIGHTS+FAR_LIGHTS)
 precision highp sampler2D;
-uniform sampler2D light_map;
 uniform sampler2D curve_table;
-uniform float curve_size;
+uniform sampler2D dither_table;
+uniform float curve_scale;              // a signal's root -> its place in the table
+uniform float curve_start;
 uniform vec3 wash_share;
-uniform vec3 placed_share[FRAME_LIGHTS_MAX];
-vec3 baked_look(vec3 linear, ivec2 at) {
-    vec3 share = wash_share;
-    vec4 reach = light_channels == 0 ? vec4(0.0) : texelFetch(light_map, at, 0);
-    if (light_channels > 0) share += placed_share[0]*reach.r+placed_share[1]*reach.g+placed_share[2]*reach.b;
-    if (light_channels == 4) share += placed_share[3]*reach.a;
-    float dither = light_channels == 3 ? reach.a : dither_step(at);
+#if PLACED > 0
+uniform vec3 placed_share[PLACED];
+uniform float across_slope[PLACED];
+uniform float across_start[PLACED];
+uniform float down_slope[PLACED];
+uniform float down_start[PLACED];
+#endif
+#if CLOSE_LIGHTS > 0
+uniform sampler2D light_map;
+uniform float map_pairs;
+vec4 close_pair(float pair, vec2 picture) {{
+    vec2 at = (picture*{MAP_SIZE - 1}.0+0.5)/{MAP_SIZE}.0;
+    return texture(light_map, vec2(at.x, (at.y+pair)/map_pairs));
+}}
+#endif
+vec3 placed_light(vec2 picture) {{
+    vec3 total = vec3(0.0);
+#if PLACED > 0
+    float shape[PLACED];
+    for (int j = 0; j < PLACED; j++) shape[j] = 1.0;
+#if CLOSE_LIGHTS > 0
+    for (int j = 0; j < CLOSE_LIGHTS; j += 2) {{
+        vec4 parts = close_pair(float(j/2), picture);
+        shape[j] = parts.x*smoothstep01(clamp(parts.y, 0.0, 1.0));
+        if (j+1 < CLOSE_LIGHTS) shape[j+1] = parts.z*smoothstep01(clamp(parts.w, 0.0, 1.0));
+    }}
+#endif
+    for (int j = 0; j < PLACED; j++) {{
+        float reach = min(across_slope[j]*picture.x+across_start[j], down_slope[j]*picture.y+down_start[j]);
+        total += placed_share[j]*(shape[j]*smoothstep01(clamp(reach, 0.0, 1.0)));
+    }}
+#endif
+    return total;
+}}
+vec3 baked_look(vec3 linear, vec2 picture, ivec2 at) {{
+    vec3 share = wash_share+placed_light(picture);
     vec3 root = sqrt(clamp(balanced(printed(linear, share)), 0.0, 1.0));
-    vec3 place = (root*(curve_size-1.0)+0.5)/curve_size;        // a row per channel
+    vec3 place = root*curve_scale+curve_start;      // a row per channel
     return clamp(vec3(texture(curve_table, vec2(place.r, 0.5/3.0)).r,
                       texture(curve_table, vec2(place.g, 1.5/3.0)).r,
-                      texture(curve_table, vec2(place.b, 2.5/3.0)).r)+dither, 0.0, 1.0);
-}
+                      texture(curve_table, vec2(place.b, 2.5/3.0)).r)+texelFetch(dither_table, at & 3, 0).r, 0.0, 1.0);
+}}
 """
 _FRAGMENT = """#version 300 es
 """ + _EXTENSION + """precision highp float;
@@ -159,8 +189,11 @@ precision highp int;
 out vec4 color;
 """ + _STEP_SWITCHES + LOOK_GLSL + _BAKED + _PICTURE_POINT + """
 uniform SOURCE_SAMPLER media;
-// geometry.py `fit_source_uv`: the crop window (left, top, right, bottom) over the picture.
-uniform vec4 window;
+// geometry.py `fit_source_uv` of `picture_point`, gathered: the source's (u, v) at the target's origin
+// and per pixel along x and y.
+uniform vec2 source_origin;
+uniform vec2 source_per_x;
+uniform vec2 source_per_y;
 uniform int source_alpha;
 // geometry.py `decode_channel` with video: BT.709's transfer to linear light.
 vec3 video_decoded(vec3 value) {
@@ -169,7 +202,7 @@ vec3 video_decoded(vec3 value) {
 }
 void main() {
     vec2 picture = picture_point();
-    vec4 sampled = texture(media, mix(window.xy, window.zw, picture));
+    vec4 sampled = texture(media, source_origin+gl_FragCoord.x*source_per_x+gl_FragCoord.y*source_per_y);
     vec3 linear = video == 1 ? video_decoded(sampled.rgb) : srgb_decoded(sampled.rgb);
     vec3 stored = PICTURE_LOOK;
     // A picture that carries transparency is stored pre-multiplied (AR24); an opaque one at alpha 1.
@@ -178,10 +211,9 @@ void main() {
 """
 
 
-LookKind = Literal["exact", "even", "three", "four"]
-"""How a program gets the look: worked out in full, or baked with even light, or with a light map of up
-to three placed lights or of four."""
-_CHANNELS: Final[dict[LookKind, int]] = {"even": 0, "three": 3, "four": 4}
+Placed = tuple[int, int]
+"""How many close and far lights a baked program works out; none for even light."""
+_EVEN: Final[Placed] = 0, 0
 
 
 class _Steps(NamedTuple):
@@ -189,32 +221,34 @@ class _Steps(NamedTuple):
     works out both sides of a uniform's choice at every pixel."""
     external: bool          # the source is an external image (a decoder's frame)
     lut_on: bool            # the paper profile's LUT is applied
-    kind: LookKind
+    baked: Placed | None    # the look read from its baked parts; None: worked out in full
     video: bool             # the source is BT.709 video, which carries no transparency
     roll_on: bool = True    # some light can pass the paper's white (`FrameLights.peak` above 1)
 
 
 def _fragment(steps: _Steps) -> str:
     """The fit pass's fragment shader for `steps`."""
-    external, lut_on, kind, video, roll_on = steps
+    external, lut_on, baked, video, roll_on = steps
     return (_FRAGMENT
             .replace(_EXTENSION, "#extension GL_OES_EGL_image_external_essl3 : require\n"
                      "precision highp samplerExternalOES;\n" if external else "")
             .replace(_STEP_SWITCHES, f"const int lut_on = {int(lut_on)};\nconst int roll_on = {int(roll_on)};\n"
                      f"const int video = {int(video)};\n")
-            .replace(_BAKED, "" if kind == "exact" else _BAKED_GLSL.replace("LIGHT_CHANNELS", str(_CHANNELS[kind])))
-            .replace(_LOOK, _EXACT_LOOK if kind == "exact" else _BAKED_LOOK)
+            .replace(_BAKED, "" if baked is None else
+                     f"#define CLOSE_LIGHTS {baked[0]}\n#define FAR_LIGHTS {baked[1]}\n" + _BAKED_GLSL)
+            .replace(_LOOK, _EXACT_LOOK if baked is None else _BAKED_LOOK)
             .replace(_SAMPLER, "samplerExternalOES" if external else "sampler2D"))
 
 
 def _exact_steps(request: FitRequest) -> _Steps:
     """The program that works `request`'s look out in full."""
-    return _Steps(request.source.external, request.lut is not None, "exact",
+    return _Steps(request.source.external, request.lut is not None, None,
                   video=request.source.encoding == "bt709")
 
 
-def _map_kind(request: FitRequest) -> LookKind:
-    return "four" if len(request.lights.placed) > 3 else "three"
+def _placed(request: FitRequest) -> Placed:
+    kinds = [light.kind for light in request.lights.placed]
+    return kinds.count("close"), kinds.count("far")
 
 
 def _picture_axes(size: tuple[int, int], turn: DisplayTurn) -> tuple[tuple[float, float], ...]:
@@ -245,9 +279,9 @@ class FitPass:
             self._vertex_array = int(gl.glGenVertexArrays(1))
         except Exception as error:
             raise FitFailed("gpu_error") from error
-        self._bakes = LookBake(gl, self._link, self._vertex_array, _PICTURE_POINT)
+        self._bakes = LookBake(gl, self._link, self._vertex_array)
         for lut_on in (False, True):
-            self._program(_Steps(external=False, lut_on=lut_on, kind="exact", video=False))
+            self._program(_Steps(external=False, lut_on=lut_on, baked=None, video=False))
 
     def _program(self, steps: _Steps) -> int:
         if steps not in self._programs:
@@ -297,18 +331,15 @@ class FitPass:
         return program
 
     def bake(self, look: BakedLook, request: FitRequest) -> None:
-        """Bake `look` whole for `request`, so that its next draw reads it: for a video that is not
-        playing yet, whose first frame can take the time. A GPU that refuses leaves the exact look."""
+        """Bake `look` for `request` and link every program a lamp that comes on can need: for a video
+        that is not playing yet, whose first frame can take the time. A GPU that refuses leaves the exact look."""
         exact = _exact_steps(request)
         self._program(exact)
         self._bakes.prepare(look)       # every program a changed light can need, linked before it plays
-        kinds: set[LookKind] = {"even", "three", _map_kind(request)}
-        for kind in kinds:
+        for baked in {_EVEN, _placed(request)}:
             for roll_on in (False, True):
-                self._baked_program(look, exact._replace(kind=kind, roll_on=roll_on))
-        size = target_size(request.size, request.turn)
-        self._bakes.ready(look, request, size)      # its curve table
-        self._bakes.step(look, request, size, _picture_axes(size, request.turn), whole=True)
+                self._baked_program(look, exact._replace(baked=baked, roll_on=roll_on))
+        self._bakes.ready(look, request)
 
     def forget(self, look: BakedLook) -> None:
         """Delete `look`'s textures: its video is gone."""
@@ -331,9 +362,9 @@ class FitPass:
             lut_on = request.lut is not None
             exact = _exact_steps(request)
             program = None
-            if look is not None and self._bakes.ready(look, request, size):
+            if look is not None and self._bakes.ready(look, request):
                 program = self._baked_program(look, exact._replace(
-                    kind="even" if is_even(request.lights) else _map_kind(request), roll_on=request.lights.peak > 1))
+                    baked=_EVEN if is_even(request.lights) else _placed(request), roll_on=request.lights.peak > 1))
             baked = program is not None
             if program is None:
                 program = self._program(exact)
@@ -352,7 +383,10 @@ class FitPass:
             gl.glUniform2f(uniform("picture_origin"), *origin)
             gl.glUniform2f(uniform("picture_per_x"), *per_x)
             gl.glUniform2f(uniform("picture_per_y"), *per_y)
-            gl.glUniform4f(uniform("window"), left, top, right, bottom)
+            spans = right - left, bottom - top
+            for name, point, start in (("source_origin", origin, (left, top)), ("source_per_x", per_x, (0, 0)),
+                                       ("source_per_y", per_y, (0, 0))):
+                gl.glUniform2f(uniform(name), *(s + p * span for s, p, span in zip(start, point, spans, strict=True)))
             gl.glUniform1i(uniform("source_alpha"), int(source.alpha))
             look_uniforms(gl, program, request.operations, request.lights, dither_height=size[1],
                           lut_bound=lut_on)
@@ -364,8 +398,6 @@ class FitPass:
             raise FitFailed("gpu_error") from error
         if failed:
             raise FitFailed("gpu_error")
-        if look is not None:
-            self._bakes.step(look, request, size, (origin, per_x, per_y))
 
     def _bind(self, target: DrawTarget, program: int) -> None:
         gl = self._gl

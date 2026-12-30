@@ -224,11 +224,11 @@ transparency (a PNG) pre-multiplied. Within one level of 256 of the reference.
   lead, never on its first frames during the fade that reveals it (about 10 ms of CPU and an import
   each, milestone 3).
 - **A video's look is baked** ([0047](decisions/0047-bake-a-videos-look.md),
-  `player/look_bake.py`): where each of the Frame's placed lights falls is a texture of the finish
-  size, and the Display's curves are a table, so a frame reads them instead of working them out.
-  Baked whole before the video starts. A room light's brightness and colour are given with each frame,
-  so a lamp that changes needs no bake; after a person moves a light or changes the mat, each frame is
-  drawn the exact way until the new bake is done, a quarter with each frame. A still never bakes.
+  `player/look_bake.py`): how the Frame's close lights fall off is a small texture (256 x 256), and
+  the Display's curves are a table, so a frame reads them instead of working them out. The mat's
+  shadow is a formula per pixel. A lamp's brightness and colour are given with each frame, so a lamp
+  that changes needs no bake; after a person moves a light, the next frame draws the small map first.
+  A still never bakes.
 - **A still's decode holds only its window** (`player/decode.py` `StillDecode`,
   `player/planes.py` `still_region`): `filesrc ! decodebin ! videocrop ! videoconvertscale !
   RGBA appsink` cuts Central's crop window from the copy and scales it to the finish size on the

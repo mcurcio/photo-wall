@@ -4,6 +4,7 @@ the reference in tests/native_fit_pass_harness.py. And the bench's cases (script
 look_cost.py)."""
 from __future__ import annotations
 
+import math
 import random
 from dataclasses import replace
 
@@ -29,7 +30,7 @@ from contracts.node_picture import DisplayLight
 from contracts.photo_crop import CENTRED
 from contracts.room_light import FixedEntry, KelvinColour, RoomLightsDocument
 from player.fit_pass import FitRequest, FitSource
-from player.geometry import display_curve, irradiance, picture_lights
+from player.geometry import NO_LIGHT, LitLight, _reached, display_curve, irradiance, picture_lights
 from player.look_bake import (
     CURVE_SIZES,
     CURVE_TOLERANCE,
@@ -37,6 +38,7 @@ from player.look_bake import (
     curve_size,
     is_even,
     light_shares,
+    shadow_edges,
 )
 from scripts.render_bench.look_cost import FRAME_SECONDS, Case, cases, report, soaks
 
@@ -81,6 +83,10 @@ def test_the_smallest_table_that_is_good_enough_is_chosen(settings, size):
     assert size is None or curve_error(settings, size) <= CURVE_TOLERANCE
 
 
+# What the paper (whiteness .8, ink 1.8) and the panel (matched light 250, black .01) make of a lux.
+GAIN = 0.8 * (1 - 10 ** -1.8) / (SHEET_WHITENESS * 250 * (1 - .01))
+
+
 def request(*lights) -> FitRequest:
     lighting = FrameLighting(mat_depth_mm=5, paper=Paper(whiteness=0.8, ink_density=1.8), lights=lights)
     settings = operations()
@@ -90,7 +96,7 @@ def request(*lights) -> FitRequest:
 
 def test_even_light_is_one_colour_and_any_other_light_needs_a_map():
     even = request(WASH)
-    expected = [value * 0.8 / (SHEET_WHITENESS * 250) for value in irradiance(even.lights, .3, .7)]
+    expected = [value * GAIN for value in irradiance(even.lights, .3, .7)]
     washes, placed = light_shares(even)
     assert is_even(even.lights) and washes == pytest.approx(expected) and placed == ()
     assert is_even(request().lights) and light_shares(request()) == ((0, 0, 0), ())
@@ -111,7 +117,31 @@ def test_a_lamp_that_is_off_keeps_its_place_and_its_map():
     washes, (share,) = light_shares(lit)
     middle = irradiance(lit.lights, .5, .5)                 # a far light reaches the middle in full
     assert [wash + part for wash, part in zip(washes, share, strict=True)] == pytest.approx(
-        [value * 0.8 / (SHEET_WHITENESS * 250) for value in middle])
+        [value * GAIN for value in middle])
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_a_mats_shadow_is_two_lines_and_a_smoothstep(seed):
+    """`shadow_edges` against the reference, for a light anywhere: above, beside, in front of the Frame."""
+    draw = random.Random(seed)
+    size, depth = (draw.uniform(200, 1300), draw.uniform(200, 900)), draw.uniform(0, 20)
+    if seed % 2:
+        turn = math.radians(draw.choice((0, 90, 180, 270, draw.uniform(0, 360))))
+        dark = draw.uniform(0, 60)
+        light = LitLight("far", NO_LIGHT, toward=(math.sin(turn), -math.cos(turn)),
+                         band_mm=(dark, dark + draw.choice((0, 1, 30))))
+    else:
+        light = LitLight("close", NO_LIGHT, beam=(.1, .2), position_mm=(
+            draw.uniform(-1500, 1500), draw.uniform(-1500, 1500), draw.uniform(21, 900)))
+    (across, start_x), (down, start_y) = shadow_edges(light, size, depth)
+    for _ in range(400):
+        u, v = draw.random(), draw.random()
+        t = max(0.0, min(1.0, across * u + start_x, down * v + start_y))
+        assert t * t * (3 - 2 * t) == pytest.approx(_reached(light, (u * size[0], v * size[1]), size, depth), abs=1e-6)
+
+
+def test_a_lamp_within_the_mats_depth_has_no_such_shadow():
+    assert shadow_edges(LitLight("close", NO_LIGHT, position_mm=(0, 0, 8)), (400, 300), 8) is None
 
 
 def test_the_bench_measures_every_light_count_both_ways_and_two_videos():
