@@ -52,9 +52,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import player.look_bake as B
-
 import player.fit_pass as F
+import player.look_bake as B
 from contracts.frame_lighting import SHEET_WHITENESS
 from scripts.render_bench import look_cost as L
 
