@@ -30,7 +30,7 @@ from contracts.room_light import FixedEntry, KelvinColour, RoomLightsDocument
 from player.fit_pass import FitRequest, FitSource
 from player.geometry import display_curve, irradiance, picture_lights
 from player.look_bake import CURVE_SIZE, CURVE_TOLERANCE, curve_error, even_share
-from scripts.render_bench.look_cost import FRAME_SECONDS, Case, cases, report
+from scripts.render_bench.look_cost import FRAME_SECONDS, Case, cases, report, soaks
 
 ROOM = RoomLightsDocument(change=1, lights={"room": FixedEntry(colour=KelvinColour(kelvin=3000))})
 WASH = WashLight(light="room", lux=200, reference=AT_FULL)
@@ -95,3 +95,8 @@ def test_the_bench_judges_its_slowest_frames():
     case = Case((1920, 1080), 1, True, True, 1)
     assert report(case, [.01] * 100)["keeps_30"]
     assert not report(case, [.01] * 90 + [FRAME_SECONDS * 1.1] * 10)["keeps_30"]
+
+
+def test_the_heat_run_plays_the_exact_look_on_both_sides_of_the_baked_one():
+    for size in ((1920, 1080), (2995, 2140)):
+        assert [case.baked for case in soaks((2995, 2140)) if case.size == size] == [False, True, False]
