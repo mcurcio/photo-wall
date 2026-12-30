@@ -1,5 +1,6 @@
 """The look in GLSL: the one shader copy of player/geometry.py's final steps, shared by the fit pass
-(player/fit_pass.py) and the pattern pass (player/pattern_pass.py) (render redesign, run ledgers
+(player/fit_pass.py), its bakes (player/look_bake.py) and the pattern pass
+(player/pattern_pass.py) (render redesign, run ledgers
 .claude/runs/render-planes/s1-page.md and s3-page.md):
 the Frame's paper under the room's light and the mat shadow (`irradiance`, `paper_reflectance`,
 `paper_signal`), the paper profile's LUT, the fixed highlight rolloff, the correction's colour
@@ -37,15 +38,14 @@ _LOOK_CONSTANTS = (
 LOOK_GLSL: Final[str] = """
 precision highp sampler3D;
 """ + _LOOK_CONSTANTS + """
-uniform vec3 rgb_multipliers;
-uniform int matrix_on;
-uniform mat3 colour_matrix;
+uniform mat3 balance;               // the correction's colour matrix, each row by its white balance
 uniform int tone_on;
 uniform vec3 tone_knots[TONE_KNOTS];
 uniform float contrast_slope;
 uniform float gamma_exponent;
 uniform float matched_lux;
 uniform float panel_black;
+uniform float panel_gain;           // 1/(1-panel_black)
 uniform int output_height;
 uniform sampler3D lut;
 uniform vec2 mat_size;
@@ -53,6 +53,7 @@ uniform float mat_depth;
 uniform float paper_white;
 uniform float paper_black;
 uniform float peak;
+uniform float peak_bend;            // ((1-HIGHLIGHT_KNEE)/(peak-HIGHLIGHT_KNEE))^2; 0 at a peak of 1 or less
 uniform int light_count;
 uniform int light_kind[FRAME_LIGHTS_MAX];
 uniform vec3 light_rgb[FRAME_LIGHTS_MAX];
@@ -130,29 +131,29 @@ vec3 irradiance(vec2 opening_uv) {
     }
     return total;
 }
-// geometry.py `rolled_off` on a pixel's largest channel, through the shortfall, so the peak is
-// exactly white.
-float rolled_off(float value) {
-    if (value <= HIGHLIGHT_KNEE) return value;
-    float t = (min(value, peak)-HIGHLIGHT_KNEE)/(1.0-HIGHLIGHT_KNEE);
-    float w = (peak-HIGHLIGHT_KNEE)/(1.0-HIGHLIGHT_KNEE);
-    return 1.0-(1.0-HIGHLIGHT_KNEE)*(w-t)*(w+t)/(w*w*(1.0+t));
-}
-// geometry.py `highlight_rolled`: the whole pixel scaled by its largest channel's rolloff, so its
-// hue stays.
+// geometry.py `highlight_rolled`: the whole pixel scaled by its largest channel's `rolled_off` over
+// that channel, so its hue stays; one division (rolled_off's (w-t)(w+t)/w^2 is 1-t^2*peak_bend).
 vec3 highlight_rolled(vec3 signal) {
     float largest = max(signal.r, max(signal.g, signal.b));
     if (peak <= 1.0 || largest <= HIGHLIGHT_KNEE) return signal;
-    return signal*(rolled_off(largest)/largest);
+    float t = (min(largest, peak)-HIGHLIGHT_KNEE)*(1.0/(1.0-HIGHLIGHT_KNEE));
+    return signal*((1.0+t-(1.0-HIGHLIGHT_KNEE)*(1.0-t*t*peak_bend))/((1.0+t)*largest));
+}
+// The blank paper under the room's light at a point of the opening, as a share of the TV's white:
+// all of `paper_signal` the photo has no part in (what player/look_bake.py's light map keeps).
+vec3 light_share(vec2 opening_uv) {
+    return irradiance(opening_uv)*(paper_white/(SHEET_WHITENESS*matched_lux));
 }
 // geometry.py `final_pixel`'s photo steps: the paper profile's LUT (the program's `lut_on` step),
-// then the photo on paper under the room's light (`paper_reflectance`, `paper_signal`,
+// then the photo on paper under a `share` of light (`paper_reflectance`, `paper_signal`,
 // `highlight_rolled`), as a signal.
-vec3 lit_signal(vec3 photo, vec2 opening_uv) {
+vec3 printed(vec3 photo, vec3 share) {
     if (lut_on == 1) photo = lut_applied(photo);
-    vec3 reflectance = paper_white*(paper_black+(1.0-paper_black)*photo);
-    vec3 lit = reflectance*irradiance(opening_uv)/(SHEET_WHITENESS*matched_lux);
-    return highlight_rolled(max((lit-panel_black)/(1.0-panel_black), 0.0));
+    vec3 lit = (paper_black+(1.0-paper_black)*photo)*share;
+    return highlight_rolled(max((lit-panel_black)*panel_gain, 0.0));
+}
+vec3 lit_signal(vec3 photo, vec2 opening_uv) {
+    return printed(photo, light_share(opening_uv));
 }
 // contracts/display_correction.py `tone_at` on each channel: linear between TONE_KNOTS knots.
 vec3 toned(vec3 value) {
@@ -163,14 +164,25 @@ vec3 toned(vec3 value) {
                 mix(tone_knots[i.g].g, tone_knots[i.g+1].g, t.g),
                 mix(tone_knots[i.b].b, tone_knots[i.b+1].b, t.b));
 }
-// geometry.py `display_steps`, then `dithered` at `dither_at` (a pixel counted from the image's top).
-vec3 displayed(vec3 signal, ivec2 dither_at) {
-    if (matrix_on == 1) signal = max(colour_matrix*signal, 0.0);
-    vec3 contrasted = (srgb_encoded(signal*rgb_multipliers)-0.5)*contrast_slope+0.5;
+// geometry.py `display_steps`' first half: the correction's colour matrix, then white balance (never
+// negative, so the clamp to 0 may follow both).
+vec3 balanced(vec3 signal) {
+    return max(balance*signal, 0.0);
+}
+// geometry.py `display_curve` on each channel: encode, contrast, gamma, clamp, tone (what
+// player/look_bake.py's curve table keeps).
+vec3 display_curve(vec3 value) {
+    vec3 contrasted = (srgb_encoded(value)-0.5)*contrast_slope+0.5;
     vec3 adjusted = clamp(pow(max(contrasted, 0.0), vec3(gamma_exponent)), 0.0, 1.0);
-    if (tone_on == 1) adjusted = toned(adjusted);
+    return tone_on == 1 ? toned(adjusted) : adjusted;
+}
+// geometry.py `dithered` at `dither_at` (a pixel counted from the image's top).
+vec3 dithered(vec3 value, ivec2 dither_at) {
     ivec2 at = dither_at & 3;
-    return clamp(adjusted+((BAYER_4[at.y*4+at.x]+0.5)/16.0-0.5)/255.0, 0.0, 1.0);
+    return clamp(value+((BAYER_4[at.y*4+at.x]+0.5)/16.0-0.5)/255.0, 0.0, 1.0);
+}
+vec3 displayed(vec3 signal, ivec2 dither_at) {
+    return dithered(display_curve(balanced(signal)), dither_at);
 }
 // A window's pixel counted from its top: GL draws a window bottom-up, `output_height` rows.
 ivec2 window_pixel() {
@@ -203,11 +215,10 @@ def look_uniforms(gl: Any, program: int, operations: PictureOperations, lights: 
     def uniform(name: str) -> int:
         return gl.glGetUniformLocation(program, name)
 
-    gl.glUniform3f(uniform("rgb_multipliers"), *operations.rgb_multipliers)
     correction = operations.correction
-    gl.glUniform1i(uniform("matrix_on"), 0 if correction.matrix_is_identity else 1)
     # GLSL's mat3 is column-major; the contract's matrix is row-major, so it goes transposed.
-    gl.glUniformMatrix3fv(uniform("colour_matrix"), 1, gl.GL_TRUE, list(correction.matrix))
+    gl.glUniformMatrix3fv(uniform("balance"), 1, gl.GL_TRUE, [
+        value * operations.rgb_multipliers[index // 3] for index, value in enumerate(correction.matrix)])
     gl.glUniform1i(uniform("tone_on"), 0 if correction.tone_is_identity else 1)
     gl.glUniform3fv(uniform("tone_knots"), TONE_KNOTS,
                     [knot / TONE_MAX for k in range(TONE_KNOTS) for knot in (c[k] for c in correction.tone)])
@@ -215,6 +226,7 @@ def look_uniforms(gl: Any, program: int, operations: PictureOperations, lights: 
     gl.glUniform1f(uniform("gamma_exponent"), operations.gamma_exponent)
     gl.glUniform1f(uniform("matched_lux"), operations.light.matched_lux)
     gl.glUniform1f(uniform("panel_black"), operations.light.black)
+    gl.glUniform1f(uniform("panel_gain"), 1 / (1 - operations.light.black))
     gl.glUniform1i(uniform("output_height"), dither_height)
     if lut_bound:
         gl.glUniform1i(uniform("lut"), LUT_UNIT)
@@ -224,7 +236,10 @@ def look_uniforms(gl: Any, program: int, operations: PictureOperations, lights: 
     gl.glUniform1f(uniform("mat_depth"), lights.depth_mm if lights is not None else 0.0)
     gl.glUniform1f(uniform("paper_white"), lights.paper.whiteness if lights is not None else 1.0)
     gl.glUniform1f(uniform("paper_black"), 10 ** -lights.paper.ink_density if lights is not None else 0.0)
-    gl.glUniform1f(uniform("peak"), lights.peak if lights is not None else 1.0)
+    peak = lights.peak if lights is not None else 1.0
+    gl.glUniform1f(uniform("peak"), peak)
+    gl.glUniform1f(uniform("peak_bend"),
+                   0.0 if peak <= 1 else ((1 - HIGHLIGHT_KNEE) / (peak - HIGHLIGHT_KNEE)) ** 2)
     gl.glUniform1i(uniform("light_count"), len(present))
     gl.glUniform1iv(uniform("light_kind"), FRAME_LIGHTS_MAX,
                     [LIGHT_KINDS.index(light.kind) if light else 0 for light in padded])

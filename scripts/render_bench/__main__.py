@@ -222,9 +222,12 @@ class _Counting:
     def __init__(self, fitter) -> None:
         self.fitter, self.draws = fitter, 0
 
-    def draw(self, request, target) -> None:
+    def __getattr__(self, name: str):
+        return getattr(self.fitter, name)
+
+    def draw(self, request, target, look=None) -> None:
         self.draws += 1
-        self.fitter.draw(request, target)
+        self.fitter.draw(request, target, look)
 
     def black(self, target) -> None:
         self.draws += 1

@@ -24,6 +24,11 @@ Rules this module owns (one home each):
 picture's own coordinates (0..1) and the Frame's physical size, so a picture finished smaller looks
 the same, enlarged.
 
+- **A video's look is read, not worked out again** (decision 0047): `draw` given a `BakedLook` uses
+  the short program that reads the light on the Frame and the Display's curve from its textures
+  (player/look_bake.py), once they are baked for exactly this request; until then it draws the exact
+  look, as for a still, and bakes one more band. Both programs are within one level of the reference.
+
 Rules it does NOT own: the size a picture is finished at (player/planes.py `finish_size`); the look's formulas (player/geometry.py, mirrored by player/look_shader.py);
 where the target's memory comes from (player/gpu.py `Targets`); when a picture is drawn again
 (player/plane_renderer.py).
@@ -37,6 +42,7 @@ from contracts.display_turn import DisplayTurn, hanging
 from contracts.models import PhotoCrop
 from contracts.node_frame import PictureOperations
 from player.geometry import FrameLights, buffer_to_picture, fit_source_uv
+from player.look_bake import BAKED_CONSTANTS, BakedLook, LookBake, even_share
 from player.look_shader import LOOK_GLSL, LUT_UNIT, look_uniforms, upload_lut
 
 SourceEncoding = Literal["srgb", "bt709"]
@@ -110,11 +116,38 @@ _SAMPLER = "SOURCE_SAMPLER"
 # A target's memory rows run top-down from GL's row 0 (a framebuffer object, unlike a window), so
 # gl_FragCoord is the target pixel as laid out (y down, centres at +0.5): `buffer_to_picture`'s
 # point and `final_pixel`'s dither_at.
+_LOOK = "PICTURE_LOOK"
+_EXACT_LOOK = "look(linear, picture, ivec2(gl_FragCoord.xy))"
+_BAKED_LOOK = "baked_look(linear, ivec2(gl_FragCoord.xy))"
+# The look from its baked parts (player/look_bake.py): LOOK_GLSL's own steps, with `light_share` read
+# from the light map (or one colour) and `display_curve` from the curve table.
+_BAKED = "// The baked look: _fragment writes it here.\n"
+_BAKED_GLSL = BAKED_CONSTANTS + """
+const int light_even = LIGHT_EVEN;
+precision highp sampler2D;
+uniform sampler2D light_map;
+uniform sampler2D curve_table;
+uniform vec3 even_share;
+float curve_place(float root) {
+    return (root*(CURVE_SIZE-1.0)+0.5)/CURVE_SIZE;
+}
+vec3 baked_look(vec3 linear, ivec2 at) {
+    vec3 share = even_share;
+    if (light_even == 0) {
+        vec3 root = texelFetch(light_map, at, 0).rgb;
+        share = root*root;
+    }
+    vec3 place = sqrt(clamp(balanced(printed(linear, share)), 0.0, 1.0));
+    return dithered(vec3(texture(curve_table, vec2(curve_place(place.r), 0.5)).r,
+                         texture(curve_table, vec2(curve_place(place.g), 0.5)).g,
+                         texture(curve_table, vec2(curve_place(place.b), 0.5)).b), at);
+}
+"""
 _FRAGMENT = """#version 300 es
 """ + _EXTENSION + """precision highp float;
 precision highp int;
 out vec4 color;
-""" + _STEP_SWITCHES + LOOK_GLSL + """
+""" + _STEP_SWITCHES + LOOK_GLSL + _BAKED + """
 uniform SOURCE_SAMPLER media;
 // geometry.py `buffer_to_picture`, affine in the target's pixels: the picture's (u, v) at the
 // target's origin and per pixel along x and y (the turn is in these three).
@@ -134,19 +167,25 @@ void main() {
     vec2 picture = picture_origin+gl_FragCoord.x*picture_per_x+gl_FragCoord.y*picture_per_y;
     vec4 sampled = texture(media, mix(window.xy, window.zw, picture));
     vec3 linear = video == 1 ? video_decoded(sampled.rgb) : srgb_decoded(sampled.rgb);
-    vec3 stored = look(linear, picture, ivec2(gl_FragCoord.xy));
+    vec3 stored = PICTURE_LOOK;
     // A picture that carries transparency is stored pre-multiplied (AR24); an opaque one at alpha 1.
     color = source_alpha == 1 ? vec4(stored*sampled.a, sampled.a) : vec4(stored, 1.0);
 }
 """
 
 
-def _fragment(external: bool, lut_on: bool) -> str:
-    """The fit pass's fragment shader for one source kind and step set (`FitPass._program`)."""
+LookKind = Literal["exact", "map", "even"]
+"""How a program gets the look: worked out in full, or baked with a light map or with even light."""
+
+
+def _fragment(external: bool, lut_on: bool, kind: LookKind) -> str:
+    """The fit pass's fragment shader for one source kind, step set and look (`FitPass._program`)."""
     return (_FRAGMENT
             .replace(_EXTENSION, "#extension GL_OES_EGL_image_external_essl3 : require\n"
                      "precision highp samplerExternalOES;\n" if external else "")
             .replace(_STEP_SWITCHES, f"const int lut_on = {int(lut_on)};\n")
+            .replace(_BAKED, "" if kind == "exact" else _BAKED_GLSL.replace("LIGHT_EVEN", str(int(kind == "even"))))
+            .replace(_LOOK, _EXACT_LOOK if kind == "exact" else _BAKED_LOOK)
             .replace(_SAMPLER, "samplerExternalOES" if external else "sampler2D"))
 
 
@@ -171,26 +210,32 @@ class FitPass:
         The still sources' programs are linked here; an external source's on its first draw (it
         needs OES_EGL_image_external_essl3, which a context without a decoder may lack)."""
         self._gl = gl
-        self._programs: dict[tuple[bool, bool], int] = {}
+        self._programs: dict[tuple[bool, bool, LookKind], int] = {}
         self._lut_texture = 0
         self._lut_table: bytes | None = None
         try:
             self._vertex_array = int(gl.glGenVertexArrays(1))
         except Exception as error:
             raise FitFailed("gpu_error") from error
+        self._bakes = LookBake(gl, self._link, self._vertex_array)
         for lut_on in (False, True):
-            self._program(False, lut_on)
+            self._program(False, lut_on, "exact")
 
-    def _program(self, external: bool, lut_on: bool) -> int:
-        program = self._programs.get((external, lut_on))
-        if program is not None:
-            return program
+    def _program(self, external: bool, lut_on: bool, kind: LookKind) -> int:
+        key = external, lut_on, kind
+        if key not in self._programs:
+            self._programs[key] = self._link(_fragment(*key))
+        return self._programs[key]
+
+    def _link(self, fragment: str) -> int:
+        """One program of the whole-target triangle and `fragment`; FitFailed("gpu_error", log) when
+        either does not compile or they do not link."""
         gl = self._gl
         shaders: list[int] = []
         program = 0
         try:
             for source, kind in ((_VERTEX, gl.GL_VERTEX_SHADER),
-                                 (_fragment(external, lut_on), gl.GL_FRAGMENT_SHADER)):
+                                 (fragment, gl.GL_FRAGMENT_SHADER)):
                 shader = int(gl.glCreateShader(kind))
                 shaders.append(shader)
                 gl.glShaderSource(shader, source)
@@ -212,14 +257,26 @@ class FitPass:
         finally:
             for shader in shaders:
                 gl.glDeleteShader(shader)
-        self._programs[(external, lut_on)] = program
         return program
 
-    def draw(self, request: FitRequest, target: DrawTarget) -> None:
+    def bake(self, look: BakedLook, request: FitRequest) -> None:
+        """Bake `look` whole for `request`, so that its next draw reads it: for a video that is not
+        playing yet, whose first frame can take the time. A GPU that refuses leaves the exact look."""
+        for kind in ("exact", "map", "even"):       # linked now, never while it plays
+            self._program(request.source.external, request.lut is not None, kind)
+        size = target_size(request.size, request.turn)
+        if not self._bakes.ready(look, request, size):
+            self._bakes.step(look, request, size, _picture_axes(size, request.turn), whole=True)
+
+    def forget(self, look: BakedLook) -> None:
+        """Delete `look`'s textures: its video is gone."""
+        self._bakes.forget(look)
+
+    def draw(self, request: FitRequest, target: DrawTarget, look: BakedLook | None = None) -> None:
         """Finish `request`'s picture into `target`, whose size must be `target_size(request.size,
         request.turn)` (ValueError("fit_target_size") otherwise). Submits the draw;
         the caller flushes before the target goes to the screen. FitFailed("gpu_error") when GL
-        reports an error."""
+        reports an error. `look`: a video's (module rule, A video's look is read)."""
         size = target.size
         if tuple(size) != target_size(request.size, request.turn):
             raise ValueError("fit_target_size")
@@ -230,8 +287,12 @@ class FitPass:
         gl = self._gl
         try:
             lut_on = request.lut is not None
-            program = self._program(source.external, lut_on)
+            baked = look is not None and self._bakes.ready(look, request, size)
+            kind: LookKind = "exact" if not baked else "map" if even_share(request) is None else "even"
+            program = self._program(source.external, lut_on, kind)
             self._bind(target, program)
+            if baked:
+                self._bakes.bind(look, request, program)
             if lut_on:
                 self._bind_lut(request.lut)
             gl.glActiveTexture(gl.GL_TEXTURE0)
@@ -257,6 +318,8 @@ class FitPass:
             raise FitFailed("gpu_error") from error
         if failed:
             raise FitFailed("gpu_error")
+        if look is not None and not baked:
+            self._bakes.step(look, request, size, (origin, per_x, per_y))
 
     def _bind(self, target: DrawTarget, program: int) -> None:
         gl = self._gl
@@ -297,6 +360,7 @@ class FitPass:
         for program in self._programs.values():
             gl.glDeleteProgram(program)
         self._programs.clear()
+        self._bakes.close()
         if self._lut_texture:
             gl.glDeleteTextures(1, [self._lut_texture])
             self._lut_texture, self._lut_table = 0, None

@@ -1,0 +1,202 @@
+"""`python -m scripts.render_bench.look_cost [--video V.mp4] [--size 2995x2140] [--frames 120]`: what
+finishing one video frame costs the Pi's GPU (decision 0047), for one to four lights, the exact look
+and the baked one, one video and two. Prints one JSON line per case.
+
+Needs only the GPU: no screen, no Weston. Stop the Player first, so nothing else draws. Each frame
+is drawn as the Player draws it (player/fit_pass.py into player/gpu.py's targets) and waited for
+(glFinish), so a time is the whole of a frame's GPU work with nothing beside it. With `--video` the
+source is that clip's first decoded frame, through the decoder's own layout, whose conversion is
+part of the cost; without it, a plain 1920 x 1080 picture, which leaves that out. The temperature
+is printed with each case: a hot Pi slows down.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import statistics
+import sys
+import time
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Final
+
+from contracts.display_correction import (
+    IDENTITY_CORRECTION,
+    TONE_KNOTS,
+    TONE_MAX,
+    DisplayCorrection,
+)
+from contracts.frame_lighting import (
+    AT_FULL,
+    CloseLight,
+    FarLight,
+    FrameLight,
+    FrameLighting,
+    Paper,
+    WashLight,
+)
+from contracts.node_frame import PictureOperations
+from contracts.node_picture import DisplayLight
+from contracts.photo_crop import CENTRED
+from contracts.room_light import FixedEntry, KelvinColour, RoomLightsDocument
+from player.geometry import picture_lights
+
+MM_PER_PIXEL: Final = 0.25          # a 43" 4K Display's
+FRAME_SECONDS: Final = 1 / 30
+TEMPERATURE: Final = Path("/sys/class/thermal/thermal_zone0/temp")
+VIDEO_WAIT: Final = 10.0
+
+_LIGHTS: Final[tuple[FrameLight, ...]] = (
+    WashLight(light="room", lux=60, reference=AT_FULL),
+    FarLight(light="room", lux=80, reference=AT_FULL, from_degrees=290, steep_degrees=30, softness_degrees=20),
+    CloseLight(light="room", lux=300, reference=AT_FULL, across_mm=0, up_mm=600, out_mm=600,
+               inner_beam_degrees=30, outer_beam_degrees=60),
+    FarLight(light="room", lux=50, reference=AT_FULL, from_degrees=60, steep_degrees=35, softness_degrees=5))
+_ROOM: Final = RoomLightsDocument(change=1, lights={"room": FixedEntry(colour=KelvinColour(kelvin=3000))})
+_CORRECTION: Final = DisplayCorrection(
+    tone=(tuple(round(TONE_MAX * (k / (TONE_KNOTS - 1)) ** 1.05) for k in range(TONE_KNOTS)),) * 3,
+    matrix=(0.96, 0.03, 0.01, 0.02, 0.96, 0.02, 0.01, 0.03, 0.96))
+
+
+@dataclass(frozen=True)
+class Case:
+    """One thing measured: the finish `size`, how many `lights`, a `corrected` Display or not, the
+    look `baked` or exact, and how many `videos` are finished per frame time."""
+    size: tuple[int, int]
+    lights: int
+    corrected: bool
+    baked: bool
+    videos: int
+
+
+def cases(size: tuple[int, int]) -> Iterator[Case]:
+    """What a run measures, at 1080p and at `size`. Pure."""
+    for finished in ((1920, 1080), size):
+        for lights in (1, 2, 3, 4):
+            for baked in (False, True):
+                yield Case(finished, lights, True, baked, 1)
+        yield Case(finished, 1, False, False, 1)        # as October's bench measured it: no correction
+        yield Case(finished, 3, True, True, 2)
+
+
+def request(case: Case, source: Any) -> Any:
+    """The fit pass's request for `case` (player/fit_pass.py `FitRequest`)."""
+    from player.fit_pass import FitRequest
+    operations = PictureOperations("bench", 1, (1.0, 0.97, 0.94), 1.05, 1.02, DisplayLight(250, 0.0005),
+                                   correction=_CORRECTION if case.corrected else IDENTITY_CORRECTION)
+    lighting = FrameLighting(mat_depth_mm=5, paper=Paper(whiteness=0.9, ink_density=1.8), lights=_LIGHTS[:case.lights])
+    width, height = case.size
+    lights = picture_lights(lighting, _ROOM, (width * MM_PER_PIXEL, height * MM_PER_PIXEL), operations.light)
+    return FitRequest(source, CENTRED, width / height, case.size, 0, operations, lights, None)
+
+
+def measure(case: Case, source: Any, fitter: Any, gl: Any, targets: list[Any], frames: int) -> list[float]:
+    """The seconds each of `frames` frame times took to finish on the GPU, `case.videos` draws each."""
+    from player.look_bake import BakedLook
+    fit = request(case, source)
+    looks = [BakedLook() if case.baked else None for _ in range(case.videos)]
+    try:
+        for look in looks:
+            if look is not None:
+                fitter.bake(look, fit)
+                if look.refused or not look.curve_good:
+                    raise RuntimeError("look_not_baked")
+        times = []
+        for frame in range(frames + 5):
+            began = time.perf_counter()
+            for index, look in enumerate(looks):
+                fitter.draw(fit, targets[(frame + index) % len(targets)], look)
+            gl.glFinish()
+            times.append(time.perf_counter() - began)
+        return times[5:]                        # the first few link and allocate
+    finally:
+        for look in looks:
+            if look is not None:
+                fitter.forget(look)
+
+
+def report(case: Case, times: list[float]) -> dict[str, Any]:
+    """One case's line: milliseconds, and whether it keeps 30 frames a second. Pure."""
+    ordered = sorted(times)
+    slowest = ordered[min(len(ordered) - 1, int(len(ordered) * 0.99))]
+    return {"size": list(case.size), "lights": case.lights, "corrected": case.corrected, "baked": case.baked,
+            "videos": case.videos, "median_ms": round(statistics.median(times) * 1000, 2),
+            "p99_ms": round(slowest * 1000, 2), "keeps_30": slowest < FRAME_SECONDS}
+
+
+def _temperature() -> float | None:
+    try:
+        return int(TEMPERATURE.read_text()) / 1000
+    except (OSError, ValueError):
+        return None
+
+
+def _plain(gpu: Any) -> Any:
+    from player.fit_pass import FitSource
+    size = (1920, 1080)
+    texture = gpu.texture(size)
+    row = b"".join(bytes((x & 255, (x >> 3) & 255, 128, 255)) for x in range(size[0]))
+    gpu.upload(texture, size, len(row), row * size[1], (0, size[1]))
+    return FitSource(texture, False, size, "bt709", False)
+
+
+def _decoded(gpu: Any, path: Path) -> tuple[Any, Callable[[], None]]:
+    """The clip's first decoded frame as the Player samples it, and what lets it go."""
+    from player.decode import VideoFrames
+    from player.fit_pass import FitSource
+    video = VideoFrames(path.resolve(), lambda: None)
+    until = time.monotonic() + VIDEO_WAIT
+    while (frame := video.latest()) is None:
+        if time.monotonic() > until:
+            video.close()
+            raise RuntimeError("no_video_frame")
+        time.sleep(0.01)
+
+    def close() -> None:
+        video.done(frame)
+        gpu.forget_frames(video.buffers())
+        video.close()
+
+    return FitSource(gpu.import_frame(frame), True, frame.size, "bt709", False), close
+
+
+def _size(text: str) -> tuple[int, int]:
+    width, _, height = text.partition("x")
+    return int(width), int(height)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--video", type=Path, help="an HEVC clip the Pi decodes (1080p or 4K)")
+    parser.add_argument("--size", type=_size, default=(2995, 2140), help="the large finish size, WIDTHxHEIGHT")
+    parser.add_argument("--frames", type=int, default=120, help="frame times per case")
+    args = parser.parse_args(argv)
+    from player.fit_pass import FitPass
+    from player.gpu import Gpu
+    gpu = Gpu()
+    close: Callable[[], None] = lambda: None        # noqa: E731
+    try:
+        fitter = FitPass(gpu.gl)
+        source, close = (_plain(gpu), close) if args.video is None else _decoded(gpu, args.video)
+        print(json.dumps({"gpu": gpu.renderer, "source": list(source.size), "decoded": source.external}), flush=True)
+        size, targets = None, []
+        for case in cases(args.size):
+            if case.size != size:
+                for target in targets:
+                    gpu.free(target)
+                size, targets = case.size, [gpu.target(case.size, opaque=True) for _ in range(3)]
+            times = measure(case, source, fitter, gpu.gl, targets, args.frames)
+            print(json.dumps({**report(case, times), "celsius": _temperature()}), flush=True)
+        fitter.close()
+    finally:
+        close()
+        gpu.close()
+    return 0
+
+
+__all__ = ["Case", "cases", "main", "measure", "report", "request"]
+
+
+if __name__ == "__main__":
+    sys.exit(main())
