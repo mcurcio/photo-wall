@@ -41,8 +41,7 @@ export const Full: Story = {
   args: {
     lighting: {
       ...LIVING_ROOM,
-      lights: Array.from({ length: LIMITS.FrameLighting.lights.maxItems },
-        (_, index) => LIVING_ROOM.lights[index % LIVING_ROOM.lights.length]),
+      lights: Array.from({ length: LIMITS.FrameLighting.lights.maxItems }, () => UPGRADED.lights[0]),
     },
   },
 };
