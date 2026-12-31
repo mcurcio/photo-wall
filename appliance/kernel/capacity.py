@@ -133,6 +133,13 @@ LINES: Final[tuple[MemoryLine, ...]] = (
     MemoryLine("logs", 48 * MIB, "E: a bus session (HostCore, the same shape, M 26) and journalctl",
                cgroup="photowalllogs.slice"),
     MemoryLine("log-reader", 48 * MIB, "the slice's whole line", cgroup="photo-wall-logs.service", parent="logs"),
+    # Content's own slice (decision 0063): what Immich answers can squeeze nothing but Content. The kept
+    # photos are files on /run, charged here too.
+    MemoryLine("content", 128 * MIB, "M 101: its resident peak finding photos, library pages counted, on an "
+               "x86-64 cloud machine (2026-12-31), + E 24 photos kept (two Frames); not yet on a Pi",
+               cgroup="photowallcontent.slice"),
+    MemoryLine("content-program", 128 * MIB, "the slice's whole line", cgroup="photo-wall-content.service",
+               parent="content"),
     # The bus's own slice, outside the base slice (E-E3C-CUT-6), and persistent, so its counters
     # survive the bus's restarts (erratum E-E3C-S5-3); the unit is its one member.
     MemoryLine("bus", NODE_BUS_MEMORY_MAX,

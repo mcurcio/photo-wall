@@ -24,6 +24,7 @@ Build-Depends: debhelper-compat (= 13),
  python3-cryptography,
  python3-gi,
  python3-httpx,
+ python3-pil,
  python3-opengl,
  python3-websockets,
  python3-segno,
@@ -155,6 +156,19 @@ Description: Photo Wall page of one Pi
  The appliance.page context: the read-only web page the Node serves about
  itself, from what its layers state on its bus.
 
+Package: photo-wall-node-content
+Architecture: all
+Depends: python3,
+ python3-httpx,
+ python3-pil,
+ python3-pydantic,
+ photo-wall-common (= ${pw-version:photo-wall-common}),
+ ${misc:Depends}
+Description: Photo Wall content of one Pi
+ The appliance.content context: finds, fetches and keeps the photos of the Node's
+ own show, with the photo library's client and the fitting rules it shares with
+ Central.
+
 Package: photo-wall-node-apps
 Architecture: all
 Depends: python3,
@@ -230,6 +244,7 @@ Depends: photo-wall-common (= ${pw-version:photo-wall-common}),
  photo-wall-node-health (= ${pw-version:photo-wall-node-health}),
  photo-wall-node-logs (= ${pw-version:photo-wall-node-logs}),
  photo-wall-node-page (= ${pw-version:photo-wall-node-page}),
+ photo-wall-node-content (= ${pw-version:photo-wall-node-content}),
  photo-wall-node-apps (= ${pw-version:photo-wall-node-apps}),
  photo-wall-node-boot (= ${pw-version:photo-wall-node-boot}),
  nats-server (= ${nats:Version}),

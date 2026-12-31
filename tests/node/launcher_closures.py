@@ -38,6 +38,12 @@ FORBIDDEN: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType({
     # The log reader: the journal and the bus, nothing of the Node's own.
     "log-reader": (*_EVERY, "appliance.host", "appliance.apps", "appliance.display_host", "appliance.health",
                    "appliance.boot", "appliance.kernel"),
+    # Content (decision 0063) finds this Pi's own photos with the library's client and Central's pure rules,
+    # never Central's stores nor the worker, and reaches no other context.
+    "node-content": ("player", "gi", "cv2", "central.infra", "central.db", "central.app", "central.fleet",
+                     "central.planner", "media.worker", "media.prepare",
+                     "nodeapi.hub", "appliance.host", "appliance.health", "appliance.display_host",
+                     "appliance.apps", "appliance.boot", "appliance.kernel"),
     # The card's chooser reads the two node feeds alone: no bus (decision 0038, step 5).
     "health-judge": (*_EVERY, "nodeapi", "nats"),
     # The page only reads (decision 0055): never the sessions that write, nor another context's code.
