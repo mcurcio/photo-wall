@@ -112,6 +112,12 @@ Rules this module owns (one home each):
   ground, the screen, the tag, the picture change, the grant, the trial's overlay or the drawn
   Position. A layer's play position alone
   changes nothing (a still's picture does not move with it; a video's frame is its decoder's).
+- **Nothing to work out again** (`_Settled`): a present that leaves the screen showing the composition
+  keeps what it read, and until one of those things changes the next `frame` or `present` of the same
+  composition answers from it, composing nothing. Read each time: the grant, the trial, the screen, the
+  picture operations, the room's lights, the LUTs' generation and each seen picture's finish; by time,
+  player/look.py `still_span`. Never kept: a fade under way, a video that ends early, a
+  ground not finished, and any other answer than "presented".
 - **Commits draw nothing**: every picture is finished before its commit, so a commit is made as
   soon as the last is answered (the pacer's one-in-flight rule, never its cadence slot).
 - **The budget at a composition's busiest** (`capacity`, s3-page decision 3): each composition is
@@ -162,7 +168,7 @@ from player.decode import StillPicture, StillRegion
 from player.fit_pass import DrawTarget, FitRequest, FitSource, target_size
 from player.geometry import FrameLights, picture_board, picture_lights
 from player.gpu import DmabufFrame, Target
-from player.look import fade_end, look, moments, next_change
+from player.look import fade_end, look, moments, next_change, still_span
 from player.luts import LutSource
 from player.pacing import DEFAULT_REFRESH, TOLERANCE, FramePacer, Word
 from player.pattern_pass import PatternRequest
@@ -416,6 +422,39 @@ class _Layer:
     first: Literal["owed", "taken"] | None = None
 
 
+@dataclass(frozen=True)
+class _Settled:
+    """What a present read when the screen shows its composition (module rule, Nothing to work out
+    again): the composition, the stretch of plan time it looks the same in (player/look.py
+    `still_span`), its `next_change` on the renderer's clock, and each thing that can change without a
+    call that presents."""
+    composition: OutputComposition
+    span: tuple[float, float]
+    change: float | None
+    grant: FrameGrant
+    trial: AppliedTrial | None
+    screen: Screen
+    operations: PictureOperations | None
+    room_lights: RoomLightsDocument | None
+    generation: int
+    serials: tuple[tuple[Hashable, _Layer, int], ...]   # each seen picture, its layer and its finish shown
+
+    def looks(self, composition: OutputComposition, at: float) -> bool:
+        """Whether `composition`, one that is the `same`, looks at `at` as it did when settled."""
+        since, until = self.span
+        return composition.timebase is None or since <= at + composition.timebase < until
+
+    def same(self, composition: OutputComposition) -> bool:
+        """Whether `composition` asks for what was settled, whatever its show clock."""
+        mine = self.composition
+        if composition is mine:
+            return True
+        if composition.timebase is None or mine.timebase is None:
+            return composition == mine
+        return (composition.request == mine.request and composition.following == mine.following
+                and composition.shown == mine.shown)
+
+
 @dataclass
 class _Output:
     """One screen's commits: its pacer, the last answer, the pictures and the layers its last
@@ -432,6 +471,7 @@ class _Output:
     expires: float | None = None
     grant: str | None = None                # the admitted grant of its last presented commit
     aspect: float | None = None             # the Frame's shape its last presented commit was drawn at
+    settled: _Settled | None = None         # what the last present read, while it need not be read again
 
 
 class PlaneRenderer:
@@ -512,6 +552,8 @@ class PlaneRenderer:
         drawn."""
         self._only_fences_until = None
         self._serial = serial
+        for state in self._outputs.values():
+            state.settled = None
 
     def capacity(self, compositions: tuple[OutputComposition, ...]) -> CapacityResult:
         """Whether `compositions` (one per Output) fit the controller budget together at their busiest
@@ -628,7 +670,11 @@ class PlaneRenderer:
         for output_id, composition in self._held.items():
             state = self._outputs.get(output_id)
             expires = None if state is None else state.expires
-            change = next_change(composition, now, expires)
+            settled = None if state is None else state.settled
+            if settled is not None and settled.composition is composition and settled.looks(composition, now):
+                change = min((at for at in (settled.change, expires) if at is not None), default=None)
+            else:
+                change = next_change(composition, now, expires)
             if change is None:
                 continue
             if state is not None and state.pacer.in_flight:
@@ -696,6 +742,10 @@ class PlaneRenderer:
         if not state.pacer.free(now):               # nothing can be committed: no other work (module rule)
             return state.last if _answers(state.last, composition) else _PENDING
         self._sweep()
+        if self._still_settled(state, composition, now):
+            state.last = replace(state.last, composition=look(composition, now))
+            return state.last
+        state.settled = None
         grant = self._screens.grant(composition)
         if grant is None:
             return _PENDING
@@ -751,6 +801,7 @@ class PlaneRenderer:
                  setting.tagged, grant.grant_id, None if ground is None else ground.handle, overlay, drawn.applied)
         if state.committed == shows and state.last.status == "presented":
             state.last = replace(state.last, composition=looked)
+            self._settle(state, composition, setting, grant, pictures, ground, now)
             return state.last                       # what the screen shows is this request's look
         sequence = self._screens.present(composed, pictures, grant, tag, setting.tagged, ground, overlay)
         if not isinstance(sequence, int):
@@ -767,8 +818,48 @@ class PlaneRenderer:
         state.last = PresentationResult("presented", composition=looked, presented_at=now,
                                         applied_calibration=drawn.applied)
         self._newest[output_id] = composed
+        self._settle(state, composition, setting, grant, pictures, ground, now)
         self._sweep()
         return state.last
+
+    def _settle(self, state: _Output, composition: OutputComposition, setting: _Setting, grant: FrameGrant,
+                pictures: Mapping[Hashable, ScreenPicture], ground: ScreenPicture | None, now: float) -> None:
+        """Keep what this present read when nothing but what `_still_settled` asks can change what the
+        screen shows (module rule, Nothing to work out again)."""
+        entries = {key: entry for key in pictures if (entry := self._layers.get(key)) is not None}
+        span = still_span(composition, now)
+        if span is None or ground is None or any(entry.ends_at is not None for entry in entries.values()):
+            return
+        state.settled = _Settled(
+            composition, span, next_change(composition, now), grant, setting.drawn.trial, setting.screen,
+            None if setting.tagged is None else setting.operations, self._room_lights, setting.generation,
+            tuple((key, entry, entry.serial) for key, entry in entries.items()))
+
+    def _still_settled(self, state: _Output, composition: OutputComposition, now: float) -> bool:
+        """Whether the screen shows `composition` and nothing it was drawn from has changed since the
+        present that settled it (module rule, Nothing to work out again)."""
+        settled = state.settled
+        if settled is None or not settled.same(composition) or not settled.looks(composition, now):
+            return False
+        if composition is not settled.composition:
+            change = (settled.change if composition.timebase == settled.composition.timebase
+                      else next_change(composition, now))       # the show clock moved: so does the next fade
+            settled = state.settled = replace(settled, composition=composition, change=change)
+        for key, entry, serial in settled.serials:
+            if (self._layers.get(key) is not entry or entry.failed or entry.serial != serial
+                    or (entry.drawing is not None and self._finished(entry.drawing))):
+                return False
+        if settled.room_lights is not self._room_lights or settled.generation != self._luts.generation():
+            return False
+        output_id = composition.binding.output_id
+        grant = self._screens.grant(composition)
+        if (grant != settled.grant or self._screens.screen(output_id) != settled.screen
+                or self._screens.picture(output_id) != settled.operations):
+            return False
+        try:
+            return self._screens.trial(composition, grant) == settled.trial
+        except ValueError:                          # a trial refused: the present answers for it
+            return False
 
     def drawn_grant(self, output_id: str) -> str | None:
         """The grant `output_id`'s last presented commit was drawn under (an admitted grant whose
@@ -1178,7 +1269,8 @@ class PlaneRenderer:
     def _video_ready(self, entry: _Layer, setting: _Setting) -> ScreenPicture | Literal["pending"]:
         """The video's newest finished frame for `setting`, its finished draw taken up (targets laid
         out for another size or turn retired); else "pending"."""
-        if any(picture.target.size != setting.target(entry.local.layer) for picture in entry.targets):
+        size = setting.target(entry.local.layer) if entry.targets else None
+        if any(picture.target.size != size for picture in entry.targets):
             self._retired += entry.targets          # laid out for another size or turn
             entry.targets, entry.picture = [], None
             if entry.drawing is not None:

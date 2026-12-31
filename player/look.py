@@ -184,6 +184,28 @@ def next_change(composition: OutputComposition, at: float, expires: float | None
     return min(times, default=None)
 
 
+def still_span(composition: OutputComposition, at: float) -> tuple[float, float] | None:
+    """The stretch of plan time around `at` (monotonic) in which `composition` looks as it does at
+    `at` (its layers' positions aside, which change no picture), its start included and its end not:
+    from the last start or end of a layer or of its fade up to `at`, to the next one, so a show clock
+    that moves is asked against the same stretch. None while a layer of it fades, covered or not. All
+    of time for a still composition (no timebase). Pure."""
+    since, until = -math.inf, math.inf
+    if composition.timebase is None:
+        return since, until
+    now = at + composition.timebase
+    for spans in _fades(composition).values():
+        for start, end in spans:
+            if start <= now < end:
+                return None
+            for edge in (start, end):
+                if edge <= now:
+                    since = max(since, edge)
+                else:
+                    until = min(until, edge)
+    return since, until
+
+
 def fade_end(composition: OutputComposition, at: float) -> float | None:
     """When the fades seen at `at` are over: the latest end, in plan time, of a seen layer's fade
     under way at `at` (the layers player/visibility.py sees at `at`, as `next_change` reads them,

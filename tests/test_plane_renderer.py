@@ -9,6 +9,7 @@ controller's budget and tagged as the screen's grant asks; `capacity` judges a c
 busiest moment."""
 from __future__ import annotations
 
+import random
 from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -288,8 +289,11 @@ class FakeFitter:
     draws: list = field(default_factory=list)          # (request, target framebuffer)
     blacks: list = field(default_factory=list)
     log: list[str] = field(default_factory=list)
+    refuse: bool = False                               # each draw fails
 
     def draw(self, request, target):
+        if self.refuse:
+            raise RuntimeError("draw_refused")
         self.log.append("draw")
         self.draws.append((request, target.framebuffer))
 
@@ -376,7 +380,8 @@ class Rig:
         self.decodes: list[FakeStill] = []
         self.holding: set[str] = set()          # the stills whose decode is held until let go
         self.refusing: set[str] = set()         # the stills whose decode cannot be started
-        self.renderer = PlaneRenderer(self.screens, self.device, self.fitter, self.patterns, NoLuts(),
+        self.luts = NoLuts()
+        self.renderer = PlaneRenderer(self.screens, self.device, self.fitter, self.patterns, self.luts,
                                       stills=self._still, videos=self._video, clock=self.clock)
 
     def _still(self, path, region):
@@ -425,11 +430,14 @@ class Rig:
 
 
 class NoLuts:
+    """No LUT held; `held` is the generation a test moves."""
+    held: int = 0
+
     def lut(self, ref):
         return None
 
     def generation(self):
-        return 0
+        return self.held
 
 
 def photo(key: str, **fields) -> LocalLayer:
@@ -980,6 +988,9 @@ def test_a_calibration_targets_qr_names_the_node_and_a_demo_has_none(monkeypatch
     rig.clock.tick()
     rig.present()
     assert len(rig.patterns.draws) == 1                              # nothing changed: not drawn again
+    rig.renderer.set_node("20000000abcd1234")
+    rig.settle()
+    assert rig.patterns.draws[-1][0].board.modules == target_modules(TargetCode("20000000abcd1234", OUTPUT, 3))
 
 
 def test_capacity_counts_no_planes_for_a_pattern():
@@ -2187,3 +2198,184 @@ def test_the_drawn_grant_is_the_admitted_grant_of_the_last_presented_commit():
     rig.clock.tick()
     rig.present(fallback=True, timebase=None)
     assert rig.renderer.drawn_grant(OUTPUT) is None
+
+
+def test_a_playing_video_works_its_screen_out_once_a_frame(monkeypatch):
+    """Of the turns a video's frame takes (its arrival, its draw finished, its commit shown) and the
+    planning tick's present of the same composition, only the one that shows the new picture composes the
+    screen (module rule, Nothing to work out again).
+    Mutation probe: `_still_settled` answers False -> four a frame."""
+    rig = Rig()
+    clip = video("clip", start=0, end=1000)
+    decode = prepared_video(rig, clip)
+    rig.settle(clip)
+    rig.renderer.frame()
+    composed = []
+    real = plane_renderer_module.compose
+    monkeypatch.setattr(plane_renderer_module, "compose", lambda *args: composed.append(1) or real(*args))
+
+    def turn():
+        rig.renderer.frame()
+        rig.renderer.finish()
+
+    commits = len(rig.screens.commits)
+    for serial in range(2, 12):
+        rig.device.hold = True
+        decode.push(serial)
+        turn()
+        rig.device.signal()
+        rig.device.hold = False
+        turn()
+        rig.clock.tick()
+        turn()
+        assert rig.present(clip).status == "presented"
+        rig.clock.tick()
+    assert len(rig.screens.commits) - commits == 10
+    assert len(composed) == 10
+
+
+def test_what_the_frame_draws_next_or_showed_before_moves_a_settled_screens_next_fade():
+    """The same layers under the same show clock, but another `following` or `shown`, fade otherwise
+    (player/look.py's seam rule), so a settled screen reads them again.
+    Mutation probe: `_Settled.same` without either -> the first fade stays due."""
+    rig = Rig()
+    out, coming = photo("out", start=0, end=300, fade_out=1.0), photo("in", start=200, end=400, fade_in=1.0)
+    rig.ready(out, coming)
+    start = rig.clock.now
+    rig.settle(out, coming, timebase=100.0 - start)
+    plain = OutputComposition(framed(), (out, coming), False, 100.0 - start)
+    assert rig.renderer.present(plain).status == "presented"
+    assert rig.renderer.due() == pytest.approx(start + 100)     # `coming` fades in at 200
+    assert rig.renderer.present(replace(plain, shown=drawn_identity(coming.layer))).status == "presented"
+    assert rig.renderer.due() == pytest.approx(start + 199)     # shown already: only `out`'s fade is left
+    again = out.layer.model_copy(update={"assignment_id": "again", "start": 300.0, "end": 400.0, "priority": 9})
+    alone = replace(plain, layers=(out,))
+    assert rig.renderer.present(alone).status == "presented"
+    assert rig.renderer.due() == pytest.approx(start + 199)
+    assert rig.renderer.present(replace(alone, following=(again,))).status == "presented"
+    assert rig.renderer.due() is None                           # `out` goes on as itself
+
+
+def test_a_settled_screens_drawn_trial_is_still_due_when_it_runs_out(monkeypatch):
+    """Mutation probe: `due` leaves the settled screen's expiry out -> None."""
+    monkeypatch.setattr(plane_renderer_module, "_expiry", lambda *_: 7.0)
+    rig = Rig()
+    rig.screens.trial_now = trial(centred(.5))
+    rig.settle(photo("a", start=0, end=1000))
+    rig.renderer.frame()
+    assert rig.renderer.due() == 7.0
+
+
+def test_a_video_whose_next_frame_cannot_be_drawn_fails_its_settled_screen():
+    """Mutation probe: `_still_settled` without the pictures' `failed` -> "presented"."""
+    rig = Rig()
+    clip = video("clip", start=0, end=1000)
+    decode = prepared_video(rig, clip)
+    rig.settle(clip)
+    rig.renderer.frame()
+    assert rig.present(clip).status == "presented"
+    rig.fitter.refuse = True
+    decode.push(2)
+    rig.renderer.finish()
+    assert rig.present(clip).status == "failed"
+
+
+@pytest.mark.parametrize("seed", [*range(12), 25, 93, 105])
+def test_a_renderer_that_works_out_only_what_changed_shows_what_one_that_always_does_shows(seed, monkeypatch):
+    """Two renderers live the same random minute: photos and a video coming and going with fades and
+    without, the show clock stepping, fences late, answers late, the grant, the screen, a trial, the
+    picture operations and the lights changing with no present. One works everything out each time. Every
+    commit, answer and `due` is the same.
+    Mutation probe: leave any one thing out of `_still_settled` -> some seed differs."""
+    pick = random.Random(seed)      # noqa: S311 - a repeatable mix
+    rigs = [Rig(latency=.004), Rig(latency=.004)]
+    monkeypatch.setattr(rigs[1].renderer, "_still_settled", lambda *_: False)
+    monkeypatch.setattr(plane_renderer_module, "_expiry", lambda *_: 20.0)     # else read from the real clock
+    base = rigs[0].clock()
+    names = [photo("a", start=0, end=base + 20, fade_out=pick.choice((0, 1))),
+             photo("b", start=base + 5, end=base + 40, fade_in=pick.choice((0, .5)), priority=2),
+             photo("c", start=base + 3, end=base + 12, priority=3),
+             video("v", start=base + 10, end=base + 60, fade_in=.3, priority=4)]
+    frames = [framed(), framed(centred(.5))]
+    state = {"layers": names[:1], "frame": frames[0], "timebase": 0.0}
+    serial = 1
+    log = [[], []]
+
+    def both(act):
+        for rig, said in zip(rigs, log, strict=True):
+            said.append(act(rig))
+
+    def change():
+        nonlocal serial
+        what = pick.choice(("layers", "frame", "clock", "grant", "screen", "trial", "operations", "lights", "luts", "refuse",
+                            "video", "video", "video", "hold", "signal", "answer", "present", "release"))
+        if what == "layers":
+            state["layers"] = [each for each in names if pick.random() < .6] or names[:1]
+        elif what == "frame":
+            state["frame"] = pick.choice(frames)
+        elif what == "clock":
+            state["timebase"] += pick.choice((0, 0, .4, -.4))
+        elif what == "release":
+            gone = pick.choice(names).layer.assignment_id
+            both(lambda rig: rig.renderer.release(gone))
+            return
+        elif what == "video":
+            serial += 1
+            both(lambda rig: [decode.push(serial) for decode in rig.videos[-1:]] and None)
+            return
+        else:
+            value = {
+                "grant": pick.choice((True, True, True, False, None)),
+                "screen": pick.choice((Screen(OUTPUT, SIZE, 0), Screen(OUTPUT, SIZE, 0), Screen(OUTPUT, (1920, 1080), 0))),
+                "trial": pick.choice((None, None, trial(centred(.6)), trial(centred(.7), sequence=2))),
+                "operations": pick.choice((None, *(neutral_operations(OUTPUT, number, DisplayLight(200, .01))
+                                                   for number in (1, 2)), replace(neutral_operations(
+                                                       OUTPUT, 3, DisplayLight(200, .01)), test_pattern=TestPattern.WHITE))),
+                "answer": pick.random() < .8, "hold": pick.random() < .5, "signal": None, "present": None, "luts": pick.randrange(3), "refuse": pick.random() < .05,
+                "lights": RoomLightsDocument(change=pick.randrange(1, 9), lights={})}[what]
+
+            def act(rig):
+                if what == "lights":
+                    rig.renderer.set_room_lights(value)
+                elif what == "refuse":
+                    rig.fitter.refuse = value
+                elif what == "luts":
+                    rig.luts.held = value
+                elif what == "hold":
+                    rig.device.hold = value
+                    if not value:
+                        rig.device.signal()
+                elif what == "signal":
+                    rig.device.signal()
+                elif what != "present":
+                    setattr(rig.screens, {"grant": "admitted", "screen": "screen_now", "trial": "trial_now"}
+                            .get(what, what), value)
+            both(act)
+            if what != "present":
+                return
+        present()
+
+    def present():
+        composition = OutputComposition(state["frame"], tuple(state["layers"]), False, state["timebase"])
+        both(lambda rig: rig.renderer.present(composition))
+
+    present()
+    for _ in range(1500):
+        if pick.random() < .3:
+            change()
+        elif pick.random() < .5:
+            present()
+        both(lambda rig: rig.renderer.frame())
+        both(lambda rig: rig.renderer.finish())
+        both(lambda rig: rig.renderer.due())
+        both(lambda rig: rig.clock.tick())
+        assert log[0] == log[1]
+        assert rigs[0].screens.commits == rigs[1].screens.commits
+        for rig, said in zip(rigs, log, strict=True):
+            said.clear()
+            if len(rig.screens.commits) > 50:
+                del rig.screens.commits[:-1]
+    assert rigs[0].screens.overlays == rigs[1].screens.overlays
+    assert [ground and ground.handle for ground in rigs[0].screens.grounds] == [
+        ground and ground.handle for ground in rigs[1].screens.grounds]
+    assert len(rigs[0].screens.grounds) > 20       # it did show things
