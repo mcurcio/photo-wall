@@ -112,6 +112,73 @@ def test_display_off_with_no_method_and_no_curtain_did_not_answer(display, runni
     assert (off.result, off.method) == (PowerResult.DID_NOT_ANSWER, None)
 
 
+def test_a_display_that_does_not_answer_its_named_method_goes_black_and_comes_back(display, running):
+    """The Display is set to HDMI-CEC and its TV answers nothing there (signal off would answer, but was
+    not chosen): it stays lit, so the photos give way to black until the next on.
+
+    Mutation probes: black for NOT_SUPPORTED alone -> the photos stay up; `dark` true for any off in
+    force -> the shell-refuses case below fails."""
+    display.script(cec=False, ddc=False)
+    compositor = Compositor()
+    subject = running([cec(display), ddc(display), SignalOffAdapter(compositor)])
+    subject.connect()
+    subject.controller.document(OUTPUT, document(1, method=PowerMethod.HDMI_CEC, power=timetable(
+        Power.OFF, *OFF_THEN_ON)))
+    (off,) = subject.attempts(1)
+    assert (off.result, off.method) == (PowerResult.DID_NOT_ANSWER, None)         # still said: it is lit
+    assert subject.black.up == {OUTPUT: True} and subject.controller.dark(OUTPUT)
+    assert compositor.output_powered(OUTPUT) is Power.ON                          # the choice is kept
+
+    subject.clock.wall = WALL_START + 61
+    subject.attempts(2)
+    assert subject.black.up == {OUTPUT: False} and not subject.controller.dark(OUTPUT)
+
+
+def test_photos_nothing_took_down_are_never_called_dark(display, running):
+    display.script(cec=False)
+    subject = running([cec(display), SignalOffAdapter(Compositor())], black=Curtain(answers=False))
+    subject.connect()
+    subject.controller.document(OUTPUT, document(1, method=PowerMethod.HDMI_CEC, power=timetable(Power.OFF)))
+    (off,) = subject.attempts(1)
+    assert off.result is PowerResult.DID_NOT_ANSWER and not subject.controller.dark(OUTPUT)
+
+
+class Deaf(SignalOffAdapter):
+    """A method that reads on and does nothing when it is asked to turn off."""
+
+    def set(self, output_id, power, *, timeout):
+        return PowerResult.DID_NOT_ANSWER
+
+
+def test_a_method_that_reads_but_does_not_turn_off_goes_black_and_a_repeat_shows_no_photo(display, running):
+    """Mutation probe: lower the curtain before a second off -> `asked` holds a False."""
+    subject = running([Deaf(Compositor())])
+    subject.connect()
+    subject.controller.document(OUTPUT, document(1, power=timetable(Power.OFF)))
+    (off,) = subject.attempts(1)
+    assert (off.method, off.result) == (PowerMethod.SIGNAL_OFF, PowerResult.DID_NOT_ANSWER)
+    assert subject.black.up == {OUTPUT: True} and subject.controller.dark(OUTPUT)
+    subject.controller.document(OUTPUT, document(2, power=timetable(Power.OFF, test=console_off())))
+    subject.attempts(2)
+    assert (OUTPUT, False) not in subject.black.asked
+
+
+def test_a_display_that_answers_a_later_off_needs_no_black(display, running):
+    """The curtain an unanswered off left up comes down once the display itself is off."""
+    display.script(ddc=False)
+    subject = running([ddc(display), SignalOffAdapter(Compositor())])
+    subject.connect()
+    subject.controller.document(OUTPUT, document(1, method=PowerMethod.DDC_CI, power=timetable(Power.OFF)))
+    subject.attempts(1)
+    assert subject.black.up == {OUTPUT: True}
+    display.script(ddc=True)
+    subject.controller.document(OUTPUT, document(2, method=PowerMethod.DDC_CI, power=timetable(
+        Power.OFF, test=console_off())))
+    _, off = subject.attempts(2)
+    assert off.result is PowerResult.CONFIRMED and display.power == "standby"
+    assert subject.black.up == {OUTPUT: False} and subject.controller.dark(OUTPUT)
+
+
 def test_an_on_whose_curtain_stays_up_did_not_answer(display, running):
     """The display is on through DDC/CI, but the shell does not confirm taking the black curtain
     down: the photos are not on screen, so the on did not happen.
