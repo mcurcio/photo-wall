@@ -8,8 +8,10 @@ Rules this module owns (one home each):
 - **When the Pi takes one:** once it holds a setup and Central said how a press works, and a Frame is placed
   here. Otherwise it says why not.
 - **A clock not known to be right:** All off and All on hold at once, and stand until Central says when they
-  end. Resume schedule needs the time of day, so the Pi goes on as it was until Central, which has the time,
-  takes it up.
+  end. Resume schedule needs the time of day, so the Pi goes on as it was until its clock is right or Central
+  takes it up, whichever is first.
+- **A Central whose terms this release cannot read** (a newer one): its setup stands alone, because whether it
+  took the press cannot be known. The press stays stated, for it to take up.
 - **Kept:** in the controller's preserved runtime directory, so it outlives the display program, not a restart
   of the Pi (its setup does not either).
 """
@@ -93,6 +95,7 @@ class Presses:
         self._lock = threading.Lock()
         self._setup: PowerSetup | None = None
         self._terms: PressTerms | None = None
+        self._unreadable = False
         self._press = store.last()
 
     def setup(self, setup: PowerSetup | None) -> None:
@@ -104,13 +107,15 @@ class Presses:
     def terms(self, terms: PressTerms | None) -> None:
         """What Central says of presses (None: what it says cannot be read, so none is taken)."""
         with self._lock:
-            self._terms = terms
+            self._terms, self._unreadable = terms, terms is None
             if terms is None:
+                self._carry_out()
                 return
             if self._press is not None and self._press.press_id == terms.taken:
                 self._keep(None)
             else:
                 self._state(self._press)
+                self._carry_out()
 
     def press(self, power: Power | None) -> PressOutcome:
         """A person pressed All on, All off, or Resume schedule (None)."""
@@ -133,7 +138,7 @@ class Presses:
 
     def _carry_out(self) -> None:
         """Under the lock."""
-        press = self._press
+        press = None if self._unreadable else self._press
         self._power.setup(None if self._setup is None else with_press(self._setup, press),
                           pressed=press is not None and press.power is not None)
 

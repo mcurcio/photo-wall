@@ -159,6 +159,17 @@ def test_a_hold_that_ended_never_brings_back_the_one_it_replaced(start):
     pi.turns("on")
 
 
+def test_resume_pressed_with_no_clock_happens_once_the_clock_is_right(start):
+    pi = start()
+    pi.clock.known = False
+    pi.told(setup(hold=(Power.OFF, None)), placed=bound(1, power=timetable(Power.OFF, until=WALL_START + DAY)))
+    pi.turns("standby")
+    pi.presses.press(None)
+    pi.stays("standby")
+    pi.clock.known = True
+    pi.turns("on")
+
+
 def test_resume_goes_back_to_the_schedule_and_until_resumed_holds(start):
     pi = start().told(setup(hold=(Power.OFF, None)), PressTerms(hold_lasts="until-resumed", taken=None))
     pi.turns("standby")
@@ -187,6 +198,20 @@ def test_with_a_clock_not_known_to_be_right_a_hold_stands_and_resume_waits_for_c
     pi.presses.press(None)
     pi.turns("standby")
     assert pi.stated[-1].power is None
+
+
+def test_under_terms_it_cannot_read_centrals_setup_stands_and_the_press_stays_stated(start):
+    """A newer Central's. Mutation probe: leave the press in front -> what Central says later is never seen."""
+    pi = start().told()
+    pi.presses.press(Power.OFF)
+    pi.turns("standby")
+    pi.presses.setup(setup(hold=(Power.ON, None)))
+    pi.stays("standby")
+    pi.presses.terms(None)
+    pi.turns("on")
+    assert pi.stated[-1].power is Power.OFF and pi.presses.press(Power.OFF) is PressOutcome.NOT_READY
+    pi.presses.terms(NEXT_CHANGE)
+    pi.turns("standby")
 
 
 def test_it_takes_no_press_it_could_not_carry_out(start):
@@ -278,12 +303,14 @@ def test_the_display_lines_tables_list_the_press_and_the_largest_one_fits():
 @pytest.mark.parametrize("change", [
     {"frames": ()}, {"frames": (PressedFrame(frame_id="b", until=None), PressedFrame(frame_id="a", until=None))},
     {"power": None, "frames": (PressedFrame(frame_id="a", until=encode_set_time(9)),)},
-    {"at": None, "frames": (PressedFrame(frame_id="a", until=encode_set_time(9)),)}, {"at": -1}])
+    {"at": None, "frames": (PressedFrame(frame_id="a", until=encode_set_time(9)),)}, {"at": -1}, {"at": 10**400},
+    {"frames": (("a", "2027-02-31T00:00:00Z"),)}])
 def test_a_press_that_says_nothing_sensible_is_refused(change):
     good = {"press_id": uuid4(), "power": Power.OFF, "at": 5, "frames": (PressedFrame(frame_id="a", until=None),)}
     PowerPress(**good)
     with pytest.raises(ValueError):
-        PowerPress(**{**good, **change})
+        PowerPress(**{**good, **{key: tuple(PressedFrame(frame_id=one[0], until=one[1]) if type(one) is tuple else one for one in value)
+                                 if key == "frames" else value for key, value in change.items()}})
 
 
 def test_a_press_leaves_other_frames_alone():

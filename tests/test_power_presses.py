@@ -6,6 +6,8 @@ Mutation probes: let the last to arrive win; count a press from when it is heard
 of another Pi: each fails here."""
 from __future__ import annotations
 
+import time
+from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID, uuid4
 
 import pytest
@@ -21,7 +23,7 @@ from test_power_requests import (  # noqa: F401 (the fixture)
 )
 
 from central.coordination import OutputLossLedger
-from central.infra import display_store
+from central.infra import display_store, power_store
 from central.infra.display_store import (
     REPORT_STREAM,
     REPORT_SUBJECT,
@@ -46,17 +48,17 @@ ELEVEN_PM, SEVEN_AM = local("2026-10-12T23:00"), local("2026-10-13T07:00")
 
 
 class Pi:
-    """The Node's link: each `states` is a value newly read from its display line."""
+    """The Node's link: each `states` is one read of its display line, of these values."""
 
     def __init__(self, house, serial: str = SERIAL) -> None:  # noqa: F811
         self.house, self.serial, self.seq = house, serial, 0
 
-    def states(self, press: PowerPress | None, raw: bytes | None = None) -> None:
-        self.seq += 1
-        token = Token("epoch", self.seq)
-        read = Read(token, REPORT_SUBJECT + POWER_PRESS_KEY, {}, encode_stated_press(press) if raw is None else raw)
+    def states(self, *presses: PowerPress | None, raw: bytes | None = None) -> None:
+        reads = tuple(Read(Token("epoch", self.seq + step), REPORT_SUBJECT + POWER_PRESS_KEY, {}, value)
+                      for step, value in enumerate([encode_stated_press(press) for press in presses] if raw is None else [raw], 1))
+        self.seq += len(reads)
         judge = OutputReportJudge(DisplayWakes(), losses=OutputLossLedger())
-        link_commits(self.house.registry.db, self.serial, Pipe.FLEET, REPORT_STREAM, Batch((read,), token, False),
+        link_commits(self.house.registry.db, self.serial, Pipe.FLEET, REPORT_STREAM, Batch(reads, reads[-1].token, False),
                      {REPORT_STREAM: judge})
 
     def terms(self) -> PressTerms:
@@ -169,10 +171,70 @@ def test_a_pi_holds_its_own_frames_alone_and_nonsense_is_refused(house, pi):  # 
     pi.states(pressed(Power.OFF, frames=("attic", LIVING, "nowhere")[:2]))
     assert set(held(house)) == {LIVING}
     pi.states(pressed(Power.ON, frames=("nowhere",)))
-    pi.states(None, b'{"power":"off"}')
+    pi.states(raw=b'{"power":"off"}')
     assert set(held(house)) == {LIVING}
 
 
 def test_how_long_a_hold_lasts_is_the_pis_to_know_too(house, pi):  # noqa: F811
     house.hold_lasts("until-resumed")
     assert pi.terms() == PressTerms(hold_lasts="until-resumed", taken=None)
+
+
+def test_of_two_presses_heard_at_once_the_last_stands(house, pi):  # noqa: F811
+    """Neither has a time of its own. Mutation probe: a word must be later than the last to win."""
+    pi.states(pressed(Power.OFF, None), pressed(Power.ON, None))
+    assert {power for power, _until, _kind in held(house).values()} == {"on"}
+
+
+def test_a_clock_that_runs_ahead_lengthens_no_hold(house, pi):  # noqa: F811
+    pi.states(pressed(Power.OFF, THREE_PM + 86_400, until=ELEVEN_PM + 86_400))
+    assert held(house) == {LIVING: ("off", ELEVEN_PM, "pi"), HALL: ("off", SEVEN_AM, "pi")}
+
+
+def test_the_release_before_can_read_every_hold(house, pi):  # noqa: F811
+    """It refuses a hold whose `source` is not 'console', and with it every read of power."""
+    pi.states(pressed(Power.OFF))
+    with house.registry.db.transaction() as conn:
+        assert {row["source"] for row in conn.execute("SELECT source FROM power_holds").fetchall()} == {"console"}
+
+
+def test_a_console_press_older_than_one_from_the_pi_changes_nothing(house, pi):  # noqa: F811
+    """Its clock was read before it waited for the Pi's. Mutation probe: write the hold whatever was said since."""
+    pi.states(pressed(Power.OFF))
+    house.clock.now = THREE_PM - 1
+    assert house.hold("on", uuid4()) == []
+    house.resume(LIVING)
+    assert {power for power, _until, _kind in held(house).values()} == {"off"}
+
+
+@pytest.mark.parametrize("command", ["hold", "resume", "delete"])
+def test_a_command_here_and_a_press_there_never_wait_for_each_other(house, pi, command):  # noqa: F811
+    """With the row of a hold that ended still there, as it is until the next command. The press has said its
+    word and waits; the command runs into it; then the press goes on. Mutation probes: clear ended holds before
+    `_say_in`; delete the Frame before its word -> a deadlock, which stops Central's worker."""
+    db, clock = house.registry.db, house.clock
+    house.hold("off", uuid4())
+    clock.now = SEVEN_AM + 60
+    with ThreadPoolExecutor(1) as pool:
+        with db.transaction() as conn:
+            assert power_store._say_in(conn, [HALL, LIVING], clock.now, now=clock.now, by="node")
+            power = power_store.PgPower(db, times=clock)
+
+            def remove() -> None:
+                with db.transaction() as other:
+                    power_store.forget_frame_in(other, HALL, by="console")
+                    other.execute("DELETE FROM power_holds WHERE frame_id=%s", (HALL,))
+            waits = pool.submit({"hold": lambda: power.all_on(uuid4(), by="console"),
+                                 "resume": lambda: power.resume_schedule((HALL,), by="console"), "delete": remove}[command])
+            _until_blocked_by(db, conn.info.backend_pid)
+            power_store._hold_in(conn, uuid4(), Power.OFF, "pi", {HALL: None, LIVING: None}, started_at=clock.now, now=clock.now, by="node")
+        waits.result(10)
+
+
+def _until_blocked_by(db, pid: int) -> None:  # noqa: ANN001
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        with db.transaction() as conn:
+            if conn.execute("SELECT 1 AS waits FROM pg_stat_activity WHERE %s = ANY(pg_blocking_pids(pid))", (pid,)).fetchone():
+                return
+    raise AssertionError("nothing waited for the press")

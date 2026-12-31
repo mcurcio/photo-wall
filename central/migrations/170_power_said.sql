@@ -5,7 +5,11 @@
 -- than Central's when it heard of it. Written only by central/infra/power_store.py.
 --
 -- `devices.power_press_id`: the last press of this Node that Central took up (NULL: none), which tells the
--- Node to drop it. Forward-only.
+-- Node to drop it.
+--
+-- `power_holds.pressed_on`: where a hold was pressed. `source` stays 'console' on every row, because the
+-- release before refuses any other and would then read no hold at all if Central is taken back to it; it
+-- goes in a later release. Forward-only.
 CREATE TABLE power_said (
   frame_id TEXT PRIMARY KEY REFERENCES frames(id) ON DELETE CASCADE,
   said_at DOUBLE PRECISION NOT NULL,
@@ -18,5 +22,4 @@ SELECT frame_id, started_at, created_at, created_by, changed_at, changed_by FROM
 
 ALTER TABLE devices ADD COLUMN power_press_id UUID;
 
-ALTER TABLE power_holds DROP CONSTRAINT power_holds_source_check;
-ALTER TABLE power_holds ADD CONSTRAINT power_holds_source_check CHECK (source IN ('console', 'pi'));
+ALTER TABLE power_holds ADD COLUMN pressed_on TEXT NOT NULL DEFAULT 'console' CHECK (pressed_on IN ('console', 'pi'));

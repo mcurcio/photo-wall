@@ -61,9 +61,10 @@ NODE_BUS_URL: Final = f"nats://127.0.0.1:{NODE_BUS_PORT}"  # what every Node com
 # never make JetStream or a local program publish into API (a confused deputy). A reader asks through
 # nats-py's JetStream context with prefix NODE_DOOR_API_PREFIX. Local programs keep the loopback client port, and
 # the local user is admitted only there (LOCAL_CONNECTIONS), and the reader only at the door
-# (DOOR_CONNECTIONS). The Pi's own page (appliance/page, decision 0055) has a user of its own in the reader's
-# account, NODE_PAGE_USER, by name on the loopback port: it reads what the reader may, and may call the methods
-# of NODE_PAGE_METHODS (decision 0061), so the server refuses the page every write and every other method. node-bus.conf repeats these literally and its config test binds the two; the
+# (DOOR_CONNECTIONS). The Pi's own page (appliance/page, decision 0055) has a user and an account of
+# its own, NODE_PAGE_USER, by name on the loopback port: it reads what the reader may, and may call the methods
+# of NODE_PAGE_METHODS (decision 0061), so the server refuses the page every write and every other method. The
+# door's account imports no method: a reply subject the reader names would reach it. node-bus.conf repeats these literally and its config test binds the two; the
 # door's port arrives as $PHOTO_WALL_BUS_DOOR_PORT (appliance/boot/bus_environment.py), so tests run
 # several Nodes on one machine. A reader checks it reached the Pi it meant by the server name the
 # door's INFO carries (`bus_server_name`): an address that moved reads unavailable, never another
@@ -81,6 +82,7 @@ NODE_READER_PUBLISH: Final = tuple(NODE_READER_IMPORTS.values())
 # state key does, and the door asks nobody who they are (decision 0051).
 NODE_READER_DENY: Final = (f"{NODE_DOOR_API_PREFIX}.STREAM.MSG.GET.RECORD_logs",)
 NODE_READER_SUBSCRIBE: Final = ("_INBOX.>",)
+NODE_PAGE_ACCOUNT: Final = "PAGE"            # the Pi's own page's account
 NODE_PAGE_USER: Final = "page"
 # What a person may press on the Pi's own page: All off, All on, Resume schedule (contracts/node_press.py).
 NODE_PAGE_METHODS: Final = ("display.method.hold",)

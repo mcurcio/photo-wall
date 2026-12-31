@@ -20,6 +20,7 @@ from playwright.sync_api import Browser, Page, expect
 from support.node_page import SERIAL, Node, well
 from support.node_statements import display_state, frame_report, node_state
 
+from appliance.page import words
 from appliance.page.html import REFRESH_SECONDS, page_html
 from appliance.page.server import FRESH_SECONDS, PageServer
 from appliance.page.statements import statements
@@ -62,7 +63,7 @@ class Pi:
         """The Pi: Central's setup with the press in front of it, as display_host/presses.py keeps it."""
         self.pressed.append(power)
         if self.takes:
-            self.node = self.node.powered(setup(), press_of(uuid4(), power, setup(), "until-resumed", ["hall"], AT))
+            self.node = self.node.powered(setup(), press_of(uuid4(), power, setup(), "until-resumed", ["kitchen"], AT))
         return self.takes
 
     def _run(self) -> None:
@@ -144,21 +145,21 @@ def test_all_off_and_resume_are_pressed_on_a_phone(browser: Browser, pi: Pi, scr
     page = context.new_page()
     page.goto(pi.origin)
     button = page.get_by_role("button")
-    assert button.all_inner_texts() == ["All off", "All on"]
+    assert button.all_inner_texts() == [words.ALL_OFF, words.ALL_ON]
     for box in (one.bounding_box() for one in button.all()):
         assert box is not None and box["height"] >= 44
-    page.get_by_role("button", name="All off").tap()
+    page.get_by_role("button", name=words.ALL_OFF).tap()
     expect(page.get_by_text("Held off until you resume.")).to_be_visible()
-    expect(page.get_by_text("Central has not heard of this yet")).to_be_visible()
+    expect(page.get_by_text("Central has not heard of the last press yet")).to_be_visible()
     assert page.url == pi.origin
-    page.get_by_role("button", name="Resume schedule").tap()
+    page.get_by_role("button", name=words.RESUME).tap()
     expect(page.get_by_text("On and off by the schedule.")).to_be_visible()
     assert pi.pressed == [Power.OFF, None]
     pi.takes = False
-    page.get_by_role("button", name="All on").tap()
+    page.get_by_role("button", name=words.ALL_ON).tap()
     expect(page.get_by_text("could not do that just now")).to_be_visible()
     page.get_by_role("link", name="Back to this Pi's page").tap()
-    expect(page.get_by_role("button", name="All on")).to_be_visible()
+    expect(page.get_by_role("button", name=words.ALL_ON)).to_be_visible()
     context.close()
 
 
@@ -182,10 +183,10 @@ def test_a_look_every_few_seconds_leaves_the_keyboard_on_its_button(browser: Bro
     page = context.new_page()
     page.clock.install()
     page.goto(pi.origin)
-    page.get_by_role("button", name="All on").focus()
+    page.get_by_role("button", name=words.ALL_ON).focus()
     pi.node = pi.node.says(node_state(SERIAL, wrong=(NodeFault.TOO_HOT,)), 60)
     time.sleep(FRESH_SECONDS + .1)
     page.clock.run_for(REFRESH_SECONDS * 1000)
     expect(page.get_by_text("1 thing needs you")).to_be_visible()
-    expect(page.get_by_role("button", name="All on")).to_be_focused()
+    expect(page.get_by_role("button", name=words.ALL_ON)).to_be_focused()
     context.close()

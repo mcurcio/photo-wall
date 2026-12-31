@@ -26,7 +26,7 @@ from uuid import UUID
 from pydantic import Field, field_validator, model_validator
 
 from contracts.identifiers import Identifier
-from contracts.node_output import OUTPUT_IDS, Power
+from contracts.node_output import OUTPUT_IDS, Power, decode_set_time
 from contracts.node_state import SetTime
 from contracts.power_policy import HoldLasts
 from contracts.wire_codec import encode
@@ -44,13 +44,20 @@ class PressedFrame(Model):
     frame_id: Identifier
     until: SetTime | None
 
+    @field_validator("until")
+    @classmethod
+    def _a_real_moment(cls, until: str | None) -> str | None:
+        if until is not None:
+            decode_set_time(until)
+        return until
+
 
 class PowerPress(Model):
     """`power`: held on or off, or None for Resume schedule. `at`: the Pi's wall clock in milliseconds; None
     while that clock was not known to be right, and Central then counts it from when it hears of it."""
     press_id: UUID
     power: Power | None
-    at: Annotated[int, Field(ge=0)] | None
+    at: Annotated[int, Field(ge=0, le=2**53)] | None
     frames: Annotated[tuple[PressedFrame, ...], Field(min_length=1, max_length=len(OUTPUT_IDS))]
 
     @field_validator("frames")

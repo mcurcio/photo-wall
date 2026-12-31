@@ -223,7 +223,7 @@ def test_the_pi_keeps_night_off_while_central_is_away(database, tmp_path, monkey
         assert await page_runner.press(Power.ON, url=node.client_url)
         await until(on, SECONDS, "the Pi's on, pressed on its page")
         page = await looked()
-        assert "Held on until" in page and "Central has not heard of this yet" in page
+        assert "Held on until" in page and "Central has not heard of the last press yet" in page
         writes = len(display.writes())
 
         # Central is back and takes it up as its own hold; nothing changes on the wall as it does.

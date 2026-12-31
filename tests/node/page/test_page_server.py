@@ -10,6 +10,7 @@ import asyncio
 import json
 import socket
 import threading
+import time
 from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -272,11 +273,33 @@ def test_a_press_goes_to_the_pi_and_back_to_the_page(body, power):
     (form(origin=b"http://192.0.2.7", more=b"\r\nOrigin: http://evil.example"), b"403"),
     (form(host=b"evil.example", origin=b"http://evil.example"), b"421"),
     (form(b"power=dim"), b"400"), (form(b""), b"400"), (form(b"power=off&power=on"), b"400"), (form(length=b"-1"), b"400"),
-    (form(length=b"99999999"), b"400"), (form(length=b"9", more=b"\r\nContent-Length: 9"), b"400"),
+    (form(length=b"99999999"), b"400"), (form(length=b"9" * 5000), b"400"), (form(length=b"9", more=b"\r\nContent-Length: 9"), b"400"),
     (b"GET /holds HTTP/1.1" + HOST, b"405"), (b"POST /holds/x HTTP/1.1" + HOST, b"405")])
 def test_any_other_press_is_refused_and_presses_nothing(raw, status):
     answer, pressed = pressing(raw)
     assert answer.split(b" ")[1] == status and pressed == []
+
+
+def test_one_who_sends_no_form_makes_room_for_one_who_asks():
+    """Mutation probe: count a press's head as said -> sixteen of them turn everyone away."""
+    async def heads(ask):
+        held = [await asyncio.open_connection("127.0.0.1", ask.port) for _ in range(MAX_OPEN)]
+        for _reader, writer in held:
+            writer.write(form(length=b"20"))
+        await asyncio.sleep(.1)
+        answered = await ask(GET)
+        for _reader, writer in held:
+            writer.close()
+        return answered
+    assert b"200 OK" in visit(heads, idle=1)[0]
+
+
+@pytest.mark.parametrize("name", [b"Host", b"Origin", b"Content-Length"])
+def test_a_header_of_blanks_costs_no_time(name):
+    """Mutation probe: trim the blanks in the pattern -> minutes, in which nobody is answered."""
+    raw = b"POST /holds HTTP/1.1\r\n" + name + b":" + b" " * 8000 + b"\n\r\n\r\n"
+    started = time.monotonic()
+    assert once(raw).split(b" ")[1] in (b"421", b"403") and time.monotonic() - started < 2
 
 
 def test_a_form_that_never_comes_whole_is_dropped(monkeypatch):

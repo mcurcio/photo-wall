@@ -99,18 +99,19 @@ class PageServer:
                 head = await reader.readuntil(b"\r\n\r\n")
         except (asyncio.IncompleteReadError, asyncio.LimitOverrunError):
             return _response(400)
-        self._silent.pop(writer, None)
         request = head.partition(b"\r\n")[0].split(b" ")
         if len(request) != 3 or not request[2].startswith(b"HTTP/1."):
             return _response(400)
         method, target, _version = request
+        if method != b"POST":                  # a press has said nothing until its form is here
+            self._silent.pop(writer, None)
         allowed = (b"POST",) if target == HOLDS_PATH.encode() else (b"GET", b"HEAD")
         if method not in allowed:
             return _response(405, extra=(("Allow", b", ".join(allowed).decode()),))
         if not _is_home_host(head):
             return _response(421, bodiless=method == b"HEAD")
         if method == b"POST":
-            return await self._pressed(head, reader)
+            return await self._pressed(head, reader, writer)
         if target.partition(b"?")[0] != b"/":
             return _response(404, bodiless=method == b"HEAD")
         try:
@@ -120,17 +121,18 @@ class PageServer:
             return _response(500, bodiless=method == b"HEAD")
         return _response(200, page, bodiless=method == b"HEAD")
 
-    async def _pressed(self, head: bytes, reader: asyncio.StreamReader) -> bytes:
+    async def _pressed(self, head: bytes, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> bytes:
         if not _is_from_this_page(head):
             return _response(403)
         length = _one(_LENGTH, head)
-        if length is None or not length.isdigit() or int(length) > MAX_FORM:
+        if length is None or not length.isdigit() or len(length) > 4 or int(length) > MAX_FORM:
             return _response(400)
         try:
             async with asyncio.timeout(HEAD_SECONDS):
                 form = await reader.readexactly(int(length))
         except asyncio.IncompleteReadError:
             return _response(400)
+        self._silent.pop(writer, None)
         if form not in PRESSES:
             return _response(400)
         taken = await self._press(PRESSES[form])
@@ -148,7 +150,7 @@ class PageServer:
 
 
 def _header(name: bytes) -> re.Pattern[bytes]:
-    return re.compile(rb"\r\n" + name + rb":[ \t]*([^\r\n]*?)[ \t]*(?=\r\n)", re.IGNORECASE)
+    return re.compile(rb"\r\n" + name + rb":([^\r\n]*)(?=\r\n)", re.IGNORECASE)
 
 
 _HOST: Final = _header(b"host")
@@ -160,7 +162,7 @@ _HOME_NAME: Final = re.compile(r"[a-z0-9-]+|(?:[a-z0-9-]+\.)+(?:local|lan|home|i
 def _one(header: re.Pattern[bytes], head: bytes) -> bytes | None:
     """The header's value when the request has it exactly once."""
     named = header.findall(head)
-    return named[0] if len(named) == 1 else None
+    return named[0].strip(b" \t") if len(named) == 1 else None
 
 
 def _is_from_this_page(head: bytes) -> bool:

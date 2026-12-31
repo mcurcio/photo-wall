@@ -44,6 +44,8 @@ from contracts.needs import (
 from contracts.node_link import node_name
 from contracts.node_output import decode_set_time
 from contracts.node_player import PlayerState
+from contracts.node_power import FrameHold
+from contracts.node_press import PowerPress
 from contracts.node_state import NodeState
 from contracts.port_shows import port_shows, why_no_picture
 from rules.power_press import with_press
@@ -357,25 +359,27 @@ def _power(stated: Statements, clock: NodeClock) -> PowerView | None:
     if power is None or all(port.placed is Placed.NO for port in stated.ports):
         return None
     press = power.press
-    says: list[Line] = []
-    for hold in with_press(power.setup, press).holds:
-        until = None if hold.until is None else decode_set_time(hold.until)
-        if until is not None and clock.is_set and until <= clock.now:
-            continue
-        held = words.HELD_UNTIL.format(power=hold.power.value)
-        no_end = press is not None and press.at is None and hold.hold_id == press.press_id
-        line: Line = (words.HELD_NO_END.format(power=hold.power.value),) if no_end \
-            else (held, words.YOU_RESUME if until is None else At(until), ".")
-        if line not in says:
-            says.append(line)
-    held_now = bool(says)
-    if press is not None and press.power is None and press.at is None:
-        says = [(words.RESUME_WAITS,)]
-    elif not says:
-        says = [(words.BY_SCHEDULE,)]
-    if press is not None and press.at is not None:
+    holds = {hold.frame_id: _held(hold, press) for hold in with_press(power.setup, press).holds
+             if hold.until is None or not clock.is_set or decode_set_time(hold.until) > clock.now}
+    placed = {port.frame_id: port.output_id for port in stated.ports if port.frame_id is not None}
+    if press is not None and press.power is None and press.at is None and not clock.is_set:
+        says: list[Line] = [(words.RESUME_WAITS,)]
+    else:
+        each = [(output, holds.get(frame, (words.BY_SCHEDULE,))) for frame, output in placed.items()] \
+            or [(None, line) for line in holds.values()] or [(None, (words.BY_SCHEDULE,))]
+        says = list(dict.fromkeys(line for _output, line in each))
+        if len(says) > 1:
+            says = [line if output is None else (f"{words.port_name(output)}: ", *line) for output, line in each]
+    if press is not None and (press.at is not None or clock.is_set):
         says.append((words.NOT_HEARD,))
-    return PowerView(tuple(says), held=held_now)
+    return PowerView(tuple(says), held=any(frame in holds for frame in placed or holds))
+
+
+def _held(hold: FrameHold, press: PowerPress | None) -> Line:
+    if press is not None and press.at is None and hold.hold_id == press.press_id:
+        return (words.HELD_NO_END.format(power=hold.power.value),)
+    return (words.HELD_UNTIL.format(power=hold.power.value),
+            words.YOU_RESUME if hold.until is None else At(decode_set_time(hold.until)), ".")
 
 
 def _player(player: PlayerState | None) -> Section:

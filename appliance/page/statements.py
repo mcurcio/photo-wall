@@ -42,7 +42,12 @@ from contracts.node_ports import (
     port_state_key,
 )
 from contracts.node_power import POWER_SETUP_KEY, PowerSetup, decode_held_setup
-from contracts.node_press import POWER_PRESS_KEY, PowerPress, decode_stated_press
+from contracts.node_press import (
+    POWER_PRESS_KEY,
+    PowerPress,
+    decode_press_terms,
+    decode_stated_press,
+)
 from contracts.node_state import (
     FRAMES_KEY,
     HOST_LINE,
@@ -80,9 +85,10 @@ _DISPLAY_RECORDS: Final = record_address(DISPLAY_LINE, DISPLAY_RECORD)
 
 _SETUP: Final = state_address(DISPLAY_LINE, POWER_SETUP_KEY)
 _PRESS: Final = state_address(DISPLAY_LINE, POWER_PRESS_KEY)
+_TERMS: Final = desired_address(DISPLAY_LINE, POWER_PRESS_KEY)
 
 LATEST: Final[tuple[Address, ...]] = (_NODE, _PLAYER, _FRAMES, *_PORTS.values(), *_DISPLAYS.values(),
-                                      *_REPORTS.values(), *_DOCUMENTS.values(), _SETUP, _PRESS)
+                                      *_REPORTS.values(), *_DOCUMENTS.values(), _SETUP, _PRESS, _TERMS)
 HISTORY: Final[tuple[Address, ...]] = (_NODE_RECORDS, _PLAYER_RECORDS, _PORT_RECORDS, _DISPLAY_RECORDS)
 
 
@@ -96,11 +102,12 @@ class Placed(Enum):
 @dataclass(frozen=True, slots=True)
 class PortStatements:
     """What is stated of one HDMI port. `meant_off`: the power in force there is off (None: nothing is in
-    force, or not stated). `frame`: the Player's report of the Frame as it is placed now."""
+    force, or not stated). `frame_id`: the Frame Central places there (None: none, or not told). `frame`: the Player's report of the Frame as it is placed now."""
     output_id: str
     port: PortState | None
     display: DisplayState | None
     placed: Placed
+    frame_id: str | None
     meant_off: bool | None
     frame: FrameReport | None
 
@@ -158,6 +165,8 @@ def _power(read: StoredRead) -> PowerStatements | None:
     setup = _said(read, _SETUP, decode_held_setup)
     if setup is None or _PRESS not in read.latest:
         return None
+    if _TERMS in read.latest and _said(read, _TERMS, decode_press_terms) is None:
+        return None                            # a newer Central's, which the display program cannot read either
     return PowerStatements(setup, _said(read, _PRESS, decode_stated_press))
 
 
@@ -166,7 +175,8 @@ def _port(read: StoredRead, output: str, frame: FrameReport | None) -> PortState
     if port is None and display is None:
         return None
     document = _said(read, _DOCUMENTS[output], decode_output_document)
-    return PortStatements(output, port, display, _placed(document), _meant_off(_said(read, _REPORTS[output], decode_output_report)),
+    return PortStatements(output, port, display, _placed(document), _placed_frame(document),
+                          _meant_off(_said(read, _REPORTS[output], decode_output_report)),
                           _current(frame, document))
 
 
@@ -174,6 +184,10 @@ def _placed(document: OutputDocument | None) -> Placed:
     if document is None:
         return Placed.UNKNOWN
     return Placed.NO if document.binding is None else Placed.YES
+
+
+def _placed_frame(document: OutputDocument | None) -> str | None:
+    return None if document is None or document.binding is None else document.binding.frame_id
 
 
 def _meant_off(report: OutputReport | None) -> bool | None:
