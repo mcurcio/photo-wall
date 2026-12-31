@@ -244,14 +244,16 @@ def hold_reads_between_writes(page):
 
 def ask_again(page):
     """Have the console ask for the snapshot now, as coming back to the tab does. There is no Refresh
-    button: the console keeps itself up to date."""
+    button: the console keeps itself up to date. It skips an ask while a read is in flight, so this
+    waits for that one first: its answer may predate what the test just changed."""
+    status = page.get_by_role("group", name="Snapshot status", exact=True)
+    expect(status).not_to_have_attribute("aria-busy", "true")
     page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
 
 
 def read_again(page):
     """`ask_again`, and wait until the answer is applied."""
     status = page.get_by_role("group", name="Snapshot status", exact=True)
-    expect(status).not_to_have_attribute("aria-busy", "true")
     with page.expect_response(SNAPSHOT):
         ask_again(page)
     expect(status).not_to_have_attribute("aria-busy", "true")
