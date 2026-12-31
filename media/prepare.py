@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import io
 import itertools
 import json
 import math
@@ -36,7 +35,9 @@ from contracts.models import Digest, Model, Positive
 from contracts.playback_profile import PI_5, PlaybackProfile
 from contracts.time import Clock, SystemClock
 from media.library_client import FetchedRendition
+from media.limits import STILL_FORMATS, PreparationLimits
 from media.models import MediaError
+from media.srgb import HDR_TRANSFERS, icc_kind, srgb_pixels
 from media.video_check import Mismatch, VideoFacts, mismatches
 
 _TRANSFORMS = {
@@ -63,13 +64,8 @@ _MATRICES = {
 # AVIF is Pillow's own (libavif). Owner, 2026-10-11: "lean on strong foundational libraries".
 pillow_heif.register_heif_opener()
 
-# STILL_MEDIA_TYPES (central/photo_library/policy.py) are the still types preparation reads;
-# STILL_FORMATS are the Pillow decoders that read them.
-STILL_FORMATS: Final = ("JPEG", "PNG", "WEBP", "HEIF", "AVIF")
 # Decoded by Pillow, then handed to ffmpeg as one lossless PNG (ffmpeg reads JPEG, PNG and WEBP).
 _DECODED_ONLY: Final = frozenset({"HEIF", "AVIF"})
-# H.273 transfer characteristics of HDR stills Photo Wall does not tone-map: PQ and HLG.
-_HDR_TRANSFERS: Final = frozenset({16, 18})
 # H.273 colour primaries an untagged still may carry and still be sRGB: BT.709 and unspecified.
 _SRGB_PRIMARIES: Final = frozenset({1, 2})
 
@@ -157,36 +153,6 @@ def recipe_id(recipe: PreparationRecipe, need: FrameNeed) -> str:
         dict(recipe=recipe.model_dump(mode="json"), need=need_step(need)),
         sort_keys=True, separators=(",", ":"), allow_nan=False,
     ).encode()).hexdigest()
-
-
-class PreparationLimits(Model):
-    """What preparation accepts; the home of the size bounds the Immich client's fetch also
-    checks (media.immich.LibraryLimits reads its defaults from here)."""
-
-    max_original_bytes: int = Field(default=256 * 1024**2, ge=1, strict=True)
-    max_pixels: int = Field(default=64_000_000, ge=1, strict=True)
-    max_dimension: int = Field(default=16384, ge=1, strict=True)
-    max_video_seconds: Positive = 300
-    # A copy up to `max_pixels` (64 MP) at about 6 bits a pixel: a photo kept at its readable
-    # size (central/wall_plan/fit_settings.py `scaled_copy_ratio`) may be that large. Not measured.
-    max_image_bytes: int = Field(default=48 * 1024**2, ge=1, strict=True)
-    max_video_bytes: int = Field(default=256 * 1024**2, ge=1, strict=True)
-    max_staging_bytes: int = Field(default=512 * 1024**2, ge=1, strict=True)
-    # One preparation's whole time, the watched steps apart: converting a video and checking every
-    # picture of a copy take as long as the video needs, and stop when `stall_seconds` pass with
-    # no new picture (decision 0045).
-    wall_seconds: Positive = 180
-    stall_seconds: Positive = 60
-    probe_seconds: Positive = 15
-    max_tool_output_bytes: int = Field(default=64 * 1024, ge=1, strict=True)
-    cpu_seconds: Positive = 180
-    # x265 needs more than 1 GiB of address space for a 1080p copy (malloc fails at 1 GiB, measured
-    # 2026-10-18 in the pinned media image); 2 GiB is the S4 page's sanctioned limit.
-    memory_bytes: int = Field(default=2 * 1024**3, ge=64 * 1024**2, strict=True)
-    threads: int = Field(default=1, ge=1, le=4, strict=True)
-    # Render planes S4: the HEVC encoder's threads (x265's pool). Measured 2026-10-18: x265 costs
-    # ~1.8x the H.264 encoder's CPU, and 4 threads cut its wall time ~3.5x.
-    video_threads: int = Field(default=4, ge=1, le=8, strict=True)
 
 
 class ConversionNeeded(Exception):
@@ -308,45 +274,6 @@ def _png_profile(path: Path) -> None:
                 return
 
 
-def _icc_kind(data: bytes) -> Literal["srgb", "rgb"]:
-    """Whether an ICC profile is sRGB or another RGB profile LittleCMS converts from; anything
-    else (not RGB, unreadable, a PQ or HLG transfer in its `cicp` tag) is unsupported_color.
-    Validate profile behavior, never an attacker-controlled profile description."""
-    from PIL import Image, ImageCms
-
-    if len(data) > 1024**2:
-        raise MediaError("preparation_limit", "incompatible")
-    if _icc_transfer(data) in _HDR_TRANSFERS:
-        raise MediaError("unsupported_color", "incompatible")
-    try:
-        source = ImageCms.ImageCmsProfile(io.BytesIO(data))
-        if source.profile.xcolor_space.strip() != "RGB":
-            raise MediaError("unsupported_color", "incompatible")
-        levels = list(range(0, 256, 16)) + [255]
-        colors = list(itertools.product(levels, repeat=3)) + [(i, i, i) for i in range(256)]
-        grid = Image.new("RGB", (len(colors), 1))
-        grid.putdata(colors)
-        transformed = ImageCms.profileToProfile(
-            grid, source, ImageCms.createProfile("sRGB"), renderingIntent=1, outputMode="RGB",
-        )
-    except (ValueError, TypeError, OSError, ImageCms.PyCMSError):
-        raise MediaError("unsupported_color", "incompatible") from None
-    same = all(abs(a - b) <= 2 for a, b in zip(grid.tobytes(), transformed.tobytes(), strict=True))
-    return "srgb" if same else "rgb"
-
-
-def _icc_transfer(data: bytes) -> int | None:
-    """The transfer characteristic of an ICC profile's `cicp` tag (ICC 4.4), if it has one."""
-    if len(data) < 132:
-        return None
-    count = struct.unpack(">I", data[128:132])[0]
-    for index in range(min(count, (len(data) - 132) // 12)):
-        signature, offset, size = struct.unpack(">4sII", data[132 + 12 * index:144 + 12 * index])
-        if signature == b"cicp" and size >= 12 and offset + 12 <= len(data):
-            return data[offset + 9]
-    return None
-
-
 def _bmff_colour(path: Path) -> tuple[set[int], set[int]]:
     """The colour primaries and transfer characteristics every `nclx` colour box of a HEIF or
     AVIF file's `meta` box names (ISO/IEC 23008-12; H.273 code points). Reads only the box
@@ -417,7 +344,7 @@ def _inspect_still(path: Path, limits: dict) -> dict:
         icc = image.info.get("icc_profile")
         if image.format in _DECODED_ONLY:
             primaries, transfers = _bmff_colour(path)
-            if transfers & _HDR_TRANSFERS or (not icc and primaries - _SRGB_PRIMARIES):
+            if transfers & HDR_TRANSFERS or (not icc and primaries - _SRGB_PRIMARIES):
                 raise MediaError("unsupported_color", "incompatible")
         exif = image.getexif()
         orientation = exif.get(274, 1)
@@ -431,7 +358,7 @@ def _inspect_still(path: Path, limits: dict) -> dict:
             raise MediaError("unsupported_color", "incompatible")
         if icc is not None and not isinstance(icc, bytes):
             raise MediaError("unsupported_color", "incompatible")
-        convert = bool(icc) and _icc_kind(icc) == "rgb"
+        convert = bool(icc) and icc_kind(icc) == "rgb"
         if color_space == 65535 and not icc:
             raise MediaError("unsupported_color", "incompatible")
         gamma = image.info.get("gamma")
@@ -452,18 +379,13 @@ def _intermediate(path: Path, output: Path, limits: dict) -> dict:
     """The still as one lossless sRGB PNG, upright, holding pixels only (runs only in the
     bounded inspector process, after `_inspect_still` accepted `path`): an RGB ICC profile is
     converted to sRGB by LittleCMS (perceptual intent)."""
-    from PIL import Image, ImageCms, ImageOps
+    from PIL import Image, ImageOps
 
     _bounded_decoders(limits)
     with Image.open(path, formats=STILL_FORMATS) as image:
         icc = image.info.get("icc_profile")
         pixels = ImageOps.exif_transpose(image).convert("RGB")
-    if icc and _icc_kind(icc) == "rgb":
-        pixels = ImageCms.profileToProfile(
-            pixels, ImageCms.ImageCmsProfile(io.BytesIO(icc)), ImageCms.createProfile("sRGB"),
-            renderingIntent=ImageCms.Intent.PERCEPTUAL, outputMode="RGB")
-    clean = Image.new("RGB", pixels.size)
-    clean.paste(pixels)
+    clean = srgb_pixels(pixels, icc)
     with output.open("xb") as stream:
         clean.save(stream, "PNG", compress_level=1)
     return dict(width=clean.width, height=clean.height)

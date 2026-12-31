@@ -23,6 +23,7 @@ from central.photo_library.model import (
     CheckMark,
     Exclusions,
     InPool,
+    KnownRevision,
     LeftOut,
     LibraryAsset,
     MeasuredCopy,
@@ -38,7 +39,6 @@ from central.photo_library.ports import (
     CheckFailed,
     CheckIncomplete,
     CheckStep,
-    KnownRevision,
     LibraryRefused,
 )
 from central.photo_library.views import ConnectionWrite

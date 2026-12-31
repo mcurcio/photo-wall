@@ -33,6 +33,7 @@ from central.photo_library.model import (
     HealthOk,
     ImmichUser,
     InPool,
+    KnownRevision,
     LibraryAsset,
     LibraryCounts,
     LibraryHealth,
@@ -51,7 +52,6 @@ from central.photo_library.ports import (
     CheckFinish,
     CheckLease,
     CheckStep,
-    KnownRevision,
 )
 
 

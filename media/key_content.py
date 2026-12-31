@@ -11,7 +11,7 @@ and the smallest saliency spread are applied when a photo is judged (central/wal
 so changing them needs no new measurement.
 
 Rules this module owns (one home each):
-- **Faces** (`faces_of`): each Immich box divided by the size it was measured on (fractions of
+- **Faces** (media/faces.py `faces_of`): each Immich box divided by the size it was measured on (fractions of
   the upright, edited image), clamped to the image, unpadded; a degenerate box is left out.
 - **Interest** (`interest_of`): where the photo's subjects stand out (subject detection,
   2026-10-26; owner's gate pick "stands-out", a revisable choice): the decoded thumbnail's
@@ -40,9 +40,9 @@ from central.wall_plan.key_content import (
     InterestGrid,
     KeyContent,
     MeasureFailure,
-    UnitBox,
     interest_rows,
 )
+from media.faces import faces_of
 from media.library_client import FaceBox
 from media.subject_map import SubjectMap
 
@@ -53,19 +53,6 @@ class MeasureError(Exception):
     def __init__(self, reason: MeasureFailure) -> None:
         super().__init__(reason)
         self.reason = reason
-
-
-def faces_of(boxes: Sequence[FaceBox]) -> tuple[UnitBox, ...]:
-    """The faces as fractions (module docstring), in Immich's order. Pure."""
-    faces: list[UnitBox] = []
-    for box in boxes:
-        left, right = box.x1 / box.image_width, box.x2 / box.image_width
-        top, bottom = box.y1 / box.image_height, box.y2 / box.image_height
-        left, top, right, bottom = max(0.0, left), max(0.0, top), min(1.0, right), min(1.0, bottom)
-        if right <= left or bottom <= top:
-            continue
-        faces.append(UnitBox(left=left, top=top, right=right, bottom=bottom))
-    return tuple(faces)
 
 
 def interest_of(thumbnail: bytes, subjects: SubjectMap) -> tuple[InterestGrid, float]:

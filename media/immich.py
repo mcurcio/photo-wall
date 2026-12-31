@@ -49,7 +49,7 @@ from central.photo_library.model import (
     visible_text,
 )
 from central.photo_library.model import SourceQuery as LibraryQuery
-from central.photo_library.policy import IMMICH_WEB_TYPES, REQUIRED_PERMISSIONS
+from central.photo_library.policy import IMMICH_WEB_TYPES, REQUIRED_PERMISSIONS, STILL_MEDIA_TYPES
 from contracts.models import Model, Positive
 from contracts.time import Clock, SystemClock
 from media.library_client import (
@@ -68,8 +68,8 @@ from media.library_client import (
     TimeBucket,
     covers,
 )
+from media.limits import STILL_FORMATS, PreparationLimits
 from media.models import MediaError
-from media.prepare import STILL_FORMATS, STILL_MEDIA_TYPES, PreparationLimits
 
 # Library thumbnails (PR 37 §7): bounded bytes and pixels, three decoders, one re-encoding.
 THUMBNAIL_BYTES = 1024**2

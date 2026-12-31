@@ -507,6 +507,14 @@ class LibraryAsset(Model):
         return asset_identity(self.connection_ref, self.upstream_id, self.revision)
 
 
+class KnownRevision(Model):
+    """The revision last recorded for an Immich asset, and the `updatedAt` it was taken at: an
+    edited photo's edit list is re-read only when `updatedAt` moved."""
+
+    updated_at: str = Field(max_length=64)
+    revision: AssetRevision
+
+
 class PoolMember(Model):
     """Immich-free: what the Planner and 5a read of one photo in a pool (design `PoolMember`)."""
 

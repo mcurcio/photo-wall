@@ -7,13 +7,13 @@ from zoneinfo import ZoneInfo
 from central.photo_library.model import (
     Exclusions,
     InPool,
+    KnownRevision,
     LeftOut,
     OriginalFile,
     SourceQuery,
     TakenLast,
     Waiting,
 )
-from central.photo_library.ports import KnownRevision
 from media import pool_check
 from media.library_client import KeysetPosition, SearchItem
 
