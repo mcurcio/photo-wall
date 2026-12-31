@@ -147,11 +147,22 @@ class LookTextures:
         self._tables = _Kept(TABLES_KEPT, self._cube)
         self._dither = self._dither_table()
         self._lut_texture, self._lut_table = 0, b""
+        self._last: tuple[Look, LookTexture] | None = None      # the last look asked for, its textures as drawn
+        self._curves: dict[int, PrintCurve | None] = {}         # each program's uniforms, by the curve they hold
         self._maps.make_one()       # so a GPU that cannot draw half floats fails here, not at a picture
 
     def ready(self, look: Look) -> LookTexture:
         """`look`'s textures, each drawn now when none kept shows it. Leaves another framebuffer and
-        program bound: a pass calls it before it binds its own."""
+        program bound: a pass calls it before it binds its own. The look asked for last is answered as it
+        was: nothing has been drawn over it since."""
+        if self._last is not None and self._last[0] == look:
+            return self._last[1]
+        self._last = None
+        ready = self._drawn_for(look)
+        self._last = look, ready
+        return ready
+
+    def _drawn_for(self, look: Look) -> LookTexture:
         lights = look.lights
         placed = [light for light in lights.lights if light.kind != "wash"]
         groups = [tuple(placed[at:at + MAP_LIGHTS]) for at in range(0, len(placed), MAP_LIGHTS)]
@@ -171,17 +182,21 @@ class LookTextures:
 
     def bind(self, look: LookTexture | None, program: int) -> None:
         """Set `LOOK_GLSL`'s uniforms in `program` (current) to read `look`, or with None for a draw
-        that reads its dither alone. Unit 0 is active after."""
+        that reads its dither alone. Unit 0 is active after. A program keeps its uniforms, so they are
+        set again only for another curve."""
         gl = self._gl
         for name, unit, kind, texture in (("light_map", LIGHT_UNIT, gl.GL_TEXTURE_2D, look.light_map if look else 0),
                                           ("colour_table", TABLE_UNIT, gl.GL_TEXTURE_3D, look.colour_table if look else 0),
                                           ("dither_table", DITHER_UNIT, gl.GL_TEXTURE_2D, self._dither)):
             gl.glActiveTexture(gl.GL_TEXTURE0 + unit)
             gl.glBindTexture(kind, texture)
-            gl.glUniform1i(gl.glGetUniformLocation(program, name), unit)
-        if look is not None:
+            if program not in self._curves:
+                gl.glUniform1i(gl.glGetUniformLocation(program, name), unit)
+        self._curves.setdefault(program, None)
+        if look is not None and look.curve != self._curves[program]:
             gl.glUniform1f(gl.glGetUniformLocation(program, "ink_start"), look.curve.start)
             gl.glUniform2f(gl.glGetUniformLocation(program, "table_place"), *look.curve.place)
+            self._curves[program] = look.curve
         gl.glActiveTexture(gl.GL_TEXTURE0)
 
     def close(self) -> None:
