@@ -27,7 +27,7 @@ export interface EntityHeaderProps {
   /** Its identity facts. */
   children?: React.ReactNode;
   /** A picture of the entity (what a Frame presents now): with the name, just after the title, status and identity
-   * facts on a wide screen (never pushed to the far edge), under the status line on a phone. Pages never style it. */
+   * facts on a wide screen (never pushed to the far edge); on a phone beside the name while both fit, else under it. Pages never style it. */
   picture?: React.ReactNode;
 }
 
@@ -40,7 +40,7 @@ export function EntityHeader({
 }: EntityHeaderProps) {
   const Heading = level === 1 ? "h1" : "h2";
   const identity = (
-    <>
+    <div className="min-w-0 narrow:grow narrow:basis-40">
       <Heading ref={headingRef} tabIndex={-1}
         className={cn("m-0 font-medium text-text wrap-anywhere", level === 1 ? "text-2xl" : "text-xl")}>
         {title}
@@ -52,7 +52,7 @@ export function EntityHeader({
           {way !== undefined && <div className="narrow:basis-full">{way}</div>}
         </div>
       )}
-    </>
+    </div>
   );
   return (
     <header className="min-w-0">
@@ -63,16 +63,16 @@ export function EntityHeader({
       )}
       {picture == null ? <>{identity}{children}</> : (
         // With the name where there is room: the name, status and identity facts in one column and the picture just
-        // after it, so neither the far edge nor the picture's height sets the header apart. Where there is no room
-        // (a phone), one column: the name and status, the picture, then the identity facts (the facts' column dissolves
-        // into it and they go last).
+        // after it, so neither the far edge nor the picture's height sets the header apart. On a phone
+        // the name and the picture share the first row while they fit (a wide picture goes under), and the identity
+        // facts take the line below (the facts' column dissolves into the row and they go last).
         <div className="@container min-w-0">
-          <div className="flex min-w-0 items-start gap-x-6 narrow:flex-col">
+          <div className="flex min-w-0 items-start gap-x-6 narrow:flex-wrap narrow:gap-x-4 narrow:gap-y-2">
             <div className="min-w-0 narrow:contents">
               {identity}
-              {children != null && children !== false && <div className="min-w-0 narrow:order-last">{children}</div>}
+              {children != null && children !== false && <div className="min-w-0 narrow:order-last narrow:basis-full">{children}</div>}
             </div>
-            <div className="flex min-w-0 shrink-0 flex-col narrow:mt-3">{picture}</div>
+            <div className="flex min-w-0 shrink-0 flex-col">{picture}</div>
           </div>
         </div>
       )}
