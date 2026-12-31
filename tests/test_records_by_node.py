@@ -142,8 +142,9 @@ def test_a_loss_is_the_session_of_the_node_that_lost_the_screen(registry):
 # Every place in Central that reads `players` (itself or through ENROLLED_PLAYERS), and what it reads there: the Player's own. A port or
 # a Frame joins its Player in central/infra/node_players.py alone.
 _PLAYERS_READ = {
-    "central/coordination.py": (2, "a Player's show state, its losses' session, its offer and readiness"),
+    "central/coordination.py": (1, "its losses' session"),
     "central/infra/node_link_latest.py": (1, "what an enrolled Player's line states: who is enrolled, the values from the process's copy"),
+    "central/infra/plan_offer_store.py": (1, "the Player's newest offer in its current epoch"),
     "central/infra/player_contact_store.py": (1, "when the Player was last heard"),
     "central/infra/wall_action_store.py": (1, "the Player's newest offer, for what each Frame shows now"),
     "central/installation_repository.py": (3, "the Player's session"),

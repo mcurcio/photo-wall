@@ -3,7 +3,9 @@
 The asset record holds what was produced; this table holds only how the latest run of each
 `(job type, subject)` ended, because a late waiter misses a NOTIFY. `record` upserts, takes a
 new global sequence number (`since` compares against it), and sends `NOTIFY job_outcome,
-<lock key>` in the same transaction, so a waiter is woken only by a committed outcome. The table's
+<lock key>` in the same transaction, so a waiter is woken only by a committed outcome. An outcome for a file a deployment is made of also wakes
+what follows releases (central/infra/release_wakes.py): an Install waits for the file, whether it was
+never here or was cleaned from the cache and fetched again, and a release reads failed by it. The table's
 CHECKs (migration 020) refuse an inconsistent status/reason/retry row. Audit fields (121b): every
 outcome is written by "central"; `changed_at` is the latest attempt's time.
 """
@@ -15,12 +17,16 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any, Literal, TypeAlias
 
+from central.infra.release_wakes import notify_releases_in
 from central.infra.transactions import pg_connection
+from central.kernel.assets import AssetKind
 from central.kernel.jobs import Job, job_keys
 from central.kernel.transactions import Transaction
 
 OutcomeStatus: TypeAlias = Literal["ok", "transient", "terminal"]
 OUTCOME_CHANNEL = "job_outcome"
+# What a deployment is made of (central/infra/node_releases.py): what an Install downloads.
+_DEPLOYED = frozenset({AssetKind.OS_IMAGE, AssetKind.SEALED_ENVIRONMENT})
 _COLUMNS = "lock_key, job_name, status, reason, retry_not_before, seq, changed_at"
 
 
@@ -88,6 +94,8 @@ class JobOutcomes:
              "retry_not_before": retry_not_before, "now": now},
         ).fetchone()
         conn.execute("SELECT pg_notify(%s, %s)", (OUTCOME_CHANNEL, lock))
+        if type(job).asset_kind in _DEPLOYED:
+            notify_releases_in(conn)
         return _row(row)
 
     def purge(self, tx: Transaction, *, older_than: float) -> int:

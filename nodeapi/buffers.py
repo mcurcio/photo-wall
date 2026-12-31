@@ -289,6 +289,11 @@ def state_prefix(line: str) -> str:
     return _kv_prefix(f"state_{line}")
 
 
+def record_stream(line: str) -> str:
+    """The stream of `line`'s record buffer (`event_buffer(line, "record", ...)`)."""
+    return f"RECORD_{line}"
+
+
 def desired_stream(line: str) -> str:
     """The stream of `line`'s desired bucket (`desired_bucket`)."""
     return _kv_stream(f"desired_{line}")

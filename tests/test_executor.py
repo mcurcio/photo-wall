@@ -599,7 +599,8 @@ def test_a_commit_is_refused_on_capacity_alone(tmp_path):
                                           committed_at=rig.clock.utc()))
 
 
-def test_cache_pressure_and_corruption_revoke_precommit_readiness(tmp_path):
+@pytest.mark.parametrize("rehash", [True, False])
+def test_cache_pressure_and_corruption_revoke_precommit_readiness(tmp_path, rehash):
     rig = Rig(tmp_path, cache_bytes=7)
     rig.offer(layer(), layer("new", data=b"new"))
     rig.secure()
@@ -610,7 +611,7 @@ def test_cache_pressure_and_corruption_revoke_precommit_readiness(tmp_path):
     path = rig.cache.path_for(media())
     assert path
     path.write_bytes(b"damaged")
-    rig.executor.verify_secured()
+    rig.executor.verify_secured(rehash=rehash)
     assert "picture" not in rig.executor.readiness().secured
     assert {f.code for f in rig.executor.failures} == {"capacity", "integrity"}
     with pytest.raises(AuthorityError):

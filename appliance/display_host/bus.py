@@ -20,7 +20,8 @@ stream). Its three streams:
   statements per HDMI port (contracts/node_ports.py, decision 0038: `port_state_key` the port's,
   `display_state_key` its Display's), beside `birth` and `outbox`.
 - `RECORD_display`, the circular record buffer: `display.record.power` (one `PowerAttempt` per
-  attempt) and the session's own `display.record.call`. The display component registers no method.
+  attempt), `display.record.port` and `display.record.display` (each change of a port's or a
+  Display's statement, contracts/node_ports.py) and the session's own `display.record.call`. The display component registers no method.
 
 The slice is built at import, so a key table that does not fit the line fails here, on every
 build, before anything ships.
@@ -69,7 +70,9 @@ from contracts.node_picture import (
     picture_report_key,
 )
 from contracts.node_ports import (
+    DISPLAY_RECORD,
     DISPLAY_STATE_BYTES,
+    PORT_RECORD,
     PORT_STATE_BYTES,
     DisplayState,
     PortState,
@@ -159,23 +162,25 @@ class BusTrialSink:
 
 class BusLayerSink:
     """`layer_statements.LayerSink` on the display session: each port's and Display's statement is its
-    own state key, put only when it differs from the last one put (the main loop states them on every
-    pass). It only queues on the session, so it never blocks."""
+    own state key and one record, only when it differs from the last one put (the main loop states them
+    on every pass). It only queues on the session, so it never blocks."""
 
     def __init__(self, session: NodeSession) -> None:
         self._session = session
         self._said: dict[str, PortState | DisplayState] = {}
 
     def put_port(self, state: PortState) -> None:
-        self._put(port_state_key(state.output_id), state, encode_port_state)
+        self._put(port_state_key(state.output_id), PORT_RECORD, state, encode_port_state)
 
     def put_display(self, state: DisplayState) -> None:
-        self._put(display_state_key(state.output_id), state, encode_display_state)
+        self._put(display_state_key(state.output_id), DISPLAY_RECORD, state, encode_display_state)
 
-    def _put(self, key: str, state: PortState | DisplayState, encode: Callable[..., bytes]) -> None:
+    def _put(self, key: str, record: str, state: PortState | DisplayState, encode: Callable[..., bytes]) -> None:
         if self._said.get(key) != state:
             self._said[key] = state
-            self._session.state.put(key, encode(state))
+            value = encode(state)
+            self._session.events.emit(record, value, schema_major=SCHEMA_MAJOR)
+            self._session.state.put(key, value)
 
 
 class BusImpededReports:

@@ -43,6 +43,7 @@ from central.infra.display_store import (
     output_observation_in,
     resolve_output,
 )
+from central.infra.equipment_wakes import notify_equipment_if_written_in
 from central.infra.frame_setup_rows import typed_lights_in
 from central.infra.node_players import (
     ENROLLED_PLAYERS,
@@ -269,8 +270,10 @@ class Registry:
         with self.db.transaction() as conn:
             acquire_runtime_locks(conn)
             yield conn
-            # A Player's sockets wake when an equipment change commits (player_state_wakes.py).
+            # A Player's sockets wake when an equipment change commits (player_state_wakes.py), and so
+            # does what is built from the equipment alone (equipment_wakes.py).
             notify_if_written_in(conn)
+            notify_equipment_if_written_in(conn)
 
     def challenge(self, public_key: str) -> dict:
         # Endpoint schema also validates; keep this boundary safe for non-HTTP callers.
@@ -339,6 +342,7 @@ class Registry:
                          (Jsonb({"boot_id": request.boot_id}), player_id))
             # The previous enrollment's socket wakes, to find its authority gone.
             notify_if_written_in(conn)
+            notify_equipment_if_written_in(conn)
         return {"player_id": player_id, "token": token, "authority_epoch": epoch}
 
     def authenticate(self, token: str) -> dict:
@@ -558,6 +562,7 @@ class Registry:
                               now, by, now, by))
                 record_created_in(conn, frame.id, created_record(position_values(calibration, lighting)), by=by)
                 _ensure_wall(conn, frame.surface_id, now=now, by=by)
+                notify_equipment_if_written_in(conn)
         except UniqueViolation as exc:
             raise RegistryError(_name_or(exc, "frame_exists")) from exc
         return {**frame.model_dump(), "name": name}
@@ -570,6 +575,7 @@ class Registry:
                                    (name, self.clock.utc(), by, frame_id)).fetchone()
                 if row is None:
                     raise RegistryError("unknown_frame", 404)
+                notify_equipment_if_written_in(conn)
         except UniqueViolation as exc:
             raise RegistryError(_name_or(exc, "frame_exists")) from exc
         return {"frame_id": frame_id, "name": name}
@@ -724,6 +730,7 @@ class Registry:
             })
         conn.execute("DELETE FROM frames WHERE id=%s", (frame_id,))
         forget_frame_in(conn, frame_id, by=by)
+        notify_equipment_if_written_in(conn)
         return {"status": "deleted"}
 
     def retire(self, device_id: str, *, by: Actor) -> None:
