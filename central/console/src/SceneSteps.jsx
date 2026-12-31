@@ -3,6 +3,7 @@ import React, { useId } from "react";
 import { cycleHint, draftId, idFromName, PLAYBACK_LABELS } from "./authoring.js";
 import { CycleField, LoopField } from "./CycleInput.jsx";
 import { Field, IdField, idNeeded, NameField } from "./Field.jsx";
+import { frameLabel } from "./domain/fed-frame.ts";
 import { SourceCheckProblem } from "./domain/source-check-problem.tsx";
 import { Advanced } from "./flow/Advanced.jsx";
 import { CheckAnswers, NotChosen } from "./flow/CheckAnswers.jsx";
@@ -43,7 +44,7 @@ import { sourceCheckMessage } from "./useSourceCheck.js";
  * SceneFlow.jsx owns. They hold no draft state and run no draft effect (the
  * container runs the prunes, whichever step shows); each renders its fields through
  * the shared pickers and Field.jsx, so labels and accessible names are the ones the
- * single form had (rule 3): "Choose <Source>", "Target frame <id>", "Media for frame <id>",
+ * single form had (rule 3): "Choose <Source>", "Target frame <name>", "Media for frame <name>",
  * "Each photo shows for", "Keep repeating", "Scene name", "Id".
  *
  * Every view takes `{value, patch, problems}`: the draft value, the draft's patch,
@@ -198,10 +199,10 @@ export function FramesStep({ value, problems, snapshot, onToggle, fit = null }) 
  * failed read says so and offers Retry (`candidates.reload`); successful reads can be
  * explicitly refreshed after an unknown Source-refresh outcome.
  *
- * @param {StepProps & {candidates: ReturnType<typeof import("./useCandidates.js").useCandidates>,
+ * @param {StepProps & {snapshot: object|null, candidates: ReturnType<typeof import("./useCandidates.js").useCandidates>,
  *          onSelect: (frameId: string, assetId: string) => void}} props
  */
-export function MediaStep({ value, problems, candidates, onSelect }) {
+export function MediaStep({ value, problems, snapshot, candidates, onSelect }) {
   const { byFrame, loading, error: loadError } = candidates;
   return (
     <fieldset className="scene-flow__choosers" aria-label="Per-frame media choices">
@@ -217,7 +218,7 @@ export function MediaStep({ value, problems, candidates, onSelect }) {
             <Field
               key={frameId}
               id={problems.idFor(field)}
-              label={`Media for frame ${frameId}`}
+              label={`Media for frame ${frameLabel(snapshot, frameId)}`}
               reason={problems.reasonFor(field)}
             >
               {(props) => (
@@ -350,7 +351,7 @@ export function ReviewStep({
       field: value.targets.length > 0 ? `media:${value.targets[0]}` : "targets",
       rows: [{
         label: SCENE_ANSWER_LABELS.media,
-        value: value.targets.length === 0 ? missing : <MediaAnswers value={value} candidates={candidates} />,
+        value: value.targets.length === 0 ? missing : <MediaAnswers snapshot={snapshot} value={value} candidates={candidates} />,
       }],
     });
   }
@@ -476,7 +477,7 @@ function ChosenSource({ sourceRef, source, check, onRemove }) {
         : <PoolReadiness sourceRef={sourceRef} />}
       {receipt !== null && <span className="chosen-sources__note" role="status">{receipt}</span>}
       {source !== null && (
-        <button type="button" aria-label={`Check ${name} now`} disabled={check.pending !== null}
+        <button type="button" aria-label={`Check now: ${name}`} disabled={check.pending !== null}
           onClick={() => void check.run(sourceRef, source.check ?? null)}>
           Check now
         </button>
@@ -499,7 +500,7 @@ function PoolReadiness({ sourceRef }) {
 }
 
 /** Each target frame's chosen item, by its chooser label once the candidates are read. */
-function MediaAnswers({ value, candidates }) {
+function MediaAnswers({ value, snapshot, candidates }) {
   return (
     <ul className="review__media">
       {value.targets.map((frameId) => {
@@ -507,7 +508,7 @@ function MediaAnswers({ value, candidates }) {
         const list = candidates.byFrame[frameId] ?? [];
         const index = list.findIndex((candidate) => candidate.asset_id === assetId);
         const label = index === -1 ? assetId : candidateLabels(list)[index];
-        return <li key={frameId}>{`${frameId}: ${assetId ? label : "not chosen"}`}</li>;
+        return <li key={frameId}>{`${frameLabel(snapshot, frameId)}: ${assetId ? label : "not chosen"}`}</li>;
       })}
     </ul>
   );

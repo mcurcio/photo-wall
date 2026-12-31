@@ -4,9 +4,12 @@ print look's sliders and the Display's LUT gone)."""
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
+from contracts.display_correction import TONE_KNOTS, TONE_MAX, DisplayCorrection
+from contracts.drawing import BOXES_MAX
 from contracts.node_frame import (
     NO_PICTURE_CHANGE,
     PICTURE_OPERATIONS_BYTES,
@@ -17,13 +20,21 @@ from contracts.node_frame import (
     parse_picture_change,
     picture_change_text,
 )
-from contracts.node_picture import DisplayLight
+from contracts.node_picture import (
+    NEUTRAL_SOFTWARE,
+    DisplayLight,
+    PictureDocument,
+    TestPatternAsk,
+    decode_picture_document,
+    encode_picture_document,
+)
 from contracts.tuning import PATCH_PATTERNS, TestPattern
 
 LIGHT = DisplayLight(matched_lux=1000.0, black=0.0003)
 WARM = PictureOperations("HDMI-A-1", 6, (1.0, 0.7114, 0.4250), 0.5, 24 / 22, LIGHT)
-V9_FIELDS = {"output_id", "picture_change", "rgb_multipliers", "contrast_slope", "gamma_exponent", "light",
-             "test_pattern", "correction", "test_level"}
+DRAWING = ((2, 3, 4, 5, 0, 65535, 1, 0), (4, 4, 9, 9, 3, 200, 7, 0))
+V10_FIELDS = {"output_id", "picture_change", "rgb_multipliers", "contrast_slope", "gamma_exponent", "light",
+             "test_pattern", "correction", "test_level", "drawing"}
 
 
 def _operations(**changes) -> PictureOperations:
@@ -40,12 +51,12 @@ def test_operations_round_trip(operations):
     assert encode_picture_operations(decode_picture_operations(raw)) == raw
 
 
-def test_v9_carries_exactly_its_nine_fields():
+def test_v10_carries_exactly_its_fields():
     """The sliders and the Display's LUT are gone (owner, 2026-10-15, Q2: "the paper replaces
     them"); the Display's light rides in their place; v9 adds the correction (decision 0041)."""
     value = json.loads(encode_picture_operations(WARM))
-    assert set(value) == V9_FIELDS
-    assert value["light"] == {"matched_lux": 1000.0, "black": 0.0003}
+    assert set(value) == V10_FIELDS
+    assert value["light"] == {"matched_lux": 1000.0, "black": 0.0003, "glass": 0.0}
     for old in ("light_factor", "saturation", "highlight_knee", "black_floor", "lut"):
         with pytest.raises(ValueError, match="^picture_operations$"):
             decode_picture_operations(json.dumps({**value, old: None}))
@@ -120,7 +131,8 @@ def test_v6_operations_carry_the_test_pattern_and_round_trip():
     operations' validator refuses every pattern."""
     for pattern in TestPattern:
         operations = _operations(test_pattern=pattern,
-                                 test_level=(1, 2, 3) if pattern in PATCH_PATTERNS else None)
+                                 test_level=(1, 2, 3) if pattern in PATCH_PATTERNS else None,
+                                 drawing=DRAWING if pattern is TestPattern.DRAWING else None)
         raw = encode_picture_operations(operations)
         assert json.loads(raw)["test_pattern"] == pattern.value
         assert decode_picture_operations(raw) == operations
@@ -149,3 +161,24 @@ def test_the_picture_change_text_both_ways():
     for change in (0, -1, True, 2**63):
         with pytest.raises(ValueError, match="^picture_change$"):
             picture_change_text(change)
+
+
+def test_the_native_clients_hold_the_longest_operations():
+    """A correction at its longest never reached a Player while the C programs kept 1,024 bytes."""
+    for source in ("shell.c", "frame-client.c"):
+        text = (Path(__file__).parents[1] / "appliance/display_host/native" / source).read_text()
+        assert f"#define MAX_OPERATIONS {PICTURE_OPERATIONS_BYTES} " in text, source
+
+
+def test_the_longest_drawing_and_correction_fit_the_operations_and_the_document():
+    drawing = ((8191, 8191, 8192, 8192, 0, 65535, 65535, 65535),) * BOXES_MAX
+    longest = DisplayCorrection(tone=((0, *(TONE_MAX - 1,) * (TONE_KNOTS - 2), TONE_MAX),) * 3,
+                                matrix=(1.2345678901234567, -0.1172839450617283, -0.1172839450617284) * 3)
+    light = DisplayLight(1234.567890123456, 0.012345678901234567, 0.012345678901234567)
+    operations = _operations(test_pattern=TestPattern.DRAWING, drawing=drawing, correction=longest, light=light,
+                             picture_change=2**62)
+    assert decode_picture_operations(encode_picture_operations(operations)) == operations
+    document = PictureDocument("HDMI-A-1", 2**62, {code: 65535 for code in ("10", "12", "14", "16", "18", "1A")},
+                               NEUTRAL_SOFTWARE, test_pattern=TestPatternAsk(TestPattern.DRAWING, 2**62, drawing=drawing),
+                               light=light, correction=longest)
+    assert decode_picture_document(encode_picture_document(document)) == document

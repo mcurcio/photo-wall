@@ -38,7 +38,7 @@ FROZEN_NODE_LAYERS: Final[list[str]] = [
     "bootstrap | central_post | node_boot_handoff",
     "apps",
     "health",
-    "display_host | host",
+    "display_host | host | logs | page",
     "kernel | feed | feed_socket",
 ]
 
@@ -103,7 +103,7 @@ FROZEN_FORBIDDEN_CONTRACTS: Final[Mapping[str, tuple[frozenset[str], frozenset[s
     ),
     # Decision 0038, steps 5 and 6: they judge values the fleet host read hands them.
     "Hardware's judgements are pure": (
-        frozenset({"central.fleet.nothing_drawn", "central.fleet.needs_you", "central.fleet.central_layer"}),
+        frozenset({"central.fleet.needs_you", "central.fleet.central_layer"}),
         frozenset({"psycopg", "psycopg_pool", "procrastinate", "fastapi", "starlette", "nodeapi", "central.infra",
                    "central.db", "central.registry", "central.app"}),
     ),

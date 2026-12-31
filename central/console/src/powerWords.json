@@ -10,6 +10,7 @@
     "allOn": "All on",
     "resume": "Resume schedule",
     "holdLasts": "A hold lasts",
+    "holdLastsNow": "A hold lasts {setting}",
     "holdLastsNext": "Until each Frame's next change",
     "holdLastsResumed": "Until I resume",
     "holdLastsHelp": "For holds pressed from now on; a Frame outside Night off holds until its on time.",

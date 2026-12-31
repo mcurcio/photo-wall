@@ -12,8 +12,8 @@ desired bucket or the control State: `RoomLightsWall` is that key's one writer, 
 `NOTIFY room_lights` (every recorded change, from any process: Home Assistant's states, a House ›
 Lights edit, a Pi's sensor), when WALL is ensured, and every WALL_RECHECK_SECONDS, which heals a
 put that failed; WallWriter itself never writes it. The same NOTIFY wakes Central's hub session. A
-second LISTEN hears a Player state commit (PLAYER_STATE_CHANNEL: every Coordination and Registry
-write, a bind, an enrolment, a retirement) and a release write (RELEASES_CHANNEL: a release, a
+second LISTEN hears an equipment change (EQUIPMENT_CHANNEL: an enrolment, a retirement, a bind, a
+Frame made, named or removed; never a plan or a Player's readiness, which none of this reads) and a release write (RELEASES_CHANNEL: a release, a
 deployment, an Install) and wakes both Central's hub session and FleetHub's look; with no wake they
 look again only every CENTRAL_STATE_LOOK_SECONDS and HUB_LOOK_SECONDS.
 
@@ -34,7 +34,6 @@ from central import cache_layout
 from central.content_wiring import build_release_services
 from central.coordination import OutputLossLedger
 from central.db import Database, DatabaseTransactionClock, PoolName
-from central.fleet.device_fence import NODE_ENROLLED_CHANNEL
 from central.fleet.node_bus_hub import HUB_LISTENERS, FleetHub
 from central.fleet.node_calibration import NodeCalibration, TrialReportJudge
 from central.fleet.node_release_catalog import NodeReleaseCatalog
@@ -52,6 +51,7 @@ from central.infra.display_store import (
     DisplayWakes,
     OutputReportJudge,
 )
+from central.infra.equipment_wakes import EQUIPMENT_CHANNEL
 from central.infra.frame_lighting_store import PgFrameLighting, PgHouseLock
 from central.infra.home_assistant.states import HomeAssistantListener
 from central.infra.home_wakes import PresentingWakes
@@ -66,11 +66,10 @@ from central.infra.node_link_store import (
     RecordJudge,
 )
 from central.infra.node_links import NodeLinks
-from central.infra.node_releases import RELEASES_CHANNEL
 from central.infra.node_state_mirror import NodeStateMirror
 from central.infra.node_statement_wakes import STATEMENT_STREAMS, StatementWakes
-from central.infra.player_state_wakes import PLAYER_STATE_CHANNEL
 from central.infra.player_versions import InstallEnds, PgPlayerVersions
+from central.infra.release_wakes import RELEASES_CHANNEL
 from central.infra.room_light_store import ROOM_LIGHTS_CHANNEL, PgRoomLights
 from central.registry import Registry
 from central.room_light.ports import RoomLightsDocuments
@@ -167,7 +166,7 @@ class NodeBus:
         self._state_wakes = state_wakes
         self.mirror = NodeStateMirror()
         self._watches = NodeWatches(db, hub_url, self.mirror)
-        self._watch_wakes = CommitWakes((PLAYER_STATE_CHANNEL, NODE_ENROLLED_CHANNEL), "photo-wall-node-watches")
+        self._watch_wakes = CommitWakes((EQUIPMENT_CHANNEL,), "photo-wall-node-watches")
 
     def pi_reboot(self) -> PiReboot:
         """A Node's reboot over its fleet-pipe link (the worker's `RebootPi` handler's)."""
@@ -186,7 +185,7 @@ class NodeBus:
         self._state_wakes.wake()
 
     def _fleet_changed(self) -> None:
-        """A Player state or release commit: Central's state and FleetHub look again."""
+        """An equipment or release commit: Central's state and FleetHub look again."""
         self._state_wakes.wake()
         self._fleet.wake()
 
@@ -223,7 +222,7 @@ class NodeBus:
             notified=lambda _payload: self._room_lights_changed(), retry_seconds=_LISTEN_RETRY_SECONDS),
             name="node-bus room light wakes")
         fleet_listening = asyncio.create_task(listen(
-            self._db.dsn, (PLAYER_STATE_CHANNEL, RELEASES_CHANNEL, DISPLAY_SETUP_CHANNEL), application=_FLEET_LISTEN_APPLICATION,
+            self._db.dsn, (EQUIPMENT_CHANNEL, RELEASES_CHANNEL, DISPLAY_SETUP_CHANNEL), application=_FLEET_LISTEN_APPLICATION,
             connected=self._fleet_changed, notified=lambda _payload: self._fleet_changed(),
             retry_seconds=_LISTEN_RETRY_SECONDS), name="node-bus fleet wakes")
         watch_listening = asyncio.create_task(self._watch_wakes.listen(self._db.dsn), name="node-bus watch wakes")

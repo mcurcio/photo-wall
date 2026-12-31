@@ -35,7 +35,7 @@ import { FRAME_ID_PATTERN } from "./frameIds.js";
  * `sameRoute(parseRoute(formatRoute(r)), r)` holds, and it throws for a value that is
  * not a Route, so a caller's mistake cannot write an unparseable hash.
  *
- * @typedef {"home"|"now"|"scenes"|"schedule"|"sources"|"never-show"|"wall"|"hardware"|"releases"|"photo-library"|"photo-fit"|"house"|"lights"|"home-assistant"|"paper-profiles"|"people-and-access"} Section
+ * @typedef {"home"|"now"|"scenes"|"schedule"|"sources"|"never-show"|"wall"|"hardware"|"releases"|"photo-library"|"photo-fit"|"house"|"lights"|"home-assistant"|"paper-profiles"|"notifications"|"people-and-access"} Section
  * @typedef {"new"|"edit"|"show"|"update"} Flow
  * @typedef {"overview"|"position"|"lighting"|"picture"|"power"|"hardware"} Tab
  * @typedef {"layout"} Mode
@@ -73,15 +73,15 @@ export function routeIdName(noun, id, { start = false } = {}) {
   return `${start ? "An" : "an"} unknown ${noun}`;
 }
 
-/** Every section, in sidebar order (Home; then console DDD §48: Frames, Show, Fleet, Settings). */
+/** Every section, in the menu's order (operator console design §4: Everyday, Set up, Settings). */
 export const SECTIONS = Object.freeze([
   "home",
-  "wall",
   "now",
-  "scenes",
   "schedule",
+  "scenes",
   "sources",
   "never-show",
+  "wall",
   "hardware",
   "releases",
   "photo-library",
@@ -90,6 +90,7 @@ export const SECTIONS = Object.freeze([
   "lights",
   "home-assistant",
   "paper-profiles",
+  "notifications",
   "people-and-access",
 ]);
 

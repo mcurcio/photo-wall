@@ -26,6 +26,7 @@ import { rebootAskedAt, rebootSteps, rebootWords } from "./reboot";
  */
 
 export const REBOOT_NODE = "Reboot the Node";
+const OWN_PAGE = "See the page this Node serves itself";
 
 /** Central served the host read without it: no serial, so nothing it states can be told to be its. */
 const NOT_SERVED: LayerWords = { chips: [CANT_TELL_CHIP],
@@ -72,6 +73,7 @@ export function NodeLayer({
     : nodeSays(layers, { needs, now, centralHref: formatRoute({ section: "hardware" }) });
   const node = layers?.node ?? null;
   const current = !away && node !== null;
+  const page = node !== null && onAnOlderRelease(node) ? null : ownPage(records.node);
   return (
     <LayerStatus title="Node" anchor={partAnchor("node")} chips={said.chips} receipt={said.receipt} says={said.says}
       // A reboot names the start of the Node it ends, so one that states none is not offered it.
@@ -89,11 +91,17 @@ export function NodeLayer({
           {next !== null && node.version !== null && next !== node.version && <p>{`Starts ${next} at its next reboot.`}</p>}
         </>
       )}
+      {page !== null && <p><Link href={page} onward>{OWN_PAGE}</Link></p>}
       {current && reboot !== null && !rebootShown && rebootOpen(reboot, node.version) && <NodeReboot reboot={reboot} untold={onAnOlderRelease(node)} />}
       {children}
     </LayerStatus>
   );
 }
+
+/** The page the Node serves about itself, at the address it last stated (decision 0055); null: none stated.
+ * Offered whatever Central makes of the Node: it answers while Central does not. */
+const ownPage = (node: ServedNode | null): string | null =>
+  (node?.facts?.address ? `http://${node.facts.address}/` : null);
 
 /** Whether a reboot still has something to say: it has not ended well, and an Install's version has
  * not arrived by another start meanwhile. */

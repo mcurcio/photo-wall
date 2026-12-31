@@ -231,6 +231,21 @@ def drive_poll(page, *, include_hidden=False):
     expect(status).not_to_have_attribute("aria-busy", "true")
 
 
+def ask_again(page):
+    """Have the console ask for the snapshot now, as coming back to the tab does. There is no Refresh
+    button: the console keeps itself up to date."""
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+
+
+def read_again(page):
+    """`ask_again`, and wait until the answer is applied."""
+    status = page.get_by_role("group", name="Snapshot status", exact=True)
+    expect(status).not_to_have_attribute("aria-busy", "true")
+    with page.expect_response(SNAPSHOT):
+        ask_again(page)
+    expect(status).not_to_have_attribute("aria-busy", "true")
+
+
 @contextmanager
 def home_stream_settled(page):
     """Around a sign-in: on leaving, wait until Home's changes stream (decision 0039) has opened and the read it asks

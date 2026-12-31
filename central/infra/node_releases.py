@@ -18,7 +18,7 @@ its `asset_references` rows, owner `node-deployment:<hex>`.
   definition of "wanted"; `fleet_desired_assets` turns it into keys.
 
 Every release and deployment write here, and every Pi's version write (an Install,
-central/infra/player_versions.py), sends `notify_releases_in` in its transaction: Central's hub
+central/infra/player_versions.py), sends `notify_releases_in` (central/infra/release_wakes.py) in its transaction: Central's hub
 state and FleetHub's look wake on it (central/node_bus_wiring.py), never a timer of their own.
 
 No writer here takes a lock for the cache cleaner: the cleaner re-reads the desired set right
@@ -48,6 +48,7 @@ from central.content_catalog.deployment import (
 )
 from central.content_catalog.ports import NodeReleaseRefused, StableDeployment
 from central.infra.asset_records import PgAssetRecords
+from central.infra.release_wakes import notify_releases_in
 from central.infra.transactions import PgTransaction, pg_connection
 from central.infra.upstream_guard import not_older
 from central.kernel.assets import AssetKey, AssetKind, AssetReference, OriginLocator
@@ -62,13 +63,6 @@ IDENTITY_CONFLICT: Final = "node_release_identity_conflict"
 # a device's requests (the device fence, `central/fleet/device_fence.py`) and none waits on it.
 RELEASE_WRITER_LOCK: Final = 734118330
 _OWNER: Final = "node-deployment:"
-RELEASES_CHANNEL: Final = "photo_wall_releases"   # payload: empty; every release, deployment and Install write
-
-
-def notify_releases_in(conn: Any) -> None:
-    """Wake whoever LISTENs RELEASES_CHANNEL when the caller's transaction commits (nothing when it
-    rolls back, a savepoint's included)."""
-    conn.execute("SELECT pg_notify(%s, '')", (RELEASES_CHANNEL,))
 
 
 class _Older(Exception):
@@ -180,12 +174,13 @@ class WantedDeployments:
     window: tuple[tuple[str, UUID], ...]  # (tag, deployment), newest release first
     versions: frozenset[UUID]             # every Pi's version
     previous: frozenset[UUID]             # every Pi's previous version
+    proven: frozenset[UUID]               # the last version each Pi ran well on (decision 0053)
 
     @property
     def deployments(self) -> frozenset[UUID]:
-        """Every wanted deployment (`boot_policy.kept`: the window, every Pi's version and previous)."""
+        """Every wanted deployment (`boot_policy.kept`: the window, and every Pi's version, previous and proven)."""
         return frozenset(UUID(each) for each in kept((str(deployment) for _, deployment in self.window),
-                                                      map(str, self.versions), map(str, self.previous)))
+                                                      map(str, self.versions), map(str, self.previous), map(str, self.proven)))
 
 
 def _stable_deployments(conn: Any) -> dict[str, UUID]:
@@ -199,13 +194,15 @@ def wanted_deployments(conn: Any) -> WantedDeployments:
     """The window, every Pi's version and every Pi's previous version (`devices`). A Pi still
     preparing a deployment that is none of them (its version changed twice since its offer) is
     covered by `SERVE_GRACE` while it reads and by read-through after: nothing else roots it."""
-    rows = conn.execute("SELECT deployment_id, previous_deployment_id FROM devices "
+    rows = conn.execute("SELECT deployment_id, previous_deployment_id, proven_deployment_id FROM devices "
                         "WHERE deployment_id IS NOT NULL").fetchall()
     stable = _stable_deployments(conn)
     return WantedDeployments(tuple((tag, stable[tag]) for tag in window(stable)),
                              frozenset(row["deployment_id"] for row in rows),
                              frozenset(row["previous_deployment_id"] for row in rows
-                                       if row["previous_deployment_id"] is not None))
+                                       if row["previous_deployment_id"] is not None),
+                             frozenset(row["proven_deployment_id"] for row in rows
+                                       if row["proven_deployment_id"] is not None))
 
 
 def tag_deployments_in(conn: Any) -> dict[str, UUID]:

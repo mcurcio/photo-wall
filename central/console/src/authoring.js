@@ -272,6 +272,7 @@ export function sceneProblems(draft, existingIds, { editing = false } = {}) {
     });
   }
   if (draft.mode === "authored") {
+    const named = draft.named ?? ((frameId) => frameId);
     for (const frameId of draft.targets) {
       if (draft.selections[frameId]) {
         continue;
@@ -284,18 +285,18 @@ export function sceneProblems(draft, existingIds, { editing = false } = {}) {
         problems.push({
           field: "targets",
           message:
-            `No candidates for ${frameId} yet: its screen size is not known yet. ` +
+            `No candidates for ${named(frameId)} yet: its screen size is not known yet. ` +
             "Choose another frame, or wait until its Node reports its screen.",
         });
       } else if (draft.noMedia?.includes(frameId)) {
         problems.push({
           field: "targets",
           message:
-            `No compatible media for ${frameId} in ${sourceName(draft.sourceRefs[0])}. ` +
+            `No compatible media for ${named(frameId)} in ${sourceName(draft.sourceRefs[0])}. ` +
             "Choose another frame, or another Source.",
         });
       } else {
-        problems.push({ field: `media:${frameId}`, message: `Choose media for ${frameId}.` });
+        problems.push({ field: `media:${frameId}`, message: `Choose media for ${named(frameId)}.` });
       }
     }
   }

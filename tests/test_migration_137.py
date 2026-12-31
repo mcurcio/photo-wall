@@ -80,4 +80,7 @@ def test_137_takes_the_column_from_the_players_and_nothing_else(migrated):
                                 for device, row in before["players"].items()}
     db.migrate()                # the whole migrator again: nothing of it runs twice
     with db.transaction() as conn:
-        assert {table: _rows(conn, table) for table in after} == after
+        final = {table: _rows(conn, table) for table in after}
+    # What later migrations add to `devices` is theirs (151).
+    assert {table: {key: {column: row[column] for column in after[table][key]} for key, row in rows.items()}
+            for table, rows in final.items()} == after

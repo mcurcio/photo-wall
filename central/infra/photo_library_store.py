@@ -122,14 +122,13 @@ from central.photo_library.views import (
 )
 from central.wall_plan.order import (
     ORDERS,
-    SHUFFLE_FIELDS,
-    SHUFFLE_SEPARATOR,
     TIER_FRESH,
     TIER_PICKED,
     TIER_RECENT,
     LineQuery,
     ShapeBounds,
     SourceLine,
+    shuffle_prefix,
 )
 from central.wall_plan.selection import Order
 
@@ -178,11 +177,8 @@ _LINE_ROWS = ("SELECT l.asset_id,l.revision,l.kind,l.taken_at,l.width,l.height,l
               "AND outcome='in_pool') AS r JOIN library_assets l USING (asset_id)")
 # On this day on the house calendar (roadmap 2b): `order.py` `on_day` reads the same zone.
 _ON_THIS_DAY = "to_char(to_timestamp(m.taken_at) AT TIME ZONE %(zone)s,'MM-DD')=%(today)s"
-_SHUFFLE_TEXT = {"scene_id": "%(scene)s::text", "pass_number": "%(pass)s::text",
-                 "asset_id": "m.asset_id"}
 _ORDER_FIELDS = {
-    "shuffle": "sha256(" + " || %(sep)s::bytea || ".join(
-        f"convert_to({_SHUFFLE_TEXT[name]},'UTF8')" for name in SHUFFLE_FIELDS) + ")",
+    "shuffle": "sha256(%(shuffled)s::bytea || convert_to(m.asset_id,'UTF8'))",   # order.py `shuffle_prefix`
     "wrapped": ("CASE WHEN %(mark_id)s::text IS NOT NULL AND (m.taken_at,m.asset_id COLLATE \"C\")"
                 " <= (%(mark_at)s::float8,%(mark_id)s::text COLLATE \"C\") THEN 1 ELSE 0 END"),
     "captured_at": "m.taken_at",
@@ -196,9 +192,11 @@ def _line_order_sql(order: Order) -> str:
     one is `order_key`); tests/test_order_sql_conformance.py holds the two equal."""
     terms = ["CASE WHEN m.asset_id=ANY(%(picked)s::text[]) THEN %(tier_picked)s "
              "WHEN m.asset_id=ANY(%(recent)s::text[]) THEN %(tier_recent)s ELSE %(fresh)s END",
-             # Inside the picked tier, least recently picked first (`tier_key`); 0 outside it.
-             "COALESCE((SELECT p.at FROM unnest(%(picked)s::text[],%(picked_at)s::float8[]) "
-             "AS p(id,at) WHERE p.id=m.asset_id),0)"]
+             # Inside the picked tier, least recently picked first (`tier_key`); 0 outside it, where
+             # the picks are not searched: this runs for every photo of the line.
+             "CASE WHEN m.asset_id=ANY(%(picked)s::text[]) THEN (SELECT p.at FROM "
+             "unnest(%(picked)s::text[],%(picked_at)s::float8[]) AS p(id,at) WHERE p.id=m.asset_id) "
+             "ELSE 0 END"]
     for term in ORDERS[order]:
         expression = _ORDER_FIELDS[term.field]
         if term.on_this_day_only:
@@ -835,8 +833,9 @@ class PgPhotoLibrary:
         Also the wrap mark's row (`q.after`, admitted or not). Read-only, in the caller's
         transaction."""
         params: dict[str, Any] = {
-            "pools": list(q.pool_keys), "after": q.after, "scene": q.scene_id,
-            "pass": q.pass_number, "sep": SHUFFLE_SEPARATOR, "today": q.today.strftime("%m-%d"), "zone": q.house.zone,
+            "pools": list(q.pool_keys), "after": q.after,
+            "shuffled": shuffle_prefix(q.scene_id, q.pass_number),
+            "today": q.today.strftime("%m-%d"), "zone": q.house.zone,
             "picked": sorted(q.picked_at), "picked_at": [q.picked_at[a] for a in sorted(q.picked_at)],
             "recent": sorted(q.recent), "limit": q.limit,
             "fresh": TIER_FRESH, "tier_recent": TIER_RECENT, "tier_picked": TIER_PICKED}

@@ -210,7 +210,7 @@ def test_reboot_needs_only_an_active_device_read_or_says_why_not():
         # No host value heard: the reboot goes over the Node's link all the same.
         {"available": True, "deviceGeneration": 3},
         {"available": False, "reason": "the device generation is not served"},
-        {"available": False, "reason": "the last node read failed (500); press Refresh"},
+        {"available": False, "reason": "the last node read failed (500)"},
         {"available": False, "reason": "no current node record for this box"},
     ]
 

@@ -55,6 +55,6 @@ export async function reread(refresh: () => Promise<unknown>): Promise<void> {
   try {
     await refresh();
   } catch {
-    // Shown by the snapshot's own "last refresh failed"; the next poll catches up.
+    // Shown by the shell's "Not updating"; the next poll catches up.
   }
 }

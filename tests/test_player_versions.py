@@ -37,8 +37,9 @@ from central.fleet.pi_reboot import (
     newest_reboot_in,
 )
 from central.infra.job_queue import task_name
-from central.infra.node_releases import RELEASES_CHANNEL, wanted_deployments
+from central.infra.node_releases import wanted_deployments
 from central.infra.player_versions import InstallEnds, installs_in
+from central.infra.release_wakes import RELEASES_CHANNEL
 from central.kernel.job_types import RebootPi
 from contracts.layers import NodeRebootOutcome
 from contracts.node_boot import NodeBootRequestV2, encode_node_boot_request, parse_node_boot_offer
@@ -260,7 +261,8 @@ def test_an_install_waits_for_another_reboot_of_its_pi_that_is_queued(registry, 
 
 
 def test_what_ends_an_install_wakes_the_look_that_ends_it(registry, wall, node):
-    """Its Node's statement, and an outcome that brings none (not delivered); a person's reboot wakes nothing."""
+    """Its Node's statement, and an outcome that brings none (not delivered). A person's reboot wakes it by
+    its outcome alone, for an Install queued behind it; its Node's statement ends no Install."""
     client, *_ = wall
     with psycopg.connect(registry.db.dsn, autocommit=True) as heard:
         heard.execute(f"LISTEN {RELEASES_CHANNEL}")
@@ -268,7 +270,9 @@ def test_what_ends_an_install_wakes_the_look_that_ends_it(registry, wall, node):
         def woken() -> int:
             return len(list(heard.notifies(timeout=.2)))
         ask_reboot(registry.db, registry.clock, DEVICE, uuid4())
+        assert woken() == 0
         _answer(registry, None)
+        assert woken() == 1
         node.states(BOOT, "v2.1.0", wrong=())
         assert woken() == 0
         _install(client, A, "v2.0.0")

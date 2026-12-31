@@ -8,6 +8,15 @@ export interface AccessView {
   session_cap_days?: number;
 }
 
+export interface Answer {
+  choice: string;
+  direction?: number | null;
+  lights?: RoomLightId[];
+  square?: number | null;
+}
+
+export type Ask = "plainest" | "black" | "own-light" | "glance" | "square" | "comes-back" | "reaches" | "hang" | "pad" | "colour" | "steady" | "all-off" | "where" | "compare" | "next" | "paper" | "print" | "symptom" | "white" | "lower";
+
 export interface AtFull {
   kind: "at-full";
 }
@@ -28,10 +37,6 @@ export type BootId = string;
 export interface BulbColour {
   kind: "its-bulb";
   typed_kelvin: TypedKelvin;
-}
-
-export interface ByEyeRequest {
-  parts: ("display" | "signal-range" | "shadows" | "white")[];
 }
 
 export interface Calibration {
@@ -86,6 +91,33 @@ export interface CentralWords {
   line2: CentralLine;
 }
 
+export interface ChannelAdd {
+  address: string;
+  kind: "discord" | "ntfy" | "webhook";
+  name: string;
+}
+
+export interface ChannelChange {
+  enabled: boolean;
+  name: string;
+}
+
+export interface ChannelTested {
+  at: number;
+  outcome: string;
+  sent: boolean;
+}
+
+export interface ChannelView {
+  enabled: boolean;
+  host: string;
+  id: string;
+  kind: "discord" | "ntfy" | "webhook";
+  last_outcome: string | null;
+  last_tried_at: number | null;
+  name: string;
+}
+
 export interface CloseLight {
   across_mm: number;
   inner_beam_degrees: number;
@@ -95,8 +127,11 @@ export interface CloseLight {
   out_mm: number;
   outer_beam_degrees: number;
   reference: AtFull | AtReading;
+  tint?: Tint | null;
   up_mm: number;
 }
+
+export type Closeness = "close" | "rough" | "beyond";
 
 export interface ColourLineView {
   colour: LightColour;
@@ -205,6 +240,7 @@ export interface FarLight {
   reference: AtFull | AtReading;
   softness_degrees: number;
   steep_degrees: number;
+  tint?: Tint | null;
 }
 
 export type FaultLayer = "node" | "player" | "port" | "display" | "frame";
@@ -321,6 +357,17 @@ export interface HeardSensorView {
   reports: SensorId | null;
 }
 
+export interface HoldChange {
+  brighter: number;
+  warmer: number;
+}
+
+export interface HoldView {
+  brighter: number;
+  until: number;
+  warmer: number;
+}
+
 export interface HomeAssistantStatesView {
   entities: HeardEntityView[];
   galleria: GalleriaView;
@@ -351,7 +398,7 @@ export interface InstallStarted {
   version: ReleaseTag;
 }
 
-export type JobName = "runtime" | "planning" | "settle" | "status" | "measurement" | "node-retention" | "operator-session-retention" | "wall-action-retention" | "daylight-model";
+export type JobName = "runtime" | "planning" | "settle" | "status" | "versions" | "measurement" | "node-retention" | "operator-session-retention" | "wall-action-retention" | "problem-retention" | "daylight-model";
 
 export interface KeepRequest {
   shadows_judged?: boolean;
@@ -361,6 +408,8 @@ export interface KelvinColour {
   kelvin: StatedKelvin;
   kind: "kelvin";
 }
+
+export type Kind = "light" | "rest" | "room" | "together" | "daylight" | "anchor" | "reaches" | "plainest" | "black" | "own-light" | "white" | "greys" | "steady" | "print" | "state" | "typed";
 
 export interface LibraryCause {
   kind: "library";
@@ -375,6 +424,15 @@ export interface LightView {
 
 export interface LightsCause {
   kind: "lights";
+}
+
+export interface LogEntryView {
+  at: number;
+  boot: string | null;
+  kind: "error" | "warning" | "information" | "missing";
+  repeated: number;
+  source: string;
+  text: string;
 }
 
 export interface LoggedOut {
@@ -492,6 +550,12 @@ export interface NodeLayersView {
   ports: PortLayerView[];
 }
 
+export interface NodeLogView {
+  entries: LogEntryView[];
+  kept: boolean;
+  older: number | null;
+}
+
 export interface NodeNeed {
   layer: "node";
   severity: NeedSeverity;
@@ -514,6 +578,18 @@ export interface NodeRebootsView {
 
 export interface NotReported {
   kind: "not-reported";
+}
+
+export interface NotificationSettings {
+  quiet_during_night_off: boolean;
+  tell_after_minutes: number;
+  tell_when_over: boolean;
+}
+
+export interface NotificationsView {
+  channels: ChannelView[];
+  problems: ProblemView[];
+  settings: NotificationSettings;
 }
 
 export interface NowNext {
@@ -556,6 +632,8 @@ export interface PaperProfilesView {
   paper_profiles: PaperProfileView[];
 }
 
+export type Part = "display" | "room" | "greys" | "lights" | "print" | "white" | "daylight" | "deeper" | "check" | "changed";
+
 export interface PauseRequest {
   frame_ids: string[];
   request_id: string;
@@ -571,7 +649,7 @@ export interface PauseView {
   until: number;
 }
 
-export type PictureEntryKind = "kept-done" | "kept-copied" | "kept-unrecorded" | "sent-draft" | "sent-back" | "sent-kept";
+export type PictureEntryKind = "kept-done" | "kept-copied" | "kept-set-up" | "kept-unrecorded" | "sent-draft" | "sent-back" | "sent-kept";
 
 export interface PictureEntryView {
   at: string;
@@ -655,6 +733,7 @@ export interface PlayerVersionView {
   running: string | null;
   serial: string;
   version: ReleaseTag | null;
+  went_back: WentBackView | null;
 }
 
 export type PlayerWord = "starting_up" | "running" | "not_responding" | "stopped" | "cant_tell";
@@ -696,7 +775,7 @@ export interface PositionBox {
   width?: number;
 }
 
-export type PositionEntryKind = "kept-created" | "kept-saved" | "kept-profile-changed" | "kept-turn-changed" | "kept-unrecorded" | "sent-draft" | "sent-back";
+export type PositionEntryKind = "kept-created" | "kept-saved" | "kept-set-up" | "kept-profile-changed" | "kept-turn-changed" | "kept-unrecorded" | "sent-draft" | "sent-back";
 
 export interface PositionEntryView {
   at: string;
@@ -742,6 +821,21 @@ export interface Problem {
   code: HouseProblemCode;
   explains?: string[];
   since: number;
+}
+
+export type ProblemLayer = "node" | "player" | "port" | "display" | "central" | "frame";
+
+export interface ProblemView {
+  began_at: number;
+  clear: boolean;
+  ended_at: number | null;
+  id: string;
+  layer: ProblemLayer;
+  part: string;
+  subject: string;
+  text: string;
+  title: string;
+  told_at: number | null;
 }
 
 export interface Progress {
@@ -930,6 +1024,30 @@ export interface SessionView {
   roles: "owner"[];
 }
 
+export interface SetupAnswer {
+  answer: Answer;
+  sequence: number;
+  sitting_id: string;
+}
+
+export interface SetupHere {
+  sitting_id: string;
+}
+
+export interface SetupLightView {
+  asked: boolean;
+  closeness: Closeness | null;
+  light: RoomLightId;
+  matched_at: number | null;
+  name: string;
+  on: boolean;
+  reaches: boolean | null;
+}
+
+export interface SetupOpen {
+  part: Part;
+}
+
 export interface SetupStatusView {
   additivity_off: boolean;
   daylight: "none" | "learning" | "learned";
@@ -942,6 +1060,28 @@ export interface SetupStatusView {
 }
 
 export type SetupStep = "needs-a-pi" | "display-changed" | "check-position";
+
+export interface SetupStepView {
+  at?: number | null;
+  done?: number | null;
+  of?: number | null;
+  part: Part;
+  state: "to-do" | "done" | "again" | "guess" | "stopped";
+}
+
+export interface SetupView {
+  display_name: string | null;
+  ended?: string | null;
+  frame_id: string;
+  hold: HoldView | null;
+  lights: SetupLightView[];
+  next: Part | null;
+  next_light: string | null;
+  room_off: boolean;
+  sitting: SittingView | null;
+  steps: SetupStepView[];
+  unproved: boolean;
+}
 
 export interface ShowNowEnd {
   kind: "after" | "night-off" | "until-stopped";
@@ -970,6 +1110,30 @@ export interface SignInView {
 }
 
 export type SignalRange = "auto" | "full" | "limited";
+
+export interface SittingView {
+  ask: Ask;
+  card: number;
+  cards: number[];
+  closeness: Closeness | null;
+  codes: number[];
+  hint: string | null;
+  kind: Kind | null;
+  late: boolean;
+  left: string[];
+  level: number | null;
+  light: RoomLightId | null;
+  light_name: string | null;
+  low: boolean;
+  narrowed: number;
+  part: Part;
+  row: number;
+  sequence: number;
+  shown: boolean;
+  sitting_id: string;
+  unseen: boolean;
+  waiting: WaitingLight[];
+}
 
 export interface SkipAccepted {
   duplicate: boolean;
@@ -1022,7 +1186,13 @@ export interface StepView {
   step: string;
 }
 
-export type TestPattern = "white" | "grey-ramp" | "black-level" | "target-pre-software" | "target-post-software" | "patch-raw" | "patch";
+export type TestPattern = "white" | "grey-ramp" | "black-level" | "target-pre-software" | "target-post-software" | "patch-raw" | "patch" | "drawing";
+
+export interface Tint {
+  blue: number;
+  green: number;
+  red: number;
+}
 
 export interface TrialBegin {
   calibration?: Calibration | null;
@@ -1063,6 +1233,13 @@ export interface VersionChoice {
   version: ReleaseTag;
 }
 
+export interface WaitingLight {
+  by_hand: boolean;
+  level: number;
+  light: RoomLightId;
+  name: string;
+}
+
 export interface WallView {
   frames: FramePlace[];
   name: string;
@@ -1075,6 +1252,13 @@ export interface WashLight {
   light: RoomLightId;
   lux: LuxOnFrame;
   reference: AtFull | AtReading;
+  tint?: Tint | null;
+}
+
+export interface WentBackView {
+  at: number;
+  because: "player_down" | "cannot_draw" | "never_started" | "start_unfinished";
+  version: ReleaseTag;
 }
 
 export const LIMITS = {
@@ -1097,12 +1281,6 @@ export const LIMITS = {
       multipleOf: 100,
     },
   },
-  ByEyeRequest: {
-    parts: {
-      maxItems: 4,
-      minItems: 1,
-    },
-  },
   Calibration: {
     revision: {
       integer: true,
@@ -1123,6 +1301,27 @@ export const LIMITS = {
     line2: {
       maxLength: 96,
       minLength: 1,
+    },
+  },
+  ChannelAdd: {
+    address: {
+      maxLength: 2048,
+      minLength: 1,
+    },
+    name: {
+      maxLength: 60,
+      minLength: 1,
+    },
+  },
+  ChannelChange: {
+    name: {
+      maxLength: 60,
+      minLength: 1,
+    },
+  },
+  ChannelTested: {
+    at: {
+      minimum: 0,
     },
   },
   CloseLight: {
@@ -1314,6 +1513,18 @@ export const LIMITS = {
       pattern: "^[a-z0-9_]+\\.[a-z0-9_]+$",
     },
   },
+  HoldChange: {
+    brighter: {
+      integer: true,
+      maximum: 2,
+      minimum: -2,
+    },
+    warmer: {
+      integer: true,
+      maximum: 2,
+      minimum: -2,
+    },
+  },
   HomeView: {
     change: {
       integer: true,
@@ -1391,6 +1602,13 @@ export const LIMITS = {
   NodeCause: {
     device_id: {
       pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+    },
+  },
+  NotificationSettings: {
+    tell_after_minutes: {
+      integer: true,
+      maximum: 1440,
+      minimum: 1,
     },
   },
   NowNext: {
@@ -1620,6 +1838,17 @@ export const LIMITS = {
       pattern: "^[a-z0-9][a-z0-9-]{0,31}$",
     },
   },
+  SetupAnswer: {
+    sequence: {
+      integer: true,
+      minimum: 1,
+    },
+  },
+  SetupLightView: {
+    light: {
+      pattern: "^[a-z0-9][a-z0-9-]{0,31}$",
+    },
+  },
   ShowNowRequest: {
     activation_id: {
       pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
@@ -1680,6 +1909,20 @@ export const LIMITS = {
       minimum: 1000,
     },
   },
+  Tint: {
+    blue: {
+      maximum: 2,
+      minimum: 0.5,
+    },
+    green: {
+      maximum: 2,
+      minimum: 0.5,
+    },
+    red: {
+      maximum: 2,
+      minimum: 0.5,
+    },
+  },
   TrialEdit: {
     expected_sequence: {
       integer: true,
@@ -1722,6 +1965,11 @@ export const LIMITS = {
       pattern: "^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$",
     },
   },
+  WaitingLight: {
+    light: {
+      pattern: "^[a-z0-9][a-z0-9-]{0,31}$",
+    },
+  },
   WallView: {
     surface_id: {
       pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
@@ -1734,6 +1982,12 @@ export const LIMITS = {
     lux: {
       exclusiveMinimum: 0,
       maximum: 200000,
+    },
+  },
+  WentBackView: {
+    version: {
+      maxLength: 128,
+      pattern: "^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$",
     },
   },
 } as const;
@@ -1756,6 +2010,7 @@ export const CONSTANTS = {
   COLOUR_SENSORS_MAX: 32,
   CONTINUATION_LIMIT_SECONDS: 3600,
   DAYLIGHT_SOURCE: "daylight-model",
+  DEFAULT_SCENE_PREFIX: "default:",
   EVERYDAY_DEFAULTS_PATH: "/v1/operator/everyday-defaults",
   FRAME_LIGHTS_MAX: 16,
   GLOSS_INK: 2.3,
@@ -1778,10 +2033,13 @@ export const CONSTANTS = {
   MAT_DEPTH_MM_MAX: 20,
   METER_COLUMNS: 24,
   METER_ROWS: 18,
+  NAME_MAX: 60,
   NEVER_SHOW_ENTRY_PATH: "/v1/operator/never-show/{entry_id}",
   NEVER_SHOW_PATH: "/v1/operator/never-show",
   NEVER_SHOW_UNDO_SECONDS: 10,
   NODE_REBOOT_SECONDS: 600,
+  NOTIFICATIONS_PATH: "/v1/operator/notifications",
+  NOTIFICATION_NAME_MAX: 60,
   PANEL_BLACK_MAX: 0.05,
   PANEL_BLACK_MIN: 1e-05,
   PAUSES_PATH: "/v1/operator/pauses",
@@ -1802,6 +2060,8 @@ export const CONSTANTS = {
   SHOW_NOW_SECONDS_MAX: 86400,
   SHOW_NOW_SECONDS_MIN: 60,
   SKIPS_PATH: "/v1/operator/frames/{frame_id}/skips",
+  TELL_AFTER_MINUTES_MAX: 1440,
+  TELL_AFTER_MINUTES_MIN: 1,
   TONE_KNOTS: 33,
   TONE_MAX: 65535,
   TRANSITION_FREE_SECONDS: 5,
@@ -1809,6 +2069,13 @@ export const CONSTANTS = {
 } as const;
 
 export const REFUSALS = {
+  ChannelRefusal: [
+    "address-invalid",
+    "not-a-discord-webhook",
+    "not-an-ntfy-topic",
+    "unknown-channel",
+    "too-many-channels",
+  ],
   DrawnReportRefusal: [
     "room_lights_drawn_too_large",
     "room_lights_drawn_invalid",
@@ -1866,6 +2133,26 @@ export const REFUSALS = {
     "named_by_a_frame",
     "too_many",
   ],
+  SetupRefusal: [
+    "unknown_frame",
+    "frame_unbound",
+    "no_display",
+    "no_screen",
+    "session_open",
+    "setup_open",
+    "trial_open",
+    "lamps_busy",
+    "setup_ended",
+    "stale_sequence",
+    "not_an_answer",
+    "too_light",
+    "no_sun",
+    "no_daylight",
+    "room_first",
+    "display_dims",
+    "nothing_matched",
+    "lights_refused",
+  ],
   ShowNowRefusal: [
     "unknown_scene",
     "frames_not_in_scene",
@@ -1874,6 +2161,7 @@ export const REFUSALS = {
   ],
   TrialRefusal: [
     "trial_already_active",
+    "setup_open",
     "trial_baseline_revision_changed",
     "trial_unknown",
     "trial_ended",
@@ -1905,6 +2193,7 @@ export const REFUSALS = {
     "invalid_wall_action",
   ],
 } as const;
+export type ChannelRefusal = (typeof REFUSALS)["ChannelRefusal"][number];
 export type DrawnReportRefusal = (typeof REFUSALS)["DrawnReportRefusal"][number];
 export type FrameLightingRefusal = (typeof REFUSALS)["FrameLightingRefusal"][number];
 export type InstallRefusal = (typeof REFUSALS)["InstallRefusal"][number];
@@ -1912,6 +2201,7 @@ export type NodeRebootRefusal = (typeof REFUSALS)["NodeRebootRefusal"][number];
 export type PaperProfileRefusal = (typeof REFUSALS)["PaperProfileRefusal"][number];
 export type PlayerRestartRefusal = (typeof REFUSALS)["PlayerRestartRefusal"][number];
 export type RoomLightRefusal = (typeof REFUSALS)["RoomLightRefusal"][number];
+export type SetupRefusal = (typeof REFUSALS)["SetupRefusal"][number];
 export type ShowNowRefusal = (typeof REFUSALS)["ShowNowRefusal"][number];
 export type TrialRefusal = (typeof REFUSALS)["TrialRefusal"][number];
 export type WallActionRefusal = (typeof REFUSALS)["WallActionRefusal"][number];

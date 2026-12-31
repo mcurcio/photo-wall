@@ -92,6 +92,34 @@ def test_incomplete_or_wrong_download_never_becomes_ready(
     assert not list(tmp_path.glob(".partial-*.tmp"))
 
 
+def test_an_untouched_file_is_read_once_and_a_touched_one_again(tmp_path: Path, monkeypatch) -> None:
+    data = b"a clip that plays all evening"
+    item = variant(data)
+    cache = Cache(tmp_path, max_bytes=1024)
+    path = cache.secure(item, [data], pin="playing", **served(data))
+    hashed: list[Path] = []
+    verify = Cache._verify_file
+    monkeypatch.setattr(Cache, "_verify_file", lambda self, blob, *size: hashed.append(blob) or verify(self, blob, *size))
+    for _ in range(5):
+        assert cache.path_for(item, rehash=False) == path
+        cache.pin(item, "playing")
+    assert len(hashed) == 1                     # as it was written, never before hashed from the disk
+    assert cache.path_for(item) == path and len(hashed) == 2    # asked for its bytes: hashed again
+    path.write_bytes(data[::-1])                # damaged in place, its length kept
+    assert cache.path_for(item, rehash=False) is None and not path.exists()
+
+
+def test_a_file_replaced_by_another_whole_one_is_hashed(tmp_path: Path) -> None:
+    data, item = b"the first bytes", variant(b"the first bytes")
+    cache = Cache(tmp_path, max_bytes=1024)
+    path = cache.secure(item, [data], pin="playing", **served(data))
+    assert cache.path_for(item, rehash=False) == path
+    other = tmp_path / "other"
+    other.write_bytes(b"x" * len(data))
+    other.replace(path)
+    assert cache.path_for(item, rehash=False) is None
+
+
 def test_restart_rebuilds_only_verified_bytes_and_forgets_pins(tmp_path: Path) -> None:
     data = b"disposable but reusable"
     item = variant(data)

@@ -74,9 +74,10 @@ from contracts.display_correction import (
     DisplayCorrection,
     correction_from_wire,
 )
+from contracts.drawing import Drawing, drawing_from_wire
 from contracts.kelvin import KELVIN_WHITE
 from contracts.node_output import OUTPUT_IDS, DisplayIdentity
-from contracts.tuning import Level, TestPattern, valid_level
+from contracts.tuning import Level, TestPattern, valid_level, valid_test_drawing
 from contracts.wire_codec import decode, encode, fields_of, list_of, object_of, require, whole
 
 VcpCode = str                                   # VCP_CODE_PATTERN, and on PICTURE_LIST wherever it is used
@@ -103,6 +104,7 @@ MATCHED_LUX_MIN: Final = 10.0                   # the paper match's lux at the F
 MATCHED_LUX_MAX: Final = 20000.0
 PANEL_BLACK_MIN: Final = 0.00001                # the panel's black as a share of its white (an OLED reads near 0)
 PANEL_BLACK_MAX: Final = 0.05
+GLASS_MAX: Final = 0.05                         # the surface's reflectance: a matt screen's is 0.01 to 0.02
 
 TEST_PATTERN_SECONDS: Final = 600               # the Pi takes a test pattern off this long after it first
                                                 # received its ask (design rule 1; a placeholder, bench-tuned)
@@ -179,12 +181,14 @@ class TestPatternAsk:
     pattern: TestPattern
     ask: int
     level: Level | None = None      # a patch pattern's level (decision 0041), else None
+    drawing: Drawing | None = None  # DRAWING's boxes (decision 0048), else None
 
     def __post_init__(self) -> None:
-        """ValueError("test_pattern") unless pattern is a TestPattern, ask an int >= 1 and level
-        valid for the pattern (contracts/tuning.py `valid_level`)."""
+        """ValueError("test_pattern") unless pattern is a TestPattern, ask an int >= 1, and level
+        and drawing valid for the pattern (contracts/tuning.py `valid_level`, `valid_test_drawing`)."""
         require(isinstance(self.pattern, TestPattern) and whole(self.ask, 1)
-                and valid_level(self.pattern, self.level), "test_pattern")
+                and valid_level(self.pattern, self.level)
+                and valid_test_drawing(self.pattern, self.drawing), "test_pattern")
 
 
 @dataclass(frozen=True)
@@ -292,16 +296,20 @@ class DisplayLight:
     """The Display's light (the TV set for the brightest room, its backlight never assumed
     controllable): `matched_lux`, the light at the Frame (lux) when the TV's full white
     matched a sheet of paper (the paper match, contracts/frame_lighting.py SHEET_WHITENESS); `black`,
-    the panel's black as a share of its white (its glow; the calibration reader measures it). The one
-    fixed point the Player's physics dims from."""
+    the panel's black as a share of its white (its glow; the calibration reader measures it); `glass`,
+    the share of the room's light its surface throws back whatever it shows, which the paper it draws
+    is made darker by (decision 0048). The one fixed point the Player's physics dims from."""
     matched_lux: float
     black: float
+    glass: float = 0.0
 
     def __post_init__(self) -> None:
         """ValueError("display_light") unless matched_lux is a finite number (an int is accepted,
-        never a bool) in MATCHED_LUX_MIN..MATCHED_LUX_MAX and black one in PANEL_BLACK_MIN..PANEL_BLACK_MAX."""
+        never a bool) in MATCHED_LUX_MIN..MATCHED_LUX_MAX, black one in PANEL_BLACK_MIN..PANEL_BLACK_MAX
+        and glass one in 0..GLASS_MAX."""
         require(_finite(self.matched_lux, MATCHED_LUX_MIN, MATCHED_LUX_MAX)
-                and _finite(self.black, PANEL_BLACK_MIN, PANEL_BLACK_MAX), "display_light")
+                and _finite(self.black, PANEL_BLACK_MIN, PANEL_BLACK_MAX)
+                and _finite(self.glass, 0, GLASS_MAX), "display_light")
 
 
 @dataclass(frozen=True)
@@ -524,7 +532,8 @@ def _test_pattern_ask(value: object) -> TestPatternAsk | None:
     ask = fields_of(TestPatternAsk, value)
     level = ask["level"]
     return TestPatternAsk(**{**ask, "pattern": TestPattern(ask["pattern"]),
-                             "level": None if level is None else tuple(list_of(level))})
+                             "level": None if level is None else tuple(list_of(level)),
+                             "drawing": drawing_from_wire(ask["drawing"])})
 
 
 def _signal_report(value: object) -> SignalReport | None:
@@ -536,6 +545,7 @@ def _signal_report(value: object) -> SignalReport | None:
 
 
 __all__ = [
+    "GLASS_MAX",
     "MATCHED_LUX_MAX", "MATCHED_LUX_MIN", "PANEL_BLACK_MAX", "PANEL_BLACK_MIN", "UPGRADE_DISPLAY_LIGHT", "DisplayLight",
     "CHOICE_NAME_MAX", "CHOICE_VALUE_MAX", "GAMMA_TENTHS_MAX", "GAMMA_TENTHS_MIN", "GAMMA_TENTHS_NEUTRAL",
     "KELVIN_MAX", "KELVIN_MIN", "KELVIN_NEUTRAL", "KELVIN_STEP", "LEVEL_MAX", "MAX_CHOICES",

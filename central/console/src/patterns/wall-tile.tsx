@@ -35,7 +35,11 @@ export interface WallTileProps {
 // picture and the words in one grid cell: the picture fills the box, the words are an opaque strip at its foot.
 // The strip is compact, so the photo stays the tile's subject: its words flow in a row that wraps (the name and the
 // chip side by side, then the line and the request side by side, each where it fits), tighter padding, one line.
-const SCALED_PICTURE = "col-start-1 row-start-1 overflow-hidden rounded-t-card group-data-scaled/map:size-full group-data-scaled/map:rounded-card";
+const SCALED_PICTURE = cn(
+  "col-start-1 row-start-1 overflow-hidden rounded-t-card group-data-scaled/map:size-full group-data-scaled/map:rounded-card",
+  // Alone on its row (WallMap `data-lone`): the picture at the width of the tiles above, its words beside it.
+  "group-data-lone/lone:w-1/2 group-data-lone/lone:shrink-0 group-data-lone/lone:rounded-l-card group-data-lone/lone:rounded-tr-none",
+);
 const SCALED_WORDS = cn(
   "col-start-1 row-start-1 group-data-scaled/map:self-end group-data-scaled/map:rounded-b-card",
   "group-data-scaled/map:border-t group-data-scaled/map:border-line",
@@ -50,7 +54,7 @@ const SCALED_MENU = cn(
 
 /**
  * WallTile (design language §4): one Frame on a wall, read-only: its name, its status chip, what
- * it is doing in one line and where else it leads behind "More". The whole tile opens the Frame's page
+ * it is doing in one line and where else it leads behind three dots ("More actions for Hall"). The whole tile opens the Frame's page
  * (its name is the link, stretched over the tile); the menu sits above that. Its status is the
  * chip's words, never a colour of the tile, and a tile whose read is not current is sunk and dashed
  * with since when, never drawn as if it were. A request asked of the Frame from here shows under its line
@@ -66,13 +70,13 @@ export function WallTile({ name, href, onOpen, chip, line, stale, menu, ask, pic
       aria-label={name}
       className={cn(
         "relative flex min-w-0 flex-col rounded-card border text-sm text-text focus-within:border-line-input",
-        pictured && "group-data-scaled/map:grid group-data-scaled/map:grid-cols-1 group-data-scaled/map:grid-rows-1",
+        pictured && "group-data-lone/lone:flex-row", pictured && "group-data-scaled/map:grid group-data-scaled/map:grid-cols-1 group-data-scaled/map:grid-rows-1",
         // Not current: sunk and dashed, never a severity colour and never fainter text.
         stale === undefined ? "border-line bg-surface-raised" : "border-dashed border-line-input bg-surface-sunken",
       )}
     >
       {pictured && <div className={SCALED_PICTURE}>{picture}</div>}
-      <div className={cn("flex min-w-0 flex-col gap-1.5 p-3", pictured && SCALED_WORDS, pictured && (stale === undefined
+      <div className={cn("flex min-w-0 grow flex-col gap-1.5 p-3", pictured && SCALED_WORDS, pictured && (stale === undefined
         ? "group-data-scaled/map:bg-surface-raised" : "group-data-scaled/map:bg-surface-sunken"))}>
         <div className="flex min-w-0 items-start justify-between gap-2">
           <a
@@ -87,8 +91,8 @@ export function WallTile({ name, href, onOpen, chip, line, stale, menu, ask, pic
             {name}
           </a>
           {menu !== undefined && menu.items.length > 0 && (
-            <span className={cn("relative z-10 -mt-1.5 -mr-2 shrink-0", pictured && SCALED_MENU)}>
-              <Menu label={menu.label} items={menu.items} as={menu.as} />
+            <span className={cn("relative z-10 -my-3 -mr-3 shrink-0", pictured && SCALED_MENU)}>
+              <Menu label={menu.label} items={menu.items} as={menu.as} face="dots" />
             </span>
           )}
         </div>

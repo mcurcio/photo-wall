@@ -36,6 +36,7 @@ import { SaveBar } from "./patterns/save-bar.tsx";
 import { SCENE, SCHEDULE, scene as sceneWords } from "./showWords.js";
 import { FramesStep, KindStep, MediaStep, PhotosStep, PlaybackStep, ReviewStep, SceneTroubles } from "./SceneSteps.jsx";
 import { useCandidates } from "./useCandidates.js";
+import { frameLabel } from "./domain/fed-frame.ts";
 import { useHouseCropLimit } from "./domain/photo-fit.ts";
 import { raiseAction, useFitRead } from "./domain/photo-fit-board.tsx";
 import { scenePhotoLines, scenePhotoLinesFrom } from "./domain/scene-photo-lines.ts";
@@ -151,6 +152,11 @@ export function SceneFlow({ snapshot, route, navigate, rememberScene, markDraft,
   const reloadRef = useRef(/** @type {HTMLButtonElement|null} */ (null));
   const refs = useFlowRefs();
 
+  // The Frames' names, kept once seen: a Frame deleted while the draft holds it is still said by name.
+  const seenNames = useRef(/** @type {Map<string, string>} */ (new Map()));
+  const nameKey = JSON.stringify((snapshot?.inventory?.frames ?? []).map(({ id }) => [id, frameLabel(snapshot, id)]));
+  const names = useMemo(() => new Map(JSON.parse(nameKey)), [nameKey]);
+
   // --- The draft effects: they run whichever step (or section) is showing.
   const frameKey = (snapshot?.inventory?.frames ?? []).map((frame) => frame.id).join(" ");
   useEffect(() => {
@@ -158,6 +164,7 @@ export function SceneFlow({ snapshot, route, navigate, rememberScene, markDraft,
       return;
     }
     const listed = new Set(frameKey === "" ? [] : frameKey.split(" "));
+    for (const [frameId, name] of names) seenNames.current.set(frameId, name);
     const gone = value.targets.filter((frameId) => !listed.has(frameId));
     if (gone.length === 0) {
       return;
@@ -169,9 +176,9 @@ export function SceneFlow({ snapshot, route, navigate, rememberScene, markDraft,
       ),
     }));
     setVanished(
-      `${gone.join(", ")} ${gone.length === 1 ? "was" : "were"} deleted and removed from this Scene.`,
+      `${gone.map((frameId) => seenNames.current.get(frameId) ?? frameId).join(", ")} ${gone.length === 1 ? "was" : "were"} deleted and removed from this Scene.`,
     );
-  }, [loaded, frameKey, value.targets, draft.key, patch]);
+  }, [loaded, frameKey, names, value.targets, draft.key, patch]);
 
   // A hand-picked Scene picks from its first Source; its candidates are read again when that
   // Source's check moves on (a new check, or one completed). Central judges each photo's fit at
@@ -241,13 +248,14 @@ export function SceneFlow({ snapshot, route, navigate, rememberScene, markDraft,
   const problemList = useMemo(
     () =>
       inStepOrder(
-        sceneProblems({ ...value, loadingMedia: candidates.loading, noMedia, unsized: candidates.unsized }, takenIds, {
+        sceneProblems({ ...value, loadingMedia: candidates.loading, noMedia, unsized: candidates.unsized,
+          named: (frameId) => names.get(frameId) ?? frameId }, takenIds, {
           editing: editingId !== null,
         }),
         SCENE_FIELD_STEP,
         steps,
       ),
-    [value, candidates.loading, candidates.unsized, noMedia, takenIds, editingId, steps],
+    [value, candidates.loading, candidates.unsized, noMedia, takenIds, editingId, steps, names],
   );
   const problems = useProblems(problemList);
 
@@ -510,7 +518,7 @@ export function SceneFlow({ snapshot, route, navigate, rememberScene, markDraft,
     frames: () => (
       <FramesStep {...stepProps} snapshot={snapshot} onToggle={toggleTarget} fit={sourceKey === "" ? null : fit} />
     ),
-    media: () => <MediaStep {...stepProps} candidates={candidates} onSelect={selectMedia} />,
+    media: () => <MediaStep {...stepProps} snapshot={snapshot} candidates={candidates} onSelect={selectMedia} />,
     playback: () => (
       <PlaybackStep {...stepProps} advanced={advanced("playback")} fit={fit} houseCropLimit={houseCropLimit}
         onCropPreview={setLiveCrop} />
@@ -541,7 +549,7 @@ export function SceneFlow({ snapshot, route, navigate, rememberScene, markDraft,
           fit={fit}
         />
         {editingId !== null && (
-          <SaveBar label={SCENE.applyNowBar} message={SCENE.applyNowNote}>
+          <SaveBar label={SCENE.applyNowBar} pending={false} message={SCENE.applyNowNote}>
             <button ref={applyNowRef} type="button" disabled={write.busy || stale}
               onClick={() => replace(true, applyNowRef.current)}>
               {SAVE_AND_APPLY_NOW}
@@ -633,7 +641,7 @@ export function SceneFlow({ snapshot, route, navigate, rememberScene, markDraft,
             !draft.seeded?.targets.includes(route.initialTarget) && (
               <div className="notice notice--warn" role="status">
                 <p>
-                  {`Your open Scene draft was kept. Frame ${route.initialTarget} was not added.`}
+                  {`Your open Scene draft was kept. Frame ${frameLabel(snapshot, route.initialTarget)} was not added.`}
                 </p>
                 <button type="button" onClick={() => flow.openField("targets")}>Choose Frames</button>
               </div>
