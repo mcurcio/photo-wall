@@ -57,3 +57,5 @@ These come from the same day's channel-model gate ([briefing](https://claude.ai/
 - M1 of the Player health build ([PR 46](https://github.com/mcurcio/photo-wall/pull/46)) stays paused before B12 until that redesign says what M1 should finish with.
 
 2026-10-12: what crosses the wire to a Node for display power (durations and calendar set times; never a clock reading) is recorded in [0021](0021-power-timetable-and-repeating-schedules.md), under rule 5 above.
+
+2026-12-29: [0044](0044-content-decides-time-and-central-claims-players.md) amends rule 3. A Node owns the shows made on it, and Central's shows win on a Player it has claimed. It also separates loading a Node, which may need Central, from running it, which does not.
