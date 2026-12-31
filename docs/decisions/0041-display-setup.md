@@ -3,6 +3,8 @@
 
 **Date:** 2026-12-17 · **Page kind:** decision · **Status:** built in [#176](https://github.com/mcurcio/photo-wall/pull/176), awaiting the owner's review. **Layer:** system (the picture document and the Player, a meter on a Node's host line, a lamp ask to Home Assistant through Galleria, a setup run in Central, the console's Picture tab). **Builds on:** [0022](0022-picture-hardware-and-software-apart.md) (hardware and software apart), [0024](0024-display-tuning.md) (the picture session, test patterns), [0028](0028-room-light.md) (room light, the Display's light; amended below), [0037](0037-each-layer-states-itself.md) (each device states itself on its own bus). **Supersedes in part:** [0026](0026-calibration-targets.md) and [0027](0027-calibration-targets-v2.md) (printed boards and the agent-read reader are no longer the way a Display is set; they stay for the bench).
 
+**Amended 2026-12-31** by [0048](0048-setup-by-eye.md): the by-eye pass and its route are replaced by Overview's Set up this Frame; the Player's starting curve is a plain 2.2 power, so corrections kept before it were cleared; lamps go back to Adaptive Lighting. The metered run stands.
+
 **Decision owner:** the owner. His words are quoted; everything else here is a design choice, revisable.
 
 **Pages:** research and validation, [phase 1](https://claude.ai/artifact/WepjQPodNvvKq5S4Z2K6Nh) (its "Validation" and "Revision" sections hold the simulations every number below comes from); the design, [Display setup: simple first, powerful when wanted](https://claude.ai/artifact/5JDTsi28m1myS4UsiB3gag); the mockups, [canvas](https://claude.ai/artifact/NfaQi8iUm1fhD8o7TfTDi3).
