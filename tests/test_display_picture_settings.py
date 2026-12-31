@@ -46,7 +46,7 @@ from central.app import create_app
 from central.coordination import OutputLossLedger
 from central.db import DatabaseTransactionClock
 from central.displays.model import Readiness
-from central.displays.picture import DisplayPicture, presented
+from central.displays.picture import presented
 from central.infra.display_store import (
     DOCUMENT_STREAM,
     REPORT_STREAM,
@@ -55,6 +55,7 @@ from central.infra.display_store import (
     OutputReportJudge,
 )
 from central.infra.node_link_store import PgLinkStores
+from contracts.node_kept_pictures import DisplayPicture
 from contracts.node_link import Pipe
 from contracts.node_output import (
     DisplayIdentity,

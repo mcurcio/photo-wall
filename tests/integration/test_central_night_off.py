@@ -29,7 +29,12 @@ from support.house_time import LONDON, at, set_house
 from support.trial_bus import worker_trials
 from test_display_identity import ADMIN, AUTH, enroll_pi
 
-from appliance.display_host.bus import BusPowerSetupSink, BusReportSink, display_session
+from appliance.display_host.bus import (
+    BusKeptPicturesSink,
+    BusPowerSetupSink,
+    BusReportSink,
+    display_session,
+)
 from appliance.display_host.output_power import OutputPowerController
 from appliance.display_host.runner import document_feed
 from central.app import create_app
@@ -75,6 +80,9 @@ class NotUnderTest:
     def document(self, output_id, document) -> None:
         return None
 
+    def keeps(self, kept) -> None:
+        return None
+
 
 def _stored_report(database) -> Any:
     with database.transaction() as conn:
@@ -117,7 +125,7 @@ def test_the_pi_keeps_night_off_while_central_is_away(database, tmp_path):
         session.start()
         assert await asyncio.to_thread(session.wait_attached, 15)
         session.desired.on_change(document_feed(power, NotUnderTest(), NotUnderTest(), NotUnderTest(), NotUnderTest(),
-                                                    NotUnderTest(), BusPowerSetupSink(session)))
+                                                    NotUnderTest(), BusPowerSetupSink(session), BusKeptPicturesSink(session)))
         power.start()
         power.output(OUTPUT, connected=True, identity=None, modes=())
 

@@ -43,6 +43,7 @@ from appliance.display_host.bus import (
     DISPLAY_VERSION,
     BusPictureSink,
 )
+from appliance.display_host.output_power import PiClock
 from appliance.display_host.picture import (
     FileAppliedPictures,
     PictureController,
@@ -196,13 +197,13 @@ def test_the_display_line_carries_centrals_output_document(tmp_path):
                                     SimpleNamespace(put_picture=lambda report: None),
                                     FileAppliedPictures(tmp_path), time.monotonic,
                                     RestartSignal(DrmConnectorRanges(tmp_path), FileRangeRequests(tmp_path / "range"),
-                                                  unused))
+                                                  unused), PiClock())
         picture.start()
         controller = SimpleNamespace(document=lambda output_id, document: (pictures.append((output_id, document)),
                                                                           sink.put_picture(PICTURE_REPORT),
                                                                           picture.document(output_id, document)))
         ignored = SimpleNamespace(document=lambda output_id, document: None)   # power, turns, regions: not here
-        display.desired.on_change(document_feed(ignored, controller, ignored, ignored, ignored, ignored, None))
+        display.desired.on_change(document_feed(ignored, controller, ignored, ignored, ignored, ignored, None, None))
 
         # (1) The display line applies beside the host line, inside the store's stream count.
         names = await _names(node)

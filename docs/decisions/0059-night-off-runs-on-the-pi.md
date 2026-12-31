@@ -42,7 +42,7 @@ flowchart LR
 | What Night off and a hold come to for one Frame | `rules/power_timetable.py` |
 | What a Pi is given, what it works out, and when two setups are the same | `rules/power_setup.py` |
 | When the Pi acts | `appliance/display_host/output_power.py`, as before |
-| Which Nodes do not have a change | `central/infra/power_setup_store.py` |
+| Which Nodes do not have a change | `central/infra/node_reach_store.py` |
 
 `rules` is a new top-level package that Central and the Pi both run: pure, with no clock and no I/O. 0021 rejected the rule on the Pi because two evaluators of one rule can disagree. There are two readers now, and still one evaluator.
 

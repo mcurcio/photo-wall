@@ -25,7 +25,8 @@ from enum import StrEnum
 from typing import Final
 from uuid import UUID
 
-from central.displays.picture import DisplayPicture, PictureSession, default_picture
+from central.displays.picture import PictureSession, default_picture
+from contracts.node_kept_pictures import DisplayPicture
 from contracts.node_picture import TestPatternAsk
 from contracts.tuning import TestPattern
 

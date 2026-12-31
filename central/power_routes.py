@@ -24,8 +24,9 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
 from central.actor import Actor
+from central.node_reach import NodeReach, UnreachedNode
 from central.operator_auth import OPERATOR_PREFIX
-from central.power.ports import PowerCommands, PowerQueries, PowerReach, PowerRefused
+from central.power.ports import PowerCommands, PowerQueries, PowerRefused
 from central.power.views import (
     HoldLastsView,
     HoldRequest,
@@ -33,14 +34,13 @@ from central.power.views import (
     NightOffSave,
     NightOffView,
     ResumeRequest,
-    UnreachedNode,
 )
 
 POWER: Final = OPERATOR_PREFIX + "power/"
 
 
 def mount_power_routes(app: FastAPI, *, admin: Any, queries: PowerQueries, commands: PowerCommands,
-                       reach: PowerReach) -> None:
+                       reach: NodeReach) -> None:
     """Declare the routes above on `app`; PowerRefused becomes {"error": code} at its status."""
 
     @app.exception_handler(PowerRefused)

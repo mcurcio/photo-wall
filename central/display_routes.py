@@ -9,6 +9,7 @@ slices C1-C3; a composition-root module like library_routes.py). One route per q
 | DELETE | /v1/operator/frames/{frame_id}/power-tests | | 204 | 404 unknown_frame |
 | PUT | /v1/operator/displays/{display_id}/power-settings | DisplayPowerSettings | DisplayPowerSettings | 404 unknown_display |
 | GET | /v1/operator/frames/{frame_id}/picture | | FramePictureView | 404 unknown_frame |
+| GET | /v1/operator/pictures/unreached | | tuple[UnreachedNode, ...]: the Nodes without a picture stored now | |
 | POST | /v1/operator/frames/{frame_id}/picture-sessions | | 201 PictureSessionView | 404 unknown_frame, 409 frame_unbound, no_display, session_open |
 | POST | /v1/operator/picture-sessions/{session_id}/hardware-edits | HardwareEdit | PictureSequence | 404 unknown_session, 410 session_ended, 409 stale_sequence, not_offered, 422 out_of_range |
 | POST | /v1/operator/picture-sessions/{session_id}/software-edits | SoftwareEdit | PictureSequence | 404, 410, 409 stale_sequence, 422 out_of_range |
@@ -69,11 +70,13 @@ from central.displays.views import (
     SoftwareEdit,
     TestPatternEdit,
 )
+from central.node_reach import NodeReach, UnreachedNode
 from central.operator_auth import OPERATOR_PREFIX
 from contracts.models import Identifier
 
 FRAMES: Final = OPERATOR_PREFIX + "frames/"
 DISPLAYS: Final = OPERATOR_PREFIX + "displays/"
+PICTURES_UNREACHED: Final = OPERATOR_PREFIX + "pictures/unreached"
 PICTURE_SESSIONS: Final = OPERATOR_PREFIX + "picture-sessions/"
 
 
@@ -116,13 +119,18 @@ def _mount_power_routes(app: FastAPI, *, admin: Any, queries: DisplayQueries, co
         return commands.set_power_settings(display_id, request, by=by)
 
 
-def mount_picture_routes(app: FastAPI, *, admin: Any, queries: PictureQueries, commands: PictureCommands) -> None:
-    """The Picture tab's twelve routes, mounted by create_app beside
+def mount_picture_routes(app: FastAPI, *, admin: Any, queries: PictureQueries, commands: PictureCommands,
+                         reach: NodeReach) -> None:
+    """The Picture tab's routes, mounted by create_app beside
     `mount_display_routes` (whose handler answers DisplayRefused); PictureRefused answers the same way."""
 
     @app.exception_handler(PictureRefused)
     async def picture_refused(request: Request, exc: PictureRefused) -> JSONResponse:
         return JSONResponse({"error": exc.code}, status_code=exc.status)
+
+    @app.get(PICTURES_UNREACHED, dependencies=[Depends(admin)], response_model=tuple[UnreachedNode, ...])
+    def pictures_unreached() -> tuple[UnreachedNode, ...]:
+        return reach.unreached()
 
     @app.get(FRAMES + "{frame_id}/picture", dependencies=[Depends(admin)], response_model=FramePictureView)
     def frame_picture(frame_id: Identifier) -> FramePictureView:

@@ -148,8 +148,22 @@ class NoRange:
         raise AssertionError("no restart for an output without a range")
 
 
+class Wall:
+    """The Pi's wall clock: what it says, and whether the kernel says it is right."""
+
+    def __init__(self) -> None:
+        self.now, self.known = 1_800_000_000.0, True
+
+    def time(self) -> float:
+        return self.now
+
+    def time_known(self) -> bool:
+        return self.known
+
+
 class Running:
     def __init__(self, display: Display, signal=None) -> None:
+        self.wall = Wall()
         self.display = display
         self.shell = Shell()
         self.reports = Reports()
@@ -159,7 +173,7 @@ class Running:
         self.controller = PictureController(DdcPictureAdapter(display.channel), PictureListAsker(display.channel),
                                             FileOfferedCache(applied),
                                             self.shell, self.reports, FileAppliedPictures(applied), self.clock,
-                                            NoRange() if signal is None else signal)
+                                            NoRange() if signal is None else signal, self.wall)
 
     def connect(self, output_id: str = OUTPUT, identity: DisplayIdentity = IDENTITY) -> None:
         self.controller.output(output_id, connected=True, identity=identity)

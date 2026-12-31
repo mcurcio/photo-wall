@@ -14,11 +14,11 @@ from uuid import UUID
 from psycopg.types.json import Jsonb
 
 from central.actor import Actor
-from central.displays.picture import DisplayPicture, Hold
 from central.frame_setup.model import SEEN, Dimming, Match, Seen, StateSeen, TypedSeen
 from central.frame_setup.work_out import dimming_found
 from contracts.display_correction import IDENTITY_CORRECTION
 from contracts.frame_lighting import FrameLighting
+from contracts.node_kept_pictures import DisplayPicture, Hold
 from contracts.node_picture import TestPatternAsk
 from contracts.tuning import TestPattern
 

@@ -20,7 +20,6 @@ from central.displays.hardware import (
     level_share,
 )
 from central.displays.picture import (
-    DisplayPicture,
     PictureSession,
     copied,
     hardware_answered,
@@ -31,6 +30,7 @@ from central.displays.picture import (
     with_restore,
 )
 from central.live_session import Lease
+from contracts.node_kept_pictures import DisplayPicture
 from contracts.node_output import DisplayIdentity
 from contracts.node_picture import (
     NEUTRAL_SOFTWARE,

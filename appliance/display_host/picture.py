@@ -39,7 +39,7 @@ Rules this module owns (one home each):
   not hold (`HardwareRange.holds`) is not written (`not-taken`), a list setting's value is its byte
   (`setvcp 14 5`), and the read-back judges a write (`judged`). The report's results keep the
   latest result of each code the change did not touch. A picture change already carried out on
-  the same display is never written again, even by a restarted controller (a Weston restart
+  the same display with the same hardware is never written again, even by a restarted controller (a Weston restart
   restarts it): `AppliedPictures` remembers it and its hardware.
 - **A change is answered while its hardware waits:** a change whose codes cannot be written yet
   (the display is not connected, or its list is not known) is still answered (`for_change`, with
@@ -104,6 +104,14 @@ Rules this module owns (one home each):
   the Player last presented (`presented_values`) carry its pattern and the ask is in force; None
   otherwise. `_values` compares every operation field, the pattern too, so a change that turns a
   pattern on or off waits for the shell's echo.
+- **The Pi's own pictures** (decision 0060; rules/kept_pictures.py): the controller carries out what the
+  port shows (`shown_on`), worked out from the latest document and what the Pi keeps for the display there
+  (`keeps`). It is worked out again when either arrives, when the display on the port changes, and within
+  TICK_SECONDS of a hold's end or of a change no longer being tried. The Pi stops trying one
+  TRYING_SECONDS after Central last said it was (a document of a new change, or a new `trying`; the Pi's
+  monotonic clock), and then puts back each code the change touched that the kept picture does not
+  set, at the first value it read before it wrote (`_Port.befores`). With nothing kept for the display, the
+  document is carried out as it is.
 - **The report** is put whenever it changes (identity, offered, for_change, results,
   presented_change, signal, test_pattern_shown).
 """
@@ -123,6 +131,7 @@ from contracts.display_correction import IDENTITY_CORRECTION, DisplayCorrection
 from contracts.drawing import Drawing
 from contracts.kelvin import kelvin_white
 from contracts.node_frame import PictureOperations, encode_picture_operations
+from contracts.node_kept_pictures import KeptPicture, KeptPictures
 from contracts.node_output import OUTPUT_IDS, DisplayIdentity
 from contracts.node_picture import (
     GAMMA_TENTHS_NEUTRAL,
@@ -144,6 +153,7 @@ from contracts.node_picture import (
     WriteResult,
 )
 from contracts.tuning import PATCH_PATTERNS, Level, TestPattern
+from rules.kept_pictures import TRYING_SECONDS, kept_for, shown_on
 
 from .ddc import DdcChannel, Urgency, VcpAnswer, answer_value, parse_terse
 from .picture_list import ASK_AGAIN_SECONDS, OfferedCache, PictureAsk, with_current
@@ -266,6 +276,14 @@ class Applied:
     picture_change: int
     identity: DisplayIdentity | None
     hardware: Mapping[VcpCode, int]
+
+
+class WallClock(Protocol):
+    """The Pi's wall clock (output_power.PiClock)."""
+
+    def time(self) -> float: ...
+
+    def time_known(self) -> bool: ...   # False while the kernel says no time client keeps it right
 
 
 class AppliedPictures(Protocol):
@@ -392,7 +410,13 @@ class _Port:
     """One Output as the picture controller knows it; guarded by the controller's lock."""
     connected: bool = False
     identity: DisplayIdentity | None = None
-    document: PictureDocument | None = None         # the latest document
+    display: DisplayIdentity | None = None          # the last display connected here, there or not: a port shows for it
+    sent_document: PictureDocument | None = None    # the latest document, as Central sent it
+    document: PictureDocument | None = None         # what the port shows for it (`shown_on`): this is carried out
+    trying: int | None = None                       # what Central last said of a change being tried here
+    tried_at: float | None = None                   # clock() when Central last said so; None: none is tried
+    befores: dict[VcpCode, int] = field(default_factory=dict)   # each code's first read before a tried change wrote it
+    put_back: tuple[int, dict[VcpCode, int]] | None = None      # (the change given up on, the codes put back for it)
     pending: bool = False                           # its hardware is not carried out on this display yet
     carried_out_on: object = _NEVER                 # the display the latest finished change was carried out on
     lists: dict[DisplayIdentity, tuple[HardwareSetting, ...]] = field(default_factory=dict)   # held per identity
@@ -429,11 +453,13 @@ class PictureController:
 
     def __init__(self, ddc: PictureDdc, ask: PictureAsk, offered: OfferedCache, shell: PictureShell,
                  reports: PictureReports, applied: AppliedPictures, clock: Callable[[], float],
-                 signal: SignalPort) -> None:
+                 signal: SignalPort, wall: WallClock) -> None:
         """`clock` is the Pi's monotonic seconds for asking and reading again, never compared
-        elsewhere."""
+        elsewhere; `wall` its wall clock, for a hold's end."""
         self._ddc, self._ask, self._offered, self._shell, self._reports = ddc, ask, offered, shell, reports
         self._applied, self._clock, self._signal = applied, clock, signal
+        self._wall = wall
+        self._kept: KeptPictures | None = None
         self._ports: dict[str, _Port] = {}
         self._wake = threading.Condition()
         self._started = False
@@ -459,22 +485,62 @@ class PictureController:
             worker.join(timeout)
 
     def document(self, output_id: str, document: PictureDocument) -> None:
-        """A picture document arrived; acts when its picture_change rose (newest wins). Thread-safe,
-        never blocks."""
+        """A picture document arrived; acts when its picture_change rose (newest wins) on what the port
+        then shows. Thread-safe, never blocks."""
         if document.output_id != output_id:
             raise ValueError("picture_document_output")
         with self._wake:
             port = self._ports.setdefault(output_id, _Port())
-            seen = port.document
+            seen = port.sent_document
             if seen is not None and document.picture_change <= seen.picture_change:
                 return
-            port.document = document         # replaces the one waiting: newest wins
+            port.sent_document = document
+            if port.trying is not None:
+                port.tried_at = self._clock()
             if document.test_pattern != port.pattern_ask:       # only a new ask restarts the bound
                 port.pattern_ask = document.test_pattern
                 port.pattern_received = None if document.test_pattern is None else self._clock()
-            port.pending = port.want_apply = port.want_line = True
-            self._worker(output_id, port)
-            self._wake.notify_all()
+            self._show(output_id, port)
+
+    def keeps(self, kept: KeptPictures | None) -> None:
+        """What the Pi keeps for its displays arrived (None: one it cannot read, so it keeps none), and what
+        each port shows is worked out from it. Thread-safe, never blocks."""
+        with self._wake:
+            self._kept = kept
+            for output_id, port in self._ports.items():
+                self._show(output_id, port)
+
+    def _show(self, output_id: str, port: _Port) -> None:
+        """Under the lock: work out what the port shows now (the module's rule); when that changed, it
+        replaces what waits to be carried out (newest wins)."""
+        sent = port.sent_document
+        if sent is None:
+            return
+        kept = kept_for(self._kept, output_id, port.display)
+        self._try(output_id, port, kept, sent)
+        shown = shown_on(sent, kept, trying=port.tried_at is not None,
+                         now=self._wall.time() if self._wall.time_known() else None,
+                         put_back=port.put_back[1] if port.put_back and port.put_back[0] == sent.picture_change else None)
+        if shown == port.document:
+            return
+        port.document = shown
+        port.pending = port.want_apply = port.want_line = True
+        self._worker(output_id, port)
+        self._wake.notify_all()
+
+    def _try(self, output_id: str, port: _Port, kept: KeptPicture | None, sent: PictureDocument) -> None:
+        """Under the lock: whether a change is being tried on the port (`port.tried_at`), from what Central
+        last said and how long ago."""
+        said = kept.trying if kept is not None and kept.output_id == output_id else None
+        if said != port.trying:
+            if port.trying is None:
+                port.befores = {}
+            port.trying, port.tried_at = said, None if said is None else self._clock()
+            port.put_back = None if said is not None else port.put_back
+        elif port.tried_at is not None and self._clock() - port.tried_at >= TRYING_SECONDS:
+            log.warning("picture: %s goes back to its display's kept picture: Central has said nothing of the "
+                        "change being tried for %.0f s", output_id, TRYING_SECONDS)
+            port.tried_at, port.put_back = None, (sent.picture_change, dict(port.befores))
 
     def output(self, output_id: str, *, connected: bool, identity: DisplayIdentity | None) -> None:
         """What the compositor and the EDID say about `output_id` now: an identity whose list is
@@ -484,6 +550,9 @@ class PictureController:
             port = self._ports.setdefault(output_id, _Port())
             appeared = connected and (not port.connected or identity != port.identity)
             port.connected, port.identity = connected, identity
+            if connected:
+                port.display = identity
+            self._show(output_id, port)
             if appeared and identity is not None and port.lists.get(identity):
                 port.read_after[identity] = self._clock()   # it may have changed while away: read it again now
             if connected and port.document is not None and (port.pending or identity != port.carried_out_on):
@@ -554,6 +623,7 @@ class PictureController:
             with self._wake:
                 while not self._stopping and not (port.want_send or port.want_line or self._pattern_ended(port)):
                     self._wake.wait(TICK_SECONDS)
+                    self._show(output_id, port)     # a hold that ended, a change no longer tried
                 if self._stopping:
                     return
                 force = port.want_send
@@ -671,7 +741,7 @@ class PictureController:
         self._signal_step(output_id, port, document)
         last = self._applied.last(output_id)
         same = last is not None and last.identity == identity
-        if same and last.picture_change == document.picture_change:
+        if same and last.picture_change == document.picture_change and dict(last.hardware) == dict(document.hardware):
             self._finish(output_id, port, document, identity, {})   # this display already had it
             return
         carried = last.hardware if same else {}
@@ -746,6 +816,9 @@ class PictureController:
         before = answer_value(read)
         if before == value:
             return None
+        with self._wake:
+            if port.tried_at is not None and before is not None:
+                port.befores.setdefault(code, before)
         if not setting.range.holds(value):          # past the display's range, or a choice it does not list
             if before is None:
                 return HardwareResult(WriteResult.NO_ANSWER, None, None)

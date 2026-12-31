@@ -40,11 +40,11 @@ from test_display_picture_settings import (
     _view,
 )
 
-from central.displays.picture import DisplayPicture
 from central.displays.picture_history import PictureEntryKind, PictureRecord
 from central.infra import display_store
 from central.infra.picture_history_store import append_kept_in
 from central.tuning_history import bounds as retention
+from contracts.node_kept_pictures import DisplayPicture
 from contracts.node_picture import (
     NEUTRAL_SOFTWARE,
     UPGRADE_DISPLAY_LIGHT,

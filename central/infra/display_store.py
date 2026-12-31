@@ -101,7 +101,6 @@ from central.displays.model import (
 )
 from central.displays.picture import (
     PICTURE_IDLE_SECONDS,
-    DisplayPicture,
     PictureRefused,
     PictureSession,
     copied,
@@ -114,7 +113,6 @@ from central.displays.picture import (
     edited_test_pattern,
     effective_picture,
     hardware_answered,
-    held,
     kept_alive,
     kept_picture,
     picture_digest,
@@ -185,6 +183,7 @@ from central.infra.frame_setup_rows import (
     typed_picture_in,
 )
 from central.infra.house_store import house_time_in
+from central.infra.kept_picture_rows import picture_to_keep
 from central.infra.listen import listen
 from central.infra.node_link_store import PgLinkStores
 from central.infra.node_players import NODE_S_PLAYER, hold_node_in
@@ -213,6 +212,12 @@ from central.transaction_locks import acquire_runtime_locks
 from contracts.display_correction import correction_from_wire
 from contracts.models import Calibration, frame_output, frame_size_mm
 from contracts.node_calibration import TrialDocument, encode_trial_document, trial_document_key
+from contracts.node_kept_pictures import (
+    KEPT_PICTURES_KEY,
+    DisplayPicture,
+    KeptPictures,
+    encode_kept_pictures,
+)
 from contracts.node_link import Pipe
 from contracts.node_output import (
     OUTPUT_IDS,
@@ -254,6 +259,7 @@ from nodeapi.buffers import KV_OPERATION_HEADER, desired_stream, state_prefix, s
 from nodeapi.hub import DocumentSource
 from nodeapi.pull import Read
 from rules.house_time import day_start, house_date
+from rules.kept_pictures import TRYING_SAID_SECONDS, held
 from rules.power_setup import setup_of
 from rules.power_timetable import frame_timetable, unbound_timetable
 
@@ -1011,8 +1017,8 @@ _TEST_JOIN: Final = f"LEFT JOIN power_requests r ON r.frame_id=f.id AND r.reason
 
 
 def output_documents(conn: Any, device_id: str, now: float, *, trials: TrialProjection) -> dict[str, bytes]:
-    """The Node's power setup (POWER_SETUP_KEY, decision 0059; first, so a Pi works its times out from it
-    before the Output documents that changed with it), and key -> encoded document for each Output of the
+    """The Node's power setup (POWER_SETUP_KEY, decision 0059) and the pictures its displays keep
+    (KEPT_PICTURES_KEY, decision 0060), first, so a Pi has them before the documents that changed with them, and key -> encoded document for each Output of the
     Node at Central's `now`: its Output document,
     raising `document_change` only when its body differs from the one recorded, and its picture
     document, raising `picture_change` only when `picture_digest` differs (each its own columns of the
@@ -1039,7 +1045,7 @@ def output_documents(conn: Any, device_id: str, now: float, *, trials: TrialProj
     house = house_time_in(conn)
     policy = power_policy_in(conn, now)
     rows = conn.execute(
-        "SELECT seen.output_id, f.id AS frame_id, f.generation AS frame_generation, "
+        "SELECT seen.output_id, seen.display_identity, f.id AS frame_id, f.generation AS frame_generation, "
         "f.configuration_revision AS frame_revision, d.id AS d_id, d.power_method, d.switch_input_on_power_on, d.never_off_on_other_input, "
         f"{PICTURE_COLUMNS}, d.hardware_restore, {_SESSION_COLUMNS}, {SETUP_COLUMNS}, seen.document_change, seen.document_digest, "
         "seen.region_change, seen.region_digest, seen.picture_change, f.calibration, "
@@ -1053,7 +1059,9 @@ def output_documents(conn: Any, device_id: str, now: float, *, trials: TrialProj
                 for row in rows if row["frame_id"] is not None and row["output_id"] in OUTPUT_IDS}
     documents: dict[str, bytes] = {
         POWER_SETUP_KEY: encode_power_setup(setup_of(
-            policy, house, frozenset(row["frame_id"] for row in rows if row["frame_id"] is not None), now))}
+            policy, house, frozenset(row["frame_id"] for row in rows if row["frame_id"] is not None), now)),
+        KEPT_PICTURES_KEY: encode_kept_pictures(KeptPictures(tuple(
+            kept for row in rows if (kept := picture_to_keep(row, trying=_trying(row, now), now=now)) is not None)))}
     for row in rows:
         output_id = row["output_id"]
         if output_id not in OUTPUT_IDS:
@@ -1135,7 +1143,7 @@ def _picture_in_force(row: Mapping[str, Any], now: float) -> DisplayPicture:
     """What the picture document carries for the Display last seen on the Output: the picture in
     force (its open session's draft while live, `reverted` once the lease ran out with no Done;
     `picture.effective_picture`), under the Frame's hold unless a session is live (what is being
-    changed is shown as it is; `picture.held`), with a Revert's pending instruction beside it
+    changed is shown as it is; rules/kept_pictures.py `held`), with a Revert's pending instruction beside it
     (`picture.with_restore`), or a new Display's (`default_picture`) when none was seen."""
     if _no_display(row):
         return default_picture()
@@ -1143,6 +1151,14 @@ def _picture_in_force(row: Mapping[str, Any], now: float) -> DisplayPicture:
     hold = None if session is not None and session.lease.live(now) else setup_hold(row)
     return with_restore(held(effective_picture(stored_picture(row), session, now), hold, now),
                         {code: int(value) for code, value in row["hardware_restore"].items()})
+
+
+def _trying(row: Mapping[str, Any], now: float) -> int | None:
+    """What `KeptPicture.trying` says of the Display: None without a live session; else a number that rises
+    every TRYING_SAID_SECONDS as the console keeps the session alive (read from its idle deadline)."""
+    session = picture_session(row)
+    return (int(session.lease.idle_until // TRYING_SAID_SECONDS)
+            if session is not None and session.lease.live(now) else None)
 
 
 def _no_display(row: Mapping[str, Any]) -> bool:

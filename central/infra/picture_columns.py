@@ -14,8 +14,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, Final
 
-from central.displays.picture import DisplayPicture
 from contracts.display_correction import IDENTITY_CORRECTION, correction_from_wire, correction_wire
+from contracts.node_kept_pictures import DisplayPicture
 from contracts.node_picture import (
     PICTURE_LIST,
     UPGRADE_DISPLAY_LIGHT,
