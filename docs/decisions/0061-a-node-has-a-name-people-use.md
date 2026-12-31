@@ -17,9 +17,11 @@ A Node could not be named. Every view called it "Node 28d0c1", the last six char
 2. the Frames it feeds, in the order of its ports ("Fireplace Node", "Hall and Stairs Node");
 3. its serial ("Node 28d0c1"), for a Node that feeds none.
 
-So most Nodes read well with nothing to do. A name has 1 to 60 characters. Two Nodes in use never share one, ignoring case, and a retired Node frees its name. Saving an empty name takes the name back.
+So most Nodes read well with nothing to do. A name has 1 to 60 characters. Saving an empty name takes the name back.
 
-**Its page offers the upgrade.** When a release newer than the one the Node starts next is ready, the page says "v0.62.0 is available." with **Install v0.62.0…** beside Reboot. It opens the same confirmation as Releases and sends the same request, for that Node alone. The page also says an Install's progress, and that a release did not come up and why. A release the Node went back from is not offered there again; Releases can still install it.
+**Two Nodes in use are never called the same**, ignoring case. A name another Node is called by is refused. A Frame connected or renamed later can still make two equal ("Hall Node" given to one, and Frame Hall connected to another); then the Node nobody named says its whole serial too ("Hall Node (1000000028d0c1)"). A retired Node frees its name.
+
+**Its page offers the upgrade.** When a release newer than the one the Node starts next is ready, the page says "v0.62.0 is available." with **Install v0.62.0…** beside Reboot. It opens the same confirmation as Releases and sends the same request, for that Node alone. The page also says an Install's progress, and that a release did not come up and why, whether or not the Node is online. Nothing is offered while no newer release is ready, or while the Node is not online. A release the Node went back from is not offered there again; Releases can still install it.
 
 **Retire asks for the name.** The person types what the Node is called, where they typed six characters of the serial.
 

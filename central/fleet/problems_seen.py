@@ -96,14 +96,17 @@ def _words_kept(scheduler: SchedulerFacts) -> bool:
 
 def _nodes(nodes: Collection[NodeLook]) -> Iterator[Finding]:
     for node in nodes:
-        every = tuple(sorted(frame.name for frame in node.frames.values()))
+        # A Node nobody named is called by its Frames already (central/fleet/node_names.py): only which of
+        # two a port feeds is left to say.
+        named = node.given_name is not None
+        every = tuple(sorted(frame.name for frame in node.frames.values())) if named else ()
         if node.went_back is not None:
             title, text = went_back_words(node.name, node.went_back.version, every)
             yield Finding(ProblemKey(ProblemLayer.NODE, node.device_id, "", WENT_BACK), title, text)
         for need in node.needs:
             if need.severity is NeedSeverity.ALARM:
                 part = _part(need)
-                fed = (node.frames[part].name,) if part in node.frames else every
+                fed = (node.frames[part].name,) if part in node.frames and (named or len(node.frames) > 1) else every
                 title, text = node_words(node.name, need.layer, str(need.word), fed)
                 yield Finding(ProblemKey(ProblemLayer(need.layer), node.device_id, part, str(need.word)), title, text)
 

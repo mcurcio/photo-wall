@@ -1155,6 +1155,7 @@ export interface SoftwarePictureView {
 
 export interface SourceAttentionView {
   address: string;
+  called: string;
   doubt: DoubtView;
   frames: string[];
   lights: RoomLightId[];

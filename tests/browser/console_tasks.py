@@ -185,7 +185,7 @@ def node_called(registry, device_id):
     """A Node's one name now, on every page (central/fleet/node_names.py): given, else its Frames', else its
     serial's. It follows a bind, an unbind and a rename: ask again after one."""
     with registry.db.transaction() as conn:
-        return node_names_in(conn)[device_id]
+        return node_names_in(conn)[device_id].called
 
 
 def node_name(registry, player_id):

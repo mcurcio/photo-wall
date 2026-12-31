@@ -203,12 +203,12 @@ def test_a_nodes_own_page_offers_the_newest_ready_release_it_does_not_start_alre
     said = out["onNode"]
     assert said["older"] == {"serial": "S1", "install": None, "wentBack": None, "offer": "v2.0.0", "next": None}
     assert said["newest"] == {"serial": "S1", "install": None, "wentBack": None, "offer": None, "next": "v2.0.0"}
-    assert said["unlisted"] == said["newerSince"] == said["noneReady"] == "v2.0.0"
+    assert said["unlisted"] == said["newerSince"] == "v2.0.0"
     assert (said["installing"]["install"], said["installing"]["offer"]) == ("Installing v2.0.0: Central is downloading it", None)
     # It went back from the newest: said, and not offered again here.
     assert said["wentBack"]["wentBack"].startswith("v2.0.0 did not come up") and said["wentBack"]["offer"] is None
-    # It starts a newer one than Central would choose; none ready is offered as Update the wall offers it.
-    assert said["newerThanAnyReady"] is None and said["unknown"] == [None, None]
+    # It starts a newer one than Central would choose; or none is ready, and nothing is offered.
+    assert said["newerThanAnyReady"] is None and said["noneReady"] is None and said["unknown"] == [None, None]
 
 
 def test_the_wall_is_on_a_release_only_when_every_player_chose_it(out):

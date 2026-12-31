@@ -702,7 +702,7 @@ The object labels (House, Wall, Frame, Display, Node, Photo source, Scene, Sched
 | Presented; Sent, waiting for the Frame | Display Host's presentation acknowledgement ([U9](requirements.md#failure-visibility-and-recovery)) | never "on the display": the panel's pixels are a separate observation |
 | Player | the Player layer of a Node (`contracts/layers.py` `PlayerWord`) | Starting up, Running, Not responding, Stopped, Can't tell; "Restart Player". Never for the box |
 | Node | the hardware behind the Displays (`contracts/node_state.py` `NodeState`) | Online, Offline, Can't tell (whether Central reaches it); Healthy, Starting, Too hot, Low power, Storage low, Clock not set, Could not start fully, Part of its software stopped. Raspberry Pi 5 is its kind, never its name |
-| Mantel Pi; Fireplace Node; Node 3f2a9c | the Node's name (`central/fleet/node_names.py`, [0061](decisions/0061-a-node-has-a-name-people-use.md)) | the name a person gave it, else the Frames it feeds, else its serial's; served by Central, never made in the console |
+| Mantel Pi; Fireplace Node; Node 3f2a9c | the Node's name (`central/fleet/node_names.py`, [0061](decisions/0061-a-node-has-a-name-people-use.md)) | the name a person gave it, else the Frames it feeds, else its serial's; served by Central; the console shows an id only for a Node it has not read |
 | HDMI port's state | `PortState` (`contracts/node_ports.py`) | Connected, Disconnected, Can't tell; then one line on why nothing is drawn |
 | Display's state | `DisplayState` (`contracts/node_ports.py`) | On, Off, On another input, Not responding, Can't tell; always "when last asked" |
 | Central's state | `central/fleet/central_layer.py` | Working, Starting, or the fault by name; on Hardware and the top bar |

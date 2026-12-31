@@ -19,6 +19,7 @@ class PlayerInventory(Model):
     id: Identifier
     device_id: Identifier
     node_name: str                             # what its Node is called (central/fleet/node_names.py)
+    node_given_name: str | None = None         # the name a person gave it
     authority_epoch: int = Field(ge=1, strict=True)
     registered_at: Instant
     last_seen: Instant

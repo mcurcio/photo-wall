@@ -165,8 +165,8 @@ export interface NodeUpdate {
   install: string | null;
   /** That Central put it back to an earlier version, from which and why, or null. */
   wentBack: string | null;
-  /** The newest release worth installing: stable, newer than the one the Node starts next, and not one it went back
-   * from; null: none. */
+  /** The newest ready release (Central's `default`), when it is newer than the one the Node starts next and not one
+   * it went back from; null: none. */
   offer: ReleaseView | null;
   /** The version it starts next, when that is not the one it runs; null: the same, or not known. */
   next: ReleaseTag | null;
@@ -178,7 +178,7 @@ export function nodeUpdate(view: ReleasesView | null, deviceId: string, running:
   const player = view?.players.find((each) => each.device_id === deviceId);
   if (view == null || player === undefined) return null;
   const next = bootsNext(player, view);
-  const target = updateTarget(view);
+  const target = view.default;
   const at = (version: ReleaseTag | null) => view.releases.findIndex((release) => release.version === version);
   // The list is newest first; a version older than all it holds is not in it.
   const newer = target !== null && target !== next && (at(next) === -1 || at(target) < at(next));

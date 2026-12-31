@@ -12,7 +12,7 @@ from central.fleet.central_layer import CentralFacts, CentralLayerView, central_
 from central.fleet.needs_you import NeedsYou, needs_you
 from central.fleet.node_bus_presence import bus_links_in, hub_state_in
 from central.fleet.node_layers import NodeLayersView, PortFrame, node_layers_in, port_frames_in
-from central.fleet.node_names import node_called
+from central.fleet.node_names import node_names_in
 from central.fleet.pi_reboot import reboots_under_way_in
 from central.fleet.player_restart import restarts_under_way_in
 from central.frame_status.policy import CONTINUATION_LIMIT_SECONDS
@@ -21,7 +21,7 @@ from central.infra.player_versions import WentBack, installs_restarting_in, went
 from central.scheduler import SchedulerFacts
 
 # Every active Node that a boot offer gave a serial (a demo Player's has none: it is no hardware).
-_NODES_SQL: Final = ("SELECT device_id,serial,name FROM devices WHERE retired_at IS NULL AND serial IS NOT NULL "
+_NODES_SQL: Final = ("SELECT device_id,serial FROM devices WHERE retired_at IS NULL AND serial IS NOT NULL "
                      "ORDER BY device_id")
 
 WENT_BACK_SECONDS: Final = 86400.0     # how long a Node that went back is something to tell a person
@@ -62,10 +62,10 @@ def fleet_look_in(conn: Any, scheduler: SchedulerFacts, *, now: float) -> FleetL
         scheduler=scheduler, hub=hub, hub_since=hub_since, planning=planning,
         nodes=[(view, frames.get(device_id, {})) for device_id, view in layers.items()]),
         continuation_limit=CONTINUATION_LIMIT_SECONDS)
+    names = node_names_in(conn)
     return FleetLook(central=central, nodes=tuple(NodeLook(
-        device_id=device_id, serial=node["serial"], given_name=node["name"], layers=layers[device_id],
-        name=node_called(node["name"], [frame.name for _, frame in sorted(frames.get(device_id, {}).items())],
-                         serial=node["serial"], device_id=device_id),
+        device_id=device_id, serial=node["serial"], name=names[device_id].called, given_name=names[device_id].given,
+        layers=layers[device_id],
         frames=frames.get(device_id, {}), under_way=device_id in under_way, went_back=went_back.get(device_id),
         needs=needs_you(layers[device_id], frames.get(device_id, {}), request_under_way=device_id in under_way))
         for node in nodes for device_id in (node["device_id"],)))

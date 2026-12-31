@@ -90,7 +90,7 @@ class PgCentralStateReads:
         return Installation(
             frames=tuple(FrameListing(id=frame.id, name=frame.name, driven_by=driven_by(frame))
                          for frame in inventory.frames),
-            players=tuple(PlayerListing(serial=serial, name=names[device_id][:NAME_MAX], address=addresses.get(device_id))
+            players=tuple(PlayerListing(serial=serial, name=names[device_id].called[:NAME_MAX], address=addresses.get(device_id))
                           for device_id, serial in sorted(serials.items(), key=lambda pair: pair[1])))
 
     def listening(self) -> Listening:

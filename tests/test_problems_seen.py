@@ -36,13 +36,13 @@ SHOWN = FrameSeen("hall", "Hall", StatusWord.SHOWING, Row.SHOWING, None, PI, HDM
 
 
 def a_node(node=None, player=None, port=None, display=None, *, linked=True, hub="reachable", feeds=True, off=False,
-           under_way=False) -> NodeLook:
+           under_way=False, given="Mantel Pi") -> NodeLook:
     node, player = node or node_state("c0ffee02"), player or player_state()
     frames = {HDMI_1: PortFrame("hall", "Hall", off, None)} if feeds else {}
     layers = node_layers(BusLink(linked=linked, last_heard=5.0, hub=hub, reached=bool(linked)), (6.0, node), (7.0, player),
                          {HDMI_1: (8.0, port or port_state())}, {HDMI_1: (9.0, display or display_state())},
                          frames, (HDMI_1, HDMI_2), offered=None)
-    return NodeLook(PI, "serial", "Node 28d0c1", None, layers, frames, needs_you(layers, frames, request_under_way=under_way), under_way)
+    return NodeLook(PI, "serial", "Hall Node" if given is None else given, given, layers, frames, needs_you(layers, frames, request_under_way=under_way), under_way)
 
 
 def seen(*nodes, frames=(), central=WORKING, status=OK_STEP, scheduler=SchedulerStatus.OK):
@@ -74,7 +74,10 @@ def test_every_alarm_has_words():
 def test_a_hot_node_is_a_problem_that_names_its_frames():
     look = seen(a_node(HOT), frames=[SHOWN])
     [finding] = look.wrong.values()
-    assert (finding.key, finding.title) == (key("node", "too_hot"), "Node 28d0c1 (Hall) is too hot")
+    assert (finding.key, finding.title) == (key("node", "too_hot"), "Mantel Pi (Hall) is too hot")
+    # One nobody named is called by its Frame already.
+    [unnamed] = seen(a_node(HOT, given=None), frames=[SHOWN]).wrong.values()
+    assert unnamed.title == "Hall Node is too hot"
 
 
 def test_a_notice_is_none():

@@ -61,7 +61,7 @@ class NodeReleaseCatalog:
         return ReleasesView(
             read_at=read_at, releases=tuple(releases),
             players=tuple(PlayerVersionView(
-                serial=pi.serial, device_id=pi.device_id, name=names[pi.device_id], version=pi.version,
+                serial=pi.serial, device_id=pi.device_id, name=names[pi.device_id].called, version=pi.version,
                 chosen=pi.chosen, previous=pi.previous, install=pi.install, running=running.get(pi.device_id),
                 went_back=None if pi.went_back is None else WentBackView(
                     version=pi.went_back.version, at=pi.went_back.at, because=pi.went_back.because))

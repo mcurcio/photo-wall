@@ -5,7 +5,7 @@ import { Button } from "../ui/button";
 import { Field, TextInput } from "../ui/field";
 import { type NameAnswer, nameProblem, nameRefusal } from "./given-name";
 
-const UNNAMED = "Leave it empty to call it by the Frame it feeds.";
+const UNNAMED = "Leave it empty and it is called by the Frame it feeds, or by its serial if it feeds none.";
 
 /** Naming a Node (decision 0061), or, with an empty name, taking its name back. */
 function NameNodeDialog({ name, given, onSave, onClose }: {

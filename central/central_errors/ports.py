@@ -20,7 +20,11 @@ class SourceAdvice(Protocol):
         cant-read + update-central -> "Update Photo Wall (Central)"; cant-read + matched -> "Photo Wall
         can't read this Galleria: report a bug"; cant-tell -> "Check {entity} in Home Assistant";
         link-closed -> "Check Home Assistant and its Galleria integration". A Pi's meter: cant-read ->
-        "Install the current release on Node device-…"; cant-tell -> "Check the light meter on Node device-…"."""
+        "Install the current release on Hall Node"; cant-tell -> "Check the light meter on Hall Node"."""
+        ...
+
+    def called(self, reference: Reference) -> str:
+        """What people call `reference`: a Home Assistant entity id, or the name of the Node a meter is on."""
         ...
 
 

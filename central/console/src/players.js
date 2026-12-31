@@ -68,7 +68,7 @@ export function piHref(snapshot, deviceId, part) {
  * What a Node is called, everywhere the console names one: the name Central serves
  * (central/fleet/node_names.py: the one a person gave it, else the Frames it feeds, else its serial's), with
  * its Player in the snapshot, or in the host read for one no Player enrolled on. Never made here: an id
- * stands only for a Node Central lists nowhere.
+ * stands only for a Node neither read holds.
  *
  * @param {object|null} snapshot
  * @param {{devices?: Map<string, object>}|null} bootFacts

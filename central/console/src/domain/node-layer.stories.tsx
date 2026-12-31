@@ -38,6 +38,9 @@ export const Healthy: Story = {};
 export const StartsAnother: Story = { args: { update: { ...UPDATE, next: "v0.53.0" } } };
 /** A newer release is ready: the notice, and Install beside Reboot. */
 export const UpdateAvailable: Story = { args: { update: { ...UPDATE, offer: NEWER } } };
+/** Central's own record, told of a Node nobody hears too; nothing is offered to it. */
+export const WentBackOffline: Story = { args: { ...stated({ ...SILENT_NODE, reach: "offline", last_heard: AT - 18_000 }, need("offline")),
+  update: { ...UPDATE, offer: NEWER, wentBack: "v0.53.0 did not come up: its Player was not running. Central put back the last version it ran well on, at 21:04." } } };
 export const Installing: Story = { args: { busy: true, update: { ...UPDATE, install: "Installing v0.53.0: Central is downloading it" } } };
 export const WentBack: Story = { args: { update: { ...UPDATE,
   wentBack: "v0.53.0 did not come up: its Player was not running. Central put back the last version it ran well on, at 21:04." } } };

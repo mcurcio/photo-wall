@@ -90,7 +90,7 @@ export interface NodePageProps {
   /** Everything the page writes to the Node's equipment (equipmentApi.js `equipmentWrites`, handed in). */
   writes: PiWrites;
   /** The Releases read: its answer (null until one arrives), and read again now. */
-  releases: { read: ReleasesView | null; refresh: () => Promise<void> };
+  releases: { read: ReleasesView | null; error: object | null; refresh: () => Promise<void> };
   /** Install a release on the Node (releases.js `sendInstall`, handed in). */
   install: SendInstall;
 }
@@ -106,11 +106,11 @@ export function NodePage({ deviceId, part, snapshot, bootFacts, hosts, refresh, 
   const now = hostsNow(hosts);
   const row = nodeRows(snapshot, bootFacts, now).find((candidate) => candidate.deviceId === deviceId) ?? null;
   if (row === null || now.state === "loading") {
-    const name = row?.name ?? `Node ${deviceId}`;
+    const name = row?.name ?? "Node";
     return (
       <HeadingLevel level={2}>
         <EntityPage header={<NodeHeader name={name} />}>
-          {now.state === "read" ? <EmptyState>{`${name} is not known to Central.`}</EmptyState>
+          {now.state === "read" ? <EmptyState>This Node is not known to Central.</EmptyState>
             : now.state === "away" ? <Note live>{NO_ANSWER}</Note>
               : LOADING.map((title) => <LayerStatus key={title} title={title} chips={[]} loading />)}
         </EntityPage>
@@ -230,7 +230,7 @@ function KnownNode({ snapshot, refresh, askReboot, writes, releases, install, ro
         {done !== null && <Note live>{done}</Note>}
         {installing !== null && update !== null && (
           <InstallDialog node={{ serial: update.serial, name: row.name }} release={installing} send={install}
-            onClose={() => setInstalling(null)} onDone={say} onSent={() => { changed(); void rereadReleases(); }} />
+            onClose={() => setInstalling(null)} onSent={() => { changed(); void rereadReleases(); }} />
         )}
         {retired ? (
           <>
@@ -242,7 +242,7 @@ function KnownNode({ snapshot, refresh, askReboot, writes, releases, install, ro
             <Boundary resetKey={readAt}>
               <NodeLayer needs={row.needs} now={readAt} away={away} busy={asking} layers={row.layers}
                 records={{ serial: row.record.serial, deviceId, node: servedNode(now.last, deviceId), offer: offer ?? null }}
-                update={update} onInstall={setInstalling}
+                update={update} releasesUnread={releases.error !== null} onInstall={setInstalling}
                 reboot={newest} rebootShown={mine.some((held) => held.requestId === newest?.request_id)}
                 onReboot={() => ask("reboot-node")}>
                 {progress("reboot-node")}

@@ -14,6 +14,7 @@ from central.central_errors.views import (
     FrameNotReported,
     SourceAttentionView,
 )
+from central.fleet.node_names import NodeName
 from central.infra.home_assistant.advice import HomeAssistantAdvice, galleria_advice
 from central.infra.home_assistant.settings import galleria_view
 from central.infra.light_sensor_judge import PI_SOURCE, PiMeterAdvice
@@ -68,6 +69,9 @@ class Advice:
         assert reference.source == self.source   # dispatched by source
         return f"{reason.value} {reference.address}"
 
+    def called(self, reference) -> str:
+        return f"the {reference.address}"
+
 
 def test_every_named_reference_in_doubt_with_its_lights_frames_and_what_to_do():
     """Mutation probe: dropping the colour sensor's lights -> "sky" reaches no Frame."""
@@ -80,11 +84,11 @@ def test_every_named_reference_in_doubt_with_its_lights_frames_and_what_to_do():
     naming = {"family": ("hall", "stairs"), "window": ("hall",), "room": ("study",)}
     view = in_doubt(LIGHTS, SENSORS, COLOUR_SENSORS, facts, naming, {HA: Advice(HA), PI_SOURCE: Advice(PI_SOURCE)})
     assert view.in_doubt == (
-        SourceAttentionView(source=HA, address="light.family_room", doubt=DoubtView(reason="cant-read", since=100.0),
+        SourceAttentionView(source=HA, address="light.family_room", called="the light.family_room", doubt=DoubtView(reason="cant-read", since=100.0),
                             lights=("family",), frames=("hall", "stairs"), what_to_do="cant-read light.family_room"),
-        SourceAttentionView(source=PI_SOURCE, address="device-" + "a" * 64, doubt=DoubtView(reason="cant-tell", since=50.0),
+        SourceAttentionView(source=PI_SOURCE, address="device-" + "a" * 64, called="the " + METER.address, doubt=DoubtView(reason="cant-tell", since=50.0),
                             lights=("window",), frames=("hall",), what_to_do="cant-tell " + METER.address),
-        SourceAttentionView(source=HA, address="sensor.sky", doubt=DoubtView(reason="link-closed", since=70.0),
+        SourceAttentionView(source=HA, address="sensor.sky", called="the sensor.sky", doubt=DoubtView(reason="link-closed", since=70.0),
                             lights=("window", "room"), frames=("hall", "study"), what_to_do="link-closed sensor.sky"))
     assert in_doubt(LIGHTS, SENSORS, COLOUR_SENSORS, Facts(lights={}, readings={}, colours={}), naming, {}).in_doubt == ()
 
@@ -124,8 +128,12 @@ def test_what_to_do_about_a_home_assistant_reference():
 
 
 def test_what_to_do_about_a_pi_s_meter():
-    assert PiMeterAdvice().what_to_do(METER, DoubtReason.CANT_READ) == "Install the current release on Node " + METER.address
-    assert PiMeterAdvice().what_to_do(METER, DoubtReason.CANT_TELL) == "Check the light meter on Node " + METER.address
+    """By the Node's name (decision 0061), never its id. Mutation probe: say the address -> fails."""
+    advice = PiMeterAdvice(lambda: {METER.address: NodeName(called="Hall Node", given=None)})
+    assert advice.what_to_do(METER, DoubtReason.CANT_READ) == "Install the current release on Hall Node"
+    assert advice.what_to_do(METER, DoubtReason.CANT_TELL) == "Check the light meter on Hall Node"
+    assert advice.called(METER) == "Hall Node"
+    assert METER.address not in PiMeterAdvice(dict).what_to_do(METER, DoubtReason.CANT_TELL)
 
 
 WORDS = CentralWords(line1="Photo Wall can't read Family Room Lights · since 29 Oct 18:05",

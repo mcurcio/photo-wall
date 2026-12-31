@@ -140,7 +140,7 @@ def _behind(house, pi, page):
 
 def _light_in_doubt(house, pi, page):
     house.impeded(pi, "kitchen", "family-room-lights")
-    _serve(page, errors={"in_doubt": [{"source": "home-assistant", "address": "light.family_room", "lights": ["family-room-lights"],
+    _serve(page, errors={"in_doubt": [{"source": "home-assistant", "address": "light.family_room", "called": "light.family_room", "lights": ["family-room-lights"],
                                        "doubt": {"reason": "cant-read", "since": 1_791_000_000}, "frames": ["kitchen"],
                                        "what_to_do": UPDATE_GALLERIA}]})
 
@@ -398,7 +398,7 @@ def test_house_lights_says_the_light_in_doubt_first_with_what_to_do_and_its_fram
     """Gap 1: the light that blacks a Frame, at the top of the page the link opens, with no link to itself."""
     with home_server(registry) as (origin, house):
         _house(house)
-        errors = {"in_doubt": [{"source": "home-assistant", "address": "light.family_room", "lights": ["family-room-lights"],
+        errors = {"in_doubt": [{"source": "home-assistant", "address": "light.family_room", "called": "light.family_room", "lights": ["family-room-lights"],
                                 "doubt": {"reason": "cant-read", "since": 1_791_000_000}, "frames": ["kitchen"],
                                 "what_to_do": UPDATE_GALLERIA}]}
         _serve(page, errors=errors)

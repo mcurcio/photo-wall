@@ -56,7 +56,7 @@ export function RetireDialog({
   };
   return (
     <SaveDialog title={`Retire ${node}?`} action={retireAction(node)} danger
-      ready={typed.trim().toLowerCase() === node.toLowerCase()}
+      ready={typed.trim().toLowerCase() === node.trim().toLowerCase()}
       onSave={send} onClose={() => onClose(taken.current)} finalFocus={() => (taken.current ? finalFocus() : null)}>
       {({ busy, edited }) => (
         <Stack>

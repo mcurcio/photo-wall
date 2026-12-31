@@ -18,8 +18,8 @@ export interface InstallDialogProps {
   release: ReleaseView;
   send: SendInstall;
   onClose: () => void;
-  /** Taken: what the Node does now, "Hall Node: Installing v0.62.0: …". */
-  onDone: (words: string) => void;
+  /** Taken: what the Node does now, "Hall Node: Installing v0.62.0: …"; left out where its progress shows anyway. */
+  onDone?: (words: string) => void;
   /** Answered, whatever the answer: read again. */
   onSent: () => void;
 }
@@ -36,7 +36,7 @@ export function InstallDialog({ node, release, send, onClose, onDone, onSent }: 
     onSent();
     if (answer.outcome === "refused") return answer.message;
     if (answer.outcome === "unknown") return { ended: answer.message };
-    onDone(`${node.name}: ${installWords(answer.install, version)}.`);
+    onDone?.(`${node.name}: ${installWords(answer.install, version)}.`);
     return null;
   };
   return (

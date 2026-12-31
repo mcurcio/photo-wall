@@ -39,6 +39,7 @@ from central.display_routes import mount_display_routes, mount_picture_routes
 from central.display_setup_routes import mount_display_setup_routes
 from central.fleet.leaf_bridge import mount_bus_bridges
 from central.fleet.node_boot import NodeBootConfig
+from central.fleet.node_names import node_names_now
 from central.fleet.node_routes import mount_node_routes
 from central.fleet.node_watches import NodeWatches
 from central.frame_lighting.paper_profiles import LUT_RECIPE_ID
@@ -1059,7 +1060,7 @@ def create_app(
     mount_home_assistant_routes(app, admin=admin, settings=PgHomeAssistantSettings(db, version))
     mount_central_error_routes(app, admin=admin, errors=PgCentralErrors(db, house_lock, {
         home_assistant_references.SOURCE: HomeAssistantAdvice(room_lights.galleria_birth, version),
-        PI_SOURCE: PiMeterAdvice()}))
+        PI_SOURCE: PiMeterAdvice(lambda: node_names_now(db))}))
     pictures = PgPictureSessions(db)
     mount_picture_routes(app, admin=admin, queries=pictures, commands=pictures)
     mount_display_setup_routes(app, admin=admin, store=display_setup,

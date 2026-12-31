@@ -363,9 +363,9 @@ export function causeAndFix(row: SourceAttentionView): string {
 }
 
 /** Who a row is about: the room lights its source reports, by name ("Family Room Lights, Hall lamp"),
- * else its address (a Sensor that measures no light, a colour sensor). */
+ * else what its source calls it (a Sensor that measures no light, a colour sensor). */
 export function subjectWords(row: SourceAttentionView, names: Readonly<Record<string, string>>): string {
-  return row.lights.length === 0 ? row.address : row.lights.map((id) => names[id] ?? id).join(", ");
+  return row.lights.length === 0 ? row.called : row.lights.map((id) => names[id] ?? id).join(", ");
 }
 
 /** The evidence under Details: where the word comes from ("home-assistant · light.family_room"). */
