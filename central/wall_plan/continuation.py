@@ -27,6 +27,7 @@ contracts/continuation.py's. Pure: no database, no I/O.
 """
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping, Sequence
 
 from pydantic import Field
@@ -65,7 +66,7 @@ class ContinuationSegment(Model):
     until: Instant | None = None
     keeps_steps: bool = False       # contracts/models.py `Continuation.keeps_steps` (decision 0054)
     candidates: tuple[ListedPhoto, ...]
-    # Decision 0055: what it may list as spares, the last shown first, and how many of them.
+    # Decision 0055: what it may list as spares, the last shown first, and how many its Frame may.
     spares: tuple[SpareCandidate, ...] = ()
     spare_limit: int = Field(default=0, ge=0)
 
@@ -133,12 +134,13 @@ def continuation_lists(segments: Sequence[ContinuationSegment], *,
 def _deal_spares(found: Sequence[tuple[ContinuationSegment, Extent, tuple[str, ...], list[SpareCandidate]]],
                  extents: Mapping[str, Sequence[FrameExtent]],
                  listed: dict[str, list[FrameExtent]]) -> None:
-    """Give each segment its spares, one each in turn, and add them to what is `listed`."""
+    """Give each segment its spares, one each in turn, a Frame's segments sharing its limit, and add them to what is `listed`."""
     waiting = [(segment, span, spares, iter(segment.spares)) for segment, span, _, spares in found]
+    dealt: Counter[str] = Counter()
     while waiting:
         going_on = []
         for segment, span, spares, candidates in waiting:
-            if len(spares) >= segment.spare_limit:
+            if dealt[segment.frame_id] >= segment.spare_limit:
                 continue
             for spare in candidates:
                 asset_id = spare.candidate.asset_id
@@ -149,6 +151,7 @@ def _deal_spares(found: Sequence[tuple[ContinuationSegment, Extent, tuple[str, .
                         or _elsewhere(segment.frame_id, extent, extents.get(asset_id, ()))):
                     continue
                 spares.append(spare)
+                dealt[segment.frame_id] += 1
                 listed.setdefault(asset_id, []).append(FrameExtent(frame_id=segment.frame_id, extent=extent))
                 going_on.append((segment, span, spares, candidates))
                 break

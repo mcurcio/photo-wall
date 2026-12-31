@@ -572,18 +572,27 @@ class Executor:
 
     def _look_for_spares(self) -> None:
         """Worker: which spares the cache still holds, each file's bytes checked once, when it is found,
-        and a pin for each slot made from one: the only pins a spare's copy has."""
+        and a pin for each slot made from one: the only pins a spare's copy has. A slot whose file is
+        gone by then is dropped, so its turn shows another photo."""
         with self._lock:
             spares = tuple(self._spares.values())
-            slots = [(a.owner, a.layer.variant) for a in self._assignments.values()
+            slots = [(key, a) for key, a in self._assignments.items()
                      if a.source in self._spares and a.owner not in self._pin_intents]
-        for owner, variant in slots:
+        for key, slot in slots:
             try:
-                self.cache.pin(variant, owner)
+                self.cache.pin(slot.layer.variant, slot.owner)
+                kept = slot.path is not None and slot.path.is_file()
             except (CacheError, OSError):
-                continue
+                kept = False
             with self._lock:
-                self._pin_intents[owner] = variant.key
+                if kept:
+                    self._pin_intents[slot.owner] = slot.layer.variant.key
+                elif not slot.prepared and self._assignments.get(key) is slot:
+                    # Its file went to a planned photo first: the turn is made again from what is held.
+                    del self._assignments[key]
+                    self._renderer_releases.add(key)
+                    if (spare := self._spares.get(slot.source)) is not None:
+                        spare.path = None
         for spare in spares:
             try:
                 path = (spare.path if spare.path is not None and spare.path.is_file()

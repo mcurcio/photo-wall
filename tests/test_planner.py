@@ -809,7 +809,7 @@ def test_at_an_hour_a_photo_a_frame_has_the_photos_it_showed_to_go_on_with():
     assert len(bare.layers) == 1 and [len(each.photos) for each in bare.continuations] == [1]
     assert _spares(bare) == [] and _spares(proposal) == [ids[name] for name in reversed(shown)]
     assert proposal.layers == bare.layers
-    assert proposal.may_spare == {each.asset_id for each in FORTY[:5]}
+    assert proposal.may_spare == {("hdmi-1", each.asset_id) for each in FORTY[:5]}
 
 
 @pytest.mark.parametrize("gone", ["out of its Sources", "never shown", "no longer fits", "copy lost",
@@ -853,6 +853,27 @@ def test_a_spare_read_that_fails_leaves_the_frame_its_plan_and_its_continuation(
     monkeypatch.setattr(PoolLines, "fitting", failing)
     proposal = _hourly(["p1"], assets=FORTY)
     assert proposal.layers and proposal.continuations and _spares(proposal) == []
+
+
+def test_each_frame_of_a_scene_is_judged_by_its_own_sources():
+    """A Scene gives each Frame its Sources: what the left one showed is no spare once it draws on
+    another, whatever the right one draws on. Mutation probe: look a Run's turn up without its
+    Frame."""
+    others = tuple(candidate(f"q{n}", captured=n) for n in range(40))
+    bindings = {"player-one": (binding("left", "hdmi-1"), binding("right", "hdmi-2"))}
+    instance = runtime(cycle=3600, contributions=(
+        Contribution(target="frame:left", source_refs=("holiday:1",)),
+        Contribution(target="frame:right", source_refs=("garden:1",))))
+    proposal = project(
+        instance, 1800, bindings_by_player=bindings, settings=FitSettings(),
+        frame_outputs=full_screen(bindings), authored_candidates={}, locked_assignments={},
+        lines=PoolLines({"holiday:1": pool("holiday:1", *FORTY), "garden:1": pool("garden:1", *others)}),
+        history=WallHistory(), horizon_seconds=300, plan_seconds=3600, spares=SpareSource(
+            shown={("left", "scene"): ("p1", "q1"), ("right", "scene"): ("p2", "q2")},
+            candidates={each.asset_id: each for each in (*FORTY, *others)})).for_player("player-one")
+    assert {each.output_id: [spare.variant.asset_id for spare in each.spares]
+            for each in proposal.continuations} == {
+                "hdmi-1": [FORTY[1].variant.asset_id], "hdmi-2": [others[2].variant.asset_id]}
 
 
 def test_a_show_over_the_default_scene_gives_two_continuations_one_after_the_other():

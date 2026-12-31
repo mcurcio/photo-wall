@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -79,6 +80,7 @@ from central.wall_plan.order import (
     SceneLine,
     SceneLines,
     ScenePass,
+    ShapeBounds,
     SourceLine,
     WallHistory,
     last_shown_at,
@@ -104,6 +106,8 @@ from contracts.models import (
     video_seconds,
 )
 from contracts.on_screen import Extent
+
+LOG = logging.getLogger(__name__)
 
 
 class PlanningError(ValueError):
@@ -226,8 +230,8 @@ class PlayerProposal(Model):
     # Decision 0032 (slice B): each Run's continuation on each of this Player's Outputs past its
     # layers (central/wall_plan/continuation.py `continuation_lists`).
     continuations: tuple[Continuation, ...] = ()
-    # Decision 0055: the photos any of its continuations may list as spares now, by asset id.
-    may_spare: frozenset[str] = frozenset()
+    # Decision 0055: the photos each Output may list as spares now: (output id, asset id).
+    may_spare: frozenset[tuple[str, str]] = frozenset()
 
 
 class Projection(Model):
@@ -922,7 +926,8 @@ class _ProjectionBuilder:
         self.actions = actions or _Applied()
         self.paced = paced or PacedPlan()      # decision 0054 (central/planner_paced.py)
         self.spare_source = spare_source or SpareSource()      # decision 0055
-        self.may_spare: dict[str, set[str]] = {}
+        self.may_spare: dict[str, set[tuple[str, str]]] = {}
+        self.fitting: dict[tuple, int] = {}         # this pass's counts (`_fitting`)
         self.fixed_photos: dict[str, str] = {}
         self.offered_fixed: list[PlannedPhoto] = []
         self.limits, self.sources, self.lines, self.authored, self.locks = (
@@ -1670,21 +1675,22 @@ class _ProjectionBuilder:
         photos, nor for one that keeps its steps' lengths."""
         if not self.spare_source.shown:
             return list(segments)
-        views = {intent.run_id: intent for intent in self.turns.values() if intent.kind == "media"}
-        pools = [self._keys_of(views[segment.run_id].source_refs) if segment.run_id in views
-                 else frozenset() for segment in segments]
+        turns = {(intent.run_id, intent.target): intent for intent in self.turns.values()
+                 if intent.kind == "media"}
+        views = [turns.get((segment.run_id, f"frame:{segment.frame_id}")) for segment in segments]
+        pools = [self._keys_of(view.source_refs) if view is not None else frozenset() for view in views]
         on_wall = len({photo.asset_id for photo in planned if photo.asset_id is not None})
         found = []
-        for segment, keys in zip(segments, pools, strict=True):
-            view = views.get(segment.run_id)
+        for segment, view, keys in zip(segments, views, pools, strict=True):
             if view is not None and keys and not view.asset_refs and not segment.keeps_steps:
                 frames = len({other.frame_id for other, others in zip(segments, pools, strict=True)
                               if others & keys})
                 # The continuation is whole without its spares: a read that fails leaves them out alone.
                 try:
                     segment = self._spares_of(segment, view, keys, frames, on_wall)
-                except Exception as error:   # noqa: BLE001 - the bulkhead names it
-                    self.refuse(view, error)
+                except Exception as error:   # noqa: BLE001 - the plan itself stands
+                    LOG.warning("spare photos left out for Frame %s: %s", segment.frame_id,
+                                type(error).__name__)
             found.append(segment)
         return found
 
@@ -1701,13 +1707,19 @@ class _ProjectionBuilder:
                        and (spare := self._spare(asset_id, target, crop_limit, view)) is not None)
         if not spares:
             return segment
-        fitting = self.lines.fitting(keys, still_bounds(target, crop_limit),
-                                     limit=enough_fitting(on_wall, frames))
+        fitting = self._fitting(keys, still_bounds(target, crop_limit), enough_fitting(on_wall, frames))
         limit = spare_allowance(fitting, on_wall, frames)
         if limit:
             self.may_spare.setdefault(segment.player_id, set()).update(
-                spare.candidate.asset_id for spare in spares)
+                (segment.output_id, spare.candidate.asset_id) for spare in spares)
         return segment.model_copy(update={"spares": spares, "spare_limit": limit})
+
+    def _fitting(self, keys: frozenset[str], shape: ShapeBounds, limit: int) -> int:
+        """`SceneLines.fitting`, read once a pass for the Frames of one shape on the same Sources."""
+        asked = (keys, shape, limit)
+        if asked not in self.fitting:
+            self.fitting[asked] = self.lines.fitting(keys, shape, limit=limit)
+        return self.fitting[asked]
 
     def _spare(self, asset_id: str, target: FitTarget, crop_limit: float,
                view: Intent) -> SpareCandidate | None:

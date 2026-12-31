@@ -1821,3 +1821,25 @@ def test_a_run_central_withdrew_takes_its_spares_with_it(tmp_path, withdraw):
     assert not _slots(rig)
     rig.executor.prepare_imminent()
     assert not _slots(rig)
+
+
+def test_a_spare_whose_file_goes_before_its_turn_gives_the_turn_to_another_photo(tmp_path):
+    """A planned photo's download may take a spare's file after its slot is made and before the slot
+    pins it: the turn, an hour long in some Scenes, is made again and is never black. Mutation probe:
+    leave the slot in place when its pin fails."""
+    rig = Rig(tmp_path)
+    _in_cache(rig, b"old")
+    _plan_with_spares(rig, b"old")
+    rig.secure("a", b"a")
+    rig.executor.maintain_cache()
+    rig.advance(16)
+    rig.executor.prepare_imminent()
+    (slot,) = _slots(rig)
+    slot.prepared = False                      # its picture is still being decoded
+    slot.path.unlink()
+    rig.executor.maintain_cache()
+    assert not _slots(rig)
+    rig.executor.prepare_imminent()
+    (again,) = _slots(rig)
+    assert (again.source, again.layer.start) == ("a", slot.layer.start)
+    assert not any("old" in pins for pins in rig.cache._pins.values())

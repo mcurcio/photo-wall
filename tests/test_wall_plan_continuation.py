@@ -161,6 +161,14 @@ def test_a_spare_never_takes_a_photo_a_list_a_slot_or_another_frames_spare_has()
     assert spares_of(lists) == {"out-left": ["x", "both"], "out-right": ["z"]}
 
 
+def test_a_frames_shows_share_its_limit():
+    """A Show and the Scene it covers are two continuations of one Frame: its limit is for both."""
+    lists = continuation_lists([
+        with_spares("left", ("a",), ("x", "y", "z"), 2, until=150),
+        with_spares("left", ("b",), ("u", "v", "w"), 2, start=150)], extents={}, guard={})
+    assert sum(len(each.spares) for each in lists["player"]) == 2
+
+
 def test_a_spare_its_frame_keeps_after_the_end_is_held_with_the_lists():
     """What an offer holds covers its spares: no other Frame is given one while it stands. Mutation
     probe: reserve the listed photos alone (`held_reservations`)."""

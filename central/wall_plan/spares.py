@@ -7,7 +7,6 @@ photos lists no spare.
 """
 from __future__ import annotations
 
-from collections.abc import Mapping
 from typing import Final
 
 from central.catalog import Candidate
@@ -19,13 +18,9 @@ SPARE_PHOTOS: Final = 12
 SPARE_SHARE: Final = 4
 """Spares take at most one in this many of the photos left over."""
 
-LastShown = Mapping[tuple[str, str], tuple[str, ...]]
-"""For a Frame's id and a Scene's: the photos the Frame showed last in the Scene, newest first."""
-
-
 class SpareSource(Model):
-    """What a pass knows of the photos that could be spares: `shown` for the Frames whose Player reads
-    spares, and each of those photos as it is now."""
+    """What a pass knows of the photos that could be spares: `shown`, for a Frame's id and a Scene's, the
+    photos the Frame showed last in it, newest first (only Frames whose Player reads spares), and each of those photos as it is now."""
 
     shown: dict[tuple[str, str], tuple[str, ...]] = {}
     candidates: dict[str, Candidate] = {}
@@ -50,4 +45,4 @@ def enough_fitting(planned: int, frames: int) -> int:
     return planned + SPARE_PHOTOS * SPARE_SHARE * max(1, frames)
 
 
-__all__ = ["SPARE_PHOTOS", "LastShown", "SpareCandidate", "SpareSource", "enough_fitting", "spare_allowance"]
+__all__ = ["SPARE_PHOTOS", "SpareCandidate", "SpareSource", "enough_fitting", "spare_allowance"]

@@ -16,14 +16,29 @@ from support.photo_pools import photo, seed_pool
 from support.position import PORTRAIT_ON_WIDE, save_position
 from test_registry import SKEWED, enroll, frame
 
-from central.coordination import CoordinationError, CoordinationLimits, Coordinator
+from central.coordination import (
+    CoordinationError,
+    CoordinationLimits,
+    Coordinator,
+    _continues_alike,
+)
+from central.planner import PlayerProposal
 from central.registry import RegistryError
 from central.runtime import Child, Contribution, Program, ProgramDraft, RuntimeConflict, Scene
 from central.runtime_store import RuntimeStore
 from central.wall_plan.order import PhotoShowing
 from central.wall_plan.selection import SceneSelection
 from contracts.continuation import continuation_layers
-from contracts.models import CarriedPhoto, Failure, Observation, Readiness
+from contracts.models import (
+    CarriedPhoto,
+    Continuation,
+    Failure,
+    Observation,
+    Readiness,
+    SparePhoto,
+    Variant,
+)
+from contracts.photo_crop import CENTRED
 from contracts.player_control import ControlHello
 
 
@@ -1134,6 +1149,32 @@ def test_a_frame_is_offered_what_it_showed_before_and_no_other_frame_is_given_it
     starts = min(each.start for each in first.continuations)
     assert not [entry for entry in projection.plan if entry.frame_id == "frame-1"
                 and entry.asset_id in before and entry.end > starts]
+
+
+def test_a_shown_photo_that_cannot_be_read_costs_the_wall_only_its_spares(registry, monkeypatch, caplog):
+    """The plan never needed the photos shown before: one bad record, or a failed read, leaves every
+    Frame planned. Mutation probe: drop the savepoint of `_spare_source_in` (the pass fails)."""
+    coordinator, players, _before = _spare_wall(registry, frames=1)
+
+    def failing(conn, *_args, **_options):
+        conn.execute("SELECT 1/0")
+    monkeypatch.setattr(coordinator.shown, "last_shown_in", failing)
+    advanced = coordinator.advance()
+    assert advanced.failures == () and advanced.projection is not None
+    assert _spared(coordinator.delivery(players[0]["player_id"], 1)["plan"]) == []
+    assert "spare photos left out of the wall: DivisionByZero" in caplog.text
+
+
+def test_a_spare_allowed_on_one_frame_does_not_stand_on_another():
+    """Mutation probe: ask `may_spare` by photo alone in `_continues_alike`."""
+    variant = Variant(asset_id="old", recipe_id="e" * 64, sha256="a" * 64, size=20,
+                      media_type="image/jpeg", width=30, height=20)
+    offered = Continuation(output_id="left", run_id="run", photos=("a",), start=10, seconds=10, spares=(
+        SparePhoto(spare_id="spare-1", variant=variant, crop=CENTRED),))
+    bare = offered.model_copy(update={"spares": ()})
+    for allowed_on, stands in (("left", True), ("right", False)):
+        assert _continues_alike((offered,), PlayerProposal(
+            player_id="player", layers=(), continuations=(bare,), may_spare={(allowed_on, "old")})) is stands
 
 
 def test_a_player_that_reads_no_spares_has_none_and_holds_none(registry):

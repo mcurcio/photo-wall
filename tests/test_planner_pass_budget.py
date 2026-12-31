@@ -26,7 +26,7 @@ from central.planner import PlannerLimits, project
 from central.runtime import Contribution, Runtime, Scene
 from central.wall_plan.fit_settings import FitSettings
 from central.wall_plan.key_content import ANALYSIS_VERSION
-from central.wall_plan.order import WallHistory
+from central.wall_plan.order import ShapeBounds, ShapeClass, WallHistory
 from central.wall_plan.selection import SceneSelection
 from contracts.models import OutputBinding
 
@@ -82,6 +82,19 @@ def test_a_pass_over_fifty_thousand_photos_reads_only_the_top_of_its_line(regist
                              frame_outputs=frame_outputs_of({f"f{n}": (1920, 1080)
                                                              for n in range(FRAMES)}, inches=24))
             return result, lines, time.perf_counter() - started
+
+    shape = ShapeBounds(classes=(ShapeClass(video=False, min_ratio=1, max_ratio=2),))
+    with registry.db.transaction() as conn:             # decision 0055: past PostgreSQL's prepared plan
+        counted = repository.scene_lines_in(conn)
+        keys = frozenset(source.pool_key for source in counted.sources({"family:1"}).values())
+        counts = []
+        for _ in range(12):
+            started = time.perf_counter()
+            assert counted.fitting(keys, shape, limit=PHOTOS + 1) == PHOTOS
+            counts.append(time.perf_counter() - started)
+        assert conn.execute("SELECT count(*) AS n FROM pg_prepared_statements "
+                            "WHERE statement LIKE '%%AS counted'").fetchone()["n"] == 0
+    print(f"a count of what fits: at most {max(counts):.3f} s")
 
     one_pass()                                                    # a warm connection pool
     result, lines, seconds = one_pass()

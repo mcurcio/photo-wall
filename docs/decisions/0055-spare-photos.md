@@ -38,9 +38,9 @@ A wall that needs all its photos within the hour gets none: a fast Scene over a 
 | `Continuation.spares`, `SparePhoto` (`contracts/models.py`) | The spares in the order they play, each a copy, its crop and its after-state, under an id that stays the same from plan to plan. |
 | `continuation_sources` (`contracts/continuation.py`) | Every photo a continuation cycles, in the order of a round. Central and the Player both read it there. |
 | `ShownHistory.last_shown_in` | What each Frame showed last in each Scene, whichever pass. Migration 160 adds its index. |
-| `central/wall_plan/spares.py` | How many: a quarter of the photos that fit the Frame and are not on the wall this hour, split between the Frames that draw on those Sources, at most 12 each. |
+| `central/wall_plan/spares.py` | How many: a quarter of the photos that fit the Frame and are not on the wall this hour, split between the Frames that draw on those Sources, at most 12 a Frame. What fits is counted by a photo's size, so it includes photos with no copy yet. |
 | `continuation_lists` | Makes every list, then deals spares one per Frame in turn, by the same test. |
-| The Player (`player/executor.py`) | Shows a spare only when it still has the copy. It never downloads or reports one. A spare about to show is pinned until its turn is over. |
+| The Player (`player/executor.py`) | Shows a spare only when it still has the copy. It never downloads or reports one. A spare about to show is pinned until its turn is over; if its file went first, its turn shows another photo. |
 
 **When the plan changes.** Other spares alone make no new offer: the next offer brings them. One that is no longer allowed leaves at once, and a Frame that may list more gets them at once.
 
@@ -51,7 +51,7 @@ A wall that needs all its photos within the hour gets none: a fast Scene over a 
 ## Costs and limits
 
 - Photos listed as spares stay off other Frames while the offer stands, also for a Pi that is switched off but still bound.
-- Each planning pass reads more: the last shown photos, their copies, and per Frame which are still in the Sources and how many fit.
+- Each planning pass reads more: the last shown photos, their copies, which are still in the Sources, and how many fit (about 20 ms for 25,000 photos, once for the Frames of one shape on the same Sources). A read that fails leaves the spares out and the plan as it was, with a warning in Central's log.
 - A plan grows by about 400 bytes a spare.
 - The Pi keeps what fits its cache (192 MB) and drops the photos used longest ago first. How many of the 12 a Pi still has is not measured.
 - A spare shown during an outage is not written to the shown history, so it may come back soon after.

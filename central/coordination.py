@@ -155,7 +155,7 @@ def _continues_alike(offered: tuple[Continuation, ...], proposal: PlayerProposal
         return [each.model_copy(update={"spares": ()}) for each in continuations]
     return offered == proposal.continuations or (
         bare(offered) == bare(proposal.continuations)
-        and all(spare.variant.asset_id in proposal.may_spare
+        and all((each.output_id, spare.variant.asset_id) in proposal.may_spare
                 for each in offered for spare in each.spares)
         and all(len(each.spares) >= len(now.spares)
                 for each, now in zip(offered, proposal.continuations, strict=True)))
@@ -832,7 +832,16 @@ class Coordinator:
     def _spare_source_in(self, conn, configurations: dict[str, PlayerConfiguration],
                          scene_ids: Iterable[str]) -> SpareSource:
         """Decision 0055: what the Frames of the Players that read spares showed last in each Scene, and
-        those photos as they are now."""
+        those photos as they are now. None when that cannot be read: the plan stands without them."""
+        try:
+            with conn.transaction():
+                return self._last_shown_in(conn, configurations, scene_ids)
+        except Exception as exc:   # noqa: BLE001 - spares are apart from the plan
+            LOG.warning("spare photos left out of the wall: %s", scheduler_failure(exc))
+            return SpareSource()
+
+    def _last_shown_in(self, conn, configurations: dict[str, PlayerConfiguration],
+                       scene_ids: Iterable[str]) -> SpareSource:
         frames = {binding.frame_id for player, config in configurations.items()
                   if SPARE_PHOTOS_READ in Registry.control_reads_in(conn, player) for binding in config.bindings}
         if not frames:
