@@ -25,6 +25,7 @@ import type { DrawnView, PortLayerView, RefusedReportsView, ReleasesView, RoomLi
 import { interruptionFor, portName } from "../health.js";
 import { useNodeDevice } from "../nodeRead.js";
 import { NodeLogSection } from "./node-log-section";
+import { OwnShowSection } from "./own-show-section";
 import { EmptyState, EntityPage, PageEnd } from "../patterns/entity-page";
 import { Note } from "../patterns/fact-row";
 import { LayerStatus } from "../patterns/layer-status";
@@ -244,6 +245,7 @@ function KnownNode({ snapshot, refresh, askReboot, writes, releases, row, part, 
           {!retired && (ports.length > 0 ? ports.slice(-1).map(port)
             : <Section title="HDMI ports" frame="plain"><Note>{NO_PORTS_YET}</Note></Section>)}
           {enrolled && <LightSensor key={deviceId} deviceId={deviceId} read={light} />}
+          {enrolled && <OwnShowSection key={`own ${deviceId}`} deviceId={deviceId} snapshot={snapshot} feeding={frames.length > 0} />}
           {!retired && <NodeLogSection deviceId={deviceId} />}
           <DangerZone row={row} snapshot={snapshot} writes={writes} refresh={refresh} onDone={say}
             finalFocus={() => nameRef.current} />

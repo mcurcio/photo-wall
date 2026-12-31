@@ -881,6 +881,8 @@ PHOTO_PAGE_IMPORTS = {
     # A failed check as the error template where a Source is chosen or shown (Scene, Show now).
     "source-check-problem.tsx": {"sourceWords.js"},
     # What the last planning pass could not do with a Scene's photos names the Source it was.
+    # A Node's own show (0063): the saved sources' names, from the snapshot.
+    "own-show-section.tsx": {"sourceNames.js"},
     "scene-photo-lines.ts": {"sourceNames.js"},
 }
 # Power and the week's pages, each with the legacy modules it alone may import: their routes and

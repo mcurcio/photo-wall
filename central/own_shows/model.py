@@ -19,7 +19,7 @@ OWN_FADE_SECONDS: Final = 1.5
 class OwnShowChoice(Model):
     """What a person picks: a saved Photo source, and how long each photo shows."""
     source_ref: Identifier
-    seconds: float = Field(default=OWN_SECONDS_DEFAULT, ge=OWN_SECONDS_MIN, le=OWN_SECONDS_MAX, allow_inf_nan=False)
+    seconds: float = Field(ge=OWN_SECONDS_MIN, le=OWN_SECONDS_MAX, allow_inf_nan=False)
 
 
 class OwnShowHeld(Model):

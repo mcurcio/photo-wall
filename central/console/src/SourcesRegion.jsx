@@ -152,6 +152,11 @@ function deleteRefusal(result, name) {
   if (result.ok) return null;
   if (result.error === "source_in_use") {
     const scenes = result.data?.scene_ids;
+    const nodes = result.data?.node_ids?.length ?? 0;
+    if (nodes > 0 && !(scenes?.length > 0)) {
+      return `Source ${name} was not deleted: ${nodes === 1 ? "a Node's own show uses" : `the own shows of ${nodes} Nodes use`} it. `
+        + "Choose another Source on the Node's page (Hardware) first.";
+    }
     return Array.isArray(scenes) && scenes.length > 0
       ? `Source ${name} was not deleted: Scenes ${scenes.join(", ")} use it. Edit them to choose another Source first.`
       : `Source ${name} was not deleted: a Scene uses it. Edit the Scene to choose another Source first.`;

@@ -51,9 +51,11 @@ export function frameActions(place: FramePlace, ask: FrameAsk | undefined,
 /**
  * The photo **Never show this photo** names: the one the person sees, the photo the Frame's Node states it
  * presents when Home serves one, else the plan's photo on the Frame (decision 0039; the seconds after a Skip are
- * when the two differ). None: nothing to name.
+ * when the two differ). None: nothing to name, and a photo of the Node's own show, which Central does not know
+ * (decision 0063).
  */
 export function neverShowAsset(place: Pick<FramePlace, "presenting" | "photo">): string | null {
+  if (place.presenting?.own) return null;
   return place.presenting?.asset_id ?? place.photo?.asset_id ?? null;
 }
 

@@ -100,7 +100,7 @@ def test_a_picked_source_is_sent_once_with_all_the_node_needs(house, caplog):
 
 
 def test_a_node_that_starts_again_is_sent_its_setup_again(house):
-    house.shows.keep(house.device_id, OwnShowChoice(source_ref="family:1"), by="console")
+    house.shows.keep(house.device_id, OwnShowChoice(source_ref="family:1", seconds=60), by="console")
     house.says(ContentStatus())
     house.look()
     house.says(ContentStatus())              # it started again before it stated the setup it took
@@ -108,7 +108,7 @@ def test_a_node_that_starts_again_is_sent_its_setup_again(house):
 
 
 def test_a_node_that_does_not_answer_is_asked_at_the_next_look(house):
-    house.shows.keep(house.device_id, OwnShowChoice(source_ref="family:1"), by="console")
+    house.shows.keep(house.device_id, OwnShowChoice(source_ref="family:1", seconds=60), by="console")
     house.says(ContentStatus())
     house.away = True
     assert house.look() == 0
@@ -117,7 +117,7 @@ def test_a_node_that_does_not_answer_is_asked_at_the_next_look(house):
 
 
 def test_what_the_setup_is_made_of_is_sent_when_it_changes(house):
-    house.shows.keep(house.device_id, OwnShowChoice(source_ref="family:1"), by="console")
+    house.shows.keep(house.device_id, OwnShowChoice(source_ref="family:1", seconds=60), by="console")
     house.says(ContentStatus())
     house.look()
     house.holds()
@@ -133,7 +133,7 @@ def test_what_the_setup_is_made_of_is_sent_when_it_changes(house):
 
 
 def test_stopping_takes_it_back(house):
-    house.shows.keep(house.device_id, OwnShowChoice(source_ref="family:1"), by="console")
+    house.shows.keep(house.device_id, OwnShowChoice(source_ref="family:1", seconds=60), by="console")
     house.says(ContentStatus())
     house.look()
     house.holds()
@@ -142,7 +142,7 @@ def test_stopping_takes_it_back(house):
 
 
 def test_a_source_a_node_shows_cannot_be_deleted(house):
-    house.shows.keep(house.device_id, OwnShowChoice(source_ref="family:1"), by="console")
+    house.shows.keep(house.device_id, OwnShowChoice(source_ref="family:1", seconds=60), by="console")
     with pytest.raises(SourceInUse) as error:
         house.names.service.delete("family", 1, by="console")
     assert error.value.details == {"node_ids": (house.device_id,)}
@@ -161,7 +161,7 @@ def test_the_routes_pick_read_and_stop_it(house):
         assert kept.json() == {"device_id": house.device_id, "choice": {"source_ref": "family:1", "seconds": 45},
                                "source_name": "family", "held": None}
         assert KEY not in kept.text
-        assert client.put(path, json={"source_ref": "other:1"}).json() == {"error": "unknown-source"}
+        assert client.put(path, json={"source_ref": "other:1", "seconds": 45}).json() == {"error": "unknown-source"}
         assert client.put(path, json={"source_ref": "family:1", "seconds": 1}).status_code == 422
         assert client.get(path.replace(house.device_id, "device-none")).status_code == 404
         assert client.delete(path).json()["choice"] is None
