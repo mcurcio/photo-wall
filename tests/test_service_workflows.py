@@ -101,7 +101,7 @@ def test_the_tier_jobs_partition_the_suite_and_fail_closed():
     selections = {job: _job(workflow, job) for job in ('unit', 'db', 'browser')}
     assert '-m "not db and not browser" -n 4 --dist worksteal' in selections['unit']
     # The sharded legs: every shard of the count each sets (tests/support/shards.py partitions).
-    for job, count in (('unit', 4), ('db', 3), ('browser', 3)):
+    for job, count in (('unit', 4), ('db', 3), ('browser', 5)):
         assert f'shard: {list(range(1, count + 1))}' in selections[job], job
         assert f'PHOTO_WALL_TEST_SHARD=${{{{ matrix.shard }}}}/{count}' in selections[job].replace(
             'PHOTO_WALL_TEST_SHARD: ', 'PHOTO_WALL_TEST_SHARD='), job
@@ -132,7 +132,7 @@ def test_the_console_catalog_walk_is_its_own_leg_in_the_browser_image_the_script
     pinned = re.findall(r'mcr.microsoft.com/playwright/python:\S+', walk + browser)
     assert len(set(pinned)) == 1 and 'catalog_baselines' in workflow
     assert re.search(r'timeout-minutes: [1-6]\n', walk)
-    # Four shards, each walking its share of the stories (tests/support/shards.py) and keeping
+    # Six shards, each walking its share of the stories (tests/support/shards.py) and keeping
     # its own evidence.
     assert 'shard: [1, 2, 3, 4, 5, 6]' in walk and '--env PHOTO_WALL_TEST_SHARD=${{ matrix.shard }}/6' in walk
     assert 'name: console-catalog-${{ github.sha }}-shard-${{ matrix.shard }}' in walk
