@@ -84,7 +84,7 @@ from contracts.node_ports import (
     encode_port_state,
     port_state_key,
 )
-from contracts.node_power import POWER_SETUP_BYTES, POWER_SETUP_KEY, PowerSetup, encode_power_setup
+from contracts.node_power import POWER_SETUP_BYTES, POWER_SETUP_KEY, PowerSetup, encode_held_setup
 from contracts.node_state import PLAYER_LINE
 from nodeapi.buffers import KeyTable, Slice, desired_bucket, event_buffer, state_bucket
 from nodeapi.node import NodeSession, Release, StateReader
@@ -151,8 +151,8 @@ class BusPowerSetupSink:
     def __init__(self, session: NodeSession) -> None:
         self._session = session
 
-    def put_setup(self, setup: PowerSetup) -> None:
-        self._session.state.put(POWER_SETUP_KEY, encode_power_setup(setup))
+    def put_setup(self, held: PowerSetup | None) -> None:
+        self._session.state.put(POWER_SETUP_KEY, encode_held_setup(held))
 
 
 class BusPictureSink:

@@ -1,3 +1,5 @@
+import { useEffect, useRef, useState } from "react";
+
 import { Note } from "../patterns/fact-row";
 import { POWER, power as powerWords } from "../powerWords.js";
 import { formatRoute } from "../routes.js";
@@ -21,6 +23,32 @@ const WORDS = { offline: "nodeOffline", waiting: "nodeWaiting", "cant-tell": "no
  */
 export function stillUnreached(before: readonly UnreachedNode[], now: readonly UnreachedNode[]): UnreachedNode[] {
   return now.filter((node) => node.why !== "waiting" || before.some((seen) => seen.device_id === node.device_id));
+}
+
+export type UnreachedRead = { ok: true; nodes: UnreachedNode[] } | { ok: false; error: string };
+
+/**
+ * The Nodes a press did not reach, read again at every snapshot (`at`) while `asking`; none before, nor
+ * once it stops. A read that fails keeps the last one.
+ */
+export function useUnreached(read: () => Promise<UnreachedRead>, asking: boolean, at: number | null): readonly UnreachedNode[] {
+  const [said, setSaid] = useState<readonly UnreachedNode[]>([]);
+  const before = useRef<readonly UnreachedNode[]>([]);
+  useEffect(() => {
+    if (!asking) {
+      before.current = [];
+      return undefined;
+    }
+    let current = true;
+    void read().then((answer) => {
+      if (!current || !answer.ok) return;
+      const last = before.current;
+      before.current = answer.nodes;
+      setSaid(stillUnreached(last, answer.nodes));
+    });
+    return () => { current = false; };
+  }, [read, asking, at]);
+  return asking ? said : [];
 }
 
 export interface UnreachedNodesProps {

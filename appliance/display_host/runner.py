@@ -475,7 +475,7 @@ def document_feed(power: OutputPowerController, picture: PictureController,
     controller (each acts on its own change number); a region document (`region-…`, issue #124),
     decoded, its region to the shell's regions; a trial document (`trial-…`, decision 0034 S4b),
     decoded, to the trials (`Trials.document`); the Pi's power setup (POWER_SETUP_KEY, decision 0059),
-    decoded, to the power controller, then stated as held (`held`). A document that does not decode, sits under
+    decoded, to the power controller, then stated as held (`held`); one that does not decode is held as none. A document that does not decode, sits under
     another Output's key, or under a key of none of these kinds, is logged and ignored; a refused
     region document gives its Output no region (the debug overlay on the whole Display), logged
     once per change, and touches neither power nor the turn."""
@@ -500,6 +500,15 @@ def document_feed(power: OutputPowerController, picture: PictureController,
         refused.pop(key, None)
         regions.document(wanted.output_id, wanted.region)
 
+    def on_setup(document: Document) -> None:
+        try:
+            setup = decode_power_setup(document.value)
+        except ValueError as error:
+            log.warning("power setup refused (%s); the Output documents' own times are followed", error)
+            setup = None
+        power.setup(setup)
+        held.put_setup(setup)
+
     def on_document(key: str, document: Document) -> None:
         if key in region_keys:
             on_region(key, document)
@@ -523,15 +532,22 @@ def document_feed(power: OutputPowerController, picture: PictureController,
                     raise ValueError("trial_document_key")
                 trials.document(trial.output_id, trial)
             elif key == POWER_SETUP_KEY:
-                setup = decode_power_setup(document.value)
-                power.setup(setup)
-                held.put_setup(setup)
+                on_setup(document)
             else:
                 raise ValueError("display_document_key")
         except ValueError as error:
             log.warning("display document under %s ignored: %s", key, error)
 
     return on_document
+
+
+def feed_present(get: Callable[[str], Document | None], key: str, feed: Callable[[str, Document], None]) -> None:
+    """Feed what arrived under `key` before the callback was set, ending on the newest: the setup carries no
+    change number, so one the session's thread fed meanwhile must not be undone by an older one."""
+    fed = None
+    while (present := get(key)) is not None and present != fed:
+        feed(key, present)
+        fed = present
 
 
 class ShellBlackPicture:
@@ -740,8 +756,7 @@ def main() -> None:
         handoffs = Handoffs(backend)                       # the handoff: each Output's binding and the broker's run
         feed = document_feed(power, picture, turns, regions, trials, handoffs, BusPowerSetupSink(session))
         session.desired.on_change(feed)
-        if (setup := session.desired.get(POWER_SETUP_KEY)) is not None:   # before the Outputs that follow it
-            feed(POWER_SETUP_KEY, setup)
+        feed_present(session.desired.get, POWER_SETUP_KEY, feed)          # before the Outputs that follow it
         for output_id in OUTPUT_IDS:     # what arrived before the callback, once more (idempotent)
             for key in (output_document_key(output_id), picture_document_key(output_id),
                         region_document_key(output_id), trial_document_key(output_id)):

@@ -18,7 +18,7 @@
 | | Before | Now |
 |---|---|---|
 | Central away for more than 7 days | displays stop switching and stay as they are | Night off goes on, daylight saving and sunset included |
-| All off pressed while a Pi is off | the week page says it holds every display | it also names the Frames whose Node did not get it, and that the Node takes it when it is back |
+| All off pressed while a Pi is off | the console says it holds every display | it also names the Frames whose Node did not get it, and that the Node takes it when it is back |
 | Night off or the house's timezone changed while a Pi is off | the same | the same |
 
 ## Decision
@@ -48,7 +48,12 @@ flowchart LR
 
 **The whole setup every time.** It is a level, not a list of edits, so a Pi that missed any number of changes needs only the newest. There are no change numbers, because only Central writes it today. Night off buttons on the Pi's own page make a second writer, and that step adds what two writers need.
 
-**What the Pi does with it.** Its own times replace the Output document's. It works them out again when the setup or the Frame on a port changes, once a day, and when its clock is set back. A setup it cannot read is logged and the one it holds stays. The console's Test stays in the Output document.
+**What the Pi does with it.** Its own times replace the Output document's. It works them out again when the setup or the Frame on a port changes, once a day, and when its clock is set back. The console's Test stays in the Output document.
+
+**When Central's times are still followed.** The Output document goes on carrying seven days of times, and a Pi follows them in two cases:
+
+- **Its clock is not right yet** (the kernel says no time server keeps it): Central rewrites the document at each on and off time, so the Pi switches with the house. Once those seven days end by its own clock, it goes by its own times.
+- **It cannot read the setup** (a newer Central added something, or the zone is one its database lacks): it logs that, states that it holds none, and is served as an older Pi is. So the setup can grow later without every Pi updating first.
 
 ## Where a Pi's setup is kept
 
@@ -59,13 +64,14 @@ The Pi keeps it in memory, on its own bus, so it outlives a restart of the displ
 | Central | Pi | What happens |
 |---|---|---|
 | new | old | The Pi's bus does not list the key, so Central never sends it. The Pi follows the 7 days in the Output document, which Central still sends. The week page does not name it while it is online. |
+| newer still, with more in the setup | new | The Pi cannot read it, so it follows the Output document, as an old Pi does. |
 | old | new | No setup arrives; the Pi follows the Output document as before. |
 | new, then back to old | new | The Pi goes on with the setup it holds and does not hear of later changes until it restarts. **Restart the Pis after taking Central back.** |
 
 ## Costs and limits
 
 - **A Pi that starts while Central is away has no Night off**, as before: it has nowhere of its own to keep one.
-- **A wrong Pi clock switches at the wrong time**, as before.
+- **A wrong clock that the kernel takes for right switches at the wrong time**, as before. One with no time server follows Central while Central is there; alone, it switches at the wrong time.
 - **Two copies of the timezone database**: Central's from PyPI, the Pi's from Debian (`tzdata` and `tzdata-legacy`, for older zone names). If a country changes its rules, a Pi follows the new ones with its next release. Each display's times can differ from the console's until then.
 - **The base image gains** `python3-astral`, `tzdata` and `tzdata-legacy`. The display controller's memory after start is the same within what we can measure on a cloud machine (about 55 MB, limit 64 MB). NOT measured on a Pi.
 - **All off is as fast as before**, but the page learns that a Node took it only at its next read, a few seconds later.

@@ -14,6 +14,9 @@ display line does not list the key, so Central's link never sends it one (nodeap
 on with the Output document's 7 days of set times (contracts/node_output.py `OutputPower`), which Central
 still sends every Pi.
 
+The setup grows without a new key: a Pi that cannot read one (a field a newer Central added, a zone its
+database lacks) holds none, says so, and follows the Output document too.
+
 Rules this module does NOT own: the times themselves (rules/power_setup.py), and what is carried out
 (appliance/display_host/output_power.py).
 """
@@ -73,5 +76,18 @@ def decode_power_setup(raw: bytes) -> PowerSetup:
     return decoded(PowerSetup, raw, POWER_SETUP_BYTES, "power_setup")
 
 
-__all__ = ["POWER_SETUP_BYTES", "POWER_SETUP_KEY", "FrameHold", "PowerSetup", "decode_power_setup",
-           "encode_power_setup"]
+_HOLDS_NONE: Final = b"null"
+
+
+def encode_held_setup(held: PowerSetup | None) -> bytes:
+    """The state bucket's value: the setup the Pi holds, or null while it holds none (it could not read
+    the last one it was sent)."""
+    return _HOLDS_NONE if held is None else encode_power_setup(held)
+
+
+def decode_held_setup(raw: bytes) -> PowerSetup | None:
+    return None if raw == _HOLDS_NONE else decode_power_setup(raw)
+
+
+__all__ = ["POWER_SETUP_BYTES", "POWER_SETUP_KEY", "FrameHold", "PowerSetup", "decode_held_setup",
+           "decode_power_setup", "encode_held_setup", "encode_power_setup"]

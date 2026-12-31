@@ -24,7 +24,7 @@ from node.display.test_display_power_methods import (
 )
 from support.house_time import EVERY_DAY, LONDON, at
 
-from appliance.display_host.runner import document_feed
+from appliance.display_host.runner import document_feed, feed_present
 from contracts.house_time import ClockAt
 from contracts.node_output import Darkness, InForceKind, OutputBinding, Power, encode_set_time
 from contracts.node_power import POWER_SETUP_KEY, FrameHold, PowerSetup, encode_power_setup
@@ -136,6 +136,63 @@ def test_the_console_test_stays_on_top_and_an_unbound_port_is_on(pi, display):
     until(lambda: display.power == "on", 15)
 
 
+def test_while_its_clock_is_not_right_the_pi_follows_centrals_word(pi, display):
+    """No time server answers: the Pi's clock says 17:00 at night. Central writes `off` at 23:00 house time, and
+    the Pi goes by it; once its clock is right, by its own times. Mutation probe: `_own` ignores
+    `time_known` -> the display stays on."""
+    pi.clock.known = False
+    pi.controller.setup(setup())
+    pi.controller.document(OUTPUT, bound(1, power=timetable(Power.OFF, until=WALL_START + DAY)))
+    pi.attempts(1)
+    until(lambda: display.power == "standby" and in_force(pi).power is Power.OFF, 15)
+    pi.clock.known = True
+    until(lambda: display.power == "on" and in_force(pi).power is Power.ON, 15)
+    pi.clock.known = False
+    until(lambda: display.power == "standby" and in_force(pi).power is Power.OFF, 15)
+    pi.clock.wall = WALL_START + DAY           # Central's times have run out: its own again, at 17:00 the next day
+    until(lambda: display.power == "on" and in_force(pi).power is Power.ON, 15)
+
+
+def test_a_setup_the_pi_cannot_read_leaves_it_with_centrals_times(pi, display):
+    pi.controller.setup(setup())
+    pi.controller.document(OUTPUT, bound(1, power=timetable(Power.OFF)))
+    pi.attempts(1)
+    pi.controller.setup(None)
+    until(lambda: display.power == "standby" and in_force(pi).power is Power.OFF, 15)
+
+
+def test_a_change_that_comes_during_a_look_keeps_its_number(pi, display):
+    """All off sends the setup, then the document. Mutation probe: a look ends with its own document's
+    number -> the report answers change 1 for good."""
+    pi.controller.setup(setup())
+    pi.controller.document(OUTPUT, bound(1))
+    pi.attempts(1)
+    adapter = pi.controller._adapters[next(iter(pi.controller._adapters))]
+    carry_out = adapter.set
+
+    def set_while_the_document_comes(output_id, power, *, timeout):
+        pi.controller.document(OUTPUT, bound(2, power=timetable(Power.OFF)))
+        return carry_out(output_id, power, timeout=timeout)
+
+    adapter.set = set_while_the_document_comes
+    pi.controller.setup(setup(hold=(Power.OFF, None)))
+    until(lambda: display.power == "standby" and in_force(pi).power is Power.OFF, 15)
+    assert pi.controller.report(OUTPUT).for_change == 2
+
+
+def test_what_was_there_before_the_callback_never_undoes_what_came_since():
+    old, new = (Document(value, "central", None) for value in (b"old", b"new"))
+    present, fed = {"power": old}, []
+
+    def feed(key, document):
+        fed.append(document)
+        present[key] = new          # the session's thread took up a newer one meanwhile
+
+    feed_present(present.get, "power", feed)
+    feed_present({}.get, "power", feed)
+    assert fed == [old, new]
+
+
 def test_the_feed_hands_the_setup_over_then_states_it_and_refuses_a_bad_one():
     taken, stated = [], []
     unused = SimpleNamespace()
@@ -144,4 +201,4 @@ def test_the_feed_hands_the_setup_over_then_states_it_and_refuses_a_bad_one():
     wanted = setup()
     feed(POWER_SETUP_KEY, Document(encode_power_setup(wanted), "central", None))
     feed(POWER_SETUP_KEY, Document(b"{}", "central", None))
-    assert (taken, stated) == ([wanted], [(wanted, 1)])
+    assert (taken, stated) == ([wanted, None], [(wanted, 1), (None, 2)])

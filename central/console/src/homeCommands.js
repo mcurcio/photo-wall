@@ -1,6 +1,6 @@
 import { callApi } from "./apiWrite.js";
 import { CONSTANTS } from "./generated/contract.ts";
-import { hold, resumeSchedule } from "./powerScheduleApi.js";
+import { hold, readUnreached, resumeSchedule } from "./powerScheduleApi.js";
 
 /**
  * Home's writes (decision 0036): each is its owner's own route, reached through the owner's own
@@ -94,6 +94,7 @@ export function backToNormal(runId) {
 export const homeCommands = Object.freeze({
   hold,
   resumeSchedule,
+  readUnreached,
   skip,
   previous,
   pause,

@@ -24,7 +24,7 @@ from central.infra.house_store import house_time_in
 from central.infra.node_link_latest import latest_values_in, stated_values
 from central.infra.power_store import power_policy_in
 from central.power.views import UnreachedNode, UnreachedWhy
-from contracts.node_power import POWER_SETUP_KEY, decode_power_setup
+from contracts.node_power import POWER_SETUP_KEY, decode_held_setup
 from rules.power_setup import same_setup, setup_of
 
 _DISPLAY_LINE: Final = "display"
@@ -52,7 +52,7 @@ def _unreached_in(conn: Any, now: float) -> tuple[UnreachedNode, ...]:
     policy, house = power_policy_in(conn, now), house_time_in(conn)
     links = bus_links_in(conn, frames)
     stated = stated_values(latest_values_in(conn, _DISPLAY_LINE, POWER_SETUP_KEY, of_players=False),
-                           decode_power_setup, "power setup")
+                           decode_held_setup, "power setup")
     found = []
     for device_id, frame_ids in frames.items():
         _, held = stated.get(device_id, (None, None))

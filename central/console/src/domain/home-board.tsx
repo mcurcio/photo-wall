@@ -48,6 +48,8 @@ export interface HomeBoardProps {
   busy: boolean;
   /** What the last press came to, in words. */
   said: string | null;
+  /** The Nodes a press of All off or All on did not reach, under what it said. */
+  unreached?: React.ReactNode;
   /** All off or All on. */
   onHold: (power: "on" | "off") => void;
   /** Each banner's way back: Resume schedule, Carry on, Back to normal (domain/override-banners.tsx). */
@@ -140,7 +142,7 @@ function HouseProblem({ problem, now }: { problem: Problem; now: number | null }
  * nothing: every word and severity is domain/frame-status.ts's reading of Central's codes.
  */
 export function HomeBoard(props: HomeBoardProps) {
-  const { state, now, busy, said, onHold, ways, onPressed, toast, more, showNowIn = "auto" } = props;
+  const { state, now, busy, said, unreached, onHold, ways, onPressed, toast, more, showNowIn = "auto" } = props;
   const word = useRef<HTMLDivElement | null>(null);
   if (state.kind === "loading") {
     return (
@@ -197,6 +199,7 @@ export function HomeBoard(props: HomeBoardProps) {
         <Button disabled={busy} onClick={() => onHold("on")}>{POWER.allOn}</Button>
         {said !== null && <Note live>{said}</Note>}
       </Inline>
+      {unreached !== undefined && <HeadingLevel level={2}>{unreached}</HeadingLevel>}
       {places.length === 0 ? (
         <EmptyState>
           {"No Frame yet. Each Frame you add shows here with its status. "}

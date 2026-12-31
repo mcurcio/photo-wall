@@ -42,7 +42,7 @@ from operator_harness import (
     sign_in_with_provider,
 )
 from playwright.sync_api import expect
-from support.console_words import POWER, SCENE
+from support.console_words import POWER, SCENE, power
 from support.devices import node_of
 from test_registry import ADMIN
 
@@ -261,6 +261,18 @@ def test_a_frames_tile_opens_its_page_and_resume_schedule_ends_the_hold(page, re
 
 
 # --- The phone ------------------------------------------------------------------------------------
+
+def test_all_off_names_the_frames_whose_node_did_not_get_it(page, registry):
+    """Only after a press here. The answer is typed in: tests/test_power_reach.py tests who Central names."""
+    with home_server(registry) as (origin, _house):
+        page.route("**/v1/operator/power/unreached", lambda route: route.fulfill(
+            json=[{"device_id": "device-a", "frame_ids": ["attic"], "why": "offline"}]))
+        _open_home(page, origin)
+        notice = _main(page).get_by_role("region", name=POWER["notEverywhere"], exact=True)
+        expect(notice).to_have_count(0)
+        _main(page).get_by_role("button", name=POWER["allOff"], exact=True).click()
+        expect(notice).to_contain_text(power("nodeOffline", frames="attic"))
+
 
 def test_a_390_pixel_phone_has_no_sideways_scroll_and_the_bottom_tabs(page, registry):
     page.set_viewport_size({"width": 390, "height": 844})
