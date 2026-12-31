@@ -93,7 +93,6 @@ export interface ChannelAdd {
 }
 
 export interface ChannelChange {
-  address?: string | null;
   enabled: boolean;
   name: string;
 }

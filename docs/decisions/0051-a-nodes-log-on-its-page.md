@@ -38,7 +38,9 @@ The worst a Node can add to Central's database is about 170 MB in a week. That i
 
 ### Who may read it
 
-A log can say more than a state does: an address, a file's name. The Node's read-only door asks nobody who they are, so it refuses this one stream. Central's route asks for the same sign-in as the rest of the Node's page.
+A log can say more than a state does: an address, a file's name. The Node's read-only door asks nobody who they are, so it refuses this one stream. Central's route asks for the same sign-in as the rest of the Node's page. Programs on the Node itself share its bus and could read it; all of them are Photo Wall's own.
+
+Central does not trust a Node to have cleaned its lines: it refuses a record with a control character or an impossible time.
 
 ### On the page
 
@@ -57,5 +59,6 @@ A log can say more than a state does: an address, a file's name. The Node's read
 
 - 48 MiB less room for content on each Node.
 - A search reads up to 500 batches at a time, so a rare word can take a few presses of Show older.
+- **At least once.** The reader remembers how far the bus has its lines, so after a restart of the reader a line may show twice; none is lost without being counted.
 - No log level setting and no debug bundle (setting #124).
 - The log of a Node that never reached its bus is still only on that Node.

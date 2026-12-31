@@ -151,6 +151,10 @@ class Gathering:
             ready += self.take()
         return ready
 
+    def left_out(self) -> int:
+        """Lines left out that no batch has counted yet."""
+        return self._left_out
+
     def due_in(self, now: float) -> float | None:
         """Seconds until what waits is sent; None: nothing waits."""
         return None if self._since is None else max(0.0, self._since + FLUSH_SECONDS - now)

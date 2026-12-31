@@ -71,7 +71,9 @@ Email is left out: it needs a mail account, and ntfy or Discord reaches a phone 
 - **At least once.** If Central stops between sending and recording it, the message is sent twice. The other choice is sometimes not at all.
 - **No late alarm.** "Over" goes only to a channel whose first message arrived or may have; where it never got through, it is dropped and neither is sent.
 - With no channel on, a problem stays untold, so the first channel added hears of what is still wrong. A channel added later does not hear of what was already told.
-- A redirect is not followed, a send has 10 seconds, and what the far end answers is kept only as its status number.
+- **One message at a time to each channel, the channels at once**, so one that does not answer holds up neither the others nor the watch.
+- An address may be any http or https one, on the home network too (Home Assistant is there), so an administrator can make Central send a POST to anything it can reach. They learn only the status number.
+- A redirect is not followed, a send has 10 seconds in all, and what the far end answers is kept only as its status number.
 - A message links to the console when the deployment sets `PHOTO_WALL_CONSOLE_URL`; Central cannot know its own public address.
 
 ## What is stored

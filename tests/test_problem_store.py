@@ -19,11 +19,13 @@ from central.problems.model import (
     ChannelRefused,
     Finding,
     Look,
+    Message,
     ProblemKey,
     ProblemLayer,
     Sent,
     Verdict,
 )
+from central.problems.ports import Due
 from central.problems.views import ChannelAdd, ChannelChange
 from central.scheduler import SchedulerFacts, SchedulerStatus
 
@@ -198,14 +200,12 @@ def test_a_channel_turned_off_or_removed_is_sent_nothing_more(house):
         house.store.remove_channel(channel)
 
 
-def test_no_view_carries_an_address_and_a_change_without_one_keeps_it(house):
+def test_no_view_carries_an_address_and_a_change_keeps_it(house):
     channel = house.channel()
     changed = house.store.change_channel(channel, ChannelChange(name="Study", enabled=True), by="console")
     assert (changed.channels[0].name, changed.channels[0].host) == ("Study", "discord.com")
     assert "secret-token" not in changed.model_dump_json()
     assert house.store.test_target(channel) == ("discord", SECRET)
-    with pytest.raises(ChannelRefused):
-        house.store.change_channel(channel, ChannelChange(name="Study", enabled=True, address="https://example.org/"), by="console")
 
 
 def test_problems_that_ended_long_ago_are_cleared_with_their_messages(house):
@@ -280,6 +280,30 @@ def test_the_watch_goes_on_after_a_failed_look_and_says_so_without_its_message(c
             await task
     asyncio.run(scene())
     assert caplog.text.count("the watch of problems failed (RuntimeError)") == 1 and "word" not in caplog.text
+
+
+def test_a_channel_that_does_not_answer_holds_up_no_other():
+    dues = [Due(uuid4(), uuid4(), "webhook", address, Message("began", "t", "x", None)) for address in ("slow", "fast")]
+    tried: list[str] = []
+
+    class Two(Failing):
+        def due(self):
+            return dues
+
+        def tried(self, due, sent) -> None:
+            tried.append(due.address)
+
+    class Slow:
+        async def send(self, kind, address, message) -> Sent:
+            while address == "slow" and tried != ["fast"]:
+                await asyncio.sleep(0)
+            return ARRIVED
+
+    async def scene():
+        async with asyncio.timeout(5):
+            await ProblemWatch(Two(0), Slow())._send()
+    asyncio.run(scene())
+    assert tried == ["fast", "slow"]
 
 
 def test_an_unknown_channel_is_refused(house):

@@ -10,7 +10,7 @@ restarting its Pi now.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from typing import TypeVar
+from typing import Literal, TypeVar
 
 from central.kernel.ports import Readiness
 from central.kernel.types import release_version
@@ -18,6 +18,8 @@ from contracts.central_api import InstallProgress
 
 # How many of the newest stable node releases Central keeps downloaded besides every Pi's versions.
 WINDOW_SIZE = 3
+# Why Central put a Node back to an earlier version (decision 0053; central/fleet/version_proof.py judges it).
+WentBackBecause = Literal["player_down", "cannot_draw", "never_started", "start_unfinished"]
 
 
 T = TypeVar("T")

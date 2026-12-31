@@ -35,7 +35,7 @@ class Problems(Protocol):
         ...
 
     def due(self) -> Sequence[Due]:
-        """Claim every message due now: each is counted as tried before it is sent."""
+        """Claim the oldest message due now on each channel: each is counted as tried before it is sent."""
         ...
 
     def tried(self, due: Due, sent: Sent) -> None:

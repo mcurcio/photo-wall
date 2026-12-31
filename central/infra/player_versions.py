@@ -43,6 +43,7 @@ from central.db import Database
 from central.fleet.device_fence import fence_in
 from central.fleet.models import FleetError
 from central.fleet.node_bus_hub import enrolled_devices_in
+from central.fleet.node_bus_presence import bus_links_in, node_reach
 from central.fleet.node_layers import heard_node_in
 from central.fleet.pi_reboot import (
     NODE_REBOOT_SECONDS,
@@ -158,6 +159,16 @@ def went_back_in(conn: Any, since: float) -> dict[str, WentBack]:
     return {row["device_id"]: found for row in rows if (found := _went_back(row, tags)) is not None}
 
 
+def unproven_in(conn: Any) -> dict[str, tuple[UUID, str]]:
+    """device id -> its chosen version and how the Node would state it (its base's tag, each release's own:
+    0010), for each Node that has not run well on it yet, in the caller's transaction."""
+    return {row["device_id"]: (row["deployment_id"], parse_node_deployment(bytes(row["deployment_document"])).base.tag)
+            for row in conn.execute(
+                "SELECT d.device_id, d.deployment_id, r.deployment_document FROM devices d "
+                "JOIN node_releases r ON r.deployment_id = d.deployment_id "
+                "WHERE d.retired_at IS NULL AND d.proven_deployment_id IS DISTINCT FROM d.deployment_id").fetchall()}
+
+
 def installs_in(conn: Any) -> dict[str, tuple[InstallProgress, float]]:
     """device id -> the progress of the install on that Node now and when that step began, for every
     Node with one, in the caller's transaction: the `install` column and the row's `changed_at`
@@ -245,7 +256,7 @@ class PgPlayerVersions:
         device_id = device_id_for_serial(serial)
         if device_id is None:
             return None
-        row = conn.execute("SELECT deployment_id, proven_deployment_id, version_changed_at FROM devices "
+        row = conn.execute("SELECT deployment_id, proven_deployment_id, version_changed_at, starts_counted_from FROM devices "
                            "WHERE device_id=%s", (device_id,)).fetchone()
         if row is None:
             return None
@@ -261,14 +272,23 @@ class PgPlayerVersions:
         return default.deployment_id
 
     def _never_ran_well_in(self, conn: Any, device_id: str, row: Any) -> UUID | None:
-        """The version this boot goes back to, written here; None: it starts the one chosen for it. A start
-        counts only while the chosen release is downloaded, so waiting for Central is never the release's."""
+        """The version this boot goes back to, written here; None: it starts the one chosen for it. The
+        starts are counted anew after one that says nothing of the release: made before Central had it
+        downloaded, or in the name of a Node Central hears running (a boot request proves nobody)."""
         proven = row["proven_deployment_id"]
         if proven is None or proven == row["deployment_id"]:
             return None
-        tries = conn.execute("SELECT count(*) AS n FROM node_boot_offers WHERE device_id=%s AND offer_payload IS NOT NULL "
-                             "AND created_at >= %s", (device_id, row["version_changed_at"])).fetchone()["n"]
-        if tries < TRIES or not self._ready(conn, row["deployment_id"]) or not self._ready(conn, proven):
+        running = node_reach(bus_links_in(conn, (device_id,))[device_id]) == "online"
+        if running or not self._ready(conn, row["deployment_id"]):
+            now = self._clock.utc()
+            conn.execute("UPDATE devices SET starts_counted_from=%s, changed_at=%s, changed_by='node' WHERE device_id=%s",
+                         (now, now, device_id))
+            return None
+        tries = conn.execute(
+            "SELECT count(*) AS n FROM node_boot_offers WHERE device_id=%s AND offer_payload IS NOT NULL "
+            "AND created_at >= %s AND created_at > coalesce(%s, '-infinity'::float8)",
+            (device_id, row["version_changed_at"], row["starts_counted_from"])).fetchone()["n"]
+        if tries < TRIES or not self._ready(conn, proven):
             return None
         self._went_back_in(conn, device_id, proven, "never_started", None, None)
         return proven
@@ -306,10 +326,12 @@ class PgPlayerVersions:
         conn.execute(
             "UPDATE devices SET went_back_from=deployment_id, went_back_at=%(now)s, went_back_because=%(because)s, "
             "deployment_id=%(proven)s, previous_deployment_id=NULL, install=%(install)s, install_request_id=%(request_id)s, "
-            "version_changed_at=%(now)s, changed_at=%(now)s, changed_by='central' WHERE device_id=%(device)s",
+            "version_changed_at=%(now)s, starts_counted_from=NULL, changed_at=%(now)s, changed_by='central' WHERE device_id=%(device)s",
             {"now": now, "because": because, "proven": proven, "install": install, "request_id": request_id, "device": device_id})
         log.warning("%s did not come up on its version (%s): it goes back to the last one it ran well on", device_id, because)
         notify_releases_in(conn)
+        if self._publisher is not None:
+            self._publisher.publish(Prefetch(), within=PgTransaction(conn))
 
     def advance_installs(self) -> None:
         with self._db.transaction() as conn:
@@ -350,7 +372,7 @@ class PgPlayerVersions:
         conn.execute(
             "UPDATE devices SET previous_deployment_id=CASE WHEN deployment_id <> %(deployment)s "
             "THEN deployment_id ELSE previous_deployment_id END, deployment_id=%(deployment)s, "
-            "install=%(install)s, install_request_id=%(request_id)s, version_changed_at=%(now)s, "
+            "install=%(install)s, install_request_id=%(request_id)s, version_changed_at=%(now)s, starts_counted_from=NULL, "
             "went_back_from=NULL, went_back_at=NULL, went_back_because=NULL, "
             "changed_at=%(now)s, changed_by=%(by)s "
             "WHERE device_id=%(device)s",

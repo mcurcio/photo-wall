@@ -2,8 +2,8 @@
 journal of this boot through `journalctl` and puts what appliance/logs/lines.py chooses on the bus's `logs`
 line. It judges nothing, and nothing on the Node waits for it.
 
-The journal's cursor of the last line read is kept in the unit's runtime directory, so a restart of the
-unit goes on where it stopped; a new boot starts at the boot's first line, so what happened before the
+The journal's cursor of the last line the bus has is kept in the unit's runtime directory, so a restart of
+the unit goes on where it stopped (a line may then come twice, none is lost unsaid); a new boot starts at the boot's first line, so what happened before the
 network was up is sent too. A place `journalctl` refuses is forgotten. When `journalctl` ends the program
 ends, and PID1 starts it again. While the bus is away the session's outbox holds the newest records and
 counts the rest."""
@@ -38,6 +38,8 @@ JOURNALCTL: Final = "/usr/bin/journalctl"
 FIELDS: Final = ("MESSAGE", "PRIORITY", "_SYSTEMD_UNIT", "SYSLOG_IDENTIFIER", "_TRANSPORT", "_BOOT_ID")
 ENTRY_MAX: Final = 256 * 1024     # one entry's JSON; a longer one is skipped whole
 IDLE_SECONDS: Final = 60.0
+ACK_SECONDS: Final = 1.0          # how often it asks whether the bus has what was sent
+DRAIN_SECONDS: Final = 3.0        # what the bus may still take once the unit is told to stop
 
 
 def _slice() -> Slice:
@@ -85,10 +87,13 @@ class Entries:
 
 
 class LogReader:
-    """What is read, gathered, sent and remembered. `send` queues one record and never waits."""
+    """What is read, gathered, sent and remembered. `send` queues one record and never waits; `waiting` is
+    how many queued ones the bus has not taken yet."""
 
-    def __init__(self, send: Callable[[bytes], None], *, cursor_file: Path = CURSOR_FILE,
+    def __init__(self, send: Callable[[bytes], None], *, waiting: Callable[[], int], cursor_file: Path = CURSOR_FILE,
                  monotonic: Callable[[], float] = time.monotonic) -> None:
+        self._waiting = waiting
+        self._sent_to: str | None = None      # read and sent up to here, not known to be on the bus
         self._send, self._cursor_file, self._monotonic = send, cursor_file, monotonic
         self._entries, self._chooser, self._gathering = Entries(), Chooser(), Gathering(monotonic())
         self._cursor: str | None = None
@@ -115,19 +120,35 @@ class LogReader:
 
     def wait(self) -> float:
         due = self._gathering.due_in(self._monotonic())
-        return IDLE_SECONDS if due is None else due
+        return min(IDLE_SECONDS if due is None else due, IDLE_SECONDS if self._sent_to is None else ACK_SECONDS)
 
     def turn(self) -> None:
         """Send what has waited long enough, and remember how far it got."""
         if self._gathering.due_in(self._monotonic()) == 0:
             self.flush()
+        self._keep()
 
     def flush(self) -> None:
         self._put(self._gathering.take())
-        if self._cursor is not None:
-            temporary = self._cursor_file.with_suffix(".new")
-            temporary.write_text(self._cursor)
-            os.replace(temporary, self._cursor_file)
+        if not self._gathering.left_out():       # else the next run counts them again
+            self._sent_to = self._cursor
+
+    def finish(self, seconds: float = DRAIN_SECONDS) -> None:
+        """Send what waits, and give the bus `seconds` to take it."""
+        self.flush()
+        until = time.monotonic() + seconds
+        while self._waiting() and time.monotonic() < until:
+            time.sleep(0.05)
+        self._keep()
+
+    def _keep(self) -> None:
+        """Remember how far the bus has it all."""
+        if self._sent_to is None or self._waiting():
+            return
+        temporary = self._cursor_file.with_suffix(".new")
+        temporary.write_text(self._sent_to)
+        os.replace(temporary, self._cursor_file)
+        self._sent_to = None
 
     def _put(self, batches: tuple[LogBatch, ...]) -> None:
         for batch in batches:
@@ -149,7 +170,7 @@ def follow(reader: LogReader, command: tuple[str, ...]) -> int:
                     reader.read(data)
                 reader.turn()
     finally:
-        reader.flush()
+        reader.finish()
         process.stdout.close()
         process.terminate()
         status = process.wait()
@@ -165,7 +186,8 @@ def main() -> None:
     signal.signal(signal.SIGTERM, ended)
     session = logs_session()
     session.start()
-    reader = LogReader(lambda raw: session.events.emit(LOG_LINES_RECORD, raw, schema_major=LOGS_SCHEMA_MAJOR))
+    reader = LogReader(lambda raw: session.events.emit(LOG_LINES_RECORD, raw, schema_major=LOGS_SCHEMA_MAJOR),
+                       waiting=session.events.waiting)
     try:
         status = follow(reader, journal_command(reader.cursor()))
     finally:

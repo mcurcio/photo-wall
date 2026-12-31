@@ -20,10 +20,9 @@ class ChannelAdd(Model):
 
 
 class ChannelChange(Model):
-    """`address` None keeps the one it has."""
+    """Its address never changes: remove it and add another."""
     name: ChannelName
     enabled: bool
-    address: Address | None = None
 
 
 class ChannelView(Model):

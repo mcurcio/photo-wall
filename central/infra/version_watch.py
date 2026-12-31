@@ -1,19 +1,19 @@
 """The watch of Nodes on a version they have not run well on yet (decision 0053): the scheduler's
-`versions` step. While every Node's version is proven it asks one small question and stops there. How
+`versions` step. While every Node's version is proven it asks one small question and stops there; while a
+Node is being judged it asks the scheduler to come back in LOOK_SECONDS, whatever else is due. How
 long a Node has stood as it does is counted by this process while it watches, so what nobody saw (Central
 was down, a look failed) is never counted."""
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any, Final
+from typing import Final
 from uuid import UUID
 
-from central.content_catalog.deployment import parse_node_deployment
 from central.db import Database, DatabaseTransactionClock, TransactionClock
 from central.fleet.fleet_look import fleet_look_in
 from central.fleet.models import FleetError
 from central.fleet.version_proof import Standing, standing, verdict
-from central.infra.player_versions import PgPlayerVersions
+from central.infra.player_versions import PgPlayerVersions, unproven_in
 from central.scheduler import SchedulerFacts
 from contracts.time import Clock
 
@@ -28,6 +28,14 @@ class VersionWatch:
         self._looked_at: float | None = None
         self._held: dict[str, tuple[UUID, Standing, float]] = {}      # device: its version, how it stands, since
 
+    def step(self) -> float | None:
+        """The scheduler's step: one look, and in how many seconds the next is wanted (None: nothing is
+        being judged, so the scheduler's own time does)."""
+        self.look()
+        if self._looked_at is None or all(stands is Standing.NOT_JUDGED for _, stands, _ in self._held.values()):
+            return None
+        return max(0.0, self._looked_at + LOOK_SECONDS - self._clock.monotonic())
+
     def look(self) -> int:
         """How many Nodes it proved or put back."""
         now = self._clock.monotonic()
@@ -36,11 +44,11 @@ class VersionWatch:
                 return 0
             if now - self._looked_at > GAP_SECONDS:
                 self._held.clear()
-        self._looked_at = now
         with self._db.read_snapshot() as conn:
-            unproven = _unproven_in(conn)
+            unproven = unproven_in(conn)
             nodes = {} if not unproven else {node.device_id: node for node in fleet_look_in(
                 conn, self._scheduler(), now=self._times.now_in(conn)).nodes}
+        self._looked_at = now        # only a look that read counts as watching
         held, done = {}, 0
         for device_id, (deployment, version) in unproven.items():
             node = nodes.get(device_id)
@@ -60,16 +68,6 @@ class VersionWatch:
                 continue
         self._held = held
         return done
-
-
-def _unproven_in(conn: Any) -> dict[str, tuple[UUID, str]]:
-    """device -> its chosen version and how the Node would state it (its base's tag), for each Node that
-    has not run well on it yet."""
-    return {row["device_id"]: (row["deployment_id"], parse_node_deployment(bytes(row["deployment_document"])).base.tag)
-            for row in conn.execute(
-                "SELECT d.device_id, d.deployment_id, r.deployment_document FROM devices d "
-                "JOIN node_releases r ON r.deployment_id = d.deployment_id "
-                "WHERE d.retired_at IS NULL AND d.proven_deployment_id IS DISTINCT FROM d.deployment_id").fetchall()}
 
 
 __all__ = ["VersionWatch"]

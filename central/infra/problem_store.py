@@ -134,7 +134,9 @@ class PgProblems:
             now = self._times.now_in(conn)
             rows = conn.execute(
                 "UPDATE problem_messages m SET attempts=attempts+1, may_have_arrived=TRUE, changed_at=%(now)s, changed_by=%(by)s "
-                "FROM notification_channels c WHERE c.id = m.channel_id AND m.next_try_at <= %(now)s "
+                "FROM notification_channels c WHERE c.id = m.channel_id AND m.id IN ("
+                "SELECT DISTINCT ON (channel_id) id FROM problem_messages WHERE next_try_at <= %(now)s "
+                "ORDER BY channel_id, created_at, id) "
                 "RETURNING m.id, m.channel_id, m.kind AS message_kind, m.title, m.text, m.link, c.kind, c.address",
                 {"now": now, "by": _BY}).fetchall()
         return [Due(row["id"], row["channel_id"], row["kind"], row["address"],
@@ -192,16 +194,13 @@ class PgProblems:
             return _view_in(conn)
 
     def change_channel(self, channel_id: UUID, change: ChannelChange, *, by: Actor) -> NotificationsView:
-        """A channel turned off gives up what waits for it; a new address forgets how the old one answered."""
+        """A channel turned off gives up what waits for it."""
         with self._db.transaction() as conn:
-            held = _channel_in(conn, channel_id)
-            address = held["address"] if change.address is None else checked_address(held["kind"], change.address)
+            _channel_in(conn, channel_id)
             now = self._times.now_in(conn)
             conn.execute(
-                "UPDATE notification_channels SET name=%(name)s, enabled=%(enabled)s, address=%(address)s, "
-                "last_tried_at=CASE WHEN address=%(address)s THEN last_tried_at END, "
-                "last_outcome=CASE WHEN address=%(address)s THEN last_outcome END, changed_at=%(now)s, changed_by=%(by)s WHERE id=%(id)s",
-                {"name": change.name, "enabled": change.enabled, "address": address, "now": now, "by": by, "id": channel_id})
+                "UPDATE notification_channels SET name=%(name)s, enabled=%(enabled)s, changed_at=%(now)s, changed_by=%(by)s WHERE id=%(id)s",
+                {"name": change.name, "enabled": change.enabled, "now": now, "by": by, "id": channel_id})
             if not change.enabled:
                 _give_up_in(conn, "channel_id=%(id)s", {"id": channel_id}, "channel-off", now)
             return _view_in(conn)
@@ -312,6 +311,14 @@ def _channel_in(conn: Any, channel_id: UUID) -> Any:
     return row
 
 
+def open_problems_in(conn: Any) -> tuple[dict[str, int], int]:
+    """How many problems are not over, by layer, and how many messages wait to be sent, in the caller's
+    transaction (central/infra/metrics.py)."""
+    layers = conn.execute("SELECT layer, count(*) AS n FROM problems WHERE ended_at IS NULL GROUP BY layer ORDER BY layer").fetchall()
+    waiting = conn.execute("SELECT count(*) AS n FROM problem_messages WHERE next_try_at IS NOT NULL").fetchone()["n"]
+    return {row["layer"]: row["n"] for row in layers}, waiting
+
+
 def _view_in(conn: Any) -> NotificationsView:
     channels = conn.execute("SELECT id, kind, name, address, enabled, last_tried_at, last_outcome FROM notification_channels "
                             "ORDER BY created_at, id").fetchall()
@@ -330,4 +337,4 @@ def _view_in(conn: Any) -> NotificationsView:
                        for row in problems))
 
 
-__all__ = ["PROBLEMS_KEPT_SECONDS", "PROBLEMS_SHOWN", "PgProblems", "ProblemRetention"]
+__all__ = ["PROBLEMS_KEPT_SECONDS", "PROBLEMS_SHOWN", "PgProblems", "ProblemRetention", "open_problems_in"]

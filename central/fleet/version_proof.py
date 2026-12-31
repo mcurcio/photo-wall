@@ -9,17 +9,15 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Final, Literal
 
+from central.content_catalog.boot_policy import WentBackBecause
 from central.fleet.node_layers import NodeLayersView
 from contracts.layers import PlayerNote, PlayerWord
-
-WentBackBecause = Literal["player_down", "cannot_draw", "never_started", "start_unfinished"]
 
 WELL_SECONDS: Final = 60.0              # its Player runs this long without a break: it runs well
 DOWN_SECONDS: Final = 180.0             # its Player is down this long: it did not come up
 # Longer than the Node itself allows a start (photo-wall-node-prepare.service, TimeoutStartSec=1200):
 # a slow download is never cut short.
 STARTING_SECONDS: Final = 1800.0
-STATES_NOTHING_SECONDS: Final = 600.0   # a release too old to say how it is: a person's choice stands
 TRIES: Final = 2                        # starts that never ran well before the next one goes back
 
 
@@ -30,7 +28,6 @@ class Standing(StrEnum):
     STARTING = "starting"
     PLAYER_DOWN = "player_down"
     CANNOT_DRAW = "cannot_draw"
-    STATES_NOTHING = "states_nothing"
     NOT_JUDGED = "not_judged"
 
 
@@ -40,9 +37,7 @@ def standing(layers: NodeLayersView, version: str, *, under_way: bool) -> Standi
     node, player = layers.node, layers.player
     if node.reach != "online" or under_way:
         return Standing.NOT_JUDGED
-    if node.version is None:
-        return Standing.STATES_NOTHING if node.offered_release == version else Standing.NOT_JUDGED
-    if node.version != version:
+    if node.version != version:      # None too: it says nothing of itself, so nothing is known of it
         return Standing.NOT_JUDGED
     if player.state is PlayerWord.STARTING_UP:
         return Standing.STARTING
@@ -55,8 +50,6 @@ def verdict(now: Standing, seconds: float) -> Literal["proven"] | WentBackBecaus
     """What follows once the Node has stood like this for `seconds` without a break; None: nothing yet."""
     if now is Standing.WELL:
         return "proven" if seconds >= WELL_SECONDS else None
-    if now is Standing.STATES_NOTHING:
-        return "proven" if seconds >= STATES_NOTHING_SECONDS else None
     if now is Standing.STARTING:
         return "start_unfinished" if seconds >= STARTING_SECONDS else None
     if now is Standing.PLAYER_DOWN:
@@ -66,5 +59,5 @@ def verdict(now: Standing, seconds: float) -> Literal["proven"] | WentBackBecaus
     return None
 
 
-__all__ = ["DOWN_SECONDS", "STARTING_SECONDS", "STATES_NOTHING_SECONDS", "TRIES", "WELL_SECONDS", "Standing",
+__all__ = ["DOWN_SECONDS", "STARTING_SECONDS", "TRIES", "WELL_SECONDS", "Standing",
            "WentBackBecause", "standing", "verdict"]

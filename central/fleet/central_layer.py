@@ -88,8 +88,8 @@ class CentralFacts:
 
 
 # The steps without which the show stops, and the one without which nobody knows whether it did (every
-# Frame's kept word goes stale); the others leave it running.
-_ALARM_JOBS: Final = frozenset({JobName.RUNTIME, JobName.PLANNING, JobName.SETTLE, JobName.STATUS})
+# Frame's kept word goes stale), and the one that keeps a bad release from staying; the others leave it running.
+_ALARM_JOBS: Final = frozenset({JobName.RUNTIME, JobName.PLANNING, JobName.SETTLE, JobName.STATUS, JobName.VERSIONS})
 _HUB_FAULTS: Final[Mapping[HubState, tuple[CentralFaultCode, NeedSeverity | None] | None]] = {
     "worker_stopped": (CentralFaultCode.BACKGROUND_STOPPED, NeedSeverity.ALARM),
     "unreachable": (CentralFaultCode.NODES_UNREACHABLE, NeedSeverity.ALARM),

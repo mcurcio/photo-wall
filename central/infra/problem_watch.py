@@ -11,7 +11,7 @@ from collections.abc import Callable
 from typing import Any
 
 from central.problems.policy import LOOK_SECONDS
-from central.problems.ports import MessageSender, Problems
+from central.problems.ports import Due, MessageSender, Problems
 
 LOG = logging.getLogger(__name__)
 
@@ -51,9 +51,16 @@ class ProblemWatch:
             await asyncio.sleep(max(1.0, min(wait, look_at - loop.time())))
 
     async def _send(self) -> None:
-        for due in await asyncio.to_thread(self._problems.due):
+        """One message on each channel, at once, so a channel that does not answer holds up neither the
+        others nor the next look."""
+        async def one(due: Due) -> None:
             sent = await self._sender.send(due.kind, due.address, due.message)
             await asyncio.to_thread(self._problems.tried, due, sent)
+
+        ended = await asyncio.gather(*map(one, await asyncio.to_thread(self._problems.due)), return_exceptions=True)
+        for error in ended:
+            if error is not None:
+                raise error
 
 
 __all__ = ["ProblemWatch"]

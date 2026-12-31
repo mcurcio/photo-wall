@@ -5,6 +5,7 @@ line, which holds the whole address, is kept out of the log. A redirect is not f
 place nobody named), and of the far end's answer only the status is read."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any, Final
 from urllib.parse import urlsplit, urlunsplit
@@ -26,12 +27,12 @@ class HttpMessageSender:
     async def send(self, kind: ChannelKind, address: str, message: Message) -> Sent:
         url, body = request_for(kind, address, message)
         try:
-            async with httpx.AsyncClient(timeout=SEND_SECONDS, follow_redirects=False, transport=self._transport) as client, \
+            async with asyncio.timeout(SEND_SECONDS), httpx.AsyncClient(timeout=SEND_SECONDS, follow_redirects=False, transport=self._transport) as client, \
                     client.stream("POST", url, json=body) as answer:
                 status = answer.status_code
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.UnsupportedProtocol):
             return Sent("no-answer", delivered=False)
-        except (httpx.HTTPError, httpx.InvalidURL, UnicodeError):
+        except (httpx.HTTPError, httpx.InvalidURL, UnicodeError, TimeoutError):
             return Sent("no-answer", delivered=None)       # it may have been read before the line broke
         return Sent("sent", delivered=True) if 200 <= status < 300 else Sent(f"status-{status}", delivered=False)
 

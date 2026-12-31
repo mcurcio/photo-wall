@@ -32,12 +32,11 @@ It covers every way a version is chosen: Install, Update the wall, Home Assistan
 - **A dark Frame while the Player runs and can draw.** Photos, a cable or a Display cause that, and an older version would not help.
 - **A Node that is not heard.** A lost network, a power cut and a slow start all look like that from Central. Nothing changes until the Node asks to start again.
 - **A slow start.** The Node allows itself 20 minutes to prepare its Player; 30 is longer than that.
-- **A start while Central is still downloading the release.** It is not counted.
+- **A start while Central is still downloading the release.** It is not counted, nor is any before it.
+- **A boot request in the name of a Node Central hears running.** A boot request proves nobody, so it is not counted, nor is any before it.
 - **Somebody at work on it.** While a reboot, a restart or an Install is under way nothing is judged, and the time starts again after it.
 - **Time Central did not watch.** The minutes are counted by the running Central alone, from nothing after a restart or a gap.
 - **No earlier version it ran well on.** A new Node has nothing to go back to.
-
-A release from before [0038](0038-the-node-api-and-what-each-view-shows.md) cannot say how it is. When a person puts one on, it stands once the Node has been online on it for 10 minutes.
 
 ### Where it lives
 
@@ -45,7 +44,7 @@ A release from before [0038](0038-the-node-api-and-what-each-view-shows.md) cann
 |---|---|
 | The rule, pure | `central/fleet/version_proof.py` |
 | The facts and every write | `devices.proven_deployment_id` and `went_back_*` (migration 151), written only by `central/infra/player_versions.py`, as every version is |
-| The watch | the scheduler's `versions` step (`central/infra/version_watch.py`): one small question every 15 seconds while every Node's version is proven, and the fleet's look (`fleet_look.py`) only while one is not |
+| The watch | the scheduler's `versions` step (`central/infra/version_watch.py`): one small question at each of the scheduler's ticks (at most every 15 seconds) while every Node's version is proven, and the fleet's look (`fleet_look.py`) only while one is not; while a Node is being judged it has the scheduler tick every 15 seconds |
 | The files | the last good version joins what Central keeps ([0010](0010-github-release-sourcing.md)) |
 
 ## Prior art
@@ -62,6 +61,10 @@ Android's A/B updates, Mender and RAUC mark a new system as good only after it h
 ## What it costs, and what it does not cover
 
 - A Node switched off and on twice within a minute or two of an update goes back too. It says so, and Install puts the version on again.
+- A Node that restarts itself twice because it cannot download its system goes back too, though the network may be at fault.
+- A Node that is switched off can be named in boot requests by anyone on the network who knows its serial. Three of them put it back to its last good version, and a person is told. They cannot choose a version, and a Node that is running is safe from it.
+- A release from before [0038](0038-the-node-api-and-what-each-view-shows.md) cannot say how it is, so it is never known to run well: put one on, and the third start goes back.
+- While Central cannot hear Nodes at all (its worker or the hub is down), none can be known to run well, so a third start goes back.
 - A Node that hangs without restarting, and is not heard, waits for a person to switch it off and on, twice.
 - A Node that is linked but whose words never arrive reads "can't tell" and is not judged.
 - A fault that shows only after the first good minute (a slow leak, a crash at night) does not send it back.

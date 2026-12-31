@@ -3,7 +3,7 @@ contracts only: the Pi runs it.
 
 The `logs` store line (contracts.node_link.STORE_LINES, fleet pipe) carries one kind of record,
 LOG_LINES_RECORD: a `LogBatch`, some lines of the Node's journal in the journal's order. A line is what a
-person reads, cut to LOG_TEXT_MAX characters; how much is left out is counted, never silent."""
+person reads: printable characters, tabs and newlines, cut to LOG_TEXT_MAX; how much is left out is counted, never silent."""
 from __future__ import annotations
 
 import math
@@ -19,6 +19,7 @@ LOG_LINES_SUBJECT: Final = f"{LOGS_LINE}.{LOG_LINES_RECORD}"
 
 LOG_TEXT_MAX: Final = 2000                     # characters of one line kept
 LOG_SOURCE_MAX: Final = 80
+LOG_AT_MAX: Final = 253_402_300_799.0          # the last second of the year 9999, the last a date can say
 LOG_BATCH_LINES: Final = 200
 LOG_BATCH_BYTES: Final = 64 * 1024             # one record; a batch of a few long lines still fits
 
@@ -40,10 +41,11 @@ class LogLine:
     repeated: int = 1
 
     def __post_init__(self) -> None:
-        require(type(self.at) is float and math.isfinite(self.at) and self.at >= 0, "log_line")
+        require(type(self.at) is float and math.isfinite(self.at) and 0 <= self.at <= LOG_AT_MAX, "log_line")
         require(printable(self.source, 1, LOG_SOURCE_MAX), "log_line")
         require(whole(self.level, 0, 7) and whole(self.repeated, 1), "log_line")
         require(isinstance(self.text, str) and len(self.text) <= LOG_TEXT_MAX, "log_line")
+        require(all(char.isprintable() or char in "\n\t" for char in self.text), "log_line")
 
 
 @dataclass(frozen=True, slots=True)

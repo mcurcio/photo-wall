@@ -56,7 +56,7 @@ function Channel({ channel, since, actions }: { channel: ChannelView; since: Not
         <Inline>
           <Field label={`Tell ${channel.name}`}>
             <Switch checked={channel.enabled} disabled={busy !== null}
-              onChange={(enabled) => void act("change", () => actions.change(channel.id, { name: channel.name, enabled, address: null }))} />
+              onChange={(enabled) => void act("change", () => actions.change(channel.id, { name: channel.name, enabled }))} />
           </Field>
           <Button disabled={busy !== null} onClick={() => void act("test", () => actions.test(channel.id))}>
             {busy === "test" ? "Sending…" : "Send a test"}

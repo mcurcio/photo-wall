@@ -75,7 +75,7 @@ NODE_READER_IMPORTS: Final = MappingProxyType({
     "$JS.API.STREAM.MSG.GET.*": f"{NODE_DOOR_API_PREFIX}.STREAM.MSG.GET.*",
 })
 NODE_READER_PUBLISH: Final = tuple(NODE_READER_IMPORTS.values())
-# The Node's log (contracts/node_logs.py LOG_RECORDS_STREAM) is for Central alone: a log may say more than a
+# The Node's log (contracts/node_logs.py LOG_RECORDS_STREAM) is not for the door: a log may say more than a
 # state key does, and the door asks nobody who they are (decision 0051).
 NODE_READER_DENY: Final = (f"{NODE_DOOR_API_PREFIX}.STREAM.MSG.GET.RECORD_logs",)
 NODE_READER_SUBSCRIBE: Final = ("_INBOX.>",)

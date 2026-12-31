@@ -13,10 +13,11 @@ Each route takes the operator `admin` dependency; the routes are central/fleet/n
 """
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated
 
 from pydantic import Field
 
+from central.content_catalog.boot_policy import WentBackBecause
 from contracts.central_api import InstallProgress, Name, ReadinessState, ReleaseTag, Serial
 from contracts.models import Digest, Identifier, Instant, Model
 
@@ -47,7 +48,7 @@ class WentBackView(Model):
     and never ran well, twice (`never_started`)."""
     version: ReleaseTag
     at: Instant
-    because: Literal["player_down", "cannot_draw", "never_started", "start_unfinished"]
+    because: WentBackBecause
 
 
 class PlayerVersionView(Model):

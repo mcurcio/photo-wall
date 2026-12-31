@@ -627,6 +627,11 @@ class Events:
         """Enqueue one event on `<line>.<subject>`; thread-safe, never blocks or waits for an ack."""
         self._session._emit(subject, payload, schema_major)
 
+    def waiting(self) -> int:
+        """How many emitted events the bus has not acknowledged yet."""
+        with self._session._lock:
+            return len(self._session._outbox)
+
 
 class State:
     def __init__(self, session: NodeSession) -> None:

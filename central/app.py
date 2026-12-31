@@ -1069,7 +1069,7 @@ def create_app(
     player_versions = app.state.player_versions
     app.state.scheduler = Scheduler(
         coordinator, media_application.request_measurements, clock, status=frame_status.record, retentions=retentions,
-        versions=None if player_versions is None else VersionWatch(db, clock, player_versions, scheduler_facts).look)
+        versions=None if player_versions is None else VersionWatch(db, clock, player_versions, scheduler_facts).step)
     # A Node's leaf and Home Assistant's door arrive at Central's origin (erratum E-E3D-CUT-4): relayed to the hub.
     hub_leaf_url = hub_leaf_url or os.environ.get("PHOTO_WALL_HUB_LEAF_URL")
     if hub_leaf_url:

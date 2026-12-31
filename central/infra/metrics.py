@@ -24,6 +24,7 @@ from prometheus_client.core import GaugeMetricFamily, Metric
 from central.db import Database, DatabaseTransactionClock
 from central.fleet.fleet_look import FleetLook, fleet_look_in
 from central.infra.node_link_latest import latest_values_in, stated_values
+from central.infra.problem_store import open_problems_in
 from central.scheduler import SchedulerFacts, SchedulerStatus
 from contracts.layers import PlayerWord
 from contracts.node_observation import HostMetricsState, decode_host_metrics_state
@@ -91,14 +92,12 @@ class CentralCollector:
                                      decode_host_metrics_state, "host metrics")
             frames = conn.execute("SELECT f.name, coalesce(s.word, s.setup, 'unknown') AS word FROM frames f "
                                   "LEFT JOIN frame_status s ON s.frame_id = f.id ORDER BY f.id").fetchall()
-            problems = conn.execute("SELECT layer, count(*) AS n FROM problems WHERE ended_at IS NULL "
-                                    "GROUP BY layer ORDER BY layer").fetchall()
-            waiting = conn.execute("SELECT count(*) AS n FROM problem_messages WHERE next_try_at IS NOT NULL").fetchone()["n"]
+            problems, waiting = open_problems_in(conn)
         return [*_nodes(look, readings),
                 _gauge("frame_status", "1 for each Frame's word now.", ("frame", "word"),
                        [((name, word), count) for (name, word), count in _counted(frames).items()]),
                 _gauge("problems_open", "Problems that are not over, by what they are of.", ("layer",),
-                       [((row["layer"],), row["n"]) for row in problems]),
+                       [((layer,), count) for layer, count in problems.items()]),
                 _gauge("messages_waiting", "Messages about problems still to be sent.", (), [((), waiting)])]
 
 

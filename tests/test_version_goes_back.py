@@ -3,7 +3,8 @@ Central's real routes, with what the Node states heard as Central hears it.
 
 Mutation probes, each fails a row here: STARTING judged as down -> the slow start; go_back without the lock's
 recheck -> the Install meanwhile; `_ready` dropped from `_never_ran_well_in` -> the undownloaded release;
-CANNOT_DRAW counted as well -> the release that cannot draw; `kept` without proven -> the keep set."""
+CANNOT_DRAW counted as well -> the release that cannot draw; `step` answering None -> the idle wall;
+`running` dropped from it -> the requests in a running Node's name; `kept` without proven -> the keep set."""
 from __future__ import annotations
 
 import pytest
@@ -28,19 +29,23 @@ from test_player_versions import (  # noqa: F401 (wall is a fixture)
     wall,
 )
 
+from central.coordination import Advance
 from central.fleet.fleet_look import fleet_look_in
 from central.fleet.problems_seen import problems_seen
 from central.fleet.version_proof import (
     DOWN_SECONDS,
     STARTING_SECONDS,
-    STATES_NOTHING_SECONDS,
     WELL_SECONDS,
-    Standing,
-    verdict,
 )
 from central.infra.node_releases import wanted_deployments
 from central.infra.version_watch import GAP_SECONDS, LOOK_SECONDS, VersionWatch
-from central.scheduler import SchedulerFacts, SchedulerStatus
+from central.scheduler import (
+    SCHEDULER_IDLE_SECONDS,
+    JobName,
+    Scheduler,
+    SchedulerFacts,
+    SchedulerStatus,
+)
 from contracts.layers import PlayerNote, PlayerStopped, PlayerWord
 
 pytestmark = pytest.mark.db
@@ -98,6 +103,7 @@ def house(registry, wall):  # noqa: F811
     assert house.watched(WELL_SECONDS) == 1 and house.row()["proven"] == GOOD
     registry.clock.advance(LOOK_SECONDS)
     assert client.put("/v1/operator/releases/wall", json={"version": BAD}, headers=HEADERS).status_code == 200
+    on_the_hub(registry, A, linked=False)
     assert _offer(client, A).base.tag == BAD
     return house
 
@@ -149,14 +155,51 @@ def test_nothing_is_judged_of_a_node_not_heard_or_not_on_it_yet_or_not_watched(h
     assert house.row()["version"] == BAD
 
 
-def test_a_release_too_old_to_say_how_it_is_stands(house):
+def test_a_node_that_says_nothing_of_itself_is_never_known_to_run_well(house):
+    with house.registry.db.transaction() as conn:
+        conn.execute("DELETE FROM events")
     house.says(None)
-    assert house.watched(STATES_NOTHING_SECONDS) == 0                            # GOOD's words are still the ones heard
-    assert verdict(Standing.STATES_NOTHING, STATES_NOTHING_SECONDS) == "proven"
+    assert house.watched(3600) == 0 and house.row()["proven"] == GOOD
+
+
+class Idle:
+    """A coordinator with nothing due."""
+
+    def advance(self) -> Advance:
+        return Advance(projection=None, failures=(), wake_at=None)
+
+
+@pytest.mark.parametrize("word, version, proven", [(PlayerWord.STOPPED, GOOD, GOOD), (PlayerWord.RUNNING, BAD, BAD)])
+def test_it_is_judged_on_a_wall_with_nothing_else_due(house, word, version, proven):
+    clock = house.registry.clock
+    scheduler = Scheduler(Idle(), lambda _requests: 0, clock, status=lambda: 0, retentions={}, versions=house.watch.step)
+    clock.advance(LOOK_SECONDS)
+    house.says(BAD, word, **({"why_stopped": PlayerStopped.ENDED} if word is PlayerWord.STOPPED else {}))
+    for _ in range(40):
+        clock.advance(max(0.0, scheduler.tick() - clock.utc()) + 0.05)      # the loop's own work comes on top
+    assert scheduler.health().steps[JobName.VERSIONS].status == "ok"
+    row = house.row()
+    assert (row["version"], row["proven"]) == (version, proven)
+    house.says(version)
+    clock.advance(LOOK_SECONDS)
+    assert scheduler.tick() - clock.utc() == SCHEDULER_IDLE_SECONDS              # nothing is judged any more
+
+
+def test_a_look_that_failed_is_no_watching(house, monkeypatch):
+    house.says(BAD, PlayerWord.STOPPED, why_stopped=PlayerStopped.ENDED)
+    house.watch.look()
+    with monkeypatch.context() as broken:
+        broken.setattr("central.infra.version_watch.unproven_in", lambda _conn: 1 / 0)
+        for _ in range(int(DOWN_SECONDS // LOOK_SECONDS) + 1):
+            house.registry.clock.advance(LOOK_SECONDS)
+            with pytest.raises(ZeroDivisionError):
+                house.watch.look()
+    assert house.watched(DOWN_SECONDS - LOOK_SECONDS) == 0 and house.watched(LOOK_SECONDS) == 1
 
 
 def test_a_node_that_starts_twice_and_never_runs_well_is_offered_the_last_good_version(house, wall):  # noqa: F811
     client = house.client
+    on_the_hub(house.registry, A, linked=False)
     house.registry.clock.advance(30)
     assert _offer(client, A).base.tag == BAD                                     # the second start
     house.registry.clock.advance(30)
@@ -170,9 +213,25 @@ def test_starts_while_central_still_downloads_the_release_do_not_count(house, wa
     client, world, uploads, _ = wall
     house.registry.clock.advance(1)
     client.put("/v1/operator/releases/wall", json={"version": "v2.2.0"}, headers=HEADERS)
+    on_the_hub(house.registry, A, linked=False)
     assert [_offer(client, A).base.tag for _ in range(4)] == ["v2.2.0"] * 4
     store_files(world, uploads["v2.2.0"])
-    assert _offer(client, A).base.tag == GOOD
+    offered = []
+    for _ in range(3):
+        house.registry.clock.advance(30)
+        offered.append(_offer(client, A).base.tag)
+    assert offered == ["v2.2.0", "v2.2.0", GOOD]
+
+
+def test_boot_requests_in_the_name_of_a_node_that_runs_change_nothing(house):
+    house.says(GOOD)                                                             # it waits for its turn of the update
+    for _ in range(5):
+        house.registry.clock.advance(1)
+        assert _offer(house.client, A).base.tag == BAD
+    on_the_hub(house.registry, A, linked=False)
+    house.registry.clock.advance(30)
+    assert _offer(house.client, A).base.tag == BAD                               # its own start is the first that counts
+    assert house.row()["version"] == BAD
 
 
 def test_a_new_node_has_nothing_to_go_back_to(house):
