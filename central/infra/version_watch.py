@@ -48,7 +48,6 @@ class VersionWatch:
             unproven = unproven_in(conn)
             nodes = {} if not unproven else {node.device_id: node for node in fleet_look_in(
                 conn, self._scheduler(), now=self._times.now_in(conn)).nodes}
-        self._looked_at = now        # only a look that read counts as watching
         held, done = {}, 0
         for device_id, (deployment, version) in unproven.items():
             node = nodes.get(device_id)
@@ -66,7 +65,8 @@ class VersionWatch:
                          else self._versions.go_back(device_id, deployment, found))
             except FleetError:       # its fence is held: the next look does it
                 continue
-        self._held = held
+        # Only a look that went through counts as watching; one that failed is made again at once.
+        self._held, self._looked_at = held, now
         return done
 
 

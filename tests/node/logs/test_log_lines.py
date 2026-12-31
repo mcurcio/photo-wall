@@ -4,6 +4,8 @@ Mutation probes: send information from every source -> the choice test fails; le
 allowance -> the warning after a flood is left out; drop the traceback memory -> its lines read as information.
 """
 import json
+import math
+from dataclasses import replace
 
 import pytest
 
@@ -122,3 +124,11 @@ def test_a_batch_holds_what_it_may():
         LogBatch(BOOT, ())
     with pytest.raises(ValueError):
         LogBatch("A" * 32, (_line(),))
+
+
+@pytest.mark.parametrize("change", [{"text": "a\x1b[2J"}, {"text": "a\rb"}, {"text": "\ud800"}, {"source": "a\nb"},
+                                    {"at": 1e300}, {"at": math.inf}, {"at": math.nan}, {"at": -1.0}])
+def test_a_line_no_reader_writes_is_refused(change):
+    """Central does not trust a Node to have cleaned its lines."""
+    with pytest.raises(ValueError):
+        replace(_line(), **change)

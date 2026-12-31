@@ -282,6 +282,18 @@ def test_the_watch_goes_on_after_a_failed_look_and_says_so_without_its_message(c
     assert caplog.text.count("the watch of problems failed (RuntimeError)") == 1 and "word" not in caplog.text
 
 
+def test_one_message_at_a_time_is_claimed_for_each_channel_the_oldest_first(house):
+    first, second = house.channel("One"), house.channel("Two")
+    house.minutes(16)
+    house.send(ARRIVED, ARRIVED)
+    house.wrong = False
+    house.minutes(31)
+    with house.db.transaction() as conn:       # an older message of the first channel waits too
+        conn.execute("UPDATE problem_messages SET next_try_at=1, sent_at=NULL WHERE kind='began' AND channel_id=%s", (first,))
+    due = {each.channel_id: each.message.kind for each in house.store.due()}
+    assert due == {first: "began", second: "over"}
+
+
 def test_a_channel_that_does_not_answer_holds_up_no_other():
     dues = [Due(uuid4(), uuid4(), "webhook", address, Message("began", "t", "x", None)) for address in ("slow", "fast")]
     tried: list[str] = []

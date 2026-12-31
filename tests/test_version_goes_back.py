@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import pytest
 from support.node_statements import (
+    forget_central_mirror,
     node_says,
     node_state,
     on_the_hub,
@@ -156,8 +157,7 @@ def test_nothing_is_judged_of_a_node_not_heard_or_not_on_it_yet_or_not_watched(h
 
 
 def test_a_node_that_says_nothing_of_itself_is_never_known_to_run_well(house):
-    with house.registry.db.transaction() as conn:
-        conn.execute("DELETE FROM events")
+    forget_central_mirror()
     house.says(None)
     assert house.watched(3600) == 0 and house.row()["proven"] == GOOD
 
@@ -183,6 +183,19 @@ def test_it_is_judged_on_a_wall_with_nothing_else_due(house, word, version, prov
     house.says(version)
     clock.advance(LOOK_SECONDS)
     assert scheduler.tick() - clock.utc() == SCHEDULER_IDLE_SECONDS              # nothing is judged any more
+
+
+def test_a_verdict_that_cannot_be_kept_is_tried_again_at_once(house, monkeypatch):
+    house.says(BAD, PlayerWord.STOPPED, why_stopped=PlayerStopped.ENDED)
+    assert house.watched(DOWN_SECONDS - LOOK_SECONDS) == 0
+    house.registry.clock.advance(LOOK_SECONDS)
+    with monkeypatch.context() as broken:
+        broken.setattr(house.watch._versions, "go_back", lambda *_: 1 / 0)
+        for _ in range(3):
+            with pytest.raises(ZeroDivisionError):
+                house.watch.look()
+            house.registry.clock.advance(1)
+    assert house.watch.look() == 1
 
 
 def test_a_look_that_failed_is_no_watching(house, monkeypatch):

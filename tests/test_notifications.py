@@ -98,6 +98,17 @@ def sent_to(kind, address, message, answer) -> tuple[Sent, list[httpx.Request]]:
     return asyncio.run(HttpMessageSender(transport=httpx.MockTransport(far_end)).send(kind, address, message)), asked
 
 
+def test_a_far_end_that_keeps_the_line_open_is_given_up(monkeypatch):
+    monkeypatch.setattr("central.infra.message_sender.SEND_SECONDS", 0.05)
+
+    async def never(_request: httpx.Request) -> httpx.Response:
+        await asyncio.Event().wait()
+        raise AssertionError
+    sent = asyncio.run(asyncio.wait_for(
+        HttpMessageSender(transport=httpx.MockTransport(never)).send("webhook", "https://far.example/", BEGAN), 5))
+    assert sent == Sent("no-answer", None)
+
+
 def test_what_each_kind_of_channel_is_sent():
     import json
     sent, [asked] = sent_to("discord", DISCORD, BEGAN, httpx.Response(204))
