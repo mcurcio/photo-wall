@@ -4,7 +4,7 @@ import type * as React from "react";
 import { Button } from "../ui/button";
 import { cn } from "../ui/cn";
 import { Disclosure } from "../ui/disclosure";
-import { useHeadingTag } from "../ui/section";
+import { UnderHeading, useHeadingTag } from "../ui/section";
 import { Sheet } from "../ui/sheet";
 import { Split } from "../ui/split";
 import type { CropView } from "./crop-thumb";
@@ -104,6 +104,7 @@ function Board({ view, size, lead, named, faded, onShuffle, onFrame, action, onO
   view: FitBoardView; size: "full" | "compact"; lead: FitBoardLead; named: boolean; faded: boolean;
 } & Pick<FitBoardProps, "onShuffle" | "onFrame" | "action" | "onOpen">) {
   const [focused, setFocused] = useState<string | null>(null);
+  const Heading = useHeadingTag(4);
   if (view.empty !== null) return <EmptyState>{view.empty}</EmptyState>;
   const shapes = <ShapeMap {...view.shape} focused={focused} />;
   const wall = lead === "wall";
@@ -135,13 +136,13 @@ function Board({ view, size, lead, named, faded, onShuffle, onFrame, action, onO
       {view.unsized.map((line) => <p key={line} className="m-0 text-xs text-muted">{line}</p>)}
       {lead === "shapes" && (
         <section aria-label="The shapes of these photos" className="flex min-w-0 flex-col gap-2">
-          <h5 className="m-0 text-sm font-medium text-text">Their shapes, and the shapes each Frame takes</h5>
+          <Heading className="m-0 text-sm font-medium text-text">Their shapes, and the shapes each Frame takes</Heading>
           {shapes}
         </section>
       )}
       {lead === "crop" && (
         <section aria-label="The shapes each Frame takes at this crop limit" className="flex min-w-0 flex-col gap-2">
-          <h5 className="m-0 text-sm font-medium text-text">The shapes of these photos, and the shapes each Frame takes at this crop limit</h5>
+          <Heading className="m-0 text-sm font-medium text-text">The shapes of these photos, and the shapes each Frame takes at this crop limit</Heading>
           {shapes}
         </section>
       )}
@@ -153,8 +154,8 @@ function Board({ view, size, lead, named, faded, onShuffle, onFrame, action, onO
       )}
       {lead === "shapes" ? (
         <section aria-label="Which Frames can show them" className="flex min-w-0 flex-col">
-          <h5 className="m-0 text-sm font-medium text-text">Which Frames can show them</h5>
-          {rows}
+          <Heading className="m-0 text-sm font-medium text-text">Which Frames can show them</Heading>
+          <UnderHeading unset={4}>{rows}</UnderHeading>
         </section>
       ) : wall ? (
         <Disclosure summary="Each Frame: its photos, and why some don't fit">{rows}</Disclosure>
@@ -275,10 +276,11 @@ export function FitBoard({ state, size, lead = "frames", named = true, title = "
       </section>
     );
   }
+  const board = <Body state={state} size={size} lead={lead} named={named} {...rest} />;
   const body = (
     <>
       {heading ? <Heading className="m-0 mb-2 text-sm font-medium text-text">{heading}</Heading> : null}
-      <Body state={state} size={size} lead={lead} named={named} {...rest} />
+      {heading ? <UnderHeading unset={4}>{board}</UnderHeading> : board}
     </>
   );
   if (size === "compact" || !collapse) return <section aria-label={title} className="min-w-0">{body}</section>;

@@ -44,9 +44,10 @@ class _Reads:
     def settle(self):
         """Wait until every read is answered and drawn, a read that an answer asks for included."""
         quiet = 0
-        while quiet < 3:
-            self._page.wait_for_timeout(30)     # Playwright hears requests while it waits
-            quiet = 0 if self._open else quiet + 1
+        while quiet < 12:                       # longer than a page waits before it asks
+            self._page.wait_for_timeout(40)     # Playwright hears requests while it waits
+            busy = self._open or self._page.locator("main [aria-busy=true]:visible").count()
+            quiet = 0 if busy else quiet + 1
 
 
 def _broken(page) -> list[str]:
@@ -57,15 +58,19 @@ def _broken(page) -> list[str]:
         f"axe {rule['id']}: {node}" for rule in axe_violations(page) for node in rule["nodes"]]
 
 
+PARTS = 3      # the pages in shares, so that they run side by side
+
+
+@pytest.mark.parametrize("part", range(PARTS))
 @pytest.mark.parametrize("trouble", [False, True], ids=["well", "trouble"])
-def test_every_page_holds_to_the_phone_rules(page, registry, trouble):
+def test_every_page_holds_to_the_phone_rules(page, registry, trouble, part):
     page.set_viewport_size(PHONE)
     broken = []
     with lived_in_server(registry, page, trouble=trouble) as (origin, _house, pis):
         reads = _Reads(page)
         connect(page, origin)
         settings(page, origin)
-        for name, route in routes(pis).items():
+        for name, route in list(routes(pis).items())[part::PARTS]:
             visit(page, route)
             reads.settle()
             broken += [f"{name}: {line}" for line in _broken(page)]

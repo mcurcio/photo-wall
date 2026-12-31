@@ -7,7 +7,7 @@ import { Disclosure } from "../ui/disclosure";
 import { Link } from "../ui/link";
 import { useHeadingTag } from "../ui/section";
 import { StatusChip } from "../ui/status-chip";
-import { type CropView, CropThumb, FrameTile } from "./crop-thumb";
+import { type CropView, CropThumb, FrameTile, tileWords } from "./crop-thumb";
 import type { ProblemAction } from "./problem-card";
 
 /** A Frame that will go without, or with too few photos to change: said once, where the Frame
@@ -218,7 +218,7 @@ export function FrameFitRow({ frame, size, onOpen, onFocus, action, faded = fals
       label={`${frame.name}, ${frame.ratio}`} emptyText={frame.emptyText} /></span>
   );
   const tile = !drawTile ? null : onFocus ? (
-    <button type="button" onClick={onFocus} aria-label={`${frame.lead == null && frame.emptyText ? `${frame.emptyText}. ` : ""}Show ${frame.name}'s shapes`}
+    <button type="button" onClick={onFocus} aria-label={`${tileWords(frame)}Show ${frame.name}'s shapes`}
       className="cursor-pointer self-start border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
       {picture}
     </button>
