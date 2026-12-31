@@ -12,7 +12,7 @@ name, so the group runs whole in one shard.
 
 A test marked `shard_each_case` is the exception: each parametrised case hashes by its own name
 (`test[case]`), for a test whose cases are the whole leg (the console catalog walks every story
-in one test). Only a test no shard-scoped evidence names may take it: the browser evidence counts
+in one test) or outweigh a shard together (the phone rules on every page). Only a test no shard-scoped evidence names may take it: the browser evidence counts
 a named check by its function's name.
 """
 

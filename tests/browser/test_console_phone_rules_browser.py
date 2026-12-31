@@ -61,6 +61,8 @@ def _broken(page) -> list[str]:
 PARTS = 3      # the pages in shares, so that they run side by side
 
 
+# The leg's slowest cases (30 to 44 s each): split across its shards (support/shards.py).
+@pytest.mark.shard_each_case
 @pytest.mark.parametrize("part", range(PARTS))
 @pytest.mark.parametrize("trouble", [False, True], ids=["well", "trouble"])
 def test_every_page_holds_to_the_phone_rules(page, registry, trouble, part):

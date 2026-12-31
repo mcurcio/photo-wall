@@ -106,9 +106,9 @@ def test_it_follows_the_pi_by_itself_and_says_when_it_stops_answering(browser: B
     page.evaluate("1")
     time.sleep(.3)
     assert pi.asked == asked
-    page.evaluate("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
-    with page.expect_response(pi.origin):
-        page.clock.run_for(REFRESH_SECONDS * 1000)
+    # Back in view, it asks at once: well before its next turn.
+    with page.expect_response(pi.origin, timeout=REFRESH_SECONDS * 500):
+        page.evaluate("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
     assert pi.asked == asked + 1
     context.close()
 
