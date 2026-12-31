@@ -12,7 +12,6 @@ from support.position import LIGHTING
 
 import central.planner as planner_module
 from central.catalog import Candidate, SourcePool
-from central.house_time.model import HouseTime
 from central.planner import PlannerLimits, PlanningError, _ProjectionBuilder, eligible, project
 from central.runtime import (
     Child,
@@ -30,6 +29,7 @@ from central.wall_plan.fit_settings import FitSettings
 from central.wall_plan.order import PoolLines, WallHistory
 from central.wall_plan.selection import SceneSelection
 from central.wall_plan.spares import SpareSource
+from contracts.house_time import HouseTime
 from contracts.models import OutputBinding, Plan, Variant, stack_order
 
 # Roadmap 5a: a photo is placed only once its key content is measured and it fills its Frame

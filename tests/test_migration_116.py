@@ -14,8 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from central.house_time.model import HouseTime, Place
 from central.infra.house_store import _HouseDocument
+from contracts.house_time import HouseTime, Place
 
 pytestmark = pytest.mark.db
 

@@ -23,12 +23,10 @@ from central.db import Database, DatabaseTransactionClock, TransactionClock
 from central.fleet.fleet_look import fleet_look_in
 from central.fleet.problems_seen import FrameSeen, problems_seen
 from central.frame_status.model import ProblemCode, Row, StatusWord
-from central.house_time.calculator import window_at
 from central.infra.batched_retention import Begin, drain
 from central.infra.house_store import house_time_in
 from central.infra.power_store import power_policy_in
 from central.infra.singletons import Singleton
-from central.power.timetable import night_off_in_force
 from central.problems.model import (
     DEFAULT_SETTINGS,
     ChannelKind,
@@ -62,6 +60,8 @@ from central.problems.views import (
     ProblemView,
 )
 from central.scheduler import SchedulerFacts
+from rules.house_time import window_at
+from rules.power_timetable import night_off_in_force
 
 PROBLEMS_KEPT_SECONDS: Final = 90 * 86400.0
 PROBLEMS_SHOWN: Final = 50           # the ended ones the page shows, newest first

@@ -13,10 +13,9 @@ from pydantic import AwareDatetime, Field
 from central.displays.model import PowerStatus, PowerTest, Readiness, remaining_seconds
 from central.displays.picture import PictureStatus, SoftwareSetting, TestPatternState
 from central.displays.picture_history import PictureEntry, PictureEntryKind
-from central.house_time.calculator import local_date_time
-from central.house_time.model import HouseTime, LocalDateTime
 from central.installation_models import FrameRefView
 from contracts.display_correction import TONE_MAX
+from contracts.house_time import HouseTime, LocalDateTime
 from contracts.models import Identifier, Instant, Model
 from contracts.node_output import (
     InForceKind,
@@ -50,6 +49,7 @@ from contracts.node_picture import (
     WriteResult,
 )
 from contracts.tuning import TestPattern
+from rules.house_time import local_date_time
 
 
 class ModeView(Model):

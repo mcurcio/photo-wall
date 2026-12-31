@@ -86,8 +86,6 @@ from central.infra.why_store import frame_power
 from central.installation_models import FrameInventory, InstallationInventory, PlayerInventory
 from central.kernel.transactions import Transaction
 from central.photo_library.model import NeedsALook
-from central.power.model import PowerPolicy
-from central.power.timetable import hold_in_force
 from central.runtime import OperatorProjection, Program, Runtime, Scene
 from central.wall_actions.model import FrameNow, WallAsk
 from central.wall_actions.policy import asks
@@ -99,7 +97,9 @@ from contracts.layers import PlayerStopped, PlayerWord, PortConnection, PortReas
 from contracts.node_output import Power
 from contracts.node_state import FrameReport, OutputId, Presenting
 from contracts.port_shows import port_shows
+from contracts.power_policy import PowerPolicy
 from contracts.time import Clock
+from rules.power_timetable import hold_in_force
 
 _BY: Final[Actor] = "scheduler"       # the status step is the scheduler's
 _TARGET: Final = "frame:"             # a planning issue's target and a Runtime target of a Frame
@@ -390,7 +390,7 @@ class PgStatusReading:
         return tuple(self._library.values()), len(self._health)
 
     def overrides(self) -> tuple[Override, ...]:
-        """The power holds in force (central/power/timetable.py `hold_in_force` per Frame), then the
+        """The power holds in force (rules/power_timetable.py `hold_in_force` per Frame), then the
         pauses in force (central/infra/wall_action_store.py `pauses_in`: who asked and until when),
         then the takeovers: each Show now Run that wins a Frame (central/why/explain.py's kinds
         rule), by whom it was started and until its end (`RunView.started_by`, `RunView.ends_at`).

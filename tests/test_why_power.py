@@ -13,9 +13,6 @@ from types import SimpleNamespace
 import pytest
 from support.house_time import UTC_HOUSE
 
-from central.house_time.calculator import local_date_time
-from central.power.model import Hold, HoldSource
-from central.power.timetable import TimedChange, Timetable
 from central.why.explain import power_why
 from contracts.node_output import (
     Darkness,
@@ -26,6 +23,9 @@ from contracts.node_output import (
     PowerMethod,
     PowerResult,
 )
+from contracts.power_policy import Hold, HoldSource
+from rules.house_time import local_date_time
+from rules.power_timetable import TimedChange, Timetable
 
 NOW = 1_000_000.0
 NIGHT = Timetable(now=Power.OFF, because="night-off",

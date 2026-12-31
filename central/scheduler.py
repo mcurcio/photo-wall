@@ -80,7 +80,7 @@ class SchedulerStatus(StrEnum):
     STOPPED = "stopped"
     DISABLED = "disabled"
 
-_OWN_PACKAGES = ("central", "media", "contracts", "nodeapi")
+_OWN_PACKAGES = ("central", "media", "contracts", "rules", "nodeapi")
 
 
 def scheduler_failure(exc: BaseException) -> str:

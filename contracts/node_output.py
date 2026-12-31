@@ -43,7 +43,7 @@ Rules this module owns (one home each):
 
 Rules it does NOT own: what is in force at the Pi's clock and when to act (the Pi's
 appliance/display_host/power_timetable.py and output_power.py), the timetable itself (Central's
-central/power/timetable.py), whether a display is the same Display and whether a Frame
+rules/power_timetable.py), whether a display is the same Display and whether a Frame
 is ready (Central's central/displays/); anything about picture (contracts/node_picture.py).
 
 Durations and calendar set times cross the wire, never a clock reading (the design's rule, from

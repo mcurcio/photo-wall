@@ -18,10 +18,10 @@ from test_display_identity import _frame
 from test_operator_frames import ADMIN, AUTH
 
 from central.app import create_app
-from central.power.model import ChosenFrames, NightOff, PowerPolicy
 from central.runtime import Contribution, Program, Runtime, Scene
 from central.why.week import week
 from contracts.node_output import Darkness
+from contracts.power_policy import ChosenFrames, NightOff, PowerPolicy
 
 MONDAY = date(2026, 10, 19)
 WEEK_START, WEEK_END = at(LONDON, "2026-10-19T00:00"), at(LONDON, "2026-10-26T00:00")

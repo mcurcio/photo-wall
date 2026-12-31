@@ -73,7 +73,7 @@ except Exception as error:
     print(json.dumps([f"{entry}: {type(error).__name__}: {error}"]))
     raise SystemExit
 outside = sorted(f"{name}: {module.__file__}" for name, module in list(sys.modules.items())
-                 if name.partition(".")[0] in ("appliance", "contracts", "nodeapi", "uplink")
+                 if name.partition(".")[0] in ("appliance", "contracts", "nodeapi", "rules", "uplink")
                  and getattr(module, "__file__", None)
                  and not any(module.__file__.startswith(d + "/") for d in directories))
 print(json.dumps(outside))

@@ -13,10 +13,10 @@ from psycopg.types.json import Jsonb
 from support.house_time import UTC_HOUSE
 from test_display_identity import _frame
 
-from central.power.model import ChosenFrames, NightOff
 from central.runtime import Contribution, Runtime, Scene
 from central.runtime_store import RuntimeStore
 from contracts.node_output import Darkness
+from contracts.power_policy import ChosenFrames, NightOff
 
 MIGRATION = Path(__file__).parents[1] / "central/migrations/089_power_and_the_week.sql"
 # A Program as the previous build stored it: one window timed in the browser's zone.

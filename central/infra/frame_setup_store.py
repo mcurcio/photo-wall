@@ -60,8 +60,6 @@ from central.frame_setup.views import (
     sitting_view,
 )
 from central.frame_setup.work_out import MODELLED, Worked, work_out
-from central.house_time.calculator import house_date, moment
-from central.house_time.model import HouseTime, SunAt
 from central.infra.display_setup_store import DISPLAY_SETUP_CHANNEL, forget_measured_correction_in
 from central.infra.display_store import (
     SCREEN_COLUMNS,
@@ -109,11 +107,13 @@ from central.transaction_locks import acquire_runtime_locks
 from contracts.central_api import LAMP_ASKS_MAX
 from contracts.display_correction import IDENTITY_CORRECTION
 from contracts.frame_lighting import CANVAS_INK, GLOSS_INK, MATTE_INK, FrameLighting, Paper
+from contracts.house_time import HouseTime, SunAt
 from contracts.light_physics import colour_light
 from contracts.models import Calibration
 from contracts.node_picture import NEUTRAL_SOFTWARE, TEST_PATTERN_SECONDS, SignalRange
 from contracts.room_light import Dimmer, FixedEntry, Measured, MeasuredEntry, ReportedEntry
 from contracts.tuning import TestPattern
+from rules.house_time import house_date, moment
 
 LEASE_SECONDS: Final = float(TEST_PATTERN_SECONDS)
 RENEW_SECONDS: Final = 60.0             # the open page renews the lease this long after its last renewal

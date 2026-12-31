@@ -11,11 +11,11 @@ from support.house_time import UTC_HOUSE
 from test_planner_video import FADE, ONE, Wall, drawn, pictures, shown, video
 from test_planner_wall_assignment import POOL, FrameSetup, photo
 
-from central.house_time.model import ClockAt, When
 from central.planner import Projection, same_execution
 from central.runtime import Child, Contribution, Program, Runtime, Scene, Transition
 from central.wall_actions.model import HeldLayer, NeverListed, Pause, Skip, WallActions
 from central.wall_plan.selection import SceneSelection
+from contracts.house_time import ClockAt, When
 from contracts.models import Layer
 
 OWN = {"kind": "each_on_its_own"}

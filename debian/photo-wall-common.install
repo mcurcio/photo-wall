@@ -1,2 +1,3 @@
 contracts/*.py usr/lib/photo-wall/common/contracts
 nodeapi/*.py usr/lib/photo-wall/common/nodeapi
+rules/*.py usr/lib/photo-wall/common/rules

@@ -34,7 +34,7 @@ SUITES = {
     "readiness_contract": ("test_readiness_diagnostics.py", "test_coordination.py", "test_node_central.py"),
 }
 # The project packages the image's source stage copies into /app (Dockerfile, `FROM scratch AS source`).
-IMAGE_PACKAGES = frozenset({"central", "contracts", "media", "player", "uplink", "nodeapi"})
+IMAGE_PACKAGES = frozenset({"central", "contracts", "media", "player", "uplink", "nodeapi", "rules"})
 PRODUCTION_MODULES = ("central.app", "central.coordination", "contracts.node_protocol")
 
 
