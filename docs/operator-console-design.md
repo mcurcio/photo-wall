@@ -89,7 +89,7 @@ The rail keeps one-time bring-up apart from everyday use.
 | Everyday | **Scenes** | Scenes, Photo sources and the Never show list (as built, its own Show section after Scenes) |
 | Set up | **Frames** | Walls, the wall layout, the Frame list, Groups |
 | Set up | **Hardware** | The Nodes and Central, each with its own state; New Nodes waiting, software, restart, replace |
-| Set up | **Settings** | House, House › Lights (room lights and Sensors, [0028](decisions/0028-room-light.md)), Home Assistant (when Central last heard its states, which entity reports which room light or Sensor, the states it could not record), Photo library (Immich), LUTs, Updates, Backups, Storage and network boot; later Notifications, People and access |
+| Set up | **Settings** | House, House › Lights (room lights and Sensors, [0028](decisions/0028-room-light.md)), Home Assistant (when Central last heard its states, which entity reports which room light or Sensor, the states it could not record), Photo library (Immich), LUTs, Updates, Backups, Storage and network boot; Notifications, People and access |
 | Until finished | **Setup checklist** | First-run steps; hides itself when done |
 
 The top bar carries the house status word on every page, as a link to Home. On a phone (below 768 px) the tabs are **Home · Show now · Schedule · More**, and **More** opens the rest of the menu (there is no Menu button in the header). As built in 3b-i the sidebar's groups are Home, Frames (holding the Wall), Show, Fleet and Settings; the Everyday and Set up grouping above is still the target. On a phone a tile tap opens the Frame page, so the knobs are two taps away while standing at the display, and Position works with big arrow buttons and corner handles.
@@ -416,9 +416,9 @@ Every setting a power user expects, with exactly one home: 136 settings (numbere
 | 128 | Releases kept warm on Central | Settings › Storage and network boot | newest 3 + every Pi's current and previous | N |
 | 129 | Central cache size limit | Settings › Storage and network boot | 80 % of disk | S |
 | 130 | Network boot mode (proxy / full) | Settings › Storage and network boot | proxy | S |
-| 131 | Notification channels (email/push/webhook) | Settings › Notifications | none; push at setup | N |
-| 132 | Alert after Frame Not showing for | Settings › Notifications | 15 min (scheduled hours only) | S |
-| 133 | Daily digest for "Needs a look" | Settings › Notifications | on, 09:00 | N |
+| 131 | Notification channels (Discord, ntfy, webhook; [0050](decisions/0050-tell-a-person-when-something-stays-wrong.md)) | Settings › Notifications | none | N |
+| 132 | Told after something has been wrong for | Settings › Notifications | 15 min | S |
+| 133 | Daily digest for "Needs a look" (not built: [0050](decisions/0050-tell-a-person-when-something-stays-wrong.md)) | Settings › Notifications | on, 09:00 | N |
 | 134 | Quiet hours | Settings › Notifications | Night off window | N |
 | 135 | Owner account | Settings › People and access | created at setup | M |
 | 136 | Members and roles | Settings › People and access | owner only | N |

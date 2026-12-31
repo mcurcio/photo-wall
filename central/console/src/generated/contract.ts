@@ -86,6 +86,34 @@ export interface CentralWords {
   line2: CentralLine;
 }
 
+export interface ChannelAdd {
+  address: string;
+  kind: "discord" | "ntfy" | "webhook";
+  name: string;
+}
+
+export interface ChannelChange {
+  address?: string | null;
+  enabled: boolean;
+  name: string;
+}
+
+export interface ChannelTested {
+  at: number;
+  outcome: string;
+  sent: boolean;
+}
+
+export interface ChannelView {
+  enabled: boolean;
+  host: string;
+  id: string;
+  kind: "discord" | "ntfy" | "webhook";
+  last_outcome: string | null;
+  last_tried_at: number | null;
+  name: string;
+}
+
 export interface CloseLight {
   across_mm: number;
   inner_beam_degrees: number;
@@ -351,7 +379,7 @@ export interface InstallStarted {
   version: ReleaseTag;
 }
 
-export type JobName = "runtime" | "planning" | "settle" | "status" | "measurement" | "node-retention" | "operator-session-retention" | "wall-action-retention" | "daylight-model";
+export type JobName = "runtime" | "planning" | "settle" | "status" | "measurement" | "node-retention" | "operator-session-retention" | "wall-action-retention" | "problem-retention" | "daylight-model";
 
 export interface KeepRequest {
   shadows_judged?: boolean;
@@ -514,6 +542,18 @@ export interface NodeRebootsView {
 
 export interface NotReported {
   kind: "not-reported";
+}
+
+export interface NotificationSettings {
+  quiet_during_night_off: boolean;
+  tell_after_minutes: number;
+  tell_when_over: boolean;
+}
+
+export interface NotificationsView {
+  channels: ChannelView[];
+  problems: ProblemView[];
+  settings: NotificationSettings;
 }
 
 export interface NowNext {
@@ -742,6 +782,21 @@ export interface Problem {
   code: HouseProblemCode;
   explains?: string[];
   since: number;
+}
+
+export type ProblemLayer = "node" | "player" | "port" | "display" | "central" | "frame";
+
+export interface ProblemView {
+  began_at: number;
+  clear: boolean;
+  ended_at: number | null;
+  id: string;
+  layer: ProblemLayer;
+  part: string;
+  subject: string;
+  text: string;
+  title: string;
+  told_at: number | null;
 }
 
 export interface Progress {
@@ -1125,6 +1180,27 @@ export const LIMITS = {
       minLength: 1,
     },
   },
+  ChannelAdd: {
+    address: {
+      maxLength: 2048,
+      minLength: 1,
+    },
+    name: {
+      maxLength: 60,
+      minLength: 1,
+    },
+  },
+  ChannelChange: {
+    name: {
+      maxLength: 60,
+      minLength: 1,
+    },
+  },
+  ChannelTested: {
+    at: {
+      minimum: 0,
+    },
+  },
   CloseLight: {
     across_mm: {
       maximum: 5000,
@@ -1391,6 +1467,13 @@ export const LIMITS = {
   NodeCause: {
     device_id: {
       pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+    },
+  },
+  NotificationSettings: {
+    tell_after_minutes: {
+      integer: true,
+      maximum: 1440,
+      minimum: 1,
     },
   },
   NowNext: {
@@ -1782,6 +1865,8 @@ export const CONSTANTS = {
   NEVER_SHOW_PATH: "/v1/operator/never-show",
   NEVER_SHOW_UNDO_SECONDS: 10,
   NODE_REBOOT_SECONDS: 600,
+  NOTIFICATIONS_PATH: "/v1/operator/notifications",
+  NOTIFICATION_NAME_MAX: 60,
   PANEL_BLACK_MAX: 0.05,
   PANEL_BLACK_MIN: 1e-05,
   PAUSES_PATH: "/v1/operator/pauses",
@@ -1802,6 +1887,8 @@ export const CONSTANTS = {
   SHOW_NOW_SECONDS_MAX: 86400,
   SHOW_NOW_SECONDS_MIN: 60,
   SKIPS_PATH: "/v1/operator/frames/{frame_id}/skips",
+  TELL_AFTER_MINUTES_MAX: 1440,
+  TELL_AFTER_MINUTES_MIN: 1,
   TONE_KNOTS: 33,
   TONE_MAX: 65535,
   TRANSITION_FREE_SECONDS: 5,
@@ -1809,6 +1896,13 @@ export const CONSTANTS = {
 } as const;
 
 export const REFUSALS = {
+  ChannelRefusal: [
+    "address-invalid",
+    "not-a-discord-webhook",
+    "not-an-ntfy-topic",
+    "unknown-channel",
+    "too-many-channels",
+  ],
   DrawnReportRefusal: [
     "room_lights_drawn_too_large",
     "room_lights_drawn_invalid",
@@ -1905,6 +1999,7 @@ export const REFUSALS = {
     "invalid_wall_action",
   ],
 } as const;
+export type ChannelRefusal = (typeof REFUSALS)["ChannelRefusal"][number];
 export type DrawnReportRefusal = (typeof REFUSALS)["DrawnReportRefusal"][number];
 export type FrameLightingRefusal = (typeof REFUSALS)["FrameLightingRefusal"][number];
 export type InstallRefusal = (typeof REFUSALS)["InstallRefusal"][number];

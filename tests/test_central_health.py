@@ -100,6 +100,7 @@ def app_with(fake_db, fake_coordinator, clock, monkeypatch, *, enabled):
     )
     monkeypatch.setattr(central_app, "NodeRecordRetention", lambda *_args, **_kwargs: NoRetention())
     monkeypatch.setattr(central_app, "WallActionRetention", lambda *_args, **_kwargs: NoRetention())
+    monkeypatch.setattr(central_app, "ProblemRetention", lambda *_args, **_kwargs: NoRetention())
     monkeypatch.setattr(central_app, "DaylightModel", lambda *_args, **_kwargs: NoRetention())
     monkeypatch.setattr(central_app, "PgFrameStatus", lambda *_args, **_kwargs: fake_coordinator.status)
     return central_app.create_app(fake_db, clock, ADMIN, run_scheduler=enabled)
@@ -134,7 +135,8 @@ def test_database_failure_is_unavailable_even_when_scheduler_is_disabled(monkeyp
         response = client.get("/healthz")
         assert response.status_code == 503
         assert response.json() == {
-            "status": "unavailable", "database": False, "protocol": 1, "scheduler": DISABLED}
+            "status": "unavailable", "database": False, "protocol": 1, "scheduler": DISABLED,
+            "problems": {"status": "disabled"}}
 
 
 def test_a_failing_step_is_degraded_not_unavailable_and_recovers(monkeypatch, caplog):
@@ -205,7 +207,7 @@ def test_measurement_request_failure_is_its_own_facet_and_clears(monkeypatch):
         assert steps["measurement"]["status"] == "failing"
         assert {name: step["status"] for name, step in steps.items() if name != "measurement"} == {
             "planning": "ok", "runtime": "ok", "settle": "ok", "status": "ok",
-            "node-retention": "ok", "wall-action-retention": "ok", "daylight-model": "ok"}
+            "node-retention": "ok", "problem-retention": "ok", "wall-action-retention": "ok", "daylight-model": "ok"}
         coordinator.media.fail = False
         assert wait_for(client, lambda response: response.json()["status"] == "ok").status_code == 200
 

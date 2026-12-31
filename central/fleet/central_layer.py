@@ -87,8 +87,9 @@ class CentralFacts:
     nodes: Sequence[tuple[NodeLayersView, Mapping[str, PortFrame]]]
 
 
-# The steps without which the show stops; the others leave it running.
-_SHOW_JOBS: Final = frozenset({JobName.RUNTIME, JobName.PLANNING, JobName.SETTLE})
+# The steps without which the show stops, and the one without which nobody knows whether it did (every
+# Frame's kept word goes stale); the others leave it running.
+_ALARM_JOBS: Final = frozenset({JobName.RUNTIME, JobName.PLANNING, JobName.SETTLE, JobName.STATUS})
 _HUB_FAULTS: Final[Mapping[HubState, tuple[CentralFaultCode, NeedSeverity | None] | None]] = {
     "worker_stopped": (CentralFaultCode.BACKGROUND_STOPPED, NeedSeverity.ALARM),
     "unreachable": (CentralFaultCode.NODES_UNREACHABLE, NeedSeverity.ALARM),
@@ -122,7 +123,7 @@ def _scheduler(scheduler: SchedulerFacts) -> Iterator[CentralFaultView]:
         step = scheduler.steps.get(name)
         if step is not None and step.status == "failing":
             yield CentralFaultView(code=CentralFaultCode.JOB_FAILING, job=name, since=step.since,
-                                   severity=NeedSeverity.ALARM if name in _SHOW_JOBS else NeedSeverity.NOTICE)
+                                   severity=NeedSeverity.ALARM if name in _ALARM_JOBS else NeedSeverity.NOTICE)
 
 
 def _hub(facts: CentralFacts) -> Iterator[CentralFaultView]:

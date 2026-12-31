@@ -52,7 +52,7 @@ from support.console_words import SCENE
 SHOW_SECTIONS = frozenset({"now", "scenes", "never-show", "schedule", "sources"})
 WALL_SECTIONS = frozenset({"wall"})
 FLEET_SECTIONS = frozenset({"hardware", "releases"})
-SETTINGS_SECTIONS = frozenset({"photo-library", "photo-fit", "house", "lights", "home-assistant", "paper-profiles",
+SETTINGS_SECTIONS = frozenset({"photo-library", "photo-fit", "house", "lights", "home-assistant", "paper-profiles", "notifications",
                               "people-and-access"})
 SECTIONS = SHOW_SECTIONS | WALL_SECTIONS | FLEET_SECTIONS | SETTINGS_SECTIONS | {"home"}
 LABELS = {
@@ -60,7 +60,7 @@ LABELS = {
     "now": "Now", "scenes": "Scenes", "never-show": "Never show list", "schedule": "Schedule", "sources": "Sources",
     "wall": "Wall", "hardware": "Hardware", "releases": "Releases",
     "photo-library": "Photo library", "photo-fit": "Photo fit", "house": "House", "lights": "House › Lights",
-    "home-assistant": "Home Assistant", "paper-profiles": "Paper profiles",
+    "home-assistant": "Home Assistant", "paper-profiles": "Paper profiles", "notifications": "Notifications",
     "people-and-access": "People and access",
 }
 

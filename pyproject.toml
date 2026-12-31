@@ -216,6 +216,16 @@ forbidden_modules = ["media", "httpx", "nodeapi", "central.infra", "central.db",
                      "central.coordination", "central.planner"]
 
 [[tool.importlinter.contracts]]
+# Problems and who is told (decision 0050): the rules know no Node, Frame or scheduler, only keys and
+# verdicts; what is wrong is read in central/fleet/problems_seen.py, and storing and sending are infra's.
+name = "Problems are pure"
+type = "forbidden"
+source_modules = ["central.problems"]
+forbidden_modules = ["media", "httpx", "nodeapi", "psycopg", "psycopg_pool", "procrastinate", "fastapi",
+                     "starlette", "central.infra", "central.db", "central.registry", "central.app",
+                     "central.fleet", "central.frame_status", "central.scheduler", "central.operator_auth"]
+
+[[tool.importlinter.contracts]]
 # Why explains and never decides: it reads Runtime's view, the timetable and the Pi's report.
 name = "Why is pure"
 type = "forbidden"

@@ -25,6 +25,7 @@ from test_console_routes_r4 import ESBUILD, SRC, _require_esbuild
 TABLES = {
     "RoomLightRefusal": [("domain/room-lights/model.ts", "REFUSAL_WORDS")],
     "FrameLightingRefusal": [("domain/frame-lighting/model.ts", "LIGHTING_REFUSAL_WORDS")],
+    "ChannelRefusal": [("domain/notifications/model.ts", "CHANNEL_REFUSAL_WORDS")],
     "PaperProfileRefusal": [("domain/paper-profiles/model.ts", "PAPER_PROFILE_REFUSALS")],
     "ReportRefusal": [("domain/room-lights/model.ts", "REFUSED_READING_WORDS"),
                       ("domain/home-assistant/model.ts", "REFUSED_WORDS")],

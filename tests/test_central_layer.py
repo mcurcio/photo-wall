@@ -85,9 +85,9 @@ def test_a_scheduler_that_does_not_tick_plans_nothing(status):
 
 
 @pytest.mark.parametrize("job", list(JobName))
-def test_a_failing_job_is_named_and_those_the_show_needs_alarm(job):
+def test_a_failing_job_is_named_and_those_the_show_needs_or_is_known_by_alarm(job):
     view = central(SchedulerStatus.DEGRADED, steps={job: FAILING})
-    severity = "alarm" if job in ("runtime", "planning", "settle") else "notice"
+    severity = "alarm" if job in ("runtime", "planning", "settle", "status") else "notice"
     assert faults(view) == [{"code": "job_failing", "severity": severity, "job": job.value, "since": NOW - 60}]
     assert view.state is CentralWord.AT_FAULT and view.jobs[0].reason == "ValueError at central/x.py:1"
 

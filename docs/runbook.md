@@ -1675,6 +1675,16 @@ A state Central cannot read (a key that is not an entity id: `unknown_address`; 
 
 Bench steps (the light meter on a real Pi, a phone reading against the Samsung QN43Q8F) are NOT RUN in the delivery that built this.
 
+## Notifications: when something stays wrong
+
+Settings › Notifications says where a person is told ([0050](decisions/0050-tell-a-person-when-something-stays-wrong.md)). Add Discord (a channel's webhook address), ntfy (a topic's address) or a webhook, press **Send a test**, and check that it arrives. The address is kept by Central and never shown again; to replace it, remove the place and add it again.
+
+- **Links in messages:** set `PHOTO_WALL_CONSOLE_URL` on Central's web process to the address you open the console at. Without it a message carries no link.
+- **What a webhook receives:** `{"kind": "began" | "over" | "test", "title", "text", "link"}`.
+- **Is it watching?** `/healthz` has `problems`: `status` is `ok`, `starting` or `failing`, with `last_look`. It failing never makes Central unavailable; Central's log says why once.
+- **A place reads Not sent:** its chip gives the far end's status. 401, 403 or 404 mean the address was withdrawn. A message is tried again for 24 hours.
+- **Not covered:** Central or its database being down. Watch `/healthz` from outside.
+
 ## Night off and the week
 
 Roadmap 2a and 2b ([#86](https://github.com/mcurcio/photo-wall/pull/86), [0021](decisions/0021-power-timetable-and-repeating-schedules.md)): Central works out each HDMI port's next 7 days of off and on set times from Night off and holds and writes them in the port's Output document; the Pi switches at those times on its own clock. Schedules repeat by the week, and a Default Scene plays where none does. The console's side is the [operator console design §7](operator-console-design.md#7-power); the Pi's is the [Player architecture](player-architecture.md#display-identity-and-power-1b).

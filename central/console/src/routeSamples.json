@@ -48,6 +48,7 @@
     "lights": ["#/lights"],
     "home-assistant": ["#/home-assistant"],
     "paper-profiles": ["#/paper-profiles"],
+    "notifications": ["#/notifications"],
     "people-and-access": ["#/people-and-access"]
   },
   "neutral": {

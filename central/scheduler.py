@@ -19,7 +19,8 @@ found a status not kept yet; central/infra/commit_wakes.py), whichever comes fir
 
 Retention is never inside the tick: `retain` runs each retention in the order wired, one step per
 key ("node-retention": node records and events, central/infra/node_record_retention.py;
-"wall-action-retention": the skips and pauses that ended over a day ago, central/infra/wall_action_store.py), every
+"wall-action-retention": the skips and pauses that ended over a day ago, central/infra/wall_action_store.py;
+"problem-retention": problems that ended over 90 days ago, central/infra/problem_store.py), every
 RETENTION_EVERY from the loop's start, each in whole bounded batches in their own transactions
 outside the coordinator's locks (central/infra/batched_retention.py).
 
@@ -64,6 +65,7 @@ class JobName(StrEnum):
     NODE_RETENTION = "node-retention"
     OPERATOR_SESSION_RETENTION = "operator-session-retention"
     WALL_ACTION_RETENTION = "wall-action-retention"
+    PROBLEM_RETENTION = "problem-retention"     # decision 0050: problems that ended long ago
     DAYLIGHT_MODEL = "daylight-model"           # decision 0041 §6: each daylight Sensor's modelled reading
 
 

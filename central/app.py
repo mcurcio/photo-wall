@@ -67,6 +67,7 @@ from central.infra.home_assistant.settings import PgHomeAssistantSettings
 from central.infra.home_wakes import HOME_CHANNEL, PresentingWakes
 from central.infra.house_store import PgHouse, seed_house
 from central.infra.light_sensor_judge import PI_SOURCE, PiMeterAdvice, is_node
+from central.infra.message_sender import HttpMessageSender
 from central.infra.node_link_latest import read_from as read_node_states_from
 from central.infra.node_record_retention import NodeRecordRetention
 from central.infra.node_state_mirror import NodeStateMirror
@@ -85,6 +86,8 @@ from central.infra.player_contact_store import (
 from central.infra.player_identities import PLAYER_IDENTITY_CHANNEL, PlayerIdentities
 from central.infra.player_state_wakes import PLAYER_STATE_CHANNEL
 from central.infra.power_store import PgPower
+from central.infra.problem_store import PgProblems, ProblemRetention
+from central.infra.problem_watch import ProblemWatch
 from central.infra.room_light_store import PgRoomLights
 from central.infra.show_now_store import PgShowNow
 from central.infra.transaction_seal import AesGcmTransactionSeal
@@ -97,6 +100,7 @@ from central.lock_waits import mount_lock_refusal
 from central.media_ports import MediaApplication
 from central.media_queue import MediaTaskQueue, ProcrastinateMediaQueue
 from central.media_repository import MediaRepository
+from central.notification_routes import mount_notification_routes
 from central.operator_access.ports import IdentityProvider
 from central.operator_access.service import ProviderAccess
 from central.operator_access.settings import OidcSettings, oidc_settings_in
@@ -109,6 +113,7 @@ from central.photo_library_routes import mount_photo_library_routes, mount_photo
 from central.photo_sources import PhotoSources
 from central.player_control_protocol import project_state, state_digest
 from central.power_routes import mount_power_routes
+from central.problems.ports import MessageSender
 from central.program_routes import mount_program_routes
 from central.registry import (
     Enrollment,
@@ -242,6 +247,7 @@ def create_app(
     central_version: str | None = None,
     oidc: OidcSettings | None = None,
     identity_provider: IdentityProvider | None = None,
+    message_sender: MessageSender | None = None,
 ) -> FastAPI:
     """`central_version`: Central's own version (central/version.py); None reads the installed
     distribution's, as uvicorn's factory call does. A harness running from source passes its own.
@@ -255,7 +261,9 @@ def create_app(
 
     `hub_url`: the hub's client URL (`PHOTO_WALL_HUB_URL`, the worker's own setting). With one, this
     process watches every enrolled Node itself and reads what each states from memory (decision 0042,
-    central/fleet/node_watches.py); without one it has heard no Node."""
+    central/fleet/node_watches.py); without one it has heard no Node.
+
+    `message_sender`: how a message reaches a channel (decision 0050); None is HTTP (a test passes its fake)."""
     run_scheduler = clock is None if run_scheduler is None else run_scheduler
     clock_injected = clock
     owns_db = db is None
@@ -383,6 +391,11 @@ def create_app(
             scheduler_loop.update(running=False, stopped=True)
 
     display_setup = PgDisplaySetup(db)
+    # What stays wrong and who is told (decision 0050): a loop beside the scheduler, since a scheduler or a
+    # worker that stopped is among what it reports. It runs where the scheduler does.
+    problems = PgProblems(db, scheduler_facts, console_url=os.environ.get("PHOTO_WALL_CONSOLE_URL"))
+    message_sender = message_sender or HttpMessageSender()
+    problem_watch = ProblemWatch(problems, message_sender)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -413,6 +426,7 @@ def create_app(
             undo_node_states = read_node_states_from(node_states[0])
             watching = asyncio.create_task(node_states[1].run_always(node_watch_wakes))
         task = asyncio.create_task(run_scheduler_loop()) if run_scheduler else None
+        told = asyncio.create_task(problem_watch.run()) if run_scheduler and isinstance(db, Database) else None
         listening = [] if not isinstance(db, Database) else [
             asyncio.create_task(wakes.listen(db.dsn))
             for wakes in (player_state_wakes, identities.wakes, home_wakes,
@@ -429,7 +443,7 @@ def create_app(
                 undo_node_states()
             if feed is not None:
                 await feed.stop()
-            for running in (task, *listening):
+            for running in (told, task, *listening):
                 if running:
                     running.cancel()
                     try:
@@ -465,6 +479,7 @@ def create_app(
     # deployment configures an identity provider, provider mode (decision 0035). The key derives
     # from the token here, once, so a wrong-length or unencodable token fails at construction.
     retentions = {JobName.NODE_RETENTION: NodeRecordRetention(db.transaction).prune,
+                  JobName.PROBLEM_RETENTION: ProblemRetention(db.transaction).prune,
                   JobName.WALL_ACTION_RETENTION: WallActionRetention(db.transaction, clock).prune}
     provider_access = None
     if oidc is not None:
@@ -555,7 +570,8 @@ def create_app(
         """503 only when Central cannot serve: the database is down, or the scheduler loop has
         not completed a tick yet ("starting"), has not completed one within SCHEDULER_MAX_AGE of
         when it was due ("stale") or has stopped. A completed tick with a failing step is 200 "degraded", each
-        step's facet beside it (its reason sanitized: type and where, never a message)."""
+        step's facet beside it (its reason sanitized: type and where, never a message). `problems`: the watch
+        that tells a person (decision 0050); it failing never makes Central unavailable."""
         try:
             database = db.healthy()
         except Exception:
@@ -578,6 +594,7 @@ def create_app(
                 "database": database,
                 "protocol": 1,
                 "scheduler": scheduler,
+                "problems": problem_watch.health() if run_scheduler else {"status": "disabled"},
             },
             status_code=200 if serving else 503,
         )
@@ -1012,6 +1029,7 @@ def create_app(
     retentions[JobName.DAYLIGHT_MODEL] = DaylightModel(db, room_lights).record
     house = PgHouse(db, times=media_times, room_lights=room_lights, runtime=runtime_store)
     mount_house_routes(app, admin=admin, queries=house, commands=house)
+    mount_notification_routes(app, admin=admin, notifications=problems, sender=message_sender)
     mount_room_light_routes(app, admin=admin, lights=room_lights, sources=REPORT_SOURCES)
     version = installed_central_version() if central_version is None else central_version
     mount_home_assistant_routes(app, admin=admin, settings=PgHomeAssistantSettings(db, version))

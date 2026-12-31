@@ -649,7 +649,7 @@ def test_every_section_is_in_exactly_one_route_table():
     sections = [section for group in SAMPLES.values() for section in group]
     assert sorted(sections) == sorted(
         ["now", "scenes", "never-show", "schedule", "sources", "wall", "hardware", "releases",
-         "photo-library", "photo-fit", "house", "lights", "home-assistant", "paper-profiles",
+         "photo-library", "photo-fit", "house", "lights", "home-assistant", "paper-profiles", "notifications",
          "people-and-access", "home"])
 
 
@@ -690,7 +690,7 @@ console.log(JSON.stringify(out));
 ROUTES = [
     {"section": section} for section in
     ("now", "scenes", "never-show", "schedule", "sources", "wall", "hardware", "releases", "photo-library",
-     "photo-fit", "lights", "home-assistant", "paper-profiles", "people-and-access", "home")
+     "photo-fit", "lights", "home-assistant", "paper-profiles", "notifications", "people-and-access", "home")
 ] + [
     {"section": "now", "flow": "show", "step": "scene", "initialTarget": "hall"},
     {"section": "hardware", "id": "device-" + "a" * 64},

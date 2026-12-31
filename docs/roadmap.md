@@ -110,7 +110,7 @@ How to read the journey tables. **P** (priority): M = broken without it, S = sho
 | G6 | Updates | New releases pre-download; you click Apply | M | exists | Central's worker downloads each new release; Releases (`#/releases`) gives each Pi its version, and Update the wall walks a selected release onto the wall one Player at a time ([runbook](runbook.md#releases-and-update-the-wall)) | [7](#7-peace-of-mind) |
 | G7 | Backup and restore | Download, a nightly copy, restore with a preview | M | missing | Nothing | [7](#7-peace-of-mind) |
 | G8 | Logs | Per-Pi logs without SSH | S | missing | SSH only | [7](#7-peace-of-mind) |
-| G9 | Notifications | Told when a Frame stays Not showing, and not otherwise | S | missing | Nothing | [7](#7-peace-of-mind) |
+| G9 | Notifications | Told when something stays wrong: a Frame with no picture, a Node, its Player or display with an alarm, or Central | S | exists | Settings › Notifications: Discord, ntfy or a webhook, after 15 minutes, quiet during Night off ([0050](decisions/0050-tell-a-person-when-something-stays-wrong.md)). No daily digest; nothing yet notices Central itself being down | [7](#7-peace-of-mind) |
 | G10 | Retire and reset | Retire a Pi; reset or uninstall Central cleanly | S | exists | Retire a Pi exists; no reset | [6](#6-setup-and-hardware-life) (Retire), [7](#7-peace-of-mind) (reset) |
 | G11 | Upgrade Central | A new Central version installs with a backup taken before its database changes | M | missing | Migrations run at start-up with no backup | [7](#7-peace-of-mind) |
 
@@ -325,7 +325,7 @@ The owner's first ask: "Central needs another UI pass to make sure that all of t
 
 ### 7. Peace of mind
 
-- **Outcome:** Central backs itself up nightly and before every upgrade, a restore shows what it will change, Pi logs and updates are one click, and the owner is told only when a Frame stays Not showing for 15 minutes.
+- **Outcome:** Central backs itself up nightly and before every upgrade, a restore shows what it will change, Pi logs and updates are one click, and the owner is told only when something stays wrong for 15 minutes ([0050](decisions/0050-tell-a-person-when-something-stays-wrong.md)).
 - **In scope:** G6 (settings #125–#127, and the gate the console cannot open today), G7 (#139, #140), G8 (#124), G9 (#131–#134), G10's reset, G11, the Central cache limit (#129), and current photo and Pi readings in Home Assistant (#143).
 - **Out of scope:** notification channels beyond the basics; change history.
 - **Acceptance:** CI tests `tests/test_backup_restore.py` (DB: restoring last night's backup into an empty Central gives back every Frame, Display, Scene and Schedule), `tests/test_upgrade_backup_first.py` (migrations do not run until a backup succeeded), `tests/test_notifications.py` (one alert after 15 minutes of Not showing in scheduled hours; none for Resting or self-healed blips), `tests/browser/test_pi_logs_browser.py`. Bench step: an agent downloads the test Pi's logs from the console.
