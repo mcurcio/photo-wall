@@ -1120,6 +1120,67 @@ def test_a_video_that_has_ended_takes_a_new_light_on_its_last_frame():
     assert len(rig.fitter.draws) == draws + 1
 
 
+def _ended_early(ends_early: str, *, first_at: float = 0):
+    """A 10 s video in a 30 s layer, presented from `first_at` (plan time is the rig's clock)."""
+    rig = Rig()
+    clip = video("clip", start=0, end=30, media_origin=0)
+    clip = replace(clip, layer=clip.layer.model_copy(update={"ends_early": ends_early, "variant":
+        clip.layer.variant.model_copy(update={"duration": 10.0})}))
+    timebase = first_at - rig.clock()
+    decode = prepared_video(rig, clip)
+
+    def at(now: float) -> None:
+        rig.clock.now = now - timebase
+        rig.present(replace(clip, position=clip.layer.position(now)), timebase=timebase)
+        rig.renderer.finish()
+
+    for step in range(6):
+        at(first_at + 0.1 + step / 30)
+    return rig, decode, at
+
+
+@pytest.mark.parametrize("ends_early", ["hold_last", "show_first", "loop"])
+def test_what_a_video_shows_past_its_end(ends_early):
+    """Decision 0048. Mutation probe: drop `entry.first == "owed"` from `_may_take` -> a video that
+    shows its first picture plays on."""
+    rig, decode, at = _ended_early(ends_early)
+    assert decode.seeks[-1] == pytest.approx(0.1, abs=0.05)
+    seeks = len(decode.seeks)
+    due = rig.renderer.due()
+    assert (due is None) if ends_early == "hold_last" else due == pytest.approx(rig.clock() + 9.8, abs=0.1)
+    at(9.9)
+    assert len(decode.seeks) == seeks
+    decode.ended = True
+    at(10.02)
+    assert decode.seeks[seeks:] == ([] if ends_early == "hold_last" else [0.0])
+    if ends_early == "hold_last":
+        return
+    decode.ended = False
+    drawn = len(rig.fitter.draws)
+    for step in range(1, 5):
+        decode.push(100 + step)
+        decode.on_frame()
+        at(10.02 + step / 30)
+    assert len(rig.fitter.draws) - drawn == (1 if ends_early == "show_first" else 4)
+    assert decode.seeks[seeks:] == [0.0]
+    if ends_early == "loop":
+        decode.ended = True
+        at(20.1)
+        assert decode.seeks[seeks:] == [0.0, 0.0]
+
+
+def test_a_video_first_shown_past_its_end_shows_its_first_picture():
+    rig, decode, at = _ended_early("show_first", first_at=15)
+    drawn = len(rig.fitter.draws)
+    decode.push(50)
+    decode.on_frame()
+    at(16)
+    decode.push(51)
+    decode.on_frame()
+    at(16.1)
+    assert decode.seeks[-1] == 0 and len(rig.fitter.draws) == drawn + 1 and rig.renderer.due() is None
+
+
 def test_a_fading_lamp_never_holds_up_a_still_and_a_light_a_person_edits_is_waited_for():
     """The still is drawn again under each light it can keep up with, its last picture shown until
     then. An edit of the Frame's lighting is what a person is told of when it shows (a trial's

@@ -98,6 +98,11 @@ Rules this module owns (one home each):
 - **A video starts when it is first presented**: prepared, it is ready to start, its first frame
   finished once (later frames wait in the decoder); its first present plays it from the layer's
   position, and from then on each new frame is finished while it is seen.
+- **A video that ends early** (decision 0048, contracts/models.py `Layer.ends_early`): seen to its end
+  while its layer lasts, it is played again from its start ("loop"), or its first frame is taken and
+  the rest wait in the decoder ("show_first"), its last frame staying on screen until the new one is
+  finished; "hold_last" asks nothing. No event says a decode has ended, so `due` asks from the time
+  it should (END_POLL).
 - **Readiness**: a layer is prepared once its picture is finished for the Frame as it is now; a
   covered layer keeps its picture while it may be revealed within the executor's lead.
 - **Nothing changed**: a present commits only when the screen would show something else: a
@@ -191,6 +196,8 @@ STEP_GAP: Final = DEFAULT_REFRESH
 FENCE_POLL: Final = 0.001
 """Seconds between two asks of a pending fence while nothing else is owed (module rule, Every fence
 is asked): the frame loop sleeps between them, so the planning tick and the decoders' callbacks run."""
+END_POLL: Final = 0.02
+"""Seconds between two asks of a video that should have ended by now (module rule, ends early)."""
 BAND_BYTES: Final = 4 << 20
 """The bytes of a still's rows one upload step copies (a 4K picture's 33 MB in eight steps)."""
 
@@ -399,6 +406,10 @@ class _Layer:
     serial: int = 0
     failed: bool = False
     want: _Setting | None = None
+    # A video that ends early (module rule): when its decode should end (monotonic; None: nothing
+    # follows its end), and its first frame alone, asked for or taken.
+    ends_at: float | None = None
+    first: Literal["owed", "taken"] | None = None
 
 
 @dataclass
@@ -605,6 +616,8 @@ class PlaneRenderer:
                  for entry in self._owed_stills()]
         if self._fenced():
             times.append(now + FENCE_POLL)
+        times += [max(now + END_POLL, entry.ends_at) for drawn, entry in self._layers.items()
+                  if entry.ends_at is not None and not entry.failed and self._seen(drawn)]
         for output_id, composition in self._held.items():
             state = self._outputs.get(output_id)
             expires = None if state is None else state.expires
@@ -700,7 +713,8 @@ class PlaneRenderer:
                 return _PENDING                     # the screen keeps its last commit
         for plane in composed.planes:
             picture = (self._black(output_id, setting.size) if plane.layer is None
-                       else self._ready(plane.layer, composition.binding, setting, live=True))
+                       else self._ready(plane.layer, composition.binding, setting, live=True,
+                                        at=None if composition.timebase is None else now + composition.timebase))
             if picture == "failed":
                 return _FAILED
             if picture == "pending":
@@ -948,11 +962,11 @@ class PlaneRenderer:
         return _PENDING
 
     def _ready(self, local: LocalLayer, binding: OutputBinding, setting: _Setting, *,
-               live: bool = False) -> ScreenPicture | Literal["pending", "failed"]:
+               live: bool = False, at: float | None = None) -> ScreenPicture | Literal["pending", "failed"]:
         """`local`'s finished picture for `setting` (module rule), else "pending" with the picture
         owed to `finish`; a video's decode started when it has none (a still's is started by
         `finish`, module rule). `live`: for a present (a video starts, module rule), not a
-        prepare. No GPU work."""
+        prepare; `at`: the present's plan time, when it has one. No GPU work."""
         if local.layer.presentation == "black":
             return self._black(binding.output_id, setting.size)
         drawn = self._hold(local)
@@ -967,13 +981,25 @@ class PlaneRenderer:
             return self._still_ready(entry, setting)
         if live and not entry.started:
             entry.started = True                    # it plays from where the layer is now
-            try:
-                entry.failed = not entry.video.seek(local.position)
-            except (RuntimeError, ValueError):      # VideoRefused
-                entry.failed = True
-            if entry.failed:
-                return "failed"
+            self._play(entry, local.position, first=(
+                local.layer.ends_early == "show_first" and at is not None and local.layer.past_its_video(at)))
+        elif live and entry.ends_at is not None and entry.video.ended:
+            self._play(entry, 0.0, first=local.layer.ends_early == "show_first")
+        if entry.failed:
+            return "failed"
         return self._video_ready(entry, setting)
+
+    def _play(self, entry: _Layer, position: float, *, first: bool) -> None:
+        """Play the entry's video from `position`, or (`first`) take its first frame alone (module
+        rule, A video that ends early)."""
+        try:
+            entry.failed = not entry.video.seek(position)
+        except (RuntimeError, ValueError):          # VideoRefused
+            entry.failed = True
+        layer = entry.local.layer
+        entry.first = "owed" if first else None
+        entry.ends_at = (None if first or layer.ends_early == "hold_last"
+                         else self._clock() + max(0.0, layer.variant.duration - position))
 
     def _decode(self, local: LocalLayer, binding: OutputBinding, live: bool) -> _Layer:
         """`local`'s entry: a video's decode started; a still's waits for `finish` (module rule,
@@ -1149,6 +1175,8 @@ class PlaneRenderer:
         """Whether the video takes its decoder's newest frame (module rule): its first, or any once
         it is started and seen; later frames otherwise wait in the decoder."""
         taken = any(frame is not None for frame in (entry.held, entry.waiting, entry.drawing_frame))
+        if entry.first is not None and taken:
+            return entry.first == "owed" and self._seen(drawn)
         return not taken or (entry.started and self._seen(drawn))
 
     def _video_source(self, drawn: Hashable, entry: _Layer) -> DmabufFrame | None:
@@ -1159,7 +1187,8 @@ class PlaneRenderer:
             return entry.waiting
         if entry.held is None or entry.key == self._key(entry, entry.want):
             return None
-        playing = entry.started and self._seen(drawn) and not entry.video.ended
+        playing = (entry.started and self._seen(drawn) and not entry.video.ended
+                   and entry.first is None)
         return None if playing and self._showable(entry, entry.want) else entry.held
 
     def _video_owed(self, drawn: Hashable, entry: _Layer) -> bool:
@@ -1178,7 +1207,7 @@ class PlaneRenderer:
         try:
             self._video_ready(entry, setting)
             if self._may_take(drawn, entry):
-                self._requeue(entry, entry.video.latest())
+                self._take(entry)
             if entry.drawing is not None:
                 return
             source = self._video_source(drawn, entry)
@@ -1195,6 +1224,13 @@ class PlaneRenderer:
                 entry.waiting = None
         except (RuntimeError, ValueError):          # FitFailed, a Gpu refusal
             entry.failed = True
+
+    def _take(self, entry: _Layer) -> None:
+        """The decoder's newest frame waits to be drawn."""
+        frame = entry.video.latest()
+        if frame is not None and entry.first == "owed":
+            entry.first = "taken"
+        self._requeue(entry, frame)
 
     @staticmethod
     def _requeue(entry: _Layer, frame: DmabufFrame | None) -> None:
@@ -1278,7 +1314,7 @@ class PlaneRenderer:
         if entry is None or entry.failed or entry.video is None:
             return
         if self._may_take(drawn, entry):
-            self._requeue(entry, entry.video.latest())
+            self._take(entry)
 
     def _showing(self, picture: _Picture) -> bool:
         """Whether a commit shows `picture`: its screen's last commit, or one the compositor still

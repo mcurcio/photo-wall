@@ -314,12 +314,17 @@ class Layer(Model):
         """A video plays once and then holds its last frame (decision 0043), goes back to its first or
         starts again, as `ends_early` says (decision 0048)."""
         position = max(0.0, now - self.media_origin)
-        duration = self.variant.duration if self.variant else None
-        if not duration or position < duration:
+        if not self.past_its_video(now):
             return position
+        duration = self.variant.duration
         if self.ends_early == "hold_last":
             return duration
         return position % duration if self.ends_early == "loop" else 0.0
+
+    def past_its_video(self, now: float) -> bool:
+        """Whether the layer is a video that has played once by `now`."""
+        duration = self.variant.duration if self.variant else None
+        return bool(duration) and now - self.media_origin >= duration
 
     def alpha(self, now: float) -> float:
         """Its strength at `now`: its opacity through its fade-in and fade-out."""
