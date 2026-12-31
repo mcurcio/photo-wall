@@ -45,7 +45,7 @@ from __future__ import annotations
 
 from typing import Annotated, Final, Literal, Self
 
-from pydantic import Field, model_validator
+from pydantic import Field, model_serializer, model_validator
 
 from contracts.identifiers import Identifier, Instant, TargetIdentifier
 from contracts.layers import (
@@ -196,12 +196,21 @@ class Presenting(Model):
     it draws (`window`: left, top, right, bottom in fractions of the photo, contracts/photo_crop.py
     `crop_window` as player/planes.py draws it) and the Frame's shape it draws that window at (`aspect`,
     width over height). The Player's statement of what it presents, not of what the panel lights up.
-    Level state: it changes only when another layer becomes the one presented."""
+    Level state: it changes only when another layer becomes the one presented. `own` (decision 0063): it is
+    of the Pi's own show, a photo Central does not know. Serialised only when true."""
     assignment_id: Identifier
     asset_id: Identifier
     since: Instant                              # show time (player/show_clock.py): Central's clock as the Player carries it
     window: tuple[Fraction, Fraction, Fraction, Fraction]
     aspect: float = Field(gt=0)
+    own: bool = False
+
+    @model_serializer(mode="wrap")
+    def _own_only_when_true(self, handler):
+        value = handler(self)
+        if not self.own:
+            value.pop("own", None)
+        return value
 
     @model_validator(mode="after")
     def _a_window_has_area(self) -> Self:
