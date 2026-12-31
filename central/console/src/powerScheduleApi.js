@@ -3,7 +3,7 @@ import { callApi } from "./apiWrite.js";
 /**
  * The Power lane's reads and writes (roadmap 2a; central/power_routes.py, central/power/views.py,
  * the one home of their shapes): Night off, the live holds, how long a hold lasts, All off and
- * All on, and Resume schedule. Each returns `{ok: true, …}` or `{ok: false, error, current?}`: a refusal answers its
+ * All on, Resume schedule, and the Nodes that have not taken it all yet. Each returns `{ok: true, …}` or `{ok: false, error, current?}`: a refusal answers its
  * code (`changed`, `no-days`, `needs-place`, `unknown-frame`); a lost request answers
  * `unreachable`. 1b's per-Frame Test stays in powerApi.js.
  */
@@ -61,6 +61,12 @@ export function saveHoldLasts(holdLasts) {
  */
 export function hold(power, requestId) {
   return callApi("holds", `${POWER}all-${power}`, { method: "POST", body: { request_id: requestId } });
+}
+
+/** @returns {Promise<{ok: true, nodes: object[]}|{ok: false, error: string}>} the UnreachedNodes: the Nodes
+ *   that do not hold what is stored now */
+export function readUnreached() {
+  return callApi("nodes", `${POWER}unreached`, { method: "GET" });
 }
 
 /**

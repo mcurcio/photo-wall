@@ -202,7 +202,7 @@ def test_the_display_line_carries_centrals_output_document(tmp_path):
                                                                           sink.put_picture(PICTURE_REPORT),
                                                                           picture.document(output_id, document)))
         ignored = SimpleNamespace(document=lambda output_id, document: None)   # power, turns, regions: not here
-        display.desired.on_change(document_feed(ignored, controller, ignored, ignored, ignored, ignored))
+        display.desired.on_change(document_feed(ignored, controller, ignored, ignored, ignored, ignored, None))
 
         # (1) The display line applies beside the host line, inside the store's stream count.
         names = await _names(node)
@@ -255,8 +255,16 @@ def test_the_display_line_carries_centrals_output_document(tmp_path):
 
             async def refused():
                 return [action for action in store.actions("document_refused") if action["key"] == UNLISTED]
-            [action] = (await until(refused, 3, "the unlisted key refused"))[:1]
+            [action] = await until(refused, 3, "the unlisted key refused")
             assert action["stream"] == DESIRED
+            # Tried again at every change, and logged only once: an older Pi may stay without it for months.
+            projection.set(DESIRED, UNLISTED, encode_output_document(replace(FIRST, change=2)))
+            projection.set(DESIRED, output_document_key("HDMI-A-2"), encode_output_document(replace(FIRST, output_id="HDMI-A-2")))
+
+            async def written():
+                return output_document_key("HDMI-A-2") in await store.own_tokens(DESIRED)
+            await until(written, 3, "the change after it reached the Node")
+            assert await refused() == [action]
             watcher = await local(node)
             try:
                 try:

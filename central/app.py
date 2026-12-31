@@ -88,6 +88,7 @@ from central.infra.player_contact_store import (
 )
 from central.infra.player_identities import PLAYER_IDENTITY_CHANNEL, PlayerIdentities
 from central.infra.player_state_wakes import BY_THE_TICK, PLAYER_STATE_CHANNEL
+from central.infra.power_setup_store import PgPowerReach
 from central.infra.power_store import PgPower
 from central.infra.problem_store import PgProblems, ProblemRetention
 from central.infra.problem_watch import ProblemWatch
@@ -1034,7 +1035,7 @@ def create_app(
     mount_library_routes(app, admin=admin, library=photo_library, content=content)
     mount_display_routes(app, admin=admin, queries=PgDisplayQueries(db), commands=PgDisplayCommands(db))
     power = PgPower(db, times=media_times)
-    mount_power_routes(app, admin=admin, queries=power, commands=power)
+    mount_power_routes(app, admin=admin, queries=power, commands=power, reach=PgPowerReach(db, times=media_times))
     mount_program_routes(app, admin=admin, runtime=runtime_store)
     mount_why_routes(app, admin=admin, queries=PgWhy(db, times=media_times))
     room_lights = PgRoomLights(db, house_lock)

@@ -12,7 +12,7 @@ At 16:00 Central writes the document and its links stop. The Pi's clock reaches 
 the display off by itself; the links start again (Central at 23:01), the judge records the Pi's
 report for Central's new document, and the Frame's Why says wanted off, because Night off, the Pi
 carrying out the timetable's off, Resting. The links stop again, and the Pi turns the display on at
-07:00.
+07:00, and off three weeks later, on times it works out itself.
 """
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ from support.house_time import LONDON, at, set_house
 from support.trial_bus import worker_trials
 from test_display_identity import ADMIN, AUTH, enroll_pi
 
-from appliance.display_host.bus import BusReportSink, display_session
+from appliance.display_host.bus import BusPowerSetupSink, BusReportSink, display_session
 from appliance.display_host.output_power import OutputPowerController
 from appliance.display_host.runner import document_feed
 from central.app import create_app
@@ -55,6 +55,7 @@ SECONDS = 30
 FOUR_PM = at(LONDON, "2026-10-12T16:00")
 ELEVEN_PM = at(LONDON, "2026-10-12T23:00")
 SEVEN_AM = at(LONDON, "2026-10-13T07:00")
+THREE_WEEKS_ON = at(LONDON, "2026-11-03T23:30")
 
 
 class CentralClock:
@@ -116,7 +117,7 @@ def test_the_pi_keeps_night_off_while_central_is_away(database, tmp_path):
         session.start()
         assert await asyncio.to_thread(session.wait_attached, 15)
         session.desired.on_change(document_feed(power, NotUnderTest(), NotUnderTest(), NotUnderTest(), NotUnderTest(),
-                                                    NotUnderTest()))
+                                                    NotUnderTest(), BusPowerSetupSink(session)))
         power.start()
         power.output(OUTPUT, connected=True, identity=None, modes=())
 
@@ -179,6 +180,13 @@ def test_the_pi_keeps_night_off_while_central_is_away(database, tmp_path):
             return report if report.in_force.power is Power.ON else None
         await until(on, SECONDS, "the Pi's on at 07:00")
         assert display.power == "on"
+
+        # Three weeks more without Central, past the 7 days of times its document holds: the Pi works Night
+        # off out itself from the setup it holds (decision 0059), a clock change in between.
+        pi_clock.wall = THREE_WEEKS_ON
+        await until(off, SECONDS, "the Pi's off three weeks on")
+        assert display.power == "standby"
+        assert power.report(OUTPUT).in_force.kind is InForceKind.TIMETABLE
 
     try:
         with TestClient(create_app(database, registry.clock, ADMIN, run_scheduler=False)) as client:

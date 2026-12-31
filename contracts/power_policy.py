@@ -30,7 +30,7 @@ from contracts.house_time import (
     When,
     canonical_days,
 )
-from contracts.models import Identifier
+from contracts.identifiers import Identifier
 from contracts.node_output import Darkness, Power
 
 HoldLasts = Literal["next-scheduled-change", "until-resumed"]       # #90, stored once; one rule for every hold
