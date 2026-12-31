@@ -56,7 +56,7 @@ export interface OwnShowProps {
 }
 
 /**
- * A Node's own show (decision 0063; settings #167, #168): the photo source it fetches from the photo library by
+ * A Node's own show (decision 0063; settings #162, #163): the photo source it fetches from the photo library by
  * itself, how long each photo shows, and how it gets on by its own word. Saved on change. The page reads and
  * writes; this is what a story draws.
  */

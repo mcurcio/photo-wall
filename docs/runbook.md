@@ -669,6 +669,18 @@ The Node says how it is; Central says how much it matters; the console only word
 
 A reading's time says since when the values stand, not when the Node last spoke: it states its numbers only when one changes band, at most every 15 s.
 
+### A Node's own show
+
+Pick a Photo source on the Node's page (Hardware › the Node › Own show). The Node then fetches up to 12 photos a Frame from the photo library itself and shows them whenever nothing else plays on its Frames, with or without Central ([0063](decisions/0063-a-pi-keeps-a-show-of-its-own.md)). It must have heard from Central once since it was powered on. What its page says:
+
+- **"Not sent to the Node yet":** Central sends it when it next reaches the Node, and tries again every minute.
+- **"Can't reach the photo library":** the Node asks the address in Settings › Photo library itself. Check it from the Node: a name that only Central's own network resolves does not work from a Node.
+- **"The photo library refused its key":** the key was changed in Immich. Paste the new one in Settings › Photo library; Central sends it on.
+- **"No photo of this source suits its Frames":** every photo it tried was the wrong shape for the Frame, or its crop would cut a face.
+- **"Not reported":** the Node runs a release without it.
+
+Its program is `photo-wall-content.service`; its log says what it fetched, never the key.
+
 ### The page a Node serves itself
 
 Each Pi on this release or a later one answers `http://<its address>/` in any browser on the home network, with no sign-in and whether or not Central runs ([0055](decisions/0055-a-page-on-each-pi.md)). A Node's page in the console links to it ("See the page this Node serves itself"). It shows what each HDMI port presents or why it shows nothing, whether Central answers, how the Player and the Node are, and recent faults. Its three buttons are the only thing it changes.
