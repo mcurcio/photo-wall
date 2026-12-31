@@ -75,20 +75,39 @@ class PgShownHistory:
         return True
 
     def wall_history_in(self, conn: Any, scene_ids: Iterable[str], *, now: float,
-                        window_seconds: float) -> WallHistory:
-        scenes = sorted(set(scene_ids))
-        # Two index-backed halves (shown_photos_ends; shown_photos_pass, one max per named
-        # Scene), so the per-second advance never scans the whole retained history.
+                        window_seconds: float, whole_seconds: float,
+                        named: Iterable[str] = ()) -> WallHistory:
+        # The per-second advance reads this, and a week of one-minute pictures is 10,000 rows, so
+        # only the rows the Planner can tell apart leave the database: every reader of an older row
+        # takes a latest one (central/wall_plan/order.py), and `latest` and `passes` find those.
+        # Each half is index-backed (shown_photos_ends; shown_photos_pass, one max per named Scene).
+        row = ", ".join("s." + column for column in _COLUMNS.split(", "))
         shown = conn.execute(
-            f"SELECT {_COLUMNS} FROM shown_photos WHERE ends_at >= %s "
-            f"UNION SELECT {', '.join('s.' + c for c in _COLUMNS.split(', '))} "
-            "FROM unnest(%s::text[]) AS named(scene_id) "
-            "CROSS JOIN LATERAL (SELECT max(pass_number) AS pass_number FROM shown_photos "
-            "    WHERE scene_id = named.scene_id) AS current "
-            "JOIN shown_photos s ON s.scene_id = named.scene_id "
-            "    AND s.pass_number = current.pass_number "
+            "WITH latest AS ("
+            "  SELECT asset_id, frame_id, scene_id, max(ends_at) AS ends_at FROM shown_photos "
+            "  WHERE ends_at >= %(window)s "
+            "  GROUP BY GROUPING SETS ((asset_id), (frame_id, scene_id))), "
+            "passes AS ("
+            "  SELECT s.scene_id, s.pass_number, s.asset_id, max(s.starts_at) AS starts_at "
+            "  FROM unnest(%(scenes)s::text[]) AS named(scene_id) "
+            "  CROSS JOIN LATERAL (SELECT max(pass_number) AS pass_number FROM shown_photos "
+            "      WHERE scene_id = named.scene_id) AS current "
+            "  JOIN shown_photos s ON s.scene_id = named.scene_id "
+            "      AND s.pass_number = current.pass_number "
+            "  GROUP BY s.scene_id, s.pass_number, s.asset_id) "
+            f"SELECT {row} FROM shown_photos s WHERE s.ends_at >= %(whole)s "
+            f"UNION SELECT {row} FROM shown_photos s "
+            "    WHERE s.assignment_id = ANY(%(named)s) AND s.ends_at >= %(window)s "
+            f"UNION SELECT {row} FROM latest l JOIN shown_photos s "
+            "    ON s.ends_at = l.ends_at AND s.asset_id = l.asset_id "
+            f"UNION SELECT {row} FROM latest l JOIN shown_photos s "
+            "    ON s.ends_at = l.ends_at AND s.frame_id = l.frame_id AND s.scene_id = l.scene_id "
+            f"UNION SELECT {row} FROM passes p JOIN shown_photos s "
+            "    ON s.scene_id = p.scene_id AND s.pass_number = p.pass_number "
+            "    AND s.asset_id = p.asset_id AND s.starts_at = p.starts_at "
             "ORDER BY starts_at, assignment_id",
-            (now - window_seconds, scenes),
+            {"window": now - window_seconds, "whole": now - min(whole_seconds, window_seconds),
+             "scenes": sorted(set(scene_ids)), "named": sorted(set(named))},
         ).fetchall()
         selected = conn.execute(
             f"SELECT {_COLUMNS} FROM photo_selections WHERE ends_at > %s "

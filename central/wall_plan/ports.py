@@ -36,9 +36,13 @@ class ShownHistory(Protocol):
         ...
 
     def wall_history_in(self, conn: Any, scene_ids: Iterable[str], *, now: float,
-                        window_seconds: float) -> WallHistory:
-        """Shown rows ending at or after now - window_seconds, plus every row of each named
-        Scene's current pass; selections of layers ending after `now`; each Frame's kept still."""
+                        window_seconds: float, whole_seconds: float,
+                        named: Iterable[str] = ()) -> WallHistory:
+        """What the Planner can tell apart of the past, not all of it. Every shown row ending at or
+        after now - whole_seconds. Of the rows ending at or after now - window_seconds: those of the
+        layers `named`, each photo's last to end, and each Frame's last to end in each Scene. Of each
+        given Scene's current pass, however old: each photo's last to start. Then the selections of
+        layers ending after `now`, and each Frame's kept still."""
         ...
 
     def last_shown_in(self, conn: Any, frame_ids: Iterable[str], scene_ids: Iterable[str], *,

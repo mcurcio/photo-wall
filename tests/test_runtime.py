@@ -1208,11 +1208,13 @@ def test_planning_selections_name_configured_child_and_admitted_scenes():
                             contributions=(media("frame:left"),)))
     runtime.set_scene(Scene(
         scene_id="family", cycle_seconds=60,
-        children=(Child(scene=Scene(scene_id="kids", cycle_seconds=60, selection=child,
+        children=(Child(scene=Scene(scene_id="kids", cycle_seconds=90, selection=child,
                                     contributions=(media("frame:right"),))),),
     ))
     assert runtime.planning_selections() == {
         "show": admitted, "family": SceneSelection(), "kids": child}
+    assert runtime.longest_turn_seconds() == 90          # the child's
+    assert Runtime(house=UTC_HOUSE).longest_turn_seconds() == 0
 
 
 # Power and the week (E5): the Default Scene plays wherever no Schedule does.

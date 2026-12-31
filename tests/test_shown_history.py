@@ -4,6 +4,8 @@ with the Planner's projection scripted (its selections carry a Scene and a pass,
 will)."""
 
 import itertools
+import random
+from types import SimpleNamespace
 
 import pytest
 from support.frames import frame_create
@@ -13,7 +15,8 @@ from test_coordination import publish_fixture_catalog, schedule, setup_players
 import central.coordination as coordination
 from central.coordination import Coordinator
 from central.infra.shown_history_store import PgShownHistory
-from central.wall_plan.order import KeptStill, PhotoShowing
+from central.runtime import Runtime
+from central.wall_plan.order import KeptStill, PhotoShowing, last_shown_at, scene_passes
 from central.wall_plan.ports import ShownHistory
 from contracts.models import Observation
 
@@ -52,7 +55,7 @@ def test_recording_a_selection_twice_keeps_the_first_row(registry, store):
         store.record_selected_in(conn, [first.model_copy(update={"asset_id": "photo-2"})],
                                  by="scheduler")
         store.record_selected_in(conn, [], by="scheduler")
-        history = store.wall_history_in(conn, ["scene"], now=NOW, window_seconds=WEEK)
+        history = store.wall_history_in(conn, ["scene"], now=NOW, window_seconds=WEEK, whole_seconds=DAY)
     assert history.selected == (first,)
     assert history.shown == ()
 
@@ -65,7 +68,7 @@ def test_presented_copies_the_selection_once_and_refuses_an_unknown_layer(regist
         assert store.record_presented_in(conn, "a-1", NOW - 20, by="node")
         assert not store.record_presented_in(conn, "never-offered", NOW, by="node")
         rows = conn.execute("SELECT assignment_id, presented_at FROM shown_photos").fetchall()
-        history = store.wall_history_in(conn, ["scene"], now=NOW, window_seconds=WEEK)
+        history = store.wall_history_in(conn, ["scene"], now=NOW, window_seconds=WEEK, whole_seconds=DAY)
     assert [(row["assignment_id"], row["presented_at"]) for row in rows] == [("a-1", NOW - 29)]
     assert history.shown == (offered,)
 
@@ -118,13 +121,74 @@ def test_wall_history_holds_the_window_the_current_pass_live_selections_and_kept
         shown_now(store, conn, old_pass, current_old, in_window, other_scene_old,
                   unnamed_in_window, *kept_then_cleared, *kept)
         store.record_selected_in(conn, [live, ended], by="scheduler")
-        history = store.wall_history_in(conn, ["scene", "other"], now=NOW, window_seconds=WEEK)
+        history = store.wall_history_in(conn, ["scene", "other"], now=NOW, window_seconds=WEEK, whole_seconds=DAY)
     assert {row.assignment_id for row in history.shown} == {
         "current-old", "in-window", "other-old", "unnamed-window", "f1-keep", "f1-clear",
         "f2-keep", "f2-leave"}
     assert history.selected == (live,)
     assert history.kept == (KeptStill(frame_id="frame-2", asset_id="f2-photo",
                                       since=NOW - 2 * DAY + 2),)
+
+
+def test_thinned_older_rows_answer_every_reader_as_the_whole_history_does(registry, store):
+    """Five photos shown over and over for two weeks: the older rows that no reader can tell apart
+    stay in the database. What the readers take (each Scene's pass, each photo's last showing, each
+    Frame's last picture in a Scene) is the same as from every row, whatever the order.
+    Mutation probe: drop any one of the statement's UNION halves -> a comparison fails."""
+    pick = random.Random(7)  # noqa: S311 - a repeatable mix
+    rows = []
+    for number in range(600):
+        scene = pick.choice(("scene", "other"))
+        start = NOW - 60 - number * 2000 - pick.random() * 900
+        rows.append(showing(f"a-{number}", f"photo-{pick.randrange(5)}", start=start, scene=scene,
+                            end=start + pick.choice((30, 60, 1500)),
+                            frame=pick.choice(("frame-1", "frame-2")), pass_number=1 + (599 - number) // 40))
+    # One photo, one Frame in one Scene and one Scene's pass were last seen days ago.
+    rows.append(showing("long-ago", "rare", start=NOW - 5 * DAY, scene="other", pass_number=2))
+    rows.append(showing("old-pass", "older", start=NOW - 12 * DAY, scene="resting", pass_number=4))
+    rows.append(showing("old-pass-again", "older", start=NOW - 11 * DAY, scene="resting", pass_number=4))
+    rows.append(showing("frame-left", "photo-1", start=NOW - 3 * DAY, scene="resting-2", frame="frame-2"))
+    rows.append(showing("frame-left-2", "photo-1", start=NOW - 4 * DAY, scene="resting-2"))
+    scenes = ["scene", "other", "resting"]
+    with registry.db.transaction() as conn:
+        shown_now(store, conn, *rows)
+        every = store.wall_history_in(conn, scenes, now=NOW, window_seconds=WEEK, whole_seconds=WEEK)
+        thinned = store.wall_history_in(conn, scenes, now=NOW, window_seconds=WEEK, whole_seconds=DAY)
+
+    def last_pictures(history):
+        latest = {}
+        for row in history.shown:
+            if row.end >= NOW - WEEK:
+                key = (row.frame_id, row.scene_id)
+                latest[key] = max(latest.get(key, row.end), row.end)
+        return latest
+
+    def in_window(history):
+        return {asset: end for asset, end in last_shown_at(history).items() if end >= NOW - WEEK}
+
+    def passes(history):
+        return {scene: each for scene, each in scene_passes(history).items() if scene in scenes}
+
+    assert passes(thinned) == passes(every)
+    assert in_window(thinned) == in_window(every)
+    assert last_pictures(thinned) == last_pictures(every)
+    recent = {row.assignment_id for row in rows if row.end >= NOW - DAY}
+    kept = {row.assignment_id for row in thinned.shown}
+    assert recent <= kept
+    assert len(kept - recent) < 25 < len(every.shown) - len(recent)
+
+
+def test_a_named_layer_is_read_however_many_newer_ones_there_are(registry, store):
+    """A pause's picture is looked up by its layer, however long the pause: not within the last day,
+    nor the latest of anything."""
+    paused = showing("paused", "photo-1", start=NOW - 3 * DAY)
+    newer = showing("newer", "photo-1", start=NOW - 2 * DAY)
+    with registry.db.transaction() as conn:
+        shown_now(store, conn, paused, newer)
+        for named, expected in (((), []), (("paused",), ["paused"])):
+            history = store.wall_history_in(conn, [], now=NOW, window_seconds=WEEK, whole_seconds=DAY,
+                                            named=named)
+            assert [row.assignment_id for row in history.shown] == [*expected, "newer"]
 
 
 def test_a_covered_layer_that_keeps_its_photo_is_kept_though_never_reported_presented(
@@ -142,7 +206,7 @@ def test_a_covered_layer_that_keeps_its_photo_is_kept_though_never_reported_pres
     with registry.db.transaction() as conn:
         shown_now(store, conn, presented)
         store.record_selected_in(conn, [covered, upcoming], by="scheduler")
-        history = store.wall_history_in(conn, ["scene"], now=NOW, window_seconds=WEEK)
+        history = store.wall_history_in(conn, ["scene"], now=NOW, window_seconds=WEEK, whole_seconds=DAY)
     assert history.kept == (KeptStill(frame_id="frame-1", asset_id="covered", since=NOW - 59),)
 
 
@@ -290,6 +354,31 @@ def test_the_next_advance_reads_the_shown_history_of_the_plannable_scenes(
     coordinator.advance()
     assert [row.assignment_id for row in seen[0].shown] == [layer.assignment_id]
     assert layer.assignment_id in {row.assignment_id for row in seen[0].selected}
+
+
+def test_the_advance_reads_whole_what_the_planner_looks_up_by_layer(
+        registry, scripted_scene_pass, monkeypatch):
+    """A turn longer than a day keeps its pictures known, and a pause its held one."""
+    setup_players(registry, count=1)
+    publish_fixture_catalog(registry)
+    coordinator = Coordinator(registry.db, registry.clock)
+    schedule(coordinator, ["frame-0"], starts=1000, media=True)
+    held = SimpleNamespace(layer=SimpleNamespace(assignment_id="held-layer"))
+    asked = []
+    real = coordinator.actions.actions_in
+
+    def spy(*args, **kwargs):
+        asked.append(kwargs)
+        raise RuntimeError("the arguments are what this test reads")
+
+    monkeypatch.setattr(coordinator.actions, "actions_in", lambda conn, now: real(conn, now).model_copy(
+        update={"pauses": (SimpleNamespace(held=(held,)),)}))
+    monkeypatch.setattr(coordinator.shown, "wall_history_in", spy)
+    coordinator.advance()
+    assert (asked[-1]["named"], asked[-1]["whole_seconds"]) == (["held-layer"], DAY)
+    monkeypatch.setattr(Runtime, "longest_turn_seconds", lambda self: 3 * DAY)
+    coordinator.advance()
+    assert asked[-1]["whole_seconds"] == 3 * DAY
 
 
 def test_a_presented_report_racing_the_next_offer_still_counts_as_shown(
