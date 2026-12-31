@@ -12,12 +12,11 @@ service the console's route for it calls, and none writes.
 | lamp-asks | the open display setup run's lamp asks (`PgDisplaySetup.lamp_asks_now`, decision 0041) |
 
 The wakes (`wake`, from the worker's LISTENs, central/node_bus_wiring.py): the room-lights
-document's NOTIFY, a Player state commit's (PLAYER_STATE_CHANNEL: a bind, an enrolment, a
-retirement, every Coordination and Registry write) and a release's (RELEASES_CHANNEL: a release, a
+document's NOTIFY, an equipment change's (EQUIPMENT_CHANNEL: a bind, an enrolment, a
+retirement, a Frame made, named or removed) and a release's (RELEASES_CHANNEL: a release, a
 deployment, an Install) and a display setup run's lamp asks (DISPLAY_SETUP_CHANNEL), from any
 Central process; else a look every CENTRAL_STATE_LOOK_SECONDS,
-which bounds a missed wake and covers what sends none (a download finishing, an address HostCore
-reports).
+which bounds a missed wake and covers what sends none (an address HostCore reports).
 """
 from __future__ import annotations
 

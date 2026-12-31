@@ -35,7 +35,7 @@ const meta = {
     previewLine: "2,301 photos · 14 videos",
     preview: () => <MediaGrid label="Photos in the pool" items={ITEMS} />,
     saveBar: (
-      <SaveBar label="Source actions">
+      <SaveBar label="Source actions" pending>
         <Button variant="primary">Save Photo source</Button>
         <Button variant="ghost">Discard changes</Button>
       </SaveBar>

@@ -22,7 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from console_tasks import frame_heading, frame_name, go, open_frame, visit
-from operator_harness import operator_server, sign_in
+from operator_harness import operator_server, read_again, sign_in
 from playwright.sync_api import expect
 from support.devices import node_of
 from support.frames import frame_create
@@ -738,7 +738,7 @@ def test_a_refresh_never_overwrites_the_draft(page, registry, sessions):
     """Two planes: the draft is the operator's; a refresh replaces the snapshot, never it.
 
     Mutation: have useDraft re-seed from the saved position on refresh -> the picture jumps
-    to ELSEWHERE_X after Refresh -> RED."""
+    to ELSEWHERE_X after the read -> RED."""
     _seed(registry)
     with operator_server(registry.db, registry.clock) as origin:
         sign_in(page, origin)
@@ -748,8 +748,7 @@ def test_a_refresh_never_overwrites_the_draft(page, registry, sessions):
 
         # The saved position moves underneath the open draft (a save from elsewhere).
         _save_elsewhere(registry)
-        page.get_by_role("button", name="Refresh", exact=True).click()
-        page.wait_for_timeout(500)
+        read_again(page)
         expect(left).to_have_value(_left(140))
         # Revert returns to the saved position as refreshed: the refresh was real.
         _bar(page).get_by_role("button", name="Revert", exact=True).click()

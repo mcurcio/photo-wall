@@ -214,7 +214,7 @@ export function toggledFrames(chosen, frameId) {
  * The Frames in a sentence: "hall", "hall and kitchen", "hall, kitchen and den"; every
  * Frame of a Scene with more than two, "all 4 of its Frames".
  *
- * @param {string[]} chosen
+ * @param {string[]} chosen the chosen Frames as they are named
  * @param {string[]} sceneFrames
  * @returns {string}
  */
@@ -229,8 +229,8 @@ export function framesWords(chosen, sceneFrames) {
 }
 
 /**
- * The Frames' row in Check answers: their ids as {@link framesWords} says them ("hall and
- * kitchen"; ids are never recased), or "All 4 of its Frames".
+ * The Frames' row in Check answers: their names as {@link framesWords} says them ("hall and
+ * kitchen", never recased), or "All 4 of its Frames".
  *
  * @param {string[]} chosen
  * @param {string[]} sceneFrames

@@ -147,6 +147,14 @@ export interface FrameTileProps {
   decorative?: boolean;
 }
 
+const NOTHING_FITS = "Nothing fits";
+
+/** What a tile with no photo says on its drawing. A button around the tile starts its name with it, so the
+ * name holds the words seen. */
+export function tileWords({ lead, emptyText = NOTHING_FITS }: Pick<FrameTileProps, "lead" | "emptyText">): string {
+  return lead === null && emptyText !== "" ? `${emptyText}. ` : "";
+}
+
 /**
  * FrameTile (follow-ups C1): a Frame drawn at its output's shape, filled with one photo cropped
  * as that Frame would crop it (its window scaled to fill the tile), or empty, saying why: dashed when
@@ -154,7 +162,7 @@ export interface FrameTileProps {
  * else it is `height` high, with its own edge.
  */
 export function FrameTile({
-  aspect, lead, height = 96, fluid = false, label, emptyText = "Nothing fits", empty = "unknown", faded = false,
+  aspect, lead, height = 96, fluid = false, label, emptyText = NOTHING_FITS, empty = "unknown", faded = false,
   decorative = false,
 }: FrameTileProps) {
   const clip = useId();

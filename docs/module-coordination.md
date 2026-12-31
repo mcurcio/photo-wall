@@ -118,7 +118,10 @@ offer's longest layer, so an offer goes sooner once it holds nothing of its own 
 Player's latest readiness names a later revision, the offer's own preparation horizon has passed, and every
 layer it has still to end is in a later kept offer, up to the acknowledged one. At most 64 outstanding offers are
 allowed per Player epoch; missing acknowledgment produces backpressure, logged as a warning, and degraded
-health. Horizon renewal is quantized to 30 seconds while retaining at least the
+health. What planning, settle, a delivery and a readiness report read of the stored offers goes through `PlanOffers`
+(`central/infra/plan_offer_store.py`): the table says which offers there are and at which row version,
+and the process reads and parses each version's manifest once, since an offer never changes. Horizon
+renewal is quantized to 30 seconds while retaining at least the
 configured 300-second preparation horizon. A manifest change may produce an
 earlier revision. Neither an acknowledgment timeout nor changed live membership
 permits rerolling possibly secured bytes: all unexpired offers and confirmed locks

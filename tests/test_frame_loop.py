@@ -60,9 +60,9 @@ class Turns:
         return self.answer
 
 
-def loop(answer=None, now: float = 10.0):
+def loop(answer=None, now: float = 10.0, waiting=lambda: None):
     glib, turns = FakeGLib(), Turns(answer)
-    return glib, turns, FrameLoop(glib, 7, turns, clock=lambda: now)
+    return glib, turns, FrameLoop(glib, 7, turns, waiting=waiting, clock=lambda: now)
 
 
 def test_every_source_is_at_frame_priority_and_the_read_stays_armed():
@@ -107,6 +107,29 @@ def test_the_answered_time_arms_one_timeout_replaced_by_the_next_answer():
     turns.answer = None
     glib.dispatch(glib.of("fd")[0])
     assert glib.of("timeout") == []                     # None: only an event runs the next
+
+
+def test_at_the_answered_time_a_wait_not_over_is_asked_again_with_no_turn():
+    answers: list[object] = [10.001, 10.002, None, RuntimeError("fence")]
+
+    def waiting():
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    glib, turns, frames = loop(answer=10.001, waiting=waiting)
+    glib.dispatch(glib.of("fd")[0])
+    for _ in range(2):
+        glib.dispatch(glib.of("timeout")[0])
+        assert turns.count == 1 and len(glib.of("timeout")) == 1
+    glib.dispatch(glib.of("timeout")[0])                # over: the turn is owed
+    assert turns.count == 2
+    glib.dispatch(glib.of("timeout")[0])                # it could not answer: the turn finds out
+    assert turns.count == 3 and answers == []
+    glib.dispatch(glib.of("fd")[0])                     # a read or a wake never asks it
+    frames.wake()
+    glib.dispatch(glib.of("timeout")[0])
+    assert turns.count == 5
 
 
 def test_a_raising_turn_is_logged_and_arms_nothing(caplog):

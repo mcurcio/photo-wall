@@ -166,8 +166,8 @@ def test_token_pairs_meet_wcag_contrast(scheme):
 
 
 def test_the_status_tints_are_read_from_the_stylesheet():
-    # Guards the composite pairs: the tints index.css uses today are among them.
-    assert {0.12, 0.15} <= _status_tints()
+    # Guards the composite pairs: the tint index.css uses today is among them (a chip's is CHIP_MIX).
+    assert {0.15} <= _status_tints()
 
 
 def test_contrast_formula_matches_known_values():

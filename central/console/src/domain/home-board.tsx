@@ -134,9 +134,9 @@ function HouseProblem({ problem, now }: { problem: Problem; now: number | null }
  * Central serves them, each with since when and Find the cause (owner, 2026-12-11, N3 = A: why, and what to do
  * about it, is one press away); what a person put over the schedule (a display power hold with **Resume
  * schedule**, a pause with **Carry on**, a Show now with **Back to normal**: domain/override-banners.tsx);
- * each wall, its Frames as tiles with now and next under it, each tile showing what its Frame's Node presents
+ * the quick actions, above the walls so All off is never a scroll away; each wall, its Frames as tiles with now and next under it, each tile showing what its Frame's Node presents
  * (domain/presented-picture.tsx; decision 0039) and its menu holding what Central accepts of that Frame now
- * (domain/frame-actions.ts); the quick actions; and the toast after Never show. It judges
+ * (domain/frame-actions.ts); and the toast after Never show. It judges
  * nothing: every word and severity is domain/frame-status.ts's reading of Central's codes.
  */
 export function HomeBoard(props: HomeBoardProps) {
@@ -187,6 +187,16 @@ export function HomeBoard(props: HomeBoardProps) {
         <StatusRows title="Frames that need a look" rows={rows} onEmptied={() => word.current?.focus({ preventScroll: true })} />
         <OverrideBanners home={home} now={now} ways={ways} onPressed={onPressed} busy={busy} />
       </HeadingLevel>
+      <Inline label="Quick actions">
+        {showNowIn === "auto" && (
+          <WideOnly>
+            <Button variant="primary" nativeButton={false} render={<a href={SHOW_NOW_HREF} />}>Show now</Button>
+          </WideOnly>
+        )}
+        <Button disabled={busy} onClick={() => onHold("off")}>{POWER.allOff}</Button>
+        <Button disabled={busy} onClick={() => onHold("on")}>{POWER.allOn}</Button>
+        {said !== null && <Note live>{said}</Note>}
+      </Inline>
       {places.length === 0 ? (
         <EmptyState>
           {"No Frame yet. Each Frame you add shows here with its status. "}
@@ -199,16 +209,6 @@ export function HomeBoard(props: HomeBoardProps) {
             below={<NowNextStrip now={strip.now} next={strip.next} />} />
         );
       })}
-      <Inline label="Quick actions">
-        {showNowIn === "auto" && (
-          <WideOnly>
-            <Button variant="primary" nativeButton={false} render={<a href={SHOW_NOW_HREF} />}>Show now</Button>
-          </WideOnly>
-        )}
-        <Button disabled={busy} onClick={() => onHold("off")}>{POWER.allOff}</Button>
-        <Button disabled={busy} onClick={() => onHold("on")}>{POWER.allOn}</Button>
-        {said !== null && <Note live>{said}</Note>}
-      </Inline>
       {toast != null && (
         <UndoToast key={toast.key} message={toast.message} onUndo={toast.onUndo} onExpire={toast.onExpire} seconds={toast.seconds} />
       )}

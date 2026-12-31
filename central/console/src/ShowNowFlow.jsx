@@ -4,6 +4,8 @@ import { apiWrite, callApi } from "./apiWrite.js";
 import { activationProblems } from "./authoring.js";
 import { useConfirm } from "./ConfirmAction.jsx";
 import { PriorityField, useProblems } from "./Field.jsx";
+import { frameLabel } from "./domain/fed-frame.ts";
+import { SceneChoice } from "./domain/scene-card.tsx";
 import { SourceCheckProblem } from "./domain/source-check-problem.tsx";
 import { CHECK_FAILED } from "./sourceWords.js";
 import { Advanced } from "./flow/Advanced.jsx";
@@ -17,7 +19,6 @@ import { useFlowWrite } from "./flow/useFlowWrite.js";
 import { useSceneHandOver } from "./flow/useSceneHandOver.js";
 import { mediaNow, sourceState } from "./mediaHealth.js";
 import { FitBoardFor } from "./domain/photo-fit-board.tsx";
-import { ScenePicker } from "./ScenePicker.jsx";
 import {
   activationAnswer,
   chosenFrames,
@@ -186,6 +187,7 @@ export function ShowNowFlow({ snapshot, route, navigate, recentScene, markDraft 
   // The Frames it is shown on: every Frame of the Scene, or the one of "Show now here…",
   // until the person ticks their own (#85).
   const chosen = useMemo(() => chosenFrames(value, frames), [value, frames]);
+  const named = (frameId) => frameLabel(snapshot, frameId);
   const covering = coveringPriority(snapshot, chosen);
   // Whether a live Run covers the frames at all: one may itself have priority 0.
   const covered = coveringRuns(snapshot, chosen).length > 0;
@@ -269,7 +271,7 @@ export function ShowNowFlow({ snapshot, route, navigate, recentScene, markDraft 
   const activate = () =>
     write.send(flow, async (sent) => {
       const asked = {
-        sceneId: value.sceneId, priority: Number(priority), frames: framesWords(chosen, frames), end,
+        sceneId: value.sceneId, priority: Number(priority), frames: framesWords(chosen.map(named), frames), end,
       };
       const body = showNowBody(value, { frames: chosen, howLong, seconds, priority: asked.priority });
       setOutcome(null);
@@ -375,7 +377,7 @@ function SceneFramesValue({ snapshot, frames }) {
 }
 
 /**
- * Step 1, Scene: the one Scene picker (slice 3 §3), then the frames it reaches. `offered`
+ * Step 1, Scene: the one Scene picker (slice 3 §3), a card each; the chosen one says the Frames it reaches. `offered`
  * is a Scene handed over while the draft keeps its own: a button offers it instead.
  */
 function SceneStep({ value, problems, edit, snapshot, frames, sourceRefs, authoredMedia, definitions, offered, onTake }) {
@@ -388,28 +390,28 @@ function SceneStep({ value, problems, edit, snapshot, frames, sourceRefs, author
         take="showInstead"
         onTake={onTake}
       />
-      <ScenePicker
+      <SceneChoice
         id={problems.idFor("scene")}
         label="Scene"
         reason={problems.reasonFor("scene")}
-        definitions={definitions}
+        snapshot={snapshot}
         value={value.sceneId}
         onChange={(sceneId) => edit({ sceneId }, "scene")}
+        chosen={value.sceneId !== "" && (
+          <>
+            <dl className="record record--even">
+              <dt>Frames</dt>
+              <dd>
+                <SceneFramesValue snapshot={snapshot} frames={frames} />
+              </dd>
+            </dl>
+            <SceneSources snapshot={snapshot} refs={sourceRefs} authoredMedia={authoredMedia} />
+            {sourceRefs.length > 0 && frames.length > 0 && (
+              <SceneFit sceneId={value.sceneId} scene={definitions[value.sceneId]} sourceRefs={sourceRefs} frames={frames} />
+            )}
+          </>
+        )}
       />
-      {value.sceneId !== "" && (
-        <>
-          <dl className="record record--even">
-            <dt>Frames</dt>
-            <dd>
-              <SceneFramesValue snapshot={snapshot} frames={frames} />
-            </dd>
-          </dl>
-          <SceneSources snapshot={snapshot} refs={sourceRefs} authoredMedia={authoredMedia} />
-          {sourceRefs.length > 0 && frames.length > 0 && (
-            <SceneFit sceneId={value.sceneId} scene={definitions[value.sceneId]} sourceRefs={sourceRefs} frames={frames} />
-          )}
-        </>
-      )}
     </>
   );
 }
@@ -499,10 +501,11 @@ function ReviewStep({
       )
     : null;
   const restartsFor = cycleWording(definitions[value.sceneId]) ?? "plays until finished";
+  const named = (frameId) => frameLabel(snapshot, frameId);
   // The Frames in words, then each with its status (a Frame that needs a look links to its tab).
   const framesValue = chosen.length === 0 ? <NotChosen /> : (
     <>
-      {framesRow(chosen, frames)}
+      {framesRow(chosen.map(named), frames)}
       <SceneFramesValue snapshot={snapshot} frames={chosen} />
     </>
   );

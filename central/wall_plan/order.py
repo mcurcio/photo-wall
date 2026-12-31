@@ -210,10 +210,15 @@ def recent_assets(shown_at: Mapping[str, float], no_repeat_days: float, *,
                      if window > 0 and end >= now - window)
 
 
+def shuffle_prefix(scene_id: str, pass_number: PassNumber) -> bytes:
+    """The hashed bytes every photo of one pass shares: each of SHUFFLE_FIELDS but the last (the
+    asset id), each with its separator. The SQL interpreter hashes this, then the row's asset id."""
+    values = {"scene_id": scene_id, "pass_number": str(pass_number)}
+    return b"".join(values[name].encode() + SHUFFLE_SEPARATOR for name in SHUFFLE_FIELDS[:-1])
+
+
 def shuffle_key(scene_id: str, pass_number: PassNumber, asset_id: str) -> str:
-    values = {"scene_id": scene_id, "pass_number": str(pass_number), "asset_id": asset_id}
-    return hashlib.sha256(SHUFFLE_SEPARATOR.join(
-        values[name].encode() for name in SHUFFLE_FIELDS)).hexdigest()
+    return hashlib.sha256(shuffle_prefix(scene_id, pass_number) + asset_id.encode()).hexdigest()
 
 
 # The house a caller that names none is in (tests of the order alone); the Planner always passes

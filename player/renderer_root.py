@@ -132,7 +132,7 @@ def start_renderer(glib, dispatcher: MainLoopDispatcher, luts: LutSource,
                 renderer.finish()
                 return renderer.due()
 
-        loop = parts["loop"] = FrameLoop(glib, screens.fd, turn)
+        loop = parts["loop"] = FrameLoop(glib, screens.fd, turn, waiting=renderer.waiting)
         screens.on_read = loop.wake         # a read outside the turn may hold the compositor's answer
     except Exception:
         LOGGER.exception("player: the renderer could not be made")

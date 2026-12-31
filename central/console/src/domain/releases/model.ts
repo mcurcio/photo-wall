@@ -1,7 +1,7 @@
 import type {
   InstallRefusal, PlayerVersionView, ReleasesView, ReleaseTag, ReleaseView,
 } from "../../generated/contract";
-import { appHandle, words } from "../../facts.js";
+import { appHandle, clock, words } from "../../facts.js";
 import { gigabytes } from "../../health.js";
 import { nodeName } from "../../players.js";
 
@@ -115,6 +115,17 @@ const INSTALL_WORDS: Record<NonNullable<PlayerVersionView["install"]>, (version:
 export const installWords = (install: NonNullable<PlayerVersionView["install"]>, version: string): string =>
   INSTALL_WORDS[install](version);
 
+const WENT_BACK_WORDS: Record<NonNullable<PlayerVersionView["went_back"]>["because"], (version: string) => string> = {
+  player_down: (version) => `${version} did not come up: its Player was not running.`,
+  cannot_draw: (version) => `${version} did not come up: its Player could not draw.`,
+  start_unfinished: (version) => `${version} did not come up: its Player was still starting after 30 minutes.`,
+  never_started: (version) => `${version} did not come up: the Node started twice and never ran well on it.`,
+};
+
+/** Why a Node went back from a version, in a sentence. */
+export const wentBackWords = (wentBack: NonNullable<PlayerVersionView["went_back"]>): string =>
+  WENT_BACK_WORDS[wentBack.because](wentBack.version);
+
 /** One Node as the Releases page lists it. */
 export interface NodeVersionRow {
   serial: string;
@@ -125,6 +136,8 @@ export interface NodeVersionRow {
   previous: string | null;
   /** An install's progress, or null. */
   install: string | null;
+  /** That Central put it back to an earlier version, from which and why (decision 0053), or null. */
+  wentBack: string | null;
   /** The base its host last reported running, or that it did not report this start. */
   running: string;
 }
@@ -140,14 +153,17 @@ export function versionRows(view: ReleasesView): NodeVersionRow[] {
       version: next === null ? "No release is ready to start" : player.chosen ? next : `${next} · newest ready`,
       previous: player.previous,
       install: player.install === null ? null : installWords(player.install, next ?? "a release"),
+      wentBack: player.went_back === null ? null
+        : `${wentBackWords(player.went_back)} Central put back the last version it ran well on, at ${clock(player.went_back.at)}.`,
       running: player.running === null ? "Not reported on this start" : `Base ${player.running}`,
     };
   });
 }
 
-/** Whether every Node Central knows starts `version` next, by its own choice (Update the wall done). */
+/** Whether `version` was put on every Node Central knows: each starts it next by its own choice, or went back from
+ * it because it did not come up there (Update the wall then says so on that Node's row). */
 export function wallOn(view: ReleasesView, version: ReleaseTag): boolean {
-  return view.players.length > 0 && view.players.every((player) => player.chosen && player.version === version);
+  return view.players.length > 0 && view.players.every((player) => player.chosen && (player.version === version || player.went_back?.version === version));
 }
 
 /** The one version every Node started before (Undo), or null when they differ or none has one. */

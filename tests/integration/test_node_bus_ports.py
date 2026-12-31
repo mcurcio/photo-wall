@@ -25,6 +25,7 @@ from appliance.display_host.layer_statements import KernelPorts, LayerStatements
 from appliance.display_host.port_memory import FilePortMemory
 from appliance.health.cards import CardChooser
 from appliance.kernel.app_facts import player_stated
+from appliance.page.statements import HISTORY, LATEST, statements
 from contracts.layers import DisplayWord, PortConnection, PortPicture, PortReason
 from contracts.node_faults import FAULTS
 from contracts.node_faults import FIRST_PHOTO_WINDOW_MS as WINDOW
@@ -38,6 +39,7 @@ from contracts.node_ports import (
     port_state_key,
 )
 from contracts.node_protocol import NodeProcessIdentity, OutputKey
+from nodeapi.stored import read_stored
 
 SERIAL = "serial-a"
 PORT, EMPTY = "HDMI-A-1", "HDMI-A-2"
@@ -144,6 +146,14 @@ def test_the_two_statements_follow_the_port_and_survive_the_bus_and_the_controll
         controller.handoffs.run(RUN)
         controller.pass_(drawn=True, after_ms=1000)
         assert reads(node, picture=PortPicture.DRAWN)[0] == port(picture=PortPicture.DRAWN, due=at(50_000))
+
+        # Each change was also one record, in order (decision 0055 reads them): of this port, and of its Display.
+        kept = statements(asyncio.run(read_stored(LATEST, HISTORY, url=node.client_url, timeout=5))).records
+        said = [one.said for one in kept.ports if one.said.output_id == PORT]
+        assert [(one.why_nothing, one.picture, one.nothing_since) for one in said] == [
+            (PortReason.NO_FRAME_PLACED, PortPicture.NOTHING, None), (PortReason.NO_PLAYER, PortPicture.NOTHING, None),
+            (PortReason.NO_PLAYER, PortPicture.NOTHING, at(50_000)), (None, PortPicture.DRAWN, None)]
+        assert [one.said.state for one in kept.displays if one.said.output_id == PORT] == [DisplayWord.CANT_TELL, DisplayWord.ON]
 
         # The bus starts again, empty: what is true now is stated again with no change.
         node.crash()

@@ -36,6 +36,12 @@ export function HeadingLevel({ level, children }: { level: number; children: Rea
   return <Level.Provider value={level}>{children}</Level.Provider>;
 }
 
+/** What stands under a heading drawn with `useHeadingTag(unset)`: its headings are one level lower. */
+export function UnderHeading({ unset, children }: { unset: number; children: React.ReactNode }) {
+  const level = React.useContext(Level) ?? unset;
+  return <HeadingLevel level={level + 1}>{children}</HeadingLevel>;
+}
+
 /** A heading's tag at the current level (`HeadingLevel`), or at `unset` where none is set. */
 export function useHeadingTag(unset: number): HeadingTag {
   return `h${Math.min(Math.max(React.useContext(Level) ?? unset, 2), 6)}` as HeadingTag;

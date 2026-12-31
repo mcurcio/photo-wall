@@ -67,6 +67,7 @@ from central.fleet.position_history import (
 )
 from central.frame_lighting.ports import FrameLightingCheck
 from central.infra.display_store import REPORT_STREAM, REPORT_SUBJECT
+from central.infra.frame_setup_rows import sitting_open_in
 from central.infra.node_link_latest import latest_values_in
 from central.infra.node_players import NODE_S_PLAYER
 from central.infra.output_wakes import notify_node_in
@@ -220,6 +221,8 @@ class NodeCalibration:
                               else self.lighting.fitted_within(PgTransaction(conn), body.lighting))
             bound = bound_frame_in(conn, frame_id)
             now = self.times.now_in(conn)
+            if sitting_open_in(conn, now=now, frame_id=frame_id):
+                raise TrialRefused(TrialRefusal.SETUP_OPEN)
             active = conn.execute(
                 "SELECT * FROM frame_trials WHERE frame_id=%s AND state='active' FOR UPDATE", (frame_id,)).fetchone()
             if active is not None:

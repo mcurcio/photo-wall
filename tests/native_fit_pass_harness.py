@@ -84,6 +84,7 @@ gl = context()      # before any player import: PyOpenGL resolves on it
 
 from contracts.calibration_target import TargetCode  # noqa: E402
 from contracts.display_correction import TONE_KNOTS, TONE_MAX, DisplayCorrection  # noqa: E402
+from contracts.drawing import Fill, fine, flat  # noqa: E402
 from contracts.frame_fit import Placement  # noqa: E402
 from contracts.frame_lighting import (  # noqa: E402
     AT_FULL,
@@ -417,18 +418,23 @@ TARGET_CODE = TargetCode("10000000abcd1234", "screen", 3)
 MODULES = target_modules(TARGET_CODE)
 
 
-def pattern_request(pattern: TestPattern | None, *, turn=0, lut=None, modules=None, level=None) -> PatternRequest:
+def pattern_request(pattern: TestPattern | None, *, turn=0, lut=None, modules=None, level=None,
+                    drawing=None) -> PatternRequest:
     board = picture_board(PLACEMENT, modules) if pattern in TARGET_PATTERNS else None
     return PatternRequest(size=SCREEN, placement=PLACEMENT, turn=turn,
-                          operations=dataclasses.replace(OPERATIONS, test_pattern=pattern, test_level=level),
+                          operations=dataclasses.replace(OPERATIONS, test_pattern=pattern, test_level=level, drawing=drawing),
                           lights=picture_lights(EVEN, ROOM, WIDE_MM, OPERATIONS.light), lut=lut, board=board)
 
 
 def pattern_reference(request: PatternRequest, size: tuple[int, int], x: int, y: int, dx=0.0, dy=0.0):
     """The scalar reference of target pixel (x, y) (module docstring), its point moved (dx, dy);
     None outside the placement."""
-    uv = placement_uv(*buffer_to_picture(x + .5 + dx, y + .5 + dy, size, request.turn), request.placement,
-                      request.size)
+    point = buffer_to_picture(x + .5 + dx, y + .5 + dy, size, request.turn)
+    screen_at = tuple(int(share * side) for share, side in zip(point, request.size, strict=True))
+    uv = placement_uv(*point, request.placement, request.size)
+    if request.operations.test_pattern is TestPattern.DRAWING:
+        return final_pixel((0.0, 0.0, 0.0), request.operations, inside=uv is not None, lights=None, x=0, y=0,
+                           dither_at=(x, y), screen_at=screen_at)
     if uv is None:
         return None
     pattern = request.operations.test_pattern
@@ -467,7 +473,8 @@ def pattern_compare(request: PatternRequest, tolerance: float = ONE_LEVEL) -> by
             error = max(abs(a - e * 255) for a, e in zip(actual, expected, strict=True))
             assert error <= tolerance, ("pixel", request.turn, x, y, actual, [round(e * 255, 3) for e in expected])
             compared += 1
-    assert inside == PLACEMENT.width * PLACEMENT.height, ("placement", inside)
+    drawn = request.operations.test_pattern is TestPattern.DRAWING      # anywhere on the screen
+    assert inside == (width * height if drawn else PLACEMENT.width * PLACEMENT.height), ("placement", inside)
     assert compared > inside * 3 / 4, ("too_few_samples", compared)
     return data
 
@@ -538,6 +545,9 @@ PATTERN_CASES = tuple(
         ("commissioning_grid", None, {"tolerance": EVENLY_LIT}),
         ("patch_raw", TestPattern.PATCH_RAW, {"level": (200, 64, 3)}),
         ("patch", TestPattern.PATCH, {"level": (200, 64, 3)}),
+        ("drawing", TestPattern.DRAWING, {"drawing": (
+            flat(0, 0, 40, 40, (.5, .25, 1.0)), fine(20, 16, 12, 12, Fill.ROWS, 255),
+            fine(30, 16, 12, 12, Fill.CHECKER, 200, 10), fine(24, 24, 12, 8, Fill.QUARTER, 255, 60))}),
         ("commissioning_grid_through_the_lut", None, {"lut": LUT, "tolerance": GRID_THROUGH_THE_LUT})))
 
 
