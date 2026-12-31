@@ -93,6 +93,7 @@ from .power_methods import DdcCiAdapter, HdmiCecAdapter, SignalOffAdapter, run_t
 from .screen_turn import ScreenTurns
 from .signal_range import DrmConnectorRanges, FileRangeRequests
 from .trials import Trials
+from .tried import FileTriedChanges
 from .weston import (
     MAX_PACKET,
     CompositorPresentation,
@@ -476,7 +477,8 @@ class KeptSink(Protocol):
 
 def document_feed(power: OutputPowerController, picture: PictureController,
                   turns: ScreenTurns, regions: ShellRegions, trials: Trials,
-                  handoffs: Handoffs, held: SetupSink, kept: KeptSink) -> Callable[[str, Document], None]:
+                  handoffs: Handoffs, held: SetupSink, kept: KeptSink,
+                  present: Callable[[str], Document | None]) -> Callable[[str, Document], None]:
     """The desired view's callback, routed by key: an Output document (`output-…`), decoded, to the
     power controller, to the screen turns (its `turn`, render redesign S3) and its binding to the
     handoffs (`Handoffs.document`, decision 0034 S4b); a picture document (`picture-…`, decision 0022), decoded, to the picture
@@ -484,7 +486,8 @@ def document_feed(power: OutputPowerController, picture: PictureController,
     decoded, its region to the shell's regions; a trial document (`trial-…`, decision 0034 S4b),
     decoded, to the trials (`Trials.document`); the Pi's power setup (POWER_SETUP_KEY, decision 0059),
     decoded, to the power controller, then stated as held (`held`); one that does not decode is held as none; the pictures its displays keep (KEPT_PICTURES_KEY, decision 0060)
-    likewise, to the picture controller and `kept`. A document that does not decode, sits under
+    likewise, to the picture controller and `kept`, before the first picture document when they are there
+    (`present`: the desired view's): the bus hands keys over in the order they were written. A document that does not decode, sits under
     another Output's key, or under a key of none of these kinds, is logged and ignored; a refused
     region document gives its Output no region (the debug overlay on the whole Display), logged
     once per change, and touches neither power nor the turn."""
@@ -492,6 +495,7 @@ def document_feed(power: OutputPowerController, picture: PictureController,
     picture_keys = {picture_document_key(output_id) for output_id in OUTPUT_IDS}
     trial_keys = {trial_document_key(output_id) for output_id in OUTPUT_IDS}
     region_keys = {region_document_key(output_id): output_id for output_id in OUTPUT_IDS}
+    heard_kept = threading.Event()
     refused: dict[str, bytes] = {}       # region key -> the refused document last logged
 
     def on_region(key: str, document: Document) -> None:
@@ -526,6 +530,7 @@ def document_feed(power: OutputPowerController, picture: PictureController,
             pictures = None
         picture.keeps(pictures)
         kept.put_kept(pictures)
+        heard_kept.set()
 
     def on_document(key: str, document: Document) -> None:
         if key in region_keys:
@@ -543,6 +548,8 @@ def document_feed(power: OutputPowerController, picture: PictureController,
                 wanted = decode_picture_document(document.value)
                 if picture_document_key(wanted.output_id) != key:
                     raise ValueError("picture_document_key")
+                if not heard_kept.is_set() and (pictures := present(KEPT_PICTURES_KEY)) is not None:
+                    on_kept(pictures)
                 picture.document(wanted.output_id, wanted)
             elif key in trial_keys:
                 trial = decode_trial_document(document.value)
@@ -605,7 +612,8 @@ def picture_controller(backend: WestonBackend, sink: PictureReports, ddc: DdcCha
     picture op's carrier when not the backend itself (DrawingToCards around it)."""
     signal = RestartSignal(DrmConnectorRanges(), FileRangeRequests(applied / SIGNAL_RANGE_REQUEST.name), ddc)
     picture = PictureController(DdcPictureAdapter(ddc), PictureListAsker(ddc), FileOfferedCache(applied),
-                                backend if shell is None else shell, sink, FileAppliedPictures(applied), time.monotonic, signal, PiClock())
+                                backend if shell is None else shell, sink, FileAppliedPictures(applied),
+                                FileTriedChanges(applied), time.monotonic, signal, PiClock())
     backend.picture_events = picture
     return picture
 
@@ -775,7 +783,7 @@ def main() -> None:
         trials = Trials(backend, BusTrialSink(session))    # the Position trial (WestonBackend.trial)
         handoffs = Handoffs(backend)                       # the handoff: each Output's binding and the broker's run
         feed = document_feed(power, picture, turns, regions, trials, handoffs, BusPowerSetupSink(session),
-                             BusKeptPicturesSink(session))
+                             BusKeptPicturesSink(session), session.desired.get)
         session.desired.on_change(feed)
         for key in (POWER_SETUP_KEY, KEPT_PICTURES_KEY):                   # before the Outputs that follow them
             feed_present(session.desired.get, key, feed)

@@ -42,18 +42,23 @@ flowchart LR
 |---|---|
 | the picture document | a change is being tried, and Central has said so within the last 3 minutes |
 | the display's kept picture, under "Just for now" until it ends | otherwise |
-| the picture document | nothing is kept for the display there, or "Just for now" is on while the Pi's clock is not known to be right |
+| the picture document | nothing is kept for the display there |
 
 | Rule | Home |
 |---|---|
 | What a port shows, "Just for now", and when two are the same | `rules/kept_pictures.py`, run by Central and the Pi |
+| Whether a change is still being tried, and what to put back after it | `appliance/display_host/tried.py` |
 | When the Pi acts, and what it writes to the display | `appliance/display_host/picture.py`, as before |
 | What each display is to keep | `central/infra/kept_picture_rows.py` |
 | Which Nodes do not have a change | `central/infra/node_reach_store.py`, one rule for Night off and pictures |
 
 **How the Pi knows a change is still being tried.** The console keeps a change alive while its page is open, and Central says so again about once a minute. The Pi counts 3 minutes from the last word, on its own clock. This is the test pattern's rule (0024), and a lease in distributed systems. Then it writes back each display setting the change touched, at the value it read before its first write.
 
-**A display is found by what it says it is**, on whichever port it is. Two displays that say the same are told apart by port.
+The time of Central's last word and those first values are kept on the Pi for the display they belong to ([`tried.py`](../../appliance/display_host/tried.py)), in the display program's own folder, which outlives that program but not a restart of the Pi. A restart of the display program must not start the 3 minutes again: trying a signal range is what restarts it, so the Pi would try and put back forever. The Pi's report of a value it put back gives the value from before the change, so Central never takes the tried one for the display's own.
+
+**A display is found by what it says it is**, on whichever port it is. Of two that say the same, one takes the other's picture only once the other has left its port. Until the Pi knows which display is on a port, it shows nothing new there: the document may be about another display, and a wrong signal range costs a restart.
+
+**"Just for now" ends by the Pi's clock**, also when no time server keeps it right. A clock that was never set is behind, so the hold then goes on until Central ends it.
 
 ## Where a Pi's pictures are kept
 
@@ -71,6 +76,7 @@ As in 0059: in memory on the Pi's own bus, so they outlive a restart of the disp
 ## Costs and limits
 
 - **A Pi that starts while Central is away has no pictures**, as before.
+- **Two displays that say the same, with only one of them on a Frame:** when that one leaves its port, the other takes its picture. Nothing tells the Pi which of the two it is.
 - **It keeps a picture only for a display it has.** One it never saw follows the last document, as before.
 - **A person who holds a change open while the Pi is cut off for more than 3 minutes** sees the kept picture, then their change again when the link is back.
 - **Two values cross where one did**: about 1 KB for each display when its picture changes, and once a minute while someone is trying a change.

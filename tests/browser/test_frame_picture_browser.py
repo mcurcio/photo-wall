@@ -27,6 +27,7 @@ import pytest
 from console_tasks import connect, open_frame
 from operator_harness import operator_server
 from playwright.sync_api import expect
+from support.console_words import POWER
 from support.node_statements import on_the_hub, read_by_central
 from test_display_identity import NO_SERIAL, _bind, _frame, _report, _sql, enroll_pi
 from test_display_picture_settings import OFFERED, _picture, _picture_report
@@ -478,7 +479,7 @@ def test_copy_to_two_frames_copies_photo_walls_values_and_never_position(page, r
         results = picture.get_by_role("group", name="Copy results", exact=True)
         expect(results.locator("p", has_text="Frame hall")).to_have_text("Frame hall: Copied")
         expect(results.locator("p", has_text="Frame stairs")).to_have_text("Frame stairs: Copied; skipped: Brightness")
-        missing = picture.get_by_role("region", name="Not on every Frame yet", exact=True)
+        missing = picture.get_by_role("region", name=POWER["notEverywhere"], exact=True)
         expect(missing).to_contain_text("Central can't reach the Node of stairs. It goes on with the picture settings it has")
         expect(missing).not_to_contain_text("hall")
 

@@ -114,7 +114,6 @@ from central.displays.picture import (
     effective_picture,
     hardware_answered,
     kept_alive,
-    kept_picture,
     picture_digest,
     picture_document,
     picture_status,
@@ -125,6 +124,7 @@ from central.displays.picture import (
     session_test_pattern,
     signal_answered,
     software_touch,
+    tab_picture,
     test_pattern_state,
     with_befores,
     with_restore,
@@ -1445,7 +1445,7 @@ class PgPictureSessions:
                 raise DisplayRefused("unknown_frame", 404)
             now = _CLOCK.now_in(conn)
             session = picture_session(row)
-            picture = default_picture() if row["d_id"] is None else kept_picture(stored_picture(row), session, now)
+            picture = default_picture() if row["d_id"] is None else tab_picture(stored_picture(row), session, now)
         document, report = _stored_picture_document(row), stored_picture_report(row)
         offered = _offered(row)
         answered = report is not None and hardware_answered(picture.hardware, document, report)

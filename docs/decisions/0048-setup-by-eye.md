@@ -120,7 +120,7 @@ What a screen shows as paper, and what a match says of a light, use the arithmet
 
 ### 7. The hold
 
-"Just for now": the whole picture a quarter stop brighter or dimmer (at most two steps), or a step warmer or cooler, until the next sunrise or sunset. `frame_holds`, one row a Frame, applied where the picture document is composed (matched light and colour temperature), never stored in a setting; whether the Pi presents a kept picture is judged against the composed one. The document source wakes at a hold's end and at a sitting's. A hold never applies while the picture is being edited, and opening a sitting ends it: both judge the picture as set up.
+"Just for now": the whole picture a quarter stop brighter or dimmer (at most two steps), or a step warmer or cooler, until the next sunrise or sunset. `frame_holds`, one row a Frame, applied where the picture document is composed (matched light and colour temperature), never stored in a setting; whether the Pi presents a kept picture is judged against the composed one. The document source wakes at a hold's end and at a sitting's. (Since [0060](0060-picture-settings-live-on-the-pi.md) the Pi keeps the hold and its end too, and ends it itself.) A hold never applies while the picture is being edited, and opening a sitting ends it: both judge the picture as set up.
 
 ### 8. Lamps go back to what drove them
 

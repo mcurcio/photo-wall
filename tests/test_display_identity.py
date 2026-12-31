@@ -41,6 +41,7 @@ from central.infra.display_store import (
 from central.infra.node_link_store import PgLinkStores
 from central.registry import Enrollment, OutputReport, enrollment_message
 from contracts.node_calibration import trial_document_key
+from contracts.node_kept_pictures import KEPT_PICTURES_KEY
 from contracts.node_link import Pipe
 from contracts.node_output import (
     BEST_DETECTED,
@@ -256,7 +257,7 @@ def test_the_output_document_changes_only_when_its_body_does(registry):
     _bind(registry, _frame(registry, "kitchen"), pi, "HDMI-A-1")
     first = _documents(registry, "pi-a")
     assert sorted(first) == [output_document_key("HDMI-A-1"), output_document_key("HDMI-A-2"),
-                             picture_document_key("HDMI-A-1"), picture_document_key("HDMI-A-2"), POWER_SETUP_KEY,
+                             picture_document_key("HDMI-A-1"), picture_document_key("HDMI-A-2"), KEPT_PICTURES_KEY, POWER_SETUP_KEY,
                              region_document_key("HDMI-A-1"), region_document_key("HDMI-A-2"),
                              trial_document_key("HDMI-A-1"), trial_document_key("HDMI-A-2")]
     document = decode_output_document(first[output_document_key("HDMI-A-1")])
@@ -266,9 +267,11 @@ def test_the_output_document_changes_only_when_its_body_does(registry):
 
     _report(registry, "pi-a", "HDMI-A-1", NO_SERIAL)
     seen = _documents(registry, "pi-a")
-    # A Display with default settings: only the region moves (its preferred mode is the screen now).
-    assert {key: seen[key] for key in first if not key.startswith("region-")} == {
-        key: first[key] for key in first if not key.startswith("region-")}
+    # A Display with default settings: only the region moves (its preferred mode is the screen now), and the
+    # Pi is to keep the Display's picture from now on (decision 0060).
+    still = [key for key in first if key != KEPT_PICTURES_KEY and not key.startswith("region-")]
+    assert {key: seen[key] for key in still} == {key: first[key] for key in still}
+    assert seen[KEPT_PICTURES_KEY] != first[KEPT_PICTURES_KEY]
     _sql(registry, "UPDATE displays SET power_method='signal-off'")
     changed = decode_output_document(_documents(registry, "pi-a")[output_document_key("HDMI-A-1")])
     assert (changed.change, changed.method) == (2, PowerMethod.SIGNAL_OFF)

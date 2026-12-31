@@ -15,9 +15,9 @@ set on it, is central/displays/hardware.py's.
 
 One home each for:
 - **The picture session** (the Live model; central/live_session.py): edits go to a draft that is
-  in force while the session is live (`effective_picture`, `kept_picture`); Done stores the draft;
+  in force while the session is live (`effective_picture`, `tab_picture`); Done stores the draft;
   Revert ends the lease, and Revert or the lease running out puts back what was in force before.
-  The stored values never change: Photo Wall keeps what it kept (`kept_picture`), and a touched
+  The stored values never change: Photo Wall keeps what it kept (`tab_picture`), and a touched
   hardware code that was "as the display has it" stays so. Putting the display back is a one-time
   instruction, never a stored value: an ended session's `restore_of` (each such code at the value
   the Pi read just before its first write in the session, when one is known: `with_befores`, from
@@ -174,8 +174,8 @@ def effective_picture(stored: DisplayPicture, session: PictureSession | None, no
     return session.draft if session.lease.live(now) else reverted(stored, session)
 
 
-def kept_picture(stored: DisplayPicture, session: PictureSession | None, now: float) -> DisplayPicture:
-    """What Photo Wall keeps for the Display at `now`, as the tab shows it: the draft while the
+def tab_picture(stored: DisplayPicture, session: PictureSession | None, now: float) -> DisplayPicture:
+    """The picture the Picture tab shows for the Display at `now`: the draft while the
     session is live, else `stored` (a reverted session sets nothing)."""
     return session.draft if session is not None and session.lease.live(now) else stored
 
@@ -515,7 +515,7 @@ __all__ = ["PICTURE_IDLE_SECONDS", "TEST_PATTERN_IDLE_SECONDS", "TEST_PATTERN_SE
            "TestPatternState", "answers",
            "carries", "copied", "default_picture", "edited_hardware", "edited_light", "edited_signal_range",
            "edited_software", "edited_test_pattern", "software_touch",
-           "effective_picture", "hardware_answered", "idle_seconds", "kept_alive", "kept_picture", "picture_digest", "picture_document",
+           "effective_picture", "hardware_answered", "idle_seconds", "kept_alive", "tab_picture", "picture_digest", "picture_document",
            "picture_status", "presented", "restore_answered", "restore_of", "restored", "reverted",
            "session_test_pattern",
            "signal_answered", "test_pattern_state", "with_befores", "with_restore"]
