@@ -1469,9 +1469,10 @@ class PlayerService:
         self.start_node_bus()
 
     def start_node_bus(self):
-        """The room lights followed from the Node's WALL mirror, and the Player's own line written,
-        and this Pi's own show followed (decision 0063), each on its own thread, never blocking the Player (the bus away keeps the last document: the
-        mirror; the line holds its reports until it attaches). `start` calls it; on the GLib thread."""
+        """The room lights followed from the Node's WALL mirror, the Player's own line written, and this
+        Pi's own show followed (decision 0063), each on its own thread, never blocking the Player (the
+        bus away keeps the last document: the mirror; the line holds its reports until it attaches).
+        `start` calls it; on the GLib thread."""
         self._main()
         if self._line_started:
             raise RuntimeError("node bus already started")

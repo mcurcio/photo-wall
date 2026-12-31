@@ -14,7 +14,13 @@ import httpx
 
 from contracts.models import Variant
 from contracts.node_link import NODE_BUS_URL
-from contracts.own_show import CONTENT_LINE, OWN_MEDIA_URL, OWN_SHOWS_KEY, OwnShows, decode_own_shows
+from contracts.own_show import (
+    CONTENT_LINE,
+    OWN_MEDIA_URL,
+    OWN_SHOWS_KEY,
+    OwnShows,
+    decode_own_shows,
+)
 from nodeapi.node import StateReader
 
 log = logging.getLogger(__name__)
