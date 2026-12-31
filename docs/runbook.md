@@ -1462,7 +1462,7 @@ Roadmap 1b: each Pi reports the display on each HDMI port, Central recognises it
 | What you see | What it means | What to do |
 |---|---|---|
 | "Waiting for the Pi" does not go away | The Pi has not reported acting on the change. The tab says when it last heard from the Pi when the bus link is down. | Check that its page says Online (Hardware › the Node); on the Pi, read the controller's journal (below). |
-| "Display didn't answer" | The method in use got no answer. | Check the display is on its HDMI input; try another power method. |
+| "Display didn't answer" | The method in use got no answer. After an off, the Pi shows black until the next on, if its display program confirms the black; the display's own light is probably still on. | Check the display is on its HDMI input; choose another power method, then press **Test: turn off** (a new method alone is first used at the next off or on). |
 | "Picture stopped; the display may sleep" | Signal off: the Pi stopped its picture; nothing is claimed about the display. | Expected when the display answers neither HDMI-CEC nor DDC/CI. |
 | "Picture back on" | Turn on through signal off: the Pi sent its picture again. | Expected after Turn on with signal off. |
 | No power method answered (`not-supported`) | Nothing the Pi can drive. | A smart plug through Home Assistant arrives in [roadmap 3](roadmap.md#3-home-assistant). |
