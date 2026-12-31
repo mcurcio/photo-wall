@@ -789,11 +789,34 @@ A Frame whose Pi did not start from Photo Wall (Central holds no node boot for i
 
 Power is on the Power tab.
 
+### Set up a Frame by eye (0048)
+
+**What you need:** a phone with the console open, plain white paper (one sheet, two more for the lights), and an evening. Nothing printed, no meter. For lamps that switch by themselves: Home Assistant with Galleria; without it the page says which lamp to switch. Where Adaptive Lighting runs, it stops driving a lamp while that lamp is matched and takes it back afterwards.
+
+1. Open the Frame's **Overview**, **Set up this Frame**, **Start with the display**. In the display's own menu choose its plainest picture mode, turn its light fully up, and answer from where you usually sit.
+2. **Tonight's room**, after dark: hang the folded sheet over the outlined box and press Brighter or Dimmer until the drawn paper matches it. The pad ends by itself. Photos are right for tonight's lamps from here, about nine minutes in.
+3. **Lights**, the same evening or another: three cards hang once, then each lamp is matched alone. Stop whenever you like; each light is kept as it ends.
+4. **Daylight**, once by day: one match. Until then daytime is a guess that leans dull.
+
+Matches are rows of `setup_matches`; nothing edits one, and Undo withdraws it. The values follow from all of them, so do not correct a value in the database: withdraw the match or make it again.
+
+| What you see | Why | What to do |
+|---|---|---|
+| "This display changes its own light with the picture" | The display dims dark pictures (an energy saver, a local dimming mode); matches would not hold, so they were not kept | Switch that off in its menu, then match tonight's room again |
+| "This display does not show fine patterns truly" | It scales or sharpens the picture | Set the picture size to the display's own (Just scan, Fit to screen) and sharpness to 0; or go on: the greys are worked out from the lights |
+| "The lights do not add up" | The lights matched one by one do not make the lights together | Do **Greys**, then **Your room** again; no value was changed |
+| "Not followed yet: Sofa lamp" | Home Assistant did not report it within 30 s | **I switched it**, or **They share one switch**, or **Skip this light** |
+| "It is still light outside" | Lamps can't be told from daylight | Come back after dark |
+| Lamps stay as a step left them | Central stopped mid-step | Galleria gives them back when the ask runs out (10 minutes at most) |
+| Every picture on a Pi went neutral after an upgrade | Central or that Pi is older than display line schema 14 | Upgrade every Pi, then Central |
+
+This flow was built without a wall to look at. The first pass on a real display is its bench test: NOT RUN.
+
 ### Set up a display with the meter (0041)
 
 **What you need:** a spare Pi 5 enrolled as a Node, with a Camera Module 3 on a tripod facing the Frame (the whole screen and a grey card beside it in view), the camera stack installed on it (`python3-picamera2`; the image does not carry it yet), and, for Exact colour, a colorimeter with ArgyllCMS `spotread`. Room lights are switched through Home Assistant and the Galleria integration, which must be loaded.
 
-1. Open the Frame's **Picture** tab and **Set up this display**. **Measure with the meter** appears once the meter has sent a picture in the last 90 s; otherwise the pass is by eye.
+1. Open the Frame's **Picture** tab. **Measure with the meter** appears once the meter has sent a picture in the last 90 s; without one, [set the Frame up by eye](#set-up-a-frame-by-eye-0048).
 2. Tap the grey card's cells on the meter's picture, then **Start measuring**. Keep out of the camera's view. The steps show as they go; **Stop** ends the run and Galleria puts every lamp back as it was.
 3. When the steps end, set **Shadows** on the grey ramp, look at the photos, then **Done** (keeps everything) or **Revert** (keeps the house's lamp and daylight facts, drops the display's changes).
 
