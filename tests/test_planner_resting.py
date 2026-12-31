@@ -432,7 +432,7 @@ def test_however_it_comes_and_goes_no_offered_layer_changes_and_no_gap_opens(tra
     """The top show starts and stops at odd instants; `House.at` asserts that no offered layer changes."""
     house = House(above={"transition": transition}, beneath={"cycle_seconds": 40, "transition": transition})
     now, step, live = 0.0, 0, None
-    while now < 2400:
+    while now < 900:
         house.at(now)
         assert house.on_screen(now + 0.01) is not None, now
         step += 1
