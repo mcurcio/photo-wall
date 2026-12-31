@@ -58,6 +58,7 @@ class ContinuationSegment(Model):
     fade_in: float = Field(ge=0, allow_inf_nan=False)
     fade_out: float = Field(ge=0, allow_inf_nan=False)
     until: Instant | None = None
+    keeps_steps: bool = False       # contracts/models.py `Continuation.keeps_steps` (decision 0048)
     candidates: tuple[ListedPhoto, ...]
 
 
@@ -107,7 +108,8 @@ def continuation_lists(segments: Sequence[ContinuationSegment], *,
         found.setdefault(segment.player_id, []).append(Continuation(
             output_id=segment.output_id, run_id=segment.run_id, photos=photos,
             start=segment.start, seconds=segment.seconds, lead=segment.lead,
-            fade_in=segment.fade_in, fade_out=segment.fade_out, until=segment.until))
+            fade_in=segment.fade_in, fade_out=segment.fade_out, until=segment.until,
+            keeps_steps=segment.keeps_steps))
     return {player: tuple(sorted(continuations, key=lambda c: (c.output_id, c.start)))
             for player, continuations in sorted(found.items())}
 

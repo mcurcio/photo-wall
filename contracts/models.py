@@ -239,6 +239,14 @@ def fade_share(now: float, *, start: float, end: float, fade_in: float, fade_out
     return min(faded_in, faded_out)
 
 
+EndsEarly = Literal[
+    "hold_last",    # its last picture, still
+    "show_first",   # its first picture, still
+    "loop",         # the video again from its start, as often as needed
+]
+"""What a video shows when its layer lasts longer than it does (decision 0048)."""
+
+
 class Layer(Model):
     assignment_id: Identifier
     run_id: Identifier
@@ -267,12 +275,17 @@ class Layer(Model):
     # grant. Authored by Central's Planner alone; the Player reads it and never re-derives it.
     # Serialised only when True, so a plan without a change reads as before.
     awaits_grant: bool = False
+    # Decision 0048: what this video shows past its end. Serialised only when not the default, so a
+    # plan without one reads as before.
+    ends_early: EndsEarly = "hold_last"
 
     @model_serializer(mode="wrap")
     def serialize_awaits_grant(self, handler):
         value = handler(self)
         if not self.awaits_grant:
             value.pop("awaits_grant", None)
+        if self.ends_early == "hold_last":
+            value.pop("ends_early", None)
         return value
 
     @model_validator(mode="after")
@@ -289,6 +302,8 @@ class Layer(Model):
             self.variant is None or self.variant.media_type == "video/mp4" or self.opacity != 1
         ):
             raise ValueError("only an opaque still may be kept")
+        if self.ends_early != "hold_last" and (self.variant is None or self.variant.duration is None):
+            raise ValueError("only a video ends early")
         return self
 
     # The layer at an instant, each value a function of plan time alone: `position` (the media
@@ -296,11 +311,15 @@ class Layer(Model):
     # a layer's alpha at the time of the frame it draws (player/look.py), never at a planning
     # tick's time; a video's picture is its decoder's newest sample, not a plan-time value.
     def position(self, now: float) -> float:
-        """A video plays once and then holds its last frame (decision 0043)."""
+        """A video plays once and then holds its last frame (decision 0043), goes back to its first or
+        starts again, as `ends_early` says (decision 0048)."""
         position = max(0.0, now - self.media_origin)
-        if self.variant and self.variant.duration:
-            position = min(position, self.variant.duration)
-        return position
+        duration = self.variant.duration if self.variant else None
+        if not duration or position < duration:
+            return position
+        if self.ends_early == "hold_last":
+            return duration
+        return position % duration if self.ends_early == "loop" else 0.0
 
     def alpha(self, now: float) -> float:
         """Its strength at `now`: its opacity through its fade-in and fade-out."""
@@ -396,6 +415,16 @@ class Continuation(Model):
     # The next change Central knows on this Frame when it authors the plan (this Run's end, or
     # another Run taking the Frame); None: none known within the plan horizon.
     until: Instant | None = None
+    # Decision 0048: each still too shows for as long as its layer does in the plan, not for
+    # `seconds` (One video leads: every Frame's list repeats the same steps). Serialised only when true.
+    keeps_steps: bool = False
+
+    @model_serializer(mode="wrap")
+    def serialize_keeps_steps(self, handler):
+        value = handler(self)
+        if not self.keeps_steps:
+            value.pop("keeps_steps", None)
+        return value
 
 
 class Plan(Model):

@@ -33,6 +33,7 @@ from central.catalog import Candidate
 from central.house_time.calculator import house_date
 from central.house_time.model import HouseTime
 from central.installation_models import FrameOutput
+from central.planner_paced import Fill, PacedPlan, Standing, is_paced, lay_out
 from central.planning_codes import CentralPlanningCode, PlanningCode, ScenePlanningCode
 from central.runtime import (
     DEFAULT_PREFIX,
@@ -82,11 +83,13 @@ from central.wall_plan.order import (
     recent_assets,
     scene_passes,
 )
+from central.wall_plan.pace import PACED
 from central.wall_plan.selection import crop_limit_of
 from central.wall_plan.video_turns import AFTER_VIDEO, JOIN, Turn, after_video_id, turn_after
 from contracts.models import (
     AfterEnd,
     Continuation,
+    EndsEarly,
     Identifier,
     Instant,
     Layer,
@@ -95,6 +98,7 @@ from contracts.models import (
     PhotoCrop,
     UnfilledSpan,
     stack_order,
+    video_seconds,
 )
 from contracts.on_screen import Extent
 
@@ -313,6 +317,18 @@ def candidate_standing(candidate: Candidate, target: FitTarget, settings: FitSet
     if candidate.variant is None:
         return "preparing"
     return "usable" if variant_usable(candidate, target, settings) else "no_compatible_variant"
+
+
+def _ends_early(item: _Pending, candidate: Candidate) -> EndsEarly:
+    """What a video on the slot shows past its end (decision 0048): the Scene's choice, where its step
+    lasts longer than it does."""
+    pace = item.intent.pace
+    duration = candidate.variant.duration if candidate.variant is not None else None
+    if (duration is None or not is_paced(item.intent) or pace.kind != "one_video_leads"
+            or pace.leader != "longest" or item.fields["end"] - item.fields["start"]
+            <= video_seconds(duration, item.intent.lead_seconds) + JOIN):
+        return "hold_last"
+    return pace.ends_early
 
 
 def _after_end(intent: Intent, *, still: bool) -> AfterEnd:
@@ -893,11 +909,13 @@ class _ProjectionBuilder:
         frame_outputs: Mapping[str, FrameOutput],
         house: HouseTime,
         actions: _Applied | None = None,
+        paced: PacedPlan | None = None,
     ) -> None:
         self.house = house          # On this day's date (roadmap 2b)
         # Decision 0036, slice 3: what the wall actions change this pass; `fixed_photos` the
         # photo of each layer they keep whole (a held layer, an offered successor).
         self.actions = actions or _Applied()
+        self.paced = paced or PacedPlan()      # decision 0048 (central/planner_paced.py)
         self.fixed_photos: dict[str, str] = {}
         self.offered_fixed: list[PlannedPhoto] = []
         self.limits, self.sources, self.lines, self.authored, self.locks = (
@@ -1042,11 +1060,9 @@ class _ProjectionBuilder:
         self.turns[identity] = intent
         self._want(intent, window, identity)
         self._place(intent, window, identity, successor)
-        if successor is None and intent.cycle_index == 0 and (
+        if successor is None and (
                 intent.shows_from < window.preparation_end or identity in self.locks):
-            self.cues[identity] = CueMember(
-                assignment_id=identity, root_id=intent.root_id, target=intent.target,
-                shows_from=intent.shows_from, interval_end=intent.interval_end)
+            self._cue(intent, identity)
 
     def _as_offered(self, intent: Intent, identity: str) -> Intent:
         """`intent` with the end its offered video has (decision 0043), which no longer fades out
@@ -1171,6 +1187,39 @@ class _ProjectionBuilder:
             assignment_id=layer.assignment_id, frame_id=layer.frame_id, start=layer.start,
             end=layer.end, state="offered", asset_id=asset_id, crop=layer.crop))
 
+    def stand(self, standing: Standing, history: WallHistory, window: PlanWindow) -> None:
+        """A paced Run's picture that stays as it was offered (decision 0048): fixed, a cue member
+        while its grant is due, and one of its Run's showings, for the continuations."""
+        layer, intent = standing.layer, standing.intent
+        self.fix(layer, self.lock_photo(layer, history), window)
+        if intent is None or layer.assignment_id not in self.used_locks:
+            return
+        self.turns[layer.assignment_id] = intent
+        self._cue(intent, layer.assignment_id)
+
+    def fill(self, fill: Fill, window: PlanWindow) -> None:
+        """A paced Run's picture to choose (decision 0048), planned as any showing is."""
+        intent, identity = fill.intent, fill.identity
+        if not _in_window(intent, window) or identity in self.seen or self.past_cut(
+                intent.shows_from, identity):
+            return
+        self.seen.add(identity)
+        self.turns[identity] = intent
+        self._want(intent, window, identity)
+        placed = len(self.pending)
+        self._place(intent, window, identity)
+        self.pending[placed:] = [replace(item, slot=item.slot.model_copy(update={
+            "before": fill.before, "avoid": fill.avoid, "prefer": fill.prefer,
+            "pass_over": fill.pass_over})) for item in self.pending[placed:]]
+        if intent.shows_from < window.preparation_end:
+            self._cue(intent, identity)
+
+    def _cue(self, intent: Intent, identity: str) -> None:
+        if intent.cycle_index == 0:
+            self.cues[identity] = CueMember(
+                assignment_id=identity, root_id=intent.root_id, target=intent.target,
+                shows_from=intent.shows_from, interval_end=intent.interval_end)
+
     def _target(self, frame_id: str) -> FitTarget | None:
         """The slot target of a Frame: `fit_target` of its Frame output; None when it has none
         (or is absent from `frame_outputs`), so its slot takes no photo."""
@@ -1211,7 +1260,7 @@ class _ProjectionBuilder:
             # slots out (`intent_refused`), never another Scene's.
             try:
                 known, keys_of, line = self._read_line(
-                    scene_id, items, reserved, passes, shown_at, now, today)
+                    scene_id, items, max(len(items), self.paced.photos.get(scene_id, 0)), reserved, passes, shown_at, now, today)
                 held = self._preferred_held(items, known, keys_of)
             except Exception as error:   # noqa: BLE001 - the bulkhead names it per Scene
                 refused.add(scene_id)
@@ -1251,10 +1300,11 @@ class _ProjectionBuilder:
             return {}
         return self.lines.holding(keys, wanted)
 
-    def _read_line(self, scene_id: str, items: list[_Pending], reserved: set[str],
+    def _read_line(self, scene_id: str, items: list[_Pending], wanted: int, reserved: set[str],
                    passes: Mapping[str, ScenePass], shown_at, now: float, today,
                    ) -> tuple[dict[str, LineMember], dict[str, frozenset[str]], SceneLine]:
-        """One Scene's read of its line (`_read_lines`): the members it read, each slot pool's
+        """One Scene's read of its line (`_read_lines`) for `wanted` slots (a paced Run's are not all
+        laid yet, decision 0048): the members it read, each slot pool's
         keys, and its `SceneLine`. Nothing of the builder changes here, so a Scene whose read
         raises leaves no trace but its refusal."""
         selection = items[0].intent.selection
@@ -1284,14 +1334,14 @@ class _ProjectionBuilder:
                                                            self.settings)
                 for slot in classes.values())
 
-        limit = len(items) * self.limits.hydrate_factor
+        limit = wanted * self.limits.hydrate_factor
         answer = read(scene_pass.pass_number, scene_pass.picked_at, limit)
         # Read deeper while the batch holds fewer useful photos than the line has slots
         # (and the line goes on): a sparse batch would otherwise fill every slot by
         # repeating the few it found, where a whole-pool read rotates through the fitting
         # photos further down the line.
         while (len(answer.members) == limit
-               and sum(serves(member, useful_for) for member in answer.members) < len(items)):
+               and sum(serves(member, useful_for) for member in answer.members) < wanted):
             limit *= 2
             answer = read(scene_pass.pass_number, scene_pass.picked_at, limit)
         whole = len(answer.members) < limit
@@ -1299,7 +1349,7 @@ class _ProjectionBuilder:
         known = {member.candidate.asset_id: member for member in answer.members}
         pickable = {asset_id for asset_id, member in known.items()
                     if serves(member, fits_slot)}
-        if not whole and complete and len(pickable - scene_pass.picked) <= len(items):
+        if not whole and complete and len(pickable - scene_pass.picked) <= wanted:
             for member in read(scene_pass.pass_number + 1, {}, limit).members:
                 if member.candidate.asset_id not in known:
                     known[member.candidate.asset_id] = member
@@ -1331,7 +1381,10 @@ class _ProjectionBuilder:
         showings past the cut go too, a lock stays)."""
         if len(self.pending) <= budget:
             return
-        self.cut_at(_cut_instant([item.slot.start for item in self.pending], budget), "slots")
+        self._cut_slots(_cut_instant([item.slot.start for item in self.pending], budget))
+
+    def _cut_slots(self, instant: float) -> None:
+        self.cut_at(instant, "slots")
         self.pending = [item for item in self.pending
                         if not self.past_cut(item.slot.start, item.slot.slot_id)]
         self.fixed = [showing for showing in self.fixed
@@ -1385,7 +1438,10 @@ class _ProjectionBuilder:
                          history.kept, candidates, lines, pools, window=window,
                          max_clock_uncertainty=max_clock_uncertainty, limits=wall_limits,
                          settings=self.settings, reserved=(*reserved, *self.actions.reserved),
-                         frame_uncertainty=frame_uncertainty, never=self.actions.never)
+                         frame_uncertainty=frame_uncertainty, never=self.actions.never,
+                         paced=self.paced.lines)
+        if wall.cut is not None:
+            self._cut_slots(wall.cut)
         self._take_videos(wall, window)
         self.on_screen = wall.on_screen
         self.photo_of = {identity: asset_id for identity, asset_id in selected.items()
@@ -1429,7 +1485,8 @@ class _ProjectionBuilder:
         for identity in self.used_locks:
             if (intent := self.turns.get(identity)) is not None:
                 starts.setdefault((intent.run_id, intent.target), []).append(intent.interval_start)
-        self.pending = [replace(item, slot=item.slot.model_copy(update={"before": min(
+        self.pending = [item if is_paced(item.intent) else
+                        replace(item, slot=item.slot.model_copy(update={"before": min(
             (at for at in starts.get((item.intent.run_id, item.intent.target), ())
              if at > item.intent.interval_start), default=None)})) for item in self.pending]
 
@@ -1444,7 +1501,7 @@ class _ProjectionBuilder:
                 continue
             intent = rejoined.intent.model_copy(update={
                 "interval_start": slot.turn, "shows_from": slot.start, "interval_end": slot.end,
-                "cycle_index": max(1, rejoined.intent.cycle_index),
+                "cycle_index": max(1, rejoined.intent.cycle_index), "after_end": slot.after_end,
                 "fade_in_seconds": slot.fade_in, "fade_out_seconds": slot.fade_out})
             binding = self.frames[intent.target][1]
             items[slot.slot_id] = _Pending(
@@ -1459,13 +1516,23 @@ class _ProjectionBuilder:
             item = items.get(placed.slot_id)
             if item is None or placed.end is None:
                 continue
-            update = {"interval_end": placed.end, "fade_out_seconds": placed.fade_out}
+            fade_in = item.fields["fade_in"] if placed.fade_in is None else placed.fade_in
+            update = {"interval_end": placed.end, "fade_in_seconds": fade_in,
+                      "fade_out_seconds": placed.fade_out}
             self.turns[placed.slot_id] = item.intent.model_copy(update=update)
             items[placed.slot_id] = replace(item, fields={
-                **item.fields, "end": placed.end, "fade_out": placed.fade_out},
+                **item.fields, "end": placed.end, "fade_in": fade_in, "fade_out": placed.fade_out},
                 slot=item.slot.model_copy(update={"end": placed.end}))
             if (cue := self.cues.get(placed.slot_id)) is not None:
                 self.cues[placed.slot_id] = cue.model_copy(update={"interval_end": placed.end})
+        for gap in wall.unfilled:           # a paced one ends as its step does (decision 0048)
+            item = items.get(gap.slot_id)
+            if item is None or gap.end is None:
+                continue
+            self.turns[gap.slot_id] = item.intent.model_copy(update={"interval_end": gap.end})
+            items[gap.slot_id] = replace(item, slot=item.slot.model_copy(update={"end": gap.end}))
+            if (want := self.wanted.get(gap.slot_id)) is not None:
+                self.wanted[gap.slot_id] = (want[0], want[1].model_copy(update={"end": gap.end}))
         self.pending = list(items.values())
 
     def _settle_slot(self, item: _Pending, window: PlanWindow, placed: Mapping, unfilled: Mapping,
@@ -1499,7 +1566,8 @@ class _ProjectionBuilder:
             return photo, None, None
         layer = Layer(
             **item.fields, presentation="media", variant=candidate.variant,
-            crop=placement.crop, after_end=_after_end(intent, still=candidate.kind == "image"))
+            crop=placement.crop, after_end=_after_end(intent, still=candidate.kind == "image"),
+            ends_early=_ends_early(item, candidate))
         selection = AssignmentSelection(
             assignment_id=slot.slot_id, asset_id=placement.asset_id, scene_id=slot.scene_id,
             pass_number=placement.pass_number or current_pass.get(slot.scene_id, 1))
@@ -1530,13 +1598,15 @@ class _ProjectionBuilder:
             found: list[ContinuationSegment] = []
             for run_id in sorted({layer.run_id for layer in layers
                                   if layer.presentation == "media"}):
+                whole = self._whole_steps(run_id, binding.frame_id, layers)
                 candidates = tuple(
                     ListedPhoto(assignment_id=layer.assignment_id,
                                 asset_id=self.photo_of[layer.assignment_id],
                                 kept=layer.after_end == "keep_this_photo")
                     for layer in sorted(layers, key=lambda layer: layer.start)
                     if layer.run_id == run_id and layer.presentation == "media"
-                    and layer.assignment_id in self.photo_of)
+                    and layer.assignment_id in self.photo_of
+                    and (not whole or layer.assignment_id in whole))
                 segment = _segment(run_id, on_frame, boundary, known_until)
                 if segment is None or not candidates:
                     continue
@@ -1550,9 +1620,21 @@ class _ProjectionBuilder:
                     player_id=player, frame_id=binding.frame_id, output_id=binding.output_id,
                     run_id=run_id, start=first.interval_start, seconds=seconds, lead=lead,
                     fade_in=first.fade_in_seconds, fade_out=first.fade_out_seconds,
-                    until=until, candidates=candidates))
+                    until=until, keeps_steps=bool(whole), candidates=candidates))
             segments.extend(_in_turn(found))
         return segments
+
+    def _whole_steps(self, run_id: str, frame_id: str, layers: Sequence[Layer]) -> frozenset[str]:
+        """One video leads (decision 0048): the Run's pictures on the Frame that filled a whole step,
+        so that Frames repeating them keep together: none an action or a pause's end began, nor one a
+        pause holds. Empty at every other pace."""
+        line = self.paced.lines.get((run_id, frame_id))
+        if line is None or not line.in_steps:
+            return frozenset()
+        cuts = self.paced.cuts[(run_id, frame_id)]
+        return frozenset(layer.assignment_id for layer in layers
+                         if layer.run_id == run_id and layer.assignment_id.startswith(PACED)
+                         and not any(abs(layer.start - cut) <= JOIN for cut in cuts))
 
     def _continuations(self, intents: Sequence[Intent], known_until: float,
                        max_clock_uncertainty: float,
@@ -1622,11 +1704,14 @@ def project(
     frame_uncertainty: Mapping[str, float] | None = None,
     actions: WallActions = WallActions(),
     offered: frozenset[str] | None = None,
+    quiet: frozenset[str] = frozenset(),
 ) -> Projection:
     """Build complete-cycle proposals without changing any supplied state.
 
     `offered` (decision 0043): the layers of each Player's latest offer, by id; None: every lock. A
     video, or the picture after one, plays on past the turn that placed it only while it is in it.
+
+    `quiet` (decision 0048): the Frames of Pis Central does not hear from, which set no step's length.
 
     `actions` (decision 0036, slice 3): a lock withdrawn by a skip, a pause or a listing is not
     kept; its successor carries `successor_id(anchor_id, cause)` (cause: the skip's, pause's or
@@ -1682,23 +1767,37 @@ def project(
         # layers, so this pass fails and the offers stand.
         raise RuntimeBudgetExceeded("the Runtime cannot settle now within its transition budget")
     intents = [intent for view in timeline.views for intent in view.contributions]
+    # A paced Run's turns are laid out apart (decision 0048, below); what it offered is known by id.
+    in_turns = [intent for intent in intents if not is_paced(intent)]
     # Each showing once (an Intent recurs in every view it spans), for the continuations.
-    showings = list({assignment_id(intent): intent for intent in reversed(intents)
+    showings = list({assignment_id(intent): intent for intent in reversed(in_turns)
                      if intent.kind != "actuator"}.values())
     if offered is None:
         offered = frozenset(locked_assignments)
+    every_run = [run for view in timeline.views for run in view.runs]
+    laid = {identity: layer for identity, layer in locked_assignments.items()
+            if not identity.startswith(PACED)}
     applied = _apply_wall_actions(
-        actions, showings, [run for view in timeline.views for run in view.runs],
-        locked_assignments, offered, history, now,
+        actions.model_copy(update={"skips": tuple(
+            skip for skip in actions.skips if not skip.skipped.startswith(PACED))}),
+        showings, every_run, laid, offered, history, now,
         lambda frame_id: 2 * frame_clock_uncertainty(frame_id, max_clock_uncertainty,
                                                      frame_uncertainty))
-    _apply_videos(applied, showings, timeline.views[0].runs, locked_assignments,
+    _apply_videos(applied, showings, timeline.views[0].runs, laid,
                   offered, history, actions, now)
+    bound = {binding.frame_id: (binding.output_id, binding.generation)
+             for bindings in bindings_by_player.values() for binding in bindings}
+    paced = lay_out(
+        intents, timeline.views[0].runs, locks=locked_assignments, offered=offered, history=history,
+        actions=actions, paused=_paused(actions, every_run), quiet=quiet,
+        bound=lambda layer: bound.get(layer.frame_id) == (layer.output_id, layer.binding_generation),
+        now=now, plan_end=window.plan_end, known_until=timeline.until)
     builder = _ProjectionBuilder(
         bindings_by_player=bindings_by_player,
         sources=lines.sources(runtime.planning_source_refs()), lines=lines,
         authored=authored_candidates, locks=locked_assignments, limits=limits,
         settings=settings, frame_outputs=frame_outputs, house=runtime.house, actions=applied,
+        paced=paced,
     )
     if timeline.until < end:
         builder.cut_at(timeline.until, "runtime_events")
@@ -1712,6 +1811,13 @@ def project(
         builder.fix(held.layer, held.asset_id, window, selection=_held_selection(held, history))
     for layer in applied.kept:
         builder.fix(layer, builder.lock_photo(layer, history), window)
+    for standing in paced.standing:
+        builder.stand(standing, history, window)
+    for fill in paced.fills:
+        try:
+            builder.fill(fill, window)
+        except Exception as error:   # noqa: BLE001 - the per-Intent bulkhead
+            builder.refuse(fill.intent, error, fill.identity)
     for successor in applied.successors:
         try:
             if successor.lock is not None:
@@ -1720,7 +1826,7 @@ def project(
                 builder.add(successor.intent, window, successor)
         except Exception as error:   # noqa: BLE001 - the per-Intent bulkhead
             builder.refuse(successor.intent, error, successor.identity)
-    for intent in intents:
+    for intent in in_turns:
         identity = builder.identity_of(intent) or assignment_id(intent)
         if builder.past_cut(intent.shows_from, identity):
             continue
@@ -1732,6 +1838,16 @@ def project(
     return builder.result(window, history, max_clock_uncertainty,
                           known_until=known_until, reserved=reserved,
                           frame_uncertainty=frame_uncertainty)
+
+
+def _paused(actions: WallActions, runs: Sequence[RunView]) -> dict[str, list[tuple[float, float]]]:
+    """Each Frame's pauses, from when to when (central/wall_actions/policy.py `pause_until`)."""
+    paused: dict[str, list[tuple[float, float]]] = {}
+    for pause in actions.pauses:
+        for held in pause.held:
+            paused.setdefault(held.frame_id, []).append((pause.started_at, pause_until(
+                pause, held.frame_id, show_now_starts(runs, "frame:" + held.frame_id))))
+    return paused
 
 
 def _held_selection(held: _Held, history: WallHistory) -> AssignmentSelection | None:
