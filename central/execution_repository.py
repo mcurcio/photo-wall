@@ -30,6 +30,9 @@ class PostgresExecutionRepository:
                 layer.variant is not None and layer.variant.key == variant_key
                 and layer.end > now and configuration.authorizes(layer)
                 for layer in plan.layers
+            ) or any(       # decision 0058: a resting picture, whose times count from its uncovering
+                show.picture.variant is not None and show.picture.variant.key == variant_key
+                and configuration.authorizes(show.picture) for show in plan.resting
             ):
                 return True
 

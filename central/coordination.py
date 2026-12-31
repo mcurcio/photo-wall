@@ -44,6 +44,7 @@ from central.planner import (
     project,
     same_execution,
 )
+from central.planner_resting import RestFacts
 from central.planning_outcome import PlanningOutcomes
 from central.registry import Registry, RegistryError
 from central.runtime import Scene
@@ -58,7 +59,7 @@ from central.wall_plan.order import PhotoShowing
 from central.wall_plan.ports import FitSettingsStore, ShownHistory
 from central.wall_plan.selection import crop_limit_of
 from central.wall_plan.spares import SPARE_PHOTOS, SpareSource
-from contracts.continuation import continuation_source
+from contracts.continuation import continuation_source, resting_slot
 from contracts.liveness import SILENT_AFTER_SECONDS
 from contracts.models import (
     PREPARE_SECONDS,
@@ -70,10 +71,12 @@ from contracts.models import (
     Plan,
     PlayerConfiguration,
     Readiness,
+    RestingShow,
     Revocation,
     UnfilledSpan,
 )
 from contracts.on_screen import Extent
+from contracts.player_control import RESTING_SHOWS
 from contracts.player_control import SPARE_PHOTOS as SPARE_PHOTOS_READ
 from contracts.time import DRIFT_RATE, Clock
 
@@ -163,6 +166,16 @@ def _continues_alike(offered: tuple[Continuation, ...], proposal: PlayerProposal
                 for each, now in zip(offered, proposal.continuations, strict=True)))
 
 
+def _rests_alike(offered: tuple[RestingShow, ...], proposal: PlayerProposal) -> bool:
+    """Whether the `offered` resting shows still serve for the proposal's (decision 0058): the same,
+    or apart only in spares, by `_continues_alike`'s rule."""
+    return [each.model_copy(update={"spares": ()}) for each in offered] == [
+        each.model_copy(update={"spares": ()}) for each in proposal.resting] and all(
+            len(each.spares) >= len(now.spares) and all(
+                (each.output_id, spare.variant.asset_id) in proposal.may_spare for spare in each.spares)
+            for each, now in zip(offered, proposal.resting, strict=True))
+
+
 def identity(prefix: str, parts) -> str:
     encoded = json.dumps(parts, sort_keys=True, separators=(",", ":"), allow_nan=False)
     return prefix + hashlib.sha256(encoded.encode()).hexdigest()[:40]
@@ -236,7 +249,7 @@ def _may_hold(offer: StoredOffer, acknowledged: int | None, now: float) -> bool:
     if acknowledged is not None and offer.revision < acknowledged:
         return False
     return offer.plan is not None and any(
-        c.until is None or c.until > now for c in offer.plan.continuations)
+        each.until is None or each.until > now for each in (*offer.plan.continuations, *offer.plan.resting))
 
 
 def _membership(layers, groups: dict[str, str]) -> dict[str, str]:
@@ -713,7 +726,8 @@ class Coordinator:
 
     def _offer(self, conn, plan: Plan, groups: dict[str, str]):
         # The offer is its variants' pin (decision 0034): each must be ready.
-        self.media.require_ready_in(conn, (layer.variant for layer in plan.layers if layer.variant))
+        self.media.require_ready_in(conn, (layer.variant for layer in (
+            *plan.layers, *(show.picture for show in plan.resting)) if layer.variant))
         conn.execute(
             "INSERT INTO plan_offers(player_id,authority_epoch,revision,plan_id,manifest,groups,"
             "created_at,valid_until,created_by,changed_at,changed_by) "
@@ -783,10 +797,12 @@ class Coordinator:
             self.media.reconcile_source_activity_in(conn, runtime.planning_source_refs())
             lines = self.media.scene_lines_in(conn)
             # Decision 0036, slice 3: what is recorded under this lock applies in this pass; a
-            # Previous's photo is hydrated with the hand-placed ones.
+            # Previous's photo is hydrated with the hand-placed ones, and so is a resting one (0058).
             actions = self.actions.actions_in(conn, now)
+            rests = self._rest_facts_in(conn, configurations, offers)
             authored = self.media.authored_in(conn, runtime.authored_asset_ids() | {
-                skip.prefer for skip in actions.skips if skip.prefer is not None})
+                skip.prefer for skip in actions.skips if skip.prefer is not None} | {
+                picture.variant.asset_id for picture in rests.offered.values() if picture.variant})
             locks, refused = self._locks(conn, configurations, offers)
             for player, code in sorted(refused.items()):
                 _left_out(player, code)
@@ -831,6 +847,7 @@ class Coordinator:
                     for layer in max(plans, key=lambda plan: (plan.issued_at, plan.revision)).layers),
                 quiet=self._quiet_in(conn, configurations, now),
                 spares=spares,
+                rests=rests,
             )
             groups = self._groups(conn, projection, now, horizon_end, configurations)
             for proposal in projection.players:
@@ -873,6 +890,33 @@ class Coordinator:
         return SpareSource(shown=shown, candidates=self.media.authored_in(
             conn, frozenset(asset_id for assets in shown.values() for asset_id in assets)))
 
+    @staticmethod
+    def _rest_facts_in(conn, configurations: dict[str, PlayerConfiguration],
+                       offers: Mapping[str, list[Plan]]) -> RestFacts:
+        """Decision 0058: the resting pictures each Player was offered last, and those its latest
+        readiness says it holds (their ids are the same in every offer), for the Players that read them."""
+        readers = {player: config for player, config in configurations.items()
+                   if RESTING_SHOWS in Registry.control_reads_in(conn, player)}
+        frames = frozenset(binding.frame_id for config in readers.values() for binding in config.bindings)
+        offered: dict[tuple[str, str], Layer] = {}
+        held: set[tuple[str, str]] = set()
+        for player, config in readers.items():
+            plans = offers.get(player)
+            latest = max(plans, key=lambda plan: (plan.issued_at, plan.revision)) if plans else None
+            if latest is None or not latest.resting:
+                continue
+            row = conn.execute("SELECT readiness FROM player_show_state WHERE player_id=%s "
+                               "AND authority_epoch=%s AND readiness IS NOT NULL",
+                               (player, config.authority_epoch)).fetchone()
+            secured = Readiness.model_validate(row["readiness"]).secured if row else ()
+            for show in latest.resting:
+                key = (show.run_id, show.picture.frame_id)
+                if config.authorizes(show.picture):
+                    offered[key] = show.picture
+                    if show.picture.assignment_id in secured:
+                        held.add(key)
+        return RestFacts(frames=frames, offered=offered, held=frozenset(held))
+
     def _held_in(self, conn, configurations: dict[str, PlayerConfiguration], now: float,
                  ) -> tuple[list[Reservation], dict[str, float]]:
         """Decision 0032: what each Player may still be showing that this pass must keep off every
@@ -899,7 +943,7 @@ class Coordinator:
             for offer in self.offers.since_in(
                     conn, player, config.authority_epoch, report.revision if report else 0):
                 # An offer that no longer reads holds nothing.
-                if offer.plan is not None and offer.plan.continuations:
+                if offer.plan is not None and (offer.plan.continuations or offer.plan.resting):
                     reserved.extend(held_reservations(offer.plan, guard=self._guard(
                         offer.plan.bindings[0].frame_id, frame_uncertainty)))
             for carried in report.carried if report else ():
@@ -945,6 +989,7 @@ class Coordinator:
             and (latest.layers, latest.bindings, latest.unfilled, latest.valid_until)
             == (proposal.layers, bindings, proposal.unfilled, projection.valid_until)
             and _continues_alike(latest.continuations, proposal)
+            and _rests_alike(latest.resting, proposal)
             and self._plan_groups(conn, latest) == membership
         ):
             return None
@@ -968,6 +1013,7 @@ class Coordinator:
             layers=proposal.layers,
             unfilled=proposal.unfilled,
             continuations=proposal.continuations,
+            resting=proposal.resting,
         )
         self._offer(conn, plan, groups)
         self._record_selected(conn, plan, projection)
@@ -1114,6 +1160,27 @@ class Coordinator:
         found = continuation_source(plan, observation.assignment_id, at=observation.observed_at)
         return None if found is None else (found[2], True)
 
+    def _rest_shown_in(self, conn, plan: Plan, observation: Observation, config) -> bool:
+        """Whether the observation is about a show of `plan` its Player uncovered by itself (decision
+        0058). Presented, it is shown history under its own id: central/planner_resting.py reads there
+        that nothing covers its Run any more. None is written for a Run that is over."""
+        found = resting_slot(plan, observation.assignment_id)
+        if found is None or not self._authorized(found[1], config):
+            return False
+        show, layer = found
+        if observation.status != "presented" or layer.variant is None:
+            return True
+        now = self.clock.utc()
+        runs = self.runtime.read_locked(conn).project(now).runs
+        run = next((run for run in runs if run.run_id == show.run_id), None)
+        if run is not None:
+            self.shown.record_uncovered_in(conn, PhotoShowing(
+                assignment_id=observation.assignment_id, asset_id=layer.variant.asset_id,
+                frame_id=layer.frame_id, scene_id=run.scene_id,
+                pass_number=self.shown.current_pass_in(conn, run.scene_id), start=layer.start,
+                end=layer.end, fade_in=layer.fade_in, after_end=layer.after_end), now, by="node")
+        return True
+
     def _presented_from_an_earlier_offer(self, conn, player_id: str, observation: Observation,
                                          config) -> bool:
         """Roadmap 5a: a "presented" report stamped with a revision this Player was offered
@@ -1128,6 +1195,8 @@ class Coordinator:
         offered = None if offer is None else offer.plan
         if offered is None or offered.plan_id != observation.plan_id:
             return False
+        if self._rest_shown_in(conn, offered, observation, config):
+            return True
         observed = self._observed_layer(offered, observation)
         if observed is None or not self._authorized(observed[0], config):
             return False
@@ -1275,17 +1344,20 @@ class Coordinator:
             if plan is None or plan.plan_id != report.plan_id:
                 raise CoordinationError("unknown_offer")
             layers = {layer.assignment_id: layer for layer in plan.layers}
+            # A resting picture is no showing: it is reported held, never locked (decision 0058).
+            resting = {show.picture.assignment_id: show.picture for show in plan.resting}
             reported = (
                 set(report.secured)
                 | set(report.prepared)
                 | {f.assignment_id for f in report.failures}
             )
-            if not reported <= layers.keys():
+            named = {**layers, **resting}
+            if not reported <= named.keys():
                 raise CoordinationError("unknown_assignment")
-            if any(not self._authorized(layers[a], config) for a in reported):
+            if any(not self._authorized(named[a], config) for a in reported):
                 raise CoordinationError("stale_binding", 403)
             variants = []
-            secured = [layers[a] for a in report.secured if layers[a].end > now]
+            secured = [layers[a] for a in report.secured if a in layers and layers[a].end > now]
             locked = {row["assignment_id"]: Layer.model_validate(row["layer"]) for row in conn.execute(
                 "SELECT assignment_id,layer FROM assignment_locks WHERE player_id=%s "
                 "AND authority_epoch=%s AND assignment_id=ANY(%s)",
@@ -1514,10 +1586,10 @@ class Coordinator:
             ):
                 self._presented_from_an_earlier_offer(conn, player_id, observation, config)
                 return False
-            observed = self._observed_layer(plan, observation)
-            if observed is None or not self._authorized(observed[0], config):
+            rests = resting_slot(plan, observation.assignment_id) is not None
+            observed = None if rests else self._observed_layer(plan, observation)
+            if not rests and (observed is None or not self._authorized(observed[0], config)):
                 raise CoordinationError("stale_binding", 403)
-            layer, _ = observed
             held = self._observed_sequence_in(conn, player_id, observation.authority_epoch)
             if held is not None and observation.sequence <= held:
                 return True     # taken when it was first sent: Central answered it late
@@ -1528,8 +1600,10 @@ class Coordinator:
                 "WHERE player_id=%s AND authority_epoch=%s",
                 (observation.sequence, now, player_id, observation.authority_epoch),
             )
-            if observation.status == "presented":
+            if observed is None:
+                self._rest_shown_in(conn, plan, observation, config)
+            elif observation.status == "presented":
                 # Roadmap 5a: "Shown" means it was displayed on a frame (owner, 2026-10-11); a
                 # continuation slot counts for its source photo (decision 0032).
-                self.shown.record_presented_in(conn, layer.assignment_id, now, by="node")
+                self.shown.record_presented_in(conn, observed[0].assignment_id, now, by="node")
         return True

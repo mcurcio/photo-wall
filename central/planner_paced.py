@@ -38,6 +38,16 @@ LineKey = tuple[str, str]
 
 
 @dataclass(frozen=True, slots=True)
+class Rest:
+    """A Run's rest on a Frame (decision 0058, central/planner_resting.py), taken here as a pause is:
+    nothing of it from `start` to `until` (inf: no end known); then `prefer`."""
+
+    start: float
+    until: float
+    prefer: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class StandingPicture:
     """An offered picture that stays. `intent`: what its Run says of it now; None: its Run's body is
     over, and it plays to its end as it was offered."""
@@ -95,6 +105,7 @@ class _OnFrame:
     pending: Skip | None = None               # its skipped picture is still in the latest offer
     paused_until: tuple[float, ...] = ()      # pauses that are over
     listed: frozenset[str] = frozenset()      # hand-placed photos its Run may not show (Never show)
+    rest: Rest | None = None
 
     @property
     def own(self) -> list[_Picture]:
@@ -110,12 +121,12 @@ def lay_out(intents: Iterable[Intent], runs: Sequence[RunView], *, locks: Mappin
             offered: Collection[str], history: WallHistory, actions: WallActions,
             paused: Mapping[str, Sequence[tuple[float, float]]], quiet: Collection[str],
             bound: Callable[[Layer], bool], now: float, plan_end: float,
-            known_until: float) -> PacedPlan:
+            known_until: float, rests: Mapping[LineKey, Rest] | None = None) -> PacedPlan:
     """Every paced Run's body on every Frame (module docstring). `intents`: every showing of the
     Runtime's timeline, which reaches `known_until`; `runs`: the Runs now; `paused`: each Frame's
     pauses as (start, end); `quiet`: the Frames of Pis Central does not hear from; `bound`: whether a
-    layer's Frame is still bound as the layer names it."""
-    plan = PacedPlan()
+    layer's Frame is still bound as the layer names it; `rests`: the Runs nobody sees on a Frame."""
+    plan, rests = PacedPlan(), rests or {}
     everything = [intent for intent in intents if intent.kind != "actuator"]
     turns: dict[LineKey, dict[tuple[float, float], Intent]] = {}
     endings: dict[LineKey, Intent] = {}
@@ -142,17 +153,19 @@ def lay_out(intents: Iterable[Intent], runs: Sequence[RunView], *, locks: Mappin
                 continue
         started_at = mine[0].logical_origin if mine else run.started_at
         line = _line(mine, everything, frame_id, frame_id not in quiet, known_until) if mine else None
-        on_frame = _OnFrame(key=key, turns=mine, line=line, started_at=started_at)
+        on_frame = _OnFrame(key=key, turns=mine, line=line, started_at=started_at, rest=rests.get(key))
         if mine and mine[0].asset_refs:
             admitted = next((run.started_at for run in runs if run.run_id == mine[0].root_id), None)
             on_frame.listed = listed_by_hand(mine[0].asset_refs, actions.never, admitted)
-        _stand(on_frame, layers.get(key, []), actions, paused.get(frame_id, ()), history, now)
+        away = [] if on_frame.rest is None else [(on_frame.rest.start, on_frame.rest.until)]
+        _stand(on_frame, layers.get(key, []), actions, [*paused.get(frame_id, ()), *away], history, now)
         frames.setdefault(run_id, []).append(on_frame)
         if line is not None:
             plan.lines[key] = line
             plan.cuts[key] = on_frame.cuts(now)
             scene_id = mine[0].scene_id
-            plan.photos[scene_id] = plan.photos.get(scene_id, 0) + len(mine)
+            if on_frame.rest is None or on_frame.rest.until < math.inf:
+                plan.photos[scene_id] = plan.photos.get(scene_id, 0) + len(mine)
     for of_run in frames.values():
         going_on = [on_frame for on_frame in of_run if on_frame.line is not None]
         if going_on and going_on[0].line.in_steps:
@@ -404,12 +417,14 @@ class _Filler:
                     else ":".join(on_frame.key))
         brought = next((other for other in reversed(on_frame.skips) if earlier and skip is None
                         and abs(other.at - earlier[-1].turn) <= JOIN), None)
+        rest = on_frame.rest
+        back = rest.prefer if rest is not None and abs(rest.until - turn) <= JOIN else None
         self.plan.fills.append(Fill(
             identity=paced_id(previous, turn, self.locks), before=before,
             intent=picture_intent(on_frame.turns[-1], line, turn, turn - lead, end,
                                   first=_awaits(on_frame, turn, self.now)),
             avoid=on_frame.listed | ({skip.avoid} if skip is not None else frozenset()),
-            prefer=skip.prefer if skip is not None else None,
+            prefer=skip.prefer if skip is not None else back,
             pass_over=frozenset({brought.avoid}) if brought is not None else frozenset()))
 
 

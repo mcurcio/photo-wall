@@ -14,10 +14,12 @@ from central.kernel.transactions import Transaction
 
 _KIND = AssetKind.MEDIA_VARIANT.value
 # Every variant an offer or a secured lock names, as `key` (`Variant.key`, its name
-# `<asset_id>.<recipe_id>`): the derived pins.
+# `<asset_id>.<recipe_id>`): the derived pins; a resting show's picture too (decision 0058).
 _HELD: Final = (
     "SELECT v->>'asset_id' || '.' || (v->>'recipe_id') AS key FROM plan_offers, "
     "jsonb_path_query(manifest, '$.layers[*].variant') AS v UNION "
+    "SELECT v->>'asset_id' || '.' || (v->>'recipe_id') AS key FROM plan_offers, "
+    "jsonb_path_query(manifest, '$.resting[*].picture.variant') AS v UNION "
     "SELECT layer->'variant'->>'asset_id' || '.' || (layer->'variant'->>'recipe_id') AS key "
     "FROM assignment_locks")
 # A variant served this recently, by the database's clock alone (it wrote `last_served_at`): a

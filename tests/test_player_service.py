@@ -474,7 +474,7 @@ def test_the_player_reads_the_state_of_a_central_older_or_newer_than_it(tmp_path
             await service.hello_protocol()
             hello = json.loads(next(request.content for request in server.requests
                                     if request.url.path == "/v1/player/hello"))
-            assert (hello["schemas"], hello["capabilities"]) == ([2], ["scene_pace", "spare_photos"])
+            assert (hello["schemas"], hello["capabilities"]) == ([2], ["resting_shows", "scene_pace", "spare_photos"])
             config = PlayerConfiguration(player_id=service.registration.player_id,
                 authority_epoch=service.registration.authority_epoch,
                 configuration_revision=2, bindings=(), enabled_outputs=())

@@ -74,6 +74,22 @@ class PgShownHistory:
         )
         return True
 
+    def record_uncovered_in(self, conn: Any, showing: PhotoShowing, presented_at: float, *,
+                            by: Actor) -> None:
+        if wanted_off_in(conn, showing.frame_id, showing.start, showing.end):
+            return
+        conn.execute(
+            f"INSERT INTO shown_photos ({_COLUMNS}, presented_at, by) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
+            (showing.assignment_id, showing.asset_id, showing.frame_id, showing.scene_id,
+             showing.pass_number, showing.start, showing.end, showing.fade_in, showing.after_end,
+             presented_at, by))
+
+    def current_pass_in(self, conn: Any, scene_id: str) -> int:
+        row = conn.execute("SELECT max(pass_number) AS pass_number FROM shown_photos WHERE scene_id=%s",
+                           (scene_id,)).fetchone()
+        return row["pass_number"] or 1
+
     def wall_history_in(self, conn: Any, scene_ids: Iterable[str], *, now: float,
                         window_seconds: float) -> WallHistory:
         scenes = sorted(set(scene_ids))

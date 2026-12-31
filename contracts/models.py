@@ -461,6 +461,54 @@ class Continuation(Model):
         return value
 
 
+class DarkSpan(Model):
+    """Plan time in which black stands above a resting show (`RestingShow.dark`)."""
+
+    start: Instant
+    until: Instant | None = None      # None: no end known
+
+    @model_validator(mode="after")
+    def interval(self) -> Self:
+        if self.until is not None and self.until <= self.start:
+            raise ValueError("dark span ends before it starts")
+        return self
+
+
+class RestingShow(Model):
+    """A Run nobody sees on one Output, held beneath the ones that cover it (decision 0058). It has
+    no part in the timed plan: the Player shows it from the instant nothing opaque above it can play
+    (player/stack.py), beginning with `picture` and then in rounds of it and its spares as a
+    continuation does, until `until`. With Central there, Central's own layers take over.
+
+    `picture`: its next picture, at its own length; its times count from when the show is uncovered,
+    so it starts at 0. `seconds`, `lead`, `fade_in`, `fade_out`, `spares`: a `Continuation`'s.
+    `dark`: black above it past the layers this plan holds; it is not uncovered in it."""
+
+    output_id: Identifier
+    run_id: Identifier
+    picture: Layer
+    seconds: Positive
+    lead: float = Field(default=0, ge=0, allow_inf_nan=False)
+    fade_in: float = Field(default=0, ge=0, allow_inf_nan=False)
+    fade_out: float = Field(default=0, ge=0, allow_inf_nan=False)
+    until: Instant | None = None
+    spares: tuple[SparePhoto, ...] = ()
+    dark: DarkSpan | None = None
+
+    @model_validator(mode="after")
+    def coherent(self) -> Self:
+        picture = self.picture
+        if (picture.output_id, picture.run_id) != (self.output_id, self.run_id):
+            raise ValueError("a resting show's picture is its own")
+        if picture.presentation != "media" or picture.start != 0 or picture.awaits_grant:
+            raise ValueError("a resting picture counts from its uncovering and waits for no grant")
+        if self.lead > self.seconds:
+            raise ValueError("resting show lead exceeds its turn")
+        if self.fade_in + self.fade_out > self.seconds + self.lead:
+            raise ValueError("resting show fades exceed its slot")
+        return self
+
+
 class Plan(Model):
     protocol: Literal[1] = 1
     plan_id: Identifier
@@ -477,6 +525,8 @@ class Plan(Model):
     # Decision 0032 (slice B): each Run's continuation on each Output past this plan's layers
     # (`Continuation`). Serialised only when non-empty.
     continuations: tuple[Continuation, ...] = ()
+    # Decision 0058: the shows held beneath, each Output's bottom to top. Serialised only when non-empty.
+    resting: tuple[RestingShow, ...] = ()
 
     @model_serializer(mode="wrap")
     def serialize_unfilled(self, handler):
@@ -485,6 +535,8 @@ class Plan(Model):
             value.pop("unfilled", None)
         if not self.continuations:
             value.pop("continuations", None)
+        if not self.resting:
+            value.pop("resting", None)
         return value
 
     @model_validator(mode="after")
@@ -509,7 +561,23 @@ class Plan(Model):
         if not {span.output_id for span in self.unfilled} <= set(bindings):
             raise ValueError("unfilled span binding authority mismatch")
         self._coherent_continuations()
+        self._coherent_resting(bindings)
         return self
+
+    def _coherent_resting(self, bindings: dict[str, OutputBinding]) -> None:
+        for show in self.resting:
+            binding = bindings.get(show.output_id)
+            if not binding or (show.picture.frame_id, show.picture.binding_generation) != (
+                    binding.frame_id, binding.generation):
+                raise ValueError("resting show binding authority mismatch")
+        if len({(show.output_id, show.run_id) for show in self.resting}) != len(self.resting):
+            raise ValueError("a Run rests once on an Output")
+        named = [each for show in self.resting
+                 for each in (show.picture.assignment_id, *(spare.spare_id for spare in show.spares))]
+        others = {layer.assignment_id for layer in self.layers} | {
+            spare.spare_id for each in self.continuations for spare in each.spares}
+        if len(set(named)) != len(named) or not others.isdisjoint(named):
+            raise ValueError("resting picture named twice")
 
     def _coherent_continuations(self) -> None:
         """`Continuation`'s invariants, each its own ValueError."""

@@ -35,6 +35,7 @@ from central.house_time.calculator import house_date
 from central.house_time.model import HouseTime
 from central.installation_models import FrameOutput
 from central.planner_paced import Fill, PacedPlan, StandingPicture, is_paced, lay_out
+from central.planner_resting import Covered, Rested, RestFacts, rejoining, rest
 from central.planning_codes import CentralPlanningCode, PlanningCode, ScenePlanningCode
 from central.runtime import (
     DEFAULT_PREFIX,
@@ -91,6 +92,7 @@ from central.wall_plan.pace import PACED
 from central.wall_plan.selection import crop_limit_of
 from central.wall_plan.spares import SpareCandidate, SpareSource, enough_fitting, spare_allowance
 from central.wall_plan.video_turns import AFTER_VIDEO, JOIN, Turn, after_video_id, turn_after
+from contracts.continuation import resting_id
 from contracts.models import (
     AfterEnd,
     Continuation,
@@ -101,6 +103,7 @@ from contracts.models import (
     Model,
     OutputBinding,
     PhotoCrop,
+    RestingShow,
     UnfilledSpan,
     stack_order,
     video_seconds,
@@ -232,6 +235,8 @@ class PlayerProposal(Model):
     continuations: tuple[Continuation, ...] = ()
     # Decision 0056: the photos each Output may list as spares now: (output id, asset id).
     may_spare: frozenset[tuple[str, str]] = frozenset()
+    # Decision 0058: the shows nobody sees there, each Output's bottom to top.
+    resting: tuple[RestingShow, ...] = ()
 
 
 class Projection(Model):
@@ -832,7 +837,7 @@ class _VideoTurns:
             if rejoined is None:      # its Run has no turn left: the picture on screen is its last
                 return
             lead = min(rejoined.lead_seconds, (played.end - played.start) / 2)
-            turn = _after_video(rejoined, played.end, end, lead)
+            turn = rejoining(rejoined, played.end, end, lead)
             if follower is not None:
                 if follower.assignment_id not in self.done and all(
                         kept.assignment_id != follower.assignment_id for kept in self.applied.kept):
@@ -882,17 +887,6 @@ def _played(layer: Layer) -> _Played:
     return _Played(layer.assignment_id, layer.start, layer.end)
 
 
-def _after_video(rejoined: Intent, turn: float, end: float, lead: float) -> Intent:
-    """The turn after a video ending at `turn`: the one it rejoins, from there to `end`, shown from
-    `lead` before it. Never its Run's first turn, so it waits for no grant."""
-    half = (end - turn + lead) / 2
-    return rejoined.model_copy(update={
-        "interval_start": turn, "shows_from": turn - lead, "interval_end": end,
-        "cycle_index": max(1, rejoined.cycle_index),
-        "fade_in_seconds": min(rejoined.fade_in_seconds, half),
-        "fade_out_seconds": min(rejoined.fade_out_seconds, half)})
-
-
 @dataclass(frozen=True, slots=True)
 class _Pending:
     """A media slot waiting for the wall assignment, with what its layer needs."""
@@ -919,6 +913,7 @@ class _ProjectionBuilder:
         actions: _Applied | None = None,
         paced: PacedPlan | None = None,
         spare_source: SpareSource | None = None,
+        rested: Rested | None = None,
     ) -> None:
         self.house = house          # On this day's date (roadmap 2b)
         # Decision 0036, slice 3: what the wall actions change this pass; `fixed_photos` the
@@ -926,6 +921,9 @@ class _ProjectionBuilder:
         self.actions = actions or _Applied()
         self.paced = paced or PacedPlan()      # decision 0054 (central/planner_paced.py)
         self.spare_source = spare_source or SpareSource()      # decision 0056
+        self.rested = rested or Rested()       # decision 0058 (central/planner_resting.py)
+        self.rests: dict[str, Covered] = {}         # by the slot its resting picture is chosen in
+        self.resting: dict[str, list[tuple[Covered, Layer]]] = {}      # by Player
         self.may_spare: dict[str, set[tuple[str, str]]] = {}
         self.fitting: dict[tuple, int] = {}         # this pass's counts (`_fitting`)
         self.fixed_photos: dict[str, str] = {}
@@ -945,6 +943,7 @@ class _ProjectionBuilder:
         self.fixed: list[FixedShowing] = []
         self.pending: list[_Pending] = []
         self.pool_refs: dict[str, tuple[str, ...]] = {}
+        self.now = -math.inf
         self.cut: float | None = None
         self.cues: dict[str, CueMember] = {}
         # Decision 0043: every showing planned, by id, each video at its own end.
@@ -1164,7 +1163,8 @@ class _ProjectionBuilder:
                 assignment_id(intent), frozenset()),
             pass_over=frozenset() if successor is not None else self.actions.pass_over.get(
                 assignment_id(intent), frozenset()),
-            prefer=successor.prefer if successor is not None else None,
+            prefer=(successor.prefer if successor is not None
+                    else self.rested.prefer.get(assignment_id(intent))),
             run=_sequence(intent), lead=intent.lead_seconds, turn=intent.interval_start,
             seconds=intent.turn_seconds, fade_out=intent.fade_out_seconds,
             plays_until=intent.plays_until))
@@ -1437,6 +1437,7 @@ class _ProjectionBuilder:
         wall_limits = WallLimits(max_measurements=self.limits.max_measurements,
                                  max_preparations=self.limits.max_acquisitions)
         self._fit_slot_budget(wall_limits.max_slots)
+        self._ask_for_rests(window, wall_limits.max_slots)
         candidates, pools, lines = self._read_lines(history, window.now)
         self._failure_diagnostics()
         selected = self._lock_photos(history)
@@ -1455,6 +1456,7 @@ class _ProjectionBuilder:
                          settings=self.settings, reserved=(*reserved, *self.actions.reserved),
                          frame_uncertainty=frame_uncertainty, never=self.actions.never,
                          paced=self.paced.lines)
+        self._take_rests(wall, candidates)
         if wall.cut is not None:
             self._cut_slots(wall.cut)
         self._take_videos(wall, window)
@@ -1655,9 +1657,9 @@ class _ProjectionBuilder:
                        max_clock_uncertainty: float,
                        frame_uncertainty: Mapping[str, float] | None,
                        planned: Sequence[PlannedPhoto],
-                       ) -> dict[str, tuple[Continuation, ...]]:
-        """Each Player's continuations (central/wall_plan/continuation.py `continuation_lists`),
-        kept off the walk's extents and every other Frame's list."""
+                       ) -> tuple[dict[str, tuple[Continuation, ...]], dict[str, tuple[RestingShow, ...]]]:
+        """Each Player's continuations and resting shows (central/wall_plan/continuation.py
+        `continuation_lists`), kept off the walk's extents and every other Frame's list."""
         extents: dict[str, list[FrameExtent]] = {}
         for entry in self.on_screen:
             extents.setdefault(entry.asset_id, []).append(
@@ -1665,8 +1667,107 @@ class _ProjectionBuilder:
         guard = {binding.frame_id: 2 * frame_clock_uncertainty(
             binding.frame_id, max_clock_uncertainty, frame_uncertainty)
             for _, binding in self.frames.values()}
-        return continuation_lists(self._with_spares(self._segments(intents, known_until), planned),
-                                  extents=extents, guard=guard)
+        lists = continuation_lists(
+            self._with_spares([*self._segments(intents, known_until), *self._rest_segments()], planned),
+            extents=extents, guard=guard)
+        beneath = {(each.output_id, each.run_id): each for each in lists.beneath}
+        return lists.players, {player: tuple(
+            _resting_show(covered, picture, beneath[picture.output_id, picture.run_id])
+            for covered, picture in sorted(shows, key=lambda each: (
+                each[1].output_id, *stack_order(each[1])))) for player, shows in self.resting.items()}
+
+    # --- Shows nobody sees (decision 0058) ---
+
+    def _ask_for_rests(self, window: PlanWindow, max_slots: int) -> None:
+        """A slot for the picture each covered Run rests on: after everything the wall shows in the
+        preparation horizon and before the rest of its hour, so it takes nothing from what is about to be
+        seen, and to the plan's end, so no other Frame is given it afterwards. None where a hand-placed
+        list or a Source is too small to keep one aside (`_can_spare_one`)."""
+        for covered in self.rested.covered:
+            intent, (run_id, frame_id) = covered.turn, covered.key
+            owner = self.frames.get(intent.target)
+            target = self._target(frame_id)
+            if owner is None or target is None or len(self.pending) >= max_slots:
+                continue
+            pool = "" if covered.asset_refs else json.dumps(list(intent.source_refs), separators=(",", ":"))
+            slot = Slot(
+                slot_id=_rest_slot_id(run_id, frame_id), frame_id=frame_id, scene_id=intent.scene_id,
+                start=math.nextafter(window.preparation_end, -math.inf), end=window.plan_end, fade_in=0,
+                after_end="leave_as_is", target=target,
+                crop_limit=crop_limit_of(intent.selection, self.settings), pool=pool,
+                authored=covered.asset_refs, prefer=covered.prefer)
+            if pool:
+                self.pool_refs[pool] = intent.source_refs
+            self.rests[slot.slot_id] = covered
+            self.pending.append(_Pending(intent=intent, player_id=owner[0], slot=slot, fields=dict(
+                assignment_id=slot.slot_id, run_id=run_id, output_id=owner[1].output_id,
+                frame_id=frame_id, binding_generation=owner[1].generation, priority=intent.priority,
+                root_order=intent.root_order, admission_order=intent.admission_order,
+                opacity=intent.base_opacity)))
+        kept = {item.slot.slot_id for item in self.pending
+                if item.slot.slot_id in self.rests and self._can_spare_one(item)}
+        self.rests = {slot_id: covered for slot_id, covered in self.rests.items() if slot_id in kept}
+        self.pending = [item for item in self.pending
+                        if item.slot.slot_id in kept or not item.slot.slot_id.startswith(_REST_SLOT)]
+
+    def _can_spare_one(self, item: _Pending) -> bool:
+        """Whether its Sources hold two pictures that fit for each Frame drawing on them: with fewer,
+        one kept aside would leave a Frame that is seen without a next one."""
+        if not item.slot.pool:
+            return True
+        keys = self._pool_keys(item.slot.pool)
+        frames = {other.slot.frame_id for other in self.pending
+                  if other.slot.pool and self._pool_keys(other.slot.pool) & keys}
+        wanted = 2 * len(frames)
+        try:
+            return bool(keys) and self._fitting(keys, shape_bounds((item.slot,)), wanted) >= wanted
+        except Exception as error:   # noqa: BLE001 - the Run is planned as if it were seen
+            LOG.warning("no resting picture for Frame %s: %s", item.slot.frame_id, type(error).__name__)
+            return False
+
+    def _take_rests(self, wall: WallPlan, candidates: Mapping[str, Candidate]) -> None:
+        """The resting pictures the walk chose, as layers timed from their uncovering; their slots
+        are no part of the plan."""
+        placed = {placement.slot_id: placement for placement in wall.placed}
+        for item in self.pending:
+            covered = self.rests.get(item.slot.slot_id)
+            placement = placed.get(item.slot.slot_id)
+            if covered is None or placement is None:
+                continue
+            candidate, intent = candidates[placement.asset_id], covered.turn
+            if candidate.variant is None:
+                continue
+            seconds = (video_seconds(candidate.variant.duration, 0) if candidate.variant.duration is not None
+                       else intent.turn_seconds or intent.interval_end - intent.interval_start)
+            try:
+                layer = Layer(**{**item.fields, "assignment_id": resting_id(
+                    item.fields["output_id"], intent.run_id, candidate.variant)},
+                    start=0, end=seconds, media_origin=0, fade_in=0,
+                    fade_out=min(intent.fade_out_seconds, seconds), presentation="media",
+                    variant=candidate.variant, crop=placement.crop,
+                    after_end=_after_end(intent, still=candidate.kind == "image"))
+            except ValueError as error:
+                self.refuse(intent, error)
+                continue
+            self.resting.setdefault(item.player_id, []).append((covered, layer))
+        self.pending = [item for item in self.pending if item.slot.slot_id not in self.rests]
+
+    def _rest_segments(self) -> list[ContinuationSegment]:
+        """Each resting show as the continuation it is once uncovered, for its spares."""
+        found = []
+        for player, shows in sorted(self.resting.items()):
+            for covered, picture in shows:
+                intent = covered.turn
+                seconds = intent.turn_seconds or intent.interval_end - intent.interval_start
+                lead = min(intent.lead_seconds, seconds)
+                fade_in = min(intent.fade_in_seconds, seconds + lead)
+                found.append(ContinuationSegment(
+                    player_id=player, frame_id=picture.frame_id, output_id=picture.output_id,
+                    run_id=picture.run_id, start=self.now, seconds=seconds, lead=lead, fade_in=fade_in,
+                    fade_out=min(intent.fade_out_seconds, seconds + lead - fade_in),
+                    until=covered.until, beneath=True, candidates=(ListedPhoto(
+                        assignment_id=picture.assignment_id, asset_id=picture.variant.asset_id),)))
+        return found
 
     def _with_spares(self, segments: Sequence[ContinuationSegment],
                      planned: Sequence[PlannedPhoto]) -> list[ContinuationSegment]:
@@ -1675,8 +1776,9 @@ class _ProjectionBuilder:
         photos, nor for one that keeps its steps' lengths."""
         if not self.spare_source.shown:
             return list(segments)
-        turns = {(intent.run_id, intent.target): intent for intent in self.turns.values()
-                 if intent.kind == "media"}
+        turns = {(intent.run_id, intent.target): intent for intent in (
+            *(covered.turn for covered in self.rested.covered), *self.turns.values())
+            if intent.kind == "media"}
         views = [turns.get((segment.run_id, f"frame:{segment.frame_id}")) for segment in segments]
         pools = [self._keys_of(view.source_refs) if view is not None else frozenset() for view in views]
         on_wall = len({photo.asset_id for photo in planned if photo.asset_id is not None})
@@ -1738,9 +1840,10 @@ class _ProjectionBuilder:
                known_until: float = math.inf, reserved: Sequence[Reservation] = (),
                frame_uncertainty: Mapping[str, float] | None = None) -> Projection:
         now, horizon_end = window.now, window.preparation_end
+        self.now = now
         planned, acquisitions, measurements = self.plan(
             window, history, max_clock_uncertainty, reserved, frame_uncertainty)
-        continuations = self._continuations(tuple(self.turns.values()), known_until, max_clock_uncertainty,
+        continuations, resting = self._continuations(tuple(self.turns.values()), known_until, max_clock_uncertainty,
                                             frame_uncertainty, planned)
         players = tuple(PlayerProposal(
             player_id=player,
@@ -1749,6 +1852,7 @@ class _ProjectionBuilder:
             unfilled=self._unfilled(player, layers),
             continuations=continuations.get(player, ()),
             may_spare=frozenset(self.may_spare.get(player, ())),
+            resting=resting.get(player, ()),
         ) for player, layers in sorted(self.layers.items()))
         # A layer is offered whole, so the plan stays valid to the end of its longest layer; a
         # cut plan holds nothing new past its cut, so it is valid no further than the cut.
@@ -1788,6 +1892,7 @@ def project(
     offered: frozenset[str] | None = None,
     quiet: frozenset[str] = frozenset(),
     spares: SpareSource = SpareSource(),
+    rests: RestFacts = RestFacts(),
 ) -> Projection:
     """Build complete-cycle proposals without changing any supplied state.
 
@@ -1798,6 +1903,9 @@ def project(
 
     `spares` (decision 0056): what the Frames whose Player reads spares showed last, for the
     continuations alone; it changes no layer.
+
+    `rests` (decision 0058): the resting pictures the Players were offered and hold. A Run nobody sees
+    on a Frame has no turns there while its Player holds one (central/planner_resting.py).
 
     `actions` (decision 0036, slice 3): a lock withdrawn by a skip, a pause or a listing is not
     kept; its successor carries `successor_id(anchor_id, cause)` (cause: the skip's, pause's or
@@ -1852,14 +1960,20 @@ def project(
         # Not even now fits the budget: an empty plan would withdraw every Frame's offered
         # layers, so this pass fails and the offers stand.
         raise RuntimeBudgetExceeded("the Runtime cannot settle now within its transition budget")
-    intents = [intent for view in timeline.views for intent in view.contributions]
+    if offered is None:
+        offered = frozenset(locked_assignments)
+    rested = rest(
+        (intent for view in timeline.views for intent in view.contributions), facts=rests,
+        locks=locked_assignments, offered=offered, history=history, actions=actions,
+        identify=assignment_id, now=now, prepared_until=window.preparation_end, known_until=timeline.until)
+    intents = rested.intents
+    locked_assignments = {identity: layer for identity, layer in locked_assignments.items()
+                          if identity not in rested.gone}
     # A paced Run's turns are laid out apart (decision 0054, below); what it offered is known by id.
     in_turns = [intent for intent in intents if not is_paced(intent)]
     # Each showing once (an Intent recurs in every view it spans), for the continuations.
     showings = list({assignment_id(intent): intent for intent in reversed(in_turns)
                      if intent.kind != "actuator"}.values())
-    if offered is None:
-        offered = frozenset(locked_assignments)
     every_run = [run for view in timeline.views for run in view.runs]
     laid = {identity: layer for identity, layer in locked_assignments.items()
             if not identity.startswith(PACED)}
@@ -1877,13 +1991,14 @@ def project(
         intents, timeline.views[0].runs, locks=locked_assignments, offered=offered, history=history,
         actions=actions, paused=applied.paused, quiet=quiet,
         bound=lambda layer: bound.get(layer.frame_id) == (layer.output_id, layer.binding_generation),
-        now=now, plan_end=window.plan_end, known_until=timeline.until)
+        now=now, plan_end=window.plan_end, known_until=timeline.until,
+        rests=rested.paced)
     builder = _ProjectionBuilder(
         bindings_by_player=bindings_by_player,
         sources=lines.sources(runtime.planning_source_refs()), lines=lines,
         authored=authored_candidates, locks=locked_assignments, limits=limits,
         settings=settings, frame_outputs=frame_outputs, house=runtime.house, actions=applied,
-        paced=paced, spare_source=spares,
+        paced=paced, spare_source=spares, rested=rested,
     )
     if timeline.until < end:
         builder.cut_at(timeline.until, "runtime_events")
@@ -1935,6 +2050,22 @@ def _held_selection(held: _Held, history: WallHistory) -> AssignmentSelection | 
         return None
     return AssignmentSelection(assignment_id=held.layer.assignment_id, asset_id=held.asset_id,
                                scene_id=showing.scene_id, pass_number=showing.pass_number)
+
+
+_REST_SLOT = "rest-slot-"
+
+
+def _rest_slot_id(run_id: str, frame_id: str) -> str:
+    """The slot a covered Run's resting picture is chosen in; never an assignment's id."""
+    return _REST_SLOT + hashlib.sha256(json.dumps([run_id, frame_id]).encode()).hexdigest()[:32]
+
+
+def _resting_show(covered: Covered, picture: Layer, dealt: Continuation) -> RestingShow:
+    """`dealt`: the show as a continuation, with the spares it was dealt."""
+    return RestingShow(
+        output_id=picture.output_id, run_id=picture.run_id, picture=picture, seconds=dealt.seconds,
+        lead=dealt.lead, fade_in=dealt.fade_in, fade_out=dealt.fade_out, until=dealt.until,
+        spares=dealt.spares, dark=covered.dark)
 
 
 def _segment(run_id: str, on_frame: Sequence[Intent], boundary: float, known_until: float,
