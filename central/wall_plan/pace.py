@@ -94,6 +94,11 @@ class PacedLine:
         """Whether a picture ending at `end` is the Run's last here."""
         return self.body_ends_at is not None and end >= self.body_ends_at - SHORTEST
 
+    def keeps(self, end: float) -> AfterEnd:
+        """What the Scene keeps after a picture ending at `end` (a video keeps less:
+        central/wall_plan/assignment.py `layer_after_end`)."""
+        return self.last_after_end if self.is_last(end) else self.after_end
+
     def leads_into(self, start: float, end: float) -> float:
         """How long before `end` the picture after one on screen [start, end) starts to show."""
         return min(self.lead, (end - start) / 2)

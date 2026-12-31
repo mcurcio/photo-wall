@@ -1,5 +1,6 @@
 """Control negotiation, the one state envelope and epoch-scoped control evidence."""
 
+import json
 import re
 import threading
 import typing
@@ -20,6 +21,7 @@ from central.player_control_protocol import project_state, state_digest
 from central.registry import RegistryError
 from contracts.models import (
     Commit,
+    Continuation,
     Layer,
     Model,
     OutputBinding,
@@ -31,6 +33,8 @@ from contracts.models import (
 )
 from contracts.photo_crop import CENTRED
 from contracts.player_control import (
+    CAPABILITIES,
+    SCENE_PACE,
     ControlAck,
     ControlHello,
     ControlSelection,
@@ -366,7 +370,7 @@ def test_every_session_is_sent_the_after_state_and_this_player_reads_it():
     """A plan layer's `after_end` reaches every negotiated session as sent; there is no
     down-converted yes/no flag. Mutation probe: drop `after_end` from the projection."""
     configuration, plan = after_end_plan()
-    state = project_state({"configuration": configuration, "plan": plan, "commits": (), "revocations": ()})
+    state = project_state({"configuration": configuration, "plan": plan, "commits": (), "revocations": ()}, ())
     layers = state["plan"]["layers"]
     assert [layer["after_end"] for layer in layers] == [
         "keep_this_photo", "keep_nothing", "leave_as_is"]
@@ -400,7 +404,7 @@ def test_an_older_player_reads_every_plan_this_central_sends_it():
         UnfilledSpan(output_id="HDMI-A-1", start=10, end=20))})
     with pytest.raises(ValidationError, match="Extra inputs"):
         _PlanBeforeOnItsWay.model_validate(plan.model_dump(mode="json"))     # the older model is closed
-    state = project_state({"configuration": configuration, "plan": plan, "commits": (), "revocations": ()})
+    state = project_state({"configuration": configuration, "plan": plan, "commits": (), "revocations": ()}, ())
     older = _PlanBeforeOnItsWay.model_validate(state["plan"], strict=False)
     assert [(span.start, span.end) for span in older.unfilled] == [(10, 20)]
     sent = {**state, "delivery_id": "1" * 32, "delivery_sequence": 1, "server_time": 0.0}
@@ -481,6 +485,7 @@ _EVERY_PLAYER_READS = {
     "Revocation": ["assignment_ids", "authority_epoch", "mode", "plan_id", "revision", "sequence"],
 }
 _CENTRALS_OWN = {"UnfilledSpan": ["on_its_way"]}     # never sent (`sent_plan`)
+_NEGOTIATED = {SCENE_PACE: {"Layer": ["ends_early"], "Continuation": ["keeps_steps"]}}   # only to a Player that offered it
 
 
 def test_a_player_is_sent_only_what_every_player_reads():
@@ -492,6 +497,41 @@ def test_a_player_is_sent_only_what_every_player_reads():
     found: dict[str, list[str]] = {}
     for model in (PlayerConfiguration, Plan, Commit, Revocation):
         _fields_sent(model, found)
-    sent = {name: [field for field in fields if field not in _CENTRALS_OWN.get(name, [])]
+    assert set(_NEGOTIATED) == set(CAPABILITIES)
+    apart = [_CENTRALS_OWN, *_NEGOTIATED.values()]
+    sent = {name: [field for field in fields if not any(field in each.get(name, []) for each in apart)]
             for name, fields in found.items()}
     assert sent == _EVERY_PLAYER_READS
+
+
+def paced_plan() -> tuple[PlayerConfiguration, Plan]:
+    """A looping video and a continuation that keeps its steps, beside a photo."""
+    configuration, plan = after_end_plan()
+    kept, _ending, overlay = plan.layers
+    clip = kept.model_copy(update={"after_end": "leave_as_is", "ends_early": "loop", "variant": (
+        kept.variant.model_copy(update={"media_type": "video/mp4", "duration": 4.0}))})
+    return configuration, plan.model_copy(update={"layers": (clip, overlay), "continuations": (Continuation(
+        output_id="HDMI-A-1", run_id="run-1", photos=("kept",), start=20, seconds=5, keeps_steps=True),)})
+
+
+def test_a_scenes_pace_reaches_only_a_player_that_reads_it():
+    """Decision 0048: a Player on an older release is sent neither field, so it reads the whole state
+    (it keeps a video's last picture); one that offered `scene_pace` is sent both. Mutation probe:
+    send the plan whole to every Player (central/player_control_protocol.py `sent_plan`)."""
+    configuration, plan = paced_plan()
+    delivery = {"configuration": configuration, "plan": plan, "commits": (), "revocations": ()}
+    older = json.dumps(project_state(delivery, ()))
+    assert "ends_early" not in older and "keeps_steps" not in older
+    sent = {**project_state(delivery, (SCENE_PACE,)), "delivery_id": "1" * 32, "delivery_sequence": 1,
+            "server_time": 0.0}
+    assert PlayerService._state(sent).plan == plan
+
+
+@pytest.mark.parametrize(("offered", "reads"), [((), ()), (("scene_pace", "newer"), ("scene_pace",))])
+def test_central_sends_by_what_the_player_offered(registry, offered, reads):
+    """Judged by this Central's own list at each send, not by what an older Central selected."""
+    player, _, _ = enroll(registry)
+    registry.control_hello(player["player_id"], ControlHello(
+        authority_epoch=player["authority_epoch"], schemas=(2,), capabilities=offered))
+    with registry.db.transaction() as conn:
+        assert registry.control_reads_in(conn, player["player_id"]) == frozenset(reads)

@@ -856,7 +856,7 @@ class _Walk:
         ends = end if line.body_ends_at is None else min(end, line.body_ends_at)
         return slot.model_copy(update={
             "before": end, "end": ends,
-            "after_end": line.last_after_end if line.is_last(ends) else line.after_end})
+            "after_end": line.keeps(ends)})
 
     def _go_on(self, slot: Slot, end: float) -> None:
         """Queue the picture after `slot`'s, which ends at `end`: none when the next one stands
@@ -873,7 +873,7 @@ class _Walk:
         made = slot.model_copy(update={
             "slot_id": paced_id(slot.slot_id, end, self.taken), "start": end - lead, "turn": end,
             "end": ends, "before": before, "fade_in": fade_in, "fade_out": fade_out,
-            "after_end": line.last_after_end if line.is_last(ends) else line.after_end,
+            "after_end": line.keeps(ends),
             "rejoins": slot.slot_id, "prefer": None,
             # A hand-placed picture's listed photos stay out; a Skip's photo is passed over once.
             "avoid": frozenset() if slot.pool else slot.avoid,

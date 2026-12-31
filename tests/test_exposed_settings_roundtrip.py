@@ -39,6 +39,7 @@ from test_coordination import publish_fixture_catalog, setup_players
 from test_registry import ADMIN
 
 from central.app import create_app
+from central.infra.player_contact_store import opened_in
 from contracts.frame_fit import Placement
 from contracts.time import ManualClock
 from player.cache import Cache
@@ -205,6 +206,24 @@ def test_keep_frames_together_turns_another_scene_away(registry):
 def test_a_scenes_pace_reaches_the_players_plans(registry, pace, changes, ends_early):
     """Two Frames, a 10 s and a 25 s video: when each Frame leaves its first video, and what the
     one that ends early shows."""
+    firsts = _first_clips(registry, pace)
+    assert {label: layer.end - layer.start for label, layer in firsts.items()} == changes
+    assert firsts["short"].ends_early == ends_early
+
+
+@pytest.mark.parametrize("heard", [0, 1])
+def test_a_pi_central_does_not_hear_from_sets_no_steps_length(registry, heard):
+    """Decision 0048, One video leads by the longest: both Frames move on when the clip on the Pi
+    Central hears from ends. Mutation probe: `quiet=frozenset()` in central/coordination.py."""
+    firsts = _first_clips(registry, {"kind": "one_video_leads", "leader": "longest", "ends_early": "hold_last"},
+                          heard=heard)
+    label = next(label for label, layer in firsts.items() if layer.frame_id == f"frame-{heard}")
+    assert {layer.end - layer.start for layer in firsts.values()} == {{"short": 10, "long": 25}[label]}
+
+
+def _first_clips(registry, pace, *, heard=None):
+    """The first layer of a Scene at `pace` on each of two Frames, by its clip: "short" (10 s) or
+    "long" (25 s). `heard`: the one Player whose session is open (None: neither)."""
     set_house(registry.db, UTC_HOUSE)
     players = setup_players(registry, count=2)
     clips = {label: photo(label, taken_at=registry.clock.utc(), width=2160, height=3840, kind="video")
@@ -214,6 +233,9 @@ def test_a_scenes_pace_reaches_the_players_plans(registry, pace, changes, ends_e
     made = {label: seed_variant(registry, clip.asset_id, digest, media_type="video/mp4", duration=clip.duration)
             for (label, clip), digest in zip(clips.items(), PHOTOS, strict=False)}
     app = create_app(registry.db, registry.clock, ADMIN, run_scheduler=False)
+    if heard is not None:
+        with registry.db.transaction() as conn:
+            opened_in(conn, players[heard]["player_id"], players[heard]["authority_epoch"], registry.clock.utc())
     body = {"scene_id": "paced", "revision": 1, "cycle_seconds": 20, "loop": True, "pace": pace,
             "contributions": [{"target": f"frame:frame-{n}", "role": f"frame-{n}", "kind": "media",
                                "source_refs": ["library:1"]} for n in range(2)]}
@@ -225,8 +247,7 @@ def test_a_scenes_pace_reaches_the_players_plans(registry, pace, changes, ends_e
             layer, *_ = sorted(_layers(app.state.coordinator, player), key=lambda layer: layer.start)
             label = next(label for label, variant in made.items() if variant.sha256 == layer.variant.sha256)
             firsts[label] = layer
-    assert {label: layer.end - layer.start for label, layer in firsts.items()} == changes
-    assert firsts["short"].ends_early == ends_early
+    return firsts
 
 
 # --- What the Frame shows when the Scene ends: Central's plans run on the Player executor.

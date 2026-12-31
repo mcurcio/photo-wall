@@ -46,7 +46,7 @@ export const PACE_LABELS = Object.freeze({
 });
 export const LEADER_LABELS = Object.freeze({ longest: "The longest", shortest: "The shortest" });
 export const ENDS_EARLY_LABELS = Object.freeze({
-  hold_last: "Keep its last picture", show_first: "Show its first picture", loop: "Play it again",
+  hold_last: "Hold the last picture", show_first: "Show the first picture", loop: "Loop",
 });
 
 const options = (values, labels) => Object.freeze(values.map((value) => ({ value, label: labels[value] })));
@@ -58,14 +58,14 @@ const ENDS_EARLY_OPTIONS = options(ENDS_EARLY, ENDS_EARLY_LABELS);
 const PACE_HELP = Object.freeze({
   in_step: "Photos change together. A video plays to its end, then its Frame joins the others again.",
   each_on_its_own: "Each Frame changes when its own photo or video is over, whatever the others show.",
-  one_video_leads: "Every Frame changes at the same moment, when the leading video ends. With only photos showing, after a photo's time.",
+  one_video_leads: "Every Frame changes at the same moment. With only photos showing, after a photo's time.",
 });
 const LEADER_HELP = Object.freeze({
-  longest: "Nothing is cut: Frames wait for the longest video.",
-  shortest: "Frames change when the shortest video ends, and longer ones are cut there.",
+  longest: "Frames change when the longest picture is over, a photo's time included. Nothing is cut.",
+  shortest: "Frames change when the shortest video ends. Longer videos are cut there, and photos leave with it.",
 });
 
-/** A pace in Review's words: "In step", or "One video leads: the longest. When a video ends early: play it again". */
+/** A pace in Review's words: "In step", or "One video leads: the longest. When a video ends early: loop". */
 export function paceWords(pace) {
   if (pace.kind !== "one_video_leads") return PACE_LABELS[pace.kind];
   const leads = `${PACE_LABELS.one_video_leads}: ${LEADER_LABELS[pace.leader].toLowerCase()}`;
@@ -175,7 +175,7 @@ export function PaceRows({ value, patch, problems }) {
         LEADER_HELP[pace.leader], PACES.one_video_leads.leader,
         (leader) => patch({ pace: LEADERS[leader] }))}
       {pace.kind === "one_video_leads" && pace.leader === "longest" && row("endsEarly", pace.ends_early,
-        ENDS_EARLY_OPTIONS, "What its Frame shows until the longest video ends.", LEADERS.longest.ends_early,
+        ENDS_EARLY_OPTIONS, "What its Frame shows until the others change too.", LEADERS.longest.ends_early,
         (ends_early) => patch({ pace: { ...pace, ends_early } }))}
     </section>
   );

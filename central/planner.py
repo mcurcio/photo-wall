@@ -44,7 +44,7 @@ from central.runtime import (
     RunView,
 )
 from central.wall_actions.model import Pause, Skip, WallActions
-from central.wall_actions.policy import cut_anchor, pause_until, successor_id
+from central.wall_actions.policy import cut_anchor, listed_by_hand, pause_until, successor_id
 from central.wall_plan.assignment import (
     FixedShowing,
     PlanWindow,
@@ -390,6 +390,7 @@ class _Applied:
     pass_over: dict[str, frozenset[str]] = field(default_factory=dict)
     reserved: list[Reservation] = field(default_factory=list)
     never: frozenset[str] = frozenset()
+    paused: dict[str, list[tuple[float, float]]] = field(default_factory=dict)  # each Frame's pauses, from when to when
     # Decision 0043 (`_apply_videos`): offered layers kept whole that no turn of this pass names (a
     # video whose own turn is over, or the picture after one).
     kept: list[Layer] = field(default_factory=list)
@@ -451,7 +452,7 @@ def _apply_wall_actions(actions: WallActions, showings: Sequence[Intent], runs: 
     hand-over guard (central/wall_plan/assignment.py's rule). Pure."""
     applied = _Applied(never=frozenset(actions.never))
     frames = _Frames(showings)
-    paused: dict[str, list[tuple[float, float]]] = {}
+    paused = applied.paused
     for pause in actions.pauses:
         for held in pause.held:
             span = _apply_pause(applied, frames, pause, held, runs, now)
@@ -637,9 +638,7 @@ def _apply_never(applied: _Applied, actions: WallActions, frames: _Frames,
                 continue
             if intent.asset_refs:
                 started = admitted.get(intent.root_id)
-                listed = frozenset(asset for asset in intent.asset_refs
-                                   if (entry := actions.never.get(asset)) is not None
-                                   and started is not None and started > entry.listed_at)
+                listed = listed_by_hand(intent.asset_refs, actions.never, started)
                 if listed:
                     applied.avoid[own] = listed
                 continue
@@ -1789,7 +1788,7 @@ def project(
              for bindings in bindings_by_player.values() for binding in bindings}
     paced = lay_out(
         intents, timeline.views[0].runs, locks=locked_assignments, offered=offered, history=history,
-        actions=actions, paused=_paused(actions, every_run), quiet=quiet,
+        actions=actions, paused=applied.paused, quiet=quiet,
         bound=lambda layer: bound.get(layer.frame_id) == (layer.output_id, layer.binding_generation),
         now=now, plan_end=window.plan_end, known_until=timeline.until)
     builder = _ProjectionBuilder(
@@ -1838,16 +1837,6 @@ def project(
     return builder.result(window, history, max_clock_uncertainty,
                           known_until=known_until, reserved=reserved,
                           frame_uncertainty=frame_uncertainty)
-
-
-def _paused(actions: WallActions, runs: Sequence[RunView]) -> dict[str, list[tuple[float, float]]]:
-    """Each Frame's pauses, from when to when (central/wall_actions/policy.py `pause_until`)."""
-    paused: dict[str, list[tuple[float, float]]] = {}
-    for pause in actions.pauses:
-        for held in pause.held:
-            paused.setdefault(held.frame_id, []).append((pause.started_at, pause_until(
-                pause, held.frame_id, show_now_starts(runs, "frame:" + held.frame_id))))
-    return paused
 
 
 def _held_selection(held: _Held, history: WallHistory) -> AssignmentSelection | None:

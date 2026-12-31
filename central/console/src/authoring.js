@@ -104,6 +104,8 @@ export function identityProblems(kind, draft, existingIds) {
 export const PLAYBACK_LABELS = Object.freeze({
   cycle: "Each photo shows for",
   cycleHint: "Videos play to the end.",
+  cycleHintLongest: "Videos play to the end, and a photo beside a longer video stays until it does.",
+  cycleHintShortest: "Beside a video, a photo leaves when the shortest video ends.",
   loop: "Keep repeating",
   pace: "When Frames move on",
   leader: "Which video leads",
@@ -148,6 +150,12 @@ export const LEADERS = Object.freeze({
   longest: LONGEST_LEADS,
   shortest: Object.freeze({ kind: "one_video_leads", leader: "shortest" }),
 });
+
+/** What a photo's seconds mean beside a video at this pace, under "Each photo shows for". */
+export function cycleHint(pace) {
+  if (pace.kind !== "one_video_leads") return PLAYBACK_LABELS.cycleHint;
+  return pace.leader === "longest" ? PLAYBACK_LABELS.cycleHintLongest : PLAYBACK_LABELS.cycleHintShortest;
+}
 
 /**
  * How a Scene ends (settings catalogue #62, #63), as its outro: "none" (no outro), "black"

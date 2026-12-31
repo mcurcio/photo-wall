@@ -26,7 +26,8 @@ from dataclasses import dataclass, field
 
 from central.runtime import Intent, RunView
 from central.wall_actions.model import Skip, WallActions
-from central.wall_actions.policy import cut_anchor
+from central.wall_actions.policy import cut_anchor, listed_by_hand
+from central.wall_plan.assignment import layer_after_end
 from central.wall_plan.order import WallHistory
 from central.wall_plan.pace import PACED, PacedLine, paced_id, photo_end
 from central.wall_plan.video_turns import JOIN
@@ -144,9 +145,7 @@ def lay_out(intents: Iterable[Intent], runs: Sequence[RunView], *, locks: Mappin
         on_frame = _OnFrame(key=key, turns=mine, line=line, started_at=started_at)
         if mine and mine[0].asset_refs:
             admitted = next((run.started_at for run in runs if run.run_id == mine[0].root_id), None)
-            on_frame.listed = frozenset(
-                asset for asset in mine[0].asset_refs if (entry := actions.never.get(asset)) is not None
-                and admitted is not None and admitted > entry.listed_at)
+            on_frame.listed = listed_by_hand(mine[0].asset_refs, actions.never, admitted)
         _stand(on_frame, layers.get(key, []), actions, paused.get(frame_id, ()), history, now)
         frames.setdefault(run_id, []).append(on_frame)
         if line is not None:
@@ -213,7 +212,8 @@ def _stand(on_frame: _OnFrame, layers: Sequence[Layer], actions: WallActions,
     _, frame_id = on_frame.key
     line = on_frame.line
     on_frame.paused_until = tuple(until for _, until in paused if until <= now)
-    holding = [until for _, until in paused if until > now]
+    # A pause over before the Run starts here is not its.
+    holding = [until for _, until in paused if until > max(now, on_frame.started_at + JOIN)]
     if holding:
         on_frame.held = _Picture(turn=min(start for start, _ in paused), end=max(holding))
     on_frame.skips = tuple(sorted(
@@ -229,8 +229,9 @@ def _stand(on_frame: _OnFrame, layers: Sequence[Layer], actions: WallActions,
     if pending:
         on_frame.pending = pending[-1]
         gone = {skip.skipped for skip in pending}
+        # On its own, all after it goes, and the picture it was fading in over.
         _withdraw(on_frame, pictures, lambda each: each.layer.assignment_id in gone or (
-            alone and each.turn > on_frame.pending.at))
+            alone and each.end > on_frame.pending.at))
     if actions.never and not (on_frame.turns and on_frame.turns[-1].asset_refs):
         coming = [each.turn for each in pictures if each.layer.start > now
                   and _asset(each.layer) in actions.never]
@@ -310,19 +311,22 @@ def _steps(on_frames: Sequence[_OnFrame], now: float) -> list[tuple[float, float
                 for picture in (*each.pictures, *each.withdrawn)]
     playing = [(each, picture) for each, picture in pictures if picture.turn <= now < picture.end]
     steps: list[tuple[float, float]] = []
+    seconds = on_frames[0].line.seconds
     if playing:
         whole = [picture.turn for each, picture in playing
                  if not any(abs(picture.turn - cut) <= JOIN for cut in each.cuts(now))]
         steps.append((min(whole or [picture.turn for _, picture in playing]),
                       min(picture.end for _, picture in playing)))
     elif coming := [picture.turn for _, picture in pictures if picture.turn > now]:
-        steps.append((_anchor(on_frames, now), min(coming)))
+        at = _anchor(on_frames, now)
+        steps.append((at, photo_end(at, seconds, min(coming))))
     while steps:
         at = steps[-1][1]
         ends = [picture.end for _, picture in pictures
                 if picture.turn <= at + JOIN and picture.end > at + JOIN]
-        # A step nothing was offered for yet lasts to the next one that stands.
-        ends = ends or [picture.turn for _, picture in pictures if picture.turn > at + JOIN]
+        # Nothing was offered for a step yet: photo lengths up to the next one that stands.
+        coming = [picture.turn for _, picture in pictures if picture.turn > at + JOIN]
+        ends = ends or ([photo_end(at, seconds, min(coming))] if coming else [])
         if not ends:
             break
         steps.append((at, min(ends)))
@@ -424,7 +428,7 @@ def picture_intent(facts: Intent, line: PacedLine, turn: float, start: float, en
     return facts.model_copy(update={
         "interval_start": turn, "shows_from": start, "interval_end": end,
         "cycle_index": 0 if first else 1, "fade_in_seconds": fade_in, "fade_out_seconds": fade_out,
-        "after_end": line.last_after_end if last else line.after_end})
+        "after_end": line.keeps(end)})
 
 
 def _kept(on_frame: _OnFrame, picture: _Picture, now: float) -> StandingPicture:
@@ -436,8 +440,7 @@ def _kept(on_frame: _OnFrame, picture: _Picture, now: float) -> StandingPicture:
     first = _awaits(on_frame, picture.turn, now)
     intent = picture_intent(on_frame.turns[-1], on_frame.line, picture.turn, layer.start, layer.end,
                             first=first)
-    still = layer.variant is not None and layer.variant.duration is None
-    keeps = intent.after_end if still or intent.after_end != "keep_this_photo" else "leave_as_is"
+    keeps = layer_after_end(intent.after_end, "video" if layer.variant and layer.variant.duration else "image")
     return StandingPicture(layer.model_copy(update={
         "priority": intent.priority, "root_order": intent.root_order,
         "admission_order": intent.admission_order, "awaits_grant": first, "after_end": keeps,

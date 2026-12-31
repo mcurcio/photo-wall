@@ -51,6 +51,16 @@ def test_each_slot_is_a_turn_less_its_lead_cycling_the_listed_photos():
     assert all(layer.assignment_id.startswith(CONTINUATION_PREFIX) for layer in layers)
 
 
+def test_a_continuation_that_keeps_its_steps_gives_each_photo_its_layers_length():
+    """Decision 0048, One video leads: Frames holding the same steps repeat them together. Mutation
+    probe: drop the `keeps_steps` branch of contracts/continuation.py `_turn_seconds`."""
+    plan, continuation = _plan(keeps_steps=True)
+    long = plan.layers[1].model_copy(update={"end": 41})      # its turn: 11 to 41, a 30 s step
+    plan = plan.model_copy(update={"layers": (plan.layers[0], long, plan.layers[2])})
+    layers = continuation_layers(plan, continuation, held={"a", "b", "c"}, start=30, end=90)
+    assert [(layer.start, layer.end) for layer in layers] == [(29, 40), (39, 70), (69, 79), (78, 89), (88, 119)]
+
+
 def test_a_photo_not_held_is_skipped_and_none_held_gives_nothing():
     plan, continuation = _plan()
     layers = continuation_layers(plan, continuation, held={"a", "c"}, start=30, end=60)

@@ -8,12 +8,12 @@ import { Field } from "./Field.jsx";
  * (`cycle_seconds`, field `cycle`). The Scene flow asks it on its Playback step.
  *
  * @param {{problems: ReturnType<typeof import("./Field.jsx").useProblems>,
- *          seconds: string|number, onSeconds: (value: string) => void}} props
+ *          hint?: string, seconds: string|number, onSeconds: (value: string) => void}} props
  */
-export function CycleField({ problems, seconds, onSeconds }) {
+export function CycleField({ problems, seconds, onSeconds, hint = PLAYBACK_LABELS.cycleHint }) {
   return (
     <Field id={problems.idFor("cycle")} label={PLAYBACK_LABELS.cycle} reason={problems.reasonFor("cycle")}
-      hint={PLAYBACK_LABELS.cycleHint}>
+      hint={hint}>
       {(props) => (
         <span className="field__with-unit">
           <input

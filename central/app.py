@@ -489,7 +489,7 @@ def create_app(
     def control_state(identity: dict) -> dict:
         # Projection and challenge issuance share one Coordination transaction.
         def finalize(conn, delivery: dict) -> dict:
-            payload = project_state(delivery)
+            payload = project_state(delivery, registry.control_reads_in(conn, identity["id"]))
             digest = state_digest(payload)
             payload.update(registry.issue_control_delivery_record_in(
                 conn, identity["id"], identity["authority_epoch"], digest

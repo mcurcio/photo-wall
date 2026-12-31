@@ -1,6 +1,6 @@
 import React, { useId } from "react";
 
-import { draftId, idFromName, PLAYBACK_LABELS } from "./authoring.js";
+import { cycleHint, draftId, idFromName, PLAYBACK_LABELS } from "./authoring.js";
 import { CycleField, LoopField } from "./CycleInput.jsx";
 import { Field, IdField, idNeeded, NameField } from "./Field.jsx";
 import { SourceCheckProblem } from "./domain/source-check-problem.tsx";
@@ -282,6 +282,7 @@ export function PlaybackStep({ value, patch, problems, advanced, fit, houseCropL
       <CycleField
         problems={problems}
         seconds={value.cycleSeconds}
+        hint={cycleHint(value.pace)}
         onSeconds={(cycleSeconds) => patch({ cycleSeconds })}
       />
       <PaceRows value={value} patch={patch} problems={problems} />
