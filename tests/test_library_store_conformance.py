@@ -20,7 +20,6 @@ from support.house_time import set_house
 from support.library_store_fake import FakeLibraryStore
 
 from central.db import ProcessTransactionClock
-from central.house_time.model import HouseTime
 from central.infra.photo_library_store import PgPhotoLibrary, _original_of, library_assets_in
 from central.media_queue import QueueReceipt
 from central.photo_library.model import (
@@ -57,6 +56,7 @@ from central.photo_library.ports import (
     KnownRevision,
 )
 from central.photo_library.views import ConnectionWrite
+from contracts.house_time import HouseTime
 from media.library_checks import _code as problem_code
 
 URL = "http://immich.invalid/api"

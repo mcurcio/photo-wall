@@ -17,11 +17,11 @@ from typing import Annotated, Final, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, field_serializer, model_validator
 
-from central.house_time import calculator
-from central.house_time.model import HouseTime, LocalDateTime, When, Window
 from central.wall_plan.pace import InStep, Pace
 from central.wall_plan.selection import SceneSelection
+from contracts.house_time import HouseTime, LocalDateTime, When, Window
 from contracts.models import PREPARE_SECONDS, TARGET_ID_PATTERN, AfterEnd, fade_share
+from rules import house_time
 
 Target = Annotated[str, Field(pattern=rf"^(frame|actuator):{TARGET_ID_PATTERN}$")]
 Seconds = Annotated[FiniteFloat, Field(ge=0)]
@@ -684,22 +684,22 @@ class _State(_MutableModel):
 
 
 # Windows are worked out per house day and reused: a lookup per event must not redo the calendar.
-_WINDOW_DAYS: Final = calculator.LOOKAHEAD_DAYS + 2
+_WINDOW_DAYS: Final = house_time.LOOKAHEAD_DAYS + 2
 
 
 @lru_cache(maxsize=512)
 def _windows_from_day(when: When, house: HouseTime, day_start: float) -> tuple[Window, ...]:
-    day = calculator.house_date(house, day_start)
-    end = calculator.day_start(house, day + timedelta(days=_WINDOW_DAYS))
+    day = house_time.house_date(house, day_start)
+    end = house_time.day_start(house, day + timedelta(days=_WINDOW_DAYS))
     try:
-        return calculator.windows(when, house, day_start, end)
+        return house_time.windows(when, house, day_start, end)
     except ValueError:      # a When the house can no longer place (its Place removed): no windows
         return ()
 
 
 def _windows_after(when: When, house: HouseTime, floor: float) -> tuple[Window, ...]:
     """The windows of `when` ending after `floor`, looking LOOKAHEAD_DAYS house days ahead."""
-    first = calculator.day_start(house, calculator.house_date(house, floor))
+    first = house_time.day_start(house, house_time.house_date(house, floor))
     return tuple(window for window in _windows_from_day(when, house, first) if window.end > floor)
 
 
@@ -1079,10 +1079,10 @@ class Runtime:
 
     def _check_program(self, draft: ProgramDraft) -> None:
         """ProgramRefused for a draft that cannot be stored: an unknown Scene, then the first
-        When problem (central.house_time.calculator.when_problems, their one home)."""
+        When problem (rules.house_time.when_problems, their one home)."""
         if draft.scene_id not in self._state.scenes:
             raise ProgramRefused("unknown-scene")
-        problems = calculator.when_problems(draft.when, self._house)
+        problems = house_time.when_problems(draft.when, self._house)
         if problems:
             raise ProgramRefused(problems[0])
 
@@ -1140,7 +1140,7 @@ class Runtime:
         replaces (`_replace`), or record its refusal. With no covering window the `playing` Runs
         finish gracefully. Creation and Save and apply now share it."""
         now = self._state.now
-        window = calculator.window_at(program.when, self._house, now)
+        window = house_time.window_at(program.when, self._house, now)
         if window is None:
             for run in playing:
                 run.scheduled_finish_at = min(run.scheduled_finish_at or now, now)
@@ -1276,7 +1276,7 @@ class Runtime:
         since = self._program_from(program)
         playing = self._playing_window(program)
         try:
-            covering = calculator.window_at(program.when, self._house, now)
+            covering = house_time.window_at(program.when, self._house, now)
             following = next((window for window in _windows_after(program.when, self._house, now)
                               if window.start > now and window.start >= since), None)
         except ValueError:          # a When the house can no longer place
@@ -1289,8 +1289,8 @@ class Runtime:
                 return None
             return ProgramWindowView(
                 start_at=window.start, end_at=window.end,
-                start=calculator.local_date_time(self._house, window.start),
-                end=calculator.local_date_time(self._house, window.end),
+                start=house_time.local_date_time(self._house, window.start),
+                end=house_time.local_date_time(self._house, window.end),
                 admission=self._state.admissions.get(identity))
 
         return ProgramWindows(
@@ -1306,7 +1306,7 @@ class Runtime:
         since = self._program_from(program)
         try:
             found = [(window, window.start >= since)
-                     for window in calculator.windows(program.when, self._house, start, end)]
+                     for window in house_time.windows(program.when, self._house, start, end)]
         except ValueError:          # a When the house can no longer place
             found = []
         playing = self._playing_window(program)

@@ -11,11 +11,11 @@ from typing import Annotated, Final, Literal
 
 from pydantic import Field
 
-from central.power.model import PowerBecause
 from contracts.identifiers import Identifier
 from contracts.models import Instant, Model
 from contracts.node_output import Power
 from contracts.node_state import OutputId
+from contracts.power_policy import PowerBecause
 
 
 class StatusWord(StrEnum):

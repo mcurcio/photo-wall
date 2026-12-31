@@ -33,7 +33,7 @@ from support.console_words import POWER, power
 from support.frames import frame_create
 from support.house_time import LONDON, at, set_house
 
-from central.house_time.model import HouseTime, Place
+from contracts.house_time import HouseTime, Place
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("PHOTO_WALL_BROWSER_TESTS") != "1",

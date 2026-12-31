@@ -68,7 +68,7 @@ The stage-1 rule judges that package besides the module rule:
   first-party nor stdlib is `stage-1-third-party` (netboot-init Depends on no Python provider).
 
 The shared rule: photo-wall-common (`SHARED`) is the one package whose directories Central's
-code shares with the Node (`contracts`, `nodeapi`). Each module it installs must be reached by
+code shares with the Node (`contracts`, `rules`, `nodeapi`). Each module it installs must be reached by
 some Node program, a launcher's ENTRY or stage 1's, over every edge; one that none reaches is
 `unreached-module`. A module only Central imports (nodeapi.hub, the release manifest) is kept
 out of the package by debian/rules, so a Central-only edit keeps every Node package's version

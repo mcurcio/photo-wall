@@ -443,7 +443,7 @@ def test_pyproject_counts_only_through_its_build_tables():
                       text.replace('requires-python = ">=3.12,<3.14"',
                                    'requires-python = ">=3.12"'),
                       text.replace('"hatchling==1.27.0"', '"hatchling==1.28.0"'),
-                      text.replace('packages = ["central", "contracts", "media", "player", '
+                      text.replace('packages = ["central", "contracts", "media", "player", "rules", '
                                    '"uplink"]', 'packages = ["central"]'),
                       text + "\n[tool.uv]\npackage = false\n"):
         assert different != text and pyproject_digest(different) != digest

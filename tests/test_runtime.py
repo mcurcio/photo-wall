@@ -6,7 +6,6 @@ import pytest
 from pydantic import ValidationError
 from support.house_time import UTC_HOUSE, daily
 
-from central.house_time.model import HouseTime
 from central.runtime import (
     OPERATOR_HISTORY_SECONDS,
     Child,
@@ -24,6 +23,7 @@ from central.runtime import (
     Transition,
 )
 from central.wall_plan.selection import SceneSelection
+from contracts.house_time import HouseTime
 from contracts.models import Layer
 
 

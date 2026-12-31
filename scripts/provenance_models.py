@@ -19,7 +19,7 @@ from pydantic import (
 from scripts.harness_failure import PROVENANCE_FAILURE_STAGES, CodedFailure
 
 MAX_PROVENANCE_BYTES = 1024 * 1024
-CORE_PACKAGES = ("central", "media", "contracts", "player")
+CORE_PACKAGES = ("central", "media", "contracts", "rules", "player")
 SHA256 = Annotated[str, StringConstraints(strict=True, pattern=r"^[a-f0-9]{64}$")]
 
 

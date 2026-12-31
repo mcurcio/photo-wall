@@ -47,7 +47,7 @@ export const SCHEDULE_KEYS = flowKeys({
   describe: { create: SCHEDULE.describeNew, edit: () => SCHEDULE.describeEdit },
 });
 
-/** The days of a When, Monday first, as Central names them (central/house_time/model.py). */
+/** The days of a When, Monday first, as Central names them (contracts/house_time.py). */
 export const DAY_KEYS = Object.freeze(["mon", "tue", "wed", "thu", "fri", "sat", "sun"]);
 
 /** Every day ticked, Monday first. */
@@ -164,7 +164,7 @@ export const REFUSAL_FIELDS = Object.freeze({
   "needs-place": { field: "start", message: "Sunrise and sunset need the house's location." },
 });
 
-/** The draft's start or end (`key`) as a When's TimeOfDay (central/house_time/model.py). */
+/** The draft's start or end (`key`) as a When's TimeOfDay (contracts/house_time.py). */
 function timeOf(draft, key) {
   const at = draft[`${key}At`];
   return at === "clock" ? { at, time: draft[key] } : { at, offset_minutes: draft[`${key}Offset`] };

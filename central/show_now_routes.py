@@ -65,7 +65,7 @@ class ShowNowStore(Protocol):
 
     def night_offs(self, frame_ids: tuple[str, ...], now: float) -> dict[str, float | None]:
         """Each Frame's next off instant after `now` by its power timetable (Night off, holds and set
-        times, central/power/timetable.py), None when it turns off at no time ahead."""
+        times, rules/power_timetable.py), None when it turns off at no time ahead."""
         ...
 
     def defaults(self) -> EverydayDefaults:

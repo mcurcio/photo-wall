@@ -23,7 +23,6 @@ from support.position import LIGHTING
 
 from central.catalog import Candidate, SourcePool
 from central.db import ProcessTransactionClock
-from central.house_time.model import HouseTime
 from central.media_repository import MediaRepository
 from central.planner import PlannerLimits, Projection, project
 from central.runtime import Contribution, Runtime, Scene
@@ -39,6 +38,7 @@ from central.wall_plan.order import (
     WallHistory,
 )
 from central.wall_plan.selection import SceneSelection
+from contracts.house_time import HouseTime
 from contracts.models import OutputBinding, Variant
 from contracts.on_screen import Extent
 

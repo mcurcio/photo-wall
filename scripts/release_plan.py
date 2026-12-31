@@ -244,7 +244,7 @@ _NODE_DEBS: Final = (*_PROJECT, ".github/workflows/node-components.yml", "debian
                      "scripts/module_closure.py",
                      # stage 1's uplink on the device runtime, run in the build container
                      "scripts/uplink_device_harness.py",
-                     "contracts/**", "nodeapi/**", "uplink/**", "player/**", "appliance/kernel/**",
+                     "contracts/**", "rules/**", "nodeapi/**", "uplink/**", "player/**", "appliance/kernel/**",
                      "appliance/feed.py", "appliance/feed_socket.py",
                      "appliance/host/**",
                      "appliance/display_host/**", "appliance/health/**", "appliance/logs/**",
@@ -309,7 +309,7 @@ PACKAGES: Final = (
     Package("base-bundle", "the netboot base bundle: squashfs, kernel, initrd and clock floor",
             (*_BASE_BUILD, ".github/workflows/base-image.yml", "appliance/**", "contracts/**",
              "uplink/**", "scripts/build_netboot_bundle.sh", "scripts/verify_netboot_initrd.py",
-             "scripts/node_release_artifacts.py", "nodeapi/**",
+             "scripts/node_release_artifacts.py", "nodeapi/**", "rules/**",
              "debian/**", "debian-packaging/**", "scripts/package_release_artifacts.py",
              "scripts/galleria_zip.py",          # the packager's import, not a base input
              "scripts/initrd_mount_probe.py", "scripts/kernel_config_check.py",

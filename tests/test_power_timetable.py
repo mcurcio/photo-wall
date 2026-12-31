@@ -1,4 +1,4 @@
-"""The power timetable, pure (Power and the week, slice T, A2; central/power/timetable.py).
+"""The power timetable, pure (Power and the week, slice T, A2; rules/power_timetable.py).
 
 Night off 23:00-07:00 every day in Europe/London on "hall" ("study" does not follow it); holds on
 top. Every answer is read on the house clock.
@@ -11,10 +11,11 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from central.house_time.calculator import local_date_time
-from central.house_time.model import ClockAt, HouseTime
-from central.power.model import AllFrames, ChosenFrames, Hold, HoldSource, NightOff, PowerPolicy
-from central.power.timetable import (
+from contracts.house_time import ClockAt, HouseTime
+from contracts.node_output import Darkness, Power
+from contracts.power_policy import AllFrames, ChosenFrames, Hold, HoldSource, NightOff, PowerPolicy
+from rules.house_time import local_date_time
+from rules.power_timetable import (
     HORIZON_DAYS,
     frame_timetable,
     hold_end,
@@ -22,7 +23,6 @@ from central.power.timetable import (
     spans,
     unbound_timetable,
 )
-from contracts.node_output import Darkness, Power
 
 LONDON = HouseTime(zone="Europe/London")
 EVERY_DAY = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")

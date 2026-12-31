@@ -20,7 +20,7 @@ One home each for:
   there when its Position commit names none: a Frame committed before 1b, or against a display
   with no EDID, is not made "display changed" by the first report.
 - **The Output document** (C1, C3; roadmap 2a). Its power part is the Frame's power timetable
-  (central/power/timetable.py: Central's decision now, the set times it changes at, `until`, the
+  (rules/power_timetable.py: Central's decision now, the set times it changes at, `until`, the
   darkness), with the Frame's live console test on top; method and switches come from the Display
   last seen on the Output (defaults when none); its turn is the bound Frame's (frames.turn), 0 for
   an unbound Output, so `change` rises for a turn as for power; its binding is the bound Frame's id,
@@ -47,7 +47,6 @@ from enum import StrEnum
 from typing import Final, TypeGuard
 from uuid import UUID
 
-from central.power.timetable import Timetable
 from contracts.display_turn import DisplayTurn, hanging
 from contracts.frame_fit import OutputSize
 from contracts.models import PositionBox, frame_placement
@@ -71,6 +70,7 @@ from contracts.node_output import (
     encode_output_document,
     encode_set_time,
 )
+from rules.power_timetable import Timetable
 
 TEST_SECONDS: Final = 300                    # owner q1, 2026-10-10
 _DIGEST_CHANGE: Final = 1                    # any fixed change number: the digest does not cover it

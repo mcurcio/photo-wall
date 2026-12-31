@@ -10,8 +10,8 @@ from typing import Literal, Protocol
 from uuid import UUID
 
 from central.actor import Actor
-from central.power.model import HoldLasts
 from central.power.views import HoldLastsView, HoldView, NightOffSave, NightOffView
+from contracts.power_policy import HoldLasts
 
 PowerRefusal = Literal["changed", "no-days", "needs-place", "unknown-frame"]
 

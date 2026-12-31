@@ -17,6 +17,9 @@ Build-Depends: debhelper-compat (= 13),
  python3-cairo,
  weston,
  python3-pydantic,
+ python3-astral,
+ tzdata,
+ tzdata-legacy,
  ca-certificates,
  python3-cryptography,
  python3-gi,
@@ -44,7 +47,7 @@ Homepage: https://github.com/mcurcio/photo-wall
 #
 # appliance/display_host is built by debhelper's Meson build system (debian/rules). Its
 # Build-Depends end with the runtime Depends that no build tool needs (python3-cairo, weston,
-# python3-pydantic, then ca-certificates, photo-wall-player's libraries and render stack, and
+# python3-pydantic, python3-astral with tzdata and tzdata-legacy, then ca-certificates, photo-wall-player's libraries and render stack, and
 # initramfs-tools for photo-wall-netboot-init):
 # debian/graphics-abi binds the resolved version of every third-party package the display and the
 # frame client Depend on, and the import check (scripts/import_check.py) resolves every
@@ -55,14 +58,20 @@ Homepage: https://github.com/mcurcio/photo-wall
 # and the base gets it from rpi-image-gen (appliance/rpi_image_gen/layer/photo-wall-device.yaml),
 # never from a Photo Wall package (R4).
 
+# The zone database is the one the house-time calculator reads (zoneinfo): tzdata-legacy too, because
+# Central's own (PyPI's tzdata) also knows the older names ("US/Pacific"), and a Pi must know every
+# zone Central can send it (decision 0059).
 Package: photo-wall-common
 Architecture: all
 Depends: python3,
+ python3-astral,
  python3-nats,
  python3-pydantic,
+ tzdata,
+ tzdata-legacy,
  ${misc:Depends}
-Description: Photo Wall wire contracts and Node API
- The contracts and nodeapi import roots every Node program shares.
+Description: Photo Wall wire contracts, shared rules and Node API
+ The contracts, rules and nodeapi import roots every Node program shares.
 
 # ca-certificates is the Debian bundle uplink's Trust.public() reads (R5).
 Package: photo-wall-uplink

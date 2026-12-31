@@ -12,7 +12,7 @@ WESTON_SUBSTVARS := -Vweston:Version=$(WESTON_LOCAL_VERSION)
 %:
 	dh $@ --buildsystem=meson --sourcedirectory=appliance/display_host
 
-# The modules in the directories photo-wall-common shares (contracts, nodeapi) that no Node program
+# The modules in the directories photo-wall-common shares (contracts, rules, nodeapi) that no Node program
 # reaches stay out of the package: Central's, and the release pipeline's qualification record
 # (contracts/node_rollout.py, read by scripts/node_rollout_image_check.py only). So a Central-only
 # edit keeps every Node package's version and the base's bytes (0019 Q1). The import check's shared

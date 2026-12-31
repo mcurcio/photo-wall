@@ -88,6 +88,7 @@ COPY --link player /app/player
 COPY --link uplink /app/uplink
 COPY --link central /app/central
 COPY --link nodeapi /app/nodeapi
+COPY --link rules /app/rules
 COPY --link --from=console-builder /console/dist /app/central/console/dist
 
 # The subject model the worker measures interest with (media/subject_map.py): fetched from its one

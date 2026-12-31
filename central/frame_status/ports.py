@@ -17,11 +17,11 @@ from central.displays.model import Readiness
 from central.frame_status.model import Override, ProblemCode, Row, SetupStep, StatusWord
 from central.kernel.transactions import Transaction
 from central.planning_codes import PlanningCode
-from central.power.model import PowerBecause
 from contracts.fault_order import FaultLayer
 from contracts.layers import PlayerWord, PortConnection
 from contracts.node_output import Power, PowerResult
 from contracts.node_state import OutputId, Presenting
+from contracts.power_policy import PowerBecause
 
 # The hub's state as its owner judges it (central/fleet/node_bus_presence.py `HubState`).
 HubState = Literal["no_hub", "worker_stopped", "unreachable", "reachable"]
@@ -31,7 +31,7 @@ InstallStep = Literal["downloading", "restarting"]   # contracts/central_api.py 
 
 @dataclass(frozen=True, slots=True)
 class DisplayPower:
-    """Should the display be on, why, and did the Pi carry it out (central/power/timetable.py,
+    """Should the display be on, why, and did the Pi carry it out (rules/power_timetable.py,
     central/why/explain.py `power_why`). `resting` is the Resting rule's answer (`is_resting`);
     `result` the Pi's last attempt's (None: not heard for the latest change, or no attempt needed);
     `due_on_at` when the display is next due on (a live test's end, else the timetable's next

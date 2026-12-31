@@ -16,13 +16,14 @@ from typing import Any, Final, Protocol
 
 from central.actor import Actor
 from central.db import Database, TransactionClock
-from central.house_time.calculator import known_zone, when_problems
-from central.house_time.model import HouseSettings, HouseSettingsDraft, HouseTime
+from central.house_time.model import HouseSettings, HouseSettingsDraft
 from central.house_time.ports import HouseRefused
 from central.infra.output_wakes import wake_every_node_in
 from central.infra.singletons import Singleton, Stored
 from central.infra.transactions import PgTransaction
 from central.room_light.ports import HouseClockChanges
+from contracts.house_time import HouseTime, known_zone
+from rules.house_time import when_problems
 
 _LOCALTIME = Path("/etc/localtime")
 

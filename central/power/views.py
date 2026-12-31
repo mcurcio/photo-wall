@@ -9,10 +9,10 @@ from uuid import UUID
 
 from pydantic import Field
 
-from central.house_time.model import LocalDateTime
-from central.power.model import HoldLasts, HoldSource, NightOff, NightOffDraft
+from contracts.house_time import LocalDateTime
 from contracts.models import Identifier, Instant, Model
 from contracts.node_output import Power
+from contracts.power_policy import HoldLasts, HoldSource, NightOff, NightOffDraft
 
 
 class NightOffSave(Model):

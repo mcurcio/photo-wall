@@ -195,7 +195,7 @@ export function PowerButtons({ busy, onHold }: PowerButtonsProps) {
   );
 }
 
-/** How long a hold lasts (#90; central/power/model.py `HoldLasts`). */
+/** How long a hold lasts (#90; contracts/power_policy.py `HoldLasts`). */
 export type HoldLasts = "next-scheduled-change" | "until-resumed";
 
 /** The setting's choices in words (one home). */

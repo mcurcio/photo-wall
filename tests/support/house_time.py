@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Final
 from zoneinfo import ZoneInfo
 
-from central.house_time.model import ClockAt, HouseTime, When
+from contracts.house_time import ClockAt, HouseTime, When
 
 UTC_HOUSE: Final = HouseTime(zone="UTC")
 LONDON: Final = HouseTime(zone="Europe/London")
