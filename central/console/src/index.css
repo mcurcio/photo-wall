@@ -7,7 +7,7 @@
   /* Shape and layout of the navigation shell (bead 1b). A custom property cannot appear
      in a media query, so a query repeats the breakpoint's value. */
   --sidebar-width: 16rem;
-  --header-height: calc(4.5rem + 4px);
+  --header-height: 4rem;
   /* The flow's sticky Back and Continue bar below the sidebar breakpoint: a 44 px button
      between 12 px paddings. */
   --flow-footer-height: 68px;
@@ -67,7 +67,9 @@ label {
 
 /* 44 px targets on a phone (design language §2), as the design system's Button (max-md:min-h-11). */
 @media (max-width: 767.98px) {
-  :where(button) {
+  :where(button, select, input:not([type="checkbox"], [type="radio"])),
+  .choices__label,
+  .program-scheduling__weekday {
     min-height: 44px;
   }
 }
@@ -105,6 +107,11 @@ label {
 }
 
 /* Inputs: filled, with a 1 px ring that turns to the accent on focus. */
+/* A link is something to act on, wherever it stands: never the browser's own blue or purple. */
+:where(a) {
+  color: var(--color-accent);
+}
+
 :where(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea) {
   padding: 8px 12px;
   font: inherit;
@@ -126,7 +133,6 @@ label {
 
 /* The labels of text fields. */
 .field__label,
-.console__surface-field,
 .plan__new-frame-field {
   color: var(--color-label);
   font-weight: 500;
@@ -151,8 +157,7 @@ label {
 /* Identifiers (player, frame and scene ids) are long unbroken strings; let them
    wrap rather than widen the page. */
 .tray__item,
-.tray__delete,
-.showrunner__badge {
+.tray__delete {
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -162,25 +167,7 @@ label {
   line-height: 1.5;
 }
 
-.console__surface-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 13px;
-  color: var(--color-muted);
-}
-
-.console__statusbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  font-size: 13px;
-  color: var(--color-muted);
-  margin-bottom: 16px;
-}
-
-/* A quiet secondary button: the status bar's Refresh, the strip's toggle. */
+/* A quiet secondary button: Log out, the strip's toggle. */
 .console__button {
   padding: 4px 12px;
 }
@@ -198,14 +185,7 @@ label {
   flex: 1;
 }
 
-.console__surface-filter {
-  display: flex;
-  align-items: flex-end;
-  gap: 16px;
-  margin-bottom: 20px;
-}
-
-/* Edit layout's bar (console DDD §61) and the Wall's To finish list (§54). */
+/* Edit layout's bar (console DDD §61). */
 .layout__bar {
   display: flex;
   align-items: center;
@@ -216,23 +196,6 @@ label {
 .layout__title {
   margin: 0;
   flex: 1;
-}
-
-.unfinished {
-  margin-bottom: 20px;
-}
-
-.unfinished__title {
-  margin: 0 0 8px;
-}
-
-.unfinished__list {
-  margin: 0;
-  padding-left: 20px;
-}
-
-.unfinished__item {
-  padding: 2px 0;
 }
 
 .plan {
@@ -279,7 +242,6 @@ label {
 
 .plan > button {
   margin-top: 12px;
-  min-height: 36px;
 }
 
 .plan__new-frame-title {
@@ -392,9 +354,7 @@ label {
    status mark in HTML also carries a shape: ▲ alarm, ■ to-do, ● OK. The shape's
    alternative text is empty, so it adds nothing to an accessible name. (SVG text
    has no ::before; a plan tile says its state in its label.) */
-.showrunner__badge,
-.run-control__frame,
-.card__chip {
+.run-control__frame {
   color: var(--color-text);
   background: color-mix(in srgb, var(--status, var(--color-line)) 12%, var(--color-surface-raised));
   border: 1px solid var(--status, var(--color-line));
@@ -474,48 +434,33 @@ label {
   color: var(--color-text);
 }
 
-/* The Releases and Update the wall pages' notes and empty lines (legacy, outside the catalog). */
-.roster__note {
-  margin: 0;
-  font-size: 12px;
-  color: var(--color-muted);
-}
-
-.roster__empty {
-  margin: 0;
-  color: var(--color-muted);
-}
-
 .facet__conflict {
   margin: 12px 0 0;
   color: var(--color-alarm);
   font-weight: 600;
 }
 
-/* Show pages: Frame-health badges + region shells. */
-.showrunner__health {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.showrunner__badge {
-  font-size: 12px;
-  padding: 4px 10px;
-}
-
-.showrunner__badge-item {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  max-width: 100%;
-}
-
 .showrunner__region {
   min-width: 0;
   padding: 16px;
   overflow-wrap: anywhere;
+}
+
+/* A Show page that is a list of cards (Now, Scenes): flat, no card around its cards. */
+.showrunner__flat {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.showrunner__flat[hidden] {
+  display: none;
+}
+
+.showrunner__flat:focus {
+  outline: none;
 }
 
 /* One record (§12): label/value pairs in a grid whose values wrap anywhere, so
@@ -552,7 +497,8 @@ label {
   margin-top: 6px;
 }
 
-.showrunner__region fieldset {
+.showrunner__region fieldset,
+.showrunner__flat fieldset {
   min-width: 0;
   margin: 8px 0;
   border: 1px solid var(--color-line);
@@ -829,20 +775,9 @@ label {
   text-decoration: underline;
 }
 
-.run-control__ended {
-  margin-top: 12px;
-}
-
-.run-control__note,
-.program-scheduling__program-hint,
 .precedence__limit {
   color: var(--color-muted);
   font-size: 12px;
-}
-
-.run-control__ended-title {
-  margin: 8px 0 0;
-  font-size: 13px;
 }
 
 /* Central's Runs on a frame (slice 3 §10). */
@@ -867,8 +802,8 @@ label {
 }
 
 .program-scheduling__zone {
-  color: var(--color-label);
-  font-weight: 500;
+  color: var(--color-muted);
+  font-size: 14px;
 }
 
 .program-scheduling__weekdays {
@@ -923,29 +858,6 @@ label {
 }
 
 /* Summary cards (flow/SummaryCard.jsx) in a grid: Scenes, Programs, Sources and Runs. */
-.card-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
-  gap: 16px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.card-grid__item {
-  display: flex;
-  min-width: 0;
-}
-
-.card-grid__item > .card {
-  flex: 1;
-}
-
-/* The Scenes section (flow design §7 J4): cards, then the Scene flow. */
-.scene-list {
-  margin-top: 16px;
-}
-
 .flow__toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -1227,43 +1139,6 @@ label {
   }
 }
 
-.card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-  padding: 16px;
-  background: var(--color-surface-raised);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-card);
-  box-shadow: 0 1px 3px var(--color-shadow);
-  overflow-wrap: anywhere;
-}
-
-.card__head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.card__title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.card__chip {
-  padding: 2px 10px;
-  font-size: 12px;
-}
-
-.card__actions {
-  margin-top: auto;
-}
-
 /* Review, a check-answers list: each value with a Change button. */
 .review {
   display: grid;
@@ -1367,7 +1242,7 @@ label {
 .choices__label {
   display: flex;
   gap: 8px;
-  align-items: baseline;
+  align-items: center;
   font-weight: 500;
 }
 
@@ -1383,18 +1258,6 @@ label {
   text-decoration: underline;
   background: transparent;
   border: 0;
-}
-
-/* The sidebar's draft marker: a word, never a dot alone. */
-.nav__draft {
-  margin-left: 8px;
-  padding: 1px 8px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--color-text);
-  background: color-mix(in srgb, var(--color-notice) 12%, var(--color-surface-raised));
-  border: 1px solid var(--color-notice);
-  border-radius: var(--radius-pill);
 }
 
 @media (max-width: 767.98px) {
@@ -1449,12 +1312,6 @@ label {
   margin: 12px 0 0;
   padding: 0;
   list-style: none;
-}
-
-.media-pipeline__source {
-  min-width: 0;
-  padding: 8px 0 0;
-  border-top: 1px solid var(--color-line);
 }
 
 .why-chain__title {
@@ -1530,15 +1387,16 @@ label {
 
 .shell__bar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 8px 16px;
   min-height: var(--header-height);
-  padding: 8px 0;
 }
 
 .drawer__close {
   display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
   padding: 8px;
   color: var(--color-text);
   background: transparent;
@@ -1560,12 +1418,9 @@ label {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
+  gap: 0 12px;
+  justify-content: flex-end;
   margin-left: auto;
-}
-
-.shell__status .console__statusbar {
-  margin: 0;
 }
 
 .shell__body {
@@ -1595,49 +1450,6 @@ label {
   outline: none;
 }
 
-/* Nav items (§5): 14 px medium, a pill on the trailing edge. The current section is
-   tinted, semibold and carries a 3 px accent bar on its leading edge, so it is never
-   marked by tint alone. */
-.nav {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.nav__group {
-  margin: 0;
-  padding: 0 0 12px;
-  list-style: none;
-  border-bottom: 1px solid var(--color-line);
-}
-
-.nav__group:last-child {
-  padding-bottom: 0;
-  border-bottom: 0;
-}
-
-.nav__link {
-  display: block;
-  padding: 12px 20px 12px 17px;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--color-text);
-  text-decoration: none;
-  border-left: 3px solid transparent;
-  border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
-}
-
-.nav__link:hover {
-  background: var(--color-surface-sunken);
-}
-
-.nav__link[aria-current="page"] {
-  font-weight: 600;
-  color: var(--color-accent);
-  background: var(--color-accent-tint);
-  border-left-color: var(--color-accent);
-}
-
 .page__title {
   margin: 0 0 20px;
   font-size: 24px;
@@ -1652,15 +1464,14 @@ label {
   min-width: 0;
 }
 
-.page__loading,
-.page__empty {
+.page__loading {
   margin: 0;
   color: var(--color-muted);
 }
 
 /* A region whose title repeats its page's heading keeps it for assistive
    technology only. */
-.page--scenes .showrunner__region-title {
+.showrunner__flat > .showrunner__region-title {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -1670,21 +1481,27 @@ label {
   white-space: nowrap;
 }
 
-/* The drawer: a native modal <dialog> sliding in from the leading edge. */
+/* The phone's menu: a native modal <dialog> rising from the tabs that open it, so it is under the thumb. */
 .drawer {
   position: fixed;
-  inset: 0 auto 0 0;
-  width: min(var(--sidebar-width), 85vw);
+  inset: auto 0 0;
+  width: 100%;
   max-width: none;
-  height: 100%;
-  max-height: none;
+  max-height: 92dvh;
   margin: 0;
-  padding: 0 16px 16px 0;
+  padding: 0 12px calc(16px + env(safe-area-inset-bottom));
+  overflow-y: auto;
   color: var(--color-text);
   background: var(--color-surface);
   border: 0;
-  border-radius: 0 var(--radius-card) var(--radius-card) 0;
-  box-shadow: 0 8px 24px var(--color-shadow);
+  border-top: 1px solid var(--color-line);
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  box-shadow: 0 -8px 24px var(--color-shadow);
+}
+
+.drawer__logout {
+  width: 100%;
+  margin-top: 16px;
 }
 
 .drawer[open] {
@@ -1697,7 +1514,7 @@ label {
 
 @keyframes drawer-in {
   from {
-    transform: translateX(-100%);
+    transform: translateY(100%);
   }
 
   to {
@@ -1715,8 +1532,8 @@ label {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: var(--header-height);
-  padding-left: 20px;
+  min-height: 56px;
+  padding-left: 12px;
 }
 
 @media (max-width: 767.98px) {
@@ -1724,14 +1541,13 @@ label {
     padding: 0 16px;
   }
 
-  .shell__status {
-    order: 1;
-    flex-basis: 100%;
-    margin-left: 0;
+  .shell__bar {
+    min-height: 56px;
   }
 
+  /* In the menu instead. */
   .shell__logout {
-    margin-left: auto;
+    display: none;
   }
 
   .shell__body {
@@ -1797,125 +1613,11 @@ label {
   margin: 8px 0;
 }
 
-.run-cards {
-  margin-top: 16px;
-}
-
-.run-cards__list {
-  margin-top: 12px;
-}
-
-.run-cards__children {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.why-frames {
-  margin-top: 24px;
-}
-
-.why-frames__title {
-  margin: 0 0 8px;
-  font-size: 16px;
-}
-
-.why-frames__list {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.why-frames__item {
-  min-width: 0;
-  padding: 8px 0;
-  border-top: 1px solid var(--color-line);
-}
-
-.why-frames__head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  align-items: center;
-}
-
-.why-frames__frame {
-  flex: 1 1 10rem;
-  min-width: 0;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.why-frames__panel {
-  margin: 4px 0 0;
-  padding: 0 0 0 16px;
-  border-left: 2px solid var(--color-line);
-}
-
-/* The Releases and Update the wall pages (legacy, outside the catalog; the Node's page draws none of
-   these): one section per aggregate part, each with its own read time (SectionBoundary.jsx). */
-.player {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-}
-.player__name {
-  margin: 0;
-  font-size: 18px;
-  overflow-wrap: anywhere;
-}
-.player__header p {
-  margin: 4px 0 0;
-}
-.player__section {
-  min-width: 0;
-  padding: 12px 16px;
-  background: var(--color-surface-raised);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-card);
-}
-.player__section-title {
-  margin: 0 0 8px;
-  font-size: 0.9rem;
-  color: var(--color-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-.player__section-failed {
-  margin: 0;
-  color: var(--color-alarm);
-  font-weight: 600;
-}
+/* The Releases page says when it was read. */
 .player__read-time {
   margin: 0 0 6px;
   font-size: 12px;
   color: var(--color-muted);
-}
-.player__layer-title {
-  margin: 0;
-  font-size: 14px;
-}
-.player__commands {
-  margin: 8px 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.player__command {
-  min-width: 0;
-}
-.player__state {
-  margin: 0;
-  font-weight: 600;
-  overflow-wrap: anywhere;
 }
 .fact--unknown {
   color: var(--color-truth-unknown);

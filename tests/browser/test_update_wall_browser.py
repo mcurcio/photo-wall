@@ -136,7 +136,8 @@ class Fleet:
                 "releases": [release("v9.0.0", self.base, self.target_app, self.readiness),
                              release(OLD, self.old_base, OLD_APP, {})],
                 "players": [{"serial": _serial(device), "device_id": device, "name": _name(device), "version": entry["version"],
-                             "chosen": True, "previous": entry["previous"], "install": None, "running": None}
+                             "chosen": True, "previous": entry["previous"], "install": None, "running": None,
+                             "went_back": None}
                             for device, entry in self.players.items()]}
 
     def put_all(self, version):
@@ -391,7 +392,7 @@ def test_put_names_its_plan_and_a_node_skipped_in_choose_receives_no_reboot(page
         plan = choose.get_by_role("list", name="Nodes this page reboots, in order", exact=True).get_by_role("listitem")
         expect(plan).to_have_count(3)
         plan.filter(has_text=_name(skipped_device)).get_by_role("button", name=re.compile("^Skip ")).click()
-        expect(plan.filter(has_text=_name(skipped_device))).to_contain_text("· Skipped")
+        expect(plan.filter(has_text=_name(skipped_device))).to_contain_text("Skipped")
         choose.get_by_role("button", name="Put v9.0.0 on the wall…", exact=True).click()
         dialog = page.get_by_role("dialog", name=PUT_TITLE)
         named = dialog.get_by_role("list", name="Nodes this page reboots", exact=True).get_by_role("listitem")
@@ -445,7 +446,7 @@ def test_a_node_skipped_before_a_reload_gets_zero_reboots_after_resume(page, reg
         choose = _section(page, "Choose")
         plan = choose.get_by_role("list", name="Nodes this page reboots, in order", exact=True).get_by_role("listitem")
         plan.filter(has_text=_name(skipped_device)).get_by_role("button", name=re.compile("^Skip ")).click()
-        expect(plan.filter(has_text=_name(skipped_device))).to_contain_text("· Skipped")
+        expect(plan.filter(has_text=_name(skipped_device))).to_contain_text("Skipped")
         assert "/skip/" in page.evaluate("window.location.hash")  # an operator choice: in the URL
         _put(page)
         _rolling(page)
@@ -505,7 +506,7 @@ def test_the_next_node_waits_for_the_version_the_player_and_the_frame_of_the_one
         assert fleet.reboots == [first]
         fleet.stated[first] = fleet.on("v9.0.0", "start-2")
         _settle(page, times=2)
-        expect(row).to_contain_text(re.compile(r"On v9\.0\.0 · waiting for Frame \S+"))
+        expect(row).to_contain_text(re.compile(r"On v9\.0\.0 · waiting for frame-\d"))
         assert fleet.reboots == [first]
         fleet.words.clear()  # Central's own word again: Showing
         _settle(page, times=2)
@@ -565,12 +566,12 @@ def test_a_node_waited_for_ten_minutes_pauses_saying_what_is_missing(page, regis
         _settle(page, times=2)
         fleet.restart(first)
         _settle(page, times=2)
-        expect(_rows(page).nth(0)).to_contain_text("waiting for Frame")
+        expect(_rows(page).nth(0)).to_contain_text("waiting for frame-")
         page.clock.fast_forward(10 * 60 * 1000)
         _settle(page)
         keep = _section(page, "Put on the wall")
         expect(keep.get_by_role("status")).to_have_text("Paused · 0 of 2 Nodes on this release", timeout=10_000)
-        expect(keep).to_contain_text("Not back after 10 minutes: waiting for Frame")
+        expect(keep).to_contain_text("Not back after 10 minutes: waiting for frame-")
         _settle(page, times=4)
         assert fleet.reboots == [first]
 

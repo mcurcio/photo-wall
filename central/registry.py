@@ -25,6 +25,7 @@ from central.fleet.position_history import (
     created_record,
     position_values,
     saved_record,
+    set_up_record,
 )
 from central.frame_lighting.ports import FrameLightingCheck
 from central.infra.display_store import (
@@ -42,6 +43,8 @@ from central.infra.display_store import (
     output_observation_in,
     resolve_output,
 )
+from central.infra.equipment_wakes import notify_equipment_if_written_in
+from central.infra.frame_setup_rows import typed_lights_in
 from central.infra.node_players import (
     ENROLLED_PLAYERS,
     NODE_S_PLAYER,
@@ -268,8 +271,10 @@ class Registry:
         with self.db.transaction() as conn:
             acquire_runtime_locks(conn)
             yield conn
-            # A Player's sockets wake when an equipment change commits (player_state_wakes.py).
+            # A Player's sockets wake when an equipment change commits (player_state_wakes.py), and so
+            # does what is built from the equipment alone (equipment_wakes.py).
             notify_if_written_in(conn)
+            notify_equipment_if_written_in(conn)
 
     def challenge(self, public_key: str) -> dict:
         # Endpoint schema also validates; keep this boundary safe for non-HTTP callers.
@@ -338,6 +343,7 @@ class Registry:
                          (Jsonb({"boot_id": request.boot_id}), player_id))
             # The previous enrollment's socket wakes, to find its authority gone.
             notify_if_written_in(conn)
+            notify_equipment_if_written_in(conn)
         return {"player_id": player_id, "token": token, "authority_epoch": epoch}
 
     def authenticate(self, token: str) -> dict:
@@ -564,6 +570,7 @@ class Registry:
                               now, by, now, by))
                 record_created_in(conn, frame.id, created_record(position_values(calibration, lighting)), by=by)
                 _ensure_wall(conn, frame.surface_id, now=now, by=by)
+                notify_equipment_if_written_in(conn)
         except UniqueViolation as exc:
             raise RegistryError(_name_or(exc, "frame_exists")) from exc
         return {**frame.model_dump(), "name": name}
@@ -576,6 +583,7 @@ class Registry:
                                    (name, self.clock.utc(), by, frame_id)).fetchone()
                 if row is None:
                     raise RegistryError("unknown_frame", 404)
+                notify_equipment_if_written_in(conn)
         except UniqueViolation as exc:
             raise RegistryError(_name_or(exc, "frame_exists")) from exc
         return {"frame_id": frame_id, "name": name}
@@ -730,6 +738,7 @@ class Registry:
             })
         conn.execute("DELETE FROM frames WHERE id=%s", (frame_id,))
         forget_frame_in(conn, frame_id, by=by)
+        notify_equipment_if_written_in(conn)
         return {"status": "deleted"}
 
     def retire(self, device_id: str, *, by: Actor) -> None:
@@ -813,12 +822,28 @@ class Registry:
         committed = Calibration.model_validate(calibration.model_dump()).model_copy(
             update={"revision": current.revision + 1})
         now = self.clock.utc()
+        typed_lights_in(conn, frame_id, FrameLighting.model_validate(row["lighting"]), lighting, now=now, by=by)
         write_position_in(conn, frame_id, saved_record(position_values(committed, lighting), session_id=session_id,
                                                        restored_from=restored_from), calibration=committed,
                           now=now, by=by)
         commit_position(conn, frame_id, now=now, by=by)
         _wake_nodes(conn, device_id)
         return committed
+
+    def commit_setup_lights_in(self, conn, *, frame_id: str, lighting: FrameLighting, by: Actor) -> None:
+        """Store the lights and paper the setup by eye worked out (decision 0048), the fit as it is, in
+        its transaction: a kept Position write (kept-set-up). The caller holds the runtime locks and
+        has checked `lighting` (FrameLightingCheck.fitted_within). The Position stays made for what it
+        was: a setup never makes an unplaced Frame ready."""
+        if not holds_runtime_locks_in(conn):
+            raise RegistryError("calibration_runtime_locks_required")
+        row = conn.execute("SELECT device_id, calibration FROM frames WHERE id=%s FOR UPDATE", (frame_id,)).fetchone()
+        if row is None:
+            raise RegistryError("unknown_frame", 404)
+        calibration = Calibration.model_validate(row["calibration"])
+        write_position_in(conn, frame_id, set_up_record(position_values(calibration, lighting)),
+                          calibration=calibration, now=self.clock.utc(), by=by)
+        _wake_nodes(conn, row["device_id"])
 
     def bindings_for(self, player_id: str, epoch: int, *, include_unvalidated=False) -> list[OutputBinding]:
         config = self.configuration_for(player_id, epoch)

@@ -3,13 +3,13 @@ on TONE_KNOTS knots, and what is left of the white balance as each curve's white
 
 Measured: each channel alone at LEVELS (raw patches, the correction at identity), as the light's Y
 above the panel's black, and the three channels' full light as XYZ. The panel's response per channel,
-m_c(v) = (Y_c(v) - black) / (Y_c(1) - black), is made monotone. The target is sRGB's curve: an encoded
-v should give linear light srgb_to_linear(v), times the channel's white share s_c (the white balance
-left over: `white_shares`). Knot k of channel c is the drive d with m_c(d) = s_c * srgb_to_linear(k/32),
+m_c(v) = (Y_c(v) - black) / (Y_c(1) - black), is made monotone. The target is the display's curve (contracts/display_curve.py): an encoded
+v should give linear light display_decoded(v), times the channel's white share s_c (the white balance
+left over: `white_shares`). Knot k of channel c is the drive d with m_c(d) = s_c * display_decoded(k/32),
 by linear inversion between measured levels (the validation found 33 knots uniform in the encoded
 signal, linear between them, within 0.2 % of the truth with dither kept).
 
-The curve stays the identity when the display already follows sRGB within its tolerance
+The curve stays the identity when the display already follows it within its tolerance
 (`TONE_TOLERANCE` codes in the encoded signal, or the measurement's own spread if larger) and its
 white is within WHITE_TOLERANCE of D65 (u'v'): "a high quality display hopefully doesnt need any
 software calibrations" (owner, 2026-12-16).
@@ -23,7 +23,6 @@ from typing import Final
 from central.display_setup.linear import inverse3, mat_vec
 from central.display_setup.meter_colour import chromaticity
 from central.display_setup.model import Xyz
-from contracts.colour import srgb_to_linear
 from contracts.display_correction import (
     IDENTITY_CURVE,
     TONE_KNOTS,
@@ -31,18 +30,13 @@ from contracts.display_correction import (
     WHITE_KNOT_MIN,
     Curve,
 )
+from contracts.display_curve import display_decoded, display_encoded
 
 LEVELS: Final = tuple(min(255, 16 * i) for i in range(16)) + (255,)    # 0, 16, ..., 240, 255: 17 levels
 TONE_TOLERANCE: Final = 1.5 / 255          # in the encoded signal: a code and a half
 WHITE_TOLERANCE: Final = 0.002             # u'v' from D65
 D65_XYZ: Final = (0.95047, 1.0, 1.08883)
 CHANNELS: Final = ("red", "green", "blue")
-
-
-def _encoded(linear: float) -> float:
-    """sRGB encode of a linear share (the inverse of `srgb_to_linear`), clamped to 0..1."""
-    linear = min(1.0, max(0.0, linear))
-    return 12.92 * linear if linear <= 0.0031308 else 1.055 * linear ** (1 / 2.4) - 0.055
 
 
 def response(levels: Sequence[int], y: Sequence[float], black: float) -> tuple[float, ...]:
@@ -73,11 +67,11 @@ def _inverse(levels: Sequence[int], shares: Sequence[float], target: float) -> f
 
 
 def curve_for(levels: Sequence[int], shares: Sequence[float], white_share: float) -> Curve:
-    """The channel's knots (module rule): knot k drives to `white_share` x sRGB's linear light at k/32;
+    """The channel's knots (module rule): knot k drives to `white_share` x the display curve's light at k/32;
     knot 0 is 0, never falling."""
     knots = [0]
     for k in range(1, TONE_KNOTS):
-        target = white_share * srgb_to_linear(k / (TONE_KNOTS - 1))
+        target = white_share * display_decoded(k / (TONE_KNOTS - 1))
         knots.append(max(knots[-1], round(TONE_MAX * _inverse(levels, shares, target))))
     return tuple(knots)
 
@@ -123,10 +117,10 @@ def fit(levels: Sequence[int], channels: Mapping[str, Sequence[float]], black: f
     residual = 0.0
     for name in CHANNELS:
         for level, share in zip(levels, shares_by[name], strict=True):
-            residual = max(residual, abs(_encoded(share) - level / 255))
+            residual = max(residual, abs(display_encoded(share) - level / 255))
     white = xyz_sum(primaries)
     white_off = white_error(white)
-    tolerance = max(TONE_TOLERANCE, _encoded(noise))
+    tolerance = max(TONE_TOLERANCE, display_encoded(noise))
     needed_tone = residual > tolerance
     needed_white = white_off > WHITE_TOLERANCE
     if not (needed_tone or needed_white):

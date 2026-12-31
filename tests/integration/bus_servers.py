@@ -108,8 +108,8 @@ def line_slices() -> dict[str, Slice]:
     """One slice per store line (`contracts.node_link.STORE_LINES`) at its full bytes and streams: a
     state bucket by STATE_TABLE, a desired bucket by `desired_documents` where the line has a third
     stream, and the line's events (observations for apps and content, kept six hours; records for
-    the rest) taking every byte the keyed buckets leave. With the WALL mirror, 14 of the
-    server's 17 streams and 10 of 12 MiB (E3b design §7.3)."""
+    the rest) taking every byte the keyed buckets leave. With the WALL mirror, 16 of the
+    server's 17 streams and 11 of 12 MiB (E3b design §7.3)."""
     slices = {}
     for name, line in STORE_LINES.items():
         keyed = [state_bucket(name, STATE_TABLE)]

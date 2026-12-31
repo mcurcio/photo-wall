@@ -42,3 +42,12 @@ def test_097_still_refuses_a_pattern_outside_the_vocabulary(registry):
         _begin(client)
     with pytest.raises(psycopg.errors.CheckViolation):
         _sql(registry, "UPDATE picture_history SET test_pattern='target' WHERE kind='sent' AND picture_change=1")
+
+
+def test_a_measured_setups_patches_are_in_the_vocabulary(registry):
+    """Migration 144: a measured setup's patches are recorded as sent like any other pattern (143 left
+    them out); a setup by eye's drawing never is."""
+    [row] = _sql(registry, "SELECT pg_get_constraintdef(oid) AS text FROM pg_constraint "
+                           "WHERE conname='picture_history_test_pattern_check'")
+    taken = {pattern for pattern in TestPattern if f"'{pattern.value}'" in row["text"]}
+    assert taken == set(TestPattern) - {TestPattern.DRAWING}

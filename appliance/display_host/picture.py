@@ -120,6 +120,7 @@ from pathlib import Path
 from typing import Final, Protocol
 
 from contracts.display_correction import IDENTITY_CORRECTION, DisplayCorrection
+from contracts.drawing import Drawing
 from contracts.kelvin import kelvin_white
 from contracts.node_frame import PictureOperations, encode_picture_operations
 from contracts.node_output import OUTPUT_IDS, DisplayIdentity
@@ -169,7 +170,8 @@ log = logging.getLogger(__name__)
 def operations_for(output_id: str, picture_change: int, software: SoftwarePicture, light: DisplayLight,
                    test_pattern: TestPattern | None,
                    correction: DisplayCorrection = IDENTITY_CORRECTION,
-                   test_level: Level | None = None) -> PictureOperations:
+                   test_level: Level | None = None,
+                   drawing: Drawing | None = None) -> PictureOperations:
     """The Player's operations for one Output's software group, the Display's light and its
     correction (decision 0041, carried as it is) (the module's rule); `test_pattern` rides as given;
     the bound is the controller's (`pattern_in_force`). Pure."""
@@ -180,7 +182,8 @@ def operations_for(output_id: str, picture_change: int, software: SoftwarePictur
                              light=light,
                              test_pattern=test_pattern,
                              correction=correction,
-                             test_level=test_level if test_pattern in PATCH_PATTERNS else None)
+                             test_level=test_level if test_pattern in PATCH_PATTERNS else None,
+                             drawing=drawing if test_pattern is TestPattern.DRAWING else None)
 
 
 def pattern_in_force(ask: TestPatternAsk | None, received: float | None, now: float) -> TestPattern | None:
@@ -571,9 +574,10 @@ class PictureController:
     def _operations(self, output_id: str, port: _Port, document: PictureDocument) -> PictureOperations:
         """Under the lock: the Player's operations for `document` now, the pattern within its bound."""
         pattern = self._pattern(port)
-        level = port.pattern_ask.level if pattern is not None and port.pattern_ask is not None else None
+        ask = port.pattern_ask if pattern is not None else None
         return operations_for(output_id, document.picture_change, document.software, document.light,
-                              pattern, document.correction, level)
+                              pattern, document.correction, None if ask is None else ask.level,
+                              None if ask is None else ask.drawing)
 
     def _pattern_ended(self, port: _Port) -> bool:
         """Under the lock: the shell last took a pattern the bound has since ended."""

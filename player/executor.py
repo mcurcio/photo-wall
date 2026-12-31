@@ -469,19 +469,20 @@ class Executor:
             self._pin_intents[assignment.owner] = assignment.layer.variant.key
             return True
 
-    def verify_secured(self) -> None:
-        """Worker-only exact-byte verification; revoke readiness on local damage."""
+    def verify_secured(self, *, rehash: bool = True) -> None:
+        """Worker-only verification of every secured file; revoke readiness on local damage. `rehash`:
+        by its exact bytes; else only a file touched since its bytes were last hashed is read."""
         with self._cache_work:
-            self._verify_secured()
+            self._verify_secured(rehash)
 
-    def _verify_secured(self) -> None:
+    def _verify_secured(self, rehash: bool) -> None:
         with self._lock:
             items = tuple(self._assignments.items())
         for key, assignment in items:
             if not assignment.secured or assignment.layer.variant is None:
                 continue
             try:
-                path = self.cache.path_for(assignment.layer.variant)
+                path = self.cache.path_for(assignment.layer.variant, rehash=rehash)
             except (CacheError, OSError):
                 path = None
             with self._lock:
@@ -505,7 +506,7 @@ class Executor:
             retained_items = tuple(self._retained.items())
         for output_id, retained in retained_items:
             try:
-                path = self.cache.path_for(retained.local.layer.variant)
+                path = self.cache.path_for(retained.local.layer.variant, rehash=rehash)
             except (CacheError, OSError):
                 path = None
             if path is None:

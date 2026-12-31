@@ -45,14 +45,14 @@ from urllib.parse import quote
 import schedule_page
 from operator_harness import home_stream_settled, pause_page_clock, sign_in
 from playwright.sync_api import expect
-from support.console_words import SCENE
+from support.console_words import PLAYING, SCENE, scene_words
 
 # The sections of §6, grouped as its route tables group them, and their sidebar labels
 # (each page's <h1> reads the same).
 SHOW_SECTIONS = frozenset({"now", "scenes", "never-show", "schedule", "sources"})
 WALL_SECTIONS = frozenset({"wall"})
 FLEET_SECTIONS = frozenset({"hardware", "releases"})
-SETTINGS_SECTIONS = frozenset({"photo-library", "photo-fit", "house", "lights", "home-assistant", "paper-profiles",
+SETTINGS_SECTIONS = frozenset({"photo-library", "photo-fit", "house", "lights", "home-assistant", "paper-profiles", "notifications",
                               "people-and-access"})
 SECTIONS = SHOW_SECTIONS | WALL_SECTIONS | FLEET_SECTIONS | SETTINGS_SECTIONS | {"home"}
 LABELS = {
@@ -60,7 +60,7 @@ LABELS = {
     "now": "Now", "scenes": "Scenes", "never-show": "Never show list", "schedule": "Schedule", "sources": "Sources",
     "wall": "Wall", "hardware": "Hardware", "releases": "Releases",
     "photo-library": "Photo library", "photo-fit": "Photo fit", "house": "House", "lights": "House › Lights",
-    "home-assistant": "Home Assistant", "paper-profiles": "Paper profiles",
+    "home-assistant": "Home Assistant", "paper-profiles": "Paper profiles", "notifications": "Notifications",
     "people-and-access": "People and access",
 }
 
@@ -128,7 +128,8 @@ def section_heading(page, section):
     may return to a Frame's page, which names the Frame (wallRoutes.jsx `ownsHeading`), and a Pi's
     page names the Pi (fleetRoutes.jsx `ownsHeading`)."""
     if section == "wall":
-        return page.get_by_role("heading", level=1, name=re.compile(r"^(Wall|Frame .+)$"))
+        return page.get_by_role("heading", level=1, name=re.compile(
+            "^(?!(?:" + "|".join(label for key, label in LABELS.items() if key != "wall") + ")$|Node ).+"))
     if section == "hardware":
         return page.get_by_role("heading", level=1, name=re.compile(r"^(Hardware|Node .+)$"))
     return page.get_by_role("heading", level=1, name=LABELS[section], exact=True)
@@ -425,7 +426,7 @@ def schedule_program(page, name, scene_id, start, end, priority=None, *, days=No
     """
     form = start_schedule(page)
     if scene_id is not None:
-        form.get_by_label("Scene", exact=True).select_option(scene_id)
+        choose_scene(form, scene_id)
     schedule_continue(page, "When")
     if days is not None:
         for day in DAY_NAMES:
@@ -457,7 +458,7 @@ def show_form(page):
     """The Show-now flow's current step: the form "Show a Scene now" in the Runs region.
     Both steps render it (Scene, then Review, whose forward action names How long:
     "Show for 1 hour")."""
-    return page.get_by_role("region", name="Runs", exact=True).get_by_role(
+    return page.get_by_role("region", name=PLAYING["region"], exact=True).get_by_role(
         "form", name="Show a Scene now", exact=True)
 
 
@@ -465,11 +466,11 @@ def start_show_now(page, scene_id=None):
     """Go to Now, press "Show now" and, with `scene_id`, choose it as "Scene to
     activate"; returns the flow's form, on its Scene step."""
     go(page, "now")
-    page.get_by_role("region", name="Runs", exact=True).get_by_role(
+    page.get_by_role("region", name=PLAYING["region"], exact=True).get_by_role(
         "button", name=SCENE["showNow"], exact=True).click()
     form = show_form(page)
     if scene_id is not None:
-        form.get_by_label("Scene", exact=True).select_option(scene_id)
+        choose_scene(form, scene_id)
     return form
 
 
@@ -512,7 +513,7 @@ def show_now(page, scene_id, priority=None, repeat="Leave it running", *, submit
         form.get_by_role("button", name=SHOW_BUTTON, exact=True).click()
     # The outcome is said only after the console's refresh read has landed (useMutate),
     # so whatever the test does next sees the state after the activation.
-    expect(page.get_by_role("region", name="Runs", exact=True).get_by_label(
+    expect(page.get_by_role("region", name=PLAYING["region"], exact=True).get_by_label(
         "Show now outcome", exact=True)).to_be_visible()
     return info.value
 
@@ -541,3 +542,43 @@ def source_card_action(page, card, name, action):
     "Delete"). The menu opens over the page, outside the card."""
     card.get_by_role("button", name=f"More actions for {name}", exact=True).click()
     page.get_by_role("menuitem", name=action, exact=True).click()
+
+
+def scene_action(page, scene_id, action):
+    """On the Scenes list, a Scene card's overflow action: More, then `action` (SCENE["scheduleIt"],
+    SCENE["delete"])."""
+    page.get_by_role("button", name=scene_words("menu", id=scene_id), exact=True).click()
+    page.get_by_role("menuitem", name=action, exact=True).click()
+
+
+def scene_choice(form, scene_id):
+    """A Scene's radio in Show now's and the Schedule's Scene step."""
+    return form.get_by_role("radio", name=f"Choose Scene {scene_id}", exact=True)
+
+
+def choose_scene(form, scene_id):
+    """Choose a Scene in that step, by its card."""
+    scene_choice(form, scene_id).check()
+
+
+def playing_card(page, scene_id):
+    """A Scene's card among what plays now (the Now page)."""
+    return page.get_by_role("list", name=PLAYING["region"], exact=True).get_by_role(
+        "article", name=f"Scene {scene_id}", exact=True)
+
+
+def playing_details(page, scene_id):
+    """That card with its Details open: its state, priority, what it protects and the Scenes it started."""
+    card = playing_card(page, scene_id)
+    card.get_by_role("button", name="Details", exact=True).click()
+    return card
+
+
+def stop_button(scope):
+    """**Stop now** on a playing Scene's card (or the only one in `scope`)."""
+    return scope.get_by_role("button", name=re.compile(f"^{PLAYING['stop']}: "))
+
+
+def finish_button(scope):
+    """**Finish** on a playing Scene's card (or the only one in `scope`)."""
+    return scope.get_by_role("button", name=re.compile(f"^{PLAYING['finish']}: "))

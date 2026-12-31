@@ -34,6 +34,7 @@ class PictureEntryKind(StrEnum):
     """Why an entry was written (the stored `kind`)."""
     KEPT_DONE = "kept-done"                 # Done kept a session's draft
     KEPT_COPIED = "kept-copied"             # Copy wrote another Display's values here
+    KEPT_SET_UP = "kept-set-up"             # the setup by eye worked these values out (decision 0048)
     KEPT_UNRECORDED = "kept-unrecorded"     # the stored values differed from the newest kept entry when a
                                             # kept write came: changed outside Photo Wall at an unknown
                                             # time before `at` (a migration, a repair)
@@ -43,7 +44,7 @@ class PictureEntryKind(StrEnum):
 
 
 KEPT_KINDS: Final = frozenset({PictureEntryKind.KEPT_DONE, PictureEntryKind.KEPT_COPIED,
-                               PictureEntryKind.KEPT_UNRECORDED})
+                               PictureEntryKind.KEPT_SET_UP, PictureEntryKind.KEPT_UNRECORDED})
 SENT_KINDS: Final = frozenset({PictureEntryKind.SENT_DRAFT, PictureEntryKind.SENT_BACK,
                                PictureEntryKind.SENT_KEPT})
 
@@ -114,6 +115,11 @@ def copied_record(picture: DisplayPicture) -> PictureRecord:
     return PictureRecord(PictureEntryKind.KEPT_COPIED, picture, None, None, None)
 
 
+def set_up_record(picture: DisplayPicture) -> PictureRecord:
+    """The KEPT_SET_UP record of the values the setup by eye worked out (decision 0048)."""
+    return PictureRecord(PictureEntryKind.KEPT_SET_UP, picture, None, None, None)
+
+
 def sent_record(*, session: PictureSession | None, now: float, previous: PictureEntry | None,
                 picture: DisplayPicture, test_pattern: TestPatternAsk | None, display_id: UUID) -> PictureRecord:
     """The sent record of a picture document whose picture_change rose at Central's `now` for Display
@@ -140,4 +146,4 @@ def sent_record(*, session: PictureSession | None, now: float, previous: Picture
 
 
 __all__ = ["KEPT_KINDS", "SENT_KINDS", "PictureEntry", "PictureEntryKind", "PictureRecord", "Port",
-           "copied_record", "done_record", "same_values", "sent_record", "unrecorded_record"]
+           "copied_record", "done_record", "same_values", "sent_record", "set_up_record", "unrecorded_record"]

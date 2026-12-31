@@ -2,6 +2,8 @@
 
 **Date:** 2026-10-13 · **Layer:** system (a third group on the Display's picture, the picture session's test pattern, the Pi's HDMI connector and the Player's final pass) · **Status:** accepted design, built on the branch `feat/display-tuning-tools` (one pull request, after [#95](https://github.com/mcurcio/photo-wall/pull/95)). **Decision owner:** the owner, in chat on 2026-10-13 (his words below). The design's two choices (Q1, Q2) were taken as recommended once he asked for one pull request ("deliver me one PR"); everything not quoted from him is a design choice he may reopen, not his ruling.
 
+**Amended 2026-12-31** by [0048](0048-setup-by-eye.md): one more test picture, a drawing of flat and finely patterned boxes that Central composes; it may reach outside the picture, and only a Frame's setup asks for it.
+
 **Builds on:** [0022](0022-picture-hardware-and-software-apart.md) (the Display's picture groups, the session, Done, Revert, Copy) and [0023](0023-print-look.md) (the print look and the final pass's order).
 
 ## Problem

@@ -1,4 +1,4 @@
-import type * as React from "react";
+import * as React from "react";
 
 interface GroupProps {
   /** With a label the container is a named group. */
@@ -19,6 +19,19 @@ export function Inline({ label, children }: GroupProps) {
  * a thumb finds it (design language §4, Phone). */
 export function Buttons({ children }: { children: React.ReactNode }) {
   return <div className="flex min-w-0 flex-wrap gap-3 max-md:w-full max-md:flex-col">{children}</div>;
+}
+
+/** ActionRow: what can be done here in one row at any width, the rest behind `more` (a Menu) at its end. On a
+ * phone the buttons share the row, so a thumb finds each and none takes a line of its own. */
+export function ActionRow({ more, children }: { more?: React.ReactNode; children?: React.ReactNode }) {
+  return (
+    <div className="flex min-w-0 items-center gap-2 max-md:w-full">
+      {React.Children.count(children) > 0 && (
+        <div className="flex min-w-0 flex-wrap gap-2 max-md:grow max-md:*:grow max-md:*:px-3">{children}</div>
+      )}
+      {more}
+    </div>
+  );
 }
 
 /** Stack: blocks one under the other, evenly spaced. */

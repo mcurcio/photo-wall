@@ -34,7 +34,7 @@
  * surface is covered and its commits go untracked, so Weston's list stays bounded. */
 #define FEEDBACK_STALE_NS 250000000ll
 #define MAX_OUTPUTS 16
-#define MAX_OPERATIONS 1024  /* contracts.node_frame.PICTURE_OPERATIONS_BYTES (picture operations v5) */
+#define MAX_OPERATIONS 3500  /* contracts.node_frame.PICTURE_OPERATIONS_BYTES */
 struct grant { char output[97], id[37], frame[97], trial[4097]; uint64_t generation, revision; uint32_t state; };
 /* The newest `picture` operations per Output (frame protocol v4), kept verbatim. */
 struct picture { char output[97], operations[MAX_OPERATIONS + 1]; };

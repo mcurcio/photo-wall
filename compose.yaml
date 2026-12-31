@@ -24,6 +24,8 @@ services:
     environment:
       PHOTO_WALL_DATABASE_URL: postgresql://photo_wall:${PHOTO_WALL_DB_PASSWORD}@photo-wall-database:5432/photo_wall
       PHOTO_WALL_ADMIN_TOKEN: ${PHOTO_WALL_ADMIN_TOKEN:?Run python3 scripts/configure.py first}
+      # Metrics for Prometheus on a port of their own (runbook "Metrics"); unset, there are none.
+      PHOTO_WALL_METRICS_PORT: ${PHOTO_WALL_METRICS_PORT:-}
       PHOTO_WALL_HORIZON_SECONDS: ${PHOTO_WALL_HORIZON_SECONDS:-300}
       # Optional: the Immich connection the deployment sets (read-only in Settings; empty: none).
       PHOTO_WALL_IMMICH_URL: ${PHOTO_WALL_IMMICH_URL:-}

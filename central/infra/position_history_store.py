@@ -73,12 +73,13 @@ def frame_made_for_in(conn: Any, frame_id: str) -> MadeFor | None:
 def write_position_in(conn: Any, frame_id: str, record: PositionRecord, *, calibration: Calibration, now: float,
                       by: Actor) -> int:
     """Store `calibration` and `record`'s lighting on Frame `frame_id` and append `record` as its kept
-    entry, in the caller's transaction: the one kept Position write (Save: KEPT_SAVED). First, when the stored fit and lighting differ from the Frame's newest kept entry, the change made
+    entry, in the caller's transaction: the one kept Position write (Save: KEPT_SAVED; the setup by eye: KEPT_SET_UP).
+    First, when the stored fit and lighting differ from the Frame's newest kept entry, the change made
     outside Photo Wall is recorded (`position_history.unrecorded_record`). Answers the
     Frame's generation after the write. ValueError("position_history_kind") for another kind;
     ValueError("position_history_values") when `record`'s fit is not
     `calibration`'s."""
-    if record.kind is not PositionEntryKind.KEPT_SAVED:
+    if record.kind not in (PositionEntryKind.KEPT_SAVED, PositionEntryKind.KEPT_SET_UP):
         raise ValueError("position_history_kind")
     if record.values.fit != calibration.fit:
         raise ValueError("position_history_values")

@@ -50,7 +50,7 @@ from central.fleet.link_asks import (
 from central.fleet.models import NodeControlError
 from central.fleet.node_layers import heard_node_in, node_statements_in
 from central.infra.node_links import NodeLinks
-from central.infra.node_releases import notify_releases_in
+from central.infra.release_wakes import notify_releases_in
 from central.infra.transactions import PgTransactions, pg_connection
 from central.kernel.job_types import RebootPi
 from central.kernel.publishing import Publisher
@@ -176,8 +176,7 @@ class RebootPiHandler:
         with self._transactions.begin() as tx:
             conn = pg_connection(tx)
             outcome_in(conn, job.device_id, REBOOT_KINDS, _body(job), outcome)
-            if job.version:
-                notify_releases_in(conn)
+            notify_releases_in(conn)      # an Install's reboot, or a person's one an Install waits behind
 
 
 # -- the progress, worked out on read -----------------------------------------------------------

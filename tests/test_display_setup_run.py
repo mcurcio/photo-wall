@@ -37,8 +37,8 @@ from central.display_setup.simulated import (
     neutral_world,
 )
 from central.display_setup.status import CHECK_AFTER_DARK, NO_CORRECTION, setup_status
-from contracts.colour import srgb_to_linear
 from contracts.display_correction import IDENTITY_CORRECTION, IDENTITY_MATRIX
+from contracts.display_curve import display_decoded
 from contracts.node_picture import SignalRange
 from contracts.tuning import TestPattern
 
@@ -60,7 +60,7 @@ def grey_error(world: SimulatedWorld) -> float:
     for code in range(0, 256, 15):
         world.pattern = (TestPattern.PATCH, (code, code, code))
         y = world._screen_xyz()[1]     # noqa: SLF001 - the simulated panel's own truth
-        worst = max(worst, abs((y - black) / (white - black) - srgb_to_linear(code / 255)))
+        worst = max(worst, abs((y - black) / (white - black) - display_decoded(code / 255)))
     return worst
 
 
@@ -74,7 +74,7 @@ def test_a_good_display_needs_no_software_and_says_so():
     assert setup_status(result.found).display_corrected is False
 
 
-def test_a_cheap_display_is_set_first_then_corrected_to_srgb():
+def test_a_cheap_display_is_set_first_then_corrected_to_the_curve():
     world = neutral_world(display=dataclasses.replace(CHEAP, values=dict(CHEAP.values)))
     before = grey_error(world)
     result = run(world)
@@ -214,18 +214,18 @@ def test_a_bracket_cancels_a_straight_drift():
     assert table.spread == pytest.approx(0.05)
 
 
-def test_the_tone_fit_is_identity_on_an_srgb_panel_and_inverts_a_power_law():
+def test_the_tone_fit_is_identity_on_a_panel_that_follows_the_curve_and_inverts_a_power_law():
     levels = tone.LEVELS
-    srgb = [srgb_to_linear(v / 255) for v in levels]
+    follows = [display_decoded(v / 255) for v in levels]
     primaries = ((41.24, 21.26, 1.93), (35.76, 71.52, 11.92), (18.05, 7.22, 95.05))
-    fitted = tone.fit(levels, {"red": srgb, "green": srgb, "blue": srgb}, 0.0, primaries)
+    fitted = tone.fit(levels, {"red": follows, "green": follows, "blue": follows}, 0.0, primaries)
     assert not fitted.needed and fitted.tone == IDENTITY_CORRECTION.tone
     power = [(v / 255) ** 2.6 for v in levels]
     fitted = tone.fit(levels, {"red": power, "green": power, "blue": power}, 0.0, primaries)
     assert fitted.needed
     for k in (8, 16, 24):
         drive = fitted.tone[0][k] / 65535
-        assert drive ** 2.6 == pytest.approx(srgb_to_linear(k / 32), abs=0.01)
+        assert drive ** 2.6 == pytest.approx(display_decoded(k / 32), abs=0.01)
 
 
 def test_the_signal_range_verdict_and_the_brightness_rule():

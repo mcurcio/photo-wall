@@ -6,6 +6,7 @@ import { NEW_KEY } from "./instance.js";
 import { DraftBar, HandOffNotice, InstanceNotice } from "./InstanceNotice.jsx";
 import { StepForm } from "./StepForm.jsx";
 import { Stepper } from "./Stepper.jsx";
+import { HeadingLevel } from "../ui/section.tsx";
 
 /**
  * One flow's section, framed the same way for every flow (flow design §6, §7;
@@ -142,6 +143,7 @@ export function FlowFrame({
       {step !== null && (
         <>
           <h2 className="flow__title">{title}</h2>
+          <HeadingLevel level={3}>
           <Stepper
             steps={steps}
             current={step}
@@ -167,6 +169,7 @@ export function FlowFrame({
             />
             {children}
           </StepForm>
+          </HeadingLevel>
         </>
       )}
     </div>

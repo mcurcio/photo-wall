@@ -100,13 +100,17 @@ class Parts:
                 parts.log.append("due")
                 return 12.5
 
+            def waiting(self):
+                return None
+
             def close(self):
                 parts.log.append("renderer.close")
 
         class Loop:
-            def __init__(self, glib, fd, turn):
+            def __init__(self, glib, fd, turn, *, waiting):
                 made("loop")
                 self.glib, self.fd, self.turn = glib, fd, turn
+                assert waiting == parts.renderer.waiting
                 parts.loop = self
 
             def wake(self):

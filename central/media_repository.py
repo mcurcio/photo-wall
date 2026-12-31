@@ -59,6 +59,7 @@ from central.kernel.publishing import Publisher
 from central.kernel.types import media_variant_key, split_media_variant_key
 from central.media_queue import MediaTaskQueue
 from central.photo_library.model import Kind, LibraryAsset, PoolMember
+from central.photo_library.ports import RankedLine
 from central.photo_library.rendition import FrameNeed, need_at, need_step, wall_need
 from central.planner import AcquisitionRequest, MeasureRequest, candidate_standing
 from central.registry import RegistryError
@@ -190,14 +191,38 @@ class Hydration:
                 "analysis": self.analysis, "readable_size": self.readable_size}
 
 
+RANKED_AT_LEAST: Final = 64      # how many of a line are ranked for its first read, however few it asks
+RANKED_AHEAD: Final = 4          # a deeper read of the same line ranks this many times what it asks
+
+
+@dataclass(frozen=True, slots=True)
+class _Ranking:
+    """One line as the store ranked it: the query that asked, how deep, and what it answered."""
+
+    query: LineQuery
+    depth: int
+    line: RankedLine
+
+    def answers(self, query: LineQuery, depth: int) -> bool:
+        """Whether `query` reads this very line and no deeper than it is held (or it is whole)."""
+        return ((depth <= self.depth or len(self.line.members) < self.depth)
+                and self.query == query.model_copy(update={"limit": self.query.limit}))
+
+
 class PgSceneLines:
     """central.wall_plan.order.SceneLines over PostgreSQL in one transaction (follow-up S3): the
     store ranks the top of a line (`PgPhotoLibrary.ranked_line_in`) and only those members are
-    hydrated. Hydration compares worker-written `retry_at`, so its now is the database's (G11)."""
+    hydrated. Hydration compares worker-written `retry_at`, so its now is the database's (G11).
+
+    One planning pass holds one of these, and ranking a line sorts its whole pool, whatever the
+    limit. The Planner reads a line it finds sparse again at twice the depth, so the ranking is kept
+    and those reads are served from it, and a photo is hydrated once. Nothing outlives the pass."""
 
     def __init__(self, repository: MediaRepository, conn) -> None:
         self._repository, self._conn = repository, conn
         self._now = repository.times.now_in(conn)
+        self._ranking: _Ranking | None = None            # the last line ranked
+        self._hydrated: dict[str, Hydration] = {}
 
     def sources(self, source_refs: set[str]) -> dict[str, SourceLine]:
         return PgPhotoLibrary.source_lines_in(self._conn, source_refs)
@@ -205,22 +230,33 @@ class PgSceneLines:
     def line(self, query: LineQuery) -> LineAnswer:
         """One Scene's read, in its own savepoint: a read that fails rolls back to it, so the
         Planner refuses that Scene alone and the planning transaction goes on. `query.never` is left
-        out of the ranked rows before anything is hydrated: the store ranks `len(never)` more rows
-        than the limit, so the top `limit` of what remains is exactly the line without them."""
+        out of the ranked rows before anything is hydrated: the store ranks at least `len(never)`
+        more rows than the limit, so the top `limit` of what remains is exactly the line without
+        them."""
         never = frozenset(query.never)
         with self._conn.transaction():
-            ranked = PgPhotoLibrary.ranked_line_in(
-                self._conn, query.model_copy(update={"limit": query.limit + len(never)}))
+            ranked = self._ranked(query, query.limit + len(never))
             members = [member for member in ranked.members
                        if member.asset_id not in never][:query.limit]
-            hydrations = self._repository.hydrate_in(
-                self._conn, [member.asset_id for member in members], now=self._now)
+            unread = [member.asset_id for member in members if member.asset_id not in self._hydrated]
+            self._hydrated.update(self._repository.hydrate_in(self._conn, unread, now=self._now))
         return LineAnswer(
             members=tuple(LineMember(
                 candidate=_candidate_of(member).model_copy(
-                    update=hydrations[member.asset_id].fields()),
+                    update=self._hydrated[member.asset_id].fields()),
                 pools=frozenset(member.pool_keys)) for member in members),
             after=None if ranked.after is None else _candidate_of(ranked.after))
+
+    def _ranked(self, query: LineQuery, depth: int) -> RankedLine:
+        """The top of `query`'s line, at least `depth` deep: the one held, else ranked now."""
+        held = self._ranking
+        if held is not None and held.answers(query, depth):
+            return held.line
+        deeper = held is not None and held.answers(query, 0)
+        depth = max(depth * (RANKED_AHEAD if deeper else 1), RANKED_AT_LEAST)
+        line = PgPhotoLibrary.ranked_line_in(self._conn, query.model_copy(update={"limit": depth}))
+        self._ranking = _Ranking(query=query, depth=depth, line=line)
+        return line
 
     def holding(self, pool_keys: frozenset[str], asset_ids: frozenset[str],
                 ) -> dict[str, frozenset[str]]:

@@ -1,0 +1,31 @@
+[Unit]
+Description=Photo Wall log reader (this Node's journal onto its bus; decision 0051)
+
+[Service]
+User=pw-logs
+Group=pw-logs
+# Reads the journal and dials the bus on loopback; it is asked nothing.
+SupplementaryGroups=systemd-journal
+ExecStart=/usr/bin/python3 -I -B /usr/lib/photo-wall/node/log-reader
+Restart=always
+RestartSec=5
+RuntimeDirectory=photo-wall-logs
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+Slice=photowalllogs.slice
+CPUWeight=20
+IOWeight=20
+MemoryMax=48M
+MemorySwapMax=0
+TasksMax=16
+# Under pressure the reader goes first: nothing on the Node waits for it.
+OOMScoreAdjust=900
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=

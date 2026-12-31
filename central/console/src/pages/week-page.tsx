@@ -54,7 +54,7 @@ function pressWords(power: "on" | "off" | "resume", answer: Answer, now: string 
 /**
  * The week page (`#/schedule`; Power and the week, roadmap 2a + 2b): seven house days from Monday,
  * the Power lane over the Schedules' windows, the now line, Previous and Next week; All off and All
- * on in the header with how long a hold lasts beside them (a held page says until when); every hold with Resume schedule; the Default
+ * on in the header with how long a hold lasts folded beside them (a held page says until when); every hold with Resume schedule; the Default
  * Scene; and Night off's rules. Every band and window is Central's (GET /v1/operator/week): the
  * page works out no time, and reads the house's "today" from Central's read time in the house's
  * zone, never the browser's.
@@ -201,9 +201,8 @@ export interface WeekViewProps {
 }
 
 /**
- * The week page for one read: what a story draws. The header (All off, All on, how long a hold
- * lasts, the weeks), the hold
- * banner while one is in force, the calendar with its colour key (a day at a time on a phone), a
+ * The week page for one read: what a story draws. The header (All off, All on, how long a hold lasts), the hold
+ * banner while one is in force, the weeks over the calendar with its colour key (a day at a time on a phone), a
  * line on how to add a Schedule when none plays this week, the Default Scene and Night off.
  */
 export function WeekView(props: WeekViewProps) {
@@ -218,20 +217,17 @@ function WeekTop({ view }: { view: WeekViewProps }) {
   const names = Object.fromEntries(frames.map((frame) => [frame.id, frame.name]));
   return (
     <Stack>
-      <EntityHeader title={title}>
+      <EntityHeader title={title} actions={<PowerButtons busy={busy} onHold={onHold} />}>
         <Note>{`${zoneNote(read.zone)}.`}</Note>
-        <Inline>
-          <PowerButtons busy={busy} onHold={onHold} />
-          <HoldLastsControl value={read.holdLasts} busy={busy} onChange={onHoldLasts} />
-        </Inline>
-        <Inline label="Weeks">
-          <Button variant="ghost" onClick={() => onWeek(addDays(week.first_day, -7))}>Previous week</Button>
-          <Button variant="ghost" disabled={thisWeek} onClick={() => onWeek(null)}>This week</Button>
-          <Button variant="ghost" onClick={() => onWeek(addDays(week.first_day, 7))}>Next week</Button>
-        </Inline>
       </EntityHeader>
+      <HoldLastsControl value={read.holdLasts} busy={busy} onChange={onHoldLasts} />
       <HoldBanner holds={holds} names={names} now={now} busy={busy} onResume={onResume} />
       {said !== null && <Note live>{said}</Note>}
+      <Inline label="Weeks">
+        <Button variant="ghost" aria-label="Previous week" onClick={() => onWeek(addDays(week.first_day, -7))}>Previous</Button>
+        <Button variant="ghost" disabled={thisWeek} onClick={() => onWeek(null)}>This week</Button>
+        <Button variant="ghost" aria-label="Next week" onClick={() => onWeek(addDays(week.first_day, 7))}>Next</Button>
+      </Inline>
       <PowerLane week={week} names={names} now={now} below={[scheduleLane(week)]} calendarLabel={title} />
       {week.windows.length === 0 && (
         <Note>
@@ -253,7 +249,7 @@ function WeekRules({ view }: { view: WeekViewProps }) {
   const houseHref = formatRoute({ section: "house" } as never);
   return (
     <Stack>
-      <Section title="Default Scene">
+      <Section title="When no Schedule plays">
         <SettingRow kind="house" label="Default Scene" state="idle" defaultLabel="Default: Nothing"
           help="Plays wherever no Schedule does. Nothing leaves those Frames with their last photo."
           control={<Select value={week.default_scene_id ?? NOTHING} options={scenes} onChange={(next) => {

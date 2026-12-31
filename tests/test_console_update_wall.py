@@ -237,6 +237,12 @@ out.pause = {
   cannot: uw.keepPause([{ deviceId: "dev-0", state: "cannot_reboot", label: "Cannot reboot: no session", pause: null }]),
   none: uw.keepPause(rows("back", "waiting")),
 };
+// Decision 0053: the Node went back from the target, whatever its own reboot says; the update pauses on it.
+const back = { players: [{ device_id: "dev-p-a", version: "v1.0.0", went_back: { version: "v3.0.0", at: 1, because: "player_down" } },
+  { device_id: "dev-p-b", version: "v3.0.0", went_back: null }] };
+out.wentBack = { row: after({ wentBack: uw.wentBackFrom(back, "dev-p-a", "v3.0.0") }),
+  skipped: keep({ skipped: true, wentBack: uw.wentBackFrom(back, "dev-p-a", "v3.0.0") }).state,
+  none: [uw.wentBackFrom(back, "dev-p-a", "v2.0.0"), uw.wentBackFrom(back, "dev-p-b", "v3.0.0"), uw.wentBackFrom(null, "dev-p-a", "v3.0.0")] };
 out.count = uw.keepCount(rows("back", "waiting", "coming_back"));
 
 // --- The frozen rollout: only the Nodes a confirmation named are ever rebooted.
@@ -487,3 +493,10 @@ def test_no_sentence_of_update_the_wall_or_releases_uses_the_old_names():
     assert sum(len(texts) for name, texts in said.items() if name not in OTHERS_WORDS) > 80
     assert [(name, text) for name, texts in said.items() if name not in OTHERS_WORDS for text in texts
             if OLD_NAMES.search(PROGRAM.sub("", text))] == []
+
+
+def test_a_node_that_went_back_pauses_the_update_and_says_why():
+    label = ("Back on v1.0.0: v3.0.0 did not come up: its Player was not running. Skip it, or install a version on it "
+             "from Releases")
+    assert _run()["wentBack"] == {"row": {"state": "not_back", "label": label, "pause": label}, "skipped": "skipped",
+                               "none": [None, None, None]}

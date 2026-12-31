@@ -17,7 +17,7 @@ export function Disclosure({ summary, defaultOpen = false, children }: Disclosur
       <Collapsible.Trigger
         className={cn(
           "group inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0",
-          "font-sans text-sm text-accent",
+          "font-sans text-sm text-accent max-md:min-h-11",
           "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
         )}
       >
