@@ -46,6 +46,7 @@ from contracts.node_output import decode_set_time
 from contracts.node_player import PlayerState
 from contracts.node_state import NodeState
 from contracts.port_shows import port_shows, why_no_picture
+from rules.power_press import with_press
 
 FAULTS_SHOWN: Final = 12
 _YEAR_9999: Final = 253_370_764_800
@@ -109,8 +110,15 @@ class FaultRow:
 
 
 @dataclass(frozen=True, slots=True)
+class PowerView:
+    """What holds this Pi's Frames on or off, over the buttons. `held`: whether there is a hold to resume from."""
+    says: tuple[Line, ...]
+    held: bool
+
+
+@dataclass(frozen=True, slots=True)
 class PageView:
-    """`faults` None: the bus was not read, so nothing is known of them. `faults_left_out`: how many older
+    """`power` None: no button would do anything here now. `faults` None: the bus was not read, so nothing is known of them. `faults_left_out`: how many older
     ones are not among them. `faults_since` None: no change has been recorded, or its time is not known."""
     name: str
     about: str | None          # "Raspberry Pi 5 · Version 0.60.0"
@@ -120,6 +128,7 @@ class PageView:
     faults_since: At | None
     faults_left_out: int
     clock_set: bool
+    power: PowerView | None = None
 
 
 _CANT_TELL: Final = Chip(Severity.UNKNOWN, words.CANT_TELL_WORD)
@@ -141,7 +150,8 @@ def page_view(stated: Statements | None, central: CentralAnswer, clock: NodeCloc
         name="This Pi" if node is None else node_name(node.serial), about=None if node is None else _about(node),
         top=_top(stated), sections=(*ports, _player(stated.player), _node(node), _central(central)),
         faults=tuple(_fault_row(fault, times) for fault in faults[:FAULTS_SHOWN]),
-        faults_since=times.at(begun), faults_left_out=max(0, len(faults) - FAULTS_SHOWN), clock_set=clock.is_set)
+        faults_since=times.at(begun), faults_left_out=max(0, len(faults) - FAULTS_SHOWN), clock_set=clock.is_set,
+        power=_power(stated, clock))
 
 
 # --- the top line -----------------------------------------------------------------------------------
@@ -340,6 +350,34 @@ def _display(stated: PortStatements, connection: PortConnection, times: _Times) 
                    (*((says,) if says else ()), *lines), name=name)
 
 
+def _power(stated: Statements, clock: NodeClock) -> PowerView | None:
+    """All off, All on and Resume schedule (decision 0061), where a Frame is or may be placed: what the Pi
+    carries out now, by its own rule (rules/power_press.py)."""
+    power = stated.power
+    if power is None or all(port.placed is Placed.NO for port in stated.ports):
+        return None
+    press = power.press
+    says: list[Line] = []
+    for hold in with_press(power.setup, press).holds:
+        until = None if hold.until is None else decode_set_time(hold.until)
+        if until is not None and clock.is_set and until <= clock.now:
+            continue
+        held = words.HELD_UNTIL.format(power=hold.power.value)
+        no_end = press is not None and press.at is None and hold.hold_id == press.press_id
+        line: Line = (words.HELD_NO_END.format(power=hold.power.value),) if no_end \
+            else (held, words.YOU_RESUME if until is None else At(until), ".")
+        if line not in says:
+            says.append(line)
+    held_now = bool(says)
+    if press is not None and press.power is None and press.at is None:
+        says = [(words.RESUME_WAITS,)]
+    elif not says:
+        says = [(words.BY_SCHEDULE,)]
+    if press is not None and press.at is not None:
+        says.append((words.NOT_HEARD,))
+    return PowerView(tuple(says), held=held_now)
+
+
 def _player(player: PlayerState | None) -> Section:
     if player is None or player.state is PlayerWord.CANT_TELL:
         return Section("Player", (_CANT_TELL,), ((words.PLAYER_UNKNOWN,),))
@@ -442,5 +480,5 @@ class _Times:
         return () if at is None else (" since ", at)
 
 
-__all__ = ["NOTHING_NEEDED", "At", "CentralAnswer", "Chip", "FaultRow", "Line", "NodeClock", "PageView", "Section",
+__all__ = ["NOTHING_NEEDED", "At", "CentralAnswer", "Chip", "FaultRow", "Line", "NodeClock", "PageView", "PowerView", "Section",
            "Severity", "page_view"]

@@ -60,9 +60,10 @@ NODE_BUS_URL: Final = f"nats://127.0.0.1:{NODE_BUS_PORT}"  # what every Node com
 # WALL_API_PREFIX): every reply lands in the reader's account, so a reply subject the reader names can
 # never make JetStream or a local program publish into API (a confused deputy). A reader asks through
 # nats-py's JetStream context with prefix NODE_DOOR_API_PREFIX. Local programs keep the loopback client port, and
-# the local user is admitted only there (LOCAL_CONNECTIONS); the reader at the door, and by name on the
-# loopback port (READER_CONNECTIONS), where the Pi's own page (appliance/page, decision 0055) reads as it,
-# so the server refuses the page every write and every method. node-bus.conf repeats these literally and its config test binds the two; the
+# the local user is admitted only there (LOCAL_CONNECTIONS), and the reader only at the door
+# (DOOR_CONNECTIONS). The Pi's own page (appliance/page, decision 0055) has a user of its own in the reader's
+# account, NODE_PAGE_USER, by name on the loopback port: it reads what the reader may, and may call the methods
+# of NODE_PAGE_METHODS (decision 0061), so the server refuses the page every write and every other method. node-bus.conf repeats these literally and its config test binds the two; the
 # door's port arrives as $PHOTO_WALL_BUS_DOOR_PORT (appliance/boot/bus_environment.py), so tests run
 # several Nodes on one machine. A reader checks it reached the Pi it meant by the server name the
 # door's INFO carries (`bus_server_name`): an address that moved reads unavailable, never another
@@ -80,6 +81,9 @@ NODE_READER_PUBLISH: Final = tuple(NODE_READER_IMPORTS.values())
 # state key does, and the door asks nobody who they are (decision 0051).
 NODE_READER_DENY: Final = (f"{NODE_DOOR_API_PREFIX}.STREAM.MSG.GET.RECORD_logs",)
 NODE_READER_SUBSCRIBE: Final = ("_INBOX.>",)
+NODE_PAGE_USER: Final = "page"
+# What a person may press on the Pi's own page: All off, All on, Resume schedule (contracts/node_press.py).
+NODE_PAGE_METHODS: Final = ("display.method.hold",)
 # nats-server's `allowed_connection_types` values the Node's and the hub's users are confined to: a
 # user admitted on one listener cannot log in on another (the doors' permissions are the server's).
 STANDARD_CONNECTION: Final = "STANDARD"        # a plain TCP client: local programs, Central inside the deployment
@@ -87,7 +91,6 @@ WEBSOCKET_CONNECTION: Final = "WEBSOCKET"      # a door's client: a Pi's reader,
 LEAF_WEBSOCKET_CONNECTION: Final = "LEAFNODE_WS"   # a Node's leaf through Central's origin relay
 LOCAL_CONNECTIONS: Final = (STANDARD_CONNECTION,)
 DOOR_CONNECTIONS: Final = (WEBSOCKET_CONNECTION,)
-READER_CONNECTIONS: Final = (WEBSOCKET_CONNECTION, STANDARD_CONNECTION)
 
 # The page each Pi serves about itself (appliance/page, decision 0055): `http://<the Pi's address>/`.
 NODE_PAGE_PORT: Final = 80

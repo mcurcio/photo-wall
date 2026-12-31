@@ -12,8 +12,10 @@ import threading
 import time
 from collections.abc import Iterator
 from contextlib import suppress
+from uuid import uuid4
 
 import pytest
+from node.display.test_display_power_setup import setup
 from playwright.sync_api import Browser, Page, expect
 from support.node_page import SERIAL, Node, well
 from support.node_statements import display_state, frame_report, node_state
@@ -23,7 +25,9 @@ from appliance.page.server import FRESH_SECONDS, PageServer
 from appliance.page.statements import statements
 from appliance.page.view import CentralAnswer, NodeClock, page_view
 from contracts.layers import NodeFault
+from contracts.node_output import Power
 from contracts.node_state import Presenting
+from rules.power_press import press_of
 
 AT = 1_795_000_000.0
 
@@ -33,6 +37,8 @@ class Pi:
 
     def __init__(self) -> None:
         self.asked = 0
+        self.takes = True
+        self.pressed: list[Power | None] = []
         self.node: Node = well().says(display_state()).frames(frame_report("kitchen", presenting=Presenting(
             assignment_id="a", asset_id="b", since=AT - 300, window=(0, 0, 1, 1), aspect=1.5)))
         self._port = 0
@@ -43,7 +49,7 @@ class Pi:
         self._port = listener.getsockname()[1]
         self.origin = f"http://127.0.0.1:{self._port}/"
         self._loop = asyncio.new_event_loop()
-        self._serving = self._loop.create_task(PageServer(self._draw).serve(listener))
+        self._serving = self._loop.create_task(PageServer(self._draw, self._press).serve(listener))
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
@@ -51,6 +57,13 @@ class Pi:
         self.asked += 1
         clock = NodeClock(now=AT, started=AT - 86_400)
         return page_html(page_view(statements(self.node.read()), CentralAnswer.ANSWERS, clock))
+
+    async def _press(self, power: Power | None) -> bool:
+        """The Pi: Central's setup with the press in front of it, as display_host/presses.py keeps it."""
+        self.pressed.append(power)
+        if self.takes:
+            self.node = self.node.powered(setup(), press_of(uuid4(), power, setup(), "until-resumed", ["hall"], AT))
+        return self.takes
 
     def _run(self) -> None:
         with suppress(asyncio.CancelledError):
@@ -119,4 +132,60 @@ def test_it_reads_with_no_script(browser: Browser, pi: Pi) -> None:
     page.goto(pi.origin)
     expect(page.get_by_text("Nothing on this Pi needs you")).to_be_visible()
     expect(page.get_by_text("Times are in UTC.")).to_be_visible()
+    context.close()
+
+
+@pytest.mark.parametrize("script", [True, False])
+def test_all_off_and_resume_are_pressed_on_a_phone(browser: Browser, pi: Pi, script: bool) -> None:
+    """A real form of a real browser, whose Origin the server holds it to. Mutation probe: Referrer-Policy
+    `no-referrer` -> the browser sends `Origin: null`, and every press is refused."""
+    pi.node = pi.node.powered(setup())
+    context = browser.new_context(java_script_enabled=script, viewport={"width": 320, "height": 700}, has_touch=True)
+    page = context.new_page()
+    page.goto(pi.origin)
+    button = page.get_by_role("button")
+    assert button.all_inner_texts() == ["All off", "All on"]
+    for box in (one.bounding_box() for one in button.all()):
+        assert box is not None and box["height"] >= 44
+    page.get_by_role("button", name="All off").tap()
+    expect(page.get_by_text("Held off until you resume.")).to_be_visible()
+    expect(page.get_by_text("Central has not heard of this yet")).to_be_visible()
+    assert page.url == pi.origin
+    page.get_by_role("button", name="Resume schedule").tap()
+    expect(page.get_by_text("On and off by the schedule.")).to_be_visible()
+    assert pi.pressed == [Power.OFF, None]
+    pi.takes = False
+    page.get_by_role("button", name="All on").tap()
+    expect(page.get_by_text("could not do that just now")).to_be_visible()
+    page.get_by_role("link", name="Back to this Pi's page").tap()
+    expect(page.get_by_role("button", name="All on")).to_be_visible()
+    context.close()
+
+
+def test_another_web_site_cannot_press_for_a_visitor(browser: Browser, pi: Pi) -> None:
+    """The same form on a page of another origin in the same browser."""
+    pi.node = pi.node.powered(setup())
+    context = browser.new_context()
+    page = context.new_page()
+    page.route("http://elsewhere.test/", lambda route: route.fulfill(
+        content_type="text/html", body=f'<form method="post" action="{pi.origin}holds"><button name="power" value="off">x</button></form>'))
+    page.goto("http://elsewhere.test/")
+    with page.expect_response(f"{pi.origin}holds") as answer:
+        page.get_by_role("button").click()
+    assert answer.value.status == 403 and pi.pressed == []
+    context.close()
+
+
+def test_a_look_every_few_seconds_leaves_the_keyboard_on_its_button(browser: Browser, pi: Pi) -> None:
+    pi.node = pi.node.powered(setup())
+    context = browser.new_context()
+    page = context.new_page()
+    page.clock.install()
+    page.goto(pi.origin)
+    page.get_by_role("button", name="All on").focus()
+    pi.node = pi.node.says(node_state(SERIAL, wrong=(NodeFault.TOO_HOT,)), 60)
+    time.sleep(FRESH_SECONDS + .1)
+    page.clock.run_for(REFRESH_SECONDS * 1000)
+    expect(page.get_by_text("1 thing needs you")).to_be_visible()
+    expect(page.get_by_role("button", name="All on")).to_be_focused()
     context.close()

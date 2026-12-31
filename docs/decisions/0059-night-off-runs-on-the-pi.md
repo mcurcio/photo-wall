@@ -46,7 +46,7 @@ flowchart LR
 
 `rules` is a new top-level package that Central and the Pi both run: pure, with no clock and no I/O. 0021 rejected the rule on the Pi because two evaluators of one rule can disagree. There are two readers now, and still one evaluator.
 
-**The whole setup every time.** It is a level, not a list of edits, so a Pi that missed any number of changes needs only the newest. There are no change numbers, because only Central writes it today. Night off buttons on the Pi's own page make a second writer, and that step adds what two writers need.
+**The whole setup every time.** It is a level, not a list of edits, so a Pi that missed any number of changes needs only the newest. There are no change numbers, because only Central writes it today. A press on the Pi's own page is a second writer's, and travels beside the setup, not in it ([0061](0061-night-off-buttons-on-the-pis-page.md)).
 
 **What the Pi does with it.** Its own times replace the Output document's. It works them out again when the setup or the Frame on a port changes, once a day, and when its clock is set back. The console's Test stays in the Output document.
 

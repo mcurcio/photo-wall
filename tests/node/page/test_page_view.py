@@ -10,8 +10,10 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import UTC, datetime
+from uuid import UUID
 
 import pytest
+from node.display.test_display_power_setup import setup
 from support.node_page import NOW, SERIAL, Node, well
 from support.node_statements import (
     SINCE,
@@ -52,6 +54,7 @@ from contracts.node_output import DisplayIdentity, Power
 from contracts.node_player import encode_player_state
 from contracts.node_state import FrameNotDrawn, Presenting, StartFailure, StartStep
 from nodeapi.stored import Stored
+from rules.power_press import press_of
 
 CLOCK = NodeClock(now=NOW, started=NOW - 86_400)
 SHOWN = frame_report("kitchen", presenting=Presenting(
@@ -390,3 +393,48 @@ def test_the_page_shows_no_photo_no_frame_id_no_whole_serial_and_escapes_what_a_
     assert " style=" not in page
     odd = page_html(view(shown().says(node_state(SERIAL, kind="<i>Pi", version="<u>1")))).decode()
     assert "&lt;i&gt;Pi" in odd and "&lt;u&gt;1" in odd and "<u>" not in odd
+
+
+# --- All off, All on, Resume schedule (decision 0061) -------------------------------------------------
+
+UNSET = replace(CLOCK, is_set=False)
+
+
+def pressed(power: Power | None, at: float | None = NOW - 60, *, lasts="until-resumed", over=None):
+    return press_of(UUID(int=7), power, over or setup(), lasts, ["hall"], at)
+
+
+def power_says(node: Node, clock: NodeClock = CLOCK) -> tuple[list[str], bool]:
+    power = view(node, clock=clock).power
+    return [text(line) for line in power.says], power.held
+
+
+@pytest.mark.parametrize(("given", "clock", "lines", "held"), [
+    ((setup(),), CLOCK, ["On and off by the schedule."], False),
+    ((setup(hold=(Power.OFF, None)),), CLOCK, ["Held off until you resume."], True),
+    ((setup(hold=(Power.ON, NOW + 60)),), CLOCK, ["Held on until <-60s ago>."], True),
+    ((setup(hold=(Power.ON, NOW - 60)),), CLOCK, ["On and off by the schedule."], False),
+    # A press Central has not taken up stands in front of Central's own word.
+    ((setup(hold=(Power.ON, None)), pressed(Power.OFF)), CLOCK,
+     ["Held off until you resume.", "Central has not heard of this yet. It holds here meanwhile."], True),
+    ((setup(hold=(Power.ON, None)), pressed(None)), CLOCK,
+     ["On and off by the schedule.", "Central has not heard of this yet. It holds here meanwhile."], False),
+    ((setup(), pressed(Power.OFF, None)), UNSET,
+     ["Held off. This Pi's clock is not set, so Central says until when, once it hears of it."], True),
+    ((setup(hold=(Power.OFF, None)), pressed(None, None)), UNSET,
+     ["Resume schedule was pressed. This Pi's clock is not set, so it waits for Central."], False),
+])
+def test_the_power_section_says_what_holds_this_pis_frames(given, clock, lines, held):
+    node = shown().powered(*given)
+    assert power_says(node, clock) == (lines, held)
+    page = page_html(view(node, clock=clock)).decode()
+    assert [page.count(f'value="{value}"') for value in ("off", "on", "resume")] == [1, 1, int(held)]
+
+
+def test_there_are_no_buttons_where_none_would_do_anything():
+    """Mutation probe: offer them whenever the bus is read -> buttons under an older Central that never ends a hold."""
+    unsaid = shown().powered(setup())
+    del unsaid.latest[next(address for address in unsaid.latest if address.subject.endswith("power-press"))]
+    for node in (shown(), unsaid, Node().says(node_state(SERIAL)).says(port_state()).placed(binding=None).powered(setup())):
+        assert view(node).power is None and b"<form" not in page_html(view(node))
+    assert b"<form" not in page_html(page_view(None, CentralAnswer.ANSWERS, CLOCK))

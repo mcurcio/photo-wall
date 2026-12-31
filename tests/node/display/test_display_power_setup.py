@@ -225,7 +225,7 @@ def test_what_was_there_before_the_callback_never_undoes_what_came_since():
 def test_the_feed_hands_the_setup_over_then_states_it_and_refuses_a_bad_one():
     taken, stated = [], []
     unused = SimpleNamespace()
-    feed = document_feed(SimpleNamespace(setup=taken.append), unused, unused, unused, unused, unused,
+    feed = document_feed(unused, unused, unused, unused, unused, unused, SimpleNamespace(setup=taken.append),
                          SimpleNamespace(put_setup=lambda held: stated.append((held, len(taken)))), None, lambda key: None)
     wanted = setup()
     feed(POWER_SETUP_KEY, Document(encode_power_setup(wanted), "central", None))

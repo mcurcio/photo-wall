@@ -14,18 +14,22 @@ stream). Its three streams:
   Frame bound there, its leases as durations), and one power setup for the whole Pi
   (`contracts.node_power.POWER_SETUP_KEY`, decision 0059: the house's time, Night off and the holds the Pi
   works its own on and off times out from), and the pictures its displays keep
-  (`contracts.node_kept_pictures.KEPT_PICTURES_KEY`, decision 0060). The table leaves the rest of the line to the
+  (`contracts.node_kept_pictures.KEPT_PICTURES_KEY`, decision 0060), and what it says of presses on the Pi's
+  own page (`contracts.node_press.POWER_PRESS_KEY`, decision 0061). The table leaves the rest of the line to the
   record buffer; decision 0017 C11's later "Output layout" document joins this table as its own key
   per Output (`layout-<output_id>`), which a release that lists it applies with no new stream.
 - `KV_state_display`, the state bucket the controller writes: one Output report per Output
   (`output_report_key`), one picture report per Output (`picture_report_key`) and one trial report
   per Output (`trial_report_key`: what the admitted surface presents under a trial), the power setup the
-  Pi holds (POWER_SETUP_KEY), the pictures it keeps (KEPT_PICTURES_KEY), and the two
+  Pi holds (POWER_SETUP_KEY), the pictures it keeps (KEPT_PICTURES_KEY), the press Central has not taken up
+  yet (POWER_PRESS_KEY), and the two
   statements per HDMI port (contracts/node_ports.py, decision 0038: `port_state_key` the port's,
   `display_state_key` its Display's), beside `birth` and `outbox`.
 - `RECORD_display`, the circular record buffer: `display.record.power` (one `PowerAttempt` per
   attempt), `display.record.port` and `display.record.display` (each change of a port's or a
-  Display's statement, contracts/node_ports.py) and the session's own `display.record.call`. The display component registers no method.
+  Display's statement, contracts/node_ports.py) and the session's own `display.record.call`, one per call
+  of the component's one method, `hold` (contracts/node_press.py, decision 0061): All off, All on or Resume
+  schedule, pressed on the Pi's own page and answered by `HoldMethod`.
 
 The slice is built at import, so a key table that does not fit the line fails here, on every
 build, before anything ships.
@@ -38,7 +42,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Final
 
 from contracts.node_calibration import (
@@ -64,6 +68,7 @@ from contracts.node_output import (
     REGION_DOCUMENT_BYTES,
     SCHEMA_MAJOR,
     OutputReport,
+    Power,
     PowerAttempt,
     encode_output_report,
     encode_power_attempt,
@@ -92,8 +97,20 @@ from contracts.node_ports import (
     port_state_key,
 )
 from contracts.node_power import POWER_SETUP_BYTES, POWER_SETUP_KEY, PowerSetup, encode_held_setup
+from contracts.node_press import (
+    HOLD_METHOD,
+    POWER_PRESS_BYTES,
+    POWER_PRESS_KEY,
+    PowerPress,
+    PressAnswer,
+    PressOutcome,
+    decode_press_ask,
+    encode_press_answer,
+    encode_stated_press,
+)
 from contracts.node_state import PLAYER_LINE
 from nodeapi.buffers import KeyTable, Slice, desired_bucket, event_buffer, state_bucket
+from nodeapi.envelope import MethodCall
 from nodeapi.node import NodeSession, Release, StateReader
 
 log = logging.getLogger(__name__)
@@ -101,17 +118,20 @@ log = logging.getLogger(__name__)
 DISPLAY_COMPONENT: Final = "display"
 DISPLAY_VERSION: Final = "1.0.0"                   # the display component's release version (birth)
 POWER_RECORD: Final = "record.power"               # emit subject of a PowerAttempt, under the line
+STATED_SECONDS: Final = 1.0                        # the longest a press waits to be stated before it is answered
 DISPLAY_STATE: Final = KeyTable({**{output_report_key(output): OUTPUT_REPORT_BYTES for output in OUTPUT_IDS},
                                  **{picture_report_key(output): PICTURE_REPORT_BYTES for output in OUTPUT_IDS},
                                  **{trial_report_key(output): TRIAL_REPORT_BYTES for output in OUTPUT_IDS},
                                  **{port_state_key(output): PORT_STATE_BYTES for output in OUTPUT_IDS},
                                  **{display_state_key(output): DISPLAY_STATE_BYTES for output in OUTPUT_IDS},
-                                 POWER_SETUP_KEY: POWER_SETUP_BYTES, KEPT_PICTURES_KEY: KEPT_PICTURES_BYTES})
+                                 POWER_SETUP_KEY: POWER_SETUP_BYTES, KEPT_PICTURES_KEY: KEPT_PICTURES_BYTES,
+                                 POWER_PRESS_KEY: POWER_PRESS_BYTES})
 DISPLAY_DESIRED: Final = KeyTable({**{output_document_key(output): OUTPUT_DOCUMENT_BYTES for output in OUTPUT_IDS},
                                    **{picture_document_key(output): PICTURE_DOCUMENT_BYTES for output in OUTPUT_IDS},
                                    **{region_document_key(output): REGION_DOCUMENT_BYTES for output in OUTPUT_IDS},
                                    **{trial_document_key(output): TRIAL_DOCUMENT_BYTES for output in OUTPUT_IDS},
-                                   POWER_SETUP_KEY: POWER_SETUP_BYTES, KEPT_PICTURES_KEY: KEPT_PICTURES_BYTES})
+                                   POWER_SETUP_KEY: POWER_SETUP_BYTES, KEPT_PICTURES_KEY: KEPT_PICTURES_BYTES,
+                                   POWER_PRESS_KEY: POWER_PRESS_BYTES})
 
 
 def _display_slice() -> Slice:
@@ -126,14 +146,38 @@ def _display_slice() -> Slice:
 DISPLAY_SLICE: Final[Slice] = _display_slice()
 
 
-def display_session(release_digest: str, *, url: str = NODE_BUS_URL) -> NodeSession:
+class HoldMethod:
+    """`hold` on the display session: one press, answered with what came of it. It is registered before the
+    controllers exist, so it answers "not ready" until `serve` gives it what takes presses. The answer is sent
+    once the press is stated on the bus, so whoever pressed reads it back."""
+
+    def __init__(self) -> None:
+        self._press: Callable[[Power | None], PressOutcome] | None = None
+        self._stated: Callable[[], Awaitable[bool]] | None = None
+
+    def serve(self, press: Callable[[Power | None], PressOutcome], session: NodeSession) -> None:
+        self._stated = lambda: session.state.published(POWER_PRESS_KEY, timeout=STATED_SECONDS)
+        self._press = press
+
+    async def __call__(self, call: MethodCall) -> bytes:
+        ask = decode_press_ask(call.payload)
+        if self._press is None or self._stated is None:
+            return encode_press_answer(PressAnswer(outcome=PressOutcome.NOT_READY))
+        outcome = self._press(ask.power)
+        if outcome is PressOutcome.TAKEN:
+            await self._stated()
+        return encode_press_answer(PressAnswer(outcome=outcome))
+
+
+def display_session(release_digest: str, *, url: str = NODE_BUS_URL, hold: HoldMethod | None = None) -> NodeSession:
     """The display component's session, not started: it declares the display line with
     DISPLAY_SLICE, writes birth (Release(DISPLAY_VERSION, digest=release_digest,
-    schema_majors={"display": SCHEMA_MAJOR})) at every attach, registers no method, and exposes the
+    schema_majors={"display": SCHEMA_MAJOR})) at every attach, serves `hold` when given, and exposes the
     desired bucket as `session.desired`. Its start() returns at once and it connects forever, so
     the controller never waits on the bus."""
     return NodeSession(DISPLAY_COMPONENT, DISPLAY_SLICE,
-                       Release(DISPLAY_VERSION, release_digest, {DISPLAY_COMPONENT: SCHEMA_MAJOR}), url=url)
+                       Release(DISPLAY_VERSION, release_digest, {DISPLAY_COMPONENT: SCHEMA_MAJOR}), url=url,
+                       methods=None if hold is None else {HOLD_METHOD: hold})
 
 
 class BusReportSink:
@@ -160,6 +204,17 @@ class BusPowerSetupSink:
 
     def put_setup(self, held: PowerSetup | None) -> None:
         self._session.state.put(POWER_SETUP_KEY, encode_held_setup(held))
+
+
+class BusPressSink:
+    """The press Central has not taken up yet, stated on the display session (POWER_PRESS_KEY). It only
+    queues on the session, so it never blocks."""
+
+    def __init__(self, session: NodeSession) -> None:
+        self._session = session
+
+    def put_press(self, press: PowerPress | None) -> None:
+        self._session.state.put(POWER_PRESS_KEY, encode_stated_press(press))
 
 
 class BusKeptPicturesSink:

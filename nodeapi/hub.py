@@ -108,7 +108,13 @@ from nodeapi.buffers import (
     wall_config,
 )
 from nodeapi.documents import ABSENT, Absent, Conflict, DocumentRefused, DocumentWriter
-from nodeapi.envelope import MethodCall, MethodHandler, caller_headers, writer_of
+from nodeapi.envelope import (
+    SERVICE_ERROR_HEADER,
+    MethodCall,
+    MethodHandler,
+    caller_headers,
+    writer_of,
+)
 from nodeapi.epoch import Token, epoch_of
 from nodeapi.pull import Batch, CursorReader, Gap, Read, StartAt, StreamAbsent
 
@@ -171,7 +177,6 @@ _BACKOFF: Final = (0.1, 2.0)          # first and largest wait while the link is
 _NAMES_SECONDS: Final = _BACKOFF[1]   # how often a running link lists the bus's stream names
 _REQUEST_SECONDS: Final = 5.0
 _DISCOVER_SECONDS: Final = .5
-_SERVICE_ERROR: Final = "Nats-Service-Error-Code"   # nats.micro's error reply header
 
 
 class NodeLink:
@@ -417,7 +422,7 @@ class NodeLink:
         except (nats.errors.Error, asyncio.TimeoutError) as error:
             await self._store.action("call", {**body, "outcome": type(error).__name__})
             raise HubUnavailable(f"call {component}.{method}: {error!r}") from error
-        code = (reply.headers or {}).get(_SERVICE_ERROR)
+        code = (reply.headers or {}).get(SERVICE_ERROR_HEADER)
         await self._store.action("call", {**body, "outcome": "ok" if code is None else f"error {code}"})
         return reply.data
 

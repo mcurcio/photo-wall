@@ -671,7 +671,11 @@ A reading's time says since when the values stand, not when the Node last spoke:
 
 ### The page a Node serves itself
 
-Each Pi on this release or a later one answers `http://<its address>/` in any browser on the home network, with no sign-in and whether or not Central runs ([0055](decisions/0055-a-page-on-each-pi.md)). A Node's page in the console links to it ("See the page this Node serves itself"). It shows what each HDMI port presents or why it shows nothing, whether Central answers, how the Player and the Node are, and recent faults. It changes nothing.
+Each Pi on this release or a later one answers `http://<its address>/` in any browser on the home network, with no sign-in and whether or not Central runs ([0055](decisions/0055-a-page-on-each-pi.md)). A Node's page in the console links to it ("See the page this Node serves itself"). It shows what each HDMI port presents or why it shows nothing, whether Central answers, how the Player and the Node are, and recent faults. Its three buttons are the only thing it changes.
+
+- **All off, All on and Resume schedule** hold this Pi's Frames, with or without Central ([0061](decisions/0061-night-off-buttons-on-the-pis-page.md)). Anyone on the home network can press them. "Central has not heard of this yet" goes once Central is back; the hold then shows in the console, set from "the Node's own page", and the newer of the two words on a Frame stands. **No buttons:** Central or this Pi runs a release without them, or the Pi has not heard from Central since it started, or no Frame is placed on it.
+- **"This Pi could not do that just now":** the display program did not answer. `systemctl status photo-wall-display-controller.service`.
+- **"Forbidden" after a press:** the browser did not say the press came from this page. Open the page by its address and press again.
 
 - **Use it when the console is away,** or when Central calls a Node Offline: if the page opens, the Pi and its network are up.
 - **"Can't tell" at the top** with everything else well: one layer has not spoken, a picture is missing but not yet for two minutes, or Central has not told the Pi since its bus last started whether a Frame is placed on a port.

@@ -17,7 +17,8 @@ The rules it owns (one home each):
 - **Whose timetable:** with a power setup (`setup`), each port's timetable is the one the Pi works out
   for the Frame its document binds there (rules/power_setup.py), in place of the document's; it is worked
   out again when the setup or the document changes, once a day, and when the wall clock is set back, so it
-  never runs out, Central or no Central. While the kernel says the wall clock is not synchronised, the
+  never runs out, Central or no Central. A press on the Pi's own page (`pressed`, decision 0061) is part of
+  that setup. While the kernel says the wall clock is not synchronised, and nobody pressed, the
   document's timetable is followed instead, as long as it lasts: Central rewrites its `now` at every set
   time, so a Pi with no time source still switches with the house. The console test stays the document's.
 - **In force:** the console test while its own count runs, else the timetable at the Pi's wall
@@ -294,6 +295,7 @@ class OutputPowerController:
         self._clock = clock
         self._ports: dict[str, _Port] = {}
         self._setup: PowerSetup | None = None     # what this Pi's times are worked out from; None: none came
+        self._pressed = False                     # a person holds this Pi's Frames: whatever its clock says
         self._looking: str | None = None          # the Output the worker is looking at now
         self._due: dict[str, Trigger] = {}        # Outputs waiting for a look, oldest first
         self._reports: dict[str, OutputReport] = {}
@@ -341,13 +343,14 @@ class OutputPowerController:
                 port.for_change = document.change
                 self._put(output_id, port)
 
-    def setup(self, setup: PowerSetup | None) -> None:
-        """The Pi's power setup arrived (None: one it cannot read, so it holds none): every port's timetable is
-        worked out from it, and a port that now wants something else is acted on. Thread-safe, never blocks."""
+    def setup(self, setup: PowerSetup | None, *, pressed: bool = False) -> None:
+        """The setup to carry out (None: one this Pi cannot read, so it holds none): every port's timetable is
+        worked out from it, and a port that now wants something else is acted on. `pressed`: it holds All off or
+        All on pressed on this Pi, which stands whatever the Pi's clock says. Thread-safe, never blocks."""
         with self._wake:
-            if setup == self._setup:
+            if (setup, pressed) == (self._setup, self._pressed):
                 return
-            self._setup = setup
+            self._setup, self._pressed = setup, pressed
             for output_id, port in self._ports.items():
                 carried = port.document
                 if port.sent is None or carried is None:
@@ -355,6 +358,12 @@ class OutputPowerController:
                 current = self._work_out(port, port.sent)
                 if port.acted is not None and acts_on_new_document(carried.power, current.power, self._clock.time()):
                     self._queue(output_id, Trigger.CHANGE)
+
+    def placed_frames(self) -> frozenset[str]:
+        """The Frames Central's documents place on this Pi. Thread-safe, never blocks."""
+        with self._wake:
+            return frozenset(port.sent.binding.frame_id for port in self._ports.values()
+                             if port.sent is not None and port.sent.binding is not None)
 
     def _work_out(self, port: _Port, sent: OutputDocument) -> OutputDocument:
         """Under the lock: the port's document with the timetable to carry out: this Pi's own from its
@@ -369,10 +378,10 @@ class OutputPowerController:
         return port.document
 
     def _own(self, sent: OutputDocument, wall_now: float) -> bool:
-        """Under the lock: whether this Pi works the times out itself: it holds a setup, and its clock is
-        known to be right or Central's own times have run out."""
+        """Under the lock: whether this Pi works the times out itself: it holds a setup, and a person pressed,
+        its clock is known to be right or Central's own times have run out."""
         return self._setup is not None and (
-            self._clock.time_known() or wall_now >= decode_set_time(sent.power.until))
+            self._pressed or self._clock.time_known() or wall_now >= decode_set_time(sent.power.until))
 
     def _serves(self, port: _Port, sent: OutputDocument, wall_now: float) -> bool:
         """Under the lock: whether the port's timetable is still the one to carry out."""

@@ -412,7 +412,7 @@ def test_the_pictures_are_handed_over_before_a_picture_document_that_was_written
     there = {KEPT_PICTURES_KEY: Document(encode_kept_pictures(keeps(picture())), "central", None)}
     feed = document_feed(unused, SimpleNamespace(keeps=lambda kept: order.append("kept"),
                                                  document=lambda output_id, wanted: order.append("document")),
-                         unused, unused, unused, unused, unused, SimpleNamespace(put_kept=lambda kept: None), there.get)
+                         unused, unused, unused, unused, unused, unused, SimpleNamespace(put_kept=lambda kept: None), there.get)
     for change in (2, 3):
         feed(picture_document_key(OUTPUT), Document(encode_picture_document(document(change)), "central", None))
     assert order == ["kept", "document", "document"]
@@ -427,7 +427,7 @@ def test_the_display_lines_tables_list_the_pictures():
 def test_the_feed_hands_the_pictures_over_then_states_them_and_refuses_a_bad_one():
     taken, stated = [], []
     unused = SimpleNamespace()
-    feed = document_feed(unused, SimpleNamespace(keeps=taken.append), unused, unused, unused, unused, unused,
+    feed = document_feed(unused, SimpleNamespace(keeps=taken.append), unused, unused, unused, unused, unused, unused,
                          SimpleNamespace(put_kept=lambda kept: stated.append((kept, len(taken)))), lambda key: None)
     wanted = keeps(picture({"10": 46}), hold=Hold(1, -1, 1_800_000_000.5), trying=3)
     feed(KEPT_PICTURES_KEY, Document(encode_kept_pictures(wanted), "central", None))

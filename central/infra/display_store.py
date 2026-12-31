@@ -205,7 +205,7 @@ from central.infra.picture_history_store import (
     latest_sent_in,
     picture_entry_in,
 )
-from central.infra.power_store import power_policy_in
+from central.infra.power_store import power_policy_in, press_terms_in, take_press_in
 from central.installation_models import FrameOutput
 from central.live_session import Lease, begin_lease
 from central.transaction_locks import acquire_runtime_locks
@@ -254,6 +254,12 @@ from contracts.node_picture import (
     picture_report_key,
 )
 from contracts.node_power import POWER_SETUP_KEY, encode_power_setup
+from contracts.node_press import (
+    POWER_PRESS_KEY,
+    PowerPress,
+    decode_stated_press,
+    encode_press_terms,
+)
 from contracts.tuning import TestPattern
 from nodeapi.buffers import KV_OPERATION_HEADER, desired_stream, state_prefix, state_stream
 from nodeapi.hub import DocumentSource
@@ -736,7 +742,8 @@ def record_picture_report(conn: Any, device_id: str, report: PictureReport, now:
 class OutputReportJudge:
     """`RecordJudge` for REPORT_STREAM: each newly recorded `output-…` report is recorded on its
     Output (`record_report`), and each `picture-…` report as its Output's picture report
-    (`record_picture_report`), in the commit that records it; a record that is not a valid report
+    (`record_picture_report`), and a press on the Node's own page is taken up (power_store.py
+    `take_press_in`, decision 0061), in the commit that records it; a record that is not a valid report
     for its key is logged with its coordinates and skipped. A Node's ports are recorded
     with a Player enrolled on it or none; a retired Node's are not. `wakes` tells this process's document source that the Node's facts changed.
 
@@ -757,9 +764,10 @@ class OutputReportJudge:
     def judge_in(self, conn: Any, device_id: str, stream: str, items: tuple[Read, ...]) -> None:
         if stream != REPORT_STREAM or not items:
             return
+        presses = tuple(press for item in items if (press := self._press_of(device_id, item)) is not None)
         reports = tuple(report for report in (self._report_of(device_id, stream, item) for item in items)
                         if report is not None)
-        if not reports:
+        if not reports and not presses:
             return
         if _losses_due(conn, device_id, reports):
             acquire_runtime_locks(conn)
@@ -779,7 +787,19 @@ class OutputReportJudge:
                     self._losses.restored_in(conn, device_id=device_id, output_id=report.output_id, at=now)
             else:
                 record_picture_report(conn, device_id, report, now)
+        for press in presses:
+            take_press_in(conn, device_id, press, now)
         self._wakes.wake(device_id)
+
+    @staticmethod
+    def _press_of(device_id: str, item: Read) -> PowerPress | None:
+        if item.subject.removeprefix(REPORT_SUBJECT) != POWER_PRESS_KEY or (item.headers or {}).get(KV_OPERATION_HEADER):
+            return None
+        try:
+            return decode_stated_press(item.data)
+        except ValueError as refused:
+            log.warning("press refused: device=%s epoch=%s seq=%s: %s", device_id, item.token.epoch, item.token.seq, refused)
+            return None
 
     @staticmethod
     def _report_of(device_id: str, stream: str, item: Read) -> OutputReport | PictureReport | None:
@@ -1037,7 +1057,8 @@ def output_documents(conn: Any, device_id: str, now: float, *, trials: TrialProj
     `_trial_digest` differs (the trial's identity, sequence, candidate and Central's deadlines,
     never its durations); on a rise it is encoded with the leases' durations from `now` and kept in
     `outputs.trial_document`, which is served unchanged between rises, so a wake never re-arms a
-    lease on the Pi. A Node with no Player is served too (its ports are unbound); a retired one gets
+    lease on the Pi. Last, what a Node is told of presses on its own page (POWER_PRESS_KEY, decision
+    0061): naming one as taken ends it there, so everything it changed is before it. A Node with no Player is served too (its ports are unbound); a retired one gets
     nothing. Lock order: the Node's `devices` row (FOR SHARE), then `frames` (every trial
     projected first, `record_sent_in` appending), then `outputs`."""
     if not hold_node_in(conn, device_id, "FOR SHARE"):
@@ -1126,6 +1147,7 @@ def output_documents(conn: Any, device_id: str, now: float, *, trials: TrialProj
                                                   previous=latest_sent_in(conn, port), picture=picture,
                                                   test_pattern=pattern, display_id=row["d_id"]))
         documents[picture_document_key(output_id)] = encode_picture_document(wanted)
+    documents[POWER_PRESS_KEY] = encode_press_terms(press_terms_in(conn, device_id, policy))
     return documents
 
 

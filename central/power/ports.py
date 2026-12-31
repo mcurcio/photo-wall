@@ -62,6 +62,6 @@ class PowerCommands(Protocol):
         """As `all_off`, on."""
         ...
 
-    def resume_schedule(self, frame_ids: tuple[str, ...]) -> None:
+    def resume_schedule(self, frame_ids: tuple[str, ...], *, by: Actor) -> None:
         """End the holds on `frame_ids` at once (#91); a Frame with none is no error."""
         ...

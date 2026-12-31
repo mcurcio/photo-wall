@@ -1,7 +1,7 @@
-"""The Pi's own page over a Node's real bus (decision 0055): read as the bus's `reader`, whom the server
+"""The Pi's own page over a Node's real bus (decision 0055): read as the bus's `page`, whom the server
 itself refuses every write, method and stream; an empty bus and one that is away.
 
-Mutation probe: give the reader any other publish permission in node-bus.conf."""
+Mutation probe: give the page any other publish permission in node-bus.conf."""
 from __future__ import annotations
 
 import asyncio
@@ -18,7 +18,7 @@ from appliance.page.central import CentralCheck
 from appliance.page.runner import draw
 from appliance.page.statements import HISTORY, LATEST, statements
 from contracts.layers import NodeFault, PortConnection
-from contracts.node_link import NODE_DOOR_API_PREFIX, NODE_READER_USER
+from contracts.node_link import NODE_DOOR_API_PREFIX, NODE_PAGE_USER
 from nodeapi.buffers import state_prefix, state_stream
 from nodeapi.stored import HISTORY_SPAN, BusAway, read_stored, state_address
 
@@ -87,7 +87,7 @@ def test_a_bus_that_hangs_costs_a_visitor_no_more_than_the_timeout(bus):
         bus.resume()
 
 
-def test_the_server_refuses_the_readers_every_write_method_and_stream(bus):
+def test_the_server_refuses_the_page_every_write_and_stream_and_every_method_but_its_own(bus):
     asyncio.run(well().put_on(bus))
     before, refused = read(bus), []
 
@@ -98,7 +98,7 @@ def test_the_server_refuses_the_readers_every_write_method_and_stream(bus):
         return any(subject.lower() in line and "permissions violation" in line for line in refused)
 
     async def attempt() -> None:
-        client = await nats.connect(servers=[bus.client_url], user=NODE_READER_USER, password=NODE_READER_USER,
+        client = await nats.connect(servers=[bus.client_url], user=NODE_PAGE_USER, password=NODE_PAGE_USER,
                                     allow_reconnect=False, error_cb=heard)
         for subject in (f"{state_prefix('host')}node", "host.record.node", "host.method.reboot", "apps.method.restart",
                         f"$JS.API.STREAM.DELETE.{state_stream('host')}", f"$JS.API.STREAM.PURGE.{state_stream('host')}",

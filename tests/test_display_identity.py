@@ -58,6 +58,7 @@ from contracts.node_output import (
 from contracts.node_output import OutputReport as WireReport
 from contracts.node_picture import picture_document_key
 from contracts.node_power import POWER_SETUP_KEY
+from contracts.node_press import POWER_PRESS_KEY
 from nodeapi.epoch import Token
 from nodeapi.pull import Batch, Read
 
@@ -257,7 +258,7 @@ def test_the_output_document_changes_only_when_its_body_does(registry):
     _bind(registry, _frame(registry, "kitchen"), pi, "HDMI-A-1")
     first = _documents(registry, "pi-a")
     assert sorted(first) == [output_document_key("HDMI-A-1"), output_document_key("HDMI-A-2"),
-                             picture_document_key("HDMI-A-1"), picture_document_key("HDMI-A-2"), KEPT_PICTURES_KEY, POWER_SETUP_KEY,
+                             picture_document_key("HDMI-A-1"), picture_document_key("HDMI-A-2"), KEPT_PICTURES_KEY, POWER_SETUP_KEY, POWER_PRESS_KEY,
                              region_document_key("HDMI-A-1"), region_document_key("HDMI-A-2"),
                              trial_document_key("HDMI-A-1"), trial_document_key("HDMI-A-2")]
     document = decode_output_document(first[output_document_key("HDMI-A-1")])

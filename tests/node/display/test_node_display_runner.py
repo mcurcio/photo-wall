@@ -130,7 +130,7 @@ def test_the_handoffs_hold_each_outputs_newest_binding():
 
     handoffs = Handoffs(SimpleNamespace(withdrawals={}, grants={}))
     ignored = SimpleNamespace(document=lambda output_id, document: None)
-    feed = document_feed(ignored, ignored, ignored, ignored, ignored, handoffs, None, None, lambda key: None)
+    feed = document_feed(ignored, ignored, ignored, ignored, ignored, handoffs, None, None, None, lambda key: None)
     power = OutputPower(Power.ON, (), "2099-01-01T00:00:00Z", Darkness.DISPLAY_OFF, None)
     bound = OutputDocument("HDMI-A-1", 2, power, BEST_DETECTED, False, False, 0, OutputBinding("kitchen", 3, 5))
     feed("output-HDMI-A-1", Document(encode_output_document(bound), "central", None))
@@ -213,7 +213,7 @@ def test_main_starts_the_display_session_without_the_central_config(monkeypatch,
     started = []
     monkeypatch.setattr(runner, "_unit", lambda unit: {"MainPID": "1"})
     monkeypatch.setattr(runner, "display_session",
-                        lambda digest: SimpleNamespace(start=lambda: started.append(digest)))
+                        lambda digest, hold: SimpleNamespace(start=lambda: started.append(digest)))
     monkeypatch.setattr(sys, "argv", ["display-controller", "--runtime", str(tmp_path)])
     monkeypatch.setattr(os, "umask", lambda mask: 0)
     with pytest.raises(OSError):                       # no compositor control socket here
@@ -228,7 +228,7 @@ def test_main_starts_the_display_session_without_the_central_config(monkeypatch,
 ])
 def test_the_config_takes_the_runtime_path_alone(monkeypatch, tmp_path, config, accepted):
     monkeypatch.setattr(runner, "_unit", lambda unit: {"MainPID": "1"})
-    monkeypatch.setattr(runner, "display_session", lambda digest: SimpleNamespace(start=lambda: None))
+    monkeypatch.setattr(runner, "display_session", lambda digest, hold: SimpleNamespace(start=lambda: None))
     path = tmp_path / "node-config"
     path.write_text(json.dumps(config))
     monkeypatch.setattr(sys, "argv", ["display-controller", "--runtime", str(tmp_path),
@@ -619,7 +619,7 @@ def test_the_document_feed_routes_each_document_by_its_key_and_ignores_the_rest(
                          SimpleNamespace(document=lambda output_id, document: turned.append((output_id, document))),
                          SimpleNamespace(document=lambda output_id, region: regions.append((output_id, region))),
                          SimpleNamespace(document=lambda output_id, document: trials.append((output_id, document))),
-                         SimpleNamespace(document=lambda output_id, binding: bindings.append((output_id, binding))), None, None,
+                         SimpleNamespace(document=lambda output_id, binding: bindings.append((output_id, binding))), None, None, None,
                          lambda key: None)
     wanted = OutputDocument("HDMI-A-1", 2, OutputPower(Power.ON, (), "2099-01-01T00:00:00Z", Darkness.DISPLAY_OFF, None),
                             BEST_DETECTED, False, False, 90, None)
@@ -653,7 +653,7 @@ def region_feed():
                          SimpleNamespace(document=lambda output_id, document: turned.append(output_id)),
                          SimpleNamespace(document=lambda output_id, region: regions.append((output_id, region))),
                          SimpleNamespace(document=lambda output_id, document: None),
-                         SimpleNamespace(document=lambda output_id, binding: None), None, None, lambda key: None)
+                         SimpleNamespace(document=lambda output_id, binding: None), None, None, None, lambda key: None)
     return feed, powered, turned, regions
 
 

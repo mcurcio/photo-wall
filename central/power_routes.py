@@ -79,9 +79,9 @@ def mount_power_routes(app: FastAPI, *, admin: Any, queries: PowerQueries, comma
     def unreached() -> tuple[UnreachedNode, ...]:
         return reach.unreached()
 
-    @app.post(POWER + "resume", dependencies=[Depends(admin)], status_code=204, response_class=Response)
-    def resume(request: ResumeRequest) -> Response:
-        commands.resume_schedule(request.frame_ids)
+    @app.post(POWER + "resume", status_code=204, response_class=Response)
+    def resume(request: ResumeRequest, by: Actor = Depends(admin)) -> Response:
+        commands.resume_schedule(request.frame_ids, by=by)
         return Response(status_code=204)
 
 
