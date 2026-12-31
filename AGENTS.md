@@ -140,4 +140,4 @@ Under `CI`, a skip outside `CI_SKIP_ALLOWLIST` fails. Details: [runbook tests](d
 - Covered Runs advance logically and reveal current state. Natural completion and downward-only cancellation differ.
 - Operational equipment state remains distinct from authored content.
 - [Plug-and-play PXE provisioning](docs/requirements.md#player-provisioning) brings a Player into the central system without local setup.
-- [Players are Immich-unaware](docs/requirements.md#central-media-boundary) and obtain media exclusively from the central Photo Wall service.
+- [Players are Immich-unaware](docs/requirements.md#central-media-boundary) and obtain media exclusively from the central Photo Wall service. A Node's Content, not yet built, may contact Immich for that Node's own shows ([0057](docs/decisions/0057-the-parts-on-each-pi.md)).

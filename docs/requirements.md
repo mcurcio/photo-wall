@@ -12,6 +12,8 @@ Immich remains the system of record for media and library metadata. Photo Wall o
 
 ## Central media boundary
 
+**Changed by the owner's answer of 2026-12-31** ([0057](decisions/0057-the-parts-on-each-pi.md#the-three-answers), guidance): the Player never knows about Immich. A Node's Content may contact Immich, for that Node's own shows. Central's shows still get their media from Central. No Node has its own shows or a Content part yet, so until one is built the rest of this section describes every Node.
+
 Players must be completely Immich-unaware. The central show system supplies all Player media and playback instructions, owns every Immich interaction, and translates upstream assets into upstream-neutral Player asset identities. Players must have no Immich-specific SDK, integration logic, queries, credentials, or upstream configuration, and must never contact Immich directly, including through a media redirect.
 
 This boundary applies to Player software, configuration, protocols, and network access. It does not require stripping embedded metadata from the supplied media bytes.
