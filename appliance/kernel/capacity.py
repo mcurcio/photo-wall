@@ -125,6 +125,10 @@ LINES: Final[tuple[MemoryLine, ...]] = (
     MemoryLine("display-controller", 64 * MIB, "E (W4)",
                cgroup="photo-wall-display-controller.service", parent="base"),
     MemoryLine("health", 64 * MIB, "E (W4); unchanged", cgroup="photo-wall-health.service", parent="base"),
+    # Only while somebody looks (decision 0055). It takes the last room the base slice has.
+    MemoryLine("page", 96 * MIB, "M 47: its resident peak with every library page counted as its own, on "
+               "an x86-64 cloud machine (2026-12-31); not yet on a Pi", peak_bytes=47 * MIB,
+               cgroup="photo-wall-page.service", parent="base"),
     # The bus's own slice, outside the base slice (E-E3C-CUT-6), and persistent, so its counters
     # survive the bus's restarts (erratum E-E3C-S5-3); the unit is its one member.
     MemoryLine("bus", NODE_BUS_MEMORY_MAX,

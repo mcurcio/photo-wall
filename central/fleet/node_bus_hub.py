@@ -2,7 +2,7 @@
 design §7.2 rows "Hub runner and Fleet generator", "NodeLink supervisors", §9.6, §9.7, §11; errata
 E-E3D-CUT-6, -7).
 
-A look runs at a wake (`wake`: a Player state commit, which every enrolment and retirement is, or a
+A look runs at a wake (`wake`: an equipment change, which every enrolment and retirement is, or a
 release, deployment or Install write, heard on the worker's LISTEN, central/node_bus_wiring.py), when
 the hub moved (every HUB_PING_SECONDS Fleet asks the hub, not the database, for its server id and the
 leaves it holds: a hub that restarted, stopped answering, or links or drops a leaf), and at most
@@ -17,9 +17,8 @@ sees them. A hub that does not answer is retried at the next look; the file and 
 is Central's own failure and ends the loop.
 
 Each look also runs the worker's per-look work it was handed (`each_look`: a running install moves
-on, central/infra/player_versions.py `advance_installs`), in a thread after the hub was kept. A
-download finishing sends no wake of its own (its ready write is the asset cache's): the look
-HUB_LOOK_SECONDS bounds moves that install on.
+on, central/infra/player_versions.py `advance_installs`), in a thread after the hub was kept. The
+outcome of a download wakes the look that moves its install on (central/infra/outcomes.py).
 
 Presence (S4): every look whose `HubAdmin.linked()` answered records, in one transaction, which
 enrolled Nodes' leaves the hub holds and that the hub was reachable; a look that did not reach the

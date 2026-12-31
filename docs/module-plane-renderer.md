@@ -321,7 +321,9 @@ lease), presents every Output's held composition again at the frame time
 - **Every fence is asked.** `finish` ends by asking every outstanding fence (black pictures,
   pattern grounds, every layer's draw); a failed layer's draw is given up at once. While only a
   fence is pending, the next turn is `FENCE_POLL` (1 ms) away, so the planning tick and the
-  decoders' callbacks run between asks. Cost: up to a millisecond between a fence signalling and
+  decoders' callbacks run between asks. An ask is not a turn: `FrameLoop` calls
+  `PlaneRenderer.waiting`, which asks the fences alone and composes nothing, until one has signalled,
+  something else falls due, or a call since may owe something. Cost: up to a millisecond between a fence signalling and
   its picture's commit. Prior art not taken yet: an EGL native fence fd
   (`EGL_ANDROID_native_fence_sync`) watched by the main loop would wake on the signal itself;
   it needs the Pi to prove Mesa V3D's support.

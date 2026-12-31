@@ -73,3 +73,34 @@ Measured on a local Central and worker with `pg_stat_statements` (top-level stat
 3. **Both Procrastinate workers ask for a job every 5 s** although a job deferred to run now wakes them by NOTIFY. Left as it is: a worker asks again only on a NOTIFY or that poll, never when a job ends, so a job held back by its lock (a check queued while the same check runs) or due a moment later waits for the next poll. At 30 s, the Immich connection's re-check after a changed address missed its 15 s (`test_immich_connection.py`); the poll is what bounds that wait.
 
 Not measured here and unchanged: what a Pi's bus writes (`node_states`, a transaction per drained batch) and what each photo change costs (an observation, the session's state). The open console's 5 s poll (`/v1/operator/snapshot` and Home, about 450 statements a minute on an empty install) is the next change.
+
+## Amended 2026-12-31: a playing wall's repeated work
+
+The owner asked for "optimizations that improve performance or resource usage" (chat, 2026-12-31). The amendment above measured a quiet install; this one measures a wall that plays, and removes work done again though nothing had changed.
+
+Measured on one 4-core x86 machine: a hub, a Node bus, Central, the worker, PostgreSQL and the Player, one Frame, 21,000 photos in a Scene of one-hour turns with 40-second videos in a Scene over it. Each figure is 120 s after a 7-minute warm-up. Five builds (the old one, and each change added in turn) ran side by side on that machine and one PostgreSQL, twice, started in opposite orders; both runs are shown. So compare the columns, not the absolute values. This is a busy wall, a new video every 40 s; a quiet one saves less. No console was open, and there was no Home Assistant, second Frame or second Pi.
+
+| A minute, or thousandths of one core | Before | After |
+|---|---|---|
+| SQL statements, BEGIN and COMMIT included | 3,675 and 3,315 | 1,865 and 1,875 |
+| Transactions committed | 514 and 479 | 223 and 232 |
+| KB PostgreSQL sends to Central and the worker | 4,742 and 4,105 | 1,645 and 1,647 |
+| PostgreSQL's time without lock waits, ms | 794 and 789 | 523 and 608 |
+| Waiting for the planning locks, ms | 661 and 503 | 285 and 425 |
+| Central's CPU | 24.6 and 26.3 | 21.2 and 23.2 |
+| The worker's CPU | 16.1 and 17.6 | 12.7 and 14.0 |
+| The Player's CPU | 37.2 and 41.7 | 27.0 and 31.4 |
+
+Central's CPU fell by about 3 in both runs, not far above the 2 by which like builds differ. The old build planned 20 times in each window, the new one 16 and 17: a repeated pass saved is part of the change. Memory, the hub's CPU and the length of a scheduler tick (about 200 ms) did not change beyond the runs' own spread, and the WAL written varied too much between runs to say. Each source and its fix:
+
+1. **A sparse line was ranked again at each depth** (`central/media_repository.py` `PgSceneLines`). While few of a Scene's photos are measured, the Planner reads its line again at twice the depth, and each read ranked the whole pool. A pass keeps the ranking it has. It shows most with few photos measured: there (one run of each, 150 s of warm-up) a tick fell from 356 to 212 ms and PostgreSQL's time, lock waits included, from 3,359 to 1,427 ms a minute. With every photo measured, as in the table, no ranking is saved, and PostgreSQL sends about 150 KB a minute more, since at least 64 photos are read each time.
+2. **Each stored plan offer was read and parsed on every pass, settle, status, delivery and readiness report**, though an offer never changes; it was 58 to 59% of what PostgreSQL sent. Each process keeps what it read, by the row's version (`central/infra/plan_offer_store.py`).
+3. **Readers woke for what they do not read.** Every commit to a Player's state woke the scheduler, its own tick's included, the worker's hub work and both processes' watch of the Nodes, which read who is enrolled and what is bound. The scheduler no longer hears its own tick (`BY_THE_TICK`), and equipment changes have a channel of their own (`central/infra/equipment_wakes.py`). This is about 90% of the fall in statements and nearly all of the fall in transactions.
+4. **The Player read every file its plan had secured whole every 10 s to verify it, and took a whole frame turn each millisecond while the GPU drew.** It now asks whether a file was touched and reads the bytes every 10 minutes or after a failure (`player/cache.py`), and asks the fence alone (`PlaneRenderer.waiting`). The table's Player has no GPU, so it shows the first alone (and no 10-minute read fell inside the window). The second was timed apart on the same x86 machine with a stand-in GPU (Python's own cost, no driver): a poll went from 37 to 149 µs down to 1.3 µs. What that saves on a Pi is **not measured**.
+
+What it gives up:
+
+- Damage to a cached file that changes neither its size nor its times (a failing disk) is noticed within about 10 minutes, not 10 s, unless a decode or integrity failure comes first.
+- A Pi's changed address reaches Home Assistant's door within a minute; before, the next plan's commit carried it, if one came sooner.
+- A Player whose planning fails twice running is tried again at the next wake or planned tick, at most a minute later. Before, it was tried a second later whenever that tick had written anything.
+- Which offers exist and at which version is still asked of the table each time, so a pass is not free of the database; decision 0034 and its follow-ups own that.

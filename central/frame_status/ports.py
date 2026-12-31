@@ -198,7 +198,7 @@ class ScreenFacts(Protocol):
         ...
 
     def dark(self) -> Mapping[str, str]:
-        """Each Frame whose screen its Node's statements say is dark (central/fleet/nothing_drawn.py), with
+        """Each Frame whose screen its Node's statements say is dark (contracts/port_shows.py), with
         the code the wall shows."""
         ...
 

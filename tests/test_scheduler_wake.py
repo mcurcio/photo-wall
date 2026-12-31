@@ -6,22 +6,28 @@ stands in for time, over a fake coordinator (unit) and over the real app's Sched
 on PostgreSQL (db): an idle wall rests SCHEDULER_IDLE_SECONDS, a Program window opening 30 s on
 wakes it then, a Player with layers wakes it at the next renewal boundary, a Scene saved through the
 API wakes the app's own loop at once, and retention runs every RETENTION_EVERY, never in a tick.
-An Install written by the console wakes FleetHub's look through the worker's LISTEN.
+An Install written by the console, a change of the equipment and a finished download wake FleetHub's look
+through the worker's LISTEN; the playing wall never does. A tick's own writes never tick it again.
 
 Mutation probes: (1) return `now + 1` from `Scheduler.tick` -> the idle test counts 600 ticks;
 (2) drop `runtime.next_event_at` from `Coordinator._advance_runtime` -> the window opens at the
 60 s ceiling; (3) call `retain` from `tick` -> the cadence test counts a retention per tick;
 (6) drop `notify_releases_in` from `PgPlayerVersions._set_in` -> FleetHub waits for its ceiling;
-(7) `PgStateWakes.wake` drops a wake while no `changed` waits -> the early-wake test waits 60 s.
+(7) `PgStateWakes.wake` drops a wake while no `changed` waits -> the early-wake test waits 60 s;
+(8) drop `ignored=BY_THE_TICK` from the app's scheduler wakes -> a tick that plans is ticked again;
+(9) LISTEN on PLAYER_STATE_CHANNEL in `NodeBus` -> the playing wall wakes FleetHub's look.
 """
 from __future__ import annotations
 
 import asyncio
 import threading
 import time
+from collections.abc import Callable
+from contextlib import contextmanager
 
 import pytest
 from fastapi.testclient import TestClient
+from support.devices import node_of
 from support.house_time import UTC_HOUSE, set_house, window_program
 from test_planning_isolation import players, scene
 from test_player_versions import _install
@@ -33,7 +39,11 @@ from central.coordination import Advance
 from central.db import Database
 from central.infra.central_state import PgStateWakes
 from central.infra.display_store import DisplayWakes
+from central.infra.outcomes import JobOutcomes, OutcomeStatus
+from central.infra.transactions import PgTransaction
+from central.kernel.job_types import FetchSealedEnvironment, SyncReleases
 from central.node_bus_wiring import NodeBus, RoomLightsWall
+from central.registry import FrameCreate
 from central.runtime import Scene
 from central.scheduler import (
     RETENTION_EVERY,
@@ -233,6 +243,30 @@ def test_a_scene_saved_through_the_api_wakes_the_loop_at_once(registry):
         assert len(ticked) > before, "the save's commit wakes the loop"
 
 
+@pytest.mark.db
+def test_a_tick_that_plans_is_not_ticked_again_for_what_it_wrote(registry):
+    """One change, one tick: the plan, the offer and the grant a tick commits wake the Player's socket
+    and not the scheduler, which rests until something else changed or its own answer falls due."""
+    set_house(registry.db, UTC_HOUSE)
+    players(registry, 1)
+    app = create_app(registry.db, registry.clock, ADMIN, run_scheduler=True)
+    ticked: list[float] = []
+    tick = app.state.scheduler.tick
+    app.state.scheduler.tick = lambda: (ticked.append(time.monotonic()), tick())[1]
+    runtime = app.state.coordinator.runtime
+    runtime.command("set_scene", scene("black", "frame-0", 3600), by="console")
+    with TestClient(app):
+        time.sleep(3)                                  # the LISTEN's connect wakes it once
+        before, sockets = len(ticked), app.state.player_state_wakes.count()
+        runtime.command("activate", "black", "black-1", 1000, by="console")
+        time.sleep(3)
+        with registry.db.transaction() as conn:
+            offered = conn.execute("SELECT max(revision) AS revision FROM plan_offers").fetchone()["revision"]
+        assert offered == 2                            # the empty wall's, then the Scene's
+        assert len(ticked) == before + 1
+        assert app.state.player_state_wakes.count() >= sockets + 2    # the command's, then the tick's own
+
+
 # The worker's LISTEN wakes FleetHub's look.
 
 class FleetLook:
@@ -265,9 +299,10 @@ class Documents:
         raise AssertionError("no WALL here: the document is never read")
 
 
-@pytest.mark.db
-def test_an_install_wakes_fleethubs_look_through_the_workers_listen(registry, versions_wall):  # noqa: F811
-    client, _world, _uploads, _upstream = versions_wall
+@contextmanager
+def looked(registry):
+    """The worker's NodeBus on its real LISTEN, with no hub (each watch keeps trying): yields a function
+    that answers whether FleetHub's look was woken by what `change` commits, waited for up to `within`."""
     fleet = FleetLook()
 
     async def hub_session(stop: asyncio.Event) -> None:
@@ -275,23 +310,73 @@ def test_an_install_wakes_fleethubs_look_through_the_workers_listen(registry, ve
 
     bus = NodeBus(Database(registry.db.dsn, application_name="photo-wall-test"), fleet, (Links(),),
                   DisplayWakes(), RoomLightsWall(Documents()), hub_session=hub_session,
-                  state_wakes=PgStateWakes(), hub_url="nats://127.0.0.1:9")   # no hub: each watch keeps trying
+                  state_wakes=PgStateWakes(), hub_url="nats://127.0.0.1:9")
     loop = asyncio.new_event_loop()
     stop = asyncio.Event()
     worker = threading.Thread(target=lambda: loop.run_until_complete(bus.run(stop)))
     worker.start()
-    try:
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline and fleet.wakes == 0:
-            time.sleep(.05)
-        assert fleet.wakes >= 1, "the LISTEN connects (and wakes once for what it missed)"
-        time.sleep(.5)
+
+    def woken_by(change: Callable[[], object], within: float = 3) -> bool:
         before = fleet.wakes
-        assert _install(client, "pi-a", "v2.0.0").status_code == 200
-        deadline = time.monotonic() + 3
+        change()
+        deadline = time.monotonic() + within
         while time.monotonic() < deadline and fleet.wakes == before:
             time.sleep(.05)
-        assert fleet.wakes > before, "the Install's commit wakes FleetHub's look"
+        return fleet.wakes > before
+
+    try:
+        assert woken_by(lambda: None, within=10), "the LISTEN connects (and wakes once for what it missed)"
+        time.sleep(.5)
+        yield woken_by
     finally:
         loop.call_soon_threadsafe(stop.set)
         worker.join(30)
+
+
+@pytest.mark.db
+def test_an_install_wakes_fleethubs_look_through_the_workers_listen(registry, versions_wall):  # noqa: F811
+    client, _world, _uploads, _upstream = versions_wall
+    with looked(registry) as woken_by:
+        assert woken_by(lambda: _install(client, "pi-a", "v2.0.0").raise_for_status())
+
+
+@pytest.mark.db
+def test_the_equipment_wakes_fleethubs_look_and_the_playing_wall_does_not(registry, app):
+    """What the look reads (who is enrolled, which Frame each Output carries, a Frame's name for Home
+    Assistant) wakes it when it changes; a tick that plans and offers, many times a minute, never does."""
+    (player,) = players(registry, 1)
+    node = node_of(registry, player["player_id"])
+    runtime = app.state.coordinator.runtime
+    with looked(registry) as woken_by:
+        assert woken_by(lambda: registry.create_frame(FrameCreate(id="hall", surface_id="wall"), by="console"))
+        assert woken_by(lambda: registry.rename_frame("hall", "Hall", by="console"))
+        assert woken_by(lambda: registry.unbind("frame-0", expected_generation=1, by="console"))
+        assert woken_by(lambda: registry.bind("frame-0", node, "HDMI-A-1", expected_generation=2, by="console"))
+
+        def plays() -> None:
+            runtime.command("set_scene", scene("black", "frame-0", 3600), by="console")
+            runtime.command("activate", "black", "black-1", 1000, by="console")
+            app.state.scheduler.tick()
+        assert not woken_by(plays, within=1)
+        with registry.db.transaction() as conn:
+            assert conn.execute("SELECT count(*) AS n FROM plan_offers").fetchone()["n"] == 1
+
+
+@pytest.mark.db
+def test_a_download_that_ended_wakes_the_look_an_install_waits_for(registry):
+    """Made the first time, fetched again after the cache cleaner removed it (its record stands), or
+    given up; another job's end does not."""
+    deployed, other = FetchSealedEnvironment(sha256="a" * 64), SyncReleases()
+    outcomes = JobOutcomes()
+
+    def ended(job, status: OutcomeStatus = "ok") -> Callable[[], None]:
+        def record() -> None:
+            with registry.db.transaction() as conn:
+                outcomes.record(PgTransaction(conn), job, status=status,
+                                reason=None if status == "ok" else "not_found", retry_not_before=None, now=1.0)
+        return record
+    with looked(registry) as woken_by:
+        assert woken_by(ended(deployed))
+        assert woken_by(ended(deployed))
+        assert woken_by(ended(deployed, "terminal"))
+        assert not woken_by(ended(other), within=1)

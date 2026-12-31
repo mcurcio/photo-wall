@@ -125,6 +125,17 @@ Description: Photo Wall card chooser
  The appliance.health context: which card each port's screen shows, from what
  the Player and the HDMI ports state on this Node.
 
+Package: photo-wall-node-page
+Architecture: all
+Depends: python3,
+ photo-wall-common (= ${pw-version:photo-wall-common}),
+ photo-wall-uplink (= ${pw-version:photo-wall-uplink}),
+ photo-wall-node-kernel (= ${pw-version:photo-wall-node-kernel}),
+ ${misc:Depends}
+Description: Photo Wall page of one Pi
+ The appliance.page context: the read-only web page the Node serves about
+ itself, from what its layers state on its bus.
+
 Package: photo-wall-node-apps
 Architecture: all
 Depends: python3,
@@ -185,7 +196,7 @@ Depends: python3,
 Description: Photo Wall Player
  The Player and its launcher: the app root's program.
 
-# The composition the base installs: the seven launchers (appliance/launchers/<launcher>/, each
+# The composition the base installs: the eight launchers (appliance/launchers/<launcher>/, each
 # naming its PATH, which the import check holds to its entry's imports), the base's units, slices
 # and target (enabled by debian/photo-wall-node.links), its system users and runtime directories,
 # the bus configuration and the base ABI (debian/base-abi). nats-server is upstream's .deb, in the
@@ -198,6 +209,7 @@ Depends: photo-wall-common (= ${pw-version:photo-wall-common}),
  photo-wall-node-host (= ${pw-version:photo-wall-node-host}),
  photo-wall-node-display (= ${pw-version:photo-wall-node-display}),
  photo-wall-node-health (= ${pw-version:photo-wall-node-health}),
+ photo-wall-node-page (= ${pw-version:photo-wall-node-page}),
  photo-wall-node-apps (= ${pw-version:photo-wall-node-apps}),
  photo-wall-node-boot (= ${pw-version:photo-wall-node-boot}),
  nats-server (= ${nats:Version}),

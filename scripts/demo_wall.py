@@ -1129,6 +1129,25 @@ def preserved_locks(before, after):
     return checked
 
 
+class LocksAcrossAChange:
+    """Proof that a photo pool's change left secured assignments alone, gathered from every sample.
+
+    A plan lease lasts seconds and a library check may take longer, so one sample from before the
+    change can outlive all its locks. Each sample is therefore held against the one just before it,
+    and what counts is the pair the pool changed between."""
+
+    def __init__(self, before):
+        self.last, self.pool = before, before["pool"]["asset_ids"]
+        self.preserved = None
+
+    def see(self, snapshot):
+        """Refuse a changed live lock at once; at the pool's first change, note how many held."""
+        held = preserved_locks(self.last, snapshot)
+        if self.preserved is None and snapshot["pool"]["asset_ids"] != self.pool:
+            self.preserved = held
+        self.last = snapshot
+
+
 def current_outputs(report):
     """Recorder events carry every content change; last event is current content."""
     latest = {event["output_id"]: event for event in report["events"]}
@@ -1442,16 +1461,18 @@ def upstream_faults(run):
         change_key="evolved_change",
     )
     expected = sorted(expected_pool(evolved, connection_ref))
-    snapshot, reports = await_state(
-        lambda snapshot, _: check_finished(snapshot, evolved_check, "ok")
-        and snapshot["pool"]["asset_ids"] == expected,
-        "live_membership_timeout",
-    )
-    checked = preserved_locks(before, snapshot)
-    require(checked > 0, "live_lock_proof_empty")
+    locks = LocksAcrossAChange(before)
+
+    def evolved_in_central(snapshot, _):
+        locks.see(snapshot)
+        return (check_finished(snapshot, evolved_check, "ok")
+                and snapshot["pool"]["asset_ids"] == expected)
+
+    snapshot, reports = await_state(evolved_in_central, "live_membership_timeout")
+    require(locks.preserved, "live_lock_proof_empty")
     require({item["run_id"] for item in before["locks"]} == {item["run_id"] for item in snapshot["locks"]},
             "live_run_changed")
-    record("evolved", snapshot, reports, preserved_live_locks=checked, upstream=evolved)
+    record("evolved", snapshot, reports, preserved_live_locks=locks.preserved, upstream=evolved)
     live = asset_ids_of(evolved, connection_ref, labelled("older-live", "newer-live"))
     snapshot, reports = await_state(lambda snapshot, reports: all(any(
         job["asset_id"] == asset_id and job["state"] == "ready" and any(

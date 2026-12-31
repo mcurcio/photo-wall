@@ -10,10 +10,10 @@ One source package, `photo-wall` (`debian/`, `3.0 (native)`, `debhelper-compat (
 |---|---|---|
 | `photo-wall-common` | `contracts`, `nodeapi`, less the modules only Central imports (`debian/rules` `CENTRAL_ONLY`: `nodeapi/hub.py`, `contracts/node_release.py`, and the release pipeline's `contracts/node_rollout.py`) | base, app root |
 | `photo-wall-uplink` | `uplink` (stdlib-only) | base, app root |
-| `photo-wall-node-kernel`, `-host`, `-display`, `-health`, `-apps`, `-boot` | one Node context each; `-display` is the one architecture-dependent context (the Meson-built shell, the diagnostic client and `abi.json`) | base |
+| `photo-wall-node-kernel`, `-host`, `-display`, `-health`, `-page`, `-apps`, `-boot` | one Node context each; `-display` is the one architecture-dependent context (the Meson-built shell, the diagnostic client and `abi.json`) | base |
 | `photo-wall-frame-client` | the frame client's `.so` | app root |
 | `photo-wall-player` | `player/` and its launcher | app root |
-| `photo-wall-node` | the composition: units, slices, the target, system users, runtime directories, the bus configuration, the seven base launchers, `abi.json`; Depends on every context at its exact version and on `nats-server (= the pin)` | base |
+| `photo-wall-node` | the composition: units, slices, the target, system users, runtime directories, the bus configuration, the eight base launchers, `abi.json`; Depends on every context at its exact version and on `nats-server (= the pin)` | base |
 | `photo-wall-netboot-init` | stage 1 and an initramfs-tools hook that copies it, `uplink` and the CA bundle into the netboot initramfs | the scratch root that builds the initrd |
 
 Also in the local repo, built or fetched but not part of the source package: `python3-nats` (`debian-packaging/python-nats/`, the pinned nats-py sdist built with pybuild), upstream's own `nats-server` arm64 `.deb`, checked against a pinned sha256, and Photo Wall's Weston, `weston`, `libweston-14-0` and `libweston-14-dev` ([Weston](#weston)).
