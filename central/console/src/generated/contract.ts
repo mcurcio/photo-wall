@@ -39,10 +39,6 @@ export interface BulbColour {
   typed_kelvin: TypedKelvin;
 }
 
-export interface ByEyeRequest {
-  parts: ("display" | "signal-range" | "shadows" | "white")[];
-}
-
 export interface Calibration {
   fit?: PositionBox;
   revision?: number;
@@ -1061,7 +1057,6 @@ export interface SittingView {
   cards: number[];
   closeness: Closeness | null;
   codes: number[];
-  columns: number;
   hint: string | null;
   kind: Kind | null;
   late: boolean;
@@ -1219,12 +1214,6 @@ export const LIMITS = {
       maximum: 10000,
       minimum: 2000,
       multipleOf: 100,
-    },
-  },
-  ByEyeRequest: {
-    parts: {
-      maxItems: 4,
-      minItems: 1,
     },
   },
   Calibration: {

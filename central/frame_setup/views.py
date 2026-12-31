@@ -128,7 +128,6 @@ class SittingView(Model):
     hint: str | None
     row: int
     codes: tuple[int, ...]              # the squares on the Frame, in reading order
-    columns: int
     narrowed: float                     # how far a pad has closed in, 0 to 1
     closeness: Closeness | None
     left: tuple[str, ...]               # the lights still to match, by name
@@ -248,7 +247,7 @@ def sitting_view(sitting_id: UUID, sequence: int, sitting: Sitting, house: House
         sitting_id=sitting_id, sequence=sequence, part=sitting.part, ask=sitting.ask, kind=sitting.kind,
         light=sitting.light, light_name=None if light is None else light.name, low=sitting.low,
         level=None if sitting.lamps is None or sitting.light is None else sitting.lamps.get(sitting.light),
-        card=sitting.card, cards=sitting.hung, hint=sitting.hint, row=sitting.row, codes=codes, columns=drawings.ROW,
+        card=sitting.card, cards=sitting.hung, hint=sitting.hint, row=sitting.row, codes=codes,
         narrowed=0.0 if sitting.pad is None else sitting.pad.narrowed, closeness=sitting.closeness,
         left=tuple(house.lights[light_id].name for light_id in sitting.queue if light_id in house.lights),
         shown=shown and not waiting, waiting=waiting, late=late, unseen=unseen, lease_until=lease_until)

@@ -288,14 +288,7 @@ class PgDisplaySetup:
                                                   run.ended_at, run.card_cells, run.session_id),
             status=status_view(setup_status(found)), found=found_views(found))
 
-    # ---- found records (the by-eye pass and All settings write their own) ----
-
-    def record(self, display_id: UUID, part: str, how: How, against: Against, *, note: str | None = None) -> None:
-        """A part set outside a run (the by-eye pass's Done, a hand edit): its record, no spread."""
-        with self._db.transaction() as conn:
-            now = _CLOCK.now_in(conn)
-            _write_found_in(conn, display_id, part, Found(how=how, against=against, spread=None, run=None, at=now,
-                                                          note=note))
+    # ---- found records ----
 
     def found(self, display_id: UUID) -> dict[str, Found]:
         with self._db.read_snapshot() as conn:
