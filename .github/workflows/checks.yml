@@ -254,7 +254,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - id: python-uv
@@ -271,7 +271,7 @@ jobs:
             --volume "$GITHUB_WORKSPACE:/work:ro" \
             --volume "$RUNNER_TEMP/console-catalog:/evidence" --workdir /work \
             --env PHOTO_WALL_BROWSER_TESTS=1 --env PYTHONDONTWRITEBYTECODE=1 \
-            --env PHOTO_WALL_TEST_SHARD=${{ matrix.shard }}/4 \
+            --env PHOTO_WALL_TEST_SHARD=${{ matrix.shard }}/6 \
             --env CI --env PHOTO_WALL_CATALOG_ACTUAL=/evidence \
             --env UV_PROJECT_ENVIRONMENT=/tmp/photo-wall-browser-venv \
             --env UV_PYTHON_DOWNLOADS=never --env UV_VERSION \

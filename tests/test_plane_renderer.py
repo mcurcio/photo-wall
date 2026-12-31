@@ -1121,6 +1121,67 @@ def test_a_video_that_has_ended_takes_a_new_light_on_its_last_frame():
     assert len(rig.fitter.draws) == draws + 1
 
 
+def _ended_early(ends_early: str, *, first_at: float = 0):
+    """A 10 s video in a 30 s layer, presented from `first_at` (plan time is the rig's clock)."""
+    rig = Rig()
+    clip = video("clip", start=0, end=30, media_origin=0)
+    clip = replace(clip, layer=clip.layer.model_copy(update={"ends_early": ends_early, "variant":
+        clip.layer.variant.model_copy(update={"duration": 10.0})}))
+    timebase = first_at - rig.clock()
+    decode = prepared_video(rig, clip)
+
+    def at(now: float) -> None:
+        rig.clock.now = now - timebase
+        rig.present(replace(clip, position=clip.layer.position(now)), timebase=timebase)
+        rig.renderer.finish()
+
+    for step in range(6):
+        at(first_at + 0.1 + step / 30)
+    return rig, decode, at
+
+
+@pytest.mark.parametrize("ends_early", ["hold_last", "show_first", "loop"])
+def test_what_a_video_shows_past_its_end(ends_early):
+    """Decision 0054. Mutation probe: drop `entry.first == "owed"` from `_may_take` -> a video that
+    shows its first picture plays on."""
+    rig, decode, at = _ended_early(ends_early)
+    assert decode.seeks[-1] == pytest.approx(0.1, abs=0.05)
+    seeks = len(decode.seeks)
+    due = rig.renderer.due()
+    assert (due is None) if ends_early == "hold_last" else due == pytest.approx(rig.clock() + 9.8, abs=0.1)
+    at(9.9)
+    assert len(decode.seeks) == seeks
+    decode.ended = True
+    at(10.02)
+    assert decode.seeks[seeks:] == ([] if ends_early == "hold_last" else [0.0])
+    if ends_early == "hold_last":
+        return
+    decode.ended = False
+    drawn = len(rig.fitter.draws)
+    for step in range(1, 5):
+        decode.push(100 + step)
+        decode.on_frame()
+        at(10.02 + step / 30)
+    assert len(rig.fitter.draws) - drawn == (1 if ends_early == "show_first" else 4)
+    assert decode.seeks[seeks:] == [0.0]
+    if ends_early == "loop":
+        decode.ended = True
+        at(20.1)
+        assert decode.seeks[seeks:] == [0.0, 0.0]
+
+
+def test_a_video_first_shown_past_its_end_shows_its_first_picture():
+    rig, decode, at = _ended_early("show_first", first_at=15)
+    drawn = len(rig.fitter.draws)
+    decode.push(50)
+    decode.on_frame()
+    at(16)
+    decode.push(51)
+    decode.on_frame()
+    at(16.1)
+    assert decode.seeks[-1] == 0 and len(rig.fitter.draws) == drawn + 1 and rig.renderer.due() is None
+
+
 def test_a_fading_lamp_never_holds_up_a_still_and_a_light_a_person_edits_is_waited_for():
     """The still is drawn again under each light it can keep up with, its last picture shown until
     then. An edit of the Frame's lighting is what a person is told of when it shows (a trial's
@@ -1401,7 +1462,105 @@ def test_due_asks_a_pending_fence_again_soon_never_at_once():
     assert rig.renderer.due() == pytest.approx(rig.clock.now + FENCE_POLL)
     rig.device.signal()
     rig.renderer.finish()                               # its draw taken up with nothing asking again
+    assert rig.renderer.due() == rig.clock.now          # one turn, to show it if anything holds it
+    rig.renderer.frame()
+    rig.renderer.finish()
     assert rig.renderer.due() is None
+
+
+def test_a_picture_finished_within_a_turn_is_shown_by_the_next_whatever_else_is_drawn():
+    """The fence signals after the turn's commits: `finish` takes that frame up and draws the next one,
+    whose fence is pending. The turn that shows the finished one is due now, not when that fence signals."""
+    rig = Rig()
+    clip = video("clip", start=0)
+    decode = prepared_video(rig, clip)
+    rig.settle(clip)
+    rig.device.hold = True
+    decode.push(2)
+    decode.on_frame()
+    rig.renderer.frame()
+    rig.renderer.finish()
+    decode.push(3)
+    decode.on_frame()
+    rig.clock.tick()
+    rig.renderer.frame()
+    rig.device.signal()
+    rig.renderer.finish()                               # frame 2 taken up, frame 3 drawn
+    commits = len(rig.screens.commits)
+    assert rig.renderer.due() == rig.clock.now and rig.renderer.waiting() is None
+    rig.renderer.frame()
+    assert len(rig.screens.commits) == commits + 1
+    rig.renderer.finish()
+    rig.renderer.due()
+    assert rig.renderer.waiting() is not None           # and then only frame 3's fence is waited for
+
+
+def test_waiting_out_a_draw_asks_its_fence_and_takes_no_turn():
+    """While the GPU draws a video's frame and nothing else is owed, the frame loop's poll composes,
+    commits and asks the compositor nothing; the fence's signal owes a turn, which commits the frame."""
+    rig = Rig()
+    clip = video("clip", start=0)
+    decode = prepared_video(rig, clip)
+    rig.settle(clip)
+    assert rig.renderer.due() is None and rig.renderer.waiting() is None      # nothing drawn: no poll
+    rig.device.hold = True
+    decode.push(2)
+    decode.on_frame()
+    rig.renderer.frame()
+    rig.renderer.finish()
+    at, commits = rig.renderer.due(), len(rig.screens.commits)
+    assert at == pytest.approx(rig.clock.now + FENCE_POLL)
+    asked = rig.screens.presentation
+    rig.screens.presentation = rig.screens.grant = None                       # a turn would call them
+    for _ in range(20):
+        rig.clock.now = at
+        at = rig.renderer.waiting()
+        assert at == pytest.approx(rig.clock.now + FENCE_POLL)
+    rig.device.signal()
+    assert rig.renderer.waiting() is None
+    del rig.screens.grant
+    rig.screens.presentation = asked
+    rig.renderer.frame()
+    assert len(rig.screens.commits) == commits + 1
+
+
+@pytest.mark.parametrize("ask", ["prepare", "present", "release", "set_room_lights", "frame"])
+def test_whatever_may_owe_a_turn_ends_the_wait_for_a_fence(ask):
+    rig = Rig()
+    clip, still = video("clip", start=0), photo("still", start=50)
+    decode = prepared_video(rig, clip)
+    rig.settle(clip)
+    rig.device.hold = True
+    decode.push(2)
+    decode.on_frame()
+    rig.renderer.finish()
+    rig.renderer.due()
+    assert rig.renderer.waiting() is not None
+    {"prepare": lambda: rig.renderer.prepare(still, framed()), "present": lambda: rig.present(clip),
+     "release": lambda: rig.renderer.release("clip"), "frame": decode.on_frame,
+     "set_room_lights": lambda: rig.renderer.set_room_lights(RoomLightsDocument(change=1, lights={}))}[ask]()
+    assert rig.renderer.waiting() is None
+
+
+def test_a_fade_that_comes_due_ends_the_wait_for_a_fence():
+    """A draw still pending when the shown photo's fade-out starts: the turn is taken for the fade."""
+    rig = Rig()
+    leaving, coming = photo("leaving", start=0, end=11, fade_out=1.0), photo("coming", start=20)
+    rig.ready(leaving)
+    rig.settle(leaving)
+    rig.device.hold = True
+    for _ in range(10):
+        rig.renderer.prepare(coming, framed())
+        rig.renderer.finish()
+        rig.clock.tick()
+    rig.clock.now = 9.0
+    rig.present(leaving)
+    rig.renderer.finish()
+    rig.renderer.due()
+    rig.clock.now = 9.5
+    assert rig.renderer.waiting() is not None
+    rig.clock.now = 10.05
+    assert rig.renderer.waiting() is None
 
 
 def test_a_video_that_fails_while_its_draw_is_fenced_leaves_nothing_owed():
@@ -1441,6 +1600,7 @@ def test_a_black_picture_nobody_asks_for_again_is_asked_by_finish_and_retired_by
         rig.present(dark, frame=frame)
         rig.renderer.finish()                           # the new size's black drawn, fence pending
     rig.device.signal()
+    rig.renderer.finish()
     rig.renderer.finish()
     assert rig.renderer.due() is None
     assert rig.device.made - made == 4

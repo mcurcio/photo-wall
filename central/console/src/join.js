@@ -172,10 +172,11 @@ export function rankedContributions(runtime, frameId) {
  *
  * @param {object} runtime the `/v1/operator/runtime` payload (snapshot.runtime)
  * @param {string} frameId
+ * @param {string} [name] how the Frame is named; its id without one
  * @returns {{heading: string, rows: Array<{intent: object, sentence: string}>,
  *            limit: string}|null} null when nothing targets the frame
  */
-export function explainPrecedence(runtime, frameId) {
+export function explainPrecedence(runtime, frameId, name = frameId) {
   const ranked = rankedContributions(runtime, frameId);
   if (ranked.length === 0) {
     return null;
@@ -201,7 +202,7 @@ export function explainPrecedence(runtime, frameId) {
     return `${lead} same Run of ${root}; the later child Scene is on top.`;
   };
   return {
-    heading: `Central's Runs on ${frameId}: ${winner.scene_id} (${tag(winner)}) on top.`,
+    heading: `Central's Runs on ${name}: ${winner.scene_id} (${tag(winner)}) on top.`,
     rows: ranked.map((intent, index) => ({
       intent,
       sentence: index === 0 ? `${intent.scene_id} (${tag(intent)}) is on top.` : underneath(intent),

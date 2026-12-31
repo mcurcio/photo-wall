@@ -16,7 +16,7 @@ from central.app import create_app
 
 
 def _create(client, frame_id: str, **fields) -> dict:
-    response = client.post("/v1/operator/frames", headers=AUTH, json=frame_body(frame_id, **fields))
+    response = client.post("/v1/operator/frames", headers=AUTH, json={**frame_body(frame_id), "name": None, **fields})
     assert response.status_code == 201, response.text
     return response.json()
 

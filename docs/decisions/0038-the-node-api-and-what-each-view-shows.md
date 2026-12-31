@@ -361,6 +361,8 @@ Branch `feat/node-layers`, 2026-12-11. **Not tried on a Node yet (NOT RUN).**
 | `player` on the `apps` line, now with `wrong_since` | the app broker and its stop step | since when the Player has been stopped, not responding or out of open files |
 | the `health` line | **gone** | it carried one verdict over all the layers |
 
+The two records were first written with [0055](0055-a-page-on-each-pi.md) (`display.record.port`, `display.record.display`); until then the display controller put the state alone.
+
 - **The card on a dark screen** is chosen from the same statements, taken on the Node itself, so it works with Central away and the bus stopped. One rule, `contracts/fault_order.py`, chooses for the card, for a port's line on the Node's page and for a dark Frame's cause: the Node, its Player, the port, the Display, then the Player's reason for the Frame.
 - **Home and the Frame's page** kept every word, cause and fix they had (N3 was open); a test holds each code to what it read before.
 

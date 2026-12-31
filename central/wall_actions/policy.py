@@ -12,15 +12,16 @@
 - `cut_anchor`: which turn a cut at an instant replaces: the turn on screen when at least half of it is
   left, else the same Run's next turn on that Frame, so the photo after a Skip shows for at least half a
   turn and at most a turn and a half.
+- `listed_by_hand`: which photos of a hand-placed Run Never show keeps out.
 """
 from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import get_args
 
-from central.wall_actions.model import FrameNow, Pause, WallActionRefusal, WallAsk
+from central.wall_actions.model import FrameNow, NeverListed, Pause, WallActionRefusal, WallAsk
 
 _ASKS: tuple[WallAsk, ...] = tuple(sorted(get_args(WallAsk)))
 
@@ -74,6 +75,14 @@ def successor_id(anchor_id: str, cause: str) -> str:
     passes and never equal to an Intent's own id."""
     identity = json.dumps([anchor_id, cause], separators=(",", ":"), allow_nan=False)
     return "assignment-" + hashlib.sha256(identity.encode()).hexdigest()[:32]
+
+
+def listed_by_hand(asset_refs: Iterable[str], never: Mapping[str, NeverListed],
+                   admitted_at: float | None) -> frozenset[str]:
+    """The hand-placed photos of a Run admitted at `admitted_at` that Never show keeps out: those listed
+    before it was admitted (a Run already playing keeps what a person placed)."""
+    return frozenset(asset for asset in asset_refs if (entry := never.get(asset)) is not None
+                     and admitted_at is not None and admitted_at > entry.listed_at)
 
 
 def cut_anchor(turn_end: float, next_turn_end: float | None, at: float, cycle_seconds: float) -> float:

@@ -2,7 +2,10 @@ import React, { useId, useRef, useState } from "react";
 
 import { FRAME_ID_PATTERN } from "./frameIds.js";
 import { factText } from "./facts.js";
+import { frameLabel, frameSaid } from "./domain/fed-frame.ts";
 import { frameChip, frameStatusIn } from "./domain/frame-status.ts";
+import { nameRefusal } from "./domain/given-name.ts";
+import { CONSTANTS } from "./generated/contract.ts";
 import { isBound, plannedFor } from "./join.js";
 import { pointToPlacement, project, unsizedOutlinePx } from "./projection.js";
 
@@ -55,7 +58,7 @@ import { pointToPlacement, project, unsizedOutlinePx } from "./projection.js";
  * happened. `regionRef` (optional) is attached to the plan region so the Unplaced tray
  * can move focus here after its own delete.
  *
- * @typedef {{createFrame: (id: string, placement: object, video: boolean) => Promise<{ok: boolean, error?: string}>,
+ * @typedef {{createFrame: (id: string, placement: object, video: boolean, name: string) => Promise<{ok: boolean, error?: string}>,
  *            placeFrame: (frameId: string, placement: object) => Promise<{ok: boolean, error?: string}>,
  *            takeTrayDrag: () => string|null,
  *            dropFromTray: (frameId: string, point: object, viewport: object, surfaceId: string) => void,
@@ -137,6 +140,7 @@ export function Plan({ snapshot, surfaceId, selection, onSelect, regionRef, edit
   const [placement, setPlacement] = useState(PLACEMENT_DEFAULTS);
   const [video, setVideo] = useState(true);
   const [frameId, setFrameId] = useState("");
+  const [name, setName] = useState("");
   const hintId = useId();
   const [formError, setFormError] = useState(/** @type {string|null} */ (null));
   // True once the current press has moved past the threshold — read by a frame's
@@ -256,6 +260,7 @@ export function Plan({ snapshot, surfaceId, selection, onSelect, regionRef, edit
     setFormError(null);
     setVideo(true);
     setFrameId("");
+    setName("");
     setPlacement(where);
     setPlacementForm({ mode: "create" });
   };
@@ -296,15 +301,15 @@ export function Plan({ snapshot, surfaceId, selection, onSelect, regionRef, edit
       return;
     }
     const id = frameId;
-    edit.createFrame(id, framePlacement, video)
+    edit.createFrame(id, framePlacement, video, name.trim())
       .then((result) => {
         if (result.ok) {
           setPlacementForm(null);
           setFormError(null);
         } else if (result.error === "frame_exists") {
-          setFormError(`A frame named ${id} already exists.`);
+          setFormError(`A Frame with the id ${id} already exists.`);
         } else {
-          setFormError(`Could not create the frame: ${result.error}`);
+          setFormError(nameRefusal(result));
         }
       })
       .catch((error) => setFormError(`Could not create the frame: ${error?.message ?? "server error"}`));
@@ -352,6 +357,7 @@ export function Plan({ snapshot, surfaceId, selection, onSelect, regionRef, edit
         )}
         {placed.map(({ id, rect, sized }, index) => {
           const selected = selection === id;
+          const name = frameLabel(snapshot, id);
           const planned = plannedFor(snapshot?.runtime, id, isBound(framesById.get(id)));
           const plannedText = factText(planned.fact);
           const health = frameChip(frameStatusIn(snapshot, id));
@@ -361,7 +367,7 @@ export function Plan({ snapshot, surfaceId, selection, onSelect, regionRef, edit
                 className="plan__frame"
                 role="button"
                 tabIndex={0}
-                aria-label={`Frame ${id}`}
+                aria-label={frameSaid(name)}
                 aria-pressed={selected}
                 {...(edit === null
                   ? { onClick: () => onSelect(id) }
@@ -388,19 +394,8 @@ export function Plan({ snapshot, surfaceId, selection, onSelect, regionRef, edit
                   textAnchor="middle"
                   dominantBaseline="middle"
                 >
-                  {id}
+                  {name}
                 </text>
-                {!sized && (
-                  <text
-                    x={rect.x + rect.w / 2}
-                    y={rect.y + rect.h / 2 + 20}
-                    className="plan__label plan__label--note"
-                    textAnchor="middle"
-                    dominantBaseline="middle"
-                  >
-                    size not known yet
-                  </text>
-                )}
               </g>
               <clipPath id={`${clipPrefix}-${index}`}>
                 <rect x={rect.x} y={rect.y} width={rect.w} height={rect.h} />
@@ -408,7 +403,7 @@ export function Plan({ snapshot, surfaceId, selection, onSelect, regionRef, edit
               <g
                 className="plan__status"
                 role="group"
-                aria-label={`Frame ${id} status`}
+                aria-label={`${frameSaid(name)} status`}
                 clipPath={`url(#${clipPrefix}-${index})`}
               >
                 <circle
@@ -427,6 +422,18 @@ export function Plan({ snapshot, surfaceId, selection, onSelect, regionRef, edit
                 >
                   {plannedText}
                 </text>
+                {/* Here, not in the tile's button: its name is what it says. */}
+                {!sized && (
+                  <text
+                    x={rect.x + rect.w / 2}
+                    y={rect.y + rect.h / 2 + 20}
+                    className="plan__label plan__label--note"
+                    textAnchor="middle"
+                    dominantBaseline="middle"
+                  >
+                    size not known yet
+                  </text>
+                )}
                 {planned.phase === "outro" && (
                   <text x={rect.x + 22} y={rect.y + 30} className="plan__phase">
                     Ending (outro)
@@ -463,8 +470,8 @@ export function Plan({ snapshot, surfaceId, selection, onSelect, regionRef, edit
       )}
 
       {edit !== null && placementForm != null && (
-        <form className="plan__new-frame" aria-label={placementForm.mode === "create" ? "New frame" : `Place frame ${placementForm.frameId}`} onSubmit={submitPlacement}>
-          <h3 className="plan__new-frame-title">{placementForm.mode === "create" ? "New frame" : `Edit placement for ${placementForm.frameId}`}</h3>
+        <form className="plan__new-frame" aria-label={placementForm.mode === "create" ? "New frame" : `Place frame ${frameLabel(snapshot, placementForm.frameId)}`} onSubmit={submitPlacement}>
+          <h3 className="plan__new-frame-title">{placementForm.mode === "create" ? "New frame" : `Edit placement for ${frameLabel(snapshot, placementForm.frameId)}`}</h3>
           {placementForm.mode === "create" && <>
           <label className="plan__new-frame-field">
             Frame id
@@ -489,6 +496,11 @@ export function Plan({ snapshot, surfaceId, selection, onSelect, regionRef, edit
               ? `Not usable. ${FRAME_ID_HINT}`
               : FRAME_ID_HINT}
           </p>
+          <label className="plan__new-frame-field">
+            Name (optional)
+            <input type="text" maxLength={CONSTANTS.NAME_MAX} value={name} onChange={(event) => { setName(event.target.value); setFormError(null); }} />
+          </label>
+          <p className="plan__new-frame-hint">What the console calls it. Left empty, Central names it “Frame 1”, “Frame 2” and so on.</p>
           </>}
           <label className="plan__new-frame-field">X position (mm)
             <input required autoFocus={placementForm.mode === "edit"} type="number" step="any" value={placement.x_mm} onChange={(event) => setPlacement({ ...placement, x_mm: event.target.value })} />
@@ -527,13 +539,13 @@ export function Plan({ snapshot, surfaceId, selection, onSelect, regionRef, edit
         <div
           className="plan__selection"
           role="group"
-          aria-label={`Selected frame ${selection}`}
+          aria-label={`Selected frame ${frameLabel(snapshot, selection)}`}
         >
           <button type="button" onClick={openPlacementEdit} disabled={placementForm != null}>
-            {`Edit placement for ${selection}`}
+            {`Edit placement for ${frameLabel(snapshot, selection)}`}
           </button>
           <button type="button" className="plan__delete" onClick={onDelete}>
-            {`Delete frame ${selection}`}
+            {`Delete frame ${frameLabel(snapshot, selection)}`}
           </button>
         </div>
       )}

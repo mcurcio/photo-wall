@@ -104,7 +104,12 @@ export function identityProblems(kind, draft, existingIds) {
 export const PLAYBACK_LABELS = Object.freeze({
   cycle: "Each photo shows for",
   cycleHint: "Videos play to the end.",
+  cycleHintLongest: "Videos play to the end, and a photo beside a longer video stays until it does.",
+  cycleHintShortest: "Beside a video, a photo leaves when the shortest video ends.",
   loop: "Keep repeating",
+  pace: "When Frames move on",
+  leader: "Which video leads",
+  endsEarly: "When a video ends early",
   transition: "Transition",
   fade: "Fade between photos",
   ending: "How it ends",
@@ -115,6 +120,42 @@ export const PLAYBACK_LABELS = Object.freeze({
   noRepeatDays: "Don't repeat within",
   cropLimit: "Crop limit",
 });
+
+/**
+ * When a Scene's Frames move on (decision 0054, central/wall_plan/pace.py `Pace`), as stored: one
+ * tagged value, so a setting that means nothing beside the others is never held. "In step": photos
+ * together, a video to its end, then its Frame rejoins; "Each on its own": each when its own picture
+ * ends; "One video leads": all together, when the longest or the shortest one ends, a shorter video
+ * showing its last picture, its first, or playing again until the longest does.
+ *
+ * @typedef {"hold_last"|"show_first"|"loop"} EndsEarly
+ * @typedef {{kind: "in_step"}|{kind: "each_on_its_own"}
+ *           |{kind: "one_video_leads", leader: "longest", ends_early: EndsEarly}
+ *           |{kind: "one_video_leads", leader: "shortest"}} Pace
+ */
+export const ENDS_EARLY = Object.freeze(["hold_last", "show_first", "loop"]);
+
+/** The longest leads until a person picks the shortest, and a shorter video keeps its last picture. */
+const LONGEST_LEADS = Object.freeze({ kind: "one_video_leads", leader: "longest", ends_early: "hold_last" });
+
+/** Each choice of "When Frames move on", with its own settings at their defaults. */
+export const PACES = Object.freeze({
+  in_step: Object.freeze({ kind: "in_step" }),
+  each_on_its_own: Object.freeze({ kind: "each_on_its_own" }),
+  one_video_leads: LONGEST_LEADS,
+});
+
+/** Each choice of "Which video leads", with its own setting at its default. */
+export const LEADERS = Object.freeze({
+  longest: LONGEST_LEADS,
+  shortest: Object.freeze({ kind: "one_video_leads", leader: "shortest" }),
+});
+
+/** What a photo's seconds mean beside a video at this pace, under "Each photo shows for". */
+export function cycleHint(pace) {
+  if (pace.kind !== "one_video_leads") return PLAYBACK_LABELS.cycleHint;
+  return pace.leader === "longest" ? PLAYBACK_LABELS.cycleHintLongest : PLAYBACK_LABELS.cycleHintShortest;
+}
 
 /**
  * How a Scene ends (settings catalogue #62, #63), as its outro: "none" (no outro), "black"
@@ -231,6 +272,7 @@ export function sceneProblems(draft, existingIds, { editing = false } = {}) {
     });
   }
   if (draft.mode === "authored") {
+    const named = draft.named ?? ((frameId) => frameId);
     for (const frameId of draft.targets) {
       if (draft.selections[frameId]) {
         continue;
@@ -243,18 +285,18 @@ export function sceneProblems(draft, existingIds, { editing = false } = {}) {
         problems.push({
           field: "targets",
           message:
-            `No candidates for ${frameId} yet: its screen size is not known yet. ` +
+            `No candidates for ${named(frameId)} yet: its screen size is not known yet. ` +
             "Choose another frame, or wait until its Node reports its screen.",
         });
       } else if (draft.noMedia?.includes(frameId)) {
         problems.push({
           field: "targets",
           message:
-            `No compatible media for ${frameId} in ${sourceName(draft.sourceRefs[0])}. ` +
+            `No compatible media for ${named(frameId)} in ${sourceName(draft.sourceRefs[0])}. ` +
             "Choose another frame, or another Source.",
         });
       } else {
-        problems.push({ field: `media:${frameId}`, message: `Choose media for ${frameId}.` });
+        problems.push({ field: `media:${frameId}`, message: `Choose media for ${named(frameId)}.` });
       }
     }
   }
@@ -271,6 +313,7 @@ export function sceneProblems(draft, existingIds, { editing = false } = {}) {
  * `revision` is 1 for a new Scene; an edit sends the stored revision + 1 (§13).
  *
  * Delivery 1x's settings (an omitted one writes what the console always wrote):
+ * - `pace`: the Scene's `pace`, as it is stored ({@link Pace});
  * - `transitionStyle` and `fadeSeconds` (#40, #41): the Scene's `transition`, its style and
  *   seconds (Central turns it into each photo's fades, central/runtime.py `_transition_at`);
  * - `ending` and `endingSeconds` (#62, #63): the outro. "black" is one opaque black
@@ -285,7 +328,7 @@ export function sceneProblems(draft, existingIds, { editing = false } = {}) {
  *
  * @param {"live"|"authored"} mode
  * @param {{sceneId: string, sourceRefs: string[], targetIds: string[], cycleSeconds: number,
- *          loop: boolean, selections?: Record<string,string>, revision?: number,
+ *          loop: boolean, selections?: Record<string,string>, revision?: number, pace?: Pace,
  *          transitionStyle?: TransitionStyle, fadeSeconds?: number, ending?: Ending, endingSeconds?: number,
  *          keepLastPhoto?: boolean, keepTogether?: boolean, order?: Order,
  *          noRepeatDays?: number|string, cropLimit?: number}} draft
@@ -295,7 +338,7 @@ export function buildSave(
   mode,
   {
     sceneId, sourceRefs, targetIds, cycleSeconds, loop, selections = {}, revision = 1,
-    transitionStyle = SCENE_DEFAULTS.transition.style, fadeSeconds = 0, ending = "none", endingSeconds = 0, keepLastPhoto = true, keepTogether = false,
+    pace = SCENE_DEFAULTS.pace, transitionStyle = SCENE_DEFAULTS.transition.style, fadeSeconds = 0, ending = "none", endingSeconds = 0, keepLastPhoto = true, keepTogether = false,
     order = SCENE_DEFAULTS.selection.order, noRepeatDays = SCENE_DEFAULTS.selection.no_repeat_days,
     cropLimit = SCENE_DEFAULTS.selection.crop_limit,
   },
@@ -317,7 +360,7 @@ export function buildSave(
     ...(keepLastPhoto ? { after_end: "keep_this_photo" } : {}),
   }));
   const scene = {
-    scene_id: sceneId, revision, cycle_seconds: cycleSeconds, loop, contributions,
+    scene_id: sceneId, revision, cycle_seconds: cycleSeconds, loop, contributions, pace: { ...pace },
     transition: { style: transitionStyle, seconds: Number(fadeSeconds) },
     selection: {
       order, no_repeat_days: Number(noRepeatDays),
@@ -368,6 +411,9 @@ export const SCENE_DEFAULTS = {
     "no_repeat_days": 7,
     "crop_limit": null
   },
+  "pace": {
+    "kind": "in_step"
+  },
   "transition": {
     "style": "cross_fade",
     "seconds": 0
@@ -386,7 +432,8 @@ export const CONTRIBUTION_DEFAULTS = {
 };
 
 /**
- * The defaults of the Scene settings the console sets (settings catalogue): a 1.5 s
+ * The defaults of the Scene settings the console sets (settings catalogue): Frames in
+ * step (decision 0054); a 1.5 s
  * cross-fade between photos (#40, #41; owner 2026-10-15, "Yes" to saved Scenes cross-fading); no ending (#62, #63: the catalogue's "dissolve 3 s" and "black" are
  * one choice in the built model and disagree, so the built behaviour stays until the owner
  * picks); 3 s once an ending is chosen; the last photo kept up (#64); Frames not held
@@ -396,6 +443,7 @@ export const CONTRIBUTION_DEFAULTS = {
  * and C1), so the value lives in one place until a Scene sets its own.
  */
 export const SCENE_SETTING_DEFAULTS = Object.freeze({
+  pace: PACES[SCENE_DEFAULTS.pace.kind],
   transitionStyle: SCENE_DEFAULTS.transition.style,
   fadeSeconds: 1.5,
   ending: "none",
@@ -439,14 +487,14 @@ function canonical(value) {
  * Contribution names assets, otherwise live from its first Source. An authored
  * Scene does not store its Source, so the operator picks it again.
  *
- * Delivery 1x's settings are read from the Scene's transition (its style and the fade), the
+ * Its `pace` is taken as it is stored. Delivery 1x's settings are read from the Scene's transition (its style and the fade), the
  * first Contribution (keep the last photo) and the first outro Contribution (how it ends); a Scene whose other Contributions differ
  * does not rebuild to itself, so {@link editableDraft} withholds Edit. Roadmap 5a's are its
  * `selection` (the model's default when it has none).
  *
  * @param {object} scene a served Scene definition
  * @returns {{mode: "live"|"authored", sourceRefs: string[], targetIds: string[],
- *            cycleSeconds: number, loop: boolean, selections: Record<string, string>,
+ *            cycleSeconds: number, loop: boolean, selections: Record<string, string>, pace: Pace,
  *            transitionStyle: TransitionStyle, fadeSeconds: number, ending: Ending,
  *            endingSeconds: number, keepLastPhoto: boolean, keepTogether: boolean,
  *            order: Order, noRepeatDays: number, cropLimit: number}}
@@ -454,7 +502,7 @@ function canonical(value) {
 export function decodeScene(scene) {
   const {
     contributions, cycle_seconds: cycleSeconds, loop, outro_seconds: outroSeconds,
-    outro_contributions: outro, protect_frames: keepTogether, selection, transition,
+    outro_contributions: outro, protect_frames: keepTogether, pace, selection, transition,
   } = normalizeScene(scene);
   const authored = contributions.length > 0 && contributions[0].asset_refs.length > 0;
   const frameIdOf = (entry) => frameOf(entry.target) ?? entry.target;
@@ -469,6 +517,7 @@ export function decodeScene(scene) {
     selections: authored
       ? Object.fromEntries(contributions.map((entry) => [frameIdOf(entry), entry.asset_refs[0]]))
       : {},
+    pace,
     transitionStyle: transition.style,
     fadeSeconds: transition.seconds,
     ending,
@@ -520,7 +569,7 @@ export function editableDraft(scene) {
  *
  * @typedef {{mode: "live"|"authored", name: string, idOverride: string|null,
  *            sourceRefs: string[], targets: string[], selections: Record<string, string>,
- *            cycleSeconds: string|number, loop: boolean,
+ *            cycleSeconds: string|number, loop: boolean, pace: Pace,
  *            transitionStyle: TransitionStyle, fadeSeconds: number,
  *            ending: Ending, endingSeconds: number, keepLastPhoto: boolean,
  *            keepTogether: boolean, order: Order, noRepeatDays: number|string,

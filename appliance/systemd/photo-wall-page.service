@@ -1,0 +1,44 @@
+[Unit]
+Description=Photo Wall page this Pi serves about itself, while somebody looks (decision 0055)
+# It reads the bus and never needs it to start: a page with the bus away says so.
+StartLimitIntervalSec=0
+
+[Service]
+User=pw-page
+Group=pw-page
+ExecStart=/usr/bin/python3 -I -B /usr/lib/photo-wall/node/node-page
+# It ends by itself (status 0) once nobody has looked for a minute; the next visit starts it again.
+Restart=on-failure
+RestartSec=2
+RestartSteps=5
+RestartMaxDelaySec=60
+Slice=photowallbase.slice
+# Open to the home network, so the Node's own work comes first in CPU and in memory.
+MemoryMax=96M
+MemorySwapMax=0
+CPUWeight=20
+CPUQuota=50%
+TasksMax=16
+OOMScoreAdjust=500
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+ProtectKernelLogs=yes
+ProtectHostname=yes
+ProtectProc=invisible
+LockPersonality=yes
+RestrictRealtime=yes
+UMask=0077
+# Not ProtectClock=: it would refuse the read of whether the clock is set (appliance/kernel/clock.py).
+SystemCallArchitectures=native
+SystemCallFilter=@system-service adjtimex clock_adjtime
+SystemCallErrorNumber=EPERM
+NoNewPrivileges=yes
+CapabilityBoundingSet=

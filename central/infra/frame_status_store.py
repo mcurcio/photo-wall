@@ -35,7 +35,6 @@ from central.db import Database, TransactionClock
 from central.displays.model import Readiness, live_test
 from central.fleet.node_bus_presence import BusLink, bus_links_in, hub_state_in
 from central.fleet.node_layers import HeardNode, heard_layers_in
-from central.fleet.nothing_drawn import port_shows
 from central.fleet.pi_reboot import NODE_REBOOT_SECONDS, reboots_under_way_in
 from central.frame_status.model import (
     Override,
@@ -99,6 +98,7 @@ from contracts.fault_order import FaultLayer, NothingDrawn, shown_on_the_wall
 from contracts.layers import PlayerStopped, PlayerWord, PortConnection, PortReason, cable_word
 from contracts.node_output import Power
 from contracts.node_state import FrameReport, OutputId, Presenting
+from contracts.port_shows import port_shows
 from contracts.time import Clock
 
 _BY: Final[Actor] = "scheduler"       # the status step is the scheduler's
@@ -282,7 +282,7 @@ class PgStatusReading:
     @cached_property
     def _nothing_drawn(self) -> Mapping[str, tuple[NothingDrawn[float], ...]]:
         """Why nothing is drawn on each bound Frame's port, from what its Node states now
-        (central/fleet/nothing_drawn.py), in the one order of fault."""
+        (contracts/port_shows.py), in the one order of fault."""
         return {frame.id: port_shows(heard.player, heard.ports.get(frame.output_id), self._report(frame, player))
                 for frame, player in self.bound for heard in (self._heard[player.device_id],)}
 

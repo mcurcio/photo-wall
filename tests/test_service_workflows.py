@@ -134,7 +134,7 @@ def test_the_console_catalog_walk_is_its_own_leg_in_the_browser_image_the_script
     assert re.search(r'timeout-minutes: [1-6]\n', walk)
     # Four shards, each walking its share of the stories (tests/support/shards.py) and keeping
     # its own evidence.
-    assert 'shard: [1, 2, 3, 4]' in walk and '--env PHOTO_WALL_TEST_SHARD=${{ matrix.shard }}/4' in walk
+    assert 'shard: [1, 2, 3, 4, 5, 6]' in walk and '--env PHOTO_WALL_TEST_SHARD=${{ matrix.shard }}/6' in walk
     assert 'name: console-catalog-${{ github.sha }}-shard-${{ matrix.shard }}' in walk
 
 

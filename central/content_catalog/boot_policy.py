@@ -10,7 +10,7 @@ restarting its Pi now.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from typing import TypeVar
+from typing import Literal, TypeVar
 
 from central.kernel.ports import Readiness
 from central.kernel.types import release_version
@@ -18,6 +18,8 @@ from contracts.central_api import InstallProgress
 
 # How many of the newest stable node releases Central keeps downloaded besides every Pi's versions.
 WINDOW_SIZE = 3
+# Why Central put a Node back to an earlier version (decision 0053; central/fleet/version_proof.py judges it).
+WentBackBecause = Literal["player_down", "cannot_draw", "never_started", "start_unfinished"]
 
 
 T = TypeVar("T")
@@ -53,11 +55,11 @@ def newest_ready_stable(candidates: Iterable[tuple[T, Readiness]]) -> T | None:
     return None
 
 
-def kept(window: Iterable[str], versions: Iterable[str], previous: Iterable[str]) -> frozenset[str]:
+def kept(window: Iterable[str], versions: Iterable[str], previous: Iterable[str], proven: Iterable[str]) -> frozenset[str]:
     """The deployment ids Central keeps downloaded: the window's (the newest WINDOW_SIZE stable
-    releases), every Pi's version and every Pi's previous version. The ONE definition of the keep
+    releases), every Pi's version, its previous one and the last one it ran well on (0053). The ONE definition of the keep
     set (0010)."""
-    return frozenset(window) | frozenset(versions) | frozenset(previous)
+    return frozenset(window) | frozenset(versions) | frozenset(previous) | frozenset(proven)
 
 
 def install_restarting(install: InstallProgress | None, since: float | None, now: float, *, allowed: float) -> bool:

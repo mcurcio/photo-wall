@@ -14,6 +14,7 @@ import pytest
 from console_tasks import connect, open_frame
 from operator_harness import operator_server
 from playwright.sync_api import expect
+from test_console_phone_rules_browser import PHONE, _broken
 from test_display_identity import _sql
 from test_frame_picture_browser import FRAME, FakePi, _off_thread, _seen
 
@@ -60,6 +61,27 @@ def test_the_display_is_set_up_by_answering_four_questions(page, registry):
         expect(setup.get_by_role("button", name="Next: Tonight's room", exact=True)).to_be_visible()
     assert [row["kind"] for row in _rows(registry, "SELECT kind FROM setup_matches ORDER BY at, kind")].count("black") == 1
     assert _rows(registry, "SELECT 1 FROM frame_setup_sittings") == []
+
+
+def test_each_step_holds_to_the_phone_rules_with_stop_in_one_place(page, registry):
+    """A person walks up to the wall with the phone: Stop never moves from step to step (mutation probe:
+    give Stop to Section's `beside` -> it follows the title's length)."""
+    page.set_viewport_size(PHONE)
+    _seen(registry)
+    stops, broken = set(), []
+    with FakePi(registry), operator_server(registry.db, registry.clock) as origin:
+        connect(page, origin, "wall")
+        open_frame(page, FRAME, "overview")
+        _region(page, "Set up this Frame").get_by_role("button", name="Start with the display", exact=True).click()
+        for title, button in (("The plainest picture", "They look alike"), ("Black", "Square 3"),
+                              ("The screen's own light", "Yes"), ("Greys", "None do")):
+            step = _region(page, title)
+            expect(step.get_by_role("button", name=button, exact=True)).to_be_enabled()
+            stops.add(round(step.get_by_role("button", name="Stop for now", exact=True).bounding_box()["x"]))
+            broken += [f"{title}: {line}" for line in _broken(page)]
+            _answer(page, title, button)
+    assert not broken, "\n".join(broken)
+    assert len(stops) == 1, stops
 
 
 def test_a_step_waits_for_the_frame_and_leaving_gives_the_photos_back(page, registry):

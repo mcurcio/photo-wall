@@ -25,8 +25,13 @@ def hold_banner(page):
     return week(page).get_by_role("region", name="Holds", exact=True)
 
 
+def open_hold_lasts(page):
+    """Open the line beside All off and All on that says how long a hold lasts."""
+    week(page).get_by_role("button", name=re.compile("^" + power("holdLastsNow", setting=""))).click()
+
+
 def hold_lasts(page):
-    """The "A hold lasts" setting beside All off and All on."""
+    """The "A hold lasts" setting beside All off and All on, once its line is open."""
     return week(page).get_by_role("radiogroup", name=POWER["holdLasts"], exact=True)
 
 

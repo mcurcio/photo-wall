@@ -134,7 +134,14 @@ export function WallMap({ name, room, frames, loading = false, below }: WallMapP
           // screen's width adds columns only from there.
           // Each row aligns to the top: a tile is as tall as its Frame's picture and words make it, never stretched.
           <div className={`grid min-w-0 grid-cols-2 items-start gap-2 ${width >= SCALE_FROM ? "md:grid-cols-3 xl:grid-cols-4" : ""}`}>
-            {tiles.map((entry) => <div key={entry.key} className="flex min-w-0 flex-col *:grow">{entry.tile}</div>)}
+            {tiles.map((entry, index) => {
+              // Two across, an odd last tile takes the whole row, its picture beside its words: no hole.
+              const lone = width < SCALE_FROM && tiles.length % 2 === 1 && tiles.length > 1 && index === tiles.length - 1;
+              return (
+                <div key={entry.key} data-lone={lone ? "" : undefined}
+                  className="group/lone flex min-w-0 flex-col *:grow data-lone:col-span-2">{entry.tile}</div>
+              );
+            })}
           </div>
         )}
       </div>

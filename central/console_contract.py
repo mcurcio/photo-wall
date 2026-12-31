@@ -50,6 +50,7 @@ from central.fleet.needs_you import (
 )
 from central.fleet.node_calibration import TrialBegin, TrialEdit, TrialStep
 from central.fleet.node_layers import NodeLayersView
+from central.fleet.node_log import NodeLogView
 from central.fleet.pi_reboot import (
     NODE_REBOOT_SECONDS,
     NODE_REBOOTS_PATH,
@@ -82,8 +83,18 @@ from central.infra.daylight_model import DAYLIGHT_SOURCE
 from central.infra.home_assistant import references
 from central.infra.home_assistant.views import HomeAssistantStatesView
 from central.infra.light_sensor_judge import PI_SOURCE
+from central.installation_models import NAME_MAX
 from central.library_routes import LIBRARY_THUMBNAIL
+from central.notification_routes import NOTIFICATIONS_PATH
 from central.operator_access.views import AccessView, LoggedOut, SessionView, SignInView
+from central.problems.model import (
+    NOTIFICATION_NAME_MAX,
+    TELL_AFTER_MINUTES_MAX,
+    TELL_AFTER_MINUTES_MIN,
+    ChannelRefusal,
+    NotificationSettings,
+)
+from central.problems.views import ChannelAdd, ChannelChange, ChannelTested, NotificationsView
 from central.registry import FrameTurnChange, FrameVideoChange
 from central.room_light.model import (
     COLOUR_SENSORS_MAX,
@@ -97,6 +108,7 @@ from central.room_light.model import (
     Sensor,
 )
 from central.room_light.views import DrawnView, RefusedReportsView, RoomLightsView
+from central.runtime import DEFAULT_PREFIX
 from central.show_now import (
     SHOW_NOW_SECONDS_MAX,
     SHOW_NOW_SECONDS_MIN,
@@ -174,7 +186,8 @@ from contracts.room_light import (
 CONSOLE_BODIES: Final[tuple[type[BaseModel], ...]] = (   # bodies the console sends (and RoomLight, a union)
     Sensor, ColourSensor, TrialBegin, TrialEdit, TrialStep, FrameLighting, PositionRestore, VersionChoice, FrameTurnChange,
     FrameVideoChange, SkipRequest, PauseRequest, NeverShowRequest, ShowNowRequest, EverydayDefaults,
-    RunRequest, KeepRequest, CorrectionEdit, SetupOpen, SetupAnswer, SetupHere, HoldChange)
+    RunRequest, KeepRequest, CorrectionEdit, SetupOpen, SetupAnswer, SetupHere, HoldChange,
+    NotificationSettings, ChannelAdd, ChannelChange)
 CONSOLE_VIEWS: Final[tuple[type[BaseModel], ...]] = (    # answers the console reads
     RoomLightsView, DrawnView, RefusedReportsView, PaperProfileView, PaperProfilesView,
     PositionHistoryView, PictureHistoryView, LightView, HomeAssistantStatesView, ReleasesView, InstallStarted,
@@ -182,7 +195,7 @@ CONSOLE_VIEWS: Final[tuple[type[BaseModel], ...]] = (    # answers the console r
     PlayerRestartsView, NodeLayersView, NodeRebootsView,
     NodeNeed, PlayerNeed, PortNeed, DisplayNeed, NeedsYouCount, FrameNamed, CentralJobView, CentralFaultView, CentralLayerView,
     SkipAccepted, PauseView, NeverShowAdded, NeverShowListView, ShowNowEnds,
-    DisplaySetupView, RunStarted, SetupView)
+    DisplaySetupView, RunStarted, SetupView, NotificationsView, ChannelTested, NodeLogView)
 CONSOLE_ALIASES: Final[Mapping[str, object]] = {     # named types a view's fields take, by their name
     "Lux": Lux, "LightColour": LightColour, "Reading": Reading, "NeedsYou": NeedsYou}
 # The seconds of each photo a Transition must leave free: the Player's preparation time
@@ -199,9 +212,13 @@ CONSOLE_CONSTANTS: Final[Mapping[str, float | int | str]] = {
     "ROOM_LIGHT_ID_PATTERN": ROOM_LIGHT_ID_PATTERN, "HOME_ASSISTANT_SOURCE": references.SOURCE, "PI_SOURCE": PI_SOURCE,
     "MATCHED_LUX_MIN": MATCHED_LUX_MIN, "MATCHED_LUX_MAX": MATCHED_LUX_MAX, "PANEL_BLACK_MIN": PANEL_BLACK_MIN,
     "PANEL_BLACK_MAX": PANEL_BLACK_MAX, "CENTRAL_LINE_MAX": CENTRAL_LINE_MAX,
+    "NOTIFICATIONS_PATH": NOTIFICATIONS_PATH, "NOTIFICATION_NAME_MAX": NOTIFICATION_NAME_MAX,
+    "TELL_AFTER_MINUTES_MIN": TELL_AFTER_MINUTES_MIN, "TELL_AFTER_MINUTES_MAX": TELL_AFTER_MINUTES_MAX,
     "TRANSITION_FREE_SECONDS": TRANSITION_FREE_SECONDS,
     # How long a Frame may carry on by itself before Central says it is behind, and where Home is read.
     "CONTINUATION_LIMIT_SECONDS": CONTINUATION_LIMIT_SECONDS, "HOME_PATH": HOME,
+    # A Frame's or a wall's name, and how the Default Scene's own activation is told from a person's.
+    "NAME_MAX": NAME_MAX, "DEFAULT_SCENE_PREFIX": DEFAULT_PREFIX,
     # Decision 0039, the live map: Home's changes stream and its event, and a photo's picture at Central.
     "HOME_CHANGES_PATH": HOME_CHANGES, "HOME_CHANGE_EVENT": HOME_CHANGE_EVENT,
     "LIBRARY_THUMBNAIL_PATH": LIBRARY_THUMBNAIL,
@@ -224,7 +241,7 @@ CONSOLE_CONSTANTS: Final[Mapping[str, float | int | str]] = {
 CONSOLE_REFUSALS: Final[tuple[type[StrEnum], ...]] = (   # each context's closed refusal enum
     RoomLightRefusal, FrameLightingRefusal, PaperProfileRefusal, ReportRefusal, DrawnReportRefusal, TrialRefusal,
     PositionRestoreRefusal, InstallRefusal, PlayerRestartRefusal,
-    NodeRebootRefusal, WallActionRefusal, ShowNowRefusal, SetupRefusal,
+    NodeRebootRefusal, WallActionRefusal, ShowNowRefusal, SetupRefusal, ChannelRefusal,
 )
 
 

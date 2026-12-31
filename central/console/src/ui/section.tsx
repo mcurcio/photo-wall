@@ -13,6 +13,8 @@ export interface SectionProps {
   heading?: "label" | "name";
   /** On the title's line, after it: the state the section is about. */
   beside?: React.ReactNode;
+  /** At the end of the title's line: what can be done about the whole section (Stop). */
+  action?: React.ReactNode;
   /** How it stands apart: `card` (default), raised on the page; `plain`, under a hairline (a page whose
    * sections are its layers); `nested`, a named group inside another section, behind a rule. */
   frame?: "card" | "plain" | "nested";
@@ -34,6 +36,12 @@ const Level = React.createContext<number | null>(null);
 /** Sets the level of the next heading drawn for everything inside it (see `Level`). */
 export function HeadingLevel({ level, children }: { level: number; children: React.ReactNode }) {
   return <Level.Provider value={level}>{children}</Level.Provider>;
+}
+
+/** What stands under a heading drawn with `useHeadingTag(unset)`: its headings are one level lower. */
+export function UnderHeading({ unset, children }: { unset: number; children: React.ReactNode }) {
+  const level = React.useContext(Level) ?? unset;
+  return <HeadingLevel level={level + 1}>{children}</HeadingLevel>;
 }
 
 /** A heading's tag at the current level (`HeadingLevel`), or at `unset` where none is set. */
@@ -83,12 +91,12 @@ const FRAMES = {
  * Section: a titled region with its own error boundary, a card unless `frame` says otherwise, so a
  * section whose render throws (a served payload that drifted) says so while the rest of the page stays.
  */
-export function Section({ title, resetKey, heading = "label", beside, frame = "card", anchor, children }: SectionProps) {
+export function Section({ title, resetKey, heading = "label", beside, action, frame = "card", anchor, children }: SectionProps) {
   const level = React.useContext(Level) ?? 3;
   const Heading = useHeadingTag(3);
   const titled = (
     <Heading id={anchor} tabIndex={anchor === undefined ? undefined : -1} className={cn(
-      "m-0", beside === undefined && "mb-2", anchor !== undefined && "scroll-mt-4 focus:outline-none",
+      "m-0", beside === undefined && action === undefined && "mb-2", anchor !== undefined && "scroll-mt-4 focus:outline-none",
       frame === "plain" ? "text-lg font-medium wrap-anywhere text-text"
         : heading === "name" ? "text-base font-medium wrap-anywhere text-text"
           : "text-sm font-normal tracking-wide text-muted uppercase")}>
@@ -97,7 +105,12 @@ export function Section({ title, resetKey, heading = "label", beside, frame = "c
   );
   const body = (
     <>
-      {beside === undefined ? titled : (
+      {action !== undefined ? (
+        <div className="mb-2 flex min-w-0 items-start justify-between gap-x-3 md:items-center">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 max-md:min-h-11">{titled}{beside}</div>
+          <div className="shrink-0">{action}</div>
+        </div>
+      ) : beside === undefined ? titled : (
         <div className="mb-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">{titled}{beside}</div>
       )}
       <HeadingLevel level={level + 1}>

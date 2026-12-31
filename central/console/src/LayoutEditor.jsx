@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { deleteFrameRequest, useConfirm } from "./ConfirmAction.jsx";
 import { createFrame, dropFromTray, placeFrame } from "./framesApi.js";
 import { Plan } from "./Plan.jsx";
+import { Stack } from "./ui/stack.tsx";
 import { UnplacedTray } from "./UnplacedTray.jsx";
 import { useMutate } from "./useMutate.js";
 
@@ -57,7 +58,7 @@ export function LayoutEditor({ snapshot, surfaceId, filter, onDone }) {
 
   /** @type {import("./Plan.jsx").PlanEdit} */
   const planEdit = {
-    createFrame: (id, placement, video) => mutate(() => createFrame(id, placement, video)),
+    createFrame: (id, placement, video, name) => mutate(() => createFrame(id, placement, video, name)),
     placeFrame: (frameId, placement) => mutate(() => placeFrame(frameId, placement)),
     takeTrayDrag: () => {
       const frameId = trayDragRef.current;
@@ -88,7 +89,7 @@ export function LayoutEditor({ snapshot, surfaceId, filter, onDone }) {
             Done
           </button>
         </div>
-        {filter}
+        <Stack>{filter}</Stack>
         <Plan
           snapshot={snapshot}
           surfaceId={surfaceId}

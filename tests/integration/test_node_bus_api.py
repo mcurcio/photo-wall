@@ -12,7 +12,7 @@ invent no gap. Step 3: the bus is killed (kill -9) and starts empty (the memory 
 re-attaches, the mirror re-syncs, Central writes one unknown gap per drained stream and asserts its
 documents again, every value is back and the drain continues in the new epochs. Step 4: the hub
 restarts empty; WALL comes back past every mirror and the drain resumes. Step 5: every other store
-line is applied, in any order, until the store holds its 14 streams and 10 MiB; an apps release
+line is applied, in any order, until the store holds its 16 streams and 11 MiB; an apps release
 that replaces a stream, drops a document and grows its state table applies on that full store, kept
 streams keep their epochs and values, and Central records an unknown gap for the pruned stream and
 drains the new one.
@@ -450,7 +450,7 @@ def test_the_node_api_tracer(tmp_path):
             assert len(store.actions("document_adopted")) == 1
 
             # Step 5: the display session holds its line, full since S2, and the mirror. Every other
-            # line is applied, in any order, to the store's 14 streams and 10 MiB: none is refused
+            # line is applied, in any order, to the store's 16 streams and 11 MiB: none is refused
             # for room (10028) or the stream count (10027) by another (E3b design §7.3).
             slices = line_slices()
             display = {stream: epoch_of(await jetstream.stream_info(stream)) for stream in (RECORDS, STATE, DESIRED)}
@@ -459,9 +459,9 @@ def test_the_node_api_tracer(tmp_path):
             for line in others:
                 await apply(jetstream, slices[line])
             held = {info.config.name: info for info in await jetstream.streams_info()}
-            assert len(held) == sum(line.streams for line in STORE_LINES.values()) + 1 == 14, others
+            assert len(held) == sum(line.streams for line in STORE_LINES.values()) + 1 == 16, others
             assert sum(info.config.max_bytes for info in held.values()) == sum(
-                line.max_bytes for line in STORE_LINES.values()) + WALL_STREAM_BYTES == 10 * MIB
+                line.max_bytes for line in STORE_LINES.values()) + WALL_STREAM_BYTES == 11 * MIB
             # Central's running link finds the new lines by the bus's stream names (erratum E-E3B-CC-1).
 
             # The apps component (no session in the tracer: the test plays it) fills its line:

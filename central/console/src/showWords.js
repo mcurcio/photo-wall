@@ -15,6 +15,9 @@ import WORDS from "./showWords.json" with { type: "json" };
 /** The Schedule's templates (showWords.json `schedule`). */
 export const SCHEDULE = Object.freeze(WORDS.schedule);
 
+/** What plays now and why, on the Now page (showWords.json `playing`). */
+export const PLAYING = Object.freeze(WORDS.playing);
+
 /** A Scene card's and a saved Scene's actions (showWords.json `scene`). */
 export const SCENE = Object.freeze(WORDS.scene);
 
@@ -41,7 +44,7 @@ export function schedule(key, values) {
 }
 
 /**
- * One Scene template filled: `scene("scheduleCard", {id: "evening"})` → "Schedule Scene evening".
+ * One Scene template filled: `scene("showCard", {id: "evening"})` → "Show Scene evening now".
  *
  * @param {keyof typeof WORDS.scene} key
  * @param {Record<string, string|number>} [values]
@@ -49,6 +52,17 @@ export function schedule(key, values) {
  */
 export function scene(key, values) {
   return fill(SCENE[key], values);
+}
+
+/**
+ * One template of the Now page filled: `playing("stopTitle", {scene: "evening"})` → "Stop evening now?".
+ *
+ * @param {keyof typeof WORDS.playing} key
+ * @param {Record<string, string|number>} [values]
+ * @returns {string}
+ */
+export function playing(key, values) {
+  return fill(PLAYING[key], values);
 }
 
 /**

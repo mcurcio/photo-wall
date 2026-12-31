@@ -117,11 +117,15 @@ def test_every_action_on_the_nodes_page_is_offered_once_under_one_name(page, reg
         pi = house.pi(SERIAL, ("kitchen", "Kitchen"))            # HDMI 2 is free
         house.host_starts(pi)
         house.shows(pi)
+        house.host_facts(pi, "192.0.2.7")
         connect(page, origin)
         pi_page = open_node(page, NAME)
 
         # One name: the page's heading is the Pi's (an h1).
         expect(page.get_by_role("heading", level=1, name=NAME, exact=True)).to_be_visible()
+        # The page the Node serves itself (decision 0055), at the address it states.
+        expect(_node(page).get_by_role("link", name="See the page this Node serves itself", exact=True)
+               ).to_have_attribute("href", "http://192.0.2.7/")
         # No binding control on a port: a fed port links to its Frame, a free one to the Wall.
         expect(_main(page).get_by_role("button", name=re.compile(r"^(Connect|Disconnect from)"))).to_have_count(0)
         expect(_port(page, "HDMI 1").get_by_role(

@@ -249,6 +249,10 @@ the reference, not equal to it ([0047](decisions/0047-a-simpler-look.md#how-clos
 - **The room's light never holds up a picture**: a picture finished under the room's light of a moment
   ago stays showable until one for the light as it is now is finished. A playing video takes a new light
   with its next frame. What a person sets is still waited for.
+- **A video that ends early** ([0054](decisions/0054-pace.md), `Layer.ends_early`): one whose layer lasts longer
+  than it does keeps its last picture, or, when Central says so, is played again from its start
+  ("loop") or shows its first picture ("show_first": one frame is taken and the rest wait in the
+  decoder). Both seek the decoder it has, and its last picture stays until the new one is finished.
 - **When a picture is finished again**: a still when anything its pixels depend on changes (its
   decode, its finish size, the turn, the crop, the box's shape, the Display's picture
   operations, the Frame's lights, its LUT's generation); the turn, the picture operations, the
@@ -321,7 +325,9 @@ lease), presents every Output's held composition again at the frame time
 - **Every fence is asked.** `finish` ends by asking every outstanding fence (black pictures,
   pattern grounds, every layer's draw); a failed layer's draw is given up at once. While only a
   fence is pending, the next turn is `FENCE_POLL` (1 ms) away, so the planning tick and the
-  decoders' callbacks run between asks. Cost: up to a millisecond between a fence signalling and
+  decoders' callbacks run between asks. An ask is not a turn: `FrameLoop` calls
+  `PlaneRenderer.waiting`, which asks the fences alone and composes nothing, until one has signalled,
+  something else falls due, or a call since may owe something. Cost: up to a millisecond between a fence signalling and
   its picture's commit. Prior art not taken yet: an EGL native fence fd
   (`EGL_ANDROID_native_fence_sync`) watched by the main loop would wake on the signal itself;
   it needs the Pi to prove Mesa V3D's support.

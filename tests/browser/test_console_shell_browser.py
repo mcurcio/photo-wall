@@ -48,6 +48,7 @@ from operator_harness import (
     RequestGate,
     drive_poll,
     operator_server,
+    read_again,
     report_presenting,
     report_readiness,
     sign_in,
@@ -55,6 +56,7 @@ from operator_harness import (
 )
 from photo_seed import connected, library_of
 from playwright.sync_api import expect
+from support.console_words import PLAYING
 from support.devices import node_of
 from support.frames import frame_create
 from support.position import PORTRAIT_ON_WIDE, save_position
@@ -98,7 +100,7 @@ def _expect_on(page, section):
 
 
 def _frame(registry, frame_id, *, x_mm=100):
-    registry.create_frame(frame_create(frame_id, x_mm=x_mm, y_mm=100), by="console")
+    registry.create_frame(frame_create(frame_id, name=frame_id, x_mm=x_mm, y_mm=100), by="console")
 
 
 def _bound_commissioned(registry, frame_id, *, x_mm=100, commissioned=True):
@@ -181,21 +183,19 @@ def test_landing_is_always_home(page, registry):
         expect(page.get_by_role("main").get_by_role("link", name=first_step, exact=True)).to_have_count(0)
 
 
-def test_the_sidebar_groups_home_frames_show_fleet_and_settings_in_a_fixed_order(
+def test_the_menu_groups_everyday_set_up_and_settings_in_a_fixed_order(
         page, registry):
     with operator_server(registry.db, registry.clock) as origin:
         sign_in(page, origin)
         nav = page.get_by_role("navigation", name="Sections", exact=True)
-        expect(nav.get_by_role("list")).to_have_count(5)
-        for group, labels in (("Home", ["Home"]),
-                              ("Frames", ["Wall"]),
-                              ("Show", [LABELS[s] for s in ("now", "scenes", "never-show", "schedule", "sources")]),
-                              ("Fleet", ["Hardware", "Releases"]),
+        expect(nav.get_by_role("list")).to_have_count(3)
+        for group, labels in (("Everyday", [LABELS[s] for s in ("home", "now", "schedule", "scenes", "sources", "never-show")]),
+                              ("Set up", ["Wall", "Hardware", "Releases"]),
                               ("Settings", ["Photo library", "Photo fit", "House", "House › Lights", "Home Assistant", "Paper profiles",
-                                            "People and access"])):
+                                            "Notifications", "People and access"])):
             expect(nav.get_by_role("list", name=group, exact=True).get_by_role("link")
                    ).to_have_text(labels)
-        expect(nav.get_by_role("list").first).to_have_accessible_name("Home")
+        expect(nav.get_by_role("list").first).to_have_accessible_name("Everyday")
 
 
 def test_an_unknown_route_is_replaced_by_the_landing_route(page, registry):
@@ -226,7 +226,9 @@ def test_a_deep_link_survives_sign_in_and_waits_for_the_snapshot(page, registry)
         submit_sign_in(page)
         gate.wait_held()
         _expect_on(page, "sources")
-        expect(visible_page(page).get_by_text("Loading…", exact=True)).to_be_visible()
+        loading = visible_page(page).get_by_text("Loading…", exact=True)
+        expect(loading).to_be_visible()
+        assert loading.bounding_box()["height"] > 10     # seen, not only read out
         expect(page.get_by_role("region", name="Sources", exact=True)).to_have_count(0)
         gate.holding = False
         gate.release()
@@ -301,11 +303,11 @@ def test_the_poll_keeps_running_across_sections(page, registry):
     page.on("request", record_read)
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, "now", paused_at=registry.clock.utc())
-        badge = page.get_by_role("group", name="Frame health", exact=True).get_by_label(
-            re.compile(r"^Frame first: "))
-        # The badge is the one Frame chip (domain/frame-status.ts) of the status Central serves:
-        # a Player enrolled just now that has said nothing yet.
-        expect(badge).to_have_accessible_name("Frame first: Getting ready")
+        # The one Frame chip (domain/frame-status.ts) of the status Central serves: a Player enrolled just now
+        # that has said nothing yet.
+        chip = page.get_by_role("region", name=PLAYING["frames"], exact=True).get_by_role("listitem").filter(
+            has_text="first").locator("[data-severity]")
+        expect(chip).to_contain_text("Getting ready")
         for section in ("wall", "home", "hardware", "schedule"):
             go(page, section)
             count = len(reads)
@@ -316,7 +318,7 @@ def test_the_poll_keeps_running_across_sections(page, registry):
         report_presenting(registry, identity["player_id"])
         drive_poll(page)
         go(page, "now")
-        expect(badge).to_have_accessible_name("Frame first: Showing")
+        expect(chip).to_contain_text("Showing")
 
 
 def test_a_malformed_aggregate_keeps_the_last_whole_snapshot(page, registry):
@@ -330,11 +332,17 @@ def test_a_malformed_aggregate_keeps_the_last_whole_snapshot(page, registry):
         malformed = response.json()
         malformed["readiness_diagnostics"] = {"unexpected": "object"}
         page.route(SNAPSHOT, lambda route: route.fulfill(json=malformed))
-        page.get_by_role("group", name="Snapshot status", exact=True).get_by_role(
-            "button", name="Refresh", exact=True).click()
-        expect(page.get_by_text("last refresh failed", exact=False)).to_be_visible()
+        status = page.get_by_role("group", name="Snapshot status", exact=True)
+        expect(status).to_have_text("")                       # up to date: nothing is said
+        read_again(page)
+        expect(status).to_contain_text(re.compile(r"Not updating\. This page is from \d+ s ago\."))
         expect(page.get_by_role("button", name="Frame first", exact=True)).to_be_visible()
         expect(page.get_by_role("heading", name="Sign in to Photo Wall")).to_have_count(0)
+
+        # Central answers whole again: Try again reads at once and the line goes.
+        page.unroute(SNAPSHOT)
+        status.get_by_role("button", name="Try again", exact=True).click()
+        expect(status).to_have_text("")
 
 
 def test_a_scene_draft_survives_a_wall_visit_a_section_change_and_a_refresh(page, registry):
@@ -349,8 +357,7 @@ def test_a_scene_draft_survives_a_wall_visit_a_section_change_and_a_refresh(page
         go(page, "wall")
         expect(page.get_by_role("button", name=f"Frame {VALID_FRAME}", exact=True)).to_be_visible()
         go(page, "schedule")
-        page.get_by_role("button", name="Refresh", exact=True).click()
-        expect(page.get_by_text(re.compile(r"updated [01] s ago"))).to_be_visible()
+        read_again(page)
         go(page, "scenes")
         page.get_by_role("button", name="Resume draft (Draft)", exact=True).click()
 
@@ -480,11 +487,11 @@ def test_the_drawer_traps_focus_closes_on_escape_and_a_link_focuses_the_page_hea
             ? document.activeElement.textContent || document.activeElement.ariaLabel
             : document.activeElement === document.body ? '(browser)' : '(page)'"""
         reached = set()
-        for key in ["Tab"] * 15 + ["Shift+Tab"] * 15:
+        for key in ["Tab"] * 20 + ["Shift+Tab"] * 20:
             page.keyboard.press(key)
             reached.add(page.evaluate(focused))
         assert "(page)" not in reached, reached
-        assert {"Close menu", "Now", "Home"} <= reached, reached
+        assert {"Close menu", "Now", "Home", "Log out"} <= reached, reached
 
         page.keyboard.press("Escape")
         expect(drawer).to_be_hidden()

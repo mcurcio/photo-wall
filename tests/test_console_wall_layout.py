@@ -26,7 +26,7 @@ from test_console_routes_r4 import WRITE_MODULES, scan_closure
 SRC = Path(__file__).parents[1] / "central/console/src"
 
 # The daily face's select-only modules, and G1's list model and component.
-READ_ONLY = ["Plan.jsx", "UnplacedTray.jsx", "unfinished.js", "WallUnfinished.jsx"]
+READ_ONLY = ["Plan.jsx", "UnplacedTray.jsx", "unfinished.js", "domain/wall-frames.tsx"]
 
 
 def _closure(path, root=SRC.parent):
@@ -37,7 +37,7 @@ def _closure(path, root=SRC.parent):
 @pytest.mark.parametrize("name", READ_ONLY)
 def test_the_daily_face_modules_reach_no_write_module(name):
     reached = _closure(SRC / name)
-    assert name in reached
+    assert Path(name).name in reached
     assert not reached & WRITE_MODULES, sorted(reached & WRITE_MODULES)
 
 

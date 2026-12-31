@@ -231,6 +231,32 @@ def drive_poll(page, *, include_hidden=False):
     expect(status).not_to_have_attribute("aria-busy", "true")
 
 
+def hold_reads_between_writes(page):
+    """From here on no snapshot read is served while the test itself writes to Central.
+
+    Two writes that belong together (a bind and its unbind) must not be seen half done, and the console
+    reads by itself (when Home's changes stream opens, decision 0039), not only when a test polls. A read
+    already under way is waited for; a later one goes through this route, whose handler runs only while
+    the test waits on the page, so it cannot be served between two writes in a row."""
+    page.route(SNAPSHOT, lambda route: route.fallback())
+    expect(page.get_by_role("group", name="Snapshot status", exact=True)).not_to_have_attribute("aria-busy", "true")
+
+
+def ask_again(page):
+    """Have the console ask for the snapshot now, as coming back to the tab does. There is no Refresh
+    button: the console keeps itself up to date."""
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+
+
+def read_again(page):
+    """`ask_again`, and wait until the answer is applied."""
+    status = page.get_by_role("group", name="Snapshot status", exact=True)
+    expect(status).not_to_have_attribute("aria-busy", "true")
+    with page.expect_response(SNAPSHOT):
+        ask_again(page)
+    expect(status).not_to_have_attribute("aria-busy", "true")
+
+
 @contextmanager
 def home_stream_settled(page):
     """Around a sign-in: on leaving, wait until Home's changes stream (decision 0039) has opened and the read it asks

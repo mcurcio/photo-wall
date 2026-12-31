@@ -11,7 +11,9 @@ Beside the keys it has, its state bucket holds, per port:
 - `display-<output_id>` (`display_state_key`): `DisplayState`, the Display's statement, by its own last
   answer: on, off, on another input or not responding; which display it is.
 
-Each is complete when read, put when it changes and stated again at every attach. Their one other
+Each is complete when read, put when it changes and stated again at every attach; each change is also
+one record (`display.record.port`, PORT_RECORD; `display.record.display`, DISPLAY_RECORD), so a reader
+learns of a cable that was out for a moment. Their one other
 writer is the controller's unit's stop step, which rewrites the last statements as Can't tell.
 
 `output-<output_id>` (contracts/node_output.py `OutputReport`) stays what it was: the controller's
@@ -35,6 +37,8 @@ from contracts.wire_model import Model, decoded
 
 PORT_STATE_BYTES: Final = 512        # the largest PortState
 DISPLAY_STATE_BYTES: Final = 1024    # the largest DisplayState
+PORT_RECORD: Final = "record.port"         # the record's subject under the display line: a PortState per change
+DISPLAY_RECORD: Final = "record.display"   # the same for a DisplayState
 _PORT_PREFIX: Final = "port-"
 _DISPLAY_PREFIX: Final = "display-"
 
@@ -130,5 +134,5 @@ def decode_display_state(raw: bytes) -> DisplayState:
     return decoded(DisplayState, raw, DISPLAY_STATE_BYTES, "display_state")
 
 
-__all__ = ["DISPLAY_STATE_BYTES", "PORT_STATE_BYTES", "DisplayState", "PortState", "ScreenSide", "decode_display_state",
+__all__ = ["DISPLAY_RECORD", "DISPLAY_STATE_BYTES", "PORT_RECORD", "PORT_STATE_BYTES", "DisplayState", "PortState", "ScreenSide", "decode_display_state",
            "decode_port_state", "display_state_key", "encode_display_state", "encode_port_state", "port_state_key"]

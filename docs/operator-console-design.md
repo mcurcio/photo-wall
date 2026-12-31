@@ -89,10 +89,10 @@ The rail keeps one-time bring-up apart from everyday use.
 | Everyday | **Scenes** | Scenes, Photo sources and the Never show list (as built, its own Show section after Scenes) |
 | Set up | **Frames** | Walls, the wall layout, the Frame list, Groups |
 | Set up | **Hardware** | The Nodes and Central, each with its own state; New Nodes waiting, software, restart, replace |
-| Set up | **Settings** | House, House › Lights (room lights and Sensors, [0028](decisions/0028-room-light.md)), Home Assistant (when Central last heard its states, which entity reports which room light or Sensor, the states it could not record), Photo library (Immich), LUTs, Updates, Backups, Storage and network boot; later Notifications, People and access |
+| Set up | **Settings** | House, House › Lights (room lights and Sensors, [0028](decisions/0028-room-light.md)), Home Assistant (when Central last heard its states, which entity reports which room light or Sensor, the states it could not record), Photo library (Immich), LUTs, Updates, Backups, Storage and network boot; Notifications, People and access |
 | Until finished | **Setup checklist** | First-run steps; hides itself when done |
 
-The top bar carries the house status word on every page, as a link to Home. On a phone (below 768 px) the tabs are **Home · Show now · Schedule · More**, and **More** opens the rest of the menu (there is no Menu button in the header). As built in 3b-i the sidebar's groups are Home, Frames (holding the Wall), Show, Fleet and Settings; the Everyday and Set up grouping above is still the target. On a phone a tile tap opens the Frame page, so the knobs are two taps away while standing at the display, and Position works with big arrow buttons and corner handles.
+The top bar carries the house status word on every page, as a link to Home. On a phone (below 768 px) the tabs are **Home · Show now · Schedule · More**, and **More** opens the rest of the menu (there is no Menu button in the header). As built the menu's groups are **Everyday** (Home, Now, Schedule, Scenes, Sources, Never show list), **Set up** (Wall, Hardware, Releases) and **Settings**, each group's name written above its links; Now and Releases are still sections of their own. On a phone a tile tap opens the Frame page, so the knobs are two taps away while standing at the display, and Position works with big arrow buttons and corner handles.
 
 Pattern: signage consoles put screens, playlists and schedule at the top and settings in one area. Frames and Hardware are separate sections because a Frame is not a device (signage products that make the screen the device force re-pairing when the hardware changes).
 
@@ -100,7 +100,7 @@ Pattern: signage consoles put screens, playlists and schedule at the top and set
 
 One home for one spot on the wall, and the page every Home tile, Frames row and Pi port links to.
 
-**Header:** the Frame name (editable inline), its Wall and room, the status word, a live view of what the Pi is presenting (labelled as that, never "on screen"), what is playing and until when, and the button **Skip**. As built: the name, the word and since when, **Find the cause** when it needs a look, "Fed by Node 3f2a9c, HDMI 1" as a link and "Paused until 22:04" beside it; **Skip this photo** and **Pause for 1 hour** (or **Carry on**) as buttons and the rest of Home's list for the Frame in **More** (3b-i, slice 3), each only when Central offers it. The picture of what its Node presents (3b-ii, [0039](decisions/0039-the-live-map.md), #106): 96 px high at the Frame's shape with "Presented since 21:04", "Nothing presented" when it presents none, and no photo while it reads Can't tell; the words never say "live view" or "on screen".
+**Header:** the Frame name (**Rename** is in More), its Wall and room, the status word, a live view of what the Pi is presenting (labelled as that, never "on screen"), what is playing and until when, and the button **Skip**. As built: the name, the word and since when, **Find the cause** when it needs a look, "Fed by Node 3f2a9c, HDMI 1" as a link and "Paused until 22:04" beside it; **Skip this photo** and **Pause for 1 hour** (or **Carry on**) as buttons and the rest of Home's list for the Frame in **More** (3b-i, slice 3), each only when Central offers it. The picture of what its Node presents (3b-ii, [0039](decisions/0039-the-live-map.md), #106): 96 px high at the Frame's shape with "Presented since 21:04", "Nothing presented" when it presents none, and no photo while it reads Can't tell; the words never say "live view" or "on screen".
 
 | Tab | What it holds |
 |---|---|
@@ -404,7 +404,7 @@ Every setting a power user expects, with exactly one home: 136 settings (numbere
 | 121 | Node name | Hardware › the Node's page | serial short code | S |
 | 122 | HDMI port → Frame (binding) | Frame page › Hardware (also shown on the Node's page, read-only link) | unbound | M |
 | 123 | Replace with… (move Frame to new Node) | Frame page › Hardware | n/a | M |
-| 124 | Log level / debug bundle | Hardware › the Node's page › Logs | normal | S |
+| 124 | Log level / debug bundle (not built: the Node's page › Log shows and saves what it logs, [0051](decisions/0051-a-nodes-log-on-its-page.md)) | Hardware › the Node's page › Log | normal | S |
 
 ### Settings
 
@@ -416,9 +416,9 @@ Every setting a power user expects, with exactly one home: 136 settings (numbere
 | 128 | Releases kept warm on Central | Settings › Storage and network boot | newest 3 + every Pi's current and previous | N |
 | 129 | Central cache size limit | Settings › Storage and network boot | 80 % of disk | S |
 | 130 | Network boot mode (proxy / full) | Settings › Storage and network boot | proxy | S |
-| 131 | Notification channels (email/push/webhook) | Settings › Notifications | none; push at setup | N |
-| 132 | Alert after Frame Not showing for | Settings › Notifications | 15 min (scheduled hours only) | S |
-| 133 | Daily digest for "Needs a look" | Settings › Notifications | on, 09:00 | N |
+| 131 | Notification channels (Discord, ntfy, webhook; [0050](decisions/0050-tell-a-person-when-something-stays-wrong.md)) | Settings › Notifications | none | N |
+| 132 | Told after something has been wrong for | Settings › Notifications | 15 min | S |
+| 133 | Daily digest for "Needs a look" (not built: [0050](decisions/0050-tell-a-person-when-something-stays-wrong.md)) | Settings › Notifications | on, 09:00 | N |
 | 134 | Quiet hours | Settings › Notifications | Night off window | N |
 | 135 | Owner account | Settings › People and access | created at setup | M |
 | 136 | Members and roles | Settings › People and access | owner only | N |
