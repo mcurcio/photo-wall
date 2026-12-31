@@ -795,7 +795,7 @@ Matches are rows of `setup_matches`; nothing edits one, and Undo withdraws it. T
 | "This display changes its own light with the picture" | The display dims dark pictures (an energy saver, a local dimming mode); matches would not hold, so they were not kept | Switch that off in its menu, then match tonight's room again |
 | "This display does not show fine patterns truly" | It scales or sharpens the picture | Set the picture size to the display's own (Just scan, Fit to screen) and sharpness to 0; or go on: the greys are worked out from the lights |
 | "The lights do not add up" | The lights matched one by one do not make the lights together | Do **Greys**, then **Your room** again; no value was changed |
-| A lamp "has not followed" | Home Assistant did not report it within 30 s | **I switched it**, or **They share one switch**, or **Skip this light** |
+| "Not followed yet: Sofa lamp" | Home Assistant did not report it within 30 s | **I switched it**, or **They share one switch**, or **Skip this light** |
 | "It is still light outside" | Lamps can't be told from daylight | Come back after dark |
 | Lamps stay as a step left them | Central stopped mid-step | Galleria gives them back when the ask runs out (10 minutes at most) |
 | Every picture on a Pi went neutral after an upgrade | Central or that Pi is older than display line schema 14 | Upgrade every Pi, then Central |

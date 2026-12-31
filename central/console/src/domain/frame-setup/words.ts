@@ -258,7 +258,7 @@ export function waitingWords(sitting: SittingView): string | null {
     return [on.length > 0 ? `Switch on: ${named(on)}.` : "", off.length > 0 ? `Switch off: ${named(off)}.` : ""].filter(Boolean).join(" ");
   }
   if (!sitting.late || sitting.waiting.length === 0) return null;
-  return `${named(sitting.waiting)} ${sitting.waiting.length === 1 ? "has" : "have"} not followed.`;
+  return `Not followed yet: ${named(sitting.waiting)}.`;
 }
 
 export const CLOSENESS_WORDS = {
