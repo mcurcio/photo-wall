@@ -14,6 +14,7 @@ from collections.abc import Collection, Iterable
 
 from contracts.continuation import Cover, cover_reach
 from contracts.models import DarkSpan, Layer, RestingShow, stack_order
+from player.visibility import opaque
 
 
 def stands_over(layer: Layer, show: RestingShow, *, own_slots: Collection[str]) -> bool:
@@ -27,9 +28,7 @@ def stands_over(layer: Layer, show: RestingShow, *, own_slots: Collection[str]) 
 def cover(layer: Layer, start: float, end: float) -> Cover | None:
     """What `layer`, drawn over [start, end), hides beneath it, its fades included: its picture is on its
     way in or out. None: it may be seen through."""
-    if layer.opacity < 1 or (layer.variant is not None and layer.variant.media_type == "image/png"):
-        return None
-    return (start, end, layer.fade_out)
+    return (start, end, layer.fade_out) if opaque(layer, layer.opacity) else None
 
 
 def dark_cover(dark: DarkSpan) -> Cover:

@@ -23,6 +23,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import Final
 
 from central.runtime import Intent, RunView
 from central.wall_actions.model import Skip, WallActions
@@ -35,6 +36,8 @@ from contracts.models import Layer
 
 LineKey = tuple[str, str]
 """A Run's id and a Frame's."""
+_NAMES: Final = 4
+"""How many names one picture is looked for under: one it was offered under and withdrawn keeps it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -275,14 +278,16 @@ def _asset(layer: Layer) -> str | None:
 
 def _pictures(on_frame: _OnFrame, layers: Sequence[Layer], now: float) -> list[_Picture]:
     """The offered layers with their turns: a layer starts to show before its turn, over the picture
-    before it, unless an action, a pause's end or its Run's start began it."""
+    before it, unless an action, a pause's end or its Run's start began it, or nothing stood before it (its Run
+    had rested, decision 0058), which its id says."""
     lead = max((turn.lead_seconds for turn in on_frame.turns), default=0.0)
     began = (on_frame.started_at, *on_frame.cuts(now),
              *([on_frame.held.end] if on_frame.held is not None else []))
     pictures: list[_Picture] = []
     for layer in sorted(layers, key=lambda layer: (layer.start, layer.end)):
         before = pictures[-1].end if pictures else None
-        if any(abs(layer.start - at) <= JOIN for at in began):
+        if any(abs(layer.start - at) <= JOIN for at in began) or (
+                before is None and _opened(on_frame.key, layer)):
             turn = layer.start
         elif before is not None and before - lead - JOIN <= layer.start <= before + JOIN:
             turn = before
@@ -290,6 +295,16 @@ def _pictures(on_frame: _OnFrame, layers: Sequence[Layer], now: float) -> list[_
             turn = min(layer.start + lead, (layer.start + layer.end) / 2)
         pictures.append(_Picture(turn=turn, end=layer.end, layer=layer))
     return pictures
+
+
+def _opened(key: LineKey, layer: Layer) -> bool:
+    """Whether `layer` was named as a picture with none of its Run before it (`_Filler.add`)."""
+    passed: set[str] = set()
+    while len(passed) < _NAMES:
+        if (name := paced_id(":".join(key), layer.start, passed)) == layer.assignment_id:
+            return True
+        passed.add(name)
+    return False
 
 
 # --- What to fill ----------------------------------------------------------------------------------

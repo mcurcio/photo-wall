@@ -817,6 +817,9 @@ class _VideoTurns:
                                  and (own is None or turn.interval_start >= own.interval_end - JOIN)]
                                 + ([own] if own is not None else []), key=lambda t: t.interval_start)
             follower, end, identity = self._offered_after(played) or (None, None, "")
+            if follower is None and any(played.end + JOIN < layer.start <= self.now
+                                        for layer in self.layers.values()):
+                return               # what followed it is over and was not reported seen: a later one is on
             if end is None:
                 after = turn_after(played.end, [Turn(str(at), turn.interval_start, turn.interval_end)
                                                 for at, turn in enumerate(open_turns)],
@@ -1581,6 +1584,9 @@ class _ProjectionBuilder:
                              asset_id=placement.asset_id, crop=placement.crop)
         if not inside:
             return photo, None, None
+        if slot.end <= window.now:      # a video in a turn that is not: what follows it is on now
+            self.wanted.pop(slot.slot_id, None)
+            return photo.model_copy(update={"state": "tentative"}), None, None
         layer = Layer(
             **item.fields, presentation="media", variant=candidate.variant,
             crop=placement.crop, after_end=_after_end(intent, still=candidate.kind == "image"),
@@ -1684,7 +1690,8 @@ class _ProjectionBuilder:
         """A slot for the picture each covered Run rests on: after everything the wall shows in the
         preparation horizon and before the rest of its hour, so it takes nothing from what is about to be
         seen, and to the plan's end, so no other Frame is given it afterwards. None where a hand-placed
-        list or a Source is too small to keep one aside (`_can_spare_one`)."""
+        list or a Source is too small to keep one aside (`_can_spare_one`), which is asked only until
+        the Run rests: from then on its picture is the one kept."""
         for covered in self.rested.covered:
             intent, (run_id, frame_id) = covered.turn, covered.key
             owner = self.frames.get(intent.target)
@@ -1707,20 +1714,22 @@ class _ProjectionBuilder:
                 root_order=intent.root_order, admission_order=intent.admission_order,
                 opacity=intent.base_opacity)))
         kept = {item.slot.slot_id for item in self.pending
-                if item.slot.slot_id in self.rests and self._can_spare_one(item)}
+                if item.slot.slot_id in self.rests and (
+                    self.rests[item.slot.slot_id].held or self._can_spare_one(item))}
         self.rests = {slot_id: covered for slot_id, covered in self.rests.items() if slot_id in kept}
         self.pending = [item for item in self.pending
                         if item.slot.slot_id in kept or not item.slot.slot_id.startswith(_REST_SLOT)]
 
     def _can_spare_one(self, item: _Pending) -> bool:
-        """Whether its Sources hold two pictures that fit for each Frame drawing on them: with fewer,
-        one kept aside would leave a Frame that is seen without a next one."""
+        """Whether its Sources hold two pictures that fit for each Frame they are seen on, and one for each
+        where they rest: with fewer, one kept aside would leave a Frame that is seen without a next one."""
         if not item.slot.pool:
             return True
         keys = self._pool_keys(item.slot.pool)
-        frames = {other.slot.frame_id for other in self.pending
-                  if other.slot.pool and self._pool_keys(other.slot.pool) & keys}
-        wanted = 2 * len(frames)
+        covered = {each.key for each in self.rested.covered}
+        drawing = {(other.intent.run_id, other.slot.frame_id) for other in self.pending
+                   if other.slot.pool and self._pool_keys(other.slot.pool) & keys}
+        wanted = 2 * len({frame for _, frame in drawing - covered}) + len(drawing & covered)
         try:
             return bool(keys) and self._fitting(keys, shape_bounds((item.slot,)), wanted) >= wanted
         except Exception as error:   # noqa: BLE001 - the Run is planned as if it were seen
@@ -1964,11 +1973,19 @@ def project(
         raise RuntimeBudgetExceeded("the Runtime cannot settle now within its transition budget")
     if offered is None:
         offered = frozenset(locked_assignments)
+    every_lock = locked_assignments
     rested = rest(
         (intent for view in timeline.views for intent in view.contributions), facts=rests,
         locks=locked_assignments, offered=offered, history=history, actions=actions,
         identify=assignment_id, ends={run.run_id: run.ends_at for run in timeline.views[0].runs
-                                      if run.ends_at is not None}, now=now, prepared_until=window.preparation_end, known_until=timeline.until)
+                                      if run.ends_at is not None},
+        now=now, prepared_until=window.preparation_end, known_until=timeline.until,
+        paused=[held.layer.model_copy(update={
+            "start": pause.started_at, "end": until, "fade_out": min(
+                held.layer.fade_out, until - pause.started_at)})
+            for pause in actions.pauses for held in pause.held
+            if (until := pause_until(pause, held.frame_id, show_now_starts(
+                timeline.views[0].runs, "frame:" + held.frame_id))) > now])
     intents = rested.intents
     locked_assignments = {identity: layer for identity, layer in locked_assignments.items()
                           if identity not in rested.gone}
@@ -2039,9 +2056,22 @@ def project(
         except Exception as error:   # noqa: BLE001 - the per-Intent bulkhead
             builder.refuse(intent, error, identity)
     known_until = timeline.until if builder.cut is None else min(timeline.until, builder.cut)
-    return builder.result(window, history, max_clock_uncertainty,
-                          known_until=known_until, reserved=reserved,
-                          frame_uncertainty=frame_uncertainty)
+    result = builder.result(window, history, max_clock_uncertainty,
+                            known_until=known_until, reserved=reserved,
+                            frame_uncertainty=frame_uncertainty)
+    resting = {covered.key for shows in builder.resting.values() for covered, _ in shows}
+    if lost := {covered.key for covered in rested.covered if covered.held} - resting:
+        # Its picture can be shown no longer and no other could be kept: planned as if it were seen, or
+        # nothing would stand beneath what covers it.
+        return project(
+            runtime, now, bindings_by_player=bindings_by_player, lines=lines,
+            authored_candidates=authored_candidates, locked_assignments=every_lock, history=history,
+            horizon_seconds=horizon_seconds, plan_seconds=plan_seconds,
+            max_clock_uncertainty=max_clock_uncertainty, limits=limits, settings=settings,
+            frame_outputs=frame_outputs, reserved=reserved, frame_uncertainty=frame_uncertainty,
+            actions=actions, offered=offered, quiet=quiet, spares=spares,
+            rests=replace(rests, held=rests.held - lost))
+    return result
 
 
 def _held_selection(held: _Held, history: WallHistory) -> AssignmentSelection | None:

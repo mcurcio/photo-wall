@@ -172,6 +172,11 @@ class Variant(Model):
     def path(self) -> str:
         return f"/v1/media/{self.asset_id}/{self.recipe_id}"
 
+    @property
+    def see_through(self) -> bool:
+        """Whether what lies beneath it may show through (a PNG may carry transparency)."""
+        return self.media_type == "image/png"
+
 
 class PlayerConfiguration(Model):
     protocol: Literal[1] = 1

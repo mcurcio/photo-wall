@@ -59,7 +59,7 @@ from central.wall_plan.order import PhotoShowing
 from central.wall_plan.ports import FitSettingsStore, ShownHistory
 from central.wall_plan.selection import crop_limit_of
 from central.wall_plan.spares import SPARE_PHOTOS, SpareSource
-from contracts.continuation import continuation_source, resting_slot
+from contracts.continuation import REST_PREFIX, continuation_source, resting_slot
 from contracts.liveness import SILENT_AFTER_SECONDS
 from contracts.models import (
     PREPARE_SECONDS,
@@ -797,10 +797,20 @@ class Coordinator:
             self.media.reconcile_source_activity_in(conn, runtime.planning_source_refs())
             lines = self.media.scene_lines_in(conn)
             # Decision 0036, slice 3: what is recorded under this lock applies in this pass; a
-            # Previous's photo is hydrated with the hand-placed ones, and so is a resting one (0058).
+            # Previous's photo is hydrated with the hand-placed ones, and so is a resting one, and one
+            # its Player shows by itself now (0058).
             actions = self.actions.actions_in(conn, now)
             rests = self._rest_facts_in(conn, configurations, offers)
+            selections = runtime.planning_selections()
+            history = self.shown.wall_history_in(
+                conn, selections, now=now,
+                # At least the plan's span, so a turn whose video is over is known to be (0043).
+                window_seconds=max(self.limits.plan_seconds, 86400 * max(
+                    (selection.no_repeat_days for selection in selections.values()), default=0)),
+            )
             authored = self.media.authored_in(conn, runtime.authored_asset_ids() | {
+                row.asset_id for row in history.shown
+                if row.end > now and row.assignment_id.startswith(REST_PREFIX)} | {
                 skip.prefer for skip in actions.skips if skip.prefer is not None} | {
                 picture.variant.asset_id for picture in rests.offered.values() if picture.variant})
             locks, refused = self._locks(conn, configurations, offers)
@@ -813,13 +823,6 @@ class Coordinator:
             quantum = self.limits.renewal_seconds
             horizon_end = (math.floor(now / quantum) + 1) * quantum + self.limits.horizon_seconds
             reserved, frame_uncertainty = self._held_in(conn, configurations, now)
-            selections = runtime.planning_selections()
-            history = self.shown.wall_history_in(
-                conn, selections, now=now,
-                # At least the plan's span, so a turn whose video is over is known to be (0043).
-                window_seconds=max(self.limits.plan_seconds, 86400 * max(
-                    (selection.no_repeat_days for selection in selections.values()), default=0)),
-            )
             spares = self._spare_source_in(conn, configurations, selections)
             projection = project(
                 runtime,

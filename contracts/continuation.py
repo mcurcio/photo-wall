@@ -219,7 +219,7 @@ def resting_layers(show: RestingShow, at: float, *, held: Collection[str], start
     for slot, begin, finish, source in _slots(run, shown, start, end):
         begin = max(begin, at)
         layer = _slot_layer(run, slot, begin, finish, source)
-        found.append((_named(layer, slot, _rest_id(show, slot, at, source.assignment_id)), source.assignment_id))
+        found.append((_named(layer, slot, _rest_id(show, slot, begin, source.assignment_id)), source.assignment_id))
     return tuple(found)
 
 
@@ -241,7 +241,7 @@ def resting_slot(plan: Plan, assignment_id: str) -> tuple[RestingShow, Layer] | 
         for source in resting_sources(show):
             if _rest_id(show, slot, at, source.assignment_id) == assignment_id:
                 run = _uncovered(show, at)
-                begin = at + slot * show.seconds
+                begin = at
                 layer = _slot_layer(run, slot, begin, begin + _turn_seconds(run, source), source)
                 return show, _named(layer, slot, assignment_id)
     return None

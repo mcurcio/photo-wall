@@ -3,6 +3,8 @@ Runtime and Planner, with a Player beside them that holds what it is offered and
 
 from __future__ import annotations
 
+from uuid import UUID
+
 import pytest
 from support.frame_outputs import frame_outputs_of
 from support.house_time import UTC_HOUSE
@@ -14,10 +16,11 @@ from central.catalog import SourcePool
 from central.planner import Projection, project, same_execution
 from central.planner_resting import RestFacts
 from central.runtime import Contribution, Runtime, Scene, Transition
+from central.wall_actions.model import HeldLayer, Pause, WallActions
 from central.wall_plan.assignment import Reservation
 from central.wall_plan.fit_settings import FitSettings
 from central.wall_plan.order import PhotoShowing, PoolLines, WallHistory
-from central.wall_plan.pace import EachOnItsOwn
+from central.wall_plan.pace import EachOnItsOwn, InStep, LongestLeads, ShortestLeads
 from central.wall_plan.selection import SceneSelection
 from contracts.continuation import resting_layers, resting_sources
 from contracts.models import Layer, OutputBinding, stack_order
@@ -47,6 +50,7 @@ class House:
         self.held: frozenset[tuple[str, str]] = frozenset()
         self.reserved: tuple[Reservation, ...] = ()
         self.fails: set[str] = set()
+        self.actions = WallActions()
         self.last: Projection | None = None
 
     def scene(self, scene_id: str, pool: str, contributions=None, **fields) -> None:
@@ -72,19 +76,20 @@ class House:
             authored_candidates={
                 each.asset_id: each for pool in self.pools.values() for each in pool
                 if each.asset_id in {picture.variant.asset_id for picture in self.resting.values()}}, locked_assignments=self.locks,
-            history=WallHistory(selected=tuple(self.selected), shown=tuple(self.shown.values())),
+            history=WallHistory(selected=tuple(row for row in self.selected if row.end > now), shown=tuple(self.shown.values())),
             horizon_seconds=300, plan_seconds=HOUR, max_clock_uncertainty=UNCERTAINTY,
             settings=FitSettings(), offered=self.offered,
             frame_outputs=frame_outputs_of({
                 frame: (PROFILES[setup.shape].width_px, PROFILES[setup.shape].height_px)
                 for frame, setup in self.frames.items()}, inches=24, video=True),
-            reserved=self.reserved,
+            reserved=self.reserved, actions=self.actions,
             rests=RestFacts(frames=frozenset(self.frames) if self.reads else frozenset(),
                             offered=self.resting, held=self.held))
         proposal = result.for_player("player")
         for layer in proposal.layers:
             before = self.locks.get(layer.assignment_id)
             assert before is None or same_execution(before, layer), "an offered layer never changes"
+            assert layer.end > now, "a plan holds nothing that is over"
         self.locks.update({layer.assignment_id: layer for layer in proposal.layers})
         self.offered = frozenset(layer.assignment_id for layer in proposal.layers)
         self.resting = {(show.run_id, show.picture.frame_id): show.picture for show in proposal.resting}
@@ -287,10 +292,126 @@ def test_a_png_above_covers_nothing():
     assert not resting(house.last)
 
 
-def test_too_few_photos_to_keep_one_aside_it_is_planned_as_if_seen():
+TWO = {"a": FrameSetup("wide"), "b": FrameSetup("wide")}
+ON_A = {"contributions": (Contribution(target="frame:a", source_refs=(OVER,)),)}
+
+
+@pytest.mark.parametrize("photos, rests", [(2, False), (3, True)])
+def test_it_rests_where_its_source_has_two_for_each_frame_that_is_seen_and_one_for_it(photos, rests):
+    """Frame b shows the Scene still. Mutation probes: `len(drawing & covered)` left out of `wanted`, or
+    doubled."""
+    house, under = covered_house(frames=TWO, above=ON_A, under=PHOTOS[:photos], beneath={"cycle_seconds": 60})
+    assert bool(resting(house.last)) is rests
+    assert bool(of(house.last, under)) is not rests
+
+
+def test_a_source_of_one_photo_rests_where_it_is_seen_nowhere():
     house, under = covered_house(under=PHOTOS[:1])
-    assert of(house.last, under)
-    assert not resting(house.last)
+    assert not of(house.last, under)
+    assert resting(house.last)
+
+
+def test_when_no_picture_can_be_kept_it_is_planned_in_that_pass():
+    """A Run at rest whose photos go: something of it always stands beneath what covers it. Mutation
+    probe: leave out `project`'s second look at what was `lost`."""
+    house, under = covered_house(frames=TWO, above=ON_A, beneath={"cycle_seconds": 60})
+    assert resting(house.last) and not of(house.last, under)
+    house.pools[UNDER] = PHOTOS[:1]
+    result = house.at(190)
+    assert not resting(result)
+    assert of(result, under)
+
+
+def test_a_library_that_shrinks_does_not_end_a_rest():
+    house, under = covered_house(frames=TWO, above=ON_A, beneath={"cycle_seconds": 60})
+    kept = resting(house.last)[0].picture
+    house.pools[UNDER] = tuple(each for each in PHOTOS if each.asset_id == kept.variant.asset_id) + tuple(PHOTOS[:1])
+    result = house.at(190)
+    assert [show.picture for show in resting(result)] == [kept]
+    assert not of(result, under)
+
+
+def test_a_pause_that_outlasts_the_show_above_covers_until_it_ends():
+    """Mutation probes: leave `paused` out of the call of `rest`; leave `_shows` to the Runs of the
+    timeline, which this one leaves at 400."""
+    house = House(over=PHOTOS[6:], under=PHOTOS[:6])
+    house.at(0)
+    house.instance.activate("over", "o", 100, ends_at=400)
+    under = house.run_id("under", 100)
+    for now in range(100, 340, 30):
+        house.at(now)
+    held = house.on_screen(330)
+    house.actions = WallActions(pauses=(Pause(
+        pause_id=UUID(int=1), frame_ids=("a",), started_at=335, ends_at=500, by="person:op_abcdefghijklmnop",
+        held=(HeldLayer(frame_id="a", asset_id=held.variant.asset_id, layer=held),)),))
+    laid = set()
+    for now in range(335, 500, 15):
+        result = house.at(now)
+        assert of(result, under) or resting(result), now
+        laid |= {layer for layer in of(result, under) if layer.start < 1000}
+    assert [layer.start for layer in laid] == [500]
+
+
+MIXED = [each for pair in zip(PHOTOS[:6], CLIPS, strict=True) for each in pair]
+
+
+@pytest.mark.parametrize("ends", [240, 420, 433])
+@pytest.mark.parametrize("under", [PHOTOS[:6], CLIPS, MIXED])
+def test_a_cross_fade_beneath_does_not_change_what_came_back(under, ends):
+    """The picture laid for a known end starts to show one lead before the Run is due back. Mutation probe:
+    leave the lead out of `gone`. `House.at` asserts that no offered layer changes."""
+    house = House(over=PHOTOS[6:], under=under, beneath={"cycle_seconds": 60, "transition": FADE})
+    house.at(0)
+    house.at(60)
+    house.instance.activate("over", "o", 100, ends_at=ends)
+    for now in range(100, ends + 240, 30):
+        house.at(now)
+        assert house.on_screen(now + 0.01) is not None, now
+
+
+@pytest.mark.parametrize("stop", [600, 613, 655])
+def test_the_videos_it_comes_back_with_play_to_their_ends(stop):
+    """Each is longer than a turn. Mutation probe: find a returned turn that is over in `_as_offered`."""
+    videos = [video(f"w{n:02}", 75, captured=100 - n) for n in range(14)]
+    house, under = covered_house(over=PHOTOS, under=videos, beneath={"cycle_seconds": 60})
+    for now in range(190, stop, 30):
+        house.at(now)
+    house.instance.cancel(house.run_id("over", stop), stop)
+    for now in range(stop, stop + 280, 15):
+        for layer in of(house.at(now), under):
+            assert layer.end - layer.start == pytest.approx(75, abs=1.01), (now, layer.start)
+        assert all(house.on_screen(now + part) is not None for part in range(15)), now
+
+
+def test_short_videos_nobody_reports_seen_leave_what_follows_them_as_offered():
+    """Beneath another show, for a Player that rests none: the pictures between the last one reported and
+    the one on now are over all the same. Mutation probe: leave out `_chain`'s look at a later one that
+    is on (central/planner.py): the first of them is chosen again, and with it the names of all after it."""
+    videos = [video(f"s{n:02}", (20, 45, 33, 8)[n % 4], captured=100 - n) for n in range(40)]
+    house, under = covered_house(reads=False, over=PHOTOS, under=videos, beneath={"cycle_seconds": 600})
+    for now in range(175, 560, 15):
+        assert of(house.at(now), under), now
+
+
+@pytest.mark.parametrize("pace", [InStep(), EachOnItsOwn(), LongestLeads(), ShortestLeads()])
+@pytest.mark.parametrize("ends", [200, 433, 700])
+@pytest.mark.parametrize("transition", [Transition(), FADE])
+def test_what_follows_the_picture_it_came_back_in_is_read_from_that_picture(pace, ends, transition):
+    """Back in the turn it was covered in, or later, with short videos: once the first is over, the turn it
+    came back in is still the one, never the one it cut nor a line begun long ago. Mutation probes: find
+    no `over` picture in `_as_offered`; answer False from `_opened` (central/planner_paced.py)."""
+    house = House(over=PHOTOS, under=[video(f"s{n:02}", (20, 45, 33, 8)[n % 4], captured=100 - n) for n in range(40)],
+                  beneath={"cycle_seconds": 600, "pace": pace, "transition": transition})
+    for now in (0, 15, 30, 45, 60, 75, 90):
+        house.at(now)
+    house.instance.activate("over", "o", 100, ends_at=ends)
+    under = house.run_id("under", 100)
+    times = sorted({*range(100, ends + 300, 15), ends - 1, ends, ends + 1})
+    for now, following in zip(times, times[1:], strict=False):
+        result = house.at(now)
+        assert all(house.on_screen(at) is not None for at in range(now, following)), now
+        mine = [layer for layer in of(result, under) if layer.start <= now]
+        assert len(mine) <= 2, (now, "one, and one fading over it")
 
 
 def test_a_show_that_moves_each_frame_on_its_own_rests_too():

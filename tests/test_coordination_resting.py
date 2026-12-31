@@ -14,7 +14,7 @@ from central.coordination import CoordinationError, Coordinator, _rests_alike
 from central.execution_repository import PostgresExecutionRepository
 from central.infra.media_cache_records import _HELD
 from central.planner import PlayerProposal
-from central.runtime import Contribution, Scene
+from central.runtime import Contribution, Scene, Transition
 from contracts.continuation import resting_layers
 from contracts.models import (
     Layer,
@@ -26,7 +26,7 @@ from contracts.models import (
     stack_order,
 )
 from contracts.photo_crop import CENTRED
-from contracts.player_control import RESTING_SHOWS, ControlHello
+from contracts.player_control import RESTING_SHOWS, SPARE_PHOTOS, ControlHello
 
 
 class Wall:
@@ -92,9 +92,9 @@ class Wall:
         self.registry.clock.advance(seconds)
         assert self.coordinator.advance().failures == ()
 
-    def covered(self) -> None:
+    def covered(self, by: str = "over") -> None:
         self.step()
-        self.show("over")
+        self.show(by)
         for _ in range(3):
             self.step()
 
@@ -166,6 +166,57 @@ def test_what_its_player_shows_alone_is_shown_history_and_central_goes_on_with_i
     beneath = wall.runs()["beneath"]
     layer = min((each for each in wall.plan.layers if each.run_id == beneath), key=lambda each: each.start)
     assert (layer.start, layer.variant.asset_id) == (at, show.picture.variant.asset_id)
+
+
+def test_a_spare_its_player_shows_alone_stays_on_the_frame(registry):
+    """After a long time alone the Player is past its resting picture, on a photo the Frame had before.
+    Mutation probe: leave the shown rows out of what `_plan` hydrates: another photo replaces it."""
+    wall = Wall(registry, reads=(RESTING_SHOWS, SPARE_PHOTOS))
+    wall.coordinator.runtime.command("set_scene", Scene(      # so slow that it leaves photos over
+        scene_id="slow", loop=True, cycle_seconds=600, contributions=(
+            Contribution(target="frame:frame-0", source_refs=("library:1",)),)), by="console")
+    for _ in range(12):
+        wall.step(600)
+    wall.covered("slow")
+    plan, (show,) = wall.plan, wall.plan.resting
+    spare = show.spares[0]
+    began = wall.now + 2
+    (_, _), (alone, _) = resting_layers(
+        show, began - show.seconds, held={show.picture.assignment_id, spare.spare_id},
+        start=began - 1, end=began + 5)
+    assert (alone.start, alone.variant) == (began, spare.variant)
+    registry.clock.advance(3)
+    wall.presented(alone.assignment_id, plan)
+    registry.clock.advance(20)
+    assert wall.coordinator.advance().failures == ()
+    beneath = wall.runs()["beneath"]
+    layer = min((each for each in wall.plan.layers if each.run_id == beneath), key=lambda each: each.start)
+    assert (layer.start, layer.variant.asset_id) == (began, spare.variant.asset_id)
+
+
+def test_a_known_end_beneath_a_cross_fade_never_leaves_its_player_out(registry):
+    """The picture laid for the end is taken back when another show starts over it, and its Run goes on:
+    no pass offers it again with another photo, which would leave the Player out of every pass until that
+    picture ends. Mutation probe: leave the lead out of `gone` (central/planner_resting.py)."""
+    wall = Wall(registry)
+    command = wall.coordinator.runtime.command
+    command("set_scene", Scene(scene_id="faded", loop=True, cycle_seconds=1800, transition=Transition(seconds=2),
+                               contributions=(Contribution(target="frame:frame-0", source_refs=("library:1",)),)),
+            by="console")
+    command("cancel", wall.runs()["beneath"], wall.now, by="console")
+    wall.show("faded")
+    start = wall.now
+    for _ in range(52):
+        wall.step()
+    command("activate", "over", "until-the-turn", wall.now, ends_at=start + 1800, by="console")
+    wall.coordinator.advance()
+    for _ in range(12):
+        wall.step()
+    command("activate", "over", "again", wall.now, by="console")
+    wall.coordinator.advance()
+    for _ in range(12):
+        wall.step()
+        assert not wall.coordinator._left_out_before
 
 
 def test_a_resting_slot_no_show_of_the_plan_made_is_refused(registry):

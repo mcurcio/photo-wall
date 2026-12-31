@@ -8,7 +8,7 @@ from test_executor import Rig, binding, served
 from test_executor import layer as plain
 from test_executor import media as png
 
-from contracts.continuation import REST_PREFIX, resting_id, resting_slot, spare_id
+from contracts.continuation import REST_PREFIX, resting_id, resting_layers, resting_slot, spare_id
 from contracts.models import Continuation, DarkSpan, Layer, RestingShow, SparePhoto, stack_order
 from contracts.photo_crop import CENTRED
 from player.executor import fetched_layers, may_still_play
@@ -118,6 +118,22 @@ def test_what_it_shows_is_reported_and_read_by_central(wall):
     report, = [each for each in wall.reports if each.assignment_id.startswith(REST_PREFIX)]
     show, slot = resting_slot(wall.plan, report.assignment_id)
     assert (report.status, show, slot) == ("presented", wall.plan.resting[0], wall.slots()[0])
+
+
+@pytest.mark.parametrize("held", [("picture", "x", "y"), ("x", "y"), ("y",)])
+def test_central_reads_when_each_picture_of_a_long_uncovering_began(wall, held):
+    """A video of 45 s among photos of 10 s, and not every file held. Mutation probe: count a slot's start
+    from the uncovering in `resting_slot`."""
+    show = rests(spares=("x", "y"), length=10)
+    clip = show.picture.variant.model_copy(update={"media_type": "video/mp4", "duration": 45.0})
+    show = show.model_copy(update={"picture": show.picture.model_copy(update={"variant": clip, "end": 45})})
+    wall.put(resting=[show], hold=False)
+    names = {"picture": show.picture.assignment_id, "x": show.spares[0].spare_id, "y": show.spares[1].spare_id}
+    layers = resting_layers(show, 100.5, held={names[each] for each in held}, start=100, end=400)
+    assert len(layers) > 9
+    for layer, _ in layers:
+        _, known = resting_slot(wall.plan, layer.assignment_id)
+        assert (known.start, known.end, known.variant) == (layer.start, layer.end, layer.variant)
 
 
 def test_when_the_picture_above_fails_the_show_beneath_plays_at_once(wall):

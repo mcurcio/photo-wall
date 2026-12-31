@@ -139,7 +139,7 @@ def paced_id(previous: str, turn: float, taken: Collection[str]) -> str:
     `taken` (one Central offered and withdrew keeps its id)."""
     again = 0
     while True:
-        canonical = json.dumps([previous, turn, again], separators=(",", ":"), allow_nan=False)
+        canonical = json.dumps([previous, float(turn), again], separators=(",", ":"), allow_nan=False)
         identity = PACED + hashlib.sha256(canonical.encode()).hexdigest()[:32]
         if identity not in taken:
             return identity

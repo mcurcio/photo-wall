@@ -32,7 +32,7 @@ from central.wall_actions.policy import successor_id
 from central.wall_plan.order import PhotoShowing, WallHistory
 from central.wall_plan.video_turns import JOIN, Turn, turn_after
 from contracts.continuation import REST_PREFIX, cover_reach
-from contracts.models import DarkSpan, Layer
+from contracts.models import DarkSpan, Layer, stack_order
 
 LAID_BEFORE: Final = 60.0
 """Seconds before a rest ends that its picture is laid: two of coordination's renewals."""
@@ -58,6 +58,7 @@ class Covered:
     prefer: str | None               # the photo it rests on
     until: float | None              # when its Run ends here
     dark: DarkSpan | None
+    held: bool = False               # its turns left the timeline: its Player holds its picture
 
 
 @dataclass(slots=True)
@@ -93,11 +94,14 @@ class _Show:
     pieces: list[_Piece] = field(default_factory=list)       # when it is opaque
     seen_from: float = -math.inf     # the start of its latest picture seen
     seen_to: float = -math.inf       # and the end
+    over: list[PhotoShowing] = field(default_factory=list)     # its pictures seen that are over
     repeated: PhotoShowing | None = None    # the latest its Player showed by itself, uncovered
+    paused: Layer | None = None      # what a pause holds of it, which outlasts its Run
 
     @property
     def precedence(self) -> tuple[int, int, int]:
-        return max(intent.precedence for intent in self.intents)
+        return max((intent.precedence for intent in self.intents),
+                   default=stack_order(self.paused)[:3] if self.paused is not None else (0, 0, 0))
 
     def due_from(self, now: float) -> float:
         """The start of its picture due at `now`; `now` when it has none."""
@@ -115,10 +119,12 @@ class _Show:
 def rest(intents: Iterable[Intent], *, facts: RestFacts, locks: Mapping[str, Layer],
          offered: Collection[str], history: WallHistory, actions: WallActions,
          identify: Callable[[Intent], str], ends: Mapping[str, float], now: float,
-         prepared_until: float, known_until: float) -> Rested:
+         prepared_until: float, known_until: float, paused: Collection[Layer] = ()) -> Rested:
     """The timeline `intents` (which reaches `known_until`) with every resting Run's turns left out
     and each uncovered one's next turn begun where it comes back. `identify`: an Intent's assignment
-    id. `ends`: when each Run ends by the stops it has now, for those that have one. A dark span is stated only where it reaches past `prepared_until`: before that it is layers."""
+    id. `ends`: when each Run ends by the stops it has now, for those that have one. A dark span is
+    stated only where it reaches past `prepared_until`: before that it is layers. `paused`: what each
+    pause in force holds, to when it ends; it hides what is beneath it past its Run's end too."""
     result = Rested(intents=list(intents))
     dropped: dict[LineKey, Callable[[Intent], bool]] = {}
     added: list[Intent] = []
@@ -126,7 +132,7 @@ def rest(intents: Iterable[Intent], *, facts: RestFacts, locks: Mapping[str, Lay
             for pause in actions.pauses for each in pause.held}
     causes = [*(str(skip.skip_id) for skip in actions.skips),
               *(str(entry.entry_id) for entry in actions.never.values())]
-    for shows in _shows(result.intents, facts.frames, locks, offered, history, held).values():
+    for shows in _shows(result.intents, facts.frames, locks, offered, history, held, paused, now).values():
         for show in shows:
             if not show.turns:
                 continue
@@ -145,12 +151,13 @@ def rest(intents: Iterable[Intent], *, facts: RestFacts, locks: Mapping[str, Lay
                     _come_back(result, show, repeated.start if playing else now,
                                repeated.asset_id if playing else _asset(picture), identify, dropped, added)
                 else:
-                    _as_offered(show, identify, causes, dropped, added)
+                    _as_offered(show, identify, causes, dropped, added, now)
                 continue
             result.ends.update({other.key: ends[other.key[0]] for other in above if other.key[0] in ends})
-            result.covered.append(_describe(show, above, picture, ends, now, prepared_until, known_until))
+            result.covered.append(_describe(show, above, picture, ends, now, prepared_until, known_until,
+                                            held=key in facts.held))
             if key not in facts.held:
-                _as_offered(show, identify, causes, dropped, added)
+                _as_offered(show, identify, causes, dropped, added, now)
                 continue
             near = reach < known_until - JOIN and comes_back <= now + LAID_BEFORE
             if near:
@@ -160,7 +167,7 @@ def rest(intents: Iterable[Intent], *, facts: RestFacts, locks: Mapping[str, Lay
                 if is_paced(show.turns[0]):
                     result.paced[key] = Rest(show.turns[0].logical_origin, math.inf)
             result.gone.update(layer.assignment_id for layer in show.offered
-                               if not near or layer.start < comes_back - JOIN)
+                               if not near or layer.start < comes_back - show.turns[0].lead_seconds - JOIN)
     result.covered = [replace(each, until=result.ends.get(each.key)) if each.until is None else each
                       for each in result.covered]
     result.intents = [intent for intent in result.intents
@@ -172,7 +179,8 @@ def rest(intents: Iterable[Intent], *, facts: RestFacts, locks: Mapping[str, Lay
 # --- What is on each Frame --------------------------------------------------------------------------
 
 def _shows(intents: Sequence[Intent], frames: frozenset[str], locks: Mapping[str, Layer],
-           offered: Collection[str], history: WallHistory, held: Collection[str]) -> dict[str, list[_Show]]:
+           offered: Collection[str], history: WallHistory, held: Collection[str],
+           paused: Collection[Layer], now: float) -> dict[str, list[_Show]]:
     turns: dict[LineKey, dict[tuple, Intent]] = {}
     for intent in intents:
         frame_id = intent.target.removeprefix("frame:")
@@ -184,14 +192,18 @@ def _shows(intents: Sequence[Intent], frames: frozenset[str], locks: Mapping[str
         # A pause's held picture is not its Run's: what follows a pause is the wall actions'.
         if identity in offered and identity not in held:
             layers.setdefault((layer.run_id, layer.frame_id), []).append(layer)
+    pauses = {(layer.run_id, layer.frame_id): layer for layer in paused if layer.frame_id in frames}
     rows: dict[str, list[PhotoShowing]] = {}
     for row in history.shown:
         rows.setdefault(row.frame_id, []).append(row)
     found: dict[str, list[_Show]] = {}
-    for key in sorted(turns):
-        show = _Show(key=key, intents=sorted(turns[key].values(), key=lambda i: i.interval_start),
-                     offered=layers.get(key, []))
+    for key in sorted(turns.keys() | pauses.keys()):
+        show = _Show(key=key, intents=sorted(turns.get(key, {}).values(), key=lambda i: i.interval_start),
+                     offered=layers.get(key, []), paused=pauses.get(key))
         show.pieces = _opaque(show)
+        found.setdefault(key[1], []).append(show)
+        if not show.intents:
+            continue
         first = show.intents[0]
         for row in rows.get(key[1], ()):
             if row.scene_id != first.scene_id or row.start < first.logical_origin - JOIN:
@@ -199,9 +211,11 @@ def _shows(intents: Sequence[Intent], frames: frozenset[str], locks: Mapping[str
             if row.assignment_id.startswith(REST_PREFIX):
                 if show.repeated is None or row.start > show.repeated.start:
                     show.repeated = row
-            elif row.start > show.seen_from:
+                continue
+            if row.end <= now:
+                show.over.append(row)
+            if row.start > show.seen_from:
                 show.seen_from, show.seen_to = row.start, row.end
-        found.setdefault(key[1], []).append(show)
     return found
 
 
@@ -213,16 +227,21 @@ def _opaque(show: _Show) -> list[_Piece]:
     pieces += [_Piece(layer.start, layer.end, layer.fade_in, layer.fade_out)
                for layer in show.offered if layer.presentation == "media" and layer.opacity == 1]
     for layer in show.offered:
-        if layer.variant is not None and layer.variant.media_type == "image/png":
+        if layer.variant is not None and layer.variant.see_through:
             pieces = [part for piece in pieces for part in _without(piece, layer.start, layer.end)]
+    held = show.paused
+    if held is not None:
+        pieces = [part for piece in pieces for part in _without(piece, held.start, held.end)]
+        if held.opacity == 1 and held.variant is not None and not held.variant.see_through:
+            pieces.append(_Piece(held.start, held.end, 0, held.fade_out))
     return pieces
 
 
 def _without(piece: _Piece, start: float, end: float) -> list[_Piece]:
     if piece.end <= start or piece.start >= end:
         return [piece]
-    return [_Piece(low, high, 0, 0, piece.black)
-            for low, high in ((piece.start, start), (end, piece.end)) if high - low > JOIN]
+    return [_Piece(low, high, fade_in, fade_out, piece.black) for low, high, fade_in, fade_out in (
+        (piece.start, start, piece.fade_in, 0), (end, piece.end, 0, piece.fade_out)) if high - low > JOIN]
 
 
 def _reach(pieces: Sequence[_Piece], at: float) -> tuple[float, float]:
@@ -242,7 +261,7 @@ def _covered(show: _Show, above: Sequence[_Show], rested: bool, now: float) -> b
 
 
 def _describe(show: _Show, above: Sequence[_Show], picture: Layer | None, ends: Mapping[str, float],
-              now: float, prepared_until: float, known_until: float) -> Covered:
+              now: float, prepared_until: float, known_until: float, *, held: bool) -> Covered:
     # One turn's facts whatever the time is, so that the picture stays the same one.
     turn = min(show.turns, key=lambda each: (each.source_refs, each.asset_refs))
     last = max(each.interval_end for each in show.intents)
@@ -262,7 +281,7 @@ def _describe(show: _Show, above: Sequence[_Show], picture: Layer | None, ends: 
                             until=end if end < known_until - JOIN else ends.get(of_run.key[0]))
             break
     return Covered(key=show.key, turn=turn, asset_refs=tuple(refs), prefer=prefer,
-                   until=last if last < known_until - JOIN else None, dark=dark)
+                   until=last if last < known_until - JOIN else None, dark=dark, held=held)
 
 
 def _asset(picture: Layer | None) -> str | None:
@@ -316,17 +335,21 @@ def _come_back(result: Rested, show: _Show, at: float, prefer: str | None,
 
 
 def _as_offered(show: _Show, identify: Callable[[Intent], str], causes: Sequence[str], dropped: dict,
-                added: list[Intent]) -> None:
-    """`show` with the turn it came back in at an earlier pass, found by its offered layer: a layer no
-    turn of the timeline names, whose id is that of the turn a rest ending as it starts would leave."""
+                added: list[Intent], now: float) -> None:
+    """`show` with the turn it came back in at an earlier pass, found by its offered layer, or by what was
+    seen once a video in it is over: a picture no turn of the timeline names, whose id is that of the turn
+    a rest ending as it starts would leave. What follows it is read from it, not from the turn it cut."""
     if is_paced(show.turns[0]):
         return
     known = {identify(each) for each in show.intents}
-    for layer in show.offered:
-        if layer.assignment_id in known or layer.presentation != "media":
+    # None that began before the turns there are now can end in one of them.
+    earliest = show.turns[0].interval_start - 2 * (show.turns[0].turn_seconds or 0)
+    for layer in sorted((*(layer for layer in show.offered if layer.presentation == "media"),
+                         *(row for row in show.over if row.start >= earliest)), key=lambda each: -each.start):
+        if layer.assignment_id in known:
             continue
         turn = uncovered_turn(show.turns, layer.start)
-        if turn is None:
+        if turn is None or turn.interval_end <= now:    # over: a video in it plays on (`_apply_videos`)
             continue
         own = identify(turn)
         if layer.assignment_id == own or any(
