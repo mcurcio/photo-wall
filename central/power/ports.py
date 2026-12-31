@@ -10,7 +10,7 @@ from typing import Literal, Protocol
 from uuid import UUID
 
 from central.actor import Actor
-from central.power.views import HoldLastsView, HoldView, NightOffSave, NightOffView, UnreachedNode
+from central.power.views import HoldLastsView, HoldView, NightOffSave, NightOffView
 from contracts.power_policy import HoldLasts
 
 PowerRefusal = Literal["changed", "no-days", "needs-place", "unknown-frame"]
@@ -41,12 +41,6 @@ class PowerQueries(Protocol):
         ...
 
 
-class PowerReach(Protocol):
-    def unreached(self) -> tuple[UnreachedNode, ...]:
-        """The Pis that do not hold the power policy as it is stored now (decision 0059), by device id."""
-        ...
-
-
 class PowerCommands(Protocol):
     def save_night_off(self, save: NightOffSave, *, by: Actor) -> NightOffView:
         """Store the draft as revision expected_revision + 1 (an equal draft stores nothing and
@@ -68,6 +62,6 @@ class PowerCommands(Protocol):
         """As `all_off`, on."""
         ...
 
-    def resume_schedule(self, frame_ids: tuple[str, ...]) -> None:
+    def resume_schedule(self, frame_ids: tuple[str, ...], *, by: Actor) -> None:
         """End the holds on `frame_ids` at once (#91); a Frame with none is no error."""
         ...

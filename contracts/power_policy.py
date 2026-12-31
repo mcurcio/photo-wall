@@ -85,12 +85,14 @@ class NightOff(NightOffDraft):
 
 
 class HoldSource(HouseModel):
-    """Who set a hold (#91). The console has one operator; roadmap 3 adds Home Assistant."""
-    kind: Literal["console"] = "console"
+    """Where a hold was pressed (#91): the console, or a Pi's own page (decision 0061), which asks nobody who
+    they are. Roadmap 3 adds Home Assistant."""
+    kind: Literal["console", "pi"] = "console"
 
 
 class Hold(HouseModel):
-    """A hold on some Frames. `hold_id` is the console's request id, so a double tap makes one hold.
+    """A hold on some Frames. `hold_id` is the press's id (the console's request id, so a double tap makes one
+    hold; a Pi's own press id).
     `started_at` and `ends_at` are Central's clock, compared only with Central's clock: Central
     drops the hold when its own clock passes `ends_at`; the Pi follows the timetable's set time."""
     hold_id: UUID

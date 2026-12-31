@@ -1,6 +1,7 @@
 """Display power policy over PostgreSQL (Power and the week: slice T for Night off, slice S2 for
 holds; migration 090 `power_holds`, and since decision 0034's migration 118 the `singletons`
-document 'power_policy': Night off and how long a hold lasts, its revision Night off's).
+document 'power_policy': Night off and how long a hold lasts, its revision Night off's; since decision
+0061's migration 170 `power_said`, when the newest word on each Frame was said, here or on its Pi).
 
 `power_policy_in` is the one read of the policy: the Output document source
 (central/infra/display_store.py), Why and the shown-history filter all call it in their own
@@ -26,7 +27,8 @@ from central.infra.singletons import Singleton
 from central.power.ports import PowerRefused
 from central.power.views import HoldLastsView, HoldView, NightOffSave, NightOffView
 from contracts.house_time import HouseTime
-from contracts.node_output import Darkness, Power
+from contracts.node_output import Darkness, Power, decode_set_time
+from contracts.node_press import PowerPress, PressTerms
 from contracts.power_policy import (
     EVERY_DAY,
     NIGHT_OFF_OFF,
@@ -43,7 +45,7 @@ from contracts.power_policy import (
 from rules.house_time import local_date_time, next_window, when_problems, window_at
 from rules.power_timetable import hold_end, spans
 
-_HOLD_COLUMNS = "hold_id, power, source, started_at, ends_at"
+_HOLD_COLUMNS = "hold_id, power, pressed_on, started_at, ends_at"
 # Serializes the power policy's read-modify-writes (a Night off save's revision check, a hold
 # lasts change, a Frame delete) without a row lock, so an equal save takes no transaction id.
 POWER_POLICY_LOCK: Final = 734118331
@@ -90,7 +92,9 @@ def forget_frame_in(conn: Any, frame_id: str, *, by: Actor) -> None:
     """Drop `frame_id` from Night off's chosen Frames, in the caller's transaction (the Registry's
     Frame delete): the one owner of which Frames follow Night off keeps naming only Frames that
     exist, so a later save is not refused "unknown-frame". The revision rises, so an editor open on
-    the old list is told to reload."""
+    the old list is told to reload. Before the Frame's own delete, whose cascade reaches its hold first:
+    its word goes here, in the order `_say_in` gives."""
+    conn.execute("DELETE FROM power_said WHERE frame_id=%s", (frame_id,))
     _lock_in(conn)
     document, _ = _document_in(conn)
     frames = document.night_off.frames
@@ -138,11 +142,11 @@ def _holds(rows: Iterable[Mapping[str, Any]]) -> tuple[Hold, ...]:
     same id rather than moving the others' start."""
     grouped: dict[tuple[Any, ...], list[str]] = {}
     for row in rows:
-        grouped.setdefault((row["hold_id"], row["power"], row["source"], row["started_at"], row["ends_at"]),
+        grouped.setdefault((row["hold_id"], row["power"], row["pressed_on"], row["started_at"], row["ends_at"]),
                            []).append(row["frame_id"])
     holds = [Hold(hold_id=hold_id, power=Power(power), frame_ids=tuple(sorted(frame_ids)),
-                  source=HoldSource(kind=source), started_at=started_at, ends_at=ends_at)
-             for (hold_id, power, source, started_at, ends_at), frame_ids in grouped.items()]
+                  source=HoldSource(kind=pressed_on), started_at=started_at, ends_at=ends_at)
+             for (hold_id, power, pressed_on, started_at, ends_at), frame_ids in grouped.items()]
     return tuple(sorted(holds, key=lambda hold: (-hold.started_at, str(hold.hold_id), hold.ends_at is None,
                                                  hold.ends_at or 0.0)))
 
@@ -154,9 +158,79 @@ def _hold_view(hold: Hold, house: HouseTime) -> HoldView:
 
 
 
-def _forget_expired(conn: Any, now: float) -> None:
-    """A command's lazy delete of the holds that ended by Central's `now`."""
-    conn.execute("DELETE FROM power_holds WHERE ends_at IS NOT NULL AND ends_at <= %s", (now,))
+def _forget_expired(conn: Any, frame_ids: list[str], now: float) -> None:
+    """A command's lazy delete of these Frames' holds that ended by Central's `now`, after `_say_in`."""
+    conn.execute("DELETE FROM power_holds WHERE frame_id = ANY(%s) AND ends_at <= %s", (frame_ids, now))
+
+
+def _held_by(policy: PowerPolicy, hold_id: UUID) -> frozenset[str]:
+    """The Frames this very press holds already (a double tap)."""
+    return frozenset(frame_id for hold in policy.holds if hold.hold_id == hold_id for frame_id in hold.frame_ids)
+
+
+def _say_in(conn: Any, frame_ids: Iterable[str], said_at: float, *, now: float, by: Actor) -> frozenset[str]:
+    """The newest word on a Frame's power wins: record one said at `said_at` on each, and answer the Frames for
+    which it is the newest; the caller changes those alone. Of two said at one moment the later to be heard
+    is the newer. Every command calls this before it touches a `power_holds` row, by Frame id, and it holds to
+    the end of the transaction: two words on a Frame go one after the other, and never wait for each other."""
+    rows = conn.execute(
+        "INSERT INTO power_said (frame_id, said_at, created_at, created_by, changed_at, changed_by) "
+        "SELECT frame_id, %(said)s, %(now)s, %(by)s, %(now)s, %(by)s FROM unnest(%(frames)s::text[]) AS f(frame_id) "
+        "ORDER BY frame_id ON CONFLICT (frame_id) DO UPDATE SET said_at=EXCLUDED.said_at, changed_at=EXCLUDED.changed_at, "
+        "changed_by=EXCLUDED.changed_by WHERE power_said.said_at <= EXCLUDED.said_at RETURNING frame_id",
+        {"said": said_at, "now": now, "by": by, "frames": sorted(frame_ids)}).fetchall()
+    return frozenset(row["frame_id"] for row in rows)
+
+
+def _hold_in(conn: Any, hold_id: UUID, power: Power, pressed_on: str, ends: Mapping[str, float | None], *,
+             started_at: float, now: float, by: Actor) -> None:
+    """Hold each Frame of `ends` until its end (None: until resumed), in place of any other hold it has."""
+    conn.execute(
+        "INSERT INTO power_holds (frame_id, hold_id, power, source, pressed_on, started_at, ends_at, "
+        "created_at, created_by, changed_at, changed_by) "
+        "SELECT frame_id, %(hold)s, %(power)s, 'console', %(pressed_on)s, %(started)s, ends_at, "
+        "%(now)s, %(by)s, %(now)s, %(by)s "
+        "FROM unnest(%(frames)s::text[], %(ends)s::double precision[]) AS held(frame_id, ends_at) "
+        "ON CONFLICT (frame_id) DO UPDATE SET "
+        "hold_id=EXCLUDED.hold_id, power=EXCLUDED.power, pressed_on=EXCLUDED.pressed_on, "
+        "started_at=EXCLUDED.started_at, ends_at=EXCLUDED.ends_at, "
+        "changed_at=EXCLUDED.changed_at, changed_by=EXCLUDED.changed_by "
+        "WHERE power_holds.hold_id <> EXCLUDED.hold_id",
+        {"hold": hold_id, "power": power.value, "pressed_on": pressed_on, "started": started_at, "now": now, "by": by,
+         "frames": list(ends), "ends": list(ends.values())})
+
+
+def press_terms_in(conn: Any, device_id: str, policy: PowerPolicy) -> PressTerms:
+    """What a Node is told of presses on its own page: how long a hold lasts, and its last press taken up here."""
+    row = conn.execute("SELECT power_press_id FROM devices WHERE device_id=%s", (device_id,)).fetchone()
+    return PressTerms(hold_lasts=policy.hold_lasts, taken=None if row is None else row["power_press_id"])
+
+
+def take_press_in(conn: Any, device_id: str, press: PowerPress, now: float) -> bool:
+    """Take up a press made on the Node's own page (decision 0061), once, in the caller's transaction, which
+    holds the Node's `devices` row: whether it was new. Per Frame the newest word wins, so a press older than
+    what was said here since changes nothing; Frames not on this Node now are not its to hold. It counts from
+    when it was pressed and ends when the Node worked out and shows. When the Node's clock was not known to be
+    right, or runs ahead of this one, it counts from now and its end is worked out here."""
+    row = conn.execute("UPDATE devices SET power_press_id=%s WHERE device_id=%s AND power_press_id IS DISTINCT FROM %s "
+                       "RETURNING device_id", (press.press_id, device_id, press.press_id)).fetchone()
+    if row is None:
+        return False
+    pressed = {frame.frame_id: frame.until for frame in press.frames}
+    here = [row["id"] for row in conn.execute("SELECT id FROM frames WHERE device_id=%s AND id = ANY(%s)",
+                                              (device_id, list(pressed))).fetchall()]
+    at = None if press.at is None or press.at / 1000 > now else press.at / 1000      # by a clock to go by
+    said_at = now if at is None else at
+    won = sorted(_say_in(conn, here, said_at, now=now, by="node"))
+    if press.power is not None:
+        policy, house = power_policy_in(conn, now), house_time_in(conn)
+        ends = {each: hold_end(each, policy, house, now) if at is None
+                else None if (until := pressed[each]) is None else float(decode_set_time(until)) for each in won}
+        live = {each: end for each, end in ends.items() if end is None or end > now}
+        _hold_in(conn, press.press_id, press.power, "pi", live, started_at=said_at, now=now, by="node")
+        won = [each for each in won if each not in live]       # it ended meanwhile: only the older hold goes
+    conn.execute("DELETE FROM power_holds WHERE frame_id = ANY(%s)", (won,))
+    return True
 
 
 class PgPower:
@@ -191,12 +265,13 @@ class PgPower:
             return HoldLastsView(hold_lasts=hold_lasts_in(conn))
 
     def set_hold_lasts(self, hold_lasts: HoldLasts, *, by: Actor) -> HoldLastsView:
-        # A hold in force keeps its end: no timetable changes, so no Node is woken.
+        # A hold in force keeps its end, so no timetable changes; a press on a Node's own page follows it.
         with self._db.transaction() as conn:
             _lock_in(conn)
             document, _ = _document_in(conn)
             POWER_POLICY.write_in(conn, document.model_copy(update={"hold_lasts": hold_lasts}),
                                   by=by, times=self._times)
+            wake_every_node_in(conn)
         return self.hold_lasts()
 
     def save_night_off(self, save: NightOffSave, *, by: Actor) -> NightOffView:
@@ -226,10 +301,12 @@ class PgPower:
     def all_on(self, request_id: UUID, *, by: Actor) -> tuple[HoldView, ...]:
         return self._hold(request_id, Power.ON, by)
 
-    def resume_schedule(self, frame_ids: tuple[str, ...]) -> None:
+    def resume_schedule(self, frame_ids: tuple[str, ...], *, by: Actor) -> None:
         with self._db.transaction() as conn:
-            _forget_expired(conn, self._times.now_in(conn))
-            conn.execute("DELETE FROM power_holds WHERE frame_id = ANY(%s)", (list(frame_ids),))
+            now = self._times.now_in(conn)
+            known = [row["id"] for row in conn.execute("SELECT id FROM frames WHERE id = ANY(%s)", (list(frame_ids),)).fetchall()]
+            won = _say_in(conn, known, now, now=now, by=by)
+            conn.execute("DELETE FROM power_holds WHERE frame_id = ANY(%s)", (sorted(won),))
             wake_every_node_in(conn)
 
     def _hold(self, request_id: UUID, power: Power, by: Actor) -> tuple[HoldView, ...]:
@@ -238,23 +315,13 @@ class PgPower:
         end included)."""
         with self._db.transaction() as conn:
             now, house = self._times.now_in(conn), house_time_in(conn)
-            _forget_expired(conn, now)
             policy = power_policy_in(conn, now)
             frame_ids = [row["id"] for row in conn.execute("SELECT id FROM frames ORDER BY id").fetchall()]
-            ends = [hold_end(frame_id, policy, house, now) for frame_id in frame_ids]
-            conn.execute(
-                "INSERT INTO power_holds (frame_id, hold_id, power, source, started_at, ends_at, "
-                "created_at, created_by, changed_at, changed_by) "
-                "SELECT frame_id, %(hold)s, %(power)s, 'console', %(now)s, ends_at, "
-                "%(now)s, %(by)s, %(now)s, %(by)s "
-                "FROM unnest(%(frames)s::text[], %(ends)s::double precision[]) AS held(frame_id, ends_at) "
-                "ON CONFLICT (frame_id) DO UPDATE SET "
-                "hold_id=EXCLUDED.hold_id, power=EXCLUDED.power, source=EXCLUDED.source, "
-                "started_at=EXCLUDED.started_at, ends_at=EXCLUDED.ends_at, "
-                "changed_at=EXCLUDED.changed_at, changed_by=EXCLUDED.changed_by "
-                "WHERE power_holds.hold_id <> EXCLUDED.hold_id",
-                {"hold": request_id, "power": power.value, "now": now, "by": by,
-                 "frames": frame_ids, "ends": ends})
+            fresh = [frame_id for frame_id in frame_ids if frame_id not in _held_by(policy, request_id)]
+            won = sorted(_say_in(conn, fresh, now, now=now, by=by))
+            _forget_expired(conn, won, now)
+            _hold_in(conn, request_id, power, "console", {each: hold_end(each, policy, house, now) for each in won},
+                     started_at=now, now=now, by=by)
             rows = conn.execute(f"SELECT frame_id, {_HOLD_COLUMNS} FROM power_holds WHERE hold_id=%s",  # noqa: S608
                                 (request_id,)).fetchall()
             wake_every_node_in(conn)
@@ -262,4 +329,4 @@ class PgPower:
 
 
 __all__ = ["POWER_POLICY", "POWER_POLICY_LOCK", "PgPower", "forget_frame_in", "hold_lasts_in",
-           "night_off_in", "power_policy_in", "wanted_off_in"]
+           "night_off_in", "power_policy_in", "press_terms_in", "take_press_in", "wanted_off_in"]

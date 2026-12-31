@@ -389,6 +389,7 @@ def main() -> None:
     protocols()
     import contracts.node_picture as node_picture
     from appliance.display_host.ddc import DdcChannel
+    from appliance.display_host.output_power import PiClock
     from appliance.display_host.picture import (
         DdcPictureAdapter,
         FileAppliedPictures,
@@ -398,6 +399,7 @@ def main() -> None:
     )
     from appliance.display_host.picture_list import FileOfferedCache, PictureListAsker
     from appliance.display_host.signal_range import DrmConnectorRanges, FileRangeRequests
+    from appliance.display_host.tried import FileTriedChanges
     from appliance.display_host.weston import (
         CompositorPresentation,
         DiagnosticRelease,
@@ -509,9 +511,10 @@ def main() -> None:
         node_picture.OUTPUT_IDS = (*node_picture.OUTPUT_IDS, OUTPUT)
         channel = DdcChannel(never_answers, drm_root=fake_drm())
         controller = PictureController(DdcPictureAdapter(channel), PictureListAsker(channel), FileOfferedCache(applied),
-                                       backend, reports, FileAppliedPictures(applied), time.monotonic,
+                                       backend, reports, FileAppliedPictures(applied), FileTriedChanges(applied), time.monotonic,
                                        RestartSignal(DrmConnectorRanges(fake_drm()),
-                                                     FileRangeRequests(applied / "signal-range.json"), channel))
+                                                     FileRangeRequests(applied / "signal-range.json"), channel),
+                                       PiClock())
         backend.picture_events = controller
         controller.output(OUTPUT, connected=True, identity=None)
         controller.start()

@@ -737,8 +737,8 @@ class Registry:
                 "program_ids": list(references.get("program_ids", ())),
                 "queued_activation_ids": list(references.get("queued_activation_ids", ())),
             })
-        conn.execute("DELETE FROM frames WHERE id=%s", (frame_id,))
         forget_frame_in(conn, frame_id, by=by)
+        conn.execute("DELETE FROM frames WHERE id=%s", (frame_id,))
         notify_equipment_if_written_in(conn)
         return {"status": "deleted"}
 

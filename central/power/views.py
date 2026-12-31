@@ -4,7 +4,7 @@ times are display strings worked out in Central (the console works out no times)
 """
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated
 from uuid import UUID
 
 from pydantic import Field
@@ -55,23 +55,9 @@ class HoldView(Model):
     until: LocalDateTime | None
 
 
-UnreachedWhy = Literal["offline", "waiting", "cant-tell"]
-
-
-class UnreachedNode(Model):
-    """GET /v1/operator/power/unreached: a Pi that Central has not seen take the Night off, house time and
-    holds stored now, and the Frames it shows (decision 0059). `offline`: Central does not reach it, so it
-    goes on with what it holds; `waiting`: it is reached and has not taken them yet; `cant-tell`: Central
-    cannot say whether it reaches it."""
-    device_id: str
-    frame_ids: tuple[Identifier, ...]
-    why: UnreachedWhy
-
-
 class ResumeRequest(Model):
     """POST /v1/operator/power/resume: end the holds on these Frames (#91, Resume schedule)."""
     frame_ids: Annotated[tuple[Identifier, ...], Field(min_length=1, max_length=256)]
 
 
-__all__ = ["HoldLastsView", "HoldRequest", "HoldView", "NightOffSave", "NightOffView", "ResumeRequest", "UnreachedNode",
-           "UnreachedWhy"]
+__all__ = ["HoldLastsView", "HoldRequest", "HoldView", "NightOffSave", "NightOffView", "ResumeRequest"]

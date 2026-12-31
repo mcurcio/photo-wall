@@ -7,15 +7,25 @@ import { Link } from "../ui/link";
 import { Section } from "../ui/section";
 import { Stack } from "../ui/stack";
 
-/** A Node that does not hold the Night off, house time and holds stored now (central/power/views.py
- * `UnreachedNode`): each Node works its own on and off times out from what it holds. */
+/** A Node that does not hold what is stored for it now (central/node_reach.py `UnreachedNode`): each Node
+ * works its own on and off times, and keeps its displays' pictures, from what it holds. */
 export interface UnreachedNode {
   device_id: string;
   frame_ids: readonly string[];
   why: "offline" | "waiting" | "cant-tell";
 }
 
-const WORDS = { offline: "nodeOffline", waiting: "nodeWaiting", "cant-tell": "nodeCantTell" } as const;
+const POWER_KEYS = { offline: "nodeOffline", waiting: "nodeWaiting", "cant-tell": "nodeCantTell" } as const;
+
+/** What each kind of setting says of a Node without it, by why. */
+const WORDS: Record<"power" | "picture", (why: UnreachedNode["why"], frames: string) => string> = {
+  power: (why, frames) => powerWords(POWER_KEYS[why], { frames }),
+  picture: (why, frames) => ({
+    offline: `Central can't reach the Node of ${frames}. It goes on with the picture settings it has, and takes these when it is back.`,
+    waiting: `The Node of ${frames} was sent these picture settings and has not taken them.`,
+    "cant-tell": `Central can't tell whether the Node of ${frames} has these picture settings.`,
+  })[why],
+};
 
 /**
  * What to say of `now`'s Nodes, given the read before: a Node takes a change within a moment, so one that
@@ -55,18 +65,20 @@ export interface UnreachedNodesProps {
   nodes: readonly UnreachedNode[];
   /** Every current Frame's name, by id. */
   names: Readonly<Record<string, string>>;
+  /** What was changed: Night off and the holds, or picture settings. */
+  about?: "power" | "picture";
 }
 
-/** The Nodes a change of Night off, All off or All on did not reach, by their Frames; nothing when every
+/** The Nodes a change (Night off, All off or All on, or a copy of picture settings) did not reach, by their Frames; nothing when every
  * Node has it. */
-export function UnreachedNodes({ nodes, names }: UnreachedNodesProps) {
+export function UnreachedNodes({ nodes, names, about = "power" }: UnreachedNodesProps) {
   if (nodes.length === 0) return null;
   return (
     <Section title={POWER.notEverywhere} frame="plain">
       <Stack>
         {nodes.map((node) => (
           <Note key={node.device_id}>
-            {powerWords(WORDS[node.why], { frames: node.frame_ids.map((frameId) => names[frameId] ?? frameId).join(", ") })}
+            {WORDS[about](node.why, node.frame_ids.map((frameId) => names[frameId] ?? frameId).join(", "))}
             {" "}
             <Link href={formatRoute({ section: "hardware", id: node.device_id })}>{POWER.openNode}</Link>
           </Note>

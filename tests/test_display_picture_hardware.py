@@ -20,17 +20,17 @@ from central.displays.hardware import (
     level_share,
 )
 from central.displays.picture import (
-    DisplayPicture,
     PictureSession,
     copied,
     hardware_answered,
-    kept_picture,
     restore_answered,
     restore_of,
+    tab_picture,
     with_befores,
     with_restore,
 )
 from central.live_session import Lease
+from contracts.node_kept_pictures import DisplayPicture
 from contracts.node_output import DisplayIdentity
 from contracts.node_picture import (
     NEUTRAL_SOFTWARE,
@@ -207,7 +207,7 @@ def test_revert_is_a_one_time_instruction_never_a_stored_value():
     ended = _session(3, {"10": 60})                                           # lease ended at 10.0
     assert restore_of(stored, ended) == {"10": 60}
     assert restore_of(DisplayPicture({"10": 46}, NEUTRAL_SOFTWARE, AUTO, UPGRADE_DISPLAY_LIGHT), ended) == {}   # stored: nothing to put back
-    assert dict(kept_picture(stored, ended, 11.0).hardware) == {}             # the tab: as the display has it
+    assert dict(tab_picture(stored, ended, 11.0).hardware) == {}             # the tab: as the display has it
     assert dict(with_restore(stored, {"10": 60}).hardware) == {"10": 60}
     set_here = DisplayPicture({"10": 46}, NEUTRAL_SOFTWARE, AUTO, UPGRADE_DISPLAY_LIGHT)
     assert dict(with_restore(set_here, {"10": 60}).hardware) == {"10": 46}

@@ -10,8 +10,11 @@ from __future__ import annotations
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
+from typing import Final
 
 from contracts.node_link import MESSAGE_ID_HEADER, SCHEMA_MAJOR_HEADER, WRITER_HEADER
+
+SERVICE_ERROR_HEADER: Final = "Nats-Service-Error-Code"   # nats.micro's own, on the answer of a call that failed
 
 
 @dataclass(frozen=True)

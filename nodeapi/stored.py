@@ -1,7 +1,6 @@
 """One reading of what a Node's bus holds, for a program that only looks (decision 0055: the Pi's own
-page). It connects as the bus's `reader` (contracts/node_link.py NODE_READER_USER), whose one permission
-is to ask for one stored message at a time, so the server, not this module, refuses it every write,
-method and JetStream change. It declares nothing and makes no consumer: a reading takes none of the bus's
+page). It connects as the bus's `page` (contracts/node_link.py NODE_PAGE_USER), who may ask for one stored
+message at a time, so the server, not this module, refuses it every write and JetStream change. It declares nothing and makes no consumer: a reading takes none of the bus's
 fixed room.
 
 A reading is not one instant: each message is read on its own, so a change made meanwhile may be seen in
@@ -21,7 +20,7 @@ import nats
 import nats.errors
 from nats.js.errors import APIError, NotFoundError
 
-from contracts.node_link import NODE_BUS_URL, NODE_DOOR_API_PREFIX, NODE_READER_USER
+from contracts.node_link import NODE_BUS_URL, NODE_DOOR_API_PREFIX, NODE_PAGE_USER
 from nodeapi.buffers import (
     KV_OPERATION_HEADER,
     desired_prefix,
@@ -93,7 +92,7 @@ async def read_stored(latest: Iterable[Address], history: Iterable[Address] = ()
     try:
         async with asyncio.timeout(timeout):
             client = await nats.connect(
-                servers=[url], user=NODE_READER_USER, password=NODE_READER_USER, allow_reconnect=False,
+                servers=[url], user=NODE_PAGE_USER, password=NODE_PAGE_USER, allow_reconnect=False,
                 connect_timeout=timeout, error_cb=_quiet)
             try:
                 stream = client.jetstream(prefix=NODE_DOOR_API_PREFIX, timeout=timeout)

@@ -43,6 +43,7 @@ from appliance.display_host.bus import (
     DISPLAY_VERSION,
     BusPictureSink,
 )
+from appliance.display_host.output_power import PiClock
 from appliance.display_host.picture import (
     FileAppliedPictures,
     PictureController,
@@ -52,6 +53,7 @@ from appliance.display_host.picture import (
 from appliance.display_host.picture_list import FileOfferedCache
 from appliance.display_host.runner import document_feed
 from appliance.display_host.signal_range import DrmConnectorRanges, FileRangeRequests
+from appliance.display_host.tried import FileTriedChanges
 from appliance.host.bus import HOST_SLICE, host_session
 from appliance.host.reboot import RebootAsks
 from contracts.node_frame import decode_picture_operations
@@ -194,15 +196,16 @@ def test_the_display_line_carries_centrals_output_document(tmp_path):
         unused = SimpleNamespace()       # no display is connected: no DDC/CI, no ask
         picture = PictureController(unused, unused, FileOfferedCache(tmp_path), shell,
                                     SimpleNamespace(put_picture=lambda report: None),
-                                    FileAppliedPictures(tmp_path), time.monotonic,
+                                    FileAppliedPictures(tmp_path), FileTriedChanges(tmp_path), time.monotonic,
                                     RestartSignal(DrmConnectorRanges(tmp_path), FileRangeRequests(tmp_path / "range"),
-                                                  unused))
+                                                  unused), PiClock())
         picture.start()
         controller = SimpleNamespace(document=lambda output_id, document: (pictures.append((output_id, document)),
                                                                           sink.put_picture(PICTURE_REPORT),
                                                                           picture.document(output_id, document)))
         ignored = SimpleNamespace(document=lambda output_id, document: None)   # power, turns, regions: not here
-        display.desired.on_change(document_feed(ignored, controller, ignored, ignored, ignored, ignored, None))
+        display.desired.on_change(document_feed(ignored, controller, ignored, ignored, ignored, ignored, None, None, None,
+                                                display.desired.get))
 
         # (1) The display line applies beside the host line, inside the store's stream count.
         names = await _names(node)

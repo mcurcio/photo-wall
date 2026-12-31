@@ -295,6 +295,7 @@ class NodeSession:
         self._count_dropped(0)
         self._life = _Lifecycle(component, url, attach=self._attach, run=self._tasks)
         self._wake = asyncio.Event()
+        self._settled = asyncio.Event()     # a state put was acknowledged (`_published` waits on it)
         self._service = None
         self._events = Events(self)
         self._state = State(self)
@@ -430,6 +431,7 @@ class NodeSession:
                 key = subject.removeprefix(self._state_prefix)
                 if self._held.get(key) is payload:
                     self._dirty.pop(key, None)
+                    self._settled.set()
             elif self._outbox and self._outbox[0] is item:
                 self._outbox.popleft()
             else:   # dropped by a full outbox while its publish was in flight: published, not lost
@@ -472,6 +474,17 @@ class NodeSession:
             self._dirty.pop(key, None)
             self._dirty[key] = None
         self._notify()
+
+    async def _published(self, key: str, timeout: float) -> bool:
+        def waits() -> bool:
+            with self._lock:
+                return key in self._dirty
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(timeout):
+                while waits():
+                    self._settled.clear()
+                    await self._settled.wait()
+        return not waits()
 
     def _get(self, key: str) -> bytes | None:
         with self._lock:
@@ -644,6 +657,11 @@ class State:
     def get(self, key: str) -> bytes | None:
         """This session's own last put."""
         return self._session._get(key)
+
+    async def published(self, key: str, *, timeout: float) -> bool:
+        """Wait until the bus has acknowledged the key's last put, at most `timeout` seconds: whether it has.
+        On the session's own loop, for a method that answers once what it did can be read."""
+        return await self._session._published(key, timeout)
 
 
 _Value = TypeVar("_Value")

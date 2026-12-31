@@ -39,6 +39,7 @@ from appliance.display_host.picture_list import (
     PictureListAsker,
 )
 from appliance.display_host.signal_range import RangeUnknown
+from appliance.display_host.tried import FileTriedChanges
 from contracts.display_curve import display_encoded
 from contracts.frame_lighting import FrameLighting, Paper
 from contracts.kelvin import kelvin_white
@@ -148,8 +149,19 @@ class NoRange:
         raise AssertionError("no restart for an output without a range")
 
 
+class Wall:
+    """The Pi's wall clock."""
+
+    def __init__(self) -> None:
+        self.now = 1_800_000_000.0
+
+    def time(self) -> float:
+        return self.now
+
+
 class Running:
     def __init__(self, display: Display, signal=None) -> None:
+        self.wall = Wall()
         self.display = display
         self.shell = Shell()
         self.reports = Reports()
@@ -158,8 +170,8 @@ class Running:
         applied.mkdir(exist_ok=True)
         self.controller = PictureController(DdcPictureAdapter(display.channel), PictureListAsker(display.channel),
                                             FileOfferedCache(applied),
-                                            self.shell, self.reports, FileAppliedPictures(applied), self.clock,
-                                            NoRange() if signal is None else signal)
+                                            self.shell, self.reports, FileAppliedPictures(applied), FileTriedChanges(applied), self.clock,
+                                            NoRange() if signal is None else signal, self.wall)
 
     def connect(self, output_id: str = OUTPUT, identity: DisplayIdentity = IDENTITY) -> None:
         self.controller.output(output_id, connected=True, identity=identity)

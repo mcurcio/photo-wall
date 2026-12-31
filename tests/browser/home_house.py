@@ -387,7 +387,7 @@ class House:
 
     def resume(self, *frame_ids: str) -> None:
         """Resume schedule on `frame_ids`: their holds end."""
-        PgPower(self.db, times=self.times).resume_schedule(tuple(frame_ids))
+        PgPower(self.db, times=self.times).resume_schedule(tuple(frame_ids), by="console")
 
     def reboot_asked(self, pi: Pi) -> None:
         """A reboot of the Pi asked and not yet run, as central/fleet/pi_reboot.py records the ask."""

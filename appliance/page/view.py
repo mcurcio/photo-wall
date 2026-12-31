@@ -44,8 +44,11 @@ from contracts.needs import (
 from contracts.node_link import node_name
 from contracts.node_output import decode_set_time
 from contracts.node_player import PlayerState
+from contracts.node_power import FrameHold
+from contracts.node_press import PowerPress
 from contracts.node_state import NodeState
 from contracts.port_shows import port_shows, why_no_picture
+from rules.power_press import with_press
 
 FAULTS_SHOWN: Final = 12
 _YEAR_9999: Final = 253_370_764_800
@@ -109,8 +112,15 @@ class FaultRow:
 
 
 @dataclass(frozen=True, slots=True)
+class PowerView:
+    """What holds this Pi's Frames on or off, over the buttons. `held`: whether there is a hold to resume from."""
+    says: tuple[Line, ...]
+    held: bool
+
+
+@dataclass(frozen=True, slots=True)
 class PageView:
-    """`faults` None: the bus was not read, so nothing is known of them. `faults_left_out`: how many older
+    """`power` None: no button would do anything here now. `faults` None: the bus was not read, so nothing is known of them. `faults_left_out`: how many older
     ones are not among them. `faults_since` None: no change has been recorded, or its time is not known."""
     name: str
     about: str | None          # "Raspberry Pi 5 · Version 0.60.0"
@@ -120,6 +130,7 @@ class PageView:
     faults_since: At | None
     faults_left_out: int
     clock_set: bool
+    power: PowerView | None = None
 
 
 _CANT_TELL: Final = Chip(Severity.UNKNOWN, words.CANT_TELL_WORD)
@@ -141,7 +152,8 @@ def page_view(stated: Statements | None, central: CentralAnswer, clock: NodeCloc
         name="This Pi" if node is None else node_name(node.serial), about=None if node is None else _about(node),
         top=_top(stated), sections=(*ports, _player(stated.player), _node(node), _central(central)),
         faults=tuple(_fault_row(fault, times) for fault in faults[:FAULTS_SHOWN]),
-        faults_since=times.at(begun), faults_left_out=max(0, len(faults) - FAULTS_SHOWN), clock_set=clock.is_set)
+        faults_since=times.at(begun), faults_left_out=max(0, len(faults) - FAULTS_SHOWN), clock_set=clock.is_set,
+        power=_power(stated, clock))
 
 
 # --- the top line -----------------------------------------------------------------------------------
@@ -340,6 +352,36 @@ def _display(stated: PortStatements, connection: PortConnection, times: _Times) 
                    (*((says,) if says else ()), *lines), name=name)
 
 
+def _power(stated: Statements, clock: NodeClock) -> PowerView | None:
+    """All off, All on and Resume schedule (decision 0061), where a Frame is or may be placed: what the Pi
+    carries out now, by its own rule (rules/power_press.py)."""
+    power = stated.power
+    if power is None or all(port.placed is Placed.NO for port in stated.ports):
+        return None
+    press = power.press
+    holds = {hold.frame_id: _held(hold, press) for hold in with_press(power.setup, press).holds
+             if hold.until is None or not clock.is_set or decode_set_time(hold.until) > clock.now}
+    placed = {port.frame_id: port.output_id for port in stated.ports if port.frame_id is not None}
+    if press is not None and press.power is None and press.at is None and not clock.is_set:
+        says: list[Line] = [(words.RESUME_WAITS,)]
+    else:
+        each = [(output, holds.get(frame, (words.BY_SCHEDULE,))) for frame, output in placed.items()] \
+            or [(None, line) for line in holds.values()] or [(None, (words.BY_SCHEDULE,))]
+        says = list(dict.fromkeys(line for _output, line in each))
+        if len(says) > 1:
+            says = [line if output is None else (f"{words.port_name(output)}: ", *line) for output, line in each]
+    if press is not None and (press.at is not None or clock.is_set):
+        says.append((words.NOT_HEARD,))
+    return PowerView(tuple(says), held=any(frame in holds for frame in placed or holds))
+
+
+def _held(hold: FrameHold, press: PowerPress | None) -> Line:
+    if press is not None and press.at is None and hold.hold_id == press.press_id:
+        return (words.HELD_NO_END.format(power=hold.power.value),)
+    return (words.HELD_UNTIL.format(power=hold.power.value),
+            words.YOU_RESUME if hold.until is None else At(decode_set_time(hold.until)), ".")
+
+
 def _player(player: PlayerState | None) -> Section:
     if player is None or player.state is PlayerWord.CANT_TELL:
         return Section("Player", (_CANT_TELL,), ((words.PLAYER_UNKNOWN,),))
@@ -442,5 +484,5 @@ class _Times:
         return () if at is None else (" since ", at)
 
 
-__all__ = ["NOTHING_NEEDED", "At", "CentralAnswer", "Chip", "FaultRow", "Line", "NodeClock", "PageView", "Section",
+__all__ = ["NOTHING_NEEDED", "At", "CentralAnswer", "Chip", "FaultRow", "Line", "NodeClock", "PageView", "PowerView", "Section",
            "Severity", "page_view"]

@@ -191,6 +191,7 @@ def test_resume_schedule_ends_a_hold_at_once_and_wakes_every_node(house):
     assert house.wanted(HALL)[0] is Power.OFF
     asyncio.run(woken_by(lambda: house.hold("on", uuid.uuid4())))
     asyncio.run(woken_by(lambda: house.save(2, off="22:00")))
+    asyncio.run(woken_by(lambda: house.hold_lasts("until-resumed")))      # a press on a Pi's own page follows it
     house.resume(LIVING, HALL, "nowhere")          # a Frame with no hold is no error
     assert house.holds() == []
 

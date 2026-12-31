@@ -72,6 +72,7 @@ from central.infra.light_sensor_judge import PI_SOURCE, PiMeterAdvice, is_node
 from central.infra.message_sender import HttpMessageSender
 from central.infra.metrics import METRICS_PORT_ENV, CentralCollector, metrics_port, serve_metrics
 from central.infra.node_link_latest import read_from as read_node_states_from
+from central.infra.node_reach_store import PgPictureReach, PgPowerReach
 from central.infra.node_record_retention import NodeRecordRetention
 from central.infra.node_state_mirror import NodeStateMirror
 from central.infra.node_statement_wakes import NODE_STATEMENTS_CHANNEL, StatementWakes
@@ -88,7 +89,6 @@ from central.infra.player_contact_store import (
 )
 from central.infra.player_identities import PLAYER_IDENTITY_CHANNEL, PlayerIdentities
 from central.infra.player_state_wakes import BY_THE_TICK, PLAYER_STATE_CHANNEL
-from central.infra.power_setup_store import PgPowerReach
 from central.infra.power_store import PgPower
 from central.infra.problem_store import PgProblems, ProblemRetention
 from central.infra.problem_watch import ProblemWatch
@@ -1051,7 +1051,8 @@ def create_app(
         home_assistant_references.SOURCE: HomeAssistantAdvice(room_lights.galleria_birth, version),
         PI_SOURCE: PiMeterAdvice()}))
     pictures = PgPictureSessions(db)
-    mount_picture_routes(app, admin=admin, queries=pictures, commands=pictures)
+    mount_picture_routes(app, admin=admin, queries=pictures, commands=pictures,
+                         reach=PgPictureReach(db, times=media_times))
     mount_display_setup_routes(app, admin=admin, store=display_setup,
                                runner=DisplaySetupRunner(db, pictures, display_setup,
                                                                   lamps_source=home_assistant_references.SOURCE))

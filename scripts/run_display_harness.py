@@ -134,6 +134,7 @@ def run_argv(tag: str, name: str, repository: Path = REPOSITORY) -> list[str]:
             "-v", f"{repository / 'tests'}:/smoke:ro",
             "-v", f"{repository / 'player'}:/repo/player:ro",
             "-v", f"{repository / 'contracts'}:/repo/contracts:ro",
+            "-v", f"{repository / 'rules'}:/repo/rules:ro",
             tag, "/bin/sh", "-c", "/usr/bin/python3 /smoke/native_no_screen_harness.py"
             " && /usr/bin/python3 /smoke/native_display_smoke.py"
             " && /usr/bin/python3 /smoke/native_screen_harness.py"

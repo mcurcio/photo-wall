@@ -1,4 +1,4 @@
-"""The Pi's own page drawn (decision 0055): one self-contained HTML document from a `PageView`. Pure. It
+"""The Pi's own page drawn (decisions 0055 and 0061): one self-contained HTML document from a `PageView`. Pure. It
 judges nothing. Every value is escaped here; the style and the script are constants, named by hash in the
 Content-Security-Policy, so nothing else can run or load.
 
@@ -6,6 +6,7 @@ The colours are the console's tokens (central/console/src/design/tokens.css; hel
 tests/node/page/test_page_words.py) and the marks its severity's (ui/severity.tsx). The script asks for
 the page again every REFRESH_SECONDS while the tab is in view, writes each time in the reader's own zone,
 and says so when the Pi stops answering. Without script the page reloads itself, with its times in UTC.
+All off, All on and Resume schedule are a plain form, so they need no script.
 """
 from __future__ import annotations
 
@@ -17,9 +18,11 @@ from html import escape
 from types import MappingProxyType
 from typing import Final
 
-from appliance.page.view import At, Chip, FaultRow, Line, PageView, Section, Severity
+from appliance.page import words
+from appliance.page.view import At, Chip, FaultRow, Line, PageView, PowerView, Section, Severity
 
 REFRESH_SECONDS: Final = 10
+HOLDS_PATH: Final = "/holds"          # where the form of All off, All on and Resume schedule goes
 _MARKS: Final = {Severity.OK: "●", Severity.NOTICE: "◆", Severity.ALARM: "▲", Severity.UNKNOWN: "○"}
 
 DARK: Final[Mapping[str, str]] = MappingProxyType({
@@ -64,6 +67,12 @@ li{{display:grid;grid-template-columns:1.25rem 1fr;gap:0 4px;padding:8px 0;borde
 li:first-child{{border-top:0}}
 li span{{grid-column:2}}
 time{{white-space:nowrap}}
+form{{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 8px}}
+button{{min-height:44px;padding:0 20px;font:inherit;font-weight:500;color:var(--text);background:transparent;
+border:1px solid var(--muted);border-radius:8px;cursor:pointer}}
+button:hover{{background:var(--line)}}
+button:focus-visible,a:focus-visible{{outline:2px solid var(--text);outline-offset:2px}}
+a{{color:inherit}}
 footer{{padding-bottom:32px}}
 #away{{position:sticky;top:0;padding:10px 16px;background:var(--surface);border-bottom:1px solid var(--alarm);text-align:center}}
 #away[hidden]{{display:none}}
@@ -95,7 +104,9 @@ async function again() {{
       last = next;
       local(page);
       document.title = page.title;
+      const on = document.activeElement?.value;
       document.querySelector("main").replaceWith(document.adoptNode(page.querySelector("main")));
+      if (on) document.querySelector(`button[value="${{on}}"]`)?.focus();
     }}
   }} catch {{
     away.textContent = "This Pi stopped answering. What you see is from " + words(heard) + ".";
@@ -117,7 +128,7 @@ def _hash(text: str) -> str:
 
 CONTENT_SECURITY_POLICY: Final = (
     f"default-src 'none'; style-src {_hash(STYLE)}; script-src {_hash(SCRIPT)}; connect-src 'self'; img-src data:; "
-    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+    "base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 
 
 def page_html(view: PageView) -> bytes:
@@ -142,14 +153,46 @@ def page_html(view: PageView) -> bytes:
 <h1>{name}</h1>
 {about}
 <p class="top">{_chip(view.top)}</p>
-{"".join(_section(section, 2) for section in view.sections)}
+{_power(view.power)}{"".join(_section(section, 2) for section in view.sections)}
 {_faults(view)}
 </main>
-<footer><p>This page is served by the Pi itself and only shows how it is.{clock} <span id="zone">Times are in UTC.</span></p></footer>
+<footer><p>This page is served by the Pi itself.{clock} <span id="zone">Times are in UTC.</span></p></footer>
 <script>{SCRIPT}</script>
 </body>
 </html>
 """.encode()
+
+
+def not_done_html() -> bytes:
+    """PURE. The answer to a press that came to nothing."""
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Not done</title>
+<link rel="icon" href="data:,">
+<style>{STYLE}</style>
+</head>
+<body>
+<main>
+<h1>Not done</h1>
+<p class="says">{escape(words.NOT_DONE)}</p>
+<p><a href="/">Back to this Pi's page</a></p>
+</main>
+</body>
+</html>
+""".encode()
+
+
+def _power(power: PowerView | None) -> str:
+    if power is None:
+        return ""
+    says = "".join(f'<p class="says">{_line(line)}</p>' for line in power.says)
+    buttons = [("off", words.ALL_OFF), ("on", words.ALL_ON), *([("resume", words.RESUME)] if power.held else [])]
+    return (f'<section><div class="head"><h2>Power</h2></div>{says}<form method="post" action="{HOLDS_PATH}">'
+            + "".join(f'<button name="power" value="{value}">{label}</button>' for value, label in buttons)
+            + f'</form><p class="quiet">{escape(words.WHOSE_BUTTONS)}</p></section>\n')
 
 
 def _section(section: Section, level: int) -> str:
@@ -192,4 +235,5 @@ def _time(at: At) -> str:
     return f'<time datetime="{moment:%Y-%m-%dT%H:%M:%SZ}">{moment:%-d %b %H:%M} UTC</time>'
 
 
-__all__ = ["CONTENT_SECURITY_POLICY", "DARK", "LIGHT", "REFRESH_SECONDS", "SCRIPT", "STYLE", "page_html"]
+__all__ = ["CONTENT_SECURITY_POLICY", "DARK", "HOLDS_PATH", "LIGHT", "REFRESH_SECONDS", "SCRIPT", "STYLE", "not_done_html",
+           "page_html"]

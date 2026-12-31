@@ -213,6 +213,12 @@ export function restorePicture(sessionId, body) {
   return call("result", `${session(sessionId)}/restores`, { method: "POST", body });
 }
 
+/** @returns {Promise<{ok: true, nodes: object[]}|{ok: false, error: string}>} the UnreachedNodes: the Nodes
+ *   whose displays do not keep the picture stored for them now (central/node_reach.py) */
+export function readPicturesUnreached() {
+  return call("nodes", "/v1/operator/pictures/unreached", { method: "GET" });
+}
+
 /**
  * Copy this Frame's Display values to other Frames' Displays (POST …/picture-copies, #119): Photo
  * Wall's settings, and the display settings set here where each target offers them; never position.
