@@ -4,6 +4,7 @@ import { type CalendarBand, type CalendarKeyEntry, type CalendarLane, WeekCalend
 import { POWER, power as powerWords } from "../powerWords.js";
 import { addDays, houseDayWords, hourWords, localClockWords, untilWords, windowWords } from "../timeWords.js";
 import { Button } from "../ui/button";
+import { Disclosure } from "../ui/disclosure";
 import { Field } from "../ui/field";
 import { SegmentedControl } from "../ui/segmented-control";
 import { Inline } from "../ui/stack";
@@ -212,15 +213,18 @@ export interface HoldLastsControlProps {
 /**
  * "A hold lasts" (#90), beside All off and All on: the house's one stored setting
  * (GET and PUT /v1/operator/power/hold-lasts), saved when chosen. It governs holds pressed from
- * then on; a hold in force keeps its end.
+ * then on; a hold in force keeps its end. Chosen once in a long while, so its line says what it is and
+ * opens to the choice.
  */
 export function HoldLastsControl({ value, busy, onChange }: HoldLastsControlProps) {
   return (
-    <Field label={POWER.holdLasts} help={POWER.holdLastsHelp}>
-      <SegmentedControl label={POWER.holdLasts} value={value} disabled={busy} onChange={onChange}
-        options={(Object.keys(HOLD_LASTS_WORDS) as HoldLasts[]).map((choice) => ({
-          value: choice, label: HOLD_LASTS_WORDS[choice] }))} />
-    </Field>
+    <Disclosure summary={powerWords("holdLastsNow", { setting: `${HOLD_LASTS_WORDS[value].charAt(0).toLowerCase()}${HOLD_LASTS_WORDS[value].slice(1)}` })}>
+      <Field label={POWER.holdLasts} help={POWER.holdLastsHelp}>
+        <SegmentedControl label={POWER.holdLasts} value={value} disabled={busy} onChange={onChange} layout="stack"
+          options={(Object.keys(HOLD_LASTS_WORDS) as HoldLasts[]).map((choice) => ({
+            value: choice, label: HOLD_LASTS_WORDS[choice] }))} />
+      </Field>
+    </Disclosure>
   );
 }
 

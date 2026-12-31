@@ -548,7 +548,7 @@ export function SceneFlow({ snapshot, route, navigate, rememberScene, markDraft,
           fit={fit}
         />
         {editingId !== null && (
-          <SaveBar label={SCENE.applyNowBar} message={SCENE.applyNowNote}>
+          <SaveBar label={SCENE.applyNowBar} pending={false} message={SCENE.applyNowNote}>
             <button ref={applyNowRef} type="button" disabled={write.busy || stale}
               onClick={() => replace(true, applyNowRef.current)}>
               {SAVE_AND_APPLY_NOW}
