@@ -4,6 +4,7 @@ import { FRAME_ID_PATTERN } from "./frameIds.js";
 import { factText } from "./facts.js";
 import { frameLabel, frameSaid } from "./domain/fed-frame.ts";
 import { frameChip, frameStatusIn } from "./domain/frame-status.ts";
+import { nameRefusal } from "./domain/given-name.ts";
 import { CONSTANTS } from "./generated/contract.ts";
 import { isBound, plannedFor } from "./join.js";
 import { pointToPlacement, project, unsizedOutlinePx } from "./projection.js";
@@ -308,7 +309,7 @@ export function Plan({ snapshot, surfaceId, selection, onSelect, regionRef, edit
         } else if (result.error === "frame_exists") {
           setFormError(`A Frame with the id ${id} already exists.`);
         } else {
-          setFormError(result.error === "name_taken" ? "That name is taken." : `Could not create the frame: ${result.error}`);
+          setFormError(nameRefusal(result));
         }
       })
       .catch((error) => setFormError(`Could not create the frame: ${error?.message ?? "server error"}`));

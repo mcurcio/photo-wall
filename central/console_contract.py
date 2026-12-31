@@ -204,9 +204,9 @@ CONSOLE_CONSTANTS: Final[Mapping[str, float | int | str]] = {
     "TRANSITION_FREE_SECONDS": TRANSITION_FREE_SECONDS,
     # How long a Frame may carry on by itself before Central says it is behind, and where Home is read.
     "CONTINUATION_LIMIT_SECONDS": CONTINUATION_LIMIT_SECONDS, "HOME_PATH": HOME,
-    # Decision 0039, the live map: Home's changes stream and its event, and a photo's picture at Central.
     # A Frame's or a wall's name, and how the Default Scene's own activation is told from a person's.
     "NAME_MAX": NAME_MAX, "DEFAULT_SCENE_PREFIX": DEFAULT_PREFIX,
+    # Decision 0039, the live map: Home's changes stream and its event, and a photo's picture at Central.
     "HOME_CHANGES_PATH": HOME_CHANGES, "HOME_CHANGE_EVENT": HOME_CHANGE_EVENT,
     "LIBRARY_THUMBNAIL_PATH": LIBRARY_THUMBNAIL,
     # Where a Node's reboot and its Player's restart are asked (its page alone asks them), and after how long

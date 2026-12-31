@@ -10,7 +10,8 @@ interface Held { photos: readonly MosaicPhoto[] | null; readAt: number | null | 
 
 export type SourcePhotos = (sourceRef: string) => readonly MosaicPhoto[] | null;
 
-// One home for the whole console: Now, Scenes and Schedule stay mounted together and show the same Sources.
+// One home for the lists of Scenes: Now, Scenes and Schedule stay mounted together and show the same Sources.
+// A Source's own card reads its counts as well, at its own pace (source-card.tsx `useSourceSummary`).
 let held: ReadonlyMap<string, Held> = new Map();
 const listeners = new Set<() => void>();
 
@@ -37,9 +38,14 @@ async function ensure(ref: string, moment: number | null) {
   const now = held.get(ref);
   if (now?.reading || (now !== undefined && now.readAt === moment)) return;
   hold(ref, { reading: true });
-  const read = (await sourcePool(ref)) as { ok: boolean; pool?: SourcePoolViewData };
   // A read that failed keeps the photos held and leaves its check unread, so the next snapshot asks again.
-  hold(ref, read.ok && read.pool ? { photos: mosaicOf(read.pool.items), readAt: moment, reading: false } : { reading: false });
+  let change: Partial<Held> = {};
+  try {
+    const read = (await sourcePool(ref)) as { ok: boolean; pool?: SourcePoolViewData };
+    if (read.ok && read.pool) change = { photos: mosaicOf(read.pool.items), readAt: moment };
+  } finally {
+    hold(ref, { ...change, reading: false });
+  }
 }
 
 /**
