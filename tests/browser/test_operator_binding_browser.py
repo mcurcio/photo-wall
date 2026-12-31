@@ -115,9 +115,9 @@ def _retire_opener(scope):
         "button", name="Retire Node…", exact=True)
 
 
-def _type_handle_and_retire(page, player_id, name):
+def _type_name_and_retire(page, player_id, name):
     dialog = _retire_dialog(page, name)
-    dialog.get_by_label(f"Type {name[-6:]} to confirm", exact=True).fill(name[-6:])
+    dialog.get_by_label(f"Type {name} to confirm", exact=True).fill(name)
     dialog.get_by_role("button", name=f"Retire {name}", exact=True).click()
 
 
@@ -193,7 +193,7 @@ def test_an_enrolled_player_appears_on_the_hardware_list(page, registry):
 def test_binding_pending_output_shows_review_and_calibrate_cta(page, registry):
     player_id = _netbooted_player(registry)  # an unbound Player with HDMI-A-1
     _placed_frame(registry, "wall-1")
-    name = node_name(registry, player_id, SERIAL)
+    name = node_name(registry, player_id)
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin)
         player = open_node(page, name)
@@ -216,7 +216,7 @@ def test_binding_pending_output_shows_review_and_calibrate_cta(page, registry):
 
         # On its own page the Node now feeds the Frame on HDMI 1 (refreshed via useMutate), with a
         # link to the Frame's page.
-        open_node(page, name)
+        open_node(page, node_name(registry, player_id))
         frame = frame_name(registry, "wall-1")
         port = _port_row(page, "HDMI 1")
         expect(port).to_contain_text(f"Feeds {frame}")
@@ -242,10 +242,10 @@ def test_retiring_an_unbound_player_marks_it_retired_and_drops_its_output(page, 
         expect(_option(inspector, node_of(registry, player_id))).to_be_visible()
 
         # Retire the unbound Player from its Hardware page (a deliberate, labelled action),
-        # typing its handle to confirm (slice 2 §7).
+        # typing its name to confirm (slice 2 §7).
         player = open_node(page, name)
         _retire_opener(player).click()
-        _type_handle_and_retire(page, player_id, name)
+        _type_name_and_retire(page, player_id, name)
 
         # Its page now reads Retired, offers no Retire, and its node records are not read.
         expect(player).to_contain_text("Retired")
@@ -346,7 +346,7 @@ def test_the_second_output_of_a_bound_player_is_bindable_and_stored(page, regist
 
         # The bound HDMI-A-1 is not offered; HDMI-A-2 is, and nothing is selected.
         expect(_choices(inspector)).to_have_count(1)
-        second = _option(inspector, node_of(registry, player_id), "HDMI-A-2")
+        second = port_choice(inspector, "left Node", "HDMI 2")
         expect(second).not_to_be_checked()
         second.check()
         inspector.get_by_role("button", name="Connect Frame right", exact=True).click()
@@ -382,13 +382,14 @@ def test_a_chosen_output_that_vanishes_on_a_poll_is_cleared_and_announced(page, 
         sign_in(page, origin)
         inspector = open_frame(page, "mine", "hardware")
         _option(inspector, node_of(registry, player_id)).check()
+        chosen = node_name(registry, player_id)
 
         # Another operator binds that Output elsewhere; the next poll removes it.
         registry.bind("theirs", node_of(registry, player_id), "HDMI-A-1", expected_generation=0, by="console")
         _poll(page)
 
         expect(inspector.get_by_role("status")).to_contain_text(
-            f"HDMI 1 of Node {node_of(registry, player_id)} is no longer available")
+            f"HDMI 1 of {chosen} is no longer available")
         expect(_choices(inspector)).to_have_count(0)
         expect(inspector.get_by_role("button", name="Connect Frame mine", exact=True)).to_be_disabled()
 
@@ -459,7 +460,7 @@ def test_two_choices_with_the_same_display_are_told_apart_by_node_and_port(page,
         expect(away).to_have_accessible_description("Offline")
         port_choice(chooser, f"Node {SERIAL[-6:]}", "HDMI 2").check()
         tab.get_by_role("button", name="Connect Frame spare", exact=True).click()
-        fed = tab.get_by_role("link", name=f"Node {SERIAL[-6:]}, HDMI 2", exact=True)
+        fed = tab.get_by_role("link", name="spare Node, HDMI 2", exact=True)
         expect(fed).to_have_attribute("href", f"#/hardware/{first.device_id}/HDMI-A-2")
         expect(tab.get_by_role("button", name="Disconnect from this Node", exact=True)).to_be_visible()
         expect(tab.get_by_role("tabpanel")).not_to_contain_text("The Pi:")
@@ -468,11 +469,10 @@ def test_two_choices_with_the_same_display_are_told_apart_by_node_and_port(page,
 # --- One confirmation pattern (slice 2 §7).
 
 
-def test_retire_is_enabled_only_by_typing_the_handle(page, registry):
+def test_retire_is_enabled_only_by_typing_its_name(page, registry):
     identity, _, _ = enroll(registry, count=1)
     player_id = identity["player_id"]
     name = node_name(registry, player_id)
-    handle = name[-6:]  # a Node's name ends with its handle (players.js `piHandle`)
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin)
         player = open_node(page, name)
@@ -481,11 +481,11 @@ def test_retire_is_enabled_only_by_typing_the_handle(page, registry):
         dialog = _retire_dialog(page, name)
         expect(dialog).to_contain_text("No undo, even after re-imaging")
         confirm = dialog.get_by_role("button", name=f"Retire {name}", exact=True)
-        typed = dialog.get_by_label(f"Type {handle} to confirm", exact=True)
+        typed = dialog.get_by_label(f"Type {name} to confirm", exact=True)
         expect(confirm).to_be_disabled()
-        typed.fill("x" + handle[1:])
+        typed.fill("x" + name[1:])
         expect(confirm).to_be_disabled()
-        typed.fill(handle.upper())  # case-insensitive
+        typed.fill(name.upper())  # case-insensitive
         expect(confirm).to_be_enabled()
 
         # Esc cancels while idle: nothing is sent and focus returns to the opener.
@@ -495,7 +495,7 @@ def test_retire_is_enabled_only_by_typing_the_handle(page, registry):
         assert registry.inventory().players[0].retired_at is None
 
         opener.click()
-        _type_handle_and_retire(page, player_id, name)
+        _type_name_and_retire(page, player_id, name)
         expect(player).to_contain_text("Retired")
         # Focus successor: the Pi's name, the page's heading; a status line says what happened.
         expect(page.get_by_role("heading", level=1, name=name, exact=True)).to_be_focused()
@@ -828,7 +828,7 @@ def test_the_nodes_page_lists_each_port_and_offers_no_retire_while_it_feeds_a_fr
     frame = frame_name(registry, "lobby-left")
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin)
-        player = open_node(page, f"Node {SERIAL[-6:]}")
+        player = open_node(page, node_name(registry, player_id))
         first, second = _port_row(page, "HDMI 1"), _port_row(page, "HDMI 2")
         expect(first).to_contain_text(f"Feeds {frame}")
         expect(first.get_by_role("link", name=frame, exact=True)).to_have_attribute(
@@ -864,6 +864,7 @@ def test_unbind_all_reports_each_frame_and_never_resends_a_conflict(page, regist
         pause_page_clock(page, registry.clock.utc())
         connect(page, origin)
         sent = _binding_requests(page)
+        name = node_name(registry, player_id)
         dialog = _open_unbind_all(page, registry, player_id)  # captures left@1, right@1
         # `right` changes under the open dialog (generation 3), and a poll delivers it.
         registry.unbind("right", expected_generation=1, by="console")
@@ -872,7 +873,7 @@ def test_unbind_all_reports_each_frame_and_never_resends_a_conflict(page, regist
 
         dialog.get_by_role("button", name="Disconnect 2 Frames", exact=True).click()
         expect(dialog).to_have_accessible_name(
-            f"Disconnected 1 of 2 Frames from {node_name(registry, player_id)}")
+            f"Disconnected 1 of 2 Frames from {name}")
         left, right = frame_name(registry, "left"), frame_name(registry, "right")
         expect(dialog.get_by_role("list", name="Result for each Frame").get_by_role("listitem")
                ).to_have_text([f"{left}: disconnected", f"{right}: changed since you opened this"])
@@ -909,7 +910,6 @@ def test_a_dialog_survives_a_poll_that_changes_its_players_standing(page, regist
     identity, _, _ = enroll(registry, count=1)
     player_id = identity["player_id"]
     name = node_name(registry, player_id)
-    handle = name[-6:]  # a Node's name ends with its handle (players.js `piHandle`)
     _placed_frame(registry, "lobby-left")
     with operator_server(registry.db, registry.clock) as origin:
         pause_page_clock(page, registry.clock.utc())
@@ -917,7 +917,7 @@ def test_a_dialog_survives_a_poll_that_changes_its_players_standing(page, regist
         player = open_node(page, name)
         _retire_opener(player).click()
         dialog = _retire_dialog(page, name)
-        dialog.get_by_label(f"Type {handle} to confirm", exact=True).fill(handle)
+        dialog.get_by_label(f"Type {name} to confirm", exact=True).fill(name)
 
         # Another operator connects a Frame to the Pi; the poll makes it feed one.
         registry.bind("lobby-left", node_of(registry, player_id), "HDMI-A-1", expected_generation=0, by="console")

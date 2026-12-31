@@ -47,6 +47,8 @@ from operator_harness import home_stream_settled, pause_page_clock, sign_in
 from playwright.sync_api import expect
 from support.console_words import PLAYING, SCENE, scene_words
 
+from central.fleet.node_names import node_names_in
+
 # The sections of §6, grouped as its route tables group them, and their sidebar labels
 # (each page's <h1> reads the same).
 SHOW_SECTIONS = frozenset({"now", "scenes", "never-show", "schedule", "sources"})
@@ -131,7 +133,7 @@ def section_heading(page, section):
         return page.get_by_role("heading", level=1, name=re.compile(
             "^(?!(?:" + "|".join(label for key, label in LABELS.items() if key != "wall") + ")$|Node ).+"))
     if section == "hardware":
-        return page.get_by_role("heading", level=1, name=re.compile(r"^(Hardware|Node .+)$"))
+        return page.get_by_role("heading", level=1, name=re.compile(r"^(Hardware|.+ Node|Node( .+)?)$"))
     return page.get_by_role("heading", level=1, name=LABELS[section], exact=True)
 
 
@@ -179,17 +181,20 @@ def frame_heading(page, name=None):
     return page.get_by_role("heading", level=1, name=name, exact=True)
 
 
-def node_name(registry, player_id, serial=None):
-    """A Node's one name on every page (contracts/node_link.py `node_name`): "Node <last six of its
-    serial>" when its box netbooted with `serial`, else "Node <device id>"."""
-    if serial:
-        return f"Node {serial[-6:]}"
-    device_id = next(p.device_id for p in registry.inventory().players if p.id == player_id)
-    return f"Node {device_id}"
+def node_called(registry, device_id):
+    """A Node's one name now, on every page (central/fleet/node_names.py): given, else its Frames', else its
+    serial's. It follows a bind, an unbind and a rename: ask again after one."""
+    with registry.db.transaction() as conn:
+        return node_names_in(conn)[device_id].called
+
+
+def node_name(registry, player_id):
+    """The one name of the Node this Player runs on (`node_called`)."""
+    return node_called(registry, next(p.device_id for p in registry.inventory().players if p.id == player_id))
 
 
 def port_choice(scope, node, port="HDMI 1"):
-    """A free HDMI port in the Frame page's chooser (domain/port-choice.ts): "Node 3f2a9c · HDMI 1", then its
+    """A free HDMI port in the Frame page's chooser (domain/port-choice.ts): "Hall Node · HDMI 1", then its
     Display's name or "no display seen" where Central serves the port."""
     return scope.get_by_role("radio", name=re.compile(rf"^{re.escape(f'{node} · {port}')}( · .+)?$"))
 

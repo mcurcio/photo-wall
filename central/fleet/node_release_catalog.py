@@ -16,6 +16,7 @@ from central.content_catalog.boot_policy import newest_first
 from central.content_catalog.views import PlayerVersionView, ReleasesView, ReleaseView, WentBackView
 from central.db import Database
 from central.fleet.node_layers import kept_nodes_in
+from central.fleet.node_names import node_names_in
 from central.infra.node_releases import deployment_jobs, wanted_deployments
 from central.infra.player_versions import pi_versions_in
 from central.infra.transactions import PgTransaction
@@ -55,12 +56,12 @@ class NodeReleaseCatalog:
                     tx, jobs.get(deployment, frozenset()), wanted=deployment in wanted.deployments)
                 releases.append(_release(row, deployment, deployment in window, readiness))
             versions = pi_versions_in(conn, self.clock, self.readiness)
-            nodes = kept_nodes_in(conn)
+            nodes, names = kept_nodes_in(conn), node_names_in(conn)
         running = {device_id: stated.version for device_id, (_, stated) in nodes.items()}
         return ReleasesView(
             read_at=read_at, releases=tuple(releases),
             players=tuple(PlayerVersionView(
-                serial=pi.serial, device_id=pi.device_id, name=pi.serial, version=pi.version,
+                serial=pi.serial, device_id=pi.device_id, name=names[pi.device_id].called, version=pi.version,
                 chosen=pi.chosen, previous=pi.previous, install=pi.install, running=running.get(pi.device_id),
                 went_back=None if pi.went_back is None else WentBackView(
                     version=pi.went_back.version, at=pi.went_back.at, because=pi.went_back.because))

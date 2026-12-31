@@ -45,7 +45,7 @@ class NodeObservations:
 
     def fleet_hosts(self) -> dict:
         """The fleet host read (G12), one statement per read under one read-only snapshot. Each active
-        Node's serial and `name`, the metrics and facts its host line states (`host` and `facts`, each with
+        Node's serial, `name` and `given_name` (null: no person named it), the metrics and facts its host line states (`host` and `facts`, each with
         when Central recorded it), its layers in their own words (`layers`: `NodeLayersView`, decision 0038)
         and what a person is needed for there (`needs_you`); beside `devices`, Central's own state
         (`central`: `CentralLayerView`) and how many rows need a person (`needs_you`: `NeedsYouCount`).
@@ -64,6 +64,7 @@ class NodeObservations:
         return {"read_at": read_at, "central": look.central.model_dump(mode="json"),
                 "needs_you": needs_you_count([node.needs for node in look.nodes], look.central).model_dump(mode="json"),
                 "devices": [{"device_id": node.device_id, "serial": node.serial, "name": node.name,
+                             "given_name": node.given_name,
                              "host": metrics.get(node.device_id), "facts": facts.get(node.device_id),
                              "layers": node.layers.model_dump(mode="json"),
                              "needs_you": [need.model_dump(mode="json") for need in node.needs]}

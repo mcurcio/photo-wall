@@ -1,7 +1,7 @@
 import type * as React from "react";
 
 import { words } from "../facts.js";
-import type { NeedsYou, NodeLayersView, NodeRebootView } from "../generated/contract";
+import type { NeedsYou, NodeLayersView, NodeRebootView, ReleaseView } from "../generated/contract";
 import { FactGroup, FactRow, Note } from "../patterns/fact-row";
 import { LayerStatus } from "../patterns/layer-status";
 import { StepProgress } from "../patterns/step-progress";
@@ -15,6 +15,7 @@ import { CENTRAL_AWAY, type LayerWords, CANT_TELL_CHIP, partAnchor } from "./lay
 import type { ServedNode } from "./hosts-read";
 import { readings } from "./node-readings";
 import { nodeSays, onAnOlderRelease } from "./node-words";
+import { type NodeUpdate } from "./releases/model";
 import { RebootProblem } from "./reboot-problem";
 import { rebootAskedAt, rebootSteps, rebootWords } from "./reboot";
 
@@ -53,48 +54,72 @@ export interface NodeLayerProps {
   /** Central does not answer: Can't tell, no fix, and the last values under Details alone. */
   away?: boolean;
   records: NodeRecords;
-  /** The version it starts next, from Releases; null: none chosen, or not read. */
-  next?: string | null;
+  /** Its version as Releases has it (`nodeUpdate`); null: not read. */
+  update?: NodeUpdate | null;
   /** Its newest reboot (`newestReboot`); null: none kept, or not read. */
   reboot?: NodeRebootView | null;
   /** This page shows that reboot's steps already (it was asked here): they are not drawn twice. */
   rebootShown?: boolean;
+  /** The last Releases read failed: `update` is what it said before, so nothing is offered from it. */
+  releasesUnread?: boolean;
   /** Something asked of this Node has not ended, whoever asked it: the button waits. */
   busy?: boolean;
   onReboot: () => void;
+  /** Install the release its page offers. */
+  onInstall?: (offer: ReleaseView) => void;
   /** A request in progress. */
   children?: React.ReactNode;
 }
 
 export function NodeLayer({
-  layers, needs, now, away = false, records, next = null, reboot = null, rebootShown = false, busy = false, onReboot, children,
+  layers, needs, now, away = false, records, update = null, releasesUnread = false, reboot = null, rebootShown = false, busy = false, onReboot, onInstall, children,
 }: NodeLayerProps): React.JSX.Element {
   const said = away ? CENTRAL_AWAY : layers === null ? NOT_SERVED
     : nodeSays(layers, { needs, now, centralHref: formatRoute({ section: "hardware" }) });
   const node = layers?.node ?? null;
   const current = !away && node !== null;
+  // Offered while Central hears it: an Install restarts it.
+  const offer = current && node.reach === "online" && !releasesUnread ? update?.offer ?? null : null;
   const page = node !== null && onAnOlderRelease(node) ? null : ownPage(records.node);
   return (
     <LayerStatus title="Node" anchor={partAnchor("node")} chips={said.chips} receipt={said.receipt} says={said.says}
       // A reboot names the start of the Node it ends, so one that states none is not offered it.
-      action={current && node.boot !== null ? <Button disabled={busy} onClick={onReboot}>{REBOOT_NODE}</Button> : undefined}
+      action={current && (node.boot !== null || offer !== null) ? (
+        <>
+          {offer !== null && (
+            <Button variant="primary" disabled={busy} onClick={() => onInstall?.(offer)}>{`Install ${offer.version}…`}</Button>
+          )}
+          {node.boot !== null && <Button disabled={busy} onClick={onReboot}>{REBOOT_NODE}</Button>}
+        </>
+      ) : undefined}
       details={<NodeDetails layers={layers} records={records} reboot={reboot} now={now} />}>
       {current && node.reach === "online" && (
-        <>
-          <p>
-            {[node.kind, node.version === null ? null : `Version ${node.version}`].filter((each) => each !== null)
-              .map((each) => `${each} · `).join("")}
-            <Link href={formatRoute({ section: "releases" })} onward>
-              {onAnOlderRelease(node) ? "Install a newer version on Releases" : "Install another version on Releases"}
-            </Link>
-          </p>
-          {next !== null && node.version !== null && next !== node.version && <p>{`Starts ${next} at its next reboot.`}</p>}
-        </>
+        <p>
+          {[node.kind, node.version === null ? null : `Version ${node.version}`].filter((each) => each !== null)
+            .map((each) => `${each} · `).join("")}
+          <Link href={formatRoute({ section: "releases" })} onward>
+            {onAnOlderRelease(node) ? "Install a newer version on Releases" : "Install another version on Releases"}
+          </Link>
+        </p>
       )}
+      {current && update !== null && <VersionNews update={update} offer={offer} />}
+      {current && releasesUnread && <Note>Whether a newer release is ready was not read. See Releases.</Note>}
       {page !== null && <p><Link href={page} onward>{OWN_PAGE}</Link></p>}
       {current && reboot !== null && !rebootShown && rebootOpen(reboot, node.version) && <NodeReboot reboot={reboot} untold={onAnOlderRelease(node)} />}
       {children}
     </LayerStatus>
+  );
+}
+
+/** What is new about its version, by Central's own record, so told of a Node nobody hears too: an Install under way, one it went back from, the release it starts next
+ * and a newer one to install. */
+function VersionNews({ update: { install, wentBack, next }, offer }: { update: NodeUpdate; offer: ReleaseView | null }) {
+  return (
+    <>
+      {wentBack !== null && <p>{wentBack}</p>}
+      {install !== null ? <Note live>{`${install}.`}</Note> : next !== null && <p>{`Starts ${next} at its next reboot.`}</p>}
+      {offer !== null && <p>{`${offer.version} is available.`}</p>}
+    </>
   );
 }
 

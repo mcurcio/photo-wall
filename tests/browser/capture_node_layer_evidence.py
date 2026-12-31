@@ -37,7 +37,7 @@ pytestmark = pytest.mark.skipif(
 OUT = Path(os.environ.get("PHOTO_WALL_EVIDENCE_DIR", "docs/evidence/node-layer"))
 PHASE = os.environ.get("PHOTO_WALL_EVIDENCE_PHASE", "after")
 SERIAL = "10000000aaaa0001"
-NAME = f"Node {SERIAL[-6:]}"
+NAME = "Kitchen Node"
 SOON = 15_000
 
 

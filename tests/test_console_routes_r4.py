@@ -77,6 +77,7 @@ SHARED_WITH_SHOW = {
     "equipmentApi.js",  # the equipment reads and writes
     # An equipment write's answer and its fold into a dialog's outcome, pure.
     "equipment.ts",
+    "given-name.ts",  # what a given name may be, and why one was refused: a Node's, a Frame's, a wall's
     "sendOutcome.js",  # the one outcome pattern: UNKNOWN_MESSAGE, CHANGED_MESSAGE, held requests
     "fact-line.tsx",  # the one fact renderer: the Binding facet's Panel at enrollment (§19)
     "framesApi.js",

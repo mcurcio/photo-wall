@@ -6,6 +6,7 @@
  * `PiWrites` is what a Node's page writes.
  */
 import type { Ended } from "../patterns/save-dialog.tsx";
+import type { NameAnswer } from "./given-name.ts";
 
 export type EquipmentOutcome = "done" | "already" | "changed" | "refused" | "unknown";
 
@@ -32,6 +33,8 @@ export interface PiWrites {
   /** One fenced unbind per target, in order; an unknown outcome stops the rest (equipmentApi.js `unbindSequence`). */
   unbindAll(targets: readonly { frameId: string; generation: number }[]): Promise<readonly SequenceResult[]>;
   retire(deviceId: string): Promise<EquipmentAnswer>;
+  /** Name the Node; null takes its name back. */
+  name(deviceId: string, name: string | null): Promise<NameAnswer>;
 }
 
 /**

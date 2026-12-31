@@ -145,7 +145,7 @@ def test_each_verb_words_its_own_answers():
 
 def test_the_write_port_is_the_one_implementation_and_sends_the_captured_generation():
     out = _run()
-    assert out["port"] == {"frozen": True, "keys": ["bind", "retire", "unbind", "unbindAll"],
+    assert out["port"] == {"frozen": True, "keys": ["bind", "name", "retire", "unbind", "unbindAll"],
                            "same": True}
     assert out["sent"] == [{"url": "/v1/operator/frames/f-1/binding", "method": "PUT",
                             "body": {"device_id": "device-1", "output_id": "HDMI-A-1", "expected_generation": 4}}]

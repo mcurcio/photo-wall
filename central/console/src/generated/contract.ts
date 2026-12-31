@@ -1155,6 +1155,7 @@ export interface SoftwarePictureView {
 
 export interface SourceAttentionView {
   address: string;
+  called: string;
   doubt: DoubtView;
   frames: string[];
   lights: RoomLightId[];
@@ -1670,10 +1671,6 @@ export const LIMITS = {
   PlayerVersionView: {
     device_id: {
       pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
-    },
-    name: {
-      maxLength: 128,
-      minLength: 1,
     },
     serial: {
       pattern: "^[A-Za-z0-9:_.-]{1,128}$",

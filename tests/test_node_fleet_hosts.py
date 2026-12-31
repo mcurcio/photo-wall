@@ -199,7 +199,7 @@ def test_g12_omits_retired_boxes_and_lists_active_ones_without_a_boot(registry):
     assert _device(read)["serial"] == SERIAL  # the box's claim at boot, for the console's names
     assert _device(read, spare_id) == {"device_id": spare_id, "serial": "spare-e", "host": None,
                                        "facts": None,
-                                       "name": "Node pare-e", "needs_you": [],
+                                       "name": "Node pare-e", "given_name": None, "needs_you": [],
                                        "layers": {"node": {"reach": "cant_tell", "version": None, "boot": None,
                                                            "kind": None, "start": None, "wrong": "cant_tell",
                                                            "since": None, "last_heard": None,

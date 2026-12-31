@@ -345,22 +345,6 @@ export function bindableOutputs(snapshot) {
   );
 }
 
-// A handle is this many trailing characters of the serial or device id.
-const HANDLE_LENGTH = 6;
-
-/**
- * A box's handle, what Retire asks the person to type: the last six characters of its serial
- * (the box's claim), or of its device id when Central holds no serial for it. Its name
- * (players.js `playerName`) always ends with it.
- *
- * @param {string} deviceId
- * @param {string|null} serial
- * @returns {string}
- */
-export function piHandle(deviceId, serial) {
-  return (serial || deviceId).slice(-HANDLE_LENGTH);
-}
-
 /**
  * The last known serial of a Node: null without a netboot record.
  *

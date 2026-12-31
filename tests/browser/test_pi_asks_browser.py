@@ -28,7 +28,8 @@ pytestmark = pytest.mark.skipif(
 SOON = 15_000                       # ms: a Node's page reads every 5 s, a request's progress every 2 s
 TIME = r"\d\d:\d\d(:\d\d)?"         # a time of day as the console says it
 SERIAL = "10000000aaaa0001"
-PAGE_NAME = f"Node {SERIAL[-6:]}"  # its own page's name for it (contracts/node_link.py `node_name`)
+PAGE_NAME = "Kitchen Node"  # by the Frame it feeds (central/fleet/node_names.py)
+BOTH = "Kitchen and Hall Node"
 
 
 def _main(page):
@@ -85,17 +86,17 @@ def test_reboot_the_pi_from_its_page_confirms_then_shows_each_step_and_reaches_c
         house.host_starts(pi)
         house.shows(pi)
         connect(page, origin)
-        open_node(page, PAGE_NAME)
+        open_node(page, BOTH)
         _button(page, "Reboot the Node").click()
-        dialog = page.get_by_role("dialog", name=f"Reboot {PAGE_NAME}?", exact=True)
+        dialog = page.get_by_role("dialog", name=f"Reboot {BOTH}?", exact=True)
         for name in ("Kitchen", "Hall"):
             expect(dialog).to_contain_text(name)
         dialog.get_by_role("button", name="Cancel", exact=True).click()
         expect(dialog).to_have_count(0)
         assert sent == []
 
-        _confirm_reboot(page, PAGE_NAME)
-        title = f"Rebooting {PAGE_NAME}"
+        _confirm_reboot(page, BOTH)
+        title = f"Rebooting {BOTH}"
         progress = _main(page).get_by_role("group", name=title, exact=True)
         steps = _main(page).get_by_role("list", name=title, exact=True)
         expect(steps.get_by_role("listitem")).to_have_text(
@@ -123,7 +124,7 @@ def _stopped_player(house):
 
 
 def _restarting(page):
-    title = f"Restarting the Player on {PAGE_NAME}"
+    title = f"Restarting the Player on {BOTH}"
     return (_main(page).get_by_role("group", name=title, exact=True),
             _main(page).get_by_role("list", name=title, exact=True))
 
@@ -145,7 +146,7 @@ def test_a_request_left_for_another_page_is_still_in_progress_on_coming_back(pag
         posts = _posts(page, "/player-restarts")
         pi = _stopped_player(house)
         connect(page, origin)
-        open_node(page, PAGE_NAME)
+        open_node(page, BOTH)
         _restart(page).click()
         progress, steps = _restarting(page)
         expect(_step(steps, "Asked")).to_have_text(re.compile(rf"{TIME}$"), timeout=SOON)
@@ -154,7 +155,7 @@ def test_a_request_left_for_another_page_is_still_in_progress_on_coming_back(pag
         visit(page, "#/schedule")
         expect(steps).to_have_count(0)
         house.restart_reaches(pi, request_id, PlayerRestartStep.STOPPED)      # while the page is not shown
-        open_node(page, PAGE_NAME)
+        open_node(page, BOTH)
         expect(_step(steps, "Stopped")).to_have_text(re.compile(rf"{TIME}$"), timeout=SOON)
         expect(progress.get_by_role("status")).to_have_text("Waiting for “Starting up”.")
         expect(_button(page, "Reboot the Node")).to_be_disabled()
@@ -168,7 +169,7 @@ def test_a_restart_that_fails_says_not_restarted_with_retry_and_another_one_is_n
         posts = _posts(page, "/player-restarts")
         pi = _stopped_player(house)
         connect(page, origin)
-        open_node(page, PAGE_NAME)
+        open_node(page, BOTH)
         _restart(page).click()
         progress, steps = _restarting(page)
         expect(_step(steps, "Asked")).to_have_text(re.compile(rf"{TIME}$"), timeout=SOON)
@@ -176,7 +177,7 @@ def test_a_restart_that_fails_says_not_restarted_with_retry_and_another_one_is_n
         house.restart_reaches(pi, request_id, PlayerRestartStep.COULD_NOT_STOP)
 
         failed = progress.get_by_role("alert")
-        expect(failed).to_contain_text(f"{PAGE_NAME}: Not restarted.", timeout=SOON)
+        expect(failed).to_contain_text(f"{BOTH}: Not restarted.", timeout=SOON)
         expect(failed).to_contain_text("The Player could not be stopped, so nothing was started.")
         expect(failed).to_contain_text("Photo Wall does not try again by itself.")
         expect(_step(steps, "Stopped")).to_have_text(re.compile(r"Did not happen$"))
@@ -205,12 +206,12 @@ def test_a_restart_central_refuses_stops_at_asked_and_says_why_in_words(page, re
     with home_server(registry) as (origin, house):
         pi = _stopped_player(house)
         connect(page, origin)
-        open_node(page, PAGE_NAME)
+        open_node(page, BOTH)
         _asked_elsewhere(page, origin, pi)
         _restart(page).click()
         progress, steps = _restarting(page)
         refused = progress.get_by_role("alert")
-        expect(refused).to_contain_text(f"{PAGE_NAME}: Not restarted.", timeout=SOON)
+        expect(refused).to_contain_text(f"{BOTH}: Not restarted.", timeout=SOON)
         expect(refused).to_contain_text("Another restart of this Player is already on its way.")
         expect(refused.get_by_role("button", name="Retry", exact=True)).to_be_visible()
         # The list agrees with the card: it stopped at its first step, and nothing is awaited.

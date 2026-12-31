@@ -98,7 +98,7 @@ const snapshotOf = (words = {}, extra = {}) => ({
   home: { walls: [{ frames: FRAMES.map(([id]) => ({ frame_id: id, status: { word: words[id] ?? "showing", setup: null } })) }] },
   ...extra,
 });
-const boot = new Map([["dev-p-a", { serial: "SER-AAAAAA" }], ["dev-p-b", { serial: "SER-BBBBBB" }], ["dev-p-c", { serial: "SER-CCCCCC" }]]);
+const boot = new Map([["dev-p-a", { name: "Hall Node" }], ["dev-p-b", { name: "Kitchen Node" }], ["dev-p-c", { name: "Stairs Node" }]]);
 out.plan = uw.keepPlan(snapshotOf(), { devices: boot }).map((entry) => [entry.deviceId, entry.name]);
 
 // --- What the page knows of a Node: its Frames that are available, its layers as Central serves them.
@@ -330,7 +330,7 @@ def test_put_on_the_wall_is_one_confirmation_naming_the_reboot_cost():
 
 
 def test_the_keep_plan_lists_the_nodes_by_name_and_skips_retired():
-    assert _run()["plan"] == [["dev-p-a", "Node AAAAAA"], ["dev-p-b", "Node BBBBBB"], ["dev-p-c", "Node CCCCCC"]]
+    assert _run()["plan"] == [["dev-p-a", "Hall Node"], ["dev-p-b", "Kitchen Node"], ["dev-p-c", "Stairs Node"]]
 
 
 def test_the_frames_that_are_available_are_centrals_words_and_none_without_homes_read():

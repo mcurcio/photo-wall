@@ -59,7 +59,7 @@ def in_doubt(lights: Mapping[RoomLightId, RoomLight], sensors: Mapping[SensorId,
         frames = tuple(dict.fromkeys(frame for light_id in light_ids for frame in naming.get(light_id, ())))
         rows.append(SourceAttentionView(
             source=reference.source, address=reference.address,
-            doubt=DoubtView(reason=doubt.reason, since=doubt.since), lights=tuple(dict.fromkeys(light_ids)),
+            called=advice[reference.source].called(reference), doubt=DoubtView(reason=doubt.reason, since=doubt.since), lights=tuple(dict.fromkeys(light_ids)),
             frames=frames, what_to_do=advice[reference.source].what_to_do(reference, doubt.reason)))
     return CentralErrorsView(in_doubt=tuple(rows))
 

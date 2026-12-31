@@ -626,7 +626,7 @@ New hardware appears in the console before it does any work. Following [decision
 
 ### The Hardware list and a Node's page
 
-The **Hardware** section (`#/hardware`) shows each physical box (a **Node**, "Node 3f2a9c", from the last six characters of its serial) and Central itself. Each part says its own state, and the console only words it ([0038](decisions/0038-the-node-api-and-what-each-view-shows.md#as-built-steps-5-and-6)). The menu says how many need a person: **Hardware · 1 needs you** counts Nodes and Central, not faults, and on a phone the number is on **More**.
+The **Hardware** section (`#/hardware`) shows each physical box (a **Node**) and Central itself. A Node is called by the name you give it on its page (**Name this Node…**), else by the Frames it feeds ("Fireplace Node"), else, feeding none, by the last six characters of its serial ("Node 3f2a9c") ([0062](decisions/0062-a-node-has-a-name-people-use.md)). Each part says its own state, and the console only words it ([0038](decisions/0038-the-node-api-and-what-each-view-shows.md#as-built-steps-5-and-6)). The menu says how many need a person: **Hardware · 1 needs you** counts Nodes and Central, not faults, and on a phone the number is on **More**.
 
 **Central** stands first, because with Central at fault every Node reads Can't tell:
 
@@ -728,7 +728,9 @@ A Node this page did not reboot (after a reload, say) is back when it states the
 
 ### A Node that went back to its earlier version
 
-A version that does not come up on a Node goes back by itself to the last one that Node ran well on ([0053](decisions/0053-a-version-that-does-not-come-up-goes-back.md)). Releases says so on the Node ("v0.61.0 did not come up: its Player was not running. Central put back the last version it ran well on, at 10:32 PM."), Update the wall pauses on its row, and the notification channels hear of it.
+**Upgrade one Node:** its page says when a newer release is ready ("v0.62.0 is available.") and installs it on that Node alone (**Install v0.62.0…**). Releases does the same for any release, and Update the wall for every Node.
+
+A version that does not come up on a Node goes back by itself to the last one that Node ran well on ([0053](decisions/0053-a-version-that-does-not-come-up-goes-back.md)). Releases and the Node's page say so ("v0.61.0 did not come up: its Player was not running. Central put back the last version it ran well on, at 10:32 PM."), Update the wall pauses on its row, and the notification channels hear of it.
 
 - **Why it did not come up:** the Node's page, under Log, at that time. A Node that never got far enough to send its log has none.
 - **Its Frames are still dark:** switch the Node off and on; it starts the earlier version.
@@ -750,12 +752,12 @@ Open the Frame's page, open its **Hardware** tab, and choose a port from "Choose
 
 ### Confirmation dialogs
 
-**Disconnect** (the Frame's Hardware tab), **Disconnect every Frame…** and **Retire Node…** (a Node's page, Danger zone), and Delete frame each open a confirmation dialog. It names the target, says what will happen, and records what you saw when you opened it; the write uses exactly that, never a later refresh. Its confirm repeats the verb and the object ("Disconnect Kitchen", "Disconnect 2 Frames", "Retire Node 3f2a9c").
+**Disconnect** (the Frame's Hardware tab), **Disconnect every Frame…** and **Retire Node…** (a Node's page, Danger zone), and Delete frame each open a confirmation dialog. It names the target, says what will happen, and records what you saw when you opened it; the write uses exactly that, never a later refresh. Its confirm repeats the verb and the object ("Disconnect Kitchen", "Disconnect 2 Frames", "Retire Mantel Pi").
 
 - **Disconnect** ("Disconnect Kitchen from Pi 3f2a9c?") is a plain confirm, not a danger one, and says what it loses: the Frame goes dark at once on its HDMI port; its position is kept but must be checked again once it is connected; the Scenes on it now are planned again without it and do not resume where they were if it is connected again; the Pi's other Frames are planned again too. There is no Undo: connecting again cannot put back what the Scenes were showing.
 - **Disconnect every Frame…** (a Pi that feeds a Frame) opens "Disconnect every Frame from Pi 3f2a9c?", disconnects each Frame in turn and ends as "Disconnected K of N Frames from Pi 3f2a9c" with a result for each Frame and, when some were not, how to go on. A Frame that changed or was already disconnected is skipped and the rest continue; an unknown outcome stops the sequence, and the remaining Frames are marked not attempted. Nothing is resent.
 - **Delete frame** lists live Runs; the delete is refused until they finish.
-- **Retire Pi…** (a Pi that feeds no Frame) requires typing the Pi's short handle (the last six characters of its reported serial, or of its id when there is no boot record; case does not matter): its confirm stays disabled until the handle is typed. It is the only dialog that asks you to type.
+- **Retire Pi…** (a Pi that feeds no Frame) requires typing what the Node is called (case does not matter): its confirm stays disabled until then. It is the only dialog that asks you to type.
 
 While a write is in flight, Esc and Cancel do nothing. Then the dialog shows one of these results:
 
@@ -1680,7 +1682,7 @@ curl -H 'Authorization: Bearer <admin-token>' http://<central>/v1/operator/house
 | 404 `unknown_colour_sensor` | A light's colour source names no colour sensor | Make the colour sensor first |
 | 404 `unknown_room_light`, `unknown_sensor`, `unknown_colour_sensor` | The light, Sensor or colour sensor in the path is not there | |
 
-**Each Node in Home Assistant.** One device per Node, named as on Hardware ("Node 3f2a9c"), its model the kind it states ("Raspberry Pi 5"). Each sensor is what that part of the Node says of itself, read from the Node and not from Central, so a screen that is off never makes the Node or its Player look broken:
+**Each Node in Home Assistant.** One device per Node, named from its serial ("Node 3f2a9c"), not by the name Hardware shows, its model the kind it states ("Raspberry Pi 5"). Each sensor is what that part of the Node says of itself, read from the Node and not from Central, so a screen that is off never makes the Node or its Player look broken:
 
 | Entity | States | Attributes |
 |---|---|---|

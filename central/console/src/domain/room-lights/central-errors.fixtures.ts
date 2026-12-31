@@ -10,6 +10,7 @@ export const SINCE = 1_791_000_000;
 export const FAMILY_ROOM: SourceAttentionView = {
   source: "home-assistant",
   address: "light.family_room",
+  called: "light.family_room",
   doubt: { reason: "cant-read", since: SINCE },
   lights: ["family-room-lights"],
   frames: ["living-room"],
@@ -19,6 +20,7 @@ export const FAMILY_ROOM: SourceAttentionView = {
 export const WINDOW_METER: SourceAttentionView = {
   source: "home-assistant",
   address: "sensor.window_illuminance",
+  called: "sensor.window_illuminance",
   doubt: { reason: "cant-tell", since: SINCE - 3600 },
   lights: ["daylight"],
   frames: ["living-room", "hall"],
@@ -28,6 +30,7 @@ export const WINDOW_METER: SourceAttentionView = {
 export const HALL_LAMP: SourceAttentionView = {
   source: "home-assistant",
   address: "light.hall_lamp",
+  called: "light.hall_lamp",
   doubt: { reason: "link-closed", since: SINCE - 600 },
   lights: ["hall-lamp"],
   frames: [],

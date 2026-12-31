@@ -1,12 +1,9 @@
 import { fact, LAYER_NAMES } from "./facts.js";
 import {
-  ageAt, formatAge, NO_PANEL_AT_ENROLLMENT, NO_PANEL_NOW, PANEL_NOW, piHandle, playerSerial, playersInOrder, playerStanding, portName,
+  ageAt, formatAge, NO_PANEL_AT_ENROLLMENT, NO_PANEL_NOW, PANEL_NOW, playerSerial, playersInOrder, playerStanding, portName,
 } from "./health.js";
 import { frameForOutput } from "./join.js";
 import { formatRoute } from "./routes.js";
-
-// The handle's one definition is health.js's.
-export { piHandle };
 
 /**
  * The Players list's read model (console DDD §9, Q1 = A: one home per box): one row per
@@ -22,7 +19,7 @@ export { piHandle };
  *
  * @typedef {"not-enrolled"|"unbound"|"bound"|"retired"} Standing
  * @typedef {{deviceId: string, player: object|null, standing: Standing,
- *            standingLabel: string, name: string, handle: string, serial: string|null,
+ *            standingLabel: string, name: string, serial: string|null,
  *            frames: Array<{frameId: string, outputId: string}>}} PlayerRow
  */
 
@@ -68,19 +65,23 @@ export function piHref(snapshot, deviceId, part) {
 }
 
 /**
- * The Node's name as Hardware and Releases say it, "Node 3f2a9c": the name Central serves
- * (contracts/node_link.py `node_name`), for a Node its host read does not hold. It ends with {@link piHandle}.
+ * What a Node is called, everywhere the console names one: the name Central serves
+ * (central/fleet/node_names.py: the one a person gave it, else the Frames it feeds, else its serial's), with
+ * its Player in the snapshot, or in the host read for one no Player enrolled on. Never made here: an id
+ * stands only for a Node neither read holds.
  *
+ * @param {object|null} snapshot
+ * @param {{devices?: Map<string, object>}|null} bootFacts
  * @param {string} deviceId
- * @param {string|null} serial
  * @returns {string}
  */
-export function nodeName(deviceId, serial) {
-  return `Node ${serial ? piHandle(deviceId, serial) : deviceId}`;
+export function nodeName(snapshot, bootFacts, deviceId) {
+  return (snapshot?.inventory?.players ?? []).find((player) => player.device_id === deviceId)?.node_name
+    ?? bootFacts?.devices?.get(deviceId)?.name ?? `Node ${deviceId}`;
 }
 
 /**
- * What feeds a Frame, "Node 3f2a9c, HDMI 1", and that port's place on the Node's page (null: the snapshot
+ * What feeds a Frame, "Hall Node, HDMI 1", and that port's place on the Node's page (null: the snapshot
  * lists no Player there); null for a Frame no Node feeds.
  *
  * @param {object|null} snapshot
@@ -91,7 +92,7 @@ export function nodeName(deviceId, serial) {
 export function fedBy(snapshot, bootFacts, frame) {
   if (frame?.device_id == null || frame.output_id == null) return null;
   return {
-    name: `${nodeName(frame.device_id, playerSerial(bootFacts, frame.device_id))}, ${portName(frame.output_id)}`,
+    name: `${nodeName(snapshot, bootFacts, frame.device_id)}, ${portName(frame.output_id)}`,
     href: piHref(snapshot, frame.device_id, frame.output_id),
   };
 }
@@ -127,8 +128,7 @@ export function playersByDevice(snapshot, bootFacts) {
       player,
       standing: standing.state,
       standingLabel: standing.label,
-      name: nodeName(player.device_id, serial),
-      handle: piHandle(player.device_id, serial),
+      name: nodeName(snapshot, bootFacts, player.device_id),
       serial,
       frames: boundFrames(snapshot, player.device_id),
     }));
@@ -142,8 +142,7 @@ export function playersByDevice(snapshot, bootFacts) {
       player: null,
       standing: "not-enrolled",
       standingLabel: "Seen at boot, not enrolled",
-      name: nodeName(row.device_id, row.serial || null),
-      handle: piHandle(row.device_id, row.serial || null),
+      name: nodeName(snapshot, bootFacts, row.device_id),
       serial: row.serial || null,
       frames: boundFrames(snapshot, row.device_id),
     }));

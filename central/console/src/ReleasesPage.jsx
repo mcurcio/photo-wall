@@ -1,17 +1,15 @@
 import React, { useMemo, useRef, useState } from "react";
 
-import { useConfirm } from "./ConfirmAction.jsx";
-import { installOnPlayer } from "./domain/releases/api";
 import { FactLine } from "./domain/fact-line.tsx";
+import { InstallDialog } from "./domain/releases/install-dialog.tsx";
 import {
-  deployable, installWords, versionRows, readinessLine, refusalWords, releaseRows, updateTarget,
+  deployable, releaseRows, updateTarget, versionRows,
 } from "./domain/releases/model";
 import { clock, fact } from "./facts.js";
-import { answerLost, sendCatalogCheck, useReleaseRead } from "./releases.js";
+import { sendCatalogCheck, sendInstall, useReleaseRead } from "./releases.js";
 import { formatRoute } from "./routes.js";
 import { Note } from "./patterns/fact-row.tsx";
 import { RecordRow, RecordRows } from "./patterns/record-rows.tsx";
-import { UNKNOWN_MESSAGE } from "./sendOutcome.js";
 import { Button } from "./ui/button.tsx";
 import { Disclosure } from "./ui/disclosure.tsx";
 import { Field } from "./ui/field.tsx";
@@ -57,7 +55,7 @@ function InstallControl({ read, row, onInstall }) {
         <Select value={version} onChange={setVersion}
           options={choices.map((release) => ({ value: release.version, label: release.version }))} />
       </Field>
-      <Button onClick={(event) => onInstall(event, row, version)}>{`Install on ${row.name}…`}</Button>
+      <Button onClick={() => onInstall(row, version)}>{`Install on ${row.name}…`}</Button>
     </Inline>
   );
 }
@@ -136,33 +134,13 @@ function ReleaseRecords() {
       setChecking(value);
     },
   }), []);
-  const { open, setStatus, confirmation } = useConfirm(null);
+  const [status, setStatus] = useState(null);
+  const [installing, setInstalling] = useState(null); // {node, release}: the open confirmation
 
-  const onInstall = (event, row, version) => {
+  const onInstall = (row, version) => {
     const release = releases.read?.releases.find((each) => each.version === version);
-    if (release === undefined) {
-      setStatus("Install unavailable: Central no longer lists this release.");
-      return;
-    }
-    open(event, {
-      key: `install-${row.serial}-${version}`,
-      title: `Install ${version} on ${row.name}?`,
-      body: (
-        <>
-          <p>{`Only ${row.name} changes: it restarts onto ${version}, and every Frame it drives is blank while it `
-            + "restarts. Every other Node keeps its own version."}</p>
-          <p>{readinessLine(release)}</p>
-        </>
-      ),
-      confirmLabel: "Install and restart",
-      run: async () => {
-        const answer = await installOnPlayer(row.serial, { version });
-        void releases.refresh();
-        if (answer.ok) return { state: "done", message: `${row.name}: ${installWords(answer.started.install, version)}.` };
-        return answerLost(answer.error) ? { state: "unknown", message: UNKNOWN_MESSAGE }
-          : { state: "refused", message: refusalWords(answer.error) };
-      },
-    });
+    setStatus(release === undefined ? "Install unavailable: Central no longer lists this release." : null);
+    if (release !== undefined) setInstalling({ node: row, release });
   };
 
   const onCheck = async () => {
@@ -179,7 +157,11 @@ function ReleaseRecords() {
       {target !== null && (
         <Link href={formatRoute({ section: "releases", flow: "update", id: target })} alone>Update the wall…</Link>
       )}
-      {confirmation("roster__status-line")}
+      {status !== null && <p className="roster__status-line" role="status">{status}</p>}
+      {installing !== null && (
+        <InstallDialog {...installing} send={sendInstall} onClose={() => setInstalling(null)} onDone={setStatus}
+          onSent={() => void releases.refresh()} />
+      )}
       {read !== null && (
         <>
           <Section title="Nodes" resetKey={readAt}>

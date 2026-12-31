@@ -12,7 +12,6 @@ import { useSourcesInDoubt } from "../domain/room-lights/use-sources-in-doubt";
 import type {
   ColourSensor, ColourSensorView, HeardEntityView, RoomLight, RoomLightsView, RoomLightView, Sensor, SensorView,
 } from "../generated/contract";
-import { playerSerial } from "../health.js";
 import { NOT_READ, nextRead, type PageRead, PolledPage } from "../patterns/polled-page";
 import { useSaveNote } from "../patterns/save-dialog";
 import { nodeName } from "../players.js";
@@ -53,7 +52,7 @@ export function HouseLightsPage({ snapshot, bootFacts }: { snapshot: object | nu
       <PolledPage read={read} onRetry={() => void refresh()} what="Central did not answer with the house's lights."
         stale="Central did not answer the last read: these are the lights as last read.">
         {({ view, heard }) => (
-          <RoomLights view={view} heard={heard} note={note} nodeName={(id) => nodeName(id, playerSerial(bootFacts as never, id))}
+          <RoomLights view={view} heard={heard} note={note} nodeName={(id) => nodeName(snapshot, bootFacts as never, id)}
             since={(at) => sinceTime(at)}
             onSaveLight={(id: string, light: RoomLight) => settle(saveRoomLight(id, light), `Saved ${light.name}.`, notSaved)}
             onRemoveLight={(light: RoomLightView) => settle(removeRoomLight(light.id), `Removed ${light.light.name}.`, notRemoved)}

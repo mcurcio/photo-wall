@@ -61,7 +61,7 @@ out.notAFact = [factText(null), factText({ kind: "nope" })];
 const snapshot = { inventory: {
   read_at: 1000, silent_after_seconds: 30, socket_keepalive_seconds: 10,
   players: [
-    { id: "p-b", device_id: "device-b", authority_epoch: 1, registered_at: 20, last_seen: 20,
+    { id: "p-b", device_id: "device-b", node_name: "Lobby Node", authority_epoch: 1, registered_at: 20, last_seen: 20,
       retired_at: null, last_report_at: 990 },
     { id: "p-a", device_id: "device-a", authority_epoch: 3, registered_at: 10, last_seen: 400,
       retired_at: null, last_report_at: null },
@@ -79,8 +79,8 @@ const snapshot = { inventory: {
   ],
 } };
 const bootFacts = { loaded: true, unavailable: false, devices: new Map([
-  ["device-a", { device_id: "device-a", serial: "10000000c0ffee42" }],
-  ["device-z", { device_id: "device-z", serial: "10000000c0ffee99" }],
+  ["device-a", { device_id: "device-a", serial: "10000000c0ffee42", name: "Node ffee42" }],
+  ["device-z", { device_id: "device-z", serial: "10000000c0ffee99", name: "Node ffee99" }],
   ["device-y", { device_id: "device-y", serial: null }],
 ]) };
 out.rows = players.playersByDevice(snapshot, bootFacts).map((row) => ({
@@ -195,7 +195,7 @@ def test_players_by_device_has_one_row_per_box_including_boxes_seen_only_at_boot
          "standingLabel": "Feeds no Frame · enrolled 16 min ago", "name": "Node ffee42",
          "frames": []},
         {"deviceId": "device-b", "player": "p-b", "standing": "bound",
-         "standingLabel": "Feeds 1 Frame · HDMI 2 free", "name": "Node device-b",
+         "standingLabel": "Feeds 1 Frame · HDMI 2 free", "name": "Lobby Node",
          "frames": [{"frameId": "lobby", "outputId": "HDMI-A-1"}]},
         {"deviceId": "device-r", "player": "p-r", "standing": "retired",
          "standingLabel": "Retired 1 min ago", "name": "Node device-r", "frames": []},

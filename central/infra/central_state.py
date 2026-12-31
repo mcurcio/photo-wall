@@ -30,6 +30,7 @@ from central.content_catalog.ports import PlayerVersions
 from central.content_catalog.views import ReleasesView
 from central.db import Database
 from central.fleet.node_bus_hub import enrolled_devices_in
+from central.fleet.node_names import node_names_in
 from central.fleet.node_observations import host_facts_in
 from central.frame_lighting.paper_profiles import LUT_RECIPE_ID
 from central.infra.display_setup_store import PgDisplaySetup
@@ -40,6 +41,7 @@ from central.infra.room_light_store import named_in
 from central.registry import Registry
 from central.room_light.ports import RoomLightsDocuments
 from contracts.central_api import (
+    NAME_MAX,
     RELEASES_LISTED,
     DrivenBy,
     FrameListing,
@@ -76,7 +78,7 @@ class PgCentralStateReads:
             now = self._clock.utc()
             inventory = self._registry.inventory_in(conn, now)
             serials = {device_id: serial for serial, device_id in enrolled_devices_in(conn).items()}
-            facts = host_facts_in(conn)
+            facts, names = host_facts_in(conn), node_names_in(conn)
         addresses = {device_id: each.get("address") for device_id, each in facts.items()}
 
         def driven_by(frame) -> DrivenBy | None:
@@ -88,7 +90,7 @@ class PgCentralStateReads:
         return Installation(
             frames=tuple(FrameListing(id=frame.id, name=frame.name, driven_by=driven_by(frame))
                          for frame in inventory.frames),
-            players=tuple(PlayerListing(serial=serial, name=serial, address=addresses.get(device_id))
+            players=tuple(PlayerListing(serial=serial, name=names[device_id].called[:NAME_MAX], address=addresses.get(device_id))
                           for device_id, serial in sorted(serials.items(), key=lambda pair: pair[1])))
 
     def listening(self) -> Listening:

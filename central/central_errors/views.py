@@ -15,11 +15,12 @@ from contracts.room_light import RoomLightId
 
 
 class SourceAttentionView(Model):
-    """One reference in doubt now (room lights alone: no Pi needed): its source and address, its
-    doubt, the room lights it reports, the Frames whose lighting names those lights, and what to do
+    """One reference in doubt now (room lights alone: no Pi needed): its source and address, what
+    people call it (its source's SourceAdvice), its doubt, the room lights it reports, the Frames whose lighting names those lights, and what to do
     (its source's SourceAdvice, one line in the owner's terms)."""
     source: Source
     address: Address
+    called: str
     doubt: DoubtView
     lights: tuple[RoomLightId, ...]
     frames: tuple[Identifier, ...]

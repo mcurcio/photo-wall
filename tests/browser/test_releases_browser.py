@@ -77,9 +77,9 @@ class Releases:
                 _release("v7.5.0", readiness="failed", readiness_reason="cache_disk_full"),
                 _release("v7.0.0", problem="node_release_identity_conflict", deployment_id=None, base_tag=None,
                          app_environment_sha256=None, readiness=None, in_window=False)],
-            "players": [_player("SER-HALL", "Hall"),
-                        _player("SER-LOBBY", "Lobby", version="v9.0.0", chosen=False, previous=None, running=None),
-                        _player("SER-STAIRS", "Stairs", version="v8.0.0", previous=None, running="v8.0.0",
+            "players": [_player("SER-HALL", "Hall Node"),
+                        _player("SER-LOBBY", "Node 28d0c1", version="v9.0.0", chosen=False, previous=None, running=None),
+                        _player("SER-STAIRS", "Mantel Pi", version="v8.0.0", previous=None, running="v8.0.0",
                                 went_back={"version": "v9.0.0", "at": PAUSED_AT,
                                            "because": "player_down"})]}
         self.installs, self.refusal = [], None
@@ -125,7 +125,7 @@ def test_releases_lists_each_release_and_one_row_per_player_with_the_default(pag
         newest = _listed(page, "v9.0.0")
         expect(newest).to_contain_text("Download: Ready · not proof a Node holds it")
         expect(newest).to_contain_text("Newest ready: a Node with no version of its own starts it")
-        expect(newest).to_contain_text("Started next by Node R-HALL, Node -LOBBY")
+        expect(newest).to_contain_text("Started next by Hall Node, Node 28d0c1")
         expect(newest.get_by_role("link", name="Put v9.0.0 on the wall…", exact=True)).to_have_attribute(
             "href", "#/releases/update/v9.0.0")
         expect(_listed(page, "v9.1.0-rc.1")).to_contain_text("Pre-release: listed, not downloaded ahead")
@@ -140,16 +140,16 @@ def test_releases_lists_each_release_and_one_row_per_player_with_the_default(pag
             "href", "#/releases/update/v9.0.0")
 
         expect(page.get_by_role("list", name="Nodes", exact=True).get_by_role("listitem")).to_have_count(3)
-        hall = _node_row(page, "Node R-HALL")
+        hall = _node_row(page, "Hall Node")
         expect(hall).to_contain_text("starts v9.0.0")
         expect(hall).to_contain_text("Previous: v8.0.0")
         expect(hall).to_contain_text("Running: Base v9.0.0")
-        lobby = _node_row(page, "Node -LOBBY")
+        lobby = _node_row(page, "Node 28d0c1")
         expect(lobby).to_contain_text("starts v9.0.0 · newest ready")
         expect(lobby).to_contain_text("Running: Not reported on this start")
         expect(lobby).not_to_contain_text("Previous:")
-        expect(_node_row(page, "Node STAIRS")).to_contain_text("starts v8.0.0")
-        expect(_node_row(page, "Node STAIRS")).to_contain_text(
+        expect(_node_row(page, "Mantel Pi")).to_contain_text("starts v8.0.0")
+        expect(_node_row(page, "Mantel Pi")).to_contain_text(
             "v9.0.0 did not come up: its Player was not running. Central put back the last version it ran well on, at ")
         # No wall-wide selection is left anywhere on the page.
         expect(page.get_by_role("region", name="Boot selection", exact=True)).to_have_count(0)
@@ -161,21 +161,21 @@ def test_install_sends_exactly_one_post_for_that_player_and_shows_its_progress(p
         releases = Releases(page)
         posts = _writes(page, "POST", "/install")
         connect(page, origin, "releases", paused_at=PAUSED_AT)
-        stairs = _node_row(page, "Node STAIRS")
-        stairs.get_by_role("combobox", name="Release for Node STAIRS").select_option("v9.0.0")
-        stairs.get_by_role("button", name="Install on Node STAIRS…", exact=True).click()
-        dialog = page.get_by_role("dialog", name="Install v9.0.0 on Node STAIRS?")
-        expect(dialog).to_contain_text("Only Node STAIRS changes: it restarts onto v9.0.0")
+        stairs = _node_row(page, "Mantel Pi")
+        stairs.get_by_role("combobox", name="Release for Mantel Pi").select_option("v9.0.0")
+        stairs.get_by_role("button", name="Install on Mantel Pi…", exact=True).click()
+        dialog = page.get_by_role("dialog", name="Install v9.0.0 on Mantel Pi?")
+        expect(dialog).to_contain_text("Only Mantel Pi changes: it restarts onto v9.0.0")
         expect(dialog).to_contain_text("Every other Node keeps its own version.")
         expect(dialog).to_contain_text("Ready: Central has every file of v9.0.0.")
         dialog.get_by_role("button", name="Install and restart", exact=True).dblclick()
         expect(page.get_by_role("status").filter(
-            has_text="Node STAIRS: Installing v9.0.0: Central is downloading it.")).to_be_visible()
-        expect(_node_row(page, "Node STAIRS")).to_contain_text("Installing v9.0.0: Central is downloading it")
+            has_text="Mantel Pi: Installing v9.0.0: Central is downloading it.")).to_be_visible()
+        expect(_node_row(page, "Mantel Pi")).to_contain_text("Installing v9.0.0: Central is downloading it")
         assert releases.installs == [("SER-STAIRS", "v9.0.0")]
         assert [(post.url.rsplit("/players/", 1)[1], post.post_data_json) for post in posts] == [
             ("SER-STAIRS/install", {"version": "v9.0.0"})]
-        expect(_node_row(page, "Node R-HALL")).not_to_contain_text("Installing")
+        expect(_node_row(page, "Hall Node")).not_to_contain_text("Installing")
 
 
 @pytest.mark.parametrize(("status", "code", "words"), [
@@ -188,10 +188,10 @@ def test_each_install_refusal_reads_its_own_sentence(page, registry, status, cod
         releases = Releases(page)
         releases.refusal = (status, code)
         connect(page, origin, "releases", paused_at=PAUSED_AT)
-        _node_row(page, "Node R-HALL").get_by_role("button", name="Install on Node R-HALL…", exact=True).click()
-        dialog = page.get_by_role("dialog", name="Install v9.0.0 on Node R-HALL?")
+        _node_row(page, "Hall Node").get_by_role("button", name="Install on Hall Node…", exact=True).click()
+        dialog = page.get_by_role("dialog", name="Install v9.0.0 on Hall Node?")
         dialog.get_by_role("button", name="Install and restart", exact=True).click()
-        expect(dialog.get_by_role("alert")).to_have_text(words)
+        expect(dialog.get_by_role("status")).to_have_text(words)
         assert releases.installs == [("SER-HALL", "v9.0.0")]
 
 

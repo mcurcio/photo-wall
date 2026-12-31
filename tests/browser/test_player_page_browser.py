@@ -372,15 +372,15 @@ def test_reboot_the_pi_confirms_naming_its_frames_and_a_recorded_reboot_is_reque
     with _node_server(registry) as origin:
         sent = _reboot_posts(page)
         connect(page, origin)
-        open_node(page, NAME)
+        open_node(page, "lobby Node")
         expect(_node(page)).to_contain_text("Healthy", timeout=SOON)
-        dialog = _ask_reboot(page)
+        dialog = _ask_reboot(page, "lobby Node")
         # It blacks every Frame the Pi feeds and cannot be taken back: the dialog says so, by name.
         expect(dialog).to_contain_text(f"Every Frame it feeds goes dark for a few minutes: {frame_name(registry, 'lobby')}.")
         expect(dialog).to_contain_text("It cannot be taken back.")
         assert sent == []
         _confirm(dialog)
-        progress, steps = _progress(page)
+        progress, steps = _progress(page, "lobby Node")
         expect(steps.get_by_role("listitem")).to_have_text(
             [re.compile(rf"Asked\s*{TIME}$"), re.compile(r"Accepted\s*Now$"),
              re.compile(r"Online again\s*Not yet$")], timeout=SOON)

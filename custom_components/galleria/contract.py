@@ -1124,7 +1124,8 @@ def bus_server_name(serial: str) -> str:
 
 
 def node_name(serial: str) -> str:
-    """What people call a Node: "Node " and the last characters of its serial. ValueError("node_link_serial")
+    """A Node's name from its serial, what Central calls one nobody named that feeds no Frame: "Node " and its
+    last characters. ValueError("node_link_serial")
     for a serial outside SERIAL_PATTERN."""
     if type(serial) is not str or not re.fullmatch(SERIAL_PATTERN, serial):
         raise ValueError("node_link_serial")

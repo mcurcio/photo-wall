@@ -28,7 +28,8 @@ pytestmark = pytest.mark.skipif(
 
 SOON = 15_000                       # ms: the page reads every 5 s, a request's progress every 2 s
 SERIAL = "10000000aaaa0001"
-NAME = f"Node {SERIAL[-6:]}"        # contracts/node_link.py `node_name`
+NAME = "Kitchen Node"               # by the Frame it feeds (central/fleet/node_names.py)
+UNFED = f"Node {SERIAL[-6:]}"       # feeding none, by its serial
 PHONE = {"width": 390, "height": 844}
 
 # Design language §7's bare words: none may be read outside Details, nor in a dialog. On these pages
@@ -188,14 +189,14 @@ def test_every_action_on_the_nodes_page_is_offered_once_under_one_name(page, reg
 
         # Retire, typed and confirmed: the page says so and focus is on its heading.
         retire.click()
-        dialog = page.get_by_role("dialog", name=f"Retire {NAME}?", exact=True)
+        dialog = page.get_by_role("dialog", name=f"Retire {UNFED}?", exact=True)
         _assert_dialog_clean(page, dialog)
-        confirm = dialog.get_by_role("button", name=f"Retire {NAME}", exact=True)
+        confirm = dialog.get_by_role("button", name=f"Retire {UNFED}", exact=True)
         expect(confirm).to_be_disabled()
-        dialog.get_by_label(f"Type {SERIAL[-6:]} to confirm", exact=True).fill(SERIAL[-6:])
+        dialog.get_by_label(f"Type {UNFED} to confirm", exact=True).fill(UNFED.upper())
         confirm.click()
-        expect(page.get_by_role("heading", level=1, name=NAME, exact=True)).to_be_focused()
-        expect(pi_page).to_contain_text(f"{NAME} is retired.")
+        expect(page.get_by_role("heading", level=1, name=UNFED, exact=True)).to_be_focused()
+        expect(pi_page).to_contain_text(f"{UNFED} is retired.")
         expect(pi_page).to_contain_text("Not read: this Node is retired")
         assert registry.inventory().players[0].retired_at is not None
         _assert_page_words(page)
@@ -235,7 +236,7 @@ def test_a_node_with_ports_and_no_player_is_shown(page, registry):
             conn.execute("DELETE FROM players WHERE id=%s", (pi.player["player_id"],))
         connect(page, origin)
         visit(page, f"#/hardware/{pi.device_id}")
-        expect(page.get_by_role("heading", level=1, name=NAME, exact=True)).to_be_visible()
+        expect(page.get_by_role("heading", level=1, name=UNFED, exact=True)).to_be_visible()
         port = _port(page, "HDMI 1")
         expect(port).to_contain_text("No Frame is placed here.")
 
@@ -245,6 +246,7 @@ def test_nothing_scrolls_sideways_at_390_px_and_each_dialog_keeps_its_buttons_in
     each of its dialogs open the confirm and Cancel are inside the viewport. Mutation probe: give
     PortLayer's actions a row that never wraps -> the page scrolls sideways, fails."""
     long_name = "Reception, north wall, left of the main entrance, tall"
+    name = f"{long_name} Node"
     with home_server(registry) as (origin, house):
         house.hub()
         pi = house.pi(SERIAL, ("reception", long_name))
@@ -252,17 +254,17 @@ def test_nothing_scrolls_sideways_at_390_px_and_each_dialog_keeps_its_buttons_in
         house.shows(pi)
         page.set_viewport_size(PHONE)
         connect(page, origin)
-        pi_page = open_node(page, NAME)
+        pi_page = open_node(page, name)
         _assert_fits(page, "the Node's page")
         for details in pi_page.get_by_role("button", name=re.compile(r"^Details( of |$)")).all():
             details.click()
         _assert_fits(page, "the Node's page with every Details open")
 
         for opener, title, confirm in (
-                (_node(page).get_by_role("button", name="Reboot the Node", exact=True), f"Reboot {NAME}?",
+                (_node(page).get_by_role("button", name="Reboot the Node", exact=True), f"Reboot {name}?",
                  "Reboot the Node"),
                 (_danger(page).get_by_role("button", name="Disconnect every Frame…", exact=True),
-                 f"Disconnect every Frame from {NAME}?", "Disconnect 1 Frame")):
+                 f"Disconnect every Frame from {name}?", "Disconnect 1 Frame")):
             opener.click()
             dialog = page.get_by_role("dialog", name=title, exact=True)
             expect(dialog).to_be_visible()
@@ -277,7 +279,7 @@ def test_nothing_scrolls_sideways_at_390_px_and_each_dialog_keeps_its_buttons_in
         retire = _danger(page).get_by_role("button", name="Retire Node…", exact=True)
         expect(retire).to_be_visible(timeout=SOON)
         retire.click()
-        dialog = page.get_by_role("dialog", name=f"Retire {NAME}?", exact=True)
+        dialog = page.get_by_role("dialog", name=f"Retire {UNFED}?", exact=True)
         expect(dialog).to_be_visible()
-        _assert_in_view(page, dialog.get_by_role("button", name=f"Retire {NAME}", exact=True), "Retire confirm")
+        _assert_in_view(page, dialog.get_by_role("button", name=f"Retire {UNFED}", exact=True), "Retire confirm")
         _assert_in_view(page, dialog.get_by_role("button", name="Cancel", exact=True), "Retire Cancel")

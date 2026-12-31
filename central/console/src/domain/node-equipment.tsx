@@ -10,7 +10,7 @@ import { dialogOutcome, type PiWrites, reread } from "./equipment";
 
 /**
  * What a Node's page's danger zone does to its equipment: **Retire** (a
- * typed handle, offered once the Node feeds no Frame) and **Disconnect every Frame** (the step before
+ * typed name, offered once the Node feeds no Frame) and **Disconnect every Frame** (the step before
  * Retire or a swap: one fenced Disconnect per Frame, captured when its dialog opens, ending in "K of
  * N disconnected"). Both are the one confirm (`SaveDialog danger`); the writes are handed in as
  * `PiWrites` (equipmentApi.js `equipmentWrites`) with the page's `refresh`, which follows every
@@ -24,9 +24,8 @@ export function retireAction(node: string): string {
 }
 
 export interface RetireDialogProps {
+  /** What it is called, and what the person types. */
   node: string;
-  /** What the person types (players.js `piHandle`, the row's `handle`). */
-  handle: string;
   deviceId: string;
   /** Its ports in words, which leave the set a Frame can be connected to. */
   ports: readonly string[];
@@ -38,13 +37,15 @@ export interface RetireDialogProps {
 }
 
 /**
- * "Retire <node>?", a field "Type <handle> to confirm" (case-insensitive), confirm `retireAction(node)`
+ * "Retire <node>?", a field "Type <node> to confirm" (case-insensitive), confirm `retireAction(node)`
  * (danger, `ready` when typed); "No undo, even after re-imaging: its id comes from its serial. To
  * replace a Node, disconnect its Frames instead."; outcomes by `dialogOutcome`.
  */
 export function RetireDialog({
-  node, handle, deviceId, ports, writes, refresh, onClose, finalFocus,
+  node: now, deviceId, ports, writes, refresh, onClose, finalFocus,
 }: RetireDialogProps): React.JSX.Element {
+  // Its name as it was asked: a Frame connected meanwhile renames a Node, never what is being typed.
+  const [node] = useState(now);
   const [typed, setTyped] = useState("");
   const taken = useRef(false);
   const send = async () => {
@@ -55,7 +56,7 @@ export function RetireDialog({
   };
   return (
     <SaveDialog title={`Retire ${node}?`} action={retireAction(node)} danger
-      ready={typed.trim().toLowerCase() === handle.toLowerCase()}
+      ready={typed.trim().toLowerCase() === node.trim().toLowerCase()}
       onSave={send} onClose={() => onClose(taken.current)} finalFocus={() => (taken.current ? finalFocus() : null)}>
       {({ busy, edited }) => (
         <Stack>
@@ -70,7 +71,7 @@ export function RetireDialog({
             </>
           )}
           <p>No undo, even after re-imaging: its id comes from its serial. To replace a Node, disconnect its Frames instead.</p>
-          <Field label={`Type ${handle} to confirm`}>
+          <Field label={`Type ${node} to confirm`}>
             <TextInput value={typed} disabled={busy} onChange={(value) => { setTyped(value); edited(); }} />
           </Field>
         </Stack>

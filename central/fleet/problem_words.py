@@ -42,7 +42,8 @@ FRAME_WORDS: Final[Mapping[StatusWord, tuple[str, str]]] = MappingProxyType({
 
 
 def node_words(name: str, layer: str, code: str, frames: tuple[str, ...]) -> tuple[str, str]:
-    """Title and text of a problem of Node `name`; `frames`: the Frames it feeds, where that is said."""
+    """Title and text of a problem of Node `name`; `frames`: the Frames it feeds, where its name
+    does not say them."""
     wrong, advice = NODE_WORDS[layer, code]
     return f"{name}{_of(frames)} {wrong}", advice
 
