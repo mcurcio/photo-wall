@@ -391,6 +391,9 @@ def test_a_session_ending_in_provider_mode_signs_in_again_in_a_new_tab_and_keeps
             [row] = conn.execute("SELECT provider_session FROM operator_sessions").fetchall()
         fake.end_session(row["provider_session"])
         registry.clock.advance(JUDGEMENT_SECONDS)
+        # An ask during a read is that read (useSnapshot.js `readNow`), which may have passed the judgement
+        # already; the next would be a whole poll later.
+        expect(page.get_by_role("group", name="Snapshot status", exact=True)).not_to_have_attribute("aria-busy", "true")
         ask_again(page)
 
         expect(provider_sign_in_button(page)).to_be_visible()
