@@ -1,5 +1,5 @@
 <!-- page-kind: decision -->
-# 0061 — A Node has a name people use
+# 0062 — A Node has a name people use
 
 **Date:** 2026-12-31 · **Page kind:** decision · **Status:** built for the owner's review; merging accepts it. **Layer:** domain rule (what a Node is called), with one field and one write. **Builds on:** [0010](0010-github-release-sourcing.md) (a version per Node), [0038](0038-the-node-api-and-what-each-view-shows.md) (what each view shows of a Node), [0053](0053-a-version-that-does-not-come-up-goes-back.md) (a version that goes back).
 

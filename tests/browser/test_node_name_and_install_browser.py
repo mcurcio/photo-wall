@@ -1,4 +1,4 @@
-"""A Node's page names it and installs a newer release on it (decision 0061), over Central's real rename and a
+"""A Node's page names it and installs a newer release on it (decision 0062), over Central's real rename and a
 Releases read served from memory (test_releases_browser.py `Releases`).
 
 Mutation probes: read nothing again after Save name -> the heading keeps the old name, fails; offer the release

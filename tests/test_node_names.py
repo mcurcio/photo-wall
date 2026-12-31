@@ -1,4 +1,4 @@
-"""What a Node is called (decision 0061, central/fleet/node_names.py), on real PostgreSQL: the name a person
+"""What a Node is called (decision 0062, central/fleet/node_names.py), on real PostgreSQL: the name a person
 gave, else its Frames', else its serial's.
 
 Mutation probes: name by the Frames before the given name -> the first test fails; drop the unique index's

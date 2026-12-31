@@ -1,4 +1,4 @@
-"""What a Node is called, everywhere Central names one (decision 0061): the name a person gave it; else the
+"""What a Node is called, everywhere Central names one (decision 0062): the name a person gave it; else the
 Frames it feeds ("Fireplace Node", "Hall and Stairs Node"); else, feeding none, its serial's own name
 (contracts/node_link.py `node_name`, "Node 28d0c1"). The one home of that rule: every view serves the name
 this module answers, and no reader makes one of its own.

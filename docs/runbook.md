@@ -626,7 +626,7 @@ New hardware appears in the console before it does any work. Following [decision
 
 ### The Hardware list and a Node's page
 
-The **Hardware** section (`#/hardware`) shows each physical box (a **Node**) and Central itself. A Node is called by the name you give it on its page (**Name this Node…**), else by the Frames it feeds ("Fireplace Node"), else, feeding none, by the last six characters of its serial ("Node 3f2a9c") ([0061](decisions/0061-a-node-has-a-name-people-use.md)). Each part says its own state, and the console only words it ([0038](decisions/0038-the-node-api-and-what-each-view-shows.md#as-built-steps-5-and-6)). The menu says how many need a person: **Hardware · 1 needs you** counts Nodes and Central, not faults, and on a phone the number is on **More**.
+The **Hardware** section (`#/hardware`) shows each physical box (a **Node**) and Central itself. A Node is called by the name you give it on its page (**Name this Node…**), else by the Frames it feeds ("Fireplace Node"), else, feeding none, by the last six characters of its serial ("Node 3f2a9c") ([0062](decisions/0062-a-node-has-a-name-people-use.md)). Each part says its own state, and the console only words it ([0038](decisions/0038-the-node-api-and-what-each-view-shows.md#as-built-steps-5-and-6)). The menu says how many need a person: **Hardware · 1 needs you** counts Nodes and Central, not faults, and on a phone the number is on **More**.
 
 **Central** stands first, because with Central at fault every Node reads Can't tell:
 

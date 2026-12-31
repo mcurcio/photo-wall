@@ -7,7 +7,7 @@ import { type NameAnswer, nameProblem, nameRefusal } from "./given-name";
 
 const UNNAMED = "Leave it empty and it is called by the Frame it feeds, or by its serial if it feeds none.";
 
-/** Naming a Node (decision 0061), or, with an empty name, taking its name back. */
+/** Naming a Node (decision 0062), or, with an empty name, taking its name back. */
 function NameNodeDialog({ name, given, onSave, onClose }: {
   name: string; given: string | null; onSave: (next: string | null) => Promise<NameAnswer>; onClose: () => void;
 }) {

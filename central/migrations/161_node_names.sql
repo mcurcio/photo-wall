@@ -1,4 +1,4 @@
--- Decision 0061: a person can name a Node. NULL: not named, so it is called by the Frames it feeds
+-- Decision 0062: a person can name a Node. NULL: not named, so it is called by the Frames it feeds
 -- (central/fleet/node_names.py). `named_at` and `named_by` say who named it: a name is no step of an
 -- Install, whose steps `changed_at` times. Two Nodes in use never have one name, ignoring case; a retired
 -- one keeps its name and leaves it free. Written only by central/registry.py `name_node`. Forward-only.

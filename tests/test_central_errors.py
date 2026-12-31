@@ -128,7 +128,7 @@ def test_what_to_do_about_a_home_assistant_reference():
 
 
 def test_what_to_do_about_a_pi_s_meter():
-    """By the Node's name (decision 0061), never its id. Mutation probe: say the address -> fails."""
+    """By the Node's name (decision 0062), never its id. Mutation probe: say the address -> fails."""
     advice = PiMeterAdvice(lambda: {METER.address: NodeName(called="Hall Node", given=None)})
     assert advice.what_to_do(METER, DoubtReason.CANT_READ) == "Install the current release on Hall Node"
     assert advice.what_to_do(METER, DoubtReason.CANT_TELL) == "Check the light meter on Hall Node"
