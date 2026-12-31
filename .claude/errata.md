@@ -5623,7 +5623,8 @@ Order: (a) merge the iac PR that switches the factory to `central.app:create_app
   is a race in `liveAdjustment.js`, unchanged by this branch and present on main:** Done pressed
   while the page's `renew` is in flight waits for it (`act`), then saves against the new session,
   which no Pi has presented yet, and Central refuses it (`trial_latest_not_presented`). A held
-  `renew` fails the same way on origin/main and on this branch. Not fixed here.
+  `renew` fails the same way on origin/main and on this branch. Not fixed here. Fixed 2026-12-31: Done
+  waits until the Node shows the next session (`awaitShown`).
 - **`test_a_passing_refusal_keeps_the_session_and_clears_itself` failed once locally (1 of 24 under
   load) and fails the same way on origin/main (1 of 96):** the alert it waits for lives one
   keepalive tick (about 500 ms) and Playwright's `expect` polls at widening intervals (up to 1 s),

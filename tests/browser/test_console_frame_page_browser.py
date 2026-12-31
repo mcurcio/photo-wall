@@ -53,6 +53,7 @@ IDLE_SECONDS = 1.5
 SHORT_WINDOW = 16
 PRESENTED = re.compile(r"^Presented · \d\d:\d\d:\d\d$")
 WAITING = "Sent, waiting for the Frame"
+NOT_SHOWN = "The Frame has not presented the latest change yet"
 OVERTAKEN = "Someone saved a different position for this Frame meanwhile"
 # The saved picture: half the 1920 x 1080 screen's width and height (960 x 540 px at (SAVED_X, 270));
 # and one saved elsewhere, its left edge ELSEWHERE_X in.
@@ -257,8 +258,10 @@ class FakeSessions:
             self._answer(route)
 
     def hand_over(self):
-        """Answer, and apply, the `renew` held on its way."""
+        """Answer, and apply, the `renew` held on its way. It reached Central when it was sent, so the
+        time it was held does not count towards the session's idle window."""
         self.hold_renew = False
+        self.touched = time.monotonic()
         self._answer(self.renewing.pop())
 
 
@@ -915,9 +918,65 @@ def test_done_gives_up_waiting_for_a_frame_that_never_shows_the_change(page, reg
         _done_while_handing_over(page, handovers)
         handovers.shown = False
         handovers.hand_over()
-        expect(frame.get_by_role("alert")).to_be_visible(timeout=10_000)
+        expect(frame.get_by_role("alert")).to_contain_text(NOT_SHOWN, timeout=10_000)
+        assert handovers.count("save") == 1
         assert _left_x(_saved(registry)) == SAVED_X
         expect(_bar(page).get_by_role("button", name="Revert", exact=True)).to_be_enabled()
+
+
+def test_an_edit_made_while_done_waits_is_not_saved_by_that_done(page, registry, handovers):
+    """Done keeps only what it was pressed on: an edit made while it waits cancels it, stays in the
+    draft, and is kept by its own Done (mutation: the wait sends the edit and saves it -> RED)."""
+    _seed(registry)
+    with operator_server(registry.db, registry.clock) as origin:
+        sign_in(page, origin)
+        open_frame(page, FRAME, "position")
+        _done_while_handing_over(page, handovers)
+        handovers.shown = False
+        handovers.hand_over()
+        left = _move(page)  # 110 -> 120 px, while Done waits
+        handovers.shown = True
+        bar = _bar(page)
+        expect(bar.get_by_role("status")).to_have_text(PRESENTED)
+        expect(bar.get_by_role("button", name="Done", exact=True)).to_be_enabled()
+        expect(left).to_have_value(_left(SAVED_X + 20))
+        assert handovers.count("save") == 0
+        assert _left_x(_saved(registry)) == SAVED_X
+        bar.get_by_role("button", name="Done", exact=True).click()
+        expect(page.get_by_role("status").filter(has_text="Saved at")).to_be_visible()
+        assert _left_x(_saved(registry)) == SAVED_X + 20
+
+
+def test_done_waits_through_a_request_that_fails_in_passing(page, registry, handovers):
+    """One keepalive fails while Done waits: it asks again, and the one press saves (mutation: give up
+    on the first failure -> RED)."""
+    _seed(registry)
+    with operator_server(registry.db, registry.clock) as origin:
+        sign_in(page, origin)
+        open_frame(page, FRAME, "position")
+        _done_while_handing_over(page, handovers)
+        handovers.fail["keepalive"] = (503, "unavailable")
+        handovers.hand_over()
+        expect(page.get_by_role("status").filter(has_text="Saved at")).to_be_visible()
+        assert "keepalive" not in handovers.fail
+        assert _left_x(_saved(registry)) == SAVED_X + 10
+
+
+def test_done_says_so_when_the_session_ends_while_it_waits(page, registry, handovers):
+    """The Node's link drops while Done waits and Central ends the session: the page says nothing was
+    kept, and the draft stays (mutation: return without a word -> RED)."""
+    _seed(registry)
+    with operator_server(registry.db, registry.clock) as origin:
+        sign_in(page, origin)
+        frame = open_frame(page, FRAME, "position")
+        _done_while_handing_over(page, handovers)
+        handovers.shown = False
+        handovers.hand_over()
+        handovers.row["state"] = "invalidated"
+        expect(frame.get_by_role("alert")).to_contain_text(NOT_SHOWN)
+        expect(_left_field(page)).to_have_value(_left(SAVED_X + 10))
+        assert handovers.count("save") == 0
+        assert _left_x(_saved(registry)) == SAVED_X
 
 
 def test_a_closed_page_stops_keeping_its_session_and_it_ends_within_the_idle_window(page, registry, sessions):
