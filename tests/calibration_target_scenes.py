@@ -55,7 +55,7 @@ from contracts.calibration_target import (
     board_raster,
     qr_copies,
 )
-from contracts.colour import srgb_to_linear
+from contracts.display_curve import display_decoded
 from contracts.kelvin import kelvin_white
 from contracts.node_picture import (
     NEUTRAL_SOFTWARE,
@@ -272,7 +272,7 @@ def _chain(scene: Scene, signal: np.ndarray) -> np.ndarray:
     operations = operations_for(scene.code.output_id, scene.code.picture_change, scene.software,
                                 UPGRADE_DISPLAY_LIGHT, None)
     values, inverse = np.unique(signal, return_inverse=True)
-    mapped = np.array([display_steps((srgb_to_linear(float(v)),) * 3, operations) for v in values], np.float32)
+    mapped = np.array([display_steps((display_decoded(float(v)),) * 3, operations) for v in values], np.float32)
     return mapped[inverse.reshape(signal.shape)]
 
 

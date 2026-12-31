@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 
 from contracts.calibration_target import SCREEN_ROWS, Square, Surface, TargetCode, square
-from contracts.colour import srgb_to_linear
+from contracts.display_curve import display_decoded, display_encoded
 from contracts.frame_fit import Placement
 from contracts.frame_lighting import AT_FULL, FarLight, FrameLighting, Paper, WashLight
 from contracts.lut import LUT_BYTES
@@ -29,7 +29,6 @@ from player.geometry import (
     BoardDraw,
     board_point,
     board_signal,
-    encode_srgb,
     final_pixel,
     picture_board,
     picture_lights,
@@ -58,7 +57,7 @@ def operations(pattern, slope=SLOPE) -> PictureOperations:
 
 def displayed(signal: float) -> tuple[float, float, float, float]:
     """The Display's steps alone on an encoded signal: white balance, encode, contrast, gamma, clamp."""
-    return (*(min(1.0, max(0.0, (encode_srgb(srgb_to_linear(signal) * m) - .5) * SLOPE + .5) ** EXPONENT)
+    return (*(min(1.0, max(0.0, (display_encoded(display_decoded(signal) * m) - .5) * SLOPE + .5) ** EXPONENT)
               for m in MULTIPLIERS), 1.0)
 
 

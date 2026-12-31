@@ -1,7 +1,7 @@
 """A Display's software correction: what Photo Wall does for what the display's own settings could
 not fix (decision 0041). Stdlib only: Central, Display Host and the Player all read it.
 
-- `tone`: three curves (red, green, blue), each TONE_KNOTS knots uniform in the encoded (sRGB)
+- `tone`: three curves (red, green, blue), each TONE_KNOTS knots uniform in the encoded
   signal, knot k the drive value (0..TONE_MAX) for the encoded value k / (TONE_KNOTS - 1). Knot 0
   is 0 (black pinned), a curve never falls, and its last knot is its channel's white: at least
   WHITE_KNOT_MIN, the largest of the three exactly TONE_MAX (so what is left of the white balance
