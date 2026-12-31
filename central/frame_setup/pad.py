@@ -1,0 +1,87 @@
+"""The pad: two buttons, Brighter and Dimmer, until the screen matches (decision 0048 §5). Pure.
+
+An adaptive staircase, as vision tests use: the step starts large and halves each time the person
+changes direction. It ends by itself after two turns at the smallest step and keeps the middle of
+those two turns (geometric: the eye judges ratios). Stopping on arrival, as a "Same" button would,
+lands 3 to 17 % short. More than ROUGH_PRESSES means the match was hard to judge.
+"""
+from __future__ import annotations
+
+import math
+from enum import StrEnum
+from typing import Final
+
+from contracts.models import Model
+
+FIRST_STEP: Final = 0.40
+LAST_STEP: Final = 0.05
+GREY_FIRST_STEP: Final = 0.20           # a square inside its pattern: closer from the start
+GREY_LAST_STEP: Final = 0.025
+TURNS_TO_END: Final = 2
+ROUGH_PRESSES: Final = 17
+
+
+class Closeness(StrEnum):
+    CLOSE = "close"
+    ROUGH = "rough"
+    BEYOND = "beyond"           # brighter than the screen can go: the card won at full white
+
+
+class Pad(Model):
+    """`value`: the light asked of the screen, a share of `top` or less (its own unit); `turns`: the
+    values it was turned back at, at the smallest step."""
+    value: float
+    top: float                  # the brightest the screen can show, in the same unit
+    step: float = FIRST_STEP
+    last_step: float = LAST_STEP
+    direction: int = 0          # 1 brighter, -1 dimmer, 0 not yet pressed
+    turns: tuple[float, ...] = ()
+    presses: int = 0
+    kept: float | None = None   # set when the pad has ended
+    closeness: Closeness | None = None
+
+    @property
+    def done(self) -> bool:
+        return self.kept is not None
+
+
+def opened(expected: float, top: float, *, start: float = 0.4) -> Pad:
+    """A pad that starts at `start` of what is expected, so the first press is a clear one."""
+    return Pad(value=min(top, max(expected * start, top * 1e-4)), top=top)
+
+
+def opened_grey(expected: float) -> Pad:
+    """A square inside a pattern, one press's worth under what the curve so far says."""
+    return Pad(value=min(1.0, expected / (1 + GREY_FIRST_STEP)), top=1.0, step=GREY_FIRST_STEP,
+               last_step=GREY_LAST_STEP)
+
+
+def pressed(pad: Pad, *, brighter: bool) -> Pad:
+    """The pad after one press (unchanged once ended)."""
+    if pad.done:
+        return pad
+    direction = 1 if brighter else -1
+    presses = pad.presses + 1
+    step, turns = pad.step, pad.turns
+    if pad.direction and direction != pad.direction:
+        if step <= pad.last_step * 1.001:
+            turns = (*turns, pad.value)
+        step = max(pad.last_step, step / 2)
+    if len(turns) >= TURNS_TO_END:
+        rough = presses > ROUGH_PRESSES
+        return pad.model_copy(update={
+            "presses": presses, "turns": turns, "kept": math.prod(turns[-TURNS_TO_END:]) ** (1 / TURNS_TO_END),
+            "closeness": Closeness.ROUGH if rough else Closeness.CLOSE})
+    if brighter and pad.value >= pad.top:
+        return pad.model_copy(update={"presses": presses, "kept": pad.top, "closeness": Closeness.BEYOND})
+    value = min(pad.top, pad.value * (1 + step) if brighter else pad.value / (1 + step))
+    return pad.model_copy(update={"value": value, "step": step, "direction": direction, "turns": turns,
+                                  "presses": presses})
+
+
+def gone(pad: Pad) -> Pad:
+    """A square that can't be seen any more: kept where it is."""
+    return pad if pad.done else pad.model_copy(update={"kept": pad.value, "closeness": Closeness.CLOSE})
+
+
+__all__ = ["Closeness", "Pad", "gone", "opened", "opened_grey", "pressed"]

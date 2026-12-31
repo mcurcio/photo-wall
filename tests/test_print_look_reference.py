@@ -19,6 +19,7 @@ from contracts.frame_lighting import (
     Paper,
     WashLight,
 )
+from contracts.light_physics import LUMA, light_colour
 from contracts.lut import LUT_BYTES, LUT_GRID, lut_offset
 from contracts.node_frame import PictureOperations
 from contracts.node_picture import DisplayLight
@@ -29,11 +30,9 @@ from contracts.room_light import (
 )
 from player.geometry import (
     HIGHLIGHT_KNEE,
-    LUMA,
     encode_srgb,
     final_pixel,
     irradiance,
-    light_colour,
     lut_applied,
     lut_sampled,
     picture_lights,
