@@ -9,7 +9,7 @@ import { TaskList } from "../../patterns/task-list";
 import { Button } from "../../ui/button";
 import { Disclosure } from "../../ui/disclosure";
 import { Section } from "../../ui/section";
-import { Buttons, Inline, Stack } from "../../ui/stack";
+import { ActionRow, Buttons, Inline, Stack } from "../../ui/stack";
 import type { FrameSetupState } from "./use-frame-setup";
 import {
   ENDED_NEXT, endedWords, holdWords, nextWords, OFF_WORDS, type OffKind, PART_NAMES, refusalWords, stepWords, UNPROVED,
@@ -132,12 +132,12 @@ export function FrameSetup({ view, busy, problem, ended, now, onOpen, onCarryOn,
           tasks={view.steps.map((step) => ({ id: step.part, name: PART_NAMES[step.part], state: stepWords(step, now), severity: MARKS[step.state] }))} />
         {view.room_off && ended === null && <Note>{endedWords("room", "off")}</Note>}
         {view.unproved && ended === null && <Note>{UNPROVED}</Note>}
-        <Inline>
+        <ActionRow>
           {view.sitting !== null ? <Button variant="primary" disabled={busy} onClick={onCarryOn}>{`Carry on: ${PART_NAMES[view.sitting.part]}`}</Button>
             : after !== undefined ? <Button variant="primary" disabled={busy} onClick={() => onOpen(after)}>{PART_NAMES[after]}</Button>
               : next !== null && view.next !== null
                 ? <Button variant="primary" disabled={busy} onClick={() => onOpen(view.next as Part)}>{next}</Button> : null}
-        </Inline>
+        </ActionRow>
         {problem !== null && (
           <ProblemCard scope="action" variant="inline" live verdict={{ severity: "notice", label: "Not started", receipt: null }}
             what={refusalWords(problem)} doing={null} />

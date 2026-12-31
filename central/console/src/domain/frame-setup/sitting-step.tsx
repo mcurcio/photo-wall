@@ -7,10 +7,9 @@ import { PlacePicker } from "../../patterns/place-picker";
 import { ProblemCard } from "../../patterns/problem-card";
 import { SquarePicker } from "../../patterns/square-picker";
 import { Button } from "../../ui/button";
-import { Field } from "../../ui/field";
+import { CheckList } from "../../ui/check-list";
 import { Section } from "../../ui/section";
-import { Buttons, Inline, Stack } from "../../ui/stack";
-import { Switch } from "../../ui/switch";
+import { ActionRow, Buttons, Stack } from "../../ui/stack";
 import { playTone, readyTone } from "./shown-tone";
 import { askWords, type Choice, CLOSENESS_WORDS, refusalWords, waitingWords } from "./words";
 
@@ -50,15 +49,8 @@ function LightTicks({ lights, disabled, choice, onAnswer }: {
   }
   return (
     <Stack>
-      {lights.map((light) => (
-        <Field key={light.light} label={light.on ? `${light.name} (on now)` : light.name}>
-          <Switch checked={ticked.has(light.light)} onChange={(on) => {
-            const next = new Set(ticked);
-            if (on) next.add(light.light); else next.delete(light.light);
-            setTicked(next);
-          }} />
-        </Field>
-      ))}
+      <CheckList label="Lights that reach this Frame" checked={ticked} onChange={setTicked}
+        items={lights.map((light) => ({ id: light.light, label: light.on ? `${light.name} (on now)` : light.name }))} />
       <Buttons>
         <Button variant="primary" disabled={disabled} onClick={() => onAnswer({ choice: choice.choice, lights: [...ticked] })}>
           {choice.label}
@@ -123,7 +115,7 @@ export function SittingStep({ sitting, display, lights, busy, problem, onAnswer,
     </>
   ) : buttons(words.choices);
   return (
-    <Section title={words.title} heading="name" anchor={heading} beside={<Button variant="ghost" onClick={onStop}>Stop for now</Button>}>
+    <Section title={words.title} heading="name" anchor={heading} action={<Button variant="ghost" onClick={onStop}>Stop for now</Button>}>
       <Stack>
         {sitting.closeness !== null && sitting.ask !== "pad" && <Note live>{CLOSENESS_WORDS[sitting.closeness]}</Note>}
         {/* Lamps a person has to switch come first: the step means nothing before. */}
@@ -134,7 +126,7 @@ export function SittingStep({ sitting, display, lights, busy, problem, onAnswer,
           </>
         ) : (
           <>
-            <div>{words.say.map((line) => <FactRow key={line} tone="set">{line}</FactRow>)}</div>
+            <Stack>{words.say.map((line) => <FactRow key={line} tone="set">{line}</FactRow>)}</Stack>
             {stuck && (
               <FactGroup title={waiting ?? ""}>
                 <Buttons>
@@ -151,7 +143,7 @@ export function SittingStep({ sitting, display, lights, busy, problem, onAnswer,
             {controls}
             {!stuck && <Note live>{sitting.unseen ? UNSEEN : shown ? READY : sitting.waiting.length > 0 ? LAMPS : WAITING}</Note>}
             {AGAIN.has(ask) && (
-              <Inline><Button variant="ghost" disabled={disabled} onClick={() => press("again")}>Start this match again</Button></Inline>
+              <ActionRow><Button variant="ghost" disabled={disabled} onClick={() => press("again")}>Start this match again</Button></ActionRow>
             )}
           </>
         )}
