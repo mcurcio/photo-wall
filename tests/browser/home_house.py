@@ -86,6 +86,7 @@ from contracts.layers import (
     StartStepName,
 )
 from contracts.models import Layer, Plan
+from contracts.node_host_facts import HostFactsState, encode_host_facts_state
 from contracts.node_impeded import IMPEDED_KEY, Impeded, ImpededFrames, encode_impeded
 from contracts.node_link import STORE_LINES, Pipe
 from contracts.node_observation import HostMetricsState, HostMetricV2, encode_host_metrics_state
@@ -113,6 +114,7 @@ from contracts.node_ports import (
 )
 from contracts.node_state import (
     FRAMES_KEY,
+    HOST_FACTS_KEY,
     HOST_LINE,
     HOST_METRICS_KEY,
     HOST_NODE_KEY,
@@ -518,6 +520,13 @@ class House:
                                             start=start, wrong=wrong))
         self._commit(pi, Pipe.FLEET, "RECORD_host", f"{HOST_LINE}.{HOST_NODE_RECORD}", value)
         self._commit(pi, Pipe.FLEET, state_stream(HOST_LINE), state_prefix(HOST_LINE) + HOST_NODE_KEY, value)
+
+    def host_facts(self, pi: Pi, address: str) -> None:
+        """The Node's network address, as its host line states it."""
+        self._commit(pi, Pipe.FLEET, state_stream(HOST_LINE), state_prefix(HOST_LINE) + HOST_FACTS_KEY,
+                     encode_host_facts_state(HostFactsState(
+                         kernel_release=None, interface=None, link_state=None, address=address, base_tag=None,
+                         reset_cause=None, wall_clock=None, boot=None)))
 
     # --- The Player, and its Restart against the fake Pi -----------------------------------------------
 
