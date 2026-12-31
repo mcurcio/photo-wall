@@ -66,18 +66,21 @@ interface RestingShow {        // one covered Run on one Output
   lead: number; fade_in: number; fade_out: number;
   until: ShowTime | null;      // when its Run ends
   spares: SparePhoto[];        // 0056
+  dark_until: ShowTime | "no_end" | null;  // black above it that long: it is not uncovered before
 }
 ```
 
-**Covered.** On a Frame a Run is covered while a Run of greater precedence shows something opaque there: a photo or video reported seen and not over, or black that has started. A picture not reported within ten seconds of its start does not cover. A PNG or a see-through layer does not. This is per Run, as 0044's Queue is, so a child Scene rests its own parent too.
+**Covered.** On a Frame a Run is covered while a Run of greater precedence shows something opaque there: a photo or video reported seen, or black that has started. The cover lasts until ten seconds after the last picture seen was to end, so a change of picture never lifts it, and a show whose pictures all fail never begins one; Central acts on it at its next pass, at most half a minute later. For a Pi Central has not heard from (0054) the last answer stands. A PNG or a see-through layer does not. This is per Run, as 0044's Queue is, so a child Scene rests its own parent too.
 
 **Resting.** A covered Run is given a resting picture first. When its Player reports that it holds the file, the next plan withdraws the Run's layers there.
 
 **Until when.** The end of everything above it: the timeline's turns and the pictures already offered, so a video that runs past its Run's end, and a pause that outlasts it, count. Less the last fade-out. The picture for that instant is laid in the last minute, when what is above it is long settled, by the path a video's end takes (0043), or a pause's (0054). When a person stops the show above, the next pass lays the picture from then.
 
-**Which picture.** One, held from when it is next (0044): no other Frame gets it. It stays the same one while it is allowed and fits. The last picture is the one Central lays when the rest ends, unless One video leads needs one that fits what is left of a step. If its Source has fewer than two photos that fit for each Frame drawing on it, none is held and the Run is planned as today: holding one would freeze the show you see.
+**Which picture.** One, held from when it is next (0044): no other Frame is given it from then on. A Frame that already has it in its next five minutes shows it out. It stays the same one while it is allowed and fits. The last picture is the one Central lays when the rest ends, unless One video leads needs one that fits what is left of a step. If its Source has fewer than two photos that fit for each Frame drawing on it, none is held and the Run is planned as today: holding one would freeze the show you see.
 
 **On the Player.** Each Output has a stack: the plan's layers and continuations, then its resting shows in stacking order. The topmost resting show plays from the instant nothing opaque above it can play: at the known end, or at once when that fails. Its picture stays prepared while the Pi has room, and is the first thing given up when it has not. Once playing, a picture is not swapped by a new plan. Covered again, the show rests again. A resting picture is reported as shown when it is seen.
+
+**Black above.** A black Scene has nothing to repeat, so its end is stated with the resting show (`dark_until`), and a Frame meant to be dark stays dark while Central is away.
 
 **When a plan is sent again.** For another resting picture, yes; for other spares alone, no (0056).
 
@@ -94,4 +97,4 @@ interface RestingShow {        // one covered Run on one Output
 
 ## Review
 
-One adversarial review before any code found six serious faults in the first draft: a rest that never ended when the show above had nothing left to show, a picture that was not held, libraries it left with none, a flash of black, black Scenes and child Scenes left out, and a video running past its Run's end. The rules above are the answer to each.
+One adversarial review before any code, and one narrow second look found eight serious faults in the first drafts: a rest that never ended when the show above had nothing left to show, a picture that was not held, libraries it left with none, a flash of black, black Scenes and child Scenes left out, a video running past its Run's end, a rest that came and went while pictures failed, and a dark Frame that lit up without Central. The rules above are the answer to each.
