@@ -3,7 +3,7 @@ import { FactRow, Note } from "../patterns/fact-row";
 import { playing as playingWords, PLAYING } from "../showWords.js";
 import { Button } from "../ui/button";
 import { Disclosure } from "../ui/disclosure";
-import { Inline, Stack } from "../ui/stack";
+import { ActionRow, Stack } from "../ui/stack";
 import { frameList } from "./fed-frame";
 import { onFrames } from "./scene-card";
 
@@ -56,10 +56,10 @@ export function PlayingCard({ row, snapshot, photos, onFinish, onStop }: Playing
       verdict={row.finishing ? { severity: "notice", label: PLAYING.finishing, receipt: null } : { severity: "ok", label: PLAYING.playing, receipt: null }}
       footer={(
         <Stack>
-          <Inline>
+          <ActionRow>
             <Button aria-label={playingWords("finishCard", said)} disabled={row.finishing} onClick={onFinish}>{PLAYING.finish}</Button>
             <Button variant="ghost" aria-label={playingWords("stopCard", said)} onClick={onStop}>{PLAYING.stop}</Button>
-          </Inline>
+          </ActionRow>
           <Disclosure summary="Details">
             <FactRow label="State" tone="reported">{row.status}</FactRow>
             <FactRow label="Priority" tone="set">{`priority ${run.priority}`}</FactRow>

@@ -10,7 +10,7 @@ import { MediaCardList, MediaCardListItem } from "./patterns/media-card.tsx";
 import { cycleWording } from "./showState.js";
 import { SCENE, SCHEDULE, scene as sceneWords, schedule, scheduleName } from "./showWords.js";
 import { Button } from "./ui/button.tsx";
-import { Inline } from "./ui/stack.tsx";
+import { ActionRow } from "./ui/stack.tsx";
 
 const EMPTY = [];
 
@@ -134,12 +134,12 @@ function StoredScene({ scene, snapshot, photos, usedBy, running, editDisabled, o
       ]}
     >
       {!editable && <Note>{`Edit unavailable: ${UNAUTHORABLE_REASON}`}</Note>}
-      <Inline>
+      <ActionRow>
         <Button aria-label={sceneWords("showCard", { id })} onClick={() => onShowNow(id)}>{SCENE.showNow}</Button>
         {editable && (
           <Button aria-label={`Edit Scene ${id}`} disabled={editDisabled} onClick={(event) => onEdit(id, event)}>Edit</Button>
         )}
-      </Inline>
+      </ActionRow>
     </SceneCard>
   );
 }

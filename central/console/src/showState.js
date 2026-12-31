@@ -1,4 +1,5 @@
 import { frameList } from "./domain/fed-frame.ts";
+import { CONSTANTS } from "./generated/contract.ts";
 import { ageAt, formatAge } from "./health.js";
 import { frameOf, LIVE_PHASES, toTarget } from "./join.js";
 import { sceneFrames } from "./sceneTargets.js";
@@ -53,7 +54,7 @@ export function runOrigin(runtime, run) {
       programListed: false,
     };
   }
-  if (run.activation_id?.startsWith("default:")) {
+  if (run.activation_id?.startsWith(CONSTANTS.DEFAULT_SCENE_PREFIX)) {
     return { kind: "default", words: "the Default Scene", programListed: false };
   }
   if (run.program_id != null) {

@@ -34,7 +34,7 @@ import { Note } from "./patterns/fact-row.tsx";
 import { MediaCard, MediaCardList, MediaCardListItem } from "./patterns/media-card.tsx";
 import { SaveBar } from "./patterns/save-bar.tsx";
 import { Button } from "./ui/button.tsx";
-import { Inline } from "./ui/stack.tsx";
+import { ActionRow } from "./ui/stack.tsx";
 import { HeadingLevel } from "./ui/section.tsx";
 
 const EMPTY = {};
@@ -401,7 +401,7 @@ function ProgramCards({ programs, snapshot, onRemove, onEdit, removing = NONE, r
               note={feedback?.message}
               footer={<>
                 {programEditDraft(program) === null && <Note>{SCHEDULE.editUnavailable}</Note>}
-                <Inline>
+                <ActionRow>
                   {programEditDraft(program) !== null && (
                     <Button aria-label={schedule("editButton", { name })} onClick={(event) => onEdit(id, event)}>Edit</Button>
                   )}
@@ -409,7 +409,7 @@ function ProgramCards({ programs, snapshot, onRemove, onEdit, removing = NONE, r
                     disabled={removing.has(id) || feedback?.kind === "accepted"} onClick={(event) => onRemove(event, program)}>
                     {removing.has(id) ? "Removing…" : "Remove"}
                   </Button>
-                </Inline>
+                </ActionRow>
               </>}
             />
           </MediaCardListItem>

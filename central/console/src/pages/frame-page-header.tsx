@@ -3,6 +3,7 @@ import type * as React from "react";
 
 import type { WallAsk } from "../domain/everyday-words";
 import { type FrameActionEntry, headerActions } from "../domain/frame-actions";
+import { type NameAnswer, nameProblem, nameRefusal } from "../domain/given-name";
 import { FindTheCause } from "../domain/find-the-cause";
 import type { FrameHeaderView } from "../domain/frame-status";
 import { PresentedPicture, type PresentedPictureProps, presentedState } from "../domain/presented-picture";
@@ -15,30 +16,17 @@ import { Link } from "../ui/link";
 import { Menu, type MenuItem } from "../ui/menu";
 import { ActionRow } from "../ui/stack";
 
-/** Central's refusal of a Frame name (central/registry.py `rename_frame`), in words. */
-const NAME_REFUSALS: Record<string, string> = {
-  name_taken: "That name is taken",
-  unknown_frame: "This Frame no longer exists",
-  unreachable: "Central did not answer. Save again.",
-};
-
-/** Central's answer to a rename. */
-export type RenameAnswer = { ok: true } | { ok: false; error: string };
-
 /**
  * Renaming the Frame (#94), from its header's More menu: Save sends the name, and a name another Frame has
  * (ignoring case) is refused with "That name is taken". The snapshot carries the saved name everywhere a
  * Frame is listed.
  */
 function RenameDialog({ name, onRename, onClose, from }: {
-  name: string; onRename: (next: string) => Promise<RenameAnswer>; onClose: () => void; from: HTMLElement | null;
+  name: string; onRename: (next: string) => Promise<NameAnswer>; onClose: () => void; from: HTMLElement | null;
 }) {
   const [draft, setDraft] = useState(name);
   const save = async () => {
-    const next = draft.trim();
-    if (next === "" || next.length > 60) return "A name has 1 to 60 characters";
-    const answer = await onRename(next);
-    return answer.ok ? null : NAME_REFUSALS[answer.error] ?? `Central refused it (${answer.error})`;
+    return nameProblem(draft) ?? nameRefusal(await onRename(draft.trim()));
   };
   return (
     <SaveDialog title={`Rename ${name}`} action="Save name" onSave={save} onClose={onClose} finalFocus={() => from}>
@@ -63,7 +51,7 @@ export interface FramePageHeaderProps {
   fedBy: { name: string; href: string | null } | null;
   back: { text: string; href: string };
   headingRef?: React.Ref<HTMLHeadingElement>;
-  onRename: (next: string) => Promise<RenameAnswer>;
+  onRename: (next: string) => Promise<NameAnswer>;
   /** What may be pressed on the Frame (domain/frame-actions.ts `frameActions`, Home's list), and the press. */
   actions?: { frameId: string; entries: readonly FrameActionEntry[]; onAsk: (action: WallAsk) => void };
   /** The request in progress on the Frame, under the actions (an `AckBadge`, or an inline `ProblemCard`). */

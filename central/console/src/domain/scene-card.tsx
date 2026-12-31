@@ -1,7 +1,5 @@
-import { useEffect, useState } from "react";
 import type * as React from "react";
 
-import { sourcePool } from "../photoSourcesApi.js";
 import { type CardChoice, MediaCard, MediaCardList, MediaCardListItem, type MosaicPhoto } from "../patterns/media-card";
 import { sceneContentSummary } from "../sceneTargets.js";
 import { PLAYING, scene as sceneWords } from "../showWords.js";
@@ -10,8 +8,8 @@ import { counted } from "../sourceWords.js";
 import { ChoiceGroup } from "../ui/choice-group";
 import type { MenuItem } from "../ui/menu";
 import { frameList } from "./fed-frame";
-import { type ServedSource, mosaicOf } from "./source-card";
-import type { SourcePoolViewData } from "./source-pool-view";
+import type { ServedSource } from "./source-card";
+import { useSourcePhotos } from "./source-photos";
 import { thumbnailHref } from "./thumbnail";
 
 /** A stored Scene as the runtime serves it; only its id is read here (sceneTargets.js reads the rest). */
@@ -21,37 +19,13 @@ export interface ServedScene { scene_id: string }
  * null while they are not read (a read that failed included), which is not the same as none. */
 export type ScenePhotos = (scene: ServedScene | undefined) => readonly MosaicPhoto[] | null;
 
-/** A check's moment: it moves when a check ends, never while one reads on. */
-function checkedAt(source: ServedSource | undefined): number | null {
-  const check = source?.check;
-  if (check == null || check.state === "never_checked") return null;
-  return check.state === "complete" ? check.at : check.last_complete_at;
-}
-
-/**
- * The first photos of each Scene. Each Photo source is read once for the list that asks, however many of its
- * Scenes share it, and again only when a check of it completes: no timer.
- */
+/** The first photos of each Scene, from what `useSourcePhotos` holds of its first Photo source. */
 export function useScenePhotos(scenes: readonly ServedScene[], sources: readonly ServedSource[]): ScenePhotos {
-  const [pools, setPools] = useState<Readonly<Record<string, readonly MosaicPhoto[]>>>({});
   const refs = [...new Set(scenes.flatMap((scene) => sceneContentSummary(scene).sourceRefs.slice(0, 1)))].sort();
-  const key = JSON.stringify(refs.map((ref) => [ref, checkedAt(sources.find((source) => source.source_ref === ref))]));
-  useEffect(() => {
-    let current = true;
-    for (const [ref] of JSON.parse(key) as [string, number | null][]) {
-      void (sourcePool(ref) as Promise<{ ok: boolean; pool?: SourcePoolViewData }>).then((read) => {
-        if (current && read.ok && read.pool) {
-          const photos = mosaicOf(read.pool.items);
-          setPools((before) => ({ ...before, [ref]: photos }));
-        }
-      });
-    }
-    return () => { current = false; };
-  }, [key]);
+  const held = useSourcePhotos(refs, sources);
   return (scene) => {
-    const { sourceRefs, assetRefs } = sceneContentSummary(scene);
-    const [ref] = sourceRefs;
-    return ref !== undefined ? pools[ref] ?? null
+    const { sourceRefs: [ref], assetRefs } = sceneContentSummary(scene);
+    return ref !== undefined ? held(ref)
       : assetRefs.slice(0, 4).map((id) => ({ key: id, src: thumbnailHref(id), alt: "A chosen photo" }));
   };
 }

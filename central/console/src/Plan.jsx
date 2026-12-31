@@ -4,6 +4,7 @@ import { FRAME_ID_PATTERN } from "./frameIds.js";
 import { factText } from "./facts.js";
 import { frameLabel, frameSaid } from "./domain/fed-frame.ts";
 import { frameChip, frameStatusIn } from "./domain/frame-status.ts";
+import { CONSTANTS } from "./generated/contract.ts";
 import { isBound, plannedFor } from "./join.js";
 import { pointToPlacement, project, unsizedOutlinePx } from "./projection.js";
 
@@ -496,7 +497,7 @@ export function Plan({ snapshot, surfaceId, selection, onSelect, regionRef, edit
           </p>
           <label className="plan__new-frame-field">
             Name (optional)
-            <input type="text" maxLength={60} value={name} onChange={(event) => { setName(event.target.value); setFormError(null); }} />
+            <input type="text" maxLength={CONSTANTS.NAME_MAX} value={name} onChange={(event) => { setName(event.target.value); setFormError(null); }} />
           </label>
           <p className="plan__new-frame-hint">What the console calls it. Left empty, Central names it “Frame 1”, “Frame 2” and so on.</p>
           </>}

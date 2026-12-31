@@ -1,10 +1,8 @@
 import * as React from "react";
 
-import type { Severity } from "../design/tokens";
 import { cn } from "../ui/cn";
-import { Link } from "../ui/link";
 import { Section } from "../ui/section";
-import { StatusChip } from "../ui/status-chip";
+import { RowHead, type RowHeadProps } from "./row-head";
 
 /** A question a row answers in place. */
 export interface RowQuestion {
@@ -17,12 +15,8 @@ export interface RowQuestion {
   answer: () => React.ReactNode;
 }
 
-export interface QuestionRow {
+export interface QuestionRow extends RowHeadProps {
   id: string;
-  name: string;
-  /** The name's link. */
-  href: string;
-  chip: { severity: Severity; label: string };
   /** What it does now, in one line: "Evenings · until 23:00". */
   line?: string | null;
   questions: readonly RowQuestion[];
@@ -67,10 +61,7 @@ export function QuestionRows({ title, rows, empty }: QuestionRowsProps) {
                 <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-6">
                   <div className="flex min-w-0 flex-1 basis-60 flex-col">
                     <div className="flex min-w-0 flex-wrap items-center gap-x-3">
-                      <span className="min-w-0 text-base font-medium wrap-anywhere">
-                        <Link href={row.href} alone>{row.name}</Link>
-                      </span>
-                      <StatusChip severity={row.chip.severity}>{row.chip.label}</StatusChip>
+                      <RowHead name={row.name} href={row.href} chip={row.chip} />
                     </div>
                     {row.line ? <span className="wrap-anywhere text-muted">{row.line}</span> : null}
                   </div>
