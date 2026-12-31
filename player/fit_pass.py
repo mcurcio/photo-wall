@@ -24,6 +24,9 @@ Rules this module owns (one home each):
   a picture finished smaller looks the same, enlarged.
 - **One look for photos and video**: the same program but for the source's sampler, and the same
   textures (player/look_textures.py), drawn again by the draw that finds one out of date.
+- **One set of uniforms while nothing moves** (`_place`, and the look's in player/look_textures.py
+  `bind`): a program keeps its uniforms, so they are worked out, looked up and set only by a draw
+  placed otherwise than the program's last, never for a video's next frame.
 
 Rules it does NOT own: the size a picture is finished at (player/planes.py `finish_size`); the look
 (player/look_shader.py, player/look_textures.py); where the target's memory comes from (player/gpu.py
@@ -190,6 +193,7 @@ class FitPass:
         OES_EGL_image_external_essl3, which a context without a decoder may lack)."""
         self._gl = gl
         self._programs: dict[bool, int] = {}
+        self._placed: dict[int, tuple] = {}     # each program's placing uniforms, by what they were set for
         try:
             self._vertex_array = int(gl.glGenVertexArrays(1))
             self._looks = LookTextures(gl, lambda fragment: link_program(gl, fragment))
@@ -213,9 +217,6 @@ class FitPass:
         if tuple(size) != target_size(request.size, request.turn):
             raise ValueError("fit_target_size")
         source = request.source
-        origin, per_x, per_y = _picture_axes(size, request.turn)
-        left, top = fit_source_uv(0, 0, request.aspect, source.size, request.crop)
-        right, bottom = fit_source_uv(1, 1, request.aspect, source.size, request.crop)
         gl = self._gl
         try:
             look = self._looks.ready(Look(request.operations, request.lights, request.lut, source.encoding == "bt709"))
@@ -224,17 +225,7 @@ class FitPass:
             self._looks.bind(look, program)
             gl.glBindTexture(GL_TEXTURE_EXTERNAL_OES if source.external else gl.GL_TEXTURE_2D, source.texture)
 
-            def uniform(name: str) -> int:
-                return gl.glGetUniformLocation(program, name)
-
-            gl.glUniform1i(uniform("media"), 0)
-            gl.glUniform1i(uniform("source_alpha"), int(source.alpha))
-            spans = right - left, bottom - top
-            for name, point, start in (("origin", origin, (left, top)), ("per_x", per_x, (0, 0)),
-                                       ("per_y", per_y, (0, 0))):
-                gl.glUniform2f(uniform(f"picture_{name}"), *point)
-                gl.glUniform2f(uniform(f"source_{name}"),
-                               *(s + p * span for s, p, span in zip(start, point, spans, strict=True)))
+            self._place(program, request, tuple(size))
             gl.glDrawArrays(gl.GL_TRIANGLES, 0, 3)
             failed = gl.glGetError() != gl.GL_NO_ERROR
         except FitFailed:
@@ -243,6 +234,33 @@ class FitPass:
             raise FitFailed("gpu_error") from error
         if failed:
             raise FitFailed("gpu_error")
+
+    def _place(self, program: int, request: FitRequest, size: tuple[int, int]) -> None:
+        """The uniforms that place `request`'s picture on a `size` target in `program` (current). A
+        program keeps its uniforms, so a video's next frame sets none (module rule, One set of
+        uniforms while nothing moves)."""
+        source = request.source
+        placed = size, request.turn, request.aspect, source.size, request.crop, source.alpha
+        if self._placed.get(program) == placed:
+            return
+        self._placed.pop(program, None)         # until every one is set
+        gl = self._gl
+        origin, per_x, per_y = _picture_axes(size, request.turn)
+        left, top = fit_source_uv(0, 0, request.aspect, source.size, request.crop)
+        right, bottom = fit_source_uv(1, 1, request.aspect, source.size, request.crop)
+
+        def uniform(name: str) -> int:
+            return gl.glGetUniformLocation(program, name)
+
+        gl.glUniform1i(uniform("media"), 0)
+        gl.glUniform1i(uniform("source_alpha"), int(source.alpha))
+        spans = right - left, bottom - top
+        for name, point, start in (("origin", origin, (left, top)), ("per_x", per_x, (0, 0)),
+                                   ("per_y", per_y, (0, 0))):
+            gl.glUniform2f(uniform(f"picture_{name}"), *point)
+            gl.glUniform2f(uniform(f"source_{name}"),
+                           *(s + p * span for s, p, span in zip(start, point, spans, strict=True)))
+        self._placed[program] = placed
 
     def _bind(self, target: DrawTarget, program: int) -> None:
         gl = self._gl
@@ -274,6 +292,7 @@ class FitPass:
         for program in self._programs.values():
             gl.glDeleteProgram(program)
         self._programs.clear()
+        self._placed.clear()
         self._looks.close()
         if self._vertex_array:
             gl.glDeleteVertexArrays(1, [self._vertex_array])

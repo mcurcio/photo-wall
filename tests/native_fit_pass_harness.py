@@ -107,7 +107,7 @@ from contracts.room_light import (  # noqa: E402
 )
 from contracts.tuning import PATCH_PATTERNS, TARGET_PATTERNS, TestPattern  # noqa: E402
 from player.calibration_target import target_modules  # noqa: E402
-from player.fit_pass import FitPass, FitRequest, FitSource, target_size  # noqa: E402
+from player.fit_pass import FitFailed, FitPass, FitRequest, FitSource, target_size  # noqa: E402
 from player.geometry import (  # noqa: E402
     buffer_to_picture,
     commissioning_grid,
@@ -741,6 +741,68 @@ def a_light_that_changes_is_right_in_the_same_frame() -> None:
         fitter.close()
 
 
+def only_what_moved_is_set_again() -> None:
+    """Pictures drawn one after another by one pass, turned, cropped, sized, shaped, transparent and
+    lit otherwise, are byte for byte what a fresh pass draws; the same picture again sets and looks up
+    no uniform; and a draw that broke off while it set them leaves none taken for set.
+    Mutation probe: leave any one of `FitPass._place`'s values out of what it compares -> a picture
+    differs."""
+    class Watching:
+        def __init__(self) -> None:
+            self.set = 0
+            self.breaks_at = 0                  # which vec2 set from now on is refused (0: none)
+
+        def __getattr__(self, name: str):
+            if name.startswith("glUniform") or name == "glGetUniformLocation":
+                self.set += 1
+                if self.breaks_at and name == "glUniform2f":
+                    self.breaks_at -= 1
+                    if not self.breaks_at:
+                        raise RuntimeError("broken off")
+            return getattr(gl, name)
+
+    watching = Watching()
+    fitter = FitPass(watching)
+    clear = source(128)
+    plain = request(PHOTO)
+    wide = dataclasses.replace(plain, source=dataclasses.replace(plain.source, size=(WIDTH * 2, HEIGHT)), crop=PhotoCrop(offset=.2))
+    other = [dataclasses.replace(plain, turn=180), dataclasses.replace(wide, crop=PhotoCrop(offset=0)),
+             dataclasses.replace(plain, size=(100, 80)), dataclasses.replace(plain, aspect=.8), wide,
+             dataclasses.replace(wide, source=plain.source), request(clear, alpha=True), request(clear),
+             request(PHOTO, encoding="bt709"), lit(), lit(inked(1.2)), fading(.4)]
+
+    def shown(fit: FitRequest, by: FitPass) -> bytes:
+        target = PlainTarget(target_size(fit.size, fit.turn))
+        try:
+            by.draw(fit, target)
+            return target.read()
+        finally:
+            target.free()
+
+    try:
+        for index, fit in enumerate([*(each for changed in other for each in (plain, changed)), *other]):
+            fresh = FitPass(gl)
+            expected = shown(fit, fresh)
+            fresh.close()
+            assert shown(fit, fitter) == expected, ("not the picture's own", index)
+            before = watching.set
+            assert shown(fit, fitter) == expected and watching.set == before, ("set again", index)
+        fresh = FitPass(gl)
+        expected = shown(plain, fresh)
+        fresh.close()
+        shown(plain, fitter)
+        watching.breaks_at = 3                  # the crop's own is set, the rest are not
+        try:
+            shown(wide, fitter)
+            raise AssertionError("the draw did not break off")
+        except FitFailed:
+            pass
+        assert shown(plain, fitter) == expected, "a broken draw's uniforms were taken for set"
+    finally:
+        fitter.close()
+        gl.glDeleteTextures(1, [clear])
+
+
 def light_falls_smoothly() -> None:
     """No band and no staircase: along each row of a grey picture enlarged past the light map's own
     texels, the light rises and falls once from a spotlight, and no step is more than two levels."""
@@ -817,8 +879,8 @@ CASES = (turn_matches_the_reference(0, 0), turn_matches_the_reference(90, 1), tu
          a_wrong_target_size_is_refused, both_passes_carry_the_one_look, textures_are_deleted_through_gles3,
          a_still_decodes_on_gstreamer, *PATTERN_CASES, a_pattern_target_needs_its_board,
          a_wrong_pattern_target_size_is_refused, the_correction_matches_the_reference,
-         *LOOK_CASES, a_light_that_changes_is_right_in_the_same_frame, light_falls_smoothly,
-         a_mat_casts_its_shadow, a_dark_room_is_the_panels_black, every_look_is_given_back)
+         *LOOK_CASES, a_light_that_changes_is_right_in_the_same_frame, only_what_moved_is_set_again,
+         light_falls_smoothly, a_mat_casts_its_shadow, a_dark_room_is_the_panels_black, every_look_is_given_back)
 
 
 def main() -> None:
