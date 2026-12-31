@@ -5,10 +5,10 @@ The executor decides what a Frame shows (its planning tick); the renderer decide
 evaluating each layer at the time of the frame it draws (its display's frame clock). A layer's
 look is a function of plan time alone (contracts/models.py `fade_share` over the layer's fades, as
 the seam rule below leaves them); `OutputComposition.timebase` maps the renderer's monotonic clock
-onto plan time. A change that follows from time is answered by `next_change` (and every set of seen
-layers a composition will take, by `moments`, which the controller budget is judged at); a change
-that arrives as an event (a new composition, a video's new sample, an edit from Display Host) is the
-renderer's to mark.
+onto plan time. A change that follows from time is answered by `next_change` (the stretch of plan
+time it looks the same in by `still_span`, and every set of seen layers a composition will take, by
+`moments`, which the controller budget is judged at); a change that arrives as an event (a new
+composition, a video's new sample, an edit from Display Host) is the renderer's to mark.
 
 Rule this module owns (one home):
 - **The seam rule** (`_fades`): a Frame never fades between two pictures of one drawn identity

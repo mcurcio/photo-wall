@@ -115,9 +115,10 @@ Rules this module owns (one home each):
 - **Nothing to work out again** (`_Settled`): a present that leaves the screen showing the composition
   keeps what it read, and until one of those things changes the next `frame` or `present` of the same
   composition answers from it, composing nothing. Read each time: the grant, the trial, the screen, the
-  picture operations, the room's lights, the LUTs' generation and each seen picture's finish; by time,
-  player/look.py `still_span`. Never kept: a fade under way, a video that ends early, a
-  ground not finished, and any other answer than "presented".
+  picture operations, the LUTs' generation and each seen picture's finish; by time, player/look.py
+  `still_span`. What changes the renderer's own state (the room's lights, the Node, a release, a
+  prepare for another setting) ends it (`_unsettle`). Never kept: a fade under way, a video that
+  ends early, a ground not finished, and any other answer than "presented".
 - **Commits draw nothing**: every picture is finished before its commit, so a commit is made as
   soon as the last is answered (the pacer's one-in-flight rule, never its cadence slot).
 - **The budget at a composition's busiest** (`capacity`, s3-page decision 3): each composition is
@@ -435,9 +436,8 @@ class _Settled:
     trial: AppliedTrial | None
     screen: Screen
     operations: PictureOperations | None
-    room_lights: RoomLightsDocument | None
     generation: int
-    serials: tuple[tuple[Hashable, _Layer, int], ...]   # each seen picture, its layer and its finish shown
+    serials: tuple[tuple[_Layer, int], ...]     # each seen picture's layer and the finish of it shown
 
     def looks(self, composition: OutputComposition, at: float) -> bool:
         """Whether `composition`, one that is the `same`, looks at `at` as it did when settled."""
@@ -545,6 +545,7 @@ class PlaneRenderer:
         """Every Frame's lights from now on; its pictures are finished again (module rule)."""
         self._only_fences_until = None
         self._room_lights = document
+        self._unsettle()
 
     def set_node(self, serial: str | None) -> None:
         """The Node's serial, which a calibration target's QR names (player/calibration_target.py
@@ -552,6 +553,11 @@ class PlaneRenderer:
         drawn."""
         self._only_fences_until = None
         self._serial = serial
+        self._unsettle()
+
+    def _unsettle(self) -> None:
+        """Every Output is worked out again at its next present (module rule, Nothing to work out
+        again): called by what changes the renderer's own state behind a screen."""
         for state in self._outputs.values():
             state.settled = None
 
@@ -826,30 +832,31 @@ class PlaneRenderer:
                 pictures: Mapping[Hashable, ScreenPicture], ground: ScreenPicture | None, now: float) -> None:
         """Keep what this present read when nothing but what `_still_settled` asks can change what the
         screen shows (module rule, Nothing to work out again)."""
-        entries = {key: entry for key in pictures if (entry := self._layers.get(key)) is not None}
+        entries = [entry for key in pictures if (entry := self._layers.get(key)) is not None]
         span = still_span(composition, now)
-        if span is None or ground is None or any(entry.ends_at is not None for entry in entries.values()):
+        if span is None or ground is None or any(entry.ends_at is not None for entry in entries):
             return
         state.settled = _Settled(
             composition, span, next_change(composition, now), grant, setting.drawn.trial, setting.screen,
-            None if setting.tagged is None else setting.operations, self._room_lights, setting.generation,
-            tuple((key, entry, entry.serial) for key, entry in entries.items()))
+            None if setting.tagged is None else setting.operations, setting.generation,
+            tuple((entry, entry.serial) for entry in entries))
 
     def _still_settled(self, state: _Output, composition: OutputComposition, now: float) -> bool:
         """Whether the screen shows `composition` and nothing it was drawn from has changed since the
-        present that settled it (module rule, Nothing to work out again)."""
+        present that settled it (module rule, Nothing to work out again), which then stands for
+        `composition`."""
         settled = state.settled
         if settled is None or not settled.same(composition) or not settled.looks(composition, now):
             return False
-        if composition is not settled.composition:
+        if composition is not settled.composition:  # the same, made again: `due` asks by identity
             change = (settled.change if composition.timebase == settled.composition.timebase
                       else next_change(composition, now))       # the show clock moved: so does the next fade
             settled = state.settled = replace(settled, composition=composition, change=change)
-        for key, entry, serial in settled.serials:
-            if (self._layers.get(key) is not entry or entry.failed or entry.serial != serial
+        for entry, serial in settled.serials:
+            if (entry.failed or entry.serial != serial
                     or (entry.drawing is not None and self._finished(entry.drawing))):
                 return False
-        if settled.room_lights is not self._room_lights or settled.generation != self._luts.generation():
+        if settled.generation != self._luts.generation():
             return False
         output_id = composition.binding.output_id
         grant = self._screens.grant(composition)
@@ -893,6 +900,7 @@ class PlaneRenderer:
                 self._held[output_id] = replace(held, layers=kept)
             else:
                 del self._held[output_id]
+        self._unsettle()
         drawn = self._holders.pop(assignment_id, None)
         if drawn is not None and drawn not in self._holders.values():
             self._drop(drawn)
@@ -977,9 +985,10 @@ class PlaneRenderer:
         size_mm = frame_size_mm(drawn.calibration.fit, binding.display_mm, screen.turn)
         lights = picture_lights(drawn.lighting, self._room_lights, size_mm, shown.light)
         ref = drawn.lighting.paper.profile
+        generation = self._luts.generation()        # before the LUT: one held in between is read again
         return _Setting(drawn, screen, placement, shown,
                         None if operations is None else operations.picture_change, lights,
-                        None if ref is None else self._luts.lut(ref), self._luts.generation())
+                        None if ref is None else self._luts.lut(ref), generation)
 
     def _binding_setting(self, binding: OutputBinding) -> _Setting | Literal["gone"]:
         """`_setting` of `binding`'s Frame with the trial read under its binding's grant (module
@@ -1092,7 +1101,9 @@ class PlaneRenderer:
         entry.binding = binding
         if entry.failed:
             return "failed"
-        entry.want = setting
+        if entry.want != setting:
+            self._unsettle()                        # a prepare's, for another setting than the screen's
+            entry.want = setting
         if entry.video is None:
             return self._still_ready(entry, setting)
         if live and not entry.started:
@@ -1384,6 +1395,7 @@ class PlaneRenderer:
         "failed" once when `finish` could not draw it (then owed again)."""
         picture = self._blacks.get((output_id, size))
         if picture is None:
+            self._unsettle()                        # a present retires or takes up what is owed here
             if (output_id, size) in self._refused_blacks:
                 self._refused_blacks.discard((output_id, size))
                 return "failed"

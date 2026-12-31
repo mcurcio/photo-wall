@@ -2256,6 +2256,60 @@ def test_what_the_frame_draws_next_or_showed_before_moves_a_settled_screens_next
     assert rig.renderer.due() is None                           # `out` goes on as itself
 
 
+def test_a_released_twin_leaves_a_settled_screen_its_picture():
+    """One picture held by two layers, the settled one released and asked for again before the other goes.
+    Mutation probe: `release` leaves the screens settled -> the shown picture is dropped, "pending"."""
+    rig = Rig()
+    still = photo("a", start=0, end=1000)
+    twin = replace(still, layer=still.layer.model_copy(update={"assignment_id": "twin"}))
+    rig.ready(still, twin)
+    rig.settle(still)
+    rig.renderer.release("a")
+    assert rig.present(still).status == "presented"
+    rig.renderer.release("twin")
+    assert rig.renderer.prepare(still, framed()).status == "prepared"
+
+
+def test_a_prepare_for_another_setting_does_not_leave_a_settled_screens_picture_owed():
+    """The picture settings change and change back before a present sees them, a prepare between.
+    Mutation probe: `_ready` leaves the screens settled -> the picture is drawn again, twice."""
+    rig = Rig()
+    still = photo("a", start=0, end=1000)
+    rig.settle(still)
+    drawn = len(rig.fitter.draws)
+    before, rig.screens.operations = rig.screens.operations, neutral_operations(OUTPUT, 9, DisplayLight(150, .01))
+    rig.renderer.prepare(still, framed())
+    rig.screens.operations = before
+    for _ in range(6):
+        assert rig.present(still).status == "presented"
+        rig.renderer.finish()
+        rig.clock.tick()
+    assert len(rig.fitter.draws) == drawn
+
+
+def test_a_trial_refused_over_a_settled_screen_fails_its_present():
+    """Mutation probe: `_still_settled` takes the refusal for no change -> "presented"."""
+    rig = Rig()
+    still = photo("a", start=0, end=1000)
+    rig.settle(still)
+
+    def refused(composition, grant):
+        raise ValueError("trial_refused")
+
+    rig.screens.trial = refused
+    assert rig.present(still).status == "failed"
+
+
+def test_a_still_composition_at_another_strength_is_shown():
+    """Mutation probe: `_Settled.same` compares the requests of still compositions -> no commit."""
+    rig = Rig()
+    still = photo("a", start=0, end=1000)
+    rig.settle(still, timebase=None)
+    commits = len(rig.screens.commits)
+    assert rig.present(replace(still, alpha=.5), timebase=None).status == "presented"
+    assert len(rig.screens.commits) == commits + 1
+
+
 def test_a_settled_screens_drawn_trial_is_still_due_when_it_runs_out(monkeypatch):
     """Mutation probe: `due` leaves the settled screen's expiry out -> None."""
     monkeypatch.setattr(plane_renderer_module, "_expiry", lambda *_: 7.0)
@@ -2280,7 +2334,7 @@ def test_a_video_whose_next_frame_cannot_be_drawn_fails_its_settled_screen():
     assert rig.present(clip).status == "failed"
 
 
-@pytest.mark.parametrize("seed", [*range(12), 25, 93, 105])
+@pytest.mark.parametrize("seed", range(24))
 def test_a_renderer_that_works_out_only_what_changed_shows_what_one_that_always_does_shows(seed, monkeypatch):
     """Two renderers live the same random minute: photos and a video coming and going with fades and
     without, the show clock stepping, fences late, answers late, the grant, the screen, a trial, the
@@ -2289,13 +2343,17 @@ def test_a_renderer_that_works_out_only_what_changed_shows_what_one_that_always_
     Mutation probe: leave any one thing out of `_still_settled` -> some seed differs."""
     pick = random.Random(seed)      # noqa: S311 - a repeatable mix
     rigs = [Rig(latency=.004), Rig(latency=.004)]
-    monkeypatch.setattr(rigs[1].renderer, "_still_settled", lambda *_: False)
+    monkeypatch.setattr(rigs[1].renderer, "_settle", lambda *_: None)
     monkeypatch.setattr(plane_renderer_module, "_expiry", lambda *_: 20.0)     # else read from the real clock
     base = rigs[0].clock()
     names = [photo("a", start=0, end=base + 20, fade_out=pick.choice((0, 1))),
              photo("b", start=base + 5, end=base + 40, fade_in=pick.choice((0, .5)), priority=2),
              photo("c", start=base + 3, end=base + 12, priority=3),
              video("v", start=base + 10, end=base + 60, fade_in=.3, priority=4)]
+    twin = names[0].layer.model_copy(update={"assignment_id": "twin", "start": base + 2, "end": base + 30, "priority": 1})
+    dark = LocalLayer(layer("dark", start=base + 6, end=base + 9, presentation="black", variant=None, priority=5), None,
+                      0.0, 1.0)
+    names += [replace(names[0], layer=twin), dark]
     frames = [framed(), framed(centred(.5))]
     state = {"layers": names[:1], "frame": frames[0], "timebase": 0.0}
     serial = 1
@@ -2308,7 +2366,7 @@ def test_a_renderer_that_works_out_only_what_changed_shows_what_one_that_always_
     def change():
         nonlocal serial
         what = pick.choice(("layers", "frame", "clock", "grant", "screen", "trial", "operations", "lights", "luts", "refuse",
-                            "video", "video", "video", "hold", "signal", "answer", "present", "release"))
+                            "video", "video", "video", "hold", "signal", "answer", "present", "release", "prepare", "prepare"))
         if what == "layers":
             state["layers"] = [each for each in names if pick.random() < .6] or names[:1]
         elif what == "frame":
@@ -2318,6 +2376,10 @@ def test_a_renderer_that_works_out_only_what_changed_shows_what_one_that_always_
         elif what == "release":
             gone = pick.choice(names).layer.assignment_id
             both(lambda rig: rig.renderer.release(gone))
+            return
+        elif what == "prepare":
+            ahead, bound = pick.choice(names), pick.choice(frames)
+            both(lambda rig: rig.renderer.prepare(ahead, bound).status)
             return
         elif what == "video":
             serial += 1
