@@ -9,12 +9,12 @@
 --   Frame shows and the lamps it asks for.
 -- * `frame_holds`: "Just for now" at a Frame: the picture a little brighter, dimmer, warmer or cooler
 --   until `until`.
--- * `lamp_dimming`: per room light, its light at a stated level as level ^ power, and the Frame that
---   found it. A measured table (`lamp_tables`) stands before it.
+-- * `lamp_dimming`: per room light, its light at a stated level as level ^ power, worked out from the
+--   matches at every Frame. A measured table (`lamp_tables`) stands before it.
 -- * `displays.panel_glass`: the share of the room's light the screen's surface throws back.
 -- * Corrections stored so far were fitted to the curve the Player encoded with before this release, so
 --   they are cleared, in the kept and sent history too (a Restore must not bring one back). A metered
---   setup finds its own again.
+--   setup finds its own again, so what it said it found (`display_found`) goes too.
 -- * A measured setup's patches could not be recorded as sent: the list of test patterns had not grown
 --   with contracts/tuning.py `TestPattern`. A setup by eye's own drawings are never recorded.
 -- Plain statements, forward-only.
@@ -23,6 +23,7 @@ ALTER TABLE displays
 UPDATE displays SET correction = NULL WHERE correction IS NOT NULL;
 UPDATE displays SET picture_session = picture_session #- '{draft,correction}'
 WHERE picture_session->'draft'->'correction' IS NOT NULL;
+DELETE FROM display_found WHERE part IN ('tone', 'colour');
 UPDATE picture_history SET picture = picture - 'correction' WHERE picture ? 'correction';
 
 ALTER TABLE picture_history DROP CONSTRAINT picture_history_check3, DROP CONSTRAINT picture_history_test_pattern_check;
@@ -84,7 +85,6 @@ CREATE TABLE frame_holds (
 CREATE TABLE lamp_dimming (
     light_id    TEXT PRIMARY KEY,
     power       DOUBLE PRECISION NOT NULL CHECK (power > 0),
-    frame_id    TEXT NOT NULL REFERENCES frames(id) ON DELETE CASCADE,
     created_at  DOUBLE PRECISION NOT NULL,
     created_by  TEXT NOT NULL,
     changed_at  DOUBLE PRECISION NOT NULL,

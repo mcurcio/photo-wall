@@ -24,7 +24,7 @@ from central.frame_setup.daylight import daylight_now
 from central.frame_setup.model import Match
 from central.frame_setup.work_out import work_out
 from central.infra.display_setup_store import daylight_samples_in
-from central.infra.frame_setup_rows import matches_in
+from central.infra.frame_setup_rows import dimming_elsewhere_in, matches_in
 from central.infra.house_store import house_time_in
 from central.infra.lamp_tables import measured_responses_in
 from central.infra.room_light_store import named_in
@@ -67,6 +67,7 @@ class DaylightModel:
             samples = {frame: daylight_samples_in(conn, frame) for frame in frames}
             matches = {frame: _matches_at(conn, frame) for frame in frames}
             responses = measured_responses_in(conn)
+            dimming = {frame: dimming_elsewhere_in(conn, responses, but=frame) for frame in frames}
         if place is None:
             return 0
         now = self._now()
@@ -74,7 +75,7 @@ class DaylightModel:
         for frame, kept in samples.items():
             if not kept and not matches[frame]:
                 continue
-            worked = work_out(matches[frame], responses=responses, fixed=None, modelled=None)
+            worked = work_out(matches[frame], responses=responses, dimming=dimming[frame], fixed=None, modelled=None)
             lux = daylight_now(() if worked is None else worked.daylight, kept,
                                lambda at: sun_position(place.latitude, place.longitude, at), now)
             self._reports.record_reading(SensorRef(source=DAYLIGHT_SOURCE, address=frame), Measured(lux=min(lux, LUX_MAX)))

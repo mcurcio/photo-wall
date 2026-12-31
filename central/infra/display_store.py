@@ -1589,6 +1589,8 @@ class PgPictureSessions:
                     outcome = CopyOutcome.NO_DISPLAY
                 elif display_id == source["display_id"]:
                     outcome = CopyOutcome.SAME_DISPLAY
+                elif sitting_open_in(conn, now=now, display_id=display_id):
+                    outcome = CopyOutcome.SESSION_OPEN      # being set up by eye: as if it were being edited
                 elif (stored := _fold_in(conn, display_id, now, by=by)) is None:
                     outcome = CopyOutcome.SESSION_OPEN
                 else:

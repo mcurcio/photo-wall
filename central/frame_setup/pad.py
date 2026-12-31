@@ -32,6 +32,7 @@ class Pad(Model):
     values it was turned back at, at the smallest step."""
     value: float
     top: float                  # the brightest the screen can show, in the same unit
+    bottom: float = 0.0         # the darkest
     step: float = FIRST_STEP
     last_step: float = LAST_STEP
     direction: int = 0          # 1 brighter, -1 dimmer, 0 not yet pressed
@@ -54,9 +55,9 @@ class Pad(Model):
         return max(0.0, (math.log2(first / self.step) + len(self.turns)) / (halvings + TURNS_TO_END))
 
 
-def opened(expected: float, top: float, *, start: float = 0.4) -> Pad:
+def opened(expected: float, top: float, *, bottom: float = 0.0, start: float = 0.4) -> Pad:
     """A pad that starts at `start` of what is expected, so the first press is a clear one."""
-    return Pad(value=min(top, max(expected * start, top * 1e-4)), top=top)
+    return Pad(value=min(top, max(expected * start, bottom, top * 1e-4)), top=top, bottom=bottom)
 
 
 def opened_grey(expected: float) -> Pad:
@@ -83,7 +84,9 @@ def pressed(pad: Pad, *, brighter: bool) -> Pad:
             "closeness": Closeness.ROUGH if rough else Closeness.CLOSE})
     if brighter and pad.value >= pad.top:
         return pad.model_copy(update={"presses": presses, "kept": pad.top, "closeness": Closeness.BEYOND})
-    value = min(pad.top, pad.value * (1 + step) if brighter else pad.value / (1 + step))
+    if not brighter and pad.value <= pad.bottom:        # the card is darker than the screen's own black
+        return pad.model_copy(update={"presses": presses, "kept": pad.bottom, "closeness": Closeness.ROUGH})
+    value = min(pad.top, pad.value * (1 + step) if brighter else max(pad.bottom, pad.value / (1 + step)))
     return pad.model_copy(update={"value": value, "step": step, "direction": direction, "turns": turns,
                                   "presses": presses})
 

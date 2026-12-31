@@ -52,7 +52,7 @@ The drive value is what the panel was sent, before any correction, so redoing Gr
 
 - **Starting curve:** the Player encodes with a plain power, `DISPLAY_GAMMA` 2.2 (`contracts/display_curve.py`), where it encoded with sRGB's curve (a paper profile's table keeps sRGB). A film-mode TV follows a power curve; against one the sRGB start drew light at 2 % of white 21 % too dark. Every pattern that goes through Photo Wall's steps is decoded with the same curve, so an identity correction still sends a pattern's own codes. 0041's metered fit aims at it too. **Photos change:** parts darker than 10 % of white get lighter (8 % at 5 % of white, 27 % at 2 %). A stored correction was fitted to the old curve, so the migration clears it; none could have reached a Player (§3).
 - **Greys** fits two numbers: light(d) = ((d + b) / (1 + b))^g with its value at 0 taken off and full kept at 1 (BT.1886's form; b = 0 is a plain power). The correction's 33 knots are that curve's inverse applied to the starting curve.
-- **Fallback:** when the TV does not show fine patterns truly, Greys is skipped and g is solved from lights matched alone and then together (their light must add up). The first together match sets it and the last one checks it; with only one, the page says it was not checked.
+- **Fallback:** when the TV does not show fine patterns truly, Greys is skipped (in every part: no glance, no squares, until the plainest picture is found) and g is solved from lights matched alone and then together (their light must add up). The first together match sets it and the last one checks it; with only one, the page says it was not checked.
 
 ### 3. One new test picture: a drawing
 
@@ -78,7 +78,7 @@ The display line's schema major goes to 14. **Every Pi first, then Central:** an
 A sitting is one part of the setup under way at one Frame: `frame_setup_sittings`, one row a Frame, holding the part, the current ask, its pad's state, the drawing, the lamps it holds, a sequence and a lease as long as a test picture's (`TEST_PATTERN_SECONDS`, 10 min), renewed by each answer and by the open page, so a locked phone or a trip through the TV's menu costs nothing. `central/frame_setup/flow.py` is a pure state machine: `opened(part, house)` and `answered(sitting, answer, house)` return the next sitting and the matches to keep. The console draws the ask it is given and posts the answer with the sequence it saw.
 
 - **A lapsed lease** takes the drawing off and hands the lamps back. Nothing is lost: what was matched is kept, and the next opening asks for the first thing not matched.
-- **The drawing and the lamp asks end with the lease**, each on its own device's clock; a renewal asks both again. One holder of the lamps in the house at a time (`lamps_busy`), a metered run included.
+- **The drawing and the lamp asks end with the lease**, each on its own device's clock; a renewal asks both again. One holder of the lamps in the house at a time (`lamps_busy`), a metered run included, and so is a match made by the lamps as they are.
 - **A lamp that does not follow** within 30 s is named, with three ways on: I switched it · Skip it · They go together (one switch: matched as one, the split a guess that says so). Galleria sets a `switch` through its own domain.
 - **One live editor:** a sitting and a picture session or Position trial at the same Frame refuse each other (`setup_open`, `session_open`, `trial_open`).
 - **Not in the history of what was sent:** a sitting's pictures are not recorded there; what it keeps is, as `kept-set-up`, on Position's and the picture's history.
@@ -88,15 +88,15 @@ A sitting is one part of the setup under way at one Frame: `frame_setup_sittings
 | Part | Asks, in order |
 |---|---|
 | `display` | (Photo Wall's contrast, gamma and colour temperature go back to neutral, and the page says so) plainest picture · black · its own light · the greys glance |
-| `room` | which lights reach it · hang card 1 · pad · colour · does it still match (once per display state) |
+| `room` | which lights reach it · hang card 1 · pad · colour · does it still match (once per display state, so after a `changed` match too) |
 | `greys` | up to four squares · cross-check · do they all vanish |
 | `lights` | cards 2 and 3 · everything off · then for each light: where is it · pad at card 1 · same/brighter at 2 and 3 (a short pad when not) · colour (first of its kind) · its low level (once a kind of bulb: the others of the kind take it) · next; together after the third and the last · your room again |
 | `print` | paper · does it look like a print · what is off |
-| `white`, `daylight`, `deeper`, `check`, `changed` | one short pass each. `changed` by day keeps the new state and says to match the card after dark (`match-tonight`) |
+| `white`, `daylight`, `deeper`, `check`, `changed` | one short pass each. `changed` by day keeps the new state and says to match the card after dark (`match-tonight`); until then the state is not tied to the one before, and any part opened after dark makes that match first |
 
 A **kind of bulb** is what Home Assistant says of it: its domain, and that it states its own colour, or the colour typed for it, or the Sensor that states it.
 
-**The pad** (`pad.py`): 40 % steps, halving at each turn to 5 %; ends after two turns at the smallest step and keeps their geometric middle; rough when it took more than 17 presses. Starts at 0.4 of the expected value; the daylight one at full white.
+**The pad** (`pad.py`): 40 % steps, halving at each turn to 5 %; ends after two turns at the smallest step and keeps their geometric middle, or at the screen's own black when the card is darker still; rough when it took more than 17 presses. Starts at 0.4 of the expected value; the daylight one at full white.
 
 ### 6. Working out
 
@@ -107,10 +107,10 @@ With m the state's matched light, c(d) its curve, B the panel's black, g the gla
 | **a light's strength** at the Frame's centre, at full | its own match at card 1, less the rest |
 | **its fall** | cards 1 to 3 and the tapped direction: the gentlest close light that fits (least squares on the logs, a penalty on nearness). All within 8 %: a far light from that direction, or a wash when across the room |
 | **its tint** | its own colour answer; else its kind of bulb's; else the middle of the Frame's (the only one, while there is one) |
-| **its dimming** | its two levels: share = level^p through the lower match; kept in `lamp_dimming`, one row a lamp, and read after a metered table (0041's `lamp_tables`) |
+| **its dimming** | its two levels: share = level^p through the lower match; one fact of the house for each kind of bulb, the newest finding at any Frame; kept in `lamp_dimming`, one row a lamp, and read after a metered table (0041's `lamp_tables`). When it changes, every Frame set up by eye is worked out again |
 | **lights not matched** | the room match less the matched lights and the rest, never below nothing, shared by stated level |
 | **m after a display change** | the anchor match: m = the known light / the share seen |
-| **daylight** | card matches by day, read as samples beside 0041's (`daylight_samples`), never copied; today's holds until sunset; before the first one a guess that leans dull (0.5 of a typical window). It becomes one of the Frame's lights once the room is matched: a Sensor the house works out from the sun, not one anybody installs |
+| **daylight** | card matches by day, read as samples beside 0041's (`daylight_samples`), never copied; today's moves with the sun until sunset (one made under 10° is raised only by what the sky gains above that); before the first one a guess that leans dull (0.5 of a typical window). It becomes one of the Frame's lights once the room is matched: a Sensor the house works out from the sun, not one anybody installs |
 
 What a screen shows as paper, and what a match says of a light, use the arithmetic the Player draws with: `contracts/light_physics.py` is its one home.
 
@@ -124,7 +124,7 @@ What a screen shows as paper, and what a match says of a light, use the arithmet
 
 ### 8. Lamps go back to what drove them
 
-Galleria restores its snapshot, then tells Adaptive Lighting, when that integration is there, that each light it touched and that was not already manual is no longer manual (`adaptive_lighting.set_manual_control`, `manual_control: false`). Before, its own restore read as a person's change and the lamp stayed at that level.
+Galleria restores its snapshot, then tells Adaptive Lighting, when that integration is there, that each light it touched and that was not already manual is no longer manual (`adaptive_lighting.set_manual_control`, `manual_control: false`). Its switches name their lights only when "include config in attributes" is on; when one does not, every light touched is handed back. Before, its own restore read as a person's change and the lamp stayed at that level.
 
 ## What it gives up, leaves uncovered and defers
 
@@ -132,9 +132,10 @@ Galleria restores its snapshot, then tells Adaptive Lighting, when that integrat
 - **Nothing here was seen on a wall.** Two TV behaviours decide whether it works (fine patterns shown truly; dark pictures not dimmed); the flow asks about both and stops.
 - **The display's settings can change unseen.** Only the person or a failed check says so.
 - **A lamp's lowest evening level is a guess** (25 %, or its level when the sitting began if lower than 40 %), shown and not yet changeable. Adaptive Lighting's own floor is not read.
+- **At most 16 lights a Frame:** with more, daylight and the fixed light stay, then the brightest.
 - **The 5 s lamp read:** Galleria polls Central's asks, so a lamp change can take 5 s and more.
 - **Without Home Assistant** the person switches lamps; the page says which, and `shown` needs the picture alone.
-- **Cloud cover, a second Frame reusing a lamp's dimming, a light that makes a small pool** stay for later.
+- **Cloud cover, a light that makes a small pool** stay for later.
 
 ## Alternatives not taken
 

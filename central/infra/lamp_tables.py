@@ -27,24 +27,21 @@ def lamp_tables_in(conn: Any, frame_id: str | None = None) -> dict[str, LampTabl
     return {row["light_id"]: lamp_of(row["light_id"], row["lamp"]) for row in rows}
 
 
-def dimming_changed_in(conn: Any, frame_id: str, powers: Mapping[str, float]) -> bool:
+def dimming_changed_in(conn: Any, powers: Mapping[str, float]) -> bool:
     """Whether `write_dimming_in` would change anything."""
-    stored = conn.execute("SELECT light_id, power, frame_id FROM lamp_dimming WHERE frame_id=%s OR light_id=ANY(%s)",
-                          (frame_id, list(powers))).fetchall()
-    return {(row["light_id"], row["power"], row["frame_id"]) for row in stored} != {
-        (light, power, frame_id) for light, power in powers.items()}
+    return {row["light_id"]: row["power"] for row in conn.execute(
+        "SELECT light_id, power FROM lamp_dimming").fetchall()} != dict(powers)
 
 
-def write_dimming_in(conn: Any, frame_id: str, powers: Mapping[str, float], *, now: float, by: Actor) -> None:
-    """The dimming found by eye at the Frame is `powers` and nothing else; a light another Frame found
-    takes this newer one."""
-    conn.execute("DELETE FROM lamp_dimming WHERE frame_id=%s AND NOT light_id=ANY(%s)", (frame_id, list(powers)))
+def write_dimming_in(conn: Any, powers: Mapping[str, float], *, now: float, by: Actor) -> None:
+    """The house's dimming found by eye is `powers` and nothing else."""
+    conn.execute("DELETE FROM lamp_dimming WHERE NOT light_id=ANY(%s)", (list(powers),))
     for light, power in powers.items():
         conn.execute(
-            "INSERT INTO lamp_dimming (light_id, power, frame_id, created_at, created_by, changed_at, changed_by) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (light_id) DO UPDATE SET power=EXCLUDED.power, "
-            "frame_id=EXCLUDED.frame_id, changed_at=EXCLUDED.changed_at, changed_by=EXCLUDED.changed_by",
-            (light, power, frame_id, now, by, now, by))
+            "INSERT INTO lamp_dimming (light_id, power, created_at, created_by, changed_at, changed_by) "
+            "VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (light_id) DO UPDATE SET power=EXCLUDED.power, "
+            "changed_at=EXCLUDED.changed_at, changed_by=EXCLUDED.changed_by WHERE lamp_dimming.power<>EXCLUDED.power",
+            (light, power, now, by, now, by))
 
 
 def measured_responses_in(conn: Any) -> dict[str, Callable[[float], float]]:

@@ -7,7 +7,7 @@ under central/infra/display_store.py, which this module never imports.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any, Final
 from uuid import UUID
 
@@ -15,7 +15,8 @@ from psycopg.types.json import Jsonb
 
 from central.actor import Actor
 from central.displays.picture import DisplayPicture, Hold
-from central.frame_setup.model import SEEN, Match, Seen, StateSeen, TypedSeen
+from central.frame_setup.model import SEEN, Dimming, Match, Seen, StateSeen, TypedSeen
+from central.frame_setup.work_out import dimming_found
 from contracts.display_correction import IDENTITY_CORRECTION
 from contracts.frame_lighting import FrameLighting
 from contracts.node_picture import TestPatternAsk
@@ -27,6 +28,9 @@ SETUP_JOIN: Final = ("LEFT JOIN frame_setup_sittings st ON st.frame_id=f.id AND 
                      "LEFT JOIN frame_holds fh ON fh.frame_id=f.id")
 SETUP_COLUMNS: Final = ("st.lease_until AS setup_lease_until, st.drawing AS setup_drawing, st.ask AS setup_ask, "
                         "fh.brighter AS hold_brighter, fh.warmer AS hold_warmer, fh.until AS hold_until")
+
+# A sitting that sets the house's lamps, or matches a card by them as they are.
+NEEDS_LAMPS: Final = "(lamp_asks IS NOT NULL OR sitting->>'kind' IS NOT NULL)"
 
 
 def setup_test_pattern(row: Mapping[str, Any], now: float) -> TestPatternAsk | None:
@@ -66,6 +70,26 @@ def matches_in(conn: Any, frame_id: str, display_id: UUID) -> tuple[Match, ...]:
                  for row in conn.execute(
         "SELECT match_id, at, display_state, seen::text AS seen FROM setup_matches WHERE frame_id=%s AND display_id=%s "
         "AND withdrawn_at IS NULL ORDER BY at, match_id", (frame_id, display_id)).fetchall())
+
+
+def begun_frames_in(conn: Any, *, but: str) -> list[str]:
+    """Every other Frame with a setup by eye."""
+    return [row["frame_id"] for row in conn.execute(
+        "SELECT DISTINCT frame_id FROM setup_matches WHERE frame_id<>%s AND kind='state' AND withdrawn_at IS NULL "
+        "ORDER BY frame_id", (but,)).fetchall()]
+
+
+def dimming_elsewhere_in(conn: Any, responses: Mapping[str, Callable[[float], float]], *, but: str) -> dict[str, Dimming]:
+    """How each kind of bulb dims as the other Frames' matches found it (whatever display they were made
+    on), the newest finding."""
+    newest: dict[str, Dimming] = {}
+    for row in conn.execute(
+            "SELECT DISTINCT frame_id, display_id FROM setup_matches WHERE frame_id<>%s AND kind='light' "
+            "AND seen->'low'='true' AND withdrawn_at IS NULL", (but,)).fetchall():
+        for bulb, found in dimming_found(matches_in(conn, row["frame_id"], row["display_id"]), responses).items():
+            if bulb not in newest or found.at > newest[bulb].at:
+                newest[bulb] = found
+    return newest
 
 
 def append_matches_in(conn: Any, frame_id: str, display_id: UUID, seen: tuple[Seen, ...], *, now: float,
@@ -129,5 +153,5 @@ def typed_lights_in(conn: Any, frame_id: str, before: FrameLighting, after: Fram
         append_matches_in(conn, frame, display_id, (seen,), now=now, sitting_id=None, by=by)
 
 
-__all__ = ["SETUP_COLUMNS", "SETUP_JOIN", "append_matches_in", "matches_in", "next_setup_deadline_in", "setup_hold",
+__all__ = ["NEEDS_LAMPS", "SETUP_COLUMNS", "SETUP_JOIN", "append_matches_in", "begun_frames_in", "dimming_elsewhere_in", "matches_in", "next_setup_deadline_in", "setup_hold",
            "setup_test_pattern", "sitting_open_in", "typed_lights_in", "typed_picture_in"]

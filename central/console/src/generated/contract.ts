@@ -960,12 +960,6 @@ export interface SetupAnswer {
   sitting_id: string;
 }
 
-export interface SetupCheckView {
-  at: number;
-  failed: boolean;
-  off: number;
-}
-
 export interface SetupHere {
   sitting_id: string;
 }
@@ -1006,7 +1000,6 @@ export interface SetupStepView {
 }
 
 export interface SetupView {
-  dark: boolean;
   display_name: string | null;
   ended?: string | null;
   frame_id: string;
@@ -1014,12 +1007,9 @@ export interface SetupView {
   lights: SetupLightView[];
   next: Part | null;
   next_light: string | null;
-  paper_at: number | null;
-  room: SetupCheckView | null;
+  room_off: boolean;
   sitting: SittingView | null;
   steps: SetupStepView[];
-  sun_up: boolean | null;
-  together: SetupCheckView | null;
   unproved: boolean;
 }
 
@@ -1060,7 +1050,6 @@ export interface SittingView {
   hint: string | null;
   kind: Kind | null;
   late: boolean;
-  lease_until: number;
   left: string[];
   level: number | null;
   light: RoomLightId | null;
@@ -2027,6 +2016,7 @@ export const REFUSALS = {
     "no_display",
     "no_screen",
     "session_open",
+    "setup_open",
     "trial_open",
     "lamps_busy",
     "setup_ended",

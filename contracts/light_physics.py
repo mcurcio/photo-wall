@@ -53,6 +53,15 @@ def colour_light(colour: LightColour) -> Linear:
     return tuple(channel / luminance for channel in linear)
 
 
+def turned(colour: Linear, gains: Linear | None) -> Linear:
+    """`colour` (luminance 1) turned by a light's tint, still at luminance 1. Pure."""
+    if gains is None:
+        return colour
+    light = tuple(channel * gain for channel, gain in zip(colour, gains, strict=True))
+    shine = sum(weight * channel for weight, channel in zip(LUMA, light, strict=True))
+    return tuple(channel / shine for channel in light)  # type: ignore[return-value]
+
+
 def smoothstep(t: float) -> float:
     return t * t * (3 - 2 * t)
 

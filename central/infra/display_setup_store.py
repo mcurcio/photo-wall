@@ -56,10 +56,12 @@ from central.display_setup.views import (
 from central.displays.ports import DisplayRefused
 from central.infra.display_store import SEEN_DISPLAY_JOIN
 from central.infra.frame_lighting_store import PgHouseLock
+from central.infra.frame_setup_rows import NEEDS_LAMPS
 from central.infra.lamp_tables import lamp_tables_in
 from central.infra.light_sensor_judge import HOST_LINE
 from central.infra.node_link_latest import latest_values_in
 from central.infra.room_light_store import responses_changing_in
+from central.infra.transactions import PgTransaction
 from contracts.central_api import LAMP_ASK_SECONDS, LampAsk, LampAsks
 from contracts.meter import METER_KEY, MeterReading, decode_meter_reading
 
@@ -124,8 +126,10 @@ class PgDisplaySetup:
 
     def open_run(self, frame_id: str, session_id: UUID, card_cells: Sequence[int], *, by: Actor) -> OpenedRun:
         """A new run on the Frame's Display, for its live session `session_id`. DisplayRefused:
-        unknown_frame 404; no_display, session_not_live, run_open, lamps_busy 409."""
+        unknown_frame 404; no_display, session_not_live, run_open, lamps_busy 409. Takes the house's lock:
+        a setup by eye asks for the lamps under it."""
         with self._db.transaction() as conn:
+            PgHouseLock().changing_within(PgTransaction(conn))
             frame = conn.execute(
                 "SELECT f.id, d.id AS display_id, d.maker, d.product, d.picture_session FROM frames f "  # noqa: S608
                 f"{SEEN_DISPLAY_JOIN} LEFT JOIN displays d ON d.id=seen.display_id WHERE f.id=%s",
@@ -137,7 +141,8 @@ class PgDisplaySetup:
             if conn.execute("SELECT 1 FROM display_setup_runs WHERE display_id=%s AND state = ANY(%s)",
                             (frame["display_id"], list(_OPEN))).fetchone() is not None:
                 raise DisplayRefused("run_open", 409)
-            if conn.execute("SELECT 1 FROM frame_setup_sittings WHERE lamp_asks IS NOT NULL AND lease_until > %s",
+            if conn.execute(f"SELECT 1 FROM frame_setup_sittings WHERE {NEEDS_LAMPS} AND lease_until > %s"  # noqa: S608
+                           ,
                             (_CLOCK.now_in(conn),)).fetchone() is not None:
                 raise DisplayRefused("lamps_busy", 409)
             session = frame["picture_session"]
@@ -354,6 +359,11 @@ def _write_found_in(conn: Any, display_id: UUID, part: str, found: Found) -> Non
         (display_id, part, value["how"], value["against"], value["spread"], found.run, value["at"], value["note"]))
 
 
+def forget_measured_correction_in(conn: Any, display_id: UUID) -> None:
+    """The Display's correction was found again by eye: it is no longer what a meter found."""
+    conn.execute("DELETE FROM display_found WHERE display_id=%s AND part IN ('tone', 'colour')", (display_id,))
+
+
 def found_in(conn: Any, display_id: UUID) -> dict[str, Found]:
     return {row["part"]: found_of({**row, "run": row["run_id"]}) for row in conn.execute(
         "SELECT part, how, against, spread, run_id, at, note FROM display_found WHERE display_id=%s",
@@ -366,4 +376,4 @@ def daylight_samples_in(conn: Any, frame_id: str) -> tuple[DaylightSample, ...]:
 
 
 __all__ = ["DAYLIGHT_SAMPLES_KEPT", "DISPLAY_SETUP_CHANNEL", "OpenedRun", "PgDisplaySetup", "StoredRun",
-           "daylight_samples_in", "found_in", "lamp_tables_in", "model_of", "newest_meter_in"]
+           "daylight_samples_in", "forget_measured_correction_in", "found_in", "lamp_tables_in", "model_of", "newest_meter_in"]

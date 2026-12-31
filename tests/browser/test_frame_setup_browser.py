@@ -79,3 +79,34 @@ def test_a_step_waits_for_the_frame_and_leaving_gives_the_photos_back(page, regi
         with page.expect_response(lambda response: response.url.endswith("/setup/stop") and response.ok):
             page.get_by_role("tab", name="Hardware", exact=True).click()
     assert _rows(registry, "SELECT 1 FROM frame_setup_sittings") == []
+
+
+def _slow(page, path, hold):
+    """Hold the answers of `path` back for `hold` ms, after Central gave them."""
+    def later(route):
+        answer = route.fetch()
+        page.wait_for_timeout(hold)
+        route.fulfill(response=answer)
+    page.route(f"**/setup/{path}", later)
+
+
+def test_stop_and_leaving_count_while_an_answer_is_on_its_way(page, registry):
+    """Mutation probe: drop `stopping` or `left` in use-frame-setup.ts -> the part stays open."""
+    _seen(registry)
+    with FakePi(registry), operator_server(registry.db, registry.clock) as origin:
+        connect(page, origin, "wall")
+        open_frame(page, FRAME, "overview")
+        setup = _region(page, "Set up this Frame")
+        setup.get_by_role("button", name="Start with the display", exact=True).click()
+        _slow(page, "answer", 800)
+        _answer(page, "The plainest picture", "They look alike")
+        page.get_by_role("button", name="Stop for now", exact=True).click()
+        expect(setup).to_be_visible()
+        assert _rows(registry, "SELECT 1 FROM frame_setup_sittings") == []
+
+        _slow(page, "open", 1200)
+        with page.expect_response(lambda response: response.url.endswith("/setup/stop") and response.ok):
+            setup.get_by_role("button", name="Start with the display", exact=True).or_(
+                setup.get_by_role("button", name="The display", exact=False)).first.click()
+            page.get_by_role("tab", name="Hardware", exact=True).click()
+    assert _rows(registry, "SELECT 1 FROM frame_setup_sittings") == []

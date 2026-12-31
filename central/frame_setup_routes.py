@@ -4,12 +4,12 @@ asks twice:
 
 | Method | Path | Body | Refusals |
 |---|---|---|---|
-| GET | /v1/operator/frames/{frame_id}/setup | | 404 unknown_frame, 409 no_screen |
+| GET | /v1/operator/frames/{frame_id}/setup | | 404 unknown_frame |
 | POST | /v1/operator/frames/{frame_id}/setup/open | SetupOpen | 409 frame_unbound, no_display, no_screen, session_open, trial_open, lamps_busy, too_light, no_sun, no_daylight, room_first, display_dims, nothing_matched |
 | POST | /v1/operator/frames/{frame_id}/setup/answer | SetupAnswer | 410 setup_ended, 409 stale_sequence, lamps_busy, not_an_answer |
 | POST | /v1/operator/frames/{frame_id}/setup/here | SetupHere | |
 | POST | /v1/operator/frames/{frame_id}/setup/stop | SetupHere | |
-| PUT | /v1/operator/frames/{frame_id}/setup/hold | HoldChange | 409 no_display |
+| PUT | /v1/operator/frames/{frame_id}/setup/hold | HoldChange | 409 no_display, no_screen, setup_open |
 
 DisplayRefused answers {"error": code} (the handler `mount_display_routes` declares).
 """

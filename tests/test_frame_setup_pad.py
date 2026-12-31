@@ -31,6 +31,11 @@ def test_a_good_eye_lands_within_the_smallest_step_in_about_a_dozen_presses(targ
     assert pad.presses <= ROUGH_PRESSES
 
 
+def test_dimmer_at_the_screens_own_black_ends_the_pad():
+    pad = judged(opened(60, 900, bottom=.7), .1)
+    assert pad.kept == .7 and pad.closeness is Closeness.ROUGH and pad.presses < 20
+
+
 def test_an_unsure_eye_lands_near_and_a_long_one_is_marked_rough():
     kept = [judged(opened(60, 900), 75, noise=.05, seed=seed).kept / 75 for seed in range(60)]
     assert sum(kept) / len(kept) == pytest.approx(1, abs=.03)

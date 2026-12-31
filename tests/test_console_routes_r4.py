@@ -833,6 +833,8 @@ FRAME_PAGE_IMPORTS = {
     # The Position as a box (frame box run fb-4): its pixels, moves and words, the editor's and
     # History's one home, by the same rule.
     "position-box.ts": {"placement.js"},
+    # Set up this Frame (decision 0048): its routes, behind the one hook that drives it.
+    "use-frame-setup.ts": {"frameSetupApi.ts"},
     "frame-overview.tsx": {"PrecedenceExplanation.jsx", "frameIds.js"},
     # The Hardware tab's Frame facts (frame box run fb-11, fb-14): the Shows videos write and
     # refresh-after-write, and the box's size on the Display (placement.js).

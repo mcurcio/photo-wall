@@ -11,7 +11,7 @@ up when a person says they changed, and a match is read through the curve of its
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Annotated, Final, Literal
@@ -97,9 +97,10 @@ class ReachesSeen(Model):
 
 
 class LookSeen(Model):
-    """A look with one answer: the word the person picked."""
+    """A look with one answer: the word the person picked. `paper` (PRINT): the paper they chose."""
     kind: Literal[Kind.PLAINEST, Kind.OWN_LIGHT, Kind.STEADY, Kind.PRINT]
     answer: str = Field(max_length=32)
+    paper: Literal["matte", "canvas", "glossy"] | None = None
 
 
 class BlackSeen(Model):
@@ -169,6 +170,22 @@ class Match:
         return Kind(self.seen.kind)
 
 
+def reach_said(matches: Iterable[Match]) -> dict[RoomLightId, tuple[bool, float]]:
+    """Each light the person was asked about: whether it reaches the Frame, and when they last said."""
+    said: dict[RoomLightId, tuple[bool, float]] = {}
+    for match in matches:
+        if isinstance(match.seen, ReachesSeen):
+            said |= dict.fromkeys(match.seen.reach, (True, match.at)) | dict.fromkeys(match.seen.not_reach, (False, match.at))
+    return said
+
+
+@dataclass(frozen=True)
+class Dimming:
+    """How a kind of bulb dims, found by eye: its light at a stated level is level ^ `power`."""
+    power: float
+    at: float
+
+
 # ---- The house as the flow and the working out see it ----
 
 @dataclass(frozen=True)
@@ -210,8 +227,9 @@ class House:
     lights: Mapping[RoomLightId, HouseLight]
     matches: tuple[Match, ...]                  # standing, oldest first
     responses: Mapping[RoomLightId, Callable[[float], float]] = field(default_factory=dict)  # metered dimming
+    dimming: Mapping[str, Dimming] = field(default_factory=dict)    # by kind of bulb, found at the other Frames
 
 
-__all__ = ["ACROSS", "CARDS", "CHECK_LIMIT", "SEEN", "BlackSeen", "CardDrive", "CardSeen", "Direction", "GreysSeen",
+__all__ = ["ACROSS", "CARDS", "CHECK_LIMIT", "SEEN", "BlackSeen", "CardDrive", "CardSeen", "Dimming", "Direction", "GreysSeen",
            "House", "HouseLight", "Kind", "LitLight", "LookSeen", "Match", "ReachesSeen", "Screen", "Seen", "StateSeen",
-           "TypedSeen", "WhiteSeen"]
+           "TypedSeen", "WhiteSeen", "reach_said"]
