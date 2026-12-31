@@ -1,5 +1,5 @@
 <!-- page-kind: decision -->
-# 0055 — A read-only page on each Pi
+# 0055 — A page on each Pi
 
 **Date:** 2026-12-31 · **Page kind:** decision · **Status:** proposed; built in the same pull request, not yet run on a Pi. **Layer:** service (one new program on the Node) and its module. **Builds on:** [0037](0037-each-layer-states-itself.md) and [0038](0038-the-node-api-and-what-each-view-shows.md) (each layer states itself on the Node's bus), [0019](0019-debian-packaging-with-debhelper.md) (one package per Node context).
 
@@ -28,7 +28,7 @@ Each Pi serves one page, `http://<the Pi's address>/`. It shows, for that Pi alo
 | Node, Player | the state, each thing wrong, what to do | HostCore, the app broker |
 | Recent faults | what still holds first, then the newest, twelve in all, with when each began and ended, and since when the list goes back | the same layers' records, already kept on the bus |
 
-**It only reads.** No controls, no setup, no sign-in. Those wait for the owner's answers on the self-contained Pi.
+**It only reads,** but for three buttons added since: All off, All on and Resume schedule for this Pi's Frames ([0061](0061-night-off-buttons-on-the-pis-page.md)). No setup, no sign-in.
 
 ## How it runs
 
@@ -54,9 +54,9 @@ sequenceDiagram
 
 | The page | |
 |---|---|
-| Takes | `GET` and `HEAD` of `/`; the bus as its user `reader`; Central's address from `/etc/photo-wall/public.json` |
+| Takes | `GET` and `HEAD` of `/`, and a press as `POST` of `/holds` (0061); the bus as its user `page`; Central's address from `/etc/photo-wall/public.json` |
 | Gives | one HTML page |
-| Never | writes, asks a layer to do anything, waits for Central, names an address |
+| Never | writes, asks a layer for anything but a press, waits for Central, names an address |
 
 | Setting | Value | Why |
 |---|---|---|
@@ -68,7 +68,7 @@ sequenceDiagram
 
 - **Nothing runs while nobody looks.** systemd holds port 80 and starts the page on the first visit; it ends after a minute without one. So it costs no memory in normal use. Its cap is one line in the base slice and takes the last room that slice has: the next program there must raise the slice.
 - **It is a process of its own.** HostCore is root and the app broker starts the Player; neither may answer the home network. The page's user has no privileges, its sandbox can write nothing, and the wall never depends on it: nothing waits for it, and the Node does not call itself unwell when the page fails.
-- **It reads stored messages one at a time,** as the same user `reader` as the Pi's read-only door, so the bus itself refuses it every write and every method. It makes no consumer, stream or key, so it takes none of the bus's fixed room (17 streams, 12 consumers each).
+- **It reads stored messages one at a time,** as the bus's user `page`, which may read what the Pi's read-only door may and call the one method of 0061, so the bus itself refuses it every write and every other method. It makes no consumer, stream or key, so it takes none of the bus's fixed room (17 streams, 12 consumers each).
 - **One reading serves every visitor** for 2 seconds, however many ask. At most 16 connections are open, each with 3 seconds to ask and 10 seconds in all. When all are taken, the one that has said nothing for longest makes room, so nobody blocks the page by staying silent. One machine that keeps asking in all 16 still can; it costs the wall nothing, since the page's CPU and memory are capped.
 - **It answers to an address or a home name only:** `192.0.2.7`, `node-28d0c1`, or a name ending in `.local`, `.lan`, `.home`, `.home.arpa`, `.internal` or `.localdomain`. Any other name gets 421. Otherwise a web site could point its own name at the Pi and read the page through a visitor's browser. The cost: a Pi given a name under the owner's own domain is not served by that name.
 - **The page is HTML made on the Pi**, with the console's colours and words. A small script asks for it again every 10 seconds while the tab is in view, and says so when the Pi stops answering. It works without script too.
@@ -129,6 +129,6 @@ The Pi's read-only door (port 4280) already gives the same network each layer's 
 
 - **A Frame's name.** Central does not tell the Pi what its Frames are called, so the page names the HDMI port. Sending the name is a small later change to the Frame's document.
 - **Finding the page.** By address, or from the console's page for that Node. The console offers the link for every Node, and on a Pi with an older release it opens nothing. A name such as `node-28d0c1.local` needs an mDNS responder, which the base does not have.
-- **Loopback is trusted.** The page signs in to the bus as `reader`, which can write nothing. But the bus lets any program on the Pi connect with no name and write, so code that broke into this process could do that too. Closing that is the bus's own change.
-- **Plain HTTP.** With nothing private and nothing to do, TLS would protect only against someone changing what is shown.
-- **Controls** come with sign-in, as their own decision.
+- **Loopback is trusted.** The page signs in to the bus as `page`, which can write nothing. But the bus lets any program on the Pi connect with no name and write, so code that broke into this process could do that too. Closing that is the bus's own change.
+- **Plain HTTP.** With nothing private, and nothing to press that anyone on the network may not, TLS would protect only against someone changing what is shown.
+- **More controls** than 0061's three are their own decision, sign-in included.

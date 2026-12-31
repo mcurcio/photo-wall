@@ -17,7 +17,8 @@ The rules it owns (one home each):
 - **Whose timetable:** with a power setup (`setup`), each port's timetable is the one the Pi works out
   for the Frame its document binds there (rules/power_setup.py), in place of the document's; it is worked
   out again when the setup or the document changes, once a day, and when the wall clock is set back, so it
-  never runs out, Central or no Central. While the kernel says the wall clock is not synchronised, the
+  never runs out, Central or no Central. A press on the Pi's own page (`pressed`, decision 0061) is part of
+  that setup. While the kernel says the wall clock is not synchronised, and nobody pressed, the
   document's timetable is followed instead, as long as it lasts: Central rewrites its `now` at every set
   time, so a Pi with no time source still switches with the house. The console test stays the document's.
 - **In force:** the console test while its own count runs, else the timetable at the Pi's wall
@@ -37,12 +38,15 @@ The rules it owns (one home each):
   runs no power method (the display stays on); its on takes the curtain down. The result is
   CONFIRMED when the shell confirmed the curtain, DID_NOT_ANSWER when it did not (a claim about
   the shell, never about pixels). With Darkness.DISPLAY_OFF, an off no method can carry out
-  (NOT_SUPPORTED) shows black instead and keeps NOT_SUPPORTED, so the Power tab still says the
-  display cannot be switched (console design §7: "showing black otherwise"). Every other look
-  takes a curtain still up down, so black is up exactly while one of those offs is carried out.
+  (NOT_SUPPORTED) or the display did not answer (DID_NOT_ANSWER) shows black instead and keeps its
+  result, so the Power tab still says the display was not switched (console design §7: "showing
+  black otherwise"). The port says it is off on purpose only once it is dark (`dark`). Every other look
+  asks for a curtain still up to come down; one the shell keeps up is said (`covered`), never retried.
 - **How to act:** read first and write only when the display reads other than wanted. A display
   that reads as wanted gives `confirmed` with no write; after a DDC/CI standby blip the display
   reappears, reads standby, and is left alone: no loop.
+- **A stopped signal comes back at every on,** whatever method that on uses: the method may have
+  changed since the off, or a display that was silent then may answer now.
 - **Best detected:** a document method of `best-detected` resolves to the first method of
   `METHOD_PRECEDENCE` that answered the read-only check (`read`); none answered gives
   `not-supported`.
@@ -245,6 +249,8 @@ def _resolve(choice: MethodChoice, answers: tuple[PowerMethod, ...]) -> PowerMet
 
 
 _WORDS: Final = {Power.ON: DisplayWord.ON, Power.OFF: DisplayWord.OFF}
+_WENT_DARK: Final = frozenset({PowerResult.CONFIRMED, PowerResult.SIGNAL_STOPPED})     # an off that was done
+_STILL_LIT: Final = frozenset({PowerResult.DID_NOT_ANSWER, PowerResult.NOT_SUPPORTED})   # one to show black for
 _Heard = Callable[[DisplayWord | None], None]      # what the display answered to one ask; None: nothing
 
 
@@ -279,6 +285,8 @@ class _Port:
     for_change: int | None = None
     result: PowerResult | None = None
     in_force: InForce | None = None
+    off: bool = False                         # the last look that asked for a power asked for off
+    went_off: bool = False                    # and that off was done by the display or its signal
 
 
 class OutputPowerController:
@@ -294,6 +302,7 @@ class OutputPowerController:
         self._clock = clock
         self._ports: dict[str, _Port] = {}
         self._setup: PowerSetup | None = None     # what this Pi's times are worked out from; None: none came
+        self._pressed = False                     # a person holds this Pi's Frames: whatever its clock says
         self._looking: str | None = None          # the Output the worker is looking at now
         self._due: dict[str, Trigger] = {}        # Outputs waiting for a look, oldest first
         self._reports: dict[str, OutputReport] = {}
@@ -341,13 +350,14 @@ class OutputPowerController:
                 port.for_change = document.change
                 self._put(output_id, port)
 
-    def setup(self, setup: PowerSetup | None) -> None:
-        """The Pi's power setup arrived (None: one it cannot read, so it holds none): every port's timetable is
-        worked out from it, and a port that now wants something else is acted on. Thread-safe, never blocks."""
+    def setup(self, setup: PowerSetup | None, *, pressed: bool = False) -> None:
+        """The setup to carry out (None: one this Pi cannot read, so it holds none): every port's timetable is
+        worked out from it, and a port that now wants something else is acted on. `pressed`: it holds All off or
+        All on pressed on this Pi, which stands whatever the Pi's clock says. Thread-safe, never blocks."""
         with self._wake:
-            if setup == self._setup:
+            if (setup, pressed) == (self._setup, self._pressed):
                 return
-            self._setup = setup
+            self._setup, self._pressed = setup, pressed
             for output_id, port in self._ports.items():
                 carried = port.document
                 if port.sent is None or carried is None:
@@ -355,6 +365,12 @@ class OutputPowerController:
                 current = self._work_out(port, port.sent)
                 if port.acted is not None and acts_on_new_document(carried.power, current.power, self._clock.time()):
                     self._queue(output_id, Trigger.CHANGE)
+
+    def placed_frames(self) -> frozenset[str]:
+        """The Frames Central's documents place on this Pi. Thread-safe, never blocks."""
+        with self._wake:
+            return frozenset(port.sent.binding.frame_id for port in self._ports.values()
+                             if port.sent is not None and port.sent.binding is not None)
 
     def _work_out(self, port: _Port, sent: OutputDocument) -> OutputDocument:
         """Under the lock: the port's document with the timetable to carry out: this Pi's own from its
@@ -369,10 +385,10 @@ class OutputPowerController:
         return port.document
 
     def _own(self, sent: OutputDocument, wall_now: float) -> bool:
-        """Under the lock: whether this Pi works the times out itself: it holds a setup, and its clock is
-        known to be right or Central's own times have run out."""
+        """Under the lock: whether this Pi works the times out itself: it holds a setup, and a person pressed,
+        its clock is known to be right or Central's own times have run out."""
         return self._setup is not None and (
-            self._clock.time_known() or wall_now >= decode_set_time(sent.power.until))
+            self._pressed or self._clock.time_known() or wall_now >= decode_set_time(sent.power.until))
 
     def _serves(self, port: _Port, sent: OutputDocument, wall_now: float) -> bool:
         """Under the lock: whether the port's timetable is still the one to carry out."""
@@ -419,10 +435,23 @@ class OutputPowerController:
             return DisplayFacts(output_id, port.connected, display.identity, display.answer, display.asked_in_vain,
                                 display.drops_signal, display.last_change)
 
+    def dark(self, output_id: str) -> bool:
+        """Whether the Output is dark on purpose: the display confirmed its off, the Pi stopped its signal,
+        or the shell says its black curtain is up for that off. An off that did none of these left the
+        photos up. Thread-safe."""
+        covered = self.covered(output_id)       # asked outside the lock: the shell has its own
+        with self._wake:
+            port = self._ports.get(output_id)
+            return port is not None and port.off and (port.went_off or covered)
+
+    def covered(self, output_id: str) -> bool:
+        """Whether the shell says its black curtain is up over the Output now, wanted there or not."""
+        return self._black.shown(output_id) is True
+
     def _switched_off(self, port: _Port) -> bool:
         """Under the lock: the power in force now has the display itself off (a black picture leaves it
         on). Read now and not from the last look: the write that turns it off may still be under way."""
-        if port.document is None:
+        if port.document is None or (port.off and not port.went_off):       # its off was looked at, and not done
             return False
         decision = in_force(port.document, port.started, self._clock.monotonic(), self._clock.time())
         return decision.power is Power.OFF and not _black_picture(port.document, decision.in_force)
@@ -527,6 +556,11 @@ class OutputPowerController:
                 port.started.setdefault(carried.request_id, now)
         method = _resolve(document.method, answers)
         black_picture = _black_picture(document, carried)
+        signal = self._adapters.get(PowerMethod.SIGNAL_OFF)
+        stuck = False                            # an on whose signal, stopped by an earlier off, stays stopped
+        if (power is Power.ON and method is not PowerMethod.SIGNAL_OFF and signal is not None
+                and read.get(PowerMethod.SIGNAL_OFF) is Power.OFF):
+            stuck = signal.set(output_id, Power.ON, timeout=WRITE_SECONDS) is not PowerResult.SIGNAL_STOPPED
         changed: PowerResult | None = None       # what the power change itself came to; None: none was made
         if black_picture and power is Power.OFF:
             # Black picture's off: the curtain is the whole of it; no power method runs.
@@ -536,11 +570,18 @@ class OutputPowerController:
             # Its on with no method to check the display: the curtain comes down, and that is all.
             confirmed = self._black.show(output_id, False, timeout=WRITE_SECONDS)
             result = PowerResult.CONFIRMED if confirmed else PowerResult.DID_NOT_ANSWER
-        elif method is None:
-            result = changed = PowerResult.DID_NOT_ANSWER if answers else PowerResult.NOT_SUPPORTED
-            black = power is Power.OFF and result is PowerResult.NOT_SUPPORTED   # showing black otherwise
+        elif power is Power.OFF:
+            # The curtain moves only once the result is in, so no photo flashes up on the way.
+            result = changed = (
+                _carry_out(self._adapters[method], output_id, power, document,
+                           lambda word: self._hear(display, word)) if method is not None
+                else PowerResult.DID_NOT_ANSWER if answers else PowerResult.NOT_SUPPORTED)
+            black = result in _STILL_LIT
             if self._curtain(output_id, black) is False and black:
                 result = PowerResult.DID_NOT_ANSWER      # nothing turned it off: the photos stay up
+        elif method is None:
+            result = changed = PowerResult.DID_NOT_ANSWER if answers else PowerResult.NOT_SUPPORTED
+            self._curtain(output_id, False)
         else:
             # Every on, black picture's too, brings the display itself on (read first, write only
             # when it reads off): a test, or a night with displays turned off, may have left it off.
@@ -550,11 +591,14 @@ class OutputPowerController:
                                           lambda word: self._hear(display, word))
             if lowered is False:
                 result = PowerResult.DID_NOT_ANSWER      # the display is on; the shell kept black up
+        if stuck:
+            result = PowerResult.DID_NOT_ANSWER          # no picture reaches the display
         elapsed_ms = max(0, round((self._clock.monotonic() - began) * 1000))
         with self._wake:
             port.answers, port.method = answers, method
             port.for_change, port.result = document.change, result
             port.in_force, port.acted = carried, _carried(carried)
+            port.off, port.went_off = power is Power.OFF, power is Power.OFF and changed in _WENT_DARK
             if changed is not None:
                 display.last_change = changed
             self._looking = None

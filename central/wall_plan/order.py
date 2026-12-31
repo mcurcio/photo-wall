@@ -84,8 +84,10 @@ class KeptStill(Model):
 
 class WallHistory(Model):
     """What the Planner reads of the past (central/infra/shown_history_store.py
-    `wall_history_in`): shown rows within the longest no-repeat window plus every row of each
-    Scene's current pass; the live selections; each Frame's kept still."""
+    `wall_history_in`): the shown rows of the last day (longer for long turns), and of the older
+    ones only the latest per photo, per Frame and Scene, and per photo of a Scene's current pass, so a reader
+    may take a latest row but never count older ones; the live selections; each Frame's kept
+    still."""
 
     shown: tuple[PhotoShowing, ...] = ()        # presented
     selected: tuple[PhotoShowing, ...] = ()     # offered, ending after now

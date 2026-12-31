@@ -93,6 +93,20 @@ DISPLAY_WANTED_ON: Final = "Photo Wall wants it on. Switch it on with its own bu
 DISPLAY_OTHER_INPUT: Final = "Choose this Node's input with the display's own remote."
 
 
+# On and off (central/console/src/powerWords.json `power`), and what only this page says of it.
+ALL_OFF: Final = "All off"
+ALL_ON: Final = "All on"
+RESUME: Final = "Resume schedule"
+HELD_UNTIL: Final = "Held {power} until "
+YOU_RESUME: Final = "you resume"
+BY_SCHEDULE: Final = "On and off by the schedule."
+HELD_NO_END: Final = "Held {power}. This Pi's clock was not set when it was pressed, so Central says until when, once it hears of it."
+RESUME_WAITS: Final = "Resume schedule was pressed. This Pi's clock is not set, so it waits for that or for Central."
+NOT_HEARD: Final = "Central has not heard of the last press yet. It counts here meanwhile."
+WHOSE_BUTTONS: Final = "For this Pi's Frames only. Anyone on your home network can press these."
+NOT_DONE: Final = "This Pi could not do that just now. Go back and try again."
+
+
 def port_name(output_id: str) -> str:
     """"HDMI-A-1" is "HDMI 1" (the console's health.js `portName`)."""
     kind, _, number = output_id.rpartition("-")

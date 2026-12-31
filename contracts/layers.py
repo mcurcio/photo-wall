@@ -123,7 +123,7 @@ class PortConnection(StrEnum):
 
 class PortPicture(StrEnum):
     """Whether anything is drawn on the port, by what the compositor shows there. NOTHING: no picture
-    plane and no drawing of Display's own, or the power in force on it is off."""
+    plane and no drawing of Display's own, or it is dark on purpose (its off was carried out)."""
     DRAWN = "drawn"
     NOTHING = "nothing"
     CANT_TELL = "cant_tell"

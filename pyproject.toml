@@ -418,7 +418,7 @@ exhaustive_ignores = ["process_identity"]
 name = "The Node API library points down"
 type = "layers"
 containers = ["nodeapi"]
-layers = ["node | hub | stored", "documents", "buffers | pull | envelope", "epoch"]
+layers = ["node | hub | ask", "stored", "documents", "buffers | pull | envelope", "epoch"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -435,8 +435,9 @@ ignore_imports = [
 
 [[tool.importlinter.contracts]]
 # Decision 0055: the Pi's page answers the home network, so it reaches no other context, and nothing on
-# the bus but what is stored there (nodeapi.stored): no session, no method, no write.
-name = "The Pi's page only reads"
+# the bus but what is stored there (nodeapi.stored) and the one method a person may press (nodeapi.ask,
+# decision 0061): no session, no write.
+name = "The Pi's page reads, and presses one method"
 type = "forbidden"
 source_modules = ["appliance.page"]
 forbidden_modules = ["appliance.apps", "appliance.health", "appliance.display_host", "appliance.host",

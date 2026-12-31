@@ -39,7 +39,6 @@ from test_display_picture_settings import (
 )
 
 from central.displays.picture import (
-    DisplayPicture,
     PictureRefused,
     PictureSession,
     SoftwareSetting,
@@ -60,6 +59,7 @@ from central.displays.picture import (
     test_pattern_state,
 )
 from central.live_session import Lease
+from contracts.node_kept_pictures import DisplayPicture
 from contracts.node_picture import (
     NEUTRAL_SOFTWARE,
     TEST_PATTERN_SECONDS,

@@ -5,7 +5,7 @@ import json
 from collections.abc import Collection
 
 from contracts.models import Plan
-from contracts.player_control import SCENE_PACE, SPARE_PHOTOS
+from contracts.player_control import RESTING_SHOWS, SCENE_PACE, SPARE_PHOTOS
 
 
 def project_state(delivery: dict, reads: Collection[str]) -> dict:
@@ -37,6 +37,10 @@ def sent_plan(plan: Plan, reads: Collection[str]) -> Plan:
     if SPARE_PHOTOS not in reads:       # decision 0056: it repeats the plan's own photos
         sent["continuations"] = tuple(each.model_copy(update={"spares": ()})
                                       for each in sent.get("continuations", plan.continuations))
+    if RESTING_SHOWS not in reads:      # decision 0058: the Planner rests nothing on its Frames either
+        sent["resting"] = ()
+    elif SPARE_PHOTOS not in reads:
+        sent["resting"] = tuple(each.model_copy(update={"spares": ()}) for each in plan.resting)
     return plan.model_copy(update=sent)
 
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from datetime import timedelta
 from functools import lru_cache
 from types import MappingProxyType
@@ -1035,21 +1035,28 @@ class Runtime:
         or future Run projection (configured Scenes, active Runs' and queued Scenes, each with
         its children), by scene id; a Run's admitted snapshot wins over the configured Scene of
         the same id. Coordination reads the shown history for these Scenes."""
-        selections: dict[str, SceneSelection] = {}
+        return {scene.scene_id: scene.selection for scene in self._planning_scenes()}
 
-        def walk(scene: Scene) -> None:
-            selections[scene.scene_id] = scene.selection
+    def longest_turn_seconds(self) -> float:
+        """The longest turn of the Scenes `planning_selections` names, an ending being one turn (0:
+        none): coordination reads what was shown over the last few whole, so a turn still on names
+        its picture."""
+        return max((max(scene.cycle_seconds, scene.outro_seconds) for scene in self._planning_scenes()),
+                   default=0)
+
+    def _planning_scenes(self) -> Iterator[Scene]:
+        def walk(scene: Scene) -> Iterator[Scene]:
+            yield scene
             for child in scene.children:
-                walk(child.scene)
+                yield from walk(child.scene)
 
         for scene in self._state.scenes.values():
-            walk(scene)
+            yield from walk(scene)
         for queued in self._state.queue:
-            walk(queued.scene)
+            yield from walk(queued.scene)
         for run in self._state.runs.values():
             if run.active:
-                walk(run.scene)
-        return selections
+                yield from walk(run.scene)
 
     def revise_source_refs(self, old_refs: set[str], new_ref: str) -> tuple[str, ...]:
         """Revise future Scene definitions; admitted and queued snapshots stay intact."""

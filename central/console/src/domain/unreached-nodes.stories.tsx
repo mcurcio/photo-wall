@@ -21,5 +21,7 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {};
 /** Central is not reading its Nodes: it says so and guesses nothing. */
 export const CantTell: Story = { args: { nodes: [{ device_id: "device-a", frame_ids: ["bedroom"], why: "cant-tell" }] } };
+/** After a copy of picture settings: one Node is off, another has not taken them. */
+export const Picture: Story = { args: { about: "picture" } };
 /** At phone width. */
 export const Phone: Story = { parameters: { phone: true } };

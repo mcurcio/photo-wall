@@ -4,7 +4,7 @@ import { formatAge } from "../health.js";
 import { levelWords } from "../levelWords.js";
 import { keepRun, revertRun } from "../displaySetupApi";
 import type { DisplaySetupView } from "../generated/contract";
-import { copyPicture, paperTargetUrl } from "../pictureApi.js";
+import { copyPicture, paperTargetUrl, readPicturesUnreached } from "../pictureApi.js";
 import type {
   HardwareSettingView, PaperSize, PictureCopyResult, SignalRange, SignalView, SoftwareSetting, TestPattern, TestPatternView,
 } from "../pictureApi.js";
@@ -29,6 +29,7 @@ import { Slider } from "../ui/slider";
 import { Inline, Stack } from "../ui/stack";
 import { Switch } from "../ui/switch";
 import { meterPresent, runPhase, statusLine } from "./display-setup";
+import { type UnreachedRead, UnreachedNodes, useUnreached } from "./unreached-nodes";
 import { MeasuredSetup } from "./measured-setup";
 
 /** The Picture tab's live session, as pictureSession.js serves it. */
@@ -429,13 +430,19 @@ function SetupEntry({ frameId, onMeasure, ready, setup, now }: {
 }
 
 /** Copy to other Frames (#119): all of Photo Wall's values and the display settings set here, never position. */
-function CopyToFrames({ frameId, otherFrames, blocked, names }: {
+function CopyToFrames({ frameId, otherFrames, blocked, names, now }: {
   frameId: string; otherFrames: readonly string[]; blocked: string | null; names: Readonly<Record<string, string>>;
+  now: number;
 }) {
   const [chosen, setChosen] = useState<readonly string[]>([]);
   const [sending, setSending] = useState(false);
   const [outcomes, setOutcomes] = useState<readonly PictureCopyResult[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  // Which of the Frames copied to have a Node without the copy, asked again while the results stand.
+  const missing = useUnreached(readPicturesUnreached as () => Promise<UnreachedRead>, outcomes !== null, now)
+    .map((node) => ({ ...node, frame_ids: node.frame_ids.filter((id) =>
+      outcomes?.some((result) => result.frame_id === id && result.outcome === "copied")) }))
+    .filter((node) => node.frame_ids.length > 0);
   if (otherFrames.length === 0) return null;
   const copy = async () => {
     setSending(true);
@@ -483,6 +490,7 @@ function CopyToFrames({ frameId, otherFrames, blocked, names }: {
             ))}
           </FactGroup>
         )}
+        <UnreachedNodes nodes={missing} names={{}} about="picture" />
         {problem !== null && (
           <ProblemCard
             scope="central"
@@ -556,7 +564,7 @@ export function FramePicture({ frameId, session, otherFrames, setup, onSetupChan
       <SignalSettings view={view} session={session} ready={ready} />
       <DisplaySettings view={view} session={session} ready={ready} />
       <PhotoWallSettings view={view} session={session} ready={ready} />
-      <CopyToFrames frameId={frameId} otherFrames={otherFrames}
+      <CopyToFrames frameId={frameId} otherFrames={otherFrames} now={now}
         names={Object.fromEntries(view.hardware.map((row) => [row.code, row.name]))}
         blocked={session.dirty ? "Press Done or Revert first: Copy copies the kept values." : null} />
     </Stack>

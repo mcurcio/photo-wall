@@ -91,3 +91,10 @@ def test_the_colours_are_the_consoles_tokens(scheme, block):
 @pytest.mark.parametrize(("output", "name"), [("HDMI-A-1", "HDMI 1"), ("HDMI-A-2", "HDMI 2"), ("DSI-1", "DSI-1")])
 def test_a_port_is_named_as_the_console_names_it(output, name):
     assert words.port_name(output) == name
+
+
+def test_on_and_off_are_worded_as_on_the_console():
+    power = json.loads((SRC / "powerWords.json").read_text())["power"]
+    assert (words.ALL_OFF, words.ALL_ON, words.RESUME, words.YOU_RESUME) == (
+        power["allOff"], power["allOn"], power["resume"], power["youResume"])
+    assert words.HELD_UNTIL + "{until}" == power["held"]

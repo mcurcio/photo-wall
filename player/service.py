@@ -74,6 +74,7 @@ from player.executor import (
     AuthorityError,
     Executor,
     PresentedLayer,
+    fetched_layers,
     may_still_play,
 )
 from player.frame_black import OverdueReason, OverdueReasons
@@ -939,7 +940,7 @@ class PlayerService:
                 # Decision 0032: a layer is fetched while it may still play, a continuation's
                 # listed photo included (`may_still_play`, the `_authorized` test).
                 self._jobs = tuple(Download(self._plan.authority_epoch, self._plan.plan_id,
-                    self._plan.revision, layer) for layer in self._plan.layers
+                    self._plan.revision, layer) for layer in fetched_layers(self._plan)
                     if layer.variant is not None and layer.assignment_id not in secured
                     and layer.assignment_id not in self._cancelled
                     and may_still_play(self._plan, layer, now)) if self._offered else ()
@@ -964,7 +965,7 @@ class PlayerService:
                 and configuration is not None and job.epoch == configuration.authority_epoch
                 and self.registration is not None and job.epoch == self.registration.authority_epoch
                 and (job.epoch, job.plan_id, job.revision) == (plan.authority_epoch, plan.plan_id, plan.revision)
-                and job.layer in plan.layers and job.layer.assignment_id not in self._cancelled
+                and job.layer in fetched_layers(plan) and job.layer.assignment_id not in self._cancelled
                 and configuration.authorizes(job.layer)
                 and may_still_play(plan, job.layer, self.show_clock.now()))
 

@@ -27,7 +27,7 @@ from appliance.display_host.layer_states import (
 )
 from appliance.display_host.port_memory import KeptPorts, PortMemory
 from appliance.display_host.power_methods import connectors
-from contracts.node_output import OUTPUT_IDS, OutputReport, Power
+from contracts.node_output import OUTPUT_IDS
 from contracts.node_ports import DisplayState, PortState
 from contracts.since_clock import SinceClock
 
@@ -43,7 +43,9 @@ class LayerSink(Protocol):
 class Displays(Protocol):
     """The power controller, as far as a port's statement reads it (output_power.OutputPowerController)."""
 
-    def report(self, output_id: str) -> OutputReport | None: ...
+    def dark(self, output_id: str) -> bool: ...     # dark on purpose, and carried out
+
+    def covered(self, output_id: str) -> bool: ...  # the shell's black curtain is up over it
 
     def display_facts(self, output_id: str) -> DisplayFacts: ...
 
@@ -116,15 +118,12 @@ class LayerStatements:
             if state is None:
                 if output_id in self._kernel:
                     yield PortFacts(output_id, self._kernel.connected(output_id), None, drawn=False,
-                                    off=self._off(output_id), not_handed_off=None)
+                                    off=self._displays.dark(output_id), not_handed_off=None)
                 continue
             yield PortFacts(output_id, state.connected, self._mode(output_id),
-                            drawn=state.admitted is not None and state.holding, off=self._off(output_id),
+                            drawn=(state.admitted is not None and state.holding
+                                   and not self._displays.covered(output_id)), off=self._displays.dark(output_id),
                             not_handed_off=self._handoffs.not_handed_off(state))
-
-    def _off(self, output_id: str) -> bool:
-        report = self._displays.report(output_id)
-        return report is not None and report.in_force is not None and report.in_force.power is Power.OFF
 
 
 __all__ = ["KernelPorts", "LayerSink", "LayerStatements"]

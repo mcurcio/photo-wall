@@ -159,6 +159,16 @@ def test_only_a_display_that_leaves_while_switched_off_drops_its_signal(power, d
     assert port.facts.drops_signal_when_off is drops
 
 
+def test_a_display_that_did_not_turn_off_and_leaves_is_a_cable_out():
+    """Mutation probe: any off in force -> a cable pulled from a lit display is excused every night."""
+    screen = Screen()
+    screen.takes = False
+    port = Port(screen)
+    port.look(document(1, power=timetable(Power.OFF)))
+    port.plug(False)
+    assert port.facts.drops_signal_when_off is False
+
+
 def test_another_display_on_the_port_starts_anew_and_a_known_one_is_recognised():
     port = Port(Screen(), drops=frozenset({OTHER_DISPLAY}))
     port.look(document(1, console_off()))

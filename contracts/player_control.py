@@ -51,7 +51,9 @@ SCENE_PACE: Final = "scene_pace"
 """Decision 0054: `Layer.ends_early` and `Continuation.keeps_steps`."""
 SPARE_PHOTOS: Final = "spare_photos"
 """Decision 0056: `Continuation.spares`."""
-CAPABILITIES: Final[tuple[str, ...]] = (SCENE_PACE, SPARE_PHOTOS)
+RESTING_SHOWS: Final = "resting_shows"
+"""Decision 0058: `Plan.resting`."""
+CAPABILITIES: Final[tuple[str, ...]] = (SCENE_PACE, SPARE_PHOTOS, RESTING_SHOWS)
 
 
 def select_control(offer: ControlHello) -> ControlSelection | None:

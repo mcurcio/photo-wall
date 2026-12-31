@@ -1,8 +1,8 @@
 """The HTTP of the Pi's own page (decision 0055): what it answers, what one visitor may cost, that it ends
 when nobody looks, the socket it takes from systemd and its unit files; and the question it asks Central.
 
-Mutation probes: draw per request; drop HEAD_SECONDS or EXCHANGE_SECONDS; answer a POST, or a name anyone can
-register; turn away the newest visitor rather than the longest silent; end while an answer is being drawn; let
+Mutation probes: draw per request; drop HEAD_SECONDS or EXCHANGE_SECONDS; answer a name anyone can register; take a press
+without its Origin; turn away the newest visitor rather than the longest silent; end while an answer is being drawn; let
 the ask to Central run on the visitor's time: each fails here."""
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import asyncio
 import json
 import socket
 import threading
+import time
 from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -30,6 +31,7 @@ from appliance.page.server import MAX_OPEN, PageServer, systemd_listener
 from appliance.page.view import CentralAnswer
 from contracts.central_identity import identity_body
 from contracts.node_link import NODE_PAGE_PORT
+from contracts.node_output import Power
 from nodeapi.stored import BusAway
 from uplink.origin import Origin
 
@@ -37,7 +39,11 @@ HOST = b"\r\nHost: 192.0.2.7\r\n\r\n"
 GET = b"GET / HTTP/1.1" + HOST
 
 
-def visit(drive, *, page=b"<!doctype html>page", idle=.3, takes=.02, **limits):
+async def _no_press(_power):
+    raise AssertionError("nobody pressed")
+
+
+def visit(drive, *, page=b"<!doctype html>page", idle=.3, takes=.02, press=_no_press, **limits):
     """`drive(ask)` against a server; `ask(raw)` sends bytes and returns the whole answer. Returns what
     drive returned and how many times the page was drawn, once the server has ended by itself."""
     drawn = []
@@ -52,7 +58,7 @@ def visit(drive, *, page=b"<!doctype html>page", idle=.3, takes=.02, **limits):
     async def main():
         listener = socket.create_server(("127.0.0.1", 0))
         port = listener.getsockname()[1]
-        serving = asyncio.create_task(PageServer(draw, idle=idle, **limits).serve(listener))
+        serving = asyncio.create_task(PageServer(draw, press, idle=idle, **limits).serve(listener))
 
         async def ask(raw: bytes) -> bytes:
             reader, writer = await asyncio.open_connection("127.0.0.1", port)
@@ -78,7 +84,7 @@ def test_it_serves_the_page_with_its_fences():
     head, _, body = once(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n").partition(b"\r\n\r\n")
     assert head.startswith(b"HTTP/1.1 200 OK\r\n") and body == b"<!doctype html>page"
     for fence in (b"Content-Security-Policy: default-src 'none'", b"frame-ancestors 'none'", b"X-Content-Type-Options: nosniff",
-                  b"Cache-Control: no-store", b"Referrer-Policy: no-referrer", b"Connection: close"):
+                  b"Cache-Control: no-store", b"Referrer-Policy: same-origin", b"Connection: close"):
         assert fence in head, fence
     assert b"unsafe" not in head and b"Server:" not in head
 
@@ -233,6 +239,94 @@ def test_the_units_hold_the_port_the_user_and_the_order_of_the_wall():
                  if line.startswith("Wants=")).split("=", 1)[1].split()
     assert "photo-wall-page.socket" in wants and "photo-wall-page.service" not in wants
     assert NODE_PAGE_PORT == 80          # the console links `http://<address>/` (domain/node-layer.tsx)
+
+
+# --- a press (decision 0061) --------------------------------------------------------------------------
+
+def form(body: bytes = b"power=off", *, host: bytes = b"192.0.2.7", origin: bytes | None = b"http://192.0.2.7",
+         length: bytes | None = None, more: bytes = b"") -> bytes:
+    said = b"" if origin is None else b"\r\nOrigin: " + origin
+    return (b"POST /holds HTTP/1.1\r\nHost: " + host + said + more + b"\r\nContent-Length: "
+            + (str(len(body)).encode() if length is None else length) + b"\r\n\r\n" + body)
+
+
+def pressing(raw: bytes, taken: bool = True) -> tuple[bytes, list]:
+    """The answer to `raw`, and what was pressed."""
+    pressed = []
+
+    async def press(power):
+        pressed.append(power)
+        return taken
+    return once(raw, press=press), pressed
+
+
+@pytest.mark.parametrize(("body", "power"), [(b"power=off", Power.OFF), (b"power=on", Power.ON), (b"power=resume", None)])
+def test_a_press_goes_to_the_pi_and_back_to_the_page(body, power):
+    answer, pressed = pressing(form(body))
+    assert answer.startswith(b"HTTP/1.1 303 ") and b"\r\nLocation: /\r\n" in answer and pressed == [power]
+
+
+@pytest.mark.parametrize(("raw", "status"), [
+    # No other web site can press for a visitor: the browser says whose page the form was on.
+    (form(origin=None), b"403"), (form(origin=b"null"), b"403"), (form(origin=b"http://evil.example"), b"403"),
+    (form(origin=b"https://192.0.2.7"), b"403"), (form(origin=b"http://192.0.2.7:8080"), b"403"),
+    (form(origin=b"http://192.0.2.7", more=b"\r\nOrigin: http://evil.example"), b"403"),
+    (form(host=b"evil.example", origin=b"http://evil.example"), b"421"),
+    (form(b"power=dim"), b"400"), (form(b""), b"400"), (form(b"power=off&power=on"), b"400"), (form(length=b"-1"), b"400"),
+    (form(length=b"99999999"), b"400"), (form(length=b"9" * 5000), b"400"), (form(length=b"9", more=b"\r\nContent-Length: 9"), b"400"),
+    (b"GET /holds HTTP/1.1" + HOST, b"405"), (b"POST /holds/x HTTP/1.1" + HOST, b"405")])
+def test_any_other_press_is_refused_and_presses_nothing(raw, status):
+    answer, pressed = pressing(raw)
+    assert answer.split(b" ")[1] == status and pressed == []
+
+
+def test_one_who_sends_no_form_makes_room_for_one_who_asks():
+    """Mutation probe: count a press's head as said -> sixteen of them turn everyone away."""
+    async def heads(ask):
+        held = [await asyncio.open_connection("127.0.0.1", ask.port) for _ in range(MAX_OPEN)]
+        for _reader, writer in held:
+            writer.write(form(length=b"20"))
+        await asyncio.sleep(.1)
+        answered = await ask(GET)
+        for _reader, writer in held:
+            writer.close()
+        return answered
+    assert b"200 OK" in visit(heads, idle=1)[0]
+
+
+@pytest.mark.parametrize("name", [b"Host", b"Origin", b"Content-Length"])
+def test_a_header_of_blanks_costs_no_time(name):
+    """Mutation probe: trim the blanks in the pattern -> minutes, in which nobody is answered."""
+    raw = b"POST /holds HTTP/1.1\r\n" + name + b":" + b" " * 8000 + b"\n\r\n\r\n"
+    started = time.monotonic()
+    assert once(raw).split(b" ")[1] in (b"421", b"403") and time.monotonic() - started < 2
+
+
+def test_a_form_that_never_comes_whole_is_dropped(monkeypatch):
+    monkeypatch.setattr(server, "HEAD_SECONDS", .2)
+    assert pressing(form(length=b"20")) == (b"", [])
+
+
+def test_a_press_that_came_to_nothing_says_so():
+    answer, _ = pressing(form(), taken=False)
+    assert answer.startswith(b"HTTP/1.1 503 ") and b"could not do that just now" in answer
+
+
+def test_the_page_after_a_press_is_drawn_anew():
+    """Mutation probe: keep the shared drawing -> the button seems to have done nothing for 2 seconds."""
+    async def press(_power):
+        return True
+
+    async def look_press_look(ask):
+        return [await ask(raw) for raw in (GET, GET, form(), GET)]
+    answers, drawn = visit(look_press_look, press=press)
+    assert [answer.split(b" ")[1] for answer in answers] == [b"200", b"200", b"303", b"200"] and drawn == 2
+
+
+def test_a_press_the_bus_does_not_answer_is_not_taken():
+    with socket.create_server(("127.0.0.1", 0)) as closed:
+        port = closed.getsockname()[1]
+    assert asyncio.run(runner.press(Power.OFF, url=f"nats://127.0.0.1:{port}")) is False
 
 
 # --- asking Central ---------------------------------------------------------------------------------

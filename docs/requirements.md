@@ -12,6 +12,8 @@ Immich remains the system of record for media and library metadata. Photo Wall o
 
 ## Central media boundary
 
+**Changed by the owner's answer of 2026-12-31** ([0057](decisions/0057-the-parts-on-each-pi.md#the-three-answers), guidance): the Player never knows about Immich. A Node's Content may contact Immich, for that Node's own shows. Central's shows still get their media from Central. No Node has its own shows or a Content part yet, so until one is built the rest of this section describes every Node.
+
 Players must be completely Immich-unaware. The central show system supplies all Player media and playback instructions, owns every Immich interaction, and translates upstream assets into upstream-neutral Player asset identities. Players must have no Immich-specific SDK, integration logic, queries, credentials, or upstream configuration, and must never contact Immich directly, including through a media redirect.
 
 This boundary applies to Player software, configuration, protocols, and network access. It does not require stripping embedded metadata from the supplied media bytes.
@@ -206,7 +208,7 @@ Players may reuse surviving content-addressed files only after validating them a
 
 ### Progression, visibility, and target control
 
-An overlay can cover output while the underlying Run continues advancing virtually. On release, each target uses the underlying Run's current intended state, including its current video position or lighting transition value. Hidden changes are not replayed. Players can optimize invisible rendering while preserving logical progression and readiness for reveal.
+A Run covered on a Frame rests there: it plays nothing, and goes on with its next picture, from that picture's beginning, when it is uncovered (owner, 2026-12-29: "Rest", "Only visible content matters."; [0058](decisions/0058-a-covered-show-rests.md)). On any other target, such as a lamp, the underlying Run continues advancing virtually, and on release the target takes its current intended state. Hidden changes are not replayed. Players can optimize invisible rendering while preserving logical progression and readiness for reveal.
 
 Control is evaluated per target. If an overlay covers a Scene's portraits but omits its lamp, the underlying Scene continues controlling that lamp. If the overlay also takes the lamp, the underlying lighting state advances virtually and regains effect at its current value when control returns. A Scene's cues do not affect targets on which its output is superseded.
 
