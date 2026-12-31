@@ -144,7 +144,7 @@ def _spare(asset, **fields):
 
 
 def test_a_round_shows_the_spares_first_then_the_plans_own_photos():
-    """Decision 0055: past the plan the first picture is one not seen lately, never the one just shown;
+    """Decision 0056: past the plan the first picture is one not seen lately, never the one just shown;
     a spare the Player no longer holds is passed over. Mutation probe: list the spares last."""
     old, older = _spare("old"), _spare("older", after_end="leave_as_is")
     plan, continuation = _plan(spares=(older, old))

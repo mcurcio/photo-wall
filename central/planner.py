@@ -230,7 +230,7 @@ class PlayerProposal(Model):
     # Decision 0032 (slice B): each Run's continuation on each of this Player's Outputs past its
     # layers (central/wall_plan/continuation.py `continuation_lists`).
     continuations: tuple[Continuation, ...] = ()
-    # Decision 0055: the photos each Output may list as spares now: (output id, asset id).
+    # Decision 0056: the photos each Output may list as spares now: (output id, asset id).
     may_spare: frozenset[tuple[str, str]] = frozenset()
 
 
@@ -925,7 +925,7 @@ class _ProjectionBuilder:
         # photo of each layer they keep whole (a held layer, an offered successor).
         self.actions = actions or _Applied()
         self.paced = paced or PacedPlan()      # decision 0054 (central/planner_paced.py)
-        self.spare_source = spare_source or SpareSource()      # decision 0055
+        self.spare_source = spare_source or SpareSource()      # decision 0056
         self.may_spare: dict[str, set[tuple[str, str]]] = {}
         self.fitting: dict[tuple, int] = {}         # this pass's counts (`_fitting`)
         self.fixed_photos: dict[str, str] = {}
@@ -1670,7 +1670,7 @@ class _ProjectionBuilder:
 
     def _with_spares(self, segments: Sequence[ContinuationSegment],
                      planned: Sequence[PlannedPhoto]) -> list[ContinuationSegment]:
-        """Decision 0055: each segment with the photos its Frame showed last in its Scene that it may
+        """Decision 0056: each segment with the photos its Frame showed last in its Scene that it may
         still show, and how many of them it may list (central/wall_plan/spares.py). None for hand-placed
         photos, nor for one that keeps its steps' lengths."""
         if not self.spare_source.shown:
@@ -1796,7 +1796,7 @@ def project(
 
     `quiet` (decision 0054): the Frames of Pis Central does not hear from, which set no step's length.
 
-    `spares` (decision 0055): what the Frames whose Player reads spares showed last, for the
+    `spares` (decision 0056): what the Frames whose Player reads spares showed last, for the
     continuations alone; it changes no layer.
 
     `actions` (decision 0036, slice 3): a lock withdrawn by a skip, a pause or a listing is not

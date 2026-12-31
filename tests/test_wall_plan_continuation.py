@@ -143,7 +143,7 @@ def spares_of(lists):
 
 
 def test_spares_are_listed_the_longest_unseen_first_within_the_frames_limit():
-    """Decision 0055: the last shown are taken, the longest unseen of them plays first."""
+    """Decision 0056: the last shown are taken, the longest unseen of them plays first."""
     lists = continuation_lists([with_spares("left", ("a",), ("newest", "newer", "older", "oldest"), 3)],
                                extents={}, guard={})
     assert spares_of(lists) == {"out-left": ["older", "newer", "newest"]}

@@ -162,7 +162,7 @@ offer at or past that readiness's revision (`central/wall_plan/continuation.py`
 reserved on its Frame so the wall plan never gives it to another Frame meanwhile; and each Frame's
 reported show-clock bound, which sets that Frame's hand-over guard. Each proposal's continuations
 travel on the offered Plan, and a change to them alone is a new revision, except one of spares
-([0055](decisions/0055-spare-photos.md)) that leaves the offered ones allowed and as many
+([0056](decisions/0056-spare-photos.md)) that leaves the offered ones allowed and as many
 (`_continues_alike`). What each Frame showed last, from which spares come, is read only for Players
 that offered `spare_photos` (`_spare_source_in`).
 

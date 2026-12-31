@@ -84,7 +84,7 @@ def test_a_pass_over_fifty_thousand_photos_reads_only_the_top_of_its_line(regist
             return result, lines, time.perf_counter() - started
 
     shape = ShapeBounds(classes=(ShapeClass(video=False, min_ratio=1, max_ratio=2),))
-    with registry.db.transaction() as conn:             # decision 0055: past PostgreSQL's prepared plan
+    with registry.db.transaction() as conn:             # decision 0056: past PostgreSQL's prepared plan
         counted = repository.scene_lines_in(conn)
         keys = frozenset(source.pool_key for source in counted.sources({"family:1"}).values())
         counts = []

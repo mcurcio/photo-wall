@@ -398,7 +398,7 @@ def _shape_class(target: FitTarget, crop_limit: float, *, video: bool) -> ShapeC
 
 
 def still_bounds(target: FitTarget, crop_limit: float) -> ShapeBounds:
-    """`shape_bounds` of one Frame for photos alone, no video (decision 0055 counts what fits by it)."""
+    """`shape_bounds` of one Frame for photos alone, no video (decision 0056 counts what fits by it)."""
     return ShapeBounds(classes=(_shape_class(target, crop_limit, video=False),))
 
 

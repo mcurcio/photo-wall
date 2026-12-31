@@ -800,7 +800,7 @@ FORTY = tuple(candidate(f"p{n}", captured=n) for n in range(40))
 
 
 def test_at_an_hour_a_photo_a_frame_has_the_photos_it_showed_to_go_on_with():
-    """Decision 0055, the case it is for: an hour a photo leaves one photo in the plan, so a cut-off
+    """Decision 0056, the case it is for: an hour a photo leaves one photo in the plan, so a cut-off
     Frame showed it for the whole outage. It goes on with those it showed before, the longest unseen
     first, and its layers are as they were without them."""
     shown = [f"p{n}" for n in range(5)]

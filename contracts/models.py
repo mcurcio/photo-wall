@@ -389,7 +389,7 @@ class UnfilledSpan(Model):
 
 
 class SparePhoto(Model):
-    """A photo a continuation may show that this plan does not play (decision 0055): one its Frame
+    """A photo a continuation may show that this plan does not play (decision 0056): one its Frame
     has shown in this Scene, still allowed there. `spare_id` names it by its Output, Run and copy, so
     it is the same in every plan that lists it. The Player shows it only when it still holds the copy:
     it is never fetched, reported or counted against readiness."""
@@ -441,7 +441,7 @@ class Continuation(Model):
     # Decision 0054: each still too shows for as long as its layer does in the plan, not for
     # `seconds` (One video leads: every Frame's list repeats the same steps). Serialised only when true.
     keeps_steps: bool = False
-    # Decision 0055: shown before `photos` in each round, each for `seconds`, in this order (the
+    # Decision 0056: shown before `photos` in each round, each for `seconds`, in this order (the
     # longest unseen first); only those the Player holds. Serialised only when non-empty.
     spares: tuple[SparePhoto, ...] = ()
 

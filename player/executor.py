@@ -125,7 +125,7 @@ class _Assignment:
 
 @dataclass
 class _Spare:
-    """A photo the held plan lists as a spare (decision 0055), apart from the plan's assignments: it is
+    """A photo the held plan lists as a spare (decision 0056), apart from the plan's assignments: it is
     never fetched, prepared, started or reported. `path`: its file while the cache holds it (it is
     not pinned, so a planned photo's download may take its room)."""
 
@@ -765,7 +765,7 @@ class Executor:
                     path=source.path, source=named)
 
     def _may_use_spares(self, continuation: Continuation) -> bool:
-        """A continuation's spares (decision 0055) go on while its Run does: not once Central withdrew
+        """A continuation's spares (decision 0056) go on while its Run does: not once Central withdrew
         every photo of the plan it lists."""
         return not self._cancelled.union(self._revoked).issuperset(continuation.photos)
 

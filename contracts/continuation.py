@@ -75,7 +75,7 @@ def _slot_layer(continuation: Continuation, slot: int, begin: float, finish: flo
 
 
 def spare_id(output_id: str, run_id: str, variant: Variant) -> str:
-    """A spare's id (`SparePhoto`, decision 0055): the same in every plan of its Run on its Output that
+    """A spare's id (`SparePhoto`, decision 0056): the same in every plan of its Run on its Output that
     lists this copy."""
     canonical = json.dumps([output_id, run_id, variant.key], separators=(",", ":"))
     return f"{SPARE_PREFIX}{hashlib.sha256(canonical.encode()).hexdigest()[:32]}"
@@ -91,7 +91,7 @@ def _spare_layer(like: Layer, spare: SparePhoto) -> Layer:
 
 def continuation_sources(plan: Plan, continuation: Continuation) -> tuple[Layer, ...]:
     """Every photo `continuation` cycles through, as the layer its slots copy, in the order of a
-    round: its spares (decision 0055), then the plan's own layers it lists."""
+    round: its spares (decision 0056), then the plan's own layers it lists."""
     layers = {layer.assignment_id: layer for layer in plan.layers}
     listed = tuple(layers[photo] for photo in continuation.photos)
     return (*(_spare_layer(listed[0], spare) for spare in continuation.spares), *listed)

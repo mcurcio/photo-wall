@@ -1688,7 +1688,7 @@ def test_readiness_is_numbered_again_when_the_clock_bound_central_holds_drifts_o
     assert rig.executor.readiness().sequence > first.sequence
 
 
-# Decision 0055: spare photos.
+# Decision 0056: spare photos.
 
 def _in_cache(rig, data: bytes, *, pin="once") -> None:
     """A copy the Pi still has from an earlier plan: whole, and nothing keeps it."""

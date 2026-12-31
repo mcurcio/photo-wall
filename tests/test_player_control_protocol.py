@@ -533,7 +533,7 @@ def test_a_scenes_pace_reaches_only_a_player_that_reads_it():
 
 
 def test_spare_photos_reach_only_a_player_that_reads_them():
-    """Decision 0055: a Player on an older release repeats the plan's own photos, whichever other field
+    """Decision 0056: a Player on an older release repeats the plan's own photos, whichever other field
     it reads. Mutation probe: send `spares` to every Player (`sent_plan`)."""
     configuration, plan = after_end_plan()
     kept = plan.layers[0]

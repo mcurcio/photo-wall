@@ -50,7 +50,7 @@ class ControlDelivery(Model):
 SCENE_PACE: Final = "scene_pace"
 """Decision 0054: `Layer.ends_early` and `Continuation.keeps_steps`."""
 SPARE_PHOTOS: Final = "spare_photos"
-"""Decision 0055: `Continuation.spares`."""
+"""Decision 0056: `Continuation.spares`."""
 CAPABILITIES: Final[tuple[str, ...]] = (SCENE_PACE, SPARE_PHOTOS)
 
 

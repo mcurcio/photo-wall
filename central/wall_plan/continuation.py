@@ -11,7 +11,7 @@ Two rules, one home each:
   (an extent of this pass's walk, a fixed showing, a reservation, or an earlier segment's list).
   Segments are walked by (start, frame id, run id), so every list of one pass is disjoint from every
   other.
-- **Spares** (decision 0055): once every list is made, each segment takes up to `spare_limit` of its
+- **Spares** (decision 0056): once every list is made, each segment takes up to `spare_limit` of its
   spare candidates by the same test, one per segment in turn, so no spare takes a photo from a list
   and no Frame takes them all. Listed the longest unseen first.
 - **What an offer holds** (`held_reservations`): every photo of a plan's continuations, spares included, is
@@ -66,7 +66,7 @@ class ContinuationSegment(Model):
     until: Instant | None = None
     keeps_steps: bool = False       # contracts/models.py `Continuation.keeps_steps` (decision 0054)
     candidates: tuple[ListedPhoto, ...]
-    # Decision 0055: what it may list as spares, the last shown first, and how many its Frame may.
+    # Decision 0056: what it may list as spares, the last shown first, and how many its Frame may.
     spares: tuple[SpareCandidate, ...] = ()
     spare_limit: int = Field(default=0, ge=0)
 

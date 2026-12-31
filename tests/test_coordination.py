@@ -1138,7 +1138,7 @@ def _spared(plan):
 
 
 def test_a_frame_is_offered_what_it_showed_before_and_no_other_frame_is_given_it(registry):
-    """Decision 0055 end to end: the offer lists the Frame's last shown photos, the longest unseen
+    """Decision 0056 end to end: the offer lists the Frame's last shown photos, the longest unseen
     first, and while it stands the other Frame is planned none of them (that an offer holds them is
     `held_reservations`' own test, tests/test_wall_plan_continuation.py)."""
     coordinator, players, before = _spare_wall(registry)

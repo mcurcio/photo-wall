@@ -319,7 +319,7 @@ def test_a_presented_report_racing_the_next_offer_still_counts_as_shown(
 
 
 def test_the_photos_a_frame_showed_last_in_a_scene_are_read_newest_first_across_passes(registry, store):
-    """Decision 0055: a new pass does not empty them, and another Frame's, another Scene's and what was
+    """Decision 0056: a new pass does not empty them, and another Frame's, another Scene's and what was
     only offered are not among them. Mutation probe: read the current pass alone."""
     with registry.db.transaction() as conn:
         shown_now(store, conn,

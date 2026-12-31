@@ -1,4 +1,4 @@
-"""How many spare photos a Frame may hold (decision 0055). Pure.
+"""How many spare photos a Frame may hold (decision 0056). Pure.
 
 A spare is a photo a Frame has shown, listed for it to repeat while Central is gone. While it is listed
 no other Frame may show it, so spares are taken only from what the wall has left over: the photos that

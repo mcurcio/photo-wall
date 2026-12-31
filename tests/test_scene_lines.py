@@ -53,7 +53,7 @@ def test_holding_names_the_pools_that_hold_each_photo_whatever_the_line_read(reg
 
 
 def test_fitting_counts_each_photo_of_the_pools_that_the_shape_admits_once(registry):
-    """What spare photos may come from (decision 0055), as `PoolLines.fitting` counts it: a photo two
+    """What spare photos may come from (decision 0056), as `PoolLines.fitting` counts it: a photo two
     pools hold counts once, and the count stops at its limit. Mutation probe: count the pools' rows."""
     wide = [photo(f"w{index}", taken_at=1000.0 + index, width=3840, height=2160) for index in range(3)]
     tall = [photo("t0", taken_at=1000.0, width=2160, height=3840)]

@@ -149,7 +149,7 @@ def _renewal_at(projection: Projection, quantum: float) -> float | None:
 
 def _continues_alike(offered: tuple[Continuation, ...], proposal: PlayerProposal) -> bool:
     """Whether the `offered` continuations still serve for the proposal's: the same, or apart only in
-    spares each still allowed, and as many (decision 0055: other spares alone are no reason for a new
+    spares each still allowed, and as many (decision 0056: other spares alone are no reason for a new
     offer; the next one brings them)."""
     def bare(continuations: tuple[Continuation, ...]) -> list[Continuation]:
         return [each.model_copy(update={"spares": ()}) for each in continuations]
@@ -831,7 +831,7 @@ class Coordinator:
 
     def _spare_source_in(self, conn, configurations: dict[str, PlayerConfiguration],
                          scene_ids: Iterable[str]) -> SpareSource:
-        """Decision 0055: what the Frames of the Players that read spares showed last in each Scene, and
+        """Decision 0056: what the Frames of the Players that read spares showed last in each Scene, and
         those photos as they are now. None when that cannot be read: the plan stands without them."""
         try:
             with conn.transaction():

@@ -1,5 +1,5 @@
 <!-- page-kind: decision -->
-# 0055 — Spare photos: a cut-off Frame has more to show
+# 0056 — Spare photos: a cut-off Frame has more to show
 
 **Date:** 2026-12-31 · **Page kind:** decision · **Status:** proposed; merging it accepts it. Not yet seen on a Pi. **Layer:** module (the continuation, Central's Planner and wall plan, the Player's executor). **Builds on:** [0032](0032-the-player-continues-centrals-plan.md) (the continuation), [0054](0054-pace.md) (what a Player reads).
 
