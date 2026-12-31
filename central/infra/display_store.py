@@ -114,6 +114,7 @@ from central.displays.picture import (
     edited_test_pattern,
     effective_picture,
     hardware_answered,
+    held,
     kept_alive,
     kept_picture,
     picture_digest,
@@ -175,6 +176,15 @@ from central.displays.views import (
 )
 from central.fleet.node_bus_presence import bus_links_in, node_reach
 from central.house_time.calculator import day_start, house_date
+from central.infra.frame_setup_rows import (
+    SETUP_COLUMNS,
+    SETUP_JOIN,
+    next_setup_deadline_in,
+    setup_hold,
+    setup_test_pattern,
+    sitting_open_in,
+    typed_picture_in,
+)
 from central.infra.house_store import house_time_in
 from central.infra.listen import listen
 from central.infra.node_link_store import PgLinkStores
@@ -595,22 +605,28 @@ def write_picture(conn: Any, display_id: UUID, record: PictureRecord, *, by: Act
     """Store `record.picture` on the Display and append `record` as its next kept picture history
     entry, in the caller's transaction (a failed append fails the Done or Copy): the one kept picture
     write. First, when the stored values differ from the Display's newest kept entry, the change
-    made outside Photo Wall is recorded (`picture_history.unrecorded_record`). `by` stamps the
-    Display and both entries. ValueError("picture_history_kind") unless `record` is KEPT_DONE or
-    KEPT_COPIED."""
-    if record.kind not in (PictureEntryKind.KEPT_DONE, PictureEntryKind.KEPT_COPIED):
+    made outside Photo Wall is recorded (`picture_history.unrecorded_record`). A person's or a
+    measured setup's change (KEPT_DONE, KEPT_COPIED) also stands as `typed` in the setup by eye
+    (`typed_picture_in`), so working its values out again leaves it alone. `by` stamps the Display and
+    both entries. ValueError("picture_history_kind") unless `record` is KEPT_DONE, KEPT_COPIED or
+    KEPT_SET_UP."""
+    if record.kind not in (PictureEntryKind.KEPT_DONE, PictureEntryKind.KEPT_COPIED, PictureEntryKind.KEPT_SET_UP):
         raise ValueError("picture_history_kind")
     row = conn.execute(f"SELECT {PICTURE_COLUMNS} FROM displays d WHERE d.id=%s FOR NO KEY UPDATE",  # noqa: S608
                        (display_id,)).fetchone()
-    unrecorded = unrecorded_record(latest_kept_in(conn, display_id), stored_picture(row))
+    stored = stored_picture(row)
+    unrecorded = unrecorded_record(latest_kept_in(conn, display_id), stored)
     if unrecorded is not None:
         append_kept_in(conn, display_id, unrecorded, by=by)
+    now = _CLOCK.now_in(conn)
+    if record.kind is not PictureEntryKind.KEPT_SET_UP:
+        typed_picture_in(conn, display_id, stored, record.picture, now=now, by=by)
     fields = picture_fields(record.picture)
     fields = {**fields, "hardware_picture": Jsonb(dict(record.picture.hardware)),
               "correction": None if fields["correction"] is None else Jsonb(fields["correction"])}
     conn.execute(f"UPDATE displays SET {', '.join(f + '=%s' for f in PICTURE_FIELDS)}, "  # noqa: S608
                  "changed_at=%s, changed_by=%s WHERE id=%s",
-                 (*(fields[f] for f in PICTURE_FIELDS), _CLOCK.now_in(conn), by, display_id))
+                 (*(fields[f] for f in PICTURE_FIELDS), now, by, display_id))
     append_kept_in(conn, display_id, record, by=by)
 
 
@@ -671,7 +687,7 @@ def record_picture_report(conn: Any, device_id: str, report: PictureReport, now:
     and its Display."""
     previous = conn.execute("SELECT picture_report FROM outputs WHERE device_id=%s AND output_id=%s FOR UPDATE",
                             (device_id, report.output_id)).fetchone()
-    report = kept_report(None if previous is None else _stored_picture_report(previous), report)
+    report = kept_report(None if previous is None else stored_picture_report(previous), report)
     stored = json.loads(encode_picture_report(report))
     if previous is None or previous["picture_report"] != stored:
         conn.execute(
@@ -947,7 +963,8 @@ class _OutputDocuments:
 def _until_next_deadline(conn: Any, device_id: str, now: float, *, trials: TrialProjection) -> float:
     """Seconds from Central's `now` until the earliest of: a live console test on the Node's
     Outputs ends, a picture session's idle deadline on a Display last seen on them, an active
-    Position trial's idle or hard deadline on its Frames (`trials.next_deadline_in`), the Node's
+    Position trial's idle or hard deadline on its Frames (`trials.next_deadline_in`), a setup by
+    eye's lease or a hold's end on them (`next_setup_deadline_in`), the Node's
     timetables' first change after now (a hold's end is one when it changes the power; one that
     does not changes no document), and the next house midnight (the horizon moves), which always
     comes."""
@@ -958,6 +975,9 @@ def _until_next_deadline(conn: Any, device_id: str, now: float, *, trials: Trial
         "JOIN displays d ON d.id=o.display_id WHERE o.device_id=%(device)s AND (d.picture_session->>'idle_until')::float8 > %(now)s)) AS deadline",
         {"device": device_id, "now": now}).fetchone()
     deadlines = [] if row["deadline"] is None else [row["deadline"]]
+    setup = next_setup_deadline_in(conn, device_id, now)
+    if setup is not None:
+        deadlines.append(setup)
     trial = trials.next_deadline_in(conn, device_id=device_id, now=now)
     if trial is not None:
         deadlines.append(trial)
@@ -1017,13 +1037,13 @@ def output_documents(conn: Any, device_id: str, now: float, *, trials: TrialProj
     rows = conn.execute(
         "SELECT seen.output_id, f.id AS frame_id, f.generation AS frame_generation, "
         "f.configuration_revision AS frame_revision, d.id AS d_id, d.power_method, d.switch_input_on_power_on, d.never_off_on_other_input, "
-        f"{PICTURE_COLUMNS}, d.hardware_restore, {_SESSION_COLUMNS}, seen.document_change, seen.document_digest, "
+        f"{PICTURE_COLUMNS}, d.hardware_restore, {_SESSION_COLUMNS}, {SETUP_COLUMNS}, seen.document_change, seen.document_digest, "
         "seen.region_change, seen.region_digest, seen.picture_change, f.calibration, "
         "seen.trial_change, seen.trial_digest, seen.trial_document, "
         f"seen.picture_digest, COALESCE(f.turn, 0) AS turn, {_TEST_COLUMNS}, {SCREEN_COLUMNS} "
         "FROM outputs seen LEFT JOIN displays d ON d.id=seen.display_id "
         "LEFT JOIN frames f ON f.device_id=seen.device_id AND f.output_id=seen.output_id "
-        f"{_TEST_JOIN} WHERE seen.device_id=%(device)s ORDER BY seen.output_id",
+        f"{_TEST_JOIN} {SETUP_JOIN} WHERE seen.device_id=%(device)s ORDER BY seen.output_id",
         {"device": device_id}).fetchall()
     in_force = {row["frame_id"]: trials.trial_in(conn, frame_id=row["frame_id"], now=now)
                 for row in rows if row["frame_id"] is not None and row["output_id"] in OUTPUT_IDS}
@@ -1074,7 +1094,8 @@ def output_documents(conn: Any, device_id: str, now: float, *, trials: TrialProj
             stored, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
 
         picture = _picture_in_force(row, now)
-        pattern = None if _no_display(row) else session_test_pattern(picture_session(row), now)
+        drawing = setup_test_pattern(row, now)
+        pattern = None if _no_display(row) else drawing or session_test_pattern(picture_session(row), now)
         digest = picture_digest(picture, pattern)
         picture_change = (row["picture_change"] or 0) + (row["picture_digest"] != digest)
         wanted = picture_document(output_id, picture_change, picture, pattern)
@@ -1084,7 +1105,7 @@ def output_documents(conn: Any, device_id: str, now: float, *, trials: TrialProj
                 "changed_by='central' WHERE device_id=%s AND output_id=%s",
                 (picture_change, digest, Jsonb(json.loads(encode_picture_document(wanted))), now, device_id,
                  output_id))
-            if not _no_display(row):
+            if not _no_display(row) and drawing is None:    # a setup picture is a press, not a value sent
                 port = Port(device_id, output_id)
                 append_sent_in(conn, port, picture_change, display_id=row["d_id"], frame_id=row["frame_id"], by="central",
                                record=sent_record(session=picture_session(row), now=now,
@@ -1107,11 +1128,14 @@ def _trial_digest(trial: TrialInForce | None) -> str:
 def _picture_in_force(row: Mapping[str, Any], now: float) -> DisplayPicture:
     """What the picture document carries for the Display last seen on the Output: the picture in
     force (its open session's draft while live, `reverted` once the lease ran out with no Done;
-    `picture.effective_picture`) with a Revert's pending instruction beside it
+    `picture.effective_picture`), under the Frame's hold unless a session is live (what is being
+    changed is shown as it is; `picture.held`), with a Revert's pending instruction beside it
     (`picture.with_restore`), or a new Display's (`default_picture`) when none was seen."""
     if _no_display(row):
         return default_picture()
-    return with_restore(effective_picture(stored_picture(row), picture_session(row), now),
+    session = picture_session(row)
+    hold = None if session is not None and session.lease.live(now) else setup_hold(row)
+    return with_restore(held(effective_picture(stored_picture(row), session, now), hold, now),
                         {code: int(value) for code, value in row["hardware_restore"].items()})
 
 
@@ -1314,8 +1338,8 @@ _PICTURE_FACTS: Final = (
 # and the Output's picture facts.
 _PICTURE_FRAME: Final = (
     f"SELECT f.id AS frame_id, f.device_id, seen.display_id, seen.connected, {_PICTURE_FACTS}, "  # noqa: S608
-    f"d.id AS d_id, {PICTURE_COLUMNS}, {_SESSION_COLUMNS} FROM frames f "
-    f"{SEEN_DISPLAY_JOIN} LEFT JOIN displays d ON d.id=seen.display_id")
+    f"d.id AS d_id, {PICTURE_COLUMNS}, {_SESSION_COLUMNS}, {SETUP_COLUMNS} FROM frames f "
+    f"{SEEN_DISPLAY_JOIN} LEFT JOIN displays d ON d.id=seen.display_id {SETUP_JOIN}")
 
 # A session (by its id, as text) with its Display and the picture facts of the Output of the Frame it
 # was opened on.
@@ -1354,7 +1378,7 @@ def _stored_picture_document(row: Mapping[str, Any]) -> PictureDocument | None:
         return None
 
 
-def _stored_picture_report(row: Mapping[str, Any]) -> PictureReport | None:
+def stored_picture_report(row: Mapping[str, Any]) -> PictureReport | None:
     """The Output's recorded picture report; None when there is none."""
     try:
         return None if row["picture_report"] is None else decode_picture_report(_json_bytes(row["picture_report"]))
@@ -1365,7 +1389,7 @@ def _stored_picture_report(row: Mapping[str, Any]) -> PictureReport | None:
 def _offered(row: Mapping[str, Any]) -> tuple[HardwareSetting, ...] | None:
     """What the display recorded on the Output offers (`hardware.offered_for` of the Output's
     recorded identity and picture report); None: not known."""
-    return offered_for(_identity(row["seen_identity"]), _stored_picture_report(row))
+    return offered_for(_identity(row["seen_identity"]), stored_picture_report(row))
 
 
 def _hardware_view(row: HardwareRow) -> HardwareSettingView:
@@ -1400,12 +1424,12 @@ class PgPictureSessions:
             now = _CLOCK.now_in(conn)
             session = picture_session(row)
             picture = default_picture() if row["d_id"] is None else kept_picture(stored_picture(row), session, now)
-        document, report = _stored_picture_document(row), _stored_picture_report(row)
+        document, report = _stored_picture_document(row), stored_picture_report(row)
         offered = _offered(row)
         answered = report is not None and hardware_answered(picture.hardware, document, report)
         live = session is not None and session.lease.live(now)
         status = picture_status(bound=row["device_id"] is not None and row["display_id"] is not None,
-                                picture=picture, document=document, report=report)
+                                picture=picture if live else held(picture, setup_hold(row), now), document=document, report=report)
         signal = None if report is None or report.signal is None else SignalView(
             in_force=report.signal.in_force, result=report.signal.result,
             answered=signal_answered(document, report))
@@ -1434,6 +1458,8 @@ class PgPictureSessions:
             if display_id is None:
                 raise DisplayRefused("no_display", 409)
             now = _CLOCK.now_in(conn)
+            if sitting_open_in(conn, now=now, frame_id=frame_id, display_id=display_id):
+                raise DisplayRefused("setup_open", 409)
             stored = _fold_in(conn, display_id, now, by=by)
             if stored is None:
                 raise DisplayRefused("session_open", 409)
@@ -1467,7 +1493,8 @@ class PgPictureSessions:
         """The Display's light, live on the Display. unknown_session, session_ended, stale_sequence."""
         with self._db.transaction() as conn:
             _row, session, now = self._session_in(conn, session_id)
-            changed = edited_light(session, DisplayLight(matched_lux=edit.matched_lux, black=edit.black),
+            changed = edited_light(session, DisplayLight(
+                matched_lux=edit.matched_lux, black=edit.black, glass=session.draft.light.glass),
                                    expected_sequence=edit.expected_sequence, now=now)
             self._write_session_in(conn, changed, now, by=by)
         return PictureSequence(sequence=changed.sequence)
@@ -1513,7 +1540,7 @@ class PgPictureSessions:
         with self._db.transaction() as conn:
             row, session, now = self._session_in(conn, session_id)
             _require_live(session, now)
-            if not presented(session.draft, _stored_picture_document(row), _stored_picture_report(row)):
+            if not presented(session.draft, _stored_picture_document(row), stored_picture_report(row)):
                 raise PictureRefused("not_presented_yet", 409)
             self._end_in(conn, session, now, by=by)
 
@@ -1562,6 +1589,8 @@ class PgPictureSessions:
                     outcome = CopyOutcome.NO_DISPLAY
                 elif display_id == source["display_id"]:
                     outcome = CopyOutcome.SAME_DISPLAY
+                elif sitting_open_in(conn, now=now, display_id=display_id):
+                    outcome = CopyOutcome.SESSION_OPEN      # being set up by eye: as if it were being edited
                 elif (stored := _fold_in(conn, display_id, now, by=by)) is None:
                     outcome = CopyOutcome.SESSION_OPEN
                 else:
@@ -1637,4 +1666,4 @@ __all__ = ["DOCUMENT_STREAM", "OUTPUT_DOCUMENTS_CHANNEL", "POSITION_COLUMNS", "P
            "PgPictureSessions",
            "commit_position", "frame_position", "frame_readiness", "frame_readiness_in",
            "output_documents",
-           "power_facts_in", "power_facts_of_frames_in", "record_picture_report", "record_report", "resolve_output", "write_picture"]
+           "power_facts_in", "power_facts_of_frames_in", "record_picture_report", "record_report", "resolve_output", "stored_picture_report", "write_picture"]

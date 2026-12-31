@@ -29,6 +29,7 @@ from functools import lru_cache
 from typing import Any, Final
 
 from contracts.display_correction import TONE_KNOTS, TONE_MAX
+from contracts.display_curve import DISPLAY_GAMMA
 from contracts.frame_lighting import FRAME_LIGHTS_MAX
 from contracts.lut import LUT_GRID
 from contracts.node_frame import PictureOperations
@@ -76,6 +77,7 @@ Its uniforms are player/look_textures.py `LookTextures.bind`'s."""
 
 DISPLAY_GLSL: Final[str] = f"""
 #define TONE_KNOTS {TONE_KNOTS}
+const float DISPLAY_GAMMA = {DISPLAY_GAMMA!r};
 uniform mat3 balance;               // the correction's colour matrix, each row by its white balance
 uniform int tone_on;
 uniform vec3 tone_knots[TONE_KNOTS];
@@ -90,6 +92,13 @@ vec3 srgb_decoded(vec3 value) {
     value = clamp(value, 0.0, 1.0);
     return mix(pow((value+0.055)/1.055, vec3(2.4)), value/12.92, lessThanEqual(value, vec3(0.04045)));
 }
+// contracts/display_curve.py: the display's own curve, not a picture's.
+vec3 display_encoded(vec3 value) {
+    return pow(clamp(value, 0.0, 1.0), vec3(1.0/DISPLAY_GAMMA));
+}
+vec3 display_decoded(vec3 value) {
+    return pow(clamp(value, 0.0, 1.0), vec3(DISPLAY_GAMMA));
+}
 // contracts/display_correction.py `tone_at` on each channel: linear between TONE_KNOTS knots.
 vec3 toned(vec3 value) {
     vec3 x = clamp(value, 0.0, 1.0)*float(TONE_KNOTS-1);
@@ -102,12 +111,12 @@ vec3 toned(vec3 value) {
 // geometry.py `display_steps`: the correction's matrix and white balance, encode, contrast, gamma,
 // clamp, tone.
 vec3 display_steps(vec3 signal) {
-    vec3 contrasted = (srgb_encoded(max(balance*signal, 0.0))-0.5)*contrast_slope+0.5;
+    vec3 contrasted = (display_encoded(balance*signal)-0.5)*contrast_slope+0.5;
     vec3 adjusted = clamp(pow(max(contrasted, 0.0), vec3(gamma_exponent)), 0.0, 1.0);
     return tone_on == 1 ? toned(adjusted) : adjusted;
 }
 """
-"""`display_steps`, `srgb_encoded` and `srgb_decoded`; its uniforms are `display_uniforms`'."""
+"""`display_steps`, both curves' `_encoded` and `_decoded`; its uniforms are `display_uniforms`'."""
 
 LIGHTS_FRAGMENT: Final[str] = _HEAD + "".join(
     f"#define LIGHT_{kind.upper()} {code}\n" for code, kind in enumerate(LIGHT_KINDS)) + f"""

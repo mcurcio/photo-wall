@@ -98,13 +98,6 @@ class KeepRequest(Model):
     shadows_judged: bool = True
 
 
-class ByEyeRequest(Model):
-    """POST /v1/operator/frames/{frame_id}/display-setup/by-eye, after the by-eye pass's Done: the
-    parts the person set by eye."""
-    parts: Annotated[tuple[Literal["display", "signal-range", "shadows", "white"], ...],
-                     Field(min_length=1, max_length=4)]
-
-
 def meter_view(device_id: str, recorded_at: float, reading: MeterReading) -> MeterView:
     values = [luminance(reading, index) for index in range(METER_CELLS)]
     top = max((v for v in values if v is not None), default=0.0)

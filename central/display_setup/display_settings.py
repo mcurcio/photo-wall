@@ -6,7 +6,7 @@ Every rule here judges measurements the run took; none drives anything.
   range's black) as patches. A display that shows 16 above 0 by more than its noise honours the full
   range (keep FULL); one that shows them the same crushes the bottom, so the Pi should send LIMITED.
 - **Contrast** (`contrast_ok`): at a candidate, raw 245 and 255 in each channel must stay apart by at
-  least CLIP_SHARE of what sRGB predicts between them; the run keeps the highest that does (a
+  least CLIP_SHARE of what the display's curve predicts between them; the run keeps the highest that does (a
   bisection over the display's range: contrast past a display's clip point only clips more).
 - **Brightness** (`brightness_choice`): the run measures white and black at each candidate. The
   highest brightness is kept whose white-to-black ratio is within RATIO_SLACK of the best seen and
@@ -26,11 +26,11 @@ from typing import Final
 
 from central.display_setup.model import Xyz
 from central.display_setup.tone import white_shares
-from contracts.colour import srgb_to_linear
+from contracts.display_curve import display_decoded
 
 LIMITED_BLACK: Final = 16
 NEAR_BLACK: Final = 8                 # raw code: must show above black at the brightness kept
-CLIP_SHARE: Final = 0.5               # the top step keeps half of what sRGB predicts
+CLIP_SHARE: Final = 0.5               # the top step keeps half of what the display's curve predicts
 RATIO_SLACK: Final = 0.10
 GAIN_STEPS: Final = 3
 CONTRAST_STEPS: Final = 6             # bisection steps over a 0..100 range
@@ -47,8 +47,8 @@ def signal_range_verdict(black: float, limited_black: float, white: float, noise
 
 def contrast_ok(top: Mapping[str, tuple[float, float]], black: float) -> bool:
     """At one contrast: `top` gives each channel's Y at raw 245 and 255. True when every channel's
-    step is at least CLIP_SHARE of what sRGB predicts from its full (module rule)."""
-    expected = 1 - srgb_to_linear(245 / 255)
+    step is at least CLIP_SHARE of what the display's curve predicts from its full (module rule)."""
+    expected = 1 - display_decoded(245 / 255)
     for y245, y255 in top.values():
         full = y255 - black
         if full <= 0 or (y255 - y245) / full < CLIP_SHARE * expected:

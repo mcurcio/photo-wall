@@ -67,6 +67,8 @@ from central.infra.transactions import PgTransaction, pg_connection
 from central.kernel.transactions import Transaction
 from central.room_light.model import (
     ADDRESS_MAX,
+    ROOM_LIGHT_NAME_MAX,
+    SENSORS_MAX,
     ColourFacts,
     ColourReading,
     ColourSensor,
@@ -89,6 +91,7 @@ from central.room_light.model import (
     SensorId,
     SensorRef,
     Source,
+    TypedColour,
 )
 from central.room_light.policy import (
     check_colour_sensor,
@@ -123,6 +126,7 @@ from contracts.home_assistant import HOME_ASSISTANT_ENTITIES_MAX, GalleriaBirth
 from contracts.node_state import PLAYER_LINE, ROOM_LIGHTS_DRAWN_KEY
 from contracts.room_light import (
     ROOM_LIGHTS_DRAWN_BYTES,
+    ROOM_LIGHTS_MAX,
     Reading,
     RoomLightsDocument,
     RoomLightsDrawn,
@@ -131,6 +135,7 @@ from contracts.room_light import (
 from contracts.wire_model import decoded
 
 ROOM_LIGHTS_CHANNEL: Final = "room_lights"     # NOTIFY payload: empty; the WALL writer re-reads the document
+DAYLIGHT_KELVIN: Final = 5500                  # daylight's colour until someone matched it
 REFUSALS_SHOWN: Final = 20                     # the newest refused reports shown (kept a week as `events`)
 HEARD_WRITE_SECONDS: Final = 60.0              # an unchanged report or entity rewrites when it was heard at most this often
 # Who writes, for the audit fields: a facts row, its reference's own source for what it stated and
@@ -246,7 +251,7 @@ def _forget_unnamed_in(conn: Any, setup: _RoomLightSetup) -> None:
 
 # ---- The document ----
 
-def _clock_in(conn: Any) -> HouseClock:
+def clock_in(conn: Any) -> HouseClock:
     """The house's clock (its zone and 12- or 24-hour clock), the one a doubt's words are dated on."""
     settings = house_settings_in(conn)
     return HouseClock(ZoneInfo(settings.time.zone), settings.clock)
@@ -263,7 +268,7 @@ def document_in(conn: Any,
     """The room-lights document now (policy.room_lights_document over the stored setup and facts,
     each light through its measured response, `lamp_tables.responses_in`). `responses`, when
     given, stands in for the stored ones (a reader of a database before migration 143)."""
-    return _document(setup_in(conn), facts_in(conn), _clock_in(conn),
+    return _document(setup_in(conn), facts_in(conn), clock_in(conn),
                      responses_in(conn) if responses is None else responses)
 
 
@@ -306,7 +311,7 @@ def _report_in[F: (LightFacts, ReadingFacts, ColourFacts)](
             conn.execute("UPDATE room_light_facts SET heard_at=%s WHERE kind=%s AND source=%s AND address=%s",
                          (judged.heard_at, kind, reference.source, reference.address))
         return "unchanged"
-    clock = _clock_in(conn)
+    clock = clock_in(conn)
     responses = responses_in(conn)
     if dict(_document(setup, _with(facts, reference, judged), clock, responses).lights) == dict(
             _document(setup, facts, clock, responses).lights):                        # 4, the facts alone
@@ -572,13 +577,36 @@ class PgRoomLights:
                 "colour_sensors": {key: each for key, each in setup.colour_sensors.items() if key != sensor_id}}), by)
 
 
+def add_daylight_in(conn: Any, house: HouseLock, frame_id: str, frame_name: str, source: Source, *,
+                    by: Actor) -> bool:
+    """A daylight light for the Frame, measured by the modelled Sensor (source, frame_id) (decision 0048:
+    the setup by eye adds it once the room is matched), so by day the picture has a light to follow
+    before anyone matched one. False when that Sensor is there already, or the house has no room for it.
+    The caller holds the house's lock."""
+    setup = setup_in(conn)
+    if any(sensor.at == SensorRef(source=source, address=frame_id) for sensor in setup.sensors.values()):
+        return False
+    if len(setup.lights) >= ROOM_LIGHTS_MAX or len(setup.sensors) >= SENSORS_MAX:
+        return False
+    taken = {*setup.lights, *setup.sensors, *setup.colour_sensors}
+    light_id = next(name for name in ("daylight", *(f"daylight-{number}" for number in range(2, 100)))
+                    if name not in taken and f"{name}-sun" not in taken)
+    name = "Daylight" if light_id == "daylight" else f"Daylight at {frame_name}"[:ROOM_LIGHT_NAME_MAX]
+    position = max((each.position for each in setup.lights.values()), default=-1) + 1
+    light = MeasuredLight(name=name, sensor=f"{light_id}-sun", colour=TypedColour(kelvin=DAYLIGHT_KELVIN))
+    _setup_saved_in(conn, house, setup.model_copy(update={
+        "lights": {**setup.lights, light_id: _PlacedLight(light=light, position=position)},
+        "sensors": {**setup.sensors, light.sensor: Sensor(name=name, at=SensorRef(source=source, address=frame_id))}}), by)
+    return True
+
+
 def _setup_saved_in(conn: Any, house: HouseLock, saved: _RoomLightSetup, by: Actor) -> None:
     """Under the house's lock, which the caller holds: store `saved` (its change raised when the
     document's lights move with it, and the WALL writer woken at commit), forget the facts no setup
     item names any more, and take a Pi reading its new Sensor names from the host line's record."""
     before = document_in(conn)
     facts = facts_in(conn)
-    if dict(_document(saved, facts, _clock_in(conn), responses_in(conn)).lights) != dict(before.lights):
+    if dict(_document(saved, facts, clock_in(conn), responses_in(conn)).lights) != dict(before.lights):
         saved = saved.model_copy(update={"change": saved.change + 1})
         conn.execute("SELECT pg_notify(%s, '')", (ROOM_LIGHTS_CHANNEL,))
     ROOM_LIGHT_SETUP.write_in(conn, saved, by=by, times=_CLOCK)
@@ -589,7 +617,7 @@ def _setup_saved_in(conn: Any, house: HouseLock, saved: _RoomLightSetup, by: Act
 def _view_in(conn: Any, house: HouseLock) -> RoomLightsView:
     setup = setup_in(conn)
     lights, sensors, colour_sensors, facts = lights_of(setup), setup.sensors, setup.colour_sensors, facts_in(conn)
-    clock = _clock_in(conn)
+    clock = clock_in(conn)
     responses = responses_in(conn)
     named = house.naming_within(PgTransaction(conn)).lights
 
@@ -683,5 +711,5 @@ def last_heard_in(conn: Any) -> float | None:
 
 
 __all__ = ["GALLERIA_BIRTH", "HEARD_WRITE_SECONDS", "REFUSALS_SHOWN", "ROOM_LIGHTS_CHANNEL", "ROOM_LIGHT_SETUP",
-           "FactsKind", "HeardEntity", "PgRoomLights", "colour_sensors_in", "document_in", "facts_in",
+           "FactsKind", "HeardEntity", "PgRoomLights", "add_daylight_in", "clock_in", "colour_sensors_in", "document_in", "facts_in",
            "galleria_birth_in", "heard_entities_in", "last_heard_in", "named_in", "refused_in", "sensors_in"]

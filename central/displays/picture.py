@@ -69,6 +69,10 @@ from central.displays.hardware import copied_hardware, edit_refusal
 from central.live_session import Lease, StaleSequence, next_sequence, touched
 from contracts.display_correction import IDENTITY_CORRECTION, DisplayCorrection, correction_wire
 from contracts.node_picture import (
+    KELVIN_MAX,
+    KELVIN_MIN,
+    MATCHED_LUX_MAX,
+    MATCHED_LUX_MIN,
     NEUTRAL_SOFTWARE,
     PICTURE_LIST,
     TEST_PATTERN_SECONDS,
@@ -84,6 +88,9 @@ from contracts.node_picture import (
 )
 from contracts.tuning import Level, TestPattern, valid_level
 
+HOLD_LIGHT: Final = 2 ** 0.25          # one step of "Just for now": a quarter stop
+HOLD_KELVIN: Final = 500
+HOLD_STEPS_MAX: Final = 2
 PICTURE_IDLE_SECONDS: Final = 5.0     # a picture session ends this long after its last edit or keepalive
 TEST_PATTERN_IDLE_SECONDS: Final = 60.0   # ... while it asks a test pattern (`idle_seconds`)
 
@@ -139,6 +146,15 @@ class PictureRefused(Exception):
 
 
 @dataclass(frozen=True)
+class Hold:
+    """"Just for now" at a Frame (decision 0048 §7): the picture this many steps brighter and warmer
+    (negative: dimmer, cooler), until `until`. Never part of a setting."""
+    brighter: int
+    warmer: int
+    until: float
+
+
+@dataclass(frozen=True)
 class DisplayPicture:
     """The Display record's picture: `hardware`, only codes set in Photo Wall (treat as read-only);
     `software`, always complete; `signal_range`, the Pi's HDMI signal range for this display (no
@@ -186,6 +202,18 @@ def effective_picture(stored: DisplayPicture, session: PictureSession | None, no
     if session is None:
         return stored
     return session.draft if session.lease.live(now) else reverted(stored, session)
+
+
+def held(picture: DisplayPicture, hold: Hold | None, now: float) -> DisplayPicture:
+    """`picture` as the document carries it under `hold`: a step brighter takes a quarter stop off the
+    light full white stands for, a step warmer HOLD_KELVIN off the colour temperature, each kept in its
+    range. Unchanged with no hold, or once it ended."""
+    if hold is None or hold.until <= now:
+        return picture
+    lux = min(MATCHED_LUX_MAX, max(MATCHED_LUX_MIN, picture.light.matched_lux / HOLD_LIGHT ** hold.brighter))
+    kelvin = min(KELVIN_MAX, max(KELVIN_MIN, picture.software.colour_temperature_kelvin - HOLD_KELVIN * hold.warmer))
+    return replace(picture, light=replace(picture.light, matched_lux=lux),
+                   software=replace(picture.software, colour_temperature_kelvin=kelvin))
 
 
 def kept_picture(stored: DisplayPicture, session: PictureSession | None, now: float) -> DisplayPicture:

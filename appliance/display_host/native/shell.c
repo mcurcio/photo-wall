@@ -54,7 +54,7 @@
                                 v6 Central's card */
 #define MAX_REGION 1024      /* contracts.node_output.REGION_DOCUMENT_BYTES */
 #define MAX_CENTRAL_CARD 1024 /* contracts.node_output.CENTRAL_CARD_BYTES */
-#define MAX_OPERATIONS 1024  /* contracts.node_frame.PICTURE_OPERATIONS_BYTES (picture operations v5) */
+#define MAX_OPERATIONS 3500  /* contracts.node_frame.PICTURE_OPERATIONS_BYTES */
 #define MAX_BRIGHTNESS 128
 #define MAX_PICTURE_CHANGE 20
 /* The Output pixels one capturing client may capture in its life: appliance.kernel.capacity
