@@ -483,6 +483,9 @@ class _Part:
     def wake(self):
         pass
 
+    def waiting(self):
+        return None
+
 
 DISCOVERED = (OutputReport(output_id="HDMI-A-1", width_px=0, height_px=0, connected=True),
               OutputReport(output_id="HDMI-A-2", width_px=0, height_px=0, connected=False))

@@ -9,8 +9,9 @@ under a name is that blob. One verified-write path serves every kind (`secure_na
 `path_named`); the variant calls name the variant by its key.
 
 The filesystem is never an authority source. Every process builds a fresh in-memory index, and
-every candidate is checked against the digest in its file name before it is returned. Pins and
-LRU metadata deliberately disappear with the process.
+every candidate is checked against the digest in its file name before it is returned: its bytes
+hashed, or, where the caller asks only whether a file it already had is still whole (`rehash=False`),
+the file untouched since they were. Pins and LRU metadata deliberately disappear with the process.
 """
 
 from __future__ import annotations
@@ -46,10 +47,19 @@ class CacheCapacityError(CacheError):
     """The request cannot fit without evicting a pinned entry."""
 
 
+# Which file it is and when it was last written: device, inode, size, mtime and ctime (ns).
+_Identity = tuple[int, int, int, int, int]
+
+
+def _identity(found: os.stat_result) -> _Identity:
+    return found.st_dev, found.st_ino, found.st_size, found.st_mtime_ns, found.st_ctime_ns
+
+
 @dataclass
 class _Entry:
     size: int
     accessed: float
+    hashed: _Identity | None = None     # the file as it was when its bytes were last hashed whole
 
 
 def _variant_key(variant: Variant) -> str:
@@ -116,7 +126,8 @@ class Cache:
     def _blob_path(self, name: _Name) -> Path:
         return self.directory / f"{name[0]}.{name[1]}.blob"
 
-    def _verify_file(self, path: Path, sha256: str, size: int | None = None) -> int | None:
+    def _verify_file(self, path: Path, sha256: str, size: int | None = None) -> _Identity | None:
+        """The file's identity once its whole bytes hash to `sha256` (and are `size` long), else None."""
         descriptor = None
         try:
             descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -139,7 +150,7 @@ class Cache:
                 or digest.hexdigest() != sha256
             ):
                 return None
-            return count
+            return _identity(initial)       # a write while it was read leaves another identity behind
         except OSError:
             return None
         finally:
@@ -189,11 +200,19 @@ class Cache:
     def _index(self, name: _Name) -> None:
         """Index a file found on disk once its bytes match the digest in its name; remove it
         otherwise (a symlink is never followed)."""
-        size = self._verify_file(self._blob_path(name), name[1])
-        if size is None:
+        hashed = self._verify_file(self._blob_path(name), name[1])
+        if hashed is None:
             self._unlink(name)
         else:
-            self._entries[name] = _Entry(size=size, accessed=time.monotonic())
+            self._entries[name] = _Entry(size=hashed[2], accessed=time.monotonic(), hashed=hashed)
+
+    def _untouched(self, name: _Name) -> bool:
+        """The file is the one whose bytes were last hashed whole, not written, replaced or removed since."""
+        hashed = self._entries[name].hashed
+        try:
+            return hashed is not None and _identity(os.lstat(self._blob_path(name))) == hashed
+        except OSError:
+            return False
 
     def _pinned(self, name: _Name) -> bool:
         return any(name[0] in keys for keys in self._pins.values())
@@ -220,9 +239,10 @@ class Cache:
                 raise CacheCapacityError("cache capacity is protected by pins")
             self._unlink(name)
 
-    def _lookup_valid(self, key: str) -> Path | None:
+    def _lookup_valid(self, key: str, *, rehash: bool = True) -> Path | None:
         """A whole file held under the hashed name ``key`` (whichever digest it was served
-        with), most recently used first; a damaged one is removed as a miss."""
+        with), most recently used first; a damaged one is removed as a miss. Without `rehash`, one
+        untouched since its bytes were last hashed is whole; any other is hashed."""
         # A file can appear after startup. It is still eligible only after verification.
         for blob in self.directory.glob(f"{key}.*.blob"):
             match = _BLOB.fullmatch(blob.name)
@@ -233,9 +253,11 @@ class Cache:
         for _, name in held:
             entry = self._entries[name]
             path = self._blob_path(name)
-            if self._verify_file(path, name[1], entry.size) is None:
-                self._unlink(name)
-                continue
+            if rehash or not self._untouched(name):
+                entry.hashed = self._verify_file(path, name[1], entry.size)
+                if entry.hashed is None:
+                    self._unlink(name)
+                    continue
             entry.accessed = time.monotonic()
             return path
         return None
@@ -303,25 +325,26 @@ class Cache:
                 except OSError:
                     pass
 
-    def path_for(self, variant: Variant) -> Path | None:
+    def path_for(self, variant: Variant, *, rehash: bool = True) -> Path | None:
         """`path_named` for ``variant``'s name (`Variant.key`)."""
-        return self.path_named(_variant_key(variant))
+        return self.path_named(_variant_key(variant), rehash=rehash)
 
-    def path_named(self, key: str) -> Path | None:
-        """A freshly verified whole file held under the name ``key``, or None (a damaged one is
-        removed as a miss)."""
+    def path_named(self, key: str, *, rehash: bool = True) -> Path | None:
+        """A whole file held under the name ``key``, its bytes hashed now, or None (a damaged one is
+        removed as a miss). Without `rehash`, a file untouched since its bytes were last hashed (its
+        identity: `_untouched`) is not read again."""
         with self._lock:
             self._ensure_open()
-            return self._lookup_valid(_hashed(key))
+            return self._lookup_valid(_hashed(key), rehash=rehash)
 
     def pin(self, variant: Variant, owner: str) -> None:
-        """Pin a verified whole file of ``variant`` for this process; pins never survive
-        restart."""
+        """Pin a verified whole file of ``variant`` for this process (hashed again only when it was
+        touched since: a kept picture is pinned every maintenance pass); pins never survive restart."""
         owner = self._validate_owner(owner)
         with self._lock:
             self._ensure_open()
             key = _hashed(_variant_key(variant))
-            if self._lookup_valid(key) is None:
+            if self._lookup_valid(key, rehash=False) is None:
                 raise CacheError("cannot pin a missing or corrupt variant")
             self._pins.setdefault(owner, set()).add(key)
 

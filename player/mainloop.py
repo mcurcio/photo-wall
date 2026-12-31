@@ -186,16 +186,19 @@ class FrameLoop:
     next frame with no event to announce it); never otherwise. Coalesced: one turn runs for any
     number of wakes and reads that arrive before it. `turn()` answers when the next turn is owed with
     no event (seconds on `clock`'s timeline; None: only on an event); a raising `turn` is logged and
-    the loop goes on as if it answered None.
+    the loop goes on as if it answered None. At that time `waiting()` is asked first, with no event
+    since: it answers when to ask again while what the turn waits for has not come, and None when the
+    turn is owed; it is never asked for a read or a wake, which always take a turn.
 
     The composition root's `turn` reads the connection, presents and then finishes
     (player/renderer_root.py); nothing here knows the renderer."""
 
     def __init__(self, glib, fd: int, turn: Callable[[], float | None], *,
+                 waiting: Callable[[], float | None] = lambda: None,
                  clock: Callable[[], float] = time.monotonic) -> None:
         """The read watch is level-triggered and kept armed: the turn reads the connection, so it
         is not ready again until the compositor speaks."""
-        self.glib, self._turn, self._clock = glib, turn, clock
+        self.glib, self._turn, self._waiting, self._clock = glib, turn, waiting, clock
         self._idle: int | None = None
         self._timer: int | None = None
         self._stopped = False
@@ -225,8 +228,20 @@ class FrameLoop:
 
     def _timed(self) -> bool:
         self._timer = None
+        if self._idle is None and not self._stopped:
+            try:
+                again = self._waiting()
+            except Exception:       # what it asks could not answer: the turn finds out, and logs it
+                again = None
+            if again is not None:
+                self._arm(again)
+                return False
         self._run()
         return False
+
+    def _arm(self, at: float) -> None:
+        delay_ms = max(0, math.ceil((at - self._clock()) * 1000))
+        self._timer = self.glib.timeout_add(delay_ms, self._timed, priority=FRAME)
 
     def _run(self) -> None:
         """One turn, serving every wake pending before it; then the timeout for its answer."""
@@ -244,8 +259,7 @@ class FrameLoop:
             self.glib.source_remove(self._timer)
             self._timer = None
         if at is not None and not self._stopped:
-            delay_ms = max(0, math.ceil((at - self._clock()) * 1000))
-            self._timer = self.glib.timeout_add(delay_ms, self._timed, priority=FRAME)
+            self._arm(at)
 
 
 def watch_bus(bus) -> None:
