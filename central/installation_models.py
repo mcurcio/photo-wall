@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Annotated, Literal, Self
+from typing import Annotated, Final, Literal, Self
 
 from pydantic import Field, JsonValue, model_validator
 
@@ -40,7 +40,8 @@ class OutputInventory(Model):
 
 # A Frame's or a wall's name (#92, #94): Frame names are unique ignoring case (migration 091's
 # `frames_name` index, the one home of that rule).
-Name = Annotated[str, Field(min_length=1, max_length=60)]
+NAME_MAX: Final = 60
+Name = Annotated[str, Field(min_length=1, max_length=NAME_MAX)]
 
 
 class FrameRefView(Model):
@@ -57,7 +58,7 @@ class FrameName(Model):
 class WallNaming(Model):
     """PUT /v1/operator/walls/{surface_id}: the wall's name and its room label (#92)."""
     name: Name
-    room: Annotated[str, Field(max_length=60)] = ""
+    room: Annotated[str, Field(max_length=NAME_MAX)] = ""
 
 
 class WallInventory(Model):

@@ -1,5 +1,6 @@
 import React from "react";
 
+import { frameLabel } from "./domain/fed-frame.ts";
 import { frameChip, frameStatusIn } from "./domain/frame-status.ts";
 import { project } from "./projection.js";
 
@@ -7,7 +8,7 @@ import { project } from "./projection.js";
  * Unplaced tray (Bead 1 read-only tracer; Bead 11 drag-out + delete).
  *
  * Lists the legacy origin-stacked / geometry-less frames across every Surface,
- * keyed and labelled by frame id (identity), each selectable via `onSelect`.
+ * keyed by frame id and labelled by name, each selectable via `onSelect`.
  * These are frames the old flat UI created at `wall`/(0,0); rather than piling
  * them at the origin on the plan they surface here as an entry state (design
  * §1/§6, J3), from which the operator drags them onto the plan (PATCH, giving
@@ -51,12 +52,12 @@ export function UnplacedTray({ snapshot, onSelect, edit = null }) {
     (surfaceId) => project(frames, surfaceId, { width: 1, height: 1 }).unplaced,
   );
 
+  // Every Frame hangs on the plan: nothing to say. While a drag or a delete can report here, it stays.
+  if (unplacedIds.length === 0 && edit === null) return null;
   return (
     <section className="tray" role="group" aria-label="Unplaced frames">
       <h2 className="tray__title">Unplaced frames</h2>
-      {unplacedIds.length === 0 ? (
-        <p className="tray__empty">No unplaced frames.</p>
-      ) : (
+      {unplacedIds.length > 0 && (
         <ul className="tray__list">
           {unplacedIds.map((id) => {
             const health = frameChip(frameStatusIn(snapshot, id));
@@ -68,7 +69,7 @@ export function UnplacedTray({ snapshot, onSelect, edit = null }) {
                   onPointerDown={edit === null ? undefined : () => edit.dragStart(id)}
                   onClick={() => onSelect(id)}
                 >
-                  {id}
+                  {frameLabel(snapshot, id)}
                 </button>
                 <span className={`tray__health health--${health.severity}`}>
                   {health.label}
@@ -79,7 +80,7 @@ export function UnplacedTray({ snapshot, onSelect, edit = null }) {
                     className="tray__delete"
                     onClick={(event) => edit.deleteFrame(event, id)}
                   >
-                    {`Delete frame ${id}`}
+                    {`Delete frame ${frameLabel(snapshot, id)}`}
                   </button>
                 )}
               </li>

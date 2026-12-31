@@ -72,7 +72,7 @@ from scipy.optimize import minimize_scalar
 from appliance.display_host.picture import operations_for
 from central.displays.views import PictureEntryView
 from contracts.calibration_target import NEAR_BLACK_STEPS
-from contracts.colour import srgb_to_linear
+from contracts.display_curve import display_decoded
 from contracts.kelvin import (
     KELVIN_TABLE_MAX,
     KELVIN_TABLE_MIN,
@@ -298,7 +298,7 @@ def _post(reading: Reading) -> PostSoftwareSuggestion | SuggestionRefused:
 
     def outputs(software: SoftwarePicture) -> np.ndarray:
         operations = _operations(software)
-        return np.array([display_steps((srgb_to_linear(s),) * 3, operations) for s in signals])
+        return np.array([display_steps((display_decoded(s),) * 3, operations) for s in signals])
 
     display = _Display.fitted(outputs(now), reading)
     aim = _above_black(_decoded(outputs(_neutral(now))))

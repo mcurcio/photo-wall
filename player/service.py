@@ -130,6 +130,9 @@ BACKOFF = SESSION_BACKOFF
 # and its readiness posted when it changed. Local: never a request of its own (Central pushes the
 # state over the session socket; decision 0034).
 FEEDBACK_INTERVAL = 0.5
+# Seconds between two hashes of every secured file's whole bytes; between them each look only asks whether
+# a file was touched (player/cache.py), so a playing wall is not read from end to end six times a minute.
+REHASH_INTERVAL = 600
 # A failed media download retries on its own schedule; it is not a liveness contract.
 MEDIA_RETRY_BACKOFF = (1, 5, 15, 60)
 # How long a thread-to-main handoff may wait for the GLib loop before the Player raises the
@@ -1089,7 +1092,7 @@ class PlayerService:
     async def _media_loop(self):
         attempts: dict[Download, tuple[int, float]] = {}
         lut_attempts: dict[LutRef, tuple[int, float]] = {}
-        maintained_at, verified_at = -math.inf, -math.inf
+        maintained_at, verified_at, rehashed_at = -math.inf, -math.inf, -math.inf
         while not self._stop.is_set():
             with self._lock:
                 jobs = self._jobs
@@ -1109,10 +1112,17 @@ class PlayerService:
                 maintained_at = self.clock.monotonic()
             if self.executor is not None and (self._verify_due.is_set()
                                              or self.clock.monotonic() - verified_at >= 10):
-                self._verify_due.clear()
-                await asyncio.get_running_loop().run_in_executor(self._worker,
-                                                               self.executor.verify_secured)
+                # A decode or integrity failure hashes every file at once; else each look asks whether a
+                # file was touched, and the bytes themselves are read every REHASH_INTERVAL.
+                failed = self._verify_due.is_set()
+                if failed:
+                    self._verify_due.clear()        # one set from here on is the next turn's
+                rehash = failed or self.clock.monotonic() - rehashed_at >= REHASH_INTERVAL
+                await asyncio.get_running_loop().run_in_executor(
+                    self._worker, functools.partial(self.executor.verify_secured, rehash=rehash))
                 verified_at = self.clock.monotonic()
+                if rehash:
+                    rehashed_at = verified_at
             await asyncio.sleep(.1)
 
     @staticmethod

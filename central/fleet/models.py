@@ -39,6 +39,7 @@ class TrialRefusal(StrEnum):
     TRIAL_REFUSAL_STATUS. A Restore's entry refusals are position_history.PositionRestoreRefusal and
     a draft lighting's FrameLightingRefusal."""
     ALREADY_ACTIVE = "trial_already_active"                         # another session edits the Frame
+    SETUP_OPEN = "setup_open"                                       # the setup by eye is under way at the Frame
     BASELINE_REVISION_CHANGED = "trial_baseline_revision_changed"   # saved elsewhere since the draft
     UNKNOWN = "trial_unknown"
     ENDED = "trial_ended"                                           # a Restore into a trial that ended
@@ -57,7 +58,7 @@ class TrialRefusal(StrEnum):
 
 
 TRIAL_REFUSAL_STATUS: Final[dict[TrialRefusal, int]] = {
-    TrialRefusal.ALREADY_ACTIVE: 409, TrialRefusal.BASELINE_REVISION_CHANGED: 409,
+    TrialRefusal.ALREADY_ACTIVE: 409, TrialRefusal.SETUP_OPEN: 409, TrialRefusal.BASELINE_REVISION_CHANGED: 409,
     TrialRefusal.UNKNOWN: 404, TrialRefusal.ENDED: 410, TrialRefusal.SEQUENCE_CONFLICT: 409,
     TrialRefusal.SEQUENCE_INVALID: 422, TrialRefusal.LATEST_NOT_PRESENTED: 409,
     TrialRefusal.FRAME_UNBOUND: 409, TrialRefusal.DISPLAY_UNAVAILABLE: 409,

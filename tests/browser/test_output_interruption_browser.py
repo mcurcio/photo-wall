@@ -17,6 +17,7 @@ import pytest
 from console_tasks import connect, frame_name, go, open_node
 from operator_harness import operator_server, tile_health
 from playwright.sync_api import expect
+from support.console_words import PLAYING
 from support.devices import node_of
 from support.node_rig import rig
 from support.output_report import report_modes
@@ -64,7 +65,8 @@ def test_a_served_interruption_shows_on_the_output_row_and_no_tile_claims_the_fr
 
         go(page, "now")
         for frame_id in (LOST, KEPT):
-            expect(page.get_by_text(f"{frame_id}: Can't tell", exact=True).first).to_be_visible()
+            expect(page.get_by_role("list", name=PLAYING["frames"], exact=True).get_by_role("listitem").filter(
+                has_text=frame_id)).to_contain_text("Can't tell")
 
         # The interruption itself is stated where the Output is: the Node's page, on that port alone.
         open_node(page, NAME)
@@ -91,7 +93,7 @@ def test_a_frame_newly_bound_to_the_lost_output_shows_nothing(page, registry):
         # Its Position to check is the Wall's To finish item, not a problem (console DDD G2),
         # and nothing anywhere claims the old interruption for it.
         expect(page.get_by_role("list", name="To finish", exact=True)).to_contain_text(
-            "replacement · needs calibration")
+            re.compile(r"replacement\W*Needs calibration"))
         go(page, "home")
         expect(page.get_by_role("main").get_by_role("heading", level=1, name="Home", exact=True)).to_be_visible()
         expect(page.get_by_role("main")).not_to_contain_text("interrupted")

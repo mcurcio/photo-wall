@@ -99,8 +99,8 @@ out.origins = Object.fromEntries(["r-prog", "r-child", "r-direct", "r-gone"].map
   (id) => [id, show.runOrigin(runtime, byId(id))]));
 out.orphanChild = show.runOrigin(runtime, run("x", "y", { parent_id: "p", root_id: "p" })).words;
 const rows = show.runRows({ runtime });
-out.rowOrigins = Object.fromEntries(rows.live.map((row) => [row.run.run_id, row.origin]));
-out.childRowOrigin = rows.live.find((row) => row.run.run_id === "r-prog").children[0].origin;
+out.rowOrigins = Object.fromEntries(rows.live.map((row) => [row.run.run_id, row.started]));
+out.childRowOrigin = rows.live.find((row) => row.run.run_id === "r-prog").children[0].started;
 
 out.heading = join.explainPrecedence(
   { programs: runtime.programs, current: { runs: runtime.current.runs, contributions: [intent("a", "xmas", "r-prog", "r-prog")] } },
@@ -200,9 +200,9 @@ def test_the_planned_fact_origins_and_zoned_times():
         "r-gone": {"kind": "program", "words": REMOVED, "programListed": False},
     }
     assert out["orphanChild"] == "part of another Scene"
-    assert out["rowOrigins"]["r-prog"] == NAMED
-    assert out["rowOrigins"]["r-direct"] == "started directly (Show now or the API)"
-    assert out["childRowOrigin"] == "part of Scene xmas"
+    assert out["rowOrigins"]["r-prog"].endswith(f" by {NAMED}")
+    assert out["rowOrigins"]["r-direct"].endswith(" by Show now or the API")
+    assert out["childRowOrigin"].endswith(" as part of Scene xmas")
 
     assert out["heading"] == f"Central's Runs on a: xmas (priority 5, {NAMED}) on top."
     assert out["directHeading"] == (

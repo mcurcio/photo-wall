@@ -1,3 +1,4 @@
+import { frameLabel } from "./domain/fed-frame.ts";
 import { frameChip, frameStatusIn, statusLine } from "./domain/frame-status.ts";
 import { gigabytes } from "./health.js";
 import { fact, factText, plannedNothing, words } from "./facts.js";
@@ -162,7 +163,7 @@ export function checkCounts(reads) {
 }
 
 /** The check's result as a step. */
-function checkStep(frameId, check) {
+function checkStep(name, check) {
   if (check == null) {
     return {
       state: "check",
@@ -184,7 +185,7 @@ function checkStep(frameId, check) {
     incompatible > 0 ? `${incompatible} with no compatible version` : null,
   ].filter((part) => part !== null);
   if (usable + rest.length === 0) {
-    return { state: "stop", text: `No item in the Source fits ${frameId}'s shape.` };
+    return { state: "stop", text: `No item in the Source fits ${name}'s shape.` };
   }
   if (usable === 0) {
     return { state: "stop", text: `Nothing usable yet: ${rest.join(" · ")}.` };
@@ -272,7 +273,7 @@ export function whyNothingNew(snapshot, frameId, check = null, pools = {}) {
 
   if (live) {
     steps.push(sourceStep(snapshot?.media?.sources ?? [], winner.source_refs, pools, now));
-    steps.push({ title: "Check this frame", ...checkStep(frameId, check) });
+    steps.push({ title: "Check this frame", ...checkStep(frameLabel(snapshot, frameId), check) });
   } else {
     steps.push(skip("The Source"), skip("Check this frame"));
   }

@@ -40,6 +40,7 @@ import asyncio
 import base64
 import datetime
 import hashlib
+import html
 import json
 import os
 import re
@@ -67,8 +68,10 @@ from node_pid1_container import BOOTED, HOST_ACTING_UNITS, Container, cpuinfo_te
 from test_fleet_attempts import DEVICE_ID, SERIAL
 
 from appliance.kernel.capacity import LINES
+from appliance.kernel.capacity import line as memory_line
 from appliance.kernel.display_paths import DISPLAY_UNIT, RUNTIME, WAYLAND_SOCKET
 from central.fleet.node_bus_presence import bus_links_in
+from central.fleet.node_log import BUS_STARTED_AGAIN, PgNodeLogs
 from central.infra.node_link_store import PgWallMarks
 from central.node_bus_wiring import WALL_TABLE
 from contracts.fault_order import PlayerSays, PortSays, nothing_drawn, shown_on_the_wall
@@ -76,6 +79,7 @@ from contracts.node_link import (
     NODE_BUS_GOMEMLIMIT,
     NODE_BUS_MEMORY_MAX,
     NODE_BUS_PORT,
+    NODE_PAGE_PORT,
     WALL_STREAM,
     account_id,
     node_user,
@@ -925,6 +929,31 @@ class Node:
         self.run("systemctl", "stop", CONTROLLER_UNIT)
         (self.work / "controller-stop.json").write_text(json.dumps({"before": before, "left": left}, sort_keys=True))
 
+    def serves_its_page_alone(self):
+        """The Pi's own page while Central does not answer (decision 0055): a visit starts it from systemd's
+        socket as pw-page, it reads the bus the units really run, says that Central does not answer, and
+        its memory stays inside its line. The page is printed too, for a reader of the log alone."""
+        read = ("import urllib.request;"
+                f"print(urllib.request.urlopen('http://127.0.0.1:{NODE_PAGE_PORT}/', timeout=30).read().decode())")
+        found = {}
+
+        def told():
+            answer = self.container.exec("/usr/bin/python3", "-I", "-c", read, timeout=60)
+            assert answer.returncode == 0, (answer.stderr[-800:], self.run(
+                "journalctl", "--no-pager", "-n", "40", "-u", "photo-wall-page.service", "-u", "photo-wall-page.socket"))
+            found["page"] = answer.stdout
+            return "Does not answer" in found["page"]
+        await_true(told, 60, "the Pi's page says that Central does not answer")
+        page = html.unescape(found["page"])
+        print("the page:", re.sub(r"<style>.*?</style>|<script>.*?</script>|<[^>]+>", " ", page, flags=re.DOTALL).split(), flush=True)
+        assert DARK_OUTPUT in page and "message bus could not be read" not in page, page
+        shown = unit_properties_of(self, "photo-wall-page.service", "ActiveState,User,NRestarts,ControlGroup")
+        assert (shown["ActiveState"], shown["User"], shown["NRestarts"]) == ("active", "pw-page", "0"), shown
+        peak = int(self.run("cat", f"/sys/fs/cgroup{shown['ControlGroup']}/memory.peak"))
+        (self.work / "page.json").write_text(json.dumps({**shown, "memory.peak": peak}, sort_keys=True))
+        print("page memory.peak MiB", round(peak / 1024**2, 1), flush=True)
+        assert peak < memory_line("page").cap_bytes, peak
+
     def stop_and_verify_roots(self, components_dir, references):
         """Stop the units, then verify every app root in `references` (this boot's) as the Node's
         own predicate stages them, each pool image re-hashed (no manager root: S4c-2b-i)."""
@@ -1215,6 +1244,7 @@ def survives_outage(fixture, node):
         # The Pi keeps the binding it was handed: its own copy of the Output document stands.
         kept = node.output_document(DARK_OUTPUT, until=lambda found: found["binding"] is not None,
                                     seconds=10)
+        node.serves_its_page_alone()
     finally:
         ended = request(fixture["host_origin"], fixture["fixture_token"], "/fixture/outage", {"active": False})
     pi = await_true(lambda: (found := pi_of(fixture, node.work))["linked"] and found, JOIN_SECONDS,
@@ -1254,6 +1284,7 @@ def assert_memory_lines(node):
 
 # How long to wait for the bus's memory rows on Central's host read.
 BUS_MEMORY_WAIT_SECONDS = 60
+LOG_WAIT_SECONDS = 60    # and for a line of the Node's journal on its page
 
 
 def _bus_memory_reported(fixture, node, name, until):
@@ -1280,6 +1311,25 @@ def assert_bus_memory_reported(fixture, node):
     assert 0 < metrics["memory_peak:bus"] <= NODE_BUS_MEMORY_MAX, metrics
     assert metrics["oom_kill:bus"] == 0, metrics
     return metrics
+
+
+def assert_log_arrives(registry, node):
+    """What the Node's journal takes reaches Central's page (decision 0051): the shipped unit reads the real
+    journal as its own user and puts it on the bus. Mutation probe: drop SupplementaryGroups=systemd-journal
+    from photo-wall-logs.service -> nothing arrives. The leg killed the bus before (verify_bus), so the page also
+    says, whatever the filter, that lines may be missing where the bus started again, and nothing worse."""
+    said = f"log fixture {uuid.uuid4()}"
+    node.run("logger", "-p", "user.warning", "-t", "pid1-fixture", said)
+    deadline = time.monotonic() + LOG_WAIT_SECONDS
+    while True:
+        page = PgNodeLogs(registry.db).page(DEVICE_ID, before=None, problems=True, find=said)
+        found = [(entry.kind, entry.text) for entry in page.entries if entry.text != BUS_STARTED_AGAIN]
+        if found or time.monotonic() >= deadline:
+            break
+        time.sleep(1)
+    (node.work / "node-log.json").write_text(page.model_dump_json())
+    assert found == [("warning", said)], (
+        page, node.run("journalctl", "-u", "photo-wall-logs.service", "--no-pager"))
 
 
 def assert_bus_oom_reported(fixture, node, before):
@@ -1311,6 +1361,7 @@ def test_node_pid1_lifecycle(node_pid1_inputs, node_host, registry, tmp_path, ph
                 first.verify_image_mounts(components_dir)
                 first.verify_bus()
                 reported = assert_bus_memory_reported(fixture, first)
+                assert_log_arrives(registry, first)
                 first.player_survives_display_restarts(DISPLAY_RESTARTS)
             if phase in ("success", "outage"):
                 bind_and_hand_off(fixture, first, "handoff")

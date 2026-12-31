@@ -20,6 +20,8 @@ WORDS = {namespace: templates
 
 # The Schedule's templates (showWords.json `schedule`).
 SCHEDULE = WORDS["schedule"]
+# What plays now and why, on the Now page (showWords.json `playing`).
+PLAYING = WORDS["playing"]
 # A Scene's actions (showWords.json `scene`).
 SCENE = WORDS["scene"]
 # Display power's (powerWords.json `power`).
@@ -39,8 +41,13 @@ def schedule(key, **values):
     return fill(SCHEDULE[key], **values)
 
 
+def playing(key, **values):
+    """One template of the Now page filled: `playing("stopTitle", scene="evening")` -> "Stop evening now?"."""
+    return fill(PLAYING[key], **values)
+
+
 def scene_words(key, **values):
-    """One Scene template filled: `scene_words("scheduleCard", id="evening")` -> "Schedule Scene evening"."""
+    """One Scene template filled: `scene_words("showCard", id="evening")` -> "Show Scene evening now"."""
     return fill(SCENE[key], **values)
 
 

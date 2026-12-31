@@ -66,6 +66,8 @@ TURNS = {
     "a part PID1's list did not name": (NodeFault.PART_STOPPED, [(0, {"failed_units": ((), 1)}, True), (2, {}, False)]),
     "never the Player or a stage of the start": (NodeFault.PART_STOPPED, [
         (0, {"failed_units": ((unit,), 0)}, False) for unit in sorted(NOT_A_PART)]),
+    "never the Pi's own page, which nothing depends on": (NodeFault.PART_STOPPED, [
+        (0, {"failed_units": (("photo-wall-page.service", "photo-wall-page.socket"), 0)}, False)]),
 }
 
 

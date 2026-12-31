@@ -1,13 +1,21 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
-import { type BottomTab, BottomTabs, CentralWord, HouseWord, MenuCount, type NavCount, navName } from "./app-shell";
+import { type BottomTab, BottomTabs, CentralWord, HouseWord, type MenuGroup, type NavCount, ReadStatus, SectionMenu } from "./app-shell";
 
 const NEEDS_YOU: NavCount = { label: "1 needs you", short: "1", severity: "alarm" };
 
-/** The menu entry that carries a count, as the shell draws it: its word, then the pill. */
-function MenuEntry({ count }: { count: NavCount }) {
-  return <a href="#/hardware" aria-label={navName("Hardware", count)} className="text-sm text-text">Hardware<MenuCount count={count} /></a>;
-}
+const groups = (count?: NavCount): MenuGroup[] => [
+  { name: "Everyday", entries: [
+    { key: "home", label: "Home", href: "#/home", current: true },
+    { key: "schedule", label: "Schedule", href: "#/schedule", current: false },
+    { key: "scenes", label: "Scenes", href: "#/scenes", current: false, mark: "Draft" },
+    { key: "never-show", label: "Never show list", href: "#/never-show", current: false },
+  ] },
+  { name: "Set up", entries: [
+    { key: "wall", label: "Wall", href: "#/wall", current: false },
+    { key: "hardware", label: "Hardware", href: "#/hardware", current: false, count },
+  ] },
+];
 
 const tabs = (count?: NavCount): BottomTab[] => [
   { key: "home", label: "Home", icon: "home", href: "#/home", current: true },
@@ -51,11 +59,20 @@ export const CentralWordWorking: Story = {
 export const CentralWordAtFault: Story = {
   render: () => <CentralWord state={{ severity: "alarm", label: "At fault" }} href="#/hardware" />,
 };
-/** Hardware in the menu, with what needs a person there. */
-export const MenuNeedsYou: Story = { render: () => <MenuEntry count={NEEDS_YOU} /> };
+/** The menu beside the page, with what needs a person on Hardware and a Scene not saved. */
+export const MenuNeedsYou: Story = { render: () => <SectionMenu label="Sections" layout="rail" groups={groups(NEEDS_YOU)} /> };
 /** Central did not answer: there is no number to give. */
 export const MenuCantTell: Story = {
-  render: () => <MenuEntry count={{ label: "Can't tell", short: "", severity: "unknown" }} />,
+  render: () => <SectionMenu label="Sections" layout="rail" groups={groups({ label: "Can't tell", short: "", severity: "unknown" })} />,
+};
+/** The phone's menu: two columns of thumb targets. */
+export const MenuPhone: Story = {
+  parameters: { phone: true },
+  render: () => <SectionMenu label="Sections" layout="sheet" groups={groups(NEEDS_YOU)} />,
+};
+/** The newest read failed: how old the page is, and Try again. While reads succeed nothing is drawn. */
+export const ReadFailed: Story = {
+  render: () => <ReadStatus busy={false} failed={{ age: "40 s ago" }} onRetry={() => {}} />,
 };
 /** The same count on the phone's More tab, as a numeral. */
 export const BottomTabsCount: Story = {

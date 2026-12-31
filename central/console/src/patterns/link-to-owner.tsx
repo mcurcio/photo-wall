@@ -23,6 +23,7 @@ export function LinkToOwner({ text, href, severity }: OwnerLink) {
       data-severity={severity ?? "none"}
       className={cn(
         "inline-flex max-w-full items-center gap-1.5 rounded-pill border px-2.5 py-0.5 text-xs text-text",
+        "max-md:min-h-11 max-md:px-4 max-md:text-sm",
         "wrap-anywhere no-underline hover:underline",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
         severityTint({ severity }),

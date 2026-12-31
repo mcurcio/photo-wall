@@ -50,7 +50,7 @@ export function sourceCountLine(view: SourcePoolViewData | null): string {
 }
 
 /** The first four photos of the pool, as a card's mosaic. */
-function mosaicOf(items: readonly PoolItem[]) {
+export function mosaicOf(items: readonly PoolItem[]) {
   return items.slice(0, 4).map((item) => ({
     key: item.asset_id,
     src: item.thumbnail,

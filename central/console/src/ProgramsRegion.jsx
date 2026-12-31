@@ -8,7 +8,6 @@ import { FlowFrame } from "./flow/FlowFrame.jsx";
 import { editKey, editedId } from "./flow/instance.js";
 import { sameValue } from "./flow/draftState.js";
 import { inStepOrder } from "./flow/steps.js";
-import { SummaryCard } from "./flow/SummaryCard.jsx";
 import { useFlowDraft } from "./flow/useFlowDraft.js";
 import { useFlowInstance, useFlowRefs } from "./flow/useFlowInstance.js";
 import { NOT_CONFIRMED, useFlowWrite } from "./flow/useFlowWrite.js";
@@ -25,14 +24,22 @@ import {
   SCHEDULE_STEPS,
   seedSchedule,
 } from "./scheduleFlowModel.js";
-import { priorityWords, ReviewStep, SceneStep, TimeZoneNote, WhenStep } from "./ScheduleSteps.jsx";
+import { priorityWords, ReviewStep, SceneStep, WhenStep } from "./ScheduleSteps.jsx";
 import { programState } from "./showState.js";
-import { whenWords, windowWords } from "./timeWords.js";
+import { whenWords } from "./timeWords.js";
 import { useCardMutation } from "./useCardMutation.js";
-import { SCHEDULE, schedule } from "./showWords.js";
+import { PLAYING, SCHEDULE, schedule } from "./showWords.js";
+import { useScenePhotos } from "./domain/scene-card.tsx";
+import { Note } from "./patterns/fact-row.tsx";
+import { MediaCard, MediaCardList, MediaCardListItem } from "./patterns/media-card.tsx";
 import { SaveBar } from "./patterns/save-bar.tsx";
+import { Button } from "./ui/button.tsx";
+import { ActionRow } from "./ui/stack.tsx";
+import { HeadingLevel } from "./ui/section.tsx";
 
 const EMPTY = {};
+const NONE = new Set();
+const NO_SOURCES = [];
 
 // Each step's heading: the one question it asks.
 const HEADINGS = {
@@ -283,7 +290,7 @@ export function ProgramsRegion({ snapshot, route, navigate, recentScene, markDra
     scene: () => (
       <SceneStep
         {...stepProps}
-        definitions={definitions}
+        snapshot={snapshot}
         offered={handOver.offered}
         onUseOffered={handOver.take}
       />
@@ -299,7 +306,7 @@ export function ProgramsRegion({ snapshot, route, navigate, recentScene, markDra
       <ReviewStep {...stepProps} advanced={advanced("review")} onChange={flow.openField}
         windows={editingId === null ? null : snapshot?.runtime?.program_windows?.[editingId] ?? {}} />
       {editingId !== null && (
-        <SaveBar label="Apply now" message={SCHEDULE.applyNowNote}>
+        <SaveBar label="Apply now" pending={false} message={SCHEDULE.applyNowNote}>
           <button type="button" disabled={write.busy || stale} onClick={() => saveEdit(true)}>Save and apply now</button>
         </SaveBar>
       )}
@@ -315,6 +322,7 @@ export function ProgramsRegion({ snapshot, route, navigate, recentScene, markDra
       aria-label={SCHEDULE.region}
     >
       <h2 className="showrunner__region-title">{SCHEDULE.region}</h2>
+      <HeadingLevel level={3}>
       <FlowFrame
         flow={flow}
         draft={draft}
@@ -328,7 +336,6 @@ export function ProgramsRegion({ snapshot, route, navigate, recentScene, markDra
         cards={
           <>
             <p className="field__hint program-flow__intro">{SCHEDULE.intro}</p>
-            <TimeZoneNote />
             {programs.length === 0 ? (
               <p className="program-scheduling__empty">{SCHEDULE.empty}</p>
             ) : (
@@ -351,83 +358,64 @@ export function ProgramsRegion({ snapshot, route, navigate, recentScene, markDra
       >
         {step !== null && views[step]()}
       </FlowFrame>
+      </HeadingLevel>
     </section>
   );
 }
 
-// A Program state's chip (SummaryCard): the states that ask for a look.
-const STATE_CHIPS = {
-  running: { tone: "ok", text: "Playing" },
-  refused: { tone: "alarm", text: "Refused" },
-  none: { tone: "todo", text: "No window" },
-};
+// A Program state's chip: the states that ask for a look, and playing.
+const STATE_CHIPS = { running: PLAYING.playing, refused: SCHEDULE.didNotStart, none: SCHEDULE.noWindow };
 
 /**
- * Stored Programs as summary cards named by the Program's name: the Scene, the When
- * ("Mon–Fri, 17:00–23:00"), the window playing now or the next one (Central's, on the house
- * clock), the priority and the state; Edit and Remove.
+ * Stored Programs as cards of what they show: named by the Program's name, with its Scene's photos, its
+ * When ("Mon–Fri, 17:00–23:00"), its Scene, the window playing now or the next one (Central's, on the
+ * house clock) and its priority when it is not the usual one; Edit and Remove.
  */
-function ProgramCards({ programs, snapshot, onRemove, onEdit, removing = new Set(), removalFeedback = {} }) {
+function ProgramCards({ programs, snapshot, onRemove, onEdit, removing = NONE, removalFeedback = EMPTY }) {
+  const definitions = snapshot?.runtime?.definitions ?? EMPTY;
+  const scenes = programs.map((program) => definitions[program.scene_id]).filter((scene) => scene !== undefined);
+  const photos = useScenePhotos(scenes, snapshot?.media?.sources ?? NO_SOURCES);
   return (
-    <ul className="card-grid" role="list">
+    <MediaCardList label={SCHEDULE.many} rows>
       {programs.map((program) => {
         const id = program.program_id;
+        const { name } = program;
         const state = programState(snapshot, id);
-        const windows = snapshot?.runtime?.program_windows?.[id] ?? {};
-        const shown = windows.current ?? windows.next ?? null;
         const feedback = Object.hasOwn(removalFeedback, id) ? removalFeedback[id] : null;
+        const chip = STATE_CHIPS[state.state];
         return (
-          <li key={id} className="card-grid__item">
-            <SummaryCard
-              title={schedule("card", { name: program.name })}
-              chip={STATE_CHIPS[state.state] ?? null}
-              lines={[
-                { label: "Scene", value: `Scene ${program.scene_id}` },
-                { label: "When", value: whenWords(program.when) },
-                {
-                  label: windows.current ? "Now" : "Next",
-                  value: shown === null ? "None in the coming week" : windowWords(shown),
-                },
-                { label: "Priority", value: priorityWords(program.priority) },
-                {
-                  label: "State",
-                  value: (
-                    <>
-                      {state.label}
-                      {state.hint !== null && (
-                        <span className="program-scheduling__program-hint">{` ${state.hint}`}</span>
-                      )}
-                    </>
-                  ),
-                },
-                ...(feedback ? [{
-                  label: "Removal",
-                  value: <span role="status" aria-live="polite">{feedback.message}</span>,
-                }] : []),
+          <MediaCardListItem key={id}>
+            <MediaCard
+              title={name}
+              name={schedule("card", { name })}
+              layout="row"
+              mosaic={photos(definitions[program.scene_id]) ?? []}
+              emptyText=""
+              line={whenWords(program.when)}
+              detail={[
+                `Scene ${program.scene_id}`,
+                [state.label, state.hint].filter(Boolean).join(" "),
+                ...(program.priority === NEW_PROGRAM_DRAFT.priority ? [] : [`Priority: ${priorityWords(program.priority)}`]),
               ]}
-              actions={
-                <>
-                  {programEditDraft(program) !== null ? (
-                    <button type="button" aria-label={schedule("editButton", { name: program.name })} onClick={(event) => onEdit(id, event)}>Edit</button>
-                  ) : (
-                    <p className="field__hint program-list__edit-hint">{SCHEDULE.editUnavailable}</p>
+              verdict={chip === undefined ? null : { severity: state.severity, label: chip, receipt: null }}
+              note={feedback?.message}
+              footer={<>
+                {programEditDraft(program) === null && <Note>{SCHEDULE.editUnavailable}</Note>}
+                <ActionRow>
+                  {programEditDraft(program) !== null && (
+                    <Button aria-label={schedule("editButton", { name })} onClick={(event) => onEdit(id, event)}>Edit</Button>
                   )}
-                  <button
-                    type="button"
-                    aria-label={schedule("removeButton", { name: program.name })}
-                    aria-busy={removing.has(id)}
-                    disabled={removing.has(id) || feedback?.kind === "accepted"}
-                    onClick={(event) => onRemove(event, program)}
-                  >
+                  <Button variant="ghost" aria-label={schedule("removeButton", { name })} aria-busy={removing.has(id)}
+                    disabled={removing.has(id) || feedback?.kind === "accepted"} onClick={(event) => onRemove(event, program)}>
                     {removing.has(id) ? "Removing…" : "Remove"}
-                  </button>
-                </>
-              }
+                  </Button>
+                </ActionRow>
+              </>}
             />
-          </li>
+          </MediaCardListItem>
         );
       })}
-    </ul>
+    </MediaCardList>
   );
 }
 

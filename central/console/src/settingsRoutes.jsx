@@ -3,6 +3,7 @@ import React from "react";
 import { HomeAssistantPage } from "./pages/home-assistant-page.tsx";
 import { HouseLightsPage } from "./pages/house-lights-page.tsx";
 import { HouseSettingsPage } from "./pages/house-settings-page.tsx";
+import { NotificationsPage } from "./pages/notifications-page.tsx";
 import { PaperProfilesPage } from "./pages/paper-profiles-page.tsx";
 import { PeopleAndAccessPage } from "./pages/people-and-access-page.tsx";
 import { PhotoFitSettingsPage } from "./pages/photo-fit-settings-page.tsx";
@@ -28,6 +29,8 @@ function PeopleAndAccessWithSession() {
  * (`#/lights`): the house's room lights and Sensors, and Home Assistant (`#/home-assistant`): its
  * link, which entity reports which light or Sensor, and the messages it could not record; the
  * print look adds Paper profiles (`#/paper-profiles`): the ICC profiles a Frame's paper is made from;
+ * notifications add Notifications (`#/notifications`): who is told when something stays wrong
+ * (decision 0050);
  * operator sign-in adds People and access (`#/people-and-access`): who is signed in and the
  * deployment's identity provider, read-only (decision 0035). Like the fleet
  * and neutral sections, the shell mounts a Settings section only while it is current, so its
@@ -72,6 +75,12 @@ export const settingsRoutes = Object.freeze(
       label: "Paper profiles",
       render: () => <PaperProfilesPage />,
       samplePaths: SAMPLES.settings["paper-profiles"],
+    },
+    {
+      section: "notifications",
+      label: "Notifications",
+      render: () => <NotificationsPage />,
+      samplePaths: SAMPLES.settings.notifications,
     },
     {
       section: "people-and-access",

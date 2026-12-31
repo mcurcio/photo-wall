@@ -17,7 +17,7 @@ import { useSnapshot } from "./useSnapshot.js";
  *
  * The write's result is independent of the refresh (slice 2 §7): a refresh that
  * fails after a successful write is NOT the write's failure. It shows only as
- * the provider's "last refresh failed", and the next poll catches up.
+ * the shell's "Not updating", and the next poll catches up.
  *
  * @returns {<T>(op: () => Promise<T>) => Promise<T>}
  */

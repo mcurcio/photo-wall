@@ -17,8 +17,7 @@ from test_console_flow import _require_node
 
 CONSOLE = Path(__file__).parents[1] / "central/console"
 # The pages that are about Frames: Home, the Wall with the Frame's page and Edit layout, Now and Show now.
-PAGES = ("pages/home-page.tsx", "WallPage.jsx", "RunsRegion.jsx", "ShowNowFlow.jsx", "FrameHealthBadges.jsx",
-         "MediaPipeline.jsx")
+PAGES = ("pages/home-page.tsx", "WallPage.jsx", "RunsRegion.jsx", "ShowNowFlow.jsx", "MediaPipeline.jsx")
 
 FORBIDDEN = re.compile(r"\bPis?\b|\bphoto app\b|\breboot|\bRestart\b|\brestart (?:the|it|this|its)\b", re.IGNORECASE)
 # What a person reads that holds a forbidden word and is no action on a Node, each with its reason.

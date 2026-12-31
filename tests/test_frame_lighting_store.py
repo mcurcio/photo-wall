@@ -84,7 +84,7 @@ def test_a_paper_profile_removal_waits_for_the_check_then_is_refused(registry):
     profiles = PgPaperProfiles(registry.db, registry.clock, PgHouseLock())
     refused = _removal_waits_then_sees(registry, _lit(profile=PROFILE), lambda: profiles.remove_paper_profile(PROFILE))
     assert isinstance(refused, PaperProfileRefused) and refused.code.value == "named_by_a_frame"
-    assert refused.frames == ("Frame 1",)               # by the Frame's name
+    assert refused.frames == ("hall",)               # by the Frame's name
 
 
 def test_the_check_refuses_what_the_house_does_not_have(registry):

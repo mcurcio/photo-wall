@@ -60,8 +60,9 @@ NODE_BUS_URL: Final = f"nats://127.0.0.1:{NODE_BUS_PORT}"  # what every Node com
 # WALL_API_PREFIX): every reply lands in the reader's account, so a reply subject the reader names can
 # never make JetStream or a local program publish into API (a confused deputy). A reader asks through
 # nats-py's JetStream context with prefix NODE_DOOR_API_PREFIX. Local programs keep the loopback client port, and
-# the local user is admitted only there (LOCAL_CONNECTIONS); the reader only at the door
-# (DOOR_CONNECTIONS). node-bus.conf repeats these literally and its config test binds the two; the
+# the local user is admitted only there (LOCAL_CONNECTIONS); the reader at the door, and by name on the
+# loopback port (READER_CONNECTIONS), where the Pi's own page (appliance/page, decision 0055) reads as it,
+# so the server refuses the page every write and every method. node-bus.conf repeats these literally and its config test binds the two; the
 # door's port arrives as $PHOTO_WALL_BUS_DOOR_PORT (appliance/boot/bus_environment.py), so tests run
 # several Nodes on one machine. A reader checks it reached the Pi it meant by the server name the
 # door's INFO carries (`bus_server_name`): an address that moved reads unavailable, never another
@@ -75,6 +76,9 @@ NODE_READER_IMPORTS: Final = MappingProxyType({
     "$JS.API.STREAM.MSG.GET.*": f"{NODE_DOOR_API_PREFIX}.STREAM.MSG.GET.*",
 })
 NODE_READER_PUBLISH: Final = tuple(NODE_READER_IMPORTS.values())
+# The Node's log (contracts/node_logs.py LOG_RECORDS_STREAM) is not for the door: a log may say more than a
+# state key does, and the door asks nobody who they are (decision 0051).
+NODE_READER_DENY: Final = (f"{NODE_DOOR_API_PREFIX}.STREAM.MSG.GET.RECORD_logs",)
 NODE_READER_SUBSCRIBE: Final = ("_INBOX.>",)
 # nats-server's `allowed_connection_types` values the Node's and the hub's users are confined to: a
 # user admitted on one listener cannot log in on another (the doors' permissions are the server's).
@@ -83,6 +87,10 @@ WEBSOCKET_CONNECTION: Final = "WEBSOCKET"      # a door's client: a Pi's reader,
 LEAF_WEBSOCKET_CONNECTION: Final = "LEAFNODE_WS"   # a Node's leaf through Central's origin relay
 LOCAL_CONNECTIONS: Final = (STANDARD_CONNECTION,)
 DOOR_CONNECTIONS: Final = (WEBSOCKET_CONNECTION,)
+READER_CONNECTIONS: Final = (WEBSOCKET_CONNECTION, STANDARD_CONNECTION)
+
+# The page each Pi serves about itself (appliance/page, decision 0055): `http://<the Pi's address>/`.
+NODE_PAGE_PORT: Final = 80
 
 # L, the largest message (headers + payload) on either end of a leaf: node-bus.conf's max_payload AND
 # the hub's (the config test binds both). A message past a Node's max_payload that reached its leaf
@@ -232,11 +240,12 @@ STORE_LINES: Final[Mapping[str, StoreLine]] = MappingProxyType({line.name: line 
     StoreLine("host", Pipe.FLEET, "host", 2, 768 * _KIB),
     StoreLine("apps", Pipe.FLEET, "apps", 3, 1536 * _KIB),
     StoreLine("display", Pipe.FLEET, "display", 3, 1536 * _KIB),
+    StoreLine("logs", Pipe.FLEET, "logs", 2, 1024 * _KIB),      # contracts/node_logs.py (decision 0051)
     StoreLine("content", Pipe.SHOW, "content", 2, 1280 * _KIB),
     StoreLine("player", Pipe.SHOW, "player", 3, 4608 * _KIB),   # the Player declares its own line (0017 C4, 2026-10-16)
 )})
 # Every line and the WALL mirror fit the store and the server's stream count, so no line's apply is
-# refused for room by another's (10 of 12 MiB, 14 of 17 streams).
+# refused for room by another's (11 of 12 MiB, 16 of 17 streams).
 if (sum(line.max_bytes for line in STORE_LINES.values()) + WALL_STREAM_BYTES > NODE_STORE_BYTES
         or sum(line.streams for line in STORE_LINES.values()) + 1 > NODE_MAX_STREAMS):
     raise RuntimeError("store_lines_past_the_store")

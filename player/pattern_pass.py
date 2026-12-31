@@ -19,7 +19,8 @@ Rules this module owns (one home each):
   the Frame's picture point (u, v) or None outside the Frame; then `final_pixel` with `inside` = the
   point is in the Frame, `opening_uv` = (u, v), the photo `commissioning_grid(u, v)` for the grid
   ((0, 0, 0) for a test pattern, which replaces it), the Frame's `lights`, its `lut`, `board` and
-  `dither_at` = (x, y); written as stored 8-bit values, opaque. Within one level of 256; the grid's look is close to it, as
+  `dither_at` = (x, y); written as stored 8-bit values, opaque. A drawing (contracts/drawing.py) is
+  `drive_at` the screen's pixel instead, dithered, inside the Frame or out. Within one level of 256; the grid's look is close to it, as
   a picture's is (player/fit_pass.py).
 - **The shader's pattern codes** (`PATTERN_CODES`): each TestPattern's code in the GLSL, 0 for the
   commissioning grid.
@@ -50,6 +51,7 @@ from contracts.calibration_target import (
     board_raster,
 )
 from contracts.display_turn import DisplayTurn
+from contracts.drawing import BOXES_MAX, CODE_MAX, DRIVE_MAX, Fill
 from contracts.frame_fit import Placement
 from contracts.node_frame import PictureOperations
 from contracts.tuning import SIGNAL_LEVELS, TARGET_PATTERNS, TestPattern
@@ -71,7 +73,7 @@ from player.look_textures import Look, LookTextures
 PATTERN_CODES: Final[Mapping[TestPattern | None, int]] = {
     None: 0, TestPattern.WHITE: 1, TestPattern.GREY_RAMP: 2, TestPattern.BLACK_LEVEL: 3,
     TestPattern.TARGET_PRE_SOFTWARE: 4, TestPattern.TARGET_POST_SOFTWARE: 5,
-    TestPattern.PATCH_RAW: 6, TestPattern.PATCH: 7}
+    TestPattern.PATCH_RAW: 6, TestPattern.PATCH: 7, TestPattern.DRAWING: 8}
 """Each pattern's code in the pass's GLSL (`#define PATTERN_<NAME> <code>`); None, 0: the commissioning
 grid (`PATTERN_COMMISSIONING_GRID`). The one home of the codes."""
 
@@ -123,7 +125,9 @@ _PATTERN_CONSTANTS = (
     "const ivec2 QR_COPY_PLACES[QR_COPY_COUNT] = ivec2[QR_COPY_COUNT]("
     + ", ".join(f"ivec2({row}, {offset})" for row, offset in QR_COPY_PLACES) + ");\n"
     f"const int QR_SQUARES = {QR_SQUARES};\n"
-    f"const float QR_QUIET_MODULES = {float(QR_QUIET_MODULES)!r};\n")
+    f"const float QR_QUIET_MODULES = {float(QR_QUIET_MODULES)!r};\n"
+    f"#define BOXES_MAX {BOXES_MAX}\n"
+    + "".join(f"#define FILL_{fill.name} {int(fill)}\n" for fill in Fill))
 # A target's rows run top-down from GL's row 0 (a framebuffer object), so gl_FragCoord is the target
 # pixel as laid out (y down, centres at +0.5): `buffer_to_picture`'s point and the dither's pixel.
 _FRAGMENT = """#version 300 es
@@ -146,6 +150,10 @@ uniform int board_qr_modules;       // 0: no code, every QR square draws light
 uniform int board_columns;
 uniform float board_aspect;
 uniform int board_portrait;
+uniform int box_count;              // contracts/drawing.py's boxes: place, fill, and a flat one's drive or a
+uniform ivec4 box_place[BOXES_MAX]; // fine one's lit and other grey
+uniform int box_fill[BOXES_MAX];
+uniform vec3 box_colour[BOXES_MAX];
 // geometry.py `pattern_signal`: a look pattern's or the Black level's encoded signal at the Frame's
 // picture point.
 vec3 pattern_signal(vec2 p) {
@@ -205,9 +213,25 @@ float board_signal(vec2 point) {
     }
     return texelFetch(board_raster, ivec2(floor(point*SQUARE_PX)), 0).r;
 }
+// contracts/drawing.py `drive_at` at a pixel of the screen as it hangs.
+vec3 drive_at(ivec2 p) {
+    for (int k = box_count-1; k >= 0; k--) {
+        ivec4 box = box_place[k];
+        if (any(lessThan(p, box.xy)) || any(greaterThanEqual(p, box.xy+box.zw))) continue;
+        if (box_fill[k] == FILL_FLAT) return box_colour[k];
+        bool lit = box_fill[k] == FILL_ROWS ? (p.y & 1) == 0
+            : box_fill[k] == FILL_CHECKER ? ((p.x+p.y) & 1) == 0 : ((p.x | p.y) & 1) == 0;
+        return vec3(lit ? box_colour[k].r : box_colour[k].g);
+    }
+    return vec3(0.0);
+}
 void main() {
     // geometry.py `placement_uv`: the Frame's picture point, or outside it (black: the mask last).
     vec2 screen = screen_origin+gl_FragCoord.x*screen_per_x+gl_FragCoord.y*screen_per_y;
+    if (pattern_code == PATTERN_DRAWING) {
+        color = vec4(drive_at(ivec2(floor(screen*screen_size)))+texelFetch(dither_table, ivec2(gl_FragCoord.xy) & 3, 0).r, 1.0);
+        return;
+    }
     vec2 uv = (screen*screen_size-placement.xy)/placement.zw;
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) {
         color = vec4(0.0, 0.0, 0.0, 1.0);
@@ -233,7 +257,7 @@ void main() {
         color = vec4(encoded, 1.0);
         return;
     }
-    color = vec4(display_steps(srgb_decoded(encoded))+texelFetch(dither_table, at & 3, 0).r, 1.0);
+    color = vec4(display_steps(display_decoded(encoded))+texelFetch(dither_table, at & 3, 0).r, 1.0);
 }
 """
 
@@ -322,6 +346,13 @@ class PatternPass:
             level = request.operations.test_level
             gl.glUniform3f(uniform("patch_level"), *((0.0,) * 3 if level is None
                                                     else (channel / SIGNAL_LEVELS for channel in level)))
+            boxes = request.operations.drawing or ()
+            gl.glUniform1i(uniform("box_count"), len(boxes))
+            if boxes:
+                gl.glUniform4iv(uniform("box_place"), len(boxes), [value for box in boxes for value in box[:4]])
+                gl.glUniform1iv(uniform("box_fill"), len(boxes), [box[4] for box in boxes])
+                gl.glUniform3fv(uniform("box_colour"), len(boxes), [
+                    value / (DRIVE_MAX if box[4] == Fill.FLAT else CODE_MAX) for box in boxes for value in box[5:]])
             gl.glUniform2f(uniform("screen_origin"), *origin)
             gl.glUniform2f(uniform("screen_per_x"), *per_x)
             gl.glUniform2f(uniform("screen_per_y"), *per_y)

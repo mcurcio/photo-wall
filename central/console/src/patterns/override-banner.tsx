@@ -3,8 +3,9 @@ import type * as React from "react";
 import { Button } from "../ui/button";
 import { useHeadingTag } from "../ui/section";
 
-/** What is over the schedule: a display power hold, Show now on top, or a Frame holding its photo. */
-export type OverrideBannerKind = "power-hold" | "takeover" | "pause";
+/** What is over the schedule or the settings: a display power hold, Show now on top, a Frame holding its
+ * photo, or its picture changed "Just for now". */
+export type OverrideBannerKind = "power-hold" | "takeover" | "pause" | "setup-hold";
 
 export interface OverrideBannerProps {
   /** Which kind of override this is; said to a test and a style hook as `data-kind`. */
@@ -22,22 +23,22 @@ export interface OverrideBannerProps {
 /**
  * OverrideBanner (design language §4, F4, F5 and F8): something a person put in force over the
  * schedule, at the top of the page that shows it, with its way back: a display power hold (All
- * off or All on · **Resume schedule**), a takeover (Show now · **Back to normal**) or a pause (a
- * Frame holding its photo · **Carry on**). A plain bordered region, never a status colour: an
+ * off or All on · **Resume schedule**), a takeover (Show now · **Back to normal**), a pause (a
+ * Frame holding its photo · **Carry on**) or a picture changed for now (**Back to as set up**). A plain bordered region, never a status colour: an
  * override is not a problem.
  */
 export function OverrideBanner({ kind, label, title, action, children }: OverrideBannerProps) {
   const Heading = useHeadingTag(3);
   return (
     <section aria-label={label} data-kind={kind}
-      className="flex min-w-0 flex-col gap-2 rounded-card border-2 border-line-input bg-surface-sunken px-4 py-3">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <Heading className="m-0 min-w-0 text-base font-medium wrap-anywhere text-text">{title}</Heading>
-        {action !== undefined && (
-          <Button className="shrink-0" disabled={action.busy} onClick={action.onAction}>{action.label}</Button>
-        )}
+      className="flex min-w-0 items-center justify-between gap-x-4 rounded-card border border-line-input bg-surface-sunken px-4 py-2.5">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <Heading className="m-0 min-w-0 text-base/snug font-medium wrap-break-word text-text">{title}</Heading>
+        {children}
       </div>
-      {children}
+      {action !== undefined && (
+        <Button className="shrink-0 px-4" disabled={action.busy} onClick={action.onAction}>{action.label}</Button>
+      )}
     </section>
   );
 }

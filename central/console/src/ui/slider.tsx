@@ -46,7 +46,7 @@ export function Slider({ value, min, max, step, unit, format, onPreview, onCommi
         id={id}
         aria-describedby={describedBy}
         type="range"
-        className="w-64 max-w-full accent-accent"
+        className="w-64 max-w-full accent-accent max-md:h-11"
         value={shown}
         min={min}
         max={max}

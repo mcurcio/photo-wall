@@ -11,6 +11,9 @@ import { useNeverShowToast } from "../domain/never-show-list";
 import { shapeOf } from "../domain/presented-picture";
 import { FrameNotReached } from "../domain/frame-not-reached";
 import { FrameOverview } from "../domain/frame-overview";
+import { FrameSetup, useDarkPage } from "../domain/frame-setup/frame-setup";
+import { SittingStep } from "../domain/frame-setup/sitting-step";
+import { useFrameSetup } from "../domain/frame-setup/use-frame-setup";
 import { FrameLightingTab } from "../domain/frame-lighting/frame-lighting-tab";
 import type { PaperProfileChoice } from "../domain/frame-lighting/model";
 import { FrameDraftFit, FramePhotos } from "../domain/frame-photos";
@@ -45,7 +48,8 @@ import { usePolledRead } from "../polledRead.js";
 import { formatRoute, routeIdName, type Tab } from "../routes.js";
 import { sinceTime } from "../timeWords.js";
 import { Tabs } from "../ui/tabs";
-import { FramePageHeader, type RenameAnswer } from "./frame-page-header";
+import { FramePageHeader } from "./frame-page-header";
+import type { NameAnswer } from "../domain/given-name";
 
 /** The Frame's everyday actions: the port Home's tiles press through too (homeCommands.js). */
 const commands = homeCommands as unknown as FrameCommands;
@@ -140,7 +144,8 @@ function useHouseLights(open: boolean): { rooms: RoomLightsView | null; drawn: D
  * tab each. The header names the Frame, its way back to the Wall, its status as Central
  * serves it with since when (domain/frame-status.ts, the one chip), Find the cause where it needs a look, and the
  * Node and HDMI port that feed it. Why it does not show, and what to do, is that layer's to say (owner,
- * 2026-12-11, N3 = A): no tab repeats it. Overview is what Central puts on it and why, and its Photos: one Fit board
+ * 2026-12-11, N3 = A): no tab repeats it. Overview is what Central puts on it and why, "Set up this Frame" (by eye; while a step
+ * is under way it is alone on the tab), and its Photos: one Fit board
  * row per Scene that shows photos here (follow-ups C1); Position is where the
  * picture sits on its screen as it hangs (one box: move, width and height, nudges), with the Frame's Position
  * History; Lighting is the room lights that fall on it, its mat and its paper, and whether its Player
@@ -186,6 +191,9 @@ export function FramePage({ snapshot, refreshFailed, bootFacts, hosts, frameId, 
   };
   const picture = usePictureSession({ frameId, open: tab === "picture" && frame !== undefined });
   const displaySetup = useDisplaySetup(frameId, tab === "picture" && frame !== undefined);
+  // The Frame's setup by eye (decision 0048): the Overview's list, or the one step under way, alone.
+  const setup = useFrameSetup(frameId, tab === "overview" && isBound(frame));
+  useDarkPage(setup.following);
   // The shown tab's live session, if it has one: the one a tab change would leave.
   const guarded = session ? adjustment : tab === "picture" ? picture : null;
   const headingRef = useRef<HTMLHeadingElement | null>(null);
@@ -232,7 +240,7 @@ export function FramePage({ snapshot, refreshFailed, bootFacts, hosts, frameId, 
       <FramePageHeader name={frame.name ?? frameId} status={status} wall={walls.size > 1 ? frame.surface_id : null}
         fedBy={fedBy(snapshot, bootFacts, frame)}
         back={back} headingRef={headingRef}
-        onRename={(next) => mutate(() => renameFrame(frameId, next)) as Promise<RenameAnswer>}
+        onRename={(next) => mutate(() => renameFrame(frameId, next)) as Promise<NameAnswer>}
         actions={place === undefined || place.status.setup !== null ? undefined : {
           frameId, onAsk,
           entries: frameActions(place, askOn(frameId), { stale: staleSince(held, refreshFailed) !== null, pauseSeconds }),
@@ -258,9 +266,18 @@ export function FramePage({ snapshot, refreshFailed, bootFacts, hosts, frameId, 
         {unreached !== null && SETTING_TABS.includes(tab) && (
           <FrameNotReached at={unreached.at} name={frame.name ?? frameId} />
         )}
-        {tab === "overview" && (
+        {tab === "overview" && setup.following && setup.view?.sitting != null && (
+          <SittingStep sitting={setup.view.sitting} display={setup.view.display_name} lights={setup.view.lights} busy={setup.busy}
+            problem={setup.problem} onAnswer={setup.answer} onStop={setup.stop} />
+        )}
+        {tab === "overview" && !setup.following && (
           <>
             <FrameOverview snapshot={snapshot} frameId={frameId} frameName={frame.name ?? frameId} why={why} />
+            {isBound(frame) && (
+              <FrameSetup view={setup.view} busy={setup.busy} problem={setup.problem} ended={setup.ended}
+                now={(snapshot as { readAt?: number } | null)?.readAt ?? null}
+                onOpen={setup.open} onCarryOn={setup.carryOn} onHold={setup.hold} />
+            )}
             <FramePhotos key={`${frameId}:photos`} snapshot={snapshot} frameId={frameId} />
           </>
         )}

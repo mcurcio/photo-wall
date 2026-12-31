@@ -23,8 +23,9 @@ class Screen(NamedTuple):
 def frame_create(frame_id: str, *, name: str | None = None, surface_id: str = "wall",
                  x_mm: float = 0, y_mm: float = 0, video: bool = True) -> FrameCreate:
     """The one place a test builds a FrameCreate: Frame `frame_id` hung at (`x_mm`, `y_mm`) on
-    `surface_id`, showing videos when `video`."""
-    return FrameCreate(id=frame_id, name=name, surface_id=surface_id, x_mm=x_mm, y_mm=y_mm, video=video)
+    `surface_id`, showing videos when `video`. Its name is its id unless a test says otherwise, so a test that opens
+    a Frame by what the console calls it writes the id it seeded."""
+    return FrameCreate(id=frame_id, name=frame_id[:60] if name is None else name, surface_id=surface_id, x_mm=x_mm, y_mm=y_mm, video=video)
 
 
 def frame_body(frame_id: str, *, name: str | None = None, surface_id: str = "wall",

@@ -2899,7 +2899,7 @@ def _root_with_no_screen(monkeypatch, clock):
     ports, turns = Ports(clock.monotonic), []
 
     class Loop:
-        def __init__(self, _glib, _fd, turn):
+        def __init__(self, _glib, _fd, turn, *, waiting):
             turns.append(turn)
 
         def wake(self):

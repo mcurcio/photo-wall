@@ -63,7 +63,7 @@ export function rebootTarget(nodeDevice) {
   if (why !== null) return { available: false, reason: why };
   if (nodeDevice.error !== null && nodeDevice.error !== undefined) {
     return { available: false,
-      reason: `the last node read failed (${nodeDevice.error.code}); press Refresh` };
+      reason: `the last node read failed (${nodeDevice.error.code})` };
   }
   const read = nodeDevice.read;
   if (!isGeneration(read.device_generation)) return { available: false, reason: "the device generation is not served" };
