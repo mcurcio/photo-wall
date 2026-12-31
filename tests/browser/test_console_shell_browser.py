@@ -56,6 +56,7 @@ from operator_harness import (
 )
 from photo_seed import connected, library_of
 from playwright.sync_api import expect
+from support.console_words import PLAYING
 from support.devices import node_of
 from support.frames import frame_create
 from support.position import PORTRAIT_ON_WIDE, save_position
@@ -99,7 +100,7 @@ def _expect_on(page, section):
 
 
 def _frame(registry, frame_id, *, x_mm=100):
-    registry.create_frame(frame_create(frame_id, x_mm=x_mm, y_mm=100), by="console")
+    registry.create_frame(frame_create(frame_id, name=frame_id, x_mm=x_mm, y_mm=100), by="console")
 
 
 def _bound_commissioned(registry, frame_id, *, x_mm=100, commissioned=True):
@@ -300,11 +301,11 @@ def test_the_poll_keeps_running_across_sections(page, registry):
     page.on("request", record_read)
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, "now", paused_at=registry.clock.utc())
-        badge = page.get_by_role("group", name="Frame health", exact=True).get_by_label(
-            re.compile(r"^Frame first: "))
-        # The badge is the one Frame chip (domain/frame-status.ts) of the status Central serves:
-        # a Player enrolled just now that has said nothing yet.
-        expect(badge).to_have_accessible_name("Frame first: Getting ready")
+        # The one Frame chip (domain/frame-status.ts) of the status Central serves: a Player enrolled just now
+        # that has said nothing yet.
+        chip = page.get_by_role("region", name=PLAYING["frames"], exact=True).get_by_role("listitem").filter(
+            has_text="first").locator("[data-severity]")
+        expect(chip).to_contain_text("Getting ready")
         for section in ("wall", "home", "hardware", "schedule"):
             go(page, section)
             count = len(reads)
@@ -315,7 +316,7 @@ def test_the_poll_keeps_running_across_sections(page, registry):
         report_presenting(registry, identity["player_id"])
         drive_poll(page)
         go(page, "now")
-        expect(badge).to_have_accessible_name("Frame first: Showing")
+        expect(chip).to_contain_text("Showing")
 
 
 def test_a_malformed_aggregate_keeps_the_last_whole_snapshot(page, registry):

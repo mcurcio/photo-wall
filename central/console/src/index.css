@@ -151,8 +151,7 @@ label {
 /* Identifiers (player, frame and scene ids) are long unbroken strings; let them
    wrap rather than widen the page. */
 .tray__item,
-.tray__delete,
-.showrunner__badge {
+.tray__delete {
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -382,7 +381,6 @@ label {
    status mark in HTML also carries a shape: ▲ alarm, ■ to-do, ● OK. The shape's
    alternative text is empty, so it adds nothing to an accessible name. (SVG text
    has no ::before; a plan tile says its state in its label.) */
-.showrunner__badge,
 .run-control__frame,
 .card__chip {
   color: var(--color-text);
@@ -482,30 +480,27 @@ label {
   font-weight: 600;
 }
 
-/* Show pages: Frame-health badges + region shells. */
-.showrunner__health {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.showrunner__badge {
-  font-size: 12px;
-  padding: 4px 10px;
-}
-
-.showrunner__badge-item {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  max-width: 100%;
-}
-
 .showrunner__region {
   min-width: 0;
   padding: 16px;
   overflow-wrap: anywhere;
+}
+
+/* A Show page that is a list of cards (Now, Scenes): flat, no card around its cards. */
+.showrunner__flat {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.showrunner__flat[hidden] {
+  display: none;
+}
+
+.showrunner__flat:focus {
+  outline: none;
 }
 
 /* One record (§12): label/value pairs in a grid whose values wrap anywhere, so
@@ -542,7 +537,8 @@ label {
   margin-top: 6px;
 }
 
-.showrunner__region fieldset {
+.showrunner__region fieldset,
+.showrunner__flat fieldset {
   min-width: 0;
   margin: 8px 0;
   border: 1px solid var(--color-line);
@@ -819,20 +815,10 @@ label {
   text-decoration: underline;
 }
 
-.run-control__ended {
-  margin-top: 12px;
-}
-
-.run-control__note,
 .program-scheduling__program-hint,
 .precedence__limit {
   color: var(--color-muted);
   font-size: 12px;
-}
-
-.run-control__ended-title {
-  margin: 8px 0 0;
-  font-size: 13px;
 }
 
 /* Central's Runs on a frame (slice 3 §10). */
@@ -929,11 +915,6 @@ label {
 
 .card-grid__item > .card {
   flex: 1;
-}
-
-/* The Scenes section (flow design §7 J4): cards, then the Scene flow. */
-.scene-list {
-  margin-top: 16px;
 }
 
 .flow__toolbar {
@@ -1429,12 +1410,6 @@ label {
   list-style: none;
 }
 
-.media-pipeline__source {
-  min-width: 0;
-  padding: 8px 0 0;
-  border-top: 1px solid var(--color-line);
-}
-
 .why-chain__title {
   margin: 12px 0 4px;
   font-size: 14px;
@@ -1593,7 +1568,7 @@ label {
 
 /* A region whose title repeats its page's heading keeps it for assistive
    technology only. */
-.page--scenes .showrunner__region-title {
+.showrunner__flat > .showrunner__region-title {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -1733,66 +1708,6 @@ label {
 
 .show-now__underneath {
   margin: 8px 0;
-}
-
-.run-cards {
-  margin-top: 16px;
-}
-
-.run-cards__list {
-  margin-top: 12px;
-}
-
-.run-cards__children {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.why-frames {
-  margin-top: 24px;
-}
-
-.why-frames__title {
-  margin: 0 0 8px;
-  font-size: 16px;
-}
-
-.why-frames__list {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.why-frames__item {
-  min-width: 0;
-  padding: 8px 0;
-  border-top: 1px solid var(--color-line);
-}
-
-.why-frames__head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  align-items: center;
-}
-
-.why-frames__frame {
-  flex: 1 1 10rem;
-  min-width: 0;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.why-frames__panel {
-  margin: 4px 0 0;
-  padding: 0 0 0 16px;
-  border-left: 2px solid var(--color-line);
 }
 
 /* The Releases and Update the wall pages (legacy, outside the catalog; the Node's page draws none of

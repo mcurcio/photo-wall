@@ -39,7 +39,7 @@ def _wide_frame(registry):
     """FRAME, 16:9, bound to a Pi's output with its position saved (a Scene may target it)."""
     # The Output's report runs WIDE (the mode Weston runs, issue #124).
     identity, _key, _request = enroll(registry, count=1, size=(WIDE.width_px, WIDE.height_px))
-    registry.create_frame(frame_create(FRAME, x_mm=100, y_mm=100), by="console")
+    registry.create_frame(frame_create(FRAME, name=FRAME, x_mm=100, y_mm=100), by="console")
     registry.bind(FRAME, node_of(registry, identity["player_id"]), OUTPUT, expected_generation=0, by="console")
     save_position(registry, FRAME)
 

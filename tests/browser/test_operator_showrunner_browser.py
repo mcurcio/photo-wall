@@ -32,7 +32,11 @@ from console_tasks import (
     choose_source,
     connect,
     current_hash,
+    finish_button,
     go,
+    playing_card,
+    playing_details,
+    scene_action,
     scene_continue,
     scene_form,
     schedule_program,
@@ -42,6 +46,7 @@ from console_tasks import (
     source_choice,
     start_scene,
     start_source,
+    stop_button,
     visible_page,
     visit,
 )
@@ -58,7 +63,7 @@ from photo_seed import begin, connected, filled, in_pool, library_of, saved_sour
 from playwright.sync_api import expect
 from public_media import MediaCache, public_photo, publish_photo, request_photo
 from schedule_page import card, remove_button, remove_dialog, said
-from support.console_words import SCHEDULE, scene_words, schedule
+from support.console_words import PLAYING, SCENE, SCHEDULE, playing, schedule
 from support.devices import node_of
 from support.frames import Screen, frame_create
 from support.house_time import UTC_HOUSE, set_house, window_program
@@ -177,8 +182,9 @@ def _seed(registry):
     id_a, _key_a, _req_a = enroll(registry, count=1, size=size)
     id_b, _key_b, _req_b = enroll(registry, count=1, size=size)
 
-    registry.create_frame(frame_create(VALID_FRAME, x_mm=100, y_mm=100), by="console")
-    registry.create_frame(frame_create(INVALID_FRAME, x_mm=500, y_mm=100), by="console")
+    # Each is named as its id, so a test finds it by the one word; the names test renames them.
+    registry.create_frame(frame_create(VALID_FRAME, name=VALID_FRAME, x_mm=100, y_mm=100), by="console")
+    registry.create_frame(frame_create(INVALID_FRAME, name=INVALID_FRAME, x_mm=500, y_mm=100), by="console")
 
     # VALID_FRAME: bind (generation 0->1, position needed) then commit
     # (ready, revision 2).
@@ -204,7 +210,7 @@ def test_showrunner_hides_wall_surfaces_and_shows_regions(page, registry):
 
         # Each Show region has its own page, and none of them holds a Wall-only surface
         # (not even hidden: include_hidden and get_by_label count hidden DOM too).
-        for section, region in (("now", "Runs"), ("scenes", "Scenes"),
+        for section, region in (("now", PLAYING["region"]), ("scenes", "Scenes"),
                                 ("schedule", SCHEDULE["region"]), ("sources", "Sources")):
             go(page, section)
             expect(page.get_by_role("region", name=region, exact=True)).to_be_visible()
@@ -228,19 +234,13 @@ def test_showrunner_frame_health_badges_match_the_wall(page, registry):
         expect(tile_health(page, INVALID_FRAME)).to_have_text(invalid_label)
         go(page, "now")
 
-        health = page.get_by_role("group", name="Frame health", exact=True)
-        expect(health).to_be_visible()
-
-        # Each Frame's health renders as a STATUS badge, located by its accessible
-        # identity label, with exactly the word the wall shows — a positioned Frame
-        # whose Pi presents it reads Showing; a bound-only Frame has its Position to
-        # check (a to-do, never the alarm colour).
-        expect(
-            health.get_by_label(f"Frame {VALID_FRAME}: {valid_label}", exact=True)
-        ).to_be_visible()
-        invalid = health.get_by_label(f"Frame {INVALID_FRAME}: {invalid_label}", exact=True)
-        expect(invalid).to_be_visible()
-        expect(invalid).to_have_class(re.compile(r"\bhealth--todo\b"))
+        # Each Frame's row carries the one chip, with exactly the word the wall shows: a positioned
+        # Frame whose Pi presents it reads Showing; a bound-only Frame has its Position to check.
+        frames = page.get_by_role("region", name=PLAYING["frames"], exact=True).get_by_role("listitem")
+        for frame, label, severity in ((VALID_FRAME, valid_label, "ok"), (INVALID_FRAME, invalid_label, "todo")):
+            chip = frames.filter(has=page.get_by_role("link", name=frame, exact=True)).locator("[data-severity]")
+            expect(chip).to_contain_text(label)
+            expect(chip).to_have_attribute("data-severity", severity)
 
 
 def test_r4_commissioning_unreachable_in_showrunner(page, registry):
@@ -511,14 +511,14 @@ def test_scene_delete_removes_unused_scene_with_revision_guard(page, registry):
         author_scene(page, "delete-unused", SOURCE, (VALID_FRAME,))
         scenes = page.get_by_role("region", name="Scenes", exact=True)
         with page.expect_response(lambda r: r.request.method == "DELETE" and "/v1/operator/scenes/delete-unused?" in r.url) as info:
-            scenes.get_by_role("button", name=scene_words("deleteCard", id="delete-unused"), exact=True).click()
+            scene_action(page, "delete-unused", SCENE["delete"])
             dialog = page.get_by_role("dialog")
             expect(dialog).to_contain_text("removes Scene delete-unused from future choices")
             expect(dialog).to_contain_text("never stops a Run")
             dialog.get_by_role("button", name="Confirm delete", exact=True).click()
         assert info.value.status == 200
         assert info.value.request.url.endswith("expected_revision=1")
-        expect(scenes.get_by_role("heading", name="Scene delete-unused", exact=True)).to_have_count(0)
+        expect(scenes.get_by_role("article", name="Scene delete-unused", exact=True)).to_have_count(0)
 
 
 # Bead 16 — Run control + activation outcome + "why" panel (SR-runs).
@@ -541,7 +541,7 @@ def test_activation_shows_synchronous_outcome_truthfully(page, registry):
         author_scene(page, SCENE_ID, SOURCE, (VALID_FRAME,))
 
         go(page, "now")
-        runs = page.get_by_role("region", name="Runs", exact=True)
+        runs = page.get_by_role("region", name=PLAYING["region"], exact=True)
         outcome = runs.get_by_label("Show now outcome", exact=True)
         # No outcome is shown before an activation — it is synchronous only.
         expect(outcome).to_have_count(0)
@@ -571,7 +571,7 @@ def test_runs_region_shows_only_synchronous_outcomes(page, registry):
     with operator_server(registry.db, registry.clock, media_queue=queue) as origin:
         connect(page, origin, "now")
 
-        runs = page.get_by_role("region", name="Runs", exact=True)
+        runs = page.get_by_role("region", name=PLAYING["region"], exact=True)
         expect(runs.get_by_label("Show now outcome", exact=True)).to_have_count(0)
 
         go(page, "schedule")
@@ -597,29 +597,28 @@ def test_cancel_removes_live_run(page, registry):
         author_scene(page, SCENE_ID, SOURCE, (VALID_FRAME,))
 
         go(page, "now")
-        runs = page.get_by_role("region", name="Runs", exact=True)
+        runs = page.get_by_role("region", name=PLAYING["region"], exact=True)
         # Not vacuous: no live Runs before activation.
-        expect(runs.get_by_text("No Run is running.", exact=True)).to_be_visible()
+        expect(runs.get_by_text(PLAYING["none"], exact=True)).to_be_visible()
 
         show_now(page, SCENE_ID, 0)
 
-        run_row = runs.get_by_role("listitem").first
+        run_row = playing_card(page, SCENE_ID)
         expect(run_row).to_be_visible()
-        expect(run_row.get_by_text(f"Scene {SCENE_ID}", exact=True)).to_be_visible()
 
-        run_row.get_by_role("button", name=re.compile(r"^Cancel run ")).click()
-        dialog = page.get_by_role("dialog", name=f"Cancel the Run of {SCENE_ID}?")
-        expect(dialog).to_contain_text("skipping its outro; its child Scenes stop too")
+        stop_button(run_row).click()
+        dialog = page.get_by_role("dialog", name=playing("stopTitle", scene=SCENE_ID))
+        expect(dialog).to_contain_text(playing("stopBody", frames=VALID_FRAME))
         with page.expect_response(
             lambda r: "/v1/operator/runs/" in r.url
             and r.url.endswith("/cancel")
             and r.request.method == "POST"
         ) as info:
-            dialog.get_by_role("button", name="Confirm cancel", exact=True).click()
+            dialog.get_by_role("button", name=PLAYING["stopConfirm"], exact=True).click()
         assert info.value.status == 200
 
         # After the useMutate() refresh the cancelled Run is gone.
-        expect(runs.get_by_text("No Run is running.", exact=True)).to_be_visible()
+        expect(runs.get_by_text(PLAYING["none"], exact=True)).to_be_visible()
 
 
 def test_finish_live_run_posts(page, registry):
@@ -631,10 +630,9 @@ def test_finish_live_run_posts(page, registry):
         connect(page, origin)
         author_scene(page, SCENE_ID, SOURCE, (VALID_FRAME,))
 
-        runs = page.get_by_role("region", name="Runs", exact=True)
         show_now(page, SCENE_ID, 0)
 
-        run_row = runs.get_by_role("listitem").first
+        run_row = playing_card(page, SCENE_ID)
         expect(run_row).to_be_visible()
 
         with page.expect_response(
@@ -642,7 +640,7 @@ def test_finish_live_run_posts(page, registry):
             and r.url.endswith("/finish")
             and r.request.method == "POST"
         ) as info:
-            run_row.get_by_role("button", name=re.compile(r"^Finish run ")).click()
+            finish_button(run_row).click()
         assert info.value.status == 200
 
 
@@ -667,9 +665,9 @@ def test_why_panel_ranks_contributions_by_precedence(page, registry):
         show_now(page, WHY_LOW, 1)
         show_now(page, WHY_HIGH, 5)
 
-        runs = page.get_by_role("region", name="Runs", exact=True)
-        why = runs.get_by_role("group", name="Why", exact=True)
-        why.get_by_role("button", name=f"Why? {VALID_FRAME}", exact=True).click()
+        runs = page.get_by_role("region", name=PLAYING["region"], exact=True)
+        why = runs.get_by_role("region", name=PLAYING["frames"], exact=True)
+        why.get_by_role("button", name=playing("whyFrame", frame=VALID_FRAME), exact=True).click()
 
         rows = why.get_by_role("list", name="Contribution precedence").get_by_role("listitem")
         expect(rows).to_have_count(2)
@@ -742,8 +740,7 @@ def test_tracer_a_named_scene_keeps_playing_through_its_program(page, registry):
         schedule_program(page, "evening-show", "family-evening", "00:17", "02:00")   # 1020 s on
         registry.clock.advance(1020 + 300 - registry.clock.utc())    # 5 min into the window
         go(page, "now")
-        runs = page.get_by_role("region", name="Runs", exact=True)
-        expect(runs.get_by_text("Scene family-evening", exact=True)).to_be_visible()
+        expect(playing_card(page, "family-evening")).to_be_visible()
 
 
 def test_a_name_without_a_latin_letter_asks_for_an_id(page, registry):
@@ -880,7 +877,7 @@ def test_each_show_region_is_a_page_beside_the_sidebar_wide_and_full_width_narro
         connect(page, origin, "now")
         nav = page.get_by_role("navigation", name="Sections", exact=True).bounding_box()
         boxes = {}
-        for section, region in (("now", "Runs"), ("scenes", "Scenes"),
+        for section, region in (("now", PLAYING["region"]), ("scenes", "Scenes"),
                                 ("schedule", SCHEDULE["region"]), ("sources", "Sources")):
             go(page, section)
             boxes[region] = _box(page, region)
@@ -888,7 +885,7 @@ def test_each_show_region_is_a_page_beside_the_sidebar_wide_and_full_width_narro
         assert len({round(box["x"]) for box in boxes.values()}) == 1, boxes
 
         page.set_viewport_size({"width": 390, "height": 844})
-        for section, region in (("now", "Runs"), ("scenes", "Scenes")):
+        for section, region in (("now", PLAYING["region"]), ("scenes", "Scenes")):
             go(page, section)
             box = _box(page, region)
             assert box["x"] <= 16.5 and box["x"] + box["width"] >= 390 - 16.5, (region, box)
@@ -915,7 +912,7 @@ LOBBY_FRAME = "lobby-left"
 
 
 def _add_lobby_frame(registry):
-    registry.create_frame(frame_create(LOBBY_FRAME, surface_id="lobby", x_mm=100, y_mm=100), by="console")
+    registry.create_frame(frame_create(LOBBY_FRAME, name=LOBBY_FRAME, surface_id="lobby", x_mm=100, y_mm=100), by="console")
 
 
 def _refused_by_guard(registry):
@@ -947,8 +944,7 @@ def test_a_refused_program_names_its_protector(page, registry):
         expect(row).to_contain_text(
             f"Did not start: {VALID_FRAME} was protected by the Run of guard.")
         go(page, "now")
-        guard = page.get_by_role("region", name="Runs", exact=True).get_by_role(
-            "listitem").filter(has_text="Scene guard")
+        guard = playing_details(page, "guard")
         expect(guard).to_contain_text(f"protects {VALID_FRAME}")
         expect(guard).to_contain_text("priority 5")
 
@@ -970,9 +966,9 @@ def test_a_one_cycle_scene_says_so_on_the_scene_and_its_run(page, registry):
         expect(page.get_by_role("region", name="Scenes", exact=True).get_by_label(
             f"Scene {SCENE_ID}", exact=True)).to_contain_text(once)
         show_now(page, SCENE_ID, 0)
-        run_row = page.get_by_role("region", name="Runs", exact=True).get_by_role("listitem").first
+        run_row = playing_card(page, SCENE_ID)
         expect(run_row).to_contain_text(once)
-        expect(run_row).to_contain_text("started directly (Show now or the API)")
+        expect(run_row).to_contain_text("by Show now or the API")
 
 
 def test_why_states_admission_order_and_the_limit_line(page, registry):
@@ -986,9 +982,9 @@ def test_why_states_admission_order_and_the_limit_line(page, registry):
     runtime.command("activate", "evening", "evening-act", registry.clock.utc(), by="console")
     with operator_server(registry.db, registry.clock, media_queue=queue) as origin:
         connect(page, origin, "now")
-        why = page.get_by_role("region", name="Runs", exact=True).get_by_role(
-            "group", name="Why", exact=True)
-        why.get_by_role("button", name=f"Why? {VALID_FRAME}", exact=True).click()
+        why = page.get_by_role("region", name=PLAYING["region"], exact=True).get_by_role(
+            "region", name=PLAYING["frames"], exact=True)
+        why.get_by_role("button", name=playing("whyFrame", frame=VALID_FRAME), exact=True).click()
         expect(why).to_contain_text(
             f"Central's Runs on {VALID_FRAME}: intro (priority 0, part of Scene evening, started "
             "directly, by Show now or the API) on top.")  # a child names its root's Run (§35)
@@ -1023,14 +1019,14 @@ def test_why_names_the_winning_program_from_its_root_run(page, registry):
     named = schedule("named", name=EVENINGS)
     with operator_server(registry.db, registry.clock, media_queue=queue) as origin:
         connect(page, origin, "now")
-        runs = page.get_by_role("region", name="Runs", exact=True)
-        why = runs.get_by_role("group", name="Why", exact=True)
-        why.get_by_role("button", name=f"Why? {VALID_FRAME}", exact=True).click()
+        runs = page.get_by_role("region", name=PLAYING["region"], exact=True)
+        why = runs.get_by_role("region", name=PLAYING["frames"], exact=True)
+        why.get_by_role("button", name=playing("whyFrame", frame=VALID_FRAME), exact=True).click()
         expect(why).to_contain_text(
             f"Central's Runs on {VALID_FRAME}: evening (priority 3, {named}) on top.")
         expect(why.get_by_role("list", name="Contribution precedence").get_by_role("listitem").nth(1)).to_have_text(
             "morning (priority 1) is underneath: evening has priority 3.")
-        expect(runs.get_by_role("listitem").filter(has_text="Scene evening")).to_contain_text(named)
+        expect(playing_card(page, "evening")).to_contain_text(named)
         # The Now page names the zone its clock times use: the house's, one clock (Settings › House).
         expect(runs).to_contain_text(re.compile(r"Times on the house clock \(.+\)"))
 
@@ -1071,8 +1067,8 @@ def test_the_target_picker_groups_by_surface_with_health_in_the_description(page
     with operator_server(registry.db, registry.clock, media_queue=queue) as origin:
         connect(page, origin, "scenes")
         form = start_scene(page)
-        lobby = form.get_by_role("group", name="Frames on lobby", exact=True)
-        wall = form.get_by_role("group", name="Frames on wall", exact=True)
+        lobby = form.get_by_role("group", name="Frames on Wall 2", exact=True)
+        wall = form.get_by_role("group", name="Frames on Wall 1", exact=True)
         picked = lobby.get_by_role("checkbox", name=f"Target frame {LOBBY_FRAME}", exact=True)
         expect(picked).to_have_accessible_name(f"Target frame {LOBBY_FRAME}")
         expect(picked).to_have_accessible_description("Needs a Node")
@@ -1146,7 +1142,7 @@ def _retry_after_unknown(page, registry, answer):
             answer(route)
         answer_first(page, "**/v1/operator/activations", first_attempt)
 
-        runs = page.get_by_role("region", name="Runs", exact=True)
+        runs = page.get_by_role("region", name=PLAYING["region"], exact=True)
         # Bead 5: the activation is the Show-now flow; "Restart it" sits under Review's
         # Advanced.
         form = show_now(page, SCENE_ID, repeat="Restart it", submit=False)
@@ -1209,9 +1205,9 @@ def test_an_ended_protecting_run_says_protected_in_the_past(page, registry):
     runtime.command("cancel", guard, registry.clock.utc(), by="console")
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, "now")
-        runs = page.get_by_role("region", name="Runs", exact=True)
-        runs.get_by_text("Recently ended (1)", exact=True).click()
-        row = runs.get_by_label("Cancelled Runs", exact=True).get_by_role("listitem")
+        runs = page.get_by_role("region", name=PLAYING["region"], exact=True)
+        runs.get_by_role("button", name=playing("ended", count=1), exact=True).click()
+        row = runs.get_by_text(re.compile("^guard · Cancelled at "))
         expect(row).to_contain_text(f"protected {VALID_FRAME}")
         expect(row).not_to_contain_text(f"protects {VALID_FRAME}")
 
@@ -1227,7 +1223,7 @@ def test_a_protected_refusal_names_the_protecting_run(page, registry):
         connect(page, origin, "now")
         response = show_now(page, SCENE_ID, 0)
         assert response.json()["reason"] == "protected_frames"
-        expect(page.get_by_role("region", name="Runs", exact=True).get_by_label(
+        expect(page.get_by_role("region", name=PLAYING["region"], exact=True).get_by_label(
             "Show now outcome", exact=True)).to_have_text(
             f"Not started: {VALID_FRAME} is kept for “guard”.")
 
@@ -1277,10 +1273,10 @@ def test_a_dismissed_confirm_whose_opener_is_gone_moves_focus_to_the_successor(p
     runtime.command("activate", SCENE_ID, "gone-act", registry.clock.utc(), by="console")
     with operator_server(registry.db, registry.clock, media_queue=queue) as origin:
         connect(page, origin, "now", paused_at=registry.clock.utc())
-        runs = page.get_by_role("region", name="Runs", exact=True)
-        opener = runs.get_by_role("button", name=re.compile(r"^Cancel run "))
+        runs = page.get_by_role("region", name=PLAYING["region"], exact=True)
+        opener = stop_button(runs)
         opener.click()
-        dialog = page.get_by_role("dialog", name=f"Cancel the Run of {SCENE_ID}?")
+        dialog = page.get_by_role("dialog", name=playing("stopTitle", scene=SCENE_ID))
         expect(dialog).to_be_visible()
 
         # Another operator cancels it; the next poll drops the live row and its opener.
@@ -1288,7 +1284,7 @@ def test_a_dismissed_confirm_whose_opener_is_gone_moves_focus_to_the_successor(p
                       if run.scene_id == SCENE_ID)
         runtime.command("cancel", run_id, registry.clock.utc(), by="console")
         page.clock.run_for(5000)
-        expect(runs.get_by_text("No Run is running.", exact=True)).to_be_visible()
+        expect(runs.get_by_text(PLAYING["none"], exact=True)).to_be_visible()
         expect(opener).to_have_count(0)
 
         dialog.get_by_role("button", name="Cancel", exact=True).click()
@@ -1331,7 +1327,7 @@ def test_editing_a_scene_replaces_it_under_its_stored_id_at_the_next_revision(pa
     with operator_server(registry.db, registry.clock, media_queue=queue) as origin:
         connect(page, origin, "scenes")
         row = _scene_row(page, STORED_ID)
-        expect(row).to_contain_text("live from holiday")
+        expect(row).to_contain_text("From holiday")
         expect(row.get_by_text("Revision", exact=True)).to_have_count(0)
         expect(row).to_contain_text(SCHEDULE["none"])
         row.get_by_role("button", name=f"Edit Scene {STORED_ID}", exact=True).click()
@@ -1412,16 +1408,13 @@ def test_scene_cards_summarize_inline_and_outro_frames_and_media(page, registry)
     with operator_server(registry.db, registry.clock, media_queue=queue) as origin:
         connect(page, origin, "scenes")
         layered = _scene_row(page, "layered")
-        expect(layered).to_contain_text("live from holiday")
-        expect(layered).to_contain_text("authored: 1 chosen item")
-        expect(layered.get_by_text(re.compile(r"^valid-frame:"))).to_have_count(1)
-        expect(layered.get_by_text(re.compile(r"^invalid-frame:"))).to_have_count(1)
-        expect(layered).not_to_contain_text("no media")
-        expect(layered).not_to_contain_text("Frames none")
+        expect(layered).to_contain_text("From holiday")
+        expect(layered).to_contain_text("1 chosen photo")
+        expect(layered.get_by_text(f"On {INVALID_FRAME}, {VALID_FRAME}", exact=True)).to_be_visible()
         expect(layered.get_by_role("button", name="Edit Scene layered")).to_have_count(0)
         plain = _scene_row(page, "plain")
-        expect(plain).to_contain_text("live from holiday")
-        expect(plain).not_to_contain_text("authored:")
+        expect(plain).to_contain_text("From holiday")
+        expect(plain).not_to_contain_text("chosen photo")
 
 
 def _put_authored(page, origin, scene_id, choices):
@@ -1458,7 +1451,7 @@ def test_editing_an_authored_scene_preselects_its_items_that_are_still_candidate
         _drop_member(registry, b)
         connect(page, origin, "scenes")
         row = _scene_row(page, AUTHORED_SCENE_ID)
-        expect(row).to_contain_text("authored: 2 chosen items")
+        expect(row).to_contain_text("2 chosen photos")
         row.get_by_role("button", name=f"Edit Scene {AUTHORED_SCENE_ID}", exact=True).click()
 
         # Bead 2: the Kind is on Review ("Hand-picked per frame", the old "Authored
@@ -1565,7 +1558,12 @@ def _utc(year):
 
 
 def _pipeline(page):
-    return page.get_by_role("region", name="Media pipeline", exact=True)
+    """Where the photos come from, opened (it is closed under its one line)."""
+    pipeline = page.get_by_role("region", name="Media pipeline", exact=True)
+    line = pipeline.get_by_role("button", name=re.compile("^Where the photos come from"))
+    if line.get_attribute("aria-expanded") != "true":
+        line.click()
+    return pipeline
 
 
 @pytest.mark.browser_context_args(timezone_id="UTC")
@@ -1614,7 +1612,7 @@ def test_the_media_pipeline_states_each_worker_state(page, registry):
         connect(page, origin, "now", paused_at=registry.clock.utc())
         worker = _pipeline(page).get_by_label("Media worker", exact=True)
         expect(worker).to_have_text("not running")
-        expect(worker).to_have_class(re.compile(r"\bhealth--alarm\b"))
+        expect(worker.locator("xpath=..")).to_have_attribute("data-band", "alarm")
 
         heartbeat(registry.db)
         repository.worker_status("storage_pressure")
@@ -1627,7 +1625,7 @@ def test_the_media_pipeline_states_each_worker_state(page, registry):
         expect(worker).to_have_text(re.compile(
             r"^running · preparing 0 · waiting 0 · failed 0 · cache 0 of 4\.3 GB "
             r"\(Central's inference: its queue heartbeat is recent\)$"))
-        expect(worker).to_have_class(re.compile(r"\bhealth--ok\b"))
+        expect(worker.locator("xpath=..")).to_have_attribute("data-band", "none")
 
         heartbeat(registry.db, age=STALLED_WORKER_SECONDS + 5)
         page.clock.run_for(5000)
@@ -1635,12 +1633,12 @@ def test_the_media_pipeline_states_each_worker_state(page, registry):
 
 
 def _why_chain(page, frame_id=VALID_FRAME):
-    """Open "Why nothing new?" on `frame_id`'s row of the Why group (bead 5: a disclosure
+    """Open "Why nothing new?" on `frame_id`'s row of the Frames list (bead 5: a disclosure
     per frame, where a "Frame for why" chooser used to show both explanations at once)."""
-    why = page.get_by_role("region", name="Runs", exact=True).get_by_role(
-        "group", name="Why", exact=True)
-    why.get_by_role("button", name=f"Why nothing new? {frame_id}", exact=True).click()
-    return why.get_by_role("group", name=f"Why nothing new on {frame_id}?", exact=True)
+    why = page.get_by_role("region", name=PLAYING["region"], exact=True).get_by_role(
+        "region", name=PLAYING["frames"], exact=True)
+    why.get_by_role("button", name=playing("nothingFrame", frame=frame_id), exact=True).click()
+    return why.get_by_role("group", name=playing("nothingTitle", frame=frame_id), exact=True)
 
 
 def _run_now(registry, scene):
@@ -1690,8 +1688,8 @@ def test_why_nothing_new_stops_at_an_authored_scene(page, registry):
             "Authored? Fixed, hand-picked media; new photos never appear by design.")
         expect(chain.get_by_role("button", name="Check this frame")).to_have_count(0)
         # Ranked beside it, unchanged: one layer.
-        why = page.get_by_role("region", name="Runs", exact=True).get_by_role("group", name="Why")
-        why.get_by_role("button", name=f"Why? {VALID_FRAME}", exact=True).click()
+        why = page.get_by_role("region", name=PLAYING["region"], exact=True).get_by_role("region", name=PLAYING["frames"], exact=True)
+        why.get_by_role("button", name=playing("whyFrame", frame=VALID_FRAME), exact=True).click()
         expect(why.get_by_role("list", name="Contribution precedence").get_by_role(
             "listitem")).to_have_count(1)
 

@@ -24,8 +24,13 @@ export interface CardChoice {
 }
 
 export interface MediaCardProps {
-  /** The card's name: its heading and its article's accessible name. */
+  /** The card's name: its heading and, without `name`, its article's accessible name. */
   title: string;
+  /** Its accessible name, where the heading alone does not say what kind of thing it is ("Scene evenings"). */
+  name?: string;
+  /** `tile` (default): the photos above the words, for a list to browse. `row`: one square photo beside the
+   * words, for a list to choose from or a thing on the move, so more of them fit a phone. */
+  layout?: "tile" | "row";
   /** Where the title leads (the thing's editor); without it the title is plain text. */
   href?: string;
   /** Up to four photos of it; none draws an empty well with `emptyText`. */
@@ -33,8 +38,8 @@ export interface MediaCardProps {
   emptyText?: string;
   /** Its count line ("2,301 photos · 14 videos"). */
   line: string;
-  /** What it holds, in one line ("Anna and Ben · last 3 years · no screenshots"). */
-  detail?: string;
+  /** What it holds, one line each ("Anna and Ben · last 3 years · no screenshots"). */
+  detail?: string | readonly string[];
   /** Its status, drawn by the one chip; status colour stays inside it. */
   verdict?: Verdict | null;
   /** A receipt or a note under the line, announced when it changes. */
@@ -43,7 +48,7 @@ export interface MediaCardProps {
   menu?: MenuProps;
   /** The card is a choice in a form. */
   choice?: CardChoice;
-  /** A line under the card, outside its choice (how its photos fit the Frames). */
+  /** What stands under the card, outside its choice: how its photos fit the Frames, or its actions. */
   footer?: React.ReactNode;
 }
 
@@ -52,14 +57,17 @@ export interface MediaCardProps {
  * a four-photo mosaic (one photo alone drawn whole), its name, its count, its status chip and its overflow actions; or, in a
  * form, a choice with a checkbox or a radio. Immich's album card is the model.
  */
-export function MediaCard({ title, href, mosaic, emptyText = "No photos yet", line, detail, verdict = null, note, menu, choice, footer }: MediaCardProps) {
+export function MediaCard({ title, name = title, layout = "tile", href, mosaic, emptyText = "No photos yet", line, detail, verdict = null, note, menu, choice, footer }: MediaCardProps) {
   const Heading = useHeadingTag(3);     // a level below its page's or section's heading (`HeadingLevel`)
-  const shown = mosaic.slice(0, 4);
+  const row = layout === "row";
+  const shown = mosaic.slice(0, row ? 1 : 4);
+  const details = detail === undefined ? [] : typeof detail === "string" ? [detail] : detail;
   const content = (
     <>
       <div
         className={cn(
-          "grid aspect-video min-w-0 gap-0.5 overflow-hidden rounded-input bg-surface-sunken",
+          "grid min-w-0 gap-0.5 overflow-hidden rounded-input bg-surface-sunken",
+          row ? "aspect-square w-20 shrink-0" : "aspect-video",
           shown.length > 1 ? "grid-cols-2" : "grid-cols-1",
         )}
       >
@@ -68,7 +76,7 @@ export function MediaCard({ title, href, mosaic, emptyText = "No photos yet", li
         ) : shown.map((photo) => (
           // One photo is drawn whole, never cropped, so it is recognisable (the Never show list); a mosaic fills.
           <img key={photo.key} src={photo.src} alt={photo.alt} loading="lazy"
-            className={cn("size-full min-h-0", shown.length === 1 ? "object-contain" : "object-cover",
+            className={cn("size-full min-h-0", shown.length === 1 && !row ? "object-contain" : "object-cover",
               shown.length === 3 && photo === shown[0] ? "row-span-2" : "")} />
         ))}
       </div>
@@ -93,7 +101,7 @@ export function MediaCard({ title, href, mosaic, emptyText = "No photos yet", li
             {href ? <Link href={href}>{title}</Link> : title}
           </Heading>
           <span className="text-sm text-muted">{line}</span>
-          {detail ? <span className="text-sm wrap-anywhere text-text">{detail}</span> : null}
+          {details.map((words) => <span key={words} className="text-sm wrap-anywhere text-text">{words}</span>)}
           {verdict !== null && <HealthBadge verdict={verdict} />}
           {note ? <div role="status" className="text-sm text-muted">{note}</div> : null}
         </div>
@@ -104,14 +112,13 @@ export function MediaCard({ title, href, mosaic, emptyText = "No photos yet", li
     "flex min-w-0 flex-col gap-2 rounded-card border bg-surface-raised p-3",
     choice?.checked ? "border-accent" : "border-line",
   );
-  return choice ? (
-    <article aria-label={title} className={frame}>
+  const inside = cn("flex min-w-0", row ? "items-start gap-3" : "flex-col gap-2");
+  return (
+    <article aria-label={name} className={frame}>
       {/* The whole card chooses: a press anywhere on it toggles its control. */}
-      <label className="flex min-w-0 cursor-pointer flex-col gap-2">{content}</label>
+      {choice ? <label className={cn(inside, "cursor-pointer")}>{content}</label> : <div className={inside}>{content}</div>}
       {footer}
     </article>
-  ) : (
-    <article aria-label={title} className={frame}>{content}{footer}</article>
   );
 }
 
@@ -132,10 +139,12 @@ export function MediaCardAdd({ label, onAdd }: { label: string; onAdd: () => voi
   );
 }
 
-/** MediaCardList: cards in a grid, one column on a phone, up to three on a wide screen. */
-export function MediaCardList({ label, children }: { label: string; children: React.ReactNode }) {
+/** MediaCardList: cards in a grid, one column on a phone, up to three on a wide screen; `rows` (cards laid
+ * out as rows) one under the other, two abreast on a wide one. */
+export function MediaCardList({ label, rows = false, children }: { label: string; rows?: boolean; children: React.ReactNode }) {
   return (
-    <ul aria-label={label} className="m-0 grid min-w-0 list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2 xl:grid-cols-3">
+    <ul aria-label={label} className={cn("m-0 grid min-w-0 list-none grid-cols-1 gap-3 p-0",
+      rows ? "items-start xl:grid-cols-2" : "sm:grid-cols-2 xl:grid-cols-3")}>
       {children}
     </ul>
   );

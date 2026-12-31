@@ -1,5 +1,6 @@
 import React from "react";
 
+import { frameLabel } from "./domain/fed-frame.ts";
 import { frameChip, frameStatusIn, tabForStatus } from "./domain/frame-status.ts";
 import { FRAME_ID_PATTERN } from "./framesApi.js";
 import { formatRoute } from "./routes.js";
@@ -8,8 +9,8 @@ import { StatusChip } from "./ui/status-chip.tsx";
 /**
  * The one target-frame picker (pass 2 slice 3 §3), in both authoring modes:
  * the Frames grouped by Surface, each with its status as Central serves it
- * (domain/frame-status.ts, the one chip's words). A checkbox's accessible name is
- * exactly `Target frame <id>`; the health reaches it only as its description
+ * (domain/frame-status.ts, the one chip's words). A Frame and its wall are said by name, by id
+ * where they have none. A checkbox's accessible name is exactly `Target frame <name>`; the health reaches it only as its description
  * (`aria-describedby`), never in the name. A legacy id outside the one target
  * rule (a `:`) is listed with its reason and cannot be ticked: no Scene can
  * reach it (central/runtime.py `Target`).
@@ -31,10 +32,13 @@ export function TargetPicker({ id, reason = null, snapshot, targets, onToggle, t
   const listed = snapshot?.inventory?.frames ?? [];
   const frames = only === null ? listed : listed.filter((frame) => only.includes(frame.id));
   const surfaces = new Map();
-  for (const frame of [...frames].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+  const label = (frame) => frameLabel(snapshot, frame.id);
+  for (const frame of [...frames].sort((a, b) => label(a).localeCompare(label(b)))) {
     const surface = frame.surface_id ?? null;
     surfaces.set(surface, [...(surfaces.get(surface) ?? []), frame]);
   }
+  // A wall by its name, as Home's walls carry it; its id until Home is read.
+  const wallNames = new Map((snapshot?.home?.walls ?? []).map((wall) => [wall.surface_id, wall.name]));
   const ordered = [...surfaces.entries()].sort(([a], [b]) =>
     a === null ? 1 : b === null ? -1 : a < b ? -1 : a > b ? 1 : 0,
   );
@@ -48,7 +52,7 @@ export function TargetPicker({ id, reason = null, snapshot, targets, onToggle, t
       <legend>Target Frames</legend>
       {frames.length === 0 && <p className="target-picker__empty">No Frames to target.</p>}
       {ordered.map(([surface, group]) => {
-        const name = surface === null ? "Frames not on any wall" : `Frames on ${surface}`;
+        const name = surface === null ? "Frames not on any wall" : `Frames on ${wallNames.get(surface) || surface}`;
         return (
           <div key={surface ?? ""} className="target-picker__surface" role="group" aria-label={name}>
             <p className="target-picker__surface-name">{name}</p>
@@ -61,13 +65,13 @@ export function TargetPicker({ id, reason = null, snapshot, targets, onToggle, t
                   {tileFor !== null && <span className="target-picker__tile">{tileFor(frame.id)}</span>}
                   <input
                     type="checkbox"
-                    aria-label={`Target frame ${frame.id}`}
+                    aria-label={`Target frame ${label(frame)}`}
                     aria-describedby={describedId}
                     checked={targets.has(frame.id)}
                     disabled={!targetable}
                     onChange={() => onToggle(frame.id)}
                   />
-                  <span className="target-picker__id">{frame.id}</span>
+                  <span className="target-picker__id">{label(frame)}</span>
                   {tileFor !== null && targetable ? (
                     <span id={describedId} className="target-picker__health">
                       <StatusChip severity={chip.severity}>{chip.label}</StatusChip>
@@ -98,7 +102,7 @@ export function TargetPicker({ id, reason = null, snapshot, targets, onToggle, t
  * Frames as chips, each with its status in the one chip's words (domain/frame-status.ts):
  * the one rendering of "which frames, and are they alright" in
  * Run rows (§9) and Scene rows (§13). A chip is status only and never wraps;
- * with `recoveryLinks`, a Frame that needs a look gets "Open Frame <id>" on a
+ * with `recoveryLinks`, a Frame that needs a look gets "Open Frame <name>" on a
  * line of links under the chips, never inside one.
  *
  * @param {{snapshot: object|null, frameIds: string[], recoveryLinks?: boolean}} props
@@ -116,7 +120,7 @@ export function FrameChips({ snapshot, frameIds, recoveryLinks = false }) {
     <span className="run-control__frames">
       {frames.map(({ frameId, chip }) => (
         <span key={frameId} className={`run-control__frame health--${chip?.severity ?? "todo"}`}>
-          {chip === null ? `${frameId}: not in the inventory` : `${frameId}: ${chip.label}`}
+          {`${frameLabel(snapshot, frameId)}: ${chip === null ? "not in the inventory" : chip.label}`}
         </span>
       ))}
     </span>
@@ -128,7 +132,7 @@ export function FrameChips({ snapshot, frameIds, recoveryLinks = false }) {
       {chips}
       <span className="run-control__recovery">
         {recovery.map(({ frameId, tab }) => (
-          <a key={frameId} href={formatRoute({ section: "wall", id: frameId, tab })}>{`Open Frame ${frameId}`}</a>
+          <a key={frameId} href={formatRoute({ section: "wall", id: frameId, tab })}>{`Open Frame ${frameLabel(snapshot, frameId)}`}</a>
         ))}
       </span>
     </span>

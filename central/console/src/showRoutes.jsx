@@ -1,6 +1,5 @@
 import React from "react";
 
-import { FrameHealthBadges } from "./FrameHealthBadges.jsx";
 import { homeCommands } from "./homeCommands.js";
 import { MediaPipeline } from "./MediaPipeline.jsx";
 import { NeverShowPage } from "./pages/never-show-page.tsx";
@@ -20,7 +19,7 @@ import { SourcesRegion } from "./SourcesRegion.jsx";
  * change, a Wall visit, a poll and a session expiry.
  *
  * R4: this module, and everything it imports, never reaches the Position tab
- * or the Frame page that hosts it; frame health appears only as status badges.
+ * or the Frame page that hosts it; a Frame's status appears only as its chip.
  * tests/test_console_routes_r4.py walks the imports to prove it, and a browser test
  * visits every `samplePaths` entry (routeSamples.json, `show`).
  *
@@ -35,7 +34,6 @@ export const showRoutes = Object.freeze(
       // step, the media pipeline is left out (rule 1: one question on screen).
       render: ({ snapshot, route, navigate, recentScene, markDraft }) => (
         <>
-          <FrameHealthBadges snapshot={snapshot} />
           <RunsRegion
             snapshot={snapshot}
             route={route}
@@ -72,7 +70,7 @@ export const showRoutes = Object.freeze(
       section: "scenes",
       label: "Scenes",
       render: ({ snapshot, route, navigate, rememberScene, markDraft, handOffs }) => (
-        <section className="showrunner__region" role="region" aria-label="Scenes">
+        <section className="showrunner__flat" role="region" aria-label="Scenes">
           <h2 className="showrunner__region-title">Scenes</h2>
           <SceneFlow
             snapshot={snapshot}

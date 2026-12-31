@@ -864,6 +864,8 @@ PHOTO_PAGE_IMPORTS = {
     "source-query-editor.tsx": {"sourceWords.js"},
     # A saved Source as a card (follow-ups D1): its counts and first photos (its pool route).
     "source-card.tsx": {"photoSourcesApi.js", "sourceWords.js"},
+    # A Scene as a card of its photos: what feeds it and its sources' first photos.
+    "scene-card.tsx": {"photoSourcesApi.js", "sceneTargets.js", "sourceNames.js", "sourceWords.js"},
     # How a selection fits the Frames (follow-ups C1): the fit analysis and settings routes,
     # and a Source's plain name (a Scene names a Source's revision). Every Fit board host reads
     # through this one module; the Frame page's Photos among them (domain/frame-photos.tsx).

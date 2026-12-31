@@ -834,7 +834,7 @@ Both Show now steps also show a **Saved Sources** panel: "A Source keeps playing
 
 **If it is already running:**
 - **Leave it running** (default): nothing changes; the outcome reads "Not started: evening is already running, left as is."
-- **Restart it:** ends the current Run and starts a new one now. A restarted Run has **no Program end**. A Scene with Keep playing on plays until you Finish or Cancel it; one with Keep playing off plays one cycle, then ends.
+- **Restart it:** ends the current Run and starts a new one now. A restarted Run has **no Program end**. A Scene with Keep playing on plays until you finish or stop it; one with Keep playing off plays one cycle, then ends.
 
 Show now (`POST /v1/operator/activations`) answers synchronously, and the console shows exactly that answer on Now:
 
@@ -850,11 +850,21 @@ Show now (`POST /v1/operator/activations`) answers synchronously, and the consol
 
 Queueing an activation and overriding protection ("force") are not offered: design bead 3B-3 is deferred until the owner answers its Question 6 ([slice 3 design](operator-console-ux-pass2-showrunner.md#18-costs-deferrals-and-questions)).
 
-### Now: Runs and the planned fact
+### Now: what is playing, and why
 
-Now starts with each Frame's health label, then the **Runs**: "Central's Runs, not a readback of the panels. Each Frame's Why? shows which Run is on top there." Each live Run is a card named `Scene X`, with a **Running** or **Finishing** chip and its state ("Running", "Ending (outro)" or "Finishing: requested …"), where it came from ("Program Y", "Program Y, since removed", "started directly (Show now or the API)" or "part of Z's Run"), when it started (every clock time carries its zone, for example "18:00 BST", and Now and Schedule say "Times in Europe/London (this browser's time zone)"), its cycle, its priority, the frames it protects, its frames with their health, and its child Scenes. With none, it reads "No Run is running." **Finish** (`POST /v1/operator/runs/{id}/finish`) asks for a natural end. **Cancel** (`…/cancel`) asks for confirmation, then stops the Run now, skipping its outro; its child Scenes stop too. Runs that ended in the last day are under a closed "Recently ended (N)", as Completed and Cancelled.
+Now starts with **Playing now**: a card for each Scene that is playing, with its first photos, the Frames it plays on by name, how often the photo changes, and one line on why it is there: "Started 5 min ago by Schedule Weekday evenings", "… as the Default Scene", or "… by Show now or the API". **Details** on the card holds its priority, what it protects and the Scenes it started. With nothing playing it reads "Nothing is playing. Show now starts a Scene." The card says what Central asked for; it is not a readback of the panels.
 
-Below them, **Central's Runs per frame, and why nothing new** has one row per frame with two disclosures. **Why?** (and the Frame page's Overview on the Wall) states **Central's Runs** on that frame, for example "Central's Runs on lobby-left: evening (priority 5, Program weekday-evenings) on top." The Plan tile and the Overview first show the same answer as one `planned` fact: "On top: evening · Program weekday-evenings (Central's Runs; media not checked; the Panel is not observed)"; on an unbound frame the basis reads "this Frame is unbound, so Central sends it no layers", and with nothing visible it reads "On top: nothing · no Run puts a layer on this Frame now (…)". It names Central's projection, made before any media is chosen, never what the Panel shows. Each layer underneath gets one sentence, always with its **priority N**:
+- **Finish** (`POST /v1/operator/runs/{id}/finish`) lets the Scene end the natural way, with its ending.
+- **Stop now** (`…/cancel`) asks first, then stops it at once, without its ending; Scenes it started stop too.
+
+Scenes that ended in the last day are under a closed "Recently ended (N)".
+
+Below, **Each Frame now** has one row per Frame: its name (a link to its page), its health word and what it plays, with two questions, **Why?** and **Why nothing new?**. **Why?** lists the Scenes Central has for that Frame, the one on top first. Each layer underneath gets one sentence, always with its **priority N**:
+- a lower priority: "morning (priority 1) is underneath: evening has priority 5.";
+- the same priority: the Scene Central **started later** is on top. This is the order Central admitted them, not the Schedule's start time; Schedules starting at the same instant are admitted in id order;
+- the same Scene Run: the later child Scene is on top.
+
+The Frame page's Overview shows the same answer as one `planned` fact. It names Central's projection, made before any media is chosen, never what the Panel shows. Each layer underneath gets one sentence, always with its **priority N**:
 - a lower priority: "morning (priority 1) is underneath: evening has priority 5.";
 - the same priority: the Run Central **admitted later** is on top. This is admission order, not the Program's start time; Programs starting at the same instant are admitted in Program-id order;
 - the same Run: the later child Scene is on top.
@@ -863,7 +873,7 @@ Below them, **Central's Runs per frame, and why nothing new** has one row per fr
 
 ### Why nothing new on a frame?
 
-On Now, open **Why nothing new?** on the frame's row. It opens its own group beside Central's Runs, **"Why nothing new on lobby-left?"**. It walks from intent to equipment; each step restates a served fact, and the first step that is not ok is marked **Stops here**. Fix that one first.
+On Now, open **Why nothing new?**on the Frame's row. It opens under the row as **"Why nothing new on lobby-left?"**. It walks from intent to equipment; each step restates a served fact, and the first step that is not ok is marked **Stops here**. Fix that one first.
 
 | Step | Stops when | What to do at that stop |
 |---|---|---|
@@ -929,7 +939,7 @@ A Scene is a per-frame composition. Scenes lists every stored Scene as a card, t
 - **Save** stores the Scene and every per-frame choice in **one request** (`PUT /v1/operator/scenes/{id}`, or `…/authored` for a hand-picked Scene); Central re-checks pool membership and compatibility. The flow returns to the cards with "Saved Scene X." and offers **Show now** and **Schedule it**.
 
 **Keep repeating** (until the Program's window ends) is **on by default** for new Scenes (slice 3 Question 1, pending owner confirmation):
-- **On.** In a Program, the Run keeps cycling until the window ends, then stops at the end of the cycle running at that moment, so it can **overrun the window by up to one cycle**. Shown without a Program, it plays until you Finish or Cancel it.
+- **On.** In a Program, the Run keeps cycling until the window ends, then stops at the end of the cycle running at that moment, so it can **overrun the window by up to one cycle**. Shown without a Program, it plays until you finish or stop it.
 - **Off.** The Run plays **one cycle, then ends**: a 30 s Scene in an 18:00–20:00 Program ends at 18:00:30. Its Run card reads "plays one 30 s cycle, then ends". Scenes saved by earlier console versions were always saved this way.
 
 Playback also holds the Scene settings Central already played but the console could not reach ([roadmap 1x](roadmap.md#1x-expose-what-already-exists)). Each row shows its default and offers **Reset** once changed; the flow's Save applies them like every other Scene value:
@@ -944,9 +954,9 @@ Playback also holds the Scene settings Central already played but the console co
 
 ### Viewing and editing a Scene
 
-Each Scene card, `Scene X`, shows what feeds it ("live from `family`", or "authored: 3 chosen items"), its frames with their health, its cycle ("30 s per cycle, keeps playing until its Program ends or, when started by hand, until you Finish or Cancel it", or "plays one 30 s cycle, then ends"), the Programs that use it, and a **Running now** chip while a Run of it is live. Its actions are **Edit**, **Show now**, **Schedule it** and **Delete**. Saved revision numbers are used by Central to protect concurrent work, but are not shown on Scene or Run cards.
+Each Scene card, `Scene X`, shows the first photos of what feeds it, its Photo sources (or how many photos were picked by hand), its Frames by name, how often the photo changes, the Schedules that use it, and a **Playing** chip while it plays. Its actions are **Edit** and **Show now**; **Schedule it** and **Delete Scene** are in its **More** menu. Saved revision numbers are used by Central to protect concurrent work, but are not shown on Scene cards.
 
-**Delete** confirms removal from future choices. It does not stop a Run or erase completed Run history. Central refuses deletion while a Program refers to the Scene, a live Run or queued activation has captured it, or another stored Scene embeds it. The refusal names the blockers; remove or edit those references first. The console checks that the Scene has not changed since its card was loaded. If the Scene being edited has unsaved changes, the confirmation says they will be discarded; a successful deletion closes that draft.
+**Delete Scene** confirms removal from future choices. It does not stop a Run or erase completed Run history. Central refuses deletion while a Program refers to the Scene, a live Run or queued activation has captured it, or another stored Scene embeds it. The refusal names the blockers; remove or edit those references first. The console checks that the Scene has not changed since its card was loaded. If the Scene being edited has unsaved changes, the confirmation says they will be discarded; a successful deletion closes that draft.
 
 **Edit** is offered only when the console can save the Scene back **without losing anything**. A Scene written through the API with features the flow cannot author (child Scenes, opacity, settings that differ per Frame, values the sliders cannot show exactly, and similar) reads "Edit unavailable: Uses features the console can't edit yet (child Scenes, see-through photos, different settings per Frame, or values outside its ranges)." instead; change that Scene through the API, since a save from the flow would silently drop those features.
 

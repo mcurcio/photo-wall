@@ -113,7 +113,8 @@ def _show(registry) -> None:
                                      ("mornings", "everyone", tuple(PLACES)),
                                      ("iceland-trip", "iceland", ("hall", "stairs"))):
         runtime.command("set_scene", Scene(scene_id=scene_id, loop=True, cycle_seconds=60, contributions=tuple(
-            Contribution(target=f"frame:{frame}", kind="media", source_refs=(f"{source}:1",)) for frame in frames)),
+            Contribution(target=f"frame:{frame}", role=frame, source_refs=(f"{source}:1",), after_end="keep_this_photo")
+            for frame in sorted(frames))),
             by="console")
     for name, scene_id, when in (("Mornings", "mornings", daily("07:00", "10:00", ("mon", "tue", "wed", "thu", "fri"))),
                                  ("Evenings", "evenings", daily("17:00", "23:00"))):

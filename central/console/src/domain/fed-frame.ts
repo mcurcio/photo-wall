@@ -19,6 +19,14 @@ interface NamedFrames { inventory?: { frames?: readonly { id: string; name?: str
 export const frameNames = (snapshot: object | null): ReadonlyMap<string, string> =>
   new Map(((snapshot as NamedFrames | null)?.inventory?.frames ?? []).map(({ id, name }) => [id, name || `Frame ${id}`]));
 
+/** A Frame as a sentence or a control says it: its name, or its bare id where it has none. */
+export const frameLabel = (snapshot: object | null | undefined, frameId: string): string =>
+  (snapshot as NamedFrames | null | undefined)?.inventory?.frames?.find(({ id }) => id === frameId)?.name || frameId;
+
+/** Frames in one line, by name: "Fireplace, Hall". */
+export const frameList = (snapshot: object | null | undefined, frameIds: readonly string[]): string =>
+  frameIds.map((id) => frameLabel(snapshot, id)).join(", ");
+
 export const frameOverview = (frameId: string): string => formatRoute({ section: "wall", id: frameId, tab: "overview" });
 
 export function fedFrame(id: string, name: string): FedFrame {

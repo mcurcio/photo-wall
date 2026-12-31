@@ -283,7 +283,7 @@ export function ProgramsRegion({ snapshot, route, navigate, recentScene, markDra
     scene: () => (
       <SceneStep
         {...stepProps}
-        definitions={definitions}
+        snapshot={snapshot}
         offered={handOver.offered}
         onUseOffered={handOver.take}
       />

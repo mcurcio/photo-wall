@@ -1,3 +1,4 @@
+import { frameList } from "./domain/fed-frame.ts";
 import { ageAt, formatAge } from "./health.js";
 import { frameOf, LIVE_PHASES, toTarget } from "./join.js";
 import { sceneFrames } from "./sceneTargets.js";
@@ -52,6 +53,9 @@ export function runOrigin(runtime, run) {
       programListed: false,
     };
   }
+  if (run.activation_id?.startsWith("default:")) {
+    return { kind: "default", words: "the Default Scene", programListed: false };
+  }
   if (run.program_id != null) {
     const listed = runtime?.programs?.[run.program_id] !== undefined;
     return {
@@ -62,6 +66,10 @@ export function runOrigin(runtime, run) {
   }
   return { kind: "direct", words: "started directly (Show now or the API)", programListed: false };
 }
+
+/** Who started a Run, after "Started 5 min ago": "by Schedule Evenings", "as the Default Scene". */
+const startedBy = ({ kind, words }) =>
+  kind === "direct" ? "by Show now or the API" : kind === "program" ? `by ${words}` : `as ${words}`;
 
 /**
  * The served Run that refused an Admission — Central names it in
@@ -79,7 +87,7 @@ export function protectorOf(snapshot, admission) {
     (runtime?.current?.runs ?? []).find((candidate) => candidate.run_id === admission?.blocking_run_id) ??
     null;
   const frames = run === null ? [] : (runtime.protected_frames?.[run.run_id] ?? []).map(frameOf);
-  return { run, frames: frames.join(", ") };
+  return { run, frames: frameList(snapshot, frames) };
 }
 
 /**
@@ -131,7 +139,7 @@ const REFUSALS = {
 };
 
 /**
- * @typedef {{run: object, origin: string, started: string, status: string,
+ * @typedef {{run: object, started: string, status: string,
  *            finishing: boolean, cycle: string|null, protection: string|null,
  *            frames: string[], children: RunRow[]}} RunRow
  */
@@ -169,12 +177,11 @@ export function runRows(snapshot) {
     if (frames.length === 0) {
       return null;
     }
-    return `${LIVE_PHASES.has(run.phase) ? "protects" : "protected"} ${frames.join(", ")}`;
+    return `${LIVE_PHASES.has(run.phase) ? "protects" : "protected"} ${frameList(snapshot, frames)}`;
   };
   const row = (run) => ({
     run,
-    origin: runOrigin(runtime, run).words,
-    started: `Started${ago(run.started_at)}`,
+    started: `Started${ago(run.started_at)} ${startedBy(runOrigin(runtime, run))}`,
     status: status(run),
     finishing: run.phase !== "body" || run.finish_requested_at != null,
     cycle: cycleWording(runScene(snapshot, run)),
@@ -304,7 +311,7 @@ export function underneathSentence(snapshot, frameIds, priority, protectedFrames
   const protecting = protectingRuns(snapshot, frameIds);
   if (protecting.length > 0) {
     const parts = protecting.map(
-      ({ run, frames }) => `${frames.join(", ")} ${frames.length === 1 ? "is" : "are"} protected by the Run of ${run.scene_id}`,
+      ({ run, frames }) => `${frameList(snapshot, frames)} ${frames.length === 1 ? "is" : "are"} protected by the Run of ${run.scene_id}`,
     );
     return `Central will refuse this at any priority: ${parts.join("; ")}.`;
   }
@@ -318,7 +325,7 @@ export function underneathSentence(snapshot, frameIds, priority, protectedFrames
   if (refusing.length > 0) {
     const covers = refusing.map(
       ({ run, frames }) =>
-        `${frames.join(", ")}, which the Run of ${run.scene_id} (priority ${run.priority}) covers`,
+        `${frameList(snapshot, frames)}, which the Run of ${run.scene_id} (priority ${run.priority}) covers`,
     );
     return (
       `At priority ${priority} Central will refuse this: it protects ${covers.join(", and ")}. ` +
@@ -326,7 +333,7 @@ export function underneathSentence(snapshot, frameIds, priority, protectedFrames
     );
   }
   const parts = above.map(
-    ({ run, frames }) => `the Run of ${run.scene_id} (priority ${run.priority}) on ${frames.join(", ")}`,
+    ({ run, frames }) => `the Run of ${run.scene_id} (priority ${run.priority}) on ${frameList(snapshot, frames)}`,
   );
   return `At priority ${priority} this stays underneath ${parts.join("; and ")}.`;
 }

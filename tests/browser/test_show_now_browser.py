@@ -14,13 +14,19 @@ import re
 import pytest
 from console_tasks import (
     SHOW_BUTTON,
+    choose_scene,
     connect,
     current_hash,
+    finish_button,
     go,
+    playing_card,
+    playing_details,
+    scene_choice,
     show_advanced,
     show_form,
     show_now,
     start_show_now,
+    stop_button,
     visible_page,
     visit,
 )
@@ -35,7 +41,7 @@ from operator_harness import (
 )
 from photo_seed import connected, filled, library_of, saved_source
 from playwright.sync_api import expect
-from support.console_words import POWER, scene_words
+from support.console_words import PLAYING, POWER, playing, scene_words
 from support.house_time import LONDON, set_house
 from test_operator_showrunner_browser import (
     INVALID_FRAME,
@@ -65,7 +71,7 @@ UNKNOWN = ("Outcome unknown. Try again; it will not start twice. "
 
 
 def _runs(page):
-    return page.get_by_role("region", name="Runs", exact=True)
+    return page.get_by_role("region", name=PLAYING["region"], exact=True)
 
 
 def _outcome(page):
@@ -123,8 +129,8 @@ def test_show_now_names_the_scenes_sources_in_one_line_with_no_check_now(page, r
         expect(line).to_have_text("garden (Not checked yet)")
         expect(form).not_to_contain_text("A Source keeps playing what it has found")
         expect(form.get_by_role("button", name=re.compile("Check"))).to_have_count(0)
-        expect(form.get_by_label("Scene", exact=True)).to_have_value(SCENE_ID)
-        shown = page.get_by_role("region", name="Runs", exact=True).inner_text()   # visible text only
+        expect(scene_choice(form, SCENE_ID)).to_be_checked()
+        shown = page.get_by_role("region", name=PLAYING["region"], exact=True).inner_text()   # visible text only
         assert not re.search(r"\bRuns\b|Scene to activate", shown), shown
         form.get_by_role("button", name="Continue", exact=True).click()
         expect(form.get_by_role("definition").filter(has_text="garden")).to_have_text("garden (Not checked yet)")
@@ -165,7 +171,7 @@ def test_show_now_handles_historical_and_authored_scenes(page, registry):
         sources = form.get_by_label("Photos from", exact=True)
         expect(sources).to_contain_text("gone (its state is not served)")
         expect(sources).not_to_contain_text("gone:1")
-        form.get_by_label("Scene", exact=True).select_option("fixed")
+        choose_scene(form, "fixed")
         expect(form.get_by_label("Photos from", exact=True)).to_contain_text("Hand-picked photos")
 
 
@@ -199,8 +205,8 @@ def test_the_default_priority_is_the_covering_runs_so_the_new_run_shows_on_top(p
         assert current_hash(page) == "#/now"
 
         # Central's Runs put the new Run on top of the frame.
-        why = _runs(page).get_by_role("group", name="Why", exact=True)
-        why.get_by_role("button", name=f"Why? {VALID_FRAME}", exact=True).click()
+        why = _runs(page).get_by_role("region", name=PLAYING["frames"], exact=True)
+        why.get_by_role("button", name=playing("whyFrame", frame=VALID_FRAME), exact=True).click()
         expect(why).to_contain_text(
             f"Central's Runs on {VALID_FRAME}: {SCENE_ID} (priority 5, started directly, by Show now or the API) on top.")
 
@@ -259,7 +265,7 @@ def test_unhealthy_scene_frame_opens_its_recovery_tab_and_keeps_show_draft(page,
         # Selecting a healthy Frame leaves its chip informational.
         page.get_by_role("navigation", name="Steps", exact=True).get_by_role(
             "button", name="Scene", exact=True).click()
-        form.get_by_label("Scene", exact=True).select_option("healthy")
+        choose_scene(form, "healthy")
         expect(form).to_contain_text(f"{VALID_FRAME}: Showing")
         expect(form.get_by_role("link", name=f"Open Frame {VALID_FRAME}", exact=True)).to_have_count(0)
 
@@ -410,12 +416,11 @@ def test_a_scene_cards_show_now_opens_the_flow_on_that_scene(page, registry):
         scenes.get_by_role("button", name=scene_words("showCard", id=SCENE_ID), exact=True).click()
         expect(page.get_by_role("heading", level=1, name="Now", exact=True)).to_be_visible()
         assert current_hash(page) == "#/now/show/scene"
-        expect(show_form(page).get_by_label("Scene", exact=True)).to_have_value(SCENE_ID)
+        expect(scene_choice(show_form(page), SCENE_ID)).to_be_checked()
 
         go(page, "scenes")
         scenes.get_by_role("button", name=scene_words("showCard", id="elsewhere"), exact=True).click()
-        expect(show_form(page).get_by_label("Scene", exact=True)).to_have_value(
-            "elsewhere")
+        expect(scene_choice(show_form(page), "elsewhere")).to_be_checked()
 
 
 def test_run_cards_and_the_why_disclosures(page, registry):
@@ -431,24 +436,22 @@ def test_run_cards_and_the_why_disclosures(page, registry):
     with operator_server(registry.db, registry.clock, media_queue=queue) as origin:
         connect(page, origin, "now")
         runs = _runs(page)
-        card = runs.get_by_role("list", name="Running Runs", exact=True).get_by_role(
-            "article", name="Scene evening", exact=True)
-        expect(card).to_contain_text("Running")
+        card = playing_details(page, "evening")
+        expect(card).to_contain_text("Playing")
         expect(card).to_contain_text("priority 5")
-        expect(card).to_contain_text("started directly (Show now or the API)")
-        expect(card.get_by_role("button", name=re.compile(r"^Finish run "))).to_be_enabled()
-        expect(card.get_by_role("button", name=re.compile(r"^Cancel run "))).to_be_visible()
-        runs.get_by_text("Recently ended (1)", exact=True).click()
-        expect(runs.get_by_label("Cancelled Runs", exact=True).get_by_role(
-            "article", name="Scene earlier", exact=True)).to_contain_text("Cancelled at")
-        expect(runs.get_by_role("article", name="Scene earlier", exact=True).get_by_role(
-            "button")).to_have_count(0)
+        expect(card).to_contain_text("by Show now or the API")
+        expect(finish_button(card)).to_be_enabled()
+        expect(stop_button(card)).to_be_visible()
+        # What ended is one line each, with nothing to press.
+        runs.get_by_role("button", name=playing("ended", count=1), exact=True).click()
+        expect(runs.get_by_text(re.compile(r"^earlier · Cancelled at "))).to_be_visible()
+        expect(runs.get_by_role("article", name="Scene earlier", exact=True)).to_have_count(0)
 
-        why = runs.get_by_role("group", name="Why", exact=True)
-        why_button = why.get_by_role("button", name=f"Why? {VALID_FRAME}", exact=True)
-        nothing_button = why.get_by_role("button", name=f"Why nothing new? {VALID_FRAME}", exact=True)
+        why = runs.get_by_role("region", name=PLAYING["frames"], exact=True)
+        why_button = why.get_by_role("button", name=playing("whyFrame", frame=VALID_FRAME), exact=True)
+        nothing_button = why.get_by_role("button", name=playing("nothingFrame", frame=VALID_FRAME), exact=True)
         precedence = why.get_by_role("list", name="Contribution precedence")
-        chain = why.get_by_role("group", name=f"Why nothing new on {VALID_FRAME}?", exact=True)
+        chain = why.get_by_role("group", name=playing("nothingTitle", frame=VALID_FRAME), exact=True)
         expect(why_button).to_have_attribute("aria-expanded", "false")
         expect(precedence).to_have_count(0)
         expect(chain).to_have_count(0)
@@ -563,11 +566,10 @@ def test_a_card_show_now_offers_its_scene_to_a_changed_draft(page, registry):
         form = show_now(page, SCENE_ID, priority=2, submit=False)
         _show_scene_card(page, "elsewhere")
         assert current_hash(page) == "#/now/show/scene"
-        scene = form.get_by_label("Scene", exact=True)
-        expect(scene).to_have_value(SCENE_ID)
+        expect(scene_choice(form, SCENE_ID)).to_be_checked()
         expect(form).to_contain_text(f"Your unsaved draft shows Scene {SCENE_ID}.")
         form.get_by_role("button", name=scene_words("showInstead", id="elsewhere"), exact=True).click()
-        expect(scene).to_have_value("elsewhere")
+        expect(scene_choice(form, "elsewhere")).to_be_checked()
         expect(form.get_by_role("button", name=scene_words("showInstead", id="elsewhere"), exact=True)
                ).to_have_count(0)
 
@@ -583,13 +585,12 @@ def test_the_same_scene_handed_over_again_is_offered_again(page, registry):
         connect(page, origin, "now")
         _show_scene_card(page, "elsewhere")
         form = show_form(page)
-        scene = form.get_by_label("Scene", exact=True)
-        expect(scene).to_have_value("elsewhere")
-        scene.select_option(SCENE_ID)  # a changed draft
+        expect(scene_choice(form, "elsewhere")).to_be_checked()
+        choose_scene(form, SCENE_ID)  # a changed draft
         _show_scene_card(page, "elsewhere")
-        expect(scene).to_have_value(SCENE_ID)
+        expect(scene_choice(form, SCENE_ID)).to_be_checked()
         form.get_by_role("button", name=scene_words("showInstead", id="elsewhere"), exact=True).click()
-        expect(scene).to_have_value("elsewhere")
+        expect(scene_choice(form, "elsewhere")).to_be_checked()
 
 
 def test_a_card_show_now_keeps_a_draft_whose_outcome_is_unknown(page, registry):
@@ -609,7 +610,7 @@ def test_a_card_show_now_keeps_a_draft_whose_outcome_is_unknown(page, registry):
         # so the draft is clean (the sidebar does not say "Draft").
         _show_scene_card(page, SCENE_ID)
         form = show_form(page)
-        expect(form.get_by_label("Scene", exact=True)).to_have_value(SCENE_ID)
+        expect(scene_choice(form, SCENE_ID)).to_be_checked()
         form.get_by_role("button", name="Continue", exact=True).click()
         form.get_by_role("button", name=SHOW_BUTTON, exact=True).click()
         expect(_outcome(page)).to_have_text(UNKNOWN)
@@ -619,7 +620,7 @@ def test_a_card_show_now_keeps_a_draft_whose_outcome_is_unknown(page, registry):
 
         _show_scene_card(page, "elsewhere")
         assert current_hash(page) == "#/now/show/scene"
-        expect(form.get_by_label("Scene", exact=True)).to_have_value(SCENE_ID)
+        expect(scene_choice(form, SCENE_ID)).to_be_checked()
         expect(form).to_contain_text(f"Your unsaved draft shows Scene {SCENE_ID}.")
         expect(form.get_by_role("button", name=scene_words("showInstead", id="elsewhere"), exact=True)
                ).to_be_visible()
@@ -672,7 +673,6 @@ def test_a_card_show_now_during_an_activation_in_flight_keeps_its_draft_and_key(
         gate.holding = True
         _show_scene_card(page, SCENE_ID)  # a clean draft on SCENE_ID
         form = show_form(page)
-        scene = form.get_by_label("Scene", exact=True)
         form.get_by_role("button", name="Continue", exact=True).click()
         form.get_by_role("button", name=SHOW_BUTTON, exact=True).click()
         gate.wait_held()
@@ -680,20 +680,20 @@ def test_a_card_show_now_during_an_activation_in_flight_keeps_its_draft_and_key(
         # In flight, the operator picks another Scene's "Show now": the draft is kept.
         _show_scene_card(page, "elsewhere")
         assert current_hash(page) == "#/now/show/scene"
-        expect(scene).to_have_value(SCENE_ID)
+        expect(scene_choice(form, SCENE_ID)).to_be_checked()
         # The committed write's answer is lost.
         route = gate.held.pop(0)
         route.fetch()
         route.fulfill(status=500, content_type="application/json", body='{"error": "internal"}')
         expect(_outcome(page)).to_have_text(UNKNOWN)
-        expect(scene).to_have_value(SCENE_ID)
+        expect(scene_choice(form, SCENE_ID)).to_be_checked()
         expect(form.get_by_role("button", name=scene_words("showInstead", id="elsewhere"), exact=True)
                ).to_be_visible()
 
         # The operator retries the same Scene, as the notice invites: the same key.
         gate.holding = False
         _show_scene_card(page, SCENE_ID)
-        expect(scene).to_have_value(SCENE_ID)
+        expect(scene_choice(form, SCENE_ID)).to_be_checked()
         form.get_by_role("button", name="Continue", exact=True).click()
         with page.expect_response(lambda r: r.url.endswith("/v1/operator/activations")):
             form.get_by_role("button", name=SHOW_BUTTON, exact=True).click()
@@ -795,3 +795,31 @@ def test_until_night_off_absent_without_one(page, registry):
         expect(night_off).to_be_enabled(timeout=12_000)      # with the next snapshot read (every 5 s)
         night_off.click()
         expect(form.get_by_role("button", name="Show until 23:00", exact=True)).to_be_visible()
+
+
+def test_frames_are_said_by_name_on_now_show_now_and_scenes(page, registry):
+    """A person knows a Frame by the name they gave it: the Now page, Show now and the Scenes list say that,
+    and its id nowhere. Mutation probe: draw the id in one of them (every other test here names a Frame as its
+    id, so only this one would tell)."""
+    _seed(registry)
+    queue = _seed_source(registry)
+    _covered(registry)
+    names = {VALID_FRAME: "Over the sofa", INVALID_FRAME: "By the stairs"}
+    for frame in registry.inventory().frames:
+        registry.rename_frame(frame.id, names[frame.id], by="console")
+    with operator_server(registry.db, registry.clock, media_queue=queue) as origin:
+        connect(page, origin, "now")
+        now = visible_page(page)
+        expect(playing_card(page, "evening")).to_contain_text("On Over the sofa")
+        now.get_by_role("button", name=playing("whyFrame", frame="Over the sofa"), exact=True).click()
+        expect(now).to_contain_text("Central's Runs on Over the sofa: evening")
+        expect(now).to_contain_text("By the stairs")
+        assert not re.search("valid-frame", now.inner_text())
+        form = start_show_now(page, SCENE_ID)
+        expect(form).to_contain_text("Over the sofa: ")
+        form.get_by_role("button", name="Continue", exact=True).click()
+        expect(form.get_by_label("Your answers", exact=True)).to_contain_text("Over the sofa")
+        assert not re.search("valid-frame", now.inner_text())
+        go(page, "scenes")
+        expect(now.get_by_role("article", name=f"Scene {SCENE_ID}", exact=True)).to_contain_text("On Over the sofa")
+        assert not re.search("valid-frame", now.inner_text())

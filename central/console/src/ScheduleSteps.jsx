@@ -5,7 +5,7 @@ import { Advanced } from "./flow/Advanced.jsx";
 import { CheckAnswers, NotChosen } from "./flow/CheckAnswers.jsx";
 import { OfferedScene } from "./flow/InstanceNotice.jsx";
 import { buildProgram, DAY_KEYS, PRIORITIES, TIME_ATS } from "./scheduleFlowModel.js";
-import { ScenePicker } from "./ScenePicker.jsx";
+import { SceneChoice } from "./domain/scene-card.tsx";
 import { SCHEDULE } from "./showWords.js";
 import { whenWords, windowWords } from "./timeWords.js";
 
@@ -44,10 +44,10 @@ function draftWhenWords(value) {
  * saved or picked. `offered` is a Scene handed over ("Schedule it") while an unsaved draft
  * already names another: the draft is kept, and a button offers the handed-over Scene instead.
  *
- * @param {StepProps & {definitions: Record<string, object>, offered: string|null,
+ * @param {StepProps & {snapshot: object|null, offered: string|null,
  *          onUseOffered: () => void}} props
  */
-export function SceneStep({ value, patch, problems, definitions, offered, onUseOffered }) {
+export function SceneStep({ value, patch, problems, snapshot, offered, onUseOffered }) {
   return (
     <>
       <OfferedScene
@@ -57,11 +57,11 @@ export function SceneStep({ value, patch, problems, definitions, offered, onUseO
         take="scheduleInstead"
         onTake={onUseOffered}
       />
-      <ScenePicker
+      <SceneChoice
         id={problems.idFor("scene")}
         label="Scene"
         reason={problems.reasonFor("scene")}
-        definitions={definitions}
+        snapshot={snapshot}
         value={value.sceneId}
         onChange={(sceneId) => {
           patch({ sceneId });

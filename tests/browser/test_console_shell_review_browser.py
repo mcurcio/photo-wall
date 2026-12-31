@@ -9,7 +9,6 @@ ephemeral loopback listener, the disposable-schema `registry` fixture and the au
 """
 
 import os
-import re
 import sys
 
 import pytest
@@ -27,10 +26,12 @@ from console_tasks import (
     node_name,
     open_node,
     show_now,
+    stop_button,
     visit,
 )
 from operator_harness import SNAPSHOT, RequestGate, ask_again, operator_server, sign_in
 from playwright.sync_api import expect
+from support.console_words import PLAYING, playing
 from support.devices import node_of
 from support.frames import frame_create
 from test_operator_showrunner_browser import SCENE_ID, SOURCE, VALID_FRAME, _seed, _seed_source
@@ -51,7 +52,7 @@ def _heading(page, section):
 
 
 def _frame(registry, frame_id, *, x_mm=100, surface="wall"):
-    registry.create_frame(frame_create(frame_id, surface_id=surface, x_mm=x_mm, y_mm=100), by="console")
+    registry.create_frame(frame_create(frame_id, name=frame_id, surface_id=surface, x_mm=x_mm, y_mm=100), by="console")
 
 
 # --- Landing (item 9: CI's race).
@@ -206,14 +207,14 @@ def test_a_write_401_from_a_confirmation_signs_in_by_keyboard_and_keeps_it(page,
 
 
 def _live_run_with_cancel_open(page):
-    """Show the Scene now, open "Cancel run" on its Run from the Schedule page's history
+    """Show the Scene now, open "Stop now" on its Run from the Schedule page's history
     (Schedule, then Now), and return the Runs region and the open dialog."""
     author_scene(page, SCENE_ID, SOURCE, (VALID_FRAME,))
     go(page, "schedule")
     show_now(page, SCENE_ID, 0)
-    runs = page.get_by_role("region", name="Runs", exact=True)
-    runs.get_by_role("button", name=re.compile(r"^Cancel run ")).first.click()
-    dialog = page.get_by_role("dialog", name=f"Cancel the Run of {SCENE_ID}?", exact=True)
+    runs = page.get_by_role("region", name=PLAYING["region"], exact=True)
+    stop_button(runs).first.click()
+    dialog = page.get_by_role("dialog", name=playing("stopTitle", scene=SCENE_ID), exact=True)
     expect(dialog).to_be_visible()
     return runs, dialog
 
@@ -237,7 +238,7 @@ def test_browser_back_cancels_an_idle_show_confirmation_and_leaves_the_page_usab
         # the Run was not cancelled.
         go(page, "now")
         expect(page.get_by_role("dialog")).to_have_count(0)
-        expect(runs.get_by_role("button", name=re.compile(r"^Cancel run ")).first).to_be_visible()
+        expect(stop_button(runs).first).to_be_visible()
 
 
 def test_a_show_confirmation_in_flight_when_back_hides_it_ends_as_usual(page, registry):
@@ -248,7 +249,7 @@ def test_a_show_confirmation_in_flight_when_back_hides_it_ends_as_usual(page, re
         runs, dialog = _live_run_with_cancel_open(page)
         gate = RequestGate(page, "**/v1/operator/runs/*/cancel")
         gate.holding = True
-        dialog.get_by_role("button", name="Confirm cancel", exact=True).click()
+        dialog.get_by_role("button", name=PLAYING["stopConfirm"], exact=True).click()
         gate.wait_held()
 
         page.go_back()
@@ -262,7 +263,7 @@ def test_a_show_confirmation_in_flight_when_back_hides_it_ends_as_usual(page, re
         # The write finished while its page was hidden: the confirmation ended "done" and
         # the owner's status line says so; no dialog comes back.
         expect(runs.get_by_role("status").filter(
-            has_text=f"Run of {SCENE_ID} cancelled.")).to_be_visible()
+            has_text=playing("stopped", scene=SCENE_ID))).to_be_visible()
         expect(page.get_by_role("dialog")).to_have_count(0)
 
 
@@ -274,7 +275,7 @@ def test_a_show_confirmation_in_flight_comes_back_with_its_page(page, registry):
         runs, dialog = _live_run_with_cancel_open(page)
         gate = RequestGate(page, "**/v1/operator/runs/*/cancel")
         gate.holding = True
-        dialog.get_by_role("button", name="Confirm cancel", exact=True).click()
+        dialog.get_by_role("button", name=PLAYING["stopConfirm"], exact=True).click()
         gate.wait_held()
 
         page.go_back()
@@ -290,7 +291,7 @@ def test_a_show_confirmation_in_flight_comes_back_with_its_page(page, registry):
         gate.release()
         expect(dialog).to_be_hidden()
         expect(runs.get_by_role("status").filter(
-            has_text=f"Run of {SCENE_ID} cancelled.")).to_be_visible()
+            has_text=playing("stopped", scene=SCENE_ID))).to_be_visible()
 
 
 def test_a_route_typed_before_the_first_snapshot_is_never_replaced(page, registry):

@@ -23,6 +23,7 @@ from console_tasks import (
     current_hash,
     go,
     open_frame,
+    scene_choice,
     scene_continue,
     scene_form,
     scene_frames_then_photos,
@@ -471,7 +472,7 @@ def test_steps_replace_their_entry_and_back_leaves_the_flow_keeping_the_draft(pa
         assert current_hash(page) == "#/scenes/new/frames"
         assert page.evaluate("history.length") == before + 1
         expect(_scenes_link(page)).to_have_accessible_description("Draft")
-        expect(_scenes_link(page)).to_contain_text("Draft")
+        expect(_scenes_link(page).locator("xpath=..")).to_contain_text("Draft")
 
         page.go_back()
         expect(_scenes(page).get_by_role("button", name="Resume draft (Draft)", exact=True)
@@ -735,7 +736,7 @@ def test_saving_returns_to_the_cards_and_offers_show_now_and_schedule_it(page, r
         next_actions = scenes.get_by_role("group", name=scene_words("next", id="saved-scene"))
         expect(next_actions.get_by_role("button")).to_have_text([SCENE["showNow"], SCENE["scheduleIt"]])
         card = scenes.get_by_label("Scene saved-scene", exact=True)
-        expect(card.get_by_role("button")).to_have_text(["Edit", SCENE["showNow"], SCENE["scheduleIt"], "Delete"])
+        expect(card.get_by_role("button")).to_have_text(["More", SCENE["showNow"], "Edit"])
 
         page.go_back()
         assert not current_hash(page).startswith("#/scenes"), current_hash(page)
@@ -744,7 +745,7 @@ def test_saving_returns_to_the_cards_and_offers_show_now_and_schedule_it(page, r
         expect(page.get_by_role("heading", level=1, name=LABELS["schedule"], exact=True)).to_be_visible()
         # Bead 4: "Schedule it" opens the Schedule flow at its Scene step, prefilled.
         assert current_hash(page) == "#/schedule/new/scene"
-        expect(schedules(page).get_by_label("Scene", exact=True)).to_have_value("saved-scene")
+        expect(scene_choice(schedules(page), "saved-scene")).to_be_checked()
 
 
 
