@@ -106,8 +106,8 @@ export function Section({ title, resetKey, heading = "label", beside, action, fr
   const body = (
     <>
       {action !== undefined ? (
-        <div className="mb-2 flex min-w-0 items-start justify-between gap-x-3">
-          <div className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-3">{titled}{beside}</div>
+        <div className="mb-2 flex min-w-0 items-start justify-between gap-x-3 md:items-center">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 max-md:min-h-11">{titled}{beside}</div>
           <div className="shrink-0">{action}</div>
         </div>
       ) : beside === undefined ? titled : (
