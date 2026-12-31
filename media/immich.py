@@ -463,6 +463,21 @@ class ImmichClient:
         rows, _ = await self._step(self._search(body))
         return any(_ref(row.get("id"), "search") == body["id"] for row in rows)
 
+    async def some_at_random(self, query: LibraryQuery, window: TakenWindow, count: int) -> tuple[SearchItem, ...]:
+        """At most `count` of the photos the include query answers, picked by Immich at random
+        (`search/random`, permission asset.read): what a Pi asks for its own show (decision 0063), so it
+        never lists the library. Partners, stacked copies and exclusions are still among them, as in
+        `search_page`; an answer here names no stack (`revision_now` does)."""
+        body = {**_filters(query, window), "withStacked": True, "size": count}
+        rows = await self._step(self._answer("POST", "search/random", body=body, chosen=_names_chosen(body)))
+        return tuple(self._item(_mapping(row, "search")) for row in _array(rows, "search"))
+
+    async def excludes(self, exclusion: ExclusionQuery, upstream_id: str) -> bool:
+        """Whether the exclusion's query answers this one photo."""
+        body = {**_exclusion_body(exclusion), "id": _safe_ref(upstream_id)}
+        rows, _ = await self._step(self._search(body))
+        return any(_ref(row.get("id"), "search") == body["id"] for row in rows)
+
     async def _search(self, body: dict) -> tuple[list[dict], bool]:
         """One `search/metadata` page 1: its rows and whether more match. Every search a check
         makes asks `withExif` (follow-ups 2026-10-11, owner item 1: discovery reads each

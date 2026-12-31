@@ -880,3 +880,31 @@ def test_contact_reads_whether_immich_detects_faces(features, on):
     statistics(library)
     library.features = features
     assert run(library.client().contact()).face_detection is on
+
+
+# a Pi's own show (decision 0063) --------------------------------------------------------------------
+
+
+def test_some_at_random_asks_the_sources_own_filters_and_never_the_whole_list():
+    library = Library()
+    asked = []
+
+    def random_answer(request):
+        asked.append(json.loads(request.content))
+        return library.json([asset(1), asset(2, checksum="broken")])
+
+    library.routes["/api/search/random"] = random_answer
+    source = query(albums=(ref(50),), favourites_only=True, media_types=("photo",))
+    found = run(library.client().some_at_random(source, TakenWindow(after=T0), 24))
+    assert [(item.upstream_id, item.problem) for item in found] == [(ref(1), None), (ref(2), "unreadable_answer")]
+    assert asked == [{"visibility": "timeline", "albumIds": [ref(50)], "takenAfter": "2026-01-01T00:00:00.000000Z",
+                      "isFavorite": True, "type": "IMAGE", "withStacked": True, "size": 24}]
+
+
+@pytest.mark.parametrize(("answers", "excluded"), [([asset(1)], True), ([], False)])
+def test_an_exclusion_is_asked_about_one_photo(answers, excluded):
+    library = Library()
+    library.routes["/api/search/metadata"] = lambda request: library.searches.append(json.loads(request.content)) or library.json(
+        {"assets": {"items": answers, "nextPage": None}})
+    assert run(library.client().excludes(ExclusionQuery(kind="album", ref=ref(7)), ref(1))) is excluded
+    assert (library.searches[0]["albumIds"], library.searches[0]["id"]) == ([ref(7)], ref(1))
