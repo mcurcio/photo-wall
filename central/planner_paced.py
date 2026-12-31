@@ -5,7 +5,7 @@ turns this module takes only the Run's facts (when it starts and ends, its fades
 and lays the pictures from what Central already offered. **What was offered is the fact**: a picture
 stands when it is in its Player's latest offer (`offered`), its Frame is still bound as it names it
 and no wall action withdrew it. It keeps its span. For each Frame `lay_out` answers the pictures that
-stand (`Standing`), the spans between them with nothing, and where its line goes on (`Fill`); which
+stand (`StandingPicture`), the spans between them with nothing, and where its line goes on (`Fill`); which
 photo goes there, and every picture after it, is the walk's (central/wall_plan/assignment.py).
 
 Rules this module owns:
@@ -37,7 +37,7 @@ LineKey = tuple[str, str]
 
 
 @dataclass(frozen=True, slots=True)
-class Standing:
+class StandingPicture:
     """An offered picture that stays. `intent`: what its Run says of it now; None: its Run's body is
     over, and it plays to its end as it was offered."""
 
@@ -61,7 +61,7 @@ class Fill:
 @dataclass(slots=True)
 class PacedPlan:
     lines: dict[LineKey, PacedLine] = field(default_factory=dict)
-    standing: list[Standing] = field(default_factory=list)
+    standing: list[StandingPicture] = field(default_factory=list)
     fills: list[Fill] = field(default_factory=list)
     # When an action cut each Frame's line: a picture starting there filled no whole step.
     cuts: dict[LineKey, tuple[float, ...]] = field(default_factory=dict)
@@ -319,10 +319,11 @@ def _steps(on_frames: Sequence[_OnFrame], now: float) -> list[tuple[float, float
         steps.append((_anchor(on_frames, now), min(coming)))
     while steps:
         at = steps[-1][1]
-        ends = [picture.end for _, picture in pictures if abs(picture.turn - at) <= JOIN]
+        ends = [picture.end for _, picture in pictures
+                if picture.turn <= at + JOIN and picture.end > at + JOIN]
         # A step nothing was offered for yet lasts to the next one that stands.
         ends = ends or [picture.turn for _, picture in pictures if picture.turn > at + JOIN]
-        if not ends or min(ends) <= at + JOIN:
+        if not ends:
             break
         steps.append((at, min(ends)))
     return steps
@@ -343,19 +344,21 @@ def _fill_steps(plan: PacedPlan, on_frames: Sequence[_OnFrame], locks: Mapping[s
         lead = 0.0
         begun = max((*on_frame.cuts(now), on_frame.ended or -math.inf), default=-math.inf)
         for start, end in steps:
-            at = max(start, begun if begun < end else start, skip_to or start)
+            begun_at = at = max(start, begun if begun < end else start, skip_to or start)
             for each in on_frame.own:
                 if each.end <= at + JOIN or each.turn >= end - JOIN:
                     continue
                 if each.turn - at > JOIN:
                     fill.add(at, lead if at == start else 0.0, before=each.turn)
-                at = each.end
+                at, begun_at = each.end, max(start, each.turn)
             if end - at > JOIN:
                 fill.add(at, lead if at == start else 0.0, before=end)
-            lead = line.leads_into(start, end)
+                begun_at = at
+            # The next picture never starts to show before this one does.
+            lead = line.leads_into(begun_at, end)
         going_on = steps[-1][1] if steps else _anchor(on_frames, now)
         if on_frame.held is not None and on_frame.held.end > going_on:
-            going_on, lead = on_frame.held.end, 0.0
+            going_on, lead = on_frame.held.end, 0.0      # it joins the step playing then
         fill.add(going_on, lead, before=None)
 
 
@@ -385,6 +388,9 @@ class _Filler:
         on_frame, line = self.on_frame, self.on_frame.line
         if line.is_last(turn) or turn - lead >= self.plan_end:
             return
+        if before is not None and any(abs(each.turn - before) <= JOIN and each.layer.start <= turn + JOIN
+                                      for each in on_frame.pictures):
+            return              # the next picture already shows by then
         limits = [limit for limit in (before, line.body_ends_at) if limit is not None]
         end = min(limits) if before is not None and line.in_steps else photo_end(
             turn, line.seconds, min(limits, default=None))
@@ -421,22 +427,22 @@ def picture_intent(facts: Intent, line: PacedLine, turn: float, start: float, en
         "after_end": line.last_after_end if last else line.after_end})
 
 
-def _kept(on_frame: _OnFrame, picture: _Picture, now: float) -> Standing:
+def _kept(on_frame: _OnFrame, picture: _Picture, now: float) -> StandingPicture:
     """A standing picture with what its Run says of it now: what Central may revise on it
     (central/planner.py `REVISABLE`)."""
     layer = picture.layer
     if on_frame.line is None:
-        return Standing(layer.model_copy(update={"awaits_grant": False}), None)
+        return StandingPicture(layer.model_copy(update={"awaits_grant": False}), None)
     first = _awaits(on_frame, picture.turn, now)
     intent = picture_intent(on_frame.turns[-1], on_frame.line, picture.turn, layer.start, layer.end,
                             first=first)
     still = layer.variant is not None and layer.variant.duration is None
     keeps = intent.after_end if still or intent.after_end != "keep_this_photo" else "leave_as_is"
-    return Standing(layer.model_copy(update={
+    return StandingPicture(layer.model_copy(update={
         "priority": intent.priority, "root_order": intent.root_order,
         "admission_order": intent.admission_order, "awaits_grant": first, "after_end": keeps,
         "fade_out": min(intent.fade_out_seconds, max(0.0, layer.end - layer.start - layer.fade_in)),
     }), intent)
 
 
-__all__ = ["Fill", "LineKey", "PacedPlan", "Standing", "is_paced", "lay_out", "picture_intent"]
+__all__ = ["Fill", "LineKey", "PacedPlan", "StandingPicture", "is_paced", "lay_out", "picture_intent"]

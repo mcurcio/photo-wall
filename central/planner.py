@@ -33,7 +33,7 @@ from central.catalog import Candidate
 from central.house_time.calculator import house_date
 from central.house_time.model import HouseTime
 from central.installation_models import FrameOutput
-from central.planner_paced import Fill, PacedPlan, Standing, is_paced, lay_out
+from central.planner_paced import Fill, PacedPlan, StandingPicture, is_paced, lay_out
 from central.planning_codes import CentralPlanningCode, PlanningCode, ScenePlanningCode
 from central.runtime import (
     DEFAULT_PREFIX,
@@ -1187,7 +1187,7 @@ class _ProjectionBuilder:
             assignment_id=layer.assignment_id, frame_id=layer.frame_id, start=layer.start,
             end=layer.end, state="offered", asset_id=asset_id, crop=layer.crop))
 
-    def stand(self, standing: Standing, history: WallHistory, window: PlanWindow) -> None:
+    def stand(self, standing: StandingPicture, history: WallHistory, window: PlanWindow) -> None:
         """A paced Run's picture that stays as it was offered (decision 0048): fixed, a cue member
         while its grant is due, and one of its Run's showings, for the continuations."""
         layer, intent = standing.layer, standing.intent

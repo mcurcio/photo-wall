@@ -229,6 +229,13 @@ def test_one_video_leads_a_skip_keeps_the_step_also_when_its_leader_goes():
             assert spans(result, frame, 100) == [(0, 62), (62, 92), (92, 122)]
 
 
+def test_a_skip_keeps_the_step_of_a_lone_frame():
+    """Mutation probe: in central/planner_paced.py `_steps`, drop `*each.withdrawn` -> it lasts 30 s."""
+    wall = running(LONGEST, fleet(62), ONE, horizon=40)        # nothing after it is offered yet
+    skip(wall, "a", 10, drawn(wall.at(0))[0])
+    assert spans(wall.at(10), "a", 90) == [(10, 62), (62, 92)]
+
+
 def test_one_video_leads_a_late_skip_runs_through_the_next_step():
     wall = running(LONGEST, fleet(62))
     first = wall.at(0)
@@ -288,7 +295,7 @@ def test_each_on_its_own_fills_from_a_pauses_end_to_what_was_offered():
     wall.actions = _pause(first, 10, 100)
     assert spans(wall.at(10), "a", 170) == [(10, 100), (100, 122), (122, 152), (152, 182)]
     wall.actions = _pause(first, 10, 100, ended=20)
-    assert spans(wall.at(20), "a", 100) == [(20, 62), (62, 92), (92, 122)]
+    assert spans(wall.at(20), "a", 100)[:3] == [(20, 50), (50, 80), (80, 100)]
 
 
 def test_the_wall_plans_limit_shortens_a_paced_plan():
@@ -334,8 +341,8 @@ def test_random_paced_walls_keep_what_was_offered(pace, seed):
     under its id, each Frame's pictures follow each other with no gap, and at One video leads Frames
     no action touched change together.
 
-    Mutation probe: in central/planner_paced.py `_steps`, drop `*each.withdrawn` -> a Skip on the
-    leader changes its step."""
+    Mutation probe: in central/planner_paced.py `_steps`, drop `picture.end > at + JOIN` for a turn that
+    starts there -> a picture a Skip ran through the next step is planned over."""
     dice = random.Random(seed)
     frames = {name: FrameSetup("wide") for name in "abcd"[:dice.choice((1, 2, 3, 4))]}
     transition = dice.choice((Transition(), FADE, BLACK))

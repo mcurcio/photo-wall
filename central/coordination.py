@@ -25,6 +25,7 @@ from central.infra.display_store import frame_outputs_in
 from central.infra.fit_settings_store import PgFitSettings
 from central.infra.node_players import ENROLLED_PLAYERS, NODE_S_PLAYER, player_of_node_in
 from central.infra.planning_outcome_store import PgPlanningOutcome
+from central.infra.player_contact_store import player_reports_in
 from central.infra.player_state_wakes import notify_if_written_in
 from central.infra.shown_history_store import PgShownHistory
 from central.infra.wall_action_store import PgWallActions
@@ -55,6 +56,7 @@ from central.wall_plan.order import PhotoShowing
 from central.wall_plan.ports import FitSettingsStore, ShownHistory
 from central.wall_plan.selection import crop_limit_of
 from contracts.continuation import continuation_source
+from contracts.liveness import SILENT_AFTER_SECONDS
 from contracts.models import (
     PREPARE_SECONDS,
     Commit,
@@ -788,6 +790,7 @@ class Coordinator:
                 offered=frozenset(
                     layer.assignment_id for plans in offers.values() if plans
                     for layer in max(plans, key=lambda plan: (plan.issued_at, plan.revision)).layers),
+                quiet=self._quiet_in(conn, configurations, now),
             )
             groups = self._groups(conn, projection, now, horizon_end, configurations)
             for proposal in projection.players:
@@ -797,6 +800,14 @@ class Coordinator:
             self.media.request_preparations_in(conn, projection.acquisitions)
             self.planning.record_in(conn, projection)
             return projection
+
+    @staticmethod
+    def _quiet_in(conn, configurations: dict[str, PlayerConfiguration], now: float) -> frozenset[str]:
+        """Decision 0048: the Frames of the Players that read as silent (contracts/liveness.py)."""
+        heard = player_reports_in(conn, now).reports
+        return frozenset(
+            binding.frame_id for player, config in configurations.items()
+            if now - heard.get(player, -math.inf) > SILENT_AFTER_SECONDS for binding in config.bindings)
 
     def _held_in(self, conn, configurations: dict[str, PlayerConfiguration], now: float,
                  ) -> tuple[list[Reservation], dict[str, float]]:
