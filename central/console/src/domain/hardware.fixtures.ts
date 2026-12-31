@@ -66,8 +66,15 @@ export const WORKING: CentralLayerView = {
     ({ name, state: "ok" as const, reason: null, since: null, last_success: AT - 2 })),
 };
 
+/** What Central calls each Node of this house: by the Frames it feeds, else by its serial, but for one a person named. */
+const NAMES: Readonly<Record<string, string>> = {
+  "device-a": "Kitchen and Hall Node", "device-b": "Stairs Node", "device-c": "Mantel Pi", "device-d": "Node a04f2d",
+  "device-e": "Node b2270e", "device-r": "Node 77e1c4",
+};
+const called = (device: string): string => NAMES[device] ?? device;
+
 const node = (serial: string, stated: NodeLayersView, needs: readonly NeedsYou[] = []): ServedNode & { serial: string } => ({
-  device_id: `device-${serial.slice(-1)}`, serial, name: `Node ${serial.slice(-6)}`, given_name: null, layers: stated, needs_you: needs, host: null, facts: null,
+  device_id: `device-${serial.slice(-1)}`, serial, name: called(`device-${serial.slice(-1)}`), given_name: null, layers: stated, needs_you: needs, host: null, facts: null,
 });
 
 const NOT_RESPONDING: NeedsYou = { layer: "player", word: "not_responding", severity: "alarm" };
@@ -75,7 +82,7 @@ const GONE: NeedsYou = { layer: "node", word: "offline", severity: "alarm" };
 
 const A = node("100000003f2a9a", layers({ player: { state: "not_responding" } }), [NOT_RESPONDING]);
 const B = node("1000000091c07b", unheard({ reach: "offline", last_heard: AT - 5 * HOUR }), [GONE]);
-const C = node("100000005b11dc", layers());
+const C = { ...node("100000005b11dc", layers()), given_name: "Mantel Pi" };
 const D = node("10000000a04f2d", unheard({ reach: "offline", last_heard: AT - 2 * DAY }));
 const E = node("10000000b2270e", layers({ player: { state: "starting_up" }, ports: [emptyPort()] }));
 
@@ -98,7 +105,7 @@ export const CENTRAL_AT_FAULT = readNow([A, C].map((each) => ({ ...each, needs_y
   { ...WORKING, state: "at_fault", faults: [{ code: "nodes_unreachable", severity: "alarm" }] });
 
 const player = (device: string, registered: number, retired: number | null = null) => ({
-  id: `player-${device}`, device_id: device, registered_at: registered, last_seen: AT - DAY, last_report_at: AT - 4, retired_at: retired,
+  id: `player-${device}`, device_id: device, node_name: called(device), node_given_name: device === "device-c" ? "Mantel Pi" : null, registered_at: registered, last_seen: AT - DAY, last_report_at: AT - 4, retired_at: retired,
   authority_epoch: 3,
 });
 const FRAMES = [["kitchen", "Kitchen", "device-a", "HDMI-A-1"], ["hall", "Hall", "device-a", "HDMI-A-2"],
@@ -120,4 +127,4 @@ export const SNAPSHOT = snapshotOf("device-a", "device-b", "device-c", "device-d
 
 /** Each box's serial, as the shell's boot facts hold it. */
 export const BOOT_FACTS = { loaded: true, unavailable: false,
-  devices: new Map([A, B, C, D, E].map(({ device_id, serial }) => [device_id, { device_id, serial }])) };
+  devices: new Map([A, B, C, D, E].map(({ device_id, serial }) => [device_id, { device_id, serial, name: called(device_id) }])) };
