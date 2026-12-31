@@ -1,5 +1,5 @@
 """The one calculator of house time (Power and the week, slice T). Pure: `zoneinfo` (stdlib, with
-the `tzdata` package as its database) and `astral` for sun times; Central only, never the Pi.
+the `tzdata` package as its database) and `astral` for sun times. Central and every Pi run this one (decision 0059).
 
 Rules this module owns (one home each):
 - **Daylight saving** (iCalendar's): a clock time the spring change skips moves forward by the
