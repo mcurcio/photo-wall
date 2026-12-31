@@ -45,6 +45,8 @@ class Displays(Protocol):
 
     def dark(self, output_id: str) -> bool: ...     # dark on purpose, and carried out
 
+    def covered(self, output_id: str) -> bool: ...  # the shell's black curtain is up over it
+
     def display_facts(self, output_id: str) -> DisplayFacts: ...
 
 
@@ -119,7 +121,8 @@ class LayerStatements:
                                     off=self._displays.dark(output_id), not_handed_off=None)
                 continue
             yield PortFacts(output_id, state.connected, self._mode(output_id),
-                            drawn=state.admitted is not None and state.holding, off=self._displays.dark(output_id),
+                            drawn=(state.admitted is not None and state.holding
+                                   and not self._displays.covered(output_id)), off=self._displays.dark(output_id),
                             not_handed_off=self._handoffs.not_handed_off(state))
 
 

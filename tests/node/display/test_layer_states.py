@@ -159,6 +159,7 @@ class Wall:
             self.plug(port, port in plugged)
         self.now, self.kept = 0, KeptPorts()
         self.dark_ports: set[str] = set()
+        self.covered_ports: set[str] = set()
         self.facts: dict[str, DisplayFacts] = {}
         self.started()
 
@@ -182,6 +183,9 @@ class Wall:
 
     def dark(self, output_id):
         return output_id in self.dark_ports
+
+    def covered(self, output_id):
+        return output_id in self.covered_ports
 
     def display_facts(self, output_id):
         return self.facts.get(output_id, DisplayFacts(output_id, None, None, None, False, False, None))
@@ -238,6 +242,15 @@ def test_the_snapshot_says_what_the_statement_says_with_the_running_clocks_times
     assert wall.ports[PORT].nothing_since == wall.ports[PORT].picture_due_since is not None
     wall.dark_ports.add(PORT)
     assert wall.settle(output())[0]["why_nothing"] == "off_on_purpose"
+
+
+def test_a_picture_under_the_shells_black_is_not_drawn(tmp_path):
+    """The black an off put up that an on could not take down: nothing is drawn, and not on purpose."""
+    wall = Wall(tmp_path, ports=())
+    assert wall.settle(output(drawn=True))[0]["picture"] == "drawn"
+    wall.covered_ports.add(PORT)
+    (said,) = wall.settle(output(drawn=True))
+    assert (said["picture"], said["why_nothing"]) == ("nothing", "no_player")
 
 
 def test_a_controller_that_starts_again_keeps_the_times_and_writes_only_a_change(tmp_path):

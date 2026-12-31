@@ -143,6 +143,63 @@ def test_photos_nothing_took_down_are_never_called_dark(display, running):
     assert off.result is PowerResult.DID_NOT_ANSWER and not subject.controller.dark(OUTPUT)
 
 
+def test_dark_follows_the_shells_own_word_and_outlasts_the_timetable(display, running):
+    """The shell confirms the black late; then the timetable runs out and leaves the display as it is.
+
+    Mutation probe: `dark` copied at the look's end -> the late black is never told."""
+    display.script(cec=False)
+    curtain = Curtain(answers=False)
+    subject = running([cec(display), SignalOffAdapter(Compositor())], black=curtain)
+    subject.connect()
+    subject.controller.document(OUTPUT, document(1, method=PowerMethod.HDMI_CEC, power=timetable(
+        Power.OFF, until=WALL_START + 60)))
+    subject.attempts(1)
+    curtain.up[OUTPUT] = True
+    assert subject.controller.dark(OUTPUT)
+    reports = len(subject.sink.reports)
+    subject.clock.wall = WALL_START + 61
+    subject.looked(reports + 1)
+    assert subject.controller.report(OUTPUT).in_force.kind is InForceKind.TIMETABLE_RAN_OUT
+    assert subject.controller.dark(OUTPUT)
+
+
+def test_a_black_the_morning_cannot_take_down_is_covered_and_not_dark(display, running):
+    display.script(cec=False)
+    curtain = Curtain()
+    subject = running([cec(display), SignalOffAdapter(Compositor())], black=curtain)
+    subject.connect()
+    subject.controller.document(OUTPUT, document(1, method=PowerMethod.HDMI_CEC, power=timetable(
+        Power.OFF, *OFF_THEN_ON)))
+    subject.attempts(1)
+    curtain.answers = False
+    subject.clock.wall = WALL_START + 61
+    subject.attempts(2)
+    assert subject.controller.covered(OUTPUT) and not subject.controller.dark(OUTPUT)
+
+
+@pytest.mark.parametrize("cec_wakes", [True, False])
+def test_an_on_brings_back_a_signal_an_earlier_off_stopped(display, running, cec_wakes):
+    """Best detected stopped the signal at night; by morning HDMI-CEC answers, or was chosen and does not.
+
+    Mutation probe: an on through its own method alone -> the signal stays off, "confirmed"."""
+    display.script(cec=False, ddc=False)
+    compositor = Compositor()
+    subject = running([cec(display), SignalOffAdapter(compositor)])
+    subject.connect()
+    subject.controller.document(OUTPUT, document(1, power=timetable(Power.OFF, *OFF_THEN_ON)))
+    (off,) = subject.attempts(1)
+    assert off.result is PowerResult.SIGNAL_STOPPED and compositor.output_powered(OUTPUT) is Power.OFF
+    if cec_wakes:
+        display.script(cec=True)
+    else:
+        subject.controller.document(OUTPUT, document(2, method=PowerMethod.HDMI_CEC, power=timetable(
+            Power.OFF, *OFF_THEN_ON)))
+    subject.clock.wall = WALL_START + 61
+    _, on = subject.attempts(2)
+    assert on.result is (PowerResult.CONFIRMED if cec_wakes else PowerResult.DID_NOT_ANSWER)
+    assert compositor.output_powered(OUTPUT) is Power.ON and not subject.controller.dark(OUTPUT)
+
+
 class Deaf(SignalOffAdapter):
     """A method that reads on and does nothing when it is asked to turn off."""
 
