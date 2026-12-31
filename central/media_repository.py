@@ -67,7 +67,7 @@ from central.wall_plan.assignment import fit_of
 from central.wall_plan.fit import DoesNotFit, FitRefusal, FitTarget, fitting_outputs
 from central.wall_plan.fit_settings import FitSettings
 from central.wall_plan.key_content import Analysis
-from central.wall_plan.order import LineAnswer, LineMember, LineQuery, SourceLine
+from central.wall_plan.order import LineAnswer, LineMember, LineQuery, ShapeBounds, SourceLine
 from contracts.models import Model, Variant
 from contracts.time import Clock
 from media.prepare import (
@@ -264,6 +264,11 @@ class PgSceneLines:
         with self._conn.transaction():
             held = PgPhotoLibrary.holding_in(self._conn, sorted(pool_keys), sorted(asset_ids))
         return {asset_id: frozenset(keys) for asset_id, keys in held.items()}
+
+    def fitting(self, pool_keys: frozenset[str], shape: ShapeBounds, *, limit: int) -> int:
+        """`SceneLines.fitting`, in its own savepoint as a line read is."""
+        with self._conn.transaction():
+            return PgPhotoLibrary.fitting_in(self._conn, sorted(pool_keys), shape, limit=limit)
 
 
 class MediaRepository:

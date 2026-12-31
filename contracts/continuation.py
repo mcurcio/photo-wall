@@ -13,7 +13,9 @@ import json
 import math
 from collections.abc import Collection, Iterator, Sequence
 
-from contracts.models import Continuation, Layer, Plan, video_seconds
+from contracts.models import Continuation, Layer, Plan, SparePhoto, Variant, video_seconds
+
+SPARE_PREFIX = "spare-"
 
 CONTINUATION_PREFIX = "cont-"
 """Every generated layer's assignment id starts with it; a planned layer's never does."""
@@ -35,7 +37,10 @@ def continuation_assignment_id(continuation: Continuation, slot: int, source: st
 
 def _turn_seconds(continuation: Continuation, source: Layer) -> float:
     """How long after a slot's turn starts the next slot's does: the continuation's `seconds` for a
-    still, the rest of the video for a video (its layer starts `lead` before its turn)."""
+    still, the rest of the video for a video (its layer starts `lead` before its turn); with
+    `keeps_steps` (decision 0054), what its layer lasts in the plan for either."""
+    if continuation.keeps_steps and (step := source.end - source.start - continuation.lead) > 0:
+        return step
     duration = source.variant.duration if source.variant is not None else None
     if duration is None:
         return continuation.seconds
@@ -69,18 +74,36 @@ def _slot_layer(continuation: Continuation, slot: int, begin: float, finish: flo
     })
 
 
-def _sources(plan: Plan) -> dict[str, Layer]:
-    return {layer.assignment_id: layer for layer in plan.layers}
+def spare_id(output_id: str, run_id: str, variant: Variant) -> str:
+    """A spare's id (`SparePhoto`, decision 0056): the same in every plan of its Run on its Output that
+    lists this copy."""
+    canonical = json.dumps([output_id, run_id, variant.key], separators=(",", ":"))
+    return f"{SPARE_PREFIX}{hashlib.sha256(canonical.encode()).hexdigest()[:32]}"
+
+
+def _spare_layer(like: Layer, spare: SparePhoto) -> Layer:
+    """A spare as the source of a slot: a layer of its Run as `like` is. Its own times are never
+    played (every slot has its own)."""
+    return like.model_copy(update={
+        "assignment_id": spare.spare_id, "variant": spare.variant, "crop": spare.crop,
+        "after_end": spare.after_end, "ends_early": "hold_last", "awaits_grant": False})
+
+
+def continuation_sources(plan: Plan, continuation: Continuation) -> tuple[Layer, ...]:
+    """Every photo `continuation` cycles through, as the layer its slots copy, in the order of a
+    round: its spares (decision 0056), then the plan's own layers it lists."""
+    layers = {layer.assignment_id: layer for layer in plan.layers}
+    listed = tuple(layers[photo] for photo in continuation.photos)
+    return (*(_spare_layer(listed[0], spare) for spare in continuation.spares), *listed)
 
 
 def continuation_layers(plan: Plan, continuation: Continuation, *, held: Collection[str],
                         start: float, end: float) -> tuple[Layer, ...]:
     """The layers of `continuation` (one of `plan.continuations`) that overlap [start, end), in slot
-    order. `held` is the assignment ids of its `photos` whose bytes the caller holds (the Player:
-    secured; Central: all of `photos`); slot k shows the (k mod n)-th of the listed photos in
-    `held`, n their count; none held gives no layers.
+    order. `held` is the ids of its `continuation_sources` whose bytes the caller holds; slot k shows
+    the (k mod n)-th of those sources, n their count; none held gives no layers.
 
-    Each layer copies its source layer (the named plan layer) but for `assignment_id`
+    Each layer copies its source layer but for `assignment_id`
     (`continuation_assignment_id`), `start`, `end`, `media_origin` (= its start), `fade_in`,
     `fade_out` (cut so the fades fit when `until` shortens the last slot) and `awaits_grant`
     (always False: a continuation never waits for a grant). A slot whose start is at or past
@@ -90,8 +113,7 @@ def continuation_layers(plan: Plan, continuation: Continuation, *, held: Collect
         raise ValueError("continuation not in plan")
     if end <= start:
         raise ValueError("empty window")
-    layers = _sources(plan)
-    shown = [layers[photo] for photo in continuation.photos if photo in held]
+    shown = [source for source in continuation_sources(plan, continuation) if source.assignment_id in held]
     if not shown:
         return ()
     return tuple(_slot_layer(continuation, slot, begin, finish, source)
@@ -109,9 +131,9 @@ def continuation_source(plan: Plan, assignment_id: str, *,
     number, _, _ = assignment_id.removeprefix(CONTINUATION_PREFIX).partition("-")
     if not assignment_id.startswith(CONTINUATION_PREFIX) or not number.isdecimal():
         return None
-    slot, layers = int(number), _sources(plan)
+    slot = int(number)
     for continuation in plan.continuations:
-        sources = [layers[photo] for photo in continuation.photos]
+        sources = continuation_sources(plan, continuation)
         turns = [_turn_seconds(continuation, source) for source in sources]
         earliest = continuation.start - continuation.lead + (slot - 1) * min(turns)
         latest = continuation.start + (slot + 2) * max(turns)
@@ -124,4 +146,5 @@ def continuation_source(plan: Plan, assignment_id: str, *,
 
 
 __all__ = ["CONTINUATION_PREFIX", "continuation_assignment_id", "continuation_layers",
-           "continuation_source"]
+           "continuation_source",
+           "continuation_sources", "spare_id"]

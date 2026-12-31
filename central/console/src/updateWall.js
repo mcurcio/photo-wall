@@ -5,7 +5,7 @@ import { servedNode } from "./domain/hosts-read.ts";
 import { newestReboot, rebootFailure, rebootNamed, rebootWords } from "./domain/reboot.ts";
 import { outputStates } from "./health.js";
 import { nodeName, playersByDevice } from "./players.js";
-import { bootsNext, deployable, downloadSize, readinessLine, wallOn } from "./domain/releases/model";
+import { bootsNext, deployable, downloadSize, readinessLine, wallOn, wentBackWords } from "./domain/releases/model";
 import { WALL_SCOPE } from "./releases.js";
 
 /**
@@ -283,7 +283,9 @@ const paused = (deviceId, state, label, extra = {}) => row(deviceId, state, labe
  *
  * @param {{node: import("./nodeRead.js").NodeDevice, layers: import("./generated/contract").NodeLayersView|null,
  *          snapshot: object|null, deviceId: string, target: Target, sent: SentReboot|null, waitedMs: number,
- *          skipped: boolean, outside?: boolean}} input
+ *          skipped: boolean, outside?: boolean,
+ *          wentBack?: {on: string, from: NonNullable<import("./generated/contract").PlayerVersionView["went_back"]>}|null}} input
+ *   `wentBack`: `wentBackFrom` the target
  *   `layers`: `statedLayers` of the shell's fleet host read
  *   `outside`: the Node is not in the frozen rollout (`rolloutMembers`), so no reboot is
  *   ever judged for it
@@ -291,10 +293,14 @@ const paused = (deviceId, state, label, extra = {}) => row(deviceId, state, labe
  *   (0 while not rolling), so a Node already on the release that never comes back stalls too
  * @returns {RowState}
  */
-export function keepRow({ node, layers, snapshot, deviceId, target, sent, waitedMs, skipped, outside = false }) {
+export function keepRow({ node, layers, snapshot, deviceId, target, sent, waitedMs, skipped, outside = false,
+  wentBack = null }) {
   if (skipped) return row(deviceId, "skipped", "Skipped");
   if (outside) {
     return row(deviceId, "not_in_rollout", "Not in this update: no confirmation named it, so this page never reboots it");
+  }
+  if (wentBack !== null) {
+    return paused(deviceId, "not_back", `Back on ${wentBack.on}: ${wentBackWords(wentBack.from)} Skip it, or install a version on it from Releases`);
   }
   if (node?.read == null) {
     if (node?.error == null) return row(deviceId, "reading", "Reading this Node…");
@@ -325,6 +331,19 @@ export function keepRow({ node, layers, snapshot, deviceId, target, sent, waited
     : !onIt ? `on ${version}`
       : target.baseIdentifies ? `on ${target.release.version}, and ${down}; this page reboots it`
         : `on ${version}, which another release has too; this page reboots it to make sure`}`);
+}
+
+/**
+ * The version a Node is back on, when it went back from the target because that did not come up
+ * (decision 0053); null when it did not.
+ *
+ * @param {import("./generated/contract").ReleasesView|null} read
+ * @param {string} deviceId
+ * @param {string} version the target's
+ */
+export function wentBackFrom(read, deviceId, version) {
+  const player = read?.players.find((each) => each.device_id === deviceId);
+  return player?.went_back?.version === version ? { on: player.version ?? "an earlier version", from: player.went_back } : null;
 }
 
 /** Ten minutes without coming back: what is missing. */

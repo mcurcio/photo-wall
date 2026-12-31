@@ -174,12 +174,13 @@ class WantedDeployments:
     window: tuple[tuple[str, UUID], ...]  # (tag, deployment), newest release first
     versions: frozenset[UUID]             # every Pi's version
     previous: frozenset[UUID]             # every Pi's previous version
+    proven: frozenset[UUID]               # the last version each Pi ran well on (decision 0053)
 
     @property
     def deployments(self) -> frozenset[UUID]:
-        """Every wanted deployment (`boot_policy.kept`: the window, every Pi's version and previous)."""
+        """Every wanted deployment (`boot_policy.kept`: the window, and every Pi's version, previous and proven)."""
         return frozenset(UUID(each) for each in kept((str(deployment) for _, deployment in self.window),
-                                                      map(str, self.versions), map(str, self.previous)))
+                                                      map(str, self.versions), map(str, self.previous), map(str, self.proven)))
 
 
 def _stable_deployments(conn: Any) -> dict[str, UUID]:
@@ -193,13 +194,15 @@ def wanted_deployments(conn: Any) -> WantedDeployments:
     """The window, every Pi's version and every Pi's previous version (`devices`). A Pi still
     preparing a deployment that is none of them (its version changed twice since its offer) is
     covered by `SERVE_GRACE` while it reads and by read-through after: nothing else roots it."""
-    rows = conn.execute("SELECT deployment_id, previous_deployment_id FROM devices "
+    rows = conn.execute("SELECT deployment_id, previous_deployment_id, proven_deployment_id FROM devices "
                         "WHERE deployment_id IS NOT NULL").fetchall()
     stable = _stable_deployments(conn)
     return WantedDeployments(tuple((tag, stable[tag]) for tag in window(stable)),
                              frozenset(row["deployment_id"] for row in rows),
                              frozenset(row["previous_deployment_id"] for row in rows
-                                       if row["previous_deployment_id"] is not None))
+                                       if row["previous_deployment_id"] is not None),
+                             frozenset(row["proven_deployment_id"] for row in rows
+                                       if row["proven_deployment_id"] is not None))
 
 
 def tag_deployments_in(conn: Any) -> dict[str, UUID]:

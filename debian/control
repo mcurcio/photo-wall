@@ -125,6 +125,16 @@ Description: Photo Wall card chooser
  The appliance.health context: which card each port's screen shows, from what
  the Player and the HDMI ports state on this Node.
 
+Package: photo-wall-node-logs
+Architecture: all
+Depends: python3,
+ systemd,
+ photo-wall-common (= ${pw-version:photo-wall-common}),
+ ${misc:Depends}
+Description: Photo Wall log reader
+ The appliance.logs context: the Node's journal, chosen and gathered, on the
+ Node's bus.
+
 Package: photo-wall-node-page
 Architecture: all
 Depends: python3,
@@ -209,6 +219,7 @@ Depends: photo-wall-common (= ${pw-version:photo-wall-common}),
  photo-wall-node-host (= ${pw-version:photo-wall-node-host}),
  photo-wall-node-display (= ${pw-version:photo-wall-node-display}),
  photo-wall-node-health (= ${pw-version:photo-wall-node-health}),
+ photo-wall-node-logs (= ${pw-version:photo-wall-node-logs}),
  photo-wall-node-page (= ${pw-version:photo-wall-node-page}),
  photo-wall-node-apps (= ${pw-version:photo-wall-node-apps}),
  photo-wall-node-boot (= ${pw-version:photo-wall-node-boot}),

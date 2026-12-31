@@ -45,6 +45,7 @@ class Wall:
         self.offered: frozenset[str] = frozenset()
         self.selected: list[PhotoShowing] = []
         self.actions = WallActions()
+        self.quiet: frozenset[str] = frozenset()
 
     def at(self, now: float) -> Projection:
         self.instance.advance(now)
@@ -58,7 +59,7 @@ class Wall:
             authored_candidates={each.asset_id: each for each in self.photos},
             locked_assignments=self.locks, history=WallHistory(selected=tuple(self.selected)),
             horizon_seconds=self.horizon, plan_seconds=self.ahead, max_clock_uncertainty=UNCERTAINTY,
-            settings=FitSettings(), actions=self.actions, offered=self.offered,
+            settings=FitSettings(), actions=self.actions, offered=self.offered, quiet=self.quiet,
             frame_outputs=frame_outputs_of({
                 frame: (PROFILES[setup.shape].width_px, PROFILES[setup.shape].height_px)
                 for frame, setup in self.frames.items()}, inches=24, video=True))

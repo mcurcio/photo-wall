@@ -51,6 +51,7 @@ from contracts.node_link import NODE_BUS_URL
 from contracts.node_state import FrameNotDrawn, FrameReport, FrameReports, Presenting
 from contracts.photo_crop import CENTRED, crop_window
 from contracts.player_control import (
+    CAPABILITIES,
     ControlAck,
     ControlHello,
     ControlSelection,
@@ -825,9 +826,7 @@ class PlayerService:
         epoch = self.registration.authority_epoch
         if self._hello_epoch == epoch:
             return
-        # No capability: the Player shows nothing on an Output without a Frame (Display Host's
-        # curtain covers it).
-        offer = ControlHello(authority_epoch=epoch, schemas=(2,), capabilities=())
+        offer = ControlHello(authority_epoch=epoch, schemas=(2,), capabilities=CAPABILITIES)
         response = await self.request("POST", "/v1/player/hello",
                                       body=offer.model_dump(mode="json"))
         selected = ControlSelection.model_validate(response)

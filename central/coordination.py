@@ -10,7 +10,7 @@ import hashlib
 import json
 import logging
 import math
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -26,6 +26,7 @@ from central.infra.fit_settings_store import PgFitSettings
 from central.infra.node_players import NODE_S_PLAYER, player_of_node_in
 from central.infra.plan_offer_store import PlanOffers, StoredOffer
 from central.infra.planning_outcome_store import PgPlanningOutcome
+from central.infra.player_contact_store import player_reports_in
 from central.infra.player_state_wakes import notify_if_written_in
 from central.infra.shown_history_store import PgShownHistory
 from central.infra.wall_action_store import PgWallActions
@@ -37,13 +38,14 @@ from central.media_repository import MediaRepository
 from central.planner import (
     PLAN_SECONDS,
     PlannerLimits,
+    PlayerProposal,
     Projection,
     eligible,
     project,
     same_execution,
 )
 from central.planning_outcome import PlanningOutcomes
-from central.registry import RegistryError
+from central.registry import Registry, RegistryError
 from central.runtime import Scene
 from central.runtime_store import RuntimeStore
 from central.scheduler import scheduler_failure
@@ -55,10 +57,13 @@ from central.wall_plan.fit import FitTarget, fit_target
 from central.wall_plan.order import PhotoShowing
 from central.wall_plan.ports import FitSettingsStore, ShownHistory
 from central.wall_plan.selection import crop_limit_of
+from central.wall_plan.spares import SPARE_PHOTOS, SpareSource
 from contracts.continuation import continuation_source
+from contracts.liveness import SILENT_AFTER_SECONDS
 from contracts.models import (
     PREPARE_SECONDS,
     Commit,
+    Continuation,
     Layer,
     Model,
     Observation,
@@ -69,6 +74,7 @@ from contracts.models import (
     UnfilledSpan,
 )
 from contracts.on_screen import Extent
+from contracts.player_control import SPARE_PHOTOS as SPARE_PHOTOS_READ
 from contracts.time import DRIFT_RATE, Clock
 
 LOG = logging.getLogger(__name__)
@@ -141,6 +147,20 @@ def _renewal_at(projection: Projection, quantum: float) -> float | None:
     if not any(proposal.layers for proposal in projection.players):
         return None
     return (math.floor(projection.now / quantum) + 1) * quantum
+
+
+def _continues_alike(offered: tuple[Continuation, ...], proposal: PlayerProposal) -> bool:
+    """Whether the `offered` continuations still serve for the proposal's: the same, or apart only in
+    spares each still allowed, and as many (decision 0056: other spares alone are no reason for a new
+    offer; the next one brings them)."""
+    def bare(continuations: tuple[Continuation, ...]) -> list[Continuation]:
+        return [each.model_copy(update={"spares": ()}) for each in continuations]
+    return offered == proposal.continuations or (
+        bare(offered) == bare(proposal.continuations)
+        and all((each.output_id, spare.variant.asset_id) in proposal.may_spare
+                for each in offered for spare in each.spares)
+        and all(len(each.spares) >= len(now.spares)
+                for each, now in zip(offered, proposal.continuations, strict=True)))
 
 
 def identity(prefix: str, parts) -> str:
@@ -784,6 +804,7 @@ class Coordinator:
                 window_seconds=max(self.limits.plan_seconds, 86400 * max(
                     (selection.no_repeat_days for selection in selections.values()), default=0)),
             )
+            spares = self._spare_source_in(conn, configurations, selections)
             projection = project(
                 runtime,
                 now,
@@ -808,6 +829,8 @@ class Coordinator:
                 offered=frozenset(
                     layer.assignment_id for plans in offers.values() if plans
                     for layer in max(plans, key=lambda plan: (plan.issued_at, plan.revision)).layers),
+                quiet=self._quiet_in(conn, configurations, now),
+                spares=spares,
             )
             groups = self._groups(conn, projection, now, horizon_end, configurations)
             for proposal in projection.players:
@@ -819,6 +842,36 @@ class Coordinator:
             self.media.request_preparations_in(conn, projection.acquisitions)
             self.planning.record_in(conn, projection)
             return _Planned(projection, left_out)
+
+    @staticmethod
+    def _quiet_in(conn, configurations: dict[str, PlayerConfiguration], now: float) -> frozenset[str]:
+        """Decision 0054: the Frames of the Players that read as silent (contracts/liveness.py)."""
+        heard = player_reports_in(conn, now).reports
+        return frozenset(
+            binding.frame_id for player, config in configurations.items()
+            if now - heard.get(player, -math.inf) > SILENT_AFTER_SECONDS for binding in config.bindings)
+
+    def _spare_source_in(self, conn, configurations: dict[str, PlayerConfiguration],
+                         scene_ids: Iterable[str]) -> SpareSource:
+        """Decision 0056: what the Frames of the Players that read spares showed last in each Scene, and
+        those photos as they are now. None when that cannot be read: the plan stands without them."""
+        try:
+            with conn.transaction():
+                return self._last_shown_in(conn, configurations, scene_ids)
+        except Exception as exc:   # noqa: BLE001 - spares are apart from the plan
+            LOG.warning("spare photos left out of the wall: %s", scheduler_failure(exc))
+            return SpareSource()
+
+    def _last_shown_in(self, conn, configurations: dict[str, PlayerConfiguration],
+                       scene_ids: Iterable[str]) -> SpareSource:
+        frames = {binding.frame_id for player, config in configurations.items()
+                  if SPARE_PHOTOS_READ in Registry.control_reads_in(conn, player) for binding in config.bindings}
+        if not frames:
+            return SpareSource()
+        # Twice as many as are listed: the latest are on the wall now, and one may have been shown twice.
+        shown = self.shown.last_shown_in(conn, frames, scene_ids, limit=2 * SPARE_PHOTOS)
+        return SpareSource(shown=shown, candidates=self.media.authored_in(
+            conn, frozenset(asset_id for assets in shown.values() for asset_id in assets)))
 
     def _held_in(self, conn, configurations: dict[str, PlayerConfiguration], now: float,
                  ) -> tuple[list[Reservation], dict[str, float]]:
@@ -889,10 +942,9 @@ class Coordinator:
         membership = _membership(proposal.layers, groups)
         if (
             latest
-            and (latest.layers, latest.bindings, latest.unfilled, latest.continuations,
-                 latest.valid_until)
-            == (proposal.layers, bindings, proposal.unfilled, proposal.continuations,
-                projection.valid_until)
+            and (latest.layers, latest.bindings, latest.unfilled, latest.valid_until)
+            == (proposal.layers, bindings, proposal.unfilled, projection.valid_until)
+            and _continues_alike(latest.continuations, proposal)
             and self._plan_groups(conn, latest) == membership
         ):
             return None

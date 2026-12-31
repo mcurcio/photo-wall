@@ -76,6 +76,9 @@ NODE_READER_IMPORTS: Final = MappingProxyType({
     "$JS.API.STREAM.MSG.GET.*": f"{NODE_DOOR_API_PREFIX}.STREAM.MSG.GET.*",
 })
 NODE_READER_PUBLISH: Final = tuple(NODE_READER_IMPORTS.values())
+# The Node's log (contracts/node_logs.py LOG_RECORDS_STREAM) is not for the door: a log may say more than a
+# state key does, and the door asks nobody who they are (decision 0051).
+NODE_READER_DENY: Final = (f"{NODE_DOOR_API_PREFIX}.STREAM.MSG.GET.RECORD_logs",)
 NODE_READER_SUBSCRIBE: Final = ("_INBOX.>",)
 # nats-server's `allowed_connection_types` values the Node's and the hub's users are confined to: a
 # user admitted on one listener cannot log in on another (the doors' permissions are the server's).
@@ -237,11 +240,12 @@ STORE_LINES: Final[Mapping[str, StoreLine]] = MappingProxyType({line.name: line 
     StoreLine("host", Pipe.FLEET, "host", 2, 768 * _KIB),
     StoreLine("apps", Pipe.FLEET, "apps", 3, 1536 * _KIB),
     StoreLine("display", Pipe.FLEET, "display", 3, 1536 * _KIB),
+    StoreLine("logs", Pipe.FLEET, "logs", 2, 1024 * _KIB),      # contracts/node_logs.py (decision 0051)
     StoreLine("content", Pipe.SHOW, "content", 2, 1280 * _KIB),
     StoreLine("player", Pipe.SHOW, "player", 3, 4608 * _KIB),   # the Player declares its own line (0017 C4, 2026-10-16)
 )})
 # Every line and the WALL mirror fit the store and the server's stream count, so no line's apply is
-# refused for room by another's (10 of 12 MiB, 14 of 17 streams).
+# refused for room by another's (11 of 12 MiB, 16 of 17 streams).
 if (sum(line.max_bytes for line in STORE_LINES.values()) + WALL_STREAM_BYTES > NODE_STORE_BYTES
         or sum(line.streams for line in STORE_LINES.values()) + 1 > NODE_MAX_STREAMS):
     raise RuntimeError("store_lines_past_the_store")

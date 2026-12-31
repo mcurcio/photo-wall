@@ -1,6 +1,6 @@
 import React, { useId } from "react";
 
-import { draftId, idFromName, PLAYBACK_LABELS } from "./authoring.js";
+import { cycleHint, draftId, idFromName, PLAYBACK_LABELS } from "./authoring.js";
 import { CycleField, LoopField } from "./CycleInput.jsx";
 import { Field, IdField, idNeeded, NameField } from "./Field.jsx";
 import { frameLabel } from "./domain/fed-frame.ts";
@@ -10,8 +10,8 @@ import { CheckAnswers, NotChosen } from "./flow/CheckAnswers.jsx";
 import { candidateLabels } from "./mediaHealth.js";
 import { SCENE_ANSWER_LABELS } from "./sceneFlowModel.js";
 import {
-  AdvancedRows, cropWords, daysWords, EndingRows, endingWords, onOff, ORDER_LABELS, secondsWords, SelectionRows,
-  TimingRows, transitionWords,
+  AdvancedRows, cropWords, daysWords, EndingRows, endingWords, onOff, ORDER_LABELS, PaceRows, paceWords,
+  secondsWords, SelectionRows, TimingRows, transitionWords,
 } from "./SceneSettings.jsx";
 import { Note } from "./patterns/fact-row.tsx";
 import { SourcePicker } from "./SourcePicker.jsx";
@@ -266,7 +266,7 @@ export function MediaStep({ value, problems, snapshot, candidates, onSelect }) {
 }
 
 /**
- * Step 4, Playback: "Seconds per cycle" (default 30), the "Transition" and "Fade between photos"; how the
+ * Step 4, Playback: "Seconds per cycle" (default 30), "When Frames move on" (decision 0054), the "Transition" and "Fade between photos"; how the
  * Scene ends; "Order", "Don't repeat within" and "Crop limit" (roadmap 5a); under Advanced, "Keep repeating" (default on), "Keep
  * the last photo up" and "Keep these Frames together" (SceneSettings.jsx).
  *
@@ -283,8 +283,10 @@ export function PlaybackStep({ value, patch, problems, advanced, fit, houseCropL
       <CycleField
         problems={problems}
         seconds={value.cycleSeconds}
+        hint={cycleHint(value.pace)}
         onSeconds={(cycleSeconds) => patch({ cycleSeconds })}
       />
+      <PaceRows value={value} patch={patch} problems={problems} />
       <TimingRows value={value} patch={patch} problems={problems} />
       <EndingRows value={value} patch={patch} problems={problems} />
       <SelectionRows value={value} patch={patch} problems={problems} houseCropLimit={houseCropLimit}
@@ -359,6 +361,7 @@ export function ReviewStep({
     rows: [
       { label: SCENE_ANSWER_LABELS.cycle, value: secondsWords(value.cycleSeconds) },
       { label: SCENE_ANSWER_LABELS.loop, value: value.loop ? onOff(true) : "Off: it plays once through" },
+      { label: SCENE_ANSWER_LABELS.pace, value: paceWords(value.pace) },
       { label: SCENE_ANSWER_LABELS.fade, value: transitionWords(value) },
       { label: SCENE_ANSWER_LABELS.ending, value: endingWords(value) },
       { label: SCENE_ANSWER_LABELS.keepLastPhoto, value: onOff(value.keepLastPhoto) },

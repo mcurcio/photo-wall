@@ -1,6 +1,7 @@
 import hashlib
 from datetime import UTC, datetime
 from functools import partial
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -23,10 +24,12 @@ from central.runtime import (
     TimelineCut,
     Transition,
 )
+from central.wall_actions.model import NeverListed, WallActions
 from central.wall_plan.assignment import WallLimits
 from central.wall_plan.fit_settings import FitSettings
 from central.wall_plan.order import PoolLines, WallHistory
 from central.wall_plan.selection import SceneSelection
+from central.wall_plan.spares import SpareSource
 from contracts.models import OutputBinding, Plan, Variant, stack_order
 
 # Roadmap 5a: a photo is placed only once its key content is measured and it fills its Frame
@@ -772,6 +775,105 @@ def test_a_frame_continues_its_run_past_its_layers_with_its_offered_photos():
     Plan(plan_id="plan", revision=1, player_id="player-one", authority_epoch=1, issued_at=0,
          valid_from=0, valid_until=projection.valid_until, bindings=(binding(),),
          layers=proposal.layers, continuations=proposal.continuations)
+
+
+def _hourly(shown, *, assets, now=1800.0, cycle=3600, frames=("left",), contributions=None, **options):
+    """A Scene of an hour a photo, its Frames having shown `shown` (newest first, by name)."""
+    bindings = {"player-one": tuple(binding(frame, f"hdmi-{n}") for n, frame in enumerate(frames, 1))}
+    named = {each.asset_id: each for each in assets}
+    instance = runtime(cycle=cycle, contributions=contributions or tuple(
+        Contribution(target=f"frame:{frame}", source_refs=("holiday:1",)) for frame in frames))
+    result = project(
+        instance, now, bindings_by_player=bindings, settings=FitSettings(),
+        frame_outputs=full_screen(bindings), lines=PoolLines({"holiday:1": pool("holiday:1", *assets)}),
+        authored_candidates={}, locked_assignments={}, history=WallHistory(), horizon_seconds=300,
+        plan_seconds=3600, **{"spares": SpareSource(
+            shown={(frame, "scene"): tuple(shown) for frame in frames}, candidates=named), **options})
+    return result.for_player("player-one")
+
+
+def _spares(proposal):
+    return [spare.variant.asset_id for each in proposal.continuations for spare in each.spares]
+
+
+FORTY = tuple(candidate(f"p{n}", captured=n) for n in range(40))
+
+
+def test_at_an_hour_a_photo_a_frame_has_the_photos_it_showed_to_go_on_with():
+    """Decision 0056, the case it is for: an hour a photo leaves one photo in the plan, so a cut-off
+    Frame showed it for the whole outage. It goes on with those it showed before, the longest unseen
+    first, and its layers are as they were without them."""
+    shown = [f"p{n}" for n in range(5)]
+    ids = {each.asset_id: each.variant.asset_id for each in FORTY}
+    proposal, bare = _hourly(shown, assets=FORTY), _hourly((), assets=FORTY)
+    assert len(bare.layers) == 1 and [len(each.photos) for each in bare.continuations] == [1]
+    assert _spares(bare) == [] and _spares(proposal) == [ids[name] for name in reversed(shown)]
+    assert proposal.layers == bare.layers
+    assert proposal.may_spare == {("hdmi-1", each.asset_id) for each in FORTY[:5]}
+
+
+@pytest.mark.parametrize("gone", ["out of its Sources", "never shown", "no longer fits", "copy lost",
+                                  "a video", "not in the library"])
+def test_a_photo_its_scene_would_not_show_now_is_no_spare(gone):
+    """Each is judged again in every pass, as it is now."""
+    other = {"no longer fits": candidate("p3", width=1920, height=1080),
+             "copy lost": candidate("p3", prepared=False),
+             "a video": candidate("p3", kind="video")}.get(gone, candidate("p3", captured=3))
+    known = {each.asset_id: each for each in (*FORTY[:3], other, FORTY[4])}
+    if gone == "not in the library":
+        del known["p3"]
+    options = {"spares": SpareSource(shown={("left", "scene"): ("p3", "p4")}, candidates=known)}
+    if gone == "never shown":
+        options["actions"] = WallActions(never={"p3": NeverListed(entry_id=uuid4(), listed_at=0)})
+    assets = FORTY[:3] + FORTY[4:] if gone == "out of its Sources" else FORTY
+    assert _spares(_hourly((), assets=assets, **options)) == [FORTY[4].variant.asset_id]
+
+
+def test_a_wall_that_needs_all_its_photos_lists_no_spare():
+    """A photo a minute from sixty photos puts them all on the wall within the hour: a photo held for
+    an outage would be missed by another Frame. Mutation probe: give each segment every spare."""
+    sixty = tuple(candidate(f"p{n}", captured=n) for n in range(60))
+    assert _spares(_hourly(["p1", "p2"], assets=sixty, now=0.0, cycle=60)) == []
+    assert _spares(_hourly(["p1", "p2"], assets=sixty)) != []
+
+
+def test_a_pool_is_shared_by_the_frames_that_draw_on_it():
+    """Two Frames of one pool split its share, and no photo is in both lists."""
+    shown = [f"p{n}" for n in range(20)]
+    one, two = _hourly(shown, assets=FORTY), _hourly(shown, assets=FORTY, frames=("left", "right"))
+    assert len(_spares(one)) == (40 - 2) // 4
+    assert [len(each.spares) for each in two.continuations] == [(40 - 4) // 4 // 2] * 2
+    assert len(set(_spares(two))) == len(_spares(two))
+
+
+def test_a_spare_read_that_fails_leaves_the_frame_its_plan_and_its_continuation(monkeypatch):
+    """Mutation probe: drop the try/except in `_with_spares` (the pass raises)."""
+    def failing(*_args, **_options):
+        raise RuntimeError("lost")
+    monkeypatch.setattr(PoolLines, "fitting", failing)
+    proposal = _hourly(["p1"], assets=FORTY)
+    assert proposal.layers and proposal.continuations and _spares(proposal) == []
+
+
+def test_each_frame_of_a_scene_is_judged_by_its_own_sources():
+    """A Scene gives each Frame its Sources: what the left one showed is no spare once it draws on
+    another, whatever the right one draws on. Mutation probe: look a Run's turn up without its
+    Frame."""
+    others = tuple(candidate(f"q{n}", captured=n) for n in range(40))
+    bindings = {"player-one": (binding("left", "hdmi-1"), binding("right", "hdmi-2"))}
+    instance = runtime(cycle=3600, contributions=(
+        Contribution(target="frame:left", source_refs=("holiday:1",)),
+        Contribution(target="frame:right", source_refs=("garden:1",))))
+    proposal = project(
+        instance, 1800, bindings_by_player=bindings, settings=FitSettings(),
+        frame_outputs=full_screen(bindings), authored_candidates={}, locked_assignments={},
+        lines=PoolLines({"holiday:1": pool("holiday:1", *FORTY), "garden:1": pool("garden:1", *others)}),
+        history=WallHistory(), horizon_seconds=300, plan_seconds=3600, spares=SpareSource(
+            shown={("left", "scene"): ("p1", "q1"), ("right", "scene"): ("p2", "q2")},
+            candidates={each.asset_id: each for each in (*FORTY, *others)})).for_player("player-one")
+    assert {each.output_id: [spare.variant.asset_id for spare in each.spares]
+            for each in proposal.continuations} == {
+                "hdmi-1": [FORTY[1].variant.asset_id], "hdmi-2": [others[2].variant.asset_id]}
 
 
 def test_a_show_over_the_default_scene_gives_two_continuations_one_after_the_other():

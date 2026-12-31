@@ -19,18 +19,20 @@ from pathlib import Path
 from typing import get_args
 
 import pytest
+from pydantic import TypeAdapter
 from support.console_status import STATUS_JS
 from support.console_words import SCENE, scene_words, schedule
 
 from central.frame_status.model import HouseProblemCode
 from central.runtime import Transition, TransitionStyle
 from central.wall_plan.fit_settings import FIT_SETTING_RANGES
+from central.wall_plan.pace import Pace
 from central.wall_plan.selection import (
     MAX_NO_REPEAT_DAYS,
     Order,
     SceneSelection,
 )
-from contracts.models import PREPARE_SECONDS
+from contracts.models import PREPARE_SECONDS, EndsEarly
 
 MIN_CROP_LIMIT, MAX_CROP_LIMIT = FIT_SETTING_RANGES["crop_limit"]
 
@@ -236,6 +238,17 @@ out.transitions = ["cross_fade", "fade_out_and_in"].map((transitionStyle) => {
   const back = authoring.editableDraft(body);
   return [body.transition, back && [back.transitionStyle, back.fadeSeconds]];
 });
+// The pace (decision 0054): each value saved is the Scene's `pace`, read back by Edit; one saved
+// before it reads as In step.
+out.paces = [authoring.PACES.in_step, authoring.PACES.each_on_its_own, authoring.LEADERS.shortest,
+  ...authoring.ENDS_EARLY.map((ends_early) => ({ ...authoring.LEADERS.longest, ends_early }))].map((pace) => {
+  const body = authoring.buildSave("live", { sceneId: "evening", sourceRefs: ["holiday:1"],
+    targetIds: ["lobby"], cycleSeconds: 20, loop: true, ...settings, pace }).body;
+  return [body.pace, authoring.editableDraft(body)?.pace];
+});
+const { pace: _pace, ...unpaced } = live;
+out.paceMissing = authoring.editableDraft(unpaced)?.pace;
+out.endsEarly = authoring.ENDS_EARLY;
 // A stored Scene without a transition reads as the model's default (a cut, cross-fade).
 const { transition: _transition, ...untransitioned } = live;
 const bareBack = authoring.decodeScene(untransitioned);
@@ -383,7 +396,7 @@ def test_flow_kit_and_scene_flow_shape():
     # #64 on, #65 off); how it ends stays "none" (roadmap 1x: #62 and #63's defaults disagree).
     assert out["seedNew"] == {
         "mode": "live", "name": "", "idOverride": None, "sourceRefs": [], "targets": [],
-        "selections": {}, "cycleSeconds": 30, "loop": True, "transitionStyle": "cross_fade",
+        "selections": {}, "cycleSeconds": 30, "loop": True, "pace": {"kind": "in_step"}, "transitionStyle": "cross_fade",
         "fadeSeconds": 1.5,
         "ending": "none", "endingSeconds": 3, "keepLastPhoto": True, "keepTogether": False,
         "order": "shuffle", "noRepeatDays": 7, "cropLimit": None, "revision": None}
@@ -393,7 +406,7 @@ def test_flow_kit_and_scene_flow_shape():
     assert out["seedEdit"] == {
         "mode": "live", "name": "", "idOverride": None, "sourceRefs": ["holiday:1"],
         "targets": ["lobby"], "selections": {}, "cycleSeconds": 20, "loop": True,
-        "transitionStyle": "cross_fade", "fadeSeconds": 0, "ending": "none", "endingSeconds": 3, "keepLastPhoto": True,
+        "pace": {"kind": "in_step"}, "transitionStyle": "cross_fade", "fadeSeconds": 0, "ending": "none", "endingSeconds": 3, "keepLastPhoto": True,
         "keepTogether": False, "order": "shuffle", "noRepeatDays": 7, "cropLimit": None,
         "revision": 3}
     assert out["seedMissing"] is None
@@ -420,7 +433,7 @@ def test_flow_kit_and_scene_flow_shape():
     assert out["answerLabels"] == {
         "mode": "Kind", "source": "Photos from", "targets": "Frames", "media": "Media per frame",
         "cycle": "Each photo shows for", "loop": "Keep repeating",
-        "fade": "Fade between photos", "ending": "How it ends",
+        "pace": "When Frames move on", "fade": "Fade between photos", "ending": "How it ends",
         "keepLastPhoto": "Keep the last photo up", "keepTogether": "Keep these Frames together",
         "order": "Order", "noRepeatDays": "Don't repeat within", "cropLimit": "Crop limit"}
     # A fade leaving less than 5 s of each photo is the fade's problem (Central refuses it).
@@ -451,6 +464,11 @@ def test_flow_kit_and_scene_flow_shape():
         [{"style": "fade_out_and_in", "seconds": 3}, ["fade_out_and_in", 3]]]
     for transition, _ in out["transitions"]:
         assert Transition.model_validate(transition).model_dump() == transition
+    for saved, back in out["paces"]:
+        assert TypeAdapter(Pace).validate_python(saved).model_dump() == saved == back
+    assert len({str(saved) for saved, _ in out["paces"]}) == 6
+    assert out["paceMissing"] == {"kind": "in_step"}
+    assert out["endsEarly"] == list(get_args(EndsEarly))
     assert out["transitionMissing"] == ["cross_fade", 0]
     # The bound is Central's (`Scene.check_transition`): at most each photo's seconds less 5 s.
     assert out["transitionFree"] == PREPARE_SECONDS

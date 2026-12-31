@@ -855,6 +855,17 @@ class PgPhotoLibrary:
                           after=None if mark is None else _lean(mark, pool_keys))
 
     @staticmethod
+    def fitting_in(conn: Any, pool_keys: Iterable[str], shape: ShapeBounds, *, limit: int) -> int:
+        """ScenePoolReader: how many in-pool photos of `pool_keys` `shape` admits by revision size, each
+        once, counted up to `limit`. Read-only, in the caller's transaction. Never prepared: the plan
+        PostgreSQL keeps for a statement it has prepared knows none of these bounds, and took 300 ms
+        and more where this takes 20 (25,000 photos)."""
+        params: dict[str, Any] = {"pools": list(pool_keys), "limit": limit}
+        admitted = _shape_sql(shape, params)
+        return conn.execute(f"SELECT count(*) AS n FROM (SELECT 1 FROM ({_LINE_ROWS}) AS m "
+                            f"WHERE {admitted} LIMIT %(limit)s) AS counted", params, prepare=False).fetchone()["n"]
+
+    @staticmethod
     def holding_in(conn: Any, pool_keys: Iterable[str], asset_ids: Iterable[str],
                    ) -> dict[str, list[str]]:
         """ScenePoolReader: which of `pool_keys` hold each of `asset_ids` in their pool (in-pool

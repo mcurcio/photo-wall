@@ -190,7 +190,7 @@ def routes(pis) -> dict[str, str]:
         "releases": "#/releases", "update-wall": "#/releases/update/v9.0.0",
         "photo-library": "#/photo-library", "photo-fit": "#/photo-fit", "house": "#/house", "lights": "#/lights",
         "home-assistant": "#/home-assistant", "paper-profiles": "#/paper-profiles",
-        "people-and-access": "#/people-and-access",
+        "people-and-access": "#/people-and-access", "notifications": "#/notifications",
     }
 
 

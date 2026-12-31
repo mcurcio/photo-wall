@@ -129,6 +129,10 @@ LINES: Final[tuple[MemoryLine, ...]] = (
     MemoryLine("page", 96 * MIB, "M 47: its resident peak with every library page counted as its own, on "
                "an x86-64 cloud machine (2026-12-31); not yet on a Pi", peak_bytes=47 * MIB,
                cgroup="photo-wall-page.service", parent="base"),
+    # The log reader's own slice (decision 0051): what the Node logs can squeeze nothing but the reader.
+    MemoryLine("logs", 48 * MIB, "E: a bus session (HostCore, the same shape, M 26) and journalctl",
+               cgroup="photowalllogs.slice"),
+    MemoryLine("log-reader", 48 * MIB, "the slice's whole line", cgroup="photo-wall-logs.service", parent="logs"),
     # The bus's own slice, outside the base slice (E-E3C-CUT-6), and persistent, so its counters
     # survive the bus's restarts (erratum E-E3C-S5-3); the unit is its one member.
     MemoryLine("bus", NODE_BUS_MEMORY_MAX,

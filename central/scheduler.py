@@ -19,7 +19,8 @@ found a status not kept yet; central/infra/commit_wakes.py), whichever comes fir
 
 Retention is never inside the tick: `retain` runs each retention in the order wired, one step per
 key ("node-retention": node records and events, central/infra/node_record_retention.py;
-"wall-action-retention": the skips and pauses that ended over a day ago, central/infra/wall_action_store.py), every
+"wall-action-retention": the skips and pauses that ended over a day ago, central/infra/wall_action_store.py;
+"problem-retention": problems that ended over 90 days ago, central/infra/problem_store.py), every
 RETENTION_EVERY from the loop's start, each in whole bounded batches in their own transactions
 outside the coordinator's locks (central/infra/batched_retention.py).
 
@@ -60,10 +61,12 @@ class JobName(StrEnum):
     PLANNING = "planning"
     SETTLE = "settle"
     STATUS = "status"
+    VERSIONS = "versions"                       # decision 0053: is each Node well on the version chosen for it
     MEASUREMENT = "measurement"
     NODE_RETENTION = "node-retention"
     OPERATOR_SESSION_RETENTION = "operator-session-retention"
     WALL_ACTION_RETENTION = "wall-action-retention"
+    PROBLEM_RETENTION = "problem-retention"     # decision 0050: problems that ended long ago
     DAYLIGHT_MODEL = "daylight-model"           # decision 0041 §6: each daylight Sensor's modelled reading
 
 
@@ -157,16 +160,18 @@ def scheduler_status(loop: LoopFacts, health: SchedulerHealth, monotonic: float 
 
 
 class Scheduler:
-    """`coordinator.advance() -> Advance`, `status()`, `measurements(requests)` and
+    """`coordinator.advance() -> Advance`, `status()`, `versions()` (None: Central keeps no releases; it answers in how many
+    seconds it wants to run again, None: whenever), `measurements(requests)` and
     each of `retentions`' calls are the steps; `clock` stamps their facets and the completed
     tick. Each retention is its own step and `/healthz` facet, named by its key, so a failing
     trim never hides behind another (decision 0033)."""
 
     def __init__(self, coordinator, measurements: Callable[[Sequence[MeasureRequest]], object],
                  clock: Clock, *, status: Callable[[], object],
-                 retentions: Mapping[JobName, Callable[[], object]]) -> None:
+                 retentions: Mapping[JobName, Callable[[], object]],
+                 versions: Callable[[], float | None] | None = None) -> None:
         self.coordinator = coordinator
-        self.status = status
+        self.status, self.versions = status, versions
         self.measurements, self.clock = measurements, clock
         self.retentions = dict(retentions)
         self._steps: dict[JobName, StepHealth] = {}
@@ -175,7 +180,7 @@ class Scheduler:
 
     def tick(self) -> float:
         """Run the steps (retention excepted) and answer the next instant to tick at, on the
-        clock's UTC: the coordinator's `wake_at`, at most SCHEDULER_IDLE_SECONDS on, and
+        clock's UTC: the coordinator's `wake_at` or sooner when `versions` asks, at most SCHEDULER_IDLE_SECONDS on, and
         SCHEDULER_MIN_SECONDS on when a step failed."""
         failing = False
 
@@ -185,6 +190,12 @@ class Scheduler:
 
         advance = self._coordinate()
         run(JobName.STATUS, self.status)
+        versions, again_in = self.versions, None
+        if versions is not None:
+            def judge() -> None:
+                nonlocal again_in
+                again_in = versions()
+            run(JobName.VERSIONS, judge)
         if advance is not None and advance.projection is not None:
             projection = advance.projection
             run(JobName.MEASUREMENT, lambda: self.measurements(projection.measurements))
@@ -195,7 +206,7 @@ class Scheduler:
         if failing or advance is None or advance.failures:
             return now + SCHEDULER_MIN_SECONDS
         wake_at = advance.wake_at if advance.wake_at is not None else math.inf
-        return min(wake_at, now + SCHEDULER_IDLE_SECONDS)
+        return min(wake_at, now + SCHEDULER_IDLE_SECONDS, math.inf if again_in is None else now + again_in)
 
     def retain(self) -> None:
         """The retention steps, each its own facet; called every RETENTION_EVERY by the loop."""

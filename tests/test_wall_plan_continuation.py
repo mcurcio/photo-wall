@@ -6,6 +6,7 @@ guidance): a Frame cut off from Central cycles "its own next photos", "never a p
 is using"."""
 
 import pytest
+from support.key_content_builders import measured
 from support.position import LIGHTING
 
 from central.wall_plan.continuation import (
@@ -15,6 +16,7 @@ from central.wall_plan.continuation import (
     continuation_lists,
     held_reservations,
 )
+from central.wall_plan.spares import SPARE_PHOTOS, SpareCandidate, enough_fitting, spare_allowance
 from contracts.models import Continuation, Layer, OutputBinding, Plan, Variant
 from contracts.on_screen import Extent
 from contracts.photo_crop import CENTRED
@@ -125,3 +127,72 @@ def test_a_photo_its_layer_keeps_after_its_end_is_held_and_listed_open_ended():
     plain = segment("left", ("a",), until=130)
     assert listed(continuation_lists([plain, later], extents={}, guard={})) == {
         "out-left": ("left-a",), "out-right": ("right-a",)}
+
+
+def with_spares(frame, photos, shown, limit, *, after_end="leave_as_is", **fields):
+    return segment(frame, photos, **fields).model_copy(update={"spare_limit": limit, "spares": tuple(
+        SpareCandidate(crop=CENTRED, after_end=after_end, candidate=measured(
+            name, 1080, 1920, variant=Variant(
+                asset_id=name, recipe_id="e" * 64, sha256="a" * 64, size=20, media_type="image/jpeg",
+                width=1080, height=1920))) for name in shown)})
+
+
+def spares_of(lists):
+    return {c.output_id: [spare.variant.asset_id for spare in c.spares]
+            for each in lists.values() for c in each}
+
+
+def test_spares_are_listed_the_longest_unseen_first_within_the_frames_limit():
+    """Decision 0056: the last shown are taken, the longest unseen of them plays first."""
+    lists = continuation_lists([with_spares("left", ("a",), ("newest", "newer", "older", "oldest"), 3)],
+                               extents={}, guard={})
+    assert spares_of(lists) == {"out-left": ["older", "newer", "newest"]}
+
+
+def test_a_spare_never_takes_a_photo_a_list_a_slot_or_another_frames_spare_has():
+    """"Never show the same photo on two frames at the same time": every list is made before a spare is
+    given, and the Frames take spares in turn. Mutation probe: give each segment its spares as its
+    list is made ("right" loses "b")."""
+    extents = {"busy": [FrameExtent(frame_id="other", extent=Extent(start=90, end=200))]}
+    lists = continuation_lists([
+        with_spares("left", ("a",), ("a", "b", "busy", "both", "x", "y"), 2),
+        with_spares("right", ("b",), ("both", "z", "x"), 2, start=101)], extents=extents, guard={})
+    assert listed(lists) == {"out-left": ("left-a",), "out-right": ("right-b",)}
+    assert spares_of(lists) == {"out-left": ["x", "both"], "out-right": ["z"]}
+
+
+def test_a_frames_shows_share_its_limit():
+    """A Show and the Scene it covers are two continuations of one Frame: its limit is for both."""
+    lists = continuation_lists([
+        with_spares("left", ("a",), ("x", "y", "z"), 2, until=150),
+        with_spares("left", ("b",), ("u", "v", "w"), 2, start=150)], extents={}, guard={})
+    assert sum(len(each.spares) for each in lists["player"]) == 2
+
+
+def test_a_spare_its_frame_keeps_after_the_end_is_held_with_the_lists():
+    """What an offer holds covers its spares: no other Frame is given one while it stands. Mutation
+    probe: reserve the listed photos alone (`held_reservations`)."""
+    lists = continuation_lists([with_spares("frame1", ("a",), ("old",), 1, until=150,
+                                            after_end="keep_this_photo")], extents={}, guard={})
+    binding = OutputBinding(output_id="out-frame1", frame_id="frame1", generation=1, lighting=LIGHTING,
+                            display_mm=None)
+    layer = Layer(assignment_id="frame1-a", run_id="run", output_id="out-frame1", frame_id="frame1",
+                  binding_generation=1, start=90, end=100, media_origin=90, crop=CENTRED,
+                  variant=Variant(asset_id="a", recipe_id="e" * 64, sha256="a" * 64, size=20,
+                                  media_type="image/jpeg", width=30, height=20))
+    plan = Plan(plan_id="plan", revision=1, player_id="player", authority_epoch=1, issued_at=0,
+                valid_from=0, valid_until=100, bindings=(binding,), layers=(layer,),
+                continuations=lists["player"])
+    held = {each.asset_id: each.extent for each in held_reservations(plan, guard=1.0)}
+    assert held["old"].start == held["a"].start and held["old"].end is None and held["a"].end is not None
+
+
+@pytest.mark.parametrize(("fitting", "planned", "frames", "allowed"), [
+    (40, 20, 1, 5),         # a quarter of the 20 left over
+    (40, 20, 2, 2),         # split between the Frames of the pool
+    (20, 20, 1, 0),         # the wall needs them all
+    (10, 40, 1, 0),
+    (5000, 20, 3, SPARE_PHOTOS)])
+def test_spares_come_only_from_what_the_wall_leaves_over(fitting, planned, frames, allowed):
+    assert spare_allowance(fitting, planned, frames) == allowed
+    assert spare_allowance(min(fitting, enough_fitting(planned, frames)), planned, frames) == allowed
