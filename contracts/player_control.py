@@ -48,7 +48,7 @@ class ControlDelivery(Model):
 # (central/player_control_protocol.py `sent_plan`; held by tests/test_player_control_protocol.py
 # `test_a_player_is_sent_only_what_every_player_reads`).
 SCENE_PACE: Final = "scene_pace"
-"""Decision 0048: `Layer.ends_early` and `Continuation.keeps_steps`."""
+"""Decision 0054: `Layer.ends_early` and `Continuation.keeps_steps`."""
 CAPABILITIES: Final[tuple[str, ...]] = (SCENE_PACE,)
 
 

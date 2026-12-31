@@ -244,7 +244,7 @@ EndsEarly = Literal[
     "show_first",   # its first picture, still
     "loop",         # the video again from its start, as often as needed
 ]
-"""What a video shows when its layer lasts longer than it does (decision 0048)."""
+"""What a video shows when its layer lasts longer than it does (decision 0054)."""
 
 
 class Layer(Model):
@@ -275,7 +275,7 @@ class Layer(Model):
     # grant. Authored by Central's Planner alone; the Player reads it and never re-derives it.
     # Serialised only when True, so a plan without a change reads as before.
     awaits_grant: bool = False
-    # Decision 0048: what this video shows past its end. Serialised only when not the default, so a
+    # Decision 0054: what this video shows past its end. Serialised only when not the default, so a
     # plan without one reads as before.
     ends_early: EndsEarly = "hold_last"
 
@@ -312,7 +312,7 @@ class Layer(Model):
     # tick's time; a video's picture is its decoder's newest sample, not a plan-time value.
     def position(self, now: float) -> float:
         """A video plays once and then holds its last frame (decision 0043), goes back to its first or
-        starts again, as `ends_early` says (decision 0048)."""
+        starts again, as `ends_early` says (decision 0054)."""
         position = max(0.0, now - self.media_origin)
         if not self.past_its_video(now):
             return position
@@ -420,7 +420,7 @@ class Continuation(Model):
     # The next change Central knows on this Frame when it authors the plan (this Run's end, or
     # another Run taking the Frame); None: none known within the plan horizon.
     until: Instant | None = None
-    # Decision 0048: each still too shows for as long as its layer does in the plan, not for
+    # Decision 0054: each still too shows for as long as its layer does in the plan, not for
     # `seconds` (One video leads: every Frame's list repeats the same steps). Serialised only when true.
     keeps_steps: bool = False
 

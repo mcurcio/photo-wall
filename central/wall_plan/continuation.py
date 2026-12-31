@@ -58,7 +58,7 @@ class ContinuationSegment(Model):
     fade_in: float = Field(ge=0, allow_inf_nan=False)
     fade_out: float = Field(ge=0, allow_inf_nan=False)
     until: Instant | None = None
-    keeps_steps: bool = False       # contracts/models.py `Continuation.keeps_steps` (decision 0048)
+    keeps_steps: bool = False       # contracts/models.py `Continuation.keeps_steps` (decision 0054)
     candidates: tuple[ListedPhoto, ...]
 
 

@@ -1141,7 +1141,7 @@ def _ended_early(ends_early: str, *, first_at: float = 0):
 
 @pytest.mark.parametrize("ends_early", ["hold_last", "show_first", "loop"])
 def test_what_a_video_shows_past_its_end(ends_early):
-    """Decision 0048. Mutation probe: drop `entry.first == "owed"` from `_may_take` -> a video that
+    """Decision 0054. Mutation probe: drop `entry.first == "owed"` from `_may_take` -> a video that
     shows its first picture plays on."""
     rig, decode, at = _ended_early(ends_early)
     assert decode.seeks[-1] == pytest.approx(0.1, abs=0.05)

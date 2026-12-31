@@ -112,7 +112,7 @@ class Scene(FrozenModel):
     selection: SceneSelection = SceneSelection()
     # How each photo gives way to the next, the ending's included (one value for every Frame).
     transition: Transition = Transition()
-    # Decision 0048: when its Frames move on. A child Scene keeps its own.
+    # Decision 0054: when its Frames move on. A child Scene keeps its own.
     pace: Pace = InStep()
 
     @model_validator(mode="after")
@@ -295,7 +295,7 @@ class Intent(FrozenModel):
     turn_seconds: Seconds = Field(default=0, exclude=True)
     lead_seconds: Seconds = Field(default=0, exclude=True)
     plays_until: FiniteFloat | None = Field(default=None, exclude=True)
-    # Decision 0048, for the Planner alone too: the Scene's pace, and when its Run's body ends by the
+    # Decision 0054, for the Planner alone too: the Scene's pace, and when its Run's body ends by the
     # stops it has now (`_Run.body_ends_at`).
     pace: Pace = Field(default=InStep(), exclude=True)
     body_ends_at: FiniteFloat | None = Field(default=None, exclude=True)

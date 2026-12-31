@@ -265,7 +265,7 @@ export function MediaStep({ value, problems, candidates, onSelect }) {
 }
 
 /**
- * Step 4, Playback: "Seconds per cycle" (default 30), "When Frames move on" (decision 0048), the "Transition" and "Fade between photos"; how the
+ * Step 4, Playback: "Seconds per cycle" (default 30), "When Frames move on" (decision 0054), the "Transition" and "Fade between photos"; how the
  * Scene ends; "Order", "Don't repeat within" and "Crop limit" (roadmap 5a); under Advanced, "Keep repeating" (default on), "Keep
  * the last photo up" and "Keep these Frames together" (SceneSettings.jsx).
  *

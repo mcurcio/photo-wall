@@ -1,4 +1,4 @@
-"""What the Scenes that are not In step do next on each Frame (decision 0048). Pure.
+"""What the Scenes that are not In step do next on each Frame (decision 0054). Pure.
 
 The Runtime lays every body out in equal turns. A Run at another pace has none to rejoin: from its
 turns this module takes only the Run's facts (when it starts and ends, its fades, its precedence),

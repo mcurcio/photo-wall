@@ -98,7 +98,7 @@ Rules this module owns (one home each):
 - **A video starts when it is first presented**: prepared, it is ready to start, its first frame
   finished once (later frames wait in the decoder); its first present plays it from the layer's
   position, and from then on each new frame is finished while it is seen.
-- **A video that ends early** (decision 0048, contracts/models.py `Layer.ends_early`): seen to its end
+- **A video that ends early** (decision 0054, contracts/models.py `Layer.ends_early`): seen to its end
   while its layer lasts, it is played again from its start ("loop"), or its first frame is taken and
   the rest wait in the decoder ("show_first"), its last frame staying on screen until the new one is
   finished; "hold_last" asks nothing. No event says a decode has ended, so `due` asks from the time

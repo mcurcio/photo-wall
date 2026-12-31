@@ -803,7 +803,7 @@ class Coordinator:
 
     @staticmethod
     def _quiet_in(conn, configurations: dict[str, PlayerConfiguration], now: float) -> frozenset[str]:
-        """Decision 0048: the Frames of the Players that read as silent (contracts/liveness.py)."""
+        """Decision 0054: the Frames of the Players that read as silent (contracts/liveness.py)."""
         heard = player_reports_in(conn, now).reports
         return frozenset(
             binding.frame_id for player, config in configurations.items()

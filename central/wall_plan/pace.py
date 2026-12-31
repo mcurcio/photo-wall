@@ -1,4 +1,4 @@
-"""A Scene's pace: when its Frames move on (decision 0048). Pure.
+"""A Scene's pace: when its Frames move on (decision 0054). Pure.
 
 The setting is one tagged value (`Pace`), so a choice that means nothing cannot be stored. In step is
 decision 0043's behaviour and none of the rules below touch it; a Run at another pace is `paced`: its

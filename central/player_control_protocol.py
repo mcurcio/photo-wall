@@ -27,7 +27,7 @@ def sent_plan(plan: Plan, reads: Collection[str]) -> Plan:
     such a span is nothing wanted there, no trouble, as Home reads it; never a span no photo can be
     placed in, which it would call "no photo for this Frame". A new field inside the state goes only to
     a Player that offered to read it (contracts/player_control.py CAPABILITIES): one that does not know a
-    Scene's pace (decision 0048) keeps the last picture of every video that ends early, and cut off from
+    Scene's pace (decision 0054) keeps the last picture of every video that ends early, and cut off from
     Central gives each photo the Scene's seconds."""
     sent = {"unfilled": tuple(span for span in plan.unfilled if not span.on_its_way)}
     if SCENE_PACE not in reads:

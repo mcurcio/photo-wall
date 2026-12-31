@@ -14,7 +14,7 @@ import { Switch } from "./ui/switch.tsx";
  * Delivery 1x's Scene settings (roadmap 1x; settings catalogue #41, #62–#65): what Central
  * already plays but the console could not reach; and roadmap 5a's selection (#43 Order, #44
  * Don't repeat within, the one Crop limit row). Each is a `SettingRow` with its catalogue
- * default and Reset, on the Scene flow's Playback step: Pace (decision 0048), Timing (the fade), Ending, the
+ * default and Reset, on the Scene flow's Playback step: Pace (decision 0054), Timing (the fade), Ending, the
  * selection, and two under Advanced. The flow's Save is their save model (a Scene edit applies from the next
  * start, requirements › live media compatibility).
  *
@@ -40,7 +40,7 @@ export function onOff(value) {
   return value ? "On" : "Off";
 }
 
-/** When Frames move on, in the words the control and Review use (decision 0048). */
+/** When Frames move on, in the words the control and Review use (decision 0054). */
 export const PACE_LABELS = Object.freeze({
   in_step: "In step", each_on_its_own: "Each on its own", one_video_leads: "One video leads",
 });
@@ -143,7 +143,7 @@ function reason(problems, field) {
 }
 
 /**
- * Pace (decision 0048): "When Frames move on"; with One video leads, "Which video leads", and with
+ * Pace (decision 0054): "When Frames move on"; with One video leads, "Which video leads", and with
  * the longest, "When a video ends early". The draft holds the stored value, so a choice brings its
  * own settings at their defaults and drops the other's.
  *

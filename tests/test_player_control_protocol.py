@@ -515,7 +515,7 @@ def paced_plan() -> tuple[PlayerConfiguration, Plan]:
 
 
 def test_a_scenes_pace_reaches_only_a_player_that_reads_it():
-    """Decision 0048: a Player on an older release is sent neither field, so it reads the whole state
+    """Decision 0054: a Player on an older release is sent neither field, so it reads the whole state
     (it keeps a video's last picture); one that offered `scene_pace` is sent both. Mutation probe:
     send the plan whole to every Player (central/player_control_protocol.py `sent_plan`)."""
     configuration, plan = paced_plan()

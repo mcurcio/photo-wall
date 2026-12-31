@@ -52,7 +52,7 @@ def test_each_slot_is_a_turn_less_its_lead_cycling_the_listed_photos():
 
 
 def test_a_continuation_that_keeps_its_steps_gives_each_photo_its_layers_length():
-    """Decision 0048, One video leads: Frames holding the same steps repeat them together. Mutation
+    """Decision 0054, One video leads: Frames holding the same steps repeat them together. Mutation
     probe: drop the `keeps_steps` branch of contracts/continuation.py `_turn_seconds`."""
     plan, continuation = _plan(keeps_steps=True)
     long = plan.layers[1].model_copy(update={"end": 41})      # its turn: 11 to 41, a 30 s step

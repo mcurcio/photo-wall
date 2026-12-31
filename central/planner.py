@@ -320,7 +320,7 @@ def candidate_standing(candidate: Candidate, target: FitTarget, settings: FitSet
 
 
 def _ends_early(item: _Pending, candidate: Candidate) -> EndsEarly:
-    """What a video on the slot shows past its end (decision 0048): the Scene's choice, where its step
+    """What a video on the slot shows past its end (decision 0054): the Scene's choice, where its step
     lasts longer than it does."""
     pace = item.intent.pace
     duration = candidate.variant.duration if candidate.variant is not None else None
@@ -914,7 +914,7 @@ class _ProjectionBuilder:
         # Decision 0036, slice 3: what the wall actions change this pass; `fixed_photos` the
         # photo of each layer they keep whole (a held layer, an offered successor).
         self.actions = actions or _Applied()
-        self.paced = paced or PacedPlan()      # decision 0048 (central/planner_paced.py)
+        self.paced = paced or PacedPlan()      # decision 0054 (central/planner_paced.py)
         self.fixed_photos: dict[str, str] = {}
         self.offered_fixed: list[PlannedPhoto] = []
         self.limits, self.sources, self.lines, self.authored, self.locks = (
@@ -1187,7 +1187,7 @@ class _ProjectionBuilder:
             end=layer.end, state="offered", asset_id=asset_id, crop=layer.crop))
 
     def stand(self, standing: StandingPicture, history: WallHistory, window: PlanWindow) -> None:
-        """A paced Run's picture that stays as it was offered (decision 0048): fixed, a cue member
+        """A paced Run's picture that stays as it was offered (decision 0054): fixed, a cue member
         while its grant is due, and one of its Run's showings, for the continuations."""
         layer, intent = standing.layer, standing.intent
         self.fix(layer, self.lock_photo(layer, history), window)
@@ -1197,7 +1197,7 @@ class _ProjectionBuilder:
         self._cue(intent, layer.assignment_id)
 
     def fill(self, fill: Fill, window: PlanWindow) -> None:
-        """A paced Run's picture to choose (decision 0048), planned as any showing is."""
+        """A paced Run's picture to choose (decision 0054), planned as any showing is."""
         intent, identity = fill.intent, fill.identity
         if not _in_window(intent, window) or identity in self.seen or self.past_cut(
                 intent.shows_from, identity):
@@ -1303,7 +1303,7 @@ class _ProjectionBuilder:
                    passes: Mapping[str, ScenePass], shown_at, now: float, today,
                    ) -> tuple[dict[str, LineMember], dict[str, frozenset[str]], SceneLine]:
         """One Scene's read of its line (`_read_lines`) for `wanted` slots (a paced Run's are not all
-        laid yet, decision 0048): the members it read, each slot pool's
+        laid yet, decision 0054): the members it read, each slot pool's
         keys, and its `SceneLine`. Nothing of the builder changes here, so a Scene whose read
         raises leaves no trace but its refusal."""
         selection = items[0].intent.selection
@@ -1524,7 +1524,7 @@ class _ProjectionBuilder:
                 slot=item.slot.model_copy(update={"end": placed.end}))
             if (cue := self.cues.get(placed.slot_id)) is not None:
                 self.cues[placed.slot_id] = cue.model_copy(update={"interval_end": placed.end})
-        for gap in wall.unfilled:           # a paced one ends as its step does (decision 0048)
+        for gap in wall.unfilled:           # a paced one ends as its step does (decision 0054)
             item = items.get(gap.slot_id)
             if item is None or gap.end is None:
                 continue
@@ -1624,7 +1624,7 @@ class _ProjectionBuilder:
         return segments
 
     def _whole_steps(self, run_id: str, frame_id: str, layers: Sequence[Layer]) -> frozenset[str]:
-        """One video leads (decision 0048): the Run's pictures on the Frame that filled a whole step,
+        """One video leads (decision 0054): the Run's pictures on the Frame that filled a whole step,
         so that Frames repeating them keep together: none an action or a pause's end began, nor one a
         pause holds. Empty at every other pace."""
         line = self.paced.lines.get((run_id, frame_id))
@@ -1710,7 +1710,7 @@ def project(
     `offered` (decision 0043): the layers of each Player's latest offer, by id; None: every lock. A
     video, or the picture after one, plays on past the turn that placed it only while it is in it.
 
-    `quiet` (decision 0048): the Frames of Pis Central does not hear from, which set no step's length.
+    `quiet` (decision 0054): the Frames of Pis Central does not hear from, which set no step's length.
 
     `actions` (decision 0036, slice 3): a lock withdrawn by a skip, a pause or a listing is not
     kept; its successor carries `successor_id(anchor_id, cause)` (cause: the skip's, pause's or
@@ -1766,7 +1766,7 @@ def project(
         # layers, so this pass fails and the offers stand.
         raise RuntimeBudgetExceeded("the Runtime cannot settle now within its transition budget")
     intents = [intent for view in timeline.views for intent in view.contributions]
-    # A paced Run's turns are laid out apart (decision 0048, below); what it offered is known by id.
+    # A paced Run's turns are laid out apart (decision 0054, below); what it offered is known by id.
     in_turns = [intent for intent in intents if not is_paced(intent)]
     # Each showing once (an Intent recurs in every view it spans), for the continuations.
     showings = list({assignment_id(intent): intent for intent in reversed(in_turns)

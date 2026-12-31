@@ -1340,7 +1340,7 @@ def test_each_built_scene_setting_is_set_saved_and_shown_again(page, registry):
         scene_continue(page, "Playback")
 
         # Each row shows its default; a value at its default offers no Reset. When Frames move on
-        # (decision 0048) asks its further settings only where they mean something.
+        # (decision 0054) asks its further settings only where they mean something.
         pace = _row(form, "When Frames move on")
         expect(pace.get_by_role("radio", name="In step", exact=True)).to_be_checked()
         expect(_row(form, "Which video leads")).to_have_count(0)

@@ -238,7 +238,7 @@ out.transitions = ["cross_fade", "fade_out_and_in"].map((transitionStyle) => {
   const back = authoring.editableDraft(body);
   return [body.transition, back && [back.transitionStyle, back.fadeSeconds]];
 });
-// The pace (decision 0048): each value saved is the Scene's `pace`, read back by Edit; one saved
+// The pace (decision 0054): each value saved is the Scene's `pace`, read back by Edit; one saved
 // before it reads as In step.
 out.paces = [authoring.PACES.in_step, authoring.PACES.each_on_its_own, authoring.LEADERS.shortest,
   ...authoring.ENDS_EARLY.map((ends_early) => ({ ...authoring.LEADERS.longest, ends_early }))].map((pace) => {

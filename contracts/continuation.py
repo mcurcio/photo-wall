@@ -36,7 +36,7 @@ def continuation_assignment_id(continuation: Continuation, slot: int, source: st
 def _turn_seconds(continuation: Continuation, source: Layer) -> float:
     """How long after a slot's turn starts the next slot's does: the continuation's `seconds` for a
     still, the rest of the video for a video (its layer starts `lead` before its turn); with
-    `keeps_steps` (decision 0048), what its layer lasts in the plan for either."""
+    `keeps_steps` (decision 0054), what its layer lasts in the plan for either."""
     if continuation.keeps_steps and (step := source.end - source.start - continuation.lead) > 0:
         return step
     duration = source.variant.duration if source.variant is not None else None

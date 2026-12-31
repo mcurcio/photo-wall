@@ -12,7 +12,7 @@ and from the Player's offered plan:
   keeps nothing after it (`after_end`);
 - #64 keep the last photo up: each layer keeps its photo after it (`after_end`);
 - #65 keep these Frames together: another Scene on the same Frame is refused;
-- when Frames move on (decision 0048): the Scene's `pace` decides when each Frame's next layer
+- when Frames move on (decision 0054): the Scene's `pace` decides when each Frame's next layer
   starts, and what a video that ends early shows (`ends_early`).
 
 The end of a Scene is proved on what the Frame shows: Central's real plans run through the real
@@ -213,7 +213,7 @@ def test_a_scenes_pace_reaches_the_players_plans(registry, pace, changes, ends_e
 
 @pytest.mark.parametrize("heard", [0, 1])
 def test_a_pi_central_does_not_hear_from_sets_no_steps_length(registry, heard):
-    """Decision 0048, One video leads by the longest: both Frames move on when the clip on the Pi
+    """Decision 0054, One video leads by the longest: both Frames move on when the clip on the Pi
     Central hears from ends. Mutation probe: `quiet=frozenset()` in central/coordination.py."""
     firsts = _first_clips(registry, {"kind": "one_video_leads", "leader": "longest", "ends_early": "hold_last"},
                           heard=heard)

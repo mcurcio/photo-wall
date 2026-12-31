@@ -58,7 +58,7 @@ aside its Run's later slots on that Frame it runs into (`WallPlan.aside`) and qu
 (`WallPlan.made`, central/wall_plan/video_turns.py), walked in its turn like any other. One that could not finish
 before a picture already offered there is taken, cut short, only when the slot would stay empty. A kept still's extent stays open until a later FILLED slot on its
 Frame replaces what the Frame keeps (`contracts.on_screen.replaces_kept_at`).
-Pace (decision 0048): the slots of a Run that is not In step (`paced`) name no Runtime turn. Each
+Pace (decision 0054): the slots of a Run that is not In step (`paced`) name no Runtime turn. Each
 picture placed queues the one after it (`_Walk._go_on`) under a name of its own
 (central/wall_plan/pace.py). At Each on its own that is where the picture ends. At One video leads
 (`_Walk._step`) the slots of one instant are a step: they are matched once to learn which picture
@@ -172,7 +172,7 @@ class Slot(Model):
     plays_until: Instant | None = None
     before: Instant | None = None
     # The slot after a video: the slot whose end it takes (its fades and its Scene's facts); after a
-    # paced picture (decision 0048): that picture's slot.
+    # paced picture (decision 0054): that picture's slot.
     rejoins: Identifier | None = None
 
 
@@ -207,7 +207,7 @@ class Placed(Model):
     asset_id: Identifier
     crop: PhotoCrop
     # Decision 0043: a video's own end and fade-out; None: the slot's. A paced picture's always
-    # (decision 0048), its fade-in too.
+    # (decision 0054), its fade-in too.
     end: Instant | None = None
     fade_in: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     fade_out: float | None = Field(default=None, ge=0, allow_inf_nan=False)
@@ -231,7 +231,7 @@ UnfilledReason = Literal[
 class Unfilled(Model):
     slot_id: Identifier
     reason: UnfilledReason
-    end: Instant | None = None      # a paced slot's (decision 0048), learned with its step's; None: the slot's
+    end: Instant | None = None      # a paced slot's (decision 0054), learned with its step's; None: the slot's
 
 
 class PrepareNeed(Model):
@@ -264,7 +264,7 @@ class WallPlan(Model):
     # slots they set aside, which are neither placed nor unfilled.
     made: tuple[Slot, ...] = ()
     aside: frozenset[Identifier] = frozenset()
-    # Decision 0048: the start of the first slot past `WallLimits.max_slots`: nothing from there on
+    # Decision 0054: the start of the first slot past `WallLimits.max_slots`: nothing from there on
     # was walked. None: everything was.
     cut: Instant | None = None
 
@@ -289,7 +289,7 @@ def plan_wall(slots: Sequence[Slot], fixed: Sequence[FixedShowing], kept: Sequen
     skips them). A hand-placed slot is not judged by `never`: the Planner puts a listed photo into that
     slot's `avoid` only when its Run was admitted after the entry's `listed_at`, so a hand-placed slot
     of an earlier Run keeps it (0036: "Never show starts with the next Run").
-    `paced` (decision 0048): each paced Run's line by (its `Slot.run`, its Frame); its slots are where
+    `paced` (decision 0054): each paced Run's line by (its `Slot.run`, its Frame); its slots are where
     the line has gaps or goes on.
     Deterministic for equal inputs. Never changes a fixed showing. ValueError on a Scene-line
     slot whose scene has no line (a hand-placed slot needs none), or more than
@@ -658,7 +658,7 @@ class _Walk:
         self.turns: dict[tuple[str, str], list[Slot]] = {}
         self.made: list[Slot] = []
         self.aside: set[str] = set()
-        # Decision 0048: the paced Runs' lines, the step each One video leads Run is in, how many
+        # Decision 0054: the paced Runs' lines, the step each One video leads Run is in, how many
         # slots there are, the ids in use, and where the walk stopped.
         self.paced = paced
         self.steps: dict[str, tuple[float, float]] = {}
@@ -745,7 +745,7 @@ class _Walk:
 
     def _finishes(self, candidate: Candidate, slot: Slot) -> bool:
         """Whether nothing already offered on the Frame would cut the candidate short; in a step the
-        shortest video leads (decision 0048), whether it lasts to the step's end."""
+        shortest video leads (decision 0054), whether it lasts to the step's end."""
         end = self._video_end(candidate, slot)
         line = self._paced(slot)
         if (end is not None and slot.before is not None and line is not None and line.in_steps
@@ -783,7 +783,7 @@ class _Walk:
         fade_out = 0.0 if after is not None and slot.lead > 0 else ends_with.fade_out
         return min(fade_out, max(0.0, end - slot.start - slot.fade_in))
 
-    # --- Pace (decision 0048) ---
+    # --- Pace (decision 0054) ---
 
     def _paced(self, slot: Slot) -> PacedLine | None:
         return self.paced.get((slot.run, slot.frame_id))

@@ -122,7 +122,7 @@ export const PLAYBACK_LABELS = Object.freeze({
 });
 
 /**
- * When a Scene's Frames move on (decision 0048, central/wall_plan/pace.py `Pace`), as stored: one
+ * When a Scene's Frames move on (decision 0054, central/wall_plan/pace.py `Pace`), as stored: one
  * tagged value, so a setting that means nothing beside the others is never held. "In step": photos
  * together, a video to its end, then its Frame rejoins; "Each on its own": each when its own picture
  * ends; "One video leads": all together, when the longest or the shortest one ends, a shorter video
@@ -432,7 +432,7 @@ export const CONTRIBUTION_DEFAULTS = {
 
 /**
  * The defaults of the Scene settings the console sets (settings catalogue): Frames in
- * step (decision 0048); a 1.5 s
+ * step (decision 0054); a 1.5 s
  * cross-fade between photos (#40, #41; owner 2026-10-15, "Yes" to saved Scenes cross-fading); no ending (#62, #63: the catalogue's "dissolve 3 s" and "black" are
  * one choice in the built model and disagree, so the built behaviour stays until the owner
  * picks); 3 s once an ending is chosen; the last photo kept up (#64); Frames not held

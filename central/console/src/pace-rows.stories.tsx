@@ -4,7 +4,7 @@ import { useState } from "react";
 import { LEADERS, PACES } from "./authoring.js";
 import { PaceRows } from "./SceneSettings.jsx";
 
-/** Show/PaceRows: when a Scene's Frames move on (decision 0048), on its Playback step. */
+/** Show/PaceRows: when a Scene's Frames move on (decision 0054), on its Playback step. */
 function Rows({ pace }: { pace: object }) {
   const [value, setValue] = useState({ pace });
   const problems = { idFor: (key: string) => key, reasonFor: () => null, touch: () => {} };

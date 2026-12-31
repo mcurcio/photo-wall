@@ -1,4 +1,4 @@
-"""A Scene's pace (decision 0048): Each on its own and One video leads, through the real Runtime and
+"""A Scene's pace (decision 0054): Each on its own and One video leads, through the real Runtime and
 Planner, pass after pass as coordination runs them. In step is tests/test_planner_video.py's."""
 
 from __future__ import annotations
