@@ -1,6 +1,6 @@
 """The Pi's reading of the power timetable (roadmap 2a; Power and the week, slice T). Pure: the
 document's power part and the Pi's own wall clock in, what is wanted out. Stdlib and contracts only;
-no timezone database and no sun maths on the Pi (Central works out every set time).
+the times themselves are rules/power_setup.py's, from the setup the Pi holds, or the document's own.
 
 Rules this module owns (one home each):
 - **Wanted at the Pi's clock:** the power of the last change whose set time the Pi's wall clock has

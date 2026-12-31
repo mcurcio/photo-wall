@@ -2,6 +2,8 @@
 
 **Date:** 2026-10-12 · **Layer:** system (who decides display power and what plays, and what crosses the wire to a Pi) · **Status:** built (pull request [#86](https://github.com/mcurcio/photo-wall/pull/86), roadmap deliveries [2a](../roadmap.md#2a-power-night-off-and-all-offon) and [2b](../roadmap.md#2b-the-week), one pull request: owner, 2026-10-11: "launch a design for 2a and 2b as one deliverable unit"). **Decision owner:** the owner, at two gates on 2026-10-12: the [overview gate](https://claude.ai/artifact/8DXMFAosB3HKY7m35fmHno) and the [system gate](https://claude.ai/artifact/HHNRy2Hs1CpEm5VVK58DWm). Everything below that is not quoted from those gates is a design choice he may reopen, not his ruling.
 
+**Changed by [0059](0059-night-off-runs-on-the-pi.md) (2026-12-31):** the Pi now holds the rule and works the times out itself, with the calculator Central uses (`rules/`). The 7-day timetable below still rides the Output document, for a Pi on an older release.
+
 ## Problem
 
 Before 2a and 2b the Schedule editor wrote N separate Programs, each one fixed window timed in the browser's timezone, which Central never recorded; the house had no timezone or location; nothing turned displays off at night or held them; and no Frame could say why it showed what it showed. Night off must keep working while Central is away, which means the Pi must act at a time of day, while the wire rule allowed only durations to cross ("durations, never timestamps", as the design frame put the rule that a clock is compared only with itself).

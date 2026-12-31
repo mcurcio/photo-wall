@@ -5,7 +5,8 @@ Two documents ride the Node bus's `display` store line, one key per Output (HDMI
 
 - The **Output document** (Central -> Pi, the display line's desired bucket, key
   `output_document_key(output_id)`): the port's power timetable (Central's decision now, the set
-  times it changes at over the next days, and 1b's console test on top), plus the power method and the two input switches of the Display last seen on it, and the turn: how the screen
+  times it changes at over the next days, read only by a Pi that holds no power setup,
+  contracts/node_power.py; and 1b's console test on top), plus the power method and the two input switches of the Display last seen on it, and the turn: how the screen
   hangs (contracts/display_turn.py; the bound Frame's turn, 0 for an unbound Output; render
   redesign S2, schema major 9), and the Frame binding: which Frame the Registry binds to the port,
   at which generation and configuration revision (`OutputBinding`, None unbound; decision 0034,
@@ -42,8 +43,8 @@ Rules this module owns (one home each):
   appliance/display_host/bus.py; Central's writer learns them from the bucket itself).
 
 Rules it does NOT own: what is in force at the Pi's clock and when to act (the Pi's
-appliance/display_host/power_timetable.py and output_power.py), the timetable itself (Central's
-rules/power_timetable.py), whether a display is the same Display and whether a Frame
+appliance/display_host/power_timetable.py and output_power.py), the timetable itself 
+(rules/power_timetable.py), whether a display is the same Display and whether a Frame
 is ready (Central's central/displays/); anything about picture (contracts/node_picture.py).
 
 Durations and calendar set times cross the wire, never a clock reading (the design's rule, from

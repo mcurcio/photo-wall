@@ -1,8 +1,9 @@
 """Display power policy (roadmap 2a; Power and the week, slices T and S2): Night off, holds (All
-off, All on, Resume schedule) and the power timetable each HDMI port is sent.
+off, All on, Resume schedule) and what each Node was given of them.
 
-One decider (frame design rule 1): Central decides whether each display should be on; the Pi
-switches at the set times on its own clock and reports what it did. Display power is operational
+One decider per display: the Pi. It holds Night off and the holds for its Frames, works its times out
+(rules/) and reports what it did; Central keeps the policy, changes it there and says which Nodes do
+not have a change yet (decision 0059). Display power is operational
 state, kept apart from authored content (R5): nothing here reads a Scene.
 
 Pure domain: no psycopg, no FastAPI, no nodeapi (pyproject's import-linter forbids them); it never

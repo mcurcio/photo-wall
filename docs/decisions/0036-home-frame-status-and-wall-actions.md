@@ -71,7 +71,7 @@ Each is read through a port in `central/frame_status/ports.py`. None is new know
 | Fact | Its owner today | Port answers |
 |---|---|---|
 | Is the Frame set up | `central/displays/model.py` `readiness` | unbound, display-changed, position-needed, ready |
-| Should its display be on, and why | `central/power/timetable.py` `wanted_at`; `central/why/explain.py` `is_resting` | on or off, because Night off, a hold (by whom) or a test; whether the Pi carried it out |
+| Should its display be on, and why | `rules/power_timetable.py` `wanted_at`; `central/why/explain.py` `is_resting` | on or off, because Night off, a hold (by whom) or a test; whether the Pi carried it out |
 | Can Central hear its Pi | `fleet/node_bus_presence.py`, `infra/player_contact_store.py` | the hub's state; linked or not and since; last heard |
 | What the Pi says about its screen | what its port and its Player state ([0038](0038-the-node-api-and-what-each-view-shows.md#as-built-steps-5-and-6)), `contracts/port_shows.py` | a dark code and since, or nothing |
 | Is its picture on screen | the Player line's `FrameReport` (`showing`, `generation`, `continuing_since`) | showing for Central's generation, or not |
