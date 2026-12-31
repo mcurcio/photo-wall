@@ -1,4 +1,4 @@
-"""What a Node's bus holds, for the Pi's own page (decision 0048): one reading built from the layers'
+"""What a Node's bus holds, for the Pi's own page (decision 0055): one reading built from the layers'
 statements with no bus (`Node.read`), and the same statements put on a real one (`Node.put_on`)."""
 from __future__ import annotations
 

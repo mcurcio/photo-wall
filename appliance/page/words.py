@@ -1,4 +1,4 @@
-"""The words of the Pi's own page (decision 0048). They are the console's: its one home for each layer's
+"""The words of the Pi's own page (decision 0055). They are the console's: its one home for each layer's
 words is central/console/src/domain/*-words.ts, which a Pi's package cannot carry, so this is a copy that
 tests/node/page/test_page_words.py holds to it, word for word. What the console says by linking to
 another page is worded here for a page that has none. Pure data.

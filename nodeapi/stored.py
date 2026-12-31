@@ -1,4 +1,4 @@
-"""One reading of what a Node's bus holds, for a program that only looks (decision 0048: the Pi's own
+"""One reading of what a Node's bus holds, for a program that only looks (decision 0055: the Pi's own
 page). It connects as the bus's `reader` (contracts/node_link.py NODE_READER_USER), whose one permission
 is to ask for one stored message at a time, so the server, not this module, refuses it every write,
 method and JetStream change. It declares nothing and makes no consumer: a reading takes none of the bus's

@@ -1,4 +1,4 @@
-"""What the Node's layers state, as the Pi's own page reads it (decision 0048): where each statement is
+"""What the Node's layers state, as the Pi's own page reads it (decision 0055): where each statement is
 kept on the Node's bus, and one reading of them decoded. It judges nothing. A statement not made, or one
 its contract refuses, is None: its layer reads Can't tell.
 

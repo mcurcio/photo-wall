@@ -1,4 +1,4 @@
-"""The HTTP of the Pi's own page (decision 0048): what it answers, what one visitor may cost, that it ends
+"""The HTTP of the Pi's own page (decision 0055): what it answers, what one visitor may cost, that it ends
 when nobody looks, the socket it takes from systemd and its unit files; and the question it asks Central.
 
 Mutation probes: draw per request; drop HEAD_SECONDS or EXCHANGE_SECONDS; answer a POST, or a name anyone can
@@ -185,7 +185,7 @@ def test_what_one_visitor_may_cost_is_what_the_decision_says():
     assert (server.IDLE_SECONDS, server.FRESH_SECONDS, server.HEAD_SECONDS, server.EXCHANGE_SECONDS, MAX_OPEN,
             server.MAX_HEAD) == (60, 2, 3, 10, 16, 8192)
     assert (runner.READ_SECONDS, ASK_EVERY, PATIENCE) == (3, 15, 5)
-    decision = (REPO / "docs/decisions/0048-a-page-on-each-pi.md").read_text()
+    decision = (REPO / "docs/decisions/0055-a-page-on-each-pi.md").read_text()
     for said in ("| Ends after | 60 s", "for 2 seconds", "At most 16 connections", "at most every 15 s", "3 seconds to ask", "10 seconds"):
         assert said in decision, said
 

@@ -929,7 +929,7 @@ class Node:
         (self.work / "controller-stop.json").write_text(json.dumps({"before": before, "left": left}, sort_keys=True))
 
     def serves_its_page_alone(self):
-        """The Pi's own page while Central does not answer (decision 0048): a visit starts it from systemd's
+        """The Pi's own page while Central does not answer (decision 0055): a visit starts it from systemd's
         socket as pw-page, it reads the bus the units really run, says that Central does not answer, and
         its memory stays inside its line. The page is printed too, for a reader of the log alone."""
         read = ("import urllib.request;"

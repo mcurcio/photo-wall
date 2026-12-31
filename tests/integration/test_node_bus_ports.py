@@ -147,7 +147,7 @@ def test_the_two_statements_follow_the_port_and_survive_the_bus_and_the_controll
         controller.pass_(drawn=True, after_ms=1000)
         assert reads(node, picture=PortPicture.DRAWN)[0] == port(picture=PortPicture.DRAWN, due=at(50_000))
 
-        # Each change was also one record, in order (decision 0048 reads them): of this port, and of its Display.
+        # Each change was also one record, in order (decision 0055 reads them): of this port, and of its Display.
         kept = statements(asyncio.run(read_stored(LATEST, HISTORY, url=node.client_url, timeout=5))).records
         said = [one.said for one in kept.ports if one.said.output_id == PORT]
         assert [(one.why_nothing, one.picture, one.nothing_since) for one in said] == [

@@ -671,7 +671,7 @@ A reading's time says since when the values stand, not when the Node last spoke:
 
 ### The page a Node serves itself
 
-Each Pi on this release or a later one answers `http://<its address>/` in any browser on the home network, with no sign-in and whether or not Central runs ([0048](decisions/0048-a-page-on-each-pi.md)). A Node's page in the console links to it ("See the page this Node serves itself"). It shows what each HDMI port presents or why it shows nothing, whether Central answers, how the Player and the Node are, and recent faults. It changes nothing.
+Each Pi on this release or a later one answers `http://<its address>/` in any browser on the home network, with no sign-in and whether or not Central runs ([0055](decisions/0055-a-page-on-each-pi.md)). A Node's page in the console links to it ("See the page this Node serves itself"). It shows what each HDMI port presents or why it shows nothing, whether Central answers, how the Player and the Node are, and recent faults. It changes nothing.
 
 - **Use it when the console is away,** or when Central calls a Node Offline: if the page opens, the Pi and its network are up.
 - **"Can't tell" at the top** with everything else well: one layer has not spoken, a picture is missing but not yet for two minutes, or Central has not told the Pi since its bus last started whether a Frame is placed on a port.

@@ -1,4 +1,4 @@
-"""Recent faults: when each fault the Node's layers stated began and ended (decision 0048). Pure. Every
+"""Recent faults: when each fault the Node's layers stated began and ended (decision 0055). Pure. Every
 word is a layer's own, from the records of its changes the bus still holds; nothing is stored for this.
 
 What a record can and cannot say:

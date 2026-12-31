@@ -1,4 +1,4 @@
-"""Whether Central answers this Pi, asked by the page itself (decision 0048; 0038: whether Central is
+"""Whether Central answers this Pi, asked by the page itself (decision 0055; 0038: whether Central is
 reached is each reader's own fact). It asks the address this start of the Node was given for Central's
 identity (uplink.locate), so a proxy's error page or another machine is never taken for Central.
 

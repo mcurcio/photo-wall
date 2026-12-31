@@ -1,5 +1,5 @@
 [Unit]
-Description=Photo Wall page this Pi serves about itself, while somebody looks (decision 0048)
+Description=Photo Wall page this Pi serves about itself, while somebody looks (decision 0055)
 # It reads the bus and never needs it to start: a page with the bus away says so.
 StartLimitIntervalSec=0
 

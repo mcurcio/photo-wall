@@ -1,4 +1,4 @@
-"""The Pi's own page as values: what it says, in the order it says it (decision 0048). Pure: it is handed
+"""The Pi's own page as values: what it says, in the order it says it (decision 0055). Pure: it is handed
 one reading of the layers' statements, how Central answered and the Node's clock, and returns a `PageView`
 that appliance/page/html.py draws.
 

@@ -1,4 +1,4 @@
-"""Which of a Node's stated words call for a person, and how badly (decisions 0038 and 0048). Stdlib and
+"""Which of a Node's stated words call for a person, and how badly (decisions 0038 and 0055). Stdlib and
 contracts only, pure: the one rule Central's Hardware (central/fleet/needs_you.py) and the Pi's own page
 (appliance/page/view.py) both read, so the two never disagree about one word.
 

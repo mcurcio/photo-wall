@@ -1,4 +1,4 @@
-"""The Pi's own page drawn (decision 0048): one self-contained HTML document from a `PageView`. Pure. It
+"""The Pi's own page drawn (decision 0055): one self-contained HTML document from a `PageView`. Pure. It
 judges nothing. Every value is escaped here; the style and the script are constants, named by hash in the
 Content-Security-Policy, so nothing else can run or load.
 

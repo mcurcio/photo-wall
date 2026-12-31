@@ -1,4 +1,4 @@
-"""The page process (photo-wall-page.service, decision 0048): wires one reading of the Node's bus, the
+"""The page process (photo-wall-page.service, decision 0055): wires one reading of the Node's bus, the
 question to Central and the server. Started by systemd at a visit to NODE_PAGE_PORT, as a user of its own;
 it ends when nobody looks."""
 from __future__ import annotations

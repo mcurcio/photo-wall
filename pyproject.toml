@@ -397,7 +397,7 @@ ignore_imports = [
 ]
 
 [[tool.importlinter.contracts]]
-# Decision 0048: the Pi's page answers the home network, so it reaches no other context, and nothing on
+# Decision 0055: the Pi's page answers the home network, so it reaches no other context, and nothing on
 # the bus but what is stored there (nodeapi.stored): no session, no method, no write.
 name = "The Pi's page only reads"
 type = "forbidden"

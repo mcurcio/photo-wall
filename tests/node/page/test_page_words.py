@@ -1,4 +1,4 @@
-"""The Pi's page says what the console says (decision 0048): each word table of appliance/page/words.py is
+"""The Pi's page says what the console says (decision 0055): each word table of appliance/page/words.py is
 held to the console's *-words.ts, whose source a Pi's package cannot carry, and its colours to tokens.css.
 
 Mutation probes: change one letter of any table, drop a row, or change one colour: each fails here."""

@@ -1,4 +1,4 @@
-"""The Pi's own page over a Node's real bus (decision 0048): read as the bus's `reader`, whom the server
+"""The Pi's own page over a Node's real bus (decision 0055): read as the bus's `reader`, whom the server
 itself refuses every write, method and stream; an empty bus and one that is away.
 
 Mutation probe: give the reader any other publish permission in node-bus.conf."""

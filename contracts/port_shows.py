@@ -1,5 +1,5 @@
 """Why nothing is drawn on a Node's HDMI port, as a reader of the statements on its bus finds it
-(decisions 0037, 0038 and 0048): what the Player, the port and the Player's Frame report state, put to
+(decisions 0037, 0038 and 0055): what the Player, the port and the Player's Frame report state, put to
 the one order of fault (contracts/fault_order.py), which the Node's card follows too. Pure. Read by a dark
 Frame's cause (central/infra/frame_status_store.py), by the port's line on Hardware
 (central/fleet/node_layers.py) and by the Pi's own page (appliance/page/view.py).

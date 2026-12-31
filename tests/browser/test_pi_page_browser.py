@@ -1,4 +1,4 @@
-"""The page a Pi serves about itself (decision 0048) in a real browser, under its own Content-Security-Policy:
+"""The page a Pi serves about itself (decision 0055) in a real browser, under its own Content-Security-Policy:
 it follows the Node by itself, writes times in the reader's own zone, fits a phone, says when the Pi stops
 answering and works with no script. Its words are tests/node/page/'s, its bus tests/integration/'s.
 

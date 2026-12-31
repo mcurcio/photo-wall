@@ -1,5 +1,5 @@
 [Unit]
-Description=Photo Wall page this Pi serves about itself (decision 0048)
+Description=Photo Wall page this Pi serves about itself (decision 0055)
 
 [Socket]
 # Every IPv4 address of the Node, as the bus's read-only door listens: anyone on the home network may

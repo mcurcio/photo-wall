@@ -61,7 +61,7 @@ NODE_BUS_URL: Final = f"nats://127.0.0.1:{NODE_BUS_PORT}"  # what every Node com
 # never make JetStream or a local program publish into API (a confused deputy). A reader asks through
 # nats-py's JetStream context with prefix NODE_DOOR_API_PREFIX. Local programs keep the loopback client port, and
 # the local user is admitted only there (LOCAL_CONNECTIONS); the reader at the door, and by name on the
-# loopback port (READER_CONNECTIONS), where the Pi's own page (appliance/page, decision 0048) reads as it,
+# loopback port (READER_CONNECTIONS), where the Pi's own page (appliance/page, decision 0055) reads as it,
 # so the server refuses the page every write and every method. node-bus.conf repeats these literally and its config test binds the two; the
 # door's port arrives as $PHOTO_WALL_BUS_DOOR_PORT (appliance/boot/bus_environment.py), so tests run
 # several Nodes on one machine. A reader checks it reached the Pi it meant by the server name the
@@ -86,7 +86,7 @@ LOCAL_CONNECTIONS: Final = (STANDARD_CONNECTION,)
 DOOR_CONNECTIONS: Final = (WEBSOCKET_CONNECTION,)
 READER_CONNECTIONS: Final = (WEBSOCKET_CONNECTION, STANDARD_CONNECTION)
 
-# The page each Pi serves about itself (appliance/page, decision 0048): `http://<the Pi's address>/`.
+# The page each Pi serves about itself (appliance/page, decision 0055): `http://<the Pi's address>/`.
 NODE_PAGE_PORT: Final = 80
 
 # L, the largest message (headers + payload) on either end of a leaf: node-bus.conf's max_payload AND

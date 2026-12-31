@@ -1,4 +1,4 @@
-"""The node-page launcher: runs appliance.page.runner as __main__ (decisions 0019, 0048).
+"""The node-page launcher: runs appliance.page.runner as __main__ (decisions 0019, 0055).
 
 Run as `python3 -I -B /usr/lib/photo-wall/node/node-page`. PATH is the package directories
 appliance.page.runner's imports reach, sorted; the build refuses any other (scripts/import_check.py).

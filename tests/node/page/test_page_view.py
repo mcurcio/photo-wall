@@ -1,4 +1,4 @@
-"""What the Pi's own page says of a Node (decision 0048), from the statements on its bus: the top line,
+"""What the Pi's own page says of a Node (decision 0055), from the statements on its bus: the top line,
 each section, recent faults, and what it never shows. No bus: tests/integration/test_node_bus_page.py
 reads the same from a real one.
 

@@ -1,5 +1,5 @@
 <!-- page-kind: decision -->
-# 0048 — A read-only page on each Pi
+# 0055 — A read-only page on each Pi
 
 **Date:** 2026-12-31 · **Page kind:** decision · **Status:** proposed; built in the same pull request, not yet run on a Pi. **Layer:** service (one new program on the Node) and its module. **Builds on:** [0037](0037-each-layer-states-itself.md) and [0038](0038-the-node-api-and-what-each-view-shows.md) (each layer states itself on the Node's bus), [0019](0019-debian-packaging-with-debhelper.md) (one package per Node context).
 

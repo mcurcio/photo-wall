@@ -98,7 +98,7 @@ export function NodeLayer({
   );
 }
 
-/** The page the Node serves about itself, at the address it last stated (decision 0048); null: none stated.
+/** The page the Node serves about itself, at the address it last stated (decision 0055); null: none stated.
  * Offered whatever Central makes of the Node: it answers while Central does not. */
 const ownPage = (node: ServedNode | null): string | null =>
   (node?.facts?.address ? `http://${node.facts.address}/` : null);

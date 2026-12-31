@@ -202,7 +202,7 @@ def test_the_shipped_node_config_is_loopback_domain_node_and_caps_every_stream()
         "imports": [{"service": {"account": "API", "subject": subject}, "to": to}
                     for subject, to in NODE_READER_IMPORTS.items()]}
     assert LOCAL_CONNECTIONS == (STANDARD_CONNECTION,) and DOOR_CONNECTIONS == (WEBSOCKET_CONNECTION,)
-    # The reader also by name on the loopback port: the Pi's own page (decision 0048).
+    # The reader also by name on the loopback port: the Pi's own page (decision 0055).
     assert READER_CONNECTIONS == (WEBSOCKET_CONNECTION, STANDARD_CONNECTION)
     assert config["no_auth_user"] == "local"
     # The door: every address, its port from the environment, no TLS, its clients landing in reader.

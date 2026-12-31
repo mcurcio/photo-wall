@@ -1,4 +1,4 @@
-"""The HTTP the Pi's own page speaks (decision 0048): GET and HEAD of `/`, and nothing else. Anyone on the
+"""The HTTP the Pi's own page speaks (decision 0055): GET and HEAD of `/`, and nothing else. Anyone on the
 home network may connect, so what one visitor can cost is bounded before anything is read: MAX_OPEN
 connections, HEAD_SECONDS to send a request, EXCHANGE_SECONDS for a whole exchange, MAX_HEAD bytes of
 request, one answer a connection. When all are taken, the one that has been silent longest makes room, so
