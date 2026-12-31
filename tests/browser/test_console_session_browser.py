@@ -396,7 +396,9 @@ def test_a_session_ending_in_provider_mode_signs_in_again_in_a_new_tab_and_keeps
         expect(page.get_by_role("group", name="Snapshot status", exact=True)).not_to_have_attribute("aria-busy", "true")
         ask_again(page)
 
-        expect(provider_sign_in_button(page)).to_be_visible()
+        # One of the reads asked together judges the session again; the others carry on with the last judgement
+        # (operator_access/service.py). When the snapshot is one of those, the next poll, 5 s on, signs out.
+        expect(provider_sign_in_button(page)).to_be_visible(timeout=15_000)
         alert = _dialog(page).get_by_role("alert")
         expect(alert).to_contain_text("Not signed in")
         expect(alert).to_contain_text("Signed out: your sign-in ended. Sign in again.")
