@@ -16,11 +16,11 @@ export const LIGHTS: SetupLightView[] = [
 const step = (part: SetupStepView["part"], state: SetupStepView["state"], more: Partial<SetupStepView> = {}): SetupStepView =>
   ({ part, state, at: null, done: null, of: null, ...more });
 export const NEW: SetupView = {
-  frame_id: "lobby", display_name: "Samsung QN43Q8F", dark: true, sun_up: false,
+  frame_id: "lobby", display_name: "Samsung QN43Q8F",
   steps: [step("display", "to-do"), step("greys", "to-do"), step("room", "to-do"), step("lights", "to-do", { done: 0, of: 4 }),
     step("daylight", "guess", { done: 0 })],
   next: "display", next_light: null, lights: LIGHTS.map((each) => ({ ...each, reaches: null, matched_at: null, closeness: null })),
-  together: null, room: null, unproved: false, paper_at: null, sitting: null, hold: null, ended: null,
+  room_off: false, unproved: false, sitting: null, hold: null, ended: null,
 };
 export const PARTLY: SetupView = {
   ...NEW, lights: LIGHTS, next: "lights", next_light: "Reading lamp",
@@ -37,5 +37,5 @@ export const FINISHED: SetupView = {
 export const SITTING: SittingView = {
   sitting_id: "7d1f0c1e-2d4a-4f6b-9c8e-1a2b3c4d5e6f", sequence: 5, part: "room", ask: "pad", kind: "room", light: null,
   light_name: null, low: false, level: null, card: 1, cards: [1], hint: null, row: 0, codes: [], narrowed: 0.4, closeness: null,
-  left: [], shown: true, waiting: [], late: false, unseen: false, lease_until: EVENING + 600,
+  left: [], shown: true, waiting: [], late: false, unseen: false,
 };

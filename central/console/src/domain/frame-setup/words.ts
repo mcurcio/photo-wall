@@ -14,6 +14,7 @@ export const SETUP_REFUSAL_WORDS: Record<SetupRefusal, string> = {
   no_display: "Photo Wall sees no display on this Frame yet. Turn it on, then try again.",
   no_screen: "This display has not said how large its picture is. Turn it on, then try again.",
   session_open: "This display's picture is being changed on the Picture tab. Press Done or Revert there first.",
+  setup_open: "This Frame is being set up. Finish or stop that first.",
   trial_open: "This Frame's position or lighting is being changed. Press Done or Revert there first.",
   lamps_busy: "Another Frame's setup is using the room's lamps. Finish or stop it first.",
   setup_ended: "This step ended, or was opened somewhere else. What you matched is kept.",
@@ -28,6 +29,10 @@ export const SETUP_REFUSAL_WORDS: Record<SetupRefusal, string> = {
   nothing_matched: "Nothing is matched yet. Start with the display.",
   lights_refused: "Photo Wall could not keep that light: this Frame has as many lights as it takes, or a light was removed.",
 };
+
+/** The greys of a display that hides fine patterns, before a second match of the lights together. */
+export const UNPROVED = "This display hides fine patterns, so its greys come from your lamp matches, and nothing has checked them "
+  + "yet. Matching the lights once more checks them.";
 
 /** What a refusal says; a code outside the contract by what happened. */
 export function refusalWords(code: string): string {

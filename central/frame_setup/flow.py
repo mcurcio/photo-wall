@@ -10,7 +10,7 @@ anywhere loses nothing.
 """
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Final, Literal
@@ -34,6 +34,7 @@ from central.frame_setup.model import (
     Seen,
     StateSeen,
     WhiteSeen,
+    reach_said,
 )
 from central.frame_setup.pad import Closeness, Pad, gone, opened_grey, pressed
 from central.frame_setup.pad import opened as pad_opened
@@ -168,6 +169,8 @@ class Sitting(Model):
     bright: bool = False                # the steady patch's surround
     phase_at: float = 0.0
     checked: bool = False               # the first together check is behind us
+    returned: bool = False              # a square came back once: the greys were asked again
+    paper: Literal["matte", "canvas", "glossy"] | None = None
     drifted: bool = False               # the display's own light drifted once: the plainest picture was asked again
 
 
@@ -208,6 +211,23 @@ class _Facts:
         return State(self.house.display.matched_lux, self.house.display.black, STARTING, True, None)
 
     @property
+    def tied(self) -> bool:
+        """The display's state is the first, or a match ties it to the one before: else its light is a guess."""
+        return self.worked is None or self.worked.state.tied
+
+    @property
+    def untrue(self) -> bool:
+        """The display does not show the fine picture truly, by the last word on it: the plainest picture
+        could not be found, or a grey made two ways differed."""
+        said = False
+        for match in self.house.matches:
+            if isinstance(match.seen, LookSeen) and match.kind is Kind.PLAINEST:
+                said = match.seen.answer == "cannot"
+            elif isinstance(match.seen, GreysSeen):
+                said = match.seen.answer == "untrue"
+        return said
+
+    @property
     def glass(self) -> float:
         return self.house.display.glass if self.worked is None else self.worked.display.glass
 
@@ -218,7 +238,7 @@ class _Facts:
 
 
 def facts(house: House) -> _Facts:
-    worked = work_out(house.matches, responses=house.responses, fixed=fixed_light(house), modelled=modelled_light(house))
+    worked = work_out(house.matches, responses=house.responses, dimming=house.dimming, fixed=fixed_light(house), modelled=modelled_light(house))
     current = max((match.display_state for match in house.matches), default=0)
     here = {match.kind for match in house.matches if match.display_state == current}
     return _Facts(house, worked, here.__contains__)
@@ -244,18 +264,19 @@ def is_dark(house: House) -> bool:
 
 # ---- Opening a part ----
 
-def opened(part: Part, house: House) -> Outcome:
-    """The part's first ask. SetupRefused where it can't start."""
+def opened(part: Part, house: House, *, began: Mapping[RoomLightId, float] | None = None) -> Outcome:
+    """The part's first ask. SetupRefused where it can't start. `began`: the lamps' levels before the part
+    this one takes over from, whose steps they still stand at."""
     known = facts(house)
     lamps = {light.light: (light.level or 0.0) if light.on else 0.0 for light in house.lights.values() if light.lamp}
-    start = Sitting(part=part, ask=Ask.HANG, began=lamps)
+    start = Sitting(part=part, ask=Ask.HANG, began=lamps if began is None else dict(began))
     first = () if known.worked is not None else (_first_state(house),)
     if part in (Part.ROOM, Part.LIGHTS, Part.DEEPER) and not is_dark(house):
         raise SetupRefused("too_light")
     if part is Part.DISPLAY and not _has_cards(house):
         return Outcome(start.model_copy(update={"ask": Ask.PLAINEST}), keep=first, neutral=True)
-    if part is Part.CHANGED and _needs_anchor(known) and is_dark(house):
-        return Outcome(start)                   # the settings were looked at by day: the match is left
+    if part in (Part.CHANGED, Part.ROOM, Part.LIGHTS, Part.DEEPER, Part.CHECK) and _can_tie(known) and is_dark(house):
+        return Outcome(start.model_copy(update={"part": Part.CHANGED}))     # looked at by day: the match is left
     if part in (Part.DISPLAY, Part.CHANGED):
         # Settings touched after a match: a new state, tied to the old one by a match at the end.
         opens = (*first, *((StateSeen(reason="changed"),) if _has_cards(house) else ()))
@@ -264,6 +285,8 @@ def opened(part: Part, house: House) -> Outcome:
                        keep=opens, neutral=part is Part.DISPLAY)
     if part is Part.ROOM:
         return Outcome(start.model_copy(update={"ask": Ask.REACHES}), keep=first)
+    if part is Part.GREYS and known.untrue:
+        return Outcome(start.model_copy(update={"ask": Ask.PLAINEST}), keep=first)      # it must show them first
     if part is Part.GREYS:
         return Outcome(_square(start, 0, known), keep=first)
     if part is Part.LIGHTS:
@@ -280,6 +303,8 @@ def opened(part: Part, house: House) -> Outcome:
     if part is Part.DAYLIGHT:
         if house.sun is not None and house.sun[0] <= 0:
             raise SetupRefused("no_sun")
+        if not known.state.holds:
+            raise SetupRefused("display_dims")
         if modelled_light(house) is None and not any(light.measured for light in house.lights.values()):
             raise SetupRefused("no_daylight")
         new = known.worked is None or not known.worked.daylight
@@ -292,6 +317,8 @@ def opened(part: Part, house: House) -> Outcome:
         return Outcome(start, keep=first)
     if known.worked is None or not _has_cards(house):
         raise SetupRefused("nothing_matched")
+    if not known.state.holds:
+        raise SetupRefused("display_dims")
     return Outcome(start)
 
 
@@ -305,19 +332,17 @@ def _has_cards(house: House) -> bool:
     return any(isinstance(match.seen, CardSeen) and match.seen.cards for match in house.matches)
 
 
-def _needs_anchor(known: _Facts) -> bool:
-    """The display's settings changed and no match ties the new state to the old one yet."""
-    return any(match.display_state for match in known.house.matches) and not known.has(Kind.ANCHOR)
+def _can_tie(known: _Facts) -> bool:
+    """The display's settings changed, no match ties the new state to the old one yet, and light known
+    from before can."""
+    return not known.tied and known.worked is not None and (known.worked.room_at is not None or bool(known.matched))
 
 
 def _reaching(house: House) -> list[HouseLight]:
     """The lights that may reach this Frame: every one not said not to."""
-    said: dict[RoomLightId, bool] = {}
-    for match in house.matches:
-        if isinstance(match.seen, ReachesSeen):
-            said |= dict.fromkeys(match.seen.reach, True) | dict.fromkeys(match.seen.not_reach, False)
+    said = reach_said(house.matches)
     return [light for light in house.lights.values()
-            if not light.fixed and not light.measured and said.get(light.light, True)]
+            if not light.fixed and not light.measured and said.get(light.light, (True, 0.0))[0]]
 
 
 def _unmatched(house: House, known: _Facts) -> tuple[RoomLightId, ...]:
@@ -331,17 +356,22 @@ def _unmatched(house: House, known: _Facts) -> tuple[RoomLightId, ...]:
 
 def answered(sitting: Sitting, answer: Answer, house: House) -> Outcome:
     """What `answer` to the sitting's ask leads to; SetupRefused("not_an_answer") for another ask's."""
+    if sitting.kind is Kind.LIGHT and sitting.light not in house.lights:
+        return _next_light(sitting, facts(house))               # removed from the house meanwhile
     if answer.choice == "undo":
         return _undone(sitting, house)
     if answer.choice == "again":
         return Outcome(_restarted(sitting, facts(house)))
+    if answer.choice == "switched" and sitting.low:             # Home Assistant can't dim it: one level is all
+        return Outcome(sitting.model_copy(update={"ask": Ask.NEXT, "pad": None, "low": False}))
     if answer.choice == "switched":
         waiting = tuple(light.light for light in not_following(sitting, house))
         return Outcome(sitting.model_copy(update={"switched": (*sitting.switched, *waiting)}))
     if answer.choice == "one-switch" and sitting.light is not None:
         waiting = tuple(light.light for light in not_following(sitting, house) if light.light != sitting.light)
         return Outcome(sitting.model_copy(update={"joined": (*sitting.joined, *waiting),
-                                                  "switched": (*sitting.switched, *waiting)}))
+                                                  "switched": (*sitting.switched, *waiting),
+                                                  "queue": tuple(light for light in sitting.queue if light not in waiting)}))
     if answer.choice == "skip" and sitting.part is Part.LIGHTS and sitting.kind is not Kind.ROOM:
         return _next_light(sitting, facts(house))
     if answer.choice not in CHOICES[sitting.ask]:
@@ -370,6 +400,10 @@ def _plainest(sitting: Sitting, answer: Answer, known: _Facts) -> Outcome:
     if answer.choice == "differ":
         return Outcome(sitting.model_copy(update={"hint": "still-differ"}))
     seen = LookSeen(kind=Kind.PLAINEST, answer=answer.choice)
+    if sitting.part is Part.GREYS:
+        if answer.choice == "cannot":
+            return Outcome(None, keep=(seen,), ended="fine-patterns")
+        return Outcome(_square(sitting, 0, known), keep=(seen,))
     return Outcome(sitting.model_copy(update={"ask": Ask.BLACK, "hint": None}), keep=(seen,), signal_range="full")
 
 
@@ -382,8 +416,10 @@ def _black(sitting: Sitting, answer: Answer, known: _Facts) -> Outcome:
     following = {"ask": Ask.OWN_LIGHT if sitting.part is Part.DISPLAY else Ask.GLANCE, "hint": None, "tried": ()}
 
     def kept(code: int | None, signal_range: str) -> Outcome:
-        return Outcome(sitting.model_copy(update=following), keep=(BlackSeen(first=code, signal_range=signal_range),),
-                       signal_range=None if signal_range == current else signal_range)
+        seen, changed = BlackSeen(first=code, signal_range=signal_range), None if signal_range == current else signal_range
+        if sitting.part is not Part.DISPLAY and known.untrue:       # no fine picture to judge the greys by
+            return replace(_after_greys(sitting, (seen,), known), signal_range=changed)
+        return Outcome(sitting.model_copy(update=following), keep=(seen,), signal_range=changed)
 
     if first is not None and first <= FULL_RANGE_FIRST:
         return kept(first, current)
@@ -398,16 +434,9 @@ def _own_light(sitting: Sitting, answer: Answer, known: _Facts) -> Outcome:
     seen = LookSeen(kind=Kind.OWN_LIGHT, answer=answer.choice)
     if answer.choice == "drifted" and not sitting.drifted:
         return Outcome(sitting.model_copy(update={"ask": Ask.PLAINEST, "hint": "drifted", "drifted": True}))
-    if _untrue(known):
+    if known.untrue:
         return _after_greys(sitting, (seen, GreysSeen(answer="untrue")), known)
     return Outcome(sitting.model_copy(update={"ask": Ask.GLANCE, "hint": None}), keep=(seen,))
-
-
-def _untrue(known: _Facts) -> bool:
-    """The display was not made to show the fine picture truly."""
-    looks = [match.seen.answer for match in known.house.matches
-             if isinstance(match.seen, LookSeen) and match.kind is Kind.PLAINEST]
-    return bool(looks) and looks[-1] == "cannot"
 
 
 def _glance(sitting: Sitting, answer: Answer, known: _Facts) -> Outcome:
@@ -419,7 +448,7 @@ def _glance(sitting: Sitting, answer: Answer, known: _Facts) -> Outcome:
 
 def _after_greys(sitting: Sitting, keep: tuple[Seen, ...], known: _Facts) -> Outcome:
     """The greys are settled: a changed display ties itself to its old state, every other part ends."""
-    if sitting.part in (Part.DISPLAY, Part.CHANGED) and _needs_anchor(known):
+    if sitting.part in (Part.DISPLAY, Part.CHANGED) and _can_tie(known):
         if not is_dark(known.house):
             return Outcome(None, keep=keep, ended="match-tonight")
         return Outcome(_hang(sitting, (1,)), keep=keep)
@@ -471,8 +500,11 @@ def _squares(sitting: Sitting, answer: Answer, known: _Facts) -> Outcome:
 
 
 def _comes_back(sitting: Sitting, answer: Answer, known: _Facts) -> Outcome:
-    if answer.choice == "yes" and sitting.hint != "came-back":
-        return Outcome(_square(sitting, 0, known).model_copy(update={"hint": "came-back"}), undo=True)
+    """A square that comes back is asked once more; twice, the display does not hold still for it."""
+    if answer.choice == "yes" and not sitting.returned:
+        return Outcome(_square(sitting, 0, known).model_copy(update={"hint": "came-back", "returned": True}), undo=True)
+    if answer.choice == "yes":
+        return replace(_after_greys(sitting, (GreysSeen(answer="untrue"),), known), undo=True)
     return _after_greys(sitting, (), known)
 
 
@@ -533,9 +565,9 @@ def _match(sitting: Sitting, kind: Kind, known: _Facts, *, light: RoomLightId | 
     shine = luminance(expected)
     colour = (1.0, 1.0, 1.0) if shine <= 0 else tuple(channel / shine for channel in expected)
     sitting = sitting.model_copy(update={"colour": colour})
-    top = _top(sitting, known)
-    start = DAYLIGHT_START * top if kind is Kind.DAYLIGHT else None
-    pad = Pad(value=top, top=top) if start is not None else pad_opened(shine if shine > 0 else top / 3, top)
+    top, bottom = _top(sitting, known), _bottom(known)
+    pad = Pad(value=DAYLIGHT_START * top, top=top, bottom=bottom) if kind is Kind.DAYLIGHT else pad_opened(
+        shine if shine > 0 else top / 3, top, bottom=bottom)
     return sitting.model_copy(update={"pad": pad})
 
 
@@ -545,6 +577,11 @@ def _top(sitting: Sitting, known: _Facts) -> float:
     return full / max(sitting.colour)
 
 
+def _bottom(known: _Facts) -> float:
+    """The darkest paper the screen can show, lux: its black, and never nothing."""
+    return max(light_of((0, 0, 0), known.state, known.glass)[0], known.state.matched_lux * 1e-4)
+
+
 def lit_lights(sitting: Sitting, house: House) -> tuple[LitLight, ...]:
     """The lights on while this match is made: as asked, or as they are."""
     out = []
@@ -552,7 +589,7 @@ def lit_lights(sitting: Sitting, house: House) -> tuple[LitLight, ...]:
         asked = None if sitting.lamps is None else sitting.lamps.get(
             sitting.light if sitting.light and light.light in sitting.joined else light.light, 0.0)
         if light.measured:
-            if sitting.kind in (Kind.DAYLIGHT, Kind.ANCHOR, Kind.ROOM) and light.on and light.level:
+            if sitting.kind is Kind.DAYLIGHT and light.on and light.level:
                 out.append(LitLight(light=light.light, level=light.level, colour=light.colour, bulb=light.bulb, measured=True))
             continue
         level = asked if asked is not None else (1.0 if light.level is None else light.level) if light.on else 0.0
@@ -654,7 +691,7 @@ def _other_card(sitting: Sitting, known: _Facts) -> Outcome:
         # Compared against card 1's paper, wherever a short match at another card left it.
         first = sitting.draft[0]
         light = luminance(light_of(first.drive, known.state, known.glass))
-        kept = Pad(value=light, top=_top(sitting, known), kept=light, closeness=Closeness.CLOSE)
+        kept = Pad(value=light, top=_top(sitting, known), bottom=_bottom(known), kept=light, closeness=Closeness.CLOSE)
         return Outcome(sitting.model_copy(update={"ask": Ask.COMPARE, "card": left[0], "pad": kept}))
     if sitting.kind is Kind.DAYLIGHT and len(sitting.hung) > 1 and sitting.direction is None:
         return Outcome(sitting.model_copy(update={"ask": Ask.WHERE}))
@@ -667,7 +704,7 @@ def _compare(sitting: Sitting, answer: Answer, known: _Facts) -> Outcome:
     assert sitting.pad is not None and sitting.pad.kept is not None
     brighter = answer.choice == "card"
     value = min(sitting.pad.top, sitting.pad.kept / SHORT_START if brighter else sitting.pad.kept * SHORT_START)
-    pad = Pad(value=value, top=sitting.pad.top, step=.2, direction=1 if brighter else -1)
+    pad = Pad(value=value, top=sitting.pad.top, bottom=sitting.pad.bottom, step=.2, direction=1 if brighter else -1)
     return Outcome(sitting.model_copy(update={"ask": Ask.PAD, "pad": pad}))
 
 
@@ -681,11 +718,16 @@ def _kept(sitting: Sitting, known: _Facts) -> Outcome:
     after = _with(known, seen)
     if sitting.part is Part.LIGHTS:
         return _light_kept(sitting, seen, after)
-    if sitting.part is Part.ROOM and not (known.has(Kind.STEADY) and known.state.holds):
+    if (sitting.kind is Kind.ROOM or sitting.kind is Kind.ANCHOR) and not (known.has(Kind.STEADY) and known.state.holds):
         return Outcome(sitting.model_copy(update={"ask": Ask.STEADY, "phase_at": known.house.now}), keep=(seen,))
-    if sitting.part is Part.DEEPER:
-        return Outcome(sitting.model_copy(update={"ask": Ask.GLANCE}), keep=(seen,))
-    return Outcome(None, keep=(seen,), ended=_verdict(sitting, after))
+    return _checked(sitting, (seen,), after)
+
+
+def _checked(sitting: Sitting, keep: tuple[Seen, ...], after: _Facts) -> Outcome:
+    """A match that stands: deeper evenings look at the greys again, every other part ends with its word."""
+    if sitting.part is Part.DEEPER and after.tied and not after.untrue:
+        return Outcome(sitting.model_copy(update={"ask": Ask.GLANCE}), keep=keep)
+    return Outcome(None, keep=keep, ended=_verdict(sitting, after))
 
 
 def _with(known: _Facts, seen: Seen) -> _Facts:
@@ -704,6 +746,8 @@ def _verdict(sitting: Sitting, after: _Facts) -> str:
     worked = after.worked
     if worked is None or sitting.kind is Kind.DAYLIGHT:
         return "sample"
+    if sitting.kind is Kind.ANCHOR and not after.tied:
+        return "off"                        # nothing known from before to tie it to
     if sitting.kind is Kind.ROOM and worked.room is not None:
         return "off" if worked.room.failed else "matches"
     return "done"
@@ -711,7 +755,11 @@ def _verdict(sitting: Sitting, after: _Facts) -> str:
 
 def _steady(sitting: Sitting, answer: Answer, known: _Facts) -> Outcome:
     seen = LookSeen(kind=Kind.STEADY, answer=answer.choice)
-    return Outcome(None, keep=(seen,), ended="done" if answer.choice == "yes" else "display-dims")
+    if answer.choice == "no":
+        return Outcome(None, keep=(seen,), ended="display-dims")
+    if sitting.part is Part.ROOM:
+        return Outcome(None, keep=(seen,), ended="done")
+    return _checked(sitting, (seen,), _with(known, seen))
 
 
 # -- each light --
@@ -726,6 +774,7 @@ def _all_off(sitting: Sitting, answer: Answer, known: _Facts) -> Outcome:
 
 def _turn_to(sitting: Sitting, queue: tuple[RoomLightId, ...], known: _Facts) -> Outcome:
     """The next light by itself, or the end of the lights: together, then the room again."""
+    queue = tuple(light for light in queue if light in known.house.lights)
     if queue:
         lamps = {light.light: 1.0 if light.light == queue[0] else 0.0 for light in _reaching(known.house)}
         return Outcome(sitting.model_copy(update={
@@ -741,7 +790,8 @@ def _room_again(sitting: Sitting, known: _Facts) -> Outcome:
 
 def _where(sitting: Sitting, answer: Answer, known: _Facts) -> Outcome:
     if answer.choice == "does-not-reach":
-        assert sitting.light is not None
+        if sitting.kind is not Kind.LIGHT or sitting.light is None:
+            raise SetupRefused("not_an_answer")
         seen = ReachesSeen(reach=(), not_reach=(sitting.light,))
         turned = _turn_to(sitting, sitting.queue, _with(known, seen))
         return replace(turned, keep=(seen, *turned.keep))
@@ -769,7 +819,8 @@ def _light_kept(sitting: Sitting, seen: CardSeen, after: _Facts) -> Outcome:
         return Outcome(sitting.model_copy(update={"ask": Ask.NEXT, "pad": None}), keep=(seen,))
     if sitting.kind is Kind.TOGETHER:
         worked = after.worked
-        if worked is not None and worked.together is not None and worked.together.failed and not _untrue_greys(after):
+        if (worked is not None and worked.together is not None and worked.together.failed and not _untrue_greys(after)
+                and not _greys_answered_for(after)):
             return Outcome(None, keep=(seen,), ended="greys-off")
         turned = _turn_to(sitting.model_copy(update={"checked": True}), sitting.queue, after)
         return replace(turned, keep=(seen, *turned.keep))
@@ -779,6 +830,13 @@ def _light_kept(sitting: Sitting, seen: CardSeen, after: _Facts) -> Outcome:
 def _untrue_greys(known: _Facts) -> bool:
     """The first together match sets this display's curve, so it can't fail against it."""
     return known.state.greys == "untrue" and known.state.unchecked
+
+
+def _greys_answered_for(known: _Facts) -> bool:
+    """The greys were looked at again after lights together did not add up: they are not the reason."""
+    together = [match.at for match in known.house.matches if match.kind is Kind.TOGETHER]
+    greys = [match.at for match in known.house.matches if match.kind is Kind.GREYS]
+    return bool(together and greys) and greys[-1] > together[0]
 
 
 def _low_level(sitting: Sitting, known: _Facts) -> float | None:
@@ -814,17 +872,18 @@ def _next_light(sitting: Sitting, known: _Facts) -> Outcome:
 # -- the rest --
 
 def _paper(sitting: Sitting, answer: Answer, known: _Facts) -> Outcome:
-    return Outcome(sitting.model_copy(update={"ask": Ask.PRINT}), paper=answer.choice)  # type: ignore[arg-type]
+    return Outcome(sitting.model_copy(update={"ask": Ask.PRINT, "paper": answer.choice}),
+                   paper=answer.choice)  # type: ignore[arg-type]
 
 
 def _print(sitting: Sitting, answer: Answer, known: _Facts) -> Outcome:
     if answer.choice == "off":
         return Outcome(sitting.model_copy(update={"ask": Ask.SYMPTOM}))
-    return Outcome(None, keep=(LookSeen(kind=Kind.PRINT, answer="right"),), ended="done")
+    return Outcome(None, keep=(LookSeen(kind=Kind.PRINT, answer="right", paper=sitting.paper),), ended="done")
 
 
 def _symptom(sitting: Sitting, answer: Answer, known: _Facts) -> Outcome:
-    return Outcome(None, keep=(LookSeen(kind=Kind.PRINT, answer=answer.choice),), ended=answer.choice)
+    return Outcome(None, keep=(LookSeen(kind=Kind.PRINT, answer=answer.choice, paper=sitting.paper),), ended=answer.choice)
 
 
 def _whites(sitting: Sitting, answer: Answer, known: _Facts) -> Outcome:

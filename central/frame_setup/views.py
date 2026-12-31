@@ -17,13 +17,12 @@ from central.frame_setup.flow import (
     Part,
     Sitting,
     facts,
-    is_dark,
     modelled_light,
     not_following,
 )
-from central.frame_setup.model import GreysSeen, House, Kind, LookSeen, ReachesSeen
+from central.frame_setup.model import GreysSeen, House, Kind, LookSeen, reach_said
 from central.frame_setup.pad import Closeness
-from central.frame_setup.work_out import Check
+from contracts.frame_lighting import FRAME_LIGHTS_MAX
 from contracts.models import Model
 from contracts.room_light import RoomLightId
 
@@ -36,6 +35,7 @@ class SetupRefusal(StrEnum):
     NO_DISPLAY = "no_display"
     NO_SCREEN = "no_screen"
     SESSION_OPEN = "session_open"
+    SETUP_OPEN = "setup_open"
     TRIAL_OPEN = "trial_open"
     LAMPS_BUSY = "lamps_busy"
     SETUP_ENDED = "setup_ended"
@@ -135,14 +135,6 @@ class SittingView(Model):
     waiting: tuple[WaitingLight, ...]
     late: bool
     unseen: bool                        # the Frame has not shown it yet, for longer than it takes
-    lease_until: float
-
-
-class SetupCheckView(Model):
-    """A check's last result: how far off, a share (above 0: the lights add up to more than was seen)."""
-    at: float
-    off: float
-    failed: bool
 
 
 class HoldView(Model):
@@ -155,16 +147,12 @@ class SetupView(Model):
     """A Frame's setup. `ended`: in the answer that ended a part, how it ended (flow.py's words)."""
     frame_id: str
     display_name: str | None            # None: no display is known on this Frame
-    dark: bool                          # dark enough outside for lamps alone
-    sun_up: bool | None                 # None: the house has no place
     steps: tuple[SetupStepView, ...]
     next: Part | None
     next_light: str | None
     lights: tuple[SetupLightView, ...]
-    together: SetupCheckView | None
-    room: SetupCheckView | None
+    room_off: bool                      # the lights together do not add up to the room as it was seen
     unproved: bool                      # the greys come from lamps alone and lamps together, never checked
-    paper_at: float | None
     sitting: SittingView | None
     hold: HoldView | None
     ended: str | None = None
@@ -176,10 +164,9 @@ def steps_of(house: House) -> tuple[SetupStepView, ...]:
     worked = known.worked
     newest: dict[Kind, float] = {match.kind: match.at for match in house.matches}
     greys = [match for match in house.matches if isinstance(match.seen, GreysSeen)]
-    changed = any(match.display_state for match in house.matches) and not known.has(Kind.ANCHOR)
     display_at = newest.get(Kind.BLACK)
     display = SetupStepView(part=Part.DISPLAY, at=display_at, state="to-do" if display_at is None else
-                            "again" if changed else "done")
+                            "again" if not known.tied else "done")
     answer = greys[-1].seen.answer if greys and isinstance(greys[-1].seen, GreysSeen) else None
     grey = SetupStepView(part=Part.GREYS, at=greys[-1].at if greys else None, state=(
         "to-do" if answer is None else "again" if answer == "some" else "stopped" if answer == "untrue" else "done"))
@@ -189,9 +176,9 @@ def steps_of(house: House) -> tuple[SetupStepView, ...]:
         "stopped" if not holds else "to-do" if room_at is None else "done"))
     reaching = [light for light in _lights(house) if light.reaches is not False]
     matched = [light for light in reaching if light.matched_at is not None]
-    lights = SetupStepView(part=Part.LIGHTS, done=len(matched), of=len(reaching), at=max(
+    lights = SetupStepView(part=Part.LIGHTS, done=len(matched), of=min(len(reaching), FRAME_LIGHTS_MAX), at=max(
         (light.matched_at for light in matched if light.matched_at is not None), default=None), state=(
-        "stopped" if not holds else "done" if reaching and len(matched) == len(reaching) else "to-do"))
+        "stopped" if not holds else "done" if reaching and len(matched) >= min(len(reaching), FRAME_LIGHTS_MAX) else "to-do"))
     samples = () if worked is None else worked.daylight
     daylight = SetupStepView(part=Part.DAYLIGHT, at=samples[-1].at if samples else None, done=len(samples),
                              state="done" if samples else "guess")
@@ -200,10 +187,7 @@ def steps_of(house: House) -> tuple[SetupStepView, ...]:
 
 def _lights(house: House) -> tuple[SetupLightView, ...]:
     worked = facts(house).worked
-    said: dict[RoomLightId, bool] = {}
-    for match in house.matches:
-        if isinstance(match.seen, ReachesSeen):
-            said |= dict.fromkeys(match.seen.reach, True) | dict.fromkeys(match.seen.not_reach, False)
+    said = reach_said(house.matches)
     standing: Mapping[RoomLightId, object] = {} if worked is None else worked.standing
     out = []
     for light in house.lights.values():
@@ -211,7 +195,7 @@ def _lights(house: House) -> tuple[SetupLightView, ...]:
             continue
         stands = None if worked is None or light.light not in standing else worked.standing[light.light]
         out.append(SetupLightView(light=light.light, name=light.name, on=light.on, asked=light.lamp,
-                                  reaches=said.get(light.light), matched_at=None if stands is None else stands.matched_at,
+                                  reaches=said[light.light][0] if light.light in said else None, matched_at=None if stands is None else stands.matched_at,
                                   closeness=None if stands is None else stands.closeness))
     return tuple(out)
 
@@ -237,7 +221,7 @@ def next_part(house: House, steps: tuple[SetupStepView, ...]) -> Part | None:
 
 
 def sitting_view(sitting_id: UUID, sequence: int, sitting: Sitting, house: House, *, shown: bool, late: bool,
-                 unseen: bool, lease_until: float) -> SittingView:
+                 unseen: bool) -> SittingView:
     waiting = tuple(WaitingLight(light=light.light, name=light.name, by_hand=not light.lamp,
                                  level=(sitting.lamps or {}).get(light.light, 0.0))
                     for light in not_following(sitting, house))
@@ -250,13 +234,13 @@ def sitting_view(sitting_id: UUID, sequence: int, sitting: Sitting, house: House
         card=sitting.card, cards=sitting.hung, hint=sitting.hint, row=sitting.row, codes=codes,
         narrowed=0.0 if sitting.pad is None else sitting.pad.narrowed, closeness=sitting.closeness,
         left=tuple(house.lights[light_id].name for light_id in sitting.queue if light_id in house.lights),
-        shown=shown and not waiting, waiting=waiting, late=late, unseen=unseen, lease_until=lease_until)
+        shown=shown and not waiting, waiting=waiting, late=late, unseen=unseen)
 
 
-def no_display_view(frame_id: str) -> SetupView:
+def no_display_view(frame_id: str, ended: str | None = None) -> SetupView:
     """A Frame no display is known on: nothing to set up yet."""
-    return SetupView(frame_id=frame_id, display_name=None, dark=False, sun_up=None, steps=(), next=None, next_light=None,
-                     lights=(), together=None, room=None, unproved=False, paper_at=None, sitting=None, hold=None)
+    return SetupView(frame_id=frame_id, display_name=None, steps=(), next=None, next_light=None,
+                     lights=(), room_off=False, unproved=False, sitting=None, hold=None, ended=ended)
 
 
 def setup_view(frame_id: str, display_name: str | None, house: House, *, sitting: SittingView | None,
@@ -266,21 +250,16 @@ def setup_view(frame_id: str, display_name: str | None, house: House, *, sitting
     lights = _lights(house)
     following = next_part(house, steps)
     unmatched = [light for light in lights if light.reaches is not False and light.matched_at is None]
-    prints = [match.at for match in house.matches if match.kind is Kind.PRINT]
-
-    def check(found: Check | None) -> SetupCheckView | None:
-        return None if found is None else SetupCheckView(at=found.at, off=found.off, failed=found.failed)
 
     return SetupView(
-        frame_id=frame_id, display_name=display_name, dark=is_dark(house),
-        sun_up=None if house.sun is None else house.sun[0] > 0, steps=steps, next=following,
+        frame_id=frame_id, display_name=display_name, steps=steps, next=following,
         next_light=unmatched[0].name if following is Part.LIGHTS and unmatched else None, lights=lights,
-        together=None if worked is None else check(worked.together), room=None if worked is None else check(worked.room),
-        unproved=worked is not None and worked.state.unchecked, paper_at=prints[-1] if prints else None, sitting=sitting,
+        room_off=worked is not None and worked.room is not None and worked.room.failed,
+        unproved=worked is not None and worked.state.unchecked, sitting=sitting,
         hold=None if hold is None or hold.until <= house.now else HoldView(
             brighter=hold.brighter, warmer=hold.warmer, until=hold.until), ended=ended)
 
 
-__all__ = ["HoldChange", "HoldView", "SetupAnswer", "SetupCheckView", "SetupHere", "SetupLightView", "SetupOpen",
-           "SetupRefusal",           "SetupStepView", "SetupView", "SittingView", "WaitingLight", "next_part", "no_display_view", "setup_view", "sitting_view",
+__all__ = ["HoldChange", "HoldView", "SetupAnswer", "SetupHere", "SetupLightView", "SetupOpen",
+           "SetupRefusal", "SetupStepView", "SetupView", "SittingView", "WaitingLight", "next_part", "no_display_view", "setup_view", "sitting_view",
            "steps_of"]

@@ -4,6 +4,8 @@ its drawing reaches the Pi's document and its lamps the hub's asks; Undo withdra
 hand wins until it is matched again; "just for now" ends by itself."""
 from __future__ import annotations
 
+import json
+import threading
 import time
 from uuid import uuid4
 
@@ -13,6 +15,7 @@ from test_position_history_store import AUTH, Node, _client, _see_display, _sql
 
 from central.display_setup.daylight import sun_position
 from central.displays.ports import DisplayRefused
+from central.displays.views import CopyOutcome, PictureCopyRequest
 from central.frame_lighting.paper_profiles import LUT_RECIPE_ID
 from central.frame_setup.flow import Answer, Ask, Part, Sitting, paper_light
 from central.frame_setup.views import HoldChange, SetupAnswer, SetupOpen
@@ -43,6 +46,7 @@ class Evening:
 
     def __init__(self, registry):
         self.registry = registry
+        self.frame = FRAME
         self.node = Node(registry)
         self.display = _see_display(registry)
         _sql(registry, "UPDATE outputs SET display_report='{\"current_mode\": [3840, 2160, 60000]}' WHERE display_id=%s",
@@ -77,7 +81,7 @@ class Evening:
                 state=Dimmer(on=level > 0, brightness=level), colour=None))
 
     def row(self) -> dict:
-        [row] = _sql(self.registry, "SELECT * FROM frame_setup_sittings WHERE frame_id=%s", (FRAME,))
+        [row] = _sql(self.registry, "SELECT * FROM frame_setup_sittings WHERE frame_id=%s", (self.frame,))
         return row
 
     def sitting(self) -> Sitting:
@@ -99,11 +103,11 @@ class Evening:
             Ask.PAPER: Answer(choice="canvas"), Ask.PRINT: Answer(choice="right")}[ask]
 
     def press(self, view, answer: Answer | None = None):
-        return self.store.answer(FRAME, SetupAnswer(
+        return self.store.answer(self.frame, SetupAnswer(
             sitting_id=view.sitting.sitting_id, sequence=view.sitting.sequence, answer=answer or self.answer_for()), by="console")
 
     def run(self, part: Part, until=lambda view: False):
-        view = self.store.open(FRAME, SetupOpen(part=part), by="console")
+        view = self.store.open(self.frame, SetupOpen(part=part), by="console")
         for _ in range(200):
             if view.sitting is None or until(view):
                 return view
@@ -113,7 +117,7 @@ class Evening:
         raise AssertionError("never ends")
 
     def lighting(self) -> dict:
-        return _sql(self.registry, "SELECT lighting FROM frames WHERE id=%s", (FRAME,))[0]["lighting"]
+        return _sql(self.registry, "SELECT lighting FROM frames WHERE id=%s", (self.frame,))[0]["lighting"]
 
 
 def _refused(call) -> tuple[str, int]:
@@ -244,3 +248,102 @@ def test_the_routes_answer_the_whole_setup(registry):
         gone = client.post(path + "/answer", headers=AUTH, json={
             "sitting_id": str(uuid4()), "sequence": 1, "answer": {"choice": "alike"}})
         assert (gone.status_code, gone.json()) == (410, {"error": "setup_ended"})
+
+
+def _second_frame(home: Evening) -> None:
+    """The house's other Frame, with a display of its own; `home` stands at it from now on."""
+    display = _see_display(home.registry, "node-f1")
+    _sql(home.registry, "UPDATE outputs SET display_report='{\"current_mode\": [3840, 2160, 60000]}' WHERE display_id=%s", (display,))
+    home.frame = "node-f1"
+
+
+def _shelf_dims(home: Evening, low: float) -> None:
+    """The shelf's low match says it gives `low` of its light at the level it was asked for."""
+    [row] = _sql(home.registry, "SELECT match_id, seen FROM setup_matches WHERE frame_id=%s AND kind='light' AND "
+                                "seen->'low'='true' AND withdrawn_at IS NULL", (home.frame,))
+    seen = row["seen"]
+    seen["cards"][0]["drive"] = [round(value * low) for value in seen["cards"][0]["drive"]]
+    _sql(home.registry, "UPDATE setup_matches SET seen=%s WHERE match_id=%s", (json.dumps(seen), row["match_id"]))
+
+
+def _powers(registry) -> dict[str, float]:
+    return {row["light_id"]: row["power"] for row in _sql(registry, "SELECT light_id, power FROM lamp_dimming")}
+
+
+def test_a_bulbs_dimming_is_one_fact_of_the_house_and_every_frame_follows_the_newest_finding(registry):
+    home = Evening(registry)
+    home.levels = {"sofa": .5, "shelf": 0.0}
+    for part in (Part.DISPLAY, Part.ROOM, Part.LIGHTS):
+        home.run(part)
+    first, lights = _powers(registry), home.lighting()["lights"]
+    assert set(first) == set(LAMPS) and first["sofa"] == first["shelf"], "one kind of bulb, both lights"
+    _second_frame(home)
+    for part in (Part.DISPLAY, Part.ROOM, Part.LIGHTS):
+        home.run(part)
+    assert _powers(registry) == pytest.approx(first, rel=.1), "the second Frame takes nothing away"
+    _shelf_dims(home, .6)
+    home.run(Part.ROOM)
+    newer = _powers(registry)
+    assert newer["sofa"] == newer["shelf"] > first["sofa"] * 1.2
+    home.frame = FRAME
+    assert [one["light"] for one in home.lighting()["lights"]] == [one["light"] for one in lights]
+    home.run(Part.ROOM)
+    assert _powers(registry) == newer, "the first Frame's older finding does not come back"
+
+
+def test_a_stop_is_not_undone_by_an_answer_on_its_way(registry):
+    home = Evening(registry)
+    view = home.store.open(FRAME, SetupOpen(part=Part.DISPLAY), by="console")
+    said: list[tuple[str, int]] = []
+    with registry.db.transaction() as stopping:
+        stopping.execute("DELETE FROM frame_setup_sittings WHERE frame_id=%s", (FRAME,))
+        answering = threading.Thread(target=lambda: said.append(_refused(lambda: home.press(view, Answer(choice="alike")))))
+        answering.start()
+        time.sleep(.3)
+    answering.join(10)
+    assert said == [("setup_ended", 410)] and _sql(registry, "SELECT 1 FROM frame_setup_sittings") == []
+
+
+def test_a_part_opened_over_the_lamps_steps_keeps_how_they_were_and_lets_them_go(registry):
+    home = Evening(registry)
+    home.run(Part.DISPLAY)
+    home.run(Part.ROOM)
+    home.run(Part.LIGHTS, until=lambda view: view.sitting.ask is Ask.WHERE and home.sitting().light == "shelf")
+    assert home.sitting().began == {"sofa": 1.0, "shelf": 0.0}
+    home.store.open(FRAME, SetupOpen(part=Part.ROOM), by="console")
+    assert home.sitting().began == {"sofa": 1.0, "shelf": 0.0} and home.row()["lamp_asks"] is None
+
+
+def test_one_part_at_a_time_reads_the_houses_lamps(registry):
+    home = Evening(registry)
+    home.run(Part.DISPLAY)
+    home.run(Part.ROOM, until=lambda view: view.sitting.ask is Ask.PAD)
+    assert home.row()["lamp_asks"] is None, "matched by the lamps as they are"
+    assert _refused(lambda: PgDisplaySetup(registry.db).open_run(FRAME, uuid4(), (), by="console")) == ("lamps_busy", 409)
+    _second_frame(home)
+    assert _refused(lambda: home.run(Part.ROOM)) == ("lamps_busy", 409)
+
+
+def test_the_open_page_never_makes_an_answer_late_and_a_display_that_left_ends_the_part(registry):
+    home = Evening(registry)
+    home.run(Part.DISPLAY)
+    view = home.run(Part.ROOM, until=lambda view: view.sitting.ask is Ask.STEADY)
+    _sql(registry, "UPDATE frame_setup_sittings SET sitting=jsonb_set(sitting, '{phase_at}', '1')")
+    turned = home.store.here(FRAME, view.sitting.sitting_id, by="console")
+    assert home.sitting().bright != Sitting.model_validate(home.row()["sitting"] | {"bright": view.sitting is None}).bright
+    assert turned.sitting.sequence == view.sitting.sequence
+    _sql(registry, "UPDATE outputs SET display_report='{}'")
+    assert home.store.view(FRAME).display_name is None and home.store.view(FRAME).sitting is None
+    assert home.store.stop(FRAME, uuid4(), by="console").ended == "stopped"
+    _sql(registry, "UPDATE outputs SET display_id=NULL")
+    assert home.store.here(FRAME, view.sitting.sitting_id, by="console").sitting is None
+    assert _sql(registry, "SELECT 1 FROM frame_setup_sittings") == []
+
+
+def test_what_would_change_the_picture_under_a_part_waits(registry):
+    home = Evening(registry)
+    home.store.open(FRAME, SetupOpen(part=Part.DISPLAY), by="console")
+    assert _refused(lambda: home.store.hold(FRAME, HoldChange(brighter=1, warmer=0), by="console")) == ("setup_open", 409)
+    _second_frame(home)
+    [copied] = PgPictureSessions(registry.db).copy_picture("node-f1", PictureCopyRequest(to_frames=(FRAME,)), by="console")
+    assert copied.outcome is CopyOutcome.SESSION_OPEN

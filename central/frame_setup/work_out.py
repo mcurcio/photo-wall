@@ -9,8 +9,8 @@ inverse of what the Player draws for white paper (player/geometry.py `paper_sign
 
 - **A lamp's strength** is its own match at card 1 less the rest; its **fall** the gentlest close
   light through its three cards, or a far light (or a wash) when they agree within EVEN.
-- **Its dimming** is a power through its two levels, shared by its kind of bulb; a metered response
-  comes first.
+- **Its dimming** is a power through its two levels, shared by its kind of bulb and by every Frame (the
+  newest finding wins: a bulb dims the same wherever it is seen); a metered response comes first.
 - **Its colour shift** is its own answer, else its kind of bulb's, else the middle of the Frame's.
 - **Lamps not matched** share what the room match leaves over, by stated level.
 - **The light the house can't switch** (the rest) is the house's fixed light.
@@ -31,14 +31,15 @@ from central.frame_setup.model import (
     CHECK_LIMIT,
     CardDrive,
     CardSeen,
+    Dimming,
     GreysSeen,
     Kind,
     LitLight,
     LookSeen,
     Match,
-    ReachesSeen,
     StateSeen,
     TypedSeen,
+    reach_said,
 )
 from central.frame_setup.pad import Closeness
 from contracts.display_correction import DisplayCorrection
@@ -59,7 +60,7 @@ from contracts.frame_lighting import (
     Tint,
     WashLight,
 )
-from contracts.light_physics import LUMA, Linear, close_share, luminance
+from contracts.light_physics import Linear, close_share, luminance, turned
 from contracts.node_picture import MATCHED_LUX_MAX, MATCHED_LUX_MIN, DisplayLight
 from contracts.room_light import LUX_MAX, RoomLightId
 
@@ -89,16 +90,15 @@ class State:
     curve: GreyCurve
     holds: bool
     greys: str | None
+    tied: bool = True               # its matched light is known: the first state's, or one tied by a match
     unchecked: bool = False         # the curve was solved from one match with nothing to check it
 
 
 @dataclass(frozen=True)
 class Check:
-    """Lights seen together against their sum: `off` is (sum / seen) - 1. `blame`: "greys", or the
-    light furthest from a level it was matched at."""
+    """Lights seen together against their sum: `off` is (sum / seen) - 1."""
     off: float
     at: float
-    blame: str | None
 
     @property
     def failed(self) -> bool:
@@ -119,7 +119,7 @@ class DaylightSeen:
     """Daylight on card 1 at a time, lux, and the sun's height and compass direction."""
     at: float
     lux: float
-    sun: tuple[float, float]
+    sun: tuple[float, float] | None             # None: the house has no place
 
 
 @dataclass(frozen=True)
@@ -130,7 +130,7 @@ class Worked:
     lights: tuple[FrameLight, ...]
     standing: Mapping[RoomLightId, LightStanding]
     tint: Tint | None                           # what an unmatched light's colour is taken to shift by
-    dimming: Mapping[RoomLightId, float]        # by eye: the power of its level
+    dimming: Mapping[str, float]                # by kind of bulb, by eye: the power of a stated level
     rest: float | None                          # lux at card 1 with every lamp off; None: not matched
     together: Check | None
     room: Check | None
@@ -152,7 +152,8 @@ class _Own:
 class _Solved:
     own: dict[RoomLightId, _Own] = field(default_factory=dict)
     low: set[RoomLightId] = field(default_factory=set)
-    dimming: dict[str, float] = field(default_factory=dict)      # by kind of bulb
+    dimming: dict[str, float] = field(default_factory=dict)      # by kind of bulb: the newest finding
+    found: dict[str, Dimming] = field(default_factory=dict)      # those found at this Frame
     rest: dict[int, Linear] | None = None
 
 
@@ -272,9 +273,10 @@ def _mixed(lights: Iterable[LitLight]) -> Linear:
 class _Reader:
     """The matches with each state's facts resolved so far."""
 
-    def __init__(self, matches: Sequence[Match], responses: Responses) -> None:
+    def __init__(self, matches: Sequence[Match], responses: Responses, dimming: Mapping[str, Dimming]) -> None:
         self.matches = sorted(matches, key=lambda match: match.at)
         self.responses = responses
+        self.elsewhere = dimming
         self.states: list[State] = []
         self.glass = 0.0
 
@@ -326,8 +328,11 @@ class _Reader:
             ratio = (luminance(own(match, seen, card, self.at(match, seen)[card]))
                      / luminance(own(bright[0], bright[1], card, seen_full)))
             power = math.log(max(ratio, 1e-6)) / math.log(lit.level / bright[2].level)
-            out.dimming[lit.bulb] = min(DIMMING_MAX, max(DIMMING_MIN, power))
+            out.found[lit.bulb] = Dimming(min(DIMMING_MAX, max(DIMMING_MIN, power)), match.at)
             out.low.add(light)
+        newest = {**self.elsewhere, **{bulb: here for bulb, here in out.found.items()
+                                       if bulb not in self.elsewhere or here.at >= self.elsewhere[bulb].at}}
+        out.dimming = {bulb: one.power for bulb, one in newest.items()}
         for light, (match, seen, lit) in {**low, **full}.items():
             lights = self.at(match, seen)
             alone = {card.card: own(match, seen, card.card, lights[card.card]) for card in seen.cards}
@@ -344,6 +349,8 @@ class _Reader:
         matched."""
         total, unmatched = 0.0, []
         for lit in seen.lights:
+            if lit.measured:
+                continue                    # a Sensor's reading holds every light on it: it is no lamp
             own = solved.own.get(lit.light)
             if own is None:
                 unmatched.append(lit)
@@ -366,8 +373,8 @@ def _states(reader: _Reader) -> None:
         steady = [match.seen for match in here if isinstance(match.seen, LookSeen) and match.kind is Kind.STEADY]
         curve = STARTING if before is None else before.curve
         for looked in greys:
-            if looked.answer in ("none", "untrue"):
-                curve = STARTING
+            if looked.answer == "none" or (looked.answer == "untrue" and (before is None or before.greys != "untrue")):
+                curve = STARTING                # still untrue: the curve the lamps gave stands
             elif looked.answer == "matched":
                 curve = fitted(looked.points)
         lux = opening.seen.matched_lux if before is None else before.matched_lux
@@ -375,8 +382,9 @@ def _states(reader: _Reader) -> None:
         reader.states.append(State(
             matched_lux=MATCHED_LUX_MAX if lux is None else lux, black=0.0 if black is None else black, curve=curve,
             holds=not (steady and steady[-1].answer == "no"),
-            greys=greys[-1].answer if greys else None if before is None else before.greys))
-        if greys and greys[-1].answer == "untrue":
+            greys=greys[-1].answer if greys else None if before is None else before.greys, tied=before is None,
+            unchecked=before is not None and before.unchecked and curve is before.curve))
+        if reader.states[-1].greys == "untrue":
             _solve_curve(reader, index)
         if before is not None:
             _anchor(reader, index)
@@ -412,22 +420,30 @@ def _anchor(reader: _Reader, index: int) -> None:
         return
     share = luminance(light_of(seen.cards[0].drive, replace(state, matched_lux=1.0), reader.glass))
     lux = min(MATCHED_LUX_MAX, max(MATCHED_LUX_MIN, known / share))
-    reader.states[index] = replace(state, matched_lux=lux)
+    reader.states[index] = replace(state, matched_lux=lux, tied=True)
 
 
 def _known(reader: _Reader, seen: CardSeen, *, before: int) -> tuple[float, list[LitLight]]:
     """The light the states before `before` say is on card 1: matched lights, the rest, and what the
-    room match left for the others."""
+    room match left for the others (all of it, for a room matched with no lamp on)."""
     late, reader.states = reader.states, reader.states[:before]
     try:
         solved = reader.solved()
         total, unmatched = reader.summed(seen, solved)
         lump = _lump(reader, solved, {})
+        rooms = [row for row in reader.counting(Kind.ROOM) if row[1].cards]
+        if rooms and solved.rest is None and not _lamps(rooms[-1][1]):
+            match, room = rooms[-1]
+            total += luminance(reader.at(match, room)[room.cards[0].card])
         rest = [lit for lit in unmatched if lit.light not in lump]
         return total + sum(lump[lit.light] * reader.share(lit, solved)
                            for lit in unmatched if lit.light in lump), rest
     finally:
         reader.states = late
+
+
+def _lamps(seen: CardSeen) -> list[LitLight]:
+    return [lit for lit in seen.lights if not lit.measured]
 
 
 def _lump(reader: _Reader, solved: _Solved, base: Mapping[RoomLightId, float]) -> dict[RoomLightId, float]:
@@ -458,32 +474,32 @@ def _check(reader: _Reader, kind: Kind, solved: _Solved) -> Check | None:
     off = total / light - 1
     if unmatched and off <= CHECK_LIMIT:
         return None
-    blame: str | None = "greys"
-    if kind is Kind.ROOM:
-        def strayed(lit: LitLight) -> float:
-            levels = [other.level for _, row in reader.counting(Kind.LIGHT) for other in row.lights
-                      if other.light == lit.light]
-            return min((abs(level - lit.level) for level in levels), default=0.0)
-        mine = [lit for lit in seen.lights if lit.light in solved.own]
-        blame = max(mine, key=strayed).light if mine else None
-    return Check(off, match.at, blame if abs(off) > CHECK_LIMIT else None)
+    return Check(off, match.at)
 
 
-def work_out(matches: Sequence[Match], *, responses: Responses, fixed: RoomLightId | None,
-             modelled: RoomLightId | None) -> Worked | None:
+def dimming_found(matches: Sequence[Match], responses: Responses) -> dict[str, Dimming]:
+    """How each kind of bulb dims as these matches, one Frame's, found it."""
+    reader = _Reader(matches, responses, {})
+    _states(reader)
+    return reader.solved().found
+
+
+def work_out(matches: Sequence[Match], *, responses: Responses, dimming: Mapping[str, Dimming],
+             fixed: RoomLightId | None, modelled: RoomLightId | None) -> Worked | None:
     """Every value from the standing `matches` (module rules); None before a display state opened.
     `fixed`: the house's light nobody reports, which draws the rest; `modelled`: the daylight no Sensor
-    measures, drawn once anything here was matched."""
-    reader = _Reader(matches, responses)
+    measures, drawn once anything here was matched; `dimming`: what the other Frames' matches found."""
+    reader = _Reader(matches, responses, dimming)
     first = next((match.seen for match in reader.matches if isinstance(match.seen, StateSeen)), None)
     if first is None:
         return None
-    looks = [match.seen.answer for match in reader.matches if isinstance(match.seen, LookSeen) and match.kind is Kind.PRINT]
     typed = [(match, match.seen) for match in reader.matches if isinstance(match.seen, TypedSeen)]
-    glasses = [seen.glass for _, seen in typed if seen.glass is not None]
-    reader.glass = (glasses[-1] if glasses else first.glass) or 0.0
-    if BLACKS_GLOW in looks:
-        reader.glass = max(reader.glass, GLASS_SEEN)
+    reader.glass = first.glass or 0.0
+    for match in reader.matches:            # the newest word on it: typed, or "blacks glow"
+        if isinstance(match.seen, TypedSeen) and match.seen.glass is not None:
+            reader.glass = match.seen.glass
+        elif isinstance(match.seen, LookSeen) and match.kind is Kind.PRINT and match.seen.answer == BLACKS_GLOW:
+            reader.glass = max(reader.glass, GLASS_SEEN)
     _states(reader)
     state = reader.states[-1]
     solved = reader.solved()
@@ -521,7 +537,7 @@ def work_out(matches: Sequence[Match], *, responses: Responses, fixed: RoomLight
         match, seen = rooms[-1]
         lump = _lump(reader, solved, base)
         for lit in seen.lights:
-            if lit.light in lump and not lit.measured:
+            if lit.light in lump:
                 old = views.get(lit.light, ())
                 lux, tint = _lux(lump[lit.light]), _tint(by_bulb.get(lit.bulb, middle))
                 view = old[0].model_copy(update={"lux": lux, "tint": tint}) if len(old) == 1 and isinstance(
@@ -536,7 +552,7 @@ def work_out(matches: Sequence[Match], *, responses: Responses, fixed: RoomLight
     # The rest is the house's fixed light; until it is matched it counts with the lamps.
     if fixed is not None and rooms:
         match, seen = rooms[-1]
-        lamps = [lit for lit in seen.lights if lit.light != fixed]
+        lamps = _lamps(seen)
         rests = reader.counting(Kind.REST)
         if rests:
             rest_match, rest_seen = rests[-1]
@@ -558,14 +574,12 @@ def work_out(matches: Sequence[Match], *, responses: Responses, fixed: RoomLight
         put(modelled, WashLight(light=modelled, lux=MODEL_LUX, reference=AtReading(lux=MODEL_LUX), tint=_tint(middle)),
             math.inf if modelled not in typed_at else typed_at[modelled])
 
-    for match in reader.matches:
-        if isinstance(match.seen, ReachesSeen):
-            for light in match.seen.not_reach:
-                own = solved.own.get(light)
-                if own is None or own.match.at < match.at:
-                    put(light, None, match.at)
+    for light, (reaches, said_at) in reach_said(reader.matches).items():
+        own_match = solved.own.get(light)
+        if not reaches and (own_match is None or own_match.match.at < said_at):
+            put(light, None, said_at)
 
-    lights = tuple(view for light in order for view in views[light])[:FRAME_LIGHTS_MAX]
+    lights = _strongest([view for light in order for view in views[light]], {fixed, modelled})
     standing = {light: LightStanding(None, None, False) for light in dict.fromkeys(view.light for view in lights)}
     for light, own in solved.own.items():
         if light in standing and typed_at.get(light, -math.inf) < own.match.at:
@@ -574,11 +588,18 @@ def work_out(matches: Sequence[Match], *, responses: Responses, fixed: RoomLight
     return Worked(
         state=state, display=_display(reader, first, typed), correction=_correction(reader, first, typed),
         lights=lights, standing=standing, tint=_tint(middle),
-        dimming={lit.light: solved.dimming[lit.bulb] for own in solved.own.values() for lit in own.seen.lights
-                 if lit.bulb in solved.dimming},
+        dimming=solved.dimming,
         rest=None if solved.rest is None else luminance(next(iter(solved.rest.values()), (0.0, 0.0, 0.0))),
         together=_check(reader, Kind.TOGETHER, solved), room=_check(reader, Kind.ROOM, solved), daylight=daylight,
         room_at=rooms[-1][0].at if rooms else None)
+
+
+def _strongest(views: Sequence[FrameLight], first: set[RoomLightId | None]) -> tuple[FrameLight, ...]:
+    """The FRAME_LIGHTS_MAX lights that matter most here, in their order: `first`, then the brightest."""
+    if len(views) <= FRAME_LIGHTS_MAX:
+        return tuple(views)
+    kept = sorted(range(len(views)), key=lambda at: (views[at].light not in first, -views[at].lux))[:FRAME_LIGHTS_MAX]
+    return tuple(views[at] for at in sorted(kept))
 
 
 def _display(reader: _Reader, first: StateSeen, typed: Sequence[tuple[Match, TypedSeen]]) -> DisplayLight:
@@ -612,10 +633,10 @@ def _daylight(reader: _Reader, solved: _Solved) -> tuple[tuple[DaylightSeen, ...
     Frame's view of the window from the newest one seen at more than one card."""
     samples, window = [], None
     for match, seen in reader.counting(Kind.DAYLIGHT):
-        if not seen.cards or seen.sun is None:
+        if not seen.cards:
             continue
         lights = reader.at(match, seen)
-        known, _ = reader.summed(replace_lights(seen), solved)
+        known, _ = reader.summed(seen, solved)
         first = lights[seen.cards[0].card]
         lux = max(LEAST_OWN * luminance(first), luminance(first) - known)
         samples.append(DaylightSeen(match.at, lux, seen.sun))
@@ -631,11 +652,6 @@ def _daylight(reader: _Reader, solved: _Solved) -> tuple[tuple[DaylightSeen, ...
     return tuple(samples), window
 
 
-def replace_lights(seen: CardSeen) -> CardSeen:
-    """`seen` with its lamps alone: a measured light is not one of the lamps to take off."""
-    return seen.model_copy(update={"lights": tuple(lit for lit in seen.lights if not lit.measured)})
-
-
 def light_at_card(worked: Worked, lights: Iterable[LitLight], card: CardDrive | tuple[float, float],
                   responses: Responses) -> Linear:
     """What the worked-out lights say falls at a place while `lights` are on, rgb lux: where a pad
@@ -645,25 +661,17 @@ def light_at_card(worked: Worked, lights: Iterable[LitLight], card: CardDrive | 
     for lit in lights:
         response = responses.get(lit.light)
         level = min(1.0, lit.level)
-        share = response(level) if response is not None else level ** worked.dimming.get(lit.light, 1.0)
+        share = response(level) if response is not None else level ** worked.dimming.get(lit.bulb, 1.0)
         for view in worked.lights:
             if view.light != lit.light:
                 continue
             lux = view.lux * share_at(view, across, up)
             lux *= lit.level / view.reference.lux if isinstance(view.reference, AtReading) else share
-            for channel, value in enumerate(tinted(lit.colour, view.tint)):
+            gains = None if view.tint is None else (view.tint.red, view.tint.green, view.tint.blue)
+            for channel, value in enumerate(turned(lit.colour, gains)):
                 total[channel] += lux * value
     return (total[0], total[1], total[2])
 
 
-def tinted(colour: Linear, tint: Tint | None) -> Linear:
-    """`colour` turned by `tint`, at luminance 1 (the Player's rule, player/geometry.py `_coloured`)."""
-    if tint is None:
-        return colour
-    turned = [channel * gain for channel, gain in zip(colour, (tint.red, tint.green, tint.blue), strict=True)]
-    shine = sum(weight * channel for weight, channel in zip(LUMA, turned, strict=True))
-    return (turned[0] / shine, turned[1] / shine, turned[2] / shine)
-
-
 __all__ = ["BLACKS_GLOW", "EVEN", "GLASS_SEEN", "MODELLED", "MODEL_LUX", "Check", "DaylightSeen", "LightStanding",
-           "State", "Worked", "drive_of", "light_at_card", "light_of", "share_at", "tinted", "work_out"]
+           "State", "Worked", "dimming_found", "drive_of", "light_at_card", "light_of", "share_at", "work_out"]

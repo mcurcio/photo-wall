@@ -7,11 +7,14 @@ from uuid import uuid4
 
 import pytest
 
+from central.display_setup.daylight import clear_sky_lux
 from central.frame_setup.curve import GreyCurve, correction_for, fitted
+from central.frame_setup.daylight import daylight_now
 from central.frame_setup.model import (
     ACROSS,
     CardDrive,
     CardSeen,
+    Dimming,
     GreysSeen,
     Kind,
     LitLight,
@@ -25,7 +28,9 @@ from central.frame_setup.pad import Closeness
 from central.frame_setup.work_out import (
     MODEL_LUX,
     MODELLED,
+    DaylightSeen,
     State,
+    dimming_found,
     drive_of,
     light_of,
     share_at,
@@ -81,7 +86,7 @@ class Room:
                                                            for light in (.5, .25, .0625, .015625))))
 
     def worked(self, **more):
-        return work_out(self.rows, **{"responses": {}, "fixed": "room", "modelled": None, **more})
+        return work_out(self.rows, **{"responses": {}, "dimming": {}, "fixed": "room", "modelled": None, **more})
 
     def drawn(self, worked, on, card):
         """The luma the worked-out lights draw at a card."""
@@ -120,7 +125,7 @@ def test_greys_come_back_and_correct_the_display_to_the_players_curve():
 
 
 def test_nothing_is_worked_out_before_a_display_state_opened():
-    assert work_out([], responses={}, fixed=None, modelled=None) is None
+    assert work_out([], responses={}, dimming={}, fixed=None, modelled=None) is None
 
 
 def test_the_room_match_sizes_every_light_that_was_on_and_retires_the_placeholder():
@@ -173,7 +178,7 @@ def test_a_matched_light_brighter_than_the_whole_room_was_is_a_failed_check():
     room.lamps["sofa"] = (150.0, WARM, None, 1.0)
     room.see(Kind.LIGHT, {"sofa": 1.0}, light="sofa", direction=ACROSS)
     worked = room.worked()
-    assert worked.room.failed and worked.room.blame == "sofa"
+    assert worked.room.failed
 
 
 def test_greys_redone_later_rework_every_light_and_ask_for_no_match_again():
@@ -187,7 +192,7 @@ def test_greys_redone_later_rework_every_light_and_ask_for_no_match_again():
     wrong = room.worked()
     room.greys()
     right = room.worked()
-    assert abs(right.together.off) < .01 and wrong.together.failed and wrong.together.blame == "greys"
+    assert abs(right.together.off) < .01 and wrong.together.failed
     assert next(v.lux for v in right.lights if v.light == "sofa") == pytest.approx(60, rel=.02)
 
 
@@ -289,3 +294,51 @@ def test_the_glass_is_taken_off_once_blacks_look_grey():
     room.keep(LookSeen(kind=Kind.PRINT, answer="blacks-glow"))
     assert room.worked().display.glass == .015
     assert math.isclose(room.worked().lights[0].lux, 60 / (1 - .015 / .9), rel_tol=.02)
+
+
+def test_a_bulbs_dimming_comes_from_the_newest_frame_that_found_it():
+    room = evening()
+    room.see(Kind.LIGHT, {"wall": 1.0}, light="wall", direction=ACROSS)
+    room.see(Kind.LIGHT, {"wall": .25}, light="wall", low=True)
+    found = dimming_found(room.rows, {})["wall"]
+    assert found.power == pytest.approx(1.8, abs=.02)
+    newer, older = Dimming(1.3, found.at + 1), Dimming(1.3, found.at - 1)
+    assert room.worked(dimming={"wall": newer}).dimming["wall"] == 1.3
+    assert room.worked(dimming={"wall": older, "sofa": newer}).dimming == {"wall": found.power, "sofa": 1.3}
+
+
+def test_the_last_word_on_whether_a_light_reaches_counts():
+    room = evening()
+    room.see(Kind.ROOM, {"sofa": 1.0, "wall": 1.0})
+    room.keep(ReachesSeen(reach=("sofa",), not_reach=("wall",)))
+    room.keep(ReachesSeen(reach=("sofa", "wall"), not_reach=()))
+    assert {view.light for view in room.worked().lights} == {"sofa", "wall"}
+
+
+def test_a_frame_keeps_the_sixteen_brightest_of_more_lights():
+    room = Room()
+    room.lamps = {f"lamp-{at:02d}": (10.0 + at, WARM, None, 1.0) for at in range(18)}
+    for lamp in room.lamps:
+        room.see(Kind.LIGHT, {lamp: 1.0}, light=lamp, direction=ACROSS)
+    assert [view.light for view in room.worked().lights] == ["room", *sorted(room.lamps)[3:]]
+
+
+def test_the_newest_word_on_the_glass_counts():
+    room = evening()
+    room.see(Kind.ROOM, {"sofa": 1.0})
+    room.keep(TypedSeen(glass=.002))
+    room.keep(LookSeen(kind=Kind.PRINT, answer="blacks-glow"))
+    assert room.worked().display.glass == .015
+    room.keep(LookSeen(kind=Kind.PRINT, answer="right"))
+    assert room.worked().display.glass == .015
+    room.keep(TypedSeen(glass=0.0))
+    assert room.worked().display.glass == 0
+
+
+def test_a_low_suns_match_is_not_carried_to_noon_in_full():
+    def sun(at: float) -> tuple[float, float]:
+        return (2.0 + at / 200, 120.0)
+    low = DaylightSeen(at=0.0, lux=100.0, sun=(2.0, 120.0))
+    noon = daylight_now([low], (), sun, 9600.0)
+    assert 100 < noon <= 100 * clear_sky_lux(50.0) / clear_sky_lux(10.0) * 1.001
+    assert daylight_now([DaylightSeen(at=0.0, lux=100.0, sun=None)], (), sun, 9600.0) == daylight_now((), (), sun, 9600.0)

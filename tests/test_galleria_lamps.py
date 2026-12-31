@@ -34,10 +34,12 @@ def lamps(monkeypatch):
 
 
 class Home:
-    def __init__(self, *, manual=(), adaptive=True):
+    def __init__(self, *, manual=(), adaptive=True, names_lights=True):
         self.calls: list[tuple[str, str, dict]] = []
         switch = SimpleNamespace(attributes={"manual_control": list(manual),
                                              "configuration": {"lights": ["light.a", "light.b"]}})
+        if not names_lights:
+            del switch.attributes["configuration"]          # "include config in attributes" is off by default
         self.states = SimpleNamespace(async_all=lambda _domain: [switch] if adaptive else [])
         self.services = SimpleNamespace(async_call=self._call, has_service=lambda *_: adaptive)
 
@@ -74,6 +76,15 @@ def test_the_lamps_are_handed_back_to_adaptive_lighting_but_one_taken_over_by_a_
         ("scene", "turn_on"), ("scene", "delete"), ("adaptive_lighting", "set_manual_control")]
     assert after[2][2] == {"lights": ["light.a"], "manual_control": False}
     assert not keeper.active
+
+
+def test_adaptive_lighting_that_does_not_name_its_lights_gets_every_kept_one_back(lamps):
+    home = Home(manual=["light.b"], names_lights=False)
+    keeper = lamps.LampKeeper(home)
+    asyncio.run(keeper.apply(_asks(), 1.0))
+    asyncio.run(keeper.apply(None, 2.0))
+    assert [data for _, service, data in home.calls if service == "set_manual_control"] == [
+        {"lights": ["light.a"], "manual_control": False}]
 
 
 def test_a_house_without_adaptive_lighting_only_gets_its_lamps_back(lamps):

@@ -12,7 +12,7 @@ import { Section } from "../../ui/section";
 import { Buttons, Inline, Stack } from "../../ui/stack";
 import type { FrameSetupState } from "./use-frame-setup";
 import {
-  ENDED_NEXT, endedWords, holdWords, nextWords, OFF_WORDS, type OffKind, PART_NAMES, refusalWords, stepWords,
+  ENDED_NEXT, endedWords, holdWords, nextWords, OFF_WORDS, type OffKind, PART_NAMES, refusalWords, stepWords, UNPROVED,
 } from "./words";
 
 export const SETUP_TITLE = "Set up this Frame";
@@ -130,7 +130,8 @@ export function FrameSetup({ view, busy, problem, ended, now, onOpen, onCarryOn,
         )}
         <TaskList label="Parts" disabled={busy} onOpen={(id) => onOpen(id as Part)}
           tasks={view.steps.map((step) => ({ id: step.part, name: PART_NAMES[step.part], state: stepWords(step, now), severity: MARKS[step.state] }))} />
-        {view.room?.failed === true && ended === null && <Note>{endedWords("room", "off")}</Note>}
+        {view.room_off && ended === null && <Note>{endedWords("room", "off")}</Note>}
+        {view.unproved && ended === null && <Note>{UNPROVED}</Note>}
         <Inline>
           {view.sitting !== null ? <Button variant="primary" disabled={busy} onClick={onCarryOn}>{`Carry on: ${PART_NAMES[view.sitting.part]}`}</Button>
             : after !== undefined ? <Button variant="primary" disabled={busy} onClick={() => onOpen(after)}>{PART_NAMES[after]}</Button>

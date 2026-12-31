@@ -22,6 +22,8 @@ export const Finished: Story = { args: { view: FINISHED } };
 export const JustEnded: Story = { args: { ended: { part: "room", how: "done" } } };
 /** The lights together did not add up: the greys are named, and offered. */
 export const GreysOff: Story = { args: { ended: { part: "lights", how: "greys-off" } } };
+/** A display that hides fine patterns: its greys rest on the lamps, unchecked. */
+export const Unproved: Story = { args: { view: { ...FINISHED, unproved: true } } };
 /** A part is open, here before a reload or on another phone. */
 export const CarryOn: Story = { args: { view: { ...PARTLY, sitting: { ...SITTING, part: "lights" } } } };
 /** "Just for now" is in force. */

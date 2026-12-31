@@ -193,14 +193,14 @@ def run(world: World, part: Part, person: Person | None = None, until=lambda sit
 
 
 def worked(world: World):
-    return work_out(world.matches, responses={}, fixed="room", modelled="daylight")
+    return work_out(world.matches, responses={}, dimming={}, fixed="room", modelled="daylight")
 
 
 def drawn(world: World, levels: dict[str, float], card: int) -> float:
     """The paper's light the Player will draw at a card, against the card's own."""
     found = worked(world)
     place = drawings.cards(SCREEN)[card]
-    lights = [flow.LitLight(light=k, level=v, colour=world.lamps[k].colour, bulb="") for k, v in levels.items() if v]
+    lights = [flow.LitLight(light=k, level=v, colour=world.lamps[k].colour, bulb=f"bulb-{world.lamps[k].dimming}-{world.lamps[k].dimmable}") for k, v in levels.items() if v]
     light = luminance(light_at_card(found, lights, (place.across_mm, place.up_mm), {}))
     fixed = sum(view.lux for view in found.lights if view.light == "room")
     return (light + fixed) / luminance(world.on_card(card, levels))
@@ -263,7 +263,7 @@ def test_a_whole_evening_ends_with_every_mix_of_lamps_right_at_the_cards():
     assert outcome.ended == "matches"
     found = worked(world)
     assert set(found.standing) == {"sofa", "ceiling", "reading", "shelf", "room", "daylight"}
-    assert found.dimming["shelf"] == found.dimming["ceiling"] == pytest.approx(1.7, abs=.15)   # one dimmer asked twice
+    assert found.dimming["bulb-1.7-True"] == pytest.approx(1.7, abs=.15)   # one dimmer asked twice
     for levels in ({"sofa": 1.0}, {"ceiling": .3}, {"ceiling": .6, "reading": 1.0}, {"shelf": .5, "sofa": .4},
                    {"sofa": 1.0, "ceiling": 1.0, "reading": 1.0, "shelf": 1.0}):
         assert drawn(world, levels, 1) == pytest.approx(1, abs=.10), levels
@@ -379,3 +379,137 @@ def test_every_picture_is_a_drawing_a_player_takes():
                         *(drawings.near_white(screen, row) for row in range(4))):
             assert valid_drawing(drawing)
             assert all(x + w <= screen.width and y + h <= screen.height for x, y, w, h, *_ in drawing)
+
+
+class Saying(Person):
+    """Answers some asks with a set word, in turn (the last one again), and the rest as it sees them."""
+
+    def __init__(self, world: World, **words: list[str]):
+        super().__init__(world)
+        self.words = words
+
+    def answer(self, sitting) -> Answer:
+        said = self.words.get(sitting.ask.name)
+        if said is None:
+            return super().answer(sitting)
+        return Answer(choice=said.pop(0) if len(said) > 1 else said[0])
+
+
+def _true_room(**more) -> World:
+    return replace(family_room(), curve=GreyCurve(), **more)
+
+
+def test_a_measured_light_is_no_lamp_of_tonights_match():
+    world = _true_room(sun=None, day=5.0)
+    outcome = run(world, Part.ROOM, until=lambda sitting: sitting.ask is Ask.PAD)
+    assert "daylight" not in {lit.light for lit in flow.lit_lights(outcome.sitting, world.house())}
+
+
+def test_a_new_display_state_is_tied_by_a_room_matched_with_no_lamp_on():
+    world = _true_room(rest=30.0)
+    for lamp in world.lamps.values():
+        lamp.level = 0.0
+    assert run(world, Part.ROOM).ended == "done"
+    world.m = 450.0
+    assert run(world, Part.CHANGED).ended == "done"
+    assert worked(world).state.tied and worked(world).display.matched_lux == pytest.approx(450, rel=.07)
+
+
+def test_any_part_ties_changed_settings_first_once_it_is_dark():
+    world = _true_room()
+    run(world, Part.ROOM)
+    world.sun, world.m = (20.0, 180.0), 450.0
+    assert run(world, Part.CHANGED).ended == "match-tonight" and not worked(world).state.tied
+    world.sun = (-20.0, 280.0)
+    for part in (Part.ROOM, Part.LIGHTS, Part.CHECK):
+        assert flow.opened(part, world.house()).sitting.part is Part.CHANGED
+    run(world, Part.LIGHTS)
+    assert worked(world).state.tied and flow.opened(Part.LIGHTS, world.house()).sitting.part is Part.LIGHTS
+
+
+def test_settings_that_make_the_display_dim_itself_are_found_by_the_match_after_them():
+    world = _true_room()
+    run(world, Part.ROOM)
+    world.dims = True
+    assert run(world, Part.CHANGED).ended == "display-dims"
+    assert not worked(world).state.holds
+    assert flow.opened(Part.LIGHTS, world.house()).sitting.part is Part.CHANGED, "its menu changed again, then the match"
+    world.dims = False
+    assert run(world, Part.LIGHTS).ended == "done" and worked(world).state.holds
+
+
+def test_a_display_that_hides_fine_patterns_is_never_asked_about_its_greys():
+    world = family_room()
+    assert run(world, Part.DISPLAY, Saying(world, PLAINEST=["cannot"])).ended != "greys-next"
+    run(world, Part.ROOM)
+    run(world, Part.CHANGED)
+    assert Ask.GLANCE not in world.asks and Ask.SQUARE not in world.asks and Ask.PAD in world.asks
+    assert run(world, Part.GREYS, Saying(world, PLAINEST=["cannot"])).ended == "fine-patterns"
+    assert run(world, Part.GREYS).ended == "done", "found the plainest picture after all: the squares"
+    assert world.asks[0] is Ask.PLAINEST and worked(world).state.greys == "matched"
+
+
+def test_a_square_that_comes_back_twice_is_not_kept():
+    world = family_room()
+    assert run(world, Part.GREYS, Saying(world, COMES_BACK=["yes"])).ended == "fine-patterns"
+    assert world.asks.count(Ask.COMES_BACK) == 2 and worked(world).state.greys == "untrue"
+    world = family_room()
+    assert run(world, Part.GREYS, Saying(world, COMES_BACK=["yes", "no"])).ended == "done"
+
+
+def test_a_light_removed_from_the_house_under_a_part_is_passed_over():
+    world = _true_room()
+    run(world, Part.ROOM)
+    outcome = run(world, Part.LIGHTS, until=lambda sitting: sitting.ask is Ask.PAD and sitting.light is not None)
+    gone = outcome.sitting.light
+    del world.lamps[gone], world.lamps[outcome.sitting.queue[0]]
+    after = flow.answered(outcome.sitting, Answer(choice="brighter"), world.house())
+    assert after.keep == () and after.sitting.light == outcome.sitting.queue[1]
+
+
+def test_a_lamp_home_assistant_cannot_dim_keeps_its_one_match():
+    world = _true_room()
+    run(world, Part.ROOM)
+    outcome = run(world, Part.LIGHTS, until=lambda sitting: sitting.low)
+    before = len(world.matches)
+    after = flow.answered(outcome.sitting, Answer(choice="switched"), world.house())
+    assert after.sitting.ask is Ask.NEXT and after.keep == () and len(world.matches) == before
+
+
+def test_lamps_on_one_switch_are_matched_once():
+    world = _true_room()
+    run(world, Part.ROOM)
+    outcome = run(world, Part.LIGHTS, until=lambda sitting: sitting.ask is Ask.WHERE)
+    also = outcome.sitting.queue[0]
+    world.lamps[also].level = 1.0
+    joined = flow.answered(outcome.sitting, Answer(choice="one-switch"), world.house()).sitting
+    assert also in joined.joined and also not in joined.queue
+
+
+def test_only_a_light_of_its_own_can_be_said_not_to_reach():
+    world = _true_room()
+    run(world, Part.ROOM)
+    world.sun, world.day = (30.0, 200.0), 300.0
+    outcome = run(world, Part.DAYLIGHT, until=lambda sitting: sitting.ask is Ask.WHERE)
+    if outcome.sitting is not None:
+        with pytest.raises(SetupRefused, match="not_an_answer"):
+            flow.answered(outcome.sitting, Answer(choice="does-not-reach"), world.house())
+
+
+def test_a_card_darker_than_the_screens_own_black_ends_the_pad():
+    world = _true_room()
+    outcome = run(world, Part.ROOM, until=lambda sitting: sitting.ask is Ask.PAD)
+    sitting = outcome.sitting
+    for _ in range(40):
+        if sitting is None or sitting.ask is not Ask.PAD:
+            break
+        sitting = flow.answered(sitting, Answer(choice="dimmer"), world.house()).sitting
+    else:
+        raise AssertionError("the pad never ends")
+
+
+def test_the_paper_chosen_is_kept_with_the_look_at_the_print():
+    world = _true_room()
+    run(world, Part.ROOM)
+    run(world, Part.PRINT)
+    assert world.matches[-1].seen.paper == "canvas"

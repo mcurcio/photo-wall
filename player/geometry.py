@@ -84,6 +84,7 @@ from contracts.light_physics import (
     close_share,
     colour_light,
     smoothstep,
+    turned,
 )
 from contracts.lut import LUT_GRID, lut_offset
 from contracts.models import PhotoCrop
@@ -499,10 +500,7 @@ def light_lux_on_frame(lighting: FrameLighting, document: RoomLightsDocument | N
 
 def _coloured(lux: float, colour: LightColour, tint: Tint | None = None) -> Linear:
     """`lux` of a light of `colour` turned by `tint`, at luminance 1 per lux."""
-    light = colour_light(colour)
-    if tint is not None:
-        light = tuple(map(mul, light, (tint.red, tint.green, tint.blue)))
-        light = tuple(channel / sum(map(mul, LUMA, light)) for channel in light)
+    light = turned(colour_light(colour), None if tint is None else (tint.red, tint.green, tint.blue))
     return tuple(lux * channel for channel in light)
 
 

@@ -41,12 +41,13 @@ export function useFrameSetup(frameId: string, shown: boolean): FrameSetupState 
   const [ended, setEnded] = useState<FrameSetupState["ended"]>(null);
   const newest = useRef<{ view: SetupView | null; followed: string | null }>({ view: null, followed: null });
   const pressing = useRef(false);
+  const presses = useRef(0);          // a read that set off before the last press says what was before it
+  const stopping = useRef(false);     // Stop was pressed while an answer was on its way
+  const left = useRef(false);
 
   const take = useCallback((next: SetupView) => {
     const held = newest.current;
     const [was, now] = [held.view?.sitting ?? null, next.sitting];
-    // A read that set off before the last press says what was asked before it.
-    if (was !== null && now !== null && was.sitting_id === now.sitting_id && now.sequence < was.sequence) return;
     if (held.followed !== null && now?.sitting_id !== held.followed) {
       setEnded({ part: was?.part ?? null, how: next.ended ?? "stopped" });
       setFollowed(null);
@@ -59,8 +60,9 @@ export function useFrameSetup(frameId: string, shown: boolean): FrameSetupState 
   const read = useCallback(async () => {
     const sitting = newest.current.followed;
     if (pressing.current) return null;
+    const before = presses.current;
     const answer = sitting === null ? await readSetup(frameId) : await stayInSetup(frameId, { sitting_id: sitting });
-    if (!pressing.current && answer.ok) take(answer.view);
+    if (before === presses.current && answer.ok) take(answer.view);
     return null;
   }, [frameId, take]);
   const sitting = view?.sitting ?? null;
@@ -72,9 +74,19 @@ export function useFrameSetup(frameId: string, shown: boolean): FrameSetupState 
   const press = useCallback(async (send: () => Promise<SetupRead>, follow: boolean) => {
     if (pressing.current) return;
     pressing.current = true;
+    presses.current += 1;
     setBusy(true);
     setProblem(null);
-    const answer = await send();
+    let answer = await send();
+    const opened = follow && answer.ok ? answer.view.sitting : null;
+    if (left.current && opened !== null) {          // the page was left meanwhile: nobody follows this part
+      pressing.current = false;
+      void stopSetup(frameId, { sitting_id: opened.sitting_id });
+      return;
+    }
+    const under = opened?.sitting_id ?? newest.current.followed;
+    if (stopping.current && under !== null) answer = await stopSetup(frameId, { sitting_id: under });
+    stopping.current = false;
     pressing.current = false;
     setBusy(false);
     if (!answer.ok) {
@@ -82,12 +94,12 @@ export function useFrameSetup(frameId: string, shown: boolean): FrameSetupState 
       return;
     }
     if (follow) {
-      newest.current.followed = answer.view.sitting?.sitting_id ?? null;
+      newest.current.followed = opened?.sitting_id ?? null;
       setFollowed(newest.current.followed);
       setEnded(null);
     }
     take(answer.view);
-  }, [take]);
+  }, [frameId, take]);
 
   const open = useCallback((part: Part) => { void press(() => openSetup(frameId, { part }), true); }, [frameId, press]);
   const carryOn = useCallback(() => {
@@ -101,6 +113,10 @@ export function useFrameSetup(frameId: string, shown: boolean): FrameSetupState 
     void press(() => answerSetup(frameId, { sitting_id: at.sitting_id, sequence: at.sequence, answer: given }), false);
   }, [frameId, press]);
   const stop = useCallback(() => {
+    if (pressing.current) {
+      stopping.current = true;
+      return;
+    }
     const id = newest.current.followed;
     if (id !== null) void press(() => stopSetup(frameId, { sitting_id: id }), false);
   }, [frameId, press]);
@@ -111,9 +127,11 @@ export function useFrameSetup(frameId: string, shown: boolean): FrameSetupState 
   useEffect(() => {
     if (!shown) return undefined;
     clearTimeout(leaving.current);
+    left.current = false;
     const held = newest.current;
     return () => {
       leaving.current = setTimeout(() => {
+        left.current = true;
         const id = held.followed;
         if (id === null) return;
         held.followed = null;

@@ -86,17 +86,19 @@ class LampKeeper:
             await self._call("scene", "turn_on", {"entity_id": f"scene.{scene_id}"})
             await self._call("scene", "delete", {"entity_id": f"scene.{scene_id}"})
         if self._hass.services.has_service("adaptive_lighting", "set_manual_control"):
-            followed = self._followed()
-            for entity_id in sorted((self._kept & followed) - self._by_hand):
+            for entity_id in sorted(self._followed() - self._by_hand):
                 await self._call("adaptive_lighting", "set_manual_control",
                                  {"lights": [entity_id], "manual_control": False})
         self._run, self._until = None, 0.0
         self._scenes, self._kept, self._applied, self._by_hand = [], set(), {}, set()
 
     def _followed(self) -> set[str]:
-        """The lights Adaptive Lighting drives: its switches name them while they are on."""
-        return {light for state in self._hass.states.async_all("switch") if "manual_control" in state.attributes
-                for light in state.attributes.get("configuration", {}).get("lights", ())}
+        """The kept lights Adaptive Lighting may drive. Its switches name them only where "include config in
+        attributes" is on (it is off by default): else every kept light, and it refuses one it does not know."""
+        switches = [state.attributes for state in self._hass.states.async_all("switch") if "manual_control" in state.attributes]
+        if not all("configuration" in switch for switch in switches):
+            return {light for light in self._kept if light.startswith("light.")}
+        return self._kept & {light for switch in switches for light in switch["configuration"].get("lights", ())}
 
     def _taken_over(self) -> set[str]:
         """The lights Adaptive Lighting leaves alone now, because a person set them."""
