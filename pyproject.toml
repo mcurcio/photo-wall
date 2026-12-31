@@ -287,6 +287,16 @@ forbidden_modules = ["media", "httpx", "nodeapi", "psycopg", "psycopg_pool", "pr
                      "central.operator_auth"]
 
 [[tool.importlinter.contracts]]
+# Decision 0048: setting up a Frame by eye (what is asked, what a match means, the values worked out) is
+# pure; the store, the lamps and the routes are infra's.
+name = "Frame setup is pure"
+type = "forbidden"
+source_modules = ["central.frame_setup"]
+forbidden_modules = ["media", "httpx", "nodeapi", "psycopg", "psycopg_pool", "procrastinate", "fastapi",
+                     "starlette", "player", "central.infra", "central.db", "central.app", "central.registry",
+                     "central.coordination", "central.scheduler", "central.operator_auth"]
+
+[[tool.importlinter.contracts]]
 # Decision 0036: a Frame's status composes what each owner already judged; it judges nothing and does
 # no I/O. It reads the vocabularies of displays, power, why, Central's errors and the photo library.
 name = "Frame status is pure"

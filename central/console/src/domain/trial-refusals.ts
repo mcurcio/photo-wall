@@ -17,6 +17,7 @@ const EDITOR_CLOSED = "The editor closed. It starts again in a moment; then rest
 export const TRIAL_REFUSAL_WORDS: Record<TrialRefusal, string> = {
   trial_already_active: "Another window is adjusting this Frame. Photo Wall tries again once it closes.",
   trial_baseline_revision_changed: OVERTAKEN,
+  setup_open: "This Frame is being set up by eye. Finish or stop that first (Overview tab).",
   trial_unknown: EDITOR_CLOSED,
   trial_ended: EDITOR_CLOSED,
   trial_sequence_conflict: "Another window changed this Frame at the same moment.",
