@@ -32,6 +32,9 @@ dependencies = [
   # validated by PyJWT over `cryptography` (pinned above), never by hand. Only
   # central/infra/jwt_signature.py imports it.
   "pyjwt[crypto]==2.15.1",
+  # Central's metrics for Prometheus (decision 0052): the official client writes the text format and answers
+  # the scrape. Only central/infra/metrics.py imports it.
+  "prometheus-client==0.27.0",
 ]
 
 [dependency-groups]
@@ -342,6 +345,12 @@ name = "Only the signature check imports PyJWT"
 type = "protected"
 protected_modules = ["jwt"]
 allowed_importers = ["central.infra.jwt_signature"]
+
+[[tool.importlinter.contracts]]
+name = "Only the metrics door imports the Prometheus client"
+type = "protected"
+protected_modules = ["prometheus_client"]
+allowed_importers = ["central.infra.metrics"]
 
 [[tool.importlinter.contracts]]
 # Fleet and the registry write a Frame's lighting through central/frame_lighting's port, never the

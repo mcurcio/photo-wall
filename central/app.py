@@ -68,6 +68,7 @@ from central.infra.home_wakes import HOME_CHANNEL, PresentingWakes
 from central.infra.house_store import PgHouse, seed_house
 from central.infra.light_sensor_judge import PI_SOURCE, PiMeterAdvice, is_node
 from central.infra.message_sender import HttpMessageSender
+from central.infra.metrics import METRICS_PORT_ENV, CentralCollector, metrics_port, serve_metrics
 from central.infra.node_link_latest import read_from as read_node_states_from
 from central.infra.node_record_retention import NodeRecordRetention
 from central.infra.node_state_mirror import NodeStateMirror
@@ -396,6 +397,7 @@ def create_app(
     problems = PgProblems(db, scheduler_facts, console_url=os.environ.get("PHOTO_WALL_CONSOLE_URL"))
     message_sender = message_sender or HttpMessageSender()
     problem_watch = ProblemWatch(problems, message_sender)
+    metrics_at = metrics_port(os.environ.get(METRICS_PORT_ENV))    # decision 0052: off unless the deployment names one
 
     @asynccontextmanager
     async def lifespan(app):
@@ -425,6 +427,10 @@ def create_app(
         if node_states is not None:
             undo_node_states = read_node_states_from(node_states[0])
             watching = asyncio.create_task(node_states[1].run_always(node_watch_wakes))
+        stop_metrics = None
+        if metrics_at is not None and isinstance(db, Database):
+            _, stop_metrics = serve_metrics(
+                CentralCollector(db, scheduler_facts, problem_watch.health, version), metrics_at)
         task = asyncio.create_task(run_scheduler_loop()) if run_scheduler else None
         told = asyncio.create_task(problem_watch.run()) if run_scheduler and isinstance(db, Database) else None
         listening = [] if not isinstance(db, Database) else [
@@ -435,6 +441,8 @@ def create_app(
         try:
             yield
         finally:
+            if stop_metrics is not None:
+                await asyncio.to_thread(stop_metrics)
             if watching is not None:
                 watching.cancel()
                 with contextlib.suppress(asyncio.CancelledError):

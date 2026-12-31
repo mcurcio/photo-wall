@@ -1721,3 +1721,20 @@ The Node's page › **Log** shows what that Node logged ([0051](decisions/0051-a
 - **"Part of the log did not reach Central":** the Node was away from Central for longer than its bus holds (1 MiB of log).
 - **Nothing at all:** the Node runs a version from before this, or its reader is down: `systemctl status photo-wall-logs.service` on the Node. The reader restarts by itself, has 48 MiB of its own, and nothing else on the Node waits for it.
 - **Who can read it:** a person or machine that may read the console. The Node's read-only door refuses it.
+
+## Metrics
+
+Central answers Prometheus when `PHOTO_WALL_METRICS_PORT` is set on its web process ([0052](decisions/0052-metrics-on-a-port-of-their-own.md)): `GET /metrics` on that port, over HTTP, with no sign-in. Keep the port on a monitoring network; it names Frames and Nodes. A value that is no port, or a port already taken, stops Central at its start.
+
+| Metric | Says |
+|---|---|
+| `photo_wall_info{version}` | the release Central runs |
+| `photo_wall_look_ok` | 0: the scrape could not read the database, and the numbers from it are left out |
+| `photo_wall_scheduler_running`, `photo_wall_scheduler_step_ok{step}` | the scheduler ticks; each of its steps works |
+| `photo_wall_problem_watch_ok` | 0: nobody is told of problems |
+| `photo_wall_problems_open{layer}`, `photo_wall_messages_waiting` | problems not over; messages still to be sent |
+| `photo_wall_node_online{node,serial}`, `photo_wall_node_info{node,serial,version}`, `photo_wall_player_running{node,serial}` | each Node, its release, its Player |
+| `photo_wall_node_reading{node,serial,reading,unit}` | what a Node measures of itself (`soc_temperature`, `memory_available`, ...), while it is online |
+| `photo_wall_frame_status{frame,word}` | 1 for each Frame's word now |
+
+Alert from outside on what Photo Wall cannot tell you itself: no answer to the scrape, `photo_wall_look_ok == 0`, `photo_wall_scheduler_running == 0` and `photo_wall_problem_watch_ok == 0`.
