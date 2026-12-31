@@ -1734,7 +1734,7 @@ Central answers Prometheus when `PHOTO_WALL_METRICS_PORT` is set on its web proc
 | `photo_wall_problem_watch_ok` | 0: nobody is told of problems |
 | `photo_wall_problems_open{layer}`, `photo_wall_messages_waiting` | problems not over; messages still to be sent |
 | `photo_wall_node_online{node,serial}`, `photo_wall_node_info{node,serial,version}`, `photo_wall_player_running{node,serial}` | each Node, its release, its Player |
-| `photo_wall_node_reading{node,serial,reading,unit}` | what a Node measures of itself (`soc_temperature`, `memory_available`, ...), while it is online |
+| `photo_wall_node_reading{node,serial,reading,source,unit}` | what a Node measures of itself (`soc_temperature`, `memory_available`, ...), while it is online |
 | `photo_wall_frame_status{frame,word}` | 1 for each Frame's word now |
 
 Alert from outside on what Photo Wall cannot tell you itself: no answer to the scrape, `photo_wall_look_ok == 0`, `photo_wall_scheduler_running == 0` and `photo_wall_problem_watch_ok == 0`.

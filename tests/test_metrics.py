@@ -61,7 +61,7 @@ def test_a_scrape_says_what_the_pages_say(registry):
     for serial in (SERIAL, AWAY):
         node_says(registry, node_state(serial))
         says(registry, serial, HOST_LINE, HOST_METRICS_KEY, encode_host_metrics_state(
-            HostMetricsState(valid_metrics((("soc_temperature", 81.5, "celsius"),)))))
+            HostMetricsState(valid_metrics((("soc_temperature", 81.5, "celsius", "host_core"),)))))
         read_by_central(registry, serial)
     player_says(registry, SERIAL, player_state(PlayerWord.STOPPED))
     frame(registry, "hall")
@@ -81,7 +81,7 @@ def test_a_scrape_says_what_the_pages_say(registry):
                          f"photo_wall_node_online{{{node}}} 1.0", f"photo_wall_player_running{{{node}}} 0.0",
                          f'photo_wall_node_online{{node="{node_name(AWAY)}",serial="{AWAY}"}} 0.0',
                          f'photo_wall_node_info{{{node},version="v1.2.3"}} 1.0',
-                         f'photo_wall_node_reading{{node="{node_name(SERIAL)}",reading="soc_temperature",serial="{SERIAL}",unit="celsius"}} 81.5'):
+                         f'photo_wall_node_reading{{node="{node_name(SERIAL)}",reading="soc_temperature",serial="{SERIAL}",source="host_core",unit="celsius"}} 81.5'):
             assert expected in lines
         assert any(line.startswith("process_resident_memory_bytes ") for line in lines)
         assert [line for line in lines if AWAY in line and not line.startswith("photo_wall_node_online")] == []

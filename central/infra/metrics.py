@@ -122,8 +122,8 @@ def _nodes(look: FleetLook, readings: dict[str, tuple[float, HostMetricsState]])
         _gauge("player_running", "1: the Node's Player runs and answers.", ("node", "serial"),
                [((node.name, node.serial), node.layers.player.state is PlayerWord.RUNNING) for node in online]),
         _gauge("node_reading", "What the Node measures of itself, in its own names and units.",
-               ("node", "serial", "reading", "unit"),
-               [((node.name, node.serial, metric.name, metric.unit), metric.value) for node in online
+               ("node", "serial", "reading", "source", "unit"),
+               [((node.name, node.serial, metric.name, metric.source, metric.unit), metric.value) for node in online
                 if node.device_id in readings for metric in readings[node.device_id][1].metrics])]
 
 
