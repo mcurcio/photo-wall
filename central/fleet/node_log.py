@@ -32,6 +32,8 @@ PAGE_LINES: Final = 200          # a page ends with the batch that fills it
 PAGE_BATCHES: Final = 500        # events one read looks through; a search with few hits answers what it has
 _READ_BATCHES: Final = 50
 
+# Every restart of a Node, or of its bus alone, leaves one of these.
+BUS_STARTED_AGAIN: Final = "The Node's bus started again here. The last lines before it may be missing."
 LogEntryKind = Literal["error", "warning", "information", "missing"]
 
 
@@ -59,7 +61,8 @@ class NodeLogView(BaseModel):
 
 @dataclass(frozen=True, slots=True)
 class _Kept:
-    """One event: a batch of lines, or a gap in them (`lost` None: how many is not known)."""
+    """One event: a batch of lines, or a gap in them (`lost` None: the Node's bus, which holds them in
+    memory, started again, so whether any was lost is not known)."""
     id: int
     recorded_at: float
     batch: LogBatch | None
@@ -116,7 +119,8 @@ def _entries(kept: _Kept) -> list[LogEntryView]:
     if batch is None:
         if kept.lost == 0:
             return []
-        return [_missing(kept.recorded_at, None, "Part of the log did not reach Central.")]
+        return [_missing(kept.recorded_at, None, BUS_STARTED_AGAIN if kept.lost is None
+                         else "Part of the log did not reach Central.")]
     entries = [LogEntryView(at=line.at, boot=batch.boot, source=line.source, kind=_kind(line.level), text=line.text,
                             repeated=line.repeated) for line in batch.lines]
     if batch.left_out:
@@ -184,4 +188,4 @@ class PgNodeLogs:
                 return
 
 
-__all__ = ["LogEntryKind", "LogEntryView", "NodeLogView", "PgNodeLogs"]
+__all__ = ["BUS_STARTED_AGAIN", "LogEntryKind", "LogEntryView", "NodeLogView", "PgNodeLogs"]

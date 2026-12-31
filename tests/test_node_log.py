@@ -69,11 +69,14 @@ def test_a_filter_looks_at_part_and_text_and_what_is_missing_always_shows(regist
     _keep(registry, 2, _line("camera back"), left_out=1)
     _keep(registry, 3, data=b"not a batch")
     with registry.db.transaction() as conn:
-        gap_events_in(conn, [GapEvent(DEVICE, LOG_RECORDS_STREAM, "e1", 3, None, 1004.0)])
+        gap_events_in(conn, [GapEvent(DEVICE, LOG_RECORDS_STREAM, "e1", 3, 4, 1004.0)])
     lost, left = "Part of the log did not reach Central.", "1 line is missing here: the Node logged faster than it sends."
     assert _said(_page(logs, problems=True)) == [lost, left, "late", "Camera lost"]
     assert _said(_page(logs, find=" CAMERA ")) == [lost, "camera back", left, "Camera lost"]
     assert _said(_page(logs, find="kernel")) == [lost, left, "late"]
+    with registry.db.transaction() as conn:       # the bus started again: whether any was lost nobody knows
+        gap_events_in(conn, [GapEvent(DEVICE, LOG_RECORDS_STREAM, "e1", 7, None, 1005.0)])
+    assert _said(_page(logs, find="kernel"))[0] == node_log.BUS_STARTED_AGAIN
     nothing = _page(logs, before=1)
     assert nothing.entries == () and nothing.older is None
 

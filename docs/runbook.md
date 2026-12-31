@@ -1729,6 +1729,7 @@ The Node's page › **Log** shows what that Node logged ([0051](decisions/0051-a
 
 - **What is there:** everything Photo Wall's own units say from information up, and warnings and errors from anything else, the kernel included. Debug lines stay on the Node.
 - **"Lines are missing here":** the Node logged faster than it may send (512 KiB at once, then 1 MiB an hour). Its own journal has them: `journalctl` on the Node, until it restarts.
+- **"The Node's bus started again here":** normal at each start of the Node. The bus keeps lines in memory, so what the Node said in its last seconds may not have reached Central.
 - **"Part of the log did not reach Central":** the Node was away from Central for longer than its bus holds (1 MiB of log).
 - **Nothing at all:** the Node runs a version from before this, or its reader is down: `systemctl status photo-wall-logs.service` on the Node. The reader restarts by itself, has 48 MiB of its own, and nothing else on the Node waits for it.
 - **Who can read it:** a person or machine that may read the console. The Node's read-only door refuses it.

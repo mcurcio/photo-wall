@@ -69,7 +69,7 @@ from test_fleet_attempts import DEVICE_ID, SERIAL
 from appliance.kernel.capacity import LINES
 from appliance.kernel.display_paths import DISPLAY_UNIT, RUNTIME, WAYLAND_SOCKET
 from central.fleet.node_bus_presence import bus_links_in
-from central.fleet.node_log import PgNodeLogs
+from central.fleet.node_log import BUS_STARTED_AGAIN, PgNodeLogs
 from central.infra.node_link_store import PgWallMarks
 from central.node_bus_wiring import WALL_TABLE
 from contracts.fault_order import PlayerSays, PortSays, nothing_drawn, shown_on_the_wall
@@ -1287,17 +1287,19 @@ def assert_bus_memory_reported(fixture, node):
 def assert_log_arrives(registry, node):
     """What the Node's journal takes reaches Central's page (decision 0051): the shipped unit reads the real
     journal as its own user and puts it on the bus. Mutation probe: drop SupplementaryGroups=systemd-journal
-    from photo-wall-logs.service -> nothing arrives."""
+    from photo-wall-logs.service -> nothing arrives. The leg killed the bus before (verify_bus), so the page also
+    says, whatever the filter, that lines may be missing where the bus started again, and nothing worse."""
     said = f"log fixture {uuid.uuid4()}"
     node.run("logger", "-p", "user.warning", "-t", "pid1-fixture", said)
     deadline = time.monotonic() + LOG_WAIT_SECONDS
     while True:
         page = PgNodeLogs(registry.db).page(DEVICE_ID, before=None, problems=True, find=said)
-        if page.entries or time.monotonic() >= deadline:
+        found = [(entry.kind, entry.text) for entry in page.entries if entry.text != BUS_STARTED_AGAIN]
+        if found or time.monotonic() >= deadline:
             break
         time.sleep(1)
     (node.work / "node-log.json").write_text(page.model_dump_json())
-    assert [(entry.kind, entry.text) for entry in page.entries] == [("warning", said)], (
+    assert found == [("warning", said)], (
         page, node.run("journalctl", "-u", "photo-wall-logs.service", "--no-pager"))
 
 

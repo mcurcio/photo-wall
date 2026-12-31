@@ -35,6 +35,7 @@ The worst a Node can add to Central's database is about 170 MB in a week. That i
 - **Its own user, slice and 48 MiB.** The reader can use up nothing but its own share, and under memory pressure it goes first. Nothing on the Node waits for it.
 - **The bus's `logs` line:** 2 streams and 1 MiB. The lines then take 11 of the store's 12 MiB and 16 of its 17 streams; **one stream is left** for whatever comes next.
 - **While Central is away** the bus holds the newest 1 MiB. Older lines are lost to Central, and the page says so.
+- **When the Node or its bus starts again,** what the bus had not passed on yet is gone, and nobody can count it. The page says that lines may be missing there.
 
 ### Who may read it
 
