@@ -745,8 +745,8 @@ def only_what_moved_is_set_again() -> None:
     """Pictures drawn one after another by one pass, turned, cropped, sized, shaped, transparent and
     lit otherwise, are byte for byte what a fresh pass draws; the same picture again sets and looks up
     no uniform; and a draw that broke off while it set them leaves none taken for set.
-    Mutation probe: leave any one of `FitPass._place`'s values out of what it compares -> a picture
-    differs."""
+    Mutation probes: leave the alpha or the placing out of what `FitPass._place` compares -> a picture
+    differs; a failed draw forgets nothing -> the next one does."""
     class Watching:
         def __init__(self) -> None:
             self.set = 0
@@ -768,6 +768,7 @@ def only_what_moved_is_set_again() -> None:
     wide = dataclasses.replace(plain, source=dataclasses.replace(plain.source, size=(WIDTH * 2, HEIGHT)), crop=PhotoCrop(offset=.2))
     other = [dataclasses.replace(plain, turn=180), dataclasses.replace(wide, crop=PhotoCrop(offset=0)),
              dataclasses.replace(plain, size=(100, 80)), dataclasses.replace(plain, aspect=.8), wide,
+             dataclasses.replace(wide, crop=PhotoCrop(offset=1)),
              dataclasses.replace(wide, source=plain.source), request(clear, alpha=True), request(clear),
              request(PHOTO, encoding="bt709"), lit(), lit(inked(1.2)), fading(.4)]
 
@@ -787,17 +788,21 @@ def only_what_moved_is_set_again() -> None:
             assert shown(fit, fitter) == expected, ("not the picture's own", index)
             before = watching.set
             assert shown(fit, fitter) == expected and watching.set == before, ("set again", index)
-        fresh = FitPass(gl)
-        expected = shown(plain, fresh)
-        fresh.close()
-        shown(plain, fitter)
-        watching.breaks_at = 3                  # the crop's own is set, the rest are not
-        try:
-            shown(wide, fitter)
-            raise AssertionError("the draw did not break off")
-        except FitFailed:
-            pass
-        assert shown(plain, fitter) == expected, "a broken draw's uniforms were taken for set"
+        for first, broken, at_set in ((plain, wide, 3), (lit(), lit(inked(1.2)), 1)):
+            fresh = FitPass(gl)
+            expected = shown(first, fresh)
+            fresh.close()
+            shown(first, fitter)
+            watching.breaks_at = at_set
+            try:
+                shown(broken, fitter)
+            except FitFailed:
+                pass
+            else:
+                raise AssertionError("the draw did not break off")
+            finally:
+                watching.breaks_at = 0
+            assert shown(first, fitter) == expected, "a broken draw's uniforms were taken for set"
     finally:
         fitter.close()
         gl.glDeleteTextures(1, [clear])

@@ -153,14 +153,18 @@ class LookTextures:
 
     def ready(self, look: Look) -> LookTexture:
         """`look`'s textures, each drawn now when none kept shows it. Leaves another framebuffer and
-        program bound: a pass calls it before it binds its own. The look asked for last is answered as it
-        was: nothing has been drawn over it since."""
+        program bound when it draws one: a pass calls it before it binds its own. The look asked for last
+        is answered as it was: nothing has been drawn over it since."""
         if self._last is not None and self._last[0] == look:
             return self._last[1]
         self._last = None
         ready = self._drawn_for(look)
         self._last = look, ready
         return ready
+
+    def forget(self) -> None:
+        """What `bind` set is no longer known (a draw failed): the next sets every uniform."""
+        self._curves.clear()
 
     def _drawn_for(self, look: Look) -> LookTexture:
         lights = look.lights
