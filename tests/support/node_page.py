@@ -56,6 +56,7 @@ from contracts.node_state import (
 from nodeapi.buffers import declare
 from nodeapi.stored import (
     Address,
+    History,
     Stored,
     StoredRead,
     desired_address,
@@ -81,6 +82,7 @@ class Node:
     def __init__(self) -> None:
         self.latest: dict[Address, Stored] = {}
         self.history: dict[Address, list[Stored]] = {}
+        self.cut: set[Address] = set()          # the histories read only in part
 
     def says(self, state: NodeState | PlayerState | PortState | DisplayState, ago: float = 600, *, record: bool = True) -> Node:
         address, log, data = _statement(state)
@@ -88,6 +90,11 @@ class Node:
         self.latest[address] = stored
         if record:
             self.history.setdefault(log, []).append(stored)
+        return self
+
+    def reads_in_part(self, state: NodeState | PlayerState | PortState | DisplayState) -> Node:
+        """The layer of `state` has more changes behind those here than one reading goes back."""
+        self.cut.add(_statement(state)[1])
         return self
 
     def frames(self, *reports: FrameReport) -> Node:
@@ -110,7 +117,7 @@ class Node:
         return self
 
     def read(self) -> StoredRead:
-        return StoredRead(self.latest, {address: tuple(sorted(kept, key=lambda one: one.at))
+        return StoredRead(self.latest, {address: History(tuple(sorted(kept, key=lambda one: one.at)), address not in self.cut)
                                         for address, kept in self.history.items()})
 
     async def put_on(self, bus: BusServer) -> None:

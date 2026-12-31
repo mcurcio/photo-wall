@@ -5,11 +5,12 @@ Mutation probe: give the reader any other publish permission in node-bus.conf.""
 from __future__ import annotations
 
 import asyncio
+import html
 import time
 
 import nats
 import pytest
-from integration.bus_servers import hub_server, node_server, until
+from integration.bus_servers import hub_server, local, node_server, until
 from support.node_page import SERIAL, well
 from support.node_statements import frame_report, node_state, port_out, port_state
 
@@ -19,7 +20,7 @@ from appliance.page.statements import HISTORY, LATEST, statements
 from contracts.layers import NodeFault, PortConnection
 from contracts.node_link import NODE_DOOR_API_PREFIX, NODE_READER_USER
 from nodeapi.buffers import state_prefix, state_stream
-from nodeapi.stored import HISTORY_SPAN, BusAway, read_stored
+from nodeapi.stored import HISTORY_SPAN, BusAway, read_stored, state_address
 
 
 @pytest.fixture
@@ -40,7 +41,20 @@ def test_what_the_layers_state_is_read_with_its_changes_in_order(bus):
     assert found.node == node_state(SERIAL) and found.ports[0].port == port_state() and found.ports[0].frame is not None
     assert [kept.said.connection for kept in found.records.ports] == [
         PortConnection.CONNECTED, PortConnection.DISCONNECTED, PortConnection.CONNECTED]
+    assert found.records.cut is None
     assert abs(found.records.node[0].at - time.time()) < 60
+
+
+def test_a_key_its_layer_took_back_is_not_there(bus):
+    async def take_back() -> None:
+        await well().put_on(bus)
+        client = await local(bus)
+        bucket = state_stream("host").removeprefix("KV_")
+        await (await client.jetstream().key_value(bucket)).delete("node")
+        await client.close()
+    asyncio.run(take_back())
+    latest = asyncio.run(read_stored(LATEST, url=bus.client_url, timeout=3)).latest
+    assert state_address("host", "node") not in latest and state_address("apps", "player") in latest
 
 
 def test_a_history_reaches_its_span_back_and_no_further(bus):
@@ -48,7 +62,8 @@ def test_a_history_reaches_its_span_back_and_no_further(bus):
     for index in range(HISTORY_SPAN + 20):
         node.says(node_state(SERIAL, wrong=(NodeFault.TOO_HOT,) if index % 2 else ()), 500 - index)
     asyncio.run(node.put_on(bus))
-    assert len(read(bus).records.node) == HISTORY_SPAN
+    found = read(bus).records
+    assert len(found.node) == HISTORY_SPAN and found.cut == found.node[0].at
 
 
 def test_an_empty_bus_says_nothing_and_one_that_is_away_is_said(bus):
@@ -58,7 +73,7 @@ def test_an_empty_bus_says_nothing_and_one_that_is_away_is_said(bus):
     with pytest.raises(BusAway):
         read(bus)
     page = asyncio.run(draw(CentralCheck(lambda: None, lambda _origin: True), url=bus.client_url)).decode()
-    assert "did not answer" in page
+    assert "message bus could not be read just now" in html.unescape(page)
 
 
 def test_a_bus_that_hangs_costs_a_visitor_no_more_than_the_timeout(bus):

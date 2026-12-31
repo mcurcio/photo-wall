@@ -32,16 +32,23 @@ class Pi:
     """The page server over `node`, on a loopback port, in a thread of its own."""
 
     def __init__(self) -> None:
+        self.asked = 0
         self.node: Node = well().says(display_state()).frames(frame_report("kitchen", presenting=Presenting(
             assignment_id="a", asset_id="b", since=AT - 300, window=(0, 0, 1, 1), aspect=1.5)))
-        listener = socket.create_server(("127.0.0.1", 0))
-        self.origin = f"http://127.0.0.1:{listener.getsockname()[1]}/"
+        self._port = 0
+        self.start()
+
+    def start(self) -> None:
+        listener = socket.create_server(("127.0.0.1", self._port))
+        self._port = listener.getsockname()[1]
+        self.origin = f"http://127.0.0.1:{self._port}/"
         self._loop = asyncio.new_event_loop()
         self._serving = self._loop.create_task(PageServer(self._draw).serve(listener))
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
     async def _draw(self) -> bytes:
+        self.asked += 1
         clock = NodeClock(now=AT, started=AT - 86_400)
         return page_html(page_view(statements(self.node.read()), CentralAnswer.ANSWERS, clock))
 
@@ -87,6 +94,22 @@ def test_it_follows_the_pi_by_itself_and_says_when_it_stops_answering(browser: B
     page.clock.run_for(REFRESH_SECONDS * 1000)
     expect(page.get_by_role("alert")).to_contain_text("This Pi stopped answering")
     expect(page.get_by_text("1 thing needs you")).to_be_visible()
+    pi.start()
+    page.clock.run_for(REFRESH_SECONDS * 1000)
+    expect(page.get_by_role("alert")).to_be_hidden()
+
+    # A tab nobody looks at asks for nothing, so the Pi's page can end.
+    page.evaluate("Object.defineProperty(document, 'hidden', {value: true, configurable: true})")
+    time.sleep(FRESH_SECONDS + .1)
+    asked = pi.asked
+    page.clock.run_for(REFRESH_SECONDS * 3000)
+    page.evaluate("1")
+    time.sleep(.3)
+    assert pi.asked == asked
+    page.evaluate("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
+    with page.expect_response(pi.origin):
+        page.clock.run_for(REFRESH_SECONDS * 1000)
+    assert pi.asked == asked + 1
     context.close()
 
 

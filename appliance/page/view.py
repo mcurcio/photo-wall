@@ -26,6 +26,7 @@ from contracts.layers import (
     PlayerReason,
     PlayerWord,
     PortConnection,
+    PortPicture,
     PortReason,
     StartStepName,
     frame_showing,
@@ -47,6 +48,7 @@ from contracts.node_state import NodeState
 from contracts.port_shows import port_shows, why_no_picture
 
 FAULTS_SHOWN: Final = 12
+_YEAR_9999: Final = 253_370_764_800
 
 
 class Severity(Enum):
@@ -69,9 +71,10 @@ class CentralAnswer(Enum):
 @dataclass(frozen=True, slots=True)
 class NodeClock:
     """`started`: when the Node started, by its clock as it reads now. A stored time before that was
-    stored while the clock still said something else."""
+    stored while the clock still said something else. `is_set`: the kernel's own verdict on it."""
     now: float
     started: float
+    is_set: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,37 +110,38 @@ class FaultRow:
 
 @dataclass(frozen=True, slots=True)
 class PageView:
-    """`faults` None: the bus was not read, so nothing is known of them."""
+    """`faults` None: the bus was not read, so nothing is known of them. `faults_left_out`: how many older
+    ones are not among them. `faults_since` None: no change has been recorded, or its time is not known."""
     name: str
     about: str | None          # "Raspberry Pi 5 · Version 0.60.0"
     top: Chip
     sections: tuple[Section, ...]
     faults: tuple[FaultRow, ...] | None
     faults_since: At | None
+    faults_left_out: int
     clock_set: bool
 
 
 _CANT_TELL: Final = Chip(Severity.UNKNOWN, words.CANT_TELL_WORD)
 _NEED: Final = {NeedSeverity.ALARM: Severity.ALARM, NeedSeverity.NOTICE: Severity.NOTICE, None: Severity.UNKNOWN}
 NOTHING_NEEDED: Final = "Nothing on this Pi needs you"
-NOT_READ: Final = "This Pi's own message bus did not answer, so nothing else can be told. It starts again by itself."
+NOT_READ: Final = "This Pi's own message bus could not be read just now, so nothing else can be told. The page asks again by itself."
 
 
 def page_view(stated: Statements | None, central: CentralAnswer, clock: NodeClock) -> PageView:
     """PURE. `stated` None: the Node's bus did not answer."""
     if stated is None:
         return PageView("This Pi", None, _CANT_TELL, (Section("Node", (_CANT_TELL,), ((NOT_READ,),)), _central(central)),
-                        None, None, clock_set=True)
+                        None, None, 0, clock_set=clock.is_set)
     node = stated.node
-    times = _Times(clock, node is None or node.wrong == CANT_TELL or NodeFault.CLOCK_NOT_SET not in node.wrong)
-    begun = oldest(stated)
+    times, faults, begun = _Times(clock), past_faults(stated), oldest(stated)
     ports = tuple(_port(port, stated.player, times) for port in stated.ports) or (
         Section("HDMI", (_CANT_TELL,), (("The Node has not said anything about its HDMI ports yet.",),)),)
     return PageView(
         name="This Pi" if node is None else node_name(node.serial), about=None if node is None else _about(node),
         top=_top(stated), sections=(*ports, _player(stated.player), _node(node), _central(central)),
-        faults=tuple(_fault_row(fault, times) for fault in past_faults(stated)[:FAULTS_SHOWN]),
-        faults_since=None if begun is None else times.at(begun), clock_set=times.set)
+        faults=tuple(_fault_row(fault, times) for fault in faults[:FAULTS_SHOWN]),
+        faults_since=times.at(begun), faults_left_out=max(0, len(faults) - FAULTS_SHOWN), clock_set=clock.is_set)
 
 
 # --- the top line -----------------------------------------------------------------------------------
@@ -225,12 +229,15 @@ def _port_not_known(port: PortStatements, player: PlayerState | None) -> bool:
         return False
     if port.port is None or port.port.connection is PortConnection.CANT_TELL:
         return True
-    if port.placed is Placed.UNKNOWN:
-        return any(True for _ in _port_needs(port, player))
+    if port.placed is Placed.UNKNOWN and any(True for _ in _port_needs(port, player)):
+        return True
     if port.meant_off is None and (port.port.connection is PortConnection.DISCONNECTED or (
             port.display is not None and port.display.state in (DisplayWord.OFF, DisplayWord.ANOTHER_INPUT))):
         return True
-    return why_no_picture(player, port.port, port.frame) is None and _showing(port, player) is None
+    if port.meant_off or port.port.connection is PortConnection.DISCONNECTED or _dark(port, player):
+        return False                   # dark on purpose, or judged above
+    # A picture that is missing but not yet overdue is no trouble, and no reason to say all is well.
+    return port.port.picture is not PortPicture.DRAWN or why_no_picture(player, port.port, port.frame) is not None or _showing(port, player) is not True
 
 
 def _showing(port: PortStatements, player: PlayerState | None) -> bool | None:
@@ -276,18 +283,27 @@ def _picture(stated: PortStatements, player: PlayerState | None, times: _Times) 
         yield _no_picture(none, times)
         return
     showing = _showing(stated, player)
-    if showing is None or frame is None:
+    if port.picture is PortPicture.NOTHING:
+        yield ("No picture yet.",)     # not overdue, and nobody states a reason
+    elif showing is None or frame is None:
         yield ("What is on it cannot be told now: see Player." if player is None or player.state is not PlayerWord.RUNNING
                else "The Player has not said what it shows here.",)
     elif not showing:
-        yield ("Not showing: see Player." if frame.showing else "No picture yet.",)
-    elif frame.presenting is None:
-        yield ("Showing a picture.",)
+        yield ("Not showing: see Player." if frame.showing else "No picture, and the Player gives no reason.",)
     else:
-        yield "Showing this photo since ", At(frame.presenting.since), "."
+        if frame.presenting is None:
+            yield ("Showing a picture.",)
+        else:
+            yield ("Showing this photo", *_show_time(frame.presenting.since), ".")
         if frame.continuing_since is not None:
-            yield ("Playing Central's continuation since ", At(frame.continuing_since),
+            yield ("Playing Central's continuation", *_show_time(frame.continuing_since),
                    ": it goes on by itself past the plan it was given.")
+
+
+def _show_time(epoch: float) -> Line:
+    """Show time is Central's clock as the Player carries it: right whatever the Node's own clock says, and
+    never compared with it. Left out where it is no time a person can read."""
+    return (" since ", At(epoch)) if 0 < epoch < _YEAR_9999 else ()
 
 
 def _no_picture(none: NothingDrawn[float], times: _Times) -> Line:
@@ -413,11 +429,11 @@ class _Times:
     """The Node's own times as the page may show them: none while its clock is not set, and none stored
     before it was (a minute's leeway, for the clock's own steps)."""
 
-    def __init__(self, clock: NodeClock, is_set: bool) -> None:
-        self._clock, self.set = clock, is_set
+    def __init__(self, clock: NodeClock) -> None:
+        self._clock = clock
 
     def at(self, epoch: float | None) -> At | None:
-        if epoch is None or not self.set or epoch < self._clock.started - 60 or epoch > self._clock.now + 60:
+        if epoch is None or not self._clock.is_set or epoch < self._clock.started - 60 or epoch > self._clock.now + 60:
             return None
         return At(epoch)
 

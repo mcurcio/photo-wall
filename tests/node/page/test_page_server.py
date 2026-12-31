@@ -1,35 +1,50 @@
 """The HTTP of the Pi's own page (decision 0048): what it answers, what one visitor may cost, that it ends
 when nobody looks, the socket it takes from systemd and its unit files; and the question it asks Central.
 
-Mutation probes: draw per request; drop EXCHANGE_SECONDS; answer a POST; let the ask to Central run on the
-visitor's time: each fails here."""
+Mutation probes: draw per request; drop HEAD_SECONDS or EXCHANGE_SECONDS; answer a POST, or a name anyone can
+register; turn away the newest visitor rather than the longest silent; end while an answer is being drawn; let
+the ask to Central run on the visitor's time: each fails here."""
 from __future__ import annotations
 
 import asyncio
 import json
 import socket
 import threading
+from contextlib import suppress
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 from support.repo import REPO
 from test_netboot_liveness import _parse_unit
 
 from appliance.host.node_health import PAGE_UNITS
-from appliance.page.central import ASK_EVERY, PATIENCE, CentralCheck, central_origin
+from appliance.page import runner, server
+from appliance.page.central import (
+    ASK_EVERY,
+    PATIENCE,
+    CentralCheck,
+    central_answers,
+    central_origin,
+)
 from appliance.page.server import MAX_OPEN, PageServer, systemd_listener
 from appliance.page.view import CentralAnswer
+from contracts.central_identity import identity_body
 from contracts.node_link import NODE_PAGE_PORT
+from nodeapi.stored import BusAway
 from uplink.origin import Origin
 
+HOST = b"\r\nHost: 192.0.2.7\r\n\r\n"
+GET = b"GET / HTTP/1.1" + HOST
 
-def visit(drive, *, page=b"<!doctype html>page", idle=.3, **limits):
+
+def visit(drive, *, page=b"<!doctype html>page", idle=.3, takes=.02, **limits):
     """`drive(ask)` against a server; `ask(raw)` sends bytes and returns the whole answer. Returns what
     drive returned and how many times the page was drawn, once the server has ended by itself."""
     drawn = []
 
     async def draw() -> bytes:
         drawn.append(1)
-        await asyncio.sleep(.02)
+        await asyncio.sleep(takes)
         if isinstance(page, Exception):
             raise page
         return page
@@ -69,42 +84,128 @@ def test_it_serves_the_page_with_its_fences():
 
 
 @pytest.mark.parametrize(("request_", "status"), [
-    (b"POST / HTTP/1.1\r\nContent-Length: 2\r\n\r\nhi", b"405"), (b"DELETE / HTTP/1.1\r\n\r\n", b"405"),
-    (b"GET /etc/passwd HTTP/1.1\r\n\r\n", b"404"), (b"GET /../ HTTP/1.1\r\n\r\n", b"404"),
-    (b"GET http://elsewhere/ HTTP/1.1\r\n\r\n", b"404"), (b"nonsense\r\n\r\n", b"400"),
-    (b"GET / HTTP/1.1\r\nA: " + b"a" * 9000 + b"\r\n\r\n", b"400"), (b"GET /?again HTTP/1.1\r\n\r\n", b"200")])
+    (b"POST / HTTP/1.1\r\nContent-Length: 2\r\n\r\nhi", b"405"), (b"DELETE / HTTP/1.1" + HOST, b"405"),
+    (b"GET /etc/passwd HTTP/1.1" + HOST, b"404"), (b"GET /../ HTTP/1.1" + HOST, b"404"),
+    (b"GET http://elsewhere/ HTTP/1.1" + HOST, b"404"), (b"nonsense\r\n\r\n", b"400"),
+    (b"GET / HTTP/1.1\r\nA: " + b"a" * 9000 + b"\r\n\r\n", b"400"), (b"GET /?again HTTP/1.1" + HOST, b"200")])
 def test_everything_else_is_refused(request_, status):
     assert once(request_).split(b" ")[1] == status
 
 
 def test_head_has_no_body_and_a_page_that_cannot_be_drawn_is_one_500():
-    head = once(b"HEAD / HTTP/1.1\r\n\r\n")
+    head = once(b"HEAD / HTTP/1.1" + HOST)
     assert head.startswith(b"HTTP/1.1 200") and head.endswith(b"\r\n\r\n") and b"Content-Length: 19" in head
-    assert once(b"GET / HTTP/1.1\r\n\r\n", page=RuntimeError("x")).startswith(b"HTTP/1.1 500")
+    assert once(GET, page=RuntimeError("x")).startswith(b"HTTP/1.1 500")
 
 
 def test_visitors_at_once_share_one_drawing():
     async def together(ask):
-        return await asyncio.gather(*(ask(b"GET / HTTP/1.1\r\n\r\n") for _ in range(10)))
+        return await asyncio.gather(*(ask(GET) for _ in range(10)))
     answers, drawn = visit(together)
     assert len(answers) == 10 and all(b"200 OK" in each for each in answers) and drawn == 1
 
 
-def test_one_who_says_nothing_is_dropped_and_too_many_are_turned_away():
+@pytest.mark.parametrize(("host", "status"), [
+    (b"192.0.2.7", b"200"), (b"192.0.2.7:80", b"200"), (b"localhost:8080", b"200"), (b"node-28d0c1", b"200"),
+    (b"Node-28d0c1.local", b"200"), (b"pi.lan", b"200"), (b"pi.home.arpa", b"200"), (b"pi.wall.internal", b"200"),
+    (b"evil.example", b"421"), (b"local.evil.example", b"421"), (b"192.0.2.7.evil.example", b"421"), (b"", b"421"),
+    (b"evil.example/.local", b"421"), (b"evil.example#.local", b"421"), (b"pi.lan\r\nHost: evil.example", b"421"), (None, b"421")])
+def test_a_web_site_elsewhere_cannot_give_the_pi_its_own_name(host, status):
+    named = b"" if host is None else b"\r\nHost: " + host
+    answer = once(b"GET / HTTP/1.1" + named + b"\r\n\r\n")
+    assert answer.split(b" ")[1] == status and (b"<!doctype" in answer) == (status == b"200")
+
+
+async def _read(reader) -> bytes:
+    try:
+        return await asyncio.wait_for(reader.read(), 3)
+    except ConnectionError:
+        return b""
+
+
+def test_one_who_says_nothing_makes_room_for_one_who_asks_and_is_dropped(monkeypatch):
+    monkeypatch.setattr(server, "HEAD_SECONDS", .4)
+
     async def silent(ask):
         held = [await asyncio.open_connection("127.0.0.1", ask.port) for _ in range(MAX_OPEN)]
+        held[1][1].write(b"GET / HT")                      # half a request is still nothing said
         await asyncio.sleep(.05)
-        turned_away = await ask(b"GET / HTTP/1.1\r\n\r\n")
-        dropped = []
-        for reader, writer in held:
-            try:
-                dropped.append(await asyncio.wait_for(reader.read(), 2))
-            except ConnectionError:
-                dropped.append(b"")
+        answered = await ask(GET)
+        first = asyncio.create_task(_read(held[0][0]))
+        await asyncio.sleep(.05)
+        made_room = [first.done(), not held[2][0].at_eof()]
+        dropped = [await first, *[await _read(reader) for reader, _writer in held[1:]]]
+        for _reader, writer in held:
             writer.close()
-        return turned_away, dropped, await ask(b"GET / HTTP/1.1\r\n\r\n")
-    (turned_away, dropped, after), _ = visit(silent, exchange=.4, idle=1)
-    assert turned_away == b"" and dropped == [b""] * MAX_OPEN and b"200 OK" in after
+        return answered, made_room, dropped
+    (answered, made_room, dropped), _ = visit(silent, idle=1)
+    assert b"200 OK" in answered and made_room == [True, True] and dropped == [b""] * MAX_OPEN
+
+
+def test_with_every_place_taken_by_a_question_one_more_is_turned_away():
+    async def crowd(ask):
+        first = [asyncio.create_task(ask(GET)) for _ in range(MAX_OPEN)]
+        await asyncio.sleep(.1)
+        late = [await ask(GET) for _ in range(3)]
+        return [b"200 OK" in await each for each in first], late
+    (first, late), drawn = visit(crowd, takes=.5, idle=1)
+    assert first == [True] * MAX_OPEN and late == [b""] * 3 and drawn == 1
+
+
+def test_one_who_never_reads_the_answer_is_dropped():
+    async def deaf(ask):
+        with socket.create_connection(("127.0.0.1", ask.port)) as held:
+            held.sendall(GET)
+            await asyncio.sleep(.8)
+            held.settimeout(2)
+            got = 0
+            with suppress(ConnectionError):
+                while piece := held.recv(1 << 20):
+                    got += len(piece)
+        return got
+    size = 40_000_000                                      # far more than the kernel's own buffers take
+    assert visit(deaf, page=b"x" * size, exchange=.4)[0] < size
+
+
+def test_it_ends_a_while_after_the_last_visit_and_never_while_it_answers():
+    async def twice(ask):
+        answers = []
+        for _ in range(3):                                 # .35 s is within the idle time, twice that is not
+            answers.append(b"200 OK" in await ask(GET))
+            await asyncio.sleep(.35)
+        return answers
+    assert visit(twice, idle=.5)[0] == [True] * 3
+
+    async def slow(ask):
+        return await ask(GET)
+    assert b"200 OK" in visit(slow, idle=.1, takes=.6)[0]
+
+
+def test_what_one_visitor_may_cost_is_what_the_decision_says():
+    assert (server.IDLE_SECONDS, server.FRESH_SECONDS, server.HEAD_SECONDS, server.EXCHANGE_SECONDS, MAX_OPEN,
+            server.MAX_HEAD) == (60, 2, 3, 10, 16, 8192)
+    assert (runner.READ_SECONDS, ASK_EVERY, PATIENCE) == (3, 15, 5)
+    decision = (REPO / "docs/decisions/0048-a-page-on-each-pi.md").read_text()
+    for said in ("| Ends after | 60 s", "for 2 seconds", "At most 16 connections", "at most every 15 s", "3 seconds to ask", "10 seconds"):
+        assert said in decision, said
+
+
+def test_a_drawing_reads_the_bus_no_longer_than_its_limit(monkeypatch):
+    asked = []
+
+    async def read(_latest, _history, *, url, timeout):
+        asked.append(timeout)
+        raise BusAway
+    monkeypatch.setattr(runner, "read_stored", read)
+    page = asyncio.run(runner.draw(CentralCheck(lambda: None, lambda _origin: True)))
+    assert asked == [runner.READ_SECONDS] and b"could not be read just now" in page
+
+
+@pytest.mark.parametrize(("word", "is_set"), [("synchronised", True), ("unsynchronised", False), (None, False)])
+def test_the_kernel_says_whether_the_clock_is_set(monkeypatch, word, is_set):
+    monkeypatch.setattr(runner, "wall_clock_state", lambda: word)
+    clock = runner.node_clock()
+    assert clock.is_set is is_set and clock.started < clock.now
 
 
 def test_the_socket_is_the_one_systemd_passed_or_nothing():
@@ -118,7 +219,16 @@ def test_the_units_hold_the_port_the_user_and_the_order_of_the_wall():
     assert _parse_unit(page_socket)["Socket"]["ListenStream"] == [f"0.0.0.0:{NODE_PAGE_PORT}"]
     unit = _parse_unit(service)
     assert unit["Service"]["User"] == ["pw-page"] and unit["Service"]["CapabilityBoundingSet"] == [""]
-    assert unit["Service"]["Restart"] == ["on-failure"] and unit["Unit"]["StartLimitIntervalSec"] == ["0"]
+    assert unit["Unit"]["StartLimitIntervalSec"] == ["0"]
+    assert _parse_unit(page_socket)["Socket"]["TriggerLimitIntervalSec"] == ["0"]
+    for key, value in {"Restart": "on-failure", "RestartSec": "2", "RestartMaxDelaySec": "60", "MemoryMax": "96M",
+                       "MemorySwapMax": "0", "CPUQuota": "50%", "OOMScoreAdjust": "500", "ProtectSystem": "strict",
+                       "ProtectHome": "yes", "PrivateDevices": "yes", "NoNewPrivileges": "yes", "Slice": "photowallbase.slice",
+                       "ProtectProc": "invisible", "UMask": "0077", "SystemCallArchitectures": "native"}.items():
+        assert unit["Service"][key] == [value], key
+    # The kernel's word on the clock is an adjtimex call, which @system-service and ProtectClock= both refuse.
+    assert unit["Service"]["SystemCallFilter"] == ["@system-service adjtimex clock_adjtime"]
+    assert "ProtectClock" not in unit["Service"]
     wants = next(line for line in (REPO / "appliance/systemd/photo-wall-node.target").read_text().splitlines()
                  if line.startswith("Wants=")).split("=", 1)[1].split()
     assert "photo-wall-page.socket" in wants and "photo-wall-page.service" not in wants
@@ -183,3 +293,29 @@ def test_a_node_not_told_where_central_is_has_no_address(tmp_path, text):
 def test_the_address_is_the_handoffs(tmp_path):
     (tmp_path / "public.json").write_text(json.dumps({"schema": 1, "central_origin": "http://192.0.2.1:8000"}))
     assert central_origin(tmp_path / "public.json") == Origin.parse_root("http://192.0.2.1:8000")
+
+
+class _Central(BaseHTTPRequestHandler):
+    body = b""
+
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(self.body)))
+        self.end_headers()
+        self.wfile.write(self.body)
+
+    def log_message(self, *_args):
+        pass
+
+
+@pytest.mark.parametrize(("body", "answers"), [(identity_body(), True), (b"<html>a proxy's page</html>", False), (None, False)])
+def test_only_central_itself_is_an_answer_and_its_address_is_never_logged(caplog, body, answers):
+    caplog.set_level("DEBUG")
+    with HTTPServer(("127.0.0.1", 0), type("Central", (_Central,), {"body": body or b""})) as http:
+        port = http.server_address[1]
+        if body is None:
+            http.server_close()                            # nobody listens there
+        else:
+            threading.Thread(target=http.handle_request, daemon=True).start()
+        assert central_answers(Origin.parse_root(f"http://127.0.0.1:{port}")) is answers
+    assert "127.0.0.1" not in caplog.text and str(port) not in caplog.text

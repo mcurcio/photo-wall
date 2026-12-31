@@ -29,10 +29,6 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Healthy: Story = {};
-/** It said where it is: a link to the page it serves itself. */
-export const WithItsOwnPage: Story = { args: { records: { serial: "100000003f2a9c", deviceId: "device-a", offer: null,
-  node: { device_id: "device-a", name: "Node 3f2a9c", layers: layers({}), needs_you: [], host: null,
-    facts: { first_received_at: AT, address: "192.0.2.7" } } } } };
 /** Releases has another version for it: what it starts next. */
 export const StartsAnother: Story = { args: { next: "v0.53.0" } };
 

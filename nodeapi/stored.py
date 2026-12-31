@@ -71,11 +71,19 @@ class Stored:
 
 
 @dataclass(frozen=True, slots=True)
+class History:
+    """A subject's records, oldest first. `whole`: they go back to the oldest the stream keeps; else the
+    reading stopped HISTORY_SPAN messages before the newest. A stream full enough to have dropped a
+    record is many times that long, so its busy subject is never whole."""
+    records: tuple[Stored, ...] = ()
+    whole: bool = True
+
+
+@dataclass(frozen=True, slots=True)
 class StoredRead:
-    """`latest`: each address that holds a value. `history`: each address's records, oldest first, at
-    most the last HISTORY_SPAN messages of its stream up to its newest."""
+    """`latest`: each address that holds a value. `history`: each address asked for."""
     latest: Mapping[Address, Stored]
-    history: Mapping[Address, tuple[Stored, ...]]
+    history: Mapping[Address, History]
 
 
 async def read_stored(latest: Iterable[Address], history: Iterable[Address] = (), *, url: str = NODE_BUS_URL,
@@ -108,22 +116,28 @@ async def _get(stream: JetStreamContext, address: Address) -> RawStreamMsg | Non
     return None if KV_OPERATION_HEADER in (message.headers or {}) else message
 
 
-async def _records(stream: JetStreamContext, address: Address) -> tuple[Stored, ...]:
+async def _records(stream: JetStreamContext, address: Address) -> History:
     newest = await _get(stream, address)
     if newest is None or newest.seq is None:
-        return ()
+        return History()
     found: list[Stored] = []
-    sequence = max(1, newest.seq - HISTORY_SPAN + 1)
-    while sequence < newest.seq:
-        try:
-            message = await stream.get_msg(address.stream, seq=sequence, subject=address.subject, next=True)
-        except NotFoundError:      # the stream was emptied under the reading
-            break
-        if message.seq is None or message.seq >= newest.seq:
-            break
+    begin = newest.seq - HISTORY_SPAN + 1
+    oldest = message = await _next(stream, address, 1)      # a stream's first number is its epoch's, never 1
+    if message is not None and message.seq < begin:
+        message = await _next(stream, address, begin)
+    while message is not None and message.seq < newest.seq:
         found.append(_stored(message))
-        sequence = message.seq + 1
-    return (*found, _stored(newest))
+        message = await _next(stream, address, message.seq + 1)
+    return History((*found, _stored(newest)), whole=oldest is None or oldest.seq >= begin)
+
+
+async def _next(stream: JetStreamContext, address: Address, sequence: int) -> RawStreamMsg | None:
+    """The first record of the subject from `sequence` on; None: there is none, or the stream was emptied
+    under the reading."""
+    try:
+        return await stream.get_msg(address.stream, seq=sequence, subject=address.subject, next=True)
+    except NotFoundError:
+        return None
 
 
 def _stored(message: RawStreamMsg) -> Stored:
@@ -135,5 +149,5 @@ async def _quiet(error: Exception) -> None:
     log.debug("read_stored: %r", error)
 
 
-__all__ = ["HISTORY_SPAN", "Address", "BusAway", "Stored", "StoredRead", "desired_address", "read_stored",
+__all__ = ["HISTORY_SPAN", "Address", "BusAway", "History", "Stored", "StoredRead", "desired_address", "read_stored",
            "record_address", "state_address"]

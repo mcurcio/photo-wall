@@ -9,7 +9,7 @@ import os
 import time
 from typing import Final
 
-from appliance.kernel.clock import boottime_ms
+from appliance.kernel.clock import boottime_ms, wall_clock_state
 from appliance.page.central import CentralCheck, central_answers, central_origin
 from appliance.page.html import page_html
 from appliance.page.server import PageServer, systemd_listener
@@ -23,7 +23,7 @@ READ_SECONDS: Final = 3.0      # the longest one reading of the bus may take
 
 def node_clock() -> NodeClock:
     now = time.time()
-    return NodeClock(now=now, started=now - boottime_ms() / 1000)
+    return NodeClock(now=now, started=now - boottime_ms() / 1000, is_set=wall_clock_state() == "synchronised")
 
 
 async def draw(central: CentralCheck, *, url: str = NODE_BUS_URL) -> bytes:

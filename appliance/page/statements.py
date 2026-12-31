@@ -52,7 +52,14 @@ from contracts.node_state import (
     decode_frame_reports,
     decode_node_state,
 )
-from nodeapi.stored import Address, StoredRead, desired_address, record_address, state_address
+from nodeapi.stored import (
+    Address,
+    History,
+    StoredRead,
+    desired_address,
+    record_address,
+    state_address,
+)
 
 log = logging.getLogger(__name__)
 
@@ -102,11 +109,13 @@ class Kept[T]:
 
 @dataclass(frozen=True, slots=True)
 class Records:
-    """Each layer's changes the bus still holds, oldest first."""
+    """Each layer's changes the bus still holds, oldest first. `cut`: when the read history of a layer
+    that is not whole begins, the latest of them (None: all are whole); before it a change may be missing."""
     node: tuple[Kept[NodeState], ...] = ()
     player: tuple[Kept[PlayerState], ...] = ()
     ports: tuple[Kept[PortState], ...] = ()
     displays: tuple[Kept[DisplayState], ...] = ()
+    cut: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,7 +134,8 @@ def statements(read: StoredRead) -> Statements:
         node=_said(read, _NODE, decode_node_state), player=_said(read, _PLAYER, decode_player_state),
         ports=tuple(port for output in OUTPUT_IDS if (port := _port(read, output, frames.get(output))) is not None),
         records=Records(_kept(read, _NODE_RECORDS, decode_node_state), _kept(read, _PLAYER_RECORDS, decode_player_state),
-                        _kept(read, _PORT_RECORDS, decode_port_state), _kept(read, _DISPLAY_RECORDS, decode_display_state)))
+                        _kept(read, _PORT_RECORDS, decode_port_state), _kept(read, _DISPLAY_RECORDS, decode_display_state),
+                        cut=max((kept.records[0].at for kept in read.history.values() if not kept.whole), default=None)))
 
 
 def _port(read: StoredRead, output: str, frame: FrameReport | None) -> PortStatements | None:
@@ -165,7 +175,7 @@ def _said[T](read: StoredRead, address: Address, decode: Callable[[bytes], T]) -
 
 
 def _kept[T](read: StoredRead, address: Address, decode: Callable[[bytes], T]) -> tuple[Kept[T], ...]:
-    found = ((stored.at, _decoded(address, stored.data, decode)) for stored in read.history.get(address, ()))
+    found = ((stored.at, _decoded(address, stored.data, decode)) for stored in read.history.get(address, History()).records)
     return tuple(Kept(at, said) for at, said in found if said is not None)
 
 

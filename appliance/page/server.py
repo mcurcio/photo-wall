@@ -1,8 +1,11 @@
 """The HTTP the Pi's own page speaks (decision 0048): GET and HEAD of `/`, and nothing else. Anyone on the
 home network may connect, so what one visitor can cost is bounded before anything is read: MAX_OPEN
-connections, EXCHANGE_SECONDS for a whole exchange, MAX_HEAD bytes of request, one answer a connection. A
-request's headers and body are never looked at. One drawing serves every visitor for FRESH_SECONDS, however
-many ask at once.
+connections, HEAD_SECONDS to send a request, EXCHANGE_SECONDS for a whole exchange, MAX_HEAD bytes of
+request, one answer a connection. When all are taken, the one that has been silent longest makes room, so
+nobody holds the page by saying nothing. Of a request's headers only Host is looked at: the page answers to
+an address or to a name nobody can register, so a web site elsewhere cannot point its own name at the Pi
+and read the page in a visitor's browser (DNS rebinding). One drawing serves every visitor for
+FRESH_SECONDS, however many ask at once.
 
 The listening socket is systemd's. `serve` ends once nobody has asked for IDLE_SECONDS, and systemd starts
 the page again at the next connection, which waits in the socket meanwhile.
@@ -11,7 +14,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import ipaddress
 import logging
+import re
 import socket
 import time
 from collections.abc import Awaitable, Callable
@@ -23,6 +28,7 @@ log = logging.getLogger(__name__)
 
 IDLE_SECONDS: Final = 60.0
 FRESH_SECONDS: Final = 2.0
+HEAD_SECONDS: Final = 3.0
 EXCHANGE_SECONDS: Final = 10.0
 MAX_OPEN: Final = 16
 MAX_HEAD: Final = 8192
@@ -32,7 +38,7 @@ _HEADERS: Final = (
     ("X-Frame-Options", "DENY"), ("Referrer-Policy", "no-referrer"),
     ("Cross-Origin-Resource-Policy", "same-origin"), ("Cache-Control", "no-store"), ("Connection", "close"))
 _REASONS: Final = {200: "OK", 400: "Bad Request", 404: "Not Found", 405: "Method Not Allowed",
-                   500: "Internal Server Error"}
+                   421: "Misdirected Request", 500: "Internal Server Error"}
 
 
 class PageServer:
@@ -44,6 +50,7 @@ class PageServer:
         self._drawing = asyncio.Lock()
         self._page: tuple[float, bytes] | None = None
         self._open = 0
+        self._silent: dict[asyncio.StreamWriter, None] = {}       # who has not sent a request yet, oldest first
         self._last = time.monotonic()
 
     async def serve(self, listener: socket.socket) -> None:
@@ -57,32 +64,42 @@ class PageServer:
 
     async def _answer(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         if self._open >= MAX_OPEN:
-            writer.transport.abort()
-            return
+            if not self._silent:
+                writer.transport.abort()
+                return
+            oldest = next(iter(self._silent))
+            del self._silent[oldest]
+            oldest.transport.abort()
         self._open += 1
+        self._silent[writer] = None
         self._last = time.monotonic()
         try:
             async with asyncio.timeout(self._exchange):
-                writer.write(await self._reply(reader))
+                writer.write(await self._reply(reader, writer))
                 await writer.drain()
                 writer.close()
                 await writer.wait_closed()
         except (OSError, TimeoutError):
             writer.transport.abort()
         finally:
+            self._silent.pop(writer, None)
             self._open -= 1
 
-    async def _reply(self, reader: asyncio.StreamReader) -> bytes:
+    async def _reply(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> bytes:
         try:
-            head = await reader.readuntil(b"\r\n\r\n")
+            async with asyncio.timeout(HEAD_SECONDS):
+                head = await reader.readuntil(b"\r\n\r\n")
         except (asyncio.IncompleteReadError, asyncio.LimitOverrunError):
             return _response(400)
+        self._silent.pop(writer, None)
         request = head.partition(b"\r\n")[0].split(b" ")
         if len(request) != 3 or not request[2].startswith(b"HTTP/1."):
             return _response(400)
         method, target, _version = request
         if method not in (b"GET", b"HEAD"):
             return _response(405, extra=(("Allow", "GET, HEAD"),))
+        if not _is_home_host(head):
+            return _response(421, bodiless=method == b"HEAD")
         if target.partition(b"?")[0] != b"/":
             return _response(404, bodiless=method == b"HEAD")
         try:
@@ -99,6 +116,22 @@ class PageServer:
                 page = await self._draw()
                 self._page = (time.monotonic(), page)
             return self._page[1]
+
+
+_HOST: Final = re.compile(rb"\r\nhost:[ \t]*([^\r\n]*?)[ \t]*(?=\r\n)", re.IGNORECASE)
+_HOME_NAME: Final = re.compile(r"[a-z0-9-]+|(?:[a-z0-9-]+\.)+(?:local|lan|home|internal|localdomain|home\.arpa)")
+
+
+def _is_home_host(head: bytes) -> bool:
+    """Whether the request names the Pi by its address, or by a name that only a home network gives."""
+    named = _HOST.findall(head)
+    if len(named) != 1:
+        return False
+    host = named[0].decode("latin-1").lower().partition(":")[0]
+    try:
+        return bool(ipaddress.IPv4Address(host))
+    except ValueError:
+        return _HOME_NAME.fullmatch(host) is not None
 
 
 def _response(status: int, page: bytes | None = None, *, bodiless: bool = False,
@@ -121,4 +154,4 @@ def systemd_listener(environment: dict[str, str], pid: int) -> socket.socket:
     return listener
 
 
-__all__ = ["EXCHANGE_SECONDS", "FRESH_SECONDS", "IDLE_SECONDS", "MAX_HEAD", "MAX_OPEN", "PageServer", "systemd_listener"]
+__all__ = ["EXCHANGE_SECONDS", "FRESH_SECONDS", "HEAD_SECONDS", "IDLE_SECONDS", "MAX_HEAD", "MAX_OPEN", "PageServer", "systemd_listener"]

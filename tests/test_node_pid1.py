@@ -40,6 +40,7 @@ import asyncio
 import base64
 import datetime
 import hashlib
+import html
 import json
 import os
 import re
@@ -930,18 +931,21 @@ class Node:
     def serves_its_page_alone(self):
         """The Pi's own page while Central does not answer (decision 0048): a visit starts it from systemd's
         socket as pw-page, it reads the bus the units really run, says that Central does not answer, and
-        its memory stays inside its line. Evidence page.html, page.json."""
+        its memory stays inside its line. The page is printed too, for a reader of the log alone."""
         read = ("import urllib.request;"
                 f"print(urllib.request.urlopen('http://127.0.0.1:{NODE_PAGE_PORT}/', timeout=30).read().decode())")
         found = {}
 
         def told():
-            found["page"] = self.run("/usr/bin/python3", "-I", "-c", read)
+            answer = self.container.exec("/usr/bin/python3", "-I", "-c", read, timeout=60)
+            assert answer.returncode == 0, (answer.stderr[-800:], self.run(
+                "journalctl", "--no-pager", "-n", "40", "-u", "photo-wall-page.service", "-u", "photo-wall-page.socket"))
+            found["page"] = answer.stdout
             return "Does not answer" in found["page"]
         await_true(told, 60, "the Pi's page says that Central does not answer")
-        page = found["page"]
-        (self.work / "page.html").write_text(page)
-        assert "HDMI 1" in page and "This Pi's own message bus did not answer" not in page, page
+        page = html.unescape(found["page"])
+        print("the page:", re.sub(r"<style>.*?</style>|<script>.*?</script>|<[^>]+>", " ", page, flags=re.DOTALL).split(), flush=True)
+        assert DARK_OUTPUT in page and "message bus could not be read" not in page, page
         shown = unit_properties_of(self, "photo-wall-page.service", "ActiveState,User,NRestarts,ControlGroup")
         assert (shown["ActiveState"], shown["User"], shown["NRestarts"]) == ("active", "pw-page", "0"), shown
         peak = int(self.run("cat", f"/sys/fs/cgroup{shown['ControlGroup']}/memory.peak"))

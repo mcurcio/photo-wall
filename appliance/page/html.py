@@ -124,7 +124,7 @@ def page_html(view: PageView) -> bytes:
     """PURE. The whole document, UTF-8."""
     name = escape(view.name)
     about = "" if view.about is None else f'<p class="about">{escape(view.about)}</p>'
-    clock = "" if view.clock_set else " Its clock is not set, so times of its own are left out."
+    clock = "" if view.clock_set else " The Pi's clock is not set, so its own times are left out."
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -163,9 +163,12 @@ def _section(section: Section, level: int) -> str:
 def _faults(view: PageView) -> str:
     if view.faults is None:
         return ""
-    since: Line = ("Since this Pi last started",) if view.faults_since is None else ("Since ", view.faults_since)
+    since: Line = ("Since the Pi's own message bus last started",) if view.faults_since is None \
+        else ("Since ", view.faults_since)
     rows = "".join(_fault(row) for row in view.faults)
-    body = f"<ul>{rows}</ul>" if rows else '<p class="says">None.</p>'
+    body = f"<ul>{rows}</ul>" if rows else '<p class="says">None recorded.</p>'
+    if view.faults_left_out:
+        body += f'<p class="quiet">{view.faults_left_out} older not shown.</p>'
     return (f'<section><div class="head"><h2>Recent faults</h2><span class="quiet">{_line(since)}</span></div>'
             f"{body}</section>")
 

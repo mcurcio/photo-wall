@@ -674,8 +674,9 @@ A reading's time says since when the values stand, not when the Node last spoke:
 Each Pi on this release or a later one answers `http://<its address>/` in any browser on the home network, with no sign-in and whether or not Central runs ([0048](decisions/0048-a-page-on-each-pi.md)). A Node's page in the console links to it ("See the page this Node serves itself"). It shows what each HDMI port presents or why it shows nothing, whether Central answers, how the Player and the Node are, and recent faults. It changes nothing.
 
 - **Use it when the console is away,** or when Central calls a Node Offline: if the page opens, the Pi and its network are up.
-- **"Can't tell" at the top** with everything else well: one layer has not spoken, or Central has not told the Pi since its bus last started whether a Frame is placed on a port.
+- **"Can't tell" at the top** with everything else well: one layer has not spoken, a picture is missing but not yet for two minutes, or Central has not told the Pi since its bus last started whether a Frame is placed on a port.
 - **Recent faults start over** when the Pi or its bus starts again: they are kept in memory only.
+- **"Misdirected Request":** open it by the Pi's address. It answers to an address or a home name (`node-28d0c1`, or one ending in `.local`, `.lan` or `.home.arpa`), never to a name under a public domain.
 - **The page does not open, and the Pi runs:** over SSH, `systemctl status photo-wall-page.socket photo-wall-page.service` and `journalctl -u photo-wall-page.service`. The wall does not need it.
 
 ### Releases and Update the wall
