@@ -133,14 +133,13 @@ def test_wall_history_holds_the_window_the_current_pass_live_selections_and_kept
 def test_thinned_older_rows_answer_every_reader_as_the_whole_history_does(registry, store):
     """Five photos shown over and over for two weeks: the older rows that no reader can tell apart
     stay in the database. What the readers take (each Scene's pass, each photo's last showing, each
-    Frame's last picture in a Scene) is the same as from every row, whatever the order.
-    Mutation probe: drop any one of the statement's UNION halves -> a comparison fails."""
+    Frame's last picture in a Scene) is the same as from every row, whatever the order."""
     pick = random.Random(7)  # noqa: S311 - a repeatable mix
     rows = []
     for number in range(600):
         scene = pick.choice(("scene", "other"))
         start = NOW - 60 - number * 2000 - pick.random() * 900
-        rows.append(showing(f"a-{number}", f"photo-{pick.randrange(5)}", start=start, scene=scene,
+        rows.append(showing(f"{pick.choice(('paced', 'assignment'))}-{number}", f"photo-{pick.randrange(5)}", start=start, scene=scene,
                             end=start + pick.choice((30, 60, 1500)),
                             frame=pick.choice(("frame-1", "frame-2")), pass_number=1 + (599 - number) // 40))
     # One photo, one Frame in one Scene and one Scene's pass were last seen days ago.
@@ -159,8 +158,9 @@ def test_thinned_older_rows_answer_every_reader_as_the_whole_history_does(regist
         latest = {}
         for row in history.shown:
             if row.end >= NOW - WEEK:
-                key = (row.frame_id, row.scene_id)
-                latest[key] = max(latest.get(key, row.end), row.end)
+                key = (row.frame_id, row.scene_id, row.assignment_id.partition("-")[0])
+                start, end = latest.get(key, (row.start, row.end))
+                latest[key] = (max(start, row.start), max(end, row.end))
         return latest
 
     def in_window(history):
@@ -178,17 +178,53 @@ def test_thinned_older_rows_answer_every_reader_as_the_whole_history_does(regist
     assert len(kept - recent) < 25 < len(every.shown) - len(recent)
 
 
+def test_an_older_row_is_read_when_it_is_the_latest_for_any_one_reader(registry, store):
+    """Each row here is the latest of one thing only, and `hidden` of nothing. Mutation probe: drop
+    any one of the statement's conditions -> the row it finds is missing."""
+    def older(name, days, *, asset="busy", scene="other", end=None, pass_number=1):
+        return showing(name, asset, start=NOW - days * DAY, scene=scene, pass_number=pass_number,
+                       end=None if end is None else NOW - end * DAY)
+
+    needed = {
+        "its photo's last": older("assignment-photo", 6, asset="rare"),
+        "its photo's last in the current pass": older("assignment-pass", 6, scene="scene", pass_number=2),
+        "its Frame's last to end": older("assignment-end", 5, end=2),
+        "its Frame's last to start": older("assignment-start", 4),
+        "its Frame's last paced one": older("paced-kind", 5.5),
+    }
+    hidden = (older("assignment-hidden", 5.2), older("assignment-hidden-2", 5.8, scene="scene"),
+              older("paced-hidden", 5.9))
+    # Later rows elsewhere, so that no photo's or Scene's last is one of the above by chance.
+    later = (showing("assignment-busy", "busy", start=NOW - 60, scene="elsewhere"),
+             showing("assignment-scene", "other", start=NOW - 50, scene="scene", pass_number=2))
+    with registry.db.transaction() as conn:
+        shown_now(store, conn, *needed.values(), *hidden, *later)
+        history = store.wall_history_in(conn, ["scene"], now=NOW, window_seconds=WEEK, whole_seconds=DAY)
+    assert set(history.shown) == {*needed.values(), *later}
+
+
+def test_the_whole_span_is_read_whole_when_the_no_repeat_window_is_shorter(registry, store):
+    """Don't repeat within 0 days makes the window an hour, but a turn of three hours still has to
+    know its first picture, though the photo was shown again later in it."""
+    first = showing("first", "photo-1", start=NOW - 3 * 3600)
+    again = showing("again", "photo-1", start=NOW - 1800, pass_number=2)
+    with registry.db.transaction() as conn:
+        shown_now(store, conn, first, again)
+        history = store.wall_history_in(conn, ["scene"], now=NOW, window_seconds=3600, whole_seconds=DAY)
+    assert history.shown == (first, again)
+
+
 def test_a_named_layer_is_read_however_many_newer_ones_there_are(registry, store):
     """A pause's picture is looked up by its layer, however long the pause: not within the last day,
     nor the latest of anything."""
-    paused = showing("paused", "photo-1", start=NOW - 3 * DAY)
-    newer = showing("newer", "photo-1", start=NOW - 2 * DAY)
+    paused = showing("assignment-paused", "photo-1", start=NOW - 30 * DAY)
+    newer = showing("assignment-newer", "photo-1", start=NOW - 2 * DAY)
     with registry.db.transaction() as conn:
         shown_now(store, conn, paused, newer)
-        for named, expected in (((), []), (("paused",), ["paused"])):
+        for named, expected in (((), []), (("assignment-paused", "assignment-newer"), ["assignment-paused"])):
             history = store.wall_history_in(conn, [], now=NOW, window_seconds=WEEK, whole_seconds=DAY,
                                             named=named)
-            assert [row.assignment_id for row in history.shown] == [*expected, "newer"]
+            assert [row.assignment_id for row in history.shown] == [*expected, "assignment-newer"]
 
 
 def test_a_covered_layer_that_keeps_its_photo_is_kept_though_never_reported_presented(
@@ -378,7 +414,7 @@ def test_the_advance_reads_whole_what_the_planner_looks_up_by_layer(
     assert (asked[-1]["named"], asked[-1]["whole_seconds"]) == (["held-layer"], DAY)
     monkeypatch.setattr(Runtime, "longest_turn_seconds", lambda self: 3 * DAY)
     coordinator.advance()
-    assert asked[-1]["whole_seconds"] == 3 * DAY
+    assert asked[-1]["whole_seconds"] == 9 * DAY
 
 
 def test_a_presented_report_racing_the_next_offer_still_counts_as_shown(

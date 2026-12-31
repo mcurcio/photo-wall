@@ -1038,9 +1038,11 @@ class Runtime:
         return {scene.scene_id: scene.selection for scene in self._planning_scenes()}
 
     def longest_turn_seconds(self) -> float:
-        """The longest turn of the Scenes `planning_selections` names (0: none): coordination keeps
-        what was shown at least this long whole, so a turn still on names its picture."""
-        return max((scene.cycle_seconds for scene in self._planning_scenes()), default=0)
+        """The longest turn of the Scenes `planning_selections` names, an ending being one turn (0:
+        none): coordination reads what was shown over the last few whole, so a turn still on names
+        its picture."""
+        return max((max(scene.cycle_seconds, scene.outro_seconds) for scene in self._planning_scenes()),
+                   default=0)
 
     def _planning_scenes(self) -> Iterator[Scene]:
         def walk(scene: Scene) -> Iterator[Scene]:

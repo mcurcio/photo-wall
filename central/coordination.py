@@ -803,9 +803,10 @@ class Coordinator:
                 # At least the plan's span, so a turn whose video is over is known to be (0043).
                 window_seconds=max(self.limits.plan_seconds, 86400 * max(
                     (selection.no_repeat_days for selection in selections.values()), default=0)),
-                # What the Planner looks up by layer: a turn still on, a picture skipped, one paused.
+                # What the Planner looks up by layer: a picture skipped, one paused, and those of a turn
+                # still on and the two before it.
                 whole_seconds=max(self.limits.plan_seconds, ACTIONS_KEPT_SECONDS,
-                                  runtime.longest_turn_seconds()),
+                                  3 * runtime.longest_turn_seconds()),
                 named=[held.layer.assignment_id for pause in actions.pauses for held in pause.held],
             )
             spares = self._spare_source_in(conn, configurations, selections)
