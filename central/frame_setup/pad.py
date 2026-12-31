@@ -44,6 +44,15 @@ class Pad(Model):
     def done(self) -> bool:
         return self.kept is not None
 
+    @property
+    def narrowed(self) -> float:
+        """How far it has closed in: 0 at the first step, 1 at its end."""
+        if self.done:
+            return 1.0
+        first = GREY_FIRST_STEP if self.last_step == GREY_LAST_STEP else FIRST_STEP
+        halvings = math.log2(first / self.last_step)
+        return max(0.0, (math.log2(first / self.step) + len(self.turns)) / (halvings + TURNS_TO_END))
+
 
 def opened(expected: float, top: float, *, start: float = 0.4) -> Pad:
     """A pad that starts at `start` of what is expected, so the first press is a clear one."""
