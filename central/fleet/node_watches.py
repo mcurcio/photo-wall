@@ -6,8 +6,10 @@ It follows the enrolled set as FleetHub's look does in the worker (`enrolled_ser
 each wake its caller hands it (the Player state commits every enrolment and retirement is, and a Node's
 first boot offer, heard on the process's own LISTEN) and at most HUB_LOOK_SECONDS after the last look, which bounds a missed
 wake. A serial that joins gets a watch; one that leaves has its watch stopped and its values dropped.
-A watch never ends by itself (it reconnects); one that raises is a failure of the process and ends
-`run`. Each watch connects as the worker's links do, Central's user in the Node's hub account, so the
+A database that does not answer a look changes nothing: every watch goes on, with what it heard, until a
+look says otherwise. A watch never ends by itself (it reconnects); one that raises ends `run`, which is a
+failure of the worker (it restarts), and in the web process a new start (`run_always`): that process goes on
+serving, so a watching that had ended there would leave every Node "Can't tell" until Central restarted. Each watch connects as the worker's links do, Central's user in the Node's hub account, so the
 hub's configuration is unchanged.
 """
 from __future__ import annotations
@@ -15,7 +17,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from typing import Protocol
+from typing import Final, Protocol
+
+import psycopg
 
 from central.content_catalog.catalog import device_id_for_serial
 from central.db import Database
@@ -24,6 +28,9 @@ from central.infra.node_state_mirror import NodeStateMirror
 from nodeapi.hub import run_node_watch
 
 log = logging.getLogger(__name__)
+
+WATCH_AGAIN_SECONDS: Final = 5.0
+"""How long `run_always` waits after a failure before it watches every Node again."""
 
 
 class Wakes(Protocol):
@@ -46,12 +53,16 @@ class NodeWatches:
 
     async def run(self, wakes: Wakes) -> None:
         """Look, then look again at each of `wakes` or after HUB_LOOK_SECONDS, until cancelled; every
-        watch is stopped on the way out. A database error or a watch's error propagates."""
+        watch is stopped on the way out. A look the database did not answer is logged and looked at again;
+        a watch's error propagates."""
         self._failed = asyncio.get_running_loop().create_future()
         try:
             while True:
                 seen = wakes.count()
-                self._track(await asyncio.to_thread(self._enrolled))
+                try:
+                    self._track(await asyncio.to_thread(self._enrolled))
+                except psycopg.Error as exc:     # the pool's own errors are among them
+                    log.warning("enrolled Nodes not read (%s); every watch goes on", type(exc).__name__)
                 wake = asyncio.ensure_future(wakes.after(seen))
                 try:
                     await asyncio.wait((wake, self._failed), timeout=HUB_LOOK_SECONDS,
@@ -64,6 +75,15 @@ class NodeWatches:
                     self._failed.result()
         finally:
             await self._stop(list(self._watches))
+
+    async def run_always(self, wakes: Wakes) -> None:
+        """`run`, started again WATCH_AGAIN_SECONDS after anything ends it, until cancelled."""
+        while True:
+            try:
+                await self.run(wakes)
+            except Exception:
+                log.exception("watching the Nodes failed; starting again")
+            await asyncio.sleep(WATCH_AGAIN_SECONDS)
 
     @property
     def watched(self) -> frozenset[str]:

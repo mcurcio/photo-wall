@@ -411,7 +411,7 @@ def create_app(
         watching = None
         if node_states is not None:
             undo_node_states = read_node_states_from(node_states[0])
-            watching = asyncio.create_task(node_states[1].run(node_watch_wakes))
+            watching = asyncio.create_task(node_states[1].run_always(node_watch_wakes))
         task = asyncio.create_task(run_scheduler_loop()) if run_scheduler else None
         listening = [] if not isinstance(db, Database) else [
             asyncio.create_task(wakes.listen(db.dsn))
