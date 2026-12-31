@@ -7,7 +7,7 @@
   /* Shape and layout of the navigation shell (bead 1b). A custom property cannot appear
      in a media query, so a query repeats the breakpoint's value. */
   --sidebar-width: 16rem;
-  --header-height: calc(4.5rem + 4px);
+  --header-height: 4rem;
   /* The flow's sticky Back and Continue bar below the sidebar breakpoint: a 44 px button
      between 12 px paddings. */
   --flow-footer-height: 68px;
@@ -170,17 +170,7 @@ label {
   color: var(--color-muted);
 }
 
-.console__statusbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  font-size: 13px;
-  color: var(--color-muted);
-  margin-bottom: 16px;
-}
-
-/* A quiet secondary button: the status bar's Refresh, the strip's toggle. */
+/* A quiet secondary button: Log out, the strip's toggle. */
 .console__button {
   padding: 4px 12px;
 }
@@ -1385,18 +1375,6 @@ label {
   border: 0;
 }
 
-/* The sidebar's draft marker: a word, never a dot alone. */
-.nav__draft {
-  margin-left: 8px;
-  padding: 1px 8px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--color-text);
-  background: color-mix(in srgb, var(--color-notice) 12%, var(--color-surface-raised));
-  border: 1px solid var(--color-notice);
-  border-radius: var(--radius-pill);
-}
-
 @media (max-width: 767.98px) {
   .stepper__list {
     display: none;
@@ -1530,15 +1508,16 @@ label {
 
 .shell__bar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 8px 16px;
   min-height: var(--header-height);
-  padding: 8px 0;
 }
 
 .drawer__close {
   display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
   padding: 8px;
   color: var(--color-text);
   background: transparent;
@@ -1560,12 +1539,9 @@ label {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
+  gap: 0 12px;
+  justify-content: flex-end;
   margin-left: auto;
-}
-
-.shell__status .console__statusbar {
-  margin: 0;
 }
 
 .shell__body {
@@ -1593,49 +1569,6 @@ label {
 .shell__main:focus,
 .page__title:focus {
   outline: none;
-}
-
-/* Nav items (§5): 14 px medium, a pill on the trailing edge. The current section is
-   tinted, semibold and carries a 3 px accent bar on its leading edge, so it is never
-   marked by tint alone. */
-.nav {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.nav__group {
-  margin: 0;
-  padding: 0 0 12px;
-  list-style: none;
-  border-bottom: 1px solid var(--color-line);
-}
-
-.nav__group:last-child {
-  padding-bottom: 0;
-  border-bottom: 0;
-}
-
-.nav__link {
-  display: block;
-  padding: 12px 20px 12px 17px;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--color-text);
-  text-decoration: none;
-  border-left: 3px solid transparent;
-  border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
-}
-
-.nav__link:hover {
-  background: var(--color-surface-sunken);
-}
-
-.nav__link[aria-current="page"] {
-  font-weight: 600;
-  color: var(--color-accent);
-  background: var(--color-accent-tint);
-  border-left-color: var(--color-accent);
 }
 
 .page__title {
@@ -1670,21 +1603,27 @@ label {
   white-space: nowrap;
 }
 
-/* The drawer: a native modal <dialog> sliding in from the leading edge. */
+/* The phone's menu: a native modal <dialog> rising from the tabs that open it, so it is under the thumb. */
 .drawer {
   position: fixed;
-  inset: 0 auto 0 0;
-  width: min(var(--sidebar-width), 85vw);
+  inset: auto 0 0;
+  width: 100%;
   max-width: none;
-  height: 100%;
-  max-height: none;
+  max-height: 92dvh;
   margin: 0;
-  padding: 0 16px 16px 0;
+  padding: 0 12px calc(16px + env(safe-area-inset-bottom));
+  overflow-y: auto;
   color: var(--color-text);
   background: var(--color-surface);
   border: 0;
-  border-radius: 0 var(--radius-card) var(--radius-card) 0;
-  box-shadow: 0 8px 24px var(--color-shadow);
+  border-top: 1px solid var(--color-line);
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  box-shadow: 0 -8px 24px var(--color-shadow);
+}
+
+.drawer__logout {
+  width: 100%;
+  margin-top: 16px;
 }
 
 .drawer[open] {
@@ -1697,7 +1636,7 @@ label {
 
 @keyframes drawer-in {
   from {
-    transform: translateX(-100%);
+    transform: translateY(100%);
   }
 
   to {
@@ -1715,8 +1654,8 @@ label {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: var(--header-height);
-  padding-left: 20px;
+  min-height: 56px;
+  padding-left: 12px;
 }
 
 @media (max-width: 767.98px) {
@@ -1724,14 +1663,13 @@ label {
     padding: 0 16px;
   }
 
-  .shell__status {
-    order: 1;
-    flex-basis: 100%;
-    margin-left: 0;
+  .shell__bar {
+    min-height: 56px;
   }
 
+  /* In the menu instead. */
   .shell__logout {
-    margin-left: auto;
+    display: none;
   }
 
   .shell__body {

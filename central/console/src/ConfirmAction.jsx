@@ -325,8 +325,8 @@ function frameReferenceRefusal(result, runtime) {
     actions.push("Review the queued activations and retry after Central resolves them.");
   }
   const guidance = actions.length > 0
-    ? ` Press Refresh. ${actions.join(" ")}`
-    : " Press Refresh to see the current references before retrying.";
+    ? ` ${actions.join(" ")}`
+    : " Remove what uses it, then try again.";
   return `This Frame is still referenced.${reported}${guidance}`;
 }
 

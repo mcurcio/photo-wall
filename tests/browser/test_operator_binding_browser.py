@@ -40,6 +40,7 @@ from operator_harness import (
     drive_poll,
     operator_server,
     pause_page_clock,
+    read_again,
     run_page_clock,
     sign_in,
 )
@@ -424,7 +425,7 @@ def test_a_returning_bound_player_shows_its_enrollment_on_its_page_and_no_wall_b
         # and bumps its authority epoch.
         registry.clock.advance(90)
         enroll(registry, key=key, device_id=request.device_id, count=2)
-        page.get_by_role("button", name="Refresh", exact=True).click()
+        read_again(page)
         expect(page.get_by_role("button", name="Frame rec-2", exact=True)).to_be_visible()
         expect(page.get_by_text("Recovered", exact=False)).to_have_count(0)
 
@@ -617,10 +618,10 @@ def test_a_refresh_failure_after_an_unbind_is_not_a_refusal(page, registry):
         _disconnect(dialog, name).click()
 
         # The write is done: the dialog closes with the status line, and the failed
-        # refresh shows only as "last refresh failed" -- never as a refusal.
+        # refresh shows only as the page not updating -- never as a refusal.
         expect(dialog).to_have_count(0)
         expect(inspector.get_by_role("status")).to_have_text(f"{name} is disconnected from its Node.")
-        expect(page.get_by_text("last refresh failed", exact=False)).to_be_visible()
+        expect(page.get_by_text("Not updating", exact=False)).to_be_visible()
         expect(page.get_by_role("alert")).to_have_count(0)
         # The stale snapshot still reads bound, so no chooser: focus falls back to the
         # Disconnect button.
@@ -778,8 +779,7 @@ def test_a_401_from_the_boot_facts_read_does_not_log_the_operator_out(page, regi
         listing = hardware_list(page)
         expect(listing).to_contain_text("The Nodes cannot be listed. See Central.")
         # The session is untouched: a refresh still authenticates and applies.
-        page.get_by_role("button", name="Refresh", exact=True).click()
-        expect(page.get_by_text(re.compile(r"updated [01] s ago"))).to_be_visible()
+        read_again(page)
         expect(page.get_by_text("not accepted", exact=False)).to_have_count(0)
 
 

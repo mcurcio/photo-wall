@@ -26,6 +26,7 @@ from operator_harness import (
     PERSON_SUBJECT,
     PROVIDER,
     answer_first,
+    ask_again,
     assert_fits_width,
     operator_server,
     provider_server,
@@ -109,7 +110,7 @@ def test_session_expiry_after_thirty_days_returns_to_the_sign_in_screen(page, re
         expect(_frame(page)).to_be_visible()
         page.evaluate("window.__notReloaded = true")
         registry.clock.advance(SESSION_SECONDS)
-        # Home has no Refresh button: its next read (every 5 s) finds the session ended.
+        # The console's next read (every 5 s) finds the session ended.
         expect(_sign_in_button(page)).to_be_visible(timeout=15000)
         _expect_signed_out(page)
         expect(page.get_by_role("alert")).to_contain_text(
@@ -234,8 +235,7 @@ def test_the_console_marks_every_operator_fetch_and_never_sends_a_bearer(page, r
     with operator_server(registry.db, registry.clock) as origin:
         sign_in(page, origin)
         expect(_frame(page)).to_be_visible()
-        go(page, "wall")    # Home has no Refresh button
-        page.get_by_role("button", name="Refresh", exact=True).click()
+        go(page, "wall")
         page.get_by_role("button", name="Log out", exact=True).click()
         _expect_signed_out(page)
     methods = {request.method for request in sent}
@@ -391,7 +391,7 @@ def test_a_session_ending_in_provider_mode_signs_in_again_in_a_new_tab_and_keeps
             [row] = conn.execute("SELECT provider_session FROM operator_sessions").fetchall()
         fake.end_session(row["provider_session"])
         registry.clock.advance(JUDGEMENT_SECONDS)
-        page.get_by_role("button", name="Refresh", exact=True).click()
+        ask_again(page)
 
         expect(provider_sign_in_button(page)).to_be_visible()
         alert = _dialog(page).get_by_role("alert")

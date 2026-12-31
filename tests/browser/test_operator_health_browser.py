@@ -36,6 +36,7 @@ from operator_harness import (
     assert_fits_width,
     link_lost,
     operator_server,
+    read_again,
     report_presenting,
     report_readiness,
     sign_in,
@@ -171,8 +172,7 @@ def test_a_missing_read_time_never_prints_an_age_and_keeps_centrals_words(page, 
         body = response.json()
         body["inventory"]["read_at"] = None
         page.route(SNAPSHOT, lambda route: route.fulfill(json=body))
-        with page.expect_response(SNAPSHOT):
-            status.get_by_role("button", name="Refresh", exact=True).click()
+        read_again(page)
         expect(status).not_to_have_attribute("aria-busy", "true")
         # The status is Central's, so a snapshot with no read time changes no word; and with
         # no read time there is no age to print, never a made-up one.
@@ -253,6 +253,17 @@ def test_a_hidden_tab_does_not_poll_and_refreshes_on_return(page, registry):
         assert gate.seen == 1, "returning to the tab did not refresh at once"
 
 
+def _one_failed_read(page):
+    """One read fails, so the page says how old it is and offers **Try again**, which asks at once: beside a
+    poll in flight, not after it. Answers the button."""
+    page.route(SNAPSHOT, lambda route: route.fulfill(status=503, json={"error": "away"}), times=1)
+    page.clock.run_for(5000)
+    again = page.get_by_role("group", name="Snapshot status", exact=True).get_by_role(
+        "button", name="Try again", exact=True)
+    expect(again).to_be_visible()
+    return again
+
+
 def test_a_stale_poll_is_dropped_after_a_newer_refresh(page, registry):
     player_id = _bound_frame(registry)
     with operator_server(registry.db, registry.clock) as origin:
@@ -260,6 +271,7 @@ def test_a_stale_poll_is_dropped_after_a_newer_refresh(page, registry):
         expect(_health(page)).to_have_accessible_name("Getting ready")
         stale = page.request.get(origin + "/v1/operator/snapshot",
                                  headers={"Authorization": "Bearer " + ADMIN}).text()
+        again = _one_failed_read(page)
         gate = RequestGate(page, SNAPSHOT)
         gate.holding = True
         page.clock.run_for(5000)
@@ -267,7 +279,7 @@ def test_a_stale_poll_is_dropped_after_a_newer_refresh(page, registry):
         gate.holding = False
 
         report_presenting(registry, player_id)
-        page.get_by_role("button", name="Refresh", exact=True).click()
+        again.click()
         expect(_health(page)).to_have_text("Showing")
 
         # The poll started first but answers last, with what it read before the report.
@@ -281,20 +293,21 @@ def test_a_stale_401_does_not_log_the_operator_out(page, registry):
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, "wall", paused_at=registry.clock.utc())
         expect(_tile(page)).to_be_visible()
+        again = _one_failed_read(page)
         gate = RequestGate(page, SNAPSHOT)
         gate.holding = True
         page.clock.run_for(5000)
         gate.wait_held()
         gate.holding = False
-        page.get_by_role("button", name="Refresh", exact=True).click()
-        expect(page.get_by_text(re.compile(r"updated 0 s ago"))).to_be_visible()
+        again.click()
+        expect(again).to_have_count(0)
 
         gate.release(status=401, content_type="application/json",
                      body='{"error": "unauthorized"}')
         _settle(page)
         expect(page.get_by_role("button", name="Sign in", exact=True)).to_have_count(0)
         expect(page.get_by_text("Signed out", exact=False)).to_have_count(0)
-        expect(page.get_by_text("last refresh failed", exact=False)).to_have_count(0)
+        expect(page.get_by_text("Not updating", exact=False)).to_have_count(0)
         # Still signed in: the next poll reads and applies.
         report_presenting(registry, player_id)
         page.clock.run_for(5000)

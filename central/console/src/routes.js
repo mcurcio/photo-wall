@@ -73,15 +73,15 @@ export function routeIdName(noun, id, { start = false } = {}) {
   return `${start ? "An" : "an"} unknown ${noun}`;
 }
 
-/** Every section, in sidebar order (Home; then console DDD §48: Frames, Show, Fleet, Settings). */
+/** Every section, in the menu's order (operator console design §4: Everyday, Set up, Settings). */
 export const SECTIONS = Object.freeze([
   "home",
-  "wall",
   "now",
-  "scenes",
   "schedule",
+  "scenes",
   "sources",
   "never-show",
+  "wall",
   "hardware",
   "releases",
   "photo-library",

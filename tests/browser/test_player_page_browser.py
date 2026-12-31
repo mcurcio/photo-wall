@@ -238,8 +238,8 @@ def test_the_retired_list_bookmarks_land_on_home(page, registry):
         nav = page.get_by_role("navigation", name="Sections", exact=True)
         for gone in ("Equipment", "Players", "Software and screens"):
             expect(nav.get_by_role("link", name=gone, exact=True)).to_have_count(0)
-        expect(nav.get_by_role("list", name="Fleet", exact=True).get_by_role("link")).to_have_text(
-            ["Hardware", "Releases"])
+        expect(nav.get_by_role("list", name="Set up", exact=True).get_by_role("link")).to_have_text(
+            ["Wall", "Hardware", "Releases"])
 
 
 # --- Reboot the Node: the Node section's action, the one dialog and flow (decision 0038).

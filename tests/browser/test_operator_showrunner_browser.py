@@ -489,7 +489,8 @@ def test_a_get_through_apiwrite_does_not_drop_a_poll(page, registry):
         page.clock.run_for(5000)
         reads.wait_held()
         reads.holding = False
-        expect(page.get_by_text(re.compile(r"updated 5 s ago"))).to_be_visible()
+        status = page.get_by_role("group", name="Snapshot status", exact=True)
+        expect(status).to_have_attribute("aria-busy", "true")
 
         # The candidates GET, through apiWrite, while the poll is in flight: the flow
         # reads them as soon as a Source is chosen for a targeted frame, whichever step shows.
@@ -499,7 +500,7 @@ def test_a_get_through_apiwrite_does_not_drop_a_poll(page, registry):
         expect(choice.get_by_role("option", name=re.compile(r"^Photo 108×192"))).to_have_count(1)
 
         reads.release()
-        expect(page.get_by_text(re.compile(r"updated 0 s ago"))).to_be_visible()
+        expect(status).not_to_have_attribute("aria-busy", "true")
 
 
 def test_scene_delete_removes_unused_scene_with_revision_guard(page, registry):

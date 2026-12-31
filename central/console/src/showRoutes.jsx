@@ -49,33 +49,6 @@ export const showRoutes = Object.freeze(
       samplePaths: SAMPLES.show.now,
     },
     {
-      section: "scenes",
-      label: "Scenes",
-      render: ({ snapshot, route, navigate, rememberScene, markDraft, handOffs }) => (
-        <section className="showrunner__region" role="region" aria-label="Scenes">
-          <h2 className="showrunner__region-title">Scenes</h2>
-          <SceneFlow
-            snapshot={snapshot}
-            route={route}
-            navigate={navigate}
-            rememberScene={rememberScene}
-            markDraft={markDraft}
-            handOffs={handOffs}
-          />
-        </section>
-      ),
-      samplePaths: SAMPLES.show.scenes,
-    },
-    {
-      // The Never show list (UX spec §4): its own section after Scenes, since `#/scenes/<id>` is a Scene's
-      // address. A photo is added from a Frame's menu; here it can show again.
-      section: "never-show",
-      label: "Never show list",
-      ownsHeading: () => true,           // its EntityHeader names it, with the line under it
-      render: ({ snapshot }) => <NeverShowPage commands={homeCommands} now={snapshot?.readAt ?? null} />,
-      samplePaths: SAMPLES.show["never-show"],
-    },
-    {
       section: "schedule",
       label: "Schedule",
       // The week page (Power and the week): the week calendar with its Power lane, the
@@ -96,6 +69,24 @@ export const showRoutes = Object.freeze(
       samplePaths: SAMPLES.show.schedule,
     },
     {
+      section: "scenes",
+      label: "Scenes",
+      render: ({ snapshot, route, navigate, rememberScene, markDraft, handOffs }) => (
+        <section className="showrunner__region" role="region" aria-label="Scenes">
+          <h2 className="showrunner__region-title">Scenes</h2>
+          <SceneFlow
+            snapshot={snapshot}
+            route={route}
+            navigate={navigate}
+            rememberScene={rememberScene}
+            markDraft={markDraft}
+            handOffs={handOffs}
+          />
+        </section>
+      ),
+      samplePaths: SAMPLES.show.scenes,
+    },
+    {
       section: "sources",
       label: "Sources",
       render: ({ snapshot, route, navigate, markDraft, handOffs }) => (
@@ -108,6 +99,15 @@ export const showRoutes = Object.freeze(
         />
       ),
       samplePaths: SAMPLES.show.sources,
+    },
+    {
+      // The Never show list (UX spec §4): its own section after Scenes, since `#/scenes/<id>` is a Scene's
+      // address. A photo is added from a Frame's menu; here it can show again.
+      section: "never-show",
+      label: "Never show list",
+      ownsHeading: () => true,           // its EntityHeader names it, with the line under it
+      render: ({ snapshot }) => <NeverShowPage commands={homeCommands} now={snapshot?.readAt ?? null} />,
+      samplePaths: SAMPLES.show["never-show"],
     },
   ].map(Object.freeze),
 );

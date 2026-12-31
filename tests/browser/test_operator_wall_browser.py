@@ -29,6 +29,7 @@ from console_tasks import (
 from operator_harness import (
     operator_server,
     pause_page_clock,
+    read_again,
     report_readiness,
     sign_in,
     tile_health,
@@ -659,7 +660,7 @@ def test_delete_frame_referenced_refusal_gives_refresh_and_edit_guidance(page, r
         expect(alert).to_contain_text("saved Scenes: new-scene")
         expect(alert).to_contain_text(f"{SCHEDULE['referenced']}: new-program")   # not served: its id
         expect(alert).to_contain_text("queued activations: queued-show")
-        expect(alert).to_contain_text("Press Refresh. Edit or remove the saved Scenes")
+        expect(alert).to_contain_text("Edit or remove the saved Scenes")
         expect(alert).to_contain_text(SCHEDULE["editOrRemove"])
         expect(alert).to_contain_text("retry after Central resolves them")
         assert any(frame.id == CLEAR for frame in registry.inventory().frames)
@@ -766,30 +767,7 @@ def test_drop_tray_frame_onto_plan_gives_distinct_geometry(page, registry):
         expect(tray.get_by_role("button", name=ORIGIN, exact=True)).to_have_count(0)
 
 
-# Bead 18 -- H-refresh: the global snapshot-age clock ("updated N s ago" + Refresh),
-# the /healthz pill, and the non-blocking, dismissible first-run guidance banner
-# whose dismissed flag lives in Plane B (survives a Plane A refresh). Behavioral:
-# role/text/visible state only.
-
-
-def test_snapshot_clock_advances_and_refresh_resets_the_age(page, registry):
-    _seed(registry)
-    with operator_server(registry.db, registry.clock) as origin:
-        connect(page, origin, "wall")    # Home, the landing, has no Refresh button
-
-        # The global bar shows the snapshot age in the "updated N s ago" form.
-        expect(page.get_by_text(re.compile(r"updated \d+ s ago"))).to_be_visible()
-
-        # The clock advances on its own (no refresh) -- wait until it reads >= 2s.
-        expect(
-            page.get_by_text(re.compile(r"updated [2-9]\d* s ago"))
-        ).to_be_visible(timeout=8000)
-
-        # Explicit Refresh replaces Plane A with a fresh read, so the age resets.
-        page.get_by_role("button", name="Refresh", exact=True).click()
-        expect(
-            page.get_by_text(re.compile(r"updated [01] s ago"))
-        ).to_be_visible(timeout=8000)
+# The top bar's word for Central, and the first-run guidance banner. Behavioral: role/text/visible state only.
 
 
 def test_health_pill_renders_a_health_state(page, registry):
@@ -811,7 +789,7 @@ def test_guidance_banner_leaves_by_itself_when_the_first_frame_exists(page, regi
         guidance = page.get_by_role("note", name="Getting started")
         expect(guidance).to_be_visible()
         registry.create_frame(frame_create(PLACED, x_mm=100, y_mm=100), by="console")
-        page.get_by_role("button", name="Refresh", exact=True).click()
+        read_again(page)
         expect(page.get_by_role("button", name=f"Frame {PLACED}", exact=True)).to_be_visible()
         expect(page.get_by_role("note", name="Getting started")).to_have_count(0)
 
