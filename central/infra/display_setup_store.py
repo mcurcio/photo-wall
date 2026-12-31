@@ -124,7 +124,7 @@ class PgDisplaySetup:
 
     def open_run(self, frame_id: str, session_id: UUID, card_cells: Sequence[int], *, by: Actor) -> OpenedRun:
         """A new run on the Frame's Display, for its live session `session_id`. DisplayRefused:
-        unknown_frame 404; no_display, session_not_live, run_open 409."""
+        unknown_frame 404; no_display, session_not_live, run_open, lamps_busy 409."""
         with self._db.transaction() as conn:
             frame = conn.execute(
                 "SELECT f.id, d.id AS display_id, d.maker, d.product, d.picture_session FROM frames f "  # noqa: S608
@@ -137,6 +137,9 @@ class PgDisplaySetup:
             if conn.execute("SELECT 1 FROM display_setup_runs WHERE display_id=%s AND state = ANY(%s)",
                             (frame["display_id"], list(_OPEN))).fetchone() is not None:
                 raise DisplayRefused("run_open", 409)
+            if conn.execute("SELECT 1 FROM frame_setup_sittings WHERE lamp_asks IS NOT NULL AND lease_until > %s",
+                            (_CLOCK.now_in(conn),)).fetchone() is not None:
+                raise DisplayRefused("lamps_busy", 409)
             session = frame["picture_session"]
             if session is None or session.get("id") != str(session_id):
                 raise DisplayRefused("session_not_live", 409)
@@ -319,10 +322,17 @@ class PgDisplaySetup:
 
     def lamp_asks_now(self) -> LampAsks:
         """Central's `lamp-asks` value: the open run's asks, lapsing LAMP_ASK_SECONDS after they
-        were put (a run puts them again sooner)."""
+        were put (a run puts them again sooner); or the setup by eye's (decision 0048), lapsing with its
+        lease. One of them at a time holds the house's lamps (`lamps_busy`)."""
         with self._db.read_snapshot() as conn:
             row = conn.execute("SELECT run_id, lamp_asks FROM display_setup_runs WHERE lamp_asks IS NOT NULL"
                                " AND state = ANY(%s) ORDER BY started_at DESC LIMIT 1", (list(_OPEN),)).fetchone()
+            sitting = conn.execute("SELECT sitting_id, lamp_asks, lease_until FROM frame_setup_sittings"
+                                   " WHERE lamp_asks IS NOT NULL AND lease_until > %s ORDER BY lamps_at DESC LIMIT 1",
+                                   (_CLOCK.now_in(conn),)).fetchone() if row is None else None
+        if sitting is not None:
+            return LampAsks(run=str(sitting["sitting_id"]), until=int(sitting["lease_until"]),
+                            lamps=tuple(LampAsk(**lamp) for lamp in sitting["lamp_asks"]))
         if row is None:
             return LampAsks()
         asks = row["lamp_asks"]

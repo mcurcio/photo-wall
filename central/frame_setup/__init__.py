@@ -6,6 +6,7 @@ Frame draws with are worked out from them. Pure; the repository is central/infra
 - pad.py: Brighter and Dimmer: the steps, the end, the value kept.
 - drawings.py: every setup picture, composed from boxes.
 - work_out.py: matches in, values out.
+- daylight.py: daylight now, from what was matched by day.
 - flow.py: the sitting's steps.
 - views.py: what the console is sent.
 """

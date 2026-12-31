@@ -36,6 +36,7 @@ class PositionEntryKind(StrEnum):
     """Why an entry was written (the stored `kind`)."""
     KEPT_CREATED = "kept-created"                   # the Frame was created with these values
     KEPT_SAVED = "kept-saved"                       # Done (Save) kept a trial's draft
+    KEPT_SET_UP = "kept-set-up"                     # the setup by eye worked these lights out (decision 0048)
     KEPT_PROFILE_CHANGED = "kept-profile-changed"   # the Frame's profile changed (before 107; nothing writes it now)
     KEPT_TURN_CHANGED = "kept-turn-changed"         # the Frame's turn changed; its fit and lighting are as they were
     KEPT_UNRECORDED = "kept-unrecorded"             # the stored values differed from the newest kept entry when a
@@ -44,7 +45,8 @@ class PositionEntryKind(StrEnum):
     SENT_BACK = "sent-back"                         # the kept values handed back once a draft went; nothing kept
 
 
-KEPT_KINDS: Final = frozenset({PositionEntryKind.KEPT_CREATED, PositionEntryKind.KEPT_SAVED, PositionEntryKind.KEPT_PROFILE_CHANGED,
+KEPT_KINDS: Final = frozenset({PositionEntryKind.KEPT_CREATED, PositionEntryKind.KEPT_SAVED, PositionEntryKind.KEPT_SET_UP,
+                               PositionEntryKind.KEPT_PROFILE_CHANGED,
                                PositionEntryKind.KEPT_TURN_CHANGED, PositionEntryKind.KEPT_UNRECORDED})
 SENT_KINDS: Final = frozenset({PositionEntryKind.SENT_DRAFT, PositionEntryKind.SENT_BACK})
 
@@ -129,6 +131,11 @@ def saved_record(values: PositionValues, *, session_id: UUID | None, restored_fr
     return PositionRecord(PositionEntryKind.KEPT_SAVED, values, session_id, restored_from)
 
 
+def set_up_record(values: PositionValues) -> PositionRecord:
+    """The KEPT_SET_UP record of the lights the setup by eye worked out; the fit as it was."""
+    return PositionRecord(PositionEntryKind.KEPT_SET_UP, values, None, None)
+
+
 def turn_changed_record(values: PositionValues) -> PositionRecord:
     """The KEPT_TURN_CHANGED record of a turn: the Frame's fit and lighting, unchanged, now made for
     the new turn."""
@@ -175,5 +182,5 @@ def restored_draft(entry: PositionEntry, *, base_revision: int) -> tuple[Calibra
 
 __all__ = ["KEPT_KINDS", "SENT_KINDS", "MadeFor", "PositionEntry", "PositionEntryKind",
            "PositionRecord", "PositionRestoreRefusal", "PositionValues", "TrialHanded", "created_record", "position_values",
-           "restore_refusal", "restored_draft", "saved_record", "sent_record",
+           "restore_refusal", "restored_draft", "saved_record", "sent_record", "set_up_record",
            "turn_changed_record", "unrecorded_record"]

@@ -44,6 +44,7 @@ INK_DENSITY_MIN: Final = 0.5                    # D-max, INK_DENSITY_MIN..INK_DE
 INK_DENSITY_MAX: Final = 5.0                    # past any print, so a paper can match a panel's black exactly
 GLOSS_INK: Final = 2.3                          # a gloss print's D-max (the paper presets)
 MATTE_INK: Final = 1.6                          # a matte print's
+CANVAS_INK: Final = 1.5                         # pigment ink on uncoated canvas: a little shallower than matte paper
 SHEET_WHITENESS: Final = 0.9                    # the matching sheet's reflectance in the paper match: paper as
                                                 # white as it, under the Display's matched lux, is full white
 
@@ -139,7 +140,7 @@ class FrameLighting(Model):
 
 
 __all__ = [
-    "AT_FULL", "BEAM_DEGREES_MAX", "CLOSE_REACH_MM", "FRAME_LIGHTS_MAX", "GLOSS_INK", "INK_DENSITY_MAX",
+    "AT_FULL", "BEAM_DEGREES_MAX", "CANVAS_INK", "CLOSE_REACH_MM", "FRAME_LIGHTS_MAX", "GLOSS_INK", "INK_DENSITY_MAX",
     "INK_DENSITY_MIN", "MATTE_INK", "MAT_DEPTH_MM_MAX", "SHEET_WHITENESS", "TINT_MAX", "TINT_MIN", "WHITENESS_MIN", "AtFull", "AtReading",
     "CloseLight", "FarLight", "FrameLight", "FrameLighting", "LuxOnFrame", "Paper", "Reference", "Tint", "WashLight",
 ]

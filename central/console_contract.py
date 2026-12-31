@@ -68,6 +68,14 @@ from central.fleet.position_views import PositionHistoryView, PositionRestore
 from central.frame_lighting.model import FrameLightingRefusal
 from central.frame_lighting.paper_profiles import PaperProfileRefusal
 from central.frame_lighting.views import PaperProfilesView, PaperProfileView
+from central.frame_setup.views import (
+    HoldChange,
+    SetupAnswer,
+    SetupHere,
+    SetupOpen,
+    SetupRefusal,
+    SetupView,
+)
 from central.frame_status.policy import CONTINUATION_LIMIT_SECONDS
 from central.frame_status.views import HomeView
 from central.home_routes import HOME, HOME_CHANGE_EVENT, HOME_CHANGES
@@ -167,7 +175,7 @@ from contracts.room_light import (
 CONSOLE_BODIES: Final[tuple[type[BaseModel], ...]] = (   # bodies the console sends (and RoomLight, a union)
     Sensor, ColourSensor, TrialBegin, TrialEdit, TrialStep, FrameLighting, PositionRestore, VersionChoice, FrameTurnChange,
     FrameVideoChange, SkipRequest, PauseRequest, NeverShowRequest, ShowNowRequest, EverydayDefaults,
-    RunRequest, KeepRequest, ByEyeRequest, CorrectionEdit)
+    RunRequest, KeepRequest, ByEyeRequest, CorrectionEdit, SetupOpen, SetupAnswer, SetupHere, HoldChange)
 CONSOLE_VIEWS: Final[tuple[type[BaseModel], ...]] = (    # answers the console reads
     RoomLightsView, DrawnView, RefusedReportsView, PaperProfileView, PaperProfilesView,
     PositionHistoryView, PictureHistoryView, LightView, HomeAssistantStatesView, ReleasesView, InstallStarted,
@@ -175,7 +183,7 @@ CONSOLE_VIEWS: Final[tuple[type[BaseModel], ...]] = (    # answers the console r
     PlayerRestartsView, NodeLayersView, NodeRebootsView,
     NodeNeed, PlayerNeed, PortNeed, DisplayNeed, NeedsYouCount, FrameNamed, CentralJobView, CentralFaultView, CentralLayerView,
     SkipAccepted, PauseView, NeverShowAdded, NeverShowListView, ShowNowEnds,
-    DisplaySetupView, RunStarted)
+    DisplaySetupView, RunStarted, SetupView)
 CONSOLE_ALIASES: Final[Mapping[str, object]] = {     # named types a view's fields take, by their name
     "Lux": Lux, "LightColour": LightColour, "Reading": Reading, "NeedsYou": NeedsYou}
 # The seconds of each photo a Transition must leave free: the Player's preparation time
@@ -217,7 +225,7 @@ CONSOLE_CONSTANTS: Final[Mapping[str, float | int | str]] = {
 CONSOLE_REFUSALS: Final[tuple[type[StrEnum], ...]] = (   # each context's closed refusal enum
     RoomLightRefusal, FrameLightingRefusal, PaperProfileRefusal, ReportRefusal, DrawnReportRefusal, TrialRefusal,
     PositionRestoreRefusal, InstallRefusal, PlayerRestartRefusal,
-    NodeRebootRefusal, WallActionRefusal, ShowNowRefusal,
+    NodeRebootRefusal, WallActionRefusal, ShowNowRefusal, SetupRefusal,
 )
 
 

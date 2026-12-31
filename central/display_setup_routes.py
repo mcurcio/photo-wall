@@ -4,7 +4,7 @@ route per question:
 | Method | Path | Body | Answer | Refusals |
 |---|---|---|---|---|
 | GET | /v1/operator/frames/{frame_id}/display-setup | | DisplaySetupView | 404 unknown_frame |
-| POST | /v1/operator/frames/{frame_id}/display-setup/runs | RunRequest | 201 RunStarted | 404 unknown_frame, 409 no_display, session_not_live, run_open |
+| POST | /v1/operator/frames/{frame_id}/display-setup/runs | RunRequest | 201 RunStarted | 404 unknown_frame, 409 no_display, session_not_live, run_open, lamps_busy |
 | POST | /v1/operator/display-setup/runs/{run_id}/stop | | 204 | |
 | POST | /v1/operator/display-setup/runs/{run_id}/keep | KeepRequest | 204 | 404 unknown_run, 409 run_not_waiting |
 | POST | /v1/operator/display-setup/runs/{run_id}/revert | | 204 | |
