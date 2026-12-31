@@ -69,7 +69,8 @@ def presents(service):
 @pytest.fixture
 def quick(monkeypatch):
     monkeypatch.setattr("player.service.BACKOFF", (.01,) * 4)
-    monkeypatch.setattr("player.service.OWN_SHOW_INTERVAL", .02)
+    monkeypatch.setattr("player.service.MEDIA_RETRY_BACKOFF", (.02,) * 4)
+    monkeypatch.setattr("player.service.CACHE_INTERVAL", .02)
 
 
 def test_with_no_central_at_all_the_player_shows_it_and_central_takes_the_frame_later(quick):
@@ -120,6 +121,32 @@ def test_a_photo_content_cannot_serve_yet_is_asked_for_again(quick):
             assert presents(service) is None
             content.holds("own1")
             await until(lambda: presents(service))
+        finally:
+            service.stop()
+            await asyncio.wait_for(task, 10)
+            await close(service)
+    asyncio.run(check())
+
+
+def test_with_all_its_photos_held_it_asks_for_none_until_the_cache_lets_one_go(quick):
+    """By event. Mutation probes: wait a while instead of for ever with nothing wanted; leave the event
+    out of `_cache_loop`."""
+    async def check():
+        async def nowhere():
+            raise UplinkError(Cause.CONFIGURATION, "absent", detail="not_discovered")
+
+        service, _ = await finder_rig(nowhere)
+        service.own_content = content = Content()
+        content.holds("own1", "own2")
+        content.follow(service.own_shows_stated)
+        task = asyncio.create_task(service.run())
+        try:
+            content.changed(shows := own("own1", "own2"))
+            await until(lambda: service.executor is not None and len(content.asked) == 2 and not service.executor.own_wanted())
+            await asyncio.sleep(.2)
+            assert len(content.asked) == 2
+            service.cache.held(shows.queues[0].photos[1].variant).unlink()
+            await until(lambda: len(content.asked) == 3)
         finally:
             service.stop()
             await asyncio.wait_for(task, 10)

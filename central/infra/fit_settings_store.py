@@ -13,6 +13,7 @@ from typing import Any, Final
 
 from central.actor import Actor
 from central.db import Database, TransactionClock
+from central.infra.own_show_wakes import notify_own_shows_in
 from central.infra.singletons import Singleton
 from central.wall_plan.fit_settings import FitSettings
 
@@ -40,3 +41,4 @@ class PgFitSettings:
         save writes nothing."""
         with self.db.transaction() as conn:
             PHOTO_FIT.write_in(conn, settings, by=by, times=self.times)
+            notify_own_shows_in(conn)

@@ -44,6 +44,7 @@ from contracts.models import (
     PlayerConfiguration,
     PlayerTime,
     Revocation,
+    Variant,
 )
 from contracts.node_app_link import FrameNotDrawnV1, NodeFramesNotDrawnV1
 from contracts.node_impeded import ImpededFrames
@@ -139,9 +140,7 @@ FEEDBACK_INTERVAL = 0.5
 REHASH_INTERVAL = 600
 # A failed media download retries on its own schedule; it is not a liveness contract.
 MEDIA_RETRY_BACKOFF = (1, 5, 15, 60)
-# Seconds between two looks at whether the cache still holds this Pi's own show's photos, which Central's
-# downloads may push out (decision 0063); a new statement of the show is looked at once.
-OWN_SHOW_INTERVAL = 2.0
+CACHE_INTERVAL = 2.0        # seconds between two passes of the cache's upkeep (`_cache_loop`)
 # How long a thread-to-main handoff may wait for the GLib loop before the Player raises the
 # main_loop_late fault instead of waiting on a starved loop in silence (G8). Readiness
 # is left as last sent: a late loop never withdraws prepared playback (E-G8-8 decision).
@@ -855,24 +854,30 @@ class PlayerService:
 
     async def _own_loop(self) -> None:
         """This Pi's own show, for as long as the Player runs, Central there or not (decision 0063): each
-        statement to the executor, and the photos it lists that the Player does not hold, from Content."""
+        statement to the executor, and the photos it lists that the Player does not hold, from Content.
+        It wakes for a statement and for a photo the cache let go (`_cache_loop`); one it could not get is
+        asked for again after MEDIA_RETRY_BACKOFF."""
+        attempts: dict[Variant, tuple[int, float]] = {}
         while not self._stop.is_set():
             self._own_stated.clear()
+            again = MEDIA_RETRY_BACKOFF[0]          # a failure of its own: tried again as a fetch is
             try:
-                await self._keep_own_show()
+                again = await self._keep_own_show(attempts)
             except asyncio.CancelledError:
                 raise
             except Exception as error:
                 self.fault("own_show", detail=type(error).__name__)
             with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(self._own_stated.wait(), OWN_SHOW_INTERVAL)
+                await asyncio.wait_for(self._own_stated.wait(), again)
 
-    async def _keep_own_show(self) -> None:
+    async def _keep_own_show(self, attempts: dict[Variant, tuple[int, float]]) -> float | None:
+        """One pass; the seconds until a photo it could not get is due again, None with none."""
+        loop = asyncio.get_running_loop()
         with self._lock:
             shows = self._own_shows
         if self.executor is None:
             if shows is None:
-                return
+                return None
             await self._make_executor(shows.player_id)
         executor = self.executor
 
@@ -880,18 +885,52 @@ class PlayerService:
             self._main()
             executor.accept_own_shows(shows)
             with self._lock:
-                if self._configuration is None:
-                    self._configuration = executor.standing_alone()
+                if (alone := executor.standing_alone()) is not None:
+                    self._configuration = alone
 
         await self.dispatch(accept)
-        if shows is None:
-            return
+        wanted = executor.own_wanted()
+        for variant in set(attempts) - set(wanted):
+            del attempts[variant]
+        for variant in wanted:
+            failures, due = attempts.get(variant, (0, -math.inf))
+            if loop.time() < due:
+                continue
+            body = await self.own_content.photo(variant)
+            if body is not None and await loop.run_in_executor(self._worker, functools.partial(
+                    executor.acquire_own, variant, (body,), sha256=variant.sha256, size=variant.size)):
+                attempts.pop(variant, None)
+            else:
+                attempts[variant] = min(failures + 1, 3), loop.time() + MEDIA_RETRY_BACKOFF[failures]
+        return max(0.0, min(due for _, due in attempts.values()) - loop.time()) if attempts else None
+
+    async def _cache_loop(self) -> None:
+        """The cache's upkeep for as long as the Player runs, Central there or not: its pins every
+        CACHE_INTERVAL, and its files' bytes. A decode or integrity failure hashes every file at once; else
+        each look asks whether a file was touched, and the bytes themselves are read every REHASH_INTERVAL."""
         loop = asyncio.get_running_loop()
-        for variant in executor.own_wanted():
-            if (body := await self.own_content.photo(variant)) is not None:
-                await loop.run_in_executor(self._worker, functools.partial(
-                    executor.acquire_own, variant, (body,), sha256=variant.sha256, size=variant.size))
-        await loop.run_in_executor(self._worker, executor.maintain_cache)
+        maintained_at, verified_at, rehashed_at = -math.inf, -math.inf, -math.inf
+        while not self._stop.is_set():
+            executor, now = self.executor, loop.time()
+            try:
+                if executor is not None and now - maintained_at >= CACHE_INTERVAL:
+                    maintained_at = now
+                    held = set(executor.own_wanted())
+                    await loop.run_in_executor(self._worker, executor.maintain_cache)
+                    if not held.issuperset(executor.own_wanted()):
+                        self._own_stated.set()          # the cache let one of the own show's photos go
+                if executor is not None and (self._verify_due.is_set() or now - verified_at >= 10):
+                    failed = self._verify_due.is_set()
+                    if failed:
+                        self._verify_due.clear()        # one set from here on is the next turn's
+                    rehash = failed or now - rehashed_at >= REHASH_INTERVAL
+                    await loop.run_in_executor(self._worker, functools.partial(executor.verify_secured, rehash=rehash))
+                    verified_at = loop.time()
+                    if rehash:
+                        rehashed_at = verified_at
+            except Exception as error:
+                self.fault("cache_upkeep", detail=type(error).__name__)
+            await asyncio.sleep(.1)
 
     async def hello_protocol(self) -> None:
         """Negotiate before either state transport."""
@@ -1166,7 +1205,6 @@ class PlayerService:
     async def _media_loop(self):
         attempts: dict[Download, tuple[int, float]] = {}
         lut_attempts: dict[LutRef, tuple[int, float]] = {}
-        maintained_at, verified_at, rehashed_at = -math.inf, -math.inf, -math.inf
         while not self._stop.is_set():
             with self._lock:
                 jobs = self._jobs
@@ -1180,23 +1218,6 @@ class PlayerService:
             for ref in wanted:
                 if self.clock.monotonic() >= lut_attempts.get(ref, (0, 0))[1]:
                     await self._attempt(lut_attempts, ref, functools.partial(self.fetch_lut, ref), "lut_download")
-            if self.executor is not None and self.clock.monotonic() - maintained_at >= 2:
-                await asyncio.get_running_loop().run_in_executor(self._worker,
-                                                               self.executor.maintain_cache)
-                maintained_at = self.clock.monotonic()
-            if self.executor is not None and (self._verify_due.is_set()
-                                             or self.clock.monotonic() - verified_at >= 10):
-                # A decode or integrity failure hashes every file at once; else each look asks whether a
-                # file was touched, and the bytes themselves are read every REHASH_INTERVAL.
-                failed = self._verify_due.is_set()
-                if failed:
-                    self._verify_due.clear()        # one set from here on is the next turn's
-                rehash = failed or self.clock.monotonic() - rehashed_at >= REHASH_INTERVAL
-                await asyncio.get_running_loop().run_in_executor(
-                    self._worker, functools.partial(self.executor.verify_secured, rehash=rehash))
-                verified_at = self.clock.monotonic()
-                if rehash:
-                    rehashed_at = verified_at
             await asyncio.sleep(.1)
 
     @staticmethod
@@ -1380,7 +1401,7 @@ class PlayerService:
         self._loop = asyncio.get_running_loop()
         self._task = asyncio.current_task()
         attempt = 0
-        own = asyncio.create_task(self._own_loop())
+        always = [asyncio.create_task(self._own_loop()), asyncio.create_task(self._cache_loop())]
         try:
             while not self._stop.is_set():
                 tasks = []
@@ -1439,7 +1460,7 @@ class PlayerService:
             # stop() cancels this task, and that cancel may land after run() already saw the stop
             # and left its loop, inside this cleanup: shielded, so it never surfaces to run()'s
             # caller nor cuts the cleanup short.
-            closing = asyncio.ensure_future(self._close_run(own))
+            closing = asyncio.ensure_future(self._close_run(always))
             while not closing.done():
                 try:
                     await asyncio.shield(closing)
@@ -1447,9 +1468,9 @@ class PlayerService:
                     pass
             closing.result()
 
-    async def _close_run(self, own: asyncio.Task) -> None:
-        """run()'s end: its own show's task ended, then the clients and the cache closed."""
-        await cancel_and_wait([own])
+    async def _close_run(self, always: list[asyncio.Task]) -> None:
+        """run()'s end: the tasks of its whole life ended, then the clients and the cache closed."""
+        await cancel_and_wait(always)
         with self._lock:
             self._acknowledged = None
         await self.link.aclose()

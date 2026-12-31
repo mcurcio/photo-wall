@@ -4,12 +4,14 @@ and which one a new photo takes the place of. Pure: no Immich, file or bus.
 A photo's place in the list never moves, so the Player goes on where it was. A photo on screen is not
 replaced; one that was shown is, one for one, when a new one has been found, and before any of those, one
 picked for a choice that no longer holds (another source, another shape of Frame). Until then all stay: a
-Pi that cannot reach Immich goes round the photos it has.
+Pi that cannot reach Immich goes round the photos it has. Once Immich has answered with all it has for the
+new choice, what was picked for another goes. A photo is in one Frame's queue; a Frame with none may take
+one from a Frame with several.
 """
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from typing import Final
 
 from central.photo_library.model import LibraryRef
@@ -81,18 +83,38 @@ def wanted(queues: Queues, output: str, choice: str, *, up: str | None) -> int:
     return QUEUE_PHOTOS - len(photos) + len(_may_go(photos, choice, up))
 
 
+def has(queues: Queues, output: str, choice: str) -> bool:
+    return any(photo.choice == choice for photo in queues.frames.get(output, ()))
+
+
+def not_wanted(queues: Queues, output: str, choice: str, *, up: Collection[str]) -> set[str]:
+    """The upstream ids an ask for the Frame leaves out: what it holds for this choice (one it holds for
+    another may be found again, and is then judged anew), and what the other Frames hold. A Frame with
+    nothing of its choice is lent one of another's that holds several, never one that is `up`."""
+    lent = not has(queues, output, choice)
+    return {photo.upstream_id for frame, photos in queues.frames.items() for photo in photos
+            if (photo.choice == choice if frame == output
+                else not lent or len(photos) == 1 or photo.photo.variant.asset_id in up)}
+
+
 def taken(queues: Queues, output: str, new: HeldPhoto, *, up: str | None) -> Queues:
-    """`new` in the list: at its end while there is room, else in place of the least worth keeping, never the
-    one `up`. Unchanged when none may go."""
+    """`new` in the list: in its own place when it is listed already, else at the end while there is room,
+    else in place of the least worth keeping, never the one `up`. Unchanged when none may go. Another Frame
+    that listed it lists it no more."""
+    queues = Queues(frames={frame: kept for frame, photos in queues.frames.items() if (kept := photos if frame == output
+                            else tuple(photo for photo in photos if photo.upstream_id != new.upstream_id))})
     photos = queues.frames.get(output, ())
+    if any(photo.upstream_id == new.upstream_id for photo in photos):
+        return _with(queues, output, (new if photo.upstream_id == new.upstream_id else photo for photo in photos))
     if len(photos) < QUEUE_PHOTOS:
         return _with(queues, output, (*photos, new))
     places = _may_go(photos, new.choice, up)
     return _with(queues, output, (*photos[:places[0]], new, *photos[places[0] + 1:])) if places else queues
 
 
-def none_suits(queues: Queues, output: str, choice: str) -> Queues:
-    """Immich answered, and nothing it has suits this Frame: what was picked for another choice goes too."""
+def settled(queues: Queues, output: str, choice: str) -> Queues:
+    """Immich answered, and has no more for this Frame than it holds, or nothing at all: what was picked for
+    another choice goes."""
     return _with(queues, output, tuple(photo for photo in queues.frames.get(output, ()) if photo.choice == choice))
 
 

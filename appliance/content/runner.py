@@ -13,7 +13,9 @@ from typing import Final
 
 from appliance.content.content import Content
 from appliance.content.files import ContentFiles
+from appliance.content.finding import PhotoLibrary
 from appliance.content.server import serve
+from central.photo_library.model import ConnectionSecret
 from contracts.node_link import NODE_BUS_URL, STORE_LINES
 from contracts.node_state import FRAMES_KEY, PLAYER_LINE, decode_frame_reports
 from contracts.own_show import (
@@ -32,7 +34,7 @@ from contracts.own_show import (
     encode_own_shows,
 )
 from contracts.time import SystemClock
-from media.immich import ImmichClient
+from media.immich import ImmichClient, LibraryLimits
 from nodeapi.buffers import KeyTable, Slice, event_buffer, state_bucket
 from nodeapi.envelope import MethodCall
 from nodeapi.node import NodeSession, Release, StateReader
@@ -40,6 +42,8 @@ from nodeapi.node import NodeSession, Release, StateReader
 log = logging.getLogger(__name__)
 
 CONTENT_VERSION: Final = "1.0.0"
+SMALL: Final = LibraryLimits(max_answer_bytes=2 * 1024**2, max_fetch_bytes=8 * 1024**2)
+"""What it takes from Immich at once: a few photos' details, and one preview copy."""
 
 
 def _slice() -> Slice:
@@ -66,8 +70,12 @@ def presented_in(raw: bytes) -> dict[str, str]:
             if report.presenting is not None and report.presenting.own}
 
 
+def _library(secret: ConnectionSecret) -> ImmichClient:
+    return ImmichClient.for_connection(secret, limits=SMALL)
+
+
 async def run(files: ContentFiles, *, url: str = NODE_BUS_URL, port: int = OWN_MEDIA_PORT,
-              library: Callable = ImmichClient.for_connection) -> None:
+              library: Callable[[ConnectionSecret], PhotoLibrary] = _library) -> None:
     """Until cancelled."""
     loop = asyncio.get_running_loop()
 

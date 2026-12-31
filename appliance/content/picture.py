@@ -14,8 +14,9 @@ from contracts.models import Variant
 from media.models import MediaError
 from media.srgb import srgb_pixels
 
-PIXELS_MAX: Final = 16_000_000
-"""A larger preview (Immich set far above its default) is refused: this program's memory is small."""
+PIXELS_MAX: Final = 2_500_000
+"""The most pixels it decodes: this program's memory is small. A larger JPEG (Immich's preview set above its
+default) is decoded at a half, a quarter or an eighth of its size, by libjpeg itself; any other is refused."""
 QUALITY: Final = 92
 OWN_RECIPE: Final = hashlib.sha256(b"photo-wall own show: preview, sRGB JPEG 92, 1").hexdigest()
 """Names what `own_picture` makes, apart from every copy of Central's; new when it makes something else."""
@@ -27,6 +28,9 @@ def own_picture(asset_id: str, copy: Path) -> tuple[Variant, bytes]:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
             with Image.open(copy, formats=("JPEG", "WEBP", "PNG")) as image:
+                scale = next((part for part in (1, 2, 4, 8) if image.width * image.height <= PIXELS_MAX * part**2), 8)
+                if scale > 1:
+                    image.draft(None, (image.width // scale, image.height // scale))
                 if image.width * image.height > PIXELS_MAX or image.mode not in ("RGB", "L"):
                     raise MediaError("unsupported_media", "incompatible")
                 icc = image.info.get("icc_profile")

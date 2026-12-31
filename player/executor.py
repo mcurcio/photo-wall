@@ -43,7 +43,7 @@ from contracts.time import DRIFT_RATE, Monotonic
 from player.cache import Cache, CacheCapacityError, CacheError
 from player.frame_black import DueLayer, frame_black
 from player.look import alone, handed_over, held, look_at
-from player.own_show import OWN_RUN, is_own, moved, next_turn
+from player.own_show import OWN_RUN, is_own, moved, next_turn, standing
 from player.rendering import (
     LocalLayer,
     OutputComposition,
@@ -233,6 +233,7 @@ class Executor:
         # Output showed of it, and the timebase its turns are written in (`_follow_clock`).
         self._own: OwnShows | None = None
         self._own_files: dict[str, Path | None] = {}
+        self._own_refused: set[str] = set()
         self._own_last: dict[str, str] = {}
         self._own_timebase: float | None = None
         self._cancelled: set[str] = set()
@@ -416,12 +417,9 @@ class Executor:
             self._own = shows
             listed = {photo.variant.key for queue in shows.queues for photo in queue.photos} if shows else set()
             self._own_files = {key: self._own_files.get(key) for key in listed}
-            if shows is None:
-                for key in [key for key in self._assignments if is_own(key)]:
-                    del self._assignments[key]
-                    self._renderer_releases.add(key)
-                self._uncovered = {key: at for key, at in self._uncovered.items() if key[1] != OWN_RUN}
-            elif alone and (self._config is None or self._config.bindings != shows.bindings):
+            self._own_refused.clear()           # a new statement: each is tried again
+            if shows is not None and alone and (
+                    self._config is None or self._config.bindings != shows.bindings):
                 self.show_clock.start_alone()
                 self._bind(PlayerConfiguration(
                     player_id=self.player_id, authority_epoch=1, configuration_revision=1, bindings=shows.bindings,
@@ -446,12 +444,15 @@ class Executor:
                          for photo in queue.photos if self._own_files.get(photo.variant.key) is None)
 
     def acquire_own(self, variant: Variant, chunks: Iterable[bytes], *, sha256: str, size: int) -> bool:
-        """Worker: hold one of the own show's photos, unpinned until a turn is made of it, so a photo of
-        Central's always has the room."""
+        """Worker: hold one of the own show's photos in room nothing else uses, unpinned until a turn is
+        made of it: a photo of Central's always has the room. False: not held now."""
         pin = f"pwown:{self.player_id}"
         with self._cache_work:
+            with self._lock:
+                listed = [photo.variant for queue in (self._own.queues if self._own else ()) for photo in queue.photos]
             try:
-                path = self.cache.secure(variant, chunks, pin, sha256=sha256, size=size)
+                self.cache.let_go(listed)
+                path = self.cache.secure(variant, chunks, pin, sha256=sha256, size=size, yields=True)
             except (CacheError, OSError):
                 return False
             finally:
@@ -756,10 +757,7 @@ class Executor:
             photos = {photo.variant.key: photo.variant for queue in (self._own.queues if self._own else ())
                       for photo in queue.photos}
         for key, variant in photos.items():
-            try:
-                path = self.cache.path_for(variant, rehash=False)
-            except (CacheError, OSError):
-                path = None
+            path = self.cache.held(variant)
             with self._lock:
                 if key in self._own_files:
                     self._own_files[key] = path
@@ -890,7 +888,13 @@ class Executor:
                 self._renderer_releases.add(key)
         if plan is not None:
             self._continue_plan(plan, now)
-        for queue in self._own.queues if self._own is not None else ():
+        if not math.isfinite(now):
+            return
+        queues = {queue.output_id: queue for queue in self._own.queues} if self._own is not None else {}
+        for output_id in {a.layer.output_id for key, a in self._assignments.items() if is_own(key)} - set(queues):
+            self._own_turns(output_id, None, now)
+        self._uncovered = {key: at for key, at in self._uncovered.items() if key[1] != OWN_RUN or key[0] in queues}
+        for queue in queues.values():
             self._uncover_own(queue, now)
 
     def _continue_plan(self, plan: Plan, now: float) -> None:
@@ -939,7 +943,7 @@ class Executor:
         above = [assignment for name, assignment in self._assignments.items()
                  if assignment.layer.output_id == show.output_id
                  and stands_over(assignment.layer, show, own_slots=own)]
-        at = self._uncovering(key, own, above, now, dark=show.dark)
+        at = self._uncovering(key, own, above, now, dark=() if show.dark is None else (show.dark,))
         if at is None:
             return
         picture = self._resting.get(show.picture.assignment_id)
@@ -959,14 +963,13 @@ class Executor:
                 path=source.path, source=named)
 
     def _uncovering(self, key: tuple[str, str], own: Iterable[str], above: Iterable[_Assignment], now: float,
-                    *, dark: DarkSpan | None = None) -> float | None:
+                    *, dark: Iterable[DarkSpan] = ()) -> float | None:
         """Decision 0058's rule for one show on one Output (`key`), its slots `own`, with `above` over it:
         the instant it plays from (player/stack.py), its slots of another uncovering dropped."""
         above = list(above)
         covers = [found for assignment in above if self._can_play(assignment, now)
                   and (found := cover(assignment.layer, *self._window(assignment))) is not None]
-        if dark is not None:
-            covers.append(dark_cover(dark))
+        covers += map(dark_cover, dark)
         current = self._current.get(key[0])
         over = {assignment.layer.assignment_id for assignment in above}
         hidden = current is not None and not current.fallback and any(
@@ -985,17 +988,19 @@ class Executor:
 
     def _uncover_own(self, queue: OwnQueue, now: float) -> None:
         """Decision 0063: the turns of the Pi's own show on one Frame over [now, now + prepare lead) once
-        nothing of Central's above it can play, each made after the last (player/own_show.py)."""
+        nothing of Central's above it can play, each made after the last (player/own_show.py). Black that
+        Central's plan names above a resting show (`RestingShow.dark`) stands above this one too."""
         output_id, binding = queue.output_id, self._binding(queue.output_id)
         if binding is None or self._config is None or output_id not in self._config.enabled_outputs:
             return
         placed = [a for a in self._assignments.values() if a.layer.output_id == output_id]
         own = {a.layer.assignment_id: a for a in placed if is_own(a.layer.assignment_id)}
-        at = self._uncovering((output_id, OWN_RUN), own, [a for a in placed if not is_own(a.layer.assignment_id)], now)
+        at = self._uncovering((output_id, OWN_RUN), own, [a for a in placed if not is_own(a.layer.assignment_id)], now,
+                              dark=[show.dark for show in (self._plan.resting if self._plan is not None else ())
+                                    if show.output_id == output_id and show.dark is not None])
         if at is None:
             return
-        own = {name: slot for name, slot in own.items() if name in self._assignments}
-        last = max((slot.layer for slot in own.values()), key=lambda layer: layer.start, default=None)
+        last = next(reversed(self._own_turns(output_id, queue, now)), None)
         if last is not None and last.end <= now:
             last = None                 # nothing could follow it then: the show takes up again from now
         until = self._continued_until(output_id, now)
@@ -1004,7 +1009,7 @@ class Executor:
         elsewhere |= {a.layer.variant.asset_id for a in self._assignments.values()
                       if is_own(a.layer.assignment_id) and a.layer.output_id != output_id
                       and a.layer.variant is not None and a.layer.end > now}
-        held = {key for key, path in self._own_files.items() if path is not None}
+        held = {key for key, path in self._own_files.items() if path is not None} - self._own_refused
         while last is None or last.end - queue.lead < until:
             layer = next_turn(queue, binding, last, at=max(now, at), after=self._own_last.get(output_id),
                               held=held, elsewhere=elsewhere)
@@ -1015,6 +1020,25 @@ class Executor:
                 layer, self._owner(layer.assignment_id), secured=True, path=self._own_files[key], source=key)
             self._own_last[output_id] = key
             last = layer
+
+    def _own_turns(self, output_id: str, queue: OwnQueue | None, now: float) -> tuple[Layer, ...]:
+        """The turns of the own show on one Frame that stand (player/own_show.py `standing`), the others
+        dropped. A photo that could not be drawn is left out until the show is stated again."""
+        own = {key: a for key, a in self._assignments.items() if is_own(key) and a.layer.output_id == output_id}
+        self._own_refused |= {a.source for a in own.values() if a.source is not None and a.failure == "decode"}
+        turns = standing((a.layer for a in own.values()), queue, refused=self._own_refused, now=now,
+                         first=self._uncovered.get((output_id, OWN_RUN), now),
+                         settle=self.prepare_lead + (0.0 if queue is None else queue.lead))
+        for layer in turns:
+            assignment = own.pop(layer.assignment_id)
+            if layer is not assignment.layer:
+                assignment.layer = layer
+                if assignment.execution_layer is not None:
+                    assignment.execution_layer, assignment.execution_until = layer, layer.end
+        for key in own:
+            del self._assignments[key]
+            self._renderer_releases.add(key)
+        return turns
 
     def _follow_clock(self) -> None:
         """The own show's turns run on this Pi's running clock (decision 0063): when Central's time arrives

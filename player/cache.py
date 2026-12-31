@@ -60,6 +60,7 @@ class _Entry:
     size: int
     accessed: float
     hashed: _Identity | None = None     # the file as it was when its bytes were last hashed whole
+    yields: bool = False                # stored in free room only, and the first to go (`secure`)
 
 
 def _variant_key(variant: Variant) -> str:
@@ -221,9 +222,9 @@ class Cache:
         return sum(entry.size for entry in self._entries.values())
 
     def _least_recent_unpinned(self) -> _Name | None:
-        least = min(((entry.accessed, name) for name, entry in self._entries.items()
+        least = min(((not entry.yields, entry.accessed, name) for name, entry in self._entries.items()
                      if not self._pinned(name)), default=None)
-        return None if least is None else least[1]
+        return None if least is None else least[2]
 
     def _trim_unpinned(self) -> None:
         while self._indexed_bytes() > self.max_bytes:
@@ -263,15 +264,16 @@ class Cache:
         return None
 
     def secure(self, variant: Variant, chunks: Iterable[bytes], pin: str, *, sha256: str,
-               size: int) -> Path:
+               size: int, yields: bool = False) -> Path:
         """`secure_named` under ``variant``'s name (`Variant.key`)."""
-        return self.secure_named(_variant_key(variant), chunks, pin, sha256=sha256, size=size)
+        return self.secure_named(_variant_key(variant), chunks, pin, sha256=sha256, size=size, yields=yields)
 
     def secure_named(self, key: str, chunks: Iterable[bytes], pin: str, *, sha256: str,
-                     size: int) -> Path:
+                     size: int, yields: bool = False) -> Path:
         """Store the bytes Central served under the name ``key`` and pin them for ``pin``:
         exactly ``size`` bytes whose SHA-256 is ``sha256`` (the response's `Content-Length` and
-        `Repr-Digest`). A whole file already held under the name is used instead."""
+        `Repr-Digest`). A whole file already held under the name is used instead. `yields`: it takes free
+        room only (CacheCapacityError without), and unpinned it goes before any other file."""
         owner = self._validate_owner(pin)
         key = _hashed(key)
         sha256 = self._validate_digest(sha256)
@@ -285,6 +287,8 @@ class Cache:
             if existing is not None:
                 self._pins.setdefault(owner, set()).add(key)
                 return existing
+            if yields and self._indexed_bytes() + size > self.max_bytes:
+                raise CacheCapacityError("no free room for a file that yields")
             self._evict_for(size)
             name = (key, sha256)
             descriptor, temporary_name = tempfile.mkstemp(
@@ -314,7 +318,7 @@ class Cache:
                 path = self._blob_path(name)
                 os.replace(temporary, path)
                 self._fsync_directory(self.directory)
-                self._entries[name] = _Entry(size, time.monotonic())
+                self._entries[name] = _Entry(size, time.monotonic(), yields=yields)
                 self._pins.setdefault(owner, set()).add(key)
                 return path
             finally:
@@ -336,6 +340,22 @@ class Cache:
         with self._lock:
             self._ensure_open()
             return self._lookup_valid(_hashed(key), rehash=rehash)
+
+    def held(self, variant: Variant) -> Path | None:
+        """A file indexed for ``variant`` and still there; neither read nor marked as used."""
+        key = _hashed(_variant_key(variant))
+        with self._lock:
+            self._ensure_open()
+            return next((path for name in self._entries if name[0] == key and (path := self._blob_path(name)).is_file()), None)
+
+    def let_go(self, keep: Iterable[Variant]) -> None:
+        """Remove each unpinned file that yields, but those of `keep`."""
+        kept = {_hashed(_variant_key(variant)) for variant in keep}
+        with self._lock:
+            self._ensure_open()
+            for name in [name for name, entry in self._entries.items()
+                         if entry.yields and name[0] not in kept and not self._pinned(name)]:
+                self._unlink(name)
 
     def pin(self, variant: Variant, owner: str) -> None:
         """Pin a verified whole file of ``variant`` for this process (hashed again only when it was

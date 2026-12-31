@@ -305,6 +305,8 @@ def _picture(stated: PortStatements, player: PlayerState | None, times: _Times) 
     else:
         if frame.presenting is None:
             yield ("Showing a picture.",)
+        elif frame.presenting.own:              # its time is this Pi's running clock's while Central is away
+            yield ("Showing one of this Pi's own photos.",)
         else:
             yield ("Showing this photo", *_show_time(frame.presenting.since), ".")
         if frame.continuing_since is not None:

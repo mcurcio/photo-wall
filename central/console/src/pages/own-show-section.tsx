@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 
 import { OwnShow, type OwnShowSaving, type SourceChoice } from "../domain/own-show";
 import { readOwnShow, saveOwnShow } from "../domain/own-show-api";
@@ -22,9 +22,6 @@ function sourcesOf(snapshot: object | null): SourceChoice[] {
   return rows.filter((row) => row.query != null).map((row) => ({ ref: row.source_ref, name: sourceName(row) }));
 }
 
-const same = (a: OwnShowChoice | null, b: OwnShowChoice | null): boolean =>
-  a?.source_ref === b?.source_ref && a?.seconds === b?.seconds;
-
 type Read = { view: OwnShowView | null; failed: boolean };
 
 /** The Node's own show (decision 0063), read while its page is shown and saved on change. */
@@ -35,19 +32,16 @@ export function OwnShowSection({ deviceId, snapshot, feeding }: { deviceId: stri
   }, [deviceId]);
   const { value: { view, failed }, refresh } = usePolledRead(load, { cadenceMs: CADENCE_MS, initial: { view: null, failed: false } as Read });
   const [saving, setSaving] = useState<OwnShowSaving>(null);
-  // The change on its way, shown at once and until a read carries it: undefined while there is none.
+  // The change on its way, shown at once and until Central has answered and been read again; undefined with none.
   const [sent, setSent] = useState<OwnShowChoice | null | undefined>(undefined);
-  useEffect(() => {
-    if (view !== null && sent !== undefined && same(view.choice, sent)) setSent(undefined);
-  }, [view, sent]);
   const change = async (choice: OwnShowChoice | null, label: string) => {
     setSent(choice);
     setSaving({ label, state: "saving" });
     const answer = await saveOwnShow(deviceId, choice);
-    if (!answer.ok) setSent(undefined);
     setSaving(answer.ok ? { label, state: "saved" }
       : { label, state: "error", error: REFUSED[answer.error] ?? `Central's answer: ${answer.error}` });
-    void refresh();
+    await refresh();
+    setSent((now) => (now === choice ? undefined : now));       // a later change is still on its way
   };
   return (
     <Section title="Own show" frame="plain">

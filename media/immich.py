@@ -1061,8 +1061,9 @@ def _lands_on_preview(location: str) -> bool:
 def _measure(path: Path, limits: LibraryLimits) -> tuple[int, int]:
     """A fetched image's upright size, from its header and EXIF orientation (libheif applies a
     HEIC's own turn on decode and reports orientation 1)."""
+    Image.init()                 # an unregistered format's name (HEIF where nothing is prepared) is a KeyError
     try:
-        with Image.open(path, formats=STILL_FORMATS) as image:
+        with Image.open(path, formats=[each for each in STILL_FORMATS if each in Image.OPEN]) as image:
             width, height = image.size
             orientation = image.getexif().get(0x0112, 1)
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):

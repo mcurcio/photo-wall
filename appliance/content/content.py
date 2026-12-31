@@ -7,6 +7,7 @@ same again."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from collections.abc import Callable, Mapping
 from typing import Final
@@ -17,9 +18,11 @@ from appliance.content.queues import (
     Queues,
     choice_of,
     files_of,
+    has,
     kept_for,
-    none_suits,
+    not_wanted,
     presented,
+    settled,
     stated,
     taken,
     wanted,
@@ -99,15 +102,18 @@ class Content:
                 pass
 
     async def _look(self, setup: OwnShowSetup) -> bool:
-        """Fill every Frame's queue. False: something is still wanted, and nothing but time can bring it."""
+        """Fill every Frame's queue, each Frame's first photo before any Frame's second. False: something is
+        still wanted, and nothing but time can bring it."""
         if not any(self._wanted(setup, frame) for frame in setup.frames):
             return True
         library = self._open(setup.library.secret())
         found: ContentState = "looking"
         try:
-            for frame in sorted(setup.frames, key=lambda each: len(self._queues.frames.get(each.binding.output_id, ()))):
-                if not await self._fill(library, setup, frame):
-                    found = "none-found"
+            suited = [frame for frame in setup.frames if await self._fill(library, setup, frame, first=True)]
+            if len(suited) < len(setup.frames):
+                found = "none-found"
+            for frame in suited:
+                await self._fill(library, setup, frame, first=False)
         except LibraryUnavailable as error:
             found = "refused" if _refused(error) else "unreachable"
         except MediaError as error:
@@ -126,36 +132,38 @@ class Content:
         self._failures = 0 if full else self._failures + 1
         return full
 
-    async def _fill(self, library: PhotoLibrary, setup: OwnShowSetup, frame: OwnFrame) -> bool:
-        """Whether the Frame has a photo picked for it as it is now. Once it has one, an ask that brings
-        nothing new ends the look: a small source is asked once, not again and again."""
+    async def _fill(self, library: PhotoLibrary, setup: OwnShowSetup, frame: OwnFrame, *, first: bool) -> bool:
+        """Whether the Frame has a photo picked for it as it is now; `first`: one is enough. Once it has one,
+        an ask that brings nothing new ends the look: a small source is asked once, not again and again.
+        Another setup that came meanwhile ends it too, whatever this one found."""
         output, choice = frame.binding.output_id, choice_of(setup, frame)
         asks = 0
-        while self._wanted(setup, frame) and asks < ASKS_A_LOOK:
+        while self._wanted(setup, frame) and asks < ASKS_A_LOOK and not (first and has(self._queues, output, choice)):
             asks += 1
-            have = {held.upstream_id for held in self._queues.held()}
-            before = len(have)
-            async for new, data in find(library, setup, frame, now=self._clock.utc(), have=have):
-                if self._setup is not setup:
-                    return True
-                self._files.keep_photo(new, data)
-                have.add(new.upstream_id)
-                self._put(taken(self._queues, output, new, up=self._up.get(output)))
-                if not self._wanted(setup, frame):
-                    break
-            if len(have) == before and self._has(output, choice):
+            have = not_wanted(self._queues, output, choice, up=self._up.values())
+            brought = False
+            async with contextlib.aclosing(find(library, setup, frame, now=self._clock.utc(), have=have)) as found:
+                async for new, data in found:
+                    if self._setup is not setup:
+                        return True
+                    brought = True
+                    self._files.keep_photo(new, data)
+                    self._put(taken(self._queues, output, new, up=self._up.get(output)))
+                    have |= not_wanted(self._queues, output, choice, up=self._up.values())
+                    if first or not self._wanted(setup, frame):
+                        break
+            if self._setup is not setup:
+                return True
+            if not brought and has(self._queues, output, choice):
                 break
-        if self._has(output, choice):
-            return True
-        self._put(none_suits(self._queues, output, choice))
-        return False
+        suits = has(self._queues, output, choice)
+        if not suits or (asks and not brought):
+            self._put(settled(self._queues, output, choice))
+        return suits
 
     def _wanted(self, setup: OwnShowSetup, frame: OwnFrame) -> int:
         output = frame.binding.output_id
         return wanted(self._queues, output, choice_of(setup, frame), up=self._up.get(output))
-
-    def _has(self, output: str, choice: str) -> bool:
-        return any(held.choice == choice for held in self._queues.frames.get(output, ()))
 
     def _put(self, queues: Queues) -> None:
         """Keep, then state, then let go of what is listed no more."""

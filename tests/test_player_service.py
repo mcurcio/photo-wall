@@ -1811,7 +1811,7 @@ def test_worker_verification_reopens_acquisition_after_cache_damage(tmp_path, da
                 path.unlink()
             else:
                 path.write_bytes(b"corrupt")
-            worker = asyncio.create_task(service._media_loop())
+            worker = asyncio.create_task(service._cache_loop())
             async def invalidated():
                 while service._feedback().secured:
                     await asyncio.sleep(.01)

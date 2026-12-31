@@ -72,8 +72,9 @@ from central.infra.node_statement_wakes import (
     STATEMENT_STREAMS,
     StatementWakes,
 )
+from central.infra.output_wakes import OUTPUT_DOCUMENTS_CHANNEL
 from central.infra.own_show_sender import OwnShowSender
-from central.infra.own_show_store import OWN_SHOWS_CHANNEL
+from central.infra.own_show_wakes import OWN_SHOWS_CHANNEL
 from central.infra.player_versions import InstallEnds, PgPlayerVersions
 from central.infra.release_wakes import RELEASES_CHANNEL
 from central.infra.room_light_store import ROOM_LIGHTS_CHANNEL, PgRoomLights
@@ -170,8 +171,8 @@ class NodeBus:
         self.room_lights = room_lights
         self._hub_session = hub_session
         self._state_wakes = state_wakes
-        self._own_show_wakes = CommitWakes((OWN_SHOWS_CHANNEL, EQUIPMENT_CHANNEL, NODE_STATEMENTS_CHANNEL),
-                                           "photo-wall-own-shows")
+        self._own_show_wakes = CommitWakes((OWN_SHOWS_CHANNEL, OUTPUT_DOCUMENTS_CHANNEL, EQUIPMENT_CHANNEL,
+                                            NODE_STATEMENTS_CHANNEL), "photo-wall-own-shows")
         self._own_shows = OwnShowSender(db, self._links_of(Pipe.SHOW), self._own_show_wakes)
         self.mirror = NodeStateMirror(heard=(self._own_shows.heard,))
         self._watches = NodeWatches(db, hub_url, self.mirror)

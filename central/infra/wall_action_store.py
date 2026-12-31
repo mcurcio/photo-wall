@@ -32,7 +32,7 @@ from central.infra.events import never_show_change_in
 from central.infra.frame_report_store import frame_reports_in
 from central.infra.node_players import ENROLLED_PLAYERS
 from central.infra.operator_session_store import operator_names_in
-from central.infra.own_show_store import notify_own_shows_in
+from central.infra.own_show_wakes import notify_own_shows_in
 from central.infra.player_state_wakes import notify_if_written_in
 from central.infra.power_store import power_policy_in
 from central.infra.why_store import frame_power

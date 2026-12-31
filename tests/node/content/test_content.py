@@ -5,18 +5,23 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import random
+import subprocess
+import sys
 
 import httpx
 import pytest
+from PIL import Image
 from support.home_immich import PORTRAIT, HomeImmich, face, frame, photos, query, ref, setup
 
 from appliance.content.content import Content
 from appliance.content.files import ContentFiles
+from appliance.content.picture import own_picture
 from appliance.content.queues import QUEUE_PHOTOS
 from appliance.content.server import serve
 from central.photo_library.own_show import encode_own_setup, setup_digest
 from contracts.own_show import ContentStatus, OwnShows
 from contracts.time import ManualClock
+from media.models import MediaError
 
 
 class Pi:
@@ -279,6 +284,107 @@ def test_a_photo_is_in_one_frames_queue(tmp_path):
             await pi.until(lambda: pi.status.photos == 15)
             assert pi.ids("hdmi1") and pi.ids("hdmi2")
     asyncio.run(check())
+
+
+def test_a_small_source_is_shared_and_a_frame_that_comes_later_is_lent_one(tmp_path):
+    """No Frame stays black while another holds several. Mutation probes: fill one Frame after another; lend
+    nothing in `not_wanted`."""
+    immich = HomeImmich(photos(*range(1, 6)))
+    pi = Pi(tmp_path, immich)
+
+    async def check():
+        async with pi.running():
+            pi.content.take(encode_own_setup(setup(frame("hdmi1"), frame("hdmi2"))))
+            await pi.until(lambda: pi.status.photos == 5)
+            assert pi.ids("hdmi1") and pi.ids("hdmi2")
+            pi.content.take(encode_own_setup(setup(frame("hdmi1"))))
+            await pi.until(lambda: len(pi.ids("hdmi1")) == 5)
+            pi.content.presents({"hdmi1": (up := pi.ids("hdmi1")[0])})
+            pi.content.take(encode_own_setup(setup(frame("hdmi1"), frame("hdmi2"))))
+            await pi.until(lambda: pi.ids("hdmi2"))
+            await asyncio.sleep(.1)
+            assert len(pi.ids("hdmi1")) == 4 and up in pi.ids("hdmi1")
+    asyncio.run(check())
+
+
+def test_a_smaller_source_leaves_none_of_the_old_ones_photos(tmp_path):
+    """Mutation probe: settle only a Frame nothing suits."""
+    immich = HomeImmich([*photos(*range(1, 30)), *photos(30, 31, fileCreatedAt="2020-01-01T00:00:00.000Z")])
+    pi = Pi(tmp_path, immich)
+    old = query(exclude={"screenshots": False}, taken={"kind": "between", "start": 1_500_000_000, "end": 1_600_000_000})
+
+    async def check():
+        async with pi.running():
+            pi.content.take(encode_own_setup(setup()))
+            await pi.until(lambda: len(pi.ids()) == QUEUE_PHOTOS)
+            pi.content.take(encode_own_setup(setup(source=old)))
+            await pi.until(lambda: set(ids_of(immich, pi.content).values()) == {ref(30), ref(31)})
+    asyncio.run(check())
+
+
+def test_a_changed_fit_rule_judges_the_photos_it_holds_again_in_their_place(tmp_path):
+    """The same few photos, and never fewer in between. Mutation probe: leave every held one out of the ask."""
+    immich = HomeImmich(photos(*range(1, 9)))
+    pi = Pi(tmp_path, immich)
+
+    async def check():
+        async with pi.running():
+            pi.content.take(encode_own_setup(setup()))
+            await pi.until(lambda: len(pi.ids()) == 8)
+            first, asked = pi.ids(), len(pi.states)
+            before = {held.choice for held in pi.content._queues.held()}
+            pi.content.take(encode_own_setup(setup(crop_limit=.3)))
+            await pi.until(lambda: not before & {held.choice for held in pi.content._queues.held()})
+            await asyncio.sleep(.1)
+            assert pi.ids() == first
+            assert all(len(shows.queues[0].photos) == 8 for shows, _ in pi.states[asked:])
+    asyncio.run(check())
+
+
+def test_a_setup_overtaken_while_immich_answers_takes_nothing_away(tmp_path):
+    """Mutation probe: settle without asking whether the setup is still the one looked for."""
+    pi = Pi(tmp_path, immich := HomeImmich(photos(*range(1, 30))))
+    given = encode_own_setup(setup())
+
+    async def check():
+        async with pi.running():
+            pi.content.take(given)
+            await pi.until(lambda: len(pi.ids()) == QUEUE_PHOTOS)
+            first, answers = pi.ids(), immich.handle
+
+            def overtaken(request):
+                if request.url.path == "/api/search/random":
+                    pi.content.take(given)
+                return answers(request)
+
+            immich.handle = overtaken
+            asked = len(pi.states)
+            pi.content.take(encode_own_setup(setup(frame(size=PORTRAIT))))
+            await pi.until(lambda: len(immich.asks) > 1 and pi.status.setup == setup_digest(given))
+            await asyncio.sleep(.1)
+            assert all(len(shows.queues[0].photos) == QUEUE_PHOTOS for shows, _ in pi.states[asked:])
+            assert pi.ids() == first
+    asyncio.run(check())
+
+
+def test_a_large_preview_is_decoded_small_and_one_that_cannot_be_is_refused(tmp_path):
+    """Its memory is small. Mutation probe: leave the `draft` out."""
+    copy = tmp_path / "copy"
+    Image.new("RGB", (3840, 2160)).save(copy, "JPEG")
+    variant, _ = own_picture("asset", copy)
+    assert (variant.width, variant.height) == (1920, 1080)
+    Image.new("RGB", (3840, 2160)).save(copy, "WEBP")
+    with pytest.raises(MediaError):
+        own_picture("asset", copy)
+
+
+def test_a_photo_is_measured_where_no_heic_decoder_is_registered(tmp_path):
+    """As on a Pi, in a process of its own: preparation registers one here. Mutation probe: name every format."""
+    Image.new("RGB", (16, 9)).save(tmp_path / "copy", "JPEG")
+    said = subprocess.run([sys.executable, "-c", "import sys, pathlib\nfrom media.immich import LibraryLimits, _measure\n"
+                           "print(_measure(pathlib.Path(sys.argv[1]), LibraryLimits()))", tmp_path / "copy"],
+                          capture_output=True, text=True, check=False)
+    assert said.stdout.strip() == "(16, 9)", said.stderr
 
 
 def test_a_source_of_videos_alone_asks_for_nothing(tmp_path):

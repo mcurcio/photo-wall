@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import tempfile
-from collections.abc import AsyncIterator, Collection, Sequence
+from collections.abc import AsyncGenerator, Collection, Sequence
 from pathlib import Path
 from typing import Final, Protocol
 
@@ -63,7 +63,7 @@ def _stills(query: SourceQuery) -> SourceQuery | None:
 
 
 async def find(library: PhotoLibrary, setup: OwnShowSetup, frame: OwnFrame, *, now: float,
-               have: Collection[str]) -> AsyncIterator[tuple[HeldPhoto, bytes]]:
+               have: Collection[str]) -> AsyncGenerator[tuple[HeldPhoto, bytes], None]:
     """One ask's photos for the Frame, each with its JPEG, as they are fetched; none of `have` (upstream ids),
     which the caller may add to between two. LibraryUnavailable when Immich does not answer or refuses, and
     ChosenItemGone when it has lost what the source names."""

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Collection
-from typing import Any, Final
+from typing import Any
 
 from central.actor import Actor
 from central.db import Database, TransactionClock
@@ -22,6 +22,7 @@ from central.infra.fit_settings_store import PgFitSettings
 from central.infra.house_store import house_time_in
 from central.infra.node_link_latest import latest_values_in, stated_values
 from central.infra.node_players import ENROLLED_PLAYERS, hold_node_in
+from central.infra.own_show_wakes import notify_own_shows_in
 from central.installation_repository import output_binding
 from central.own_shows.model import (
     OWN_FADE_SECONDS,
@@ -41,14 +42,6 @@ from contracts.own_show import (
 )
 
 log = logging.getLogger(__name__)
-
-OWN_SHOWS_CHANNEL: Final = "photo_wall_own_shows"     # payload: empty; what an own show is made of changed
-
-
-def notify_own_shows_in(conn: Any) -> None:
-    """Wake the sender when the caller's transaction commits."""
-    conn.execute("SELECT pg_notify(%s, '')", (OWN_SHOWS_CHANNEL,))
-
 
 def content_stated_in(conn: Any, device_id: str | None = None) -> dict[str, tuple[float, ContentStatus]]:
     """What each enrolled Node's Content last stated and when Central heard it, by device id; absent while it
@@ -177,5 +170,4 @@ def _frames_in(conn: Any, device_ids: list[str]) -> dict[str, list[OwnFrame]]:
     return found
 
 
-__all__ = ["OWN_SHOWS_CHANNEL", "PgOwnShows", "content_stated_in", "forget_node_in", "nodes_showing_in", "notify_own_shows_in",
-           "revise_source_in", "setups_in"]
+__all__ = ["PgOwnShows", "content_stated_in", "forget_node_in", "nodes_showing_in", "revise_source_in", "setups_in"]

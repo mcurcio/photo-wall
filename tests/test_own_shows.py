@@ -1,7 +1,7 @@
 """A Node's own show at Central (decision 0063): a person picks a saved Photo source for a Node, and Central
 sends that Node's Content what it needs, once, whenever the Content states it holds another.
 
-Mutation probes: drop `_took` in the sender -> the same setup is sent twice before the Node states it, fails;
+Mutation probes: drop `_answered` in the sender -> the same setup is sent twice before the Node states it, fails;
 send to a Node that stated nothing -> the key goes to one with no Content, fails; leave `query` out of the
 head check -> a draft can be picked, fails; drop `revise_source_in` -> a source saved again is not sent, fails.
 """
@@ -10,21 +10,28 @@ from __future__ import annotations
 import asyncio
 import logging
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from support.node_statements import central_mirror
 from support.photo_pools import FIXTURE_CONNECTION
+from test_photo_library_store import RecordingLibraryQueue
 from test_registry import ADMIN, enroll, frame
 from test_source_names import Names
 
 from central.app import create_app
 from central.db import ProcessTransactionClock
 from central.infra.commit_wakes import CommitWakes
+from central.infra.fit_settings_store import PgFitSettings
 from central.infra.own_show_sender import OwnShowSender
-from central.infra.own_show_store import OWN_SHOWS_CHANNEL, PgOwnShows
+from central.infra.own_show_store import PgOwnShows
+from central.infra.own_show_wakes import OWN_SHOWS_CHANNEL
+from central.infra.photo_library_store import PgPhotoLibrary
 from central.own_shows.model import OwnShowChoice
 from central.photo_library.own_show import decode_own_setup, setup_digest
 from central.source_names import SourceInUse
+from central.wall_plan.fit_settings import FitSettings
 from contracts.own_show import (
     CONTENT_COMPONENT,
     CONTENT_LINE,
@@ -54,7 +61,7 @@ class House:
         self.shows = PgOwnShows(registry.db, times=ProcessTransactionClock(registry.clock))
         self.sender = OwnShowSender(registry.db, self, CommitWakes((OWN_SHOWS_CHANNEL,), "photo-wall-own-shows"))
         self.sent: list[bytes] = []
-        self.away = False
+        self.away = self.refuses = False
         self._seq = 0
 
     async def call(self, device_id, component, method, payload, *, timeout):
@@ -62,6 +69,8 @@ class House:
         if self.away:
             return None
         self.sent.append(payload)
+        if self.refuses:
+            return b""
         return encode_content_status(ContentStatus(setup=setup_digest(payload), state="looking"))
 
     def says(self, status: ContentStatus) -> None:
@@ -114,6 +123,30 @@ def test_a_node_that_does_not_answer_is_asked_at_the_next_look(house):
     assert house.look() == 0
     house.away = False
     assert house.look() == 1
+
+
+def test_a_node_that_refuses_it_is_not_sent_the_key_again_until_it_says_something_new(house):
+    """Mutation probe: remember only a setup taken."""
+    house.shows.keep(house.device_id, OwnShowChoice(source_ref="family:1", seconds=60), by="console")
+    house.says(ContentStatus())
+    house.refuses = True
+    assert (house.look(), house.look(), house.look()) == (1, 0, 0)
+    house.says(ContentStatus())
+    assert house.look() == 1
+
+
+def test_each_part_of_a_setup_wakes_the_sender_when_it_changes(house):
+    """Mutation probe: leave `notify_own_shows_in` out of any one writer."""
+    clock = ProcessTransactionClock(house.registry.clock)
+    library = PgPhotoLibrary(house.registry.db, times=clock, queue=RecordingLibraryQueue())
+    with psycopg.connect(house.registry.db.dsn, autocommit=True) as listening:
+        listening.execute(f"LISTEN {OWN_SHOWS_CHANNEL}")
+        for change in (
+                lambda: house.shows.keep(house.device_id, OwnShowChoice(source_ref="family:1", seconds=60), by="console"),
+                lambda: PgFitSettings(house.registry.db, times=clock).save_fit_settings(FitSettings(crop_limit=.2), by="console"),
+                lambda: library.provision_connection("http://photos.example", SecretStr("another-key"))):
+            change()
+            assert len(list(listening.notifies(timeout=2, stop_after=1))) == 1
 
 
 def test_what_the_setup_is_made_of_is_sent_when_it_changes(house):

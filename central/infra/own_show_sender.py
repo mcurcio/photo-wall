@@ -1,8 +1,8 @@
 """Central's side of the Nodes' own shows (decision 0063): the worker sends each Node its setup whenever its
-Content states another. It looks at every wake (what a Content states, a choice, a source or the Never show
-list changed, the equipment changed, a Node was reached again), and at most LOOK_SECONDS after the last look,
-which picks up the rest a setup is made of (the photo fit and house settings, a Frame's Position, the library's
-key) and tries again a Node that did not answer.
+Content states another. It looks at every wake: what a Content states, a choice, a source, the Never show list,
+the photo fit or a library's key changed (central/infra/own_show_wakes.py), a Frame's Position or the house
+settings did (output_wakes.py), the equipment did, or a Node was reached again. LOOK_SECONDS after the last look
+it looks again, for a Node that did not answer.
 
 The setup holds the library's key: it goes in the call's payload and is never logged. Content keeps its setup
 over a restart of Central, so nothing is sent while the two agree."""
@@ -38,9 +38,10 @@ class OwnShowSender:
 
     def __init__(self, db: Database, calls: ContentCalls, wakes: CommitWakes) -> None:
         self._db, self._calls, self._wakes = db, calls, wakes
-        # The setup a Node's Content took, and when the statement it answered from was heard: its answer comes
-        # before its next statement does, and only a newer one can call for the same setup again.
-        self._took: dict[str, tuple[float, str | None]] = {}
+        # The setup a Node's Content answered, taken or not, and when the statement it was sent for was heard:
+        # its answer comes before its next statement does, and only a newer one can call for the same setup
+        # again. One that refuses it is not sent the library's key at every wake.
+        self._answered: dict[str, tuple[float, str]] = {}
 
     def heard(self, _device_id: str, stream: str, _reads: Sequence[Read]) -> None:
         if stream == _STREAM:
@@ -52,7 +53,7 @@ class OwnShowSender:
             seen = self._wakes.count()
             try:
                 await self.look()
-            except psycopg.Error as error:          # the pool's own errors are among them
+            except (psycopg.Error, ValueError) as error:    # the pool's own errors are among them; a row no model takes
                 log.warning("own shows not read (%s)", type(error).__name__)
             with contextlib.suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(self._wakes.after(seen), LOOK_SECONDS)
@@ -75,18 +76,19 @@ class OwnShowSender:
                 stated.pop(device_id, None)          # it goes on with what it has
         due = to_send(wanted, {device_id: status for device_id, (_, status) in stated.items()})
         return {device_id: (stated[device_id][0], setup) for device_id, setup in due.items()
-                if self._took.get(device_id) != (stated[device_id][0], setup_digest(setup))}
+                if self._answered.get(device_id) != (stated[device_id][0], setup_digest(setup))}
 
     async def _send(self, device_id: str, heard_at: float, setup: bytes) -> None:
         answer = await self._calls.call(device_id, CONTENT_COMPONENT, SETUP_METHOD, setup, timeout=CALL_SECONDS)
         if answer is None:
             return                                   # not reached: the next look tries again
+        digest = setup_digest(setup)
+        self._answered[device_id] = (heard_at, digest)
         try:
             held = decode_content_status(answer).setup
         except ValueError:                           # an error's empty reply, or another release's
             held = None
-        if held == setup_digest(setup):
-            self._took[device_id] = (heard_at, held)
+        if held == digest:
             log.info("own show of %s: sent", device_id)
         else:
             log.warning("own show of %s: its Node did not take it", device_id)

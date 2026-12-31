@@ -5,15 +5,15 @@ from __future__ import annotations
 
 import pytest
 from test_executor import Rig, binding, layer, served
-from test_executor_resting import Wall, going_on, media, top
+from test_executor_resting import Wall, going_on, media, rests, top
 
-from contracts.models import PlayerConfiguration
+from contracts.models import DarkSpan, PlayerConfiguration
 from contracts.own_show import OwnPhoto, OwnQueue, OwnShows
 from contracts.photo_crop import CENTRED
-from player.cache import Cache
+from player.cache import Cache, CacheCapacityError
 from player.executor import Executor
 from player.own_show import is_own, next_photo
-from player.rendering import RecordingRenderer
+from player.rendering import PrepareResult, RecordingRenderer
 from player.show_clock import ShowClock
 from player.visibility import visible_now
 
@@ -82,18 +82,75 @@ def test_a_photo_not_held_is_passed_over(wall):
     assert wall.go(125) == ["own1", "own3", "own1"]
 
 
-def test_a_new_list_never_swaps_the_picture_on_screen(wall):
+def test_a_new_list_with_the_picture_on_screen_changes_what_follows_alone(wall):
     wall.own(queue("own1", "own2"))
-    wall.go(103)
-    wall.own(queue("own3", "own2"))
+    wall.go(107)
+    wall.own(queue("own1", "own3"))
+    assert wall.go(109.5) == ["own1"]
     assert wall.go(119) == ["own1", "own3"]
 
 
-def test_with_the_show_taken_away_the_frame_keeps_nothing_of_it(wall):
-    wall.own(queue(*NAMES))
+@pytest.mark.parametrize("names, seconds", [(("own2", "own3"), 3600), (NAMES, 5)])
+def test_a_picture_listed_no_more_or_with_a_shorter_turn_ends_once_the_next_is_ready(wall, names, seconds):
+    """A photo never to be shown again, and a turn of an hour cut to seconds. Mutation probe: let a turn on
+    screen stand in `standing`."""
+    wall.own(queue(*NAMES, seconds=3600, lead=2))
+    wall.go(103)
+    wall.own(queue(*names, seconds=seconds, lead=2))
+    seen = wall.go(107)
+    assert seen == ["own1"], "never cut off before the next is prepared"
+    seen = wall.go(111)
+    assert seen == ["own1", "own2"] and None not in seen
+
+
+def test_with_the_show_taken_away_its_picture_goes_and_the_frame_keeps_nothing_of_it(wall):
+    """Mutation probe: leave a Frame with no queue out of `_continue`."""
+    wall.own(queue(*NAMES, seconds=3600))
     wall.go(103)
     wall.executor.accept_own_shows(None)
-    assert wall.go(115)[-1] is None
+    assert wall.go(112)[-1] is None
+    assert not [key for key in wall.executor._assignments if is_own(key)]
+
+
+def test_black_above_centrals_resting_show_is_above_this_one_too(wall):
+    """A Black Scene of Central's. Mutation probe: leave the dark spans out of `_uncover_own`."""
+    wall.own(queue(*NAMES))
+    wall.put(top("a", 100, 110), resting=[rests(dark=DarkSpan(start=110, until=120))], hold=False)
+    wall.hold(wall.plan.layers[0])
+    assert wall.go(119) == ["a", None]
+    assert wall.go(129)[-1] == "own1"
+
+
+def test_a_photo_that_cannot_be_drawn_costs_no_turn(wall):
+    """The next takes its turn with no gap, and it is asked for no more until the show is stated again.
+    Mutation probe: leave `refused` out of `standing`."""
+    wall.own(queue(*NAMES))
+    failing, prepare = media(b"own2").sha256, wall.renderer.prepare
+
+    def refuses(local, given):
+        if local.layer.variant is not None and local.layer.variant.sha256 == failing:
+            return PrepareResult("failed", "decode")
+        return prepare(local, given)
+
+    wall.renderer.prepare = refuses
+    assert wall.go(135) == ["own1", "own3", "own1", "own3"]
+    assert wall.executor.own_wanted() == ()
+
+
+def test_its_photos_take_free_room_alone_and_go_first(tmp_path):
+    """Never one of Central's, a spare unpinned included. Mutation probes: evict for a file that yields;
+    order what goes by use alone."""
+    cache = Cache(tmp_path, 12)
+    central, own1, own2, more = (media(data) for data in (b"spare", b"own1", b"own2", b"central"))
+    cache.secure(central, [b"spare"], "x", **served(b"spare"))
+    cache.release("x")
+    cache.secure(own1, [b"own1"], "y", yields=True, **served(b"own1"))
+    cache.release("y")
+    with pytest.raises(CacheCapacityError):
+        cache.secure(own2, [b"own2"], "y", yields=True, **served(b"own2"))
+    assert cache.held(central) and cache.held(own1)
+    cache.secure(more, [b"central"], "x", **served(b"central"))
+    assert cache.held(central) and not cache.held(own1)
 
 
 def test_nothing_of_it_reaches_central(wall):
