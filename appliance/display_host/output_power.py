@@ -294,6 +294,7 @@ class OutputPowerController:
         self._clock = clock
         self._ports: dict[str, _Port] = {}
         self._setup: PowerSetup | None = None     # what this Pi's times are worked out from; None: none came
+        self._looking: str | None = None          # the Output the worker is looking at now
         self._due: dict[str, Trigger] = {}        # Outputs waiting for a look, oldest first
         self._reports: dict[str, OutputReport] = {}
         self._wake = threading.Condition()
@@ -334,8 +335,9 @@ class OutputPowerController:
             if carried is None or port.acted is None or acts_on_new_document(
                     carried.power, current.power, self._clock.time()):
                 self._queue(output_id, Trigger.CHANGE)
-            elif port.for_change is not None:
-                # The same wanted power: answer the new change with what is already carried out.
+            elif port.for_change is not None and output_id != self._looking and output_id not in self._due:
+                # The same wanted power: answer the new change with what is already carried out. (A look
+                # waiting or under way answers it when it ends.)
                 port.for_change = document.change
                 self._put(output_id, port)
 
@@ -462,6 +464,8 @@ class OutputPowerController:
                 self._act(output_id, trigger)
             except Exception:
                 log.exception("output power: %s look at %s failed", trigger.value, output_id)
+                with self._wake:
+                    self._looking = None
 
     def _sleep(self) -> float:
         """Under the lock: until the next test end or set time, never past TICK_SECONDS."""
@@ -492,6 +496,7 @@ class OutputPowerController:
         drop hot-plug for the whole of standby and still answer DDC/CI or CEC."""
         began = self._clock.monotonic()
         with self._wake:
+            self._looking = output_id
             display = self._ports.setdefault(output_id, _Port()).display
         read = {method: self._adapters[method].read(output_id, timeout=PROBE_SECONDS)
                 for method in METHOD_PRECEDENCE if method in self._adapters}
@@ -515,6 +520,7 @@ class OutputPowerController:
                     port.method = None
                 if document is not None:          # ran out: say so for this change; no attempt
                     port.for_change, port.in_force, port.acted = document.change, carried, _carried(carried)
+                self._looking = None
                 self._put(output_id, port)
                 return
             if carried.kind is InForceKind.TEST and carried.request_id is not None:
@@ -547,13 +553,25 @@ class OutputPowerController:
         elapsed_ms = max(0, round((self._clock.monotonic() - began) * 1000))
         with self._wake:
             port.answers, port.method = answers, method
-            # A change that came during this look and wants the same may be answered already (`document`).
-            port.for_change, port.result = max(document.change, port.for_change or 0), result
+            port.for_change, port.result = document.change, result
             port.in_force, port.acted = carried, _carried(carried)
             if changed is not None:
                 display.last_change = changed
+            self._looking = None
+            self._came_meanwhile(output_id, port, document)
             self._put(output_id, port)
         self._sink.emit_attempt(PowerAttempt(output_id, document.change, carried, method, result, elapsed_ms))
+
+    def _came_meanwhile(self, output_id: str, port: _Port, carried_out: OutputDocument) -> None:
+        """Under the lock, a look at `carried_out` just ended: a document or setup that came during it is
+        looked at next when it wants something else, else this look answers it."""
+        newest = port.document
+        if newest is None or output_id in self._due:
+            return
+        if acts_on_new_document(carried_out.power, newest.power, self._clock.time()):
+            self._queue(output_id, Trigger.CHANGE)
+        else:
+            port.for_change = newest.change
 
     def _curtain(self, output_id: str, black: bool) -> bool | None:
         """Up when `black`; else down when the shell may have it up (it said so, or cannot say).
