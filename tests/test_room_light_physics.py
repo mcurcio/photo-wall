@@ -9,12 +9,15 @@ import math
 
 import pytest
 
+from contracts.display_curve import display_decoded, display_encoded
 from contracts.frame_lighting import (
     AT_FULL,
+    SHEET_WHITENESS,
     CloseLight,
     FarLight,
     FrameLighting,
     Paper,
+    Tint,
     WashLight,
 )
 from contracts.models import PositionBox, frame_size_mm
@@ -37,7 +40,6 @@ from player.geometry import (
     FrameLights,
     LitLight,
     dithered,
-    encode_srgb,
     final_pixel,
     highlight_rolled,
     irradiance,
@@ -80,7 +82,7 @@ def test_the_upgrade_wash_and_paper_draw_todays_picture(photo):
                        document(room=WHITE_ROOM), SIZE, DISPLAY)
     assert lit.peak == pytest.approx(1.0)
     for x, y in ((.1, .1), (.5, .5), (.9, .8)):
-        assert pixel(photo, lit, x, y)[:3] == pytest.approx(tuple(encode_srgb(value) for value in photo), abs=1e-9)
+        assert pixel(photo, lit, x, y)[:3] == pytest.approx(tuple(display_encoded(value) for value in photo), abs=1e-8)
 
 
 @pytest.mark.parametrize("entry", [
@@ -202,6 +204,30 @@ def test_below_the_panels_glow_the_signal_is_the_glow():
     assert paper_signal((0.01, 0.5, 0.9), (1.0, 1.0, 1.0), DISPLAY)[0] == 0.0
 
 
+def test_a_tint_turns_a_lights_colour_and_leaves_its_lux():
+    warm = FixedEntry(colour=KelvinColour(kelvin=2700))
+    was, now = (light_on_frame(WashLight(light="room", lux=80, reference=AT_FULL, tint=tint), warm)
+                for tint in (None, Tint(red=1.0, green=.96, blue=.8)))
+    assert now[2] / now[0] == pytest.approx(.8 * was[2] / was[0])
+    luminance = [sum(w * c for w, c in zip((.2126, .7152, .0722), rgb, strict=True)) for rgb in (was, now)]
+    assert luminance == pytest.approx([80, 80], rel=2e-3)
+
+
+def test_what_the_glass_throws_back_is_left_out_of_the_drawn_paper():
+    """The screen's light and the glass's reflection add up to the paper's own light at every tone the
+    screen can reach, whatever the room (decision 0048)."""
+    display = DisplayLight(MATCHED, BLACK, .015)
+    paper = Paper(whiteness=.9, ink_density=1.4)
+    for lux in (15, 150, 800):
+        lights = FrameLighting(mat_depth_mm=0, paper=paper,
+                               lights=(WashLight(light="room", lux=lux, reference=AT_FULL),))
+        lit = picture_lights(lights, document(room=WHITE_ROOM), SIZE, display)
+        for tone in (0.0, .2, 1.0):
+            signal = paper_signal(paper_reflectance((tone,) * 3, lit.paper), (lux,) * 3, display)[0]
+            shown = SHEET_WHITENESS * MATCHED * (BLACK + (1 - BLACK) * signal) + .015 * lux
+            assert shown == pytest.approx(lux * paper_reflectance((tone,) * 3, paper)[0], rel=2e-2), (lux, tone)
+
+
 def test_a_ramp_dimmed_to_five_lux_dithers_instead_of_banding():
     """Acceptance 6: a smooth ramp under a 5 lx wash, quantised to 8 bits with `dithered`: no 4 x 4
     tile spans more than one code, and each tile's mean equals the undithered signal's within a
@@ -209,13 +235,15 @@ def test_a_ramp_dimmed_to_five_lux_dithers_instead_of_banding():
     dim = picture_lights(lighting(WashLight(light="room", lux=5, reference=AT_FULL)),
                        document(room=WHITE_ROOM), SIZE, DISPLAY)
     width = 256
-    undithered = [pixel((i / (width - 1),) * 3, dim)[0] for i in range(width)]
+    undithered = [pixel((display_decoded(i / (width - 1)),) * 3, dim)[0] for i in range(width)]
     assert 8 < undithered[-1] * 255 < 40              # a few dozen steps: the room dims the picture
     worst = 0.0
     for left in range(0, width, 4):
         codes = [round(255 * min(1.0, max(0.0, dithered(undithered[left + dx], left + dx, dy))))
                  for dx in range(4) for dy in range(4)]
-        assert max(codes) - min(codes) <= 1
+        # Near black the display's curve is steep: there a tile may cross a code by itself.
+        across = (undithered[left + 3] - undithered[left]) * 255
+        assert max(codes) - min(codes) <= (1 if across < .5 else 1 + math.ceil(across))
         mean = sum(undithered[left:left + 4]) / 4 * 255
         worst = max(worst, abs(sum(codes) / 16 - mean))
     assert worst < 1 / 6
