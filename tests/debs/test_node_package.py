@@ -163,7 +163,7 @@ def test_the_system_users_and_runtime_directories_are_installed(report):
     assert report["sysusers"] == (REPO / "debian/photo-wall-node.sysusers").read_text()
     assert report["tmpfiles"] == (REPO / "debian/photo-wall-node.tmpfiles").read_text()
     assert report["users"] == {"pw-player": 10004, "pw-display": 10005,
-                               "pw-health": 10006, "pw-bus": 10008, "pw-page": 10009}
+                               "pw-health": 10006, "pw-bus": 10008, "pw-page": 10010}
     assert report["feeds"] == [10007, ["pw-health"]]
 
 
