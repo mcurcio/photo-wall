@@ -71,7 +71,7 @@ function NodesSection({ read, onInstall }) {
       {rows.map((row) => (
         <RecordRow key={row.serial} name={row.name} state={`starts ${row.version}`}
           lines={[`Running: ${row.running}`, row.previous === null ? null : `Previous: ${row.previous}`]}>
-          {row.install !== null && <p role="status">{row.install}</p>}
+          {row.install !== null && <Note live>{row.install}</Note>}
           <InstallControl read={read} row={row} onInstall={onInstall} />
         </RecordRow>
       ))}

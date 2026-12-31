@@ -23,6 +23,8 @@
     "describeEdit": "the Schedule you were editing",
     "unavailable": "this Schedule has no When to edit",
     "editUnavailable": "Editing unavailable: this Schedule has no When.",
+    "didNotStart": "Did not start",
+    "noWindow": "No window",
     "noSavedWindow": "The saved Schedule has no window in the coming week.",
     "failure": "Could not save Schedule",
     "created": "Saved Schedule {name}.",
@@ -51,6 +53,8 @@
   },
   "playing": {
     "region": "Playing now",
+    "playing": "Playing",
+    "finishing": "Finishing",
     "none": "Nothing is playing. Show now starts a Scene.",
     "finish": "Finish",
     "finishCard": "Finish: {scene} on {frames}",

@@ -4,6 +4,7 @@ import type * as React from "react";
 import { Button } from "../ui/button";
 import { cn } from "../ui/cn";
 import { Disclosure } from "../ui/disclosure";
+import { useHeadingTag } from "../ui/section";
 import { Sheet } from "../ui/sheet";
 import { Split } from "../ui/split";
 import type { CropView } from "./crop-thumb";
@@ -266,6 +267,7 @@ function Line({ title, state, strip = false, lead, named, ...rest }: Omit<FitBoa
  */
 export function FitBoard({ state, size, lead = "frames", named = true, title = "How these photos fit the Frames", heading,
   collapse = true, ...rest }: FitBoardProps) {
+  const Heading = useHeadingTag(4);
   if (size === "line" || size === "strip") {
     return (
       <section aria-label={title} className="min-w-0">
@@ -275,7 +277,7 @@ export function FitBoard({ state, size, lead = "frames", named = true, title = "
   }
   const body = (
     <>
-      {heading ? <h4 className="m-0 mb-2 text-sm font-medium text-text">{heading}</h4> : null}
+      {heading ? <Heading className="m-0 mb-2 text-sm font-medium text-text">{heading}</Heading> : null}
       <Body state={state} size={size} lead={lead} named={named} {...rest} />
     </>
   );

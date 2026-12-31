@@ -1,7 +1,7 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo } from "react";
 
 import { ToFinish, WallFrames } from "./domain/wall-frames.tsx";
-import { RenameWallDialog } from "./domain/wall-name.tsx";
+import { RenameWall } from "./domain/wall-name.tsx";
 
 import { nameWall } from "./framesApi.js";
 
@@ -49,7 +49,6 @@ export function WallPage({ snapshot, refreshFailed, bootFacts, hosts = null, rou
   const frames = snapshot?.inventory?.frames ?? [];
   const phone = usePhone();
   const mutate = useMutate();
-  const [renaming, setRenaming] = useState(false);
   // Surfaces present in the snapshot, sorted for a deterministic default. A new
   // installation has no Frames to derive one from, but the first drag still
   // needs the registry's default Surface to create its first Frame.
@@ -118,7 +117,9 @@ export function WallPage({ snapshot, refreshFailed, bootFacts, hosts = null, rou
           <Inline>
             {which}
             <Button onClick={() => navigate({ section: "wall", mode: "layout" })}>Edit layout</Button>
-            {wall !== null && <Button variant="ghost" onClick={() => setRenaming(true)}>Rename wall</Button>}
+            {wall !== null && (
+              <RenameWall key={wall.surface_id} wall={wall} onSave={(next) => mutate(() => nameWall(wall.surface_id, next))} />
+            )}
           </Inline>
           {phone ? <WallFrames snapshot={snapshot} surfaceId={activeSurface} /> : (
             <>
@@ -127,10 +128,6 @@ export function WallPage({ snapshot, refreshFailed, bootFacts, hosts = null, rou
             </>
           )}
         </Stack>
-        {renaming && wall !== null && (
-          <RenameWallDialog wall={wall} onClose={() => setRenaming(false)}
-            onSave={(next) => mutate(() => nameWall(wall.surface_id, next))} />
-        )}
       </div>
     </div>
   );

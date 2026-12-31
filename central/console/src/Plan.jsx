@@ -56,7 +56,7 @@ import { pointToPlacement, project, unsizedOutlinePx } from "./projection.js";
  * happened. `regionRef` (optional) is attached to the plan region so the Unplaced tray
  * can move focus here after its own delete.
  *
- * @typedef {{createFrame: (id: string, placement: object, video: boolean) => Promise<{ok: boolean, error?: string}>,
+ * @typedef {{createFrame: (id: string, placement: object, video: boolean, name: string) => Promise<{ok: boolean, error?: string}>,
  *            placeFrame: (frameId: string, placement: object) => Promise<{ok: boolean, error?: string}>,
  *            takeTrayDrag: () => string|null,
  *            dropFromTray: (frameId: string, point: object, viewport: object, surfaceId: string) => void,
@@ -138,6 +138,7 @@ export function Plan({ snapshot, surfaceId, selection, onSelect, regionRef, edit
   const [placement, setPlacement] = useState(PLACEMENT_DEFAULTS);
   const [video, setVideo] = useState(true);
   const [frameId, setFrameId] = useState("");
+  const [name, setName] = useState("");
   const hintId = useId();
   const [formError, setFormError] = useState(/** @type {string|null} */ (null));
   // True once the current press has moved past the threshold — read by a frame's
@@ -257,6 +258,7 @@ export function Plan({ snapshot, surfaceId, selection, onSelect, regionRef, edit
     setFormError(null);
     setVideo(true);
     setFrameId("");
+    setName("");
     setPlacement(where);
     setPlacementForm({ mode: "create" });
   };
@@ -297,15 +299,15 @@ export function Plan({ snapshot, surfaceId, selection, onSelect, regionRef, edit
       return;
     }
     const id = frameId;
-    edit.createFrame(id, framePlacement, video)
+    edit.createFrame(id, framePlacement, video, name.trim())
       .then((result) => {
         if (result.ok) {
           setPlacementForm(null);
           setFormError(null);
         } else if (result.error === "frame_exists") {
-          setFormError(`A frame named ${id} already exists.`);
+          setFormError(`A Frame with the id ${id} already exists.`);
         } else {
-          setFormError(`Could not create the frame: ${result.error}`);
+          setFormError(result.error === "name_taken" ? "That name is taken." : `Could not create the frame: ${result.error}`);
         }
       })
       .catch((error) => setFormError(`Could not create the frame: ${error?.message ?? "server error"}`));
@@ -492,6 +494,11 @@ export function Plan({ snapshot, surfaceId, selection, onSelect, regionRef, edit
               ? `Not usable. ${FRAME_ID_HINT}`
               : FRAME_ID_HINT}
           </p>
+          <label className="plan__new-frame-field">
+            Name (optional)
+            <input type="text" maxLength={60} value={name} onChange={(event) => { setName(event.target.value); setFormError(null); }} />
+          </label>
+          <p className="plan__new-frame-hint">What the console calls it. Left empty, Central names it “Frame 1”, “Frame 2” and so on.</p>
           </>}
           <label className="plan__new-frame-field">X position (mm)
             <input required autoFocus={placementForm.mode === "edit"} type="number" step="any" value={placement.x_mm} onChange={(event) => setPlacement({ ...placement, x_mm: event.target.value })} />
@@ -530,7 +537,7 @@ export function Plan({ snapshot, surfaceId, selection, onSelect, regionRef, edit
         <div
           className="plan__selection"
           role="group"
-          aria-label={`Selected frame ${selection}`}
+          aria-label={`Selected frame ${frameLabel(snapshot, selection)}`}
         >
           <button type="button" onClick={openPlacementEdit} disabled={placementForm != null}>
             {`Edit placement for ${frameLabel(snapshot, selection)}`}

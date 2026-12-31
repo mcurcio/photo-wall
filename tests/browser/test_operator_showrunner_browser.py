@@ -900,7 +900,7 @@ def test_long_ids_never_scroll_the_showrunner_sideways_at_phone_width(page, regi
         connect(page, origin, "now")
         # Every Show page, each showing a long id: a Run, a Scene, a Program, a Source.
         for section, text in (
-                              ("schedule", schedule("card", name=LONG_ID[:80])), ("sources", LONG_ID)):
+                              ("schedule", LONG_ID[:80]), ("sources", LONG_ID)):
             go(page, section)
             expect(visible_page(page).get_by_text(text, exact=True).first).to_be_visible()
             assert_fits_width(page, section)
@@ -1207,7 +1207,7 @@ def test_an_ended_protecting_run_says_protected_in_the_past(page, registry):
         connect(page, origin, "now")
         runs = page.get_by_role("region", name=PLAYING["region"], exact=True)
         runs.get_by_role("button", name=playing("ended", count=1), exact=True).click()
-        row = runs.get_by_text(re.compile("^guard · Cancelled at "))
+        row = runs.get_by_text(re.compile("^guard · Started .* · Cancelled at "))
         expect(row).to_contain_text(f"protected {VALID_FRAME}")
         expect(row).not_to_contain_text(f"protects {VALID_FRAME}")
 
@@ -1569,7 +1569,7 @@ def _pipeline(page):
 @pytest.mark.browser_context_args(timezone_id="UTC")
 def test_the_media_pipeline_states_each_source(page, registry):
     """K4 case 2: each Source's check, as served: running ("Checking: N so far"), complete
-    ("Last complete check"), failed with its last pool playing ("Photos keep playing")."""
+    ("Checked 21:04"), failed with its last pool playing ("Photos keep playing")."""
     _seed(registry)
     library = library_of(registry)
     ref = connected(library)
@@ -1593,7 +1593,7 @@ def test_the_media_pipeline_states_each_source(page, registry):
             return pipeline.get_by_label(f"Check of {name}", exact=True)
         expect(check("waiting")).to_contain_text("Not checked yet")
         expect(check("reading")).to_contain_text("Checking: 12,400 photos so far")
-        expect(check("done")).to_contain_text(re.compile(r"Last complete check \S"))
+        expect(check("done")).to_contain_text(re.compile(r"Checked \S"))
         expect(check("down")).to_contain_text("Immich could not be read: see Photo library. Photos keep playing.")
         expect(check("down")).to_contain_text("Last complete check")
         copy = pipeline.inner_text()

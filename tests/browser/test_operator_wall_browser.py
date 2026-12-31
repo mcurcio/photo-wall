@@ -444,7 +444,7 @@ def test_a_taken_frame_id_says_so(page, registry):
         page.get_by_label("Frame id", exact=True).fill("origin-seed")
         page.get_by_role("button", name="Create frame", exact=True).click()
         expect(page.get_by_role("form", name="New frame").get_by_role("alert")
-               ).to_have_text("A frame named origin-seed already exists.")
+               ).to_have_text("A Frame with the id origin-seed already exists.")
 
 
 def test_drag_created_frame_never_lands_in_unplaced_tray(page, registry):

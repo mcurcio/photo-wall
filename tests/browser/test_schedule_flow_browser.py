@@ -42,7 +42,7 @@ from schedule_page import (
     save_button,
     schedules,
 )
-from support.console_words import SCENE, scene_words, schedule, schedule_pattern
+from support.console_words import PLAYING, SCENE, scene_words, schedule, schedule_pattern
 from support.house_time import daily, window_program
 from test_operator_showrunner_browser import (
     SCENE_ID,
@@ -475,7 +475,7 @@ def test_a_weekday_schedule_shows_on_the_week_monday_to_friday_only(page, regist
         # 2026-10-12: "Start right away, for the rest of tonight's window"); earlier ones do not
         # play, and say so.
         expect(_windows(page, "Wed 14 Oct", "Evenings")).to_have_accessible_name("Evenings, Wed 14 Oct 17:00–23:00")
-        expect(card(page, "Evenings")).to_contain_text("Playing")
+        expect(card(page, "Evenings")).to_contain_text(PLAYING["playing"])
         expect(_windows(page, "Mon 12 Oct", "Evenings")).to_have_accessible_name(re.compile(r", so it does not play$"))
 
         form = schedule_program(page, "Late", "calm", "22:00", "02:00", submit=False)
@@ -500,7 +500,7 @@ def test_save_and_apply_now_plays_the_new_rule_at_once_and_the_default_scene_is_
         registry.clock.wall = at(LONDON, "2026-10-14T18:00")
         page.reload()
         evenings = card(page, "Evenings")
-        expect(evenings).to_contain_text("Playing")
+        expect(evenings).to_contain_text(PLAYING["playing"])
         expect(evenings).to_contain_text("Wed 14 Oct 17:00–23:00")
 
         edit_button(evenings, "Evenings").click()
@@ -514,7 +514,7 @@ def test_save_and_apply_now_plays_the_new_rule_at_once_and_the_default_scene_is_
                                   and r.url.endswith(f"/v1/operator/programs/{stored['program_id']}/apply-now")) as sent:
             schedules(page).get_by_role("button", name="Save and apply now", exact=True).click()
         assert sent.value.status == 200
-        expect(evenings).to_contain_text("Playing")
+        expect(evenings).to_contain_text(PLAYING["playing"])
         expect(evenings).to_contain_text("Wed 14 Oct 17:00–21:00")      # the new rule's window, at once
 
         picker = _week(page).get_by_role("region", name="When no Schedule plays", exact=True).get_by_label(

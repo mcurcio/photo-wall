@@ -28,7 +28,7 @@ import { priorityWords, ReviewStep, SceneStep, WhenStep } from "./ScheduleSteps.
 import { programState } from "./showState.js";
 import { whenWords } from "./timeWords.js";
 import { useCardMutation } from "./useCardMutation.js";
-import { SCHEDULE, schedule } from "./showWords.js";
+import { PLAYING, SCHEDULE, schedule } from "./showWords.js";
 import { useScenePhotos } from "./domain/scene-card.tsx";
 import { Note } from "./patterns/fact-row.tsx";
 import { MediaCard, MediaCardList, MediaCardListItem } from "./patterns/media-card.tsx";
@@ -364,7 +364,7 @@ export function ProgramsRegion({ snapshot, route, navigate, recentScene, markDra
 }
 
 // A Program state's chip: the states that ask for a look, and playing.
-const STATE_CHIPS = { running: "Playing", refused: "Did not start", none: "No window" };
+const STATE_CHIPS = { running: PLAYING.playing, refused: SCHEDULE.didNotStart, none: SCHEDULE.noWindow };
 
 /**
  * Stored Programs as cards of what they show: named by the Program's name, with its Scene's photos, its
@@ -389,7 +389,7 @@ function ProgramCards({ programs, snapshot, onRemove, onEdit, removing = NONE, r
               title={name}
               name={schedule("card", { name })}
               layout="row"
-              mosaic={photos(definitions[program.scene_id])}
+              mosaic={photos(definitions[program.scene_id]) ?? []}
               emptyText=""
               line={whenWords(program.when)}
               detail={[

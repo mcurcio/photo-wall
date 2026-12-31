@@ -4,7 +4,7 @@ import type * as React from "react";
 import { sourcePool } from "../photoSourcesApi.js";
 import { type CardChoice, MediaCard, MediaCardList, MediaCardListItem, type MosaicPhoto } from "../patterns/media-card";
 import { sceneContentSummary } from "../sceneTargets.js";
-import { scene as sceneWords } from "../showWords.js";
+import { PLAYING, scene as sceneWords } from "../showWords.js";
 import { sourceName } from "../sourceNames.js";
 import { counted } from "../sourceWords.js";
 import { ChoiceGroup } from "../ui/choice-group";
@@ -17,8 +17,9 @@ import { thumbnailHref } from "./thumbnail";
 /** A stored Scene as the runtime serves it; only its id is read here (sceneTargets.js reads the rest). */
 export interface ServedScene { scene_id: string }
 
-/** A Scene's photos by its id: what it would show, from its first Photo source or its hand-picked photos. */
-export type ScenePhotos = (scene: ServedScene | undefined) => readonly MosaicPhoto[];
+/** A Scene's photos by its id: what it would show, from its first Photo source or its hand-picked photos;
+ * null while they are not read (a read that failed included), which is not the same as none. */
+export type ScenePhotos = (scene: ServedScene | undefined) => readonly MosaicPhoto[] | null;
 
 /** A check's moment: it moves when a check ends, never while one reads on. */
 function checkedAt(source: ServedSource | undefined): number | null {
@@ -28,8 +29,8 @@ function checkedAt(source: ServedSource | undefined): number | null {
 }
 
 /**
- * The first photos of each Scene. Each Photo source is read once, however many Scenes share it, and again
- * only when a check of it completes: no timer.
+ * The first photos of each Scene. Each Photo source is read once for the list that asks, however many of its
+ * Scenes share it, and again only when a check of it completes: no timer.
  */
 export function useScenePhotos(scenes: readonly ServedScene[], sources: readonly ServedSource[]): ScenePhotos {
   const [pools, setPools] = useState<Readonly<Record<string, readonly MosaicPhoto[]>>>({});
@@ -50,7 +51,7 @@ export function useScenePhotos(scenes: readonly ServedScene[], sources: readonly
   return (scene) => {
     const { sourceRefs, assetRefs } = sceneContentSummary(scene);
     const [ref] = sourceRefs;
-    return ref !== undefined ? pools[ref] ?? []
+    return ref !== undefined ? pools[ref] ?? null
       : assetRefs.slice(0, 4).map((id) => ({ key: id, src: thumbnailHref(id), alt: "A chosen photo" }));
   };
 }
@@ -73,7 +74,8 @@ export function onFrames(snapshot: object | null, frameIds: readonly string[]): 
 export interface SceneCardProps {
   scene: ServedScene;
   snapshot: object | null;
-  photos: readonly MosaicPhoto[];
+  /** null: not read. */
+  photos: readonly MosaicPhoto[] | null;
   /** More lines under its Frames: how it plays, what uses it. */
   more?: readonly string[];
   /** It is playing now. */
@@ -94,11 +96,11 @@ export function SceneCard({ scene, snapshot, photos, more = [], playing = false,
       title={scene.scene_id}
       name={`Scene ${scene.scene_id}`}
       layout={layout}
-      mosaic={photos}
-      emptyText={layout === "row" ? "" : undefined}
+      mosaic={photos ?? []}
+      emptyText={layout === "row" || photos === null ? "" : undefined}
       line={sceneFeed(scene)}
       detail={[onFrames(snapshot, sceneContentSummary(scene).frames), ...more]}
-      verdict={playing ? { severity: "ok", label: "Playing", receipt: null } : null}
+      verdict={playing ? { severity: "ok", label: PLAYING.playing, receipt: null } : null}
       choice={choice}
       menu={actions && { label: sceneWords("menu", { id: scene.scene_id }), items: actions }}
       footer={children}

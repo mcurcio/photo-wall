@@ -437,7 +437,7 @@ def test_run_cards_and_the_why_disclosures(page, registry):
         connect(page, origin, "now")
         runs = _runs(page)
         card = playing_details(page, "evening")
-        expect(card).to_contain_text("Playing")
+        expect(card).to_contain_text(PLAYING["playing"])
         expect(card).to_contain_text("priority 5")
         expect(card).to_contain_text("by Show now or the API")
         expect(finish_button(card)).to_be_enabled()

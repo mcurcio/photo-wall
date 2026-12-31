@@ -226,7 +226,9 @@ def test_a_deep_link_survives_sign_in_and_waits_for_the_snapshot(page, registry)
         submit_sign_in(page)
         gate.wait_held()
         _expect_on(page, "sources")
-        expect(visible_page(page).get_by_text("Loading…", exact=True)).to_be_visible()
+        loading = visible_page(page).get_by_text("Loading…", exact=True)
+        expect(loading).to_be_visible()
+        assert loading.bounding_box()["height"] > 10     # seen, not only read out
         expect(page.get_by_role("region", name="Sources", exact=True)).to_have_count(0)
         gate.holding = False
         gate.release()

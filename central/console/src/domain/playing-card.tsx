@@ -24,7 +24,7 @@ export interface PlayingRow {
 export interface PlayingCardProps {
   row: PlayingRow;
   snapshot: object | null;
-  photos: readonly MosaicPhoto[];
+  photos: readonly MosaicPhoto[] | null;
   onFinish: () => void;
   onStop: (event: { currentTarget: Element }) => void;
 }
@@ -49,11 +49,11 @@ export function PlayingCard({ row, snapshot, photos, onFinish, onStop }: Playing
       title={run.scene_id}
       name={`Scene ${run.scene_id}`}
       layout="row"
-      mosaic={photos}
+      mosaic={photos ?? []}
       emptyText=""
       line={row.started}
       detail={[onFrames(snapshot, row.frames), ...(row.cycle === null ? [] : [row.cycle])]}
-      verdict={row.finishing ? { severity: "todo", label: "Finishing", receipt: null } : { severity: "ok", label: "Playing", receipt: null }}
+      verdict={row.finishing ? { severity: "notice", label: PLAYING.finishing, receipt: null } : { severity: "ok", label: PLAYING.playing, receipt: null }}
       footer={(
         <Stack>
           <Inline>
@@ -81,7 +81,7 @@ export function EndedLines({ rows, snapshot }: { rows: readonly PlayingRow[]; sn
     <Disclosure summary={playingWords("ended", { count: rows.length })}>
       {rows.map((row) => (
         <Note key={row.run.run_id}>
-          {[row.run.scene_id, row.status, list(snapshot, row.frames), row.protection].filter(Boolean).join(" · ")}
+          {[row.run.scene_id, row.started, row.status, list(snapshot, row.frames), row.protection].filter(Boolean).join(" · ")}
         </Note>
       ))}
     </Disclosure>

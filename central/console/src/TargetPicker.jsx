@@ -37,8 +37,8 @@ export function TargetPicker({ id, reason = null, snapshot, targets, onToggle, t
     const surface = frame.surface_id ?? null;
     surfaces.set(surface, [...(surfaces.get(surface) ?? []), frame]);
   }
-  // A wall by its name, as Home's walls carry it; its id until Home is read.
-  const wallNames = new Map((snapshot?.home?.walls ?? []).map((wall) => [wall.surface_id, wall.name]));
+  // A wall by its name; its id where it has none.
+  const wallNames = new Map((snapshot?.inventory?.walls ?? []).map((wall) => [wall.surface_id, wall.name]));
   const ordered = [...surfaces.entries()].sort(([a], [b]) =>
     a === null ? 1 : b === null ? -1 : a < b ? -1 : a > b ? 1 : 0,
   );

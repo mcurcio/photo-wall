@@ -4,7 +4,7 @@ import { Button } from "../ui/button";
 import { cn } from "../ui/cn";
 import { Disclosure } from "../ui/disclosure";
 import { Link } from "../ui/link";
-import { Section } from "../ui/section";
+import { Section, useHeadingTag } from "../ui/section";
 import { Note } from "./fact-row";
 
 /** One change in a history: when, what kind of change in words, whether it was kept, a one-line
@@ -97,6 +97,12 @@ function runsOf(rows: readonly HistoryRow[]): Shown[] {
 }
 
 const tries = (count: number) => (count === 1 ? "1 earlier try" : `${count} earlier tries`);
+
+/** A day's heading, a level under the section it is drawn in. */
+function DayHeading({ children }: { children: React.ReactNode }) {
+  const Heading = useHeadingTag(4);
+  return <Heading className="m-0 mb-1 text-sm font-medium text-label">{children}</Heading>;
+}
 
 function Skeleton() {
   return (
@@ -207,7 +213,7 @@ export function HistoryList({
         {shown.length === 0 ? (busy ? <Skeleton /> : <p className="m-0 text-sm text-muted">{empty}</p>) : (
           shown.map((day) => (
             <section key={day.label} aria-label={day.label} className="min-w-0">
-              <h4 className="m-0 mb-1 text-sm font-medium text-label">{day.label}</h4>
+              <DayHeading>{day.label}</DayHeading>
               <ol className="m-0 flex list-none flex-col gap-1 p-0">
                 {runsOf(day.rows).map((shownRow) => {
                   const reasonId = shared !== null ? sharedId : null;

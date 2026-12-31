@@ -15,7 +15,7 @@ import {
 import { FactRow, Note } from "./patterns/fact-row.tsx";
 import { sourcePool } from "./photoSourcesApi.js";
 import { playing } from "./showWords.js";
-import { counted, lastCompleteWords } from "./sourceWords.js";
+import { lastCompleteWords } from "./sourceWords.js";
 import { Disclosure } from "./ui/disclosure.tsx";
 
 /**
@@ -30,7 +30,9 @@ export function MediaPipeline({ snapshot }) {
   const health = snapshot?.media?.health ?? null;
   const worker = workerState(health);
   const sources = (snapshot?.media?.sources ?? []).map((source) => ({ source, state: sourceState(source, now) }));
-  const trouble = (worker !== null && worker.state !== "ok") || sources.some(({ state }) => state.severity === "notice");
+  // A check that is running is not a trouble; a state Central did not serve is.
+  const trouble = snapshot?.media != null
+    && (worker?.state !== "ok" || sources.some(({ state }) => ["failed", "incomplete", "unknown"].includes(state.state)));
   return (
     <section role="region" aria-label="Media pipeline">
       <Disclosure summary={trouble ? "Where the photos come from: something needs a look" : "Where the photos come from"}>
@@ -58,13 +60,11 @@ export function MediaPipeline({ snapshot }) {
   );
 }
 
-/** One Source's check in one line: its state, how far a running check has read, and its last complete one. */
+/** One Source's check in one line: its state, which says how far a running check has read, and, after one that
+ * did not end well, its last complete one. */
 function checkLine(check, state, now) {
-  return [
-    state.label,
-    check?.state === "checking" ? `Checking: ${counted(check.seen_so_far, "photo")} so far` : null,
-    lastCompleteWords(check, now),
-  ].filter(Boolean).join(" · ");
+  const ended = ["failed", "incomplete"].includes(state.state);
+  return [state.label, ended ? lastCompleteWords(check, now) : null].filter(Boolean).join(" · ");
 }
 
 /**

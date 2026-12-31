@@ -71,7 +71,7 @@ export function SceneList({ snapshot, editDisabled = false, onEdit, onShowNow, o
       run: async () => {
         const result = await apiWrite(`/v1/operator/scenes/${encodeURIComponent(id)}?expected_revision=${scene.revision}`, { method: "DELETE" });
         if (result.ok) return { state: "done", message: `Scene ${id} deleted.` };
-        if (result.error === "scene_revision_conflict" || result.error === "scene_missing") return { state: "changed", message: result.error === "scene_missing" ? `Scene ${id} no longer exists; refresh the list.` : `Scene ${id} changed since this card was loaded. Review the refreshed Scene before retrying.` };
+        if (result.error === "scene_revision_conflict" || result.error === "scene_missing") return { state: "changed", message: result.error === "scene_missing" ? `Scene ${id} no longer exists.` : `Scene ${id} changed since this card was loaded. Review the refreshed Scene before retrying.` };
         if (result.error === "scene_in_use") {
           const ids = result.data ?? {};
           const names = [

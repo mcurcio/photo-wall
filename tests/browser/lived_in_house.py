@@ -177,6 +177,8 @@ def routes(pis) -> dict[str, str]:
     return {
         "home": "#/home", "wall": "#/wall", "wall-layout": "#/wall/layout",
         "frame-overview": "#/wall/frames/fireplace/overview", "frame-power": "#/wall/frames/fireplace/power",
+        "frame-position": "#/wall/frames/fireplace/position", "frame-lighting": "#/wall/frames/fireplace/lighting",
+        "frame-picture": "#/wall/frames/fireplace/picture",
         "frame-hardware": "#/wall/frames/fireplace/hardware",
         "now": "#/now", "show-scene": "#/now/show/scene", "show-review": "#/now/show/review",
         "scenes": "#/scenes", "scene-kind": "#/scenes/new/kind", "scene-edit-photos": "#/scenes/evenings/edit/photos",

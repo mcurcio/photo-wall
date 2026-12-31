@@ -1464,7 +1464,11 @@ label {
   min-width: 0;
 }
 
-.page__loading,
+.page__loading {
+  margin: 0;
+  color: var(--color-muted);
+}
+
 /* A region whose title repeats its page's heading keeps it for assistive
    technology only. */
 .showrunner__flat > .showrunner__region-title {

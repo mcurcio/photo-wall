@@ -21,8 +21,8 @@ export interface EntityHeaderProps {
   since?: string;
   /** The one way on from that status (a link, or plain words in its place), beside it; on a phone a line of its own. */
   way?: React.ReactNode;
-  /** Its two or three header actions (Buttons), laid out by the header in a row that wraps, after
-   * the identity facts; never moved to a menu on a phone. */
+  /** Its header actions, after the identity facts: the everyday ones as Buttons, the rest in a More menu
+   * (`ActionRow`). */
   actions?: React.ReactNode;
   /** Its identity facts. */
   children?: React.ReactNode;

@@ -5,6 +5,7 @@ import { Button } from "../ui/button";
 import { cn } from "../ui/cn";
 import { Disclosure } from "../ui/disclosure";
 import { Link } from "../ui/link";
+import { useHeadingTag } from "../ui/section";
 import { StatusChip } from "../ui/status-chip";
 import { type CropView, CropThumb, FrameTile } from "./crop-thumb";
 import type { ProblemAction } from "./problem-card";
@@ -207,6 +208,7 @@ function FitBar({ segments, label }: { segments: readonly FitSegment[]; label: s
  */
 export function FrameFitRow({ frame, size, onOpen, onFocus, action, faded = false, named = true, tile: drawTile = true,
   layout = "row" }: FrameFitRowProps) {
+  const Heading = useHeadingTag(4);
   const full = size === "full";
   const pictures = layout === "pictures";
   const dim = faded ? "opacity-60" : "";
@@ -216,7 +218,7 @@ export function FrameFitRow({ frame, size, onOpen, onFocus, action, faded = fals
       label={`${frame.name}, ${frame.ratio}`} emptyText={frame.emptyText} /></span>
   );
   const tile = !drawTile ? null : onFocus ? (
-    <button type="button" onClick={onFocus} aria-label={`Show ${frame.name}'s shapes`}
+    <button type="button" onClick={onFocus} aria-label={`${frame.lead == null && frame.emptyText ? `${frame.emptyText}. ` : ""}Show ${frame.name}'s shapes`}
       className="cursor-pointer self-start border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
       {picture}
     </button>
@@ -239,9 +241,9 @@ export function FrameFitRow({ frame, size, onOpen, onFocus, action, faded = fals
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {named && (
             <>
-              <h4 className="m-0 text-base font-medium wrap-anywhere text-text">
+              <Heading className="m-0 text-base font-medium wrap-anywhere text-text">
                 {frame.href ? <Link href={frame.href}>{frame.name}</Link> : frame.name}
-              </h4>
+              </Heading>
               <span className="text-sm text-muted">{frame.ratio}</span>
             </>
           )}

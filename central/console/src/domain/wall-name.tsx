@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { SaveDialog } from "../patterns/save-dialog";
+import { Button } from "../ui/button";
 import { Field, TextInput } from "../ui/field";
 import { Stack } from "../ui/stack";
 
@@ -15,7 +16,7 @@ const REFUSALS: Record<string, string> = {
 };
 
 /** The wall's name and its room label (#92), changed together. The snapshot carries them back. */
-export function RenameWallDialog({ wall, onSave, onClose }: {
+function RenameWallDialog({ wall, onSave, onClose }: {
   wall: Wall; onSave: (next: { name: string; room: string }) => Promise<Answer>; onClose: () => void;
 }) {
   const [name, setName] = useState(wall.name);
@@ -23,6 +24,7 @@ export function RenameWallDialog({ wall, onSave, onClose }: {
   const save = async () => {
     const next = name.trim();
     if (next === "" || next.length > 60) return "A wall's name has 1 to 60 characters.";
+    if (room.trim().length > 60) return "A room's label has at most 60 characters.";
     const answer = await onSave({ name: next, room: room.trim() });
     return answer.ok ? null : REFUSALS[answer.error] ?? `Central refused it (${answer.error}).`;
   };
@@ -39,5 +41,18 @@ export function RenameWallDialog({ wall, onSave, onClose }: {
         </Stack>
       )}
     </SaveDialog>
+  );
+}
+
+/** Rename wall: the button and the dialog it opens. */
+export function RenameWall({ wall, onSave }: {
+  wall: Wall; onSave: (next: { name: string; room: string }) => Promise<Answer>;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button variant="ghost" onClick={() => setOpen(true)}>Rename wall</Button>
+      {open && <RenameWallDialog wall={wall} onSave={onSave} onClose={() => setOpen(false)} />}
+    </>
   );
 }

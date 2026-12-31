@@ -42,7 +42,7 @@ export function cycleWording(scene) {
  *
  * @param {object|null|undefined} runtime the served runtime (snapshot.runtime)
  * @param {{run_id: string, root_id: string, parent_id: string|null, program_id: string|null}} run
- * @returns {{kind: "program"|"direct"|"child", words: string, programListed: boolean}}
+ * @returns {{kind: "program"|"direct"|"child"|"default", words: string, programListed: boolean}}
  */
 export function runOrigin(runtime, run) {
   if (run.parent_id != null) {

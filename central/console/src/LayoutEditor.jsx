@@ -58,7 +58,7 @@ export function LayoutEditor({ snapshot, surfaceId, filter, onDone }) {
 
   /** @type {import("./Plan.jsx").PlanEdit} */
   const planEdit = {
-    createFrame: (id, placement, video) => mutate(() => createFrame(id, placement, video)),
+    createFrame: (id, placement, video, name) => mutate(() => createFrame(id, placement, video, name)),
     placeFrame: (frameId, placement) => mutate(() => placeFrame(frameId, placement)),
     takeTrayDrag: () => {
       const frameId = trayDragRef.current;

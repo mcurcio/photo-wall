@@ -129,7 +129,7 @@ def section_heading(page, section):
     page names the Pi (fleetRoutes.jsx `ownsHeading`)."""
     if section == "wall":
         return page.get_by_role("heading", level=1, name=re.compile(
-            "^(?!(?:" + "|".join(label for key, label in LABELS.items() if key != "wall") + ")$).+"))
+            "^(?!(?:" + "|".join(label for key, label in LABELS.items() if key != "wall") + ")$|Node ).+"))
     if section == "hardware":
         return page.get_by_role("heading", level=1, name=re.compile(r"^(Hardware|Node .+)$"))
     return page.get_by_role("heading", level=1, name=LABELS[section], exact=True)
