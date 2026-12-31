@@ -34,7 +34,7 @@ from pydantic import Field
 
 from central.wall_plan.assignment import Reservation
 from central.wall_plan.spares import SpareCandidate
-from contracts.continuation import continuation_sources, spare_id
+from contracts.continuation import continuation_sources, resting_sources, spare_id
 from contracts.models import Continuation, Identifier, Instant, Model, Plan, Positive, SparePhoto
 from contracts.on_screen import Extent
 
@@ -69,6 +69,17 @@ class ContinuationSegment(Model):
     # Decision 0056: what it may list as spares, the last shown first, and how many its Frame may.
     spares: tuple[SpareCandidate, ...] = ()
     spare_limit: int = Field(default=0, ge=0)
+    # Decision 0058: a show nobody sees, once uncovered: its photo is the one it rests on, held off
+    # every other Frame already by the walk. It may lie under another segment of its Output.
+    beneath: bool = False
+
+
+class ContinuationLists(Model):
+    """`players`: each Player's continuations. `beneath`: the shows nobody sees, as the continuations
+    they are once uncovered."""
+
+    players: dict[str, tuple[Continuation, ...]] = {}
+    beneath: tuple[Continuation, ...] = ()
 
 
 class FrameExtent(Model):
@@ -80,8 +91,8 @@ class FrameExtent(Model):
 
 def continuation_lists(segments: Sequence[ContinuationSegment], *,
                        extents: Mapping[str, Sequence[FrameExtent]],
-                       guard: Mapping[str, float]) -> dict[str, tuple[Continuation, ...]]:
-    """Each Player's continuations, by player id. `extents` maps an asset id to every place this
+                       guard: Mapping[str, float]) -> ContinuationLists:
+    """Each Player's continuations, by player id, and the shows beneath them, dealt spares last. `extents` maps an asset id to every place this
     pass knows it may be on screen (the walk's placed slots and fixed showings, and `reserved`);
     `guard` is each Frame's hand-over guard in seconds by frame id (wall plan rule 1's). A candidate
     is listed when no extent of its photo on another Frame overlaps
@@ -89,7 +100,7 @@ def continuation_lists(segments: Sequence[ContinuationSegment], *,
     `kept`) and no earlier segment on another Frame listed it. A segment left with no photo gives no continuation. Deterministic for
     equal inputs. ValueError for two segments on one Output that overlap."""
     by_output: dict[tuple[str, str], list[ContinuationSegment]] = {}
-    for segment in segments:
+    for segment in (each for each in segments if not each.beneath):
         by_output.setdefault((segment.player_id, segment.output_id), []).append(segment)
     for on_output in by_output.values():
         on_output.sort(key=lambda segment: segment.start)
@@ -98,13 +109,13 @@ def continuation_lists(segments: Sequence[ContinuationSegment], *,
                 raise ValueError("segments overlap")
     listed: dict[str, list[FrameExtent]] = {}
     found: list[tuple[ContinuationSegment, Extent, tuple[str, ...], list[SpareCandidate]]] = []
-    for segment in sorted(segments, key=lambda s: (s.start, s.frame_id, s.run_id)):
+    for segment in sorted(segments, key=lambda s: (s.beneath, s.start, s.frame_id, s.run_id)):
         span = _span(segment, guard.get(segment.frame_id, 0.0))
         spans = {photo.assignment_id: _kept(span) if photo.kept else span
                  for photo in segment.candidates}
         photos = tuple(
             photo.assignment_id for photo in segment.candidates
-            if not _elsewhere(segment.frame_id, spans[photo.assignment_id],
+            if segment.beneath or not _elsewhere(segment.frame_id, spans[photo.assignment_id],
                               extents.get(photo.asset_id, ()))
             and not _elsewhere(segment.frame_id, spans[photo.assignment_id],
                                listed.get(photo.asset_id, ())))
@@ -115,10 +126,13 @@ def continuation_lists(segments: Sequence[ContinuationSegment], *,
                 listed.setdefault(photo.asset_id, []).append(
                     FrameExtent(frame_id=segment.frame_id, extent=spans[photo.assignment_id]))
         found.append((segment, span, photos, []))
-    _deal_spares(found, extents, listed)
+    for beneath in (False, True):       # what is seen first
+        _deal_spares([each for each in found if each[0].beneath == beneath], extents, listed)
     players: dict[str, list[Continuation]] = {}
+    under: list[Continuation] = []
     for segment, _, photos, spares in found:
-        players.setdefault(segment.player_id, []).append(Continuation(
+        to = under if segment.beneath else players.setdefault(segment.player_id, [])
+        to.append(Continuation(
             output_id=segment.output_id, run_id=segment.run_id, photos=photos,
             start=segment.start, seconds=segment.seconds, lead=segment.lead,
             fade_in=segment.fade_in, fade_out=segment.fade_out, until=segment.until,
@@ -127,8 +141,9 @@ def continuation_lists(segments: Sequence[ContinuationSegment], *,
                 spare_id=spare_id(segment.output_id, segment.run_id, spare.candidate.variant),
                 variant=spare.candidate.variant, crop=spare.crop, after_end=spare.after_end)
                 for spare in reversed(spares))))
-    return {player: tuple(sorted(continuations, key=lambda c: (c.output_id, c.start)))
-            for player, continuations in sorted(players.items())}
+    return ContinuationLists(beneath=tuple(under), players={
+        player: tuple(sorted(continuations, key=lambda c: (c.output_id, c.start)))
+        for player, continuations in sorted(players.items())})
 
 
 def _deal_spares(found: Sequence[tuple[ContinuationSegment, Extent, tuple[str, ...], list[SpareCandidate]]],
@@ -174,12 +189,18 @@ def _elsewhere(frame_id: str, span: Extent, extents: Sequence[FrameExtent]) -> b
 
 
 def held_reservations(plan: Plan, *, guard: float) -> tuple[Reservation, ...]:
-    """What `plan`'s continuations hold: one Reservation per listed photo, on the Frame its Output
+    """What `plan`'s resting shows hold (decision 0058): their picture and spares, from the plan on,
+    until their Run ends. And what its continuations hold: one Reservation per listed photo, on the Frame its Output
     is bound to, from its continuation's `start - lead - guard` to `until + guard` (open when None,
     or when the photo's layer keeps it after its end). Pure; the caller decides which of a Player's
     offers still hold."""
     frames = {binding.output_id: binding.frame_id for binding in plan.bindings}
     held: list[Reservation] = []
+    for show in plan.resting:
+        extent = Extent(start=plan.issued_at - guard, end=None if show.until is None else show.until + guard)
+        held.extend(Reservation(frame_id=frames[show.output_id], asset_id=source.variant.asset_id,
+                                extent=_kept(extent) if source.after_end == "keep_this_photo" else extent)
+                    for source in resting_sources(show) if source.variant is not None)
     for continuation in plan.continuations:
         extent = Extent(start=continuation.start - continuation.lead - guard,
                         end=None if continuation.until is None else continuation.until + guard)
@@ -193,5 +214,5 @@ def held_reservations(plan: Plan, *, guard: float) -> tuple[Reservation, ...]:
     return tuple(held)
 
 
-__all__ = ["ContinuationSegment", "FrameExtent", "ListedPhoto", "continuation_lists",
+__all__ = ["ContinuationLists", "ContinuationSegment", "FrameExtent", "ListedPhoto", "continuation_lists",
            "held_reservations"]

@@ -771,10 +771,10 @@ class _Walk:
         after = turn_after(end, [Turn(each.slot_id, _turn_start(each), each.end)
                                  for each in following], slot.seconds)
         reach = end if after is None else after.end
-        gone = [each for each in following[1:] if _turn_start(each) < reach - JOIN]
-        self.aside.update(each.slot_id for each in gone)
+        gone = {each.slot_id for each in following[1:] if _turn_start(each) < reach - JOIN}
+        self.aside |= gone
         ends_with = next((each for each in reversed(following) if _turn_start(each) < end - JOIN), slot)
-        kept = [each for each in turns if each not in gone]
+        kept = [each for each in turns if each.slot_id not in gone]
         if after is not None:
             rejoined = next(each for each in following if each.slot_id == after.rejoins.turn_id)
             lead = min(slot.lead, (end - slot.start) / 2)

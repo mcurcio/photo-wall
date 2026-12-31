@@ -39,7 +39,7 @@ def test_the_lists_of_one_pass_never_share_a_photo():
     skip the earlier-segment exclusion (both lists name "shared")."""
     lists = continuation_lists(
         [segment("left", ("shared", "a")), segment("right", ("shared", "b"), start=101)],
-        extents={}, guard={})
+        extents={}, guard={}).players
     assert listed(lists) == {"out-left": ("left-shared", "left-a"), "out-right": ("right-b",)}
 
 
@@ -50,17 +50,17 @@ def test_a_photo_on_another_frame_over_the_span_is_left_out_and_one_before_it_is
         "c": [FrameExtent(frame_id="left", extent=Extent(start=0))],     # its own Frame
     }
     lists = continuation_lists([segment("left", ("a", "b", "c"))], extents=extents,
-                               guard={"left": 1.0})
+                               guard={"left": 1.0}).players
     # The guard widens the span to [99, ...): "b" ends at 99.5 on another Frame, so it is out too.
     assert listed(lists) == {"out-left": ("left-c",)}
-    lists = continuation_lists([segment("left", ("a", "b", "c"))], extents=extents, guard={})
+    lists = continuation_lists([segment("left", ("a", "b", "c"))], extents=extents, guard={}).players
     assert listed(lists) == {"out-left": ("left-b", "left-c")}
 
 
 def test_a_segment_with_no_photo_left_gives_no_continuation_and_carries_its_pace():
     extents = {"a": [FrameExtent(frame_id="right", extent=Extent(start=0))]}
-    assert continuation_lists([segment("left", ("a",))], extents=extents, guard={}) == {}
-    lists = continuation_lists([segment("left", ("b",), until=150, lead=2)], extents={}, guard={})
+    assert continuation_lists([segment("left", ("a",))], extents=extents, guard={}).players == {}
+    lists = continuation_lists([segment("left", ("b",), until=150, lead=2)], extents={}, guard={}).players
     assert lists == {"player": (Continuation(output_id="out-left", run_id="run",
                                              photos=("left-b",), start=100, seconds=10, lead=2,
                                              until=150),)}
@@ -69,13 +69,13 @@ def test_a_segment_with_no_photo_left_gives_no_continuation_and_carries_its_pace
 def test_two_segments_on_one_output_in_turn_are_accepted_and_overlapping_ones_refused():
     first = segment("left", ("a",), until=130, run="show")
     second = segment("left", ("b",), start=130, run="default")
-    assert len(continuation_lists([first, second], extents={}, guard={})["player"]) == 2
+    assert len(continuation_lists([first, second], extents={}, guard={}).players["player"]) == 2
     with pytest.raises(ValueError, match="segments overlap"):
         continuation_lists([first, segment("left", ("b",), start=131, lead=2, run="default")],
-                           extents={}, guard={})
+                           extents={}, guard={}).players
     with pytest.raises(ValueError, match="segments overlap"):
         continuation_lists([segment("left", ("a",)), segment("left", ("b",), start=200)],
-                           extents={}, guard={})
+                           extents={}, guard={}).players
 
 
 def test_an_offer_holds_each_listed_photo_on_its_frame_to_until_with_the_guard():
@@ -121,11 +121,11 @@ def test_a_photo_its_layer_keeps_after_its_end_is_held_and_listed_open_ended():
     kept = kept.model_copy(update={"candidates": (
         ListedPhoto(assignment_id="left-a", asset_id="a", kept=True),)})
     later = segment("right", ("a",), start=200, until=260)
-    assert listed(continuation_lists([kept, later], extents={}, guard={})) == {
+    assert listed(continuation_lists([kept, later], extents={}, guard={}).players) == {
         "out-left": ("left-a",)}
     # Not kept, the photo is free on the right once the left's segment has ended.
     plain = segment("left", ("a",), until=130)
-    assert listed(continuation_lists([plain, later], extents={}, guard={})) == {
+    assert listed(continuation_lists([plain, later], extents={}, guard={}).players) == {
         "out-left": ("left-a",), "out-right": ("right-a",)}
 
 
@@ -145,7 +145,7 @@ def spares_of(lists):
 def test_spares_are_listed_the_longest_unseen_first_within_the_frames_limit():
     """Decision 0056: the last shown are taken, the longest unseen of them plays first."""
     lists = continuation_lists([with_spares("left", ("a",), ("newest", "newer", "older", "oldest"), 3)],
-                               extents={}, guard={})
+                               extents={}, guard={}).players
     assert spares_of(lists) == {"out-left": ["older", "newer", "newest"]}
 
 
@@ -156,7 +156,7 @@ def test_a_spare_never_takes_a_photo_a_list_a_slot_or_another_frames_spare_has()
     extents = {"busy": [FrameExtent(frame_id="other", extent=Extent(start=90, end=200))]}
     lists = continuation_lists([
         with_spares("left", ("a",), ("a", "b", "busy", "both", "x", "y"), 2),
-        with_spares("right", ("b",), ("both", "z", "x"), 2, start=101)], extents=extents, guard={})
+        with_spares("right", ("b",), ("both", "z", "x"), 2, start=101)], extents=extents, guard={}).players
     assert listed(lists) == {"out-left": ("left-a",), "out-right": ("right-b",)}
     assert spares_of(lists) == {"out-left": ["x", "both"], "out-right": ["z"]}
 
@@ -165,7 +165,7 @@ def test_a_frames_shows_share_its_limit():
     """A Show and the Scene it covers are two continuations of one Frame: its limit is for both."""
     lists = continuation_lists([
         with_spares("left", ("a",), ("x", "y", "z"), 2, until=150),
-        with_spares("left", ("b",), ("u", "v", "w"), 2, start=150)], extents={}, guard={})
+        with_spares("left", ("b",), ("u", "v", "w"), 2, start=150)], extents={}, guard={}).players
     assert sum(len(each.spares) for each in lists["player"]) == 2
 
 
@@ -173,7 +173,7 @@ def test_a_spare_its_frame_keeps_after_the_end_is_held_with_the_lists():
     """What an offer holds covers its spares: no other Frame is given one while it stands. Mutation
     probe: reserve the listed photos alone (`held_reservations`)."""
     lists = continuation_lists([with_spares("frame1", ("a",), ("old",), 1, until=150,
-                                            after_end="keep_this_photo")], extents={}, guard={})
+                                            after_end="keep_this_photo")], extents={}, guard={}).players
     binding = OutputBinding(output_id="out-frame1", frame_id="frame1", generation=1, lighting=LIGHTING,
                             display_mm=None)
     layer = Layer(assignment_id="frame1-a", run_id="run", output_id="out-frame1", frame_id="frame1",

@@ -208,7 +208,7 @@ Players may reuse surviving content-addressed files only after validating them a
 
 ### Progression, visibility, and target control
 
-An overlay can cover output while the underlying Run continues advancing virtually. On release, each target uses the underlying Run's current intended state, including its current video position or lighting transition value. Hidden changes are not replayed. Players can optimize invisible rendering while preserving logical progression and readiness for reveal.
+A Run covered on a Frame rests there: it plays nothing, and goes on with its next picture, from that picture's beginning, when it is uncovered (owner, 2026-12-29: "Rest", "Only visible content matters."; [0058](decisions/0058-a-covered-show-rests.md)). On any other target, such as a lamp, the underlying Run continues advancing virtually, and on release the target takes its current intended state. Hidden changes are not replayed. Players can optimize invisible rendering while preserving logical progression and readiness for reveal.
 
 Control is evaluated per target. If an overlay covers a Scene's portraits but omits its lamp, the underlying Scene continues controlling that lamp. If the overlay also takes the lamp, the underlying lighting state advances virtually and regains effect at its current value when control returns. A Scene's cues do not affect targets on which its output is superseded.
 

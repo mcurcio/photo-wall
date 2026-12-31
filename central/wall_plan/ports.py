@@ -35,6 +35,16 @@ class ShownHistory(Protocol):
         it (a layer offered before 5a, or a black layer): nothing is written."""
         ...
 
+    def record_uncovered_in(self, conn: Any, showing: PhotoShowing, presented_at: float, *,
+                            by: Actor) -> None:
+        """Append the shown row of a photo its Player showed by itself, uncovered (decision 0058): no
+        selection of Central's names it; idempotent per assignment id."""
+        ...
+
+    def current_pass_in(self, conn: Any, scene_id: str) -> int:
+        """The Scene's current pass by what was shown: 1 before anything was."""
+        ...
+
     def wall_history_in(self, conn: Any, scene_ids: Iterable[str], *, now: float,
                         window_seconds: float) -> WallHistory:
         """Shown rows ending at or after now - window_seconds, plus every row of each named

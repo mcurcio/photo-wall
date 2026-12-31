@@ -11,9 +11,19 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from collections.abc import Collection, Iterator, Sequence
+import re
+import struct
+from collections.abc import Collection, Iterable, Iterator, Sequence
 
-from contracts.models import Continuation, Layer, Plan, SparePhoto, Variant, video_seconds
+from contracts.models import (
+    Continuation,
+    Layer,
+    Plan,
+    RestingShow,
+    SparePhoto,
+    Variant,
+    video_seconds,
+)
 
 SPARE_PREFIX = "spare-"
 
@@ -145,6 +155,98 @@ def continuation_source(plan: Plan, assignment_id: str, *,
     return None
 
 
-__all__ = ["CONTINUATION_PREFIX", "continuation_assignment_id", "continuation_layers",
-           "continuation_source",
-           "continuation_sources", "spare_id"]
+# --- Shows that rest (decision 0058) ----------------------------------------------------------------
+
+Cover = tuple[float, float, float]
+"""When something opaque stands over a show: its start, its end, and the seconds its fade-out takes."""
+COVER_JOIN = 1e-3
+"""Two covers this near follow each other."""
+
+
+def cover_reach(covers: Iterable[Cover], at: float) -> tuple[float, float]:
+    """How far `covers` hide what is beneath them from `at` on without a gap, and the fade-out of the
+    last. Central asks it of what it planned, the Player of what it can play."""
+    reach, fade_out = at, 0.0
+    for start, end, fading in sorted(covers):
+        if start > reach + COVER_JOIN:
+            break
+        if end > reach:
+            reach, fade_out = end, fading
+    return reach, fade_out
+
+
+RESTING_PREFIX = "resting-"
+"""A resting picture's id starts with it (`resting_id`)."""
+REST_PREFIX = "rest-"
+"""A layer made from a resting show, once uncovered (`resting_layers`)."""
+
+
+def resting_id(output_id: str, run_id: str, variant: Variant) -> str:
+    """A resting picture's id: the same in every plan while its Run rests on it there, so a Player
+    that holds it holds it in the next plan too."""
+    canonical = json.dumps([output_id, run_id, variant.key], separators=(",", ":"))
+    return f"{RESTING_PREFIX}{hashlib.sha256(canonical.encode()).hexdigest()[:32]}"
+
+
+def resting_sources(show: RestingShow) -> tuple[Layer, ...]:
+    """What `show` plays once uncovered, in the order of a round: its picture, then its spares."""
+    return (show.picture, *(_spare_layer(show.picture, spare) for spare in show.spares))
+
+
+def _uncovered(show: RestingShow, at: float) -> Continuation:
+    """`show` as the continuation it is from `at` on. The spares are given to it as sources."""
+    return Continuation(
+        output_id=show.output_id, run_id=show.run_id, photos=(show.picture.assignment_id,), start=at,
+        seconds=show.seconds, lead=show.lead, fade_in=show.fade_in, fade_out=show.fade_out,
+        until=show.until)
+
+
+def _rest_id(show: RestingShow, slot: int, at: float, source: str) -> str:
+    canonical = json.dumps([show.output_id, show.run_id, float(at), slot, source], separators=(",", ":"))
+    return f"{REST_PREFIX}{slot}-{struct.pack('>d', at).hex()}-{hashlib.sha256(canonical.encode()).hexdigest()[:32]}"
+
+
+def resting_layers(show: RestingShow, at: float, *, held: Collection[str], start: float,
+                   end: float) -> tuple[tuple[Layer, str], ...]:
+    """The layers of `show`, uncovered at `at`, that overlap [start, end), each with the id of the
+    `resting_sources` it copies; `held` as in `continuation_layers`. The first begins at `at` itself,
+    at full strength: nothing of its Run comes before it."""
+    shown = [source for source in resting_sources(show) if source.assignment_id in held]
+    if not shown or (show.until is not None and show.until <= at):
+        return ()
+    run = _uncovered(show, at)
+    found = []
+    for slot, begin, finish, source in _slots(run, shown, start, end):
+        begin = max(begin, at)
+        layer = _slot_layer(run, slot, begin, finish, source)
+        found.append((_named(layer, slot, _rest_id(show, slot, begin, source.assignment_id)), source.assignment_id))
+    return tuple(found)
+
+
+def _named(layer: Layer, slot: int, assignment_id: str) -> Layer:
+    """An uncovered show's slot under its own id; the first comes in at full strength."""
+    return layer.model_copy(update={
+        "assignment_id": assignment_id, **({"fade_in": 0.0} if slot == 0 else {})})
+
+
+def resting_slot(plan: Plan, assignment_id: str) -> tuple[RestingShow, Layer] | None:
+    """The resting show of `plan` that made `assignment_id` (`resting_layers`), and the layer it made as
+    far as Central knows it: its slot's start and length are for a Player that held every photo. None
+    when no show of the plan did."""
+    named = re.fullmatch(REST_PREFIX + r"([0-9]{1,9})-([0-9a-f]{16})-[0-9a-f]{32}", assignment_id)
+    if named is None:
+        return None
+    slot, (at,) = int(named[1]), struct.unpack(">d", bytes.fromhex(named[2]))
+    for show in plan.resting:
+        for source in resting_sources(show):
+            if _rest_id(show, slot, at, source.assignment_id) == assignment_id:
+                run = _uncovered(show, at)
+                begin = at
+                layer = _slot_layer(run, slot, begin, begin + _turn_seconds(run, source), source)
+                return show, _named(layer, slot, assignment_id)
+    return None
+
+
+__all__ = ["CONTINUATION_PREFIX", "RESTING_PREFIX", "REST_PREFIX", "Cover", "continuation_assignment_id",
+           "continuation_layers", "continuation_source", "continuation_sources", "cover_reach", "resting_id",
+           "resting_layers", "resting_slot", "resting_sources", "spare_id"]
