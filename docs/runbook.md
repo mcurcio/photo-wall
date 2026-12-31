@@ -800,6 +800,12 @@ A Frame whose Pi did not start from Photo Wall (Central holds no node boot for i
 
 Power is on the Power tab.
 
+### A display's picture with Central away
+
+Each Pi keeps the picture of its displays and shows it by itself ([0060](decisions/0060-picture-settings-live-on-the-pi.md)). With Central away it goes back from a change someone was trying within 3 minutes (its journal: "goes back to its display's kept picture"), and ends "Just for now" on time. `nats kv get state_display pictures` through the Pi's door gives what it keeps, `desired_display pictures` what Central asks; apart from `trying`, the two are equal once it has a change. `null` means it could not read what it was sent (its journal: "the displays' pictures refused") and follows the picture documents.
+
+After a **Copy to other Frames**, "Not on every Frame yet" names each Frame whose Node does not have the copy (`GET /v1/operator/pictures/unreached`), with the same meanings as [Night off's](#night-off-and-the-week). **After taking Central back to an older release, restart the Pis**, or a picture changed in the console does not show.
+
 ### Set up a Frame by eye (0048)
 
 **What you need:** a phone with the console open, plain white paper (one sheet, two more for the lights), and an evening. Nothing printed, no meter. For lamps that switch by themselves: Home Assistant with Galleria; without it the page says which lamp to switch. Where Adaptive Lighting runs, it stops driving a lamp while that lamp is matched and takes it back afterwards.
