@@ -25,7 +25,7 @@ BUILT = os.environ.get("PHOTO_WALL_LOCAL_REPO")
 BUILDER_IMAGE = "photo-wall-debian-builder"
 # The frozen contents (decision 0019 P2): each context package's import roots, under its directory.
 CONTENTS = {
-    "photo-wall-common": ("contracts", "nodeapi"),
+    "photo-wall-common": ("contracts", "rules", "nodeapi"),
     "photo-wall-uplink": ("uplink",),
     "photo-wall-node-kernel": ("appliance.kernel", "appliance.feed", "appliance.feed_socket"),
     "photo-wall-node-host": ("appliance.host",),

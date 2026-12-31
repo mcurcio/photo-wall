@@ -8,6 +8,7 @@ import { type Everyday, HomeBoard, type HomeState } from "../domain/home-board";
 import { useNeverShowToast } from "../domain/never-show-list";
 import { LibraryHealthCard } from "../domain/library-health-card";
 import { SourcesInDoubt, type SourcesRead, sourcesToShow } from "../domain/room-lights/sources-in-doubt";
+import { type UnreachedRead, UnreachedNodes, useUnreached } from "../domain/unreached-nodes";
 import type { FramePlace, Override } from "../generated/contract";
 import { formatRoute, isPlainClick } from "../routes.js";
 import { sinceTime } from "../timeWords.js";
@@ -22,6 +23,8 @@ type Sent = { ok: true } | { ok: false; error: string };
 export interface HomeCommands extends FrameCommands {
   hold: (power: "on" | "off", requestId: string) => Promise<Sent>;
   resumeSchedule: (frameIds: string[]) => Promise<Sent>;
+  /** The Nodes that do not hold the present Night off and holds. */
+  readUnreached: () => Promise<UnreachedRead>;
   /** Back to normal: a Show now finishes, so each Frame shows what its schedule has now. */
   backToNormal: (runId: string) => Promise<Sent>;
 }
@@ -68,6 +71,8 @@ export function HomePage({
   const now = snapshot?.readAt ?? null;
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
+  const [held, setHeld] = useState(false);      // All off, All on or Resume schedule was pressed here
+  const unreached = useUnreached(commands.readUnreached, held, now);
 
   const places = useMemo(() => framePlaces(home), [home]);
   useFrameAsks(home === null ? null : places, now);
@@ -83,6 +88,7 @@ export function HomePage({
     setSaid(null);
     const answer = await send();
     setSaid(answer.ok ? taken : notChanged(answer.error));
+    if (answer.ok) setHeld(true);
     await refresh().catch(() => {});
     setBusy(false);
   };
@@ -90,7 +96,10 @@ export function HomePage({
   const ways = useMemo(() => ({
     "power-hold": async (override: Override) => {
       const answer = await commands.resumeSchedule([...override.frame_ids]);
-      if (answer.ok) setSaid("Schedule resumed.");
+      if (answer.ok) {
+        setSaid("Schedule resumed.");
+        setHeld(true);
+      }
       return answer;
     },
     pause: (override: Override) => commands.carryOn(override.id).then((answer) => (answer.ok ? { ok: true as const } : answer)),
@@ -125,6 +134,7 @@ export function HomePage({
 
   return (
     <HomeBoard state={state} now={now} busy={busy} said={said}
+      unreached={<UnreachedNodes nodes={unreached} names={names} />}
       onHold={onHold} ways={ways} onPressed={pressed} everyday={everyday} toast={toast}
       onOpenFrame={(frameId, event) => { if (isPlainClick(event)) onVisitFrame(frameId); }}
       more={more} />

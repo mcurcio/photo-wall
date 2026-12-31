@@ -8,12 +8,12 @@ from collections.abc import Callable, Mapping
 from datetime import date, timedelta
 from typing import Final
 
-from central.house_time import calculator
-from central.house_time.model import HouseTime, Window
-from central.power.model import PowerPolicy
-from central.power.timetable import spans
 from central.runtime import Program
 from central.why.model import PowerBand, Week, WeekWindow
+from contracts.house_time import HouseTime, Window
+from contracts.power_policy import PowerPolicy
+from rules import house_time
+from rules.power_timetable import spans
 
 DAYS: Final = 7
 
@@ -21,15 +21,15 @@ DAYS: Final = 7
 def week(*, programs: Mapping[str, Program], plays: Callable[[Program, float, float], tuple[tuple[Window, bool], ...]],
          default_scene_id: str | None, policy: PowerPolicy, frame_ids: tuple[str, ...], house: HouseTime,
          first_day: date) -> Week:
-    """Seven house days from `first_day`'s start (calculator `day_start`) to the start of the day
+    """Seven house days from `first_day`'s start (house_time `day_start`) to the start of the day
     seven days later: each Program's windows overlapping them, each marked whether Runtime plays it
     (`plays`: Runtime.program_windows_between; a saved rule applies from its next window, R10),
-    in start order; each Frame's power spans (power.timetable `spans`), by Frame then start."""
-    start = calculator.day_start(house, first_day)
-    end = calculator.day_start(house, first_day + timedelta(days=DAYS))
+    in start order; each Frame's power spans (rules/power_timetable.py `spans`), by Frame then start."""
+    start = house_time.day_start(house, first_day)
+    end = house_time.day_start(house, first_day + timedelta(days=DAYS))
 
     def local(at: float) -> str:
-        return calculator.local_date_time(house, at)
+        return house_time.local_date_time(house, at)
 
     windows = []
     for program in programs.values():

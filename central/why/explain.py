@@ -26,10 +26,6 @@ from typing import Final, Literal
 
 from central.displays.model import PowerTest, live_test
 from central.displays.views import InForceView, in_force_view
-from central.house_time.calculator import local_date_time
-from central.house_time.model import HouseTime
-from central.power.model import Hold
-from central.power.timetable import Timetable
 from central.runtime import (
     DEFAULT_PREFIX,
     PRIORITY_RANK,
@@ -43,7 +39,11 @@ from central.runtime import (
     Scene,
 )
 from central.why.model import Beaten, ContentKind, ContentRequest, ContentWhy, PowerWhy
+from contracts.house_time import HouseTime
 from contracts.node_output import InForceKind, OutputDocument, OutputReport, Power, PowerResult
+from contracts.power_policy import Hold
+from rules.house_time import local_date_time
+from rules.power_timetable import Timetable
 
 
 def content_why(view: RuntimeView, frame_id: str, *, programs: Mapping[str, Program],
@@ -120,7 +120,7 @@ def power_why(*, timetable: Timetable | None, hold: Hold | None, test: PowerTest
               document: OutputDocument | None, report: OutputReport | None, house: HouseTime,
               now: float) -> PowerWhy | None:
     """The Frame's power answer at Central's `now`; None when `timetable` is None (no Output).
-    `hold` is the hold in force on the Frame at `now` (power.timetable `hold_in_force`)."""
+    `hold` is the hold in force on the Frame at `now` (rules/power_timetable.py `hold_in_force`)."""
     if timetable is None:
         return None
     live = live_test(test, now)

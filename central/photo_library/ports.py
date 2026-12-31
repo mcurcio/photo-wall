@@ -16,7 +16,6 @@ from typing import Any, Literal, Protocol
 from pydantic import Field, SecretStr
 
 from central.actor import Actor
-from central.house_time.model import IanaZone
 from central.installation_models import FrameOutput
 from central.photo_library.model import (
     AlbumRef,
@@ -56,6 +55,7 @@ from central.photo_library.views import (
     SourcePoolView,
 )
 from central.wall_plan.order import LineQuery, ShapeBounds, SourceLine
+from contracts.house_time import IanaZone
 from contracts.models import Instant, Model
 
 

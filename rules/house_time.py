@@ -1,5 +1,5 @@
 """The one calculator of house time (Power and the week, slice T). Pure: `zoneinfo` (stdlib, with
-the `tzdata` package as its database) and `astral` for sun times; Central only, never the Pi.
+the `tzdata` package as its database) and `astral` for sun times. Central and every Pi run this one (decision 0059).
 
 Rules this module owns (one home each):
 - **Daylight saving** (iCalendar's): a clock time the spring change skips moves forward by the
@@ -27,12 +27,12 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta
 from datetime import time as clock_time
 from typing import Final
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo
 
 from astral import Observer
 from astral.sun import sunrise, sunset
 
-from central.house_time.model import (
+from contracts.house_time import (
     WEEKDAYS,
     ClockAt,
     HouseTime,
@@ -47,17 +47,6 @@ LOOKAHEAD_DAYS: Final = 8      # the furthest any search looks past its starting
 
 _DAY: Final = timedelta(days=1)
 _MIDNIGHT: Final = ClockAt(time="00:00")
-
-
-def known_zone(zone: str) -> bool:
-    """Whether the IANA database (zoneinfo over tzdata) knows `zone`."""
-    if not isinstance(zone, str) or not zone or zone.startswith("/"):
-        return False
-    try:
-        ZoneInfo(zone)
-    except (ZoneInfoNotFoundError, ValueError, OSError):
-        return False
-    return True
 
 
 def when_problems(when: When, house: HouseTime) -> tuple[WhenProblem, ...]:
@@ -168,5 +157,5 @@ def _window_on(when: When, house: HouseTime, day: date) -> Window | None:
     return Window(start=start, end=end)
 
 
-__all__ = ["LOOKAHEAD_DAYS", "day_start", "house_date", "known_zone", "local_date_time", "moment",
+__all__ = ["LOOKAHEAD_DAYS", "day_start", "house_date", "local_date_time", "moment",
            "next_window", "when_problems", "window_at", "windows"]

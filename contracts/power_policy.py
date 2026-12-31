@@ -3,12 +3,12 @@
 Night off (#80-#83) is one stored rule for the house: off and on times, the nights it starts on,
 which Frames follow it and how a display is dark. A hold (All off, All on: F5) is pressed now and
 lasts, by the house's one stored "a hold lasts" setting (#90, `HoldLasts`), until each Frame's own
-next change (central/power/timetable.py `hold_end`) or until resumed. The newest hold on a Frame
+next change (rules/power_timetable.py `hold_end`) or until resumed. The newest hold on a Frame
 wins; Night off is underneath; a Frame that follows neither is on.
 
 Invariants the validators enforce:
 - `NightOffDraft.days` unique in WEEKDAYS order; empty is the problem "no-days"
-  (central/house_time/calculator.py `when_problems`, through `NightOffDraft.when`).
+  (rules/house_time.py `when_problems`, through `NightOffDraft.when`).
 - `ChosenFrames.frame_ids` unique and sorted.
 - `Hold.frame_ids` non-empty, unique and sorted; `ends_at` is None exactly when it lasts until
   resumed, else `ends_at > started_at`.
@@ -21,7 +21,7 @@ from uuid import UUID
 
 from pydantic import Field, field_validator, model_validator
 
-from central.house_time.model import (
+from contracts.house_time import (
     WEEKDAYS,
     ClockAt,
     HouseModel,
@@ -30,7 +30,7 @@ from central.house_time.model import (
     When,
     canonical_days,
 )
-from contracts.models import Identifier
+from contracts.identifiers import Identifier
 from contracts.node_output import Darkness, Power
 
 HoldLasts = Literal["next-scheduled-change", "until-resumed"]       # #90, stored once; one rule for every hold

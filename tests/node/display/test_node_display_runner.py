@@ -130,7 +130,7 @@ def test_the_handoffs_hold_each_outputs_newest_binding():
 
     handoffs = Handoffs(SimpleNamespace(withdrawals={}, grants={}))
     ignored = SimpleNamespace(document=lambda output_id, document: None)
-    feed = document_feed(ignored, ignored, ignored, ignored, ignored, handoffs)
+    feed = document_feed(ignored, ignored, ignored, ignored, ignored, handoffs, None)
     power = OutputPower(Power.ON, (), "2099-01-01T00:00:00Z", Darkness.DISPLAY_OFF, None)
     bound = OutputDocument("HDMI-A-1", 2, power, BEST_DETECTED, False, False, 0, OutputBinding("kitchen", 3, 5))
     feed("output-HDMI-A-1", Document(encode_output_document(bound), "central", None))
@@ -619,7 +619,7 @@ def test_the_document_feed_routes_each_document_by_its_key_and_ignores_the_rest(
                          SimpleNamespace(document=lambda output_id, document: turned.append((output_id, document))),
                          SimpleNamespace(document=lambda output_id, region: regions.append((output_id, region))),
                          SimpleNamespace(document=lambda output_id, document: trials.append((output_id, document))),
-                         SimpleNamespace(document=lambda output_id, binding: bindings.append((output_id, binding))))
+                         SimpleNamespace(document=lambda output_id, binding: bindings.append((output_id, binding))), None)
     wanted = OutputDocument("HDMI-A-1", 2, OutputPower(Power.ON, (), "2099-01-01T00:00:00Z", Darkness.DISPLAY_OFF, None),
                             BEST_DETECTED, False, False, 90, None)
     picture = PictureDocument("HDMI-A-1", 3, {"10": 46}, NEUTRAL_SOFTWARE, light=UPGRADE_DISPLAY_LIGHT)
@@ -652,7 +652,7 @@ def region_feed():
                          SimpleNamespace(document=lambda output_id, document: turned.append(output_id)),
                          SimpleNamespace(document=lambda output_id, region: regions.append((output_id, region))),
                          SimpleNamespace(document=lambda output_id, document: None),
-                         SimpleNamespace(document=lambda output_id, binding: None))
+                         SimpleNamespace(document=lambda output_id, binding: None), None)
     return feed, powered, turned, regions
 
 

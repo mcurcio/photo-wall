@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from collections.abc import Mapping
 from contextlib import nullcontext
 from typing import Any
 
@@ -105,12 +106,15 @@ class House:
     def holds(self) -> list[dict]:
         return self.client.get(HOLDS, headers=AUTH).json()
 
-    def document(self, frame_id: str) -> OutputDocument:
+    def documents(self, pipe: Pipe = Pipe.FLEET) -> Mapping[str, bytes]:
+        """Everything Central sends the Pi on the display line."""
         source = DisplayDocuments(PgLinkStores(self.registry.db), DisplayWakes(), times=self.clock,
                                   trials=worker_trials(self.registry.db)).source(
-            SERIAL, Pipe.FLEET)
-        documents = asyncio.run(source.documents(DOCUMENT_STREAM))
-        return decode_output_document(documents[output_document_key(PORTS[frame_id])])
+            SERIAL, pipe)
+        return asyncio.run(source.documents(DOCUMENT_STREAM))
+
+    def document(self, frame_id: str) -> OutputDocument:
+        return decode_output_document(self.documents()[output_document_key(PORTS[frame_id])])
 
     def wanted(self, frame_id: str) -> tuple[Power, tuple[tuple[float, Power], ...]]:
         """The document's `now` and its first two set times (UTC seconds, power)."""

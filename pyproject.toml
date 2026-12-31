@@ -25,7 +25,8 @@ dependencies = [
   # now. Media worker only.
   "opencv-contrib-python-headless==5.0.0.93",
   # Power and the week (roadmap 2a + 2b): house time's sun times and the zone database zoneinfo
-  # reads (the slim image has none). Central only; the Pi never imports them.
+  # reads (the slim image has none), for the shared calculator (rules/house_time.py). A Pi has the
+  # same two from Debian (debian/control photo-wall-common).
   "astral==3.2",
   "tzdata==2026.3",
   # Operator sign-in through an identity provider (decision 0035): the provider's tokens are
@@ -65,7 +66,7 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["central", "contracts", "media", "player", "uplink"]
+packages = ["central", "contracts", "media", "player", "rules", "uplink"]
 
 [tool.commitizen]
 # Conventional-Commits ruleset: classify feat/fix/perf/BREAKING to pick the bump.
@@ -119,7 +120,7 @@ select = ["E4", "E7", "E9", "F", "I", "TID251"]
 "scripts/uplink_device_harness.py" = ["TID251"]
 
 [tool.importlinter]
-root_packages = ["central", "contracts", "media", "player", "appliance", "uplink", "nodeapi",
+root_packages = ["central", "contracts", "media", "player", "appliance", "uplink", "nodeapi", "rules",
                  "custom_components.galleria"]
 include_external_packages = true
 
@@ -127,7 +128,16 @@ include_external_packages = true
 name = "Transport contracts remain domain neutral"
 type = "forbidden"
 source_modules = ["contracts"]
-forbidden_modules = ["central", "media", "player", "appliance", "psycopg", "procrastinate"]
+forbidden_modules = ["central", "media", "player", "appliance", "rules", "psycopg", "procrastinate"]
+
+[[tool.importlinter.contracts]]
+# Decision 0059: what both Central and a Pi work out (house time, the power timetable) is one pure
+# calculator over the wire's vocabulary, so the two can never disagree. It reads no clock and does no I/O.
+name = "Rules both sides run are pure"
+type = "forbidden"
+source_modules = ["rules"]
+forbidden_modules = ["central", "media", "player", "appliance", "uplink", "nodeapi", "httpx", "psycopg",
+                     "psycopg_pool", "procrastinate", "fastapi", "starlette"]
 
 [[tool.importlinter.contracts]]
 # An early warning only: a denylist cannot catch an unlisted package. The guarantee that uplink
@@ -135,7 +145,7 @@ forbidden_modules = ["central", "media", "player", "appliance", "psycopg", "proc
 name = "Uplink reaches Central with the stdlib and stdlib-only contracts"
 type = "forbidden"
 source_modules = ["uplink"]
-forbidden_modules = ["pydantic", "httpx", "central", "media", "player", "appliance"]
+forbidden_modules = ["pydantic", "httpx", "central", "media", "player", "appliance", "rules"]
 
 [[tool.importlinter.contracts]]
 name = "Players have no central or persistence dependency"
@@ -371,13 +381,11 @@ source_modules = ["central.fleet", "central.registry"]
 forbidden_modules = ["central.infra.room_light_store", "central.infra.paper_profile_store"]
 
 [[tool.importlinter.contracts]]
-# Power and the week: sun times and the IANA zone database are Central's house-time calculator's;
-# the Pi and the wire never work out a time of day. The media worker is a Central process: it runs
-# the Planner and Runtime, which read house time, so it is not listed.
-name = "Sun times and the zone database are Central's"
-type = "forbidden"
-source_modules = ["contracts", "appliance", "player", "uplink", "nodeapi"]
-forbidden_modules = ["astral"]
+# Power and the week: a time of day is worked out in one place, for Central and the Pi alike.
+name = "Only the house-time calculator works out sun times"
+type = "protected"
+protected_modules = ["astral"]
+allowed_importers = ["rules.house_time"]
 
 [[tool.importlinter.contracts]]
 # R22: only the media worker holds a library's address and key. Central's thumbnail handler gets
@@ -512,7 +520,7 @@ forbidden_modules = ["player"]
 name = "Galleria imports no package of this repository"
 type = "forbidden"
 source_modules = ["custom_components.galleria"]
-forbidden_modules = ["central", "contracts", "media", "player", "appliance", "uplink", "nodeapi"]
+forbidden_modules = ["central", "contracts", "media", "player", "appliance", "uplink", "nodeapi", "rules"]
 
 [[tool.importlinter.contracts]]
 # The Node API library (nodeapi, created by E3) is the one NATS client (node redesign r3 §3.3.4).
@@ -520,7 +528,7 @@ forbidden_modules = ["central", "contracts", "media", "player", "appliance", "up
 # NATS only through nodeapi, which is the point; a direct `import nats` outside nodeapi still fails.
 name = "Only the Node API library talks to NATS"
 type = "forbidden"
-source_modules = ["central", "contracts", "media", "player", "appliance", "uplink"]
+source_modules = ["central", "contracts", "media", "player", "appliance", "uplink", "rules"]
 forbidden_modules = ["nats"]
 allow_indirect_imports = true
 
@@ -537,7 +545,7 @@ forbidden_modules = ["nodeapi.node"]
 name = "The Node API library imports only contracts"
 type = "forbidden"
 source_modules = ["nodeapi"]
-forbidden_modules = ["central", "media", "player", "appliance", "uplink", "psycopg", "procrastinate",
+forbidden_modules = ["central", "media", "player", "appliance", "uplink", "rules", "psycopg", "procrastinate",
                      "fastapi", "httpx"]
 
 [[tool.importlinter.contracts]]

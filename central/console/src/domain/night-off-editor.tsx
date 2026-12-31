@@ -13,13 +13,13 @@ import { Section } from "../ui/section";
 import { SegmentedControl } from "../ui/segmented-control";
 import { Stack } from "../ui/stack";
 
-/** A start or end on the house clock (central/house_time/model.py `TimeOfDay`). */
+/** A start or end on the house clock (contracts/house_time.py `TimeOfDay`). */
 export type TimeOfDay =
   | { at: "clock"; time: string }
   | { at: "sunrise" | "sunset"; offset_minutes: number };
 export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
 
-/** What the editor saves (central/power/model.py `NightOffDraft`). */
+/** What the editor saves (contracts/power_policy.py `NightOffDraft`). */
 export interface NightOffDraft {
   off: TimeOfDay;
   on: TimeOfDay;

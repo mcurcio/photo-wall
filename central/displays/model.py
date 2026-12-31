@@ -20,7 +20,7 @@ One home each for:
   there when its Position commit names none: a Frame committed before 1b, or against a display
   with no EDID, is not made "display changed" by the first report.
 - **The Output document** (C1, C3; roadmap 2a). Its power part is the Frame's power timetable
-  (central/power/timetable.py: Central's decision now, the set times it changes at, `until`, the
+  (rules/power_timetable.py: Central's decision now, the set times it changes at, `until`, the
   darkness), with the Frame's live console test on top; method and switches come from the Display
   last seen on the Output (defaults when none); its turn is the bound Frame's (frames.turn), 0 for
   an unbound Output, so `change` rises for a turn as for power; its binding is the bound Frame's id,
@@ -47,7 +47,6 @@ from enum import StrEnum
 from typing import Final, TypeGuard
 from uuid import UUID
 
-from central.power.timetable import Timetable
 from contracts.display_turn import DisplayTurn, hanging
 from contracts.frame_fit import OutputSize
 from contracts.models import PositionBox, frame_placement
@@ -63,14 +62,14 @@ from contracts.node_output import (
     OutputRect,
     OutputReport,
     Power,
-    PowerChange,
     PowerMethod,
     PowerRequest,
     PowerResult,
     encode_frame_region,
     encode_output_document,
-    encode_set_time,
 )
+from rules.power_setup import timetable_power
+from rules.power_timetable import Timetable
 
 TEST_SECONDS: Final = 300                    # owner q1, 2026-10-10
 _DIGEST_CHANGE: Final = 1                    # any fixed change number: the digest does not cover it
@@ -257,11 +256,8 @@ def output_power(timetable: Timetable, test: PowerTest | None, now: float) -> Ou
     """The document's power part at Central's `now`: `now`, the changes (set times via
     `encode_set_time`), `until` and the darkness from `timetable`; `test` on top while it is live."""
     live = live_test(test, now)
-    return OutputPower(
-        now=timetable.now,
-        changes=tuple(PowerChange(encode_set_time(_whole(change.at)), change.power) for change in timetable.changes),
-        until=encode_set_time(_whole(timetable.until)), darkness=timetable.darkness,
-        test=None if live is None else PowerRequest(str(live.request_id), live.power, live.for_seconds))
+    return timetable_power(timetable, None if live is None else PowerRequest(
+        str(live.request_id), live.power, live.for_seconds))
 
 
 def project_output(output_id: str, *, timetable: Timetable, test: PowerTest | None,
@@ -317,8 +313,3 @@ def remaining_seconds(test: PowerTest, now: float) -> int:
 def _live(test: PowerTest | None, now: float) -> TypeGuard[PowerTest]:
     """Whether `test` is still on the stack at Central's `now` (it ends at its own `ends_at`)."""
     return test is not None and now < test.ends_at
-
-
-def _whole(seconds: float) -> int:
-    """A set time's whole second (the timetable's are whole already; a float carries them)."""
-    return math.ceil(seconds)

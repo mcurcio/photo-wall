@@ -54,6 +54,7 @@ from contracts.node_output import (
     region_document_key,
 )
 from contracts.node_picture import decode_picture_document, picture_document_key
+from contracts.node_power import POWER_SETUP_KEY, PowerSetup, decode_power_setup
 from contracts.node_protocol import OutputKey
 from nodeapi.documents import Document
 
@@ -62,6 +63,7 @@ from .bus import (
     BusImpededReports,
     BusLayerSink,
     BusPictureSink,
+    BusPowerSetupSink,
     BusReportSink,
     BusTrialSink,
     display_session,
@@ -458,15 +460,22 @@ def settle(controller: Controller, backend: WestonBackend, wiring: CentralCardWi
     controller.ports_snapshot()
 
 
+class SetupSink(Protocol):
+    """Where the Pi states the power setup it holds (BusPowerSetupSink in production)."""
+
+    def put_setup(self, setup: PowerSetup) -> None: ...
+
+
 def document_feed(power: OutputPowerController, picture: PictureController,
                   turns: ScreenTurns, regions: ShellRegions, trials: Trials,
-                  handoffs: Handoffs) -> Callable[[str, Document], None]:
+                  handoffs: Handoffs, held: SetupSink) -> Callable[[str, Document], None]:
     """The desired view's callback, routed by key: an Output document (`output-…`), decoded, to the
     power controller, to the screen turns (its `turn`, render redesign S3) and its binding to the
     handoffs (`Handoffs.document`, decision 0034 S4b); a picture document (`picture-…`, decision 0022), decoded, to the picture
     controller (each acts on its own change number); a region document (`region-…`, issue #124),
     decoded, its region to the shell's regions; a trial document (`trial-…`, decision 0034 S4b),
-    decoded, to the trials (`Trials.document`). A document that does not decode, sits under
+    decoded, to the trials (`Trials.document`); the Pi's power setup (POWER_SETUP_KEY, decision 0059),
+    decoded, to the power controller, then stated as held (`held`); one that does not decode is held as none. A document that does not decode, sits under
     another Output's key, or under a key of none of these kinds, is logged and ignored; a refused
     region document gives its Output no region (the debug overlay on the whole Display), logged
     once per change, and touches neither power nor the turn."""
@@ -491,6 +500,15 @@ def document_feed(power: OutputPowerController, picture: PictureController,
         refused.pop(key, None)
         regions.document(wanted.output_id, wanted.region)
 
+    def on_setup(document: Document) -> None:
+        try:
+            setup = decode_power_setup(document.value)
+        except ValueError as error:
+            log.warning("power setup refused (%s); the Output documents' own times are followed", error)
+            setup = None
+        power.setup(setup)
+        held.put_setup(setup)
+
     def on_document(key: str, document: Document) -> None:
         if key in region_keys:
             on_region(key, document)
@@ -513,12 +531,23 @@ def document_feed(power: OutputPowerController, picture: PictureController,
                 if trial_document_key(trial.output_id) != key:
                     raise ValueError("trial_document_key")
                 trials.document(trial.output_id, trial)
+            elif key == POWER_SETUP_KEY:
+                on_setup(document)
             else:
                 raise ValueError("display_document_key")
         except ValueError as error:
             log.warning("display document under %s ignored: %s", key, error)
 
     return on_document
+
+
+def feed_present(get: Callable[[str], Document | None], key: str, feed: Callable[[str, Document], None]) -> None:
+    """Feed what arrived under `key` before the callback was set, ending on the newest: the setup carries no
+    change number, so one the session's thread fed meanwhile must not be undone by an older one."""
+    fed = None
+    while (present := get(key)) is not None and present != fed:
+        feed(key, present)
+        fed = present
 
 
 class ShellBlackPicture:
@@ -725,8 +754,9 @@ def main() -> None:
         cards.start()
         trials = Trials(backend, BusTrialSink(session))    # the Position trial (WestonBackend.trial)
         handoffs = Handoffs(backend)                       # the handoff: each Output's binding and the broker's run
-        feed = document_feed(power, picture, turns, regions, trials, handoffs)
+        feed = document_feed(power, picture, turns, regions, trials, handoffs, BusPowerSetupSink(session))
         session.desired.on_change(feed)
+        feed_present(session.desired.get, POWER_SETUP_KEY, feed)          # before the Outputs that follow it
         for output_id in OUTPUT_IDS:     # what arrived before the callback, once more (idempotent)
             for key in (output_document_key(output_id), picture_document_key(output_id),
                         region_document_key(output_id), trial_document_key(output_id)):

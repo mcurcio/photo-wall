@@ -11,6 +11,7 @@ slice S2 the rest; a composition-root module like display_routes.py). One route 
 | POST | /v1/operator/power/all-off | HoldRequest | 201 tuple[HoldView, ...] | |
 | POST | /v1/operator/power/all-on | HoldRequest | 201 tuple[HoldView, ...] | |
 | POST | /v1/operator/power/resume | ResumeRequest | 204 | |
+| GET | /v1/operator/power/unreached | | tuple[UnreachedNode, ...] | |
 
 Every route takes the operator `admin` dependency. PowerRefused answers {"error": code} at its
 status, the shape apiWrite.js reads. 1b's per-Frame Test routes stay in display_routes.py.
@@ -24,7 +25,7 @@ from fastapi.responses import JSONResponse, Response
 
 from central.actor import Actor
 from central.operator_auth import OPERATOR_PREFIX
-from central.power.ports import PowerCommands, PowerQueries, PowerRefused
+from central.power.ports import PowerCommands, PowerQueries, PowerReach, PowerRefused
 from central.power.views import (
     HoldLastsView,
     HoldRequest,
@@ -32,12 +33,14 @@ from central.power.views import (
     NightOffSave,
     NightOffView,
     ResumeRequest,
+    UnreachedNode,
 )
 
 POWER: Final = OPERATOR_PREFIX + "power/"
 
 
-def mount_power_routes(app: FastAPI, *, admin: Any, queries: PowerQueries, commands: PowerCommands) -> None:
+def mount_power_routes(app: FastAPI, *, admin: Any, queries: PowerQueries, commands: PowerCommands,
+                       reach: PowerReach) -> None:
     """Declare the routes above on `app`; PowerRefused becomes {"error": code} at its status."""
 
     @app.exception_handler(PowerRefused)
@@ -71,6 +74,10 @@ def mount_power_routes(app: FastAPI, *, admin: Any, queries: PowerQueries, comma
     @app.post(POWER + "all-on", status_code=201, response_model=tuple[HoldView, ...])
     def all_on(request: HoldRequest, by: Actor = Depends(admin)) -> tuple[HoldView, ...]:
         return commands.all_on(request.request_id, by=by)
+
+    @app.get(POWER + "unreached", dependencies=[Depends(admin)], response_model=tuple[UnreachedNode, ...])
+    def unreached() -> tuple[UnreachedNode, ...]:
+        return reach.unreached()
 
     @app.post(POWER + "resume", dependencies=[Depends(admin)], status_code=204, response_class=Response)
     def resume(request: ResumeRequest) -> Response:

@@ -10,8 +10,8 @@ from typing import Literal, Protocol
 from uuid import UUID
 
 from central.actor import Actor
-from central.power.model import HoldLasts
-from central.power.views import HoldLastsView, HoldView, NightOffSave, NightOffView
+from central.power.views import HoldLastsView, HoldView, NightOffSave, NightOffView, UnreachedNode
+from contracts.power_policy import HoldLasts
 
 PowerRefusal = Literal["changed", "no-days", "needs-place", "unknown-frame"]
 
@@ -38,6 +38,12 @@ class PowerQueries(Protocol):
 
     def hold_lasts(self) -> HoldLastsView:
         """How long a hold pressed now lasts (#90; migration 090 seeds it)."""
+        ...
+
+
+class PowerReach(Protocol):
+    def unreached(self) -> tuple[UnreachedNode, ...]:
+        """The Pis that do not hold the power policy as it is stored now (decision 0059), by device id."""
         ...
 
 

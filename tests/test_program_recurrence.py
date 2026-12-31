@@ -7,9 +7,9 @@ from __future__ import annotations
 
 from support.house_time import EVERY_DAY, LONDON, at, daily, set_house
 
-from central.house_time.model import Window
 from central.runtime import Contribution, Program, ProgramDraft, Scene
 from central.runtime_store import RuntimeStore
+from contracts.house_time import Window
 
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri")
 DAYS = ("12", "13", "14", "15", "16", "17", "18")          # Mon 12 Oct 2026 .. Sun 18 Oct

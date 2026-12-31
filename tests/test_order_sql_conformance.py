@@ -13,7 +13,6 @@ import pytest
 from support.photo_pools import photo, seed_pool
 
 from central.catalog import Candidate, SourcePool
-from central.house_time.model import HouseTime
 from central.infra.photo_library_store import PgPhotoLibrary
 from central.wall_plan.order import (
     ORDERS,
@@ -23,6 +22,7 @@ from central.wall_plan.order import (
     ShapeBounds,
     ShapeClass,
 )
+from contracts.house_time import HouseTime
 
 
 def _at(year: int, month: int, day: int, hour: int = 12, second: float = 0) -> float:

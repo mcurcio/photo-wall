@@ -19,10 +19,10 @@ from test_display_power_requests import SERIAL, FixedClock, _bound_frame, _proje
 
 from central.app import create_app
 from central.content_catalog.catalog import device_id_for_serial
-from central.house_time.model import HouseTime
 from central.infra.display_store import DisplayWakes
 from central.infra.house_store import server_zone
 from central.runtime import Contribution, Scene
+from contracts.house_time import HouseTime
 
 NEW_YORK = HouseTime(zone="America/New_York")
 PLACE = {"latitude": 40.71, "longitude": -74.01}

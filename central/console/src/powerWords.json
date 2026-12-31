@@ -30,6 +30,11 @@
     "resting": "Resting",
     "restingFor": "Resting: {reason}",
     "until": "{words} until {time}",
+    "notEverywhere": "Not on every Frame yet",
+    "nodeOffline": "Central can't reach the Node of {frames}. It takes the present Night off and holds when it is back.",
+    "nodeWaiting": "The Node of {frames} was sent the latest change and has not taken it.",
+    "nodeCantTell": "Central can't tell whether the Node of {frames} has the latest change.",
+    "openNode": "Open the Node",
     "didNotAnswer": "Display didn't answer",
     "powerLine": "Display power: {words}"
   }

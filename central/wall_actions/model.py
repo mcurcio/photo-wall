@@ -67,7 +67,7 @@ class FrameNow(Model):
     Coordination lock (and by Home's read, without it). `photo` None: no layer of Central's plan is on
     screen. `continuing`: the Player carries on past its plan there (decision 0032). `dark`: its display
     is meant to be off now by the power timetable (Night off, a hold; power's own judgement,
-    central/power/timetable.py). `pause`: the pause in force there. `previous`: the photo Previous brings
+    rules/power_timetable.py). `pause`: the pause in force there. `previous`: the photo Previous brings
     back (the Frame's newest shown photo before `photo`, not on the Never show list; None: none)."""
     frame_id: Identifier
     photo: CurrentPhoto | None = None

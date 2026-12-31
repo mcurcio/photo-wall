@@ -32,7 +32,7 @@ Rules this module owns (one home each):
   holds every member it has not picked when its last member is picked (`SceneLine`'s
   `complete`); only then may its pass end in this plan.
 
-Dates are the house's (roadmap 2b; central/house_time/calculator.py `house_date`, the one home of
+Dates are the house's (roadmap 2b; rules/house_time.py `house_date`, the one home of
 an instant's house date), as the photo library's relative dates are (media/pool_check.py).
 """
 from __future__ import annotations
@@ -46,10 +46,10 @@ from typing import Final, Literal, Protocol
 from pydantic import Field
 
 from central.catalog import Candidate, SourcePool
-from central.house_time.calculator import house_date
-from central.house_time.model import HouseTime
 from central.wall_plan.selection import Order, SceneSelection
+from contracts.house_time import HouseTime
 from contracts.models import AfterEnd, Identifier, Instant, Model
+from rules.house_time import house_date
 
 PassNumber = int
 

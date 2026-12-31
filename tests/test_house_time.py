@@ -1,5 +1,5 @@
 """House time, the one calculator of every time of day (Power and the week, slice T, A1;
-central/house_time/calculator.py).
+rules/house_time.py).
 
 Europe/London throughout: the spring change skips 01:00-02:00 on 2027-03-28, the autumn change
 repeats 01:00-02:00 on 2026-10-25. Every assertion reads the answer on the house clock.
@@ -14,10 +14,10 @@ from astral import Observer
 from astral.sun import sunset
 from pydantic import ValidationError
 
-from central.house_time.calculator import (
+from contracts.house_time import ClockAt, HouseTime, Place, SunAt, When, known_zone
+from rules.house_time import (
     day_start,
     house_date,
-    known_zone,
     local_date_time,
     moment,
     next_window,
@@ -25,7 +25,6 @@ from central.house_time.calculator import (
     window_at,
     windows,
 )
-from central.house_time.model import ClockAt, HouseTime, Place, SunAt, When
 
 LONDON = HouseTime(zone="Europe/London")
 PLACE = Place(latitude=51.4769, longitude=-0.0005)

@@ -31,8 +31,6 @@ from typing import Literal
 from pydantic import Field
 
 from central.catalog import Candidate
-from central.house_time.calculator import house_date
-from central.house_time.model import HouseTime
 from central.installation_models import FrameOutput
 from central.planner_paced import Fill, PacedPlan, StandingPicture, is_paced, lay_out
 from central.planner_resting import Covered, Rested, RestFacts, rejoining, rest
@@ -93,6 +91,7 @@ from central.wall_plan.selection import crop_limit_of
 from central.wall_plan.spares import SpareCandidate, SpareSource, enough_fitting, spare_allowance
 from central.wall_plan.video_turns import AFTER_VIDEO, JOIN, Turn, after_video_id, turn_after
 from contracts.continuation import resting_id
+from contracts.house_time import HouseTime
 from contracts.models import (
     AfterEnd,
     Continuation,
@@ -109,6 +108,7 @@ from contracts.models import (
     video_seconds,
 )
 from contracts.on_screen import Extent
+from rules.house_time import house_date
 
 LOG = logging.getLogger(__name__)
 

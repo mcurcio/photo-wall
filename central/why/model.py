@@ -10,11 +10,11 @@ from uuid import UUID
 from pydantic import Field
 
 from central.displays.views import InForceView
-from central.house_time.model import LocalDateTime
-from central.power.model import HoldSource, PowerBecause
 from central.runtime import Priority
+from contracts.house_time import LocalDateTime
 from contracts.models import Identifier, Instant, Model
 from contracts.node_output import Power, PowerResult
+from contracts.power_policy import HoldSource, PowerBecause
 
 ContentKind = Literal["program", "show-now", "default-scene"]
 BeatenBecause = Literal["lower-priority", "admitted-earlier", "kept-out-by-protected-frames"]

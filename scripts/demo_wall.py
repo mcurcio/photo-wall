@@ -33,7 +33,7 @@ CORE_IMAGES = {
 }
 CORE_IMAGE_PATTERN = re.compile(r"sha256:[a-f0-9]{64}")
 REVISION_PATTERN = re.compile(r"[0-9a-f]{40}")
-CORE_SOURCE_PATHS = ("central", "media", "contracts", "player", "Dockerfile", "pyproject.toml", "uv.lock")
+CORE_SOURCE_PATHS = ("central", "media", "contracts", "rules", "player", "Dockerfile", "pyproject.toml", "uv.lock")
 # Demo-only plan timing; a deployment keeps Central's defaults (300 s horizon, 30 s renewal). A
 # held plan lease ends horizon + up to one renewal quantum ahead (15-25 s, against 15-45 s at the
 # default quantum), and the Central-outage step waits for exactly that expiry.

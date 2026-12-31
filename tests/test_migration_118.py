@@ -21,8 +21,8 @@ from central.infra.planning_outcome_store import _PlanningOutcomeDocument
 from central.infra.power_store import _PowerPolicyDocument
 from central.media_repository import _MediaDocument
 from central.planning_outcome import PlanningIssue
-from central.power.model import AllFrames
 from central.wall_plan.fit_settings import FitSettings
+from contracts.power_policy import AllFrames
 
 pytestmark = pytest.mark.db
 

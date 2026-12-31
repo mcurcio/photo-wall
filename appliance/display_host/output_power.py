@@ -1,8 +1,9 @@
 """The Pi's display power controller: works each Output toward its Output document and reports back
 (roadmap 1b; run ledger .claude/runs/display-1b.md, slice D2; design "Display identity and
-power", rule 2 and the PARKED apply rule). Roadmap 2a (Power and the week): the document carries
-the port's power timetable, read at the Pi's own wall clock (appliance/display_host/power_timetable.py),
-with 1b's console test on top.
+power", rule 2 and the PARKED apply rule). Each port has a power timetable, read at the Pi's own wall
+clock (appliance/display_host/power_timetable.py), with 1b's console test on top. The Pi works the
+timetable out itself from the power setup it holds (decision 0059); without one, a Central of an
+older release, the document's own timetable is used.
 
 Pure core, effects at the edges. `in_force` and `next_deadline` are pure functions of the document,
 the Pi's own test start and its two clocks. `OutputPowerController` applies them through three
@@ -13,17 +14,23 @@ the Weston dispatch loop: it runs its adapters on its own worker thread, one Out
 every adapter call is bounded by its `timeout`.
 
 The rules it owns (one home each):
+- **Whose timetable:** with a power setup (`setup`), each port's timetable is the one the Pi works out
+  for the Frame its document binds there (rules/power_setup.py), in place of the document's; it is worked
+  out again when the setup or the document changes, once a day, and when the wall clock is set back, so it
+  never runs out, Central or no Central. While the kernel says the wall clock is not synchronised, the
+  document's timetable is followed instead, as long as it lasts: Central rewrites its `now` at every set
+  time, so a Pi with no time source still switches with the house. The console test stays the document's.
 - **In force:** the console test while its own count runs, else the timetable at the Pi's wall
   clock. The test starts counting on the Pi's monotonic clock when the Pi first applies it (per
   request id, so a re-put of the same test in a new bus epoch does not restart a running count);
   it has ended when `for_seconds` have passed since then. No document = nothing in force = leave
   the display as it is; past the timetable's `until`, the display is also left as it is
-  (TIMETABLE_RAN_OUT).
+  (TIMETABLE_RAN_OUT), which only a document's own timetable does.
 - **When to act:** once at start, on the display (re)appearing on the Output, when the test ends,
   when the wall clock reaches a set time whose power differs from the one carried out (SET_TIME;
   every tick re-reads it, so a wall-clock step is seen within a tick), and on a change-number rise
   only when the new document wants something else at the Pi's clock (`acts_on_new_document`).
-  A rise that wants the same moves the report's `for_change` and keeps its in-force and result.
+  A new setup acts by the same comparison. A rise that wants the same moves the report's `for_change` and keeps its in-force and result.
   Never between those, so it never fights a person with the remote.
 - **Black picture** (#83; an opaque black from Display Host, never the Player and never a layer):
   with Darkness.BLACK_PICTURE a timetable off shows the shell's black curtain over the Output and
@@ -58,13 +65,13 @@ import math
 import threading
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Final, Protocol
 
 from appliance.display_host.layer_states import DisplayAnswer, DisplayFacts
 from appliance.display_host.power_timetable import acts_on_new_document, next_set_time, wanted
-from appliance.kernel.clock import boottime_ms
+from appliance.kernel.clock import boottime_ms, wall_clock_state
 from contracts.layers import DisplayWord
 from contracts.node_output import (
     BEST_DETECTED,
@@ -81,7 +88,10 @@ from contracts.node_output import (
     PowerAttempt,
     PowerMethod,
     PowerResult,
+    decode_set_time,
 )
+from contracts.node_power import PowerSetup
+from rules.power_setup import output_power, still_serves
 
 PROBE_SECONDS: Final = 5.0     # one read-only check of one method on one Output
 READ_SECONDS: Final = 5.0      # one read-back
@@ -96,6 +106,8 @@ class Clock(Protocol):
 
     def time(self) -> float: ...        # the Pi's wall clock, UTC seconds; compared only with set times
 
+    def time_known(self) -> bool: ...   # False while the kernel says no time client keeps the wall clock right
+
     def wait(self, condition: threading.Condition, seconds: float) -> None:
         """The worker's sleep: wait on `condition` (held) for at most `seconds` of this clock."""
         ...
@@ -109,6 +121,9 @@ class PiClock:
 
     def time(self) -> float:
         return time.time()
+
+    def time_known(self) -> bool:
+        return wall_clock_state() != "unsynchronised"
 
     def wait(self, condition: threading.Condition, seconds: float) -> None:
         condition.wait(seconds)
@@ -254,7 +269,9 @@ class _Port:
     modes: tuple[DisplayMode, ...] = ()
     size_mm: tuple[int, int] | None = None
     current_mode: tuple[int, int] | None = None
-    document: OutputDocument | None = None
+    sent: OutputDocument | None = None        # the document as Central sent it
+    document: OutputDocument | None = None    # the same, with the timetable this Pi carries out
+    worked_out_at: float | None = None        # the wall clock its timetable was worked out at; None: Central's
     started: dict[str, float] = field(default_factory=dict)   # the test's id -> first apply
     acted: tuple[object, ...] | None = None   # `_carried` of the last look's in-force
     answers: tuple[PowerMethod, ...] = ()
@@ -276,6 +293,8 @@ class OutputPowerController:
         self._sink = sink
         self._clock = clock
         self._ports: dict[str, _Port] = {}
+        self._setup: PowerSetup | None = None     # what this Pi's times are worked out from; None: none came
+        self._looking: str | None = None          # the Output the worker is looking at now
         self._due: dict[str, Trigger] = {}        # Outputs waiting for a look, oldest first
         self._reports: dict[str, OutputReport] = {}
         self._wake = threading.Condition()
@@ -304,21 +323,62 @@ class OutputPowerController:
             raise ValueError("output_document_output")
         with self._wake:
             port = self._ports.setdefault(output_id, _Port())
-            seen = port.document
-            port.document = document
+            seen, carried = port.sent, port.document
+            port.sent = document
+            current = self._work_out(port, document)
             # A count belongs to its request id: a re-put (a new bus epoch) keeps it running.
             test = document.power.test
             port.started = {test.request_id: port.started[test.request_id]} if (
                 test is not None and test.request_id in port.started) else {}
             if seen is not None and document.change <= seen.change:
                 return
-            if seen is None or port.acted is None or acts_on_new_document(
-                    seen.power, document.power, self._clock.time()):
+            if carried is None or port.acted is None or acts_on_new_document(
+                    carried.power, current.power, self._clock.time()):
                 self._queue(output_id, Trigger.CHANGE)
-            elif port.for_change is not None:
-                # The same wanted power: answer the new change with what is already carried out.
+            elif port.for_change is not None and output_id != self._looking and output_id not in self._due:
+                # The same wanted power: answer the new change with what is already carried out. (A look
+                # waiting or under way answers it when it ends.)
                 port.for_change = document.change
                 self._put(output_id, port)
+
+    def setup(self, setup: PowerSetup | None) -> None:
+        """The Pi's power setup arrived (None: one it cannot read, so it holds none): every port's timetable is
+        worked out from it, and a port that now wants something else is acted on. Thread-safe, never blocks."""
+        with self._wake:
+            if setup == self._setup:
+                return
+            self._setup = setup
+            for output_id, port in self._ports.items():
+                carried = port.document
+                if port.sent is None or carried is None:
+                    continue
+                current = self._work_out(port, port.sent)
+                if port.acted is not None and acts_on_new_document(carried.power, current.power, self._clock.time()):
+                    self._queue(output_id, Trigger.CHANGE)
+
+    def _work_out(self, port: _Port, sent: OutputDocument) -> OutputDocument:
+        """Under the lock: the port's document with the timetable to carry out: this Pi's own from its
+        setup at its wall clock, or Central's as sent (`_own`)."""
+        now = self._clock.time()
+        if self._setup is None or not self._own(sent, now):
+            port.document, port.worked_out_at = sent, None
+            return sent
+        frame_id = None if sent.binding is None else sent.binding.frame_id
+        port.document = replace(sent, power=output_power(self._setup, frame_id, now, sent.power.test))
+        port.worked_out_at = now
+        return port.document
+
+    def _own(self, sent: OutputDocument, wall_now: float) -> bool:
+        """Under the lock: whether this Pi works the times out itself: it holds a setup, and its clock is
+        known to be right or Central's own times have run out."""
+        return self._setup is not None and (
+            self._clock.time_known() or wall_now >= decode_set_time(sent.power.until))
+
+    def _serves(self, port: _Port, sent: OutputDocument, wall_now: float) -> bool:
+        """Under the lock: whether the port's timetable is still the one to carry out."""
+        if not self._own(sent, wall_now):
+            return port.worked_out_at is None
+        return port.worked_out_at is not None and still_serves(port.worked_out_at, wall_now)
 
     def output(self, output_id: str, *, connected: bool, identity: DisplayIdentity | None,
                modes: tuple[DisplayMode, ...], size_mm: tuple[int, int] | None = None,
@@ -404,6 +464,8 @@ class OutputPowerController:
                 self._act(output_id, trigger)
             except Exception:
                 log.exception("output power: %s look at %s failed", trigger.value, output_id)
+                with self._wake:
+                    self._looking = None
 
     def _sleep(self) -> float:
         """Under the lock: until the next test end or set time, never past TICK_SECONDS."""
@@ -415,9 +477,12 @@ class OutputPowerController:
 
     def _ended(self) -> None:
         """Under the lock: an Output whose in-force is no longer the one it carried out (the test
-        ended, or the wall clock reached a set time with another power)."""
+        ended, or the wall clock reached a set time with another power). A timetable that no longer serves is
+        worked out again first."""
         monotonic_now, wall_now = self._clock.monotonic(), self._clock.time()
         for output_id, port in self._ports.items():
+            if port.sent is not None and not self._serves(port, port.sent, wall_now):
+                self._work_out(port, port.sent)
             if port.acted is None:
                 continue
             current = _carried(in_force(port.document, port.started, monotonic_now, wall_now).in_force)
@@ -431,6 +496,7 @@ class OutputPowerController:
         drop hot-plug for the whole of standby and still answer DDC/CI or CEC."""
         began = self._clock.monotonic()
         with self._wake:
+            self._looking = output_id
             display = self._ports.setdefault(output_id, _Port()).display
         read = {method: self._adapters[method].read(output_id, timeout=PROBE_SECONDS)
                 for method in METHOD_PRECEDENCE if method in self._adapters}
@@ -454,6 +520,7 @@ class OutputPowerController:
                     port.method = None
                 if document is not None:          # ran out: say so for this change; no attempt
                     port.for_change, port.in_force, port.acted = document.change, carried, _carried(carried)
+                self._looking = None
                 self._put(output_id, port)
                 return
             if carried.kind is InForceKind.TEST and carried.request_id is not None:
@@ -490,8 +557,21 @@ class OutputPowerController:
             port.in_force, port.acted = carried, _carried(carried)
             if changed is not None:
                 display.last_change = changed
+            self._looking = None
+            self._came_meanwhile(output_id, port, document)
             self._put(output_id, port)
         self._sink.emit_attempt(PowerAttempt(output_id, document.change, carried, method, result, elapsed_ms))
+
+    def _came_meanwhile(self, output_id: str, port: _Port, carried_out: OutputDocument) -> None:
+        """Under the lock, a look at `carried_out` just ended: a document or setup that came during it is
+        looked at next when it wants something else, else this look answers it."""
+        newest = port.document
+        if newest is None or output_id in self._due:
+            return
+        if acts_on_new_document(carried_out.power, newest.power, self._clock.time()):
+            self._queue(output_id, Trigger.CHANGE)
+        else:
+            port.for_change = newest.change
 
     def _curtain(self, output_id: str, black: bool) -> bool | None:
         """Up when `black`; else down when the shell may have it up (it said so, or cannot say).

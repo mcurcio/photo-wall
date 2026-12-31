@@ -20,12 +20,14 @@ from pydantic import BaseModel, ConfigDict
 
 from central.actor import Actor
 from central.db import Database, DatabaseTransactionClock, TransactionClock
-from central.house_time.calculator import local_date_time, next_window, when_problems, window_at
-from central.house_time.model import HouseTime
 from central.infra.house_store import house_settings_in, house_time_in
 from central.infra.output_wakes import wake_every_node_in
 from central.infra.singletons import Singleton
-from central.power.model import (
+from central.power.ports import PowerRefused
+from central.power.views import HoldLastsView, HoldView, NightOffSave, NightOffView
+from contracts.house_time import HouseTime
+from contracts.node_output import Darkness, Power
+from contracts.power_policy import (
     EVERY_DAY,
     NIGHT_OFF_OFF,
     NIGHT_OFF_ON,
@@ -38,10 +40,8 @@ from central.power.model import (
     NightOffDraft,
     PowerPolicy,
 )
-from central.power.ports import PowerRefused
-from central.power.timetable import hold_end, spans
-from central.power.views import HoldLastsView, HoldView, NightOffSave, NightOffView
-from contracts.node_output import Darkness, Power
+from rules.house_time import local_date_time, next_window, when_problems, window_at
+from rules.power_timetable import hold_end, spans
 
 _HOLD_COLUMNS = "hold_id, power, source, started_at, ends_at"
 # Serializes the power policy's read-modify-writes (a Night off save's revision check, a hold
@@ -123,7 +123,7 @@ def power_policy_in(conn: Any, now: float) -> PowerPolicy:
 
 def wanted_off_in(conn: Any, frame_id: str, start: float, end: float) -> bool:
     """Slice S2 (F3): whether `frame_id`'s wanted power is off for the whole of [start, end) by the
-    policy live at `start` (power.timetable `spans`); shown history ignores such a layer."""
+    policy live at `start` (rules/power_timetable.py `spans`); shown history ignores such a layer."""
     if not start < end:
         return False
     return all(span.power is Power.OFF

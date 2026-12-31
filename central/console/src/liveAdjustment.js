@@ -53,9 +53,11 @@ import { useMutate } from "./useMutate.js";
  * elsewhere meanwhile still stops it (a stopping refusal). The operator still presses Done.
  *
  * DONE (`save`) is offered only once the Node has shown the latest change (Central refuses it
- * otherwise); REVERT ends the session and returns the draft to the saved calibration and lighting. Both are
- * the operator's: `busy` is true only while one runs, never for the loop's own requests, and
- * each waits for a loop request in flight rather than being dropped.
+ * otherwise). Pressed while a handover is on its way, it waits until the Node shows the next session
+ * (`awaitShown`); an edit made meanwhile cancels it, and Done is offered again for the edit. REVERT
+ * ends the session and returns the draft to the saved calibration and lighting. Both are the
+ * operator's: `busy` is true only while one runs, never for the loop's own requests, and each
+ * waits for a loop request in flight rather than being dropped.
  */
 
 /** How often a live session is kept (`keepalive`): the Position and Picture tabs share it. */
@@ -63,6 +65,7 @@ export const TICK_MS = 500;
 const EDIT_DELAY_MS = 180;
 const RENEW_BEFORE_S = 15;
 const RETRY_MS = 2000;
+const SHOW_WAIT_MS = 5000; // how long Done asks again for a change the Node has not shown
 
 /**
  * Central's refusals, in the operator's words: the trial's, a Restore's entry's and a draft
@@ -94,6 +97,9 @@ const leftUnsaved = new Map();
 // for the same Frame waits for it, so a Revert or a quick return to the tab (or the page) never
 // races its own end and reads it as someone else's session.
 const ending = new Map();
+
+/** The Node has presented the session's latest change. */
+const isPresented = (row) => row.presented_sequence === row.sequence && row.presented_sha256 === row.candidate_sha256;
 
 /** The browser tab is shown (the Page Visibility API). */
 export function useVisible() {
@@ -245,8 +251,7 @@ export function useFrameAdjustment({ frameId, frame, open }) {
     setWaiting(false);
     keep(result.data);
     const passing = current.error;
-    const shown = result.data.presented_sequence === result.data.sequence &&
-      result.data.presented_sha256 === result.data.candidate_sha256;
+    const shown = isPresented(result.data);
     if (passing !== null && !passing.stops && (passing.code !== NOT_PRESENTED || shown)) {
       current.error = null;
       setError(null);
@@ -376,13 +381,37 @@ export function useFrameAdjustment({ frameId, frame, open }) {
   else if (!active) phase = "connecting";
   else phase = shown ? "shown" : "sending";
 
+  /**
+   * Keeps the session until the Node shows it; true when Done may save. It asks again after a request
+   * that failed in passing, and starts no new one after SHOW_WAIT_MS: Central's refusal then says why
+   * nothing was kept. An edit made after the press cancels this Done (the loop sends the edit, and Done
+   * is offered for it): Done keeps only what it was pressed on.
+   */
+  const awaitShown = useCallback(async () => {
+    const current = state.current;
+    const until = performance.now() + SHOW_WAIT_MS;
+    while (current.mounted && current.live && current.row !== null) {
+      const session = current.row;
+      if (session.state !== "active") {
+        fail(NOT_PRESENTED); // it ended unseen; the loop begins another with the draft
+        return false;
+      }
+      if (draftKey(readDraft().trying) !== draftKey(session.calibration, session.lighting)) return false;
+      if (isPresented(session) || performance.now() >= until) return true;
+      const kept = await send("keepalive");
+      if (kept === null || !isPresented(kept)) await new Promise((resolve) => { setTimeout(resolve, TICK_MS); });
+    }
+    return false;
+  }, [send, fail, readDraft]);
+
   const done = useCallback(() => act(async () => {
+    if (!await awaitShown()) return false;
     const result = await send("save");
     if (result?.state !== "saved") return false;
     setSavedAt(Date.now() / 1000);
     adopt(result.saved_calibration, result.saved_lighting);
     return true;
-  }), [act, send, adopt]);
+  }), [act, awaitShown, send, adopt]);
   // Revert also clears a refusal: the next session begins at the saved calibration, which the
   // draft adopts.
   const revert = useCallback(() => act(async () => {

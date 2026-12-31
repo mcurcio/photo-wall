@@ -33,7 +33,7 @@ from support.console_words import POWER, power
 from support.frames import frame_create
 from support.house_time import LONDON, at, set_house
 
-from central.house_time.model import HouseTime, Place
+from contracts.house_time import HouseTime, Place
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("PHOTO_WALL_BROWSER_TESTS") != "1",
@@ -221,3 +221,20 @@ def test_at_phone_width_the_week_is_a_day_at_a_time_with_no_sideways_scroll_and_
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), "the page scrolls sideways"
         small = _small_targets(week(page).element_handle())
         assert small == [], small
+
+
+def test_a_change_names_the_frames_whose_node_did_not_get_it(page, registry):
+    """A Node out of reach is named at once; one only just sent the change is named at the next read, and no
+    longer once it has taken it. The answers are typed in: tests/test_power_reach.py tests who Central names."""
+    seed_house(registry)
+    offline = {"device_id": "device-a", "frame_ids": ["bedroom"], "why": "offline"}
+    waiting = {"device_id": "device-b", "frame_ids": ["hall"], "why": "waiting"}
+    answer = [offline, waiting]
+    with operator_server(registry.db, registry.clock) as origin:
+        page.route("**/v1/operator/power/unreached", lambda route: route.fulfill(json=answer))
+        connect(page, origin, "schedule")
+        notice = week(page).get_by_role("region", name=POWER["notEverywhere"], exact=True)
+        expect(notice).to_contain_text(power("nodeOffline", frames="Frame 1"))
+        expect(notice).to_contain_text(power("nodeWaiting", frames="hall"), timeout=SNAPSHOT_REREAD_MS)
+        answer.clear()
+        expect(notice).to_have_count(0, timeout=SNAPSHOT_REREAD_MS)
