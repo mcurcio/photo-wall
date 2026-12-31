@@ -32,6 +32,7 @@ from central.infra.events import never_show_change_in
 from central.infra.frame_report_store import frame_reports_in
 from central.infra.node_players import ENROLLED_PLAYERS
 from central.infra.operator_session_store import operator_names_in
+from central.infra.own_show_store import notify_own_shows_in
 from central.infra.player_state_wakes import notify_if_written_in
 from central.infra.power_store import power_policy_in
 from central.infra.why_store import frame_power
@@ -172,6 +173,7 @@ class PgWallActions:
                 " changed_at, changed_by) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
                 (request_id, photo["connection_ref"], photo["upstream_id"], now, at, by, at, by))
             never_show_change_in(conn, "never-show", _change(request_id, photo), by=by)
+            notify_own_shows_in(conn)
             skipped_on, stays_on = self._off_the_wall(conn, asset_id, request_id, now, by)
             return NeverShowAdded(entry=_entries_in(conn, request_id)[0], skipped_on=skipped_on, stays_on=stays_on)
 
@@ -204,6 +206,7 @@ class PgWallActions:
             if removed is None:
                 raise WallActionRefused(WallActionRefusal.NOT_LISTED.value)
             never_show_change_in(conn, "show-again", _change(entry_id, removed), by=by)
+            notify_own_shows_in(conn)
 
     def never_show_list(self) -> NeverShowListView:
         with self._db.read_snapshot() as conn:

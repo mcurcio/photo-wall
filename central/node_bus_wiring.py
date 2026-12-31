@@ -67,7 +67,13 @@ from central.infra.node_link_store import (
 )
 from central.infra.node_links import NodeLinks
 from central.infra.node_state_mirror import NodeStateMirror
-from central.infra.node_statement_wakes import STATEMENT_STREAMS, StatementWakes
+from central.infra.node_statement_wakes import (
+    NODE_STATEMENTS_CHANNEL,
+    STATEMENT_STREAMS,
+    StatementWakes,
+)
+from central.infra.own_show_sender import OwnShowSender
+from central.infra.own_show_store import OWN_SHOWS_CHANNEL
 from central.infra.player_versions import InstallEnds, PgPlayerVersions
 from central.infra.release_wakes import RELEASES_CHANNEL
 from central.infra.room_light_store import ROOM_LIGHTS_CHANNEL, PgRoomLights
@@ -164,21 +170,24 @@ class NodeBus:
         self.room_lights = room_lights
         self._hub_session = hub_session
         self._state_wakes = state_wakes
-        self.mirror = NodeStateMirror()
+        self._own_show_wakes = CommitWakes((OWN_SHOWS_CHANNEL, EQUIPMENT_CHANNEL, NODE_STATEMENTS_CHANNEL),
+                                           "photo-wall-own-shows")
+        self._own_shows = OwnShowSender(db, self._links_of(Pipe.SHOW), self._own_show_wakes)
+        self.mirror = NodeStateMirror(heard=(self._own_shows.heard,))
         self._watches = NodeWatches(db, hub_url, self.mirror)
         self._watch_wakes = CommitWakes((EQUIPMENT_CHANNEL,), "photo-wall-node-watches")
 
     def pi_reboot(self) -> PiReboot:
         """A Node's reboot over its fleet-pipe link (the worker's `RebootPi` handler's)."""
-        return BusPiReboot(self._fleet_links())
+        return BusPiReboot(self._links_of(Pipe.FLEET))
 
     def player_restart(self) -> PlayerRestarter:
         """A Node's Restart Player over its fleet-pipe link (the worker's `RestartPlayer` handler's)."""
-        return BusPlayerRestart(self._fleet_links())
+        return BusPlayerRestart(self._links_of(Pipe.FLEET))
 
-    def _fleet_links(self) -> NodeLinks:
-        [fleet] = (links for links in self._links if links.pipe is Pipe.FLEET)
-        return fleet
+    def _links_of(self, pipe: Pipe) -> NodeLinks:
+        [found] = (links for links in self._links if links.pipe is pipe)
+        return found
 
     def _room_lights_changed(self) -> None:
         self.room_lights.wake()
@@ -213,7 +222,8 @@ class NodeBus:
         walling = asyncio.create_task(self.room_lights.run(fleet_stop, self._fleet), name="node-bus room lights")
         serving = asyncio.create_task(self._hub_session(fleet_stop), name="node-bus central on its hub")
         watching = asyncio.create_task(self._watches.run(self._watch_wakes), name="node-bus node watches")
-        for task in (fleet, *supervisors, walling, serving, watching):
+        showing = asyncio.create_task(self._own_shows.run(), name="node-bus own shows")
+        for task in (fleet, *supervisors, walling, serving, watching, showing):
             task.add_done_callback(ended)
         stopping = asyncio.create_task(stop.wait())
         listening = asyncio.create_task(self._wakes.listen(self._db.dsn), name="node-bus document wakes")
@@ -226,8 +236,9 @@ class NodeBus:
             connected=self._fleet_changed, notified=lambda _payload: self._fleet_changed(),
             retry_seconds=_LISTEN_RETRY_SECONDS), name="node-bus fleet wakes")
         watch_listening = asyncio.create_task(self._watch_wakes.listen(self._db.dsn), name="node-bus watch wakes")
+        own_listening = asyncio.create_task(self._own_show_wakes.listen(self._db.dsn), name="node-bus own show wakes")
         try:
-            await asyncio.wait((stopping, fleet, *supervisors, walling, serving, watching),
+            await asyncio.wait((stopping, fleet, *supervisors, walling, serving, watching, showing),
                                return_when=asyncio.FIRST_COMPLETED)
         finally:
             stopping.cancel()
@@ -235,6 +246,9 @@ class NodeBus:
             room_listening.cancel()
             fleet_listening.cancel()
             watch_listening.cancel()
+            own_listening.cancel()
+            showing.cancel()
+            await asyncio.wait((showing,))
             fleet_stop.set()
             await asyncio.wait((walling, serving))
             await asyncio.wait((fleet,))
@@ -246,7 +260,7 @@ class NodeBus:
             for links in self._links:   # a supervisor that failed no longer stops what a last look started
                 with contextlib.suppress(Exception):
                     await links.track(())
-            await asyncio.wait((listening, room_listening, fleet_listening, watch_listening))
+            await asyncio.wait((listening, room_listening, fleet_listening, watch_listening, own_listening))
             await asyncio.to_thread(self._db.close)
         if failures:
             raise failures[0]

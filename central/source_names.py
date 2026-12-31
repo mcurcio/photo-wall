@@ -17,6 +17,7 @@ from psycopg.types.json import Jsonb
 
 from central.actor import Actor
 from central.db import MEDIA_LOCK, Database
+from central.infra.own_show_store import nodes_showing_in, revise_source_in
 from central.infra.photo_library_store import PgPhotoLibrary
 from central.media_repository import MediaRepository
 from central.photo_library.model import DraftRef, PoolKey, SourceQuery
@@ -28,8 +29,10 @@ NAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,119}\Z")
 
 
 class SourceInUse(RegistryError):
-    def __init__(self, scene_ids: tuple[str, ...]):
-        super().__init__("source_in_use", 409)
+    """`node_ids`: the Nodes that show it as their own (decision 0063)."""
+
+    def __init__(self, scene_ids: tuple[str, ...], node_ids: tuple[str, ...] = ()):
+        super().__init__("source_in_use", 409, details={"node_ids": node_ids} if node_ids else None)
         self.scene_ids = scene_ids
 
 
@@ -89,6 +92,7 @@ class SourceNameService:
                                      by=by)
             if revised:
                 runtime.revise_source_refs(set(revised), source_ref)
+                revise_source_in(conn, revised, source_ref, by=by, now=self.repository.times.now_in(conn))
             self.library.remove_draft_in(conn, draft)
             self.repository.reconcile_source_activity_in(conn, runtime.planning_source_refs())
             return {"name": name, "revision": revision, "source_ref": source_ref, "created": True}
@@ -122,8 +126,9 @@ class SourceNameService:
             if head["deleted"]:
                 return {"name": name, "revision": head["revision"], "deleted": False}
             dependent = runtime.scenes_using_sources(set(refs))
-            if dependent:
-                raise SourceInUse(dependent)
+            nodes = nodes_showing_in(conn, refs)
+            if dependent or nodes:
+                raise SourceInUse(dependent, nodes)
             conn.execute("UPDATE media_sources SET deleted=TRUE,changed_at=%s,changed_by=%s "
                          "WHERE name=%s AND head", (self.repository.times.now_in(conn), by, name))
             self.repository.reconcile_source_activity_in(conn, runtime.planning_source_refs())

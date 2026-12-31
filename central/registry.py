@@ -52,6 +52,7 @@ from central.infra.node_players import (
     hold_node_in,
 )
 from central.infra.output_wakes import notify_node_in
+from central.infra.own_show_store import forget_node_in
 from central.infra.player_identities import notify_identity_changed_in
 from central.infra.player_state_wakes import notify_if_written_in
 from central.infra.position_history_store import record_created_in, write_position_in, write_turn_in
@@ -763,6 +764,7 @@ class Registry:
                             (device_id,)).fetchone():
                 raise RegistryError("node_bound")
             retire_in(fenced, now, by=by)
+            forget_node_in(conn, device_id)
             # The Node's retirement is its Player's; the epoch ends a session open at this moment.
             conn.execute("UPDATE players SET authority_epoch=authority_epoch+1,changed_at=%s,changed_by=%s "
                          "WHERE device_id=%s", (now, by, device_id))
