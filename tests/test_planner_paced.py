@@ -157,8 +157,12 @@ def test_a_covered_frame_or_a_quiet_pi_sets_no_length():
     assert spans(wall.at(0), leading, 60)[0] == (0, 62)       # none can be seen: any may lead
 
 
-def test_a_show_beneath_covers_nothing():
-    wall = running({"kind": "in_step"}, fleet(62), THREE)
+@pytest.mark.parametrize("beneath", THREE)
+def test_a_show_beneath_covers_nothing(beneath):
+    """Also not on the Frame of the video that leads. Mutation probe: drop the precedence in
+    central/planner_paced.py `_covered`."""
+    wall = running({"kind": "in_step"}, fleet(62), {beneath: THREE[beneath]})
+    wall.frames = THREE
     wall.instance.set_scene(paced_scene(LONGEST, THREE, scene_id="over"))
     wall.instance.activate("over", "over", 0, priority=5)
     top = [layer for frame in THREE for layer in drawn(wall.at(0), frame) if layer.priority == 5]
@@ -285,7 +289,7 @@ def test_a_skip_keeps_the_step_of_a_lone_frame():
 def test_a_fixed_step_is_filled_without_cutting_or_ending_early(pace, chosen):
     """With 38 s of a 48 s step left: the longest leads, so a video that ends in time; the shortest
     leads, so one that reaches the end. Mutation probe: let any video through
-    (central/wall_plan/assignment.py `_offerable_to`)."""
+    (central/wall_plan/assignment.py `_finishes`)."""
     clips = [video("lead", 48, captured=9), *([video("long", 90, captured=8), video("fits", 20, captured=7)]
              if chosen == "fits" else [video("short", 9, captured=8), video("reaches", 90, captured=7)])]
     wall = running(pace, clips[:1], ONE, horizon=20, ahead=48)
@@ -473,8 +477,8 @@ def test_random_paced_walls_keep_what_was_offered(pace, seed):
     under its id, each Frame's pictures follow each other with no gap, and at One video leads Frames
     no action touched change together.
 
-    Mutation probe: in central/planner_paced.py `_steps`, take the latest standing end, not the
-    earliest."""
+    Mutation probe: in central/planner_paced.py `_Filler.add`, name a picture without its turn -> an
+    id comes back as another picture."""
     dice = random.Random(seed)
     frames = {name: FrameSetup("wide") for name in "abcd"[:dice.choice((1, 2, 3, 4))]}
     transition = dice.choice((Transition(), FADE, BLACK))
