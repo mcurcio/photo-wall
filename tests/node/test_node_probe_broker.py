@@ -180,7 +180,7 @@ def loop_for(tmp_path, monkeypatch, *, running=None, listener=None):
     loop = BrokerLoop(broker=SimpleNamespace(reconcile=lambda **_: None), store=store, driver=driver,
                       listener=listener, probes=probes, feeds=SimpleNamespace(serve=lambda: None),
                       display=SimpleNamespace(tell=lambda run: True), player=player, heard=heard,
-                      asks=RestartAsks(None, boot=str(BOOT)), command=None, start=NO_NEWS, clock=lambda: loop.now)
+                      asks=RestartAsks(None, boot=str(BOOT)), command=None, start=NO_NEWS, look_again=lambda: None, clock=lambda: loop.now)
     loop.now, now, loop.said, loop.misses = 0, None, said, misses
     return loop, feed, driver, running, store
 

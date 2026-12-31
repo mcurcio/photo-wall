@@ -18,9 +18,12 @@ import re
 import pytest
 from console_tasks import (
     author_scene,
+    choose_scene,
     connect,
     current_hash,
     go,
+    scene_action,
+    scene_choice,
     schedule_continue,
     schedule_form,
     schedule_program,
@@ -39,7 +42,7 @@ from schedule_page import (
     save_button,
     schedules,
 )
-from support.console_words import SCENE, scene_words, schedule, schedule_pattern
+from support.console_words import PLAYING, SCENE, scene_words, schedule, schedule_pattern
 from support.house_time import daily, window_program
 from test_operator_showrunner_browser import (
     SCENE_ID,
@@ -98,7 +101,7 @@ def test_a_weekday_schedule_is_one_post_and_its_card_shows_the_house_clock(page,
         evenings = card(page, "Evenings")
         expect(evenings).to_contain_text("Mon–Fri, 17:00–23:00")
         expect(evenings).to_contain_text("Thu 1 Jan 17:00–23:00")     # Thursday 1 Jan 1970, UTC house
-        expect(evenings).to_contain_text("Normal")
+        expect(evenings).not_to_contain_text("Priority")     # the usual one: not said
 
         edit_button(evenings, "Evenings").click()
         assert current_hash(page) == f"#/schedule/{stored['program_id']}/edit/review"
@@ -141,23 +144,22 @@ def test_schedule_it_prefills_the_scene_from_the_scene_flow_and_a_card(page, reg
             "button", name=SCENE["scheduleIt"], exact=True).click()
         assert current_hash(page) == "#/schedule/new/scene"
         form = schedule_form(page)
-        scene = form.get_by_label("Scene", exact=True)
-        expect(scene).to_have_value("saved-scene")
+        expect(scene_choice(form, "saved-scene")).to_be_checked()
 
         go(page, "scenes")
-        scenes.get_by_role("button", name=scene_words("scheduleCard", id="evening"), exact=True).click()
+        scene_action(page, "evening", SCENE["scheduleIt"])
         assert current_hash(page) == "#/schedule/new/scene"
-        expect(scene).to_have_value("evening")
+        expect(scene_choice(form, "evening")).to_be_checked()
 
         schedule_continue(page, "When")
         form.get_by_label("Starts", exact=True).fill("18:00")
         go(page, "scenes")
-        scenes.get_by_role("button", name=scene_words("scheduleCard", id="saved-scene"), exact=True).click()
+        scene_action(page, "saved-scene", SCENE["scheduleIt"])
         assert current_hash(page) == "#/schedule/new/scene"
-        expect(scene).to_have_value("evening")
+        expect(scene_choice(form, "evening")).to_be_checked()
         expect(form).to_contain_text("Your unsaved draft schedules Scene evening.")
         form.get_by_role("button", name=scene_words("scheduleInstead", id="saved-scene"), exact=True).click()
-        expect(scene).to_have_value("saved-scene")
+        expect(scene_choice(form, "saved-scene")).to_be_checked()
         schedule_continue(page, "When")
         expect(form.get_by_label("Starts", exact=True)).to_have_value("18:00")
 
@@ -202,10 +204,10 @@ def test_continue_checks_only_its_own_step(page, registry):
         form.get_by_role("button", name="Continue", exact=True).click()
         summary = form.get_by_role("alert")
         expect(summary).to_have_text(re.compile("Choose a Scene."))
-        expect(form.get_by_label("Scene", exact=True)).to_be_focused()
+        expect(scene_choice(form, "evening")).to_be_focused()
         assert current_hash(page) == "#/schedule/new/scene"
 
-        form.get_by_label("Scene", exact=True).select_option("evening")
+        choose_scene(form, "evening")
         schedule_continue(page, "When")
         start = form.get_by_label("Starts", exact=True)
         expect(start).to_have_accessible_description("")
@@ -260,7 +262,7 @@ def test_a_refusal_central_routes_to_a_field_returns_to_its_step(page, registry)
         with _post(page):
             save_button(form).click()
         expect(page).to_have_url(re.compile(r"#/schedule/new/scene$"))
-        expect(form.get_by_label("Scene", exact=True)).to_have_accessible_description(
+        expect(form.get_by_role("group", name="Scene", exact=True)).to_have_accessible_description(
             re.compile("That Scene no longer exists"))
 
 
@@ -299,7 +301,7 @@ def test_the_draft_survives_a_section_change_and_the_sidebar_says_draft(page, re
         connect(page, origin)
         expect(_schedule_link(page)).to_have_accessible_description("")
         form = start_schedule(page)
-        form.get_by_label("Scene", exact=True).select_option("evening")
+        choose_scene(form, "evening")
         schedule_continue(page, "When")
         form.get_by_label("Starts", exact=True).fill("18:00")
         expect(_schedule_link(page)).to_have_accessible_description("Draft")
@@ -314,7 +316,7 @@ def test_the_draft_survives_a_section_change_and_the_sidebar_says_draft(page, re
         expect(form.get_by_label("Starts", exact=True)).to_have_value("18:00")
         page.get_by_role("navigation", name="Steps", exact=True).get_by_role(
             "button", name="Scene", exact=True).click()
-        expect(form.get_by_label("Scene", exact=True)).to_have_value("evening")
+        expect(scene_choice(form, "evening")).to_be_checked()
 
 
 def test_save_lands_on_the_schedule_and_back_never_reenters_the_flow(page, registry):
@@ -418,10 +420,9 @@ def test_a_scene_delete_refusal_names_the_schedule_that_plays_it(page, registry)
         connect(page, origin)
         schedule_program(page, "Morning", SCENE_ID, "09:00", "11:00")
         go(page, "scenes")
-        scenes = page.get_by_role("region", name="Scenes", exact=True)
         with page.expect_response(lambda r: r.request.method == "DELETE"
                                   and f"/v1/operator/scenes/{SCENE_ID}?" in r.url) as info:
-            scenes.get_by_role("button", name=scene_words("deleteCard", id=SCENE_ID), exact=True).click()
+            scene_action(page, SCENE_ID, SCENE["delete"])
             dialog = page.get_by_role("dialog")
             expect(dialog).to_contain_text(schedule("named", name="Morning"))
             dialog.get_by_role("button", name="Confirm delete", exact=True).click()
@@ -474,7 +475,7 @@ def test_a_weekday_schedule_shows_on_the_week_monday_to_friday_only(page, regist
         # 2026-10-12: "Start right away, for the rest of tonight's window"); earlier ones do not
         # play, and say so.
         expect(_windows(page, "Wed 14 Oct", "Evenings")).to_have_accessible_name("Evenings, Wed 14 Oct 17:00–23:00")
-        expect(card(page, "Evenings")).to_contain_text("Now")
+        expect(card(page, "Evenings")).to_contain_text(PLAYING["playing"])
         expect(_windows(page, "Mon 12 Oct", "Evenings")).to_have_accessible_name(re.compile(r", so it does not play$"))
 
         form = schedule_program(page, "Late", "calm", "22:00", "02:00", submit=False)
@@ -499,7 +500,7 @@ def test_save_and_apply_now_plays_the_new_rule_at_once_and_the_default_scene_is_
         registry.clock.wall = at(LONDON, "2026-10-14T18:00")
         page.reload()
         evenings = card(page, "Evenings")
-        expect(evenings).to_contain_text("Now")
+        expect(evenings).to_contain_text(PLAYING["playing"])
         expect(evenings).to_contain_text("Wed 14 Oct 17:00–23:00")
 
         edit_button(evenings, "Evenings").click()
@@ -513,10 +514,10 @@ def test_save_and_apply_now_plays_the_new_rule_at_once_and_the_default_scene_is_
                                   and r.url.endswith(f"/v1/operator/programs/{stored['program_id']}/apply-now")) as sent:
             schedules(page).get_by_role("button", name="Save and apply now", exact=True).click()
         assert sent.value.status == 200
-        expect(evenings).to_contain_text("Now")
+        expect(evenings).to_contain_text(PLAYING["playing"])
         expect(evenings).to_contain_text("Wed 14 Oct 17:00–21:00")      # the new rule's window, at once
 
-        picker = _week(page).get_by_role("region", name="Default Scene", exact=True).get_by_label(
+        picker = _week(page).get_by_role("region", name="When no Schedule plays", exact=True).get_by_label(
             "Default Scene", exact=True)
         expect(picker).to_have_value("nothing")
         with page.expect_response(lambda r: r.url.endswith("/v1/operator/default-scene")) as chosen:

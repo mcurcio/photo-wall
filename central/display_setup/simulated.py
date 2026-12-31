@@ -25,8 +25,8 @@ from central.display_setup.linear import inverse3, mat_vec
 from central.display_setup.meter_colour import camera_matrix
 from central.display_setup.model import Xyz
 from central.display_setup.ports import Offered
-from contracts.colour import srgb_to_linear
 from contracts.display_correction import IDENTITY_CORRECTION, DisplayCorrection
+from contracts.display_curve import display_decoded
 from contracts.meter import METER_CELLS, METER_COLUMNS, MeterReading
 from contracts.node_frame import PictureOperations
 from contracts.node_picture import (
@@ -83,7 +83,7 @@ class SimulatedDisplay:
         for i, value in enumerate(rgb_encoded):
             drive = self._drive(value) * (0.6 + 0.8 * contrast)
             drive = min(1.0, drive) if contrast * 100 > CLIP_AT else min(1.0, drive / (0.6 + 0.8 * CLIP_AT / 100))
-            share = (srgb_to_linear(drive) if self.exponents is None else drive ** self.exponents[i]) * gains[i]
+            share = (display_decoded(drive) if self.exponents is None else drive ** self.exponents[i]) * gains[i]
             for k in range(3):
                 total[k] += self.primaries[i][k] * share * backlight
         white_y = sum(p[1] for p in self.primaries) * backlight
@@ -131,7 +131,7 @@ class SimulatedWorld:
         if pattern is TestPattern.PATCH:
             operations = PictureOperations("HDMI-A-1", 1, (1.0, 1.0, 1.0), 1.0, 1.0, self.display.light,
                                            correction=self.display.correction)
-            encoded = display_steps(tuple(srgb_to_linear(v) for v in encoded), operations)
+            encoded = display_steps(tuple(display_decoded(v) for v in encoded), operations)
         return self.display.light_of(encoded)  # type: ignore[arg-type]
 
     def _lamp_xyz(self, name: str, percent: float) -> tuple[Xyz, float]:

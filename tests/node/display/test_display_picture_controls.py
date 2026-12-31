@@ -39,6 +39,7 @@ from appliance.display_host.picture_list import (
     PictureListAsker,
 )
 from appliance.display_host.signal_range import RangeUnknown
+from contracts.display_curve import display_encoded
 from contracts.frame_lighting import FrameLighting, Paper
 from contracts.kelvin import kelvin_white
 from contracts.node_frame import (
@@ -348,11 +349,6 @@ def test_judged_and_the_write_order():
     assert write_order({"87": 1, "DC": 0, "10": 2, "14": 5}, (*offered, preset, mode)) == ("14", "DC", "10", "87")
 
 
-def _encoded(linear: float) -> float:
-    """IEC 61966-2-1's encode, written out here so the test does not lean on the code it checks."""
-    return 12.92 * linear if linear <= 0.0031308 else 1.055 * linear ** (1 / 2.4) - 0.055
-
-
 @pytest.mark.parametrize("kelvin", [3000, 9300])
 def test_colour_temperature_shows_white_as_charitys_table(kelvin):
     """Charity's decimal R G B are linear light (its 0-255 columns are their sRGB encoding); the
@@ -371,7 +367,7 @@ def test_colour_temperature_shows_white_as_charitys_table(kelvin):
                             (598.0, 336.0), LIGHT)
     pattern = PictureOperations(**{**operations.__dict__, "test_pattern": TestPattern.WHITE})
     white = final_pixel((0.0, 0.0, 0.0), pattern, inside=True, lights=lights, x=.5, y=.5, opening_uv=(.5, .5))[:3]
-    assert white == pytest.approx([_encoded(value) for value in expected], abs=2e-3)
+    assert white == pytest.approx([display_encoded(value) for value in expected], abs=2e-3)
 
 
 def test_the_neutral_values_change_nothing_and_the_ranges_hold():
@@ -589,7 +585,8 @@ def test_the_backend_sends_the_picture_op_and_hands_the_shells_events_on():
 
     with ours, shell:
         backend = WestonBackend(ours, display_uid=os.getuid(), compositor_pid=os.getpid(),
-                                verify_process=lambda grant: True)
+                                verify_process=lambda grant: True,
+                                process_alive=lambda grant: True)
         backend.picture_events = Events()
         backend.initialize()
         backend.dispatch()

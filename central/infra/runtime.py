@@ -25,6 +25,11 @@ the row exactly like any dead worker's. A write refused because the row is alrea
 closed it while this delivery ran; `procrastinate_finish_job_v1` accepts only `todo`/`doing`) is
 not a failure: the row holds no lock any more, rescue already re-published the job, and the
 result is dropped. Only a row still open (or an unreadable one) stops the runtime.
+
+**The end of the runtime, asked for or not, never waits for a run that is alone.** A conversion may
+take minutes, longer than a deploy waits before it kills the process, and a killed worker counts
+against the job (`central/infra/turn.py`). So the end cancels it and re-publishes it at the same
+turn; every other job finishes first.
 """
 
 from __future__ import annotations
@@ -44,11 +49,11 @@ from central.infra.execution import JobExecutor, Redelivery
 from central.infra.job_queue import (
     async_connector,
     build_app,
-    carry_attempt_async,
-    defer_async,
+    redeliver_async,
 )
-from central.infra.outcomes import JobOutcomes
+from central.infra.outcomes import JobOutcomes, OutcomeStatus
 from central.infra.transactions import PgTransactions
+from central.infra.turn import Turn
 from central.kernel.handling import Handler
 from central.kernel.job_types import CATALOG
 from central.kernel.jobs import Job
@@ -75,6 +80,7 @@ def worker_running_in(conn: Any) -> bool:
 COMPLETION_RETRY_DELAYS: Final = (0.5, 1.0, 2.0)
 WORKER_EXITED: Final = "worker_exited"
 COMPLETION_NOT_RECORDED: Final = "completion_not_recorded"
+HEARTBEAT_NOT_RECORDED: Final = "heartbeat_not_recorded"
 
 
 class RecordedFailure(Exception):
@@ -100,7 +106,7 @@ class _CompletionGuard(JobManager):
     """procrastinate's `JobManager`, whose completion write retries and then fails the runtime."""
 
     def __init__(self, connector: procrastinate.BaseConnector,
-                 on_lost: Callable[[], None]) -> None:
+                 on_lost: Callable[[str], None]) -> None:
         super().__init__(connector)
         self._on_lost = on_lost
 
@@ -117,11 +123,30 @@ class _CompletionGuard(JobManager):
                 if delay is None:
                     logger.exception("job %s: completion not recorded; stopping the runtime",
                                      job.id)
-                    self._on_lost()
+                    self._on_lost(COMPLETION_NOT_RECORDED)
                     raise
                 logger.warning("job %s: completion write failed; retrying", job.id,
                                exc_info=True)
                 await asyncio.sleep(delay)
+
+    async def fetch_job(self, queues: Any, worker_id: int) -> Any:
+        """The next job; none when another worker took its lock at the same moment: a merge can
+        move an older row to the head of a lane while that worker takes the old head. This one
+        looks again at its next poll."""
+        try:
+            return await super().fetch_job(queues, worker_id)
+        except procrastinate.exceptions.UniqueViolation:
+            logger.info("another worker took the lock first", exc_info=True)
+            return None
+
+    async def update_heartbeat(self, worker_id: int) -> None:
+        """A failed beat stops the runtime, so that a run that is alone is not waited for:
+        procrastinate's worker would wait for it with no beat, and rescue would call it dead."""
+        try:
+            await super().update_heartbeat(worker_id)
+        except Exception:
+            self._on_lost(HEARTBEAT_NOT_RECORDED)
+            raise
 
     async def _closed_elsewhere(self, job: Any) -> bool:
         """True iff the row is gone or no longer `todo`/`doing`; False when it cannot be read."""
@@ -161,12 +186,14 @@ class JobRuntime:
                               self._body)
         # The worker reads `app.job_manager` at every call (procrastinate worker.py), so the
         # guard sees every completion write.
-        self._app.job_manager = _CompletionGuard(self._app.connector, self._completion_lost)
+        self._app.job_manager = _CompletionGuard(self._app.connector, self._worker_lost)
         self._owned = tuple(owned)
         self._loop: asyncio.AbstractEventLoop | None = None
         self._loops: list[asyncio.Task[None]] = []
+        self._alone: set[asyncio.Task[Any]] = set()  # the runs a stop cancels
+        self._halting = False
         self._stopping = False
-        self._lost = False
+        self._lost: str | None = None
 
     async def run(self) -> None:
         """Run until `stop()`; a loop that fails or ends stops the others and `run` raises."""
@@ -188,7 +215,8 @@ class JobRuntime:
                         install_signal_handlers=False,
                         update_heartbeat_interval=HEARTBEAT_SECONDS,
                         stalled_worker_timeout=STALLED_WORKER_SECONDS,
-                    ), lambda: self._stopping), name="worker jobs")
+                    ), lambda: self._stopping), name="worker jobs"),
+                    group.create_task(self._while_running(), name="worker stop"),
                 ]
                 if self._stopping:  # stop() raced the start
                     self._cancel_loops()
@@ -198,11 +226,12 @@ class JobRuntime:
             await self._app.close_async()  # idempotent; also closes a half-opened pool
             for resource in self._owned:
                 await resource.aclose()
-        if self._lost:
-            raise RuntimeError(COMPLETION_NOT_RECORDED)
+        if self._lost is not None:
+            raise RuntimeError(self._lost)
 
     def stop(self) -> None:
-        """Gracefully stop every loop: running jobs finish first. Idempotent; any thread."""
+        """Gracefully stop every loop: running jobs finish first, but one that runs alone is
+        cancelled and re-published. Idempotent; any thread."""
         self._stopping = True
         loop = self._loop
         if loop is None:
@@ -210,9 +239,9 @@ class JobRuntime:
         with contextlib.suppress(RuntimeError):  # the loop already closed
             loop.call_soon_threadsafe(self._cancel_loops)
 
-    def _completion_lost(self) -> None:
+    def _worker_lost(self, reason: str) -> None:
         """Called on the runtime's loop by `_CompletionGuard`: stop gracefully, then raise."""
-        self._lost = True
+        self._lost = reason
         if self._loop is not None:
             self._loop.call_soon(self._cancel_loops)
 
@@ -221,17 +250,55 @@ class JobRuntime:
         # stops fetching, waits for running jobs, unregisters, then re-raises (worker.py run).
         for task in self._loops:
             task.cancel()
+        self._cancel_alone()
 
-    async def _body(self, job: Job[Any], attempt: int) -> None:
-        status = await self._executor.execute(job, attempt)
+    def _cancel_alone(self) -> None:
+        self._halting = True
+        for task in self._alone:
+            task.cancel()
+
+    async def _while_running(self) -> None:
+        """Ends with the loops, however they end: a cancelled `run()` or a failed loop too must
+        not wait for a run that is alone."""
+        try:
+            await asyncio.Event().wait()
+        finally:
+            self._cancel_alone()
+
+    async def _body(self, job: Job[Any], turn: Turn) -> None:
+        status = await (self._run_alone(job, turn) if turn.alone
+                        else self._executor.execute(job, turn))
         if status in ("transient", "terminal"):
             raise RecordedFailure(status)
 
+    async def _run_alone(self, job: Job[Any], turn: Turn) -> OutcomeStatus | None:
+        """`execute`, cancelled by a stop and then re-published at the same turn."""
+        run = asyncio.create_task(self._executor.execute(job, turn))
+        self._alone.add(run)
+        if self._halting:  # fetched as the stop came
+            run.cancel()
+        try:
+            return await run
+        except asyncio.CancelledError:
+            if not self._halting:
+                raise
+            await self._redeliver(Redelivery(job, turn, None))
+            return None
+        finally:
+            self._alone.discard(run)
+
     async def _redeliver(self, redelivery: Redelivery) -> None:
-        inserted = await defer_async(self._app, redelivery.job, attempt=redelivery.attempt,
-                                     schedule_at=datetime.fromtimestamp(redelivery.not_before,
-                                                                        UTC))
-        if not inserted:
-            # Merged into the key's pending copy, which may carry attempt 0 (a request published
-            # while this delivery ran): carry the backoff forward instead of resetting it.
-            await carry_attempt_async(self._app, redelivery.job, attempt=redelivery.attempt)
+        """The insert retries like a completion write: without it the job would end with no copy
+        and no outcome. A repeat of one that did land only merges into it."""
+        at = redelivery.not_before
+        for delay in (*COMPLETION_RETRY_DELAYS, None):
+            try:
+                await redeliver_async(
+                    self._app, redelivery.job, redelivery.turn,
+                    schedule_at=None if at is None else datetime.fromtimestamp(at, UTC))
+                return
+            except Exception:
+                if delay is None:
+                    raise
+                logger.warning("a redelivery failed; retrying", exc_info=True)
+                await asyncio.sleep(delay)

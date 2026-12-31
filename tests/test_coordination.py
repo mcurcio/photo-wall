@@ -16,13 +16,30 @@ from support.photo_pools import photo, seed_pool
 from support.position import PORTRAIT_ON_WIDE, save_position
 from test_registry import SKEWED, enroll, frame
 
-from central.coordination import CoordinationError, CoordinationLimits, Coordinator
+from central.coordination import (
+    CoordinationError,
+    CoordinationLimits,
+    Coordinator,
+    _continues_alike,
+)
+from central.planner import PlayerProposal
 from central.registry import RegistryError
 from central.runtime import Child, Contribution, Program, ProgramDraft, RuntimeConflict, Scene
 from central.runtime_store import RuntimeStore
+from central.wall_plan.order import PhotoShowing
 from central.wall_plan.selection import SceneSelection
 from contracts.continuation import continuation_layers
-from contracts.models import CarriedPhoto, Failure, Observation, Readiness
+from contracts.models import (
+    CarriedPhoto,
+    Continuation,
+    Failure,
+    Observation,
+    Readiness,
+    SparePhoto,
+    Variant,
+)
+from contracts.photo_crop import CENTRED
+from contracts.player_control import ControlHello
 
 
 def setup_players(registry, count=2):
@@ -50,10 +67,10 @@ def future_program(coordinator, program_id, scene_id, starts, ends):
     return shift
 
 
-def schedule(coordinator, frames, *, starts=1010, media=False):
+def schedule(coordinator, frames, *, starts=1010, media=False, cycle=60):
     """The Scene "scheduled" on `frames` from `starts`: Show now at `starts` when it is not in the
     future, else a Program (`future_program`: a start of 1010 becomes 1020, the clock at 1010)."""
-    coordinator.runtime.command("set_scene", Scene(scene_id="scheduled", loop=True, cycle_seconds=60,
+    coordinator.runtime.command("set_scene", Scene(scene_id="scheduled", loop=True, cycle_seconds=cycle,
         contributions=tuple(Contribution(target=f"frame:{f}", kind="media" if media else "black",
                                          source_refs=("library:1",) if media else ()) for f in frames)), by="console")
     if starts <= coordinator.clock.utc():
@@ -1079,6 +1096,132 @@ def test_every_offer_a_player_may_be_cycling_and_its_carried_photo_stay_off_the_
             if entry.frame_id == "frame-1" and entry.asset_id in held
             and entry.end > held[entry.asset_id]]
     assert on_b == []
+
+
+def _shown_before(coordinator, assets, *, at):
+    """The first Frame showed `assets` in the Scene, the first of them last."""
+    showings = [PhotoShowing(
+        assignment_id=f"before-{at}-{n}", asset_id=asset, frame_id="frame-0", scene_id="scheduled",
+        pass_number=1, start=at - n, end=at - n + 1, fade_in=0, after_end="leave_as_is")
+        for n, asset in enumerate(assets)]
+    with coordinator.db.transaction() as conn:
+        coordinator.shown.record_selected_in(conn, showings, by="scheduler")
+        for each in showings:
+            assert coordinator.shown.record_presented_in(conn, each.assignment_id, each.start, by="node")
+
+
+def _spare_wall(registry, *, reads=("spare_photos",), frames=2):
+    """Frames at half an hour a photo with plenty of portraits, the first Frame having shown three; each
+    Player reads `reads`. Answers the coordinator, the Players and the photos shown, newest first."""
+    players = setup_players(registry, count=frames)
+    for player in players:
+        registry.control_hello(player["player_id"], ControlHello(
+            authority_epoch=1, schemas=(2,), capabilities=reads))
+    portraits = tuple(photo(f"portrait-{n:02}", taken_at=900 + n, width=2400, height=3600)
+                      for n in range(40))
+    seed_pool(registry, "library:1", portraits)
+    measure_all(registry, portraits)
+    prepare(registry, portraits)
+    coordinator = Coordinator(registry.db, registry.clock)
+    schedule(coordinator, [f"frame-{n}" for n in range(frames)], starts=1000, media=True, cycle=1800)
+    offered = {layer.variant.asset_id for player in players
+               for layer in coordinator.delivery(player["player_id"], 1)["plan"].layers}
+    before = [item.asset_id for item in portraits if item.asset_id not in offered][-3:]
+    _shown_before(coordinator, before, at=500.0)
+    registry.clock.advance(30)
+    coordinator.advance()
+    return coordinator, players, before
+
+
+def _spared(plan):
+    return [spare.variant.asset_id for each in plan.continuations for spare in each.spares]
+
+
+def test_a_frame_is_offered_what_it_showed_before_and_no_other_frame_is_given_it(registry):
+    """Decision 0056 end to end: the offer lists the Frame's last shown photos, the longest unseen
+    first, and while it stands the other Frame is planned none of them (that an offer holds them is
+    `held_reservations`' own test, tests/test_wall_plan_continuation.py)."""
+    coordinator, players, before = _spare_wall(registry)
+    first = coordinator.delivery(players[0]["player_id"], 1)["plan"]
+    assert _spared(first) == before[::-1]
+    assert _spared(coordinator.delivery(players[1]["player_id"], 1)["plan"]) == []
+    projection = coordinator.advance().projection
+    starts = min(each.start for each in first.continuations)
+    assert not [entry for entry in projection.plan if entry.frame_id == "frame-1"
+                and entry.asset_id in before and entry.end > starts]
+
+
+def test_a_shown_photo_that_cannot_be_read_costs_the_wall_only_its_spares(registry, monkeypatch, caplog):
+    """The plan never needed the photos shown before: one bad record, or a failed read, leaves every
+    Frame planned. Mutation probe: drop the savepoint of `_spare_source_in` (the pass fails)."""
+    coordinator, players, _before = _spare_wall(registry, frames=1)
+
+    def failing(conn, *_args, **_options):
+        conn.execute("SELECT 1/0")
+    monkeypatch.setattr(coordinator.shown, "last_shown_in", failing)
+    advanced = coordinator.advance()
+    assert advanced.failures == () and advanced.projection is not None
+    assert _spared(coordinator.delivery(players[0]["player_id"], 1)["plan"]) == []
+    assert "spare photos left out of the wall: DivisionByZero" in caplog.text
+
+
+def test_a_spare_allowed_on_one_frame_does_not_stand_on_another():
+    """Mutation probe: ask `may_spare` by photo alone in `_continues_alike`."""
+    variant = Variant(asset_id="old", recipe_id="e" * 64, sha256="a" * 64, size=20,
+                      media_type="image/jpeg", width=30, height=20)
+    offered = Continuation(output_id="left", run_id="run", photos=("a",), start=10, seconds=10, spares=(
+        SparePhoto(spare_id="spare-1", variant=variant, crop=CENTRED),))
+    bare = offered.model_copy(update={"spares": ()})
+    for allowed_on, stands in (("left", True), ("right", False)):
+        assert _continues_alike((offered,), PlayerProposal(
+            player_id="player", layers=(), continuations=(bare,), may_spare={(allowed_on, "old")})) is stands
+
+
+def test_a_player_that_reads_no_spares_has_none_and_holds_none(registry):
+    """Mutation probe: list them for every Player (`_spare_source_in`): the wall keeps photos aside
+    that an older Player never shows."""
+    coordinator, players, _before = _spare_wall(registry, reads=())
+    assert _spared(coordinator.delivery(players[0]["player_id"], 1)["plan"]) == []
+
+
+def test_other_spares_alone_make_no_new_offer_unless_one_is_no_longer_allowed(registry):
+    """A photo an hour long is one offer for the hour: spares that would only come in another order
+    change nothing, one the Frame may no longer show leaves at once, and one more is added at once.
+    Mutation probes: compare the continuations whole in `_continues_alike`; drop its `may_spare` test;
+    drop its count."""
+    coordinator, players, before = _spare_wall(registry, frames=1)
+    player = players[0]["player_id"]
+    first = coordinator.delivery(player, 1)["plan"]
+    with registry.db.transaction() as conn:
+        conn.execute("UPDATE shown_photos SET starts_at=starts_at-100 WHERE asset_id=%s", (before[0],))
+    coordinator.advance()
+    assert coordinator.delivery(player, 1)["plan"].revision == first.revision
+    with registry.db.transaction() as conn:
+        conn.execute("DELETE FROM shown_photos WHERE asset_id=%s", (before[1],))
+    coordinator.advance()
+    after = coordinator.delivery(player, 1)["plan"]
+    assert after.revision > first.revision
+    assert _spared(after) == [before[0], before[2]]
+    _shown_before(coordinator, [before[1]], at=600.0)
+    coordinator.advance()
+    assert _spared(coordinator.delivery(player, 1)["plan"]) == [before[0], before[2], before[1]]
+
+
+def test_a_spare_shown_through_an_outage_is_read_and_records_no_showing(registry):
+    """The Player reports the slot it draws; a spare is no selection of Central's, so nothing is written
+    and the report is taken. Mutation probe: read a slot's photo from `photos` alone
+    (`continuation_source`): the report is refused as unknown."""
+    coordinator, players, before = _spare_wall(registry, frames=1)
+    plan = coordinator.delivery(players[0]["player_id"], 1)["plan"]
+    (continuation,) = plan.continuations
+    (drawn,) = continuation_layers(plan, continuation, held={continuation.spares[0].spare_id},
+                                   start=continuation.start, end=continuation.start + 0.001)
+    assert drawn.variant.asset_id == before[-1]
+    coordinator.observe(players[0]["player_id"], Observation(
+        plan_id=plan.plan_id, revision=plan.revision, authority_epoch=1, sequence=1,
+        assignment_id=drawn.assignment_id, observed_at=drawn.start + 1, status="presented"))
+    with registry.db.transaction() as conn:
+        assert conn.execute("SELECT count(*) AS n FROM shown_photos").fetchone()["n"] == 3
 
 
 def test_a_continuation_slot_shown_is_recorded_against_its_source_photo_now_and_after_a_rejoin(

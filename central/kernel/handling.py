@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import typing
 from datetime import timedelta
-from typing import Any, Protocol, TypeVar
+from typing import Any, Protocol, TypeVar, runtime_checkable
 
 from central.kernel.jobs import Job, registered_job_type
 from central.kernel.publishing import R_co
@@ -20,6 +20,18 @@ J_contra = TypeVar("J_contra", bound=Job[Any], contravariant=True)
 
 class Handler(Protocol[J_contra, R_co]):
     async def handle(self, job: J_contra) -> R_co: ...
+
+
+@runtime_checkable
+class LaneHandler(Handler[J_contra, R_co], Protocol):
+    """The handler of a type with a lane (`Delivery.lane`): `handle` may raise `RunAlone`, and the
+    runtime then calls `handle_alone` once the job has the lane to itself."""
+
+    async def handle_alone(self, job: J_contra) -> R_co: ...
+
+
+class RunAlone(Exception):
+    """Not a failure: this job's work is heavy, so it must take its turn in its type's lane."""
 
 
 class TransientFailure(Exception):

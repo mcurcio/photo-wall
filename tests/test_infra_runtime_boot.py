@@ -25,6 +25,7 @@ from central.infra.outcomes import JobOutcomes
 from central.infra.queue_ops import QueueRescue
 from central.infra.runtime import JobRuntime, RecordedFailure
 from central.infra.transactions import PgTransactions, pg_connection
+from central.infra.turn import Turn
 from central.kernel.handling import TransientFailure
 from central.kernel.job_types import SyncReleases
 from central.kernel.jobs import Delivery, Job, QueueName, job_keys
@@ -254,7 +255,7 @@ class RowStatus:
 def guard(monkeypatch, failures, row_status="doing"):
     monkeypatch.setattr(runtime_module, "COMPLETION_RETRY_DELAYS", (0, 0, 0))
     lost = []
-    manager = runtime_module._CompletionGuard(RowStatus(row_status), lambda: lost.append(True))
+    manager = runtime_module._CompletionGuard(RowStatus(row_status), lost.append)
     finish = FlakyFinish(failures)
     monkeypatch.setattr(manager, "finish_job_by_id_async", finish)
     job = SimpleNamespace(id=5)
@@ -271,7 +272,7 @@ def test_a_completion_that_cannot_be_written_stops_the_runtime(monkeypatch):
     manager, finish, lost, job = guard(monkeypatch, failures=99)
     with pytest.raises(procrastinate.exceptions.ConnectorException):
         asyncio.run(manager.finish_job(job, "succeeded", False))
-    assert finish.calls == 4 and lost == [True]
+    assert finish.calls == 4 and lost == [runtime_module.COMPLETION_NOT_RECORDED]
 
 
 @pytest.mark.parametrize("row_status", [
@@ -283,7 +284,7 @@ def test_a_completion_that_cannot_be_written_to_an_open_or_unreadable_row_stops(
     manager, finish, lost, job = guard(monkeypatch, failures=99, row_status=row_status)
     with pytest.raises(procrastinate.exceptions.ConnectorException):
         asyncio.run(manager.finish_job(job, "succeeded", False))
-    assert lost == [True]
+    assert lost == [runtime_module.COMPLETION_NOT_RECORDED]
 
 
 @pytest.mark.parametrize("row_status", ["failed", "succeeded", "cancelled", None])
@@ -305,7 +306,7 @@ def test_a_lost_completion_ends_run_with_an_error(monkeypatch):
         running = asyncio.create_task(runtime.run())
         while len(started) < 1:
             await asyncio.sleep(0)
-        runtime._completion_lost()
+        runtime._worker_lost(runtime_module.COMPLETION_NOT_RECORDED)
         await asyncio.wait_for(running, 1)
 
     with pytest.raises(RuntimeError, match="completion_not_recorded"):
@@ -317,17 +318,17 @@ def test_body_raises_recorded_failure_only_for_failed_outcomes(monkeypatch):
     runtime = make()
     results = iter(["ok", None, "transient", "terminal"])
 
-    async def execute(job, attempt):
+    async def execute(job, turn):
         return next(results)
 
     monkeypatch.setattr(runtime._executor, "execute", execute)
 
     async def scenario():
-        await runtime._body(SyncReleases(), 0)
-        await runtime._body(SyncReleases(), 0)
+        await runtime._body(SyncReleases(), Turn())
+        await runtime._body(SyncReleases(), Turn())
         for status in ("transient", "terminal"):
             with pytest.raises(RecordedFailure, match=status):
-                await runtime._body(SyncReleases(), 0)
+                await runtime._body(SyncReleases(), Turn())
 
     asyncio.run(scenario())
 
@@ -336,13 +337,13 @@ def test_redelivery_defers_the_next_attempt_at_the_window_end(monkeypatch):
     runtime = make()
     calls = []
 
-    async def defer_async(app, job, *, attempt, schedule_at=None):
-        calls.append((app, job, attempt, schedule_at))
+    async def redeliver_async(app, job, turn, *, schedule_at=None):
+        calls.append((app, job, turn, schedule_at))
         return True
 
-    monkeypatch.setattr(runtime_module, "defer_async", defer_async)
-    asyncio.run(runtime._redeliver(Redelivery(SyncReleases(), 2, 1_800_000_000.5)))
-    assert calls == [(runtime._app, SyncReleases(), 2,
+    monkeypatch.setattr(runtime_module, "redeliver_async", redeliver_async)
+    asyncio.run(runtime._redeliver(Redelivery(SyncReleases(), Turn(2), 1_800_000_000.5)))
+    assert calls == [(runtime._app, SyncReleases(), Turn(2),
                       datetime.fromtimestamp(1_800_000_000.5, UTC))]
 
 
@@ -350,8 +351,8 @@ def test_the_task_body_is_wired_to_the_executor(monkeypatch):
     runtime = make()
     seen = []
 
-    async def execute(job, attempt):
-        seen.append((job, attempt))
+    async def execute(job, turn):
+        seen.append((job, turn))
         return "ok"
 
     monkeypatch.setattr(runtime._executor, "execute", execute)
@@ -362,7 +363,7 @@ def test_the_task_body_is_wired_to_the_executor(monkeypatch):
             task_name = name
 
     asyncio.run(runtime._app.tasks[name](Context(), timestamp=1))
-    assert seen == [(SyncReleases(), 0)]
+    assert seen == [(SyncReleases(), Turn())]
 
 
 # -- the worker-side retry effect (PostgreSQL) ----------------------------------------------------
@@ -392,7 +393,7 @@ def test_transient_failures_retry_by_republishing_never_in_place(registry):
                          assets=PgAssetRecords(SystemClock()), clock=SystemClock(), catalog=(Flaky,))
     publisher_app = build_app(procrastinate.SyncPsycopgConnector(conninfo=dsn), (Flaky,), None)
     with transactions.begin() as tx:
-        assert defer(publisher_app, Flaky(), attempt=0, connection=pg_connection(tx))
+        assert defer(publisher_app, Flaky(), Turn(0), connection=pg_connection(tx))
 
     def snapshot():
         with registry.db.transaction() as conn:
@@ -459,7 +460,7 @@ def test_a_lost_completion_write_leaves_a_row_rescue_can_reach(registry, monkeyp
 
     monkeypatch.setattr(runtime._app.job_manager, "finish_job_by_id_async", refuse)
     with transactions.begin() as tx:
-        assert defer(publisher_app, Quick(), attempt=0, connection=pg_connection(tx))
+        assert defer(publisher_app, Quick(), Turn(0), connection=pg_connection(tx))
     with pytest.raises(RuntimeError, match="completion_not_recorded"):
         asyncio.run(asyncio.wait_for(runtime.run(), 30))
 
@@ -470,7 +471,7 @@ def test_a_lost_completion_write_leaves_a_row_rescue_can_reach(registry, monkeyp
         finally:
             await rescue.aclose()
 
-    assert [(s.job, s.attempt) for s in asyncio.run(stalled())] == [(Quick(), 0)]
+    assert [(s.job, s.turn) for s in asyncio.run(stalled())] == [(Quick(), Turn())]
 
 
 class ClosedMidRunHandler:
@@ -497,7 +498,7 @@ def test_a_completion_for_a_row_rescue_already_closed_keeps_the_runtime_running(
     handler = ClosedMidRunHandler(registry.db)
     runtime, transactions, publisher_app = pg_runtime(registry, handler, Quick)
     with transactions.begin() as tx:
-        assert defer(publisher_app, Quick(), attempt=0, connection=pg_connection(tx))
+        assert defer(publisher_app, Quick(), Turn(0), connection=pg_connection(tx))
 
     def outcome():
         with transactions.begin() as tx:
@@ -523,7 +524,7 @@ def test_a_merged_redelivery_carries_its_attempt_into_the_pending_copy(registry)
     # delivery's retry merges into it and must not reset the backoff.
     runtime, transactions, publisher_app = pg_runtime(registry, QuickHandler(), Quick)
     with transactions.begin() as tx:
-        assert defer(publisher_app, Quick(), attempt=0, connection=pg_connection(tx))
+        assert defer(publisher_app, Quick(), Turn(0), connection=pg_connection(tx))
 
     def attempts():
         with registry.db.transaction() as conn:
@@ -532,7 +533,7 @@ def test_a_merged_redelivery_carries_its_attempt_into_the_pending_copy(registry)
 
     async def redeliver(attempt):
         async with runtime._app.open_async():
-            await runtime._redeliver(Redelivery(Quick(), attempt, time.time() + 60))
+            await runtime._redeliver(Redelivery(Quick(), Turn(attempt), time.time() + 60))
 
     asyncio.run(redeliver(2))
     assert attempts() == [2]  # merged, attempt carried forward
@@ -571,7 +572,7 @@ def test_one_worker_row_runs_a_job_of_every_queue(registry):
     publisher_app = build_app(procrastinate.SyncPsycopgConnector(conninfo=dsn), catalog, None)
     with transactions.begin() as tx:
         for job_type in catalog:
-            assert defer(publisher_app, job_type(), attempt=0, connection=pg_connection(tx))
+            assert defer(publisher_app, job_type(), Turn(0), connection=pg_connection(tx))
 
     def workers():
         with registry.db.transaction() as conn:

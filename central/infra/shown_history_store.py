@@ -124,6 +124,20 @@ class PgShownHistory:
             ),
         )
 
+    def last_shown_in(self, conn: Any, frame_ids: Iterable[str], scene_ids: Iterable[str], *,
+                      limit: int) -> dict[tuple[str, str], tuple[str, ...]]:
+        rows = conn.execute(
+            "SELECT f.id AS frame_id, s.id AS scene_id, l.asset_id "
+            "FROM unnest(%s::text[]) AS f(id) CROSS JOIN unnest(%s::text[]) AS s(id) "
+            "CROSS JOIN LATERAL (SELECT asset_id, starts_at FROM shown_photos "
+            "    WHERE frame_id = f.id AND scene_id = s.id ORDER BY starts_at DESC LIMIT %s) AS l "
+            "ORDER BY f.id, s.id, l.starts_at DESC",
+            (sorted(set(frame_ids)), sorted(set(scene_ids)), limit)).fetchall()
+        found: dict[tuple[str, str], dict[str, None]] = {}
+        for row in rows:
+            found.setdefault((row["frame_id"], row["scene_id"]), {})[row["asset_id"]] = None
+        return {key: tuple(assets) for key, assets in found.items()}
+
     def prune_in(self, conn: Any, *, now: float) -> None:
         conn.execute("DELETE FROM photo_selections WHERE ends_at < %s",
                      (now - SELECTION_KEEP_SECONDS,))

@@ -41,7 +41,7 @@ const release = (version, extra = {}) => ({ version, stable: true, problem: null
   app_environment_sha256: APP, in_window: true, readiness: "ready", readiness_reason: null, missing_bytes: 0,
   discovered_at: 700, ...extra });
 const player = (serial, name, extra = {}) => ({ serial, device_id: `device-${serial}`, name, version: "v2.0.0", chosen: true,
-  previous: "v1.0.0", install: null, running: "v2.0.0", ...extra });
+  previous: "v1.0.0", install: null, running: "v2.0.0", went_back: null, ...extra });
 const view = (extra = {}) => ({ read_at: 1000, default: "v2.0.0",
   releases: [release("v3.0.0", { stable: false, readiness: "not_downloaded", missing_bytes: 1200000000 }),
     release("v2.0.0"), release("v1.5.0", { readiness: "downloading", missing_bytes: 2500000000 }),
@@ -59,6 +59,12 @@ out.restarting = model.versionRows(view({ players: [player("S9", "Den", { instal
 const allOn = view({ players: [player("S1", "Hall"), player("S2", "Lobby")] });
 out.wallOn = [model.wallOn(allOn, "v2.0.0"), model.wallOn(view(), "v2.0.0"), model.wallOn(view({ players: [] }), "v2.0.0"),
   model.wallOn(view({ players: [player("S2", "Lobby", { chosen: false })] }), "v2.0.0")];
+const backFrom = (because) => player("S1", "Hall", { version: "v1.0.0", previous: null, went_back: { version: "v2.0.0", at: 1000, because } });
+out.wentBack = ["player_down", "cannot_draw", "start_unfinished", "never_started"]
+  .map((because) => model.versionRows(view({ players: [backFrom(because)] }))[0].wentBack);
+// Put on every Node, and one of them went back: still this release's update, never offered to be put again; and no Undo.
+out.wentBackWall = [model.wallOn(view({ players: [backFrom("player_down"), player("S2", "Lobby")] }), "v2.0.0"),
+  model.wallPrevious(view({ players: [backFrom("player_down")] }))];
 out.previous = [model.wallPrevious(allOn), model.wallPrevious(view())];
 out.target = [model.updateTarget(view()), model.updateTarget(view({ default: null })), model.updateTarget(null)];
 out.lines = ["v2.0.0", "v1.5.0", "v3.0.0", "v1.2.0", "v1.0.0"].map((version) =>
@@ -170,7 +176,7 @@ def test_each_release_lists_its_readiness_and_the_players_that_boot_it_next(out)
 def test_each_player_says_its_version_newest_ready_when_none_is_chosen_its_install_and_what_it_runs(out):
     hall, lobby, stairs = out["players"]
     assert hall == {"serial": "S1", "name": "Node S1", "version": "v2.0.0", "previous": "v1.0.0",
-                    "install": None, "running": "Base v2.0.0"}
+                    "install": None, "wentBack": None, "running": "Base v2.0.0"}
     assert lobby["version"] == "v2.0.0 · newest ready"
     assert lobby["previous"] is None and lobby["running"] == "Not reported on this start"
     assert stairs["version"] == "v1.5.0" and stairs["install"] == "Installing v1.5.0: Central is downloading it"
@@ -180,6 +186,11 @@ def test_each_player_says_its_version_newest_ready_when_none_is_chosen_its_insta
 
 def test_the_wall_is_on_a_release_only_when_every_player_chose_it(out):
     assert out["wallOn"] == [True, False, False, False]
+    assert out["wentBackWall"] == [True, None]
+    assert [re.sub(r", at .+\.$", ", at T.", line) for line in out["wentBack"]] == [
+        f"v2.0.0 did not come up: {why} Central put back the last version it ran well on, at T." for why in (
+            "its Player was not running.", "its Player could not draw.",
+            "its Player was still starting after 30 minutes.", "the Node started twice and never ran well on it.")]
     assert out["previous"] == ["v1.0.0", None]
     assert out["target"] == ["v2.0.0", "v2.0.0", None]
 

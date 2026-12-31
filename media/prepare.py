@@ -18,6 +18,8 @@ import stat
 import struct
 import sys
 import warnings
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
@@ -31,9 +33,11 @@ from central.photo_library.model import Kind, LibraryAsset
 from central.photo_library.policy import STILL_MEDIA_TYPES as STILL_MEDIA_TYPES  # re-exported
 from central.photo_library.rendition import FetchStep, FrameNeed, need_step
 from contracts.models import Digest, Model, Positive
+from contracts.playback_profile import PI_5, PlaybackProfile
 from contracts.time import Clock, SystemClock
 from media.library_client import FetchedRendition
 from media.models import MediaError
+from media.video_check import Mismatch, VideoFacts, mismatches
 
 _TRANSFORMS = {
     1: (), 2: ("hflip",), 3: ("hflip", "vflip"), 4: ("vflip",),
@@ -41,6 +45,13 @@ _TRANSFORMS = {
     7: ("transpose=clock", "vflip"), 8: ("transpose=cclock",),
 }
 _PIPES = {"JPEG": "jpeg_pipe", "PNG": "png_pipe", "WEBP": "webp_pipe"}
+# One picture stream and nothing about it: no sound, no metadata, no chapters, no turn.
+_PICTURES_ONLY: Final = ("-map", "0:v:0", "-an", "-sn", "-dn", "-map_metadata", "-1",
+                         "-map_metadata:s:v", "-1", "-map_chapters", "-1", "-metadata:s:v:0", "rotate=0")
+# HEVC level 4.1's most in the Main tier, for both the rate and its buffer (H.265 table A.9).
+_MAIN_TIER_KBITS: Final = 20_000
+# ffprobe's packet list (about 15 bytes a picture) of the longest, fastest video accepted.
+_PACKET_LISTING_BYTES: Final = 4 * 1024**2
 _MATRICES = {
     (1, 0, 0, 1): 1, (-1, 0, 0, 1): 2, (-1, 0, 0, -1): 3, (1, 0, 0, -1): 4,
     (0, 1, 1, 0): 5, (0, 1, -1, 0): 6, (0, -1, -1, 0): 7, (0, -1, 1, 0): 8,
@@ -63,6 +74,11 @@ _HDR_TRANSFERS: Final = frozenset({16, 18})
 _SRGB_PRIMARIES: Final = frozenset({1, 2})
 
 
+def _filters(orientation: int, width: int, height: int) -> str:
+    """Upright, at `width` x `height`, with square pixels."""
+    return ",".join([*_TRANSFORMS[orientation], f"scale={width}:{height}:flags=lanczos", "setsar=1"])
+
+
 class StillRecipe(Model):
     """How a photo's one copy is made: upright, at most `long_edge` pixels on its longer side
     (the wall need's step, central/media_repository.py `variant_recipe`), one JPEG at
@@ -77,20 +93,19 @@ class StillRecipe(Model):
 
 
 class VideoRecipe(Model):
-    """How a video's one copy is made (owner, gate answer Q5, 2026-10-18: "HEVC now, one 1080p
-    copy per video"; "1080p at 30 is fine"): upright, square pixels, at most `long_edge` on its
-    longer side and `max_pixels` in all, at most `fps` frames a second, SDR BT.709 limited range,
-    HEVC Main (8-bit 4:2:0) level 4.1 Main tier in an `hvc1` MP4 with `+faststart`, constant
-    quality `crf` at x265's `preset`, a key frame every `gop_seconds`, no audio, subtitles, data
-    or metadata. What the Pi 5's hardware decoder plays (player/decode.py `VIDEO_DECODER`)."""
+    """How a video's one copy is made (decision 0045). A video that fits `profile`, what the Pi
+    plays, is repackaged: the same pictures in a clean MP4. Any other is converted to fit it:
+    upright, square pixels, at most the profile's size and frame rate, SDR BT.709 limited range,
+    HEVC Main at the profile's level in the Main tier, constant quality `crf` at x265's `preset`, a
+    key frame every `gop_seconds`. Either way one `hvc1` MP4 with `+faststart` and no audio,
+    subtitles, data or metadata."""
 
     kind: Literal["video"] = "video"
     # 1-3 were the one recipe photos and videos shared (H.264 High 4.2).
     # 4: HEVC Main, level 4.1, hvc1, by libx265 (render planes S4): every video is prepared again.
-    version: Literal[4] = 4
-    long_edge: int = Field(default=1920, ge=2, le=1920, strict=True)
-    max_pixels: int = Field(default=2_073_600, ge=4, le=2_073_600, strict=True)
-    fps: Positive = Field(default=30, le=30)
+    # 5: a video that fits the profile is repackaged, not converted: prepared again once more.
+    version: Literal[5] = 5
+    profile: PlaybackProfile = PI_5
     crf: int = Field(default=24, ge=1, le=51, strict=True)
     preset: Literal["medium", "fast", "slow"] = "medium"
     gop_seconds: Positive = Field(default=2, le=10)
@@ -157,7 +172,11 @@ class PreparationLimits(Model):
     max_image_bytes: int = Field(default=48 * 1024**2, ge=1, strict=True)
     max_video_bytes: int = Field(default=256 * 1024**2, ge=1, strict=True)
     max_staging_bytes: int = Field(default=512 * 1024**2, ge=1, strict=True)
+    # One preparation's whole time, the watched steps apart: converting a video and checking every
+    # picture of a copy take as long as the video needs, and stop when `stall_seconds` pass with
+    # no new picture (decision 0045).
     wall_seconds: Positive = 180
+    stall_seconds: Positive = 60
     probe_seconds: Positive = 15
     max_tool_output_bytes: int = Field(default=64 * 1024, ge=1, strict=True)
     cpu_seconds: Positive = 180
@@ -165,10 +184,18 @@ class PreparationLimits(Model):
     # 2026-10-18 in the pinned media image); 2 GiB is the S4 page's sanctioned limit.
     memory_bytes: int = Field(default=2 * 1024**3, ge=64 * 1024**2, strict=True)
     threads: int = Field(default=1, ge=1, le=4, strict=True)
-    # Render planes S4: the HEVC encoder's threads (x265's pool); its process's CPU limit is
-    # `cpu_seconds` times this. Measured 2026-10-18: x265 costs ~1.8x the H.264 encoder's CPU, and 4
-    # threads cut its wall time ~3.5x, so a video's preparation still fits `wall_seconds`.
+    # Render planes S4: the HEVC encoder's threads (x265's pool). Measured 2026-10-18: x265 costs
+    # ~1.8x the H.264 encoder's CPU, and 4 threads cut its wall time ~3.5x.
     video_threads: int = Field(default=4, ge=1, le=8, strict=True)
+
+
+class ConversionNeeded(Exception):
+    """This video does not fit the Pi, and the caller did not allow converting it (`may_convert`):
+    the media worker converts one video at a time, in its own lane."""
+
+    def __init__(self, because: tuple[Mismatch, ...]) -> None:
+        super().__init__(",".join(because))
+        self.because = because
 
 
 class BuildIdentity(Model):
@@ -210,6 +237,19 @@ class _Deadline:
         if now >= self.end:
             raise MediaError("preparation_timeout")
         return self.end - now
+
+    @contextmanager
+    def paused(self, wall: asyncio.Timeout) -> Iterator[None]:
+        """A watched step: neither this budget nor its real-time twin `wall` runs meanwhile."""
+        self.remaining()
+        started, loop = self.clock.monotonic(), asyncio.get_running_loop()
+        left = (wall.when() or loop.time()) - loop.time()
+        wall.reschedule(None)
+        try:
+            yield
+        finally:
+            self.end += self.clock.monotonic() - started
+            wall.reschedule(loop.time() + left)
 
 
 def _file_hashes(path: Path, maximum: int, deadline: _Deadline | None = None) -> tuple[int, str, str]:
@@ -432,8 +472,9 @@ def _intermediate(path: Path, output: Path, limits: dict) -> dict:
 def _worker(payload: dict) -> None:
     """Set limits after a fresh exec, avoiding preexec_fn in a threaded worker."""
     limits = payload["limits"]
-    cpu = max(1, math.ceil(payload.get("cpu_seconds") or limits["cpu_seconds"]))
-    resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu))
+    if not payload["watched"]:  # a watched tool runs while it makes progress
+        cpu = max(1, math.ceil(limits["cpu_seconds"]))
+        resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu))
     resource.setrlimit(resource.RLIMIT_FSIZE, (payload["file_limit"], payload["file_limit"]))
     if sys.platform.startswith("linux"):
         resource.setrlimit(resource.RLIMIT_AS, (limits["memory_bytes"], limits["memory_bytes"]))
@@ -462,8 +503,8 @@ def _worker(payload: dict) -> None:
 class Preparer:
     """Prepares one copy of a photo or a video by its kind's recipe (`HouseRecipes`, or the
     variant's own), each tool in a fresh process bounded by `limits`: a still to one upright sRGB
-    JPEG, a video to one HEVC Main level 4.1 `hvc1` MP4 (`VideoRecipe`), checked against its
-    recipe before it is handed back."""
+    JPEG, a video to one `hvc1` MP4 the Pi plays (`VideoRecipe`), repackaged when it already is one
+    and converted when not, checked against its recipe before it is handed back."""
 
     def __init__(self, ffmpeg: str = "ffmpeg", ffprobe: str = "ffprobe", *,
                  recipes: HouseRecipes = HouseRecipes(),
@@ -484,20 +525,36 @@ class Preparer:
             raise MediaError("preparation_tool_missing", "incompatible") from None
 
     async def _run(self, payload: dict, deadline: _Deadline, *, seconds: float | None = None,
-                   file_limit: int | None = None, cpu_seconds: float | None = None) -> bytes:
-        """`payload` in one bounded process; its CPU limit is `cpu_seconds` when given (the
-        video encode's, for its threads), else `limits.cpu_seconds`."""
-        timeout = min(deadline.remaining(), seconds or self.limits.wall_seconds)
+                   file_limit: int | None = None, output_limit: int | None = None) -> bytes:
+        """`payload` in one process bounded by time, CPU, memory, file size and output."""
+        return await self._process(payload, min(deadline.remaining(),
+                                                seconds or self.limits.wall_seconds),
+                                   file_limit=file_limit, output_limit=output_limit,
+                                   alive=deadline.remaining)
+
+    async def _watched(self, argv: list[str], deadline: _Deadline, wall: asyncio.Timeout, *,
+                       file_limit: int | None = None) -> None:
+        """An ffmpeg command that runs for as long as it makes pictures: `stall_seconds` without
+        a new one is preparation_timeout. Its memory and file size stay bounded; its time and CPU
+        do not, and the deadline waits meanwhile."""
+        with deadline.paused(wall):
+            await self._process(dict(operation="exec", argv=[argv[0], "-progress", "pipe:1",
+                                                             "-nostats", *argv[1:]]),
+                                self.limits.stall_seconds, file_limit=file_limit, watched=True)
+
+    async def _process(self, payload: dict, seconds: float, *, file_limit: int | None = None,
+                       output_limit: int | None = None, watched: bool = False,
+                       alive: Callable[[], object] = lambda: None) -> bytes:
         message = json.dumps({**payload, "limits": self.limits.model_dump(),
                               "file_limit": file_limit or self.limits.max_video_bytes,
-                              "cpu_seconds": cpu_seconds}).encode()
+                              "watched": watched}).encode()
         if len(message) > 64 * 1024:
             raise MediaError("preparation_limit", "incompatible")
         process = None
         completed = False
         tasks: list[asyncio.Task] = []
         try:
-            async with asyncio.timeout(timeout):
+            async with asyncio.timeout(seconds) as limit:
                 process = await asyncio.create_subprocess_exec(
                     sys.executable, "-m", "media.prepare", "_worker",
                     stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
@@ -507,21 +564,34 @@ class Preparer:
                 async def read(stream: asyncio.StreamReader) -> bytes:
                     chunks, size = [], 0
                     while chunk := await stream.read(16 * 1024):
-                        deadline.remaining()
+                        alive()
                         size += len(chunk)
-                        if size > self.limits.max_tool_output_bytes:
+                        if size > (output_limit or self.limits.max_tool_output_bytes):
                             raise MediaError("preparation_limit", "incompatible")
                         chunks.append(chunk)
                     return b"".join(chunks)
 
-                tasks = [asyncio.create_task(read(process.stdout)),
+                async def follow(stream: asyncio.StreamReader) -> bytes:
+                    """ffmpeg's `-progress` report: each new picture moves the limit on."""
+                    made = 0
+                    try:
+                        while line := await stream.readline():
+                            name, _, value = line.partition(b"=")
+                            if name == b"frame" and value.strip().isdigit() and int(value) > made:
+                                made = int(value)
+                                limit.reschedule(asyncio.get_running_loop().time() + seconds)
+                    except ValueError:  # a line longer than the stream's buffer: not ffmpeg's report
+                        raise MediaError("preparation_limit", "incompatible") from None
+                    return b""
+
+                tasks = [asyncio.create_task((follow if watched else read)(process.stdout)),
                          asyncio.create_task(read(process.stderr)),
                          asyncio.create_task(process.wait())]
                 process.stdin.write(message)
                 await process.stdin.drain()
                 process.stdin.close()
                 output, _, returncode = await asyncio.gather(*tasks)
-                deadline.remaining()
+                alive()
                 if returncode:
                     code = ("preparation_limit" if returncode in (-signal.SIGXFSZ, -signal.SIGXCPU)
                             else "preparation_invalid")
@@ -658,7 +728,27 @@ class Preparer:
         except (ValueError, ZeroDivisionError, OverflowError):
             raise MediaError("preparation_invalid", "incompatible") from None
 
-    def _video(self, probe: dict, *, output: bool = False) -> dict:
+    async def _keyframe_gap(self, path: Path, duration: float, deadline: _Deadline) -> float:
+        """The longest stretch of a video, in seconds, with no key frame to start from."""
+        listing = await self._run(dict(operation="exec", argv=[
+            str(self.ffprobe), "-v", "error", *self._input_flags(), "-select_streams", "v:0",
+            "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", str(path)]), deadline,
+            output_limit=_PACKET_LISTING_BYTES)
+        times = []
+        for line in listing.decode("ascii", "replace").splitlines():
+            at, _, flags = line.partition(",")
+            if flags.startswith("K"):
+                try:
+                    times.append(float(at))
+                except ValueError:
+                    return math.inf  # a key frame with no time: nothing to start from
+        if not times:
+            return math.inf
+        times.sort()
+        return max(b - a for a, b in itertools.pairwise([*times, max(times[0] + duration,
+                                                                     times[-1])]))
+
+    def _video(self, probe: dict, *, output: bool = False) -> VideoFacts:
         streams = probe.get("streams")
         if not isinstance(streams, list) or len(streams) > 16:
             raise MediaError("unsupported_media", "incompatible")
@@ -694,28 +784,31 @@ class Preparer:
             name = str(side.get("side_data_type", "")).lower()
             if any(marker in name for marker in ("mastering", "light level", "dovi", "dolby", "hdr")):
                 raise MediaError("unsupported_color", "incompatible")
-        # The copy the Pi's decoder takes (VideoRecipe): HEVC Main, level 4.1 (123), `hvc1`.
-        if output and (stream.get("codec_tag_string") != "hvc1" or stream.get("profile") != "Main"
-                       or stream.get("level") != 123 or stream.get("pix_fmt") != "yuv420p"
+        # A copy states its colour range; whether the Pi plays it is `mismatches`'s to say.
+        if output and (stream.get("codec_tag_string") != "hvc1"
                        or stream.get("color_range") != "tv"):
             raise MediaError("preparation_invalid", "incompatible")
-        return dict(width=width, height=height, duration=duration, fps=fps, sar=sar,
-                    orientation=self._orientation(stream),
-                    color_range="pc" if stream.get("color_range") == "pc" else "tv")
+        level = stream.get("level")
+        return VideoFacts(
+            codec=stream["codec_name"], codec_profile=str(stream.get("profile")),
+            level=level if type(level) is int else 0, pixel_format=str(stream.get("pix_fmt")),
+            full_range=stream.get("color_range") == "pc", width=width, height=height, sar=sar,
+            orientation=self._orientation(stream), fps=fps, duration=duration)
 
     @staticmethod
     def _size(width: int, height: int, recipe: StillRecipe | VideoRecipe, *, sar: float = 1,
               orientation: int = 1) -> tuple[int, int]:
         video = isinstance(recipe, VideoRecipe)
+        long_edge = recipe.profile.long_edge if video else recipe.long_edge
         display_width, display_height = width * sar, float(height)
         if orientation >= 5:
             width, height = height, width
             display_width, display_height = display_height, display_width
         # Keep display aspect while fitting the original raster's oriented bounds.
         scale = min(1, width / display_width, height / display_height,
-                    recipe.long_edge / max(display_width, display_height))
+                    long_edge / max(display_width, display_height))
         if video:
-            scale = min(scale, math.sqrt(recipe.max_pixels / (display_width * display_height)))
+            scale = min(scale, math.sqrt(recipe.profile.max_pixels / (display_width * display_height)))
         if not video:
             # Rounded to the nearest pixel (as central/photo_library/rendition.py `need_at`
             # rounds), so a copy at a Frame's exact need is never a pixel short of it; `scale`
@@ -731,13 +824,15 @@ class Preparer:
 
     async def prepare_rendition(self, asset: LibraryAsset, rendition: FetchedRendition,
                                 destination: Path, *,
-                                recipe: PreparationRecipe | None = None) -> PreparedMedia:
+                                recipe: PreparationRecipe | None = None,
+                                may_convert: bool = True) -> PreparedMedia:
         """The photo as Immich shows it (C10): a preview, full-size copy or original of any
         STILL_MEDIA_TYPES type, or a video's original, encoded by `recipe` (the variant's; the
         house recipe of the asset's kind when None). A recipe of the other kind is
         preparation_invalid before the file is read. Integrity is the fetched file's own sha256
         and size; its size and orientation are the file's (a preview is upright, a JPEG full-size
-        copy may carry EXIF)."""
+        copy may carry EXIF). A video that must be converted raises ConversionNeeded, before any
+        output, unless `may_convert`."""
         recipe = recipe or self.recipes.of(asset.kind)
         if recipe.kind != asset.kind:
             raise MediaError("preparation_invalid", "incompatible")
@@ -747,11 +842,77 @@ class Preparer:
                 raise MediaError("asset_integrity")
         return await self._prepare(rendition.path, destination, verify=verify,
                                    duration=asset.duration, made_from=rendition.rendition,
-                                   recipe=recipe)
+                                   recipe=recipe, may_convert=may_convert)
+
+    def _repackage_argv(self, source: Path, destination: Path) -> list[str]:
+        """The source's own pictures, untouched, in a clean MP4: one stream, no metadata. The
+        filter writes the colour the check found into the stream's header, where a source may
+        have left it out."""
+        return [str(self.ffmpeg), "-nostdin", "-hide_banner", "-v", "error", "-xerror", "-y",
+                *self._input_flags(), "-i", str(source), *_PICTURES_ONLY, "-c:v", "copy", "-bsf:v",
+                "hevc_metadata=colour_primaries=1:transfer_characteristics=1:"
+                "matrix_coefficients=1:video_full_range_flag=0",
+                "-tag:v", "hvc1", "-movflags", "+faststart", "-f", "mp4", str(destination)]
+
+    def _reading_argv(self, build: BuildIdentity) -> list[str]:
+        """ffmpeg reading one input as it is stored: the filters turn it, never the reader."""
+        argv = [str(self.ffmpeg), "-nostdin", "-hide_banner", "-v", "error", "-xerror", "-y",
+                "-filter_threads", str(self.limits.threads), *self._input_flags(), "-noautorotate"]
+        major = re.search(r"ffmpeg version (\d+)", build.ffmpeg_version)
+        if major and int(major.group(1)) >= 6:
+            argv += ["-display_rotation", "0"]
+        return argv
+
+    @staticmethod
+    def _rate_limit(profile: PlaybackProfile, duration: float) -> str:
+        """x265's bitrate ceiling (kbit/s and kbit) that keeps a copy `duration` long under the
+        profile's `max_bytes`: only a long or a busy video meets it, and is then coarser."""
+        total = profile.max_bytes * 8 / 1000 * .9  # x265 may run a little over
+        window = min(_MAIN_TIER_KBITS, total / 4)
+        rate = min(_MAIN_TIER_KBITS, (total - window) / duration)
+        return f"vbv-maxrate={max(1, int(rate))}:vbv-bufsize={max(1, int(window))}"
+
+    def _convert_argv(self, source: Path, destination: Path, video: VideoFacts,
+                      size: tuple[int, int], recipe: VideoRecipe, build: BuildIdentity) -> list[str]:
+        """`source` encoded to fit the recipe's profile at `size`."""
+        profile, threads = recipe.profile, self.limits.video_threads
+        fps = min(video.fps, profile.max_fps)
+        level = f"{profile.max_level / 30:.1f}"
+        filters = (f"{_filters(video.orientation, *size)},fps={fps:.8g},"
+                   f"colorspace=iall=bt709:irange={'pc' if video.full_range else 'tv'}:"
+                   "all=bt709:range=tv:format=yuv420p")
+        return [*self._reading_argv(build), "-i", str(source), *_PICTURES_ONLY,
+                "-vf", filters, "-c:v", "libx265", "-preset", recipe.preset,
+                "-crf", str(recipe.crf), "-profile:v", "main",
+                "-g", str(max(1, math.ceil(fps * recipe.gop_seconds))),
+                "-threads", str(threads), "-x265-params",
+                f"log-level=error:pools={threads}:level-idc={level}:high-tier=0:"
+                + self._rate_limit(profile, video.duration),
+                "-tag:v", "hvc1", "-pix_fmt", "yuv420p",
+                "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+                "-color_range", "tv", "-movflags", "+faststart", "-f", "mp4", str(destination)]
+
+    async def _made_video(self, destination: Path, source: VideoFacts, size: tuple[int, int],
+                          recipe: VideoRecipe, deadline: _Deadline, wall: asyncio.Timeout,
+                          ) -> VideoFacts:
+        """The copy at `destination`, proved to be what the Pi plays and as long as its source,
+        and decoded whole; anything else is preparation_invalid. Its weight and key frames were
+        checked on the source or are the encoder's (`_rate_limit`, `gop_seconds`): a copy a little
+        over its weight is still shown."""
+        made = self._video(await self._probe(destination, deadline), output=True)
+        if (mismatches(made, recipe.profile, size_bytes=0, keyframe_gap=0)
+                or (made.width, made.height) != size
+                or abs(made.duration - source.duration)
+                > 1 / min(source.fps, recipe.profile.max_fps) + .05):
+            raise MediaError("preparation_invalid", "incompatible")
+        await self._watched([str(self.ffmpeg), "-nostdin", "-v", "error", "-xerror",
+                             *self._input_flags(), "-noautorotate", "-i", str(destination),
+                             "-map", "0:v:0", "-f", "null", "-"], deadline, wall)
+        return made
 
     async def _prepare(self, original: Path, destination: Path, *, verify,
                        duration: float | None, made_from: FetchStep,
-                       recipe: StillRecipe | VideoRecipe) -> PreparedMedia:
+                       recipe: StillRecipe | VideoRecipe, may_convert: bool) -> PreparedMedia:
         video = isinstance(recipe, VideoRecipe)
         original, destination = Path(original).absolute(), Path(destination).absolute()
         start = self.clock.monotonic()
@@ -762,89 +923,84 @@ class Preparer:
         intermediate = destination.with_name(destination.name + ".png")
         decoded = False
         try:
-            async with asyncio.timeout(self.limits.wall_seconds):
+            async with asyncio.timeout(self.limits.wall_seconds) as wall:
                 size, sha1, original_sha256 = _file_hashes(original, self.limits.max_original_bytes, deadline)
                 verify(size, sha1, original_sha256)
                 cap = self.limits.max_video_bytes if video else self.limits.max_image_bytes
                 if size + cap > self.limits.max_staging_bytes:
                     raise MediaError("preparation_limit", "incompatible")
                 build = await self._identity(deadline)
-                if video:
-                    facts = self._video(await self._probe(original, deadline))
-                    if abs(facts["duration"] - duration) > .15:
+
+                def claim() -> None:
+                    nonlocal created
+                    try:
+                        os.close(os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+                    except FileExistsError:
+                        raise MediaError("destination_exists", "incompatible") from None
+                    created = True
+
+                because: tuple[Mismatch, ...] | None = None
+                if isinstance(recipe, VideoRecipe):
+                    source = self._video(await self._probe(original, deadline))
+                    if duration is None or abs(source.duration - duration) > .15:
                         raise MediaError("metadata_mismatch", "incompatible")
+                    because = mismatches(source, recipe.profile, size_bytes=size, keyframe_gap=
+                                         await self._keyframe_gap(original, source.duration, deadline))
+                    made: VideoFacts | None = None
+                    if not because:
+                        claim()
+                        try:
+                            await self._run(dict(operation="exec", argv=self._repackage_argv(
+                                original, destination)), deadline, file_limit=cap)
+                            made = await self._made_video(destination, source, (source.width, source.height),
+                                                          recipe, deadline, wall)
+                        except MediaError as error:
+                            if error.code != "preparation_invalid":
+                                raise
+                            because = (Mismatch.REPACKAGE_FAILED,)
+                    if made is None:
+                        if not may_convert:
+                            raise ConversionNeeded(because)
+                        fitted = self._size(source.width, source.height, recipe, sar=source.sar,
+                                            orientation=source.orientation)
+                        if not created:
+                            claim()
+                        await self._watched(self._convert_argv(original, destination, source, fitted,
+                                                               recipe, build), deadline, wall,
+                                            file_limit=cap)
+                        made = await self._made_video(destination, source, fitted, recipe, deadline, wall)
+                    width, height, shown_for = made.width, made.height, made.duration
                 else:
                     facts = await self._json(dict(operation="inspect", path=str(original)), deadline)
-                source = original
-                if not video and facts["intermediate"]:
-                    decoded = True
-                    await self._json(dict(operation="intermediate", path=str(original),
-                                          output=str(intermediate)), deadline,
-                                     seconds=self.limits.wall_seconds,
-                                     file_limit=self.limits.max_staging_bytes)
-                    facts = await self._json(dict(operation="inspect", path=str(intermediate)),
-                                             deadline)
-                    if facts["format"] != "PNG" or facts["intermediate"] or facts["orientation"] != 1:
+                    still = original
+                    if facts["intermediate"]:
+                        decoded = True
+                        await self._json(dict(operation="intermediate", path=str(original),
+                                              output=str(intermediate)), deadline,
+                                         seconds=self.limits.wall_seconds,
+                                         file_limit=self.limits.max_staging_bytes)
+                        facts = await self._json(dict(operation="inspect", path=str(intermediate)),
+                                                 deadline)
+                        if facts["format"] != "PNG" or facts["intermediate"] or facts["orientation"] != 1:
+                            raise MediaError("preparation_invalid", "incompatible")
+                        still = intermediate
+                    orientation = facts["orientation"]
+                    width, height = self._size(facts["width"], facts["height"], recipe,
+                                               orientation=orientation)
+                    shown_for = None
+                    claim()
+                    argv = [*self._reading_argv(build), "-f", _PIPES[facts["format"]], "-i", str(still),
+                            *_PICTURES_ONLY, "-vf", _filters(orientation, width, height),
+                            "-frames:v", "1", "-c:v", "mjpeg",
+                            "-q:v", str(recipe.jpeg_quality), "-pix_fmt", "yuvj444p",
+                            "-threads", str(self.limits.threads), "-f", "image2", "-update", "1",
+                            str(destination)]
+                    await self._run(dict(operation="exec", argv=argv), deadline, file_limit=cap)
+                    copy = await self._json(dict(operation="inspect", path=str(destination)), deadline)
+                    if (copy.get("format"), copy.get("width"), copy.get("height"),
+                            copy.get("orientation")) != ("JPEG", width, height, 1):
                         raise MediaError("preparation_invalid", "incompatible")
-                    source = intermediate
-                raw_width, raw_height, orientation = (facts["width"], facts["height"],
-                                                      facts["orientation"])
-                width, height = self._size(raw_width, raw_height, recipe,
-                                           sar=facts.get("sar", 1), orientation=orientation)
-                try:
-                    fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-                except FileExistsError:
-                    raise MediaError("destination_exists", "incompatible") from None
-                os.close(fd)
-                created = True
-                filters = [*_TRANSFORMS[orientation], f"scale={width}:{height}:flags=lanczos", "setsar=1"]
-                argv = [str(self.ffmpeg), "-nostdin", "-hide_banner", "-v", "error", "-xerror", "-y",
-                        "-filter_threads", str(self.limits.threads), *self._input_flags(), "-noautorotate"]
-                major = re.search(r"ffmpeg version (\d+)", build.ffmpeg_version)
-                if major and int(major.group(1)) >= 6:
-                    argv += ["-display_rotation", "0"]
-                if not video:
-                    argv += ["-f", _PIPES[facts["format"]]]
-                argv += ["-i", str(source), "-map", "0:v:0", "-an", "-sn", "-dn",
-                         "-map_metadata", "-1", "-map_chapters", "-1", "-metadata:s:v:0", "rotate=0"]
-                cpu_seconds = None
-                if video:
-                    fps = min(facts["fps"], recipe.fps)
-                    threads = self.limits.video_threads
-                    # x265 runs a pool of `video_threads`, so its process may spend that many
-                    # times the CPU budget (PreparationLimits.video_threads).
-                    cpu_seconds = math.ceil(self.limits.cpu_seconds * threads)
-                    filters += [f"fps={fps:.8g}",
-                                f"colorspace=iall=bt709:irange={facts['color_range']}:all=bt709:range=tv:format=yuv420p"]
-                    argv += ["-vf", ",".join(filters), "-c:v", "libx265", "-preset", recipe.preset,
-                             "-crf", str(recipe.crf), "-profile:v", "main",
-                             "-g", str(max(1, math.ceil(fps * recipe.gop_seconds))),
-                             "-threads", str(threads), "-x265-params",
-                             f"log-level=error:pools={threads}:level-idc=4.1:high-tier=0",
-                             "-tag:v", "hvc1", "-pix_fmt", "yuv420p",
-                             "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
-                             "-color_range", "tv", "-movflags", "+faststart", "-f", "mp4"]
-                else:
-                    argv += ["-vf", ",".join(filters), "-frames:v", "1", "-c:v", "mjpeg",
-                             "-q:v", str(recipe.jpeg_quality), "-pix_fmt", "yuvj444p",
-                             "-threads", str(self.limits.threads), "-f", "image2", "-update", "1"]
-                await self._run(dict(operation="exec", argv=[*argv, str(destination)]), deadline,
-                                file_limit=cap, cpu_seconds=cpu_seconds)
                 output_size, _, digest = _file_hashes(destination, cap, deadline)
-                if video:
-                    verified = self._video(await self._probe(destination, deadline), output=True)
-                    if (verified["fps"] > recipe.fps + .01 or verified["sar"] != 1
-                            or abs(verified["duration"] - facts["duration"]) > 1 / fps + .05):
-                        raise MediaError("preparation_invalid", "incompatible")
-                    await self._run(dict(operation="exec", argv=[str(self.ffmpeg), "-nostdin", "-v", "error",
-                                    "-xerror", *self._input_flags(), "-noautorotate", "-i", str(destination),
-                                    "-map", "0:v:0", "-f", "null", "-"]), deadline)
-                else:
-                    verified = await self._json(dict(operation="inspect", path=str(destination)), deadline)
-                    if verified.get("format") != "JPEG":
-                        raise MediaError("preparation_invalid", "incompatible")
-                if (verified["width"], verified["height"], verified["orientation"]) != (width, height, 1):
-                    raise MediaError("preparation_invalid", "incompatible")
                 verify(*_file_hashes(original, self.limits.max_original_bytes, deadline))
                 with destination.open("rb") as stream:
                     os.fsync(stream.fileno())
@@ -855,8 +1011,9 @@ class Preparer:
                     path=destination, original_sha256=original_sha256, build=build,
                     ready=MediaReady(sha256=digest, size=output_size, width=width, height=height,
                                      media_type="video/mp4" if video else "image/jpeg",
-                                     duration=verified["duration"] if video else None,
-                                     made_from=made_from),
+                                     duration=shown_for, made_from=made_from,
+                                     converted_because=None if because is None
+                                     else tuple(reason.value for reason in because)),
                 )
         except TimeoutError:
             raise MediaError("preparation_timeout") from None

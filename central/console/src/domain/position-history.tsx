@@ -45,6 +45,7 @@ const LIVE = new Set(["sending", "shown"]);
 export const WHAT: Record<PositionEntryKind, string> = {
   "kept-created": "Created",
   "kept-saved": "Kept (Done)",
+  "kept-set-up": "Kept (Set up by eye)",
   "kept-profile-changed": "Kept (screen size changed)",
   "kept-turn-changed": "Kept (screen turned)",
   "kept-unrecorded": "Changed outside Photo Wall",

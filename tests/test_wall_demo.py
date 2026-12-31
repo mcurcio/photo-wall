@@ -25,6 +25,7 @@ from scripts.demo_wall import (
     SECURED_LEAD_SECONDS,
     DemoError,
     DemoHost,
+    LocksAcrossAChange,
     OperationFailure,
     await_central,
     await_connection_ok,
@@ -481,6 +482,45 @@ def test_mutation_proof_freezes_still_live_locks_but_allows_expired_ones_to_disa
     assert preserved_locks(before, dict(utc=100, locks=[])) == 0
 
 
+def lock_sample(utc, pool, *assignments, sha="a"):
+    """One sample: its live locks last 20 s from their own number, as a demo lease does."""
+    return dict(utc=utc, pool=dict(asset_ids=pool), locks=[
+        dict(player_id="one", authority_epoch=1, assignment_id=str(start), sha256=sha*64,
+             end=start + 20, valid_until=start + 20) for start in assignments])
+
+
+def test_a_library_check_slower_than_a_plan_lease_still_proves_its_locks_held():
+    """The check took 60 s, so no lock of the first sample lived to see the pool change."""
+    before = lock_sample(0, ["old"], 0)
+    samples = [lock_sample(18, ["old"], 0, 15), lock_sample(34, ["old"], 15, 30),
+               lock_sample(48, ["old"], 30, 45), lock_sample(60, ["new"], 45, 58)]
+    assert preserved_locks(before, samples[-1]) == 0
+    locks = LocksAcrossAChange(before)
+    for sample in samples[:-1]:
+        locks.see(sample)
+        assert locks.preserved is None
+    locks.see(samples[-1])
+    assert locks.preserved == 1
+    locks.see(lock_sample(90, ["new"], 88))   # a later sample does not replace the proof
+    assert locks.preserved == 1
+
+
+def test_a_live_lock_changed_with_or_after_the_pool_is_refused():
+    locks = LocksAcrossAChange(lock_sample(0, ["old"], 0))
+    with pytest.raises(DemoError, match="secured_assignment_changed"):
+        locks.see(lock_sample(5, ["new"], 0, sha="b"))
+    locks = LocksAcrossAChange(lock_sample(0, ["old"], 0))
+    locks.see(lock_sample(5, ["new"], 0))
+    with pytest.raises(DemoError, match="secured_assignment_changed"):
+        locks.see(lock_sample(10, ["new"], 0, sha="b"))
+
+
+def test_a_pool_change_with_no_live_lock_proves_nothing():
+    locks = LocksAcrossAChange(lock_sample(0, ["old"], 0))
+    locks.see(lock_sample(30, ["new"], 29))
+    assert locks.preserved == 0
+
+
 def test_outage_checks_every_frame_still_draws_and_has_moved_on_to_its_continuation():
     """Decision 0032: past every held plan's validity with Central stopped, each Output still draws
     and has drawn a continuation slot since; a dark Output, or one still on its plan's last layer,
@@ -843,6 +883,10 @@ def test_rejoined_player_ready_requires_fresh_epoch_and_post_rejoin_draw():
     assert not rejoined_player_ready(old, report, 100.0)
     report["authority_epoch"] = 2
     assert rejoined_player_ready(old, report, 100.0)
+
+    # Enrolled, with an Output still to draw: not ready yet, never a failed run.
+    assert not rejoined_player_ready(old, {**report, "outputs": 2}, 100.0)
+    assert not rejoined_player_ready(old, {**report, "events": []}, 100.0)
 
 
 def test_delete_secured_original_refuses_empty_selection_without_mutation():

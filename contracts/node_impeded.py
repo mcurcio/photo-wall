@@ -33,7 +33,7 @@ from contracts.wire_codec import encode
 from contracts.wire_model import Model, decoded
 
 IMPEDED_KEY: Final = "impeded"          # the Player line's state key of ImpededFrames
-IMPEDED_BYTES: Final = 24576            # its largest encoding (FRAMES_PER_PLAYER_MAX Frames at their longest)
+IMPEDED_BYTES: Final = 32768            # its largest encoding (FRAMES_PER_PLAYER_MAX Frames at their longest)
 
 
 GRANT_ID_PATTERN: Final = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"   # a UUID's text, lower case

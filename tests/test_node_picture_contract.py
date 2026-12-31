@@ -61,7 +61,7 @@ REPORT = PictureReport("HDMI-A-1", IDENTITY,
 _IDENTITY = ("[" + ",".join(str(round(65535 * k / 32)) for k in range(33)) + "]").encode()
 DOCUMENT_BYTES = (b'{"correction":{"matrix":[1.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,1.0],"tone":['
                   + b",".join((_IDENTITY,) * 3) + b']},'
-                  b'"hardware":{"10":46},"light":{"black":0.0003,"matched_lux":1000.0},"output_id":"HDMI-A-1",'
+                  b'"hardware":{"10":46},"light":{"black":0.0003,"glass":0.0,"matched_lux":1000.0},"output_id":"HDMI-A-1",'
                   b'"picture_change":8,"signal_range":"auto",'
                   b'"software":{"colour_temperature_kelvin":6500,"contrast_percent":114,"gamma_tenths":22},'
                   b'"test_pattern":null}')
@@ -115,7 +115,7 @@ def test_display_tuning_rides_the_document_and_the_report_and_round_trips():
     tuned = PictureDocument("HDMI-A-1", 9, {}, SOFTWARE, SignalRange.FULL, TestPatternAsk(TestPattern.WHITE, 4), light=UPGRADE_DISPLAY_LIGHT)
     raw = encode_picture_document(tuned)
     value = json.loads(raw)
-    assert value["signal_range"] == "full" and value["test_pattern"] == {"ask": 4, "level": None, "pattern": "white"}
+    assert value["signal_range"] == "full" and value["test_pattern"] == {"ask": 4, "level": None, "drawing": None, "pattern": "white"}
     assert decode_picture_document(raw) == tuned
     assert PictureDocument("HDMI-A-1", 9, {}, SOFTWARE, light=UPGRADE_DISPLAY_LIGHT) == PictureDocument("HDMI-A-1", 9, {}, SOFTWARE,
                                                                            SignalRange.AUTO, None, light=UPGRADE_DISPLAY_LIGHT)

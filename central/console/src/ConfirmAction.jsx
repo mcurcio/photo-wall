@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 
+import { frameLabel, frameSaid } from "./domain/fed-frame.ts";
 import { ALREADY_MESSAGE } from "./equipmentApi.js";
 import { deleteFrame } from "./framesApi.js";
 import { isBound } from "./health.js";
@@ -325,8 +326,8 @@ function frameReferenceRefusal(result, runtime) {
     actions.push("Review the queued activations and retry after Central resolves them.");
   }
   const guidance = actions.length > 0
-    ? ` Press Refresh. ${actions.join(" ")}`
-    : " Press Refresh to see the current references before retrying.";
+    ? ` ${actions.join(" ")}`
+    : " Remove what uses it, then try again.";
   return `This Frame is still referenced.${reported}${guidance}`;
 }
 
@@ -341,13 +342,14 @@ export function deleteFrameRequest(snapshot, frameId) {
   const frame = (snapshot?.inventory?.frames ?? []).find((candidate) => candidate.id === frameId);
   const runs = liveRunsFor(snapshot?.runtime, frameId);
   const { scenes, programs } = frameStoredReferences(snapshot, frameId);
+  const name = frameLabel(snapshot, frameId);
   return {
     key: `delete:${frameId}`,
-    title: `Delete frame ${frameId}?`,
+    title: `Delete frame ${name}?`,
     confirmLabel: "Confirm delete",
     body: (
       <>
-        <p>{`Frame ${frameId}: where it hangs, its Position and its lighting are removed.`}</p>
+        <p>{`${frameSaid(name)}: where it hangs, its Position and its lighting are removed.`}</p>
         {isBound(frame) && (
           <p>It is bound to an output; the delete is refused until it is unbound.</p>
         )}
@@ -373,13 +375,13 @@ export function deleteFrameRequest(snapshot, frameId) {
           </>
         )}
         <p>Central checks references again when you confirm.</p>
-        <p>Cannot be undone: recreating the id starts uncalibrated.</p>
+        <p>{`Cannot be undone: a new Frame with the id ${frameId} starts uncalibrated.`}</p>
       </>
     ),
     run: async () => {
       const result = await deleteFrame(frameId);
       if (result.ok) {
-        return { state: "done", message: `Frame ${frameId} deleted.` };
+        return { state: "done", message: `${frameSaid(name)} deleted.` };
       }
       if (result.code === "unknown_frame") {
         return { state: "already", message: ALREADY_MESSAGE };

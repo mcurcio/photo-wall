@@ -570,7 +570,8 @@ def test_the_backend_asks_the_shell_for_output_power_from_another_thread():
 
     with ours, shell:
         backend = WestonBackend(ours, display_uid=os.getuid(), compositor_pid=os.getpid(),
-                                verify_process=lambda grant: True)
+                                verify_process=lambda grant: True,
+                                process_alive=lambda grant: True)
         backend.initialize()
         assert backend.output_powered("HDMI-A-1") is None          # not seen yet
         assert backend.dispatch() == OutputKey(boot, incarnation, "HDMI-A-1", 1, 1)
@@ -775,7 +776,8 @@ def test_the_backend_sends_the_region_op_keeps_the_mode_and_tells_its_output_lis
     region = FrameRegion("frame-1", (1080, 1920), OutputRect(0, 420, 1080, 1080))
     with ours, shell:
         backend = WestonBackend(ours, display_uid=os.getuid(), compositor_pid=os.getpid(),
-                                verify_process=lambda grant: True)
+                                verify_process=lambda grant: True,
+                                process_alive=lambda grant: True)
         backend.initialize()
         told = []
         backend.output_listeners.append(told.append)

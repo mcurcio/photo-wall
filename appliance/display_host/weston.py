@@ -163,6 +163,7 @@ class WestonBackend:
         display_uid: int,
         compositor_pid: int,
         verify_process: Callable[[SurfaceGrant], bool],
+        process_alive: Callable[[SurfaceGrant], bool],
     ):
         if channel.type & socket.SOCK_SEQPACKET != socket.SOCK_SEQPACKET:
             raise ValueError("display_seqpacket_required")
@@ -175,7 +176,8 @@ class WestonBackend:
             raise ValueError("display_peer_identity")
         self.channel = channel
         self.channel.settimeout(2)
-        self.verify_process = verify_process
+        self.verify_process = verify_process   # the full check: what a grant is decided on
+        self.process_alive = process_alive     # each presented frame's: cheap, it starts no program
         self.pending: deque[dict] = deque(maxlen=256)
         self.grants: dict[str, tuple[SurfaceGrant, UUID]] = {}
         self.withdrawals = {}
@@ -613,7 +615,7 @@ class WestonBackend:
             self.host.backend_invalidated(surface.output, reason=value["reason"])
             self.grants.pop(surface.output.output_id, None)
             return fact
-        if not self.verify_process(grant):
+        if not self.process_alive(grant):
             self.host.process_exited(surface.process)
             return None
         if event == "handoff_presented":

@@ -16,7 +16,7 @@ from contracts.frame_lighting import (
     WashLight,
 )
 from contracts.lut import LutRef
-from contracts.node_calibration import MAX_LIGHTING_BYTES, lighting_text
+from contracts.node_calibration import lighting_fits
 from contracts.node_picture import DisplayLight
 
 UPGRADE_ROOM_LIGHT_ID: Final = "room"       # the one fixed room light every upgraded Frame's wash views
@@ -81,8 +81,8 @@ def new_frame_lighting(display: DisplayLight, house: LightingHouse) -> FrameLigh
 
 def fits_trial_envelope(lighting: FrameLighting) -> bool:
     """Whether `lighting` fits Position's trial envelope (contracts/node_calibration.py
-    MAX_LIGHTING_BYTES of `lighting_text`), so the display host's buffers always carry it."""
-    return len(lighting_text(lighting).encode()) <= MAX_LIGHTING_BYTES
+    `lighting_fits`), so the display host's buffers always carry it."""
+    return lighting_fits(lighting)
 
 
 def naming(lightings: Iterable[tuple[str, FrameLighting]]) -> FramesNaming:

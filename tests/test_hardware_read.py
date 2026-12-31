@@ -174,7 +174,7 @@ def test_a_dark_frame_says_why_and_central_names_it_when_its_node_was_told_nothi
             "layer": "frame", "reason": "no_plan", "overdue": True, "since": SINCE}
         assert devices[one.serial]["needs_you"] == []                  # Central's fault, on Central's row
         told = [fault for fault in read["central"]["faults"] if fault["code"] == "no_instructions"]
-        assert [fault["frames"] for fault in told] == [[{"id": "hall", "name": "Frame 1"}]]
+        assert [fault["frames"] for fault in told] == [[{"id": "hall", "name": "hall"}]]
         assert read["central"]["state"] == "at_fault" and read["needs_you"]["count"] == 1
         # All off: the display is meant to be off, and off it is not a fault.
         PgPower(registry.db, times=DatabaseTransactionClock()).all_off(uuid4(), by="console")

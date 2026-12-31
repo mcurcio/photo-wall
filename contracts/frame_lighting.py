@@ -35,7 +35,7 @@ from contracts.lut import LutRef
 from contracts.room_light import LUX_MAX, RoomLightId
 from contracts.wire_model import Model
 
-FRAME_LIGHTS_MAX: Final = 4                     # a cap on the final pass's per-pixel cost, and on the trial's bytes
+FRAME_LIGHTS_MAX: Final = 16                    # the light maps the Player adds up (player/look_shader.py SUM_MAPS)
 MAT_DEPTH_MM_MAX: Final = 20.0                  # allows exaggeration: a real flush 45-degree bevel casts millimetres
 CLOSE_REACH_MM: Final = 5000.0                  # a close light sits within 5 m of the Frame's centre on each axis
 BEAM_DEGREES_MAX: Final = 170.0                 # a close light's full beam angle (a bulb box's "beam angle")
@@ -44,6 +44,7 @@ INK_DENSITY_MIN: Final = 0.5                    # D-max, INK_DENSITY_MIN..INK_DE
 INK_DENSITY_MAX: Final = 5.0                    # past any print, so a paper can match a panel's black exactly
 GLOSS_INK: Final = 2.3                          # a gloss print's D-max (the paper presets)
 MATTE_INK: Final = 1.6                          # a matte print's
+CANVAS_INK: Final = 1.5                         # pigment ink on uncoated canvas: a little shallower than matte paper
 SHEET_WHITENESS: Final = 0.9                    # the matching sheet's reflectance in the paper match: paper as
                                                 # white as it, under the Display's matched lux, is full white
 
@@ -61,6 +62,18 @@ class AtReading(Model):
     lux: LuxOnFrame
 
 
+TINT_MIN: Final = 0.5
+TINT_MAX: Final = 2.0
+
+
+class Tint(Model):
+    """What a light's colour is on this Frame against the colour it states (decision 0048): a gain a
+    channel. Only their ratios count: the light keeps its lux (player/geometry.py `light_on_frame`)."""
+    red: float = Field(ge=TINT_MIN, le=TINT_MAX, allow_inf_nan=False)
+    green: float = Field(ge=TINT_MIN, le=TINT_MAX, allow_inf_nan=False)
+    blue: float = Field(ge=TINT_MIN, le=TINT_MAX, allow_inf_nan=False)
+
+
 Reference = Annotated[AtFull | AtReading, Field(discriminator="kind")]
 AT_FULL: Final = AtFull()
 Millimetres = Annotated[float, Field(ge=-CLOSE_REACH_MM, le=CLOSE_REACH_MM, allow_inf_nan=False)]
@@ -72,6 +85,7 @@ class WashLight(Model):
     light: RoomLightId
     lux: LuxOnFrame
     reference: Reference
+    tint: Tint | None = None
 
 
 class FarLight(Model):
@@ -80,6 +94,7 @@ class FarLight(Model):
     light: RoomLightId
     lux: LuxOnFrame
     reference: Reference
+    tint: Tint | None = None
     from_degrees: int = Field(ge=0, le=359)        # clockwise from the wall's up (0 above, 90 from the right);
                                                    # wall-referenced through the Frame's rotation
     steep_degrees: int = Field(ge=5, le=90)        # off the wall: low is grazing (a long shadow), 90 straight on (none)
@@ -92,6 +107,7 @@ class CloseLight(Model):
     light: RoomLightId
     lux: LuxOnFrame
     reference: Reference
+    tint: Tint | None = None
     across_mm: Millimetres                         # from the Frame's centre along the wall, + right
     up_mm: Millimetres                             # + up
     out_mm: float = Field(gt=0, le=CLOSE_REACH_MM, allow_inf_nan=False)   # out from the wall
@@ -124,7 +140,7 @@ class FrameLighting(Model):
 
 
 __all__ = [
-    "AT_FULL", "BEAM_DEGREES_MAX", "CLOSE_REACH_MM", "FRAME_LIGHTS_MAX", "GLOSS_INK", "INK_DENSITY_MAX",
-    "INK_DENSITY_MIN", "MATTE_INK", "MAT_DEPTH_MM_MAX", "SHEET_WHITENESS", "WHITENESS_MIN", "AtFull", "AtReading",
-    "CloseLight", "FarLight", "FrameLight", "FrameLighting", "LuxOnFrame", "Paper", "Reference", "WashLight",
+    "AT_FULL", "BEAM_DEGREES_MAX", "CANVAS_INK", "CLOSE_REACH_MM", "FRAME_LIGHTS_MAX", "GLOSS_INK", "INK_DENSITY_MAX",
+    "INK_DENSITY_MIN", "MATTE_INK", "MAT_DEPTH_MM_MAX", "SHEET_WHITENESS", "TINT_MAX", "TINT_MIN", "WHITENESS_MIN", "AtFull", "AtReading",
+    "CloseLight", "FarLight", "FrameLight", "FrameLighting", "LuxOnFrame", "Paper", "Reference", "Tint", "WashLight",
 ]

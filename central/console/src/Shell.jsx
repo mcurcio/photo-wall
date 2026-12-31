@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { bootFactsFrom } from "./bootFacts.js";
 import { WIDE_QUERY } from "./design/tokens.ts";
@@ -13,7 +13,7 @@ import { CloseIcon } from "./icons.jsx";
 import { neutralRoutes } from "./neutralRoutes.jsx";
 import { useFleetHosts } from "./fleetHosts.js";
 import { PageHiddenContext } from "./pageVisibility.js";
-import { BottomTabs, CentralWord, HouseWord, MenuCount, navName } from "./patterns/app-shell.tsx";
+import { BottomTabs, CentralWord, HouseWord, ReadStatus, SectionMenu } from "./patterns/app-shell.tsx";
 import { formatRoute, isPlainClick, landingRoute } from "./routes.js";
 import { settingsRoutes } from "./settingsRoutes.jsx";
 import { showRoutes } from "./showRoutes.jsx";
@@ -21,6 +21,7 @@ import { useRoute } from "./useRoute.js";
 import { useHealth, useSnapshot, useSnapshotAge } from "./useSnapshot.js";
 import { useWallMemory } from "./wallState.js";
 import { wallRoutes } from "./wallRoutes.jsx";
+import { HeadingLevel } from "./ui/section.tsx";
 
 /**
  * @typedef {{snapshot: object|null, bootFacts: object|null,
@@ -60,14 +61,12 @@ import { wallRoutes } from "./wallRoutes.jsx";
 // The drawer and the bottom tabs serve a phone only: below the one structural switch
 // (design/tokens.ts; index.css repeats its value, as a media query cannot read a token).
 
-// Sidebar groups, in a fixed order (decision 0036; console DDD §48): Home; Frames (the Wall, for
-// setup); Show (Now, Scenes, Schedule, Sources); Fleet (Hardware, Releases); Settings. Nothing
-// reorders on state; Hardware alone carries a count, of what needs a person (Central's).
+// The menu's groups, in a fixed order (operator console design §4): what is used every day, what is set
+// up once, and Settings. Nothing reorders on state; Hardware alone carries a count, of what needs a
+// person (Central's).
 const GROUPS = [
-  { name: "Home", table: neutralRoutes },
-  { name: "Frames", table: wallRoutes },
-  { name: "Show", table: showRoutes },
-  { name: "Fleet", table: fleetRoutes },
+  { name: "Everyday", table: [...neutralRoutes, ...showRoutes] },
+  { name: "Set up", table: [...wallRoutes, ...fleetRoutes] },
   { name: "Settings", table: settingsRoutes },
 ];
 
@@ -80,63 +79,10 @@ const HARDWARE = { section: "hardware" };
 const ENTRIES = GROUPS.flatMap((group) => group.table);
 const SHOW = new Set(showRoutes.map((entry) => entry.section));
 
-/**
- * The sidebar's links, one named group per route table, in GROUPS order. The current section's link is
- * marked `aria-current="page"` (and, visibly, by weight and a leading bar as well as
- * the tint). `onChoose(section)` runs on a plain click (not one opening another tab),
- * before the link changes the hash. A section in `drafts` carries the word "Draft"
- * (never a dot alone), as the link's description, so its name stays the section's label. A
- * section in `counts` carries its count beside its word and in its name: "Hardware, 1 needs you".
- */
-function SectionNav({ current, hrefFor, onChoose, drafts, counts }) {
-  const markerId = useId();
-  return (
-    <nav className="nav" aria-label="Sections">
-      {GROUPS.map(({ name, table }) => (
-        <ul key={name} className="nav__group" aria-label={name}>
-          {table.filter((entry) => entry.inSidebar !== false).map(({ section, label }) => (
-            <li key={section}>
-              <a
-                className="nav__link"
-                href={hrefFor(section)}
-                aria-current={section === current ? "page" : undefined}
-                aria-label={navName(label, counts[section])}
-                aria-describedby={drafts.has(section) ? `${markerId}-${section}` : undefined}
-                onClick={(event) => {
-                  if (isPlainClick(event)) {
-                    onChoose?.(section);
-                  }
-                }}
-              >
-                {label}
-                {counts[section] !== undefined && <MenuCount count={counts[section]} />}
-                {drafts.has(section) && (
-                  <span id={`${markerId}-${section}`} className="nav__draft">
-                    Draft
-                  </span>
-                )}
-              </a>
-            </li>
-          ))}
-        </ul>
-      ))}
-    </nav>
-  );
-}
-
-/**
- * The snapshot's age, ticking each second, and whether the last refresh failed. A leaf,
- * so the tick re-renders only this line, never the pages.
- */
-function SnapshotAge({ refreshFailed }) {
+/** The snapshot's age, ticking each second: a leaf, mounted only while a read has failed. */
+function FailedRead({ busy, onRetry }) {
   const age = useSnapshotAge();
-  return (
-    <span className="console__age">
-      {age === null ? "never updated" : `updated ${age} s ago`}
-      {/* Only after a refresh actually failed — never inferred from age. */}
-      {refreshFailed && " — last refresh failed"}
-    </span>
-  );
+  return <ReadStatus busy={busy} failed={{ age: age === null ? null : `${age} s ago` }} onRetry={onRetry} />;
 }
 
 /**
@@ -156,7 +102,10 @@ const Page = memo(function Page({ entry, ctx, ready, hidden = false }) {
       {ready ? (
         <div className="page__content">
           {/* A hidden page's confirmations put their dialogs away (pageVisibility.js). */}
-          <PageHiddenContext.Provider value={hidden}>{entry.render(ctx)}</PageHiddenContext.Provider>
+          <PageHiddenContext.Provider value={hidden}>
+            {/* Under the page's h1; a region with a title of its own says 3. */}
+            <HeadingLevel level={2}>{entry.render(ctx)}</HeadingLevel>
+          </PageHiddenContext.Provider>
         </div>
       ) : (
         <p className="page__loading">Loading…</p>
@@ -171,8 +120,9 @@ const Page = memo(function Page({ entry, ctx, ready, hidden = false }) {
  *
  * HEADER: the wordmark, the house word (Central's, from Home's read: one chip that links to
  * Home, where it is explained and every problem is listed), Central's own word (a chip that links
- * to its section on Hardware), the
- * snapshot age with Refresh (on every page but Home, which updates by itself), and Log out.
+ * to its section on Hardware; on a phone only while something is wrong with it), and Log out (on a
+ * phone, in the menu): one row at any width. Every page updates by itself, so nothing here says so; a
+ * read that failed is said under the bar, with Try again.
  *
  * PHONE (below the one structural switch, design/tokens.ts): the sidebar is not drawn; the
  * bottom tabs are (patterns/app-shell.tsx): Home · Show now · Schedule · More, where More opens
@@ -374,6 +324,24 @@ export function Shell({ hidden = false }) {
   const fleet = hostsNow(hosts);
   const count = fleet.state === "loading" ? null : countBadge(fleet.state === "read" ? fleet.last.needs_you : null);
   const counts = count === null ? {} : { hardware: count };
+  // `choose` runs on a plain click (not one opening another tab), before the link changes the hash.
+  const menu = (choose) => GROUPS.map(({ name, table }) => ({
+    name,
+    entries: table.filter((item) => item.inSidebar !== false).map(({ section, label }) => ({
+      key: section,
+      label,
+      href: hrefFor(section),
+      current: section === current,
+      count: counts[section],
+      mark: drafts.has(section) ? "Draft" : undefined,
+      onChoose: choose && ((event) => {
+        if (isPlainClick(event)) {
+          choose(section);
+        }
+      }),
+    })),
+  }));
+  const retry = () => refresh().catch(() => {});
   const tabs = [
     { key: "home", label: "Home", icon: "home", href: formatRoute(HOME), current: current === "home",
       onChoose: chooseSection("home") },
@@ -409,27 +377,6 @@ export function Shell({ hidden = false }) {
               href={formatRoute(HARDWARE)}
               onChoose={chooseSection("hardware")}
             />
-            {snapshot !== null && (
-              <div
-                className="console__statusbar"
-                role="group"
-                aria-label="Snapshot status"
-                aria-busy={refreshing ? "true" : undefined}
-              >
-                <SnapshotAge refreshFailed={refreshFailed} />
-                {/* Home updates by itself and has no Refresh button (console design §9; decision
-                    0036, F2). The other pages keep it until they do too. */}
-                {current !== HOME.section && (
-                  <button
-                    type="button"
-                    className="console__button"
-                    onClick={() => refresh().catch(() => {})}
-                  >
-                    Refresh
-                  </button>
-                )}
-              </div>
-            )}
           </div>
           {auth === "signedIn" && (
             <button type="button" className="console__button shell__logout" onClick={() => signOut()}>
@@ -438,10 +385,13 @@ export function Shell({ hidden = false }) {
           )}
         </div>
       </header>
+      {snapshot !== null && (refreshFailed
+        ? <FailedRead busy={refreshing} onRetry={retry} />
+        : <ReadStatus busy={refreshing} onRetry={retry} />)}
 
       <div className="shell__body">
         <div className="shell__sidebar">
-          <SectionNav current={current} hrefFor={hrefFor} drafts={drafts} counts={counts} />
+          <SectionMenu label="Sections" layout="rail" groups={menu()} />
         </div>
         <main ref={mainRef} className="shell__main" tabIndex={-1}>
           {current === null && <p className="page__loading">Loading…</p>}
@@ -466,7 +416,7 @@ export function Shell({ hidden = false }) {
 
       <dialog ref={drawerRef} className="drawer" aria-label="Menu">
         <div className="drawer__head">
-          <span className="shell__wordmark">Photo Wall</span>
+          <span className="shell__wordmark">Menu</span>
           <button
             type="button"
             className="drawer__close"
@@ -476,7 +426,12 @@ export function Shell({ hidden = false }) {
             <CloseIcon />
           </button>
         </div>
-        <SectionNav current={current} hrefFor={hrefFor} onChoose={chooseFromDrawer} drafts={drafts} counts={counts} />
+        <SectionMenu label="Sections" layout="sheet" groups={menu(chooseFromDrawer)} />
+        {auth === "signedIn" && (
+          <button type="button" className="console__button drawer__logout" onClick={() => signOut()}>
+            Log out
+          </button>
+        )}
       </dialog>
     </div>
   );

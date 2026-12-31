@@ -41,6 +41,7 @@ const NOT_RECORDED = "Not recorded";
 export const WHAT: Record<PictureEntryKind, string> = {
   "kept-done": "Kept (Done)",
   "kept-copied": "Kept (Copy from another display)",
+  "kept-set-up": "Kept (Set up by eye)",
   "kept-unrecorded": "Changed outside Photo Wall",
   "sent-draft": "Tried, not kept",
   "sent-back": "Put back",

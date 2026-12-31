@@ -25,6 +25,7 @@ from test_wall_plan_tracer import prepare
 from central.app import create_app
 from central.coordination import Coordinator
 from central.displays.model import Readiness
+from central.planner import same_execution
 from central.runtime import Contribution, Scene
 
 DISPLAY = (1920, 1080)
@@ -115,6 +116,40 @@ def test_created_without_videos_the_plan_puts_no_video_on_the_frame(registry):
 
 def test_switched_on_again_videos_come_back(registry):
     assert "video" in _planned_kinds(registry, switches=(False, True))
+
+
+def test_an_offered_video_plays_to_its_end_across_real_offers(registry):
+    """Decision 0043 through coordination's own locks and latest offer: a 75 s video on 30 s turns
+    keeps its layer in every offer until it ends, long after the turn that placed it, and the photo
+    after it starts then."""
+    _ready_frame(registry)
+    still = photo("still", taken_at=900, width=DISPLAY[0], height=DISPLAY[1])
+    clip = photo("clip", taken_at=901, width=DISPLAY[0], height=DISPLAY[1], kind="video")
+    seed_pool(registry, POOL, (still, clip))
+    prepare(registry, (still,))
+    seed_variant(registry, clip.asset_id, "f" * 64, width=DISPLAY[0], height=DISPLAY[1],
+                 media_type="video/mp4", duration=75.0)
+    coordinator = Coordinator(registry.db, registry.clock)
+    coordinator.runtime.command("set_scene", Scene(
+        scene_id="house", cycle_seconds=30, loop=True,
+        contributions=(Contribution(target="frame:hall", source_refs=(POOL,)),)), by="console")
+    coordinator.runtime.command("activate", "house", "calendar", registry.clock.utc(), by="console")
+
+    def playing() -> list:
+        projection = coordinator.advance().projection
+        proposal, = projection.players
+        return sorted(proposal.layers, key=lambda layer: layer.start)
+
+    layers = playing()
+    at = next(n for n, layer in enumerate(layers) if layer.variant.asset_id == clip.asset_id)
+    video, after = layers[at:at + 2]
+    assert (video.end - video.start, after.start) == (75.0, video.end)
+    registry.clock.advance(video.start + 1 - registry.clock.utc())
+    for _ in range(6):   # 1 to 71 s into it
+        assert all(any(same_execution(each, layer) for layer in playing()) for each in (video, after))
+        registry.clock.advance(14)
+    assert registry.clock.utc() > video.end
+    assert video.assignment_id not in {layer.assignment_id for layer in playing()}
 
 
 def before_105(registry, profiles: dict[str, dict]) -> None:

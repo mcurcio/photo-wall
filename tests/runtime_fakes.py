@@ -54,6 +54,9 @@ class PrepareMediaStub:
     async def handle(self, job: PrepareMedia) -> MediaReady:
         return MEDIA_FACTS
 
+    async def handle_alone(self, job: PrepareMedia) -> MediaReady:
+        return MEDIA_FACTS
+
 
 class SyncReleasesStub:
     async def handle(self, job: SyncReleases) -> None:

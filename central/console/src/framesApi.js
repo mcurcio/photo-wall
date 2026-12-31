@@ -46,12 +46,13 @@ function interpretFrame(result) {
  * @param {string} id the operator-chosen Frame id
  * @param {{surface_id: string, x_mm: number, y_mm: number}} placement
  * @param {boolean} video Shows videos
+ * @param {string} [name] what the console calls it; Central names it when it is empty
  * @returns {Promise<{ok:true, frame:object}|{ok:false, error:string}>}
  */
-export async function createFrame(id, placement, video) {
+export async function createFrame(id, placement, video, name = "") {
   const result = await apiWrite("/v1/operator/frames", {
     method: "POST",
-    body: { id, ...placement, video },
+    body: { id, ...placement, video, ...(name === "" ? {} : { name }) },
   });
   return interpretFrame(result);
 }

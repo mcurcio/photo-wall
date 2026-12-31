@@ -239,6 +239,14 @@ def fade_share(now: float, *, start: float, end: float, fade_in: float, fade_out
     return min(faded_in, faded_out)
 
 
+EndsEarly = Literal[
+    "hold_last",    # its last picture, still
+    "show_first",   # its first picture, still
+    "loop",         # the video again from its start, as often as needed
+]
+"""What a video shows when its layer lasts longer than it does (decision 0054)."""
+
+
 class Layer(Model):
     assignment_id: Identifier
     run_id: Identifier
@@ -267,12 +275,17 @@ class Layer(Model):
     # grant. Authored by Central's Planner alone; the Player reads it and never re-derives it.
     # Serialised only when True, so a plan without a change reads as before.
     awaits_grant: bool = False
+    # Decision 0054: what this video shows past its end. Serialised only when not the default, so a
+    # plan without one reads as before.
+    ends_early: EndsEarly = "hold_last"
 
     @model_serializer(mode="wrap")
     def serialize_awaits_grant(self, handler):
         value = handler(self)
         if not self.awaits_grant:
             value.pop("awaits_grant", None)
+        if self.ends_early == "hold_last":
+            value.pop("ends_early", None)
         return value
 
     @model_validator(mode="after")
@@ -289,6 +302,8 @@ class Layer(Model):
             self.variant is None or self.variant.media_type == "video/mp4" or self.opacity != 1
         ):
             raise ValueError("only an opaque still may be kept")
+        if self.ends_early != "hold_last" and (self.variant is None or self.variant.duration is None):
+            raise ValueError("only a video ends early")
         return self
 
     # The layer at an instant, each value a function of plan time alone: `position` (the media
@@ -296,10 +311,20 @@ class Layer(Model):
     # a layer's alpha at the time of the frame it draws (player/look.py), never at a planning
     # tick's time; a video's picture is its decoder's newest sample, not a plan-time value.
     def position(self, now: float) -> float:
+        """A video plays once and then holds its last frame (decision 0043), goes back to its first or
+        starts again, as `ends_early` says (decision 0054)."""
         position = max(0.0, now - self.media_origin)
-        if self.variant and self.variant.duration:
-            position %= self.variant.duration
-        return position
+        if not self.past_its_video(now):
+            return position
+        duration = self.variant.duration
+        if self.ends_early == "hold_last":
+            return duration
+        return position % duration if self.ends_early == "loop" else 0.0
+
+    def past_its_video(self, now: float) -> bool:
+        """Whether the layer is a video that has played once by `now`."""
+        duration = self.variant.duration if self.variant else None
+        return bool(duration) and now - self.media_origin >= duration
 
     def alpha(self, now: float) -> float:
         """Its strength at `now`: its opacity through its fade-in and fade-out."""
@@ -325,6 +350,14 @@ def stack_order(layer: Layer) -> tuple[int, int, int, float]:
     the later one is drawn over the earlier. Central's Planner orders a plan's layers by it and
     the Player's executor draws by it (player/executor.py `_compositions`)."""
     return (layer.priority, layer.root_order, layer.admission_order, layer.start)
+
+
+def video_seconds(duration: float, lead: float) -> float:
+    """How long a video's layer lasts (decision 0043): the whole video, the next picture showing
+    from `lead` seconds (a cross-fade's) before its end; one shorter than the two cross-fades it
+    takes part in holds its last frame until both are done. Central's wall plan and a
+    continuation's slots (contracts/continuation.py) both ask here."""
+    return max(duration, 2 * lead)
 
 
 class UnfilledSpan(Model):
@@ -355,12 +388,31 @@ class UnfilledSpan(Model):
         return self
 
 
+class SparePhoto(Model):
+    """A photo a continuation may show that this plan does not play (decision 0056): one its Frame
+    has shown in this Scene, still allowed there. `spare_id` names it by its Output, Run and copy, so
+    it is the same in every plan that lists it. The Player shows it only when it still holds the copy:
+    it is never fetched, reported or counted against readiness."""
+
+    spare_id: Identifier
+    variant: Variant
+    crop: PhotoCrop
+    after_end: AfterEnd = "leave_as_is"
+
+    @model_validator(mode="after")
+    def still(self) -> Self:
+        if self.variant.duration is not None or self.variant.media_type == "video/mp4":
+            raise ValueError("a spare is a still photo")
+        return self
+
+
 class Continuation(Model):
     """Central's "repeat until E" for one Run on one Output (0017 C2; decision 0032, slice B): what
     the Frame plays past the layers its plan holds for it, until `until`, with no word from Central.
 
-    Slot k (k = 0, 1, ...) is the Run's turn at `start + k * seconds`: a layer from
-    `start + k * seconds - lead` to `start + (k + 1) * seconds`, fading in over `fade_in` and out
+    Slot 0 is the Run's turn at `start`, and each slot's turn starts where the one before ends: a
+    layer from `lead` before its turn to its turn's end, `seconds` after it for a still and as the
+    video ends for a video (`video_seconds`, decision 0043), fading in over `fade_in` and out
     over `fade_out` (the Run's steady-state Transition, central/runtime.py `_transition_at`), cut at
     `until`. Slot k shows the k-th of the listed photos the Player holds, cycling, so a photo the
     Player does not hold is skipped by the rule Central authored here, never by the Player's choice
@@ -386,6 +438,27 @@ class Continuation(Model):
     # The next change Central knows on this Frame when it authors the plan (this Run's end, or
     # another Run taking the Frame); None: none known within the plan horizon.
     until: Instant | None = None
+    # Decision 0054: each still too shows for as long as its layer does in the plan, not for
+    # `seconds` (One video leads: every Frame's list repeats the same steps). Serialised only when true.
+    keeps_steps: bool = False
+    # Decision 0056: shown before `photos` in each round, each for `seconds`, in this order (the
+    # longest unseen first); only those the Player holds. Serialised only when non-empty.
+    spares: tuple[SparePhoto, ...] = ()
+
+    @model_validator(mode="after")
+    def spares_keep_no_steps(self) -> Self:
+        if self.spares and self.keeps_steps:
+            raise ValueError("a continuation that keeps its steps has no spares")
+        return self
+
+    @model_serializer(mode="wrap")
+    def serialize_only_when_set(self, handler):
+        value = handler(self)
+        if not self.keeps_steps:
+            value.pop("keeps_steps", None)
+        if not self.spares:
+            value.pop("spares", None)
+        return value
 
 
 class Plan(Model):
@@ -444,6 +517,9 @@ class Plan(Model):
             return
         layers = {layer.assignment_id: layer for layer in self.layers}
         named: set[str] = set()
+        spares = [spare.spare_id for each in self.continuations for spare in each.spares]
+        if len(set(spares)) != len(spares) or not layers.keys().isdisjoint(spares):
+            raise ValueError("spare named twice")
         for continuation in self.continuations:
             for photo in continuation.photos:
                 layer = layers.get(photo)

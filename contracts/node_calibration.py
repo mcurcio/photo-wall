@@ -16,15 +16,19 @@ JSON is normalized by contracts.models.Calibration at its applying/authoring own
 
 Position's trial carries the Frame's lighting (contracts.frame_lighting.FrameLighting: its lights,
 mat depth and paper) beside the calibration, hashed with it, so a presented trial proves both and
-its Save writes both. On the wire the envelope's `lighting` is the lighting's JSON object. The
-envelope's cap (MAX_TRIAL_BYTES) is the display host's C buffers', so a draft whose envelope would
-pass it is refused before it is sent (`encode_trial`).
+its Save writes both. On the bus `lighting` is the lighting's JSON object. In the Pi's own
+envelope it is packed (`packed_lighting`: that JSON, compressed, as text), because the envelope's
+cap (MAX_TRIAL_BYTES) is the display host's C buffers' and one Wayland message's; the shell never
+reads it. A draft whose envelope would pass the cap is refused before it is sent (`encode_trial`).
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
 import json
+import zlib
 from dataclasses import dataclass, fields
 from typing import Any, Final
 from uuid import UUID
@@ -40,9 +44,10 @@ from contracts.wire_codec import decode, encode, fields_of, require, whole
 
 MAX_TRIAL_BYTES = 4096
 MAX_CALIBRATION_BYTES = 2048
-MAX_LIGHTING_BYTES = 1536                       # FRAME_LIGHTS_MAX lights at their longest fit
+MAX_LIGHTING_BYTES = 2048                       # packed: FRAME_LIGHTS_MAX close lights to 0.01 lux and mm fit
+MAX_LIGHTING_TEXT_BYTES: Final = 6144           # as JSON: FRAME_LIGHTS_MAX lights at their longest fit
 MAX_TRIAL_HARD_MS: Final = 120_000              # the hard lease's cap: native/shell.c refuses a trial past it
-TRIAL_DOCUMENT_BYTES: Final = 5120              # MAX_TRIAL_BYTES plus the document's own fields
+TRIAL_DOCUMENT_BYTES: Final = 9728              # calibration, lighting as JSON, and the document's own fields
 TRIAL_REPORT_BYTES: Final = 512
 _TRIAL_PREFIX: Final = "trial-"                 # desired and state key: trial-<output_id>
 
@@ -78,7 +83,7 @@ class TrialCandidate:
         value = loads_object(self.calibration_json.encode(), max_bytes=MAX_CALIBRATION_BYTES)
         if value is None or canonical(value) != self.calibration_json:
             raise ValueError("trial_calibration_not_canonical")
-        if type(self.lighting) is not FrameLighting or len(lighting_text(self.lighting).encode()) > MAX_LIGHTING_BYTES:
+        if type(self.lighting) is not FrameLighting or not lighting_fits(self.lighting):
             raise ValueError("trial_lighting_invalid")
         if self.candidate_sha256 != candidate_hash(
             self.trial_id, self.generation, self.sequence, TrialScope.of(self.baseline),
@@ -92,9 +97,35 @@ class TrialCandidate:
 
 
 def lighting_text(lighting: FrameLighting) -> str:
-    """The lighting's canonical JSON: what the envelope carries and the hash covers, at most
-    MAX_LIGHTING_BYTES for a valid trial."""
+    """The lighting's canonical JSON: what the hash covers."""
     return canonical(lighting.model_dump(mode="json"))
+
+
+def packed_lighting(lighting: FrameLighting) -> str:
+    """`lighting_text`, compressed, in base64: the envelope's `lighting`."""
+    return base64.b64encode(zlib.compress(lighting_text(lighting).encode(), 9)).decode()
+
+
+def unpacked_lighting(packed: object) -> FrameLighting:
+    """The lighting `packed_lighting` packed; ValueError("trial_envelope_invalid") for anything else,
+    unpacking no more than MAX_LIGHTING_TEXT_BYTES."""
+    try:
+        if type(packed) is not str:
+            raise ValueError
+        unpack = zlib.decompressobj()
+        text = unpack.decompress(base64.b64decode(packed, validate=True), MAX_LIGHTING_TEXT_BYTES)
+        if not unpack.eof or unpack.unused_data:
+            raise ValueError
+        return FrameLighting.model_validate(loads_object(text, max_bytes=MAX_LIGHTING_TEXT_BYTES))
+    except (ValueError, zlib.error, binascii.Error) as error:       # a ValidationError is a ValueError
+        raise ValueError("trial_envelope_invalid") from error
+
+
+def lighting_fits(lighting: FrameLighting) -> bool:
+    """Whether a trial can carry `lighting`: at most MAX_LIGHTING_BYTES packed, and
+    MAX_LIGHTING_TEXT_BYTES as JSON."""
+    return (len(packed_lighting(lighting)) <= MAX_LIGHTING_BYTES
+            and len(lighting_text(lighting).encode()) <= MAX_LIGHTING_TEXT_BYTES)
 
 
 @dataclass(frozen=True)
@@ -146,7 +177,7 @@ def candidate_hash(
 def encode_trial(candidate: TrialCandidate) -> str:
     """The envelope's canonical JSON; ValueError("trial_envelope_bound") past MAX_TRIAL_BYTES."""
     value = document(candidate)
-    value["lighting"] = candidate.lighting.model_dump(mode="json")
+    value["lighting"] = packed_lighting(candidate.lighting)
     result = canonical(value)
     if len(result.encode()) > MAX_TRIAL_BYTES:
         raise ValueError("trial_envelope_bound")
@@ -163,10 +194,10 @@ def parse_trial(raw: str) -> TrialCandidate:
                 **value,
                 "trial_id": UUID(value["trial_id"]),
                 "baseline": surface_from(value["baseline"]),
-                "lighting": FrameLighting.model_validate(value["lighting"]),
+                "lighting": unpacked_lighting(value["lighting"]),
             }
         )
-    except (KeyError, TypeError, AttributeError, ValidationError) as exc:
+    except (KeyError, TypeError, AttributeError) as exc:
         raise ValueError("trial_envelope_invalid") from exc
 
 
@@ -199,7 +230,7 @@ class PositionTrial:
         value = loads_object(self.calibration_json.encode(), max_bytes=MAX_CALIBRATION_BYTES)
         if value is None or canonical(value) != self.calibration_json:
             raise ValueError("trial_calibration_not_canonical")
-        if type(self.lighting) is not FrameLighting or len(lighting_text(self.lighting).encode()) > MAX_LIGHTING_BYTES:
+        if type(self.lighting) is not FrameLighting or not lighting_fits(self.lighting):
             raise ValueError("trial_lighting_invalid")
         if self.candidate_sha256 != candidate_hash(self.trial_id, self.generation, self.sequence, self.scope,
                                                    self.calibration_json, self.lighting):

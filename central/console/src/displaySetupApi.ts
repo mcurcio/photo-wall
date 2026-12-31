@@ -1,5 +1,5 @@
 import { apiWrite } from "./apiWrite.js";
-import type { ByEyeRequest, DisplaySetupView, KeepRequest, RunRequest, RunStarted } from "./generated/contract";
+import type { DisplaySetupView, KeepRequest, RunRequest, RunStarted } from "./generated/contract";
 
 /*
  * Display setup's routes (central/display_setup_routes.py; decision 0041 §7), each folded into
@@ -42,9 +42,4 @@ export function keepRun(runId: string, body: KeepRequest): Promise<Answer<null>>
 /** After the picture's Revert: the run's result is not kept. */
 export function revertRun(runId: string): Promise<Answer<null>> {
   return call(`${run(runId)}/revert`, "POST");
-}
-
-/** After the by-eye pass's Done: the parts the person set by eye. */
-export function recordByEye(frameId: string, body: ByEyeRequest): Promise<Answer<null>> {
-  return call(`${frame(frameId)}/by-eye`, "POST", body);
 }

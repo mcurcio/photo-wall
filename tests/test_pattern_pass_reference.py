@@ -11,7 +11,8 @@ from unittest.mock import MagicMock
 import pytest
 
 from contracts.calibration_target import TargetCode
-from contracts.colour import srgb_to_linear
+from contracts.display_curve import display_decoded
+from contracts.drawing import Fill, drive_at, fine, flat
 from contracts.frame_fit import Placement
 from contracts.frame_lighting import AT_FULL, FarLight, FrameLighting, Paper, WashLight
 from contracts.node_frame import PictureOperations
@@ -53,11 +54,19 @@ LIGHTS = picture_lights(LIGHTING, ROOM, (598.0, 336.0), DISPLAY)   # a 27" 16:9 
 
 
 PATCH_LEVEL = (200, 64, 3)
+DRAWING = (flat(2, 2, 20, 20, (.5, .25, 1.0)), fine(10, 10, 12, 12, Fill.ROWS, 255),
+           fine(30, 10, 12, 12, Fill.CHECKER, 200, 10), fine(30, 30, 12, 12, Fill.QUARTER, 255, 60))
 
 
 def operations(pattern: TestPattern | None) -> PictureOperations:
     return PictureOperations("HDMI-A-1", 3, (.9, .95, 1.0), .8, 24 / 22, DISPLAY, test_pattern=pattern,
-                             test_level=PATCH_LEVEL if pattern in PATCH_PATTERNS else None)
+                             test_level=PATCH_LEVEL if pattern in PATCH_PATTERNS else None,
+                             drawing=DRAWING if pattern is TestPattern.DRAWING else None)
+
+
+def screen_pixel(x: int, y: int, size: tuple[int, int], turn: int) -> tuple[int, int]:
+    across, down = buffer_to_picture(x + .5, y + .5, size, turn)
+    return int(across * SCREEN[0]), int(down * SCREEN[1])
 
 
 def ground(pattern: TestPattern | None, x: int, y: int, turn: int = 0, board=None):
@@ -67,7 +76,7 @@ def ground(pattern: TestPattern | None, x: int, y: int, turn: int = 0, board=Non
     u, v = uv if uv is not None else (0.0, 0.0)
     photo = commissioning_grid(u, v) if pattern is None else (0.0, 0.0, 0.0)
     return final_pixel(photo, operations(pattern), inside=uv is not None, lights=LIGHTS, x=u, y=v,
-                       opening_uv=(u, v), board=board, dither_at=(x, y))
+                       opening_uv=(u, v), board=board, dither_at=(x, y), screen_at=screen_pixel(x, y, size, turn))
 
 
 # -- placement_uv ----------------------------------------------------------------------------------
@@ -112,9 +121,9 @@ def test_every_pattern_and_the_grid_has_its_own_code():
 
 # -- the chain, per pattern ----------------------------------------------------------------------------
 
-@pytest.mark.parametrize("pattern", [None, *TestPattern])
+@pytest.mark.parametrize("pattern", [None, *(p for p in TestPattern if p is not TestPattern.DRAWING)])
 @pytest.mark.parametrize("turn", [0, 90])
-def test_outside_the_placement_every_ground_is_black(pattern, turn):
+def test_outside_the_placement_every_ground_but_a_drawing_is_black(pattern, turn):
     board = picture_board(LANDSCAPE, MODULES)
     width, height = target_size(SCREEN, turn)
     inside = 0
@@ -133,9 +142,24 @@ def test_a_raw_patch_is_its_level_and_a_patch_goes_through_the_displays_steps():
     `display_steps` of the level decoded, then dithered."""
     centre = (PLACEMENT.x + PLACEMENT.width // 2, PLACEMENT.y + PLACEMENT.height // 2)
     assert ground(TestPattern.PATCH_RAW, *centre)[:3] == tuple(v / 255 for v in PATCH_LEVEL)
-    expected = display_steps(tuple(srgb_to_linear(v / 255) for v in PATCH_LEVEL), operations(TestPattern.PATCH))
+    expected = display_steps(tuple(display_decoded(v / 255) for v in PATCH_LEVEL), operations(TestPattern.PATCH))
     assert ground(TestPattern.PATCH, *centre)[:3] == pytest.approx(
         tuple(min(1.0, max(0.0, dithered(v, *centre))) for v in expected))
+
+
+@pytest.mark.parametrize("turn", [0, 90])
+def test_a_drawing_is_its_boxes_at_the_screens_own_pixels_whatever_its_turn(turn):
+    """Later boxes over earlier ones, inside the Frame or out, black between."""
+    size, seen = target_size(SCREEN, turn), {}
+    for y in range(size[1]):
+        for x in range(size[0]):
+            seen[screen_pixel(x, y, size, turn)] = ground(TestPattern.DRAWING, x, y, turn)
+    assert len(seen) == SCREEN[0] * SCREEN[1]
+    for at, value in (((3, 3), (.5, .25, 1.0)), ((0, 0), (0, 0, 0)), ((10, 10), (1, 1, 1)), ((10, 11), (0, 0, 0)),
+                      ((30, 10), (200 / 255,) * 3), ((31, 10), (10 / 255,) * 3), ((30, 30), (1, 1, 1)),
+                      ((31, 31), (60 / 255,) * 3)):
+        assert drive_at(DRAWING, *at) == pytest.approx(value, abs=1e-4)
+        assert seen[at][:3] == pytest.approx(value, abs=.5 / 255), at
 
 
 def test_white_is_the_displays_white_inside_the_placement():
@@ -207,6 +231,7 @@ def recording_gl() -> MagicMock:
     gl = MagicMock()
     gl.GL_NO_ERROR = 0
     gl.glGetError.return_value = 0
+    gl.glCheckFramebufferStatus.return_value = gl.GL_FRAMEBUFFER_COMPLETE
     gl.glGetUniformLocation.side_effect = lambda program, name: name
     gl.glGenTextures.side_effect = iter(range(10, 100))
     return gl
@@ -251,16 +276,18 @@ def test_a_draw_maps_each_target_pixel_to_its_screen_point(turn):
         assert point == pytest.approx(buffer_to_picture(x + .5, y + .5, size, turn))
     assert uniforms(gl, "pattern_code") == [(PATTERN_CODES[TestPattern.GREY_RAMP],)]
     assert uniforms(gl, "placement") == [(16.0, 15.0, 32.0, 18.0)] and uniforms(gl, "screen_size") == [(64.0, 48.0)]
-    gl.glDrawArrays.assert_called_once()
+    assert gl.method_calls[-2][0] == "glDrawArrays"      # after the look's textures, the ground itself
 
 
 def test_the_qr_is_uploaded_only_when_its_modules_change():
     gl = recording_gl()
     patterns = PatternPass(gl)
-    uploads = len(gl.glTexImage2D.call_args_list)          # the board's raster, once
+    patterns.draw(request(TestPattern.WHITE), Target(SCREEN))   # the look's textures, once
+    uploads = len(gl.glTexImage2D.call_args_list)
     for modules in (MODULES, MODULES, None, MODULES):
         patterns.draw(request(TestPattern.TARGET_POST_SOFTWARE, modules=modules), Target(SCREEN))
     assert len(gl.glTexImage2D.call_args_list) == uploads + 1
-    assert uniforms(gl, "board_qr_modules") == [(len(MODULES),), (len(MODULES),), (0,), (len(MODULES),)]
+    assert uniforms(gl, "board_qr_modules") == [(0,), (len(MODULES),), (len(MODULES),), (0,), (len(MODULES),)]
+    made = gl.glGenTextures.call_count
     patterns.close()
-    assert gl.glDeleteTextures.call_count == 2              # the raster and the QR
+    assert gl.glDeleteTextures.call_count == made

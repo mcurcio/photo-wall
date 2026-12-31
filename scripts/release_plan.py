@@ -247,7 +247,8 @@ _NODE_DEBS: Final = (*_PROJECT, ".github/workflows/node-components.yml", "debian
                      "contracts/**", "nodeapi/**", "uplink/**", "player/**", "appliance/kernel/**",
                      "appliance/feed.py", "appliance/feed_socket.py",
                      "appliance/host/**",
-                     "appliance/display_host/**", "appliance/health/**", "appliance/apps/**",
+                     "appliance/display_host/**", "appliance/health/**", "appliance/logs/**",
+                     "appliance/page/**", "appliance/apps/**",
                      "appliance/process_identity.py",
                      "appliance/boot/**", "appliance/node_boot_handoff.py",
                      "appliance/netboot_init.py", "appliance/bootstrap.py",
@@ -255,6 +256,7 @@ _NODE_DEBS: Final = (*_PROJECT, ".github/workflows/node-components.yml", "debian
                      "appliance/launchers/**", "appliance/bus/**",
                      "appliance/systemd/photo-wall-*.service",
                      "appliance/systemd/photo-wall-*.path",
+                     "appliance/systemd/photo-wall-*.socket",
                      "appliance/systemd/photowall*.slice",
                      "appliance/systemd/photo-wall-node.target")
 
@@ -454,7 +456,8 @@ SUITES: Final = (
                  ".github/actions/docker-hub-mirror/action.yml",
                  ".github/actions/node-builder/action.yml",
                  "central/**/*.py", "appliance/*.py", "media/__init__.py", "media/models.py",
-                 "media/prepare.py", "media/library_client.py", "central/migrations/*_node_*.sql",
+                 "media/prepare.py", "media/video_check.py", "media/library_client.py",
+                 "central/migrations/*_node_*.sql",
                  "uv.lock")),
 )
 SUITE_JOBS: Final = frozenset(suite.job for suite in SUITES)

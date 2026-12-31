@@ -108,8 +108,8 @@ def line_slices() -> dict[str, Slice]:
     """One slice per store line (`contracts.node_link.STORE_LINES`) at its full bytes and streams: a
     state bucket by STATE_TABLE, a desired bucket by `desired_documents` where the line has a third
     stream, and the line's events (observations for apps and content, kept six hours; records for
-    the rest) taking every byte the keyed buckets leave. With the WALL mirror, 14 of the
-    server's 17 streams and 10 of 12 MiB (E3b design §7.3)."""
+    the rest) taking every byte the keyed buckets leave. With the WALL mirror, 16 of the
+    server's 17 streams and 11 of 12 MiB (E3b design §7.3)."""
     slices = {}
     for name, line in STORE_LINES.items():
         keyed = [state_bucket(name, STATE_TABLE)]
@@ -405,6 +405,25 @@ async def central(hub: BusServer, serial: str, **options) -> Client:
 async def wall_writer(hub: BusServer) -> Client:
     """Central's client in the wall-wide account."""
     return await _connect(hub.client_url, user=WALL_WRITER_USER, password=WALL_WRITER_USER)
+
+
+async def until_walled(hub: BusServer, seconds: float) -> None:
+    """Wait until Central has created WALL on the running `hub`, which it does once the hub has
+    reloaded its accounts. A Node reader that creates its WALL mirror before that is served late: the
+    Node's server asks the hub again some 12 s after "stream not found", and over 30 s after a
+    request the reload lost."""
+    client = await wall_writer(hub)
+
+    async def walled() -> bool:
+        try:
+            await client.jetstream().stream_info(WALL_STREAM)
+        except (nats.errors.Error, asyncio.TimeoutError):   # not created yet; reloading
+            return False
+        return True
+    try:
+        await until(walled, seconds, "Central creates WALL on its hub")
+    finally:
+        await client.close()
 
 
 async def local(node: BusServer, **options) -> Client:

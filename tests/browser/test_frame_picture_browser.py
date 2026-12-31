@@ -662,7 +662,11 @@ def test_black_level_says_how_to_read_it_and_once_ended_is_asked_for_again(page,
         first = _off_thread(_picture, registry).test_pattern.ask
 
         pi.bound_over = False
-        _show(page, "Black level")
+        # Waited for: the document still holding the first pattern can say it is shown before the
+        # second edit is sent.
+        with page.expect_request(lambda request: request.url.endswith("/test-pattern-edits")
+                                 and request.method == "POST"):
+            _show(page, "Black level")
         expect(group).to_contain_text(SHOWN)
         expect(group).to_contain_text(READING)
         assert [body["test_pattern"] for _at, body in edits] == ["black-level", "black-level"], edits

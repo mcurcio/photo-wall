@@ -95,6 +95,10 @@ class MediaReady(AssetReady):
     height: int  # > 0
     duration: float | None  # set iff a video
     made_from: str  # media.library_client.FetchStep, or "legacy" for a pre-087 variant
+    # How a video's copy was made: () repackaged (the same pictures in a clean file), else why it
+    # had to be converted (`media.video_check.Mismatch`); None for a photo, and for a video
+    # prepared before decision 0045.
+    converted_because: tuple[str, ...] | None = None
 
     def __post_init__(self) -> None:
         AssetReady.__post_init__(self)
@@ -106,6 +110,10 @@ class MediaReady(AssetReady):
             raise ValueError("invalid_duration")
         if not isinstance(self.made_from, str) or not 1 <= len(self.made_from) <= 32:
             raise ValueError("invalid_made_from")
+        because = self.converted_because
+        if because is not None and (self.duration is None or not isinstance(because, tuple)
+                                    or not all(isinstance(reason, str) for reason in because)):
+            raise ValueError("invalid_converted_because")
 
 
 @dataclass(frozen=True, slots=True)

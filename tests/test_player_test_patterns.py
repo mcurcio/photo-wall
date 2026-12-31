@@ -9,6 +9,7 @@ from __future__ import annotations
 import pytest
 
 from contracts.calibration_target import TargetCode
+from contracts.display_curve import display_encoded
 from contracts.frame_fit import Placement
 from contracts.frame_lighting import AT_FULL, FarLight, FrameLighting, Paper, WashLight
 from contracts.lut import LUT_BYTES
@@ -25,14 +26,13 @@ from player.geometry import (
     BLACK_LEVEL_STEPS,
     GREY_RAMP_STEPS,
     SIGNAL_LEVELS,
-    encode_srgb,
     final_pixel,
     pattern_signal,
     picture_board,
     picture_lights,
     placement_uv,
 )
-from player.pattern_pass import PATTERN_CODES, _fragment
+from player.pattern_pass import _FRAGMENT, PATTERN_CODES
 
 SIZE_MM = (598.0, 336.0)                         # a 27" 16:9 picture's physical size
 GLOWING_TABLE = bytes([200]) * LUT_BYTES        # every colour to a bright grey: a LUT nobody misses
@@ -51,7 +51,8 @@ def lights():
 
 def operations(slope=1.0, *, rgb=(1.0, 1.0, 1.0), pattern=None) -> PictureOperations:
     return PictureOperations("HDMI-A-1", 1, rgb, slope, 1.0, DISPLAY, test_pattern=pattern,
-                             test_level=(128, 128, 128) if pattern in PATCH_PATTERNS else None)
+                             test_level=(128, 128, 128) if pattern in PATCH_PATTERNS else None,
+                             drawing=((0, 0, 9, 9, 0, 1, 2, 3),) if pattern is TestPattern.DRAWING else None)
 
 
 def test_white_is_the_tvs_own_white_through_the_displays_steps_only():
@@ -65,7 +66,7 @@ def test_white_is_the_tvs_own_white_through_the_displays_steps_only():
                        opening_uv=(.3, .7)) == (0.0, 0.0, 0.0, 1.0)
     cool = operations(rgb=(.9, .95, 1.0), pattern=TestPattern.WHITE)
     assert final_pixel((0.0, 0.0, 0.0), cool, inside=True, lights=lit, x=.5, y=.5, opening_uv=(.5, .5))[:3] == (
-        pytest.approx(tuple(encode_srgb(m) for m in (.9, .95, 1.0)), abs=1e-12))
+        pytest.approx(tuple(display_encoded(m) for m in (.9, .95, 1.0)), abs=1e-12))
     photo_white = final_pixel((1.0, 1.0, 1.0), operations(), inside=True, lights=lit, x=.5, y=.5)
     assert photo_white[0] < .75         # the dim room really dims a photo: the comparison is not vacuous
 
@@ -101,8 +102,8 @@ def test_black_level_is_raw_whatever_the_settings():
     assert final_pixel((0.0, 0.0, 0.0), operations(.5), inside=True, lights=lit, x=.5, y=.5)[0] > .1
 
 
-@pytest.mark.parametrize("pattern", list(TestPattern))
-def test_no_pattern_paints_outside_the_frame(pattern):
+@pytest.mark.parametrize("pattern", [pattern for pattern in TestPattern if pattern is not TestPattern.DRAWING])
+def test_no_pattern_but_a_drawing_paints_outside_the_frame(pattern):
     """A Frame's Placement on an 80 x 80 screen: every pattern is black wherever the screen point is
     not the Frame's picture (`placement_uv` None), whatever it would draw there."""
     placement = Placement(20, 25, 40, 30)
@@ -134,8 +135,6 @@ def test_a_pattern_needs_the_pictures_uv():
 def test_the_shader_names_every_pattern():
     assert set(PATTERN_CODES) == {None, *TestPattern} and PATTERN_CODES[None] == 0
     assert len(set(PATTERN_CODES.values())) == len(PATTERN_CODES)
-    for lut_on in (False, True):
-        source = _fragment(lut_on)
-        assert f"#define PATTERN_COMMISSIONING_GRID {PATTERN_CODES[None]}\n" in source
-        for pattern in TestPattern:
-            assert f"#define PATTERN_{pattern.name} {PATTERN_CODES[pattern]}\n" in source
+    assert f"#define PATTERN_COMMISSIONING_GRID {PATTERN_CODES[None]}\n" in _FRAGMENT
+    for pattern in TestPattern:
+        assert f"#define PATTERN_{pattern.name} {PATTERN_CODES[pattern]}\n" in _FRAGMENT

@@ -6,7 +6,8 @@ conformance suite):
   `RuntimeError("transaction_not_open")`.
 - PB2 A latest `transient` outcome with `retry_not_before > now`: insert nothing, return
   `SettledHandle(Failed(False, reason, retry_not_before - now))`.
-- PB3 A latest `terminal` outcome without `retry_terminal`: insert nothing, return
+- PB3 A latest `terminal` outcome without `retry_terminal`, or one that killed its workers whatever
+  the caller asks: insert nothing, return
   `SettledHandle(Failed(True, reason, None))`.
 - PB4 Otherwise read `since` (the key's current outcome sequence, 0 if none), then defer. A merge
   into a pending copy is success. With a copy running, a pending copy is inserted: an asset job's

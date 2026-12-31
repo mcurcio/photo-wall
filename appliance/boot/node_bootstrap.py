@@ -15,7 +15,7 @@ from appliance.boot.bus_environment import write_bus_environment
 from appliance.boot.preparer import DownloadPreparer
 from appliance.boot.storage_mount import mount_storage
 from appliance.kernel.boot_stage import run_stage
-from appliance.kernel.capacity import STORE, admit_cold, memory_values
+from appliance.kernel.capacity import MEDIA_CACHE_BYTES, STORE, admit_cold, memory_values
 from appliance.kernel.clock import boot_id
 from appliance.kernel.image_mount import ImageMounter, SystemdImageMounter
 from appliance.node_boot_handoff import HANDOFF, read_node_handoff
@@ -79,7 +79,7 @@ def materialize_handoff(*, root: Path = Path("/")) -> tuple:
         write_atomically(directory / (name + ".json"), json.dumps(value, sort_keys=True).encode(), mode=0o600)
     # A public app endpoint and bounded volatile cache are configuration, not credentials.
     write_atomically(root / "etc/photo-wall/public.json", json.dumps({"schema": 1,
-        "central_origin": central, "cache_dir": "/tmp/media", "cache_bytes": 64 * 1024**2}).encode(), mode=0o644)
+        "central_origin": central, "cache_dir": "/tmp/media", "cache_bytes": MEDIA_CACHE_BYTES}).encode(), mode=0o644)
     return central, offer, abi
 
 

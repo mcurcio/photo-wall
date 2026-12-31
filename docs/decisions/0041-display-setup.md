@@ -3,6 +3,8 @@
 
 **Date:** 2026-12-17 · **Page kind:** decision · **Status:** built in [#176](https://github.com/mcurcio/photo-wall/pull/176), awaiting the owner's review. **Layer:** system (the picture document and the Player, a meter on a Node's host line, a lamp ask to Home Assistant through Galleria, a setup run in Central, the console's Picture tab). **Builds on:** [0022](0022-picture-hardware-and-software-apart.md) (hardware and software apart), [0024](0024-display-tuning.md) (the picture session, test patterns), [0028](0028-room-light.md) (room light, the Display's light; amended below), [0037](0037-each-layer-states-itself.md) (each device states itself on its own bus). **Supersedes in part:** [0026](0026-calibration-targets.md) and [0027](0027-calibration-targets-v2.md) (printed boards and the agent-read reader are no longer the way a Display is set; they stay for the bench).
 
+**Amended 2026-12-31** by [0048](0048-setup-by-eye.md): the by-eye pass and its route are replaced by Overview's Set up this Frame; the Player's starting curve is a plain 2.2 power, so corrections kept before it were cleared; lamps go back to Adaptive Lighting. The metered run stands.
+
 **Decision owner:** the owner. His words are quoted; everything else here is a design choice, revisable.
 
 **Pages:** research and validation, [phase 1](https://claude.ai/artifact/WepjQPodNvvKq5S4Z2K6Nh) (its "Validation" and "Revision" sections hold the simulations every number below comes from); the design, [Display setup: simple first, powerful when wanted](https://claude.ai/artifact/5JDTsi28m1myS4UsiB3gag); the mockups, [canvas](https://claude.ai/artifact/NfaQi8iUm1fhD8o7TfTDi3).
@@ -98,7 +100,7 @@ The console's **Set up this display** (slice 1 built the by-eye pass) gains **St
 - **Camera colour is approximate** until a colorimeter has read that display model once (validation: camera-only ΔE 3 to 6 on saturated colours).
 - **The meter is temporary equipment:** a Node on a tripod, removed after the run. Daylight learns only while a meter is out (or from Home Assistant's lux, if one is added later).
 - **A lamp Home Assistant cannot dim** is a two-level table (off and on).
-- **More than four lights per Frame** wait on FRAME_LIGHTS_MAX: every lamp is learned and its response kept, but a Frame's lighting still holds four.
+- **More than four lights per Frame** came with [0047](0047-a-simpler-look.md): up to 16.
 - **The Player's shader change needs render-bench evidence on the Pi** before merge; this environment cannot reach the test Pi.
 - **Not chosen:** a meter reached over HTTP (0037 makes each device state itself on its bus); a power-law dimmer (the validation found tables twice as accurate); a cloud-cover question in the flow (the owner's rule).
 
@@ -129,7 +131,7 @@ Where the build differs from the decision above, and what it leaves for the benc
 | Daylight | A modelled Sensor (source `daylight-model`, address the Frame's id) on the room-lights document, recorded every 5 min by the scheduler step `daylight-model` with the shrunk estimate. No weather source is wired yet: the cloud cover is always unknown, so the estimate carries the wider spread (1.2 stops at the 95th percentile) and shrinks more. |
 | After dark | A lamp whose bracket is too noisy is marked "check after dark" in its Found record and the status; the person runs setup again after dark. The automatic re-check at sun -6 degrees is not built. |
 | All settings | The existing Picture sections stay the place to change each part by hand; a hand change through the by-eye pass records the parts it touched as by eye. A per-part Found view is not built. |
-| FRAME_LIGHTS_MAX | Stays 4 (the display host's 1536-byte lighting and 4096-byte trial buffers, and the shader cost). Raising it is a follow-up that needs the render bench. |
+| FRAME_LIGHTS_MAX | Stays 4 (the display host's 1536-byte lighting and 4096-byte trial buffers, and the shader cost). Raising it is a follow-up that needs the render bench. Raised to 16 by [0047](0047-a-simpler-look.md). |
 | Simulated hardware | `central/display_setup/simulated.py` (a panel, a meter, lamps and a sky) drives the run end to end in the tests. |
 
 Not proven here (bench): the Player's shader change on the Pi (render bench), the camera stack (Picamera2) in the Node image, the IMX708 colour constants against a colorimeter, `spotread` with the Display Pro HL, a whole run against a real display and Home Assistant.

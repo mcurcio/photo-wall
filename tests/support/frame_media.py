@@ -120,7 +120,8 @@ class FakePreparer:
         self.outputs = outputs
         self.recipes: list = []
 
-    async def prepare_rendition(self, asset, rendition, destination: Path, *, recipe=None):
+    async def prepare_rendition(self, asset, rendition, destination: Path, *, recipe=None,
+                                may_convert=True):
         self.recipes.append(recipe)
         data = next(self.outputs)
         with open(destination, "xb") as stream:

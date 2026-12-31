@@ -51,7 +51,9 @@ def _produced(row: dict[str, Any]) -> AssetReady | None:
         return None
     detail = row.get("produced_detail")
     if detail is not None:
-        return MediaReady(size=row["produced_size"], sha256=row["produced_sha256"], **detail)
+        because = detail.get("converted_because")
+        return MediaReady(size=row["produced_size"], sha256=row["produced_sha256"], **{
+            **detail, "converted_because": None if because is None else tuple(because)})
     return AssetReady(size=row["produced_size"], sha256=row["produced_sha256"])
 
 

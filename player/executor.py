@@ -9,12 +9,13 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from threading import RLock
 
-from contracts.continuation import continuation_layers, continuation_source
+from contracts.continuation import continuation_layers, continuation_source, continuation_sources
 from contracts.layers import PlayerReason
 from contracts.models import (
     PREPARE_SECONDS,
     CarriedPhoto,
     Commit,
+    Continuation,
     Failure,
     Layer,
     LostGrant,
@@ -122,6 +123,16 @@ class _Assignment:
     reported: tuple | None = None
 
 
+@dataclass
+class _Spare:
+    """A photo the held plan lists as a spare (decision 0056), apart from the plan's assignments: it is
+    never fetched, prepared, started or reported. `path`: its file while the cache holds it (it is
+    not pinned, so a planned photo's download may take its room)."""
+
+    layer: Layer
+    path: Path | None = None
+
+
 @dataclass(frozen=True)
 class _Retained:
     local: LocalLayer
@@ -134,6 +145,7 @@ def _content_identity(layer: Layer) -> tuple:
     return (
         layer.run_id, layer.output_id, layer.frame_id, layer.binding_generation,
         layer.variant, layer.presentation, layer.start, layer.end, layer.media_origin,
+        layer.ends_early,
     )
 
 
@@ -188,6 +200,7 @@ class Executor:
         self._plan: Plan | None = None
         self._assignments: dict[str, _Assignment] = {}
         self._inactive: dict[str, _Assignment] = {}
+        self._spares: dict[str, _Spare] = {}
         self._cancelled: set[str] = set()
         self._invalidated: set[str] = set()
         self._retained: dict[str, _Retained] = {}
@@ -252,13 +265,15 @@ class Executor:
         return None
 
     def _current_authority(self, assignment: _Assignment) -> bool:
-        binding = self._binding(assignment.layer.output_id)
+        return self._bound(assignment.layer)
+
+    def _bound(self, layer: Layer) -> bool:
+        """Whether `layer` is not cancelled and its Output is enabled and bound as it names it."""
+        binding = self._binding(layer.output_id)
         return bool(
-            binding and assignment.layer.assignment_id not in self._cancelled
+            binding and layer.assignment_id not in self._cancelled
             and self._config and binding.output_id in self._config.enabled_outputs
-            and (binding.frame_id, binding.generation) == (
-                assignment.layer.frame_id, assignment.layer.binding_generation
-            )
+            and (binding.frame_id, binding.generation) == (layer.frame_id, layer.binding_generation)
         )
 
     def accept_configuration(self, configuration: PlayerConfiguration) -> bool:
@@ -286,6 +301,7 @@ class Executor:
                     self._retired_outputs.update({b.output_id: b for b in self._config.bindings})
                 self._renderer_releases.update(self._assignments)
                 self._assignments.clear()
+                self._spares.clear()
                 self._inactive.clear()
                 self._retained.clear()
                 self._established_retention.clear()
@@ -387,6 +403,11 @@ class Executor:
             self._renderer_releases.update(set(self._assignments) - set(next_assignments))
             self._assignments = next_assignments
             self._plan = plan
+            self._spares = {
+                source.assignment_id: _Spare(source, held.path if held is not None else None)
+                for continuation in plan.continuations if continuation.spares
+                for source in continuation_sources(plan, continuation)[:len(continuation.spares)]
+                for held in (self._spares.get(source.assignment_id),)}
             self._revoked.clear()
             self._last_plan_id, self._last_revision = plan.plan_id, plan.revision
             self._last_revocation_sequence = 0
@@ -468,19 +489,20 @@ class Executor:
             self._pin_intents[assignment.owner] = assignment.layer.variant.key
             return True
 
-    def verify_secured(self) -> None:
-        """Worker-only exact-byte verification; revoke readiness on local damage."""
+    def verify_secured(self, *, rehash: bool = True) -> None:
+        """Worker-only verification of every secured file; revoke readiness on local damage. `rehash`:
+        by its exact bytes; else only a file touched since its bytes were last hashed is read."""
         with self._cache_work:
-            self._verify_secured()
+            self._verify_secured(rehash)
 
-    def _verify_secured(self) -> None:
+    def _verify_secured(self, rehash: bool) -> None:
         with self._lock:
             items = tuple(self._assignments.items())
         for key, assignment in items:
             if not assignment.secured or assignment.layer.variant is None:
                 continue
             try:
-                path = self.cache.path_for(assignment.layer.variant)
+                path = self.cache.path_for(assignment.layer.variant, rehash=rehash)
             except (CacheError, OSError):
                 path = None
             with self._lock:
@@ -504,7 +526,7 @@ class Executor:
             retained_items = tuple(self._retained.items())
         for output_id, retained in retained_items:
             try:
-                path = self.cache.path_for(retained.local.layer.variant)
+                path = self.cache.path_for(retained.local.layer.variant, rehash=rehash)
             except (CacheError, OSError):
                 path = None
             if path is None:
@@ -537,6 +559,7 @@ class Executor:
                 with self._lock:
                     if self._retained.get(item.binding.output_id) is item:
                         del self._retained[item.binding.output_id]
+        self._look_for_spares()
         with self._lock:
             releases = set(self._pin_intents) - self._desired_owners()
         for owner in releases:
@@ -547,6 +570,39 @@ class Executor:
                 # Assignment owners are epoch-scoped and never revived after cancel.
                 if owner not in self._desired_owners():
                     self._pin_intents.pop(owner, None)
+
+    def _look_for_spares(self) -> None:
+        """Worker: which spares the cache still holds, each file's bytes checked once, when it is found,
+        and a pin for each slot made from one: the only pins a spare's copy has. A slot whose file is
+        gone by then is dropped, so its turn shows another photo."""
+        with self._lock:
+            spares = tuple(self._spares.values())
+            slots = [(key, a) for key, a in self._assignments.items()
+                     if a.source in self._spares and a.owner not in self._pin_intents]
+        for key, slot in slots:
+            try:
+                self.cache.pin(slot.layer.variant, slot.owner)
+                kept = slot.path is not None and slot.path.is_file()
+            except (CacheError, OSError):
+                kept = False
+            with self._lock:
+                if kept:
+                    self._pin_intents[slot.owner] = slot.layer.variant.key
+                elif not slot.prepared and self._assignments.get(key) is slot:
+                    # Its file went to a planned photo first: the turn is made again from what is held.
+                    del self._assignments[key]
+                    self._renderer_releases.add(key)
+                    if (spare := self._spares.get(slot.source)) is not None:
+                        spare.path = None
+        for spare in spares:
+            try:
+                path = (spare.path if spare.path is not None and spare.path.is_file()
+                        else self.cache.path_for(spare.layer.variant))
+            except (CacheError, OSError):
+                path = None
+            with self._lock:
+                spare.path = path
+
     def _desired_owners(self) -> set[str]:
         now = self._now()
         desired = {a.owner for a in self._assignments.values() if a.acquiring or (
@@ -689,19 +745,40 @@ class Executor:
                     if (source := self._assignments.get(photo)) is not None and source.secured
                     and source.path is not None and source.source is None
                     and photo not in self._revoked and self._current_authority(source)}
+            if self._may_use_spares(continuation):
+                held |= {spare.spare_id for spare in continuation.spares
+                         if (known := self._spares[spare.spare_id]).path is not None
+                         and self._bound(known.layer)}
             for layer in continuation_layers(plan, continuation, held=held, start=now,
                                              end=self._continued_until(continuation.output_id, now)):
                 key = layer.assignment_id
                 if (key in self._assignments or key in self._cancelled
-                        or (layer.output_id, layer.start) in made):
+                        or (layer.output_id, layer.start) in made
+                        or self._over_a_made_slot(layer, continuation.lead)):
                     continue
                 found = continuation_source(plan, key, at=layer.start)
                 if found is None:
                     continue
-                source = self._assignments[found[2].assignment_id]
+                named = found[2].assignment_id
+                source = self._spares.get(named) or self._assignments[named]
                 self._assignments[key] = _Assignment(
                     layer, f"pwexec:{self.player_id}:{self._last_epoch}:{key}", secured=True,
-                    path=source.path, source=source.layer.assignment_id)
+                    path=source.path, source=named)
+
+    def _may_use_spares(self, continuation: Continuation) -> bool:
+        """A continuation's spares (decision 0056) go on while its Run does: not once Central withdrew
+        every photo of the plan it lists."""
+        return not self._cancelled.union(self._revoked).issuperset(continuation.photos)
+
+    def _over_a_made_slot(self, layer: Layer, lead: float) -> bool:
+        """Whether a continuation's `layer` would overlap a slot already made of its Run on its
+        Output by more than their cross-fade. Videos make slots of different lengths (decision
+        0043), so a change of what is held moves the later slots; those made stand."""
+        return any(made.source is not None and made.layer.output_id == layer.output_id
+                   and made.layer.run_id == layer.run_id
+                   and made.layer.start < layer.end - lead - 1e-3
+                   and layer.start < made.layer.end - lead - 1e-3
+                   for made in self._assignments.values())
 
     def _continued_until(self, output_id: str, now: float) -> float:
         """How far ahead slots are made on `output_id`: the prepare lead, and past the end of every
@@ -856,7 +933,7 @@ class Executor:
                 if result.status == "pending" and (
                         assignment.deferred or (assignment.started and assignment.prepared)):
                     # Its decode for the reveal is in flight, or a picture already playing is being
-                    # finished again (the room lights, the picture settings or its Position changed):
+                    # finished again (the picture settings, its lighting or its Position changed):
                     # still ready, its grant kept. The screen keeps the finished picture meanwhile
                     # (`present` answers "pending"), never what the layer covers.
                     assignment.failure = None
@@ -1192,7 +1269,12 @@ class Executor:
 
     def _drop_slots_of(self, sources: set[str]) -> None:
         """Decision 0032: the continuation slots made from `sources` go with them (a cancelled or
-        invalidated photo is no longer held, so `_continue` makes no new one)."""
+        invalidated photo is no longer held, so `_continue` makes no new one), and those made from
+        the spares of a continuation left with no photo of its own."""
+        if self._plan is not None:
+            sources = sources | {spare.spare_id for continuation in self._plan.continuations
+                                 if not self._may_use_spares(continuation)
+                                 for spare in continuation.spares}
         for key, assignment in tuple(self._assignments.items()):
             if assignment.source in sources:
                 del self._assignments[key]

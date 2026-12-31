@@ -9,8 +9,9 @@ from contracts.continuation import (
     continuation_assignment_id,
     continuation_layers,
     continuation_source,
+    spare_id,
 )
-from contracts.models import Continuation, Layer, OutputBinding, Plan, Variant
+from contracts.models import Continuation, Layer, OutputBinding, Plan, SparePhoto, Variant
 from contracts.photo_crop import CENTRED
 
 
@@ -51,6 +52,16 @@ def test_each_slot_is_a_turn_less_its_lead_cycling_the_listed_photos():
     assert all(layer.assignment_id.startswith(CONTINUATION_PREFIX) for layer in layers)
 
 
+def test_a_continuation_that_keeps_its_steps_gives_each_photo_its_layers_length():
+    """Decision 0054, One video leads: Frames holding the same steps repeat them together. Mutation
+    probe: drop the `keeps_steps` branch of contracts/continuation.py `_turn_seconds`."""
+    plan, continuation = _plan(keeps_steps=True)
+    long = plan.layers[1].model_copy(update={"end": 41})      # its turn: 11 to 41, a 30 s step
+    plan = plan.model_copy(update={"layers": (plan.layers[0], long, plan.layers[2])})
+    layers = continuation_layers(plan, continuation, held={"a", "b", "c"}, start=30, end=90)
+    assert [(layer.start, layer.end) for layer in layers] == [(29, 40), (39, 70), (69, 79), (78, 89), (88, 119)]
+
+
 def test_a_photo_not_held_is_skipped_and_none_held_gives_nothing():
     plan, continuation = _plan()
     layers = continuation_layers(plan, continuation, held={"a", "c"}, start=30, end=60)
@@ -89,3 +100,85 @@ def test_the_generator_refuses_a_foreign_continuation_an_empty_window_and_a_nega
         continuation_layers(plan, continuation, held={"a"}, start=10, end=10)
     with pytest.raises(ValueError, match="negative slot"):
         continuation_assignment_id(continuation, -1, "a")
+
+
+def _with_video(duration, **fields):
+    plan, _ = _plan(**fields)
+    clip = Variant(asset_id="asset-b", recipe_id="e" * 64, sha256="a" * 64, size=20, media_type="video/mp4",
+                   width=30, height=20, duration=duration)
+    layers = tuple(Layer(**{**layer.model_dump(), "variant": clip, "after_end": "leave_as_is"})
+                   if layer.assignment_id == "b" else layer for layer in plan.layers)
+    plan = plan.model_copy(update={"layers": layers})
+    return plan, plan.continuations[0]
+
+
+def test_a_video_slot_lasts_the_video_and_the_next_starts_its_lead_before_the_end():
+    """Decision 0043, cut off from Central too."""
+    plan, continuation = _with_video(25)
+    held = {"a", "b", "c"}
+    layers = continuation_layers(plan, continuation, held=held, start=30, end=100)
+    assert [(layer.start, layer.end) for layer in layers] == [
+        (29, 40), (39, 64), (63, 74), (73, 84), (83, 108)]
+    late = continuation_layers(plan, continuation, held=held, start=10_000, end=10_050)
+    assert all(earlier.end - 1 == later.start for earlier, later in zip(late, late[1:]))
+    assert late[0].start <= 10_000 < late[0].end
+    # Central names each slot without knowing what the Player held.
+    for some in (held, {"b"}, {"a", "b"}):
+        for layer in continuation_layers(plan, continuation, held=some, start=10_000, end=10_050):
+            found = continuation_source(plan, layer.assignment_id, at=layer.start + 1)
+            assert found is not None and found[2].variant == layer.variant
+
+
+def test_a_video_shorter_than_its_two_fades_holds_its_last_frame():
+    plan, continuation = _with_video(1.5)
+    layers = continuation_layers(plan, continuation, held={"b"}, start=30, end=33)
+    assert [(layer.start, layer.end) for layer in layers] == [(29, 31), (30, 32), (31, 33), (32, 34)]
+    assert layers[0].position(31) == 1.5
+
+
+def _spare(asset, **fields):
+    variant = Variant(asset_id=asset, recipe_id="e" * 64, sha256="b" * 64, size=20,
+                      media_type="image/jpeg", width=30, height=20)
+    return SparePhoto(**{"spare_id": spare_id("hdmi1", "run", variant), "variant": variant,
+                         "crop": CENTRED, **fields})
+
+
+def test_a_round_shows_the_spares_first_then_the_plans_own_photos():
+    """Decision 0056: past the plan the first picture is one not seen lately, never the one just shown;
+    a spare the Player no longer holds is passed over. Mutation probe: list the spares last."""
+    old, older = _spare("old"), _spare("older", after_end="leave_as_is")
+    plan, continuation = _plan(spares=(older, old))
+    every = {"a", "b", "c", older.spare_id, old.spare_id}
+    layers = continuation_layers(plan, continuation, held=every, start=30, end=90)
+    assert [layer.variant.asset_id for layer in layers] == [
+        "older", "old", "asset-a", "asset-b", "asset-c", "older", "old"]
+    assert [layer.after_end for layer in layers[:2]] == ["leave_as_is", "leave_as_is"]
+    assert all(layer.end - layer.start == 11 and layer.fade_in == 1 and not layer.awaits_grant
+               for layer in layers)
+    without = continuation_layers(plan, continuation, held=every - {older.spare_id}, start=30, end=50)
+    assert [layer.variant.asset_id for layer in without] == ["old", "asset-a", "asset-b"]
+
+
+def test_a_slot_of_a_spare_names_it_and_a_spare_keeps_its_id_across_plans():
+    """Central reads a slot's photo off the plan; the Player keeps what it holds of a spare from plan
+    to plan by its id."""
+    spare = _spare("old")
+    plan, continuation = _plan(spares=(spare,))
+    slot = continuation_layers(plan, continuation, held={spare.spare_id}, start=30, end=35)[0]
+    found = continuation_source(plan, slot.assignment_id, at=32)
+    assert found is not None and found[2].variant.asset_id == "old"
+    assert spare_id("hdmi1", "run", spare.variant) == spare.spare_id
+    assert spare_id("hdmi2", "run", spare.variant) != spare.spare_id
+    remade = spare.variant.model_copy(update={"recipe_id": "f" * 64})
+    assert spare_id("hdmi1", "run", remade) != spare.spare_id
+
+
+def test_a_video_a_spare_named_twice_and_spares_that_part_kept_steps_are_refused():
+    video = Variant(asset_id="clip", recipe_id="e" * 64, sha256="b" * 64, size=20,
+                    media_type="video/mp4", width=30, height=20, duration=5)
+    with pytest.raises(ValueError, match="still photo"):
+        _spare("clip", variant=video)
+    with pytest.raises(ValueError, match="spare named twice"):
+        _plan(spares=(_spare("old"), _spare("old")))
+    with pytest.raises(ValueError, match="keeps its steps"):
+        _plan(spares=(_spare("old"),), keeps_steps=True)

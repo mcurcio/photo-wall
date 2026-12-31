@@ -242,7 +242,7 @@ DECODE_DESCRIPTORS = r"""
 import gc, json, os, resource, struct, sys, time, zlib
 from pathlib import Path
 os.environ["GST_REGISTRY"] = "/tmp/gst-registry.bin"
-sys.path[:0] = ["/usr/lib/photo-wall/player"]
+sys.path[:0] = ["/usr/lib/photo-wall/player", "/usr/lib/photo-wall/common"]
 from player.decode import StillDecode, StillRegion, VideoFrames, VideoRefused
 decodes = int(sys.argv[1])
 
@@ -305,7 +305,7 @@ STILL_WINDOW = r"""
 import json, os, struct, sys, time, zlib
 from pathlib import Path
 os.environ["GST_REGISTRY"] = "/tmp/gst-registry.bin"
-sys.path[:0] = ["/usr/lib/photo-wall/player"]
+sys.path[:0] = ["/usr/lib/photo-wall/player", "/usr/lib/photo-wall/common"]
 import gi
 gi.require_version("Gst", "1.0")
 from gi.repository import Gst

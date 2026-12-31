@@ -26,6 +26,7 @@ from runtime_fakes import (
 from central.infra.asset_records import PgAssetRecords
 from central.infra.execution import MAX_RETRY_DELAY, JobExecutor, Redelivery
 from central.infra.outcomes import JobOutcomes
+from central.infra.turn import Turn
 from central.kernel.assets import AssetKey, AssetKind, AssetReady, AssetReference, OriginLocator
 from central.kernel.handling import TerminalFailure, TransientFailure
 from central.kernel.job_types import (
@@ -78,7 +79,7 @@ class Harness:
         async def redeliver(redelivery):
             # What a redelivered copy would read: the outcome must already be committed.
             row = await asyncio.to_thread(self.row, redelivery.job)
-            self.events.append(("redeliver", redelivery.attempt, row and row.status))
+            self.events.append(("redeliver", redelivery.turn.attempt, row and row.status))
             self.redeliveries.append(redelivery)
 
         handlers = [h for h in catalog_stubs() if type(h).__name__ != "FetchOsImageStub"]
@@ -87,7 +88,7 @@ class Harness:
             assets=self.assets, clock=self.clock, redeliver=redeliver)
 
     def run(self, job=None, attempt=0):
-        return asyncio.run(self.executor.execute(job or FetchOsImage(tarball_sha256=TARBALL), attempt))
+        return asyncio.run(self.executor.execute(job or FetchOsImage(tarball_sha256=TARBALL), Turn(attempt)))
 
     def row(self, job=None):
         with self.reads.begin() as tx:
@@ -153,7 +154,7 @@ def test_transient_failure_follows_the_backoff(attempt, harness):
     not_before = 1000.0 + RETRY[attempt].total_seconds()
     assert (h.row().status, h.row().reason, h.row().retry_not_before) == (
         "transient", "origin_down", not_before)
-    assert h.redeliveries == [Redelivery(FetchOsImage(tarball_sha256=TARBALL), attempt + 1, not_before)]
+    assert h.redeliveries == [Redelivery(FetchOsImage(tarball_sha256=TARBALL), Turn(attempt + 1), not_before)]
 
 
 def test_retry_after_raises_the_delay_and_is_capped(harness):
@@ -182,7 +183,7 @@ def test_an_unclassified_exception_is_a_logged_transient_bug(caplog, harness):
     with caplog.at_level(logging.ERROR):
         assert h.run(attempt=0) == "transient"
     assert (h.row().status, h.row().reason) == ("transient", "unclassified_error")
-    assert h.redeliveries[0].attempt == 1
+    assert h.redeliveries[0].turn == Turn(1)
     assert "No space left on device" in caplog.text  # the traceback is logged
 
 
@@ -201,7 +202,7 @@ def test_a_job_type_with_no_retry_is_never_redelivered(harness):
     handlers = [NoRetry() if isinstance(x, SyncReleasesStub) else x for x in catalog_stubs()]
     executor = JobExecutor(handlers, transactions=h.transactions, outcomes=h.outcomes,
                            assets=h.assets, clock=h.clock, redeliver=None)
-    assert asyncio.run(executor.execute(SyncReleases(), 0)) == "transient"
+    assert asyncio.run(executor.execute(SyncReleases(), Turn())) == "transient"
 
 
 # -- 5. ordering and propagation ------------------------------------------------------------------
@@ -232,7 +233,7 @@ def test_an_early_copy_is_redelivered_for_the_window_end_without_running(harness
     h.clock.advance(2)
     assert h.run(attempt=0) is None
     assert handler.calls == 1
-    assert h.redeliveries[-1] == Redelivery(FetchOsImage(tarball_sha256=TARBALL), 0, 1005.0)
+    assert h.redeliveries[-1] == Redelivery(FetchOsImage(tarball_sha256=TARBALL), Turn(0), 1005.0)
     assert h.row() == written  # no outcome written
     h.clock.advance(2.5)  # within the 1s tolerance of the window's end: it runs
     assert h.run(attempt=1) == "ok"

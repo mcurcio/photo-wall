@@ -5,6 +5,8 @@ import { cn } from "./cn";
 export interface LinkProps {
   href: string;
   children: React.ReactNode;
+  /** Its accessible name, where several alike stand on one page ("Hardware: Hall"): it holds the words shown. */
+  label?: string;
   /** It leads to another page: a trailing "›", read by the eye only (its name stays the words). */
   onward?: boolean;
   /** It stands alone, not in a sentence: on a phone it is a thumb's target. */
@@ -12,10 +14,11 @@ export interface LinkProps {
 }
 
 /** Link (design language §4): text that goes somewhere, in the accent (you can act here). */
-export function Link({ href, children, onward = false, alone = false }: LinkProps) {
+export function Link({ href, children, label, onward = false, alone = false }: LinkProps) {
   return (
     <a
       href={href}
+      aria-label={label}
       className={cn(
         "text-accent",
         alone && "narrow:inline-flex narrow:min-h-11 narrow:items-center",

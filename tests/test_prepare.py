@@ -13,6 +13,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import time
 import zlib
 from pathlib import Path
 from uuid import UUID
@@ -21,9 +22,11 @@ import pytest
 
 from central.photo_library.model import LibraryAsset
 from central.photo_library.rendition import FrameNeed
+from contracts.playback_profile import PlaybackProfile
 from contracts.time import ManualClock
 from media.models import MediaError
 from media.prepare import (
+    ConversionNeeded,
     HouseRecipes,
     PreparationLimits,
     Preparer,
@@ -600,6 +603,132 @@ def test_a_1440p_h264_video_prepares_to_exactly_1080p_under_the_default_limits(
     assert (stream["width"], stream["height"]) == (1920, 1080)
 
 
+def make_fitting_video(path, tools, *, seconds=1.0, extra=(), x265="", tags=True):
+    """A phone's HEVC recording that the Pi already plays: sound, a place and a title beside it."""
+    colour = ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+              "-color_range", "tv"] if tags else []
+    run_tool([tools[0], "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i",
+              f"testsrc2=size=320x192:rate=30:duration={seconds}", "-f", "lavfi", "-i",
+              f"sine=frequency=440:duration={seconds}", "-map", "0:v:0", "-map", "1:a:0",
+              "-c:v", "libx265", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", "30",
+              "-x265-params", "log-level=error:pools=2" + x265, *colour, *extra, "-c:a", "aac",
+              "-metadata", "location=+PRIVATE-PLACE/", "-metadata", "title=PRIVATE-TITLE",
+              "-metadata:s:v:0", "handler_name=PRIVATE-HANDLER", str(path)])
+
+
+def pictures(path, tools):
+    """The MD5 of every decoded picture."""
+    return run_tool([tools[0], "-nostdin", "-v", "error", "-i", str(path), "-map", "0:v:0",
+                     "-f", "framemd5", "-"]).decode().split("#dimensions", 1)[1].split("\n")[2:]
+
+
+@pytest.mark.parametrize("tags", [True, False])
+def test_a_video_the_pi_already_plays_is_repackaged_with_every_picture_untouched(
+        tmp_path, native_tools, tags):
+    """Decision 0045. A source that does not state its colour is SDR BT.709 (as a conversion
+    takes it), and its copy says so. Mutation probe: always convert -> the pictures differ."""
+    source, destination = tmp_path / "original.mov", tmp_path / "variant.mp4"
+    make_fitting_video(source, native_tools, tags=tags)
+    result = asyncio.run(preparer(native_tools).prepare_rendition(
+        asset := video_asset(source, native_tools), fetched(asset, source), destination,
+        may_convert=False))
+    assert result.ready.converted_because == ()
+    assert_variant_file(result, destination, source.read_bytes())
+    stream = probe(destination, native_tools)["streams"]
+    assert len(stream) == 1 and stream[0]["codec_tag_string"] == "hvc1"
+    assert [stream[0][name] for name in ("color_space", "color_transfer", "color_primaries",
+                                         "color_range")] == ["bt709", "bt709", "bt709", "tv"]
+    assert [line.split(",")[-1] for line in pictures(source, native_tools)] == [
+        line.split(",")[-1] for line in pictures(destination, native_tools)]
+    data = destination.read_bytes()
+    assert b"PRIVATE" not in data and data.index(b"moov") < data.index(b"mdat")
+
+
+@pytest.mark.parametrize(("change", "because"), [
+    (dict(extra=("-vf", "setsar=2")), ("pixel_shape",)),
+    (dict(seconds=5.0, extra=("-g", "300"), x265=":keyint=300:scenecut=0"), ("keyframe_gap",)),
+])
+def test_a_video_that_does_not_fit_is_named_before_any_output_and_converted_when_allowed(
+        tmp_path, native_tools, change, because):
+    source, destination = tmp_path / "original.mov", tmp_path / "variant.mp4"
+    make_fitting_video(source, native_tools, **change)
+    asset = video_asset(source, native_tools)
+    with pytest.raises(ConversionNeeded) as needed:
+        asyncio.run(preparer(native_tools).prepare_rendition(
+            asset, fetched(asset, source), destination, may_convert=False))
+    assert needed.value.because == because and not destination.exists()
+    result = prepare(native_tools, asset, source, destination)
+    assert result.ready.converted_because == because
+    assert_hevc_copy(destination, native_tools)
+
+
+def test_a_repackaging_that_does_not_check_out_is_converted_instead(tmp_path, native_tools):
+    source, destination = tmp_path / "original.mov", tmp_path / "variant.mp4"
+    make_fitting_video(source, native_tools)
+    tool = tool_wrapper(tmp_path / "copy-fails", native_tools[0],
+                        "if 'copy' in arguments:\n    raise SystemExit(1)")
+    result = prepare((tool, native_tools[1]), video_asset(source, native_tools), source, destination)
+    assert result.ready.converted_because == ("repackage_failed",)
+    assert_hevc_copy(destination, native_tools)
+
+
+def test_a_failed_check_of_the_copy_leaves_time_to_convert_it(tmp_path, native_tools):
+    """Mutation probe: restore the deadline only after a good step -> preparation_timeout."""
+    source, destination = tmp_path / "original.mov", tmp_path / "variant.mp4"
+    make_fitting_video(source, native_tools)
+    marker = tmp_path / "checked"
+    tool = tool_wrapper(tmp_path / "check-fails", native_tools[0],
+                        f"if 'null' in arguments and not Path({str(marker)!r}).exists():\n"
+                        f"    Path({str(marker)!r}).touch()\n    raise SystemExit(1)")
+    result = prepare((tool, native_tools[1]), video_asset(source, native_tools), source, destination)
+    assert result.ready.converted_because == ("repackage_failed",)
+    assert_hevc_copy(destination, native_tools)
+
+
+def test_a_conversion_stays_under_the_most_a_video_may_weigh(tmp_path, native_tools):
+    """Noise, which no encoder can shrink, over its limit. Mutation probe: no rate ceiling -> the
+    copy is heavier than the original it was converted to shrink."""
+    source, destination = tmp_path / "original.mp4", tmp_path / "variant.mp4"
+    run_tool([native_tools[0], "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i",
+              "testsrc2=size=640x360:rate=30:duration=8,noise=alls=40:allf=t", "-c:v", "libx265",
+              "-preset", "ultrafast", "-crf", "24", "-pix_fmt", "yuv420p", "-g", "30",
+              "-x265-params", "log-level=error:pools=2", str(source)])
+    profile = PlaybackProfile(max_bytes=source.stat().st_size // 2)
+    asset = video_asset(source, native_tools)
+    result = asyncio.run(preparer(native_tools).prepare_rendition(
+        asset, fetched(asset, source), destination, recipe=VideoRecipe(profile=profile)))
+    assert result.ready.converted_because == ("bytes",)
+    assert .5 * profile.max_bytes < result.ready.size <= profile.max_bytes
+    assert_hevc_copy(destination, native_tools)
+
+
+def test_a_conversion_outlasts_the_deadline_while_it_makes_pictures_and_stops_when_it_stalls(
+        tmp_path, native_tools):
+    """Mutation probes: do not pause the deadline -> the slow one times out; never move the stall
+    limit on -> it too; no stall limit -> the stuck one runs its 30 s."""
+    source = tmp_path / "original.mp4"
+    make_video(source, native_tools)
+    asset = video_asset(source, native_tools)
+
+    def converting(step):
+        return tool_wrapper(tmp_path / f"ffmpeg-{step}", native_tools[0],
+                            "if 'libx265' in arguments:\n"
+                            f"    for made in range({step}):\n"
+                            "        print(f'frame={made + 1}', flush=True)\n"
+                            "        time.sleep(.5)\n"
+                            f"    if {step} == 1:\n"
+                            "        time.sleep(30)")
+    limits = PreparationLimits(wall_seconds=10, stall_seconds=3)
+    slow = prepare((converting(24), native_tools[1]), asset, source, tmp_path / "slow.mp4",
+                   limits=limits)
+    assert slow.ready.converted_because == ("codec", "frame_rate")
+    started = time.monotonic()
+    with pytest.raises(MediaError, match="preparation_timeout"):
+        prepare((converting(1), native_tools[1]), asset, source, tmp_path / "stuck.mp4", limits=limits)
+    assert time.monotonic() - started < 15
+    assert not (tmp_path / "stuck.mp4").exists()
+
+
 def test_a_recipe_of_the_other_kind_is_refused_before_the_file_is_read(tmp_path, native_tools):
     """A video given a StillRecipe, or a photo given a VideoRecipe: preparation_invalid, and
     nothing is read or left at the destination (the source is gone, so a read would be
@@ -838,9 +967,9 @@ def test_a_gain_map_photo_prepares_from_its_base_image(tmp_path, native_tools):
         assert_same_pixels(image, corners())
 
 
-@pytest.mark.parametrize(("recipe", "version"), [(StillRecipe(), 3), (VideoRecipe(), 4)])
+@pytest.mark.parametrize(("recipe", "version"), [(StillRecipe(), 3), (VideoRecipe(), 5)])
 def test_each_kinds_recipe_version_has_its_own_id(recipe, version):
-    """A5 case 5 (still version 3) and render planes S4 (video version 4): a kind's version bump
+    """A5 case 5 (still version 3) and decision 0045 (video version 5): a kind's version bump
     prepares every copy of that kind again once."""
     earlier = type(recipe).model_construct(**{**recipe.model_dump(), "version": version - 1})
     assert recipe.version == version

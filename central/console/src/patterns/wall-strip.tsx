@@ -1,5 +1,5 @@
 import { cn } from "../ui/cn";
-import { FrameTile } from "./crop-thumb";
+import { FrameTile, tileWords } from "./crop-thumb";
 import { FitAlertNote, type FrameFitView } from "./frame-fit-row";
 
 /** The tiles' heights, and the classes that keep a row of them on one baseline. */
@@ -39,7 +39,7 @@ export function FrameFitTile({ frame, size = "full", faded = false, named = true
   return (
     <span className="flex min-w-0 flex-col gap-1" aria-busy={faded || undefined}>
       {onPress ? (
-        <button type="button" onClick={onPress} aria-label={`${frame.name}: ${frame.count}`}
+        <button type="button" onClick={onPress} aria-label={`${tileWords(frame)}${frame.name}: ${frame.count}`}
           className="cursor-pointer self-start border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
           {picture}
         </button>

@@ -100,12 +100,12 @@ SIZE = frame_size_mm(BOX, QN43, 0)
 @pytest.mark.parametrize("document", [ROOM, None])
 def test_picture_lights_are_the_pictures_at_its_physical_size(document):
     """The lights' mat space is the picture's own rectangle at its physical size (the box's share of
-    its Display's), with the mat, the paper, each light that adds light, and the peak over it (no
-    light: none)."""
+    its Display's), with the mat, the paper, each light, and the peak over it (no
+    light reported: none)."""
     picture = picture_lights(LIGHTING, document, SIZE, DISPLAY)
     assert picture.size_mm == pytest.approx((WIDTH_MM, HEIGHT_MM))
     assert (picture.depth_mm, picture.paper) == (8, PAPER)
-    assert len(picture.lights) == (3 if document else 0)
+    assert len(picture.lights) == 3 and any(max(light.rgb) > 0 for light in picture.lights) is (document is not None)
     assert (picture.peak > 0) is (document is not None)
 
 

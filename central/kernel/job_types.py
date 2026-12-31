@@ -47,10 +47,12 @@ class FetchLibraryThumbnail(Job[AssetReady], name="library_thumbnail.fetch",
 
 
 class PrepareMedia(Job[MediaReady], name="media_variant.prepare", asset=AssetKind.MEDIA_VARIANT,
-                   delivery=Delivery(queue=QueueName.TRANSCODE, retry=_FETCH_RETRY)):
+                   delivery=Delivery(queue=QueueName.TRANSCODE, retry=_FETCH_RETRY,
+                                     lane="conversion")):
     """Make (or re-make) one media variant: its photo revision's copy that holds the recipe's
-    need, encoded by the recipe (`media/media_maker.py`, injected by the media worker). Published
-    by coordination for a planned photo, and by the Frame media read path on a miss."""
+    need, prepared by the recipe (`media/media_maker.py`, injected by the media worker). Published
+    by coordination for a planned photo, and by the Frame media read path on a miss. A video that
+    must be converted waits its turn in the conversion lane; everything else runs beside it."""
 
     key: MediaVariantKey  # `<asset_id>.<recipe_id>` (kernel/types.py `media_variant_key`)
 

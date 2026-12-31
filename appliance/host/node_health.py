@@ -22,9 +22,11 @@ LOW_POWER_HOLD_S: Final = 60                 # low power clears after this long 
 CLOCK_GRACE_S: Final = 120                   # an unset clock is no fault this soon after power-on
 STORAGE_LOW_BYTES: Final = 64 * MIB          # free on /run, which is memory
 STORAGE_CLEARS_BYTES: Final = 128 * MIB
-# Failed units that are never PART_STOPPED: the Player's own is the Player's to state, and a stage of the
-# start is START_FAILED, which names it.
-NOT_A_PART: Final[frozenset[str]] = frozenset({PLAYER_UNIT, *STAGE_UNITS.values()})
+# Failed units that are never PART_STOPPED: the Player's own is the Player's to state, a stage of the
+# start is START_FAILED, which names it, and with the Pi's own page gone (decision 0055) it still does all
+# it is for.
+PAGE_UNITS: Final = ("photo-wall-page.socket", "photo-wall-page.service")
+NOT_A_PART: Final[frozenset[str]] = frozenset({PLAYER_UNIT, *STAGE_UNITS.values(), *PAGE_UNITS})
 
 
 def _alarm(name: str) -> float:

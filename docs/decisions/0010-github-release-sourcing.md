@@ -60,7 +60,8 @@ selection of 2026-10-04 (not its whole-wall apply) and supersedes this record's 
   release unasked, and can run ahead of its neighbours (a cost the owner accepted with Q2 A), but from
   then on its version changes only through Install or Update the wall, never because a newer release
   became ready (no auto-advance channel), and the keep set holds the release it runs (fix cycle 1,
-  2026-10-16).
+  2026-10-16). Since [0053](0053-a-version-that-does-not-come-up-goes-back.md) it can also go back by
+  itself, to the last version the Pi ran well on.
 - **Install on one Pi** (the console's `POST /v1/operator/players/{serial}/install`, and Home
   Assistant's `installPlayer` on Central's hub, one service) sets that Pi's version (its old one
   becomes its previous), queues the download, and restarts that Pi once the release is ready: a reboot

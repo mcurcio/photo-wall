@@ -8,6 +8,7 @@ const meta = {
   component: SaveBar,
   args: {
     label: "Source actions",
+    pending: true,
     children: (
       <>
         <Button variant="primary">Save Photo source</Button>
@@ -24,3 +25,15 @@ export const Default: Story = {};
 
 /** A refused Save says why beside the buttons. */
 export const Refused: Story = { args: { message: "Name this Source before saving it." } };
+/** Nothing changed yet: it stands in its place and covers nothing. */
+export const NothingToSave: Story = {
+  args: {
+    pending: false,
+    children: (
+      <>
+        <Button variant="primary" disabled>Save Photo source</Button>
+        <Button variant="ghost" disabled>Discard changes</Button>
+      </>
+    ),
+  },
+};

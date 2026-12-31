@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
+import { LIMITS } from "../../generated/contract";
 import { colourLineSaid, colourSensorNames } from "../room-lights/model";
 import { LIVING_ROOM, PROFILES, ROOMS, UPGRADED } from "../room-lights/room-lights.fixtures";
 import { FrameLighting } from "./frame-lighting";
@@ -37,7 +38,12 @@ export const NoRoomLights: Story = {
 /** As many lights as a Frame takes: Add is disabled, and the note says why. */
 export const Full: Story = {
   tags: WHOLE,
-  args: { lighting: { ...LIVING_ROOM, lights: [...LIVING_ROOM.lights, UPGRADED.lights[0]] } },
+  args: {
+    lighting: {
+      ...LIVING_ROOM,
+      lights: Array.from({ length: LIMITS.FrameLighting.lights.maxItems }, () => UPGRADED.lights[0]),
+    },
+  },
 };
 /** While Done or Revert runs, or the Node stopped taking changes: nothing can change. */
 export const Disabled: Story = { tags: WHOLE, args: { lighting: LIVING_ROOM, disabled: true } };

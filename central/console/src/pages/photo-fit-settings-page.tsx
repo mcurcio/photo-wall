@@ -202,7 +202,7 @@ export function PhotoFitSettingsPage({ snapshot }: { snapshot: object | null }) 
                 judged={{ at: "settings" }} />
             )}
       </Section>
-      <SaveBar label="Photo fit actions" message={said !== null && <Note live>{said}</Note>}>
+      <SaveBar label="Photo fit actions" pending={changed} message={said !== null && <Note live>{said}</Note>}>
         <Button variant="primary" disabled={!changed || saving} onClick={() => void onSave()}>
           {saving ? "Saving…" : "Save photo fit"}
         </Button>

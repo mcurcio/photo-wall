@@ -53,7 +53,7 @@ def broker_loop(tmp_path, monkeypatch):
                       probes=probes, feeds=SimpleNamespace(serve=serve),
                       display=SimpleNamespace(tell=lambda run: told.append(run) or True),
                       player=statement(store, clock=lambda: state["ms"]), heard=queue.SimpleQueue(),
-                      asks=RestartAsks(None, boot=str(BOOT)), command=None, start=NO_NEWS,
+                      asks=RestartAsks(None, boot=str(BOOT)), command=None, start=NO_NEWS, look_again=lambda: None,
                       clock=lambda: state["ms"], proc=tmp_path / "proc")
     loop.told, loop.pages = told, pages
     return loop, feed, state, store

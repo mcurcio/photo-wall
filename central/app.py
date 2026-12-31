@@ -37,12 +37,12 @@ from central.coordination import CoordinationLimits, Coordinator
 from central.db import Database, DatabaseTransactionClock, ProcessTransactionClock, TransactionClock
 from central.display_routes import mount_display_routes, mount_picture_routes
 from central.display_setup_routes import mount_display_setup_routes
-from central.fleet.device_fence import NODE_ENROLLED_CHANNEL
 from central.fleet.leaf_bridge import mount_bus_bridges
 from central.fleet.node_boot import NodeBootConfig
 from central.fleet.node_routes import mount_node_routes
 from central.fleet.node_watches import NodeWatches
 from central.frame_lighting.paper_profiles import LUT_RECIPE_ID
+from central.frame_setup_routes import mount_frame_setup_routes
 from central.home_assistant_routes import mount_home_assistant_routes
 from central.home_routes import mount_home_routes
 from central.house_routes import mount_house_routes
@@ -57,9 +57,11 @@ from central.infra.display_store import (
     PgPictureSessions,
     frame_outputs_in,
 )
+from central.infra.equipment_wakes import EQUIPMENT_CHANNEL
 from central.infra.fit_analysis_store import PgFitAnalysisReader
 from central.infra.fit_settings_store import PgFitSettings
 from central.infra.frame_lighting_store import PgFrameLighting, PgHouseLock
+from central.infra.frame_setup_store import PgFrameSetup
 from central.infra.frame_status_store import PgFrameStatus
 from central.infra.home_assistant import references as home_assistant_references
 from central.infra.home_assistant.advice import HomeAssistantAdvice
@@ -67,6 +69,8 @@ from central.infra.home_assistant.settings import PgHomeAssistantSettings
 from central.infra.home_wakes import HOME_CHANNEL, PresentingWakes
 from central.infra.house_store import PgHouse, seed_house
 from central.infra.light_sensor_judge import PI_SOURCE, PiMeterAdvice, is_node
+from central.infra.message_sender import HttpMessageSender
+from central.infra.metrics import METRICS_PORT_ENV, CentralCollector, metrics_port, serve_metrics
 from central.infra.node_link_latest import read_from as read_node_states_from
 from central.infra.node_record_retention import NodeRecordRetention
 from central.infra.node_state_mirror import NodeStateMirror
@@ -83,12 +87,15 @@ from central.infra.player_contact_store import (
     player_reports_in,
 )
 from central.infra.player_identities import PLAYER_IDENTITY_CHANNEL, PlayerIdentities
-from central.infra.player_state_wakes import PLAYER_STATE_CHANNEL
+from central.infra.player_state_wakes import BY_THE_TICK, PLAYER_STATE_CHANNEL
 from central.infra.power_store import PgPower
+from central.infra.problem_store import PgProblems, ProblemRetention
+from central.infra.problem_watch import ProblemWatch
 from central.infra.room_light_store import PgRoomLights
 from central.infra.show_now_store import PgShowNow
 from central.infra.transaction_seal import AesGcmTransactionSeal
 from central.infra.tuning_history_store import PgTuningHistory
+from central.infra.version_watch import VersionWatch
 from central.infra.wall_action_store import PgWallActions, WallActionRetention
 from central.infra.why_store import PgWhy
 from central.installation_models import FrameName, InstallationInventory, WallInventory, WallNaming
@@ -97,6 +104,7 @@ from central.lock_waits import mount_lock_refusal
 from central.media_ports import MediaApplication
 from central.media_queue import MediaTaskQueue, ProcrastinateMediaQueue
 from central.media_repository import MediaRepository
+from central.notification_routes import mount_notification_routes
 from central.operator_access.ports import IdentityProvider
 from central.operator_access.service import ProviderAccess
 from central.operator_access.settings import OidcSettings, oidc_settings_in
@@ -109,6 +117,7 @@ from central.photo_library_routes import mount_photo_library_routes, mount_photo
 from central.photo_sources import PhotoSources
 from central.player_control_protocol import project_state, state_digest
 from central.power_routes import mount_power_routes
+from central.problems.ports import MessageSender
 from central.program_routes import mount_program_routes
 from central.registry import (
     Enrollment,
@@ -242,6 +251,7 @@ def create_app(
     central_version: str | None = None,
     oidc: OidcSettings | None = None,
     identity_provider: IdentityProvider | None = None,
+    message_sender: MessageSender | None = None,
 ) -> FastAPI:
     """`central_version`: Central's own version (central/version.py); None reads the installed
     distribution's, as uvicorn's factory call does. A harness running from source passes its own.
@@ -255,7 +265,9 @@ def create_app(
 
     `hub_url`: the hub's client URL (`PHOTO_WALL_HUB_URL`, the worker's own setting). With one, this
     process watches every enrolled Node itself and reads what each states from memory (decision 0042,
-    central/fleet/node_watches.py); without one it has heard no Node."""
+    central/fleet/node_watches.py); without one it has heard no Node.
+
+    `message_sender`: how a message reaches a channel (decision 0050); None is HTTP (a test passes its fake)."""
     run_scheduler = clock is None if run_scheduler is None else run_scheduler
     clock_injected = clock
     owns_db = db is None
@@ -332,11 +344,12 @@ def create_app(
     # (central/infra/player_identities.py): the Player's once-a-second time ask reads no database.
     identities = PlayerIdentities(registry.authenticate,
                                   CommitWakes((PLAYER_IDENTITY_CHANNEL,), "photo-wall-player-identity"))
-    # When the scheduler has something to look at before its own time: the same commits, what a
+    # When the scheduler has something to look at before its own time: the same commits but its own
+    # tick's, what a
     # Node states of itself (central/infra/node_statement_wakes.py), which wakes no Player's socket,
     # and a made copy or a measured photo a pass may now place (central/infra/planning_wakes.py).
     scheduler_wakes = CommitWakes((PLAYER_STATE_CHANNEL, NODE_STATEMENTS_CHANNEL, PLANNING_INPUTS_CHANNEL),
-                                  "photo-wall-scheduler")
+                                  "photo-wall-scheduler", ignored=BY_THE_TICK)
     # When Home's document may have changed (decision 0039, central/infra/home_wakes.py): a Frame's presented
     # layer stored by the worker's link, or a Frame's word kept by the scheduler, in whichever process.
     home_wakes = CommitWakes((HOME_CHANNEL,), "photo-wall-home")
@@ -345,9 +358,9 @@ def create_app(
     # the worker's NOTIFY to reach this copy first.
     hub_url = hub_url or os.environ.get("PHOTO_WALL_HUB_URL")
     node_states: tuple[NodeStateMirror, NodeWatches] | None = None
-    # When the enrolled set may have changed: an enrolment or retirement (a Player state commit) or
-    # a Node's first boot offer (central/fleet/device_fence.py).
-    node_watch_wakes = CommitWakes((PLAYER_STATE_CHANNEL, NODE_ENROLLED_CHANNEL), "photo-wall-node-watches")
+    # When the enrolled set may have changed (central/infra/equipment_wakes.py): an enrolment, a
+    # retirement or a Node's first boot offer.
+    node_watch_wakes = CommitWakes((EQUIPMENT_CHANNEL,), "photo-wall-node-watches")
     if hub_url and isinstance(db, Database):
         statements, presenting = StatementWakes(), PresentingWakes()
 
@@ -383,6 +396,12 @@ def create_app(
             scheduler_loop.update(running=False, stopped=True)
 
     display_setup = PgDisplaySetup(db)
+    # What stays wrong and who is told (decision 0050): a loop beside the scheduler, since a scheduler or a
+    # worker that stopped is among what it reports. It runs where the scheduler does.
+    problems = PgProblems(db, scheduler_facts, console_url=os.environ.get("PHOTO_WALL_CONSOLE_URL"))
+    message_sender = message_sender or HttpMessageSender()
+    problem_watch = ProblemWatch(problems, message_sender)
+    metrics_at = metrics_port(os.environ.get(METRICS_PORT_ENV))    # decision 0052: off unless the deployment names one
 
     @asynccontextmanager
     async def lifespan(app):
@@ -411,8 +430,13 @@ def create_app(
         watching = None
         if node_states is not None:
             undo_node_states = read_node_states_from(node_states[0])
-            watching = asyncio.create_task(node_states[1].run(node_watch_wakes))
+            watching = asyncio.create_task(node_states[1].run_always(node_watch_wakes))
+        stop_metrics = None
+        if metrics_at is not None and isinstance(db, Database):
+            _, stop_metrics = serve_metrics(
+                CentralCollector(db, scheduler_facts, problem_watch.health, version), metrics_at)
         task = asyncio.create_task(run_scheduler_loop()) if run_scheduler else None
+        told = asyncio.create_task(problem_watch.run()) if run_scheduler and isinstance(db, Database) else None
         listening = [] if not isinstance(db, Database) else [
             asyncio.create_task(wakes.listen(db.dsn))
             for wakes in (player_state_wakes, identities.wakes, home_wakes,
@@ -421,6 +445,8 @@ def create_app(
         try:
             yield
         finally:
+            if stop_metrics is not None:
+                await asyncio.to_thread(stop_metrics)
             if watching is not None:
                 watching.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -429,7 +455,7 @@ def create_app(
                 undo_node_states()
             if feed is not None:
                 await feed.stop()
-            for running in (task, *listening):
+            for running in (told, task, *listening):
                 if running:
                     running.cancel()
                     try:
@@ -465,6 +491,7 @@ def create_app(
     # deployment configures an identity provider, provider mode (decision 0035). The key derives
     # from the token here, once, so a wrong-length or unencodable token fails at construction.
     retentions = {JobName.NODE_RETENTION: NodeRecordRetention(db.transaction).prune,
+                  JobName.PROBLEM_RETENTION: ProblemRetention(db.transaction).prune,
                   JobName.WALL_ACTION_RETENTION: WallActionRetention(db.transaction, clock).prune}
     provider_access = None
     if oidc is not None:
@@ -489,7 +516,7 @@ def create_app(
     def control_state(identity: dict) -> dict:
         # Projection and challenge issuance share one Coordination transaction.
         def finalize(conn, delivery: dict) -> dict:
-            payload = project_state(delivery)
+            payload = project_state(delivery, registry.control_reads_in(conn, identity["id"]))
             digest = state_digest(payload)
             payload.update(registry.issue_control_delivery_record_in(
                 conn, identity["id"], identity["authority_epoch"], digest
@@ -555,7 +582,8 @@ def create_app(
         """503 only when Central cannot serve: the database is down, or the scheduler loop has
         not completed a tick yet ("starting"), has not completed one within SCHEDULER_MAX_AGE of
         when it was due ("stale") or has stopped. A completed tick with a failing step is 200 "degraded", each
-        step's facet beside it (its reason sanitized: type and where, never a message)."""
+        step's facet beside it (its reason sanitized: type and where, never a message). `problems`: the watch
+        that tells a person (decision 0050); it failing never makes Central unavailable."""
         try:
             database = db.healthy()
         except Exception:
@@ -578,6 +606,7 @@ def create_app(
                 "database": database,
                 "protocol": 1,
                 "scheduler": scheduler,
+                "problems": problem_watch.health() if run_scheduler else {"status": "disabled"},
             },
             status_code=200 if serving else 503,
         )
@@ -1009,9 +1038,11 @@ def create_app(
     mount_program_routes(app, admin=admin, runtime=runtime_store)
     mount_why_routes(app, admin=admin, queries=PgWhy(db, times=media_times))
     room_lights = PgRoomLights(db, house_lock)
-    retentions[JobName.DAYLIGHT_MODEL] = DaylightModel(db, room_lights).record
+    daylight = DaylightModel(db, room_lights)
+    retentions[JobName.DAYLIGHT_MODEL] = daylight.record
     house = PgHouse(db, times=media_times, room_lights=room_lights, runtime=runtime_store)
     mount_house_routes(app, admin=admin, queries=house, commands=house)
+    mount_notification_routes(app, admin=admin, notifications=problems, sender=message_sender)
     mount_room_light_routes(app, admin=admin, lights=room_lights, sources=REPORT_SOURCES)
     version = installed_central_version() if central_version is None else central_version
     mount_home_assistant_routes(app, admin=admin, settings=PgHomeAssistantSettings(db, version))
@@ -1023,6 +1054,9 @@ def create_app(
     mount_display_setup_routes(app, admin=admin, store=display_setup,
                                runner=DisplaySetupRunner(db, pictures, display_setup,
                                                                   lamps_source=home_assistant_references.SOURCE))
+    mount_frame_setup_routes(app, admin=admin, store=PgFrameSetup(
+        db, registry, lighting=PgFrameLighting(LUT_RECIPE_ID), lamps_source=home_assistant_references.SOURCE,
+        daylight_source=DAYLIGHT_SOURCE, daylight=daylight.record))
     mount_tuning_history_routes(app, admin=admin, queries=PgTuningHistory(db))
     mount_calibration_target_routes(app, admin=admin)
     mount_paper_profile_routes(app, admin=admin, player=player,
@@ -1039,8 +1073,10 @@ def create_app(
         wake=scheduler_wakes.wake, failing_steps=lambda: tuple(
             health.since for health in app.state.scheduler.health().steps.values() if health.status == "failing"))
     mount_home_routes(app, admin=admin, home=frame_status, wakes=home_wakes)
-    app.state.scheduler = Scheduler(coordinator, media_application.request_measurements, clock,
-                                    status=frame_status.record, retentions=retentions)
+    player_versions = app.state.player_versions
+    app.state.scheduler = Scheduler(
+        coordinator, media_application.request_measurements, clock, status=frame_status.record, retentions=retentions,
+        versions=None if player_versions is None else VersionWatch(db, clock, player_versions, scheduler_facts).step)
     # A Node's leaf and Home Assistant's door arrive at Central's origin (erratum E-E3D-CUT-4): relayed to the hub.
     hub_leaf_url = hub_leaf_url or os.environ.get("PHOTO_WALL_HUB_LEAF_URL")
     if hub_leaf_url:

@@ -11,7 +11,8 @@ Rules this module owns (one home each):
   pad probe on the appsink's sink pad adds it (the bench's C probe, test4/src/hevcbench.c), and
   asks the decoder's pool for DECODE_QUEUE buffers beyond its own (the frames the appsink and
   the screen hold). At most DECODE_QUEUE frames are held ahead, at the pipeline's clock; the video
-  loops (EOS seeks to 0); HEVC only (owner, gate answer Q5, 2026-10-18: HEVC now, one 1080p copy
+  plays once and holds its last frame (EOS changes nothing: the owner keeps the frame it drew;
+  decision 0043); HEVC only (owner, gate answer Q5, 2026-10-18: HEVC now, one 1080p copy
   per video; software H.264 is deleted in S4). Samples are held as C pointers through ctypes, so
   each frame's buffer goes back to the decoder exactly at `done`.
 - **The decoder's format** (`_drm_format`): the caps' `drm-format` names NV12 and its modifier;
@@ -46,11 +47,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, Literal
 
+from contracts.playback_profile import PI_5
 from player.gpu import NV12, DmabufFrame
 
 DECODE_QUEUE: Final = 4         # decoded frames held ahead of the screen (bench T4)
-VIDEO_DECODER: Final = "v4l2slh265dec"                          # the Pi 5's stateless HEVC decoder
+# The parser and the Pi 5's stateless decoder of the codec Central prepares videos in: the one
+# playback profile (contracts/playback_profile.py), so a codec with no decoder here fails at import.
+VIDEO_PARSER, VIDEO_DECODER = {"hevc": ("h265parse", "v4l2slh265dec")}[PI_5.codec]
 DMABUF_CAPS: Final = "video/x-raw(memory:DMABuf),format=DMA_DRM"  # its output as dmabufs (bench T4)
+LAST_FRAME: Final = 0.1         # seconds before its end a video is joined at the latest
 STILL_TIMEOUT: Final = 10.0     # seconds a still may take to decode before it fails
 
 _FOURCCS: Final = {"NV12": NV12}  # the decoder formats player/gpu.py imports
@@ -311,7 +316,7 @@ class VideoFrames:
         gst = self._gst
         source = _element(gst, "filesrc", location=str(location))
         demux = _element(gst, "qtdemux")
-        parse = _element(gst, "h265parse")
+        parse = _element(gst, VIDEO_PARSER)
         decoder = _element(gst, VIDEO_DECODER)
         caps = _element(gst, "capsfilter", caps=gst.Caps.from_string(DMABUF_CAPS))
         sink = self._sink = _element(gst, "appsink", sync=True, max_buffers=DECODE_QUEUE,
@@ -329,7 +334,6 @@ class VideoFrames:
             return gst.FlowReturn.OK
 
         handlers.connect(sink, "new-sample", ready)
-        handlers.connect(sink, "eos", lambda _sink: on_frame())   # the owner's next latest() loops
         self._probe = self._native.allocation_probe(int(gst.QueryType.ALLOCATION))
         self._probe_id = self._native.gst_pad_add_probe(
             _pointer(sink.get_static_pad("sink")), _PROBE_QUERY_DOWNSTREAM, self._probe, None, None)
@@ -342,14 +346,15 @@ class VideoFrames:
             pad.link(parse.get_static_pad("sink"))
 
     def seek(self, position: float) -> bool:
-        """Play from `position` seconds (the layer's, modulo the duration); False when refused."""
+        """Play from `position` seconds (the layer's), or from LAST_FRAME before the end when it is
+        at or past it, so a video joined late still shows its last picture; False when refused."""
         gst = self._gst
         if self._failed or not (isinstance(position, int | float) and math.isfinite(position)
                                 and position >= 0):
             return False
         known, duration = self._pipeline.query_duration(gst.Format.TIME)
         if known and duration > 0:
-            position = math.fmod(position, duration / gst.SECOND)
+            position = min(position, max(0.0, duration / gst.SECOND - LAST_FRAME))
         return bool(self._pipeline.seek_simple(
             gst.Format.TIME, gst.SeekFlags.FLUSH | gst.SeekFlags.KEY_UNIT,
             int(position * gst.SECOND)))
@@ -361,11 +366,8 @@ class VideoFrames:
             raise VideoRefused("decode")
         gst = self._gst
         bus = self._pipeline.get_bus()
-        while (message := bus.pop_filtered(gst.MessageType.ERROR | gst.MessageType.EOS)) is not None:
-            if message.type == gst.MessageType.ERROR:
-                self._failed = True
-            elif not self._failed:
-                self.seek(0.0)
+        while bus.pop_filtered(gst.MessageType.ERROR) is not None:
+            self._failed = True
         if self._failed:
             raise VideoRefused("decode")
         native, sink = self._native, _pointer(self._sink)
@@ -391,6 +393,11 @@ class VideoFrames:
         sample = self._held.pop(frame.serial, 0)
         if sample:
             self._native.gst_mini_object_unref(sample)
+
+    @property
+    def ended(self) -> bool:
+        """Whether the video has given its last frame since the last `seek`: no newer one will come."""
+        return self._sink is None or bool(self._sink.get_property("eos"))
 
     def buffers(self) -> tuple[int, ...]:
         """The dmabuf fds the decoder has handed out so far (player/gpu.py `forget_frames` on close)."""

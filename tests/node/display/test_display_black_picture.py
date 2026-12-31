@@ -226,7 +226,8 @@ def test_the_backend_puts_the_shells_black_curtain_up_and_down():
 
     with ours, shell:
         backend = WestonBackend(ours, display_uid=os.getuid(), compositor_pid=os.getpid(),
-                                verify_process=lambda grant: True)
+                                verify_process=lambda grant: True,
+                                process_alive=lambda grant: True)
         backend.initialize()
         black = ShellBlackPicture(backend)
         assert black.shown(OUTPUT) is None and not black.show(OUTPUT, True, timeout=1)   # not seen yet

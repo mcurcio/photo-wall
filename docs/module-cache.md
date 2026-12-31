@@ -13,8 +13,8 @@ The cache accepts an exact `contracts.models.Variant` and a caller-supplied byte
 The public operations are:
 
 - `secure(variant, chunks, pin) -> Path`: verify exact bytes, evict unpinned entries as needed, atomically replace the canonical file, and add a process-local owner pin.
-- `path_for(variant) -> Path | None`: recheck exact size and SHA-256 before returning a path. Missing or corrupt content is removed and reported as a miss.
-- `pin(sha256, owner)` and `release(owner)`: protect or release verified bytes for the current process only.
+- `path_for(variant, rehash=True) -> Path | None`: recheck exact size and SHA-256 before returning a path. Missing or corrupt content is removed and reported as a miss. With `rehash=False` a file whose identity (device, inode, size, and modification and change times) is what it was when its bytes were last hashed is taken as unchanged and not read again; any write, truncation or replacement changes that identity, silent damage to the storage does not. The Player's look every 10 s asks that way and reads every byte every 10 minutes (`player/service.py` `REHASH_INTERVAL`), or at once after a decode or integrity failure.
+- `pin(sha256, owner)` (which takes an untouched file unread, as `rehash=False`) and `release(owner)`: protect or release verified bytes for the current process only.
 - `stats() -> dict[str, int]`: report bytes, entries, pinned bytes/entries, temporary bytes, and the configured maximum.
 - `close()`: release resources; a temporary cache directory is removed with its owner.
 

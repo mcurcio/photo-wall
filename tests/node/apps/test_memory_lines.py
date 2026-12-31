@@ -20,6 +20,7 @@ from appliance.kernel.capacity import (
     CLASSES,
     GIB,
     LINES,
+    MEDIA_CACHE_BYTES,
     MIB,
     STORE_BYTES,
     cgroup_path,
@@ -107,11 +108,23 @@ def test_the_transient_player_unit_cap_is_the_app_line() -> None:
     assert caps == [f"MemoryMax={line('app').cap_bytes}"], caps
 
 
+def test_the_media_cache_fits_the_players_tmp_and_the_app_line() -> None:
+    # The cache is files on the Player's /tmp, whose pages the app line pays for beside the
+    # Player's own memory and its texture budget (the line's peak and floor).
+    mounts = next(p for p in app_unit_properties(Path("/r"), ()) if p.startswith("TemporaryFileSystem="))
+    tmp = re.search(r" /tmp:\S*size=(\w+)", mounts)
+    assert tmp is not None and _bytes(tmp[1]) > MEDIA_CACHE_BYTES, mounts
+    app = line("app")
+    assert app.peak_bytes is not None
+    assert app.peak_bytes + app.floor_bytes + MEDIA_CACHE_BYTES <= app.cap_bytes
+
+
 def test_the_content_line_is_what_a_board_holds_beyond_the_fixed_lines() -> None:
-    # Design-r3 §2.4 after E2c (brief §3(b)), less the manager image (S4c-2b-ii): fixed 3400 MiB;
+    # Design-r3 §2.4 after E2c (brief §3(b)), less the manager image (S4c-2b-ii), and the log reader's 48
+    # (decision 0051): fixed 3448 MiB;
     # the measured 4 GB board and the class floor.
-    assert content_line(4045 * MIB) == 645 * MIB
-    assert content_line(3584 * MIB) == 184 * MIB
+    assert content_line(4045 * MIB) == 597 * MIB
+    assert content_line(3584 * MIB) == 136 * MIB
     assert line("preparation").cap_bytes == 864 * MIB
     assert STORE_BYTES == 672 * MIB
 

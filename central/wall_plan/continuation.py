@@ -11,7 +11,10 @@ Two rules, one home each:
   (an extent of this pass's walk, a fixed showing, a reservation, or an earlier segment's list).
   Segments are walked by (start, frame id, run id), so every list of one pass is disjoint from every
   other.
-- **What an offer holds** (`held_reservations`): every listed photo of a plan's continuations is
+- **Spares** (decision 0056): once every list is made, each segment takes up to `spare_limit` of its
+  spare candidates by the same test, one per segment in turn, so no spare takes a photo from a list
+  and no Frame takes them all. Listed the longest unseen first.
+- **What an offer holds** (`held_reservations`): every photo of a plan's continuations, spares included, is
   reserved on its Frame from its continuation's first slot to its `until` (open when None), so a
   later pass never gives it to another Frame while the Player may still be cycling it.
 - **A kept photo stays** (contracts/on_screen.py's rule for "keep_this_photo"): a listed photo whose
@@ -24,12 +27,15 @@ contracts/continuation.py's. Pure: no database, no I/O.
 """
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping, Sequence
 
 from pydantic import Field
 
 from central.wall_plan.assignment import Reservation
-from contracts.models import Continuation, Identifier, Instant, Model, Plan, Positive
+from central.wall_plan.spares import SpareCandidate
+from contracts.continuation import continuation_sources, spare_id
+from contracts.models import Continuation, Identifier, Instant, Model, Plan, Positive, SparePhoto
 from contracts.on_screen import Extent
 
 
@@ -58,7 +64,11 @@ class ContinuationSegment(Model):
     fade_in: float = Field(ge=0, allow_inf_nan=False)
     fade_out: float = Field(ge=0, allow_inf_nan=False)
     until: Instant | None = None
+    keeps_steps: bool = False       # contracts/models.py `Continuation.keeps_steps` (decision 0054)
     candidates: tuple[ListedPhoto, ...]
+    # Decision 0056: what it may list as spares, the last shown first, and how many its Frame may.
+    spares: tuple[SpareCandidate, ...] = ()
+    spare_limit: int = Field(default=0, ge=0)
 
 
 class FrameExtent(Model):
@@ -87,7 +97,7 @@ def continuation_lists(segments: Sequence[ContinuationSegment], *,
             if earlier.until is None or later.start - later.lead < earlier.until:
                 raise ValueError("segments overlap")
     listed: dict[str, list[FrameExtent]] = {}
-    found: dict[str, list[Continuation]] = {}
+    found: list[tuple[ContinuationSegment, Extent, tuple[str, ...], list[SpareCandidate]]] = []
     for segment in sorted(segments, key=lambda s: (s.start, s.frame_id, s.run_id)):
         span = _span(segment, guard.get(segment.frame_id, 0.0))
         spans = {photo.assignment_id: _kept(span) if photo.kept else span
@@ -104,12 +114,48 @@ def continuation_lists(segments: Sequence[ContinuationSegment], *,
             if photo.assignment_id in photos:
                 listed.setdefault(photo.asset_id, []).append(
                     FrameExtent(frame_id=segment.frame_id, extent=spans[photo.assignment_id]))
-        found.setdefault(segment.player_id, []).append(Continuation(
+        found.append((segment, span, photos, []))
+    _deal_spares(found, extents, listed)
+    players: dict[str, list[Continuation]] = {}
+    for segment, _, photos, spares in found:
+        players.setdefault(segment.player_id, []).append(Continuation(
             output_id=segment.output_id, run_id=segment.run_id, photos=photos,
             start=segment.start, seconds=segment.seconds, lead=segment.lead,
-            fade_in=segment.fade_in, fade_out=segment.fade_out, until=segment.until))
+            fade_in=segment.fade_in, fade_out=segment.fade_out, until=segment.until,
+            keeps_steps=segment.keeps_steps,
+            spares=tuple(SparePhoto(
+                spare_id=spare_id(segment.output_id, segment.run_id, spare.candidate.variant),
+                variant=spare.candidate.variant, crop=spare.crop, after_end=spare.after_end)
+                for spare in reversed(spares))))
     return {player: tuple(sorted(continuations, key=lambda c: (c.output_id, c.start)))
-            for player, continuations in sorted(found.items())}
+            for player, continuations in sorted(players.items())}
+
+
+def _deal_spares(found: Sequence[tuple[ContinuationSegment, Extent, tuple[str, ...], list[SpareCandidate]]],
+                 extents: Mapping[str, Sequence[FrameExtent]],
+                 listed: dict[str, list[FrameExtent]]) -> None:
+    """Give each segment its spares, one each in turn, a Frame's segments sharing its limit, and add them to what is `listed`."""
+    waiting = [(segment, span, spares, iter(segment.spares)) for segment, span, _, spares in found]
+    dealt: Counter[str] = Counter()
+    while waiting:
+        going_on = []
+        for segment, span, spares, candidates in waiting:
+            if dealt[segment.frame_id] >= segment.spare_limit:
+                continue
+            for spare in candidates:
+                asset_id = spare.candidate.asset_id
+                extent = _kept(span) if spare.after_end == "keep_this_photo" else span
+                others = listed.get(asset_id, ())
+                if (any(other.frame_id == segment.frame_id for other in others)
+                        or _elsewhere(segment.frame_id, extent, others)
+                        or _elsewhere(segment.frame_id, extent, extents.get(asset_id, ()))):
+                    continue
+                spares.append(spare)
+                dealt[segment.frame_id] += 1
+                listed.setdefault(asset_id, []).append(FrameExtent(frame_id=segment.frame_id, extent=extent))
+                going_on.append((segment, span, spares, candidates))
+                break
+        waiting = going_on
 
 
 def _span(segment: ContinuationSegment, guard: float) -> Extent:
@@ -133,17 +179,16 @@ def held_reservations(plan: Plan, *, guard: float) -> tuple[Reservation, ...]:
     or when the photo's layer keeps it after its end). Pure; the caller decides which of a Player's
     offers still hold."""
     frames = {binding.output_id: binding.frame_id for binding in plan.bindings}
-    layers = {layer.assignment_id: layer for layer in plan.layers}
     held: list[Reservation] = []
     for continuation in plan.continuations:
         extent = Extent(start=continuation.start - continuation.lead - guard,
                         end=None if continuation.until is None else continuation.until + guard)
-        for photo in continuation.photos:
-            variant = layers[photo].variant
+        for source in continuation_sources(plan, continuation):
+            variant = source.variant
             if variant is not None:
                 held.append(Reservation(
                     frame_id=frames[continuation.output_id], asset_id=variant.asset_id,
-                    extent=_kept(extent) if layers[photo].after_end == "keep_this_photo"
+                    extent=_kept(extent) if source.after_end == "keep_this_photo"
                     else extent))
     return tuple(held)
 

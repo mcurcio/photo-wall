@@ -83,7 +83,8 @@ def main() -> None:
         with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as channel:
             channel.connect(str(ROOT / "control.sock"))
             backend = WestonBackend(channel, display_uid=0, compositor_pid=weston.pid,
-                                    verify_process=lambda _grant: False)
+                                    verify_process=lambda _grant: False,
+                                    process_alive=lambda _grant: False)
             # The shell's hello: Weston runs its event loop, so the head module is loaded.
             host = backend.initialize()
             assert f"Using config file '{CONFIG}'" in LOG.read_text()

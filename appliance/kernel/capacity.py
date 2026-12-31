@@ -98,6 +98,16 @@ _PREPARATION_MEMBERS: Final = (
                parent="preparation"),
 )
 
+# The Player's media cache on a Node: every photo, video and LUT it holds, in RAM (tmpfs pages,
+# charged to the app line). Central offers five minutes of layers ahead
+# (central/coordination.py `horizon_seconds`), and the cache keeps each one's file until it has
+# played, so it must hold those five minutes and the picture on screen. A photo is a few MB; a
+# minute of 1080p video was 19 to 39 MB (the fireplace Pi, 2026-12-25), so 64 MiB held about three
+# such videos and refused the rest until their turns had passed.
+MEDIA_CACHE_BYTES: Final = 192 * MIB
+# The Player's /tmp holds the media cache and what else it writes there (GStreamer's registry).
+PLAYER_TMP_BYTES: Final = MEDIA_CACHE_BYTES + 64 * MIB
+
 LINES: Final[tuple[MemoryLine, ...]] = (
     MemoryLine("kernel", 200 * MIB, "E: kernel, slab, page tables, PID1, journald, udev, systemd-timesyncd"),
     MemoryLine("cma", 64 * MIB, "E"),
@@ -115,6 +125,14 @@ LINES: Final[tuple[MemoryLine, ...]] = (
     MemoryLine("display-controller", 64 * MIB, "E (W4)",
                cgroup="photo-wall-display-controller.service", parent="base"),
     MemoryLine("health", 64 * MIB, "E (W4); unchanged", cgroup="photo-wall-health.service", parent="base"),
+    # Only while somebody looks (decision 0055). It takes the last room the base slice has.
+    MemoryLine("page", 96 * MIB, "M 47: its resident peak with every library page counted as its own, on "
+               "an x86-64 cloud machine (2026-12-31); not yet on a Pi", peak_bytes=47 * MIB,
+               cgroup="photo-wall-page.service", parent="base"),
+    # The log reader's own slice (decision 0051): what the Node logs can squeeze nothing but the reader.
+    MemoryLine("logs", 48 * MIB, "E: a bus session (HostCore, the same shape, M 26) and journalctl",
+               cgroup="photowalllogs.slice"),
+    MemoryLine("log-reader", 48 * MIB, "the slice's whole line", cgroup="photo-wall-logs.service", parent="logs"),
     # The bus's own slice, outside the base slice (E-E3C-CUT-6), and persistent, so its counters
     # survive the bus's restarts (erratum E-E3C-S5-3); the unit is its one member.
     MemoryLine("bus", NODE_BUS_MEMORY_MAX,
@@ -123,7 +141,8 @@ LINES: Final[tuple[MemoryLine, ...]] = (
     MemoryLine("bus-server", NODE_BUS_MEMORY_MAX, "the slice's whole line",
                cgroup="photo-wall-bus.service", parent="bus"),
     MemoryLine("app", 992 * MIB, "M 229 anon (tar era) + the Player's file working set from its image "
-               "(unmeasured, DR-9); texture budget 512",
+               "(unmeasured, DR-9); texture budget 512; the media cache (MEDIA_CACHE_BYTES) fits beside "
+               "both: M 599 that cannot be freed, videos playing for a day (the fireplace Pi, 2026-12-25)",
                peak_bytes=229 * MIB, floor_bytes=512 * MIB, cgroup="photowallapp.slice"),
     # The preparation slice's cap is its members' sum, never a literal (C2: images and the store
     # are charged to their writer).

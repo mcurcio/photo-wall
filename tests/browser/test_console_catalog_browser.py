@@ -27,6 +27,7 @@ from pathlib import Path
 import pytest
 from console_tasks import axe_violations
 from PIL import Image, ImageChops
+from playwright.sync_api import expect
 
 ENABLED = os.environ.get("PHOTO_WALL_BROWSER_TESTS") == "1"
 pytestmark = pytest.mark.skipif(
@@ -305,3 +306,17 @@ def test_a_status_rows_way_on_is_a_thumb_high_and_never_off_a_narrow_phone(page,
         way = row.get_by_role("link").last
         assert way.bounding_box()["height"] >= 44
         assert row.get_by_role("link").first.bounding_box()["height"] >= 44
+
+
+def test_the_lights_that_reach_a_frame_are_ticked_by_their_whole_row(page, catalog_origin):
+    """Mutation probe: hand CheckList a set it does not change -> a tick does nothing."""
+    page.set_viewport_size(VIEWPORT)
+    page.goto(f"{catalog_origin}/iframe.html?id=domain-sittingstep--which-lights&viewMode=story")
+    lights = page.get_by_role("group", name="Lights that reach this Frame", exact=True)
+    lamp, sofa = (lights.get_by_role("checkbox", name=name, exact=True) for name in ("Reading lamp", "Sofa lamp (on now)"))
+    expect(sofa).to_be_checked()
+    expect(lamp).not_to_be_checked()
+    lights.get_by_text("Reading lamp", exact=True).click()
+    lights.get_by_text("Sofa lamp (on now)", exact=True).click()
+    expect(lamp).to_be_checked()
+    expect(sofa).not_to_be_checked()

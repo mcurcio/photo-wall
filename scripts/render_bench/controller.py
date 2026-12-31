@@ -51,7 +51,8 @@ class BenchController:
             channel.connect(str(socket))
             pid, uid, _gid = struct.unpack("3i", channel.getsockopt(sockets.SOL_SOCKET, sockets.SO_PEERCRED, 12))
             self._backend = WestonBackend(channel, display_uid=uid, compositor_pid=pid,
-                                          verify_process=lambda grant: grant.surface.process.pid == os.getpid())
+                                          verify_process=lambda grant: grant.surface.process.pid == os.getpid(),
+                                          process_alive=lambda grant: grant.surface.process.pid == os.getpid())
             self._host = self._backend.initialize()
         except (OSError, ValueError, RuntimeError) as error:
             raise RuntimeError("bench_controller") from error

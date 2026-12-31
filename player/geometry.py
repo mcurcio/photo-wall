@@ -45,8 +45,9 @@ from __future__ import annotations
 
 import itertools
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
+from operator import mul
 from typing import Final, Literal
 
 from contracts.calibration_target import (
@@ -62,9 +63,12 @@ from contracts.calibration_target import (
 )
 from contracts.colour import srgb_to_linear
 from contracts.display_correction import matrix_applied, tone_at
+from contracts.display_curve import display_decoded, display_encoded
 from contracts.display_turn import TURNS, DisplayTurn, wayland_transform
+from contracts.drawing import drive_at
 from contracts.frame_fit import Placement
 from contracts.frame_lighting import (
+    INK_DENSITY_MAX,
     SHEET_WHITENESS,
     AtFull,
     AtReading,
@@ -72,9 +76,16 @@ from contracts.frame_lighting import (
     FarLight,
     FrameLighting,
     Paper,
+    Tint,
     WashLight,
 )
-from contracts.kelvin import KELVIN_TABLE_MAX, KELVIN_TABLE_MIN, KELVIN_TABLE_STEP, kelvin_white
+from contracts.light_physics import (
+    LUMA,
+    close_share,
+    colour_light,
+    smoothstep,
+    turned,
+)
 from contracts.lut import LUT_GRID, lut_offset
 from contracts.models import PhotoCrop
 from contracts.node_frame import PictureOperations
@@ -83,7 +94,6 @@ from contracts.photo_crop import CENTRED, crop_window
 from contracts.room_light import (
     Dimmer,
     FixedEntry,
-    KelvinColour,
     LightColour,
     Measured,
     MeasuredEntry,
@@ -137,9 +147,8 @@ def photo_rect(frame_aspect: float, source_width: int, source_height: int,
 
 
 # -- The physics' shared rules: luminance, a light's colour, the rolloff's curve, the mat's
-# edge and the paper profile's LUT. Each is stated once here and mirrored by player/look_shader.py `LOOK_GLSL`.
+# edge and the paper profile's LUT. Each is stated once here and mirrored by player/look_shader.py.
 
-LUMA: Final[Linear] = (0.2126, 0.7152, 0.0722)    # Rec. 709 linear luminance: a light's colour at luminance 1
 LIGHT_ELEVATION_MIN_DEGREES: Final = 1.0            # a soft far light's lower edge never reaches the wall plane
 
 
@@ -155,37 +164,6 @@ def rolled_off(value: float, knee: float, peak: float) -> float:
     t = (min(value, peak) - knee) / (1 - knee)
     w = (peak - knee) / (1 - knee)
     return 1 - (1 - knee) * (w - t) * (w + t) / (w * w * (1 + t))
-
-
-def drawn_kelvin(kelvin: float) -> int:
-    """The table row a stated colour temperature is drawn at: `kelvin` bounded to
-    KELVIN_TABLE_MIN..KELVIN_TABLE_MAX and rounded to the nearest KELVIN_TABLE_STEP (contracts/kelvin.py),
-    a half up (3,450 K draws at 3,500 K, 3,449.9 K at 3,400 K; never Python's round, which takes a
-    half to the even row). The Pi's rule alone (2026-10-25: bounding colour temperature is the
-    node's): Central passes the stated value as is. Pure."""
-    bounded = min(max(kelvin, KELVIN_TABLE_MIN), KELVIN_TABLE_MAX)
-    return math.floor(bounded / KELVIN_TABLE_STEP + 0.5) * KELVIN_TABLE_STEP
-
-
-def colour_light(colour: LightColour) -> Linear:
-    """A light's stated colour as light of luminance 1: a kelvin at its drawn row (`drawn_kelvin`,
-    `light_colour`); a bulb's rgb (sRGB-encoded shares) taken to linear light and scaled so its
-    luminance is 1. Pure."""
-    if isinstance(colour, KelvinColour):
-        return light_colour(drawn_kelvin(colour.kelvin))
-    linear = tuple(srgb_to_linear(channel) for channel in colour.rgb)
-    luminance = sum(weight * channel for weight, channel in zip(LUMA, linear, strict=True))
-    return tuple(channel / luminance for channel in linear)
-
-
-def light_colour(kelvin: int) -> Linear:
-    """A light's colour at `kelvin`, as light of luminance 1 (sum of LUMA_c * c = 1): the kelvin
-    table's white (contracts/kelvin.py `kelvin_white`, whose largest channel is 1 for the Display's
-    white balance) scaled so a light's lux alone says how bright it is and its kelvin only its
-    colour. Pure."""
-    white = kelvin_white(kelvin)
-    luminance = sum(weight * channel for weight, channel in zip(LUMA, white, strict=True))
-    return tuple(channel / luminance for channel in white)
 
 
 def _cot(degrees: float) -> float:
@@ -338,31 +316,40 @@ def board_signal(column: float, row: float, draw: BoardDraw) -> float:
 def final_pixel(photo: Linear, operations: PictureOperations, *, inside: bool, lights: FrameLights | None,
                 x: float, y: float, lut: bytes | None = None, opening_uv: tuple[float, float] | None = None,
                 board: BoardDraw | None = None,
-                dither_at: tuple[int, int] | None = None) -> tuple[float, float, float, float]:
+                dither_at: tuple[int, int] | None = None,
+                screen_at: tuple[int, int] | None = None) -> tuple[float, float, float, float]:
     """One pixel's final pass, at the Frame's picture point (x, y) (0..1 across and down the
     picture as it hangs) of a Frame lit by `lights` (`picture_lights`; required when `inside`:
     ValueError("lights")):
     the paper profile's LUT (`lut_applied`, the bytes of the Frame's `lighting.paper.profile`,
     fully, when held) -> `paper_reflectance` -> `irradiance` -> `paper_signal` (the Display's light:
     operations.light) -> `highlight_rolled` at
-    lights.peak -> x rgb_multipliers -> sRGB encode -> contrast about 0.5 -> gamma exponent -> clamp
+    lights.peak -> x rgb_multipliers -> encode for the display -> contrast about 0.5 -> gamma exponent -> clamp
     -> `dithered` at `dither_at` (an output pixel; None: no dither, for an oracle) -> the mask
     LAST: (0, 0, 0, 1) when not `inside` the Frame.
 
     Test patterns: WHITE and GREY_RAMP (`pattern_signal` at `opening_uv`, the picture's point)
     and TARGET_POST_SOFTWARE (s = board_signal(*board_point(*opening_uv, board), board)) replace
-    the photo's signal with srgb_to_linear of theirs and go through white balance, contrast, gamma,
+    the photo's signal with display_decoded of theirs and go through white balance, contrast, gamma,
     the clamp and the dither only, never the room's light, the paper or the mat. BLACK_LEVEL and
     TARGET_PRE_SOFTWARE are the raw signal, through no step. The measuring patches (decision 0041):
     PATCH_RAW is `patch_signal` of the operations' `test_level`, raw; PATCH is it through the
     Display's steps, the correction included. A pattern without `opening_uv` is
     ValueError("opening_uv"); a calibration target without `board` ValueError("board").
+    DRAWING is `drive_at` (contracts/drawing.py) the screen's pixel `screen_at` as it hangs
+    (ValueError("screen_at") without one), dithered, inside the Frame or not.
 
     A contrast result below 0 meets the exponent as 0 (a power of a negative number is undefined,
     in GLSL too); with the clamp after, this equals clamping before the exponent. Pure."""
+    pattern = operations.test_pattern
+    if pattern is TestPattern.DRAWING:
+        if screen_at is None:
+            raise ValueError("screen_at")
+        drive = drive_at(operations.drawing, *screen_at)
+        return (*(drive if dither_at is None else (
+            min(1.0, max(0.0, dithered(value, *dither_at))) for value in drive)), 1.0)
     if inside and lights is None:
         raise ValueError("lights")
-    pattern = operations.test_pattern
     if pattern in TARGET_PATTERNS:
         if opening_uv is None:
             raise ValueError("opening_uv")
@@ -371,7 +358,7 @@ def final_pixel(photo: Linear, operations: PictureOperations, *, inside: bool, l
         value = board_signal(*board_point(*opening_uv, board), board)
         if pattern is TestPattern.TARGET_PRE_SOFTWARE:
             return (value, value, value, 1.0) if inside else (0.0, 0.0, 0.0, 1.0)
-        signal = (srgb_to_linear(value),) * 3
+        signal = (display_decoded(value),) * 3
     elif pattern is not None:
         if opening_uv is None:
             raise ValueError("opening_uv")
@@ -379,7 +366,7 @@ def final_pixel(photo: Linear, operations: PictureOperations, *, inside: bool, l
                    else pattern_signal(pattern, *opening_uv))
         if pattern in (TestPattern.BLACK_LEVEL, TestPattern.PATCH_RAW):
             return (*encoded, 1.0) if inside else (0.0, 0.0, 0.0, 1.0)
-        signal = tuple(srgb_to_linear(value) for value in encoded)
+        signal = tuple(display_decoded(value) for value in encoded)
     elif lights is None:
         return (0.0, 0.0, 0.0, 1.0)     # not inside (checked above): the mask's black
     else:
@@ -397,7 +384,7 @@ def final_pixel(photo: Linear, operations: PictureOperations, *, inside: bool, l
 
 def display_steps(signal: Linear, operations: PictureOperations) -> Linear:
     """The Display's own steps on a linear signal (a share of the TV's white): the correction's
-    matrix, x rgb_multipliers, sRGB encode, contrast about 0.5, gamma exponent, clamp, then the
+    matrix, x rgb_multipliers, encode for the display (contracts/display_curve.py), contrast about 0.5, gamma exponent, clamp, then the
     correction's tone curve per channel (decision 0041: the display's inverse, after the person's
     taste); the drive value. The one home of the tail every pixel and every look pattern shares
     (`final_pixel`); the setup run predicts a corrected target with it. Pure."""
@@ -407,18 +394,18 @@ def display_steps(signal: Linear, operations: PictureOperations) -> Linear:
     toned = not correction.tone_is_identity
     pixel = []
     for value, multiplier, curve in zip(signal, operations.rgb_multipliers, correction.tone, strict=True):
-        value = (encode_srgb(value * multiplier) - .5) * operations.contrast_slope + .5
+        value = (display_encoded(value * multiplier) - .5) * operations.contrast_slope + .5
         value = min(1.0, max(0.0, value) ** operations.gamma_exponent)
         pixel.append(tone_at(curve, value) if toned else value)
     return tuple(pixel)
 
 
-# ---- Room light: one physics path, the scalar reference player/look_shader.py mirrors ----
+# ---- Room light: one physics path, the scalar reference player/look_shader.py is close to ----
 
 HIGHLIGHT_KNEE: Final = 0.8         # the fixed rolloff's knee, in signal (a share of the TV's white)
 NO_LIGHT: Final[Linear] = (0.0, 0.0, 0.0)
-# The 4 x 4 ordered dither (Bayer): the threshold rank at row y % 4, column x % 4. The shader's copy
-# is written in from here (player/look_shader.py).
+# The 4 x 4 ordered dither (Bayer): the threshold rank at row y % 4, column x % 4. The shader
+# reads it from a texture (player/look_textures.py).
 BAYER_4: Final = (0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5)
 # The shader's light kind codes (player/look_shader.py writes them in).
 LIGHT_KINDS: Final = ("wash", "far", "close")
@@ -447,15 +434,17 @@ class FrameLights:
     """One Frame's lights resolved against one room-lights document, as the final pass uses them
     (the shader's uniforms): the picture's physical `size_mm` (`picture_lights`; None when the
     Display states no size, and then every light in `lights` is a wash: the others need
-    millimetres), the mat's `depth_mm`, the `paper`, each light that adds light (`lights`, at most
-    FRAME_LIGHTS_MAX; one adding none is left out) and the Frame's `peak`: its paper white's
-    brightest signal over the opening (`_brightest_white`), the same for every pixel of the Frame,
-    so the rolloff keeps the cone's shape. ValueError("frame_lights") when `size_mm` is None and a
-    light is not a wash."""
+    millimetres), the mat's `depth_mm`, the `paper` as it is drawn (`paper_behind_glass`), each light (`lights`, at most
+    FRAME_LIGHTS_MAX; one adding none has rgb NO_LIGHT, so where the lights are does not depend on
+    which are lit), the `brightest` light there is over the opening, a channel each
+    (`_brightest_light`), and the Frame's `peak`: its paper white's signal under it, the same for
+    every pixel of the Frame, so the rolloff keeps the cone's shape. ValueError("frame_lights") when
+    `size_mm` is None and a light is not a wash."""
     size_mm: tuple[float, float] | None
     depth_mm: float
     paper: Paper
     lights: tuple[LitLight, ...]
+    brightest: Linear
     peak: float
 
     def __post_init__(self) -> None:
@@ -473,24 +462,25 @@ class FrameLights:
 def light_on_frame(light: WashLight | FarLight | CloseLight, entry: RoomLightEntry | None) -> Linear:
     """The rgb lux `light` puts on the Frame (at its centre, for a close light), its shape aside.
     No light (0, 0, 0) for an absent entry, NotReported, an off dimmer, or a reference that does not
-    fit the entry (AtFull on a measured light, AtReading on any other): a total rule. A fixed light:
+    fit the entry (AtFull on a measured light, AtReading on any other): a total rule. The light's `tint`
+    (decision 0048) turns its colour and leaves its lux. A fixed light:
     lux, coloured by its colour at luminance 1 (`colour_light`). A reported dimmer on: lux x
     brightness, coloured the same way. A measured light: lux x reading / the reference's reading,
     coloured the same way. Pure."""
     if entry is None:
         return NO_LIGHT
-    reference = light.reference
+    reference, tint = light.reference, light.tint
     if isinstance(entry, MeasuredEntry):
         if not (isinstance(entry.state, Measured) and isinstance(reference, AtReading)):
             return NO_LIGHT
-        return _coloured(light.lux * entry.state.lux / reference.lux, entry.colour)
+        return _coloured(light.lux * entry.state.lux / reference.lux, entry.colour, tint)
     if not isinstance(reference, AtFull):
         return NO_LIGHT
     if isinstance(entry, FixedEntry):
-        return _coloured(light.lux, entry.colour)
+        return _coloured(light.lux, entry.colour, tint)
     assert isinstance(entry, ReportedEntry)
     state = entry.state
-    return _coloured(light.lux * state.brightness, entry.colour) if isinstance(state, Dimmer) and state.on \
+    return _coloured(light.lux * state.brightness, entry.colour, tint) if isinstance(state, Dimmer) and state.on \
         else NO_LIGHT
 
 
@@ -508,9 +498,22 @@ def light_lux_on_frame(lighting: FrameLighting, document: RoomLightsDocument | N
     return total
 
 
-def _coloured(lux: float, colour: LightColour) -> Linear:
-    """`lux` of a light of `colour`, at luminance 1 per lux."""
-    return tuple(lux * channel for channel in colour_light(colour))
+def _coloured(lux: float, colour: LightColour, tint: Tint | None = None) -> Linear:
+    """`lux` of a light of `colour` turned by `tint`, at luminance 1 per lux."""
+    light = turned(colour_light(colour), None if tint is None else (tint.red, tint.green, tint.blue))
+    return tuple(lux * channel for channel in light)
+
+
+def paper_behind_glass(paper: Paper, glass: float) -> Paper:
+    """`paper` as the screen must draw it for the eye to see `paper`: the screen's surface throws back
+    `glass` of the room's light everywhere, so the drawn one reflects that much less at every tone.
+    An ink darker than the glass can't be drawn (INK_DENSITY_MAX: no light). Pure."""
+    if glass == 0:
+        return paper
+    white = paper.whiteness - glass
+    ink = max((paper.whiteness * 10 ** -paper.ink_density - glass) / white, 10 ** -INK_DENSITY_MAX)
+    # Not validated: a drawn paper may be darker than any real one.
+    return Paper.model_construct(whiteness=white, ink_density=-math.log10(ink), profile=paper.profile)
 
 
 def _lit(light: WashLight | FarLight | CloseLight, rgb: Linear, depth: float, size: tuple[float, float]) -> LitLight:
@@ -529,27 +532,47 @@ def _lit(light: WashLight | FarLight | CloseLight, rgb: Linear, depth: float, si
                     beam=(math.radians(light.inner_beam_degrees) / 2, math.radians(light.outer_beam_degrees) / 2))
 
 
-PEAK_GRID: Final = 33     # the peak's samples a side of the opening (`_brightest_white`)
+PEAK_GRID: Final = 17     # the brightest light's samples a side of the opening (`_brightest_light`)
+SPOT_SAMPLES: Final = 65  # a close light's samples on its line of aim (`_brightest_point`)
+SHARES_MEMO: Final = 128  # `_shares` results kept: every light of a Pi's Frames and their trials
 
 
-def _brightest_white(lights: tuple[LitLight, ...], size: tuple[float, float], depth: float,
-                     paper: Paper, display: DisplayLight) -> float:
-    """The largest channel of the paper white's `paper_signal` over the opening: `_irradiance_at`
-    (every light with its shape, its cone and the mat's shadow) on a PEAK_GRID x PEAK_GRID lattice of
-    the opening's unit square, edges included, and at each close light's foot on the wall when that
-    lies inside the opening. A wash alone is exact (the light is the same everywhere); between
-    samples a brighter point may lie, and `rolled_off` takes it to the TV's white. Pure."""
-    points = [(size[0] * i / (PEAK_GRID - 1), size[1] * j / (PEAK_GRID - 1))
-              for i in range(PEAK_GRID) for j in range(PEAK_GRID)]
-    points += [(lit.position_mm[0], lit.position_mm[1]) for lit in lights if lit.kind == "close"
-               and 0 <= lit.position_mm[0] <= size[0] and 0 <= lit.position_mm[1] <= size[1]]
-    white = (paper.whiteness,) * 3
-    return max((max(paper_signal(white, _irradiance_at(lights, point, size, depth), display)) for point in points),
-               default=0.0)
+def _brightest_light(lights: tuple[LitLight, ...], size: tuple[float, float], depth: float) -> Linear:
+    """The most light of each channel over the opening, lux: every light with its shape, its cone and
+    the mat's shadow, on a PEAK_GRID x PEAK_GRID lattice of the opening's unit square, edges included,
+    and where each close light is brightest (`_brightest_point`: a narrow spot may fall between the
+    lattice's points). A wash alone is exact (the light is the same everywhere); where two lights
+    meet between samples a brighter point may lie, and it is shown as this. Pure."""
+    lit = [light for light in lights if max(light.rgb) > 0]
+    places = [replace(light, rgb=NO_LIGHT) for light in lit]
+    spots = [_brightest_point(place, size, depth) for place in places if place.kind == "close"]
+    points = [_irradiance_at(tuple(lit), spot, size, depth) for spot in spots]
+    grids = [_shares(place, size, depth) for place in places]
+    return tuple(max([0.0, *(point[channel] for point in points), *(
+        sum(map(mul, [light.rgb[channel] for light in lit], shares)) for shares in zip(*grids, strict=True))])
+        for channel in range(3))
 
 
-def _smoothstep(t: float) -> float:
-    return t * t * (3 - 2 * t)
+@lru_cache(maxsize=SHARES_MEMO)
+def _brightest_point(place: LitLight, size: tuple[float, float], depth: float) -> tuple[float, float]:
+    """Where in the opening (mat space, mm) the close light at `place` is brightest: on the line from
+    its foot on the wall to the opening's centre it is aimed at, because its distance and its cone are
+    both symmetric about that line. The best of SPOT_SAMPLES points on it. Pure."""
+    centre = size[0] / 2, size[1] / 2
+    line = [tuple(foot + (middle - foot) * k / (SPOT_SAMPLES - 1)
+                  for foot, middle in zip(place.position_mm[:2], centre, strict=True)) for k in range(SPOT_SAMPLES)]
+    inside = [(x, y) for x, y in line if 0 <= x <= size[0] and 0 <= y <= size[1]]
+    return max(inside, key=lambda m: _share(place, m, size, depth))
+
+
+@lru_cache(maxsize=SHARES_MEMO)
+def _shares(place: LitLight, size: tuple[float, float], depth: float) -> tuple[float, ...]:
+    """What `_brightest_light`'s lattice gets of a light at `place` (its rgb NO_LIGHT), as shares of
+    its rgb. Kept, because a lamp that is dimmed or coloured stays where it is: working the shapes
+    out again for each step of a fade would hold up the thread that draws. Pure."""
+    points = ((size[0] * i / (PEAK_GRID - 1), size[1] * j / (PEAK_GRID - 1))
+              for i in range(PEAK_GRID) for j in range(PEAK_GRID))
+    return tuple(_share(place, point, size, depth) for point in points)
 
 
 def _reached(lit: LitLight, point: tuple[float, float], size: tuple[float, float], depth: float) -> float:
@@ -567,7 +590,7 @@ def _reached(lit: LitLight, point: tuple[float, float], size: tuple[float, float
             return 1.0
         if s < dark:
             return 0.0
-        return _smoothstep((s - dark) / (full - dark))
+        return smoothstep((s - dark) / (full - dark))
     lx, ly, out = lit.position_mm
     h = math.hypot(lx - point[0], ly - point[1])
     if h == 0:
@@ -577,23 +600,9 @@ def _reached(lit: LitLight, point: tuple[float, float], size: tuple[float, float
 
 
 def _close_shape(lit: LitLight, point: tuple[float, float], size: tuple[float, float]) -> float:
-    """A close light's shape at `point` (mat space), relative to the Frame's centre: the inverse
-    square with the angle onto the wall, (d0 / d)**3, times the cone: phi the angle between the
-    light's aim (the Frame's centre) and the point, 1 within half the inner beam, 0 from half the
-    outer beam, smoothstep of (outer - phi) / (outer - inner) between."""
-    lx, ly, out = lit.position_mm
-    aim = (size[0] / 2 - lx, size[1] / 2 - ly, -out)
-    ray = (point[0] - lx, point[1] - ly, -out)
-    d0, d = math.hypot(*aim), math.hypot(*ray)
-    phi = math.acos(min(1.0, max(-1.0, sum(a * b for a, b in zip(aim, ray, strict=True)) / (d0 * d))))
-    inner, outer = lit.beam
-    if phi <= inner:
-        cone = 1.0
-    elif phi >= outer:
-        cone = 0.0
-    else:
-        cone = _smoothstep((outer - phi) / (outer - inner))
-    return (d0 / d) ** 3 * cone
+    """A close light's shape at `point` (mat space), relative to the Frame's centre
+    (contracts/light_physics.py `close_share`)."""
+    return close_share(lit.position_mm, point, (size[0] / 2, size[1] / 2), lit.beam)
 
 
 def irradiance(lights: FrameLights, x: float, y: float) -> Linear:
@@ -605,15 +614,18 @@ def irradiance(lights: FrameLights, x: float, y: float) -> Linear:
     return _irradiance_at(lights.lights, (x * size[0], y * size[1]), size, lights.depth_mm)
 
 
+def _share(lit: LitLight, point: tuple[float, float], size: tuple[float, float], depth: float) -> float:
+    """The share of `lit`'s rgb a mat-space `point` gets: its shape x `_reached`. Pure."""
+    shape = _close_shape(lit, point, size) if lit.kind == "close" else 1.0
+    return shape * _reached(lit, point, size, depth) if shape else 0.0
+
+
 def _irradiance_at(lights: tuple[LitLight, ...], point: tuple[float, float], size: tuple[float, float],
                    depth: float) -> Linear:
     """`irradiance` at a mat-space `point` (mm). Pure."""
     total = [0.0, 0.0, 0.0]
     for lit in lights:
-        shape = _close_shape(lit, point, size) if lit.kind == "close" else 1.0
-        if shape == 0:
-            continue
-        share = shape * _reached(lit, point, size, depth)
+        share = _share(lit, point, size, depth)
         for channel in range(3):
             total[channel] += lit.rgb[channel] * share
     return tuple(total)
@@ -659,7 +671,7 @@ def dithered(encoded: float, x: int, y: int) -> float:
 
 # The fit pass's scalar reference (render redesign, run ledger .claude/runs/render-planes/s1-page.md):
 # one picture finished at its finish size (player/planes.py), as it hangs and turned for its screen, the look
-# applied once (player/fit_pass.py holds its shader to these within one level).
+# applied once (player/fit_pass.py's shader maps its pixels by these; its look is close to them: decision 0047).
 
 def buffer_to_picture(x: float, y: float, size: tuple[int, int], turn: DisplayTurn) -> tuple[float, float]:
     """A point (x, y) of a fit pass target laid out `size` = (width, height) pixels (pixel centres at
@@ -693,9 +705,9 @@ def picture_lights(lighting: FrameLighting, document: RoomLightsDocument | None,
     """`lighting`'s lights against `document` (None: none received yet, so every light adds none), in
     the picture's mat space at its physical size `size_mm` (contracts/models.py `frame_size_mm` of
     the drawn box, the binding's `display_mm` and the screen's turn; a screen's turn turns the
-    screen, not the wall), each light that adds light (`_lit`), with the Frame's peak: the paper
-    white's brightest signal over the picture (`_brightest_white`). With `size_mm` None (the
-    Display states no size) only wash lights add light: far and close lights and the mat's shadow
+    screen, not the wall), each light (`_lit`), with the brightest there is over the picture
+    (`_brightest_light`) and the paper white's signal under it, the Frame's peak. With `size_mm` None (the
+    Display states no size) only wash lights are there: far and close lights and the mat's shadow
     need millimetres. Pure, and worked out once for what it reads (`_frame_lights`): the renderer
     asks on every tick and present, and the peak is PEAK_GRID^2 points in Python."""
     entries = tuple(None if document is None else document.lights.get(light.light) for light in lighting.lights)
@@ -709,16 +721,14 @@ def _frame_lights(lighting: FrameLighting, entries: tuple[RoomLightEntry | None,
     exactly what the result depends on (every argument is frozen and hashable, compared by value),
     so a memo hit is the same answer and an empty memo only costs time."""
     mat = UNSIZED_MAT if size_mm is None else size_mm
-    lights = []
-    for light, entry in zip(lighting.lights, entries, strict=True):
-        if size_mm is None and not isinstance(light, WashLight):
-            continue
-        rgb = light_on_frame(light, entry)
-        if max(rgb) > 0:
-            lights.append(_lit(light, rgb, lighting.mat_depth_mm, mat))
-    lit = tuple(lights)
-    return FrameLights(size_mm, lighting.mat_depth_mm, lighting.paper, lit,
-                       _brightest_white(lit, mat, lighting.mat_depth_mm, lighting.paper, display))
+    lit = tuple(_lit(light, light_on_frame(light, entry), lighting.mat_depth_mm, mat)
+                for light, entry in zip(lighting.lights, entries, strict=True)
+                if size_mm is not None or isinstance(light, WashLight))
+    brightest = _brightest_light(lit, mat, lighting.mat_depth_mm)
+    # The signal grows with the light, alike in every channel of a white: the brightest gives the peak.
+    paper = paper_behind_glass(lighting.paper, display.glass)
+    peak = paper_signal((paper.whiteness,) * 3, (max(brightest),) * 3, display)[0]
+    return FrameLights(size_mm, lighting.mat_depth_mm, paper, lit, brightest, peak)
 
 
 # The pattern pass's scalar reference (render redesign S3, run ledger .claude/runs/render-planes/

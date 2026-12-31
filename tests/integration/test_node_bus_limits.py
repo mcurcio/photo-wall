@@ -80,7 +80,7 @@ VALUE_TOO_LARGE = 10054         # JSStreamMessageExceedsMaximumErr: over max_val
 STORE_LIMIT = NODE_STORE_BYTES  # node-bus.conf's max_memory_store, the outer fence
 # The streams the store lines and the WALL mirror leave of the server's 17, held by more records of the host line's
 # (its apply would prune them), so the store stands at its stream count: 11.5 of its 12 MiB.
-SPARES = tuple(event_buffer("host", topic, MIB // 2) for topic in ("spare", "sparer", "sparest"))
+SPARES = (event_buffer("host", "spare", MIB // 2),)
 assert len(SPARES) + 1 + sum(line.streams for line in STORE_LINES.values()) == NODE_MAX_STREAMS
 FULL_STORE = sum(line.max_bytes for line in STORE_LINES.values()) + WALL_STREAM_BYTES + sum(
     spare.max_bytes for spare in SPARES)

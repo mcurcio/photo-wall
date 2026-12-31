@@ -24,9 +24,9 @@ def test_advance_samples_clock_after_both_serialization_locks(registry, monkeypa
         original = coordinator._transaction
 
         @contextmanager
-        def notified_transaction():
+        def notified_transaction(**by):
             entering.set()
-            with original() as conn:
+            with original(**by) as conn:
                 yield conn
 
         monkeypatch.setattr(coordinator, "_transaction", notified_transaction)
