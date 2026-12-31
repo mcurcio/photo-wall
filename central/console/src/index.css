@@ -105,6 +105,11 @@ label {
 }
 
 /* Inputs: filled, with a 1 px ring that turns to the accent on focus. */
+/* A link is something to act on, wherever it stands: never the browser's own blue or purple. */
+:where(a) {
+  color: var(--color-accent);
+}
+
 :where(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea) {
   padding: 8px 12px;
   font: inherit;
@@ -126,7 +131,6 @@ label {
 
 /* The labels of text fields. */
 .field__label,
-.console__surface-field,
 .plan__new-frame-field {
   color: var(--color-label);
   font-weight: 500;
@@ -161,14 +165,6 @@ label {
   line-height: 1.5;
 }
 
-.console__surface-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 13px;
-  color: var(--color-muted);
-}
-
 /* A quiet secondary button: Log out, the strip's toggle. */
 .console__button {
   padding: 4px 12px;
@@ -187,14 +183,7 @@ label {
   flex: 1;
 }
 
-.console__surface-filter {
-  display: flex;
-  align-items: flex-end;
-  gap: 16px;
-  margin-bottom: 20px;
-}
-
-/* Edit layout's bar (console DDD §61) and the Wall's To finish list (§54). */
+/* Edit layout's bar (console DDD §61). */
 .layout__bar {
   display: flex;
   align-items: center;
@@ -205,23 +194,6 @@ label {
 .layout__title {
   margin: 0;
   flex: 1;
-}
-
-.unfinished {
-  margin-bottom: 20px;
-}
-
-.unfinished__title {
-  margin: 0 0 8px;
-}
-
-.unfinished__list {
-  margin: 0;
-  padding-left: 20px;
-}
-
-.unfinished__item {
-  padding: 2px 0;
 }
 
 .plan {
@@ -381,8 +353,7 @@ label {
    status mark in HTML also carries a shape: ▲ alarm, ■ to-do, ● OK. The shape's
    alternative text is empty, so it adds nothing to an accessible name. (SVG text
    has no ::before; a plan tile says its state in its label.) */
-.run-control__frame,
-.card__chip {
+.run-control__frame {
   color: var(--color-text);
   background: color-mix(in srgb, var(--status, var(--color-line)) 12%, var(--color-surface-raised));
   border: 1px solid var(--status, var(--color-line));
@@ -460,18 +431,6 @@ label {
   border-radius: 8px;
   background: color-mix(in srgb, var(--color-alarm) 15%, transparent);
   color: var(--color-text);
-}
-
-/* The Releases and Update the wall pages' notes and empty lines (legacy, outside the catalog). */
-.roster__note {
-  margin: 0;
-  font-size: 12px;
-  color: var(--color-muted);
-}
-
-.roster__empty {
-  margin: 0;
-  color: var(--color-muted);
 }
 
 .facet__conflict {
@@ -815,7 +774,6 @@ label {
   text-decoration: underline;
 }
 
-.program-scheduling__program-hint,
 .precedence__limit {
   color: var(--color-muted);
   font-size: 12px;
@@ -843,8 +801,8 @@ label {
 }
 
 .program-scheduling__zone {
-  color: var(--color-label);
-  font-weight: 500;
+  color: var(--color-muted);
+  font-size: 14px;
 }
 
 .program-scheduling__weekdays {
@@ -899,24 +857,6 @@ label {
 }
 
 /* Summary cards (flow/SummaryCard.jsx) in a grid: Scenes, Programs, Sources and Runs. */
-.card-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
-  gap: 16px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.card-grid__item {
-  display: flex;
-  min-width: 0;
-}
-
-.card-grid__item > .card {
-  flex: 1;
-}
-
 .flow__toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -1196,43 +1136,6 @@ label {
   .advanced__toggle .icon {
     transition: none;
   }
-}
-
-.card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-  padding: 16px;
-  background: var(--color-surface-raised);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-card);
-  box-shadow: 0 1px 3px var(--color-shadow);
-  overflow-wrap: anywhere;
-}
-
-.card__head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.card__title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.card__chip {
-  padding: 2px 10px;
-  font-size: 12px;
-}
-
-.card__actions {
-  margin-top: auto;
 }
 
 /* Review, a check-answers list: each value with a Change button. */
@@ -1561,11 +1464,6 @@ label {
 }
 
 .page__loading,
-.page__empty {
-  margin: 0;
-  color: var(--color-muted);
-}
-
 /* A region whose title repeats its page's heading keeps it for assistive
    technology only. */
 .showrunner__flat > .showrunner__region-title {
@@ -1710,65 +1608,11 @@ label {
   margin: 8px 0;
 }
 
-/* The Releases and Update the wall pages (legacy, outside the catalog; the Node's page draws none of
-   these): one section per aggregate part, each with its own read time (SectionBoundary.jsx). */
-.player {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-}
-.player__name {
-  margin: 0;
-  font-size: 18px;
-  overflow-wrap: anywhere;
-}
-.player__header p {
-  margin: 4px 0 0;
-}
-.player__section {
-  min-width: 0;
-  padding: 12px 16px;
-  background: var(--color-surface-raised);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-card);
-}
-.player__section-title {
-  margin: 0 0 8px;
-  font-size: 0.9rem;
-  color: var(--color-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-.player__section-failed {
-  margin: 0;
-  color: var(--color-alarm);
-  font-weight: 600;
-}
+/* The Releases page says when it was read. */
 .player__read-time {
   margin: 0 0 6px;
   font-size: 12px;
   color: var(--color-muted);
-}
-.player__layer-title {
-  margin: 0;
-  font-size: 14px;
-}
-.player__commands {
-  margin: 8px 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.player__command {
-  min-width: 0;
-}
-.player__state {
-  margin: 0;
-  font-weight: 600;
-  overflow-wrap: anywhere;
 }
 .fact--unknown {
   color: var(--color-truth-unknown);

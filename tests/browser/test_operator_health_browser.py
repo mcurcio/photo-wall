@@ -399,9 +399,9 @@ def test_home_lists_the_problems_and_leaves_setup_to_the_wall(page, registry):
         # The unbound and unpositioned Frames are the Wall's To finish items (G2).
         go(page, "wall")
         expect(page.get_by_role("list", name="To finish", exact=True).get_by_role("listitem")
-               ).to_have_text(["no-player · needs a Node Hardware",
-                               "silent-a · needs calibration Position",
-                               "to-commission · needs calibration Position"])
+               ).to_have_text([re.compile(r"^no-player\W*Needs a Node\s*Hardware\W*$"),
+                               re.compile(r"^silent-a\W*Needs calibration\s*Position\W*$"),
+                               re.compile(r"^to-commission\W*Needs calibration\s*Position\W*$")])
 
 
 def test_a_home_tile_opens_the_frames_overview_and_focuses_the_frame_page(
@@ -512,7 +512,7 @@ def test_a_phone_width_page_never_scrolls_sideways(page, registry):
         expect(look_rows(page)).to_have_count(2)
         assert_fits_width(page, "home")
         go(page, "wall")
-        page.get_by_role("button", name="Frame silent-b", exact=True).click()
+        page.get_by_role("main").get_by_role("link", name="silent-b", exact=True).click()   # a phone lists them
         expect(frame_heading(page, frame_name(registry, "silent-b"))).to_be_visible()
         for tab in ("Overview", "Position", "Picture", "Hardware"):
             page.get_by_role("tab", name=tab, exact=True).click()

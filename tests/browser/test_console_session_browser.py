@@ -52,11 +52,11 @@ ROTATED = "rotated-operator-" + "r" * 40
 
 
 def _seed(registry):
-    registry.create_frame(frame_create(FRAME, x_mm=100, y_mm=100), by="console")
+    registry.create_frame(frame_create(FRAME, name="Frame 1", x_mm=100, y_mm=100), by="console")
 
 
 def _frame(page):
-    """The Frame's tile on Home (Central names a new Frame "Frame 1"): visible only while signed in
+    """The Frame's tile on Home (named "Frame 1"): visible only while signed in
     and shown."""
     return page.get_by_role("region", name="Wall 1", exact=True).get_by_role("group", name="Frame 1", exact=True)
 
@@ -119,7 +119,7 @@ def test_session_expiry_after_thirty_days_returns_to_the_sign_in_screen(page, re
         # and inert (flow design §6 (a)), and says the work is kept.
         expect(page.get_by_text("Your unsaved work is kept until you sign in again.")
                ).to_be_visible()
-        kept = page.get_by_role("link", name="Frame 1", exact=True, include_hidden=True)   # Home's tile
+        kept = page.get_by_role("link", name="Frame 1", exact=True, include_hidden=True).first   # Home's tile
         expect(kept).to_be_attached()
         expect(kept).to_be_hidden()
         # Signing in again shows the same console, without a reload.

@@ -1,5 +1,8 @@
 import React, { useMemo, useState } from "react";
 
+import { ToFinish, WallFrames } from "./domain/wall-frames.tsx";
+import { RenameWallDialog } from "./domain/wall-name.tsx";
+
 import { nameWall } from "./framesApi.js";
 
 import { Guidance } from "./Guidance.jsx";
@@ -9,7 +12,13 @@ import { Plan } from "./Plan.jsx";
 import { DEFAULT_TAB } from "./routes.js";
 import { UnplacedTray } from "./UnplacedTray.jsx";
 import { useMutate } from "./useMutate.js";
-import { WallUnfinished } from "./WallUnfinished.jsx";
+import { Note } from "./patterns/fact-row.tsx";
+import { Button } from "./ui/button.tsx";
+import { Field } from "./ui/field.tsx";
+import { Select } from "./ui/select.tsx";
+import { Inline, Stack } from "./ui/stack.tsx";
+import { usePhone } from "./ui/use-phone.ts";
+import { wallUnfinished } from "./unfinished.js";
 
 /**
  * @typedef {import("./routes.js").Route} Route
@@ -20,8 +29,8 @@ import { WallUnfinished } from "./WallUnfinished.jsx";
  * The Wall page (#/wall, #/wall/frames/<id>/<tab>, #/wall/layout; console DDD §61).
  *
  * THE DAILY FACE (#/wall) holds no write (G3): the first-run Guidance (with no Frames), the
- * To finish list (WallUnfinished.jsx), the Surface filter with **Edit layout**, the read-only
- * Plan and the Unplaced tray. Plan and tray are rendered without `edit`, so a drag moves
+ * To finish list, the wall (chosen when there are several) with **Edit layout** and **Rename wall**, the
+ * read-only Plan (on a phone the wall's Frames as a list, domain/wall-frames.tsx) and the Unplaced tray. Plan and tray are rendered without `edit`, so a drag moves
  * nothing; one click (or Enter) on a Frame opens its page.
  *
  * A FRAME'S PAGE (#/wall/frames/<id>/<tab>) is pages/frame-page.tsx: every setting of one
@@ -38,6 +47,9 @@ import { WallUnfinished } from "./WallUnfinished.jsx";
  */
 export function WallPage({ snapshot, refreshFailed, bootFacts, hosts = null, route, navigate, memory }) {
   const frames = snapshot?.inventory?.frames ?? [];
+  const phone = usePhone();
+  const mutate = useMutate();
+  const [renaming, setRenaming] = useState(false);
   // Surfaces present in the snapshot, sorted for a deterministic default. A new
   // installation has no Frames to derive one from, but the first drag still
   // needs the registry's default Surface to create its first Frame.
@@ -69,40 +81,26 @@ export function WallPage({ snapshot, refreshFailed, bootFacts, hosts = null, rou
     );
   }
 
-  const filter = (
-    <div className="console__surface-filter">
-      <label className="console__surface-field">
-        Surface
-        <select
-          aria-label="Surface"
-          value={activeSurface ?? ""}
-          onChange={(event) => memory.setSurfaceId(event.target.value)}
-        >
-          {surfaces.map((surface) => (
-            <option key={surface} value={surface}>
-              {surface}
-            </option>
-          ))}
-        </select>
-      </label>
-      {route.mode === undefined && (
-        <button
-          type="button"
-          className="console__button"
-          onClick={() => navigate({ section: "wall", mode: "layout" })}
-        >
-          Edit layout
-        </button>
-      )}
-    </div>
-  );
+  const walls = snapshot?.inventory?.walls ?? [];
+  const wall = walls.find((each) => each.surface_id === activeSurface) ?? null;
+  const wallWords = (surfaceId) => {
+    const each = walls.find((one) => one.surface_id === surfaceId);
+    return each === undefined ? surfaceId : [each.name, each.room].filter(Boolean).join(" · ");
+  };
+  // One wall: its name is said and there is nothing to choose.
+  const which = surfaces.length > 1 ? (
+    <Field label="Wall">
+      <Select value={activeSurface} onChange={memory.setSurfaceId}
+        options={surfaces.map((surface) => ({ value: surface, label: wallWords(surface) }))} />
+    </Field>
+  ) : wall !== null && <Note>{wallWords(activeSurface)}</Note>;
 
   if (route.mode === "layout") {
     return (
       <LayoutEditor
         snapshot={snapshot}
         surfaceId={activeSurface}
-        filter={filter}
+        filter={which}
         onDone={() => navigate({ section: "wall" })}
       />
     );
@@ -115,66 +113,25 @@ export function WallPage({ snapshot, refreshFailed, bootFacts, hosts = null, rou
           snapshot={snapshot}
           onAddFirstFrame={() => navigate({ section: "wall", mode: "layout" })}
         />
-        <WallUnfinished snapshot={snapshot} />
-        {filter}
-        <WallName key={activeSurface ?? ""} wall={(snapshot?.inventory?.walls ?? []).find((wall) => wall.surface_id === activeSurface) ?? null} />
-        <Plan snapshot={snapshot} surfaceId={activeSurface} selection={null} onSelect={memory.openFrame} />
-        <UnplacedTray snapshot={snapshot} onSelect={memory.openFrame} />
+        <Stack>
+          <ToFinish snapshot={snapshot} steps={wallUnfinished(snapshot)} />
+          <Inline>
+            {which}
+            <Button onClick={() => navigate({ section: "wall", mode: "layout" })}>Edit layout</Button>
+            {wall !== null && <Button variant="ghost" onClick={() => setRenaming(true)}>Rename wall</Button>}
+          </Inline>
+          {phone ? <WallFrames snapshot={snapshot} surfaceId={activeSurface} /> : (
+            <>
+              <Plan snapshot={snapshot} surfaceId={activeSurface} selection={null} onSelect={memory.openFrame} />
+              <UnplacedTray snapshot={snapshot} onSelect={memory.openFrame} />
+            </>
+          )}
+        </Stack>
+        {renaming && wall !== null && (
+          <RenameWallDialog wall={wall} onClose={() => setRenaming(false)}
+            onSave={(next) => mutate(() => nameWall(wall.surface_id, next))} />
+        )}
       </div>
-    </div>
-  );
-}
-
-/** Central's refusal of a wall's name (central/registry.py `name_wall`), in words. */
-const WALL_REFUSALS = { unknown_wall: "This wall no longer exists.", unreachable: "Central did not answer. Save again." };
-
-/**
- * The wall's name and its room label (#92), named in place: Rename opens both, Save sends them
- * (PUT /v1/operator/walls/{surface_id}); the snapshot carries them back.
- *
- * @param {{wall: {surface_id: string, name: string, room: string}|null}} props
- */
-function WallName({ wall }) {
-  const mutate = useMutate();
-  const [draft, setDraft] = useState(null);
-  const [problem, setProblem] = useState(null);
-  const [busy, setBusy] = useState(false);
-  if (wall === null) return null;
-  if (draft === null) {
-    return (
-      <div className="console__surface-filter" role="group" aria-label="Wall name">
-        <p>{`Wall: ${wall.name}${wall.room === "" ? "" : ` · Room: ${wall.room}`}`}</p>
-        <button type="button" className="console__button" onClick={() => { setDraft({ name: wall.name, room: wall.room }); setProblem(null); }}>
-          Rename wall
-        </button>
-      </div>
-    );
-  }
-  const save = async () => {
-    const name = draft.name.trim();
-    if (name === "" || name.length > 60) {
-      setProblem("A wall's name has 1 to 60 characters.");
-      return;
-    }
-    setBusy(true);
-    const answer = await mutate(() => nameWall(wall.surface_id, { name, room: draft.room.trim() }));
-    setBusy(false);
-    if (answer.ok) setDraft(null);
-    else setProblem(WALL_REFUSALS[answer.error] ?? `Central refused it (${answer.error}).`);
-  };
-  return (
-    <div className="console__surface-filter" role="group" aria-label="Wall name">
-      <label className="console__surface-field">
-        Wall name
-        <input type="text" maxLength={60} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
-      </label>
-      <label className="console__surface-field">
-        Room
-        <input type="text" maxLength={60} value={draft.room} onChange={(event) => setDraft({ ...draft, room: event.target.value })} />
-      </label>
-      <button type="button" className="console__button" disabled={busy} onClick={() => void save()}>Save wall name</button>
-      <button type="button" className="console__button" disabled={busy} onClick={() => setDraft(null)}>Cancel</button>
-      {problem !== null && <p role="status">{problem}</p>}
     </div>
   );
 }

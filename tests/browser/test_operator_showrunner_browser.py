@@ -217,7 +217,7 @@ def test_showrunner_hides_wall_surfaces_and_shows_regions(page, registry):
             expect(page.get_by_role("group", name="Wall plan for surface wall", include_hidden=True)).to_have_count(0)
             expect(page.get_by_role("table", name="Players", exact=True, include_hidden=True)).to_have_count(0)
             expect(page.get_by_role("group", name="Unplaced frames", include_hidden=True)).to_have_count(0)
-            expect(page.get_by_label("Surface")).to_have_count(0)
+            expect(page.get_by_role("button", name="Edit layout", exact=True)).to_have_count(0)
 
 
 def test_showrunner_frame_health_badges_match_the_wall(page, registry):

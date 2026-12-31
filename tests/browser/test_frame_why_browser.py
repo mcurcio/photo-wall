@@ -59,7 +59,7 @@ def _scene(scene_id, frame):
 
 def _chip(page, words):
     """The Frame page's status chip (StatusChip: its severity's mark, then `words`)."""
-    return page.get_by_role("main").locator("[data-severity]", has_text=re.compile(rf"^\W*{words}\s*$"))
+    return page.get_by_role("main").locator("[data-severity]", has_text=re.compile(rf"^\W*{words}\s*$")).filter(visible=True)
 
 
 def _why(page):

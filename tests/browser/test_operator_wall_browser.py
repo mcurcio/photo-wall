@@ -232,10 +232,10 @@ def test_an_unbound_frames_planned_fact_says_central_sends_it_no_layers(page, re
 
 
 def test_the_frame_page_guides_content_authoring_from_its_frame(page, registry):
-    registry.create_frame(frame_create("new-frame", x_mm=100, y_mm=100), by="console")
+    registry.create_frame(frame_create("new-frame", name="Over the sofa", x_mm=100, y_mm=100), by="console")
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, "wall")
-        page.get_by_role("button", name="Frame new-frame", exact=True).click()
+        page.get_by_role("button", name="Frame Over the sofa", exact=True).click()
         inspector = visible_page(page)
         # A plain tile click opens Overview, with no tab to pick.
         expect(inspector.get_by_role("tab", name="Overview", exact=True)).to_have_attribute(
@@ -247,7 +247,7 @@ def test_the_frame_page_guides_content_authoring_from_its_frame(page, registry):
         expect(inspector).to_contain_text(NOTHING_PLANNED)
         # The Frame by its name, as its page heading shows it, never its id.
         name = page.get_by_role("heading", level=1).inner_text()
-        assert name != "new-frame"
+        assert name == "Over the sofa"
         expect(inspector).to_contain_text(f"{name} starts selected on its Frames step")
         expect(inspector).to_contain_text(SCENE_WORDS["choose"])
         inspector.get_by_role("link", name="Make a Scene", exact=True).click()
@@ -268,7 +268,7 @@ def test_surface_filter_switches_the_plan(page, registry):
         expect(page.get_by_role("button", name=f"Frame {PLACED}", exact=True)).to_be_visible()
 
         # Switching the Surface filter re-renders the plan with the other Surface.
-        page.get_by_label("Surface", exact=True).select_option("window")
+        page.get_by_role("combobox", name="Wall", exact=True).select_option("window")
         expect(page.get_by_role("button", name=f"Frame {OTHER_SURFACE}", exact=True)).to_be_visible()
         expect(page.get_by_role("button", name=f"Frame {PLACED}", exact=True)).to_have_count(0)
 
@@ -340,14 +340,13 @@ def test_first_frame_can_be_drawn_when_installation_has_no_frames(page, registry
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, "wall")
         edit_layout(page)
-        expect(page.get_by_label("Surface", exact=True)).to_have_value("wall")
         expect(page.get_by_text("Click or drag on this plan to place a Frame")).to_be_visible()
         _drag(page, _plan_box(page), 0.30, 0.30, 0.60, 0.50)
         form = page.get_by_role("form", name="New frame")
         expect(form).to_be_visible()
         form.get_by_label("Frame id", exact=True).fill("first-frame")
         form.get_by_role("button", name="Create frame", exact=True).click()
-        expect(page.get_by_role("button", name="Frame first-frame", exact=True)
+        expect(page.get_by_role("button", name=re.compile(r"^Frame \d+$"))
                ).to_be_visible()
         assert {frame.id for frame in registry.inventory().frames} == {"first-frame"}
 
@@ -408,7 +407,7 @@ def test_drag_create_posts_frame_with_scaled_placement(page, registry):
         assert frame.size_mm is None
 
         # And it renders on the plan by identity (not in the tray), as the dashed outline.
-        tile = page.get_by_role("button", name=f"Frame {frame.id}", exact=True)
+        tile = page.get_by_role("button", name=frame.name, exact=True)
         expect(tile).to_be_visible()
         expect(tile).to_contain_text("size not known yet")
 
@@ -475,7 +474,7 @@ def test_drag_created_frame_never_lands_in_unplaced_tray(page, registry):
         assert frame.x_mm >= 1
 
         # It renders on the plan and is absent from the Unplaced tray.
-        expect(page.get_by_role("button", name=f"Frame {frame.id}", exact=True)).to_be_visible()
+        expect(page.get_by_role("button", name=frame.name, exact=True)).to_be_visible()
         tray = page.get_by_role("group", name="Unplaced frames")
         expect(tray.get_by_role("button", name=frame.id, exact=True)).to_have_count(0)
 
@@ -492,13 +491,13 @@ def test_measured_create_and_numeric_reposition(page, registry):
         form.get_by_label("Y position (mm)").fill("75")
         form.get_by_label("Shows videos").uncheck()
         form.get_by_role("button", name="Create frame", exact=True).click()
-        expect(page.get_by_role("button", name="Frame measured-frame", exact=True)).to_be_visible()
+        expect(page.get_by_role("button", name=re.compile(r"^Frame \d+$"))).to_be_visible()   # Central names it
         created = next(frame for frame in registry.inventory().frames if frame.id == "measured-frame")
         assert (created.x_mm, created.y_mm, created.video) == (125, 75, False)
 
-        page.get_by_role("button", name="Frame measured-frame", exact=True).click()
-        page.get_by_role("button", name="Edit placement for measured-frame", exact=True).click()
-        form = page.get_by_role("form", name="Place frame measured-frame")
+        page.get_by_role("button", name=frame_name(registry, "measured-frame"), exact=True).click()
+        page.get_by_role("button", name=f"Edit placement for {created.name}", exact=True).click()
+        form = page.get_by_role("form", name=f"Place frame {created.name}")
         form.get_by_label("X position (mm)").fill("850")
         form.get_by_label("Y position (mm)").fill("260")
         expect(form.get_by_label("Shows videos")).to_have_count(0)   # a move moves only where it hangs
@@ -874,11 +873,9 @@ def test_to_finish_lists_each_frames_missing_step_with_its_link(page, registry):
         connect(page, origin, "wall")
         listing = page.get_by_role("list", name="To finish", exact=True)
         expect(listing.get_by_role("listitem")).to_have_text([
-            f"{ORIGIN} · not on the plan Edit layout",
-            f"{ORIGIN} · needs a Node Hardware",
-            f"{PLACED} · needs a Node Hardware",
-            f"{OTHER_SURFACE} · needs a Node Hardware",
-        ])
+            re.compile(rf"^{name}\W*{left}\s*{where}\W*$") for name, left, where in (
+                (ORIGIN, "Not on the plan", "Edit layout"), (ORIGIN, "Needs a Node", "Hardware"),
+                (PLACED, "Needs a Node", "Hardware"), (OTHER_SURFACE, "Needs a Node", "Hardware"))])
         listing.get_by_role("link", name=f"Hardware: {PLACED}", exact=True).click()
         expect(page.get_by_role("tab", name="Hardware", exact=True)).to_have_attribute(
             "aria-selected", "true")
@@ -941,7 +938,36 @@ def test_a_click_on_the_empty_plan_places_a_new_frames_top_left(page, registry):
         form = page.get_by_role("form", name="New frame")
         form.get_by_label("Frame id", exact=True).fill("clicked")
         form.get_by_role("button", name="Create frame", exact=True).click()
-        expect(page.get_by_role("button", name="Frame clicked", exact=True)).to_be_visible()
+        expect(page.get_by_role("button", name=re.compile(r"^Frame \d+$"))).to_be_visible()
         clicked = next(frame for frame in registry.inventory().frames if frame.id == "clicked")
         assert abs(clicked.x_mm - 0.25 * 960 * SCALE) <= TOL   # ~1000
         assert abs(clicked.y_mm - 0.5 * 600 * SCALE) <= TOL    # ~1250
+
+
+def test_a_frame_and_a_wall_are_renamed_from_where_they_are_named(page, registry):
+    """Rename is in the Frame's More menu and beside the wall (#92, #94): a name another Frame has is refused
+    in the dialog, which keeps what was typed; a name taken shows at once, and the focus goes back."""
+    _seed(registry)
+    with operator_server(registry.db, registry.clock) as origin:
+        connect(page, origin, "wall")
+        page.get_by_role("button", name=f"Frame {PLACED}", exact=True).click()
+        more = page.get_by_role("button", name=f"More actions for {PLACED}", exact=True)
+        more.click()
+        page.get_by_role("menuitem", name="Rename", exact=True).click()
+        dialog = page.get_by_role("dialog", name=f"Rename {PLACED}", exact=True)
+        dialog.get_by_label("Frame name", exact=True).fill(OTHER_SURFACE.upper())
+        dialog.get_by_role("button", name="Save name", exact=True).click()
+        expect(dialog.get_by_text("That name is taken")).to_be_visible()
+        dialog.get_by_label("Frame name", exact=True).fill("Over the sofa")
+        dialog.get_by_role("button", name="Save name", exact=True).click()
+        expect(dialog).to_have_count(0)
+        expect(frame_heading(page, "Over the sofa")).to_be_visible()
+        expect(page.get_by_role("button", name="More actions for Over the sofa", exact=True)).to_be_focused()
+
+        page.go_back()
+        page.get_by_role("button", name="Rename wall", exact=True).click()
+        dialog = page.get_by_role("dialog", name=re.compile("^Rename Wall"))
+        dialog.get_by_label("Wall name", exact=True).fill("Living room")
+        dialog.get_by_role("button", name="Save wall name", exact=True).click()
+        expect(dialog).to_have_count(0)
+        expect(page.get_by_role("combobox", name="Wall", exact=True).locator("option:checked")).to_have_text("Living room")

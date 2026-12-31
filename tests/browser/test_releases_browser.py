@@ -139,14 +139,14 @@ def test_releases_lists_each_release_and_one_row_per_player_with_the_default(pag
 
         expect(page.get_by_role("list", name="Nodes", exact=True).get_by_role("listitem")).to_have_count(3)
         hall = _node_row(page, "Node R-HALL")
-        expect(hall).to_contain_text("Node R-HALL · starts v9.0.0")
+        expect(hall).to_contain_text("starts v9.0.0")
         expect(hall).to_contain_text("Previous: v8.0.0")
         expect(hall).to_contain_text("Running: Base v9.0.0")
         lobby = _node_row(page, "Node -LOBBY")
-        expect(lobby).to_contain_text("Node -LOBBY · starts v9.0.0 · newest ready")
+        expect(lobby).to_contain_text("starts v9.0.0 · newest ready")
         expect(lobby).to_contain_text("Running: Not reported on this start")
         expect(lobby).not_to_contain_text("Previous:")
-        expect(_node_row(page, "Node STAIRS")).to_contain_text("Node STAIRS · starts v8.0.0")
+        expect(_node_row(page, "Node STAIRS")).to_contain_text("starts v8.0.0")
         # No wall-wide selection is left anywhere on the page.
         expect(page.get_by_role("region", name="Boot selection", exact=True)).to_have_count(0)
         expect(page.get_by_role("region", name="Deployments", exact=True)).to_have_count(0)

@@ -147,7 +147,7 @@ WRITE_MODULES = {"apiWrite.js", "framesApi.js", "ConfirmAction.jsx", "useMutate.
 # statements of a Node's own health, Find the cause, and the one module that words a Frame's status. Needs
 # attention's three (its page, its list and the strip) went when Home took their place (decision
 # 0036); Home itself is a page, and its writes are its own.
-G1_LIST_MODULES = ["WallUnfinished.jsx", "unfinished.js", "domain/node-words.ts", "domain/port-choice.ts",
+G1_LIST_MODULES = ["domain/wall-frames.tsx", "unfinished.js", "domain/node-words.ts", "domain/port-choice.ts",
                    "domain/frame-status.ts", "domain/find-the-cause.tsx"]
 # The shell's own page-level modules, besides the route tables and every `*Page.jsx`.
 SHELL_PAGES = {"main.jsx", "App.jsx", "Shell.jsx"}

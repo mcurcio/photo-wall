@@ -23,6 +23,9 @@ export const frameNames = (snapshot: object | null): ReadonlyMap<string, string>
 export const frameLabel = (snapshot: object | null | undefined, frameId: string): string =>
   (snapshot as NamedFrames | null | undefined)?.inventory?.frames?.find(({ id }) => id === frameId)?.name || frameId;
 
+/** A Frame as a control on a plan is named: "Frame Fireplace"; a name that says so already ("Frame 3") stays. */
+export const frameSaid = (name: string): string => (/^Frame\b/.test(name) ? name : `Frame ${name}`);
+
 /** Frames in one line, by name: "Fireplace, Hall". */
 export const frameList = (snapshot: object | null | undefined, frameIds: readonly string[]): string =>
   frameIds.map((id) => frameLabel(snapshot, id)).join(", ");

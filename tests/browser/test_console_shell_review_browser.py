@@ -316,7 +316,7 @@ def test_a_typed_frame_route_shows_that_frames_surface(page, registry):
     _frame(registry, "b1", x_mm=500, surface="B")
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, "wall")
-        surface = page.get_by_role("combobox", name="Surface", exact=True)
+        surface = page.get_by_role("combobox", name="Wall", exact=True)
         # Opening a1 from Surface A, then going back, shows Surface A.
         page.get_by_role("button", name="Frame a1", exact=True).click()
         expect(frame_heading(page, frame_name(registry, "a1"))).to_be_visible()

@@ -2,6 +2,7 @@ import React, { useId, useRef, useState } from "react";
 
 import { FRAME_ID_PATTERN } from "./frameIds.js";
 import { factText } from "./facts.js";
+import { frameLabel, frameSaid } from "./domain/fed-frame.ts";
 import { frameChip, frameStatusIn } from "./domain/frame-status.ts";
 import { isBound, plannedFor } from "./join.js";
 import { pointToPlacement, project, unsizedOutlinePx } from "./projection.js";
@@ -352,6 +353,7 @@ export function Plan({ snapshot, surfaceId, selection, onSelect, regionRef, edit
         )}
         {placed.map(({ id, rect, sized }, index) => {
           const selected = selection === id;
+          const name = frameLabel(snapshot, id);
           const planned = plannedFor(snapshot?.runtime, id, isBound(framesById.get(id)));
           const plannedText = factText(planned.fact);
           const health = frameChip(frameStatusIn(snapshot, id));
@@ -361,7 +363,7 @@ export function Plan({ snapshot, surfaceId, selection, onSelect, regionRef, edit
                 className="plan__frame"
                 role="button"
                 tabIndex={0}
-                aria-label={`Frame ${id}`}
+                aria-label={frameSaid(name)}
                 aria-pressed={selected}
                 {...(edit === null
                   ? { onClick: () => onSelect(id) }
@@ -388,7 +390,7 @@ export function Plan({ snapshot, surfaceId, selection, onSelect, regionRef, edit
                   textAnchor="middle"
                   dominantBaseline="middle"
                 >
-                  {id}
+                  {name}
                 </text>
                 {!sized && (
                   <text
@@ -408,7 +410,7 @@ export function Plan({ snapshot, surfaceId, selection, onSelect, regionRef, edit
               <g
                 className="plan__status"
                 role="group"
-                aria-label={`Frame ${id} status`}
+                aria-label={`${frameSaid(name)} status`}
                 clipPath={`url(#${clipPrefix}-${index})`}
               >
                 <circle
@@ -463,8 +465,8 @@ export function Plan({ snapshot, surfaceId, selection, onSelect, regionRef, edit
       )}
 
       {edit !== null && placementForm != null && (
-        <form className="plan__new-frame" aria-label={placementForm.mode === "create" ? "New frame" : `Place frame ${placementForm.frameId}`} onSubmit={submitPlacement}>
-          <h3 className="plan__new-frame-title">{placementForm.mode === "create" ? "New frame" : `Edit placement for ${placementForm.frameId}`}</h3>
+        <form className="plan__new-frame" aria-label={placementForm.mode === "create" ? "New frame" : `Place frame ${frameLabel(snapshot, placementForm.frameId)}`} onSubmit={submitPlacement}>
+          <h3 className="plan__new-frame-title">{placementForm.mode === "create" ? "New frame" : `Edit placement for ${frameLabel(snapshot, placementForm.frameId)}`}</h3>
           {placementForm.mode === "create" && <>
           <label className="plan__new-frame-field">
             Frame id
@@ -530,10 +532,10 @@ export function Plan({ snapshot, surfaceId, selection, onSelect, regionRef, edit
           aria-label={`Selected frame ${selection}`}
         >
           <button type="button" onClick={openPlacementEdit} disabled={placementForm != null}>
-            {`Edit placement for ${selection}`}
+            {`Edit placement for ${frameLabel(snapshot, selection)}`}
           </button>
           <button type="button" className="plan__delete" onClick={onDelete}>
-            {`Delete frame ${selection}`}
+            {`Delete frame ${frameLabel(snapshot, selection)}`}
           </button>
         </div>
       )}
