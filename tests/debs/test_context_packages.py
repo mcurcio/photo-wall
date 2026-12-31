@@ -32,6 +32,7 @@ CONTENTS = {
     "photo-wall-node-display": ("appliance.display_host",),
     "photo-wall-node-health": ("appliance.health",),
     "photo-wall-node-logs": ("appliance.logs",),
+    "photo-wall-node-page": ("appliance.page",),
     "photo-wall-node-apps": ("appliance.apps", "appliance.process_identity"),
     "photo-wall-node-boot": ("appliance.boot", "appliance.node_boot_handoff"),
 }

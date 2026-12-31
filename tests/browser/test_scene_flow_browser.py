@@ -23,6 +23,7 @@ from console_tasks import (
     current_hash,
     go,
     open_frame,
+    scene_choice,
     scene_continue,
     scene_form,
     scene_frames_then_photos,
@@ -36,6 +37,7 @@ from operator_harness import (
     answer_first,
     drive_poll,
     operator_server,
+    pause_page_clock,
     submit_sign_in,
 )
 from photo_seed import connected, filled, in_pool, library_of, saved_source
@@ -164,7 +166,7 @@ def test_check_now_from_scene_photos_preserves_draft_and_reports_request(page, r
         with page.expect_response(
             lambda response: response.url.endswith("/checks") and response.request.method == "POST"
         ) as info:
-            readiness.get_by_role("button", name="Check garden now", exact=True).click()
+            readiness.get_by_role("button", name="Check now: garden", exact=True).click()
         assert info.value.status == 202
         expect(readiness).to_contain_text(
             "Check requested. Photos keep playing while Photo Wall reads Immich.")
@@ -471,7 +473,7 @@ def test_steps_replace_their_entry_and_back_leaves_the_flow_keeping_the_draft(pa
         assert current_hash(page) == "#/scenes/new/frames"
         assert page.evaluate("history.length") == before + 1
         expect(_scenes_link(page)).to_have_accessible_description("Draft")
-        expect(_scenes_link(page)).to_contain_text("Draft")
+        expect(_scenes_link(page).locator("xpath=..")).to_contain_text("Draft")
 
         page.go_back()
         expect(_scenes(page).get_by_role("button", name="Resume draft (Draft)", exact=True)
@@ -735,7 +737,7 @@ def test_saving_returns_to_the_cards_and_offers_show_now_and_schedule_it(page, r
         next_actions = scenes.get_by_role("group", name=scene_words("next", id="saved-scene"))
         expect(next_actions.get_by_role("button")).to_have_text([SCENE["showNow"], SCENE["scheduleIt"]])
         card = scenes.get_by_label("Scene saved-scene", exact=True)
-        expect(card.get_by_role("button")).to_have_text(["Edit", SCENE["showNow"], SCENE["scheduleIt"], "Delete"])
+        expect(card.get_by_role("button")).to_have_text(["More", SCENE["showNow"], "Edit"])
 
         page.go_back()
         assert not current_hash(page).startswith("#/scenes"), current_hash(page)
@@ -744,7 +746,7 @@ def test_saving_returns_to_the_cards_and_offers_show_now_and_schedule_it(page, r
         expect(page.get_by_role("heading", level=1, name=LABELS["schedule"], exact=True)).to_be_visible()
         # Bead 4: "Schedule it" opens the Schedule flow at its Scene step, prefilled.
         assert current_hash(page) == "#/schedule/new/scene"
-        expect(schedules(page).get_by_label("Scene", exact=True)).to_have_value("saved-scene")
+        expect(scene_choice(schedules(page), "saved-scene")).to_be_checked()
 
 
 
@@ -1100,6 +1102,42 @@ def test_a_failed_candidates_read_offers_retry(page, registry):
         expect(chooser.get_by_role("option")).to_have_count(3)
         expect(form.get_by_text("Could not load candidate media for these Frames.")
                ).to_have_count(0)
+
+
+def test_scenes_share_one_read_of_their_sources_photos_and_a_failed_one_is_asked_again(page, registry):
+    """Two Scenes of one Photo source, listed on Scenes and counted on Now and Schedule, draw its first
+    photos from one read. While it fails, the cards have no photos and each snapshot asks again; once
+    read, no poll and no other page asks again (mutation probes: drop the retry; hold them per list)."""
+    _seed(registry)
+    queue = _seed_source(registry, _authored_photos(registry))
+    for scene_id in ("evening", "morning"):
+        _runtime(registry).command("set_scene", _console_scene(scene_id), by="console")
+    asked, failing = [], [True]
+
+    def pool(route):
+        asked.append(route.request.url)
+        route.fulfill(status=500) if failing else route.fallback()
+
+    page.route("**/v1/operator/sources/*/pool*", pool)
+    pause_page_clock(page, registry.clock.utc())
+    with operator_server(registry.db, registry.clock, media_queue=queue) as origin:
+        connect(page, origin, "scenes")
+        cards = [_scenes(page).get_by_label(f"Scene {scene_id}", exact=True)
+                 for scene_id in ("evening", "morning")]
+        photos = re.compile("^Photo dated")
+        for card in cards:
+            expect(card).to_be_visible()
+            expect(card.get_by_role("img", name=photos)).to_have_count(0)
+        failing.clear()
+        before = len(asked)
+        drive_poll(page)
+        for card in cards:
+            expect(card.get_by_role("img", name=photos)).to_have_count(3)
+        assert len(asked) == before + 1, asked
+        for section in ("schedule", "now", "scenes"):
+            go(page, section)
+            drive_poll(page)
+        assert len(asked) == before + 1, asked
 
 
 def test_a_frame_whose_screen_size_is_not_known_has_no_candidates_and_the_others_load(

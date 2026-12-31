@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 
+import { frameLabel } from "./domain/fed-frame.ts";
 import { readCandidates } from "./candidatesApi.js";
 import { rankedContributions } from "./join.js";
 import { sourceName } from "./sourceNames.js";
@@ -11,14 +12,16 @@ import {
   workerLoad,
   workerState,
 } from "./mediaHealth.js";
+import { FactRow, Note } from "./patterns/fact-row.tsx";
 import { sourcePool } from "./photoSourcesApi.js";
-import { counted, lastCompleteWords } from "./sourceWords.js";
+import { playing } from "./showWords.js";
+import { lastCompleteWords } from "./sourceWords.js";
+import { Disclosure } from "./ui/disclosure.tsx";
 
 /**
- * The media pipeline (pass 2 slice 3 §14), in the "Now" column: the worker
- * (running, jobs, cache) and each Source's check (roadmap 4), from the media read
- * Plane A already fetches. Central fetches and prepares all media; Players
- * receive it only from Central.
+ * Where the photos come from (pass 2 slice 3 §14; roadmap 4), at the end of the Now page: Central's
+ * background service and each Photo source's check, one line each, from the media read Plane A already
+ * fetches. Closed, since Home and Hardware say a trouble; its line says when there is one.
  *
  * @param {{snapshot: object|null}} props
  */
@@ -26,69 +29,42 @@ export function MediaPipeline({ snapshot }) {
   const now = mediaNow(snapshot);
   const health = snapshot?.media?.health ?? null;
   const worker = workerState(health);
-  const sources = snapshot?.media?.sources ?? [];
+  const sources = (snapshot?.media?.sources ?? []).map((source) => ({ source, state: sourceState(source, now) }));
+  // A check that is running is not a trouble; a state Central did not serve is.
+  const trouble = snapshot?.media != null
+    && (worker?.state !== "ok" || sources.some(({ state }) => ["failed", "incomplete", "unknown"].includes(state.state)));
   return (
-    <section className="showrunner__region" role="region" aria-label="Media pipeline">
-      <h2 className="showrunner__region-title">Media pipeline</h2>
-      <p className="showrunner__region-note">
-        Central fetches media from the photo library and prepares it; Players get it only
-        from Central.
-      </p>
-      <dl className="record">
-        <dt>Worker</dt>
-        <dd className={`health--${worker?.severity ?? "todo"}`} aria-label="Media worker">
-          {worker === null ? "Its state was not served." : worker.label}
-        </dd>
-        {worker !== null && worker.state !== "ok" && (
-          <>
-            <dt>Jobs and cache</dt>
-            <dd>{workerLoad(health)}</dd>
-          </>
+    <section role="region" aria-label="Media pipeline">
+      <Disclosure summary={trouble ? "Where the photos come from: something needs a look" : "Where the photos come from"}>
+        <p className="showrunner__region-note">
+          Central fetches photos from the photo library and prepares them; the Frames get them only from Central.
+        </p>
+        <FactRow label="Central's background service" tone={worker === null ? "unknown" : "reported"}
+          band={worker !== null && worker.severity !== "ok" ? worker.severity : null}>
+          <span aria-label="Media worker">{worker === null ? "Its state was not served." : worker.label}</span>
+        </FactRow>
+        {worker !== null && worker.state !== "ok" && <FactRow label="Jobs and cache" tone="reported">{workerLoad(health)}</FactRow>}
+        {sources.length === 0 ? <Note>No Photo sources yet.</Note> : (
+          <ul className="media-pipeline__sources" aria-label="Source checks">
+            {sources.map(({ source, state }) => (
+              <li key={source.source_ref} aria-label={`Check of ${sourceName(source)}`}>
+                <FactRow label={sourceName(source)} tone="reported" band={state.severity === "ok" ? null : state.severity}>
+                  {checkLine(source.check ?? null, state, now)}
+                </FactRow>
+              </li>
+            ))}
+          </ul>
         )}
-      </dl>
-      {sources.length === 0 ? (
-        <p className="showrunner__empty">No Sources yet.</p>
-      ) : (
-        <ul className="media-pipeline__sources" aria-label="Source checks">
-          {sources.map((source) => (
-            <SourceCheck key={source.source_ref} source={source} now={now} />
-          ))}
-        </ul>
-      )}
+      </Disclosure>
     </section>
   );
 }
 
-/**
- * One Source's check: its state in words, how far a running check has read, and when its last
- * complete check was (against the media read time: both are the database's clock).
- */
-function SourceCheck({ source, now }) {
-  const state = sourceState(source, now);
-  const check = source.check ?? null;
-  const last = lastCompleteWords(check, now);
-  return (
-    <li className="media-pipeline__source" aria-label={`Check of ${sourceName(source)}`}>
-      <dl className="record">
-        <dt>Source</dt>
-        <dd>{sourceName(source)}</dd>
-        <dt>State</dt>
-        <dd className={`health--${state.severity}`}>{state.label}</dd>
-        {check?.state === "checking" && (
-          <>
-            <dt>Checking</dt>
-            <dd>{`Checking: ${counted(check.seen_so_far, "photo")} so far`}</dd>
-          </>
-        )}
-        {last !== null && (
-          <>
-            <dt>Last complete check</dt>
-            <dd>{last}</dd>
-          </>
-        )}
-      </dl>
-    </li>
-  );
+/** One Source's check in one line: its state, which says how far a running check has read, and, after one that
+ * did not end well, its last complete one. */
+function checkLine(check, state, now) {
+  const ended = ["failed", "incomplete"].includes(state.state);
+  return [state.label, ended ? lastCompleteWords(check, now) : null].filter(Boolean).join(" · ");
 }
 
 /**
@@ -128,7 +104,7 @@ export function WhyNothingNew({ snapshot, frameId }) {
   const [winner] = rankedContributions(snapshot?.runtime, frameId);
   const pools = usePools(winner?.source_refs ?? [], snapshot?.media?.sources ?? []);
   const steps = whyNothingNew(snapshot, frameId, check, pools);
-  const title = `Why nothing new on ${frameId}?`;
+  const title = playing("nothingTitle", { frame: frameLabel(snapshot, frameId) });
 
   const runCheck = async () => {
     const [winner] = rankedContributions(snapshot?.runtime, frameId);

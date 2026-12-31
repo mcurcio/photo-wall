@@ -48,7 +48,8 @@ import { usePolledRead } from "../polledRead.js";
 import { formatRoute, routeIdName, type Tab } from "../routes.js";
 import { sinceTime } from "../timeWords.js";
 import { Tabs } from "../ui/tabs";
-import { FramePageHeader, type RenameAnswer } from "./frame-page-header";
+import { FramePageHeader } from "./frame-page-header";
+import type { NameAnswer } from "../domain/given-name";
 
 /** The Frame's everyday actions: the port Home's tiles press through too (homeCommands.js). */
 const commands = homeCommands as unknown as FrameCommands;
@@ -239,7 +240,7 @@ export function FramePage({ snapshot, refreshFailed, bootFacts, hosts, frameId, 
       <FramePageHeader name={frame.name ?? frameId} status={status} wall={walls.size > 1 ? frame.surface_id : null}
         fedBy={fedBy(snapshot, bootFacts, frame)}
         back={back} headingRef={headingRef}
-        onRename={(next) => mutate(() => renameFrame(frameId, next)) as Promise<RenameAnswer>}
+        onRename={(next) => mutate(() => renameFrame(frameId, next)) as Promise<NameAnswer>}
         actions={place === undefined || place.status.setup !== null ? undefined : {
           frameId, onAsk,
           entries: frameActions(place, askOn(frameId), { stale: staleSince(held, refreshFailed) !== null, pauseSeconds }),

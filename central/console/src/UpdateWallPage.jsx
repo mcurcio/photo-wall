@@ -2,15 +2,19 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import { useConfirm } from "./ConfirmAction.jsx";
 import { FactLine } from "./domain/fact-line.tsx";
+import { frameList } from "./domain/fed-frame.ts";
 import { readinessWords, wallOn, wallPrevious } from "./domain/releases/model";
 import { newestReboot, rebootNamed } from "./domain/reboot.ts";
 import { fact, words } from "./facts.js";
 import { heldReboot, rebootRequest, rebootTarget, sendReboot } from "./fleetCommands.js";
+import { Stepper } from "./flow/Stepper.jsx";
 import { useNodeDevice } from "./nodeRead.js";
+import { EntityHeader } from "./patterns/entity-header.tsx";
+import { Note } from "./patterns/fact-row.tsx";
+import { RecordRow, RecordRows } from "./patterns/record-rows.tsx";
 import { piHref } from "./players.js";
 import { sendWallVersion, useReleaseRead, WALL_SCOPE, wallSettled, wallVersionWords } from "./releases.js";
 import { formatRoute } from "./routes.js";
-import { SectionBoundary } from "./SectionBoundary.jsx";
 import {
   availableFrames,
   downloadWait,
@@ -29,6 +33,10 @@ import {
   statedLayers,
   wentBackFrom,
 } from "./updateWall.js";
+import { Button } from "./ui/button.tsx";
+import { Link } from "./ui/link.tsx";
+import { Section } from "./ui/section.tsx";
+import { Inline, Stack } from "./ui/stack.tsx";
 
 // The verbs' homes (Part E §25): this page is their client, never their replacement.
 const RELEASES = formatRoute({ section: "releases" });
@@ -38,7 +46,7 @@ const HOSTS_COMING_BACK_MS = 5000;
 const NOT_READ = Object.freeze({ read: null, readAt: null, error: null });
 
 /** The steps in the order the operator meets them (§25a). */
-const STEP_LABELS = Object.freeze([["choose", "Choose"], ["keeping", "Put on the wall"], ["done", "Done"]]);
+const STEP_LABELS = Object.freeze([{ id: "choose", label: "Choose" }, { id: "keeping", label: "Put on the wall" }, { id: "done", label: "Done" }]);
 const STEP_OF = Object.freeze({ paused: "keeping" });
 
 const pausedWords = (version) => "Paused means this page sends no more reboots. Every Node already starts "
@@ -56,13 +64,7 @@ const COUNT_FACT = fact({ kind: "set", value: "each Node that states this releas
 /** The step strip: where the journey is, re-derived from the reads on every render. */
 function Steps({ step }) {
   const current = STEP_OF[step] ?? step;
-  return (
-    <ol className="journey__steps" aria-label="Steps">
-      {STEP_LABELS.map(([key, label]) => (
-        <li key={key} aria-current={key === current ? "step" : undefined}>{label}</li>
-      ))}
-    </ol>
-  );
+  return <Stepper steps={STEP_LABELS} current={current} />;
 }
 
 /**
@@ -233,7 +235,7 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, hosts, navigate, say, m
       body: (
         <>
           <p>{KEEP_THEN}</p>
-          <PlanNames plan={plan} skipped={skipped} />
+          <PlanNames snapshot={snapshot} plan={plan} skipped={skipped} />
           <p>A Node not named here is never rebooted by this page.</p>
         </>
       ),
@@ -288,7 +290,7 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, hosts, navigate, say, m
       body: (
         <>
           {dialog.lines.map((line) => <p key={line}>{line}</p>)}
-          <PlanNames plan={plan} skipped={skipped} />
+          <PlanNames snapshot={snapshot} plan={plan} skipped={skipped} />
           {dialog.after.map((line) => <p key={line}>{line}</p>)}
         </>
       ),
@@ -341,7 +343,7 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, hosts, navigate, say, m
       : <FactLine label="Release read" fact={fact({ kind: "unknown", why: `Central did not answer (${releases.error.code})` })} />;
   }
   const putButton = target?.deployable === true && !selected && (
-    <button type="button" onClick={onPut}>{`Put ${tag} on the wall…`}</button>
+    <Inline><Button variant="primary" onClick={onPut}>{`Put ${tag} on the wall…`}</Button></Inline>
   );
 
   return (
@@ -350,60 +352,59 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, hosts, navigate, say, m
       {message !== null && <p className="roster__status-line" role="alert">{message}</p>}
       {confirmation("roster__status-line")}
       {step.step === "no_release" && (
-        <p className="page__empty">{`Central's release catalog does not list release ${tag}. `}<a href={RELEASES}>Releases</a></p>
+        <p>{`Central's release catalog does not list release ${tag}. `}<Link href={RELEASES}>Releases</Link></p>
       )}
       {step.step === "rejected" && (
-        <p className="page__empty">{`Central cannot put release ${tag} on the wall: Rejected: `
-          + `${words(step.target.release.problem)}. `}<a href={RELEASES}>Releases</a></p>
+        <p>{`Central cannot put release ${tag} on the wall: Rejected: `
+          + `${words(step.target.release.problem)}. `}<Link href={RELEASES}>Releases</Link></p>
       )}
       {step.step === "choose" && (
-        <SectionBoundary title="Choose" resetKey={releases.readAt}>
-          <h3 className="player__layer-title">Put it on the wall</h3>
+        <Section title="Choose" resetKey={releases.readAt}><Stack>
           {(() => {
             const value = readinessWords(step.target.release);
             return <FactLine label="Download" fact={value === null
               ? fact({ kind: "unknown", why: "Central did not serve whether it is downloaded" }) : fact({ kind: "set", value })} />;
           })()}
-          <p className="roster__note">{KEEP_SCOPE}</p>
-          <PlanChoice plan={plan} skipped={skipped} onToggle={toggleSkip} />
+          <Note>{KEEP_SCOPE}</Note>
+          <PlanChoice snapshot={snapshot} plan={plan} skipped={skipped} onToggle={toggleSkip} />
           {putButton}
-        </SectionBoundary>
+        </Stack></Section>
       )}
       {(step.step === "keeping" || step.step === "paused") && (
-        <SectionBoundary title="Put on the wall" resetKey={null}>
-          <p className="player__state">{wallVersionWords(tag)}</p>
-          <p className="roster__note">{KEEP_SCOPE}</p>
+        <Section title="Put on the wall" resetKey={null}><Stack>
+          <p>{wallVersionWords(tag)}</p>
+          <Note>{KEEP_SCOPE}</Note>
           {step.step === "paused" && (
             <>
-              <p className="player__state" role="status">{`Paused · ${keepCount(rows)}`}</p>
+              <p role="status">{`Paused · ${keepCount(rows)}`}</p>
               <FactLine label="On this release" fact={COUNT_FACT} />
-              {pause !== null && <p className="roster__note">{`Why: ${pause.reason}.`}</p>}
-              <p className="roster__note">{pausedWords(tag)}</p>
-              {pendingPut !== null && <p className="roster__note" role="status">{PUT_UNKNOWN}</p>}
-              <button type="button" onClick={(event) => resume(event)} disabled={pendingPut !== null}>Resume</button>
+              {pause !== null && <Note>{`Why: ${pause.reason}.`}</Note>}
+              <Note>{pausedWords(tag)}</Note>
+              {pendingPut !== null && <Note live>{PUT_UNKNOWN}</Note>}
+              <Button onClick={(event) => resume(event)} disabled={pendingPut !== null}>Resume</Button>
             </>
           )}
           {step.step === "keeping" && (
             <>
-              <p className="player__state" role="status">{`Rebooting one at a time · ${keepCount(rows)}`}</p>
-              {waiting !== null && <p className="roster__note">{waiting}</p>}
+              <p role="status">{`Rebooting one at a time · ${keepCount(rows)}`}</p>
+              {waiting !== null && <Note>{waiting}</Note>}
               <FactLine label="On this release" fact={COUNT_FACT} />
-              <button type="button" onClick={() => stop("you stopped it")}>Stop</button>
+              <Button onClick={() => stop("you stopped it")}>Stop</Button>
             </>
           )}
           <KeepRows members={members} rows={rows} snapshot={snapshot} pause={pause} sent={sentRef.current}
             onSkip={skip} onRetry={retry} />
-        </SectionBoundary>
+        </Stack></Section>
       )}
       {step.step === "done" && (
-        <SectionBoundary title="Done" resetKey={null}>
-          <p className="player__state">{`Done · ${keepCount(rows)}`}</p>
+        <Section title="Done" resetKey={null}><Stack>
+          <p>{`Done · ${keepCount(rows)}`}</p>
           <FactLine label="On this release" fact={COUNT_FACT} />
           <KeepRows members={members} rows={rows} snapshot={snapshot} pause={null} sent={sentRef.current} />
           {wallPrevious(read) !== null && wallPrevious(read) !== tag && (
-            <button type="button" onClick={onUndo}>{`Undo: put release ${wallPrevious(read)} back…`}</button>
+            <Button onClick={onUndo}>{`Undo: put release ${wallPrevious(read)} back…`}</Button>
           )}
-        </SectionBoundary>
+        </Stack></Section>
       )}
       {selected && members.map(({ entry }, index) => (
         <KeepProbe key={entry.deviceId} entry={entry} register={register} onRead={onRead}
@@ -413,68 +414,64 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, hosts, navigate, say, m
   );
 }
 
-const planLine = (entry) => `${entry.name}${entry.frames.length === 0 ? " (feeds no Frame)"
-  : ` (Frames ${entry.frames.map((frame) => frame.frameId).join(", ")})`}`;
+/** The Frames a planned Node feeds, by name: "Feeds Fireplace, Hall". */
+const feeds = (entry, snapshot) => (entry.frames.length === 0 ? "Feeds no Frame"
+  : `Feeds ${frameList(snapshot, entry.frames.map((frame) => frame.frameId))}`);
 
 /** The Keep plan named in the Keep confirmation, in reboot order, the skipped ones apart. */
-function PlanNames({ plan, skipped }) {
+function PlanNames({ plan, skipped, snapshot }) {
   const kept = plan.filter((entry) => !skipped.has(entry.deviceId));
   const left = plan.filter((entry) => skipped.has(entry.deviceId));
   return (
     <>
-      <ol aria-label="Nodes this page reboots">{kept.map((entry) => <li key={entry.deviceId}>{planLine(entry)}</li>)}</ol>
+      <ol aria-label="Nodes this page reboots">
+        {kept.map((entry) => <li key={entry.deviceId}>{`${entry.name} · ${feeds(entry, snapshot)}`}</li>)}
+      </ol>
       {left.length > 0 && <p>{`Skipped: ${left.map((entry) => entry.name).join(", ")}.`}</p>}
     </>
   );
 }
 
 /** Choose: the Keep plan before anything is sent, each Node with Skip (or Include again). */
-function PlanChoice({ plan, skipped, onToggle }) {
-  if (plan.length === 0) return <p className="roster__note">This console knows no Node to reboot.</p>;
+function PlanChoice({ plan, skipped, onToggle, snapshot }) {
+  if (plan.length === 0) return <Note>This console knows no Node to reboot.</Note>;
   return (
-    <ol className="player__commands" aria-label="Nodes this page reboots, in order">
+    <RecordRows label="Nodes this page reboots, in order" ordered>
       {plan.map((entry) => {
         const out = skipped.has(entry.deviceId);
         return (
-          <li key={entry.deviceId} className="player__command">
-            <p>{`${planLine(entry)}${out ? " · Skipped" : ""}`}</p>
-            <button type="button" onClick={() => onToggle(entry.deviceId)}>
-              {out ? `Include ${entry.name}` : `Skip ${entry.name}`}
-            </button>
-          </li>
+          <RecordRow key={entry.deviceId} name={entry.name} state={out ? "Skipped" : undefined} lines={[feeds(entry, snapshot)]}>
+            <Inline>
+              <Button onClick={() => onToggle(entry.deviceId)}>{out ? `Include ${entry.name}` : `Skip ${entry.name}`}</Button>
+            </Inline>
+          </RecordRow>
         );
       })}
-    </ol>
+    </RecordRows>
   );
 }
 
 /** The Keep plan, one row per Node: its state, a link to its home, and Skip or Retry. */
 function KeepRows({ members, rows, snapshot, pause, sent, onSkip, onRetry }) {
   return (
-    <ul className="player__commands" aria-label="Nodes to keep it on">
+    <RecordRows label="Nodes to keep it on">
       {members.map(({ entry }, index) => {
         const row = rows[index];
-        const href = piHref(snapshot, entry.deviceId);
+        const retry = onRetry && pause?.deviceId === entry.deviceId;
+        const skip = onSkip && ((row.state === "waiting" && !sent.has(entry.deviceId)) || (retry && row.state !== "skipped"));
         return (
-          <li key={entry.deviceId} className="player__command" aria-label={entry.name}>
-            <p>{href === null ? entry.name : <a href={href}>{entry.name}</a>}</p>
-            <p className="player__state">{row.label}</p>
+          <RecordRow key={entry.deviceId} name={entry.name} href={piHref(snapshot, entry.deviceId)} state={row.label}>
             {row.evidence !== undefined && <FactLine label="Evidence" fact={row.evidence} />}
-            {onSkip && row.state === "waiting" && !sent.has(entry.deviceId) && (
-              <button type="button" onClick={() => onSkip(entry.deviceId)}>{`Skip ${entry.name}`}</button>
+            {(skip || retry) && (
+              <Inline>
+                {retry && <Button onClick={() => onRetry(entry.deviceId)}>{`Retry ${entry.name}`}</Button>}
+                {skip && <Button onClick={() => onSkip(entry.deviceId)}>{`Skip ${entry.name}`}</Button>}
+              </Inline>
             )}
-            {onRetry && pause?.deviceId === entry.deviceId && (
-              <>
-                <button type="button" onClick={() => onRetry(entry.deviceId)}>{`Retry ${entry.name}`}</button>
-                {row.state !== "skipped" && (
-                  <button type="button" onClick={() => onSkip(entry.deviceId)}>{`Skip ${entry.name}`}</button>
-                )}
-              </>
-            )}
-          </li>
+          </RecordRow>
         );
       })}
-    </ul>
+    </RecordRows>
   );
 }
 
@@ -489,13 +486,10 @@ function KeepRows({ members, rows, snapshot, pause, sent, onSkip, onRetry }) {
 export function UpdateWallPage({ tag, skipped, snapshot, bootFacts, hosts, navigate }) {
   const [message, setMessage] = useState(/** @type {string|null} */ (null));
   return (
-    <div className="player">
-      <header className="player__header">
-        <p><a href={RELEASES}>Releases</a></p>
-        <h2 className="player__name">{`Update the wall with release ${tag}`}</h2>
-      </header>
+    <Stack>
+      <EntityHeader title={`Update the wall with release ${tag}`} back={{ text: "Releases", href: RELEASES }} />
       <Journey tag={tag} skippedIds={skipped} snapshot={snapshot} bootFacts={bootFacts} hosts={hosts} navigate={navigate}
         say={setMessage} message={message} />
-    </div>
+    </Stack>
   );
 }

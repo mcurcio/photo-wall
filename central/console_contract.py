@@ -83,6 +83,7 @@ from central.infra.daylight_model import DAYLIGHT_SOURCE
 from central.infra.home_assistant import references
 from central.infra.home_assistant.views import HomeAssistantStatesView
 from central.infra.light_sensor_judge import PI_SOURCE
+from central.installation_models import NAME_MAX
 from central.library_routes import LIBRARY_THUMBNAIL
 from central.notification_routes import NOTIFICATIONS_PATH
 from central.operator_access.views import AccessView, LoggedOut, SessionView, SignInView
@@ -107,6 +108,7 @@ from central.room_light.model import (
     Sensor,
 )
 from central.room_light.views import DrawnView, RefusedReportsView, RoomLightsView
+from central.runtime import DEFAULT_PREFIX
 from central.show_now import (
     SHOW_NOW_SECONDS_MAX,
     SHOW_NOW_SECONDS_MIN,
@@ -215,6 +217,8 @@ CONSOLE_CONSTANTS: Final[Mapping[str, float | int | str]] = {
     "TRANSITION_FREE_SECONDS": TRANSITION_FREE_SECONDS,
     # How long a Frame may carry on by itself before Central says it is behind, and where Home is read.
     "CONTINUATION_LIMIT_SECONDS": CONTINUATION_LIMIT_SECONDS, "HOME_PATH": HOME,
+    # A Frame's or a wall's name, and how the Default Scene's own activation is told from a person's.
+    "NAME_MAX": NAME_MAX, "DEFAULT_SCENE_PREFIX": DEFAULT_PREFIX,
     # Decision 0039, the live map: Home's changes stream and its event, and a photo's picture at Central.
     "HOME_CHANGES_PATH": HOME_CHANGES, "HOME_CHANGE_EVENT": HOME_CHANGE_EVENT,
     "LIBRARY_THUMBNAIL_PATH": LIBRARY_THUMBNAIL,

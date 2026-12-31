@@ -52,6 +52,7 @@ from contracts.node_link import (
     NODE_READER_SUBSCRIBE,
     NODE_READER_USER,
     NODE_STORE_BYTES,
+    READER_CONNECTIONS,
     REPLY_ENVELOPE,
     STANDARD_CONNECTION,
     STORE_LINES,
@@ -196,12 +197,14 @@ def test_the_shipped_node_config_is_loopback_domain_node_and_caps_every_stream()
     assert set(config["accounts"]) == {"API", NODE_DOOR_ACCOUNT}
     assert config["accounts"][NODE_DOOR_ACCOUNT] == {
         "users": [{"user": NODE_READER_USER, "password": NODE_READER_USER,
-                   "allowed_connection_types": list(DOOR_CONNECTIONS),
+                   "allowed_connection_types": list(READER_CONNECTIONS),
                    "permissions": {"publish": {"allow": list(NODE_READER_PUBLISH), "deny": list(NODE_READER_DENY)},
                                    "subscribe": {"allow": list(NODE_READER_SUBSCRIBE)}}}],
         "imports": [{"service": {"account": "API", "subject": subject}, "to": to}
                     for subject, to in NODE_READER_IMPORTS.items()]}
     assert LOCAL_CONNECTIONS == (STANDARD_CONNECTION,) and DOOR_CONNECTIONS == (WEBSOCKET_CONNECTION,)
+    # The reader also by name on the loopback port: the Pi's own page (decision 0055).
+    assert READER_CONNECTIONS == (WEBSOCKET_CONNECTION, STANDARD_CONNECTION)
     assert config["no_auth_user"] == "local"
     # The door: every address, its port from the environment, no TLS, its clients landing in reader.
     assert config["websocket"] == {"host": "0.0.0.0", "port": "$PHOTO_WALL_BUS_DOOR_PORT", "no_tls": True, "ping_interval": "5s",

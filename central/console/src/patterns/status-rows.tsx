@@ -1,16 +1,10 @@
 import * as React from "react";
 
-import type { Severity } from "../design/tokens";
-import { Link } from "../ui/link";
 import { Section } from "../ui/section";
-import { StatusChip } from "../ui/status-chip";
+import { RowHead, type RowHeadProps } from "./row-head";
 
-export interface StatusRow {
+export interface StatusRow extends RowHeadProps {
   id: string;
-  name: string;
-  /** The name's link. */
-  href: string;
-  chip: { severity: Severity; label: string };
   /** "since 21:04" */
   since?: string;
   /** "won't show at 07:00" */
@@ -51,12 +45,9 @@ export function StatusRows({ title, rows, onEmptied }: StatusRowsProps): React.J
         <ul aria-label={title} className="m-0 flex list-none flex-col p-0">
           {rows.map((row) => (
             <li key={row.id} onFocus={() => { focused.current = row.id; }} onBlur={() => { focused.current = null; }}
-              className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 border-t border-line py-2 text-sm first:border-t-0">
-              <div className="flex min-w-0 flex-1 basis-48 flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="min-w-0 text-base font-medium wrap-anywhere narrow:basis-full">
-                  <Link href={row.href} alone>{row.name}</Link>
-                </span>
-                <StatusChip severity={row.chip.severity}>{row.chip.label}</StatusChip>
+              className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 border-t border-line py-1 text-sm first:border-t-0">
+              <div className="flex min-w-0 flex-1 basis-44 flex-wrap items-center gap-x-3">
+                <RowHead name={row.name} href={row.href} chip={row.chip} />
                 {row.since !== undefined && <span className="text-muted">{row.since}</span>}
                 {row.note !== undefined && <span className="text-text">{row.note}</span>}
               </div>

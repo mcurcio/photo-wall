@@ -60,6 +60,19 @@ export const List: Story = {
   ),
 };
 
+/** One card to a row (Scenes, Playing now): the photos beside the words, the actions under them. */
+export const Row: Story = {
+  render: (args) => (
+    <MediaCardList label="Scenes" rows>
+      <MediaCardListItem><MediaCard {...args} layout="row" title="Evenings" detail={["Fireplace and Hall", "A new photo every 30 s"]} /></MediaCardListItem>
+      <MediaCardListItem><MediaCard {...args} layout="row" title="Calm" mosaic={MOSAIC.slice(0, 1)} detail="Fireplace" /></MediaCardListItem>
+    </MediaCardList>
+  ),
+};
+
+/** The same rows on a phone (360 px). */
+export const RowPhone: Story = { ...Row, render: (args, context) => <div className="w-90">{Row.render?.(args, context)}</div> };
+
 /** At phone width (384 px) under a container that lets text wrap anywhere (the Sources page's
  * region does), with a long title: "More" stays whole beside it, never "Mor / e". */
 export const LongTitlePhone: Story = {

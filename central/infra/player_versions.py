@@ -56,9 +56,9 @@ from central.fleet.version_proof import TRIES, WentBackBecause
 from central.infra.node_releases import (
     PgNodeReleaseRecords,
     deployment_jobs,
-    notify_releases_in,
     tag_deployments_in,
 )
+from central.infra.release_wakes import notify_releases_in
 from central.infra.transactions import PgTransaction, pg_connection
 from central.kernel.job_types import Prefetch
 from central.kernel.ports import AssetReadiness

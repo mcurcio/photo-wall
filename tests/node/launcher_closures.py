@@ -40,6 +40,9 @@ FORBIDDEN: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType({
                    "appliance.boot", "appliance.kernel"),
     # The card's chooser reads the two node feeds alone: no bus (decision 0038, step 5).
     "health-judge": (*_EVERY, "nodeapi", "nats"),
+    # The page only reads (decision 0055): never the sessions that write, nor another context's code.
+    "node-page": (*_EVERY, "nodeapi.node", "nodeapi.hub", "appliance.host", "appliance.health",
+                  "appliance.display_host", "appliance.apps", "appliance.boot"),
 })
 
 

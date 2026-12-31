@@ -55,7 +55,8 @@ export interface TimeOfDayControlProps {
   onChange: (next: TimeOfDay) => void;
   /** The house has a location: sunrise and sunset can be chosen. */
   placeSet: boolean;
-  houseHref: string;
+  /** Where the location is set; null: said beside another of the page's times. */
+  houseHref: string | null;
   /** When the saved sun time next falls, in words ("18:12 today"), from Central; null: a clock
    * time, or not known (a change not saved yet). */
   resolved?: string | null;
@@ -75,7 +76,7 @@ export function TimeOfDayControl({ label, value, onChange, placeSet, houseHref, 
     <Stack>
       <SegmentedControl label={`${label} at`} value={value.at} options={AT} disabled={!placeSet && clock}
         onChange={(at) => onChange(at === "clock" ? { at, time: "" } : { at, offset_minutes: clock ? 0 : value.offset_minutes })} />
-      {!placeSet && clock && (
+      {!placeSet && clock && houseHref !== null && (
         <>
           <Note>Sunrise and sunset need the house location.</Note>
           <OwnerLinks links={[{ text: "Set the house location", href: houseHref }]} />
@@ -175,7 +176,7 @@ export interface NightOffEditorProps {
  * displays turn off and on (a clock time, or sunrise or sunset plus or minus minutes), on which
  * nights, on which Frames (each current Frame, or the "All Frames" group, which later Frames
  * join), and whether "off" turns displays off or shows black. How long All off and All on hold
- * sits beside them on the week page (power-lane.tsx `HoldLastsControl`).
+ * stands under it on the week page (power-lane.tsx `HoldLastsControl`).
  * Save sends the revision the editor opened at: a save from another tab since answers "changed",
  * and the editor offers Reload rather than overwrite it.
  */
@@ -220,57 +221,59 @@ export function NightOffEditor({ view, frames, placeSet, houseHref, now = null, 
   const chosen = shown.frames.kind === "frames" ? shown.frames.frame_ids : [];
   return (
     <Section title={POWER.nightOff}>
-      {view.waits_for_zone && (
-        <Stack label="Night off waits">
-          <Note live>{POWER.waitsForZone}</Note>
-          <OwnerLinks links={[{ text: POWER.confirmZone, href: houseHref, severity: "todo" }]} />
-        </Stack>
-      )}
-      <Note>
-        {`Displays turn off at ${savedWords(view.night_off.off, view.next_off, now)} and on at `
-          + `${savedWords(view.night_off.on, view.next_on, now)}`
-          + (view.next_off === null || view.night_off.off.at !== "clock" ? "." : `; next off ${dayTime(view.next_off)}.`)}
-      </Note>
-      {stale && (
-        <Stack label="Night off changed">
-          <Note live>{POWER.nightOffChanged}</Note>
-          <Button onClick={reload}>{POWER.reloadNightOff}</Button>
-        </Stack>
-      )}
-      <TimeOfDayControl label="Turn off" value={shown.off} onChange={(off) => edit({ off })} placeSet={placeSet}
-        houseHref={houseHref} resolved={resolvedOf(shown.off, view.night_off.off, view.next_off, now)} />
-      <TimeOfDayControl label="Turn on" value={shown.on} onChange={(on) => edit({ on })} placeSet={placeSet}
-        houseHref={houseHref} resolved={resolvedOf(shown.on, view.night_off.on, view.next_on, now)} />
-      {overnightWords(shown.off, shown.on) !== null && <Note>{overnightWords(shown.off, shown.on)}</Note>}
-      <SettingRow kind="house" label="Nights" help="The nights Night off starts on." defaultLabel="Default: every night"
-        state="idle" control={<MultiToggle label="Nights" value={shown.days} options={DAYS} required stateWords={CHOSEN}
-          onChange={(days) => edit({ days: DAYS.map((day) => day.value).filter((day) => days.includes(day)) })} />} />
-      <SettingRow kind="house" label="Which Frames" defaultLabel="Default: every Frame" state="idle"
-        help="All Frames: a Frame added later follows Night off too."
-        control={<SegmentedControl label="Which Frames" value={shown.frames.kind}
-          options={[{ value: "all-frames", label: "All Frames" }, { value: "frames", label: "Chosen Frames" }]}
-          onChange={(kind) => edit({ frames: kind === "all-frames" ? { kind }
-            : { kind, frame_ids: frames.map((frame) => frame.id).sort() } })} />} />
-      {shown.frames.kind === "frames" && (
-        <Field label="Frames">
-          <MultiToggle label="Frames" value={chosen} stateWords={CHOSEN}
-            options={frames.map((frame) => ({ value: frame.id, label: frame.name }))}
-            onChange={(frameIds) => edit({ frames: { kind: "frames", frame_ids: [...frameIds].sort() } })} />
-        </Field>
-      )}
-      <SettingRow kind="house" label="Off means" defaultLabel="Default: Turn displays off" state="idle"
-        help="Show black keeps each display on and draws black, for a display that wakes slowly."
-        control={<SegmentedControl label="Off means" value={shown.darkness}
-          options={[{ value: "display-off", label: "Turn displays off" }, { value: "black-picture", label: "Show black" }]}
-          onChange={(darkness) => edit({ darkness })} />} />
-      <SaveBar label="Night off actions" message={said !== null && <Note live>{said}</Note>}>
-        <Button variant="primary" disabled={!changed || saving || stale} onClick={() => void save()}>
-          {saving ? "Saving…" : POWER.saveNightOff}
-        </Button>
-        <Button variant="ghost" disabled={!changed || saving} onClick={() => { setDraft(null); setSaid(null); }}>
-          Discard changes
-        </Button>
-      </SaveBar>
+      <Stack>
+        {view.waits_for_zone && (
+          <Stack label="Night off waits">
+            <Note live>{POWER.waitsForZone}</Note>
+            <OwnerLinks links={[{ text: POWER.confirmZone, href: houseHref, severity: "todo" }]} />
+          </Stack>
+        )}
+        <Note>
+          {`Displays turn off at ${savedWords(view.night_off.off, view.next_off, now)} and on at `
+            + `${savedWords(view.night_off.on, view.next_on, now)}`
+            + (view.next_off === null || view.night_off.off.at !== "clock" ? "." : `; next off ${dayTime(view.next_off)}.`)}
+        </Note>
+        {stale && (
+          <Stack label="Night off changed">
+            <Note live>{POWER.nightOffChanged}</Note>
+            <Button onClick={reload}>{POWER.reloadNightOff}</Button>
+          </Stack>
+        )}
+        <TimeOfDayControl label="Turn off" value={shown.off} onChange={(off) => edit({ off })} placeSet={placeSet}
+          houseHref={houseHref} resolved={resolvedOf(shown.off, view.night_off.off, view.next_off, now)} />
+        <TimeOfDayControl label="Turn on" value={shown.on} onChange={(on) => edit({ on })} placeSet={placeSet}
+          houseHref={shown.off.at === "clock" ? null : houseHref} resolved={resolvedOf(shown.on, view.night_off.on, view.next_on, now)} />
+        {overnightWords(shown.off, shown.on) !== null && <Note>{overnightWords(shown.off, shown.on)}</Note>}
+        <SettingRow kind="house" label="Nights" help="The nights Night off starts on." defaultLabel="Default: every night"
+          state="idle" control={<MultiToggle label="Nights" value={shown.days} options={DAYS} required stateWords={CHOSEN}
+            onChange={(days) => edit({ days: DAYS.map((day) => day.value).filter((day) => days.includes(day)) })} />} />
+        <SettingRow kind="house" label="Which Frames" defaultLabel="Default: every Frame" state="idle"
+          help="All Frames: a Frame added later follows Night off too."
+          control={<SegmentedControl label="Which Frames" value={shown.frames.kind}
+            options={[{ value: "all-frames", label: "All Frames" }, { value: "frames", label: "Chosen Frames" }]}
+            onChange={(kind) => edit({ frames: kind === "all-frames" ? { kind }
+              : { kind, frame_ids: frames.map((frame) => frame.id).sort() } })} />} />
+        {shown.frames.kind === "frames" && (
+          <Field label="Frames">
+            <MultiToggle label="Frames" value={chosen} stateWords={CHOSEN}
+              options={frames.map((frame) => ({ value: frame.id, label: frame.name }))}
+              onChange={(frameIds) => edit({ frames: { kind: "frames", frame_ids: [...frameIds].sort() } })} />
+          </Field>
+        )}
+        <SettingRow kind="house" label="Off means" defaultLabel="Default: Turn displays off" state="idle"
+          help="Show black keeps each display on and draws black, for a display that wakes slowly."
+          control={<SegmentedControl label="Off means" value={shown.darkness}
+            options={[{ value: "display-off", label: "Turn displays off" }, { value: "black-picture", label: "Show black" }]}
+            onChange={(darkness) => edit({ darkness })} />} />
+        <SaveBar label="Night off actions" pending={changed} message={said !== null && <Note live>{said}</Note>}>
+          <Button variant="primary" disabled={!changed || saving || stale} onClick={() => void save()}>
+            {saving ? "Saving…" : POWER.saveNightOff}
+          </Button>
+          <Button variant="ghost" disabled={!changed || saving} onClick={() => { setDraft(null); setSaid(null); }}>
+            Discard changes
+          </Button>
+        </SaveBar>
+      </Stack>
     </Section>
   );
 }

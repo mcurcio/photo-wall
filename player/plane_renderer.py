@@ -84,7 +84,9 @@ Rules this module owns (one home each):
   if it was made for this request, else "pending": Outcomes),
   and `due` reads each such screen's word before judging it overdue, so a turn polling a fence
   costs a read, not a present (Pi diagnosis, milestone 3: the main thread at 87 % while a video's
-  fence was pending).
+  fence was pending). The frame loop polls with `waiting`, which asks the fences alone: a turn is
+  taken once one signalled, at the next time something else is due, and after an event or a call
+  that may have left something owed (`prepare`, `present`, `release`, a setting, a video's frame).
 - **The held composition**: each Output's newest composition given to `present` is held, and `frame`
   presents it again at each frame time (a fade's strengths, a newly finished picture, a trial's edit
   reach the screen with no planning tick) until all its layers are released or the renderer closes.
@@ -124,8 +126,9 @@ Rules this module owns (one home each):
 """
 from __future__ import annotations
 
+import math
 import time
-from collections.abc import Callable, Hashable, Mapping
+from collections.abc import Callable, Hashable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from itertools import product
 from pathlib import Path
@@ -190,7 +193,8 @@ STEP_GAP: Final = DEFAULT_REFRESH
 """Seconds between two finishing steps of stills, over every Output (module rule): one a refresh."""
 FENCE_POLL: Final = 0.001
 """Seconds between two asks of a pending fence while nothing else is owed (module rule, Every fence
-is asked): the frame loop sleeps between them, so the planning tick and the decoders' callbacks run."""
+is asked): the frame loop sleeps between them, so the planning tick and the decoders' callbacks run,
+and takes a turn only once one has signalled (`waiting`)."""
 BAND_BYTES: Final = 4 << 20
 """The bytes of a still's rows one upload step copies (a 4K picture's 33 MB in eight steps)."""
 
@@ -453,6 +457,10 @@ class PlaneRenderer:
         self._fades: dict[str, tuple[float, float]] = {}    # Output -> its fade's end (plan, monotonic)
         self._stepped = -float("inf")               # when the last finishing step was taken
         self._decoding: _Layer | None = None        # the one still decode in flight (module rule)
+        # While the last `due` waited for a fence and nothing was asked of the renderer since: when the
+        # next thing but that fence is due (`waiting`). None: a turn has more to look at.
+        self._only_fences_until: float | None = None
+        self._finished_since_frame = False      # `finish` saw a fence signal: the next `frame` shows it
 
     @property
     def finishing(self) -> bool:
@@ -472,20 +480,26 @@ class PlaneRenderer:
         return bool(self._owed_blacks or self._owed_grounds)
 
     def _fenced(self) -> bool:
-        """A fence `finish` has not seen signal yet: a layer's draw (taken up by the next
-        `finish` once signalled), a black picture's or a pattern ground's."""
-        return (any(entry.drawing is not None for entry in self._layers.values())
-                or any(picture.fence for picture in self._blacks.values())
-                or any(picture is not None and picture.fence for _, picture in self._grounds.values()))
+        """Whether a drawn picture is not taken up yet (`_drawn_pictures`)."""
+        return next(self._drawn_pictures(), None) is not None
+
+    def _drawn_pictures(self) -> Iterator[_Picture]:
+        """Every picture drawn and not taken up yet: a layer's draw (until a turn takes it, its fence
+        signalled or not), a black picture or a pattern ground whose fence `finish` has not seen signal."""
+        yield from (entry.drawing for entry in self._layers.values() if entry.drawing is not None)
+        yield from (picture for picture in self._blacks.values() if picture.fence)
+        yield from (picture for _, picture in self._grounds.values() if picture is not None and picture.fence)
 
     def set_room_lights(self, document: RoomLightsDocument) -> None:
         """Every Frame's lights from now on; its pictures are finished again (module rule)."""
+        self._only_fences_until = None
         self._room_lights = document
 
     def set_node(self, serial: str | None) -> None:
         """The Node's serial, which a calibration target's QR names (player/calibration_target.py
         `target_modules` of (serial, Output, picture change)); None (a demo on no Node): no code is
         drawn."""
+        self._only_fences_until = None
         self._serial = serial
 
     def capacity(self, compositions: tuple[OutputComposition, ...]) -> CapacityResult:
@@ -529,6 +543,7 @@ class PlaneRenderer:
         path): each seen started video's newest waiting frame drawn into a released target and
         fenced; every pattern ground and black picture owed, drawn and fenced; at most one still step
         over every Output (STEP_GAP). Never commits and never waits for a fence."""
+        self._finished_since_frame = False      # what signalled before was there for `frame` to show
         for drawn, entry in list(self._layers.items()):
             if entry.failed or entry.want is None:
                 continue
@@ -560,18 +575,11 @@ class PlaneRenderer:
     def _ask_fences(self) -> None:
         """Ask every outstanding fence (module rule, Every fence is asked); a failed layer's draw is
         given up."""
-        for picture in self._blacks.values():
-            self._finished(picture)
-        for _, picture in self._grounds.values():
-            if picture is not None:
-                self._finished(picture)
         for entry in self._layers.values():
-            if entry.drawing is None:
-                continue
-            if entry.failed:
+            if entry.failed and entry.drawing is not None:
                 self._give_up_drawing(entry)
-            else:
-                self._finished(entry.drawing)
+        for picture in list(self._drawn_pictures()):
+            self._finished(picture)
 
     def _give_up_drawing(self, entry: _Layer) -> None:
         """A failed layer's draw, never taken up: a still's picture retired, a video's target kept
@@ -589,8 +597,8 @@ class PlaneRenderer:
 
     def due(self) -> float | None:
         """When `frame` and `finish` are next owed with no event to announce it (monotonic seconds;
-        render redesign S3, bead B5): now while a ground is owed or a video frame waits to be drawn
-        into a free target; FENCE_POLL from now while a fence is pending (module rule, Every fence
+        render redesign S3, bead B5): now while a ground is owed, a video frame waits to be drawn
+        into a free target, or `finish` saw a picture finished that no `frame` has shown yet; FENCE_POLL from now while a fence is pending (module rule, Every fence
         is asked); the time the
         next still step may be taken while a still is owed one (after the fade it waits for, module
         rule); the soonest player/look.py `next_change` of a held composition (a trial's expiry
@@ -599,12 +607,11 @@ class PlaneRenderer:
         commit is overdue (its word read first: an answer read since the turn frees it now); None
         when nothing changes until an event."""
         now = self._clock()
-        if self._owed() or any(self._video_owed(drawn, entry) for drawn, entry in self._layers.items()):
+        self._only_fences_until = None
+        if self._finished_since_frame or self._owed() or any(self._video_owed(drawn, entry) for drawn, entry in self._layers.items()):
             return now
         times = [max(now, self._stepped + STEP_GAP * (1 - TOLERANCE), self._deferred_until(entry.local))
                  for entry in self._owed_stills()]
-        if self._fenced():
-            times.append(now + FENCE_POLL)
         for output_id, composition in self._held.items():
             state = self._outputs.get(output_id)
             expires = None if state is None else state.expires
@@ -618,7 +625,22 @@ class PlaneRenderer:
             if state is not None and state.pacer.in_flight:
                 change = max(change, state.submitted + state.pacer.overdue)
             times.append(max(now, change))
+        if self._fenced():
+            self._only_fences_until = min(times, default=math.inf)
+            times.append(now + FENCE_POLL)
         return min(times, default=None)
+
+    def waiting(self) -> float | None:
+        """At a time `due` named and with no event since: when to ask again while the GPU is still at
+        work and nothing else is owed, else None (take the turn: `frame`, `finish`, `due`). It asks the
+        fences and composes nothing, so waiting out a draw costs a question a millisecond, not a turn."""
+        now = self._clock()
+        if self._only_fences_until is None or now >= self._only_fences_until:
+            return None
+        fences = [picture.fence for picture in self._drawn_pictures()]
+        if not fences or any(not fence or self._device.signalled(fence) for fence in fences):
+            return None                                 # a picture is finished, or its draw is to be taken up
+        return now + FENCE_POLL
 
     def prepare(self, local: LocalLayer, binding: OutputBinding) -> PrepareResult:
         """Decode `local` and ask `finish` for its picture for `binding`'s Frame as it is drawn now
@@ -626,6 +648,7 @@ class PlaneRenderer:
         Output is there, while its trial is refused, or while a fade it is not needed before is
         under way), "failed" ("decode") when its media cannot be decoded or drawn. A black layer is prepared once its black picture
         is finished."""
+        self._only_fences_until = None
         setting = self._binding_setting(binding)
         if setting == "gone":
             return PrepareResult("pending")
@@ -645,6 +668,7 @@ class PlaneRenderer:
         committed; a present that shows what the last commit shows commits nothing either (the
         answer in each case: module rule, Outcomes). `composition` is held (module rule) for
         `frame`."""
+        self._only_fences_until = None
         self._held[composition.binding.output_id] = composition
         return self._present(composition)
 
@@ -755,6 +779,7 @@ class PlaneRenderer:
         """Drop the layer from the held compositions (one with no layer left is no longer held), and
         its picture's decode, targets and compositor buffers once no other layer draws that picture
         (module rule, One picture per drawn identity) and no commit shows them."""
+        self._only_fences_until = None
         for output_id, held in list(self._held.items()):
             kept = tuple(local for local in held.layers if local.layer.assignment_id != assignment_id)
             if len(kept) == len(held.layers):
@@ -1269,11 +1294,13 @@ class PlaneRenderer:
         if picture.fence and self._device.signalled(picture.fence):
             self._device.forget_fence(picture.fence)
             picture.fence = 0
+            self._finished_since_frame = True
         return not picture.fence
 
     def _video_frame(self, drawn: Hashable) -> None:
         """A video's new frame (on the owning thread): recorded as its waiting frame when it takes
         it (`_may_take`); `finish` draws it, never this callback (module rule)."""
+        self._only_fences_until = None
         entry = self._layers.get(drawn)
         if entry is None or entry.failed or entry.video is None:
             return

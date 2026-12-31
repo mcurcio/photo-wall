@@ -1,0 +1,49 @@
+"""The page process (photo-wall-page.service, decision 0055): wires one reading of the Node's bus, the
+question to Central and the server. Started by systemd at a visit to NODE_PAGE_PORT, as a user of its own;
+it ends when nobody looks."""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import time
+from typing import Final
+
+from appliance.kernel.clock import boottime_ms, wall_clock_state
+from appliance.page.central import CentralCheck, central_answers, central_origin
+from appliance.page.html import page_html
+from appliance.page.server import PageServer, systemd_listener
+from appliance.page.statements import HISTORY, LATEST, statements
+from appliance.page.view import NodeClock, page_view
+from contracts.node_link import NODE_BUS_URL
+from nodeapi.stored import BusAway, read_stored
+
+READ_SECONDS: Final = 3.0      # the longest one reading of the bus may take
+
+
+def node_clock() -> NodeClock:
+    now = time.time()
+    return NodeClock(now=now, started=now - boottime_ms() / 1000, is_set=wall_clock_state() == "synchronised")
+
+
+async def draw(central: CentralCheck, *, url: str = NODE_BUS_URL) -> bytes:
+    """The page now. A bus that is away is a page that says so."""
+    answer = central.answer()
+    try:
+        stated = statements(await read_stored(LATEST, HISTORY, url=url, timeout=READ_SECONDS))
+    except BusAway:
+        stated = None
+    return page_html(page_view(stated, answer, node_clock()))
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
+    central = CentralCheck(central_origin, central_answers)
+    asyncio.run(PageServer(lambda: draw(central)).serve(systemd_listener(dict(os.environ), os.getpid())))
+
+
+if __name__ == "__main__":
+    main()
+
+
+__all__ = ["READ_SECONDS", "draw", "main", "node_clock"]

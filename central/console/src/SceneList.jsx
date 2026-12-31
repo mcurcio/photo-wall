@@ -3,20 +3,22 @@ import React from "react";
 import { apiWrite } from "./apiWrite.js";
 import { editableDraft, normalizeScene, UNAUTHORABLE_REASON } from "./authoring.js";
 import { useConfirm } from "./ConfirmAction.jsx";
-import { SummaryCard } from "./flow/SummaryCard.jsx";
+import { SceneCard, useScenePhotos } from "./domain/scene-card.tsx";
 import { LIVE_PHASES } from "./join.js";
-import { sceneContentSummary } from "./sceneTargets.js";
+import { Note } from "./patterns/fact-row.tsx";
+import { MediaCardList, MediaCardListItem } from "./patterns/media-card.tsx";
 import { cycleWording } from "./showState.js";
 import { SCENE, SCHEDULE, scene as sceneWords, schedule, scheduleName } from "./showWords.js";
-import { FrameChips } from "./TargetPicker.jsx";
-import { sourceName } from "./sourceNames.js";
+import { Button } from "./ui/button.tsx";
+import { ActionRow } from "./ui/stack.tsx";
+
+const EMPTY = [];
 
 /**
- * The stored Scenes as cards (pass 2 slice 3 §13; flow design §7): each a summary
- * card named `Scene X` with what feeds it (live Sources and hand-picked
- * items), its target frames with their health, its cycle and loop wording, and the
- * Programs that name it; a "Running now" chip while a Run of it is
- * live. Every fact is read from the served runtime payload (`definitions`,
+ * The stored Scenes as cards of their photos (pass 2 slice 3 §13; flow design §7): each named `Scene X`,
+ * with what feeds it (live Sources and hand-picked items), the Frames it plays on by name, its cycle and
+ * loop wording, and the Programs that name it; a "Playing" chip while a Run of it is live. How a Frame is
+ * doing is Home's and the Now page's to say, not the library's. Every fact is read from the served runtime payload (`definitions`,
  * `programs`, `current.runs`).
  *
  * Actions: Edit, offered only when the console can save the Scene back without loss
@@ -34,6 +36,7 @@ export function SceneList({ snapshot, editDisabled = false, onEdit, onShowNow, o
   const scenes = Object.values(runtime?.definitions ?? {});
   const programs = Object.values(runtime?.programs ?? {});
   const live = (runtime?.current?.runs ?? []).filter((run) => LIVE_PHASES.has(run.phase));
+  const photos = useScenePhotos(scenes, snapshot?.media?.sources ?? EMPTY);
   const { open, confirmation } = useConfirm(null, (_result, request) => onDeleted?.(request.sceneId));
   if (scenes.length === 0) {
     return <>
@@ -68,7 +71,7 @@ export function SceneList({ snapshot, editDisabled = false, onEdit, onShowNow, o
       run: async () => {
         const result = await apiWrite(`/v1/operator/scenes/${encodeURIComponent(id)}?expected_revision=${scene.revision}`, { method: "DELETE" });
         if (result.ok) return { state: "done", message: `Scene ${id} deleted.` };
-        if (result.error === "scene_revision_conflict" || result.error === "scene_missing") return { state: "changed", message: result.error === "scene_missing" ? `Scene ${id} no longer exists; refresh the list.` : `Scene ${id} changed since this card was loaded. Review the refreshed Scene before retrying.` };
+        if (result.error === "scene_revision_conflict" || result.error === "scene_missing") return { state: "changed", message: result.error === "scene_missing" ? `Scene ${id} no longer exists.` : `Scene ${id} changed since this card was loaded. Review the refreshed Scene before retrying.` };
         if (result.error === "scene_in_use") {
           const ids = result.data ?? {};
           const names = [
@@ -86,12 +89,13 @@ export function SceneList({ snapshot, editDisabled = false, onEdit, onShowNow, o
   };
   return (
     <>
-      <ul className="card-grid scene-list" role="list">
+      <MediaCardList label="Saved Scenes">
         {scenes.map((scene) => (
-          <li key={scene.scene_id} className="card-grid__item">
-            <SceneCard
+          <MediaCardListItem key={scene.scene_id}>
+            <StoredScene
               scene={scene}
               snapshot={snapshot}
+              photos={photos(scene)}
               usedBy={programs.filter((program) => program.scene_id === scene.scene_id)}
               running={live.some((run) => run.scene_id === scene.scene_id)}
               editDisabled={editDisabled}
@@ -100,80 +104,42 @@ export function SceneList({ snapshot, editDisabled = false, onEdit, onShowNow, o
               onSchedule={onSchedule}
               onDelete={remove}
             />
-          </li>
+          </MediaCardListItem>
         ))}
-      </ul>
+      </MediaCardList>
       {confirmation("scene-list__status")}
     </>
   );
 }
 
-/** What feeds a Scene anywhere in its body, outro, or inline children. */
-function feedWording(summary) {
-  const sources = [...new Set(summary.sourceRefs.map(sourceName))];
-  const assets = summary.assetRefs.length;
-  const parts = [];
-  if (sources.length > 0) parts.push(`live from ${sources.join(", ")}`);
-  if (assets > 0) parts.push(`authored: ${assets} chosen ${assets === 1 ? "item" : "items"}`);
-  return parts.join(" · ") || "no media";
-}
-
-function SceneCard({ scene, snapshot, usedBy, running, editDisabled, onEdit, onShowNow, onSchedule, onDelete }) {
+/** One stored Scene: its card (domain/scene-card.tsx) with how it plays, what uses it, and its actions. */
+function StoredScene({ scene, snapshot, photos, usedBy, running, editDisabled, onEdit, onShowNow, onSchedule, onDelete }) {
   const id = scene.scene_id;
-  const summary = sceneContentSummary(scene);
-  const filled = normalizeScene(scene);
-  const once = cycleWording(scene);
   const editable = editableDraft(scene) !== null;
-  const frames = summary.frames;
   return (
-    <SummaryCard
-      title={`Scene ${id}`}
-      chip={running ? { tone: "ok", text: "Running now" } : null}
-      lines={[
-        { label: "Media", value: feedWording(summary) },
-        {
-          label: "Frames",
-          value: frames.length > 0 ? <FrameChips snapshot={snapshot} frameIds={frames} /> : "none",
-        },
-        {
-          label: "Cycle",
-          value:
-            once ??
-            schedule("untilItEnds", { seconds: Number(filled.cycle_seconds) }),
-        },
-        {
-          label: "Used by",
-          value:
-            usedBy.length > 0
-              ? schedule("namedMany", { names: usedBy.map((program) => program.name).join(", ") })
-              : SCHEDULE.none,
-        },
+    <SceneCard
+      scene={scene}
+      snapshot={snapshot}
+      photos={photos}
+      playing={running}
+      actions={[
+        { label: SCENE.scheduleIt, onAction: () => onSchedule(id) },
+        { label: SCENE.delete, onAction: (from) => onDelete(from, scene) },
       ]}
-      actions={
-        <>
-          {editable ? (
-            <button
-              type="button"
-              aria-label={`Edit Scene ${id}`}
-              disabled={editDisabled}
-              onClick={(event) => onEdit(id, event)}
-            >
-              Edit
-            </button>
-          ) : (
-            <p className="field__hint scene-list__withheld">{`Edit unavailable: ${UNAUTHORABLE_REASON}`}</p>
-          )}
-          <button type="button" aria-label={sceneWords("showCard", { id })} onClick={() => onShowNow(id)}>
-            {SCENE.showNow}
-          </button>
-          <button type="button" aria-label={sceneWords("scheduleCard", { id })} onClick={() => onSchedule(id)}>
-            {SCENE.scheduleIt}
-          </button>
-          <button type="button" aria-label={sceneWords("deleteCard", { id })} onClick={(event) => onDelete(event, scene)}>
-            Delete
-          </button>
-        </>
-      }
-    />
+      more={[
+        cycleWording(scene) ?? schedule("untilItEnds", { seconds: Number(normalizeScene(scene).cycle_seconds) }),
+        usedBy.length > 0
+          ? schedule("namedMany", { names: usedBy.map((program) => program.name).join(", ") })
+          : SCHEDULE.none,
+      ]}
+    >
+      {!editable && <Note>{`Edit unavailable: ${UNAUTHORABLE_REASON}`}</Note>}
+      <ActionRow>
+        <Button aria-label={sceneWords("showCard", { id })} onClick={() => onShowNow(id)}>{SCENE.showNow}</Button>
+        {editable && (
+          <Button aria-label={`Edit Scene ${id}`} disabled={editDisabled} onClick={(event) => onEdit(id, event)}>Edit</Button>
+        )}
+      </ActionRow>
+    </SceneCard>
   );
 }

@@ -147,7 +147,7 @@ WRITE_MODULES = {"apiWrite.js", "framesApi.js", "ConfirmAction.jsx", "useMutate.
 # statements of a Node's own health, Find the cause, and the one module that words a Frame's status. Needs
 # attention's three (its page, its list and the strip) went when Home took their place (decision
 # 0036); Home itself is a page, and its writes are its own.
-G1_LIST_MODULES = ["WallUnfinished.jsx", "unfinished.js", "domain/node-words.ts", "domain/port-choice.ts",
+G1_LIST_MODULES = ["domain/wall-frames.tsx", "unfinished.js", "domain/node-words.ts", "domain/port-choice.ts",
                    "domain/frame-status.ts", "domain/find-the-cause.tsx"]
 # The shell's own page-level modules, besides the route tables and every `*Page.jsx`.
 SHELL_PAGES = {"main.jsx", "App.jsx", "Shell.jsx"}
@@ -866,6 +866,10 @@ PHOTO_PAGE_IMPORTS = {
     "source-query-editor.tsx": {"sourceWords.js"},
     # A saved Source as a card (follow-ups D1): its counts and first photos (its pool route).
     "source-card.tsx": {"photoSourcesApi.js", "sourceWords.js"},
+    # A Scene as a card of its photos: what feeds it, and its first Source's photos from the one
+    # place that reads and holds them for every list (source-photos.ts).
+    "scene-card.tsx": {"sceneTargets.js", "sourceNames.js", "sourceWords.js"},
+    "source-photos.ts": {"photoSourcesApi.js"},
     # How a selection fits the Frames (follow-ups C1): the fit analysis and settings routes,
     # and a Source's plain name (a Scene names a Source's revision). Every Fit board host reads
     # through this one module; the Frame page's Photos among them (domain/frame-photos.tsx).

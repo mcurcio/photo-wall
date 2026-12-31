@@ -61,7 +61,6 @@ from central.app import create_app
 from central.content_catalog.catalog import device_id_for_serial
 from central.coordination import Coordinator
 from central.db import DatabaseTransactionClock, ProcessTransactionClock
-from central.fleet.nothing_drawn import port_shows
 from central.fleet.pi_reboot import NODE_REBOOT_SECONDS, REBOOT_ACTION, REBOOT_ASKED_ACTION
 from central.frame_status.model import (
     CentralCause,
@@ -114,6 +113,7 @@ from contracts.node_output import Power, PowerResult, output_report_key
 from contracts.node_player import PlayerState
 from contracts.node_ports import PortState
 from contracts.node_state import HOST_LINE, HOST_METRICS_KEY, Presenting
+from contracts.port_shows import port_shows
 
 pytestmark = pytest.mark.db
 
@@ -129,7 +129,7 @@ WALL_ACTION_STATEMENTS = 5
 def _status(registry, failing_steps=lambda: (), wake=lambda: None) -> PgFrameStatus:
     """The store as central/app.py wires it (a new one is a Central restart)."""
     return PgFrameStatus(registry.db, registry.clock, times=DatabaseTransactionClock(),
-                         inventory=registry.inventory_in, plans=Coordinator.frame_plans_in,
+                         inventory=registry.inventory_in, plans=Coordinator(registry.db, registry.clock).frame_plans_in,
                          runtime=RuntimeStore.read_in, wake=wake, failing_steps=failing_steps)
 
 
@@ -274,7 +274,7 @@ def _kept_problem(registry) -> ProblemCode | None:
     """What is wrong with "hall", as the `status` step would keep it now."""
     with registry.db.read_snapshot() as conn:
         reading = PgStatusReading(conn, registry.clock.utc(), times=DatabaseTransactionClock(), inventory=registry.inventory_in,
-                                  plans=Coordinator.frame_plans_in, runtime=RuntimeStore.read_in, failing_steps=lambda: (),
+                                  plans=Coordinator(registry.db, registry.clock).frame_plans_in, runtime=RuntimeStore.read_in, failing_steps=lambda: (),
                                   actions=PgWallActions(registry.db, registry.clock))
         frames, house = facts_of(reading)
         return frame_status(frames["hall"], house, reading.now).key.problem
@@ -682,7 +682,7 @@ def test_a_show_now_whose_photos_central_is_preparing_is_no_trouble(registry):
     word, row, problem, *_ = _reading_of(registry)
     assert (word, row, problem) == (StatusWord.SHOWING, Row.SHOWING, None)
     with registry.db.read_snapshot() as conn:
-        plans = Coordinator.frame_plans_in(conn, registry.clock.utc())
+        plans = Coordinator(registry.db, registry.clock).frame_plans_in(conn, registry.clock.utc())
     assert plans["hall"].unfilled and all(span.on_its_way for span in plans["hall"].unfilled)
     home = _status(registry).home()
     assert home.house.problems == ()
@@ -713,7 +713,7 @@ def test_a_black_frame_waiting_for_a_photo_central_is_preparing_is_getting_ready
     runtime.command("activate", "party", "now-1", registry.clock.utc(), by="console")
     Coordinator(registry.db, registry.clock).advance()
     with registry.db.read_snapshot() as conn:
-        plan = Coordinator.frame_plans_in(conn, registry.clock.utc())["hall"]
+        plan = Coordinator(registry.db, registry.clock).frame_plans_in(conn, registry.clock.utc())["hall"]
     assert (plan.layers, all(span.on_its_way for span in plan.unfilled)) == (0, True)
     frames_say(registry, SERIAL, frame_report("hall", showing=False))
     word, row, problem, _, step = _reading_of(registry)
@@ -895,7 +895,7 @@ def test_the_reading_asks_each_owner_for_its_own_fact(registry):
         link_action_in(conn, device, Pipe.FLEET, REBOOT_ACTION, {**ask, "delivered": True, "outcome": "accepted"})
     with registry.db.read_snapshot() as conn:
         reading = PgStatusReading(conn, registry.clock.utc(), times=DatabaseTransactionClock(), inventory=registry.inventory_in,
-                                  plans=Coordinator.frame_plans_in, runtime=RuntimeStore.read_in, failing_steps=lambda: (),
+                                  plans=Coordinator(registry.db, registry.clock).frame_plans_in, runtime=RuntimeStore.read_in, failing_steps=lambda: (),
                                   actions=PgWallActions(registry.db, registry.clock))
         assert reading.pis() == {"hall": device}
         assert reading.playing_scenes() == {"hall": "evenings"}
@@ -942,7 +942,7 @@ def test_a_playing_scenes_connection_that_needs_a_look_is_its_frames_and_alone_t
     registry.clock.advance(20)
     with registry.db.read_snapshot() as conn:
         reading = PgStatusReading(conn, registry.clock.utc(), times=times, inventory=registry.inventory_in,
-                                  plans=Coordinator.frame_plans_in, runtime=RuntimeStore.read_in, failing_steps=lambda: (),
+                                  plans=Coordinator(registry.db, registry.clock).frame_plans_in, runtime=RuntimeStore.read_in, failing_steps=lambda: (),
                                   actions=PgWallActions(registry.db, registry.clock))
         trouble = SourceTrouble(connection, since=AT)
         assert reading.sources() == {"hall": (trouble,)} and reading.libraries() == ((trouble,), 1)

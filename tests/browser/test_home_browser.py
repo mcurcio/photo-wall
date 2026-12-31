@@ -839,13 +839,13 @@ def test_frame_page_offers_the_same_actions(page, registry):
         visit(page, "#/wall/frames/hall/overview")
         actions = _main(page).get_by_role("group", name="Actions for Hall", exact=True)
         expect(actions.get_by_role("button", name="Skip this photo", exact=True)).to_be_visible(timeout=SOON)
-        buttons = [each.inner_text().strip() for each in actions.get_by_role("button").all() if each.inner_text().strip() != "More"]
+        buttons = [each.inner_text().strip() for each in actions.get_by_role("button").all() if each.inner_text().strip() not in ("", "More")]
         actions.get_by_role("button", name="More actions for Hall", exact=True).click()
         expect(page.get_by_role("menu").get_by_role("menuitem").first).to_be_visible()
         menu = [item.inner_text().strip() for item in page.get_by_role("menu").get_by_role("menuitem").all()]
         page.keyboard.press("Escape")
         assert buttons == ["Skip this photo", "Pause for 1 hour"]
-        assert sorted(buttons + menu) == sorted(home), (buttons, menu, home)
+        assert sorted(buttons + menu) == sorted([*home, "Rename"]), (buttons, menu, home)
         # Nothing of a Node's on a Frame view.
         assert not re.search(r"\b(Restart|Reboot)\b", actions.inner_text())
         actions.get_by_role("button", name="Skip this photo", exact=True).click()

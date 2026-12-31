@@ -176,8 +176,9 @@ export function WeekCalendar({
       <svg width={0} height={0} aria-hidden="true" className="absolute">
         <defs><Hatch id={hatch} /></defs>
       </svg>
+      {/* On a phone the key follows the day it explains: the day comes first. */}
       {colourKey !== undefined && colourKey.length > 0 && (
-        <ul aria-label="Colour key" className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-xs text-muted">
+        <ul aria-label="Colour key" className="order-last m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-xs text-muted @2xl:order-none">
           {colourKey.map((entry) => (
             <li key={entry.tone} className="flex items-center gap-1.5">
               <Swatch tone={entry.tone} hatch={hatch} />

@@ -18,7 +18,7 @@ its `asset_references` rows, owner `node-deployment:<hex>`.
   definition of "wanted"; `fleet_desired_assets` turns it into keys.
 
 Every release and deployment write here, and every Pi's version write (an Install,
-central/infra/player_versions.py), sends `notify_releases_in` in its transaction: Central's hub
+central/infra/player_versions.py), sends `notify_releases_in` (central/infra/release_wakes.py) in its transaction: Central's hub
 state and FleetHub's look wake on it (central/node_bus_wiring.py), never a timer of their own.
 
 No writer here takes a lock for the cache cleaner: the cleaner re-reads the desired set right
@@ -48,6 +48,7 @@ from central.content_catalog.deployment import (
 )
 from central.content_catalog.ports import NodeReleaseRefused, StableDeployment
 from central.infra.asset_records import PgAssetRecords
+from central.infra.release_wakes import notify_releases_in
 from central.infra.transactions import PgTransaction, pg_connection
 from central.infra.upstream_guard import not_older
 from central.kernel.assets import AssetKey, AssetKind, AssetReference, OriginLocator
@@ -62,13 +63,6 @@ IDENTITY_CONFLICT: Final = "node_release_identity_conflict"
 # a device's requests (the device fence, `central/fleet/device_fence.py`) and none waits on it.
 RELEASE_WRITER_LOCK: Final = 734118330
 _OWNER: Final = "node-deployment:"
-RELEASES_CHANNEL: Final = "photo_wall_releases"   # payload: empty; every release, deployment and Install write
-
-
-def notify_releases_in(conn: Any) -> None:
-    """Wake whoever LISTENs RELEASES_CHANNEL when the caller's transaction commits (nothing when it
-    rolls back, a savepoint's included)."""
-    conn.execute("SELECT pg_notify(%s, '')", (RELEASES_CHANNEL,))
 
 
 class _Older(Exception):

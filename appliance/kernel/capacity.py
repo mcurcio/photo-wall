@@ -125,6 +125,10 @@ LINES: Final[tuple[MemoryLine, ...]] = (
     MemoryLine("display-controller", 64 * MIB, "E (W4)",
                cgroup="photo-wall-display-controller.service", parent="base"),
     MemoryLine("health", 64 * MIB, "E (W4); unchanged", cgroup="photo-wall-health.service", parent="base"),
+    # Only while somebody looks (decision 0055). It takes the last room the base slice has.
+    MemoryLine("page", 96 * MIB, "M 47: its resident peak with every library page counted as its own, on "
+               "an x86-64 cloud machine (2026-12-31); not yet on a Pi", peak_bytes=47 * MIB,
+               cgroup="photo-wall-page.service", parent="base"),
     # The log reader's own slice (decision 0051): what the Node logs can squeeze nothing but the reader.
     MemoryLine("logs", 48 * MIB, "E: a bus session (HostCore, the same shape, M 26) and journalctl",
                cgroup="photowalllogs.slice"),

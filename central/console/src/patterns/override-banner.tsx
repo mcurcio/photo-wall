@@ -31,14 +31,14 @@ export function OverrideBanner({ kind, label, title, action, children }: Overrid
   const Heading = useHeadingTag(3);
   return (
     <section aria-label={label} data-kind={kind}
-      className="flex min-w-0 flex-col gap-2 rounded-card border-2 border-line-input bg-surface-sunken px-4 py-3">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <Heading className="m-0 min-w-0 text-base font-medium wrap-anywhere text-text">{title}</Heading>
-        {action !== undefined && (
-          <Button className="shrink-0" disabled={action.busy} onClick={action.onAction}>{action.label}</Button>
-        )}
+      className="flex min-w-0 items-center justify-between gap-x-4 rounded-card border border-line-input bg-surface-sunken px-4 py-2.5">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <Heading className="m-0 min-w-0 text-base/snug font-medium wrap-break-word text-text">{title}</Heading>
+        {children}
       </div>
-      {children}
+      {action !== undefined && (
+        <Button className="shrink-0 px-4" disabled={action.busy} onClick={action.onAction}>{action.label}</Button>
+      )}
     </section>
   );
 }

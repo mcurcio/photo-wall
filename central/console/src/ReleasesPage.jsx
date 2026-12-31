@@ -9,8 +9,16 @@ import {
 import { clock, fact } from "./facts.js";
 import { answerLost, sendCatalogCheck, useReleaseRead } from "./releases.js";
 import { formatRoute } from "./routes.js";
-import { SectionBoundary } from "./SectionBoundary.jsx";
+import { Note } from "./patterns/fact-row.tsx";
+import { RecordRow, RecordRows } from "./patterns/record-rows.tsx";
 import { UNKNOWN_MESSAGE } from "./sendOutcome.js";
+import { Button } from "./ui/button.tsx";
+import { Disclosure } from "./ui/disclosure.tsx";
+import { Field } from "./ui/field.tsx";
+import { Link } from "./ui/link.tsx";
+import { Section } from "./ui/section.tsx";
+import { Select } from "./ui/select.tsx";
+import { Inline, Stack } from "./ui/stack.tsx";
 
 /** "Release read as of <time>", whether its last refresh failed, or why it has no answer. */
 function ReadLine({ releases }) {
@@ -42,38 +50,33 @@ function ReadLine({ releases }) {
 function InstallControl({ read, row, onInstall }) {
   const choices = read.releases.filter(deployable);
   const [version, setVersion] = useState(() => updateTarget(read) ?? choices[0]?.version ?? "");
-  if (choices.length === 0) return <p className="roster__note">No release can be installed yet.</p>;
+  if (choices.length === 0) return <Note>No release can be installed yet.</Note>;
   return (
-    <p>
-      <label>
-        {`Release for ${row.name} `}
-        <select value={version} onChange={(event) => setVersion(event.target.value)}>
-          {choices.map((release) => <option key={release.version} value={release.version}>{release.version}</option>)}
-        </select>
-      </label>
-      {" "}
-      <button type="button" onClick={(event) => onInstall(event, row, version)}>{`Install on ${row.name}…`}</button>
-    </p>
+    <Inline>
+      <Field label={`Release for ${row.name}`}>
+        <Select value={version} onChange={setVersion}
+          options={choices.map((release) => ({ value: release.version, label: release.version }))} />
+      </Field>
+      <Button onClick={(event) => onInstall(event, row, version)}>{`Install on ${row.name}…`}</Button>
+    </Inline>
   );
 }
 
 /** Every Node with the release it starts next, its previous, an install's progress and what its host reported. */
 function NodesSection({ read, onInstall }) {
   const rows = versionRows(read);
-  if (rows.length === 0) return <p className="roster__empty">Central knows no Node yet.</p>;
+  if (rows.length === 0) return <Note>Central knows no Node yet.</Note>;
   return (
-    <ul className="player__commands" aria-label="Nodes">
+    <RecordRows label="Nodes">
       {rows.map((row) => (
-        <li key={row.serial} className="player__command" aria-label={row.name}>
-          <p className="player__state">{`${row.name} · starts ${row.version}`}</p>
-          {row.previous !== null && <p className="roster__note">{`Previous: ${row.previous}`}</p>}
-          <p className="roster__note">{`Running: ${row.running}`}</p>
-          {row.wentBack !== null && <p className="player__state">{row.wentBack}</p>}
-          {row.install !== null && <p className="player__state" role="status">{row.install}</p>}
+        <RecordRow key={row.serial} name={row.name} state={`starts ${row.version}`}
+          lines={[`Running: ${row.running}`, row.previous === null ? null : `Previous: ${row.previous}`]}>
+          {row.wentBack !== null && <p className="m-0">{row.wentBack}</p>}
+          {row.install !== null && <Note live>{row.install}</Note>}
           <InstallControl read={read} row={row} onInstall={onInstall} />
-        </li>
+        </RecordRow>
       ))}
-    </ul>
+    </RecordRows>
   );
 }
 
@@ -85,32 +88,35 @@ function NodesSection({ read, onInstall }) {
 function CatalogSection({ read, checking, onCheck }) {
   const rows = releaseRows(read);
   return (
-    <>
-      <button type="button" onClick={onCheck} disabled={checking}>
-        {checking ? "Checking GitHub releases…" : "Check GitHub releases now"}
-      </button>
-      {rows.length === 0 ? <p className="roster__empty">GitHub releases has reported no node release yet.</p> : (
-        <ul className="player__commands" aria-label="Release catalog">
+    <Stack>
+      <Inline>
+        <Button onClick={onCheck} disabled={checking}>
+          {checking ? "Checking GitHub releases…" : "Check GitHub releases now"}
+        </Button>
+      </Inline>
+      {rows.length === 0 ? <Note>GitHub releases has reported no node release yet.</Note> : (
+        <RecordRows label="Release catalog">
           {rows.map((row) => (
-            <li key={row.version} className="player__command" aria-label={`Release ${row.version}`}>
-              <p>{`Release ${row.version}`}</p>
-              {row.prerelease && <p className="roster__note">Pre-release: listed, not downloaded ahead</p>}
-              {row.contents !== null && <p className="roster__note">{row.contents}</p>}
+            <RecordRow key={row.version} name={row.version} label={`Release ${row.version}`}
+              state={row.bootedBy.length > 0 ? `Started next by ${row.bootedBy.join(", ")}` : undefined}
+              lines={[
+                row.prerelease ? "Pre-release: listed, not downloaded ahead" : null,
+                row.isDefault ? "Newest ready: a Node with no version of its own starts it" : null,
+              ]}>
               <FactLine label="Download" suffix="not proof a Node holds it" fact={row.readiness === null
                 ? fact({ kind: "unknown", why: "Central did not serve whether it is downloaded" })
                 : fact({ kind: "set", value: row.readiness })} />
-              {row.isDefault && <p className="roster__note">Newest ready: a Node with no version of its own starts it</p>}
-              {row.bootedBy.length > 0 && <p className="player__state">{`Started next by ${row.bootedBy.join(", ")}`}</p>}
+              {row.contents !== null && <Disclosure summary="Contents"><Note>{row.contents}</Note></Disclosure>}
               {row.deployable && (
-                <a href={formatRoute({ section: "releases", flow: "update", id: row.version })}>
+                <Link href={formatRoute({ section: "releases", flow: "update", id: row.version })} alone>
                   {`Put ${row.version} on the wall…`}
-                </a>
+                </Link>
               )}
-            </li>
+            </RecordRow>
           ))}
-        </ul>
+        </RecordRows>
       )}
-    </>
+    </Stack>
   );
 }
 
@@ -171,21 +177,17 @@ function ReleaseRecords() {
     <>
       <ReadLine releases={releases} />
       {target !== null && (
-        <p>
-          <a className="releases__update" href={formatRoute({ section: "releases", flow: "update", id: target })}>
-            Update the wall…
-          </a>
-        </p>
+        <Link href={formatRoute({ section: "releases", flow: "update", id: target })} alone>Update the wall…</Link>
       )}
       {confirmation("roster__status-line")}
       {read !== null && (
         <>
-          <SectionBoundary title="Nodes" resetKey={readAt}>
+          <Section title="Nodes" resetKey={readAt}>
             <NodesSection read={read} onInstall={onInstall} />
-          </SectionBoundary>
-          <SectionBoundary title="Release catalog" resetKey={readAt}>
+          </Section>
+          <Section title="Release catalog" resetKey={readAt}>
             <CatalogSection read={read} checking={checking} onCheck={onCheck} />
-          </SectionBoundary>
+          </Section>
         </>
       )}
     </>
@@ -199,8 +201,8 @@ function ReleaseRecords() {
  */
 export function ReleasesPage() {
   return (
-    <div className="player">
+    <Stack>
       <ReleaseRecords />
-    </div>
+    </Stack>
   );
 }

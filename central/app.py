@@ -37,7 +37,6 @@ from central.coordination import CoordinationLimits, Coordinator
 from central.db import Database, DatabaseTransactionClock, ProcessTransactionClock, TransactionClock
 from central.display_routes import mount_display_routes, mount_picture_routes
 from central.display_setup_routes import mount_display_setup_routes
-from central.fleet.device_fence import NODE_ENROLLED_CHANNEL
 from central.fleet.leaf_bridge import mount_bus_bridges
 from central.fleet.node_boot import NodeBootConfig
 from central.fleet.node_routes import mount_node_routes
@@ -58,6 +57,7 @@ from central.infra.display_store import (
     PgPictureSessions,
     frame_outputs_in,
 )
+from central.infra.equipment_wakes import EQUIPMENT_CHANNEL
 from central.infra.fit_analysis_store import PgFitAnalysisReader
 from central.infra.fit_settings_store import PgFitSettings
 from central.infra.frame_lighting_store import PgFrameLighting, PgHouseLock
@@ -87,7 +87,7 @@ from central.infra.player_contact_store import (
     player_reports_in,
 )
 from central.infra.player_identities import PLAYER_IDENTITY_CHANNEL, PlayerIdentities
-from central.infra.player_state_wakes import PLAYER_STATE_CHANNEL
+from central.infra.player_state_wakes import BY_THE_TICK, PLAYER_STATE_CHANNEL
 from central.infra.power_store import PgPower
 from central.infra.problem_store import PgProblems, ProblemRetention
 from central.infra.problem_watch import ProblemWatch
@@ -344,11 +344,12 @@ def create_app(
     # (central/infra/player_identities.py): the Player's once-a-second time ask reads no database.
     identities = PlayerIdentities(registry.authenticate,
                                   CommitWakes((PLAYER_IDENTITY_CHANNEL,), "photo-wall-player-identity"))
-    # When the scheduler has something to look at before its own time: the same commits, what a
+    # When the scheduler has something to look at before its own time: the same commits but its own
+    # tick's, what a
     # Node states of itself (central/infra/node_statement_wakes.py), which wakes no Player's socket,
     # and a made copy or a measured photo a pass may now place (central/infra/planning_wakes.py).
     scheduler_wakes = CommitWakes((PLAYER_STATE_CHANNEL, NODE_STATEMENTS_CHANNEL, PLANNING_INPUTS_CHANNEL),
-                                  "photo-wall-scheduler")
+                                  "photo-wall-scheduler", ignored=BY_THE_TICK)
     # When Home's document may have changed (decision 0039, central/infra/home_wakes.py): a Frame's presented
     # layer stored by the worker's link, or a Frame's word kept by the scheduler, in whichever process.
     home_wakes = CommitWakes((HOME_CHANNEL,), "photo-wall-home")
@@ -357,9 +358,9 @@ def create_app(
     # the worker's NOTIFY to reach this copy first.
     hub_url = hub_url or os.environ.get("PHOTO_WALL_HUB_URL")
     node_states: tuple[NodeStateMirror, NodeWatches] | None = None
-    # When the enrolled set may have changed: an enrolment or retirement (a Player state commit) or
-    # a Node's first boot offer (central/fleet/device_fence.py).
-    node_watch_wakes = CommitWakes((PLAYER_STATE_CHANNEL, NODE_ENROLLED_CHANNEL), "photo-wall-node-watches")
+    # When the enrolled set may have changed (central/infra/equipment_wakes.py): an enrolment, a
+    # retirement or a Node's first boot offer.
+    node_watch_wakes = CommitWakes((EQUIPMENT_CHANNEL,), "photo-wall-node-watches")
     if hub_url and isinstance(db, Database):
         statements, presenting = StatementWakes(), PresentingWakes()
 
