@@ -23,7 +23,8 @@ from central.cue_start import CueReadiness, grantable, starts_whole
 from central.db import Database, DatabaseTransactionClock
 from central.infra.display_store import frame_outputs_in
 from central.infra.fit_settings_store import PgFitSettings
-from central.infra.node_players import ENROLLED_PLAYERS, NODE_S_PLAYER, player_of_node_in
+from central.infra.node_players import NODE_S_PLAYER, player_of_node_in
+from central.infra.plan_offer_store import PlanOffers, StoredOffer
 from central.infra.planning_outcome_store import PgPlanningOutcome
 from central.infra.player_state_wakes import notify_if_written_in
 from central.infra.shown_history_store import PgShownHistory
@@ -187,19 +188,15 @@ def _withdraws(latest: Plan, proposal, projection: Projection, now: float) -> bo
                and layer.assignment_id not in proposed for layer in latest.layers)
 
 
-def _may_hold(offer, now: float) -> bool:
+def _may_hold(offer: StoredOffer, acknowledged: int | None, now: float) -> bool:
     """Decision 0032: whether an expired offer's Player may still be playing its continuations:
-    its revision is at or past the one the Player's latest readiness names, and one of its
-    continuations has no known end or ends after now. Such an offer is kept (its reservations
+    its revision is at or past the one the Player's latest readiness names (`acknowledged`; None:
+    it has reported none), and one of its continuations has no known end or ends after now. Such an offer is kept (its reservations
     hold, `Coordinator._held_in`)."""
-    readiness = offer["readiness"]
-    if readiness is not None and offer["revision"] < readiness["revision"]:
+    if acknowledged is not None and offer.revision < acknowledged:
         return False
-    try:
-        plan = Plan.model_validate(offer["manifest"])
-    except ValidationError:
-        return False
-    return any(c.until is None or c.until > now for c in plan.continuations)
+    return offer.plan is not None and any(
+        c.until is None or c.until > now for c in offer.plan.continuations)
 
 
 def _membership(layers, groups: dict[str, str]) -> dict[str, str]:
@@ -299,6 +296,8 @@ class Coordinator:
         self.planning: PlanningOutcomes = planning or PgPlanningOutcome(DatabaseTransactionClock())
         # Decision 0036, slice 3: the wall actions in force, read under the lock each pass.
         self.actions: WallActionReads = actions or PgWallActions(db, clock)
+        # Every read of a stored offer: this process reads and parses each once.
+        self.offers = PlanOffers()
 
     @staticmethod
     def _scene_contributions(scene: Scene):
@@ -503,23 +502,13 @@ class Coordinator:
     def _offers(
         self, conn, configurations: dict[str, PlayerConfiguration]
     ) -> dict[str, list[Plan]]:
-        result = {p: [] for p in configurations}
-        for row in conn.execute(
-            "SELECT manifest FROM plan_offers WHERE valid_until>%s ORDER BY revision",
-            (self.clock.utc(),),
-        ).fetchall():
-            try:
-                plan = Plan.model_validate(row["manifest"])
-            except ValidationError:
-                # One stored offer that no longer reads (a shape an earlier release wrote) is
-                # left out alone; its Player is offered a fresh revision. Never the content.
-                LOG.warning("plan_offers: a stored offer no longer validates; leaving it out")
-                continue
-            config = configurations.get(plan.player_id)
-            # A restarted Player loses execution authority, not the exact
-            # content identity of an unexpired, possibly secured assignment.
-            if config:
-                result[plan.player_id].append(plan)
+        result: dict[str, list[Plan]] = {p: [] for p in configurations}
+        for offer in self.offers.unexpired_in(conn, self.clock.utc()):
+            # A stored offer that no longer reads is left out alone; its Player is offered a fresh
+            # revision. A restarted Player loses execution authority, not the exact content
+            # identity of an unexpired, possibly secured assignment.
+            if offer.plan is not None and offer.plan.player_id in result:
+                result[offer.plan.player_id].append(offer.plan)
         return result
 
     def _locks(self, conn, configs, offers) -> tuple[dict[str, Layer], dict[str, str]]:
@@ -672,13 +661,12 @@ class Coordinator:
         conn.execute("UPDATE execution_commits SET valid=FALSE,changed_at=%s,changed_by='scheduler' "
                      "WHERE group_id=%s", (now, group_id))
 
-    @staticmethod
-    def _plan_groups(conn, plan):
-        return conn.execute(
-            "SELECT groups FROM plan_offers WHERE player_id=%s AND authority_epoch=%s "
-            "AND revision=%s",
-            (plan.player_id, plan.authority_epoch, plan.revision),
-        ).fetchone()["groups"]
+    def _plan_groups(self, conn, plan: Plan) -> Mapping[str, str]:
+        """The stored offer's cue groups, by layer."""
+        offer = self.offers.named_in(conn, plan.player_id, plan.authority_epoch, plan.revision)
+        if offer is None:
+            raise CoordinationError("unknown_offer")
+        return offer.groups
 
     def _offer(self, conn, plan: Plan, groups: dict[str, str]):
         # The offer is its variants' pin (decision 0034): each must be ready.
@@ -821,18 +809,12 @@ class Coordinator:
             if report is not None:
                 bound = report.clock_uncertainty + DRIFT_RATE * max(0.0, now - row["received_at"])
                 frame_uncertainty.update({frame: bound for frame in frames.values()})
-            for offer in conn.execute(
-                "SELECT manifest FROM plan_offers WHERE player_id=%s AND authority_epoch=%s "
-                "AND revision>=%s ORDER BY revision",
-                (player, config.authority_epoch, report.revision if report else 0),
-            ).fetchall():
-                try:
-                    plan = Plan.model_validate(offer["manifest"])
-                except ValidationError:
-                    continue   # `_offers` names it; an offer that no longer reads holds nothing
-                if plan.continuations:
-                    reserved.extend(held_reservations(plan, guard=self._guard(
-                        plan.bindings[0].frame_id, frame_uncertainty)))
+            for offer in self.offers.since_in(
+                    conn, player, config.authority_epoch, report.revision if report else 0):
+                # An offer that no longer reads holds nothing.
+                if offer.plan is not None and offer.plan.continuations:
+                    reserved.extend(held_reservations(offer.plan, guard=self._guard(
+                        offer.plan.bindings[0].frame_id, frame_uncertainty)))
             for carried in report.carried if report else ():
                 frame = frames.get(carried.output_id)
                 if frame is not None:
@@ -954,26 +936,25 @@ class Coordinator:
             "AND o.valid_until<=%s",
             (now,),
         )
-        expired = conn.execute(
-            "SELECT o.player_id,o.authority_epoch,o.revision,o.manifest,s.readiness "
-            "FROM plan_offers o LEFT JOIN player_show_state s ON "
-            "(s.player_id,s.authority_epoch)=(o.player_id,o.authority_epoch) "
-            "WHERE o.valid_until<=%s",
-            (now,),
-        ).fetchall()
-        for offer in expired:
-            session = (offer["player_id"], offer["authority_epoch"])
+        for offer in self.offers.expired_in(conn, now):
+            session = (offer.player_id, offer.authority_epoch)
             newer = conn.execute(
                 "SELECT 1 FROM plan_offers WHERE player_id=%s AND authority_epoch=%s "
                 "AND revision>%s",
-                (*session, offer["revision"]),
+                (*session, offer.revision),
             ).fetchone()
-            if session not in active_sessions or (newer and not _may_hold(offer, now)):
-                conn.execute(
-                    "DELETE FROM plan_offers WHERE player_id=%s AND authority_epoch=%s "
-                    "AND revision=%s",
-                    (*session, offer["revision"]),
-                )
+            if session in active_sessions:
+                readiness = conn.execute(
+                    "SELECT (readiness->>'revision')::bigint AS acknowledged FROM player_show_state "
+                    "WHERE player_id=%s AND authority_epoch=%s", session).fetchone() if newer else None
+                if not newer or _may_hold(
+                        offer, None if readiness is None else readiness["acknowledged"], now):
+                    continue
+            conn.execute(
+                "DELETE FROM plan_offers WHERE player_id=%s AND authority_epoch=%s "
+                "AND revision=%s",
+                (*session, offer.revision),
+            )
         self._drop_superseded(conn, now)
         conn.execute(
             "DELETE FROM coordination_groups g WHERE valid_until<=%s "
@@ -1011,25 +992,19 @@ class Coordinator:
         ).fetchall():
             key = (session["player_id"], session["authority_epoch"])
             held: dict[str, Layer] = {}
-            for offer in conn.execute(
-                "SELECT revision,created_at,manifest FROM plan_offers WHERE player_id=%s "
-                "AND authority_epoch=%s AND revision<=%s AND valid_until>%s ORDER BY revision DESC",
-                (*key, session["acknowledged"], now),
-            ).fetchall():
-                try:
-                    plan = Plan.model_validate(offer["manifest"])
-                except ValidationError:
-                    continue   # `_offers` names it; it goes when it expires
-                running = [layer for layer in plan.layers if layer.end > now]
-                if (offer["revision"] < session["acknowledged"]
-                        and offer["created_at"] <= now - horizon
+            for offer in self.offers.up_to_in(conn, *key, session["acknowledged"], now):
+                if offer.plan is None:
+                    continue   # it no longer reads; it goes when it expires
+                running = [layer for layer in offer.plan.layers if layer.end > now]
+                if (offer.revision < session["acknowledged"]
+                        and offer.created_at <= now - horizon
                         and all(layer.assignment_id in held
                                 and same_execution(held[layer.assignment_id], layer)
                                 for layer in running)):
                     for table in ("execution_commits", "plan_offers"):
                         conn.execute(
                             f"DELETE FROM {table} WHERE player_id=%s AND authority_epoch=%s "
-                            "AND revision=%s", (*key, offer["revision"]))
+                            "AND revision=%s", (*key, offer.revision))
                     continue
                 for layer in running:
                     held.setdefault(layer.assignment_id, layer)
@@ -1055,14 +1030,9 @@ class Coordinator:
         Only the shown history is written, and the report is still refused as stale."""
         if observation.status != "presented":
             return False
-        row = conn.execute(
-            "SELECT manifest FROM plan_offers WHERE player_id=%s AND authority_epoch=%s "
-            "AND revision=%s", (player_id, observation.authority_epoch, observation.revision),
-        ).fetchone()
-        if row is None:
-            return False
-        offered = Plan.model_validate(row["manifest"])
-        if offered.plan_id != observation.plan_id:
+        offer = self.offers.named_in(conn, player_id, observation.authority_epoch, observation.revision)
+        offered = None if offer is None else offer.plan
+        if offered is None or offered.plan_id != observation.plan_id:
             return False
         observed = self._observed_layer(offered, observation)
         if observed is None or not self._authorized(observed[0], config):
@@ -1071,12 +1041,8 @@ class Coordinator:
         return True
 
     def _current_plan(self, conn, player_id, epoch) -> Plan | None:
-        row = conn.execute(
-            "SELECT manifest FROM plan_offers WHERE player_id=%s AND authority_epoch=%s "
-            "ORDER BY revision DESC LIMIT 1",
-            (player_id, epoch),
-        ).fetchone()
-        return Plan.model_validate(row["manifest"]) if row else None
+        offer = self.offers.latest_in(conn, player_id, epoch)
+        return None if offer is None else offer.plan
 
     def delivery(self, player_id: str, epoch: int, *, finalize=None) -> dict:
         """Read delivery and optionally finalize its wire challenge under one lock cut. A read: an
@@ -1161,24 +1127,23 @@ class Coordinator:
         ).fetchall()
         return tuple(OutputInterruption.model_validate(dict(row)) for row in rows)
 
-    @staticmethod
-    def frame_plans_in(conn, now: float) -> dict[str, FramePlan]:
+    def frame_plans_in(self, conn, now: float) -> dict[str, FramePlan]:
         """Frame id -> what each Player's newest plan offer, still valid at `now`, holds for it,
         from a caller-owned transaction: its unfilled spans ending after `now`, and of its layers
         ending after `now` how many there are and how many the Player's readiness for that same
         offer (plan and revision) names prepared or failed (no such readiness: none). A Frame the
         offer has neither a layer nor a span for is absent. Read-only; takes no lock."""
-        rows = conn.execute(
-            f"SELECT o.manifest, s.readiness FROM {ENROLLED_PLAYERS} "  # noqa: S608
-            "JOIN LATERAL (SELECT manifest,valid_until FROM plan_offers "
-            "WHERE player_id=p.id AND authority_epoch=p.authority_epoch "
-            "ORDER BY revision DESC LIMIT 1) o ON TRUE "
-            "LEFT JOIN player_show_state s ON s.player_id=p.id AND s.authority_epoch=p.authority_epoch "
-            "WHERE o.valid_until > %s", (now,)).fetchall()
+        offers = self.offers.current_in(conn, now)
+        reported = {} if not offers else {
+            (row["player_id"], row["authority_epoch"]): Readiness.model_validate(row["readiness"])
+            for row in conn.execute("SELECT player_id,authority_epoch,readiness FROM player_show_state "
+                                    "WHERE readiness IS NOT NULL").fetchall()}
         plans: dict[str, FramePlan] = {}
-        for row in rows:
-            plan = Plan.model_validate(row["manifest"])
-            report = None if row["readiness"] is None else Readiness.model_validate(row["readiness"])
+        for offer in offers:
+            plan = offer.plan
+            if plan is None:
+                continue
+            report = reported.get((offer.player_id, offer.authority_epoch))
             if report is not None and (report.plan_id, report.revision) != (plan.plan_id, plan.revision):
                 report = None
             prepared = frozenset(()) if report is None else frozenset(report.prepared)
@@ -1211,14 +1176,10 @@ class Coordinator:
             config = configurations.get(player_id)
             if config is None or config.authority_epoch != report.authority_epoch:
                 raise CoordinationError("stale_authority", 403)
-            row = conn.execute(
-                "SELECT manifest FROM plan_offers WHERE player_id=%s AND authority_epoch=%s "
-                "AND revision=%s AND plan_id=%s AND valid_until>%s",
-                (player_id, report.authority_epoch, report.revision, report.plan_id, now),
-            ).fetchone()
-            if row is None:
+            offer = self.offers.named_in(conn, player_id, report.authority_epoch, report.revision)
+            plan = None if offer is None or offer.valid_until <= now else offer.plan
+            if plan is None or plan.plan_id != report.plan_id:
                 raise CoordinationError("unknown_offer")
-            plan = Plan.model_validate(row["manifest"])
             layers = {layer.assignment_id: layer for layer in plan.layers}
             reported = (
                 set(report.secured)
@@ -1230,17 +1191,19 @@ class Coordinator:
             if any(not self._authorized(layers[a], config) for a in reported):
                 raise CoordinationError("stale_binding", 403)
             variants = []
-            for assignment in report.secured:
-                layer = layers[assignment]
-                if layer.end <= now:
+            secured = [layers[a] for a in report.secured if layers[a].end > now]
+            locked = {row["assignment_id"]: Layer.model_validate(row["layer"]) for row in conn.execute(
+                "SELECT assignment_id,layer FROM assignment_locks WHERE player_id=%s "
+                "AND authority_epoch=%s AND assignment_id=ANY(%s)",
+                (player_id, report.authority_epoch, [layer.assignment_id for layer in secured]),
+            ).fetchall()}
+            for layer in secured:
+                if layer.variant:
+                    variants.append(layer.variant)
+                if (old_lock := locked.get(layer.assignment_id)) is not None:
+                    if not same_execution(old_lock, layer):
+                        raise CoordinationError("content_lock_conflict")
                     continue
-                old_lock = conn.execute(
-                    "SELECT layer FROM assignment_locks WHERE player_id=%s "
-                    "AND authority_epoch=%s AND assignment_id=%s",
-                    (player_id, report.authority_epoch, assignment),
-                ).fetchone()
-                if old_lock and not same_execution(Layer.model_validate(old_lock["layer"]), layer):
-                    raise CoordinationError("content_lock_conflict")
                 conn.execute(
                     "INSERT INTO assignment_locks(player_id,authority_epoch,assignment_id,layer,"
                     "secured_at,valid_until,created_at,created_by,changed_at,changed_by) "
@@ -1249,7 +1212,7 @@ class Coordinator:
                     (
                         player_id,
                         report.authority_epoch,
-                        assignment,
+                        layer.assignment_id,
                         Jsonb(layer.model_dump(mode="json")),
                         now,
                         layer.end,
@@ -1257,8 +1220,6 @@ class Coordinator:
                         now,
                     ),
                 )
-                if layer.variant:
-                    variants.append(layer.variant)
             # The lock is its variant's pin (decision 0034): each must be ready.
             self.media.require_ready_in(conn, variants)
             # The show state's row is this epoch's: `_configurations` just kept its configuration.
@@ -1282,14 +1243,13 @@ class Coordinator:
                 and current.revision == report.revision
                 and current.bindings == config.bindings
             ):
-                for layer in current.layers:
-                    if layer.assignment_id not in report.prepared or not report.capacity_ok:
-                        conn.execute(
-                            "UPDATE execution_commits SET valid=FALSE,changed_at=%s,"
-                            "changed_by='central' WHERE player_id=%s "
-                            "AND authority_epoch=%s AND assignment_id=%s AND valid",
-                            (now, player_id, report.authority_epoch, layer.assignment_id),
-                        )
+                conn.execute(
+                    "UPDATE execution_commits SET valid=FALSE,changed_at=%s,changed_by='central' "
+                    "WHERE player_id=%s AND authority_epoch=%s AND assignment_id=ANY(%s) AND valid",
+                    (now, player_id, report.authority_epoch,
+                     [layer.assignment_id for layer in current.layers
+                      if layer.assignment_id not in report.prepared or not report.capacity_ok]),
+                )
                 # A grant the Player saw and no longer holds: only the one Central still holds
                 # (same sequence) is invalidated, for `_commit_due` to re-grant once; a lost
                 # grant at an older sequence is already re-granted.
