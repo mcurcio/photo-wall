@@ -5,6 +5,7 @@ import {
   HOLD_LASTS_WORDS, HoldBanner, type HoldLasts, HoldLastsControl, holdingWords, type HoldView, PowerButtons, PowerLane,
   scheduleLane, type Week,
 } from "../domain/power-lane";
+import { stillUnreached, type UnreachedNode, UnreachedNodes } from "../domain/unreached-nodes";
 import { readHouse } from "../houseApi.js";
 import { EntityHeader } from "../patterns/entity-header";
 import { Note } from "../patterns/fact-row";
@@ -12,7 +13,7 @@ import { ProblemCard } from "../patterns/problem-card";
 import { SettingRow } from "../patterns/setting-row";
 import { usePolledRead } from "../polledRead.js";
 import { POWER, power as powerWords } from "../powerWords.js";
-import { hold, readHoldLasts, readHolds, readNightOff, resumeSchedule, saveHoldLasts, saveNightOff } from "../powerScheduleApi.js";
+import { hold, readHoldLasts, readHolds, readNightOff, readUnreached, resumeSchedule, saveHoldLasts, saveNightOff } from "../powerScheduleApi.js";
 import { formatRoute } from "../routes.js";
 import { SCHEDULE } from "../showWords.js";
 import { addDays, houseDayWords, houseLocal, mondayOf, zoneNote } from "../timeWords.js";
@@ -33,6 +34,8 @@ type Read = WeekRead | { ok: false; error: string } | null;
 /** One read of the week page. */
 export type WeekRead = {
   ok: true; week: Week; holds: HoldView[]; holdLasts: HoldLasts; nightOff: NightOffView; zone: string; placeSet: boolean;
+  /** The Nodes that do not hold all of this yet. */
+  unreached: readonly UnreachedNode[];
 };
 
 const NOTHING = "nothing";
@@ -74,6 +77,7 @@ export function WeekPage({ snapshot, schedules = null, hidden = false }: {
   const [firstDay, setFirstDay] = useState<string | null>(null);   // null: the house's current week
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
+  const unreached = useRef<readonly UnreachedNode[]>([]);   // as the last read answered
   const press = useRef<{ power: "on" | "off"; id: string } | null>(null);
 
   const load = useCallback(async (): Promise<Read> => {
@@ -82,18 +86,22 @@ export function WeekPage({ snapshot, schedules = null, hidden = false }: {
     const zone = house.settings.time.zone;
     const day = firstDay ?? (readAt.current === null ? null : mondayOf(houseLocal(readAt.current, zone).slice(0, 10)));
     if (day === null) return null;
-    const [week, holds, holdLasts, nightOff] = await Promise.all([readWeek(day), readHolds(), readHoldLasts(), readNightOff()]) as [
+    const [week, holds, holdLasts, nightOff, nodes] = await Promise.all([readWeek(day), readHolds(), readHoldLasts(), readNightOff(), readUnreached()]) as [
       { ok: true; week: Week } | { ok: false; error: string },
       { ok: true; holds: HoldView[] } | { ok: false; error: string },
       { ok: true; view: { hold_lasts: HoldLasts } } | { ok: false; error: string },
       { ok: true; view: NightOffView } | { ok: false; error: string },
+      { ok: true; nodes: UnreachedNode[] } | { ok: false; error: string },
     ];
     if (!week.ok) return week;
     if (!holds.ok) return holds;
     if (!holdLasts.ok) return holdLasts;
     if (!nightOff.ok) return nightOff;
+    if (!nodes.ok) return nodes;
+    const before = unreached.current;
+    unreached.current = nodes.nodes;
     return { ok: true, week: week.week, holds: holds.holds, holdLasts: holdLasts.view.hold_lasts, nightOff: nightOff.view,
-      zone, placeSet: house.settings.time.place !== null };
+      zone, placeSet: house.settings.time.place !== null, unreached: stillUnreached(before, nodes.nodes) };
   }, [firstDay]);
   // The house's today comes from Central's read time: nothing is read before the first snapshot.
   const { value: read, refresh } = usePolledRead(load, {
@@ -223,6 +231,7 @@ function WeekTop({ view }: { view: WeekViewProps }) {
       <HoldLastsControl value={read.holdLasts} busy={busy} onChange={onHoldLasts} />
       <HoldBanner holds={holds} names={names} now={now} busy={busy} onResume={onResume} />
       {said !== null && <Note live>{said}</Note>}
+      <UnreachedNodes nodes={read.unreached} names={names} />
       <Inline label="Weeks">
         <Button variant="ghost" aria-label="Previous week" onClick={() => onWeek(addDays(week.first_day, -7))}>Previous</Button>
         <Button variant="ghost" disabled={thisWeek} onClick={() => onWeek(null)}>This week</Button>

@@ -62,14 +62,13 @@ from contracts.node_output import (
     OutputRect,
     OutputReport,
     Power,
-    PowerChange,
     PowerMethod,
     PowerRequest,
     PowerResult,
     encode_frame_region,
     encode_output_document,
-    encode_set_time,
 )
+from rules.power_setup import timetable_power
 from rules.power_timetable import Timetable
 
 TEST_SECONDS: Final = 300                    # owner q1, 2026-10-10
@@ -257,11 +256,8 @@ def output_power(timetable: Timetable, test: PowerTest | None, now: float) -> Ou
     """The document's power part at Central's `now`: `now`, the changes (set times via
     `encode_set_time`), `until` and the darkness from `timetable`; `test` on top while it is live."""
     live = live_test(test, now)
-    return OutputPower(
-        now=timetable.now,
-        changes=tuple(PowerChange(encode_set_time(_whole(change.at)), change.power) for change in timetable.changes),
-        until=encode_set_time(_whole(timetable.until)), darkness=timetable.darkness,
-        test=None if live is None else PowerRequest(str(live.request_id), live.power, live.for_seconds))
+    return timetable_power(timetable, None if live is None else PowerRequest(
+        str(live.request_id), live.power, live.for_seconds))
 
 
 def project_output(output_id: str, *, timetable: Timetable, test: PowerTest | None,
@@ -317,8 +313,3 @@ def remaining_seconds(test: PowerTest, now: float) -> int:
 def _live(test: PowerTest | None, now: float) -> TypeGuard[PowerTest]:
     """Whether `test` is still on the stack at Central's `now` (it ends at its own `ends_at`)."""
     return test is not None and now < test.ends_at
-
-
-def _whole(seconds: float) -> int:
-    """A set time's whole second (the timetable's are whole already; a float carries them)."""
-    return math.ceil(seconds)

@@ -16,7 +16,7 @@ acknowledgement was lost) gives Central its token; any other writer's value is a
 for that projection and logged (`document_adopted`), so Central never overwrites it until its
 projection changes again. A key the bucket's table does not list (rollout skew), or a value
 past its size, is refused before sending and logged (`document_refused`); every reconcile tries it
-again, so the release that lists it (a new `birth`) gets it. Besides every reconcile, a running link
+again, so the release that lists it (a new `birth`) gets it, and logs it once per table. Besides every reconcile, a running link
 asserts every desired bucket of its pipe each time its `DocumentSource.changed()` returns, so a
 projection change reaches the Node without waiting for a reconcile.
 When a bucket's table changes in an epoch Central has written, every key Central owns there is put
@@ -191,6 +191,7 @@ class NodeLink:
         self._state_streams: set[str] = set()
         self._listed: frozenset[str] = frozenset()        # the names the last reconcile listed
         self._tables: dict[str, tuple[str, str]] = {}      # desired bucket -> (epoch, table) last asserted against
+        self._refused: set[tuple[str, tuple[str, str], str, str]] = set()   # (bucket, described, key, reason) logged
         self._desired: tuple[str, ...] = ()                 # the pipe's desired buckets the last reconcile listed
 
     async def reconcile(self) -> Mapping[str, str]:
@@ -238,7 +239,7 @@ class NodeLink:
         ABSENT when Central has none in this epoch. When the bucket's table differs from the one this
         link last asserted against in the same epoch, a key Central owns with an unchanged digest is
         put again too, unless its value is another writer's (adopted). A document the table refuses
-        is not sent: `document_refused` is logged and the next reconcile tries it again."""
+        is not sent: `document_refused` is logged, once per key and table, and the next assert tries it again."""
         writer = await DocumentWriter.bind(self._client, stream, writer=CENTRAL_WRITER, domain=NODE_DOMAIN)
         described = (writer.epoch, writer.table.encoded())
         last = self._tables.get(stream)
@@ -260,7 +261,10 @@ class NodeLink:
             try:
                 await self._assert_one(writer, stream, key, value, digest, expect)
             except DocumentRefused as refused:   # rollout skew, or past a shrunk size
-                await self._store.action("document_refused", {"stream": stream, "key": key, "reason": str(refused)})
+                logged = (stream, described, key, str(refused))
+                if logged not in self._refused:
+                    self._refused.add(logged)
+                    await self._store.action("document_refused", {"stream": stream, "key": key, "reason": str(refused)})
         self._tables[stream] = described
 
     async def _assert_one(self, writer: DocumentWriter, stream: str, key: str, value: bytes, digest: str,

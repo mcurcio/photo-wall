@@ -248,11 +248,13 @@ from contracts.node_picture import (
     picture_document_key,
     picture_report_key,
 )
+from contracts.node_power import POWER_SETUP_KEY, encode_power_setup
 from contracts.tuning import TestPattern
 from nodeapi.buffers import KV_OPERATION_HEADER, desired_stream, state_prefix, state_stream
 from nodeapi.hub import DocumentSource
 from nodeapi.pull import Read
 from rules.house_time import day_start, house_date
+from rules.power_setup import setup_of
 from rules.power_timetable import frame_timetable, unbound_timetable
 
 log = logging.getLogger(__name__)
@@ -1009,7 +1011,9 @@ _TEST_JOIN: Final = f"LEFT JOIN power_requests r ON r.frame_id=f.id AND r.reason
 
 
 def output_documents(conn: Any, device_id: str, now: float, *, trials: TrialProjection) -> dict[str, bytes]:
-    """key -> encoded document for each Output of the Node at Central's `now`: its Output document,
+    """The Node's power setup (POWER_SETUP_KEY, decision 0059; first, so a Pi works its times out from it
+    before the Output documents that changed with it), and key -> encoded document for each Output of the
+    Node at Central's `now`: its Output document,
     raising `document_change` only when its body differs from the one recorded, and its picture
     document, raising `picture_change` only when `picture_digest` differs (each its own columns of the
     Output row, so neither number moves with the other; the row is written, by `central`, only when
@@ -1047,7 +1051,9 @@ def output_documents(conn: Any, device_id: str, now: float, *, trials: TrialProj
         {"device": device_id}).fetchall()
     in_force = {row["frame_id"]: trials.trial_in(conn, frame_id=row["frame_id"], now=now)
                 for row in rows if row["frame_id"] is not None and row["output_id"] in OUTPUT_IDS}
-    documents: dict[str, bytes] = {}
+    documents: dict[str, bytes] = {
+        POWER_SETUP_KEY: encode_power_setup(setup_of(
+            policy, house, frozenset(row["frame_id"] for row in rows if row["frame_id"] is not None), now))}
     for row in rows:
         output_id = row["output_id"]
         if output_id not in OUTPUT_IDS:

@@ -11,12 +11,15 @@ stream). Its three streams:
   Output (`contracts.node_output.region_document_key`, issue #124: the bound Frame's rectangle the
   debug overlay draws inside) and one Position trial document per Output
   (`contracts.node_calibration.trial_document_key`, decision 0034 S4b: the trial in force for the
-  Frame bound there, its leases as durations). The table leaves the rest of the line to the
+  Frame bound there, its leases as durations), and one power setup for the whole Pi
+  (`contracts.node_power.POWER_SETUP_KEY`, decision 0059: the house's time, Night off and the holds the Pi
+  works its own on and off times out from). The table leaves the rest of the line to the
   record buffer; decision 0017 C11's later "Output layout" document joins this table as its own key
   per Output (`layout-<output_id>`), which a release that lists it applies with no new stream.
 - `KV_state_display`, the state bucket the controller writes: one Output report per Output
   (`output_report_key`), one picture report per Output (`picture_report_key`) and one trial report
-  per Output (`trial_report_key`: what the admitted surface presents under a trial), and the two
+  per Output (`trial_report_key`: what the admitted surface presents under a trial), the power setup the
+  Pi holds (POWER_SETUP_KEY), and the two
   statements per HDMI port (contracts/node_ports.py, decision 0038: `port_state_key` the port's,
   `display_state_key` its Display's), beside `birth` and `outbox`.
 - `RECORD_display`, the circular record buffer: `display.record.power` (one `PowerAttempt` per
@@ -81,6 +84,7 @@ from contracts.node_ports import (
     encode_port_state,
     port_state_key,
 )
+from contracts.node_power import POWER_SETUP_BYTES, POWER_SETUP_KEY, PowerSetup, encode_power_setup
 from contracts.node_state import PLAYER_LINE
 from nodeapi.buffers import KeyTable, Slice, desired_bucket, event_buffer, state_bucket
 from nodeapi.node import NodeSession, Release, StateReader
@@ -94,11 +98,13 @@ DISPLAY_STATE: Final = KeyTable({**{output_report_key(output): OUTPUT_REPORT_BYT
                                  **{picture_report_key(output): PICTURE_REPORT_BYTES for output in OUTPUT_IDS},
                                  **{trial_report_key(output): TRIAL_REPORT_BYTES for output in OUTPUT_IDS},
                                  **{port_state_key(output): PORT_STATE_BYTES for output in OUTPUT_IDS},
-                                 **{display_state_key(output): DISPLAY_STATE_BYTES for output in OUTPUT_IDS}})
+                                 **{display_state_key(output): DISPLAY_STATE_BYTES for output in OUTPUT_IDS},
+                                 POWER_SETUP_KEY: POWER_SETUP_BYTES})
 DISPLAY_DESIRED: Final = KeyTable({**{output_document_key(output): OUTPUT_DOCUMENT_BYTES for output in OUTPUT_IDS},
                                    **{picture_document_key(output): PICTURE_DOCUMENT_BYTES for output in OUTPUT_IDS},
                                    **{region_document_key(output): REGION_DOCUMENT_BYTES for output in OUTPUT_IDS},
-                                   **{trial_document_key(output): TRIAL_DOCUMENT_BYTES for output in OUTPUT_IDS}})
+                                   **{trial_document_key(output): TRIAL_DOCUMENT_BYTES for output in OUTPUT_IDS},
+                                   POWER_SETUP_KEY: POWER_SETUP_BYTES})
 
 
 def _display_slice() -> Slice:
@@ -136,6 +142,17 @@ class BusReportSink:
 
     def emit_attempt(self, attempt: PowerAttempt) -> None:
         self._session.events.emit(POWER_RECORD, encode_power_attempt(attempt), schema_major=SCHEMA_MAJOR)
+
+
+class BusPowerSetupSink:
+    """What the Pi holds as its power setup, stated on the display session (POWER_SETUP_KEY). It only
+    queues on the session, so it never blocks."""
+
+    def __init__(self, session: NodeSession) -> None:
+        self._session = session
+
+    def put_setup(self, setup: PowerSetup) -> None:
+        self._session.state.put(POWER_SETUP_KEY, encode_power_setup(setup))
 
 
 class BusPictureSink:
