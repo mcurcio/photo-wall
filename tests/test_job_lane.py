@@ -95,6 +95,11 @@ class Lane:
         with self.transactions.begin() as tx:
             return JobOutcomes().get(tx, job_keys(job).lock)
 
+    def finished(self, job):
+        """`job` has its outcome and its run has ended. The outcome is recorded first, and a stop
+        between the two rightly cancels the run and publishes the job again."""
+        return self.outcome(job) is not None and all(row[0] != job for row in self.rows("doing"))
+
     def run(self, scenario):
         async def within():
             running = asyncio.create_task(self.runtime.run())
@@ -128,7 +133,7 @@ def test_heavy_runs_go_one_at_a_time_and_hold_no_slot_while_they_wait(lane):
         await until(lambda: len(lane.light.done) == 6 and lane.heavy.running == 1
                     and lane.heavy.asked == 4, "the light jobs waited")
         lane.heavy.gate.set()
-        await until(lambda: all(lane.outcome(Heavy(name=str(n))) for n in range(4)), "the lane stopped")
+        await until(lambda: all(lane.finished(Heavy(name=str(n))) for n in range(4)), "the lane stopped")
     lane.run(scenario)
     assert lane.heavy.most == 1 and lane.heavy.asked == 4
     assert lane.outcome(Heavy(name="0")).status == "ok"
@@ -178,7 +183,7 @@ def test_a_job_that_kills_its_worker_is_tried_once_more_alone_and_then_fails(lan
     assert rescue(lane) == 1
 
     async def scenario():
-        await until(lambda: lane.outcome(job) is not None, "no outcome")
+        await until(lambda: lane.finished(job), "no outcome")
         handle = await lane.publisher.publish_now(job, retry_terminal=True)  # a new request
         assert await handle.wait(timeout=timedelta(0)) == Failed(True, WORKER_DIED, None)
     lane.run(scenario)
@@ -223,7 +228,7 @@ def test_a_waiting_retry_never_holds_the_lane(lane):
             turn.alone for _, turn, _ in lane.rows("todo")), "the second request never queued")
         lane.publish(second)
         lane.heavy.gate.set()
-        await until(lambda: lane.outcome(second), "the lane is blocked")
+        await until(lambda: lane.finished(second), "the lane is blocked")
     lane.run(scenario)
     assert lane.rows("todo") == [(first, Turn(1), None)]
     assert lane.outcome(first).status == "transient"
@@ -237,7 +242,7 @@ def test_a_job_with_a_death_counted_runs_only_alone_and_ahead_of_the_lane(lane):
     lane.publish(Heavy(name="rescued"), turn=Turn(1, deaths=1))
 
     async def scenario():
-        await until(lambda: all(lane.outcome(Heavy(name=n)) for n in ("a", "b", "rescued")), "the lane stopped")
+        await until(lambda: all(lane.finished(Heavy(name=n)) for n in ("a", "b", "rescued")), "the lane stopped")
     lane.run(scenario)
     assert lane.heavy.asked == 0 and lane.heavy.done.index("rescued") < 2
     lane.publish(Heavy(name="c"), turn=Turn(alone=True))
@@ -286,7 +291,7 @@ def test_a_failed_hand_over_is_tried_again_and_a_raced_one_keeps_its_turn(lane, 
     lane.heavy.gate.set()
 
     async def scenario():
-        await until(lambda: lane.outcome(Heavy(name="once")), "the job was lost")
+        await until(lambda: lane.finished(Heavy(name="once")), "the job was lost")
     lane.run(scenario)
     assert tries == [Turn(alone=True)] * 3 and lane.heavy.asked == 1
 
