@@ -18,7 +18,7 @@ from test_power_requests import (  # noqa: F401 (a fixture)
 from central.content_catalog.catalog import device_id_for_serial
 from central.infra.display_store import DOCUMENT_STREAM
 from contracts.node_link import Pipe
-from contracts.node_power import POWER_SETUP_KEY, decode_power_setup
+from contracts.node_power import POWER_SETUP_KEY, decode_power_setup, encode_held_setup
 
 UNREACHED = "/v1/operator/power/unreached"
 
@@ -53,6 +53,10 @@ def test_a_pi_is_listed_until_it_holds_what_is_stored(house):  # noqa: F811
     assert unreached(house) == missing("waiting")
     takes_its_setup(house)
     assert unreached(house) == []
+
+    assert house.save(3, off="21:00").status_code == 200
+    says(house.registry, SERIAL, "display", POWER_SETUP_KEY, encode_held_setup(None))
+    assert unreached(house) == []                      # it could not read it, and follows Central's times
 
 
 def test_a_pi_that_is_off_is_listed_only_when_it_missed_something(house):  # noqa: F811

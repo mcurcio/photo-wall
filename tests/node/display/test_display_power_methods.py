@@ -185,12 +185,16 @@ class Clock:
         self.now = 1_000.0
         self.wall = float(WALL_START)
         self.waits: list[float] = []
+        self.known = True                # what the kernel says of the wall clock
 
     def monotonic(self) -> float:
         return self.now
 
     def time(self) -> float:
         return self.wall
+
+    def time_known(self) -> bool:
+        return self.known
 
     def wait(self, condition, seconds: float) -> None:
         self.waits.append(seconds)
