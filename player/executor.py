@@ -9,7 +9,14 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from threading import RLock
 
-from contracts.continuation import continuation_layers, continuation_source, continuation_sources
+from contracts.continuation import (
+    REST_PREFIX,
+    continuation_layers,
+    continuation_source,
+    continuation_sources,
+    resting_layers,
+    resting_sources,
+)
 from contracts.layers import PlayerReason
 from contracts.models import (
     PREPARE_SECONDS,
@@ -24,6 +31,7 @@ from contracts.models import (
     Plan,
     PlayerConfiguration,
     Readiness,
+    RestingShow,
     Revocation,
     stack_order,
 )
@@ -39,7 +47,8 @@ from player.rendering import (
     Renderer,
 )
 from player.show_clock import ShowClock
-from player.visibility import beneath_shown, shed, shown_within, visible_now
+from player.stack import cover, dark_cover, stands_over, uncovered_at
+from player.visibility import beneath_shown, opaque, shed, shown_within, visible_now
 
 DRAW_GRACE = 0.5
 # Seconds by which the clock bound Central holds for this Player (its last reported bound grown by
@@ -153,11 +162,20 @@ def _binding_identity(binding: OutputBinding) -> tuple:
     return binding.output_id, binding.frame_id, binding.generation
 
 
+def fetched_layers(plan: Plan) -> tuple[Layer, ...]:
+    """The layers whose bytes a Player fetches: the plan's, then its resting shows' pictures, which
+    nobody sees yet."""
+    return (*plan.layers, *(show.picture for show in plan.resting))
+
+
 def may_still_play(plan: Plan, layer: Layer, now: float) -> bool:
     """Whether `layer` of `plan` may still be drawn at or after `now` (decision 0032): within its
     own span and the plan's validity, or as the source of a continuation of the plan that has not
-    ended. The one test of how long a plan layer's bytes are wanted (the executor's pins, the
+    ended; a resting show's picture (decision 0058) until its Run ends. The one test of how long a plan layer's bytes are wanted (the executor's pins, the
     service's downloads)."""
+    for show in plan.resting:
+        if show.picture.assignment_id == layer.assignment_id:
+            return show.until is None or now < show.until
     if now < min(layer.end, plan.valid_until):
         return True
     return any(layer.assignment_id in continuation.photos
@@ -201,6 +219,11 @@ class Executor:
         self._assignments: dict[str, _Assignment] = {}
         self._inactive: dict[str, _Assignment] = {}
         self._spares: dict[str, _Spare] = {}
+        # Decision 0058: the resting shows' pictures, held as a plan layer's bytes are and never
+        # themselves drawn, timed or prepared: what is shown of one is a slot (`_uncover`). By Output
+        # and Run, the instant each show that is uncovered plays from (player/stack.py).
+        self._resting: dict[str, _Assignment] = {}
+        self._uncovered: dict[tuple[str, str], float] = {}
         self._cancelled: set[str] = set()
         self._invalidated: set[str] = set()
         self._retained: dict[str, _Retained] = {}
@@ -302,6 +325,8 @@ class Executor:
                 self._renderer_releases.update(self._assignments)
                 self._assignments.clear()
                 self._spares.clear()
+                self._resting.clear()
+                self._uncovered.clear()
                 self._inactive.clear()
                 self._retained.clear()
                 self._established_retention.clear()
@@ -328,6 +353,9 @@ class Executor:
                 elif binding != old_bindings.get(assignment.layer.output_id):
                     self._lose_preparation(assignment)
                     self._invalidated.add(key)
+            for key, held in list(self._resting.items()):
+                if not self._current_authority(held):
+                    del self._resting[key]
             for output_id, retained in list(self._retained.items()):
                 binding = self._binding(output_id)
                 if (not binding or _binding_identity(binding) != _binding_identity(retained.binding)
@@ -385,6 +413,7 @@ class Executor:
                         secured=layer.presentation == "black",
                         offered_until=plan.valid_until,
                     )
+            next_assignments.update(self._still_uncovered(plan))
             drawn = {local.layer.assignment_id for composition in self._current.values()
                      if not composition.fallback for local in composition.layers}
             for key, assignment in self._assignments.items():
@@ -403,17 +432,37 @@ class Executor:
             self._renderer_releases.update(set(self._assignments) - set(next_assignments))
             self._assignments = next_assignments
             self._plan = plan
+            self._resting = {
+                picture.assignment_id: self._resting.get(picture.assignment_id) or _Assignment(
+                    picture, f"pwexec:{self.player_id}:{self._last_epoch}:{picture.assignment_id}")
+                for picture in (show.picture for show in plan.resting)}
+            for show in plan.resting:
+                self._resting[show.picture.assignment_id].layer = show.picture
+            sources = [source for continuation in plan.continuations if continuation.spares
+                       for source in continuation_sources(plan, continuation)[:len(continuation.spares)]]
+            sources += [source for show in plan.resting for source in resting_sources(show)[1:]]
             self._spares = {
                 source.assignment_id: _Spare(source, held.path if held is not None else None)
-                for continuation in plan.continuations if continuation.spares
-                for source in continuation_sources(plan, continuation)[:len(continuation.spares)]
-                for held in (self._spares.get(source.assignment_id),)}
+                for source in sources for held in (self._spares.get(source.assignment_id),)}
             self._revoked.clear()
             self._last_plan_id, self._last_revision = plan.plan_id, plan.revision
             self._last_revocation_sequence = 0
             self._capacity_ok = False
             self._reported.clear()
             return True
+
+    def _still_uncovered(self, plan: Plan) -> dict[str, _Assignment]:
+        """The slots of the resting shows that play now and rest in the newer `plan` too: a plan sent
+        again swaps no picture (decision 0058). A show it names no more is Central's again."""
+        going_on = {(show.output_id, show.run_id) for show in plan.resting}
+        self._uncovered = {key: at for key, at in self._uncovered.items() if key in going_on}
+        return {key: slot for key, slot in self._assignments.items()
+                if key.startswith(REST_PREFIX) and (slot.layer.output_id, slot.layer.run_id) in self._uncovered
+                and self._current_authority(slot)}
+
+    def _holding(self, assignment_id: str) -> _Assignment | None:
+        """What names bytes to hold: an assignment, or a resting show's picture."""
+        return self._assignments.get(assignment_id) or self._resting.get(assignment_id)
 
     def acquire(self, assignment_id: str, chunks: Iterable[bytes], *, sha256: str,
                 size: int) -> bool:
@@ -428,7 +477,7 @@ class Executor:
         """Secure already-present exact bytes without starting a network request."""
         with self._cache_work:
             with self._lock:
-                assignment = self._assignments.get(assignment_id)
+                assignment = self._holding(assignment_id)
                 if not assignment or not self._current_authority(assignment):
                     return False
                 variant = assignment.layer.variant
@@ -447,7 +496,7 @@ class Executor:
     def _acquire(self, assignment_id: str, chunks: Iterable[bytes], *, sha256: str,
                  size: int) -> bool:
         with self._lock:
-            assignment = self._assignments.get(assignment_id)
+            assignment = self._holding(assignment_id)
             if not assignment or not self._current_authority(assignment):
                 raise AuthorityError("unknown or cancelled assignment")
             if assignment.acquiring:
@@ -462,7 +511,7 @@ class Executor:
         except Exception as error:
             with self._lock:
                 assignment.acquiring = False
-                if self._assignments.get(assignment_id) is assignment:
+                if self._holding(assignment_id) is assignment:
                     assignment.secured = False
                     self._lose_preparation(assignment)
                     if not isinstance(error, AcquisitionStopped):
@@ -479,7 +528,7 @@ class Executor:
             assignment.path = path
             assignment.secured = True
             if (
-                self._assignments.get(assignment_id) is not assignment
+                self._holding(assignment_id) is not assignment
                 or not self._current_authority(assignment)
                 or not self._plan
                 or not may_still_play(self._plan, assignment.layer, self._now())
@@ -497,7 +546,7 @@ class Executor:
 
     def _verify_secured(self, rehash: bool) -> None:
         with self._lock:
-            items = tuple(self._assignments.items())
+            items = (*self._assignments.items(), *self._resting.items())
         for key, assignment in items:
             if not assignment.secured or assignment.layer.variant is None:
                 continue
@@ -506,7 +555,7 @@ class Executor:
             except (CacheError, OSError):
                 path = None
             with self._lock:
-                if self._assignments.get(key) is not assignment:
+                if self._holding(key) is not assignment:
                     continue
                 if path is None:
                     assignment.path = None
@@ -573,12 +622,14 @@ class Executor:
 
     def _look_for_spares(self) -> None:
         """Worker: which spares the cache still holds, each file's bytes checked once, when it is found,
-        and a pin for each slot made from one: the only pins a spare's copy has. A slot whose file is
-        gone by then is dropped, so its turn shows another photo."""
+        and a pin for each slot made from one: the only pins a spare's copy has. A resting show's slot
+        has its own pin too: a newer plan may name another picture while it plays. A slot whose file
+        is gone by then is dropped, so its turn shows another photo."""
         with self._lock:
             spares = tuple(self._spares.values())
             slots = [(key, a) for key, a in self._assignments.items()
-                     if a.source in self._spares and a.owner not in self._pin_intents]
+                     if (a.source in self._spares or key.startswith(REST_PREFIX))
+                     and a.owner not in self._pin_intents]
         for key, slot in slots:
             try:
                 self.cache.pin(slot.layer.variant, slot.owner)
@@ -605,7 +656,7 @@ class Executor:
 
     def _desired_owners(self) -> set[str]:
         now = self._now()
-        desired = {a.owner for a in self._assignments.values() if a.acquiring or (
+        desired = {a.owner for a in (*self._assignments.values(), *self._resting.values()) if a.acquiring or (
             a.secured and self._current_authority(a) and self._plan
             and (now < a.layer.end if a.source is not None
                  else may_still_play(self._plan, a.layer, now))
@@ -764,6 +815,62 @@ class Executor:
                 self._assignments[key] = _Assignment(
                     layer, f"pwexec:{self.player_id}:{self._last_epoch}:{key}", secured=True,
                     path=source.path, source=named)
+        for output_id in dict.fromkeys(show.output_id for show in plan.resting):
+            for show in reversed([show for show in plan.resting if show.output_id == output_id]):
+                self._uncover(show, now)
+
+    def _uncover(self, show: RestingShow, now: float) -> None:
+        """Decision 0058: the slots of a resting show over [now, now + prepare lead) once nothing opaque
+        above it can play (player/stack.py), and none while it is covered. The shows above it have
+        theirs already (`_continue` asks from the top down)."""
+        key = show.output_id, show.run_id
+        own = {name: slot for name, slot in self._assignments.items()
+               if name.startswith(REST_PREFIX) and (slot.layer.output_id, slot.layer.run_id) == key}
+        above = [assignment for name, assignment in self._assignments.items()
+                 if assignment.layer.output_id == show.output_id
+                 and stands_over(assignment.layer, show, own_slots=own)]
+        covers = [found for assignment in above if self._can_play(assignment, now)
+                  and (found := cover(assignment.layer, *self._window(assignment))) is not None]
+        if show.dark is not None:
+            covers.append(dark_cover(show.dark))
+        current = self._current.get(show.output_id)
+        over = {assignment.layer.assignment_id for assignment in above}
+        hidden = current is not None and not current.fallback and any(
+            local.layer.assignment_id in over and opaque(local.layer, local.alpha) for local in current.layers)
+        since = self._uncovered.get(key)
+        at = uncovered_at(covers, now=now, lead=self.prepare_lead, since=since, hidden=hidden)
+        if at != since:
+            for name in own:
+                del self._assignments[name]
+                self._renderer_releases.add(name)
+        if at is None:
+            self._uncovered.pop(key, None)
+            return
+        self._uncovered[key] = at
+        picture = self._resting.get(show.picture.assignment_id)
+        held = {source.assignment_id for source in resting_sources(show)
+                if (known := self._spares.get(source.assignment_id)) is not None and known.path is not None
+                and self._bound(known.layer)}
+        if picture is not None and picture.secured and picture.path is not None and self._current_authority(picture):
+            held.add(show.picture.assignment_id)
+        for layer, named in resting_layers(show, at, held=held, start=max(now, at),
+                                           end=self._continued_until(show.output_id, now)):
+            if (layer.assignment_id in self._assignments or layer.assignment_id in self._cancelled
+                    or self._over_a_made_slot(layer, show.lead)):
+                continue
+            source = self._spares.get(named) or self._resting[named]
+            self._assignments[layer.assignment_id] = _Assignment(
+                layer, f"pwexec:{self.player_id}:{self._last_epoch}:{layer.assignment_id}", secured=True,
+                path=source.path, source=named)
+
+    def _can_play(self, assignment: _Assignment, now: float) -> bool:
+        """Whether what `assignment` shows is, or will be, on its Frame: its bytes held and nothing of it
+        failed, revoked or superseded, and granted by its start when it awaits a grant."""
+        layer = assignment.layer
+        return (assignment.secured and assignment.failure in (None, "capacity")
+                and self._current_authority(assignment) and layer.assignment_id not in self._revoked
+                and (not layer.awaits_grant or layer.start > now or self._grant_covers(assignment, now)
+                     or self._executing(assignment, now)))
 
     def _may_use_spares(self, continuation: Continuation) -> bool:
         """A continuation's spares (decision 0056) go on while its Run does: not once Central withdrew
@@ -1118,14 +1225,14 @@ class Executor:
     def failures(self) -> tuple[Failure, ...]:
         with self._lock:
             return tuple(Failure(assignment_id=key, code=assignment.failure)
-                         for key, assignment in sorted(self._assignments.items())
+                         for key, assignment in sorted({**self._assignments, **self._resting}.items())
                          if assignment.failure is not None and assignment.source is None)
 
     def secured_ids(self) -> frozenset[str]:
         """The current-authority assignments whose bytes are secured, regardless of the clock:
         what downloads and Readiness both read, so downloads never wait for Central's time."""
         with self._lock:
-            return frozenset(key for key, assignment in self._assignments.items()
+            return frozenset(key for key, assignment in {**self._assignments, **self._resting}.items()
                              if assignment.secured and assignment.source is None
                              and self._current_authority(assignment))
 
@@ -1263,6 +1370,7 @@ class Executor:
             for key in keys:
                 self._cancelled.add(key)
                 self._assignments.pop(key, None)
+                self._resting.pop(key, None)
                 self._inactive.pop(key, None)
                 self._renderer_releases.add(key)
             self._drop_slots_of(keys)

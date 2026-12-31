@@ -1628,6 +1628,8 @@ class _ProjectionBuilder:
                 if segment is None or not candidates:
                     continue
                 first, until = segment
+                if until is None and (ends := self.rested.ends.get((run_id, binding.frame_id))) is not None:
+                    until = ends      # its known end, also past the timeline (decision 0058)
                 lead = first.interval_start - first.shows_from
                 # The Scene's pace: this turn itself may be the shorter one after a video.
                 seconds = first.turn_seconds or first.interval_end - first.interval_start
@@ -1965,7 +1967,8 @@ def project(
     rested = rest(
         (intent for view in timeline.views for intent in view.contributions), facts=rests,
         locks=locked_assignments, offered=offered, history=history, actions=actions,
-        identify=assignment_id, now=now, prepared_until=window.preparation_end, known_until=timeline.until)
+        identify=assignment_id, ends={run.run_id: run.ends_at for run in timeline.views[0].runs
+                                      if run.ends_at is not None}, now=now, prepared_until=window.preparation_end, known_until=timeline.until)
     intents = rested.intents
     locked_assignments = {identity: layer for identity, layer in locked_assignments.items()
                           if identity not in rested.gone}

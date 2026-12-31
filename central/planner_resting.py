@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Final
 
 from central.planner_paced import LineKey, Rest, is_paced
@@ -31,7 +31,7 @@ from central.wall_actions.model import WallActions
 from central.wall_actions.policy import successor_id
 from central.wall_plan.order import PhotoShowing, WallHistory
 from central.wall_plan.video_turns import JOIN, Turn, turn_after
-from contracts.continuation import REST_PREFIX
+from contracts.continuation import REST_PREFIX, cover_reach
 from contracts.models import DarkSpan, Layer
 
 LAID_BEFORE: Final = 60.0
@@ -69,6 +69,9 @@ class Rested:
     paced: dict[LineKey, Rest] = field(default_factory=dict)
     prefer: dict[str, str] = field(default_factory=dict)     # by the id of the turn it comes back in
     gone: set[str] = field(default_factory=set)              # offered layers of a resting Run
+    # When a Run with a covered one beneath it on the Frame ends, also past the timeline: a Player on its
+    # own shows it no longer than that.
+    ends: dict[LineKey, float] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,11 +114,11 @@ class _Show:
 
 def rest(intents: Iterable[Intent], *, facts: RestFacts, locks: Mapping[str, Layer],
          offered: Collection[str], history: WallHistory, actions: WallActions,
-         identify: Callable[[Intent], str], now: float, prepared_until: float,
-         known_until: float) -> Rested:
+         identify: Callable[[Intent], str], ends: Mapping[str, float], now: float,
+         prepared_until: float, known_until: float) -> Rested:
     """The timeline `intents` (which reaches `known_until`) with every resting Run's turns left out
     and each uncovered one's next turn begun where it comes back. `identify`: an Intent's assignment
-    id. A dark span is stated only where it reaches past `prepared_until`: before that it is layers."""
+    id. `ends`: when each Run ends by the stops it has now, for those that have one. A dark span is stated only where it reaches past `prepared_until`: before that it is layers."""
     result = Rested(intents=list(intents))
     dropped: dict[LineKey, Callable[[Intent], bool]] = {}
     added: list[Intent] = []
@@ -144,7 +147,8 @@ def rest(intents: Iterable[Intent], *, facts: RestFacts, locks: Mapping[str, Lay
                 else:
                     _as_offered(show, identify, causes, dropped, added)
                 continue
-            result.covered.append(_describe(show, above, picture, now, prepared_until, known_until))
+            result.ends.update({other.key: ends[other.key[0]] for other in above if other.key[0] in ends})
+            result.covered.append(_describe(show, above, picture, ends, now, prepared_until, known_until))
             if key not in facts.held:
                 _as_offered(show, identify, causes, dropped, added)
                 continue
@@ -157,6 +161,8 @@ def rest(intents: Iterable[Intent], *, facts: RestFacts, locks: Mapping[str, Lay
                     result.paced[key] = Rest(show.turns[0].logical_origin, math.inf)
             result.gone.update(layer.assignment_id for layer in show.offered
                                if not near or layer.start < comes_back - JOIN)
+    result.covered = [replace(each, until=result.ends.get(each.key)) if each.until is None else each
+                      for each in result.covered]
     result.intents = [intent for intent in result.intents
                       if (gone := dropped.get((intent.run_id, intent.target.removeprefix("frame:"))))
                       is None or not gone(intent)] + added
@@ -221,13 +227,7 @@ def _without(piece: _Piece, start: float, end: float) -> list[_Piece]:
 
 def _reach(pieces: Sequence[_Piece], at: float) -> tuple[float, float]:
     """How far `pieces` cover from `at` without a gap, and the last one's fade-out."""
-    reach, fade_out = at, 0.0
-    for piece in sorted(pieces, key=lambda piece: piece.start):
-        if piece.start > reach + JOIN:
-            break
-        if piece.end > reach:
-            reach, fade_out = piece.end, piece.fade_out
-    return reach, fade_out
+    return cover_reach(((piece.start, piece.end, piece.fade_out) for piece in pieces), at)
 
 
 def _covered(show: _Show, above: Sequence[_Show], rested: bool, now: float) -> bool:
@@ -241,11 +241,11 @@ def _covered(show: _Show, above: Sequence[_Show], rested: bool, now: float) -> b
     return rested or any(other.seen_to >= other.due_from(now) - JOIN for other in above)
 
 
-def _describe(show: _Show, above: Sequence[_Show], picture: Layer | None, now: float,
-              prepared_until: float, known_until: float) -> Covered:
+def _describe(show: _Show, above: Sequence[_Show], picture: Layer | None, ends: Mapping[str, float],
+              now: float, prepared_until: float, known_until: float) -> Covered:
     # One turn's facts whatever the time is, so that the picture stays the same one.
     turn = min(show.turns, key=lambda each: (each.source_refs, each.asset_refs))
-    ends = max(each.interval_end for each in show.intents)
+    last = max(each.interval_end for each in show.intents)
     refs = dict.fromkeys(ref for each in sorted(
         show.turns, key=lambda each: (each is not turn, each.interval_start)) for ref in each.asset_refs)
     prefer = _asset(picture)
@@ -257,13 +257,12 @@ def _describe(show: _Show, above: Sequence[_Show], picture: Layer | None, now: f
     for piece in black:
         end, _ = _reach(black, piece.start)
         if end > max(prepared_until, now):
-            begun = min((other.intents[0].logical_origin for other in above
-                         if any(each is piece for each in other.pieces)), default=piece.start)
-            dark = DarkSpan(start=begun if piece.start <= now else piece.start,
-                            until=end if end < known_until - JOIN else None)
+            of_run = next(other for other in above if any(each is piece for each in other.pieces))
+            dark = DarkSpan(start=of_run.intents[0].logical_origin if piece.start <= now else piece.start,
+                            until=end if end < known_until - JOIN else ends.get(of_run.key[0]))
             break
     return Covered(key=show.key, turn=turn, asset_refs=tuple(refs), prefer=prefer,
-                   until=ends if ends < known_until - JOIN else None, dark=dark)
+                   until=last if last < known_until - JOIN else None, dark=dark)
 
 
 def _asset(picture: Layer | None) -> str | None:

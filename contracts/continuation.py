@@ -13,7 +13,7 @@ import json
 import math
 import re
 import struct
-from collections.abc import Collection, Iterator, Sequence
+from collections.abc import Collection, Iterable, Iterator, Sequence
 
 from contracts.models import (
     Continuation,
@@ -157,6 +157,24 @@ def continuation_source(plan: Plan, assignment_id: str, *,
 
 # --- Shows that rest (decision 0058) ----------------------------------------------------------------
 
+Cover = tuple[float, float, float]
+"""When something opaque stands over a show: its start, its end, and the seconds its fade-out takes."""
+COVER_JOIN = 1e-3
+"""Two covers this near follow each other."""
+
+
+def cover_reach(covers: Iterable[Cover], at: float) -> tuple[float, float]:
+    """How far `covers` hide what is beneath them from `at` on without a gap, and the fade-out of the
+    last. Central asks it of what it planned, the Player of what it can play."""
+    reach, fade_out = at, 0.0
+    for start, end, fading in sorted(covers):
+        if start > reach + COVER_JOIN:
+            break
+        if end > reach:
+            reach, fade_out = end, fading
+    return reach, fade_out
+
+
 RESTING_PREFIX = "resting-"
 """A resting picture's id starts with it (`resting_id`)."""
 REST_PREFIX = "rest-"
@@ -201,10 +219,14 @@ def resting_layers(show: RestingShow, at: float, *, held: Collection[str], start
     for slot, begin, finish, source in _slots(run, shown, start, end):
         begin = max(begin, at)
         layer = _slot_layer(run, slot, begin, finish, source)
-        named = _rest_id(show, slot, at, source.assignment_id)
-        found.append((layer.model_copy(update={
-            "assignment_id": named, **({"fade_in": 0.0} if slot == 0 else {})}), source.assignment_id))
+        found.append((_named(layer, slot, _rest_id(show, slot, at, source.assignment_id)), source.assignment_id))
     return tuple(found)
+
+
+def _named(layer: Layer, slot: int, assignment_id: str) -> Layer:
+    """An uncovered show's slot under its own id; the first comes in at full strength."""
+    return layer.model_copy(update={
+        "assignment_id": assignment_id, **({"fade_in": 0.0} if slot == 0 else {})})
 
 
 def resting_slot(plan: Plan, assignment_id: str) -> tuple[RestingShow, Layer] | None:
@@ -220,10 +242,11 @@ def resting_slot(plan: Plan, assignment_id: str) -> tuple[RestingShow, Layer] | 
             if _rest_id(show, slot, at, source.assignment_id) == assignment_id:
                 run = _uncovered(show, at)
                 begin = at + slot * show.seconds
-                return show, _slot_layer(run, slot, begin, begin + _turn_seconds(run, source), source)
+                layer = _slot_layer(run, slot, begin, begin + _turn_seconds(run, source), source)
+                return show, _named(layer, slot, assignment_id)
     return None
 
 
-__all__ = ["CONTINUATION_PREFIX", "RESTING_PREFIX", "REST_PREFIX", "continuation_assignment_id",
-           "continuation_layers", "continuation_source", "continuation_sources", "resting_id",
+__all__ = ["CONTINUATION_PREFIX", "RESTING_PREFIX", "REST_PREFIX", "Cover", "continuation_assignment_id",
+           "continuation_layers", "continuation_source", "continuation_sources", "cover_reach", "resting_id",
            "resting_layers", "resting_slot", "resting_sources", "spare_id"]
