@@ -5,8 +5,8 @@ Two documents ride the Node bus's `display` store line, one key per Output (HDMI
 
 - The **Output document** (Central -> Pi, the display line's desired bucket, key
   `output_document_key(output_id)`): the port's power timetable (Central's decision now, the set
-  times it changes at over the next days, read only by a Pi that holds no power setup,
-  contracts/node_power.py; and 1b's console test on top), plus the power method and the two input switches of the Display last seen on it, and the turn: how the screen
+  times it changes at over the next days, read by a Pi that holds no power
+  setup, contracts/node_power.py, or whose clock is not synchronised; and 1b's console test on top), plus the power method and the two input switches of the Display last seen on it, and the turn: how the screen
   hangs (contracts/display_turn.py; the bound Frame's turn, 0 for an unbound Output; render
   redesign S2, schema major 9), and the Frame binding: which Frame the Registry binds to the port,
   at which generation and configuration revision (`OutputBinding`, None unbound; decision 0034,

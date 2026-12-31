@@ -24,6 +24,7 @@ from node.display.test_display_power_methods import (
 )
 from support.house_time import EVERY_DAY, LONDON, at
 
+from appliance.display_host.output_power import PiClock
 from appliance.display_host.runner import document_feed, feed_present
 from contracts.house_time import ClockAt
 from contracts.node_output import Darkness, InForceKind, OutputBinding, Power, encode_set_time
@@ -170,14 +171,42 @@ def test_a_change_that_comes_during_a_look_keeps_its_number(pi, display):
     adapter = pi.controller._adapters[next(iter(pi.controller._adapters))]
     carry_out = adapter.set
 
+    during = []
+
     def set_while_the_document_comes(output_id, power, *, timeout):
         pi.controller.document(OUTPUT, bound(2, power=timetable(Power.OFF)))
+        during.append(pi.controller.report(OUTPUT).for_change)
         return carry_out(output_id, power, timeout=timeout)
 
     adapter.set = set_while_the_document_comes
     pi.controller.setup(setup(hold=(Power.OFF, None)))
     until(lambda: display.power == "standby" and in_force(pi).power is Power.OFF, 15)
-    assert pi.controller.report(OUTPUT).for_change == 2
+    assert (during, pi.controller.report(OUTPUT).for_change) == ([1], 2)      # never said before it is done
+
+
+def test_a_darkness_that_changes_during_the_first_look_is_carried_out(pi, display):
+    """Mutation probe: a look that ends asks for no other (`_came_meanwhile`) -> no curtain, for good."""
+    held = {"hold": (Power.OFF, None)}
+    adapter = next(iter(pi.controller._adapters.values()))
+    carry_out = adapter.set
+
+    def set_while_the_setup_changes(output_id, power, *, timeout):
+        pi.controller.setup(black)
+        return carry_out(output_id, power, timeout=timeout)
+
+    wanted = setup(**held)
+    black = wanted.model_copy(update={
+        "night_off": wanted.night_off.model_copy(update={"darkness": Darkness.BLACK_PICTURE})})
+    adapter.set = set_while_the_setup_changes
+    pi.controller.setup(wanted)
+    pi.controller.document(OUTPUT, bound(1))
+    until(lambda: pi.black.shown(OUTPUT) is True, 15)
+
+
+@pytest.mark.parametrize("verdict,known", [("synchronised", True), ("unsynchronised", False), (None, True)])
+def test_the_kernels_word_decides_whose_times_are_followed(monkeypatch, verdict, known):
+    monkeypatch.setattr("appliance.display_host.output_power.wall_clock_state", lambda: verdict)
+    assert PiClock().time_known() is known
 
 
 def test_what_was_there_before_the_callback_never_undoes_what_came_since():
