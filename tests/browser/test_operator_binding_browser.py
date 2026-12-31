@@ -38,6 +38,7 @@ from operator_harness import (
     RequestGate,
     assert_fits_width,
     drive_poll,
+    hold_reads_between_writes,
     operator_server,
     pause_page_clock,
     read_again,
@@ -302,6 +303,7 @@ def test_stale_generation_bind_surfaces_the_reload_review_message(page, registry
         inspector = open_frame(page, "stale-1", "hardware")
         _option(inspector, node_of(registry, identity["player_id"])).check()
 
+        hold_reads_between_writes(page)
         # Server-side, advance the Frame's generation (bind then unbind each bump it),
         # and let a poll deliver the new generation to the console. The Output is free
         # again, so the choice stands.
