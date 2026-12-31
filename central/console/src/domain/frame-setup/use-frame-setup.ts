@@ -1,0 +1,127 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import type { Answer, HoldChange, Part, SetupView } from "../../generated/contract";
+import { answerSetup, holdPicture, openSetup, readSetup, type SetupRead, stayInSetup, stopSetup } from "../../frameSetupApi";
+import { usePolledRead } from "../../polledRead.js";
+
+const IDLE_MS = 10000;
+const OPEN_MS = 1000;
+const WAITING_MS = 300;             // an answer waits for the Frame: look again soon
+const LEFT_MS = 500;                // a page gone this long has been left
+
+/** A Frame's setup by eye as the page drives it. */
+export interface FrameSetupState {
+  view: SetupView | null;
+  /** This page follows the part under way. */
+  following: boolean;
+  busy: boolean;
+  /** Why the last press was refused, a code (words.ts). */
+  problem: string | null;
+  /** How the last part ended here. */
+  ended: { part: Part | null; how: string } | null;
+  open: (part: Part) => void;
+  /** Follow a part opened somewhere else, or before this page was loaded. */
+  carryOn: () => void;
+  answer: (answer: Answer) => void;
+  stop: () => void;
+  hold: (change: HoldChange) => void;
+}
+
+/**
+ * The Frame's setup (decision 0048), read while `shown`: every 10 s, each second while this page follows a
+ * part (which keeps it open), and sooner while an answer waits for the Frame. Central holds the state: a
+ * phone that locked, or another one, carries on where it stood. Leaving the page stops the part, so the
+ * photos and the lamps come back at once.
+ */
+export function useFrameSetup(frameId: string, shown: boolean): FrameSetupState {
+  const [view, setView] = useState<SetupView | null>(null);
+  const [followed, setFollowed] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [ended, setEnded] = useState<FrameSetupState["ended"]>(null);
+  const newest = useRef<{ view: SetupView | null; followed: string | null }>({ view: null, followed: null });
+  const pressing = useRef(false);
+
+  const take = useCallback((next: SetupView) => {
+    const held = newest.current;
+    const [was, now] = [held.view?.sitting ?? null, next.sitting];
+    // A read that set off before the last press says what was asked before it.
+    if (was !== null && now !== null && was.sitting_id === now.sitting_id && now.sequence < was.sequence) return;
+    if (held.followed !== null && now?.sitting_id !== held.followed) {
+      setEnded({ part: was?.part ?? null, how: next.ended ?? "stopped" });
+      setFollowed(null);
+      held.followed = null;
+    }
+    held.view = next;
+    setView(next);
+  }, []);
+
+  const read = useCallback(async () => {
+    const sitting = newest.current.followed;
+    if (pressing.current) return null;
+    const answer = sitting === null ? await readSetup(frameId) : await stayInSetup(frameId, { sitting_id: sitting });
+    if (!pressing.current && answer.ok) take(answer.view);
+    return null;
+  }, [frameId, take]);
+  const sitting = view?.sitting ?? null;
+  const following = followed !== null && sitting?.sitting_id === followed;
+  usePolledRead(read, {
+    cadenceMs: !following ? IDLE_MS : sitting?.shown === false ? WAITING_MS : OPEN_MS, skip: !shown, initial: null,
+  });
+
+  const press = useCallback(async (send: () => Promise<SetupRead>, follow: boolean) => {
+    if (pressing.current) return;
+    pressing.current = true;
+    setBusy(true);
+    setProblem(null);
+    const answer = await send();
+    pressing.current = false;
+    setBusy(false);
+    if (!answer.ok) {
+      setProblem(answer.error);
+      return;
+    }
+    if (follow) {
+      newest.current.followed = answer.view.sitting?.sitting_id ?? null;
+      setFollowed(newest.current.followed);
+      setEnded(null);
+    }
+    take(answer.view);
+  }, [take]);
+
+  const open = useCallback((part: Part) => { void press(() => openSetup(frameId, { part }), true); }, [frameId, press]);
+  const carryOn = useCallback(() => {
+    newest.current.followed = newest.current.view?.sitting?.sitting_id ?? null;
+    setFollowed(newest.current.followed);
+    setEnded(null);
+  }, []);
+  const answer = useCallback((given: Answer) => {
+    const at = newest.current.view?.sitting;
+    if (at == null) return;
+    void press(() => answerSetup(frameId, { sitting_id: at.sitting_id, sequence: at.sequence, answer: given }), false);
+  }, [frameId, press]);
+  const stop = useCallback(() => {
+    const id = newest.current.followed;
+    if (id !== null) void press(() => stopSetup(frameId, { sitting_id: id }), false);
+  }, [frameId, press]);
+  const hold = useCallback((change: HoldChange) => { void press(() => holdPicture(frameId, change), false); }, [frameId, press]);
+
+  // Leaving the page stops the part (React may mount twice in development: only a page that stays gone has left).
+  const leaving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => {
+    if (!shown) return undefined;
+    clearTimeout(leaving.current);
+    const held = newest.current;
+    return () => {
+      leaving.current = setTimeout(() => {
+        const id = held.followed;
+        if (id === null) return;
+        held.followed = null;
+        setFollowed(null);
+        void stopSetup(frameId, { sitting_id: id });
+      }, LEFT_MS);
+    };
+  }, [frameId, shown]);
+
+  return { view, following, busy, problem, ended, open, carryOn, answer, stop, hold };
+}

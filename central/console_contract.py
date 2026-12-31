@@ -27,7 +27,6 @@ from pydantic import BaseModel, TypeAdapter
 from central.central_errors.views import CentralErrorsView
 from central.content_catalog.views import ReleasesView, VersionChoice
 from central.display_setup.views import (
-    ByEyeRequest,
     DisplaySetupView,
     KeepRequest,
     RunRequest,
@@ -175,7 +174,7 @@ from contracts.room_light import (
 CONSOLE_BODIES: Final[tuple[type[BaseModel], ...]] = (   # bodies the console sends (and RoomLight, a union)
     Sensor, ColourSensor, TrialBegin, TrialEdit, TrialStep, FrameLighting, PositionRestore, VersionChoice, FrameTurnChange,
     FrameVideoChange, SkipRequest, PauseRequest, NeverShowRequest, ShowNowRequest, EverydayDefaults,
-    RunRequest, KeepRequest, ByEyeRequest, CorrectionEdit, SetupOpen, SetupAnswer, SetupHere, HoldChange)
+    RunRequest, KeepRequest, CorrectionEdit, SetupOpen, SetupAnswer, SetupHere, HoldChange)
 CONSOLE_VIEWS: Final[tuple[type[BaseModel], ...]] = (    # answers the console reads
     RoomLightsView, DrawnView, RefusedReportsView, PaperProfileView, PaperProfilesView,
     PositionHistoryView, PictureHistoryView, LightView, HomeAssistantStatesView, ReleasesView, InstallStarted,
