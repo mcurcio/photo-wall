@@ -25,8 +25,9 @@ Rules this module owns (one home each):
 - **One look for photos and video**: the same program but for the source's sampler, and the same
   textures (player/look_textures.py), drawn again by the draw that finds one out of date.
 - **One set of uniforms while nothing moves** (`_place`, and the look's in player/look_textures.py
-  `bind`): a program keeps its uniforms, so they are worked out, looked up and set only by a draw
-  placed otherwise than the program's last, never for a video's next frame.
+  `bind`): a program keeps its uniforms, so a draw sets only those the program's last draw set
+  otherwise, none for the next frame of the only video playing. Two videos placed otherwise, drawn in
+  turn, set them each time. A failed draw forgets what was set.
 
 Rules it does NOT own: the size a picture is finished at (player/planes.py `finish_size`); the look
 (player/look_shader.py, player/look_textures.py); where the target's memory comes from (player/gpu.py
@@ -35,6 +36,7 @@ Rules it does NOT own: the size a picture is finished at (player/planes.py `fini
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any, Final, Literal, Protocol
 
 from contracts.display_turn import DisplayTurn, hanging
@@ -182,6 +184,22 @@ def _picture_axes(size: tuple[int, int], turn: DisplayTurn) -> tuple[tuple[float
             tuple((a - o) / height for a, o in zip(along_y, origin, strict=True)))
 
 
+@lru_cache(maxsize=16)
+def _placing(size: tuple[int, int], turn: DisplayTurn, aspect: float, source_size: tuple[int, int],
+             crop: PhotoCrop | None) -> tuple[tuple[str, tuple[float, float]], ...]:
+    """`_FRAGMENT`'s vec2 uniforms by name: where a `size` target's pixels lie in the picture and in
+    its source. Pure."""
+    left, top = fit_source_uv(0, 0, aspect, source_size, crop)
+    right, bottom = fit_source_uv(1, 1, aspect, source_size, crop)
+    spans = right - left, bottom - top
+    placed: list[tuple[str, tuple[float, float]]] = []
+    for name, point, start in zip(("origin", "per_x", "per_y"), _picture_axes(size, turn),
+                                  ((left, top), (0.0, 0.0), (0.0, 0.0)), strict=True):
+        placed.append((f"picture_{name}", (point[0], point[1])))
+        placed.append((f"source_{name}", (start[0] + point[0] * spans[0], start[1] + point[1] * spans[1])))
+    return tuple(placed)
+
+
 class FitPass:
     """The fit pass's programs on the current GL context (module rules)."""
 
@@ -193,7 +211,7 @@ class FitPass:
         OES_EGL_image_external_essl3, which a context without a decoder may lack)."""
         self._gl = gl
         self._programs: dict[bool, int] = {}
-        self._placed: dict[int, tuple] = {}     # each program's placing uniforms, by what they were set for
+        self._placed: dict[int, tuple] = {}     # each program's placing uniforms as last set
         try:
             self._vertex_array = int(gl.glGenVertexArrays(1))
             self._looks = LookTextures(gl, lambda fragment: link_program(gl, fragment))
@@ -227,39 +245,27 @@ class FitPass:
 
             self._place(program, request, tuple(size))
             gl.glDrawArrays(gl.GL_TRIANGLES, 0, 3)
-            failed = gl.glGetError() != gl.GL_NO_ERROR
-        except FitFailed:
-            raise
+            if gl.glGetError() != gl.GL_NO_ERROR:
+                raise FitFailed("gpu_error")
         except Exception as error:
+            self._placed.clear()        # what was set is not known (module rule)
+            self._looks.forget()
+            if isinstance(error, FitFailed):
+                raise
             raise FitFailed("gpu_error") from error
-        if failed:
-            raise FitFailed("gpu_error")
 
     def _place(self, program: int, request: FitRequest, size: tuple[int, int]) -> None:
-        """The uniforms that place `request`'s picture on a `size` target in `program` (current). A
-        program keeps its uniforms, so a video's next frame sets none (module rule, One set of
-        uniforms while nothing moves)."""
+        """The uniforms that place `request`'s picture on a `size` target in `program` (current), set
+        when they are not what it holds (module rule)."""
         source = request.source
-        placed = size, request.turn, request.aspect, source.size, request.crop, source.alpha
+        placed = source.alpha, _placing(size, request.turn, request.aspect, source.size, request.crop)
         if self._placed.get(program) == placed:
             return
-        self._placed.pop(program, None)         # until every one is set
         gl = self._gl
-        origin, per_x, per_y = _picture_axes(size, request.turn)
-        left, top = fit_source_uv(0, 0, request.aspect, source.size, request.crop)
-        right, bottom = fit_source_uv(1, 1, request.aspect, source.size, request.crop)
-
-        def uniform(name: str) -> int:
-            return gl.glGetUniformLocation(program, name)
-
-        gl.glUniform1i(uniform("media"), 0)
-        gl.glUniform1i(uniform("source_alpha"), int(source.alpha))
-        spans = right - left, bottom - top
-        for name, point, start in (("origin", origin, (left, top)), ("per_x", per_x, (0, 0)),
-                                   ("per_y", per_y, (0, 0))):
-            gl.glUniform2f(uniform(f"picture_{name}"), *point)
-            gl.glUniform2f(uniform(f"source_{name}"),
-                           *(s + p * span for s, p, span in zip(start, point, spans, strict=True)))
+        gl.glUniform1i(gl.glGetUniformLocation(program, "media"), 0)
+        gl.glUniform1i(gl.glGetUniformLocation(program, "source_alpha"), int(source.alpha))
+        for name, point in placed[1]:
+            gl.glUniform2f(gl.glGetUniformLocation(program, name), *point)
         self._placed[program] = placed
 
     def _bind(self, target: DrawTarget, program: int) -> None:

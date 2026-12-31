@@ -368,8 +368,10 @@ class PatternPass:
             gl.glDrawArrays(gl.GL_TRIANGLES, 0, 3)
             failed = gl.glGetError() != gl.GL_NO_ERROR
         except Exception as error:
+            self._looks.forget()
             raise FitFailed("gpu_error") from error
         if failed:
+            self._looks.forget()
             raise FitFailed("gpu_error")
 
     def _bind_board(self, modules: QrModules | None) -> int:
