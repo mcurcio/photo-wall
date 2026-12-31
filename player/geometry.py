@@ -79,7 +79,12 @@ from contracts.frame_lighting import (
     Tint,
     WashLight,
 )
-from contracts.kelvin import KELVIN_TABLE_MAX, KELVIN_TABLE_MIN, KELVIN_TABLE_STEP, kelvin_white
+from contracts.light_physics import (
+    LUMA,
+    close_share,
+    colour_light,
+    smoothstep,
+)
 from contracts.lut import LUT_GRID, lut_offset
 from contracts.models import PhotoCrop
 from contracts.node_frame import PictureOperations
@@ -88,7 +93,6 @@ from contracts.photo_crop import CENTRED, crop_window
 from contracts.room_light import (
     Dimmer,
     FixedEntry,
-    KelvinColour,
     LightColour,
     Measured,
     MeasuredEntry,
@@ -144,7 +148,6 @@ def photo_rect(frame_aspect: float, source_width: int, source_height: int,
 # -- The physics' shared rules: luminance, a light's colour, the rolloff's curve, the mat's
 # edge and the paper profile's LUT. Each is stated once here and mirrored by player/look_shader.py.
 
-LUMA: Final[Linear] = (0.2126, 0.7152, 0.0722)    # Rec. 709 linear luminance: a light's colour at luminance 1
 LIGHT_ELEVATION_MIN_DEGREES: Final = 1.0            # a soft far light's lower edge never reaches the wall plane
 
 
@@ -160,37 +163,6 @@ def rolled_off(value: float, knee: float, peak: float) -> float:
     t = (min(value, peak) - knee) / (1 - knee)
     w = (peak - knee) / (1 - knee)
     return 1 - (1 - knee) * (w - t) * (w + t) / (w * w * (1 + t))
-
-
-def drawn_kelvin(kelvin: float) -> int:
-    """The table row a stated colour temperature is drawn at: `kelvin` bounded to
-    KELVIN_TABLE_MIN..KELVIN_TABLE_MAX and rounded to the nearest KELVIN_TABLE_STEP (contracts/kelvin.py),
-    a half up (3,450 K draws at 3,500 K, 3,449.9 K at 3,400 K; never Python's round, which takes a
-    half to the even row). The Pi's rule alone (2026-10-25: bounding colour temperature is the
-    node's): Central passes the stated value as is. Pure."""
-    bounded = min(max(kelvin, KELVIN_TABLE_MIN), KELVIN_TABLE_MAX)
-    return math.floor(bounded / KELVIN_TABLE_STEP + 0.5) * KELVIN_TABLE_STEP
-
-
-def colour_light(colour: LightColour) -> Linear:
-    """A light's stated colour as light of luminance 1: a kelvin at its drawn row (`drawn_kelvin`,
-    `light_colour`); a bulb's rgb (sRGB-encoded shares) taken to linear light and scaled so its
-    luminance is 1. Pure."""
-    if isinstance(colour, KelvinColour):
-        return light_colour(drawn_kelvin(colour.kelvin))
-    linear = tuple(srgb_to_linear(channel) for channel in colour.rgb)
-    luminance = sum(weight * channel for weight, channel in zip(LUMA, linear, strict=True))
-    return tuple(channel / luminance for channel in linear)
-
-
-def light_colour(kelvin: int) -> Linear:
-    """A light's colour at `kelvin`, as light of luminance 1 (sum of LUMA_c * c = 1): the kelvin
-    table's white (contracts/kelvin.py `kelvin_white`, whose largest channel is 1 for the Display's
-    white balance) scaled so a light's lux alone says how bright it is and its kelvin only its
-    colour. Pure."""
-    white = kelvin_white(kelvin)
-    luminance = sum(weight * channel for weight, channel in zip(LUMA, white, strict=True))
-    return tuple(channel / luminance for channel in white)
 
 
 def _cot(degrees: float) -> float:
@@ -605,10 +577,6 @@ def _shares(place: LitLight, size: tuple[float, float], depth: float) -> tuple[f
     return tuple(_share(place, point, size, depth) for point in points)
 
 
-def _smoothstep(t: float) -> float:
-    return t * t * (3 - 2 * t)
-
-
 def _reached(lit: LitLight, point: tuple[float, float], size: tuple[float, float], depth: float) -> float:
     """The share of `lit` the mat lets reach `point` (mat space): wash 1; far, the band rule (s the
     distance along `toward` to the opening's edge: 1 from lit-from, 0 nearer than dark-until,
@@ -624,7 +592,7 @@ def _reached(lit: LitLight, point: tuple[float, float], size: tuple[float, float
             return 1.0
         if s < dark:
             return 0.0
-        return _smoothstep((s - dark) / (full - dark))
+        return smoothstep((s - dark) / (full - dark))
     lx, ly, out = lit.position_mm
     h = math.hypot(lx - point[0], ly - point[1])
     if h == 0:
@@ -634,23 +602,9 @@ def _reached(lit: LitLight, point: tuple[float, float], size: tuple[float, float
 
 
 def _close_shape(lit: LitLight, point: tuple[float, float], size: tuple[float, float]) -> float:
-    """A close light's shape at `point` (mat space), relative to the Frame's centre: the inverse
-    square with the angle onto the wall, (d0 / d)**3, times the cone: phi the angle between the
-    light's aim (the Frame's centre) and the point, 1 within half the inner beam, 0 from half the
-    outer beam, smoothstep of (outer - phi) / (outer - inner) between."""
-    lx, ly, out = lit.position_mm
-    aim = (size[0] / 2 - lx, size[1] / 2 - ly, -out)
-    ray = (point[0] - lx, point[1] - ly, -out)
-    d0, d = math.hypot(*aim), math.hypot(*ray)
-    phi = math.acos(min(1.0, max(-1.0, sum(a * b for a, b in zip(aim, ray, strict=True)) / (d0 * d))))
-    inner, outer = lit.beam
-    if phi <= inner:
-        cone = 1.0
-    elif phi >= outer:
-        cone = 0.0
-    else:
-        cone = _smoothstep((outer - phi) / (outer - inner))
-    return (d0 / d) ** 3 * cone
+    """A close light's shape at `point` (mat space), relative to the Frame's centre
+    (contracts/light_physics.py `close_share`)."""
+    return close_share(lit.position_mm, point, (size[0] / 2, size[1] / 2), lit.beam)
 
 
 def irradiance(lights: FrameLights, x: float, y: float) -> Linear:

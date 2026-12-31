@@ -230,7 +230,7 @@ def test_what_the_glass_throws_back_is_left_out_of_the_drawn_paper():
 
 def test_a_ramp_dimmed_to_five_lux_dithers_instead_of_banding():
     """Acceptance 6: a smooth ramp under a 5 lx wash, quantised to 8 bits with `dithered`: no 4 x 4
-    tile spans more than one code, and each tile's mean equals the undithered signal's within a
+    tile spans more codes than its own rise and the dither's width, and each tile's mean equals the undithered signal's within a
     sixth of a step (undithered rounding is off by up to half)."""
     dim = picture_lights(lighting(WashLight(light="room", lux=5, reference=AT_FULL)),
                        document(room=WHITE_ROOM), SIZE, DISPLAY)
@@ -241,9 +241,10 @@ def test_a_ramp_dimmed_to_five_lux_dithers_instead_of_banding():
     for left in range(0, width, 4):
         codes = [round(255 * min(1.0, max(0.0, dithered(undithered[left + dx], left + dx, dy))))
                  for dx in range(4) for dy in range(4)]
-        # Near black the display's curve is steep: there a tile may cross a code by itself.
+        # The dither is 15/16 of a step wide, so a flat tile holds two codes at most; a rising one
+        # holds what its own rise adds.
         across = (undithered[left + 3] - undithered[left]) * 255
-        assert max(codes) - min(codes) <= (1 if across < .5 else 1 + math.ceil(across))
+        assert max(codes) - min(codes) <= math.ceil(15 / 16 + across)
         mean = sum(undithered[left:left + 4]) / 4 * 255
         worst = max(worst, abs(sum(codes) / 16 - mean))
     assert worst < 1 / 6

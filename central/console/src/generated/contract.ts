@@ -95,6 +95,7 @@ export interface CloseLight {
   out_mm: number;
   outer_beam_degrees: number;
   reference: AtFull | AtReading;
+  tint?: Tint | null;
   up_mm: number;
 }
 
@@ -205,6 +206,7 @@ export interface FarLight {
   reference: AtFull | AtReading;
   softness_degrees: number;
   steep_degrees: number;
+  tint?: Tint | null;
 }
 
 export type FaultLayer = "node" | "player" | "port" | "display" | "frame";
@@ -1022,7 +1024,13 @@ export interface StepView {
   step: string;
 }
 
-export type TestPattern = "white" | "grey-ramp" | "black-level" | "target-pre-software" | "target-post-software" | "patch-raw" | "patch";
+export type TestPattern = "white" | "grey-ramp" | "black-level" | "target-pre-software" | "target-post-software" | "patch-raw" | "patch" | "drawing";
+
+export interface Tint {
+  blue: number;
+  green: number;
+  red: number;
+}
 
 export interface TrialBegin {
   calibration?: Calibration | null;
@@ -1075,6 +1083,7 @@ export interface WashLight {
   light: RoomLightId;
   lux: LuxOnFrame;
   reference: AtFull | AtReading;
+  tint?: Tint | null;
 }
 
 export const LIMITS = {
@@ -1678,6 +1687,20 @@ export const LIMITS = {
     value: {
       maximum: 40000,
       minimum: 1000,
+    },
+  },
+  Tint: {
+    blue: {
+      maximum: 2,
+      minimum: 0.5,
+    },
+    green: {
+      maximum: 2,
+      minimum: 0.5,
+    },
+    red: {
+      maximum: 2,
+      minimum: 0.5,
     },
   },
   TrialEdit: {

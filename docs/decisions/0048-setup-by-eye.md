@@ -56,7 +56,7 @@ The drive value is what the panel was sent, before any correction, so redoing Gr
 
 ### 3. One new test picture: a drawing
 
-`TestPattern.DRAWING` carries a `Drawing` (`contracts/drawing.py`): at most 32 boxes, each a list of whole numbers, in whole screen pixels as the screen hangs, each one flat drive value (16 bits a channel, dithered) or a fine pattern of two 8-bit values (`rows` half lit, `quarter` one pixel in four, `eighth` one in eight, staggered); black everywhere else. It is raw: no correction, no light, no mat. It may draw outside the picture, because cards hang in the strips beside it (every other pattern stays inside the opening).
+`TestPattern.DRAWING` carries a `Drawing` (`contracts/drawing.py`): at most 32 boxes, each a list of eight whole numbers, in whole screen pixels as the screen hangs, each one flat drive value (16 bits a channel, dithered) or a fine pattern of two 8-bit values (`rows` and `checker` half lit, made two ways; `quarter` one pixel in four); black everywhere else. It is raw: no correction, no light, no mat. It may draw outside the picture, because cards hang in the strips beside it (every other pattern stays inside the opening).
 
 Central composes every setup picture from it (`central/frame_setup/drawings.py`), so a new screen is Central's change alone and the Pi holds no setup knowledge. Paper beside a card is a flat box: Central works out its value; the Pi's light maps are not involved.
 
