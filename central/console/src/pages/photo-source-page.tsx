@@ -190,10 +190,13 @@ export function PhotoSourcePage({ editing, forLabel, onSaved, onDiscard, onChang
   const connectionRef = query?.connection_ref ?? null;
   const lookups = useMemo(() => (connectionRef === null ? null : lookupsFor(connectionRef)), [connectionRef]);
 
+  // A new Source always has something to save; a saved one, once it is changed.
+  const [touched, setTouched] = useState(false);
+  const touch = () => { setTouched(true); onChanged(true); };
   const change = (next: SourceQuery) => {
     setQuery(next);
     setProblem(null);
-    onChanged(true);
+    touch();
   };
 
   // How the photos fit the Frames (follow-ups C1): the unsaved Source's photos (or, before it
@@ -268,7 +271,7 @@ export function PhotoSourcePage({ editing, forLabel, onSaved, onDiscard, onChang
       form={(
         <>
           <Field label="Name" help="What Scenes and Show now call this Source.">
-            <TextInput value={name} width="long" onChange={(next) => { setName(next); onChanged(true); }} />
+            <TextInput value={name} width="long" onChange={(next) => { setName(next); touch(); }} />
           </Field>
           {query === null || lookups === null ? <Note>Loading…</Note> : (
             <SourceQueryEditor connections={connections} value={query} onChange={change}
@@ -298,6 +301,7 @@ export function PhotoSourcePage({ editing, forLabel, onSaved, onDiscard, onChang
       saveBar={(
         <SaveBar
           label="Source actions"
+          pending={editing === null || touched}
           message={(problem !== null || checkNote !== null) && (
             <>
               {problem !== null && <Note live>{problem}</Note>}

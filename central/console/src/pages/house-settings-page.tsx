@@ -207,7 +207,7 @@ export function HouseSettingsForm({ settings, browser, locate, onSave }: HouseSe
             options={[{ value: "24h", label: "24-hour" }, { value: "12h", label: "12-hour" }]}
             onChange={(clock) => change({ clock })} />} />
       </Section>
-      <SaveBar label="House actions" message={said !== null && <Note live>{said}</Note>}>
+      <SaveBar label="House actions" pending={changed} message={said !== null && <Note live>{said}</Note>}>
         <Button variant="primary" disabled={(!changed && settings.zone_confirmed) || saving} onClick={() => void save()}>
           {saving ? "Saving…" : "Save house settings"}
         </Button>
