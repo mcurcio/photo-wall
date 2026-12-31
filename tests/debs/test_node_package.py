@@ -146,7 +146,7 @@ def test_each_entry_imports_from_its_launchers_path_alone(report, launcher):
 
 
 def test_every_unit_starts_an_installed_launcher_or_binary(report):
-    assert len(report["units"]) == 17 and "photo-wall-node.target" in report["units"]
+    assert len(report["units"]) == 19 and "photo-wall-node.target" in report["units"]
     assert "photo-wall-display-signal.path" in report["units"]
     assert {path for path, present in report["paths"].items() if not present} == set()
     launched = {path.removeprefix("/usr/lib/photo-wall/node/") for path in report["paths"]
