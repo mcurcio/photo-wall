@@ -38,7 +38,7 @@ FROZEN_NODE_LAYERS: Final[list[str]] = [
     "bootstrap | central_post | node_boot_handoff",
     "apps",
     "health",
-    "display_host | host | logs | page",
+    "display_host | host | logs | page | content",
     "kernel | feed | feed_socket",
 ]
 

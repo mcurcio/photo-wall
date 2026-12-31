@@ -80,6 +80,7 @@ The call crosses the home network on Central's link to the Pi, which is not encr
 - When Central has a show for a Frame and its photo is neither there nor on its way, the Pi's own photo is up and the console says the Frame "Needs a look".
 - The fade between two photos is 1.5 s, with no setting.
 - The console shows "The Node's own photo" in place of a picture of it, and offers no Never show for it: Central does not know the photo. A Never show made elsewhere is kept to.
+- Home Assistant's Galleria of an older release does not know the mark on the Pi's own photo and drops that Frame's report while one is up. Update Galleria with the release.
 - A Photo source a Pi shows cannot be deleted, like one a Scene uses.
 - Central's photo on one Frame can start while the Pi's own list shows the same one on another. The own one leaves at its next turn, not at once.
 - Content uses Central's own rules for what fits and what a source leaves out, so a few of Central's modules (from `central/photo_library`, `central/wall_plan`, `central/displays`; listed in `debian/photo-wall-node-content.install`) ship on the Pi. They are pure rules with no database. Moving them to `rules/` is a follow-up.
