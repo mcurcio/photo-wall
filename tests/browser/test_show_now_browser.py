@@ -444,7 +444,7 @@ def test_run_cards_and_the_why_disclosures(page, registry):
         expect(stop_button(card)).to_be_visible()
         # What ended is one line each, with nothing to press.
         runs.get_by_role("button", name=playing("ended", count=1), exact=True).click()
-        expect(runs.get_by_text(re.compile(r"^earlier · Cancelled at "))).to_be_visible()
+        expect(runs.get_by_text(re.compile(r"^earlier · Started .* · Cancelled at "))).to_be_visible()
         expect(runs.get_by_role("article", name="Scene earlier", exact=True)).to_have_count(0)
 
         why = runs.get_by_role("region", name=PLAYING["frames"], exact=True)
