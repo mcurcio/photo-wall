@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { Button, buttonVariants } from "./button";
 import { cn } from "./cn";
+import { Icon } from "./icon";
 import { Sheet } from "./sheet";
 import { usePhone } from "./use-phone";
 
@@ -19,6 +20,8 @@ export interface MenuProps {
   /** How it opens: `auto` is a list under the button, and a sheet from the bottom on a phone
    * (design language §2); the other two fix one. */
   as?: "auto" | "popup" | "sheet";
+  /** What its button shows: the word More, or, where the button repeats on every tile, three dots. */
+  face?: "word" | "dots";
 }
 
 const ITEM = cn(
@@ -36,17 +39,19 @@ const SHEET_ITEM = cn(
 /**
  * Menu (design language §4, overflow actions): a "More" button that opens a list of actions
  * (Base UI Menu: a menu button and menu items to a screen reader; arrow keys move between them).
- * Actions are words; the trigger shows "More" and is named for what it acts on. An entry is an
+ * Actions are words; the trigger shows "More" (or three dots, `face`) and is named for what it acts on. An entry is an
  * action or a link. On a phone the same entries open in a `Sheet` from the bottom, each a 44 px
  * target; an entry that is not offered is absent from `items`, never disabled for that.
  */
-export function Menu({ label, items, as = "auto" }: MenuProps) {
+export function Menu({ label, items, as = "auto", face = "word" }: MenuProps) {
   const phone = usePhone();
   const [open, setOpen] = useState(false);
+  const shown = face === "dots" ? <Icon name="more" size="tab" decorative /> : "More";
+  const look = face === "dots" ? "size-11 rounded-pill p-0 text-text" : undefined;
   if (as === "sheet" || (as === "auto" && phone)) {
     return (
       <>
-        <Button variant="ghost" aria-label={label} aria-haspopup="dialog" onClick={() => setOpen(true)}>More</Button>
+        <Button variant="ghost" className={look} aria-label={label} aria-haspopup="dialog" onClick={() => setOpen(true)}>{shown}</Button>
         <Sheet open={open} onOpenChange={setOpen} title={label}>
           <ul className="m-0 flex list-none flex-col gap-1 p-0">
             {items.map((item) => (
@@ -68,8 +73,8 @@ export function Menu({ label, items, as = "auto" }: MenuProps) {
   }
   return (
     <BaseMenu.Root>
-      <BaseMenu.Trigger aria-label={label} className={buttonVariants({ variant: "ghost" })}>
-        More
+      <BaseMenu.Trigger aria-label={label} className={cn(buttonVariants({ variant: "ghost" }), look)}>
+        {shown}
       </BaseMenu.Trigger>
       <BaseMenu.Portal>
         <BaseMenu.Positioner sideOffset={4} align="end" className="z-30">

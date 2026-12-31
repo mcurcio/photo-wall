@@ -51,9 +51,9 @@ export function StatusRows({ title, rows, onEmptied }: StatusRowsProps): React.J
         <ul aria-label={title} className="m-0 flex list-none flex-col p-0">
           {rows.map((row) => (
             <li key={row.id} onFocus={() => { focused.current = row.id; }} onBlur={() => { focused.current = null; }}
-              className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 border-t border-line py-2 text-sm first:border-t-0">
-              <div className="flex min-w-0 flex-1 basis-48 flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="min-w-0 text-base font-medium wrap-anywhere narrow:basis-full">
+              className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 border-t border-line py-1 text-sm first:border-t-0">
+              <div className="flex min-w-0 flex-1 basis-44 flex-wrap items-center gap-x-3">
+                <span className="min-w-0 text-base font-medium wrap-anywhere">
                   <Link href={row.href} alone>{row.name}</Link>
                 </span>
                 <StatusChip severity={row.chip.severity}>{row.chip.label}</StatusChip>
