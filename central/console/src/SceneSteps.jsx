@@ -474,7 +474,7 @@ function ChosenSource({ sourceRef, source, check, onRemove }) {
         : <PoolReadiness sourceRef={sourceRef} />}
       {receipt !== null && <span className="chosen-sources__note" role="status">{receipt}</span>}
       {source !== null && (
-        <button type="button" aria-label={`Check ${name} now`} disabled={check.pending !== null}
+        <button type="button" aria-label={`Check now: ${name}`} disabled={check.pending !== null}
           onClick={() => void check.run(sourceRef, source.check ?? null)}>
           Check now
         </button>

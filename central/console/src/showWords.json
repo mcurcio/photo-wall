@@ -73,7 +73,7 @@
     "showNow": "Show now",
     "scheduleIt": "Schedule it",
     "choose": "Show now or Schedule it",
-    "showCard": "Show Scene {id} now",
+    "showCard": "Show now: Scene {id}",
     "menu": "More actions for Scene {id}",
     "delete": "Delete Scene",
     "next": "Next for Scene {id}",

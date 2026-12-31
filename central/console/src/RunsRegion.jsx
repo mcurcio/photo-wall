@@ -19,6 +19,7 @@ import { runRows } from "./showState.js";
 import { playing, PLAYING } from "./showWords.js";
 import { zoneNote } from "./timeWords.js";
 import { useMutate } from "./useMutate.js";
+import { HeadingLevel } from "./ui/section.tsx";
 
 const EMPTY = [];
 
@@ -68,6 +69,7 @@ export function RunsRegion({ snapshot, route, navigate, recentScene, markDraft }
     <section ref={regionRef} tabIndex={-1} className="showrunner__flat" role="region" aria-label={PLAYING.region}>
       {/* While Show now runs, its own title is the heading (follow-ups D1). */}
       <h2 className="showrunner__region-title" hidden={inFlow}>{PLAYING.region}</h2>
+      <HeadingLevel level={3}>
       <ShowNowFlow snapshot={snapshot} route={route} navigate={navigate} recentScene={recentScene} markDraft={markDraft} />
 
       <div className="showrunner__flat" hidden={inFlow}>
@@ -95,6 +97,7 @@ export function RunsRegion({ snapshot, route, navigate, recentScene, markDraft }
         <p className="program-scheduling__zone">{zoneNote()}</p>
       </div>
       {confirmation("run-control__status-line")}
+      </HeadingLevel>
     </section>
   );
 }

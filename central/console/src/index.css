@@ -67,7 +67,9 @@ label {
 
 /* 44 px targets on a phone (design language §2), as the design system's Button (max-md:min-h-11). */
 @media (max-width: 767.98px) {
-  :where(button) {
+  :where(button, select, input:not([type="checkbox"], [type="radio"])),
+  .choices__label,
+  .program-scheduling__weekday {
     min-height: 44px;
   }
 }
@@ -240,7 +242,6 @@ label {
 
 .plan > button {
   margin-top: 12px;
-  min-height: 36px;
 }
 
 .plan__new-frame-title {
@@ -1241,7 +1242,7 @@ label {
 .choices__label {
   display: flex;
   gap: 8px;
-  align-items: baseline;
+  align-items: center;
   font-weight: 500;
 }
 

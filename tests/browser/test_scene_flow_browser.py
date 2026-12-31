@@ -165,7 +165,7 @@ def test_check_now_from_scene_photos_preserves_draft_and_reports_request(page, r
         with page.expect_response(
             lambda response: response.url.endswith("/checks") and response.request.method == "POST"
         ) as info:
-            readiness.get_by_role("button", name="Check garden now", exact=True).click()
+            readiness.get_by_role("button", name="Check now: garden", exact=True).click()
         assert info.value.status == 202
         expect(readiness).to_contain_text(
             "Check requested. Photos keep playing while Photo Wall reads Immich.")

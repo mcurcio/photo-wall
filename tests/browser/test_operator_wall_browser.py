@@ -409,7 +409,7 @@ def test_drag_create_posts_frame_with_scaled_placement(page, registry):
         # And it renders on the plan by identity (not in the tray), as the dashed outline.
         tile = page.get_by_role("button", name=frame.name, exact=True)
         expect(tile).to_be_visible()
-        expect(tile).to_contain_text("size not known yet")
+        expect(page.get_by_role("group", name=f"{frame.name} status", exact=True)).to_contain_text("size not known yet")
 
 
 def test_a_frame_id_with_a_colon_is_refused_before_any_request(page, registry):
@@ -918,8 +918,8 @@ def test_a_bound_frame_is_drawn_at_its_displays_size_and_an_unbound_one_as_a_das
         connect(page, origin, "wall")
         sized = page.get_by_role("button", name=f"Frame {SIZED}", exact=True)
         unsized = page.get_by_role("button", name=f"Frame {UNSIZED}", exact=True)
-        expect(unsized).to_contain_text("size not known yet")
-        expect(sized).not_to_contain_text("size not known yet")
+        expect(page.get_by_role("group", name=f"Frame {UNSIZED} status", exact=True)).to_contain_text("size not known yet")
+        expect(page.get_by_role("group", name=f"Frame {SIZED} status", exact=True)).not_to_contain_text("size not known yet")
         sized_rect, unsized_rect = sized.locator("rect"), unsized.locator("rect")
         assert abs(_shape(sized_rect) - 950 / 540) < 0.02
         assert abs(_shape(unsized_rect) - 500 / 300) < 0.02

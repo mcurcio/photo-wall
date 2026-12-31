@@ -392,17 +392,6 @@ export function Plan({ snapshot, surfaceId, selection, onSelect, regionRef, edit
                 >
                   {name}
                 </text>
-                {!sized && (
-                  <text
-                    x={rect.x + rect.w / 2}
-                    y={rect.y + rect.h / 2 + 20}
-                    className="plan__label plan__label--note"
-                    textAnchor="middle"
-                    dominantBaseline="middle"
-                  >
-                    size not known yet
-                  </text>
-                )}
               </g>
               <clipPath id={`${clipPrefix}-${index}`}>
                 <rect x={rect.x} y={rect.y} width={rect.w} height={rect.h} />
@@ -429,6 +418,18 @@ export function Plan({ snapshot, surfaceId, selection, onSelect, regionRef, edit
                 >
                   {plannedText}
                 </text>
+                {/* Here, not in the tile's button: its name is what it says. */}
+                {!sized && (
+                  <text
+                    x={rect.x + rect.w / 2}
+                    y={rect.y + rect.h / 2 + 20}
+                    className="plan__label plan__label--note"
+                    textAnchor="middle"
+                    dominantBaseline="middle"
+                  >
+                    size not known yet
+                  </text>
+                )}
                 {planned.phase === "outro" && (
                   <text x={rect.x + 22} y={rect.y + 30} className="plan__phase">
                     Ending (outro)

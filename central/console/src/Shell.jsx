@@ -21,6 +21,7 @@ import { useRoute } from "./useRoute.js";
 import { useHealth, useSnapshot, useSnapshotAge } from "./useSnapshot.js";
 import { useWallMemory } from "./wallState.js";
 import { wallRoutes } from "./wallRoutes.jsx";
+import { HeadingLevel } from "./ui/section.tsx";
 
 /**
  * @typedef {{snapshot: object|null, bootFacts: object|null,
@@ -101,7 +102,10 @@ const Page = memo(function Page({ entry, ctx, ready, hidden = false }) {
       {ready ? (
         <div className="page__content">
           {/* A hidden page's confirmations put their dialogs away (pageVisibility.js). */}
-          <PageHiddenContext.Provider value={hidden}>{entry.render(ctx)}</PageHiddenContext.Provider>
+          <PageHiddenContext.Provider value={hidden}>
+            {/* Under the page's h1; a region with a title of its own says 3. */}
+            <HeadingLevel level={2}>{entry.render(ctx)}</HeadingLevel>
+          </PageHiddenContext.Provider>
         </div>
       ) : (
         <p className="page__loading">Loading…</p>

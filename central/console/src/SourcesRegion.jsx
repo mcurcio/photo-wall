@@ -13,6 +13,7 @@ import { formatRoute } from "./routes.js";
 import { namedSource, sourceName } from "./sourceNames.js";
 import { sourceCheckMessage, useSourceCheck } from "./useSourceCheck.js";
 import { useSnapshot } from "./useSnapshot.js";
+import { HeadingLevel } from "./ui/section.tsx";
 
 const EMPTY = [];
 const NEW = "new";
@@ -118,12 +119,14 @@ export function SourcesRegion({ snapshot, route, navigate, markDraft, handOffs }
       {routeKey === null && (
         <>
           <h2 className="showrunner__region-title">Sources</h2>
+          <HeadingLevel level={3}>
           <p className="showrunner__region-note">
             A Photo source asks Immich for photos: albums, people, a place, dates, favourites and tags,
             minus what you leave out. Photo Wall never uploads, edits or deletes anything there.
           </p>
           {saved !== null && <p className="flow__status-line" role="status">{saved}</p>}
           <SourceList sources={sources} now={mediaNow(snapshot)} navigate={navigate} resume={open?.key === NEW} />
+          </HeadingLevel>
         </>
       )}
       {editor !== null && <div hidden={routeKey === null}>{editor}</div>}

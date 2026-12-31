@@ -35,6 +35,7 @@ import { MediaCard, MediaCardList, MediaCardListItem } from "./patterns/media-ca
 import { SaveBar } from "./patterns/save-bar.tsx";
 import { Button } from "./ui/button.tsx";
 import { Inline } from "./ui/stack.tsx";
+import { HeadingLevel } from "./ui/section.tsx";
 
 const EMPTY = {};
 const NONE = new Set();
@@ -321,6 +322,7 @@ export function ProgramsRegion({ snapshot, route, navigate, recentScene, markDra
       aria-label={SCHEDULE.region}
     >
       <h2 className="showrunner__region-title">{SCHEDULE.region}</h2>
+      <HeadingLevel level={3}>
       <FlowFrame
         flow={flow}
         draft={draft}
@@ -356,6 +358,7 @@ export function ProgramsRegion({ snapshot, route, navigate, recentScene, markDra
       >
         {step !== null && views[step]()}
       </FlowFrame>
+      </HeadingLevel>
     </section>
   );
 }

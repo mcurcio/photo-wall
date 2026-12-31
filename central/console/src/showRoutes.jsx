@@ -10,6 +10,7 @@ import { RunsRegion } from "./RunsRegion.jsx";
 import { SceneFlow } from "./SceneFlow.jsx";
 import { SHOW_KEYS } from "./showNowModel.js";
 import { SourcesRegion } from "./SourcesRegion.jsx";
+import { HeadingLevel } from "./ui/section.tsx";
 
 /**
  * The Show sections (flow design §6): what is showing and the library behind it.
@@ -72,6 +73,7 @@ export const showRoutes = Object.freeze(
       render: ({ snapshot, route, navigate, rememberScene, markDraft, handOffs }) => (
         <section className="showrunner__flat" role="region" aria-label="Scenes">
           <h2 className="showrunner__region-title">Scenes</h2>
+          <HeadingLevel level={3}>
           <SceneFlow
             snapshot={snapshot}
             route={route}
@@ -80,6 +82,7 @@ export const showRoutes = Object.freeze(
             markDraft={markDraft}
             handOffs={handOffs}
           />
+          </HeadingLevel>
         </section>
       ),
       samplePaths: SAMPLES.show.scenes,

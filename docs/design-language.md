@@ -854,7 +854,8 @@ Strongest guarantee first. "Enforced" holds on the branch today; "Add" is propos
 | Type sizes only from roles | **lint:** clear Tailwind's size scale in `tokens.css` and define five role tokens, so `no-unknown-classes` refuses `text-sm`. Cost: the 25 size classes in `ui` and `patterns` are renamed in one sweep (no visual change if each role keeps today's value). Alternative: keep the scale and rely on S2 (sizes already appear only in `ui` and `patterns`), review-only | add (recommended at the DS sweep) |
 | Icons only through `ui/icon` | **lint:** `no-restricted-imports` of the icon package outside `src/ui` | add at 3b-i |
 | Every pattern has stories | **test:** every `src/patterns/**/*.tsx` has a `.stories.tsx` | add |
-| Phone layout holds (F6) | **test:** template stories also screenshot at a 390 px viewport. Cost: doubles those baselines and their leg time; shard if the leg passes ~4 min | add |
+| Phone layout holds (F6): every page of a lived-in house at 390 px never scrolls sideways, each control is a 44 px target, and axe finds nothing (headings that skip no level and a button's words in its accessible name included) | test (`tests/browser/test_console_phone_rules_browser.py`, over the pages listed once in `lived_in_house.py` `routes`) | enforced |
+| A pattern looks right on a phone | **test:** a story with a phone viewport where the pattern changes shape there | enforced where the story exists |
 | Every roadmap step has a translation row | **test:** `scripts/check_docs.py` checks each step id in the roadmap tables appears in [§8](#8-concept--ux-translation) | add |
 | One home per setting (P1), one concern per tab, qualified words, one primary per view | **review:** the console-ux skill's checklist | review |
 | A UI PR shows its change | **review:** every PR that changes the console embeds before and after screenshots in dark and light in its description | review |

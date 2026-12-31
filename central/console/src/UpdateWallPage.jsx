@@ -358,7 +358,6 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, hosts, navigate, say, m
       )}
       {step.step === "choose" && (
         <Section title="Choose" resetKey={releases.readAt}><Stack>
-          <h4>Put it on the wall</h4>
           {(() => {
             const value = readinessWords(step.target.release);
             return <FactLine label="Download" fact={value === null
