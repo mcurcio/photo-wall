@@ -4,7 +4,7 @@ above it plays, and shows from the instant nothing above can."""
 from __future__ import annotations
 
 import pytest
-from test_executor import Rig, binding, cached, served
+from test_executor import Rig, binding, served
 from test_executor import layer as plain
 from test_executor import media as png
 
@@ -148,9 +148,8 @@ def test_a_plan_sent_again_swaps_no_picture_that_plays(wall):
     wall.put(resting=[rests("other")])
     assert wall.go(125) == ["under"]
     assert wall.slots() == before
-    assert cached(before[0].variant), "its file is still held"
-    wall.executor.verify_secured()
-    assert wall.executor.cache.path_for(before[0].variant) is not None
+    owner = f"pwexec:player1:1:{before[0].assignment_id}"
+    assert owner in wall.executor._pin_intents, "its file has a pin of its own"
 
 
 def test_central_takes_over_with_the_same_picture_and_nothing_else_is_seen(wall):
@@ -193,6 +192,8 @@ def test_through_a_png_the_show_beneath_is_not_covered(wall):
 def test_of_two_that_rest_the_upper_one_plays_and_the_lower_when_it_ends(wall):
     wall.put(top("a", 100, 110, admission_order=3),
              resting=[rests(), rests("middle", run="middle", order=2, until=125)])
+    wall.go(105)
+    assert [slot.run_id for slot in wall.slots()] == ["middle"], "the lower one is still covered"
     assert wall.go(140) == ["a", "middle", "under"]
 
 

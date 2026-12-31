@@ -211,6 +211,20 @@ def test_at_a_known_end_its_next_picture_begins_as_the_one_above_goes():
     assert (laid.fade_in, laid.media_origin, laid.variant.asset_id) == (0, laid.start, "p01")
 
 
+def test_it_comes_back_beneath_the_last_fade_out_of_the_one_above():
+    """Mutation probe: leave the fade-out out of `comes_back`: a moment of black."""
+    house = House(above={"transition": Transition(style="fade_out_and_in", seconds=4)}, over=PHOTOS[6:],
+                  under=PHOTOS[:6])
+    house.at(0)
+    house.instance.activate("over", "o", 100, ends_at=400)
+    under = house.run_id("under", 100)
+    for now in range(100, 400, 30):
+        house.at(now)
+    above = max((layer for layer in house.locks.values() if layer.run_id != under), key=lambda each: each.end)
+    assert above.fade_out == 2
+    assert of(house.last, under)[0].start == above.end - 2
+
+
 @pytest.mark.parametrize("stop", ["cancel", "finish"])
 def test_stopped_by_a_person_it_goes_on_with_its_next_picture(stop):
     house, under = covered_house()

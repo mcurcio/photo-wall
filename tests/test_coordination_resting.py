@@ -10,12 +10,22 @@ from support.measured_photos import measure_all
 from support.photo_pools import photo, seed_pool
 from test_coordination import prepare, setup_players
 
-from central.coordination import CoordinationError, Coordinator
+from central.coordination import CoordinationError, Coordinator, _rests_alike
 from central.execution_repository import PostgresExecutionRepository
 from central.infra.media_cache_records import _HELD
+from central.planner import PlayerProposal
 from central.runtime import Contribution, Scene
 from contracts.continuation import resting_layers
-from contracts.models import Observation, Readiness, stack_order
+from contracts.models import (
+    Layer,
+    Observation,
+    Readiness,
+    RestingShow,
+    SparePhoto,
+    Variant,
+    stack_order,
+)
+from contracts.photo_crop import CENTRED
 from contracts.player_control import RESTING_SHOWS, ControlHello
 
 
@@ -165,12 +175,25 @@ def test_a_resting_slot_no_show_of_the_plan_made_is_refused(registry):
         wall.presented(f"rest-0-{'0' * 16}-{'0' * 32}")
 
 
-def test_other_spares_alone_make_no_new_offer(registry):
-    """The rule of `_continues_alike`, for a resting show. Mutation probe: compare them whole."""
-    wall = Wall(registry, reads=(RESTING_SHOWS, "spare_photos"))
-    wall.covered()
-    revision = wall.plan.revision
-    offered = wall.plan.resting
-    assert offered
-    assert wall.coordinator.advance().failures == ()
-    assert (wall.plan.revision, wall.plan.resting) == (revision, offered)
+def test_other_spares_alone_make_no_new_offer():
+    """The rule of `_continues_alike`, for a resting show. Mutation probes: compare them whole; drop the
+    `may_spare` test; drop the count."""
+    def show(*spares: str, asset: str = "next") -> RestingShow:
+        def variant(name: str) -> Variant:
+            return Variant(asset_id=name, recipe_id="e" * 64, sha256="a" * 64, size=20,
+                           media_type="image/jpeg", width=30, height=20)
+        return RestingShow(
+            output_id="left", run_id="run", seconds=10,
+            picture=Layer(assignment_id=f"resting-{asset}", run_id="run", output_id="left", frame_id="f",
+                          binding_generation=1, start=0, end=10, media_origin=0, variant=variant(asset),
+                          crop=CENTRED),
+            spares=tuple(SparePhoto(spare_id=f"spare-{name}", variant=variant(name), crop=CENTRED)
+                         for name in spares))
+
+    def alike(offered: RestingShow, now: RestingShow, *allowed: str) -> bool:
+        return _rests_alike((offered,), PlayerProposal(
+            player_id="player", layers=(), resting=(now,), may_spare={("left", each) for each in allowed}))
+    assert alike(show("x", "y"), show("y", "z"), "x", "y", "z")
+    assert not alike(show("x", "y"), show("y", "z"), "y", "z"), "one is no longer allowed"
+    assert not alike(show("x"), show("y", "z"), "x", "y", "z"), "one more is added"
+    assert not alike(show(), show(asset="another"))
