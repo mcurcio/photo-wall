@@ -3,7 +3,7 @@
 each HDMI port's and its Display's (the display line's, contracts/node_ports.py), in the words its
 own layer states. Central judges none: it reads them by the one rule every reader reads them by
 (contracts/layers.py `layer_word`, `node_wrong`), and why nothing is drawn on a port by the one order
-of fault (central/fleet/nothing_drawn.py). The facts it adds are its own: whether it reaches the Node
+of fault (contracts/port_shows.py). The facts it adds are its own: whether it reaches the Node
 (central/fleet/node_bus_presence.py `node_reach`), which Frame it placed on a port, and whether it
 wants that Display off now (central/infra/why_store.py `wanted_powers_in`).
 
@@ -20,7 +20,6 @@ from typing import Any, Final
 
 from central.fleet.node_boot import offered_releases_in
 from central.fleet.node_bus_presence import BusLink, NodeReach, bus_links_in, node_reach
-from central.fleet.nothing_drawn import port_shows
 from central.infra.frame_report_store import frame_reports_in
 from central.infra.node_link_latest import (
     LatestValue,
@@ -39,7 +38,6 @@ from contracts.layers import (
     PlayerStopped,
     PlayerWord,
     PortConnection,
-    PortPicture,
     PortReason,
     layer_word,
     node_wrong,
@@ -73,6 +71,7 @@ from contracts.node_state import (
     StartStep,
     decode_node_state,
 )
+from contracts.port_shows import why_no_picture
 
 log = logging.getLogger(__name__)
 
@@ -211,21 +210,12 @@ def _port(output_id: str, online: bool, port: StatedPort | None, display: Stated
 
 
 def _no_picture(player: PlayerState | None, port: PortState | None, frame: PortFrame | None) -> NoPictureView | None:
-    """The first explanation for a port with a screen and no picture (a cable out is its connection's
-    word, and an unstated port has none): it states that it draws nothing, or the Player
-    states a reason for the Frame there. The Player draws a black ground where it has no photo, so the
-    port alone reads drawn then. A fault that leaves the last picture standing is its own layer's word,
-    never a reason here."""
-    if port is None or port.connection is PortConnection.DISCONNECTED:
+    """Why a port with a screen has no picture (contracts/port_shows.py `why_no_picture`)."""
+    found = why_no_picture(player, port, None if frame is None else frame.report)
+    if found is None:
         return None
-    found = port_shows(player, port, None if frame is None else frame.report)
-    if port.picture is not PortPicture.NOTHING and all(one.layer is not FaultLayer.FRAME for one in found):
-        return None
-    if not found:
-        return None
-    first = found[0]
-    return NoPictureView(layer=first.layer, reason=first.reason, overdue=first.code is not None,
-                         since=None if first.since is None else encode_set_time(int(first.since)))
+    return NoPictureView(layer=found.layer, reason=found.reason, overdue=found.code is not None,
+                         since=None if found.since is None else encode_set_time(int(found.since)))
 
 
 def _display(online: bool, display: StatedDisplay | None) -> DisplayLayerView:

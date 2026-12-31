@@ -1,7 +1,8 @@
-"""Why nothing is drawn on a Node's HDMI port, as Central reads it (decisions 0037 and 0038): what the
-Player, the port and the Player's Frame report state, put to the one order of fault
-(contracts/fault_order.py), which the Node's card follows too. Pure. Read by a dark Frame's cause
-(central/infra/frame_status_store.py) and by the port's line on Hardware (central/fleet/node_layers.py).
+"""Why nothing is drawn on a Node's HDMI port, as a reader of the statements on its bus finds it
+(decisions 0037, 0038 and 0048): what the Player, the port and the Player's Frame report state, put to
+the one order of fault (contracts/fault_order.py), which the Node's card follows too. Pure. Read by a dark
+Frame's cause (central/infra/frame_status_store.py), by the port's line on Hardware
+(central/fleet/node_layers.py) and by the Pi's own page (appliance/page/view.py).
 
 Nothing is judged here: which explanation comes first, and which of them the wall shows, are
 fault_order's. The times are the statements' own set times, in whole seconds of the Node's clock:
@@ -9,7 +10,15 @@ shown and compared among themselves, never with another clock.
 """
 from __future__ import annotations
 
-from contracts.fault_order import FrameSays, NothingDrawn, PlayerSays, PortSays, nothing_drawn
+from contracts.fault_order import (
+    FaultLayer,
+    FrameSays,
+    NothingDrawn,
+    PlayerSays,
+    PortSays,
+    nothing_drawn,
+)
+from contracts.layers import PortConnection, PortPicture
 from contracts.node_output import decode_set_time
 from contracts.node_player import PlayerState
 from contracts.node_ports import PortState
@@ -48,4 +57,19 @@ def port_shows(player: PlayerState | None, port: PortState | None,
     return nothing_drawn(player_says(player), port_says(port), frame_says(frame))
 
 
-__all__ = ["frame_says", "player_says", "port_says", "port_shows"]
+def why_no_picture(player: PlayerState | None, port: PortState | None,
+                   frame: FrameReport | None) -> NothingDrawn[float] | None:
+    """Why there is no picture on `port`; None when it is not without one, or nothing is said of it. It is
+    without one when it is not disconnected (an unplugged port's word says it all, and an unstated port has
+    none) and it states that it draws nothing, or the Player states a reason for the Frame there. The
+    Player draws a black ground where it has no photo, so the port alone reads drawn then. A fault that
+    leaves the last picture standing is its own layer's word, never a reason here."""
+    if port is None or port.connection is PortConnection.DISCONNECTED:
+        return None
+    found = port_shows(player, port, frame)
+    if port.picture is not PortPicture.NOTHING and all(one.layer is not FaultLayer.FRAME for one in found):
+        return None
+    return found[0] if found else None
+
+
+__all__ = ["frame_says", "player_says", "port_says", "port_shows", "why_no_picture"]

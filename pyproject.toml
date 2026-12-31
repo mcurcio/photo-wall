@@ -301,7 +301,7 @@ forbidden_modules = ["media", "httpx", "nodeapi", "psycopg", "psycopg_pool", "pr
 # values already read: the fleet host read hands them in. What they type by name may reach further.
 name = "Hardware's judgements are pure"
 type = "forbidden"
-source_modules = ["central.fleet.nothing_drawn", "central.fleet.needs_you", "central.fleet.central_layer"]
+source_modules = ["central.fleet.needs_you", "central.fleet.central_layer"]
 forbidden_modules = ["psycopg", "psycopg_pool", "procrastinate", "fastapi", "starlette", "nodeapi",
                      "central.infra", "central.db", "central.registry", "central.app"]
 allow_indirect_imports = true
@@ -372,7 +372,7 @@ type = "layers"
 containers = ["appliance"]
 # Siblings are `|` (independent), never `:`: a real dependency is its own layer.
 layers = ["boot | netboot_init", "bootstrap | central_post | node_boot_handoff",
-          "apps", "health", "display_host | host", "kernel | feed | feed_socket"]
+          "apps", "health", "display_host | host | page", "kernel | feed | feed_socket"]
 exhaustive = true
 exhaustive_ignores = ["process_identity"]
 
@@ -381,7 +381,7 @@ exhaustive_ignores = ["process_identity"]
 name = "The Node API library points down"
 type = "layers"
 containers = ["nodeapi"]
-layers = ["node | hub", "documents", "buffers | pull | envelope", "epoch"]
+layers = ["node | hub | stored", "documents", "buffers | pull | envelope", "epoch"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -395,6 +395,15 @@ ignore_imports = [
   # Boot's only edges out: the retiring prepare verb's apps.environment (r3 §10); E6 removes them.
   "appliance.boot.node_bootstrap -> appliance.apps.environment",
 ]
+
+[[tool.importlinter.contracts]]
+# Decision 0048: the Pi's page answers the home network, so it reaches no other context, and nothing on
+# the bus but what is stored there (nodeapi.stored): no session, no method, no write.
+name = "The Pi's page only reads"
+type = "forbidden"
+source_modules = ["appliance.page"]
+forbidden_modules = ["appliance.apps", "appliance.health", "appliance.display_host", "appliance.host",
+                     "appliance.boot", "nodeapi.node", "nodeapi.hub"]
 
 [[tool.importlinter.contracts]]
 name = "App lifecycle reaches no sibling context"

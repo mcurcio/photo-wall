@@ -247,7 +247,7 @@ _NODE_DEBS: Final = (*_PROJECT, ".github/workflows/node-components.yml", "debian
                      "contracts/**", "nodeapi/**", "uplink/**", "player/**", "appliance/kernel/**",
                      "appliance/feed.py", "appliance/feed_socket.py",
                      "appliance/host/**",
-                     "appliance/display_host/**", "appliance/health/**", "appliance/apps/**",
+                     "appliance/display_host/**", "appliance/health/**", "appliance/page/**", "appliance/apps/**",
                      "appliance/process_identity.py",
                      "appliance/boot/**", "appliance/node_boot_handoff.py",
                      "appliance/netboot_init.py", "appliance/bootstrap.py",
@@ -255,6 +255,7 @@ _NODE_DEBS: Final = (*_PROJECT, ".github/workflows/node-components.yml", "debian
                      "appliance/launchers/**", "appliance/bus/**",
                      "appliance/systemd/photo-wall-*.service",
                      "appliance/systemd/photo-wall-*.path",
+                     "appliance/systemd/photo-wall-*.socket",
                      "appliance/systemd/photowall*.slice",
                      "appliance/systemd/photo-wall-node.target")
 

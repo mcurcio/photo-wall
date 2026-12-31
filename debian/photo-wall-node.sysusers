@@ -4,4 +4,5 @@ u pw-health 10006 "Photo Wall health judge" /nonexistent
 g pw-node-feeds 10007
 m pw-health pw-node-feeds
 u pw-bus 10008 "Photo Wall Node bus" /nonexistent
+u pw-page 10009 "Photo Wall page" /nonexistent
 g i2c -

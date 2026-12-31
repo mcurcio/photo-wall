@@ -61,7 +61,6 @@ from central.app import create_app
 from central.content_catalog.catalog import device_id_for_serial
 from central.coordination import Coordinator
 from central.db import DatabaseTransactionClock, ProcessTransactionClock
-from central.fleet.nothing_drawn import port_shows
 from central.fleet.pi_reboot import NODE_REBOOT_SECONDS, REBOOT_ACTION, REBOOT_ASKED_ACTION
 from central.frame_status.model import (
     CentralCause,
@@ -114,6 +113,7 @@ from contracts.node_output import Power, PowerResult, output_report_key
 from contracts.node_player import PlayerState
 from contracts.node_ports import PortState
 from contracts.node_state import HOST_LINE, HOST_METRICS_KEY, Presenting
+from contracts.port_shows import port_shows
 
 pytestmark = pytest.mark.db
 

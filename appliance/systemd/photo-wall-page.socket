@@ -1,0 +1,11 @@
+[Unit]
+Description=Photo Wall page this Pi serves about itself (decision 0048)
+
+[Socket]
+# Every IPv4 address of the Node, as the bus's read-only door listens: anyone on the home network may
+# look. PID1 binds the port, so the page itself needs no privilege. contracts.node_link NODE_PAGE_PORT.
+ListenStream=0.0.0.0:80
+Backlog=16
+# A visit starts photo-wall-page.service. Its starts have no limit of their own: a crash is paced by the
+# service's RestartSec, and a socket that failed would leave the page away until a reboot.
+TriggerLimitIntervalSec=0

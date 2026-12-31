@@ -67,6 +67,7 @@ from node_pid1_container import BOOTED, HOST_ACTING_UNITS, Container, cpuinfo_te
 from test_fleet_attempts import DEVICE_ID, SERIAL
 
 from appliance.kernel.capacity import LINES
+from appliance.kernel.capacity import line as memory_line
 from appliance.kernel.display_paths import DISPLAY_UNIT, RUNTIME, WAYLAND_SOCKET
 from central.fleet.node_bus_presence import bus_links_in
 from central.infra.node_link_store import PgWallMarks
@@ -76,6 +77,7 @@ from contracts.node_link import (
     NODE_BUS_GOMEMLIMIT,
     NODE_BUS_MEMORY_MAX,
     NODE_BUS_PORT,
+    NODE_PAGE_PORT,
     WALL_STREAM,
     account_id,
     node_user,
@@ -925,6 +927,28 @@ class Node:
         self.run("systemctl", "stop", CONTROLLER_UNIT)
         (self.work / "controller-stop.json").write_text(json.dumps({"before": before, "left": left}, sort_keys=True))
 
+    def serves_its_page_alone(self):
+        """The Pi's own page while Central does not answer (decision 0048): a visit starts it from systemd's
+        socket as pw-page, it reads the bus the units really run, says that Central does not answer, and
+        its memory stays inside its line. Evidence page.html, page.json."""
+        read = ("import urllib.request;"
+                f"print(urllib.request.urlopen('http://127.0.0.1:{NODE_PAGE_PORT}/', timeout=30).read().decode())")
+        found = {}
+
+        def told():
+            found["page"] = self.run("/usr/bin/python3", "-I", "-c", read)
+            return "Does not answer" in found["page"]
+        await_true(told, 60, "the Pi's page says that Central does not answer")
+        page = found["page"]
+        (self.work / "page.html").write_text(page)
+        assert "HDMI 1" in page and "This Pi's own message bus did not answer" not in page, page
+        shown = unit_properties_of(self, "photo-wall-page.service", "ActiveState,User,NRestarts,ControlGroup")
+        assert (shown["ActiveState"], shown["User"], shown["NRestarts"]) == ("active", "pw-page", "0"), shown
+        peak = int(self.run("cat", f"/sys/fs/cgroup{shown['ControlGroup']}/memory.peak"))
+        (self.work / "page.json").write_text(json.dumps({**shown, "memory.peak": peak}, sort_keys=True))
+        print("page memory.peak MiB", round(peak / 1024**2, 1), flush=True)
+        assert peak < memory_line("page").cap_bytes, peak
+
     def stop_and_verify_roots(self, components_dir, references):
         """Stop the units, then verify every app root in `references` (this boot's) as the Node's
         own predicate stages them, each pool image re-hashed (no manager root: S4c-2b-i)."""
@@ -1215,6 +1239,7 @@ def survives_outage(fixture, node):
         # The Pi keeps the binding it was handed: its own copy of the Output document stands.
         kept = node.output_document(DARK_OUTPUT, until=lambda found: found["binding"] is not None,
                                     seconds=10)
+        node.serves_its_page_alone()
     finally:
         ended = request(fixture["host_origin"], fixture["fixture_token"], "/fixture/outage", {"active": False})
     pi = await_true(lambda: (found := pi_of(fixture, node.work))["linked"] and found, JOIN_SECONDS,
