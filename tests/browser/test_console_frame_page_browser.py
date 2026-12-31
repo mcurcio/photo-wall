@@ -132,6 +132,8 @@ class FakeSessions:
         self.fail = {}
         self.hold_end = False
         self.held = []
+        self.hold_renew = False
+        self.renewing = []
         self.refused_busy = 0
         self.row = None
         self.touched = 0.0
@@ -182,6 +184,9 @@ class FakeSessions:
         operation = body.get("operation", "begin")
         if operation == "end" and self.hold_end:
             self.held.append(route)  # answered (and applied) by `release`
+            return
+        if operation == "renew" and self.hold_renew:
+            self.renewing.append(route)  # on its way: answered (and applied) by `hand_over`
             return
         self.sent.append(operation)
         self.bodies.append(body)
@@ -250,6 +255,11 @@ class FakeSessions:
         held, self.held, self.hold_end = self.held, [], False
         for route in held:
             self._answer(route)
+
+    def hand_over(self):
+        """Answer, and apply, the `renew` held on its way."""
+        self.hold_renew = False
+        self._answer(self.renewing.pop())
 
 
 @pytest.fixture
@@ -864,6 +874,50 @@ def test_the_session_is_handed_over_with_the_draft_while_the_tab_stays_open(page
         bar.get_by_role("button", name="Done", exact=True).click()
         expect(page.get_by_role("status").filter(has_text="Saved at")).to_be_visible()
         assert _left_x(_saved(registry)) == SAVED_X + 10
+
+
+def _done_while_handing_over(page, handovers):
+    """Move the picture, then press Done, still offered, while the page's `renew` is on its way."""
+    bar = _bar(page)
+    _move(page)  # 100 -> 110 px
+    expect(bar.get_by_role("status")).to_have_text(PRESENTED)
+    handovers.hold_renew = True
+    deadline = time.monotonic() + 5
+    while not handovers.renewing:
+        assert time.monotonic() < deadline, "the page did not hand over"
+        page.wait_for_timeout(20)
+    bar.get_by_role("button", name="Done", exact=True).click()
+
+
+def test_done_pressed_while_the_session_is_handed_over_is_kept(page, registry, handovers):
+    """The next session is not shown yet when Done's turn comes: Done waits for it, and one press saves.
+
+    Mutation: send `save` at once -> Central refuses it (trial_latest_not_presented), the press is
+    lost -> RED."""
+    _seed(registry)
+    with operator_server(registry.db, registry.clock) as origin:
+        sign_in(page, origin)
+        open_frame(page, FRAME, "position")
+        _done_while_handing_over(page, handovers)
+        handovers.hand_over()
+        expect(page.get_by_role("status").filter(has_text="Saved at")).to_be_visible()
+        assert _left_x(_saved(registry)) == SAVED_X + 10
+        assert handovers.count("save") == 1
+
+
+def test_done_gives_up_waiting_for_a_frame_that_never_shows_the_change(page, registry, handovers):
+    """The Node went silent during the handover: Done's wait ends, Central's refusal is said, nothing
+    is saved, and Revert is offered again (mutation: wait without an end -> RED)."""
+    _seed(registry)
+    with operator_server(registry.db, registry.clock) as origin:
+        sign_in(page, origin)
+        frame = open_frame(page, FRAME, "position")
+        _done_while_handing_over(page, handovers)
+        handovers.shown = False
+        handovers.hand_over()
+        expect(frame.get_by_role("alert")).to_be_visible(timeout=10_000)
+        assert _left_x(_saved(registry)) == SAVED_X
+        expect(_bar(page).get_by_role("button", name="Revert", exact=True)).to_be_enabled()
 
 
 def test_a_closed_page_stops_keeping_its_session_and_it_ends_within_the_idle_window(page, registry, sessions):
