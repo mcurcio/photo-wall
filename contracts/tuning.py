@@ -21,6 +21,8 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Final
 
+from contracts.drawing import valid_drawing
+
 
 class TestPattern(StrEnum):
     """What a Frame shows instead of photos while its Display is tuned. WHITE and GREY_RAMP are
@@ -34,7 +36,7 @@ class TestPattern(StrEnum):
     raw everywhere, as BLACK_LEVEL (the display's own controls are judged); TARGET_POST_SOFTWARE
     passes every Photo Wall step but the mat shadow, everywhere (the residual Photo Wall's
     settings should cover). Either, in any order: the operator's choice (owner, 2026-10-13).
-    Outside every Frame's opening stays black for all five."""
+    Outside every Frame's opening stays black for all but DRAWING."""
     __test__ = False        # a domain name, not a pytest class
 
     WHITE = "white"                 # the paper-sheet test (owner, 2026-10-13)
@@ -46,6 +48,9 @@ class TestPattern(StrEnum):
     # (each channel a code 0..SIGNAL_LEVELS) carried beside the pattern (`PATCH_PATTERNS`).
     PATCH_RAW = "patch-raw"         # raw, as BLACK_LEVEL: the bare panel is measured
     PATCH = "patch"                 # through Photo Wall's steps, the correction too: the check
+    # Setup by eye (decision 0048): boxes Central composed (contracts/drawing.py), raw, anywhere on
+    # the screen: the one pattern drawn outside the Frame's opening too.
+    DRAWING = "drawing"
 
 
 SIGNAL_LEVELS: Final = 255     # an 8-bit output's top code (the test Pi: output_bpc 8): raw step k is k / SIGNAL_LEVELS
@@ -69,4 +74,11 @@ def valid_level(pattern: TestPattern | None, level: object) -> bool:
     return level is None
 
 
-__all__ = ["PATCH_PATTERNS", "SIGNAL_LEVELS", "TARGET_PATTERNS", "Level", "TestPattern", "valid_level"]
+def valid_test_drawing(pattern: TestPattern | None, drawing: object) -> bool:
+    """`drawing` is a valid drawing (contracts/drawing.py) for DRAWING, and None for any other pattern
+    (or none)."""
+    return valid_drawing(drawing) if pattern is TestPattern.DRAWING else drawing is None
+
+
+__all__ = ["PATCH_PATTERNS", "SIGNAL_LEVELS", "TARGET_PATTERNS", "Level", "TestPattern", "valid_level",
+           "valid_test_drawing"]
