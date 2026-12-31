@@ -13,7 +13,7 @@ Each route takes the operator `admin` dependency; the routes are central/fleet/n
 """
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field
 
@@ -40,11 +40,21 @@ class ReleaseView(Model):
     discovered_at: Instant | None
 
 
+class WentBackView(Model):
+    """Central put the Node back to the last version it ran well on, because it did not come up on
+    `version` (decision 0053). `because`: its Player stopped or never answered (`player_down`), could not
+    draw, was still starting long past the time a start may take (`start_unfinished`), or the Node started
+    and never ran well, twice (`never_started`)."""
+    version: ReleaseTag
+    at: Instant
+    because: Literal["player_down", "cannot_draw", "never_started", "start_unfinished"]
+
+
 class PlayerVersionView(Model):
     """One enrolled Node's version: what it boots next (`version`, None: no release is ready to boot),
     whether Central keeps one for it (`chosen`; False: the newest ready stable release), its version
     before the last change, an install's progress, and the release it last stated it runs (`running`,
-    Central's record; None: not stated since it started)."""
+    Central's record; None: not stated since it started). `went_back`: since a version was last chosen for it."""
     serial: Serial
     device_id: Identifier
     name: Name
@@ -53,6 +63,7 @@ class PlayerVersionView(Model):
     previous: ReleaseTag | None
     install: InstallProgress | None
     running: Annotated[str, Field(max_length=128)] | None
+    went_back: WentBackView | None
 
 
 class ReleasesView(Model):
@@ -69,4 +80,4 @@ class VersionChoice(Model):
     version: ReleaseTag
 
 
-__all__ = ["PlayerVersionView", "ReleaseView", "ReleasesView", "VersionChoice"]
+__all__ = ["PlayerVersionView", "ReleaseView", "ReleasesView", "VersionChoice", "WentBackView"]

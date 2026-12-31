@@ -379,7 +379,7 @@ export interface InstallStarted {
   version: ReleaseTag;
 }
 
-export type JobName = "runtime" | "planning" | "settle" | "status" | "measurement" | "node-retention" | "operator-session-retention" | "wall-action-retention" | "problem-retention" | "daylight-model";
+export type JobName = "runtime" | "planning" | "settle" | "status" | "versions" | "measurement" | "node-retention" | "operator-session-retention" | "wall-action-retention" | "problem-retention" | "daylight-model";
 
 export interface KeepRequest {
   shadows_judged?: boolean;
@@ -710,6 +710,7 @@ export interface PlayerVersionView {
   running: string | null;
   serial: string;
   version: ReleaseTag | null;
+  went_back: WentBackView | null;
 }
 
 export type PlayerWord = "starting_up" | "running" | "not_responding" | "stopped" | "cant_tell";
@@ -1145,6 +1146,12 @@ export interface WashLight {
   light: RoomLightId;
   lux: LuxOnFrame;
   reference: AtFull | AtReading;
+}
+
+export interface WentBackView {
+  at: number;
+  because: "player_down" | "cannot_draw" | "never_started" | "start_unfinished";
+  version: ReleaseTag;
 }
 
 export const LIMITS = {
@@ -1832,6 +1839,12 @@ export const LIMITS = {
     lux: {
       exclusiveMinimum: 0,
       maximum: 200000,
+    },
+  },
+  WentBackView: {
+    version: {
+      maxLength: 128,
+      pattern: "^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$",
     },
   },
 } as const;

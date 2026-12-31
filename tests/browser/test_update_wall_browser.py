@@ -136,7 +136,8 @@ class Fleet:
                 "releases": [release("v9.0.0", self.base, self.target_app, self.readiness),
                              release(OLD, self.old_base, OLD_APP, {})],
                 "players": [{"serial": _serial(device), "device_id": device, "name": _name(device), "version": entry["version"],
-                             "chosen": True, "previous": entry["previous"], "install": None, "running": None}
+                             "chosen": True, "previous": entry["previous"], "install": None, "running": None,
+                             "went_back": None}
                             for device, entry in self.players.items()]}
 
     def put_all(self, version):

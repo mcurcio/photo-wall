@@ -32,6 +32,7 @@ export const JOB_WORDS: Record<JobName, string> = {
   planning: "Planning what to show",
   settle: "Finishing what was planned",
   status: "Recording how the Frames are",
+  versions: "Watching a Node on its new version",
   measurement: "Measuring photos",
   "node-retention": "Clearing old records",
   "operator-session-retention": "Clearing old records",

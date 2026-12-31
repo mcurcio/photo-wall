@@ -678,7 +678,7 @@ The console owns node releases; no step needs curl or a hand-written request. Th
 Each Pi boots **its own version** (a version per Pi, [0010](decisions/0010-github-release-sourcing.md#a-version-per-pi-2026-10-16)); there is no wall-wide boot selection. The page reads `GET /v1/operator/releases`:
 
 - **Nodes**: every enrolled Node with the version it boots next, whether Central keeps one for it (a Pi with none yet boots the **default**, the newest stable release that is downloaded, and its first boot offer records it as its version; a newer release never moves it), its previous version, an install's progress (downloading, then restarting) and the base tag its host reports running. **Install** on one Pi (`POST /v1/operator/players/<serial>/install` `{"version":"vX.Y.Z"}`; Home Assistant's Install calls the same service through Central's hub) sets that Pi's version, downloads the release, then reboots that Pi once it is ready; the reboot is a `RebootPi` job the worker asks of the Pi's host over its bus link; a Pi Central does not hear is not asked: the reboot reads "The Node did not answer" at once, the install ends, and its next boot takes the version anyway. The install ends with that reboot, by what the Node says of itself alone ([0038](decisions/0038-the-node-api-and-what-each-view-shows.md#as-built-steps-3-and-4)): started again on the version, or started on another one, or it did not answer or could not reboot. In the last two the version is kept and it takes it at its next power cycle. Refusals: 404 `unknown_player`, 404 `unknown_version`, 409 `not_deployable` ("Central cannot put this release on a Node: its upload was refused.").
-- **Release catalog**: the releases GitHub releases reported, via the media worker. Central turns each valid release into its deployment by itself and keeps downloaded the newest three stable releases plus every Pi's version and every Pi's previous one; pre-releases are listed but not downloaded ahead. Each row shows one download fact: **Ready**, **Downloading · N GB left**, **Not downloaded**, **Failed: reason**, or **Rejected: reason** (a malformed manifest or a tag conflict; only that release is affected). **Check GitHub releases now** queues a catalog check; new releases appear when the worker records them.
+- **Release catalog**: the releases GitHub releases reported, via the media worker. Central turns each valid release into its deployment by itself and keeps downloaded the newest three stable releases plus every Pi's version, its previous one and the last one it ran well on; pre-releases are listed but not downloaded ahead. Each row shows one download fact: **Ready**, **Downloading · N GB left**, **Not downloaded**, **Failed: reason**, or **Rejected: reason** (a malformed manifest or a tag conflict; only that release is affected). **Check GitHub releases now** queues a catalog check; new releases appear when the worker records them.
 - **Update the wall** (`PUT /v1/operator/releases/wall` `{"version":"vX.Y.Z"}`) sets every enrolled Pi's version in one transaction and reboots none; the console's rollout below reboots them in turn. Refusals: 404 `unknown_version`, 409 `not_deployable`.
 
 A rebooted Player is offered its version at its next boot. With no version and no stable release downloaded, a boot is refused `503 node_boot_policy_unconfigured` (the boot policy names no release for it; it retries); the release downloads in the background.
@@ -705,11 +705,22 @@ A Node this page did not reboot (after a reload, say) is back when it states the
 | On vX · Player running · its Frames are back | done: the next Node goes |
 | Not back after 10 minutes: … | what is still missing. The update pauses |
 | It started vY, not vX | the update pauses at once |
+| Back on vY: vX did not come up: … | the Node [went back by itself](#a-node-that-went-back-to-its-earlier-version). The update pauses: skip it, or install a version on it from Releases |
 | On vX, and its Player has stopped (or is not responding) | the update pauses at once: nothing starts it by itself. **Restart Player** on the Node's page, or reboot it |
 | Cannot reboot: … | Central does not reach it, or it says nothing of its start. The update pauses |
 | Skipped; Not in this update | you skipped it; or it appeared after the confirmation, and is never rebooted by this page |
 
 **Stop** pauses the update; a paused one offers **Resume**, and **Retry** or **Skip** on the row that holds it. It pauses too when a reboot was not delivered or failed, and when the tab is hidden. What the Player reports of photos it could not prepare does not pause it. One reboot at a time holds per page only: another page, or a Reboot from a Node's page, can reboot another Node meanwhile. Nothing about the update is stored in Central: closing the page stops further reboots, and on reopening it works the rows out again, names the Nodes and waits for **Resume**. Every Node's version is set at the start, so any Node that restarts for any reason starts the new release. **Undo**, when it is done, puts each Node's previous version back.
+
+### A Node that went back to its earlier version
+
+A version that does not come up on a Node goes back by itself to the last one that Node ran well on ([0053](decisions/0053-a-version-that-does-not-come-up-goes-back.md)). Releases says so on the Node ("v0.61.0 did not come up: its Player was not running. Central put back the last version it ran well on, at 10:32 PM."), Update the wall pauses on its row, and the notification channels hear of it.
+
+- **Why it did not come up:** the Node's page, under Log, at that time. A Node that never got far enough to send its log has none.
+- **Its Frames are still dark:** switch the Node off and on; it starts the earlier version.
+- **Try the version again:** Install it on that Node from Releases. It is judged afresh.
+- **The rest of the wall** still has the new version chosen. If it is a bad release, put the earlier one on the wall.
+- **What Central counts on:** `SELECT device_id, deployment_id, proven_deployment_id, went_back_from, went_back_because, to_timestamp(went_back_at) FROM devices;`. After this release first starts, each running Node's version is marked within about a minute; until then it has nothing to go back to.
 
 ### Bind an HDMI port to a Frame
 

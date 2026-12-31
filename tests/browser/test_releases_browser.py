@@ -61,7 +61,7 @@ def _release(version, **extra):
 
 def _player(serial, name, **extra):
     return {"serial": serial, "device_id": f"device-{serial}", "name": name, "version": "v9.0.0", "chosen": True,
-            "previous": "v8.0.0", "install": None, "running": "v9.0.0", **extra}
+            "previous": "v8.0.0", "install": None, "running": "v9.0.0", "went_back": None, **extra}
 
 
 class Releases:
@@ -79,7 +79,9 @@ class Releases:
                          app_environment_sha256=None, readiness=None, in_window=False)],
             "players": [_player("SER-HALL", "Hall"),
                         _player("SER-LOBBY", "Lobby", version="v9.0.0", chosen=False, previous=None, running=None),
-                        _player("SER-STAIRS", "Stairs", version="v8.0.0", previous="v9.0.0", running="v8.0.0")]}
+                        _player("SER-STAIRS", "Stairs", version="v8.0.0", previous=None, running="v8.0.0",
+                                went_back={"version": "v9.0.0", "at": PAUSED_AT,
+                                           "because": "player_down"})]}
         self.installs, self.refusal = [], None
         page.route("**/v1/operator/releases", lambda route: self._json(route, self.view))
         page.route("**/v1/operator/players/*/install", self._install)
@@ -147,6 +149,8 @@ def test_releases_lists_each_release_and_one_row_per_player_with_the_default(pag
         expect(lobby).to_contain_text("Running: Not reported on this start")
         expect(lobby).not_to_contain_text("Previous:")
         expect(_node_row(page, "Node STAIRS")).to_contain_text("Node STAIRS · starts v8.0.0")
+        expect(_node_row(page, "Node STAIRS")).to_contain_text(
+            "v9.0.0 did not come up: its Player was not running. Central put back the last version it ran well on, at ")
         # No wall-wide selection is left anywhere on the page.
         expect(page.get_by_role("region", name="Boot selection", exact=True)).to_have_count(0)
         expect(page.get_by_role("region", name="Deployments", exact=True)).to_have_count(0)

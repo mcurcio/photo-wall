@@ -53,11 +53,11 @@ def newest_ready_stable(candidates: Iterable[tuple[T, Readiness]]) -> T | None:
     return None
 
 
-def kept(window: Iterable[str], versions: Iterable[str], previous: Iterable[str]) -> frozenset[str]:
+def kept(window: Iterable[str], versions: Iterable[str], previous: Iterable[str], proven: Iterable[str]) -> frozenset[str]:
     """The deployment ids Central keeps downloaded: the window's (the newest WINDOW_SIZE stable
-    releases), every Pi's version and every Pi's previous version. The ONE definition of the keep
+    releases), every Pi's version, its previous one and the last one it ran well on (0053). The ONE definition of the keep
     set (0010)."""
-    return frozenset(window) | frozenset(versions) | frozenset(previous)
+    return frozenset(window) | frozenset(versions) | frozenset(previous) | frozenset(proven)
 
 
 def install_restarting(install: InstallProgress | None, since: float | None, now: float, *, allowed: float) -> bool:

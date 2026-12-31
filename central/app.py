@@ -93,6 +93,7 @@ from central.infra.room_light_store import PgRoomLights
 from central.infra.show_now_store import PgShowNow
 from central.infra.transaction_seal import AesGcmTransactionSeal
 from central.infra.tuning_history_store import PgTuningHistory
+from central.infra.version_watch import VersionWatch
 from central.infra.wall_action_store import PgWallActions, WallActionRetention
 from central.infra.why_store import PgWhy
 from central.installation_models import FrameName, InstallationInventory, WallInventory, WallNaming
@@ -1065,8 +1066,10 @@ def create_app(
         wake=scheduler_wakes.wake, failing_steps=lambda: tuple(
             health.since for health in app.state.scheduler.health().steps.values() if health.status == "failing"))
     mount_home_routes(app, admin=admin, home=frame_status, wakes=home_wakes)
-    app.state.scheduler = Scheduler(coordinator, media_application.request_measurements, clock,
-                                    status=frame_status.record, retentions=retentions)
+    player_versions = app.state.player_versions
+    app.state.scheduler = Scheduler(
+        coordinator, media_application.request_measurements, clock, status=frame_status.record, retentions=retentions,
+        versions=None if player_versions is None else VersionWatch(db, clock, player_versions, scheduler_facts).look)
     # A Node's leaf and Home Assistant's door arrive at Central's origin (erratum E-E3D-CUT-4): relayed to the hub.
     hub_leaf_url = hub_leaf_url or os.environ.get("PHOTO_WALL_HUB_LEAF_URL")
     if hub_leaf_url:

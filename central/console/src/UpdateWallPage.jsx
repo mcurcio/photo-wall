@@ -27,6 +27,7 @@ import {
   rowSettled,
   SELECT_ALONE,
   statedLayers,
+  wentBackFrom,
 } from "./updateWall.js";
 
 // The verbs' homes (Part E §25): this page is their client, never their replacement.
@@ -129,6 +130,7 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, hosts, navigate, say, m
     const sent = sentRef.current.get(entry.deviceId) ?? null;
     return keepRow({ node: probeReads[entry.deviceId] ?? NOT_READ, layers: statedLayers(hosts, entry.deviceId), snapshot,
       deviceId: entry.deviceId, target, sent, skipped: member === "skipped", outside: member === "outside",
+      wentBack: wentBackFrom(read, entry.deviceId, tag),
       waitedMs: sent !== null ? nowMs - sent.atMs : rolling && rollingSince.current !== null ? nowMs - rollingSince.current : 0 });
   }) : null;
   const step = journeyStep({ releases: read, rows }, { tag }, { rolling });

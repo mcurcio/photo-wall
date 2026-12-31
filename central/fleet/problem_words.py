@@ -47,6 +47,13 @@ def node_words(name: str, layer: str, code: str, frames: tuple[str, ...]) -> tup
     return f"{name}{_of(frames)} {wrong}", advice
 
 
+def went_back_words(name: str, version: str, frames: tuple[str, ...]) -> tuple[str, str]:
+    """A Node that did not come up on `version` (decision 0053)."""
+    return (f"{name}{_of(frames)} went back to its earlier version",
+            f"{version} did not come up on it, so Central put back the last version it ran well on. If its Frames "
+            "stay dark, switch the Node off and on. Releases says why, and can install a version again.")
+
+
 def central_words(code: str, frames: tuple[str, ...]) -> tuple[str, str]:
     title, advice = CENTRAL_WORDS[code]
     return title, advice if not frames else f"{', '.join(frames)}. {advice}"
@@ -61,4 +68,4 @@ def _of(frames: tuple[str, ...]) -> str:
     return f" ({', '.join(frames)})" if frames else ""
 
 
-__all__ = ["CENTRAL_WORDS", "FRAME_WORDS", "NODE_WORDS", "central_words", "frame_words", "node_words"]
+__all__ = ["CENTRAL_WORDS", "FRAME_WORDS", "NODE_WORDS", "central_words", "frame_words", "node_words", "went_back_words"]

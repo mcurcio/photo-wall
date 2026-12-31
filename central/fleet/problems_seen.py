@@ -18,13 +18,14 @@ from typing import Final
 from central.fleet.central_layer import CentralFaultCode, CentralLayerView, CentralWord
 from central.fleet.fleet_look import FleetLook, NodeLook
 from central.fleet.needs_you import NeedSeverity, NeedsYou
-from central.fleet.problem_words import central_words, frame_words, node_words
+from central.fleet.problem_words import central_words, frame_words, node_words, went_back_words
 from central.frame_status.model import ProblemCode, Row, StatusWord
 from central.problems.model import Finding, Look, ProblemKey, ProblemLayer, Verdict
 from central.scheduler import JobName, SchedulerFacts, SchedulerStatus
 from contracts.layers import CANT_TELL, DisplayWord, PlayerWord, PortConnection
 
 CENTRAL: Final = "central"        # the one subject of Central's own problems
+WENT_BACK: Final = "went_back"    # a Node Central put back to an earlier version (decision 0053)
 PICTURE: Final = "no-picture"     # a Frame's one problem, whatever keeps its picture away
 
 
@@ -96,6 +97,9 @@ def _words_kept(scheduler: SchedulerFacts) -> bool:
 def _nodes(nodes: Collection[NodeLook]) -> Iterator[Finding]:
     for node in nodes:
         every = tuple(sorted(frame.name for frame in node.frames.values()))
+        if node.went_back is not None:
+            title, text = went_back_words(node.name, node.went_back.version, every)
+            yield Finding(ProblemKey(ProblemLayer.NODE, node.device_id, "", WENT_BACK), title, text)
         for need in node.needs:
             if need.severity is NeedSeverity.ALARM:
                 part = _part(need)
@@ -142,6 +146,8 @@ def _frame_otherwise(frame: FrameSeen | None, kept: bool) -> Verdict:
 def _node_otherwise(node: NodeLook | None, key: ProblemKey) -> Verdict:
     if node is None:
         return Verdict.GONE
+    if key.code == WENT_BACK:
+        return Verdict.GONE           # a day has passed, or a version was chosen for it: nothing to call over
     layers, reach = node.layers, node.layers.node.reach
     if node.under_way or reach == "cant_tell":
         return Verdict.NOT_KNOWN

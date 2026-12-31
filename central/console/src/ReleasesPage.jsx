@@ -68,6 +68,7 @@ function NodesSection({ read, onInstall }) {
           <p className="player__state">{`${row.name} · starts ${row.version}`}</p>
           {row.previous !== null && <p className="roster__note">{`Previous: ${row.previous}`}</p>}
           <p className="roster__note">{`Running: ${row.running}`}</p>
+          {row.wentBack !== null && <p className="player__state">{row.wentBack}</p>}
           {row.install !== null && <p className="player__state" role="status">{row.install}</p>}
           <InstallControl read={read} row={row} onInstall={onInstall} />
         </li>

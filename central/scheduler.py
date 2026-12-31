@@ -61,6 +61,7 @@ class JobName(StrEnum):
     PLANNING = "planning"
     SETTLE = "settle"
     STATUS = "status"
+    VERSIONS = "versions"                       # decision 0053: is each Node well on the version chosen for it
     MEASUREMENT = "measurement"
     NODE_RETENTION = "node-retention"
     OPERATOR_SESSION_RETENTION = "operator-session-retention"
@@ -159,16 +160,17 @@ def scheduler_status(loop: LoopFacts, health: SchedulerHealth, monotonic: float 
 
 
 class Scheduler:
-    """`coordinator.advance() -> Advance`, `status()`, `measurements(requests)` and
+    """`coordinator.advance() -> Advance`, `status()`, `versions()` (None: Central keeps no releases), `measurements(requests)` and
     each of `retentions`' calls are the steps; `clock` stamps their facets and the completed
     tick. Each retention is its own step and `/healthz` facet, named by its key, so a failing
     trim never hides behind another (decision 0033)."""
 
     def __init__(self, coordinator, measurements: Callable[[Sequence[MeasureRequest]], object],
                  clock: Clock, *, status: Callable[[], object],
-                 retentions: Mapping[JobName, Callable[[], object]]) -> None:
+                 retentions: Mapping[JobName, Callable[[], object]],
+                 versions: Callable[[], object] | None = None) -> None:
         self.coordinator = coordinator
-        self.status = status
+        self.status, self.versions = status, versions
         self.measurements, self.clock = measurements, clock
         self.retentions = dict(retentions)
         self._steps: dict[JobName, StepHealth] = {}
@@ -187,6 +189,8 @@ class Scheduler:
 
         advance = self._coordinate()
         run(JobName.STATUS, self.status)
+        if self.versions is not None:
+            run(JobName.VERSIONS, self.versions)
         if advance is not None and advance.projection is not None:
             projection = advance.projection
             run(JobName.MEASUREMENT, lambda: self.measurements(projection.measurements))

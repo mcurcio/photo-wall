@@ -13,7 +13,7 @@ from typing import Any
 from uuid import UUID
 
 from central.content_catalog.boot_policy import newest_first
-from central.content_catalog.views import PlayerVersionView, ReleasesView, ReleaseView
+from central.content_catalog.views import PlayerVersionView, ReleasesView, ReleaseView, WentBackView
 from central.db import Database
 from central.fleet.node_layers import kept_nodes_in
 from central.infra.node_releases import deployment_jobs, wanted_deployments
@@ -61,7 +61,9 @@ class NodeReleaseCatalog:
             read_at=read_at, releases=tuple(releases),
             players=tuple(PlayerVersionView(
                 serial=pi.serial, device_id=pi.device_id, name=pi.serial, version=pi.version,
-                chosen=pi.chosen, previous=pi.previous, install=pi.install, running=running.get(pi.device_id))
+                chosen=pi.chosen, previous=pi.previous, install=pi.install, running=running.get(pi.device_id),
+                went_back=None if pi.went_back is None else WentBackView(
+                    version=pi.went_back.version, at=pi.went_back.at, because=pi.went_back.because))
                 for pi in versions.pis),
             default=None if versions.default is None else versions.default.tag)
 
