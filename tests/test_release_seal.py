@@ -655,12 +655,46 @@ def test_a_draft_no_seal_made_never_blocks_a_version(github, registry, build, ca
         capsys.readouterr().out
 
 
-def test_a_promotion_that_does_not_take_refuses_before_publishing(github, build):
+def test_a_promotion_that_does_not_take_refuses_before_publishing(github, build, naps):
     state, api = github
     registry = FakeRegistry(state.journal, retag_as=digest("central", cut="-rewrapped"))
     with pytest.raises(SealError, match="after promotion"):
         seal(api, registry, build)
+    assert naps == list(release_seal.READ_BACK)   # waited for, and for no longer than that
     assert "PATCH" not in [method for method, _ in state.writes()]
+
+
+class LaggingRegistry(FakeRegistry):
+    """A registry that answers `lag` reads of each tag from before its last write."""
+
+    def __init__(self, journal: list[str], lag: int):
+        super().__init__(journal)
+        self.lag, self.stale = lag, {}
+
+    def digest(self, ref: str) -> str | None:
+        before, reads = self.stale.get(ref, (None, 0))
+        if reads == 0:
+            return super().digest(ref)
+        self.stale[ref] = before, reads - 1
+        return before
+
+    def tag(self, tag: str, source: str) -> None:
+        self.stale[tag] = self.tags.get(tag), self.lag
+        super().tag(tag, source)
+
+
+@pytest.mark.parametrize("before", [None, digest("central", cut="-older")], ids=["absent", "older"])
+def test_an_image_tag_the_registry_shows_late_is_waited_for(github, build, naps, before):
+    """v0.62.0's seal, 2026-12-31: the registry took the tag, and the read right after it still
+    said there was none. Waited for, and written once. Mutation probe: read once -> refuses."""
+    state, api = github
+    registry = LaggingRegistry(state.journal, lag=2)
+    if before is not None:
+        registry.tags[f"{REPOSITORY}/central:{TAG}"] = before
+    release = seal(api, registry, build)
+    assert release["draft"] is False and state.refs[TAG] == REVISION
+    assert [tag for tag, _ in registry.writes] == [f"{REPOSITORY}/{name}:{TAG}" for name in IMAGES]
+    assert naps == [*release_seal.READ_BACK[:2]] * len(IMAGES)
 
 
 # --- 5, 6, 7. stage, publish, reconcile ----------------------------------------------------------
