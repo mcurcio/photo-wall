@@ -382,7 +382,7 @@ type = "layers"
 containers = ["appliance"]
 # Siblings are `|` (independent), never `:`: a real dependency is its own layer.
 layers = ["boot | netboot_init", "bootstrap | central_post | node_boot_handoff",
-          "apps", "health", "display_host | host", "kernel | feed | feed_socket"]
+          "apps", "health", "display_host | host | logs", "kernel | feed | feed_socket"]
 exhaustive = true
 exhaustive_ignores = ["process_identity"]
 
@@ -434,6 +434,16 @@ name = "Host core reaches no sibling context"
 type = "forbidden"
 source_modules = ["appliance.host"]
 forbidden_modules = ["appliance.display_host", "appliance.health", "appliance.apps", "appliance.boot",
+                     "appliance.netboot_init", "appliance.bootstrap", "appliance.central_post",
+                     "appliance.node_boot_handoff"]
+
+[[tool.importlinter.contracts]]
+# The log reader ships alone and judges nothing: it reaches the bus's library and the contracts (0051).
+name = "The log reader reaches no other context"
+type = "forbidden"
+source_modules = ["appliance.logs"]
+forbidden_modules = ["appliance.display_host", "appliance.health", "appliance.apps", "appliance.boot",
+                     "appliance.host", "appliance.kernel", "appliance.feed", "appliance.feed_socket",
                      "appliance.netboot_init", "appliance.bootstrap", "appliance.central_post",
                      "appliance.node_boot_handoff"]
 

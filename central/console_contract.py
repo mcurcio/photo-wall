@@ -51,6 +51,7 @@ from central.fleet.needs_you import (
 )
 from central.fleet.node_calibration import TrialBegin, TrialEdit, TrialStep
 from central.fleet.node_layers import NodeLayersView
+from central.fleet.node_log import NodeLogView
 from central.fleet.pi_reboot import (
     NODE_REBOOT_SECONDS,
     NODE_REBOOTS_PATH,
@@ -184,7 +185,7 @@ CONSOLE_VIEWS: Final[tuple[type[BaseModel], ...]] = (    # answers the console r
     PlayerRestartsView, NodeLayersView, NodeRebootsView,
     NodeNeed, PlayerNeed, PortNeed, DisplayNeed, NeedsYouCount, FrameNamed, CentralJobView, CentralFaultView, CentralLayerView,
     SkipAccepted, PauseView, NeverShowAdded, NeverShowListView, ShowNowEnds,
-    DisplaySetupView, RunStarted, NotificationsView, ChannelTested)
+    DisplaySetupView, RunStarted, NotificationsView, ChannelTested, NodeLogView)
 CONSOLE_ALIASES: Final[Mapping[str, object]] = {     # named types a view's fields take, by their name
     "Lux": Lux, "LightColour": LightColour, "Reading": Reading, "NeedsYou": NeedsYou}
 # The seconds of each photo a Transition must leave free: the Player's preparation time

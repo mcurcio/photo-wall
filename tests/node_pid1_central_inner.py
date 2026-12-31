@@ -137,6 +137,7 @@ subprocess.run(
         "photo-wall-app-broker.service",
         "photo-wall-health.service",
         "photo-wall-bus.service",
+        "photo-wall-logs.service",
     ],
     check=True,
 )

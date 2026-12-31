@@ -69,6 +69,7 @@ from test_fleet_attempts import DEVICE_ID, SERIAL
 from appliance.kernel.capacity import LINES
 from appliance.kernel.display_paths import DISPLAY_UNIT, RUNTIME, WAYLAND_SOCKET
 from central.fleet.node_bus_presence import bus_links_in
+from central.fleet.node_log import PgNodeLogs
 from central.infra.node_link_store import PgWallMarks
 from central.node_bus_wiring import WALL_TABLE
 from contracts.fault_order import PlayerSays, PortSays, nothing_drawn, shown_on_the_wall
@@ -1254,6 +1255,7 @@ def assert_memory_lines(node):
 
 # How long to wait for the bus's memory rows on Central's host read.
 BUS_MEMORY_WAIT_SECONDS = 60
+LOG_WAIT_SECONDS = 60    # and for a line of the Node's journal on its page
 
 
 def _bus_memory_reported(fixture, node, name, until):
@@ -1280,6 +1282,23 @@ def assert_bus_memory_reported(fixture, node):
     assert 0 < metrics["memory_peak:bus"] <= NODE_BUS_MEMORY_MAX, metrics
     assert metrics["oom_kill:bus"] == 0, metrics
     return metrics
+
+
+def assert_log_arrives(registry, node):
+    """What the Node's journal takes reaches Central's page (decision 0051): the shipped unit reads the real
+    journal as its own user and puts it on the bus. Mutation probe: drop SupplementaryGroups=systemd-journal
+    from photo-wall-logs.service -> nothing arrives."""
+    said = f"log fixture {uuid.uuid4()}"
+    node.run("logger", "-p", "user.warning", "-t", "pid1-fixture", said)
+    deadline = time.monotonic() + LOG_WAIT_SECONDS
+    while True:
+        page = PgNodeLogs(registry.db).page(DEVICE_ID, before=None, problems=True, find=said)
+        if page.entries or time.monotonic() >= deadline:
+            break
+        time.sleep(1)
+    (node.work / "node-log.json").write_text(page.model_dump_json())
+    assert [(entry.kind, entry.text) for entry in page.entries] == [("warning", said)], (
+        page, node.run("journalctl", "-u", "photo-wall-logs.service", "--no-pager"))
 
 
 def assert_bus_oom_reported(fixture, node, before):
@@ -1311,6 +1330,7 @@ def test_node_pid1_lifecycle(node_pid1_inputs, node_host, registry, tmp_path, ph
                 first.verify_image_mounts(components_dir)
                 first.verify_bus()
                 reported = assert_bus_memory_reported(fixture, first)
+                assert_log_arrives(registry, first)
                 first.player_survives_display_restarts(DISPLAY_RESTARTS)
             if phase in ("success", "outage"):
                 bind_and_hand_off(fixture, first, "handoff")

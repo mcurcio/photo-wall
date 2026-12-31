@@ -5,3 +5,5 @@ g pw-node-feeds 10007
 m pw-health pw-node-feeds
 u pw-bus 10008 "Photo Wall Node bus" /nonexistent
 g i2c -
+u pw-logs 10009 "Photo Wall log reader" /nonexistent
+m pw-logs systemd-journal

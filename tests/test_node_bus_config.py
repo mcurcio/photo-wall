@@ -46,6 +46,7 @@ from contracts.node_link import (
     NODE_MAX_PAYLOAD,
     NODE_MAX_PENDING,
     NODE_MAX_STREAMS,
+    NODE_READER_DENY,
     NODE_READER_IMPORTS,
     NODE_READER_PUBLISH,
     NODE_READER_SUBSCRIBE,
@@ -196,7 +197,7 @@ def test_the_shipped_node_config_is_loopback_domain_node_and_caps_every_stream()
     assert config["accounts"][NODE_DOOR_ACCOUNT] == {
         "users": [{"user": NODE_READER_USER, "password": NODE_READER_USER,
                    "allowed_connection_types": list(DOOR_CONNECTIONS),
-                   "permissions": {"publish": {"allow": list(NODE_READER_PUBLISH)},
+                   "permissions": {"publish": {"allow": list(NODE_READER_PUBLISH), "deny": list(NODE_READER_DENY)},
                                    "subscribe": {"allow": list(NODE_READER_SUBSCRIBE)}}}],
         "imports": [{"service": {"account": "API", "subject": subject}, "to": to}
                     for subject, to in NODE_READER_IMPORTS.items()]}
@@ -501,11 +502,11 @@ def test_the_store_lines_fill_the_store_and_each_slice_stays_in_its_line():
     mib, kib = 1024 * 1024, 1024
     assert {name: (line.pipe, line.declarer, line.streams, line.max_bytes) for name, line in STORE_LINES.items()} == {
         "host": (Pipe.FLEET, "host", 2, 768 * kib), "apps": (Pipe.FLEET, "apps", 3, 1536 * kib),
-        "display": (Pipe.FLEET, "display", 3, 1536 * kib),
+        "display": (Pipe.FLEET, "display", 3, 1536 * kib), "logs": (Pipe.FLEET, "logs", 2, 1024 * kib),
         "content": (Pipe.SHOW, "content", 2, 1280 * kib), "player": (Pipe.SHOW, "player", 3, 4608 * kib)}
-    assert sum(line.max_bytes for line in STORE_LINES.values()) + WALL_STREAM_BYTES == 10 * mib
+    assert sum(line.max_bytes for line in STORE_LINES.values()) + WALL_STREAM_BYTES == 11 * mib
     assert NODE_STORE_BYTES == 12 * mib
-    assert sum(line.streams for line in STORE_LINES.values()) + 1 == 14 < NODE_MAX_STREAMS == 17
+    assert sum(line.streams for line in STORE_LINES.values()) + 1 == 16 < NODE_MAX_STREAMS == 17
 
     state = state_bucket("display", KeyTable({"mode": 256}))
     records = event_buffer("display", "record", 512 * kib)

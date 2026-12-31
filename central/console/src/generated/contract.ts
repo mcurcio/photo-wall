@@ -405,6 +405,15 @@ export interface LightsCause {
   kind: "lights";
 }
 
+export interface LogEntryView {
+  at: number;
+  boot: string | null;
+  kind: "error" | "warning" | "information" | "missing";
+  repeated: number;
+  source: string;
+  text: string;
+}
+
 export interface LoggedOut {
   end_session: string | null;
 }
@@ -518,6 +527,12 @@ export interface NodeLayersView {
   node: NodeLayerView;
   player: PlayerLayerView;
   ports: PortLayerView[];
+}
+
+export interface NodeLogView {
+  entries: LogEntryView[];
+  kept: boolean;
+  older: number | null;
 }
 
 export interface NodeNeed {

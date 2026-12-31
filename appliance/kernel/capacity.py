@@ -125,6 +125,10 @@ LINES: Final[tuple[MemoryLine, ...]] = (
     MemoryLine("display-controller", 64 * MIB, "E (W4)",
                cgroup="photo-wall-display-controller.service", parent="base"),
     MemoryLine("health", 64 * MIB, "E (W4); unchanged", cgroup="photo-wall-health.service", parent="base"),
+    # The log reader's own slice (decision 0051): what the Node logs can squeeze nothing but the reader.
+    MemoryLine("logs", 48 * MIB, "E: a bus session (HostCore, the same shape, M 26) and journalctl",
+               cgroup="photowalllogs.slice"),
+    MemoryLine("log-reader", 48 * MIB, "the slice's whole line", cgroup="photo-wall-logs.service", parent="logs"),
     # The bus's own slice, outside the base slice (E-E3C-CUT-6), and persistent, so its counters
     # survive the bus's restarts (erratum E-E3C-S5-3); the unit is its one member.
     MemoryLine("bus", NODE_BUS_MEMORY_MAX,

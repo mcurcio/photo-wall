@@ -192,7 +192,7 @@ def test_the_sidebar_groups_home_frames_show_fleet_and_settings_in_a_fixed_order
                               ("Show", [LABELS[s] for s in ("now", "scenes", "never-show", "schedule", "sources")]),
                               ("Fleet", ["Hardware", "Releases"]),
                               ("Settings", ["Photo library", "Photo fit", "House", "House › Lights", "Home Assistant", "Paper profiles",
-                                            "People and access"])):
+                                            "Notifications", "People and access"])):
             expect(nav.get_by_role("list", name=group, exact=True).get_by_role("link")
                    ).to_have_text(labels)
         expect(nav.get_by_role("list").first).to_have_accessible_name("Home")

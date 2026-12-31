@@ -35,6 +35,7 @@ LAUNCHERS = {
     "host-core": "appliance.host.host_runner",
     "app-broker": "appliance.apps.broker_runner",
     "health-judge": "appliance.health.runner",
+    "log-reader": "appliance.logs.runner",
 }
 
 pytestmark = pytest.mark.skipif(not BUILT, reason="set PHOTO_WALL_LOCAL_REPO to a "
@@ -112,7 +113,7 @@ report["wants"] = str(wants.resolve()) if wants.is_symlink() else None
 report["sysusers"] = Path("/usr/lib/sysusers.d/photo-wall-node.conf").read_text()
 report["tmpfiles"] = Path("/usr/lib/tmpfiles.d/photo-wall-node.conf").read_text()
 report["users"] = {name: pwd.getpwnam(name).pw_uid for name in
-                   ("pw-player", "pw-display", "pw-health", "pw-bus")}
+                   ("pw-player", "pw-display", "pw-health", "pw-bus", "pw-logs")}
 report["feeds"] = [grp.getgrnam("pw-node-feeds").gr_gid, grp.getgrnam("pw-node-feeds").gr_mem]
 report["abi"] = json.loads(Path("/usr/lib/photo-wall/node/abi.json").read_text())
 report["depends"] = subprocess.run(["dpkg-query", "-W", "-f", "${Depends}", "photo-wall-node"],
@@ -162,7 +163,7 @@ def test_the_system_users_and_runtime_directories_are_installed(report):
     assert report["sysusers"] == (REPO / "debian/photo-wall-node.sysusers").read_text()
     assert report["tmpfiles"] == (REPO / "debian/photo-wall-node.tmpfiles").read_text()
     assert report["users"] == {"pw-player": 10004, "pw-display": 10005,
-                               "pw-health": 10006, "pw-bus": 10008}
+                               "pw-health": 10006, "pw-bus": 10008, "pw-logs": 10009}
     assert report["feeds"] == [10007, ["pw-health"]]
 
 

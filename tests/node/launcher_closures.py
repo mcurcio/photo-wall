@@ -35,6 +35,9 @@ FORBIDDEN: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType({
     "host-core": (*_EVERY, "appliance.apps", "appliance.display_host", "appliance.health",
                   "appliance.boot"),
     "app-broker": (*_EVERY, "appliance.host"),
+    # The log reader: the journal and the bus, nothing of the Node's own.
+    "log-reader": (*_EVERY, "appliance.host", "appliance.apps", "appliance.display_host", "appliance.health",
+                   "appliance.boot", "appliance.kernel"),
     # The card's chooser reads the two node feeds alone: no bus (decision 0038, step 5).
     "health-judge": (*_EVERY, "nodeapi", "nats"),
 })

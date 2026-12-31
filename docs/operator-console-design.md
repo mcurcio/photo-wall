@@ -404,7 +404,7 @@ Every setting a power user expects, with exactly one home: 136 settings (numbere
 | 121 | Node name | Hardware › the Node's page | serial short code | S |
 | 122 | HDMI port → Frame (binding) | Frame page › Hardware (also shown on the Node's page, read-only link) | unbound | M |
 | 123 | Replace with… (move Frame to new Node) | Frame page › Hardware | n/a | M |
-| 124 | Log level / debug bundle | Hardware › the Node's page › Logs | normal | S |
+| 124 | Log level / debug bundle (not built: the Node's page › Log shows and saves what it logs, [0051](decisions/0051-a-nodes-log-on-its-page.md)) | Hardware › the Node's page › Log | normal | S |
 
 ### Settings
 

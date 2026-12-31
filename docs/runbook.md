@@ -1711,3 +1711,13 @@ On the Pi, the controller's journal (above) logs each attempt; each is also a `d
 - Night off is seeded on: 23:00 to 07:00, every day, every Frame there was at deploy, displays off. It waits for the house's zone: save Settings › House after deploy, then check Night off on the week page's Power lane.
 
 **Bench step (2a).** On the test Pi, with a release carrying #86 on it: set Night off's off time two minutes ahead and its on time two minutes after that; confirm the monitor goes off within a minute of the off time and on within a minute of the on time, and read the report's `in_force` at each. NOT RUN until such a release is on the Pi.
+
+## A Node's log
+
+The Node's page › **Log** shows what that Node logged ([0051](decisions/0051-a-nodes-log-on-its-page.md)): the newest first, by its starts, a week of it. Filter to warnings and errors, find words or a part's name, or **Save the whole log** as a text file.
+
+- **What is there:** everything Photo Wall's own units say from information up, and warnings and errors from anything else, the kernel included. Debug lines stay on the Node.
+- **"Lines are missing here":** the Node logged faster than it may send (512 KiB at once, then 1 MiB an hour). Its own journal has them: `journalctl` on the Node, until it restarts.
+- **"Part of the log did not reach Central":** the Node was away from Central for longer than its bus holds (1 MiB of log).
+- **Nothing at all:** the Node runs a version from before this, or its reader is down: `systemctl status photo-wall-logs.service` on the Node. The reader restarts by itself, has 48 MiB of its own, and nothing else on the Node waits for it.
+- **Who can read it:** a person or machine that may read the console. The Node's read-only door refuses it.
