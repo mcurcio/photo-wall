@@ -11,8 +11,9 @@ reader that depends on its freshness, `Runtime._pending_windows`, is kept right 
 House, which saves the processed instant (`save_processed_in`) before it moves the house's time.
 
 A save wakes the scheduler and every Player socket when it commits (`notify_if_written_in`,
-central/infra/player_state_wakes.py), whoever wrote it: an operator's Scene, Program or activation
-is planned at once, not at the scheduler's next rest (central/scheduler.py)."""
+central/infra/player_state_wakes.py): an operator's Scene, Program or activation is planned at once,
+not at the scheduler's next rest (central/scheduler.py). A save by the scheduler's own tick wakes only
+the sockets: that tick plans over it."""
 
 from collections.abc import Callable
 from contextlib import contextmanager
@@ -90,7 +91,7 @@ class RuntimeStore:
             "changed_by=EXCLUDED.changed_by",
             {"snapshot": Jsonb(after), "at": at, "by": by},
         )
-        notify_if_written_in(conn)
+        notify_if_written_in(conn, by=by)
 
     def read(self) -> Runtime:
         """The Runtime as last committed, in one READ ONLY snapshot: a read takes no lock, so it

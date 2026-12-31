@@ -1,7 +1,6 @@
 """A count of wakes heard from PostgreSQL's NOTIFY: how a loop in Central's web process waits for another
 transaction's commit, in whichever process it was made, without a timer. Who notifies, and when, is each
-channel's own: central/infra/player_state_wakes.py (a Player's state may have changed) and
-central/infra/node_statement_wakes.py (what a Node states of itself changed)."""
+channel's own module: central/infra/*_wakes.py."""
 from __future__ import annotations
 
 import asyncio
@@ -18,11 +17,13 @@ _LISTEN_RETRY_SECONDS: Final = 1.0
 class CommitWakes:
     """A count of wakes, so a waiter never misses one that came between two waits: `wake` from any
     thread, `after` on the event loop, `listen` for every process's commits on `channels`, on one
-    connection named `application`. `listening` says whether that LISTEN is up now: while it is
+    connection named `application`; a NOTIFY whose payload is `ignored` (its channel's own word for who
+    wrote) wakes nobody here. `listening` says whether that LISTEN is up now: while it is
     not, a NOTIFY can be lost, so a reader that caches on these wakes trusts nothing."""
 
-    def __init__(self, channels: tuple[str, ...], application: PoolName) -> None:
-        self._channels, self._application = channels, application
+    def __init__(self, channels: tuple[str, ...], application: PoolName, *,
+                 ignored: str | None = None) -> None:
+        self._channels, self._application, self._ignored = channels, application, ignored
         self._lock = threading.Lock()
         self._count = 0
         self._listening = False
@@ -46,7 +47,11 @@ class CommitWakes:
         with self._lock:
             self._listening = False
 
-    def wake(self, _payload: str = "") -> None:
+    def _notified(self, payload: str) -> None:
+        if payload != self._ignored:
+            self.wake()
+
+    def wake(self) -> None:
         with self._lock:
             self._count += 1
             waiters, self._waiters = self._waiters, []
@@ -69,7 +74,7 @@ class CommitWakes:
         """Until cancelled: LISTEN on one connection of its own, waking on each NOTIFY and on every
         (re)connect (notifications sent while none listened are lost)."""
         await listen(dsn, self._channels, application=self._application,
-                     connected=self._connected, notified=self.wake, disconnected=self._disconnected,
+                     connected=self._connected, notified=self._notified, disconnected=self._disconnected,
                      retry_seconds=_LISTEN_RETRY_SECONDS)
 
 

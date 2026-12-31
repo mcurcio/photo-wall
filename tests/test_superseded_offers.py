@@ -87,6 +87,36 @@ def test_offers_the_player_never_acknowledged_stay_and_reach_the_limit(registry,
     assert "offer_backpressure" in caplog.text
 
 
+def test_a_player_back_from_an_outage_is_offered_a_plan_by_the_next_tick(registry):
+    """Its unacknowledged offers reached the limit; it acknowledges the newest. The tick that hears so
+    plans before settle drops the others, so it asks for another at once, and that one offers."""
+    coordinator, player = _over_an_hour_long_turn(registry, CoordinationLimits(max_offers=20))
+    for _ in range(40):
+        registry.clock.advance(TICK)
+        held = coordinator.advance()
+        assert held.wake_at > registry.clock.utc()      # nothing to drop: no tick every second
+    _acknowledge(coordinator, player, 1)
+    assert coordinator.advance().wake_at <= registry.clock.utc()
+    assert _stored(registry) == [20]
+    assert coordinator.advance().wake_at > registry.clock.utc()
+    assert _stored(registry) == [20, 21]
+
+
+def test_a_player_left_out_by_a_failure_is_tried_again_at_once_and_only_once(registry, monkeypatch):
+    coordinator, _ = _over_an_hour_long_turn(registry)
+    offer = coordinator._offer
+
+    def fails(*_args) -> None:
+        raise RuntimeError("a lock timed out")
+    monkeypatch.setattr(coordinator, "_offer", fails)
+    registry.clock.advance(2 * TURN)
+    assert coordinator.advance().wake_at <= registry.clock.utc()
+    assert coordinator.advance().wake_at > registry.clock.utc()     # it lasts: no plan every second
+    monkeypatch.setattr(coordinator, "_offer", offer)
+    coordinator.advance()
+    assert _stored(registry) == [1, 2]
+
+
 def test_an_offer_holding_a_layer_no_later_offer_has_stays(registry):
     """The Default Scene's Run is cancelled, so later plans leave its hour-long layer out; an offer still
     holds it, for the Player may hold its bytes. Mutation probe: drop without comparing layers ->

@@ -3,8 +3,8 @@ serial, each feeding `central/infra/node_state_mirror.py`, so the process reads 
 memory. The web process (central/app.py) and the worker (central/node_bus_wiring.py) each run one.
 
 It follows the enrolled set as FleetHub's look does in the worker (`enrolled_serials_in`): at start, at
-each wake its caller hands it (the Player state commits every enrolment and retirement is, and a Node's
-first boot offer, heard on the process's own LISTEN) and at most HUB_LOOK_SECONDS after the last look, which bounds a missed
+each wake its caller hands it (an enrolment, a retirement or a Node's
+first boot offer, central/infra/equipment_wakes.py, heard on the process's own LISTEN) and at most HUB_LOOK_SECONDS after the last look, which bounds a missed
 wake. A serial that joins gets a watch; one that leaves has its watch stopped and its values dropped.
 A watch never ends by itself (it reconnects); one that raises is a failure of the process and ends
 `run`. Each watch connects as the worker's links do, Central's user in the Node's hub account, so the
