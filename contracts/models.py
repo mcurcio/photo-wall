@@ -388,6 +388,24 @@ class UnfilledSpan(Model):
         return self
 
 
+class SparePhoto(Model):
+    """A photo a continuation may show that this plan does not play (decision 0055): one its Frame
+    has shown in this Scene, still allowed there. `spare_id` names it by its Output, Run and copy, so
+    it is the same in every plan that lists it. The Player shows it only when it still holds the copy:
+    it is never fetched, reported or counted against readiness."""
+
+    spare_id: Identifier
+    variant: Variant
+    crop: PhotoCrop
+    after_end: AfterEnd = "leave_as_is"
+
+    @model_validator(mode="after")
+    def still(self) -> Self:
+        if self.variant.duration is not None or self.variant.media_type == "video/mp4":
+            raise ValueError("a spare is a still photo")
+        return self
+
+
 class Continuation(Model):
     """Central's "repeat until E" for one Run on one Output (0017 C2; decision 0032, slice B): what
     the Frame plays past the layers its plan holds for it, until `until`, with no word from Central.
@@ -423,12 +441,23 @@ class Continuation(Model):
     # Decision 0054: each still too shows for as long as its layer does in the plan, not for
     # `seconds` (One video leads: every Frame's list repeats the same steps). Serialised only when true.
     keeps_steps: bool = False
+    # Decision 0055: shown before `photos` in each round, each for `seconds`, in this order (the
+    # longest unseen first); only those the Player holds. Serialised only when non-empty.
+    spares: tuple[SparePhoto, ...] = ()
+
+    @model_validator(mode="after")
+    def spares_keep_no_steps(self) -> Self:
+        if self.spares and self.keeps_steps:
+            raise ValueError("a continuation that keeps its steps has no spares")
+        return self
 
     @model_serializer(mode="wrap")
-    def serialize_keeps_steps(self, handler):
+    def serialize_only_when_set(self, handler):
         value = handler(self)
         if not self.keeps_steps:
             value.pop("keeps_steps", None)
+        if not self.spares:
+            value.pop("spares", None)
         return value
 
 
@@ -488,6 +517,9 @@ class Plan(Model):
             return
         layers = {layer.assignment_id: layer for layer in self.layers}
         named: set[str] = set()
+        spares = [spare.spare_id for each in self.continuations for spare in each.spares]
+        if len(set(spares)) != len(spares) or not layers.keys().isdisjoint(spares):
+            raise ValueError("spare named twice")
         for continuation in self.continuations:
             for photo in continuation.photos:
                 layer = layers.get(photo)

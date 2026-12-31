@@ -390,6 +390,18 @@ def useful_for(candidate: Candidate, slot: Slot, settings: FitSettings) -> bool:
 SHAPE_RATIO_SLACK = 0.02
 
 
+def _shape_class(target: FitTarget, crop_limit: float, *, video: bool) -> ShapeClass:
+    low, high = band(target.aspect, crop_limit)
+    width, height = target.output_px
+    return ShapeClass(video=video, min_ratio=low * (1 - SHAPE_RATIO_SLACK),
+                      max_ratio=high * (1 + SHAPE_RATIO_SLACK), min_width=width, min_height=height)
+
+
+def still_bounds(target: FitTarget, crop_limit: float) -> ShapeBounds:
+    """`shape_bounds` of one Frame for photos alone, no video (decision 0055 counts what fits by it)."""
+    return ShapeBounds(classes=(_shape_class(target, crop_limit, video=False),))
+
+
 def shape_bounds(slots: Sequence[Slot]) -> ShapeBounds:
     """What the store may pre-filter a Scene's line by (follow-up S3): per slot class, the
     fit rule's ratio band (`band`, widened by `SHAPE_RATIO_SLACK`), whether the Frame shows
@@ -403,11 +415,7 @@ def shape_bounds(slots: Sequence[Slot]) -> ShapeBounds:
         target = slot.target
         if target is None:
             continue
-        low, high = band(target.aspect, slot.crop_limit)
-        width, height = target.output_px
-        classes[ShapeClass(video=target.video, min_ratio=low * (1 - SHAPE_RATIO_SLACK),
-                           max_ratio=high * (1 + SHAPE_RATIO_SLACK), min_width=width,
-                           min_height=height)] = None
+        classes[_shape_class(target, slot.crop_limit, video=target.video)] = None
     return ShapeBounds(classes=tuple(classes))
 
 

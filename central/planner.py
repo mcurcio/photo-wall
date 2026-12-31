@@ -54,11 +54,13 @@ from central.wall_plan.assignment import (
     WallLimits,
     WallPlan,
     candidate_shape_fit,
+    fit_of,
     fits_slot,
     frame_clock_uncertainty,
     layer_after_end,
     plan_wall,
     shape_bounds,
+    still_bounds,
     useful_for,
     variant_usable,
 )
@@ -68,7 +70,7 @@ from central.wall_plan.continuation import (
     ListedPhoto,
     continuation_lists,
 )
-from central.wall_plan.fit import FitTarget, fit_target
+from central.wall_plan.fit import Fits, FitTarget, fit_target
 from central.wall_plan.fit_settings import FitSettings
 from central.wall_plan.order import (
     LineAnswer,
@@ -85,6 +87,7 @@ from central.wall_plan.order import (
 )
 from central.wall_plan.pace import PACED
 from central.wall_plan.selection import crop_limit_of
+from central.wall_plan.spares import SpareCandidate, SpareSource, enough_fitting, spare_allowance
 from central.wall_plan.video_turns import AFTER_VIDEO, JOIN, Turn, after_video_id, turn_after
 from contracts.models import (
     AfterEnd,
@@ -223,6 +226,8 @@ class PlayerProposal(Model):
     # Decision 0032 (slice B): each Run's continuation on each of this Player's Outputs past its
     # layers (central/wall_plan/continuation.py `continuation_lists`).
     continuations: tuple[Continuation, ...] = ()
+    # Decision 0055: the photos any of its continuations may list as spares now, by asset id.
+    may_spare: frozenset[str] = frozenset()
 
 
 class Projection(Model):
@@ -909,12 +914,15 @@ class _ProjectionBuilder:
         house: HouseTime,
         actions: _Applied | None = None,
         paced: PacedPlan | None = None,
+        spare_source: SpareSource | None = None,
     ) -> None:
         self.house = house          # On this day's date (roadmap 2b)
         # Decision 0036, slice 3: what the wall actions change this pass; `fixed_photos` the
         # photo of each layer they keep whole (a held layer, an offered successor).
         self.actions = actions or _Applied()
         self.paced = paced or PacedPlan()      # decision 0054 (central/planner_paced.py)
+        self.spare_source = spare_source or SpareSource()      # decision 0055
+        self.may_spare: dict[str, set[str]] = {}
         self.fixed_photos: dict[str, str] = {}
         self.offered_fixed: list[PlannedPhoto] = []
         self.limits, self.sources, self.lines, self.authored, self.locks = (
@@ -1227,7 +1235,10 @@ class _ProjectionBuilder:
 
     def _pool_keys(self, pool: str) -> frozenset[str]:
         """The photo library pool keys a slot pool's Sources name (a Source with none adds none)."""
-        return frozenset(line.pool_key for ref in self.pool_refs.get(pool, ())
+        return self._keys_of(self.pool_refs.get(pool, ()))
+
+    def _keys_of(self, source_refs: Sequence[str]) -> frozenset[str]:
+        return frozenset(line.pool_key for ref in source_refs
                          if (line := self.sources.get(ref)) is not None
                          and line.pool_key is not None)
 
@@ -1638,6 +1649,7 @@ class _ProjectionBuilder:
     def _continuations(self, intents: Sequence[Intent], known_until: float,
                        max_clock_uncertainty: float,
                        frame_uncertainty: Mapping[str, float] | None,
+                       planned: Sequence[PlannedPhoto],
                        ) -> dict[str, tuple[Continuation, ...]]:
         """Each Player's continuations (central/wall_plan/continuation.py `continuation_lists`),
         kept off the walk's extents and every other Frame's list."""
@@ -1648,8 +1660,66 @@ class _ProjectionBuilder:
         guard = {binding.frame_id: 2 * frame_clock_uncertainty(
             binding.frame_id, max_clock_uncertainty, frame_uncertainty)
             for _, binding in self.frames.values()}
-        return continuation_lists(self._segments(intents, known_until), extents=extents,
-                                  guard=guard)
+        return continuation_lists(self._with_spares(self._segments(intents, known_until), planned),
+                                  extents=extents, guard=guard)
+
+    def _with_spares(self, segments: Sequence[ContinuationSegment],
+                     planned: Sequence[PlannedPhoto]) -> list[ContinuationSegment]:
+        """Decision 0055: each segment with the photos its Frame showed last in its Scene that it may
+        still show, and how many of them it may list (central/wall_plan/spares.py). None for hand-placed
+        photos, nor for one that keeps its steps' lengths."""
+        if not self.spare_source.shown:
+            return list(segments)
+        views = {intent.run_id: intent for intent in self.turns.values() if intent.kind == "media"}
+        pools = [self._keys_of(views[segment.run_id].source_refs) if segment.run_id in views
+                 else frozenset() for segment in segments]
+        on_wall = len({photo.asset_id for photo in planned if photo.asset_id is not None})
+        found = []
+        for segment, keys in zip(segments, pools, strict=True):
+            view = views.get(segment.run_id)
+            if view is not None and keys and not view.asset_refs and not segment.keeps_steps:
+                frames = len({other.frame_id for other, others in zip(segments, pools, strict=True)
+                              if others & keys})
+                # The continuation is whole without its spares: a read that fails leaves them out alone.
+                try:
+                    segment = self._spares_of(segment, view, keys, frames, on_wall)
+                except Exception as error:   # noqa: BLE001 - the bulkhead names it
+                    self.refuse(view, error)
+            found.append(segment)
+        return found
+
+    def _spares_of(self, segment: ContinuationSegment, view: Intent, keys: frozenset[str],
+                   frames: int, on_wall: int) -> ContinuationSegment:
+        shown = self.spare_source.shown.get((segment.frame_id, view.scene_id), ())
+        target = self._target(segment.frame_id)
+        if not shown or target is None:
+            return segment
+        crop_limit = crop_limit_of(view.selection, self.settings)
+        held = self.lines.holding(keys, frozenset(shown))
+        spares = tuple(spare for asset_id in shown
+                       if asset_id in held and asset_id not in self.actions.never
+                       and (spare := self._spare(asset_id, target, crop_limit, view)) is not None)
+        if not spares:
+            return segment
+        fitting = self.lines.fitting(keys, still_bounds(target, crop_limit),
+                                     limit=enough_fitting(on_wall, frames))
+        limit = spare_allowance(fitting, on_wall, frames)
+        if limit:
+            self.may_spare.setdefault(segment.player_id, set()).update(
+                spare.candidate.asset_id for spare in spares)
+        return segment.model_copy(update={"spares": spares, "spare_limit": limit})
+
+    def _spare(self, asset_id: str, target: FitTarget, crop_limit: float,
+               view: Intent) -> SpareCandidate | None:
+        """The photo as a spare on a Frame: a still with a usable copy that fits there now, else None."""
+        candidate = self.spare_source.candidates.get(asset_id)
+        if (candidate is None or candidate.kind != "image" or candidate.variant is None
+                or not variant_usable(candidate, target, self.settings)):
+            return None
+        verdict = fit_of(candidate, target, crop_limit, self.settings)
+        if not isinstance(verdict, Fits):
+            return None
+        return SpareCandidate(candidate=candidate, crop=verdict.crop, after_end=_after_end(view, still=True))
 
     def result(self, window: PlanWindow, history: WallHistory,
                max_clock_uncertainty: float, *,
@@ -1659,13 +1729,14 @@ class _ProjectionBuilder:
         planned, acquisitions, measurements = self.plan(
             window, history, max_clock_uncertainty, reserved, frame_uncertainty)
         continuations = self._continuations(tuple(self.turns.values()), known_until, max_clock_uncertainty,
-                                            frame_uncertainty)
+                                            frame_uncertainty, planned)
         players = tuple(PlayerProposal(
             player_id=player,
             layers=tuple(sorted(layers, key=lambda layer: (
                 *stack_order(layer), layer.output_id, layer.assignment_id))),
             unfilled=self._unfilled(player, layers),
             continuations=continuations.get(player, ()),
+            may_spare=frozenset(self.may_spare.get(player, ())),
         ) for player, layers in sorted(self.layers.items()))
         # A layer is offered whole, so the plan stays valid to the end of its longest layer; a
         # cut plan holds nothing new past its cut, so it is valid no further than the cut.
@@ -1704,6 +1775,7 @@ def project(
     actions: WallActions = WallActions(),
     offered: frozenset[str] | None = None,
     quiet: frozenset[str] = frozenset(),
+    spares: SpareSource = SpareSource(),
 ) -> Projection:
     """Build complete-cycle proposals without changing any supplied state.
 
@@ -1711,6 +1783,9 @@ def project(
     video, or the picture after one, plays on past the turn that placed it only while it is in it.
 
     `quiet` (decision 0054): the Frames of Pis Central does not hear from, which set no step's length.
+
+    `spares` (decision 0055): what the Frames whose Player reads spares showed last, for the
+    continuations alone; it changes no layer.
 
     `actions` (decision 0036, slice 3): a lock withdrawn by a skip, a pause or a listing is not
     kept; its successor carries `successor_id(anchor_id, cause)` (cause: the skip's, pause's or
@@ -1796,7 +1871,7 @@ def project(
         sources=lines.sources(runtime.planning_source_refs()), lines=lines,
         authored=authored_candidates, locks=locked_assignments, limits=limits,
         settings=settings, frame_outputs=frame_outputs, house=runtime.house, actions=applied,
-        paced=paced,
+        paced=paced, spare_source=spares,
     )
     if timeline.until < end:
         builder.cut_at(timeline.until, "runtime_events")

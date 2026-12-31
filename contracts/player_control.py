@@ -49,7 +49,9 @@ class ControlDelivery(Model):
 # `test_a_player_is_sent_only_what_every_player_reads`).
 SCENE_PACE: Final = "scene_pace"
 """Decision 0054: `Layer.ends_early` and `Continuation.keeps_steps`."""
-CAPABILITIES: Final[tuple[str, ...]] = (SCENE_PACE,)
+SPARE_PHOTOS: Final = "spare_photos"
+"""Decision 0055: `Continuation.spares`."""
+CAPABILITIES: Final[tuple[str, ...]] = (SCENE_PACE, SPARE_PHOTOS)
 
 
 def select_control(offer: ControlHello) -> ControlSelection | None:

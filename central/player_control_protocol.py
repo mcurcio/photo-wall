@@ -5,7 +5,7 @@ import json
 from collections.abc import Collection
 
 from contracts.models import Plan
-from contracts.player_control import SCENE_PACE
+from contracts.player_control import SCENE_PACE, SPARE_PHOTOS
 
 
 def project_state(delivery: dict, reads: Collection[str]) -> dict:
@@ -34,6 +34,9 @@ def sent_plan(plan: Plan, reads: Collection[str]) -> Plan:
         sent |= {"layers": tuple(layer.model_copy(update={"ends_early": "hold_last"}) for layer in plan.layers),
                  "continuations": tuple(each.model_copy(update={"keeps_steps": False})
                                         for each in plan.continuations)}
+    if SPARE_PHOTOS not in reads:       # decision 0055: it repeats the plan's own photos
+        sent["continuations"] = tuple(each.model_copy(update={"spares": ()})
+                                      for each in sent.get("continuations", plan.continuations))
     return plan.model_copy(update=sent)
 
 

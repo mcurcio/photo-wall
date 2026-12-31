@@ -55,7 +55,7 @@ from central.photo_library.views import (
     PhotoFacts,
     SourcePoolView,
 )
-from central.wall_plan.order import LineQuery, SourceLine
+from central.wall_plan.order import LineQuery, ShapeBounds, SourceLine
 from contracts.models import Instant, Model
 
 
@@ -432,4 +432,8 @@ class ScenePoolReader(Protocol):
                    ) -> dict[str, list[str]]:
         """Which of `pool_keys` hold each of `asset_ids` in their pool, in the caller's
         transaction; an asset none of them holds is left out."""
+        ...
+
+    def fitting_in(self, conn: Any, pool_keys: Iterable[str], shape: ShapeBounds, *, limit: int) -> int:
+        """How many in-pool photos of `pool_keys` `shape` admits, each once, up to `limit`."""
         ...

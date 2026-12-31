@@ -28,6 +28,7 @@ from contracts.models import (
     Plan,
     PlayerConfiguration,
     Revocation,
+    SparePhoto,
     UnfilledSpan,
     Variant,
 )
@@ -35,6 +36,7 @@ from contracts.photo_crop import CENTRED
 from contracts.player_control import (
     CAPABILITIES,
     SCENE_PACE,
+    SPARE_PHOTOS,
     ControlAck,
     ControlHello,
     ControlSelection,
@@ -485,7 +487,10 @@ _EVERY_PLAYER_READS = {
     "Revocation": ["assignment_ids", "authority_epoch", "mode", "plan_id", "revision", "sequence"],
 }
 _CENTRALS_OWN = {"UnfilledSpan": ["on_its_way"]}     # never sent (`sent_plan`)
-_NEGOTIATED = {SCENE_PACE: {"Layer": ["ends_early"], "Continuation": ["keeps_steps"]}}   # only to a Player that offered it
+_NEGOTIATED = {     # only to a Player that offered it
+    SCENE_PACE: {"Layer": ["ends_early"], "Continuation": ["keeps_steps"]},
+    SPARE_PHOTOS: {"Continuation": ["spares"], "SparePhoto": ["after_end", "crop", "spare_id", "variant"]},
+}
 
 
 def test_a_player_is_sent_only_what_every_player_reads():
@@ -501,7 +506,7 @@ def test_a_player_is_sent_only_what_every_player_reads():
     apart = [_CENTRALS_OWN, *_NEGOTIATED.values()]
     sent = {name: [field for field in fields if not any(field in each.get(name, []) for each in apart)]
             for name, fields in found.items()}
-    assert sent == _EVERY_PLAYER_READS
+    assert {name: fields for name, fields in sent.items() if fields} == _EVERY_PLAYER_READS
 
 
 def paced_plan() -> tuple[PlayerConfiguration, Plan]:
@@ -525,6 +530,24 @@ def test_a_scenes_pace_reaches_only_a_player_that_reads_it():
     sent = {**project_state(delivery, (SCENE_PACE,)), "delivery_id": "1" * 32, "delivery_sequence": 1,
             "server_time": 0.0}
     assert PlayerService._state(sent).plan == plan
+
+
+def test_spare_photos_reach_only_a_player_that_reads_them():
+    """Decision 0055: a Player on an older release repeats the plan's own photos, whichever other field
+    it reads. Mutation probe: send `spares` to every Player (`sent_plan`)."""
+    configuration, plan = after_end_plan()
+    kept = plan.layers[0]
+    spare = SparePhoto(spare_id="spare-1", crop=kept.crop,
+                       variant=kept.variant.model_copy(update={"asset_id": "shown-before"}))
+    plan = plan.model_copy(update={"continuations": (Continuation(
+        output_id="HDMI-A-1", run_id="run-1", photos=("kept",), start=20, seconds=5, spares=(spare,)),)})
+    delivery = {"configuration": configuration, "plan": plan, "commits": (), "revocations": ()}
+    for reads in ((), (SCENE_PACE,)):
+        assert "spare" not in json.dumps(project_state(delivery, reads))
+    for reads in ((SPARE_PHOTOS,), (SCENE_PACE, SPARE_PHOTOS)):
+        sent = {**project_state(delivery, reads), "delivery_id": "1" * 32, "delivery_sequence": 1,
+                "server_time": 0.0}
+        assert PlayerService._state(sent).plan == plan
 
 
 @pytest.mark.parametrize(("offered", "reads"), [((), ()), (("scene_pace", "newer"), ("scene_pace",))])

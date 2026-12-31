@@ -316,3 +316,21 @@ def test_a_presented_report_racing_the_next_offer_still_counts_as_shown(
         first.assignment_id]
     with pytest.raises(coordination.CoordinationError, match="stale_observation"):
         observe(coordinator, player, old, second, "failed")
+
+
+def test_the_photos_a_frame_showed_last_in_a_scene_are_read_newest_first_across_passes(registry, store):
+    """Decision 0055: a new pass does not empty them, and another Frame's, another Scene's and what was
+    only offered are not among them. Mutation probe: read the current pass alone."""
+    with registry.db.transaction() as conn:
+        shown_now(store, conn,
+                  showing("s-1", "first", start=NOW), showing("s-2", "second", start=NOW + 30),
+                  showing("s-3", "first", start=NOW + 60, pass_number=2),
+                  showing("s-4", "third", start=NOW + 90, pass_number=2),
+                  showing("s-5", "elsewhere", start=NOW + 95, frame="frame-2"),
+                  showing("s-6", "other-scene", start=NOW + 96, scene="other"))
+        store.record_selected_in(conn, [showing("s-7", "offered", start=NOW + 120)], by="scheduler")
+        found = store.last_shown_in(conn, ["frame-1", "frame-3"], ["scene", "other", "none"], limit=8)
+        assert found == {("frame-1", "scene"): ("third", "first", "second"),
+                         ("frame-1", "other"): ("other-scene",)}
+        assert store.last_shown_in(conn, ["frame-1"], ["scene"], limit=2) == {
+            ("frame-1", "scene"): ("third", "first")}

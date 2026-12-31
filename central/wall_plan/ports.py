@@ -41,6 +41,12 @@ class ShownHistory(Protocol):
         Scene's current pass; selections of layers ending after `now`; each Frame's kept still."""
         ...
 
+    def last_shown_in(self, conn: Any, frame_ids: Iterable[str], scene_ids: Iterable[str], *,
+                      limit: int) -> dict[tuple[str, str], tuple[str, ...]]:
+        """For each Frame and Scene, the photos of the last `limit` rows the Frame showed in the
+        Scene, whichever pass they were in, newest first, each once (decision 0055)."""
+        ...
+
     def prune_in(self, conn: Any, *, now: float) -> None:
         """Delete selections that ended a day ago and shown rows older than SHOWN_KEEP_SECONDS."""
         ...

@@ -161,7 +161,10 @@ offer at or past that readiness's revision (`central/wall_plan/continuation.py`
 `held_reservations`), and each photo the Player reports carrying (`Readiness.carried`), each
 reserved on its Frame so the wall plan never gives it to another Frame meanwhile; and each Frame's
 reported show-clock bound, which sets that Frame's hand-over guard. Each proposal's continuations
-travel on the offered Plan, and a change to them alone is a new revision.
+travel on the offered Plan, and a change to them alone is a new revision, except one of spares
+([0055](decisions/0055-spare-photos.md)) that leaves the offered ones allowed and as many
+(`_continues_alike`). What each Frame showed last, from which spares come, is read only for Players
+that offered `spare_photos` (`_spare_source_in`).
 
 An observation naming no layer of its plan is a continuation slot when
 `contracts.continuation.continuation_source` finds the continuation, slot and source layer that
@@ -169,7 +172,8 @@ generated it at its observed time (`_observed_layer`). `_observe` records the ev
 slot's own id with `continuation_source` in its detail and the shown history against the source
 assignment; `_presented_from_an_earlier_offer` does the same for a `presented` slot of an earlier
 offer (a Frame rejoining after an outage reports under the revision it held), and the report is
-still answered stale. Neither found: `stale_binding` (403) as for any unknown id.
+still answered stale. A slot of a spare is recorded alike, but writes no shown history: a spare is no
+selection of this plan. Neither found: `stale_binding` (403) as for any unknown id.
 
 ### Cue start and late join
 

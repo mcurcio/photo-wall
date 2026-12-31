@@ -412,11 +412,12 @@ class Registry:
                 "offered_capabilities": list(request.capabilities)}, now)
             return selection
 
-    def control_reads_in(self, conn, player_id: str) -> frozenset[str]:
+    @staticmethod
+    def control_reads_in(conn, player_id: str) -> frozenset[str]:
         """What the Player offered to read beyond the envelope, of what this Central sends: judged by
         this Central's own list each time, so a Player that offered before Central was upgraded is
         sent it without another hello."""
-        row = self._control_session_in(conn, player_id)
+        row = Registry._control_session_in(conn, player_id)
         return frozenset((row and row["offered_capabilities"]) or ()) & frozenset(CAPABILITIES)
 
     def issue_control_delivery_record(self, player_id: str, epoch: int,
