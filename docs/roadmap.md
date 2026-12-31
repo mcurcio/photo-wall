@@ -292,7 +292,7 @@ The owner's first ask: "Central needs another UI pass to make sure that all of t
 
 ### 5b. Video, captions and transitions
 
-- **Outcome:** videos play muted and to the end ([0043](decisions/0043-videos-play-to-the-end.md)), at most a tenth of the slideshow; captions show date and place when turned on; crossfade, cut or slide is chosen per Scene.
+- **Outcome:** videos play muted and to the end ([0043](decisions/0043-videos-play-to-the-end.md)), in step or at the Scene's pace ([0048](decisions/0048-pace.md)), at most a tenth of the slideshow; captions show date and place when turned on; crossfade, cut or slide is chosen per Scene.
 - **In scope:** D5's rest (#40, #42), D6 (#53–#55), D7 (#56–#59).
 - **Out of scope:** clock and weather overlays (#61), burn-in protection (#68).
 - **Acceptance:** CI tests `tests/test_planner_video.py` (extended with the share), a Player test that renders caption text, `tests/browser/test_scene_flow_browser.py` extended. No bench step.

@@ -337,8 +337,6 @@ class RunView(FrozenModel):
     # who started a Show now (the 0035 actor; None for a Program's, the Default Scene's and a child Run).
     ends_at: FiniteFloat | None = None
     started_by: str | None = None
-    # Decision 0048, for the Planner alone (not served): the Run's Scene's pace.
-    pace: Pace = Field(default=InStep(), exclude=True)
 
 
 class RuntimeView(FrozenModel):
@@ -1907,7 +1905,6 @@ class Runtime:
                 children=tuple(r.children), finish_requested_at=r.finish_requested_at,
                 ended_at=r.ended_at, program_id=r.program_id, priority=r.priority,
                 activation_id=r.activation_id, ends_at=_released_at(r, self._state.runs), started_by=r.started_by,
-                pace=r.scene.pace,
             ) for r in runs),
             contributions=tuple(intents), visible=tuple(winners[k] for k in sorted(winners)),
         )

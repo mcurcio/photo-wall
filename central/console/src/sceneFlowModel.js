@@ -51,6 +51,9 @@ export const SCENE_FIELD_STEP = Object.freeze({
   media: "media",
   cycle: "playback",
   loop: "playback",
+  pace: "playback",
+  leader: "playback",
+  endsEarly: "playback",
   transition: "playback",
   fade: "playback",
   ending: "playback",
@@ -113,6 +116,7 @@ export const SCENE_ANSWER_LABELS = Object.freeze({
   media: MEDIA.label,
   cycle: PLAYBACK_LABELS.cycle,
   loop: PLAYBACK_LABELS.loop,
+  pace: PLAYBACK_LABELS.pace,
   fade: PLAYBACK_LABELS.fade,
   ending: PLAYBACK_LABELS.ending,
   keepLastPhoto: PLAYBACK_LABELS.keepLastPhoto,
@@ -130,6 +134,7 @@ const RELOADED = [
   [SCENE_ANSWER_LABELS.media, (draft) => draft.selections],
   [SCENE_ANSWER_LABELS.cycle, (draft) => Number(draft.cycleSeconds)],
   [SCENE_ANSWER_LABELS.loop, (draft) => draft.loop],
+  [SCENE_ANSWER_LABELS.pace, (draft) => draft.pace],
   // The Review answer names the style with the seconds ("Cross-fade, 1.5 s"): one value.
   [SCENE_ANSWER_LABELS.fade, (draft) => `${draft.transitionStyle}:${Number(draft.fadeSeconds)}`],
   [SCENE_ANSWER_LABELS.ending, (draft) =>

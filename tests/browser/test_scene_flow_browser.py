@@ -1339,7 +1339,20 @@ def test_each_built_scene_setting_is_set_saved_and_shown_again(page, registry):
         choose_source(form, SOURCE)
         scene_continue(page, "Playback")
 
-        # Each row shows its default; a value at its default offers no Reset.
+        # Each row shows its default; a value at its default offers no Reset. When Frames move on
+        # (decision 0048) asks its further settings only where they mean something.
+        pace = _row(form, "When Frames move on")
+        expect(pace.get_by_role("radio", name="In step", exact=True)).to_be_checked()
+        expect(_row(form, "Which video leads")).to_have_count(0)
+        pace.get_by_role("radio", name="One video leads", exact=True).check()
+        leader = _row(form, "Which video leads")
+        expect(leader.get_by_role("radio", name="The longest", exact=True)).to_be_checked()
+        leader.get_by_role("radio", name="The shortest", exact=True).check()
+        expect(_row(form, "When a video ends early")).to_have_count(0)
+        leader.get_by_role("button", name="Reset Which video leads (Default: The longest)").click()
+        early = _row(form, "When a video ends early")
+        expect(early.get_by_role("radio", name="Keep its last picture", exact=True)).to_be_checked()
+        early.get_by_role("radio", name="Play it again", exact=True).check()
         transition = _row(form, "Transition")
         expect(transition).to_contain_text("Default: Cross-fade")
         expect(transition.get_by_role("radio", name="Cross-fade", exact=True)).to_be_checked()
@@ -1370,7 +1383,8 @@ def test_each_built_scene_setting_is_set_saved_and_shown_again(page, registry):
         form.get_by_role("switch", name="Keep these Frames together", exact=True).click()
 
         scene_continue(page, "Review")
-        for answer in ("Fade between photosFade out and in, 3 s", "How it endsFades out for 4.5 s",
+        for answer in ("When Frames move onOne video leads: the longest. When a video ends early: play it again",
+                       "Fade between photosFade out and in, 3 s", "How it endsFades out for 4.5 s",
                        "Keep the last photo upOff", "Keep these Frames togetherOn"):
             expect(form).to_contain_text(answer)
         form.get_by_label("Scene name", exact=True).fill("evening-fade")
@@ -1380,6 +1394,7 @@ def test_each_built_scene_setting_is_set_saved_and_shown_again(page, registry):
         assert info.value.status == 200
         stored = _definition(page, origin, "evening-fade")
         assert stored["transition"] == {"style": "fade_out_and_in", "seconds": 3}
+        assert stored["pace"] == {"kind": "one_video_leads", "leader": "longest", "ends_early": "loop"}
         assert stored["contributions"][0]["after_end"] == "leave_as_is"
         assert (stored["outro_seconds"], stored["protect_frames"]) == (4.5, True)
         # Fades out: one more photo, which enters by the transition and then fades out.
@@ -1393,10 +1408,12 @@ def test_each_built_scene_setting_is_set_saved_and_shown_again(page, registry):
         page.reload()
         go(page, "scenes")
         _scenes(page).get_by_role("button", name="Edit Scene evening-fade", exact=True).click()
-        for answer in ("Fade between photosFade out and in, 3 s", "How it endsFades out for 4.5 s",
+        for answer in ("When Frames move onOne video leads: the longest. When a video ends early: play it again",
+                       "Fade between photosFade out and in, 3 s", "How it endsFades out for 4.5 s",
                        "Keep the last photo upOff", "Keep these Frames togetherOn"):
             expect(form).to_contain_text(answer)
         form.get_by_role("button", name="Change Playback", exact=True).click()
+        expect(_row(form, "When a video ends early").get_by_role("radio", name="Play it again", exact=True)).to_be_checked()
         expect(_row(form, "How it ends").get_by_role("radio", name="Fades out", exact=True)).to_be_checked()
         expect(form.get_by_label("Ending length", exact=True)).to_have_value("4.5")
         expect(form.get_by_label("Fade between photos", exact=True)).to_have_value("3")

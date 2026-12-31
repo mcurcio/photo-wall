@@ -11,7 +11,9 @@ and from the Player's offered plan:
 - #62, #63 how it ends: after Finish, the outro's layer, opaque black or a fading photo, which
   keeps nothing after it (`after_end`);
 - #64 keep the last photo up: each layer keeps its photo after it (`after_end`);
-- #65 keep these Frames together: another Scene on the same Frame is refused.
+- #65 keep these Frames together: another Scene on the same Frame is refused;
+- when Frames move on (decision 0048): the Scene's `pace` decides when each Frame's next layer
+  starts, and what a video that ends early shows (`ends_early`).
 
 The end of a Scene is proved on what the Frame shows: Central's real plans run through the real
 Player executor (player/executor.py, which applies each layer's after-state), with readiness and
@@ -192,6 +194,39 @@ def test_keep_frames_together_turns_another_scene_away(registry):
         refused = client.post("/v1/operator/activations", headers=AUTH,
                               json=show_now_body(other, "act-intruder", priority=10))
         assert refused.json()["reason"] == "protected_frames", refused.text
+
+
+@pytest.mark.parametrize(("pace", "changes", "ends_early"), [
+    ({"kind": "each_on_its_own"}, {"short": 10, "long": 25}, "hold_last"),
+    ({"kind": "one_video_leads", "leader": "longest", "ends_early": "loop"},
+     {"short": 25, "long": 25}, "loop"),
+    ({"kind": "one_video_leads", "leader": "shortest"}, {"short": 10, "long": 10}, "hold_last"),
+])
+def test_a_scenes_pace_reaches_the_players_plans(registry, pace, changes, ends_early):
+    """Two Frames, a 10 s and a 25 s video: when each Frame leaves its first video, and what the
+    one that ends early shows."""
+    set_house(registry.db, UTC_HOUSE)
+    players = setup_players(registry, count=2)
+    clips = {label: photo(label, taken_at=registry.clock.utc(), width=2160, height=3840, kind="video")
+             .model_copy(update={"duration": float(seconds)}) for label, seconds in (("short", 10), ("long", 25))}
+    seed_pool(registry, "library:1", tuple(clips.values()))
+    measure_all(registry, tuple(clips.values()))
+    made = {label: seed_variant(registry, clip.asset_id, digest, media_type="video/mp4", duration=clip.duration)
+            for (label, clip), digest in zip(clips.items(), PHOTOS, strict=False)}
+    app = create_app(registry.db, registry.clock, ADMIN, run_scheduler=False)
+    body = {"scene_id": "paced", "revision": 1, "cycle_seconds": 20, "loop": True, "pace": pace,
+            "contributions": [{"target": f"frame:frame-{n}", "role": f"frame-{n}", "kind": "media",
+                               "source_refs": ["library:1"]} for n in range(2)]}
+    with TestClient(app) as client:
+        _save_and_start(client, body)
+        assert _stored(app.state.coordinator, "paced")["pace"] == pace
+        firsts = {}
+        for player in players:
+            layer, *_ = sorted(_layers(app.state.coordinator, player), key=lambda layer: layer.start)
+            label = next(label for label, variant in made.items() if variant.sha256 == layer.variant.sha256)
+            firsts[label] = layer
+    assert {label: layer.end - layer.start for label, layer in firsts.items()} == changes
+    assert firsts["short"].ends_early == ends_early
 
 
 # --- What the Frame shows when the Scene ends: Central's plans run on the Player executor.
