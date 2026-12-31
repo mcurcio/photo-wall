@@ -31,6 +31,7 @@ import {
   rowSettled,
   SELECT_ALONE,
   statedLayers,
+  wentBackFrom,
 } from "./updateWall.js";
 import { Button } from "./ui/button.tsx";
 import { Link } from "./ui/link.tsx";
@@ -131,6 +132,7 @@ function Journey({ tag, skippedIds, snapshot, bootFacts, hosts, navigate, say, m
     const sent = sentRef.current.get(entry.deviceId) ?? null;
     return keepRow({ node: probeReads[entry.deviceId] ?? NOT_READ, layers: statedLayers(hosts, entry.deviceId), snapshot,
       deviceId: entry.deviceId, target, sent, skipped: member === "skipped", outside: member === "outside",
+      wentBack: wentBackFrom(read, entry.deviceId, tag),
       waitedMs: sent !== null ? nowMs - sent.atMs : rolling && rollingSince.current !== null ? nowMs - rollingSince.current : 0 });
   }) : null;
   const step = journeyStep({ releases: read, rows }, { tag }, { rolling });

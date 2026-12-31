@@ -576,10 +576,10 @@ The show does not read this clock. The Player follows Central's time on its own 
 
 ### A Frame playing its continuation (Central slow or down)
 
-Owner, 2026-11-15: a Frame cut off from Central cycles "its own next photos" from Central's plan, "as many as it has downloaded, at the Scene's pace, never a photo another Frame is using" ([0032](decisions/0032-the-player-continues-centrals-plan.md)). Past the layers its plan holds (about 5 minutes ahead), each Frame plays the continuation Central sent with that plan: the Run's photos on that Frame, cycling at the Scene's pace and Transition, until the next change Central knew of. No card shows: a Frame still showing photos is not an error. The Frame goes black, with the card, only when it holds none of its listed photos.
+Owner, 2026-11-15: a Frame cut off from Central cycles "its own next photos" from Central's plan, "as many as it has downloaded, at the Scene's pace, never a photo another Frame is using" ([0032](decisions/0032-the-player-continues-centrals-plan.md)). Past the layers its plan holds (about 5 minutes ahead), each Frame plays the continuation Central sent with that plan: the Run's photos on that Frame, cycling at the Scene's pace and Transition, until the next change Central knew of. It first shows again up to 12 photos it showed before in that Scene, the longest unseen first, when the wall has photos to spare and the Pi still has their copies ([0056](decisions/0056-spare-photos.md)). No card shows: a Frame still showing photos is not an error. The Frame goes black, with the card, only when it holds none of its listed photos.
 
 - **See it.** The Pi's Player line states it: the `frames` key's `continuing_since` for that Frame is the show time it began (read by Central, and by Galleria through the Pi's read-only door; worded "playing Central's continuation since 14:02"). Null means the Frame plays its plan's own layers.
-- **What it costs.** A list is the plan's photos of that Run on that Frame, about its 5-minute reach (about 100 photos at 3 s a photo, 30 at 10 s), so during a long outage the same photos repeat every few minutes (`CoordinationLimits.horizon_seconds` sets the reach). A Run's first turn still waits for Central's start, so a Program that begins while Central is silent is not followed: the Frame keeps its continuation until Central answers. Schedule changes made while a Pi is cut off reach it when it hears Central again.
+- **What it costs.** A list is the plan's photos of that Run on that Frame, about its 5-minute reach (about 100 photos at 3 s a photo, 30 at 10 s), and its spares, so during a long outage the same photos repeat every few minutes at a fast pace (`CoordinationLimits.horizon_seconds` sets the reach). A Run's first turn still waits for Central's start, so a Program that begins while Central is silent is not followed: the Frame keeps its continuation until Central answers. Schedule changes made while a Pi is cut off reach it when it hears Central again.
 - **Rejoining.** Nothing to do: when Central answers, the Frame keeps what it draws until the new plan's photo on it is ready, then fades to it. No black frame in between.
 - **Downloads go on.** A failed request no longer ends the Player's session: it is a fault (`central_error`, `connect_refused`, …) and the next turn tries again, and the held plan's photos keep downloading whenever Central answers media.
 
@@ -688,7 +688,7 @@ The console owns node releases; no step needs curl or a hand-written request. Th
 Each Pi boots **its own version** (a version per Pi, [0010](decisions/0010-github-release-sourcing.md#a-version-per-pi-2026-10-16)); there is no wall-wide boot selection. The page reads `GET /v1/operator/releases`:
 
 - **Nodes**: every enrolled Node with the version it boots next, whether Central keeps one for it (a Pi with none yet boots the **default**, the newest stable release that is downloaded, and its first boot offer records it as its version; a newer release never moves it), its previous version, an install's progress (downloading, then restarting) and the base tag its host reports running. **Install** on one Pi (`POST /v1/operator/players/<serial>/install` `{"version":"vX.Y.Z"}`; Home Assistant's Install calls the same service through Central's hub) sets that Pi's version, downloads the release, then reboots that Pi once it is ready; the reboot is a `RebootPi` job the worker asks of the Pi's host over its bus link; a Pi Central does not hear is not asked: the reboot reads "The Node did not answer" at once, the install ends, and its next boot takes the version anyway. The install ends with that reboot, by what the Node says of itself alone ([0038](decisions/0038-the-node-api-and-what-each-view-shows.md#as-built-steps-3-and-4)): started again on the version, or started on another one, or it did not answer or could not reboot. In the last two the version is kept and it takes it at its next power cycle. Refusals: 404 `unknown_player`, 404 `unknown_version`, 409 `not_deployable` ("Central cannot put this release on a Node: its upload was refused.").
-- **Release catalog**: the releases GitHub releases reported, via the media worker. Central turns each valid release into its deployment by itself and keeps downloaded the newest three stable releases plus every Pi's version and every Pi's previous one; pre-releases are listed but not downloaded ahead. Each row shows one download fact: **Ready**, **Downloading · N GB left**, **Not downloaded**, **Failed: reason**, or **Rejected: reason** (a malformed manifest or a tag conflict; only that release is affected). **Check GitHub releases now** queues a catalog check; new releases appear when the worker records them.
+- **Release catalog**: the releases GitHub releases reported, via the media worker. Central turns each valid release into its deployment by itself and keeps downloaded the newest three stable releases plus every Pi's version, its previous one and the last one it ran well on; pre-releases are listed but not downloaded ahead. Each row shows one download fact: **Ready**, **Downloading · N GB left**, **Not downloaded**, **Failed: reason**, or **Rejected: reason** (a malformed manifest or a tag conflict; only that release is affected). **Check GitHub releases now** queues a catalog check; new releases appear when the worker records them.
 - **Update the wall** (`PUT /v1/operator/releases/wall` `{"version":"vX.Y.Z"}`) sets every enrolled Pi's version in one transaction and reboots none; the console's rollout below reboots them in turn. Refusals: 404 `unknown_version`, 409 `not_deployable`.
 
 A rebooted Player is offered its version at its next boot. With no version and no stable release downloaded, a boot is refused `503 node_boot_policy_unconfigured` (the boot policy names no release for it; it retries); the release downloads in the background.
@@ -715,11 +715,22 @@ A Node this page did not reboot (after a reload, say) is back when it states the
 | On vX · Player running · its Frames are back | done: the next Node goes |
 | Not back after 10 minutes: … | what is still missing. The update pauses |
 | It started vY, not vX | the update pauses at once |
+| Back on vY: vX did not come up: … | the Node [went back by itself](#a-node-that-went-back-to-its-earlier-version). The update pauses: skip it, or install a version on it from Releases |
 | On vX, and its Player has stopped (or is not responding) | the update pauses at once: nothing starts it by itself. **Restart Player** on the Node's page, or reboot it |
 | Cannot reboot: … | Central does not reach it, or it says nothing of its start. The update pauses |
 | Skipped; Not in this update | you skipped it; or it appeared after the confirmation, and is never rebooted by this page |
 
 **Stop** pauses the update; a paused one offers **Resume**, and **Retry** or **Skip** on the row that holds it. It pauses too when a reboot was not delivered or failed, and when the tab is hidden. What the Player reports of photos it could not prepare does not pause it. One reboot at a time holds per page only: another page, or a Reboot from a Node's page, can reboot another Node meanwhile. Nothing about the update is stored in Central: closing the page stops further reboots, and on reopening it works the rows out again, names the Nodes and waits for **Resume**. Every Node's version is set at the start, so any Node that restarts for any reason starts the new release. **Undo**, when it is done, puts each Node's previous version back.
+
+### A Node that went back to its earlier version
+
+A version that does not come up on a Node goes back by itself to the last one that Node ran well on ([0053](decisions/0053-a-version-that-does-not-come-up-goes-back.md)). Releases says so on the Node ("v0.61.0 did not come up: its Player was not running. Central put back the last version it ran well on, at 10:32 PM."), Update the wall pauses on its row, and the notification channels hear of it.
+
+- **Why it did not come up:** the Node's page, under Log, at that time. A Node that never got far enough to send its log has none.
+- **Its Frames are still dark:** switch the Node off and on; it starts the earlier version.
+- **Try the version again:** Install it on that Node from Releases. It is judged afresh.
+- **The rest of the wall** still has the new version chosen. If it is a bad release, put the earlier one on the wall.
+- **What Central counts on:** `SELECT device_id, deployment_id, proven_deployment_id, went_back_from, went_back_because, to_timestamp(went_back_at) FROM devices;`. After this release first starts, each running Node's version is marked within about a minute; until then it has nothing to go back to.
 
 ### Bind an HDMI port to a Frame
 
@@ -1718,6 +1729,16 @@ A state Central cannot read (a key that is not an entity id: `unknown_address`; 
 
 Bench steps (the light meter on a real Pi, a phone reading against the Samsung QN43Q8F) are NOT RUN in the delivery that built this.
 
+## Notifications: when something stays wrong
+
+Settings › Notifications says where a person is told ([0050](decisions/0050-tell-a-person-when-something-stays-wrong.md)). Add Discord (a channel's webhook address), ntfy (a topic's address) or a webhook, press **Send a test**, and check that it arrives. The address is kept by Central and never shown again; to replace it, remove the place and add it again.
+
+- **Links in messages:** set `PHOTO_WALL_CONSOLE_URL` on Central's web process to the address you open the console at. Without it a message carries no link.
+- **What a webhook receives:** `{"kind": "began" | "over" | "test", "title", "text", "link"}`.
+- **Is it watching?** `/healthz` has `problems`: `status` is `ok`, `starting` or `failing`, with `last_look`. It failing never makes Central unavailable; Central's log says why once.
+- **A place reads Not sent:** its chip gives the far end's status. 401, 403 or 404 mean the address was withdrawn. A message is tried again for 24 hours.
+- **Not covered:** Central or its database being down. Watch `/healthz` from outside.
+
 ## Night off and the week
 
 Roadmap 2a and 2b ([#86](https://github.com/mcurcio/photo-wall/pull/86), [0021](decisions/0021-power-timetable-and-repeating-schedules.md)): Central works out each HDMI port's next 7 days of off and on set times from Night off and holds and writes them in the port's Output document; the Pi switches at those times on its own clock. Schedules repeat by the week, and a Default Scene plays where none does. The console's side is the [operator console design §7](operator-console-design.md#7-power); the Pi's is the [Player architecture](player-architecture.md#display-identity-and-power-1b).
@@ -1744,3 +1765,31 @@ On the Pi, the controller's journal (above) logs each attempt; each is also a `d
 - Night off is seeded on: 23:00 to 07:00, every day, every Frame there was at deploy, displays off. It waits for the house's zone: save Settings › House after deploy, then check Night off on the week page's Power lane.
 
 **Bench step (2a).** On the test Pi, with a release carrying #86 on it: set Night off's off time two minutes ahead and its on time two minutes after that; confirm the monitor goes off within a minute of the off time and on within a minute of the on time, and read the report's `in_force` at each. NOT RUN until such a release is on the Pi.
+
+## A Node's log
+
+The Node's page › **Log** shows what that Node logged ([0051](decisions/0051-a-nodes-log-on-its-page.md)): the newest first, by its starts, a week of it. Filter to warnings and errors, find words or a part's name, or **Save the whole log** as a text file.
+
+- **What is there:** everything Photo Wall's own units say from information up, and warnings and errors from anything else, the kernel included. Debug lines stay on the Node.
+- **"Lines are missing here":** the Node logged faster than it may send (512 KiB at once, then 1 MiB an hour). Its own journal has them: `journalctl` on the Node, until it restarts.
+- **"The Node's bus started again here":** normal at each start of the Node. The bus keeps lines in memory, so what the Node said in its last seconds may not have reached Central.
+- **"Part of the log did not reach Central":** the Node was away from Central for longer than its bus holds (1 MiB of log).
+- **Nothing at all:** the Node runs a version from before this, or its reader is down: `systemctl status photo-wall-logs.service` on the Node. The reader restarts by itself, has 48 MiB of its own, and nothing else on the Node waits for it.
+- **Who can read it:** a person or machine that may read the console. The Node's read-only door refuses it.
+
+## Metrics
+
+Central answers Prometheus when `PHOTO_WALL_METRICS_PORT` is set on its web process ([0052](decisions/0052-metrics-on-a-port-of-their-own.md)): `GET /metrics` on that port, over HTTP, with no sign-in. Keep the port on a monitoring network; it names Frames and Nodes. A value that is no port, or a port already taken, stops Central at its start.
+
+| Metric | Says |
+|---|---|
+| `photo_wall_info{version}` | the release Central runs |
+| `photo_wall_look_ok` | 0: the scrape could not read the database, and the numbers from it are left out |
+| `photo_wall_scheduler_running`, `photo_wall_scheduler_step_ok{step}` | the scheduler ticks; each of its steps works |
+| `photo_wall_problem_watch_ok` | 0: nobody is told of problems |
+| `photo_wall_problems_open{layer}`, `photo_wall_messages_waiting` | problems not over; messages still to be sent |
+| `photo_wall_node_online{node,serial}`, `photo_wall_node_info{node,serial,version}`, `photo_wall_player_running{node,serial}` | each Node, its release, its Player |
+| `photo_wall_node_reading{node,serial,reading,source,unit}` | what a Node measures of itself (`soc_temperature`, `memory_available`, ...), while it is online |
+| `photo_wall_frame_status{frame,word}` | 1 for each Frame's word now |
+
+Alert from outside on what Photo Wall cannot tell you itself: no answer to the scrape, `photo_wall_look_ok == 0`, `photo_wall_scheduler_running == 0` and `photo_wall_problem_watch_ok == 0`.

@@ -8,7 +8,7 @@ from threading import Event
 
 import pytest
 
-from contracts.continuation import CONTINUATION_PREFIX
+from contracts.continuation import CONTINUATION_PREFIX, spare_id
 from contracts.frame_lighting import FrameLighting, Paper
 from contracts.layers import PlayerReason
 from contracts.models import (
@@ -23,6 +23,7 @@ from contracts.models import (
     PlayerConfiguration,
     PositionBox,
     Revocation,
+    SparePhoto,
     UnfilledSpan,
     Variant,
 )
@@ -1686,3 +1687,160 @@ def test_readiness_is_numbered_again_when_the_clock_bound_central_holds_drifts_o
     assert rig.executor.readiness().sequence == first.sequence
     rig.advance(CLOCK_BOUND_SLACK / DRIFT_RATE)
     assert rig.executor.readiness().sequence > first.sequence
+
+
+# Decision 0056: spare photos.
+
+def _in_cache(rig, data: bytes, *, pin="once") -> None:
+    """A copy the Pi still has from an earlier plan: whole, and nothing keeps it."""
+    rig.cache.secure(media(data), [data], pin, **served(data))
+    rig.cache.release(pin)
+
+
+def _spare(data: bytes) -> SparePhoto:
+    return SparePhoto(spare_id=spare_id("hdmi1", "run", media(data)), variant=media(data), crop=CENTRED)
+
+
+def _plan_with_spares(rig, *spares, revision=1, start=120, **fields) -> Plan:
+    photo = layer("a", data=b"a", start=100, end=120, awaits_grant=False)
+    return rig.offer(photo, revision=revision, continuations=(Continuation(
+        output_id="hdmi1", run_id="run", photos=("a",), start=start, seconds=10,
+        spares=tuple(_spare(data) for data in spares)),), **{"valid_until": 130.0, **fields})
+
+
+def _pictures(rig, seconds: float, *, step=5.0) -> list[str]:
+    """What the Frame draws on top, each once in a row, over `seconds`."""
+    drawn: list[str] = []
+    for _ in range(int(seconds / step)):
+        rig.executor.maintain_cache()
+        rig.executor.prepare_imminent()
+        rig.executor.tick()
+        top = rig.renderer.outputs["hdmi1"].layers[-1].layer.variant.asset_id
+        if drawn[-1:] != [top]:
+            drawn.append(top)
+        rig.advance(step)
+    return drawn
+
+
+def _named(*data: bytes) -> list[str]:
+    return [media(each).asset_id for each in data]
+
+
+def test_a_cut_off_frame_shows_the_spares_it_still_has_and_fetches_none(tmp_path):
+    """Past its plan the Frame goes on to its spares, passing over one whose copy is gone. A spare is
+    never asked for, and no report names one. Mutation probe: take every listed spare as held."""
+    rig = Rig(tmp_path)
+    _in_cache(rig, b"old")
+    _in_cache(rig, b"older")
+    _plan_with_spares(rig, b"older", b"gone", b"old")
+    rig.secure("a", b"a")
+    assert _pictures(rig, 60) == _named(b"a", b"older", b"old", b"a", b"older")
+    report = rig.executor.readiness()
+    named = {*report.secured, *report.prepared, *(failure.assignment_id for failure in report.failures),
+             *rig.executor.secured_ids()}
+    assert named == {"a"} and report.carried == ()
+
+
+def test_a_planned_photo_takes_the_room_of_a_spare(tmp_path):
+    """Spares are not pinned, so a full cache drops them for what the plan plays, and the Frame goes
+    on without them. Mutation probe: pin every spare (the planned photo has no room)."""
+    rig = Rig(tmp_path, cache_bytes=12)
+    _in_cache(rig, b"spare-1")
+    second = layer("big", data=b"big-photo", start=110, end=120, awaits_grant=False)
+    rig.offer(layer("a", data=b"a", start=100, end=110, awaits_grant=False), second,
+              valid_until=130.0, continuations=(Continuation(
+                  output_id="hdmi1", run_id="run", photos=("a", "big"), start=120, seconds=10,
+                  spares=(_spare(b"spare-1"),)),))
+    rig.secure("a", b"a")
+    rig.executor.maintain_cache()
+    assert all(spare.path is not None for spare in rig.executor._spares.values())
+    rig.secure("big", b"big-photo")
+    assert _pictures(rig, 40) == _named(b"a", b"big-photo", b"a", b"big-photo")
+
+
+def test_a_spare_on_screen_keeps_its_copy(tmp_path):
+    """A slot made from a spare pins it for as long as it plays: nothing takes the file of a picture on
+    screen. Mutation probe: leave out the slot's pin in `_look_for_spares`."""
+    rig = Rig(tmp_path)
+    _in_cache(rig, b"old")
+    _plan_with_spares(rig, b"old")
+    rig.secure("a", b"a")
+    _pictures(rig, 25)
+    rig.executor.maintain_cache()
+    assert cached(media(b"old")) in {name for pins in rig.cache._pins.values() for name in pins}
+    _pictures(rig, 10)
+    rig.executor.maintain_cache()
+    assert cached(media(b"old")) not in {name for pins in rig.cache._pins.values() for name in pins}
+
+
+def test_each_plan_brings_its_own_spares_and_moves_no_other(tmp_path):
+    """Central's plans follow each other every half minute, the continuation's start moving on: the same
+    spare in the next plan is no change of an identity, a remade copy is another spare, and one no
+    longer listed is shown no more."""
+    rig = Rig(tmp_path)
+    for data in (b"old", b"older"):
+        _in_cache(rig, data)
+    _plan_with_spares(rig, b"older", b"old")
+    rig.secure("a", b"a")
+    rig.executor.maintain_cache()
+    _plan_with_spares(rig, b"older", b"old", revision=2, start=121)
+    rig.executor.maintain_cache()
+    _plan_with_spares(rig, b"old", revision=3)
+    assert _pictures(rig, 50) == _named(b"a", b"old", b"a", b"old")
+
+
+def test_a_spare_on_screen_at_the_rejoin_is_carried_until_the_new_plan_draws(tmp_path):
+    """Decision 0032's rejoin, with a spare: it stays up until the new plan's photo is ready, and
+    Central is told it is there so no other Frame takes it."""
+    rig = Rig(tmp_path)
+    _in_cache(rig, b"old")
+    _plan_with_spares(rig, b"old")
+    rig.secure("a", b"a")
+    assert _pictures(rig, 25)[-1] == media(b"old").asset_id
+    rig.offer(layer("new", data=b"new", start=100, end=300, awaits_grant=False), revision=2)
+    rig.executor.tick()
+    assert rig.renderer.outputs["hdmi1"].layers[-1].layer.variant.asset_id == media(b"old").asset_id
+    assert rig.executor.readiness().carried == (
+        CarriedPhoto(output_id="hdmi1", asset_id=media(b"old").asset_id),)
+    rig.secure("new", b"new")
+    rig.executor.prepare_imminent()
+    rig.executor.tick()
+    assert rig.executor.readiness().carried == ()
+
+
+@pytest.mark.parametrize("withdraw", ["cancel", "invalidate"])
+def test_a_run_central_withdrew_takes_its_spares_with_it(tmp_path, withdraw):
+    """A Show stopped by a person does not go on with its spares. Mutation probe: answer True from
+    `_may_use_spares`."""
+    rig = Rig(tmp_path)
+    _in_cache(rig, b"old")
+    _plan_with_spares(rig, b"old")
+    rig.secure("a", b"a")
+    _pictures(rig, 20)
+    assert _slots(rig)
+    getattr(rig.executor, withdraw)(["a"])
+    assert not _slots(rig)
+    rig.executor.prepare_imminent()
+    assert not _slots(rig)
+
+
+def test_a_spare_whose_file_goes_before_its_turn_gives_the_turn_to_another_photo(tmp_path):
+    """A planned photo's download may take a spare's file after its slot is made and before the slot
+    pins it: the turn, an hour long in some Scenes, is made again and is never black. Mutation probe:
+    leave the slot in place when its pin fails."""
+    rig = Rig(tmp_path)
+    _in_cache(rig, b"old")
+    _plan_with_spares(rig, b"old")
+    rig.secure("a", b"a")
+    rig.executor.maintain_cache()
+    rig.advance(16)
+    rig.executor.prepare_imminent()
+    (slot,) = _slots(rig)
+    slot.prepared = False                      # its picture is still being decoded
+    slot.path.unlink()
+    rig.executor.maintain_cache()
+    assert not _slots(rig)
+    rig.executor.prepare_imminent()
+    (again,) = _slots(rig)
+    assert (again.source, again.layer.start) == ("a", slot.layer.start)
+    assert not any("old" in pins for pins in rig.cache._pins.values())

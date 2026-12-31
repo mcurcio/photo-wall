@@ -107,10 +107,10 @@ How to read the journey tables. **P** (priority): M = broken without it, S = sho
 | G3 | Restart | Restart the app, reboot the Pi, with progress | M | exists | Built in 3b-i ([#158](https://github.com/mcurcio/photo-wall/pull/158)): Restart Player and Reboot the Node, each with its steps, on the Node's page, one press from a Frame's Find the cause ([0038](decisions/0038-the-node-api-and-what-each-view-shows.md#as-built-the-last-part)). Restart ends when the Player is Running and a reboot when the Node is online again | [3b-i](#3b-i-home-and-phone) |
 | G4 | Replace a Pi | "Which Frame did you plug this into?" One tap | M | exists | Unbind and rebind by hand across pages | [1a](#1a-the-frame-page) (Replace with…), [6](#6-setup-and-hardware-life) (New Pis waiting) |
 | G5 | Display changed | Picture and power follow the display; the Frame is not ready until its position is re-checked ([requirements](requirements.md#installation-model)) | M | exists | Display identity from the EDID (1b); the Hardware tab's display-changed card: re-check Position (the Frame profile step went with the profile, [0030](decisions/0030-frame-box.md)) | [1b](#1b-display-identity-and-power) |
-| G6 | Updates | New releases pre-download; you click Apply | M | exists | Central's worker downloads each new release; Releases (`#/releases`) gives each Pi its version, and Update the wall walks a selected release onto the wall one Player at a time ([runbook](runbook.md#releases-and-update-the-wall)) | [7](#7-peace-of-mind) |
+| G6 | Updates | New releases pre-download; you click Apply | M | exists | Central's worker downloads each new release; Releases (`#/releases`) gives each Pi its version, and Update the wall walks a selected release onto the wall one Player at a time ([runbook](runbook.md#releases-and-update-the-wall)). A version that does not come up on a Pi goes back by itself ([0053](decisions/0053-a-version-that-does-not-come-up-goes-back.md)) | [7](#7-peace-of-mind) |
 | G7 | Backup and restore | Download, a nightly copy, restore with a preview | M | missing | Nothing | [7](#7-peace-of-mind) |
-| G8 | Logs | Per-Pi logs without SSH | S | missing | SSH only | [7](#7-peace-of-mind) |
-| G9 | Notifications | Told when a Frame stays Not showing, and not otherwise | S | missing | Nothing | [7](#7-peace-of-mind) |
+| G8 | Logs | Per-Pi logs without SSH | S | exists | The Node's page › Log: a week, filtered and searched, saved as a file ([0051](decisions/0051-a-nodes-log-on-its-page.md)). No log level setting and no debug bundle (#124) | [7](#7-peace-of-mind) |
+| G9 | Notifications | Told when something stays wrong: a Frame with no picture, a Node, its Player or display with an alarm, or Central | S | exists | Settings › Notifications: Discord, ntfy or a webhook, after 15 minutes, quiet during Night off ([0050](decisions/0050-tell-a-person-when-something-stays-wrong.md)). No daily digest; Central itself being down is for a monitor outside it, which its metrics serve ([0052](decisions/0052-metrics-on-a-port-of-their-own.md)) | [7](#7-peace-of-mind) |
 | G10 | Retire and reset | Retire a Pi; reset or uninstall Central cleanly | S | exists | Retire a Pi exists; no reset | [6](#6-setup-and-hardware-life) (Retire), [7](#7-peace-of-mind) (reset) |
 | G11 | Upgrade Central | A new Central version installs with a backup taken before its database changes | M | missing | Migrations run at start-up with no backup | [7](#7-peace-of-mind) |
 
@@ -292,7 +292,7 @@ The owner's first ask: "Central needs another UI pass to make sure that all of t
 
 ### 5b. Video, captions and transitions
 
-- **Outcome:** videos play muted and to the end ([0043](decisions/0043-videos-play-to-the-end.md)), at most a tenth of the slideshow; captions show date and place when turned on; crossfade, cut or slide is chosen per Scene.
+- **Outcome:** videos play muted and to the end ([0043](decisions/0043-videos-play-to-the-end.md)), in step or at the Scene's pace ([0054](decisions/0054-pace.md)), at most a tenth of the slideshow; captions show date and place when turned on; crossfade, cut or slide is chosen per Scene.
 - **In scope:** D5's rest (#40, #42), D6 (#53–#55), D7 (#56–#59).
 - **Out of scope:** clock and weather overlays (#61), burn-in protection (#68).
 - **Acceptance:** CI tests `tests/test_planner_video.py` (extended with the share), a Player test that renders caption text, `tests/browser/test_scene_flow_browser.py` extended. No bench step.
@@ -325,7 +325,7 @@ The owner's first ask: "Central needs another UI pass to make sure that all of t
 
 ### 7. Peace of mind
 
-- **Outcome:** Central backs itself up nightly and before every upgrade, a restore shows what it will change, Pi logs and updates are one click, and the owner is told only when a Frame stays Not showing for 15 minutes.
+- **Outcome:** Central backs itself up nightly and before every upgrade, a restore shows what it will change, Pi logs and updates are one click, and the owner is told only when something stays wrong for 15 minutes ([0050](decisions/0050-tell-a-person-when-something-stays-wrong.md)).
 - **In scope:** G6 (settings #125–#127, and the gate the console cannot open today), G7 (#139, #140), G8 (#124), G9 (#131–#134), G10's reset, G11, the Central cache limit (#129), and current photo and Pi readings in Home Assistant (#143).
 - **Out of scope:** notification channels beyond the basics; change history.
 - **Acceptance:** CI tests `tests/test_backup_restore.py` (DB: restoring last night's backup into an empty Central gives back every Frame, Display, Scene and Schedule), `tests/test_upgrade_backup_first.py` (migrations do not run until a backup succeeded), `tests/test_notifications.py` (one alert after 15 minutes of Not showing in scheduled hours; none for Resting or self-healed blips), `tests/browser/test_pi_logs_browser.py`. Bench step: an agent downloads the test Pi's logs from the console.

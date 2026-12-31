@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, field_serializer
 
 from central.house_time import calculator
 from central.house_time.model import HouseTime, LocalDateTime, When, Window
+from central.wall_plan.pace import InStep, Pace
 from central.wall_plan.selection import SceneSelection
 from contracts.models import PREPARE_SECONDS, TARGET_ID_PATTERN, AfterEnd, fade_share
 
@@ -111,6 +112,8 @@ class Scene(FrozenModel):
     selection: SceneSelection = SceneSelection()
     # How each photo gives way to the next, the ending's included (one value for every Frame).
     transition: Transition = Transition()
+    # Decision 0054: when its Frames move on. A child Scene keeps its own.
+    pace: Pace = InStep()
 
     @model_validator(mode="after")
     def coherent_cycle(self) -> Self:
@@ -292,6 +295,10 @@ class Intent(FrozenModel):
     turn_seconds: Seconds = Field(default=0, exclude=True)
     lead_seconds: Seconds = Field(default=0, exclude=True)
     plays_until: FiniteFloat | None = Field(default=None, exclude=True)
+    # Decision 0054, for the Planner alone too: the Scene's pace, and when its Run's body ends by the
+    # stops it has now (`_Run.body_ends_at`).
+    pace: Pace = Field(default=InStep(), exclude=True)
+    body_ends_at: FiniteFloat | None = Field(default=None, exclude=True)
     # Roadmap 5a: the Intent's own Scene's selection (a child Scene's is its own), copied by
     # `timeline` (slice O1); the Planner reads it.
     selection: SceneSelection = SceneSelection()
@@ -1882,6 +1889,7 @@ class Runtime:
                     actuator_value=value, phase=run.phase,
                     turn_seconds=run.scene.cycle_seconds, lead_seconds=_turn_lead(run.scene),
                     plays_until=_plays_until(run, contribution),
+                    pace=run.scene.pace, body_ends_at=run.body_ends_at,
                     selection=run.scene.selection,
                 ))
         winners: dict[str, Intent] = {}

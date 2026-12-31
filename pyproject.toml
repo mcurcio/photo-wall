@@ -32,6 +32,9 @@ dependencies = [
   # validated by PyJWT over `cryptography` (pinned above), never by hand. Only
   # central/infra/jwt_signature.py imports it.
   "pyjwt[crypto]==2.15.1",
+  # Central's metrics for Prometheus (decision 0052): the official client writes the text format and answers
+  # the scrape. Only central/infra/metrics.py imports it.
+  "prometheus-client==0.27.0",
 ]
 
 [dependency-groups]
@@ -216,6 +219,16 @@ forbidden_modules = ["media", "httpx", "nodeapi", "central.infra", "central.db",
                      "central.coordination", "central.planner"]
 
 [[tool.importlinter.contracts]]
+# Problems and who is told (decision 0050): the rules know no Node, Frame or scheduler, only keys and
+# verdicts; what is wrong is read in central/fleet/problems_seen.py, and storing and sending are infra's.
+name = "Problems are pure"
+type = "forbidden"
+source_modules = ["central.problems"]
+forbidden_modules = ["media", "httpx", "nodeapi", "psycopg", "psycopg_pool", "procrastinate", "fastapi",
+                     "starlette", "central.infra", "central.db", "central.registry", "central.app",
+                     "central.fleet", "central.frame_status", "central.scheduler", "central.operator_auth"]
+
+[[tool.importlinter.contracts]]
 # Why explains and never decides: it reads Runtime's view, the timetable and the Pi's report.
 name = "Why is pure"
 type = "forbidden"
@@ -344,6 +357,12 @@ protected_modules = ["jwt"]
 allowed_importers = ["central.infra.jwt_signature"]
 
 [[tool.importlinter.contracts]]
+name = "Only the metrics door imports the Prometheus client"
+type = "protected"
+protected_modules = ["prometheus_client"]
+allowed_importers = ["central.infra.metrics"]
+
+[[tool.importlinter.contracts]]
 # Fleet and the registry write a Frame's lighting through central/frame_lighting's port, never the
 # house's tables.
 name = "Fleet and the registry reach the house's lighting only through its port"
@@ -382,7 +401,7 @@ type = "layers"
 containers = ["appliance"]
 # Siblings are `|` (independent), never `:`: a real dependency is its own layer.
 layers = ["boot | netboot_init", "bootstrap | central_post | node_boot_handoff",
-          "apps", "health", "display_host | host | page", "kernel | feed | feed_socket"]
+          "apps", "health", "display_host | host | logs | page", "kernel | feed | feed_socket"]
 exhaustive = true
 exhaustive_ignores = ["process_identity"]
 
@@ -443,6 +462,16 @@ name = "Host core reaches no sibling context"
 type = "forbidden"
 source_modules = ["appliance.host"]
 forbidden_modules = ["appliance.display_host", "appliance.health", "appliance.apps", "appliance.boot",
+                     "appliance.netboot_init", "appliance.bootstrap", "appliance.central_post",
+                     "appliance.node_boot_handoff"]
+
+[[tool.importlinter.contracts]]
+# The log reader ships alone and judges nothing: it reaches the bus's library and the contracts (0051).
+name = "The log reader reaches no other context"
+type = "forbidden"
+source_modules = ["appliance.logs"]
+forbidden_modules = ["appliance.page", "appliance.display_host", "appliance.health", "appliance.apps", "appliance.boot",
+                     "appliance.host", "appliance.kernel", "appliance.feed", "appliance.feed_socket",
                      "appliance.netboot_init", "appliance.bootstrap", "appliance.central_post",
                      "appliance.node_boot_handoff"]
 

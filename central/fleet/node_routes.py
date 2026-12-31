@@ -10,8 +10,8 @@ from functools import partial
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, Path, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi import Depends, FastAPI, Path, Query, Request
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import TypeAdapter, ValidationError
 
 from central.actor import Actor
@@ -29,6 +29,7 @@ from central.fleet.bytes import OfferByteReader
 from central.fleet.models import FleetError, NodeControlError, TrialRefusal, TrialRefused
 from central.fleet.node_boot import NodeBootConfig, NodeBootService
 from central.fleet.node_calibration import NodeCalibration, TrialBegin, TrialOperation
+from central.fleet.node_log import NodeLogView, PgNodeLogs
 from central.fleet.node_observations import NodeObservations
 from central.fleet.node_release_catalog import NodeReleaseCatalog
 from central.fleet.pi_reboot import (
@@ -94,6 +95,7 @@ def mount_node_routes(app: FastAPI, *, db: Database, clock: Clock,
     operate = admin if operate is None else operate
     observations = NodeObservations(db, scheduler)
     bytes_reader = OfferByteReader(content.reader if content else None)
+    logs = PgNodeLogs(db)
     reboots = OperatorReboots(db, content.publisher if content else None)
     player_restarts = OperatorPlayerRestarts(db, content.publisher if content else None)
     # Each Pi's version needs the cache's readiness: without content services (a fake database) no
@@ -243,6 +245,22 @@ def mount_node_routes(app: FastAPI, *, db: Database, clock: Clock,
     @app.get("/v1/operator/node/devices/{device_id}", dependencies=[Depends(admin)])
     async def status(device_id: str):
         return await invoke(observations.status, device_id)
+
+    @app.get("/v1/operator/node/devices/{device_id}/log", dependencies=[Depends(admin)], response_model=NodeLogView)
+    async def node_log(device_id: str, before: Annotated[int | None, Query(ge=1)] = None, problems: bool = False,
+                       find: Annotated[str, Query(max_length=100)] = "") -> NodeLogView:
+        """What the Node logged, newest first (decision 0051): older than `before` (a view's `older`), only
+        warnings and errors with `problems`, only what holds `find`. 403 node_device_unavailable for a
+        Node that is unknown or retired."""
+        return await invoke(partial(logs.page, device_id, before=before, problems=problems, find=find))
+
+    @app.get("/v1/operator/node/devices/{device_id}/log.txt", dependencies=[Depends(admin)],
+             response_class=StreamingResponse)
+    async def node_log_text(device_id: str) -> StreamingResponse:
+        """Everything Central holds of the Node's log, oldest first, as a text file."""
+        text = await invoke(logs.text, device_id)
+        return StreamingResponse(text, media_type="text/plain; charset=utf-8", headers={
+            "Content-Disposition": 'attachment; filename="node-log.txt"', "X-Content-Type-Options": "nosniff"})
 
 
 def _mount_releases(app: FastAPI, admin: Callable[..., None], versions: PgPlayerVersions,

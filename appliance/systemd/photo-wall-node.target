@@ -1,6 +1,6 @@
 [Unit]
 Description=Photo Wall isolated node services (explicit v2 boot cohort)
-Wants=photo-wall-node-handoff.service photo-wall-node-prepare.service photo-wall-display.service photo-wall-display-controller.service photo-wall-display-signal.path photo-wall-host-core.service photo-wall-app-broker.service photo-wall-health.service photo-wall-bus.service photo-wall-page.socket
+Wants=photo-wall-node-handoff.service photo-wall-node-prepare.service photo-wall-display.service photo-wall-display-controller.service photo-wall-display-signal.path photo-wall-host-core.service photo-wall-app-broker.service photo-wall-health.service photo-wall-bus.service photo-wall-logs.service photo-wall-page.socket
 After=network-online.target
 
 [Install]

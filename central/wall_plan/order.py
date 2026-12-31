@@ -381,6 +381,10 @@ class SceneLines(Protocol):
         when its pool holds it. An asset none of them holds is left out."""
         ...
 
+    def fitting(self, pool_keys: frozenset[str], shape: ShapeBounds, *, limit: int) -> int:
+        """How many photos of `pool_keys` `shape` admits, each once, counted up to `limit`."""
+        ...
+
 
 class PoolLines:
     """`SceneLines` over hydrated in-memory pools keyed by source ref (each ref its own pool
@@ -424,6 +428,12 @@ class PoolLines:
                 if candidate.asset_id in asset_ids:
                     held.setdefault(candidate.asset_id, set()).add(key)
         return {asset_id: frozenset(keys) for asset_id, keys in held.items()}
+
+    def fitting(self, pool_keys: frozenset[str], shape: ShapeBounds, *, limit: int) -> int:
+        fits = {candidate.asset_id for key in pool_keys if (pool := self._pools.get(key)) is not None
+                for candidate in pool.candidates if shape.admits(
+                    candidate.kind, candidate.original_width, candidate.original_height)}
+        return min(limit, len(fits))
 
 
 class SceneLine:

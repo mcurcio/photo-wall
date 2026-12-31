@@ -1,7 +1,7 @@
 import React from "react";
 
 import {
-  cropPercent, ORDERS, PLAYBACK_LABELS, SCENE_SETTING_DEFAULTS, SETTING_RANGES, TRANSITION_STYLES,
+  cropPercent, ENDS_EARLY, LEADERS, ORDERS, PACES, PLAYBACK_LABELS, SCENE_SETTING_DEFAULTS, SETTING_RANGES, TRANSITION_STYLES,
 } from "./authoring.js";
 import { SettingRow } from "./patterns/setting-row.tsx";
 import { NumberInput } from "./ui/field.tsx";
@@ -14,7 +14,7 @@ import { Switch } from "./ui/switch.tsx";
  * Delivery 1x's Scene settings (roadmap 1x; settings catalogue #41, #62–#65): what Central
  * already plays but the console could not reach; and roadmap 5a's selection (#43 Order, #44
  * Don't repeat within, the one Crop limit row). Each is a `SettingRow` with its catalogue
- * default and Reset, on the Scene flow's Playback step: Timing (the fade), Ending, the
+ * default and Reset, on the Scene flow's Playback step: Pace (decision 0054), Timing (the fade), Ending, the
  * selection, and two under Advanced. The flow's Save is their save model (a Scene edit applies from the next
  * start, requirements › live media compatibility).
  *
@@ -38,6 +38,40 @@ export function secondsWords(seconds) {
 /** An on/off value in words: the one wording for every on/off setting (summary, Review, defaults). */
 export function onOff(value) {
   return value ? "On" : "Off";
+}
+
+/** When Frames move on, in the words the control and Review use (decision 0054). */
+export const PACE_LABELS = Object.freeze({
+  in_step: "In step", each_on_its_own: "Each on its own", one_video_leads: "One video leads",
+});
+export const LEADER_LABELS = Object.freeze({ longest: "The longest", shortest: "The shortest" });
+export const ENDS_EARLY_LABELS = Object.freeze({
+  hold_last: "Hold the last picture", show_first: "Show the first picture", loop: "Loop",
+});
+
+const options = (values, labels) => Object.freeze(values.map((value) => ({ value, label: labels[value] })));
+const PACE_OPTIONS = options(Object.keys(PACES), PACE_LABELS);
+const LEADER_OPTIONS = options(Object.keys(LEADERS), LEADER_LABELS);
+const ENDS_EARLY_OPTIONS = options(ENDS_EARLY, ENDS_EARLY_LABELS);
+
+// What each choice does, as its row's help.
+const PACE_HELP = Object.freeze({
+  in_step: "Photos change together. A video plays to its end, then its Frame joins the others again.",
+  each_on_its_own: "Each Frame changes when its own photo or video is over, whatever the others show.",
+  one_video_leads: "Every Frame changes at the same moment. With only photos showing, after a photo's time.",
+});
+const LEADER_HELP = Object.freeze({
+  longest: "Frames change when the longest picture is over, a photo's time included. Nothing is cut.",
+  shortest: "Frames change when the shortest video ends. Longer videos are cut there, and photos leave with it.",
+});
+
+/** A pace in Review's words: "In step", or "One video leads: the longest. When a video ends early: loop". */
+export function paceWords(pace) {
+  if (pace.kind !== "one_video_leads") return PACE_LABELS[pace.kind];
+  const leads = `${PACE_LABELS.one_video_leads}: ${LEADER_LABELS[pace.leader].toLowerCase()}`;
+  return pace.leader === "longest"
+    ? `${leads}. ${PLAYBACK_LABELS.endsEarly}: ${ENDS_EARLY_LABELS[pace.ends_early].toLowerCase()}`
+    : leads;
 }
 
 /** How one photo gives way to the next, in the words the control and Review use. */
@@ -106,6 +140,45 @@ function FieldSlot({ problems, field, children }) {
 /** A field's reason, as the row's error (or none). */
 function reason(problems, field) {
   return problems.reasonFor(field) ?? undefined;
+}
+
+/**
+ * Pace (decision 0054): "When Frames move on"; with One video leads, "Which video leads", and with
+ * the longest, "When a video ends early". The draft holds the stored value, so a choice brings its
+ * own settings at their defaults and drops the other's.
+ *
+ * @param {RowsProps} props
+ */
+export function PaceRows({ value, patch, problems }) {
+  const { pace } = value;
+  const row = (field, chosen, choices, help, fallback, choose) => (
+    <FieldSlot problems={problems} field={field}>
+      <SettingRow
+        kind="content"
+        label={PLAYBACK_LABELS[field]}
+        help={help}
+        defaultLabel={`Default: ${choices.find((choice) => choice.value === fallback)?.label}`}
+        onReset={chosen === fallback ? undefined : () => choose(fallback)}
+        state="idle"
+        control={
+          <SegmentedControl label={PLAYBACK_LABELS[field]} value={chosen} options={choices}
+            onChange={choose} layout="stack" />
+        }
+      />
+    </FieldSlot>
+  );
+  return (
+    <section aria-label="Pace">
+      {row("pace", pace.kind, PACE_OPTIONS, PACE_HELP[pace.kind], D.pace.kind,
+        (kind) => patch({ pace: PACES[kind] }))}
+      {pace.kind === "one_video_leads" && row("leader", pace.leader, LEADER_OPTIONS,
+        LEADER_HELP[pace.leader], PACES.one_video_leads.leader,
+        (leader) => patch({ pace: LEADERS[leader] }))}
+      {pace.kind === "one_video_leads" && pace.leader === "longest" && row("endsEarly", pace.ends_early,
+        ENDS_EARLY_OPTIONS, "What its Frame shows until the others change too.", LEADERS.longest.ends_early,
+        (ends_early) => patch({ pace: { ...pace, ends_early } }))}
+    </section>
+  );
 }
 
 /**

@@ -36,6 +36,8 @@ MIGRATION = MIGRATIONS / "121_devices.sql"
 MIGRATION_B = MIGRATIONS / "121b_releases.sql"
 # The six release tables as 121 left them, and the keys into them.
 AT_121 = """
+ALTER TABLE devices DROP COLUMN proven_deployment_id, DROP COLUMN starts_counted_from, DROP COLUMN went_back_from,
+    DROP COLUMN went_back_at, DROP COLUMN went_back_because;    -- 151
 ALTER TABLE devices DROP CONSTRAINT devices_deployment_id_fkey,
     DROP CONSTRAINT devices_previous_deployment_id_fkey;
 DROP TABLE node_releases;

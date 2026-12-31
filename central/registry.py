@@ -85,6 +85,7 @@ from contracts.models import (
 )
 from contracts.node_picture import UPGRADE_DISPLAY_LIGHT
 from contracts.player_control import (
+    CAPABILITIES,
     SCHEMA,
     ControlAck,
     ControlAckResponse,
@@ -416,6 +417,14 @@ class Registry:
                 "offered_schemas": list(request.schemas),
                 "offered_capabilities": list(request.capabilities)}, now)
             return selection
+
+    @staticmethod
+    def control_reads_in(conn, player_id: str) -> frozenset[str]:
+        """What the Player offered to read beyond the envelope, of what this Central sends: judged by
+        this Central's own list each time, so a Player that offered before Central was upgraded is
+        sent it without another hello."""
+        row = Registry._control_session_in(conn, player_id)
+        return frozenset((row and row["offered_capabilities"]) or ()) & frozenset(CAPABILITIES)
 
     def issue_control_delivery_record(self, player_id: str, epoch: int,
                                       digest: str) -> dict:

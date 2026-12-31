@@ -317,13 +317,13 @@ def _check_subjects(prefix: str, table: KeyTable) -> None:
         raise ValueError("key_table_key")
 
 
-def state_bucket(line: str, table: KeyTable) -> StreamConfig:
-    """`line`'s state bucket `KV_state_<line>`, sticky by `table` plus the reserved BIRTH_KEY and
-    OUTBOX_KEY: its byte cap is that table's budget, and the session refuses a put outside it."""
-    if BIRTH_KEY in table.sizes or OUTBOX_KEY in table.sizes:
+def state_bucket(line: str, table: KeyTable | None = None) -> StreamConfig:
+    """`line`'s state bucket `KV_state_<line>`, sticky by `table` (None: a line that states nothing of its
+    own) plus the reserved BIRTH_KEY and OUTBOX_KEY: its byte cap is that table's budget, and the session refuses a put outside it."""
+    sizes, history = ({}, 1) if table is None else (table.sizes, table.history)
+    if BIRTH_KEY in sizes or OUTBOX_KEY in sizes:
         raise ValueError("state_key_reserved")
-    full = KeyTable({**table.sizes, BIRTH_KEY: RESERVED_STATE_BYTES, OUTBOX_KEY: RESERVED_STATE_BYTES},
-                    table.history)
+    full = KeyTable({**sizes, BIRTH_KEY: RESERVED_STATE_BYTES, OUTBOX_KEY: RESERVED_STATE_BYTES}, history)
     return _keyed(f"state_{line}", full, _line_metadata(line, Role.STATE))
 
 
