@@ -1,0 +1,97 @@
+<!-- page-kind: decision -->
+# 0058 — A covered show rests
+
+**Date:** 2026-12-31 · **Page kind:** decision · **Status:** proposed; merging it accepts it. Not yet seen on a Pi. **Layer:** module (Central's Planner, one part of the plan a Player is sent, the Player's stack of shows). **Builds:** the first step of [0044](0044-content-decides-time-and-central-claims-players.md) (accepted by the owner 2026-12-29). **Amends:** [0032](0032-the-player-continues-centrals-plan.md), [0043](0043-videos-play-to-the-end.md), [0054](0054-pace.md), [0056](0056-spare-photos.md).
+
+**Decision owner:** the owner.
+
+## The owner's words
+
+| Words | Source | Kind |
+|---|---|---|
+| "This idea of the background Christmas show interfering with the actual playing videos is an obvious bug in the theory of the system." | owner, 2026-12-24 | guidance |
+| "Rest", with "Only visible content matters." (what a covered show does) | owner, 2026-12-29 | guidance |
+| "I approve of this design" (0044: "Resting: it plays nothing and keeps only its next picture ready, which starts from its beginning when uncovered") | owner, 2026-12-29 | approval |
+
+## What is wrong now
+
+A show beneath another is planned as if it were seen. On one Frame, short videos over hour-long photos:
+
+| What the covered show does today | What it costs the one you see |
+|---|---|
+| Its hour-long photo lies in the same plan | The plan stays valid for the hour, which is how the videos dropped off the wall on 23 December ([PR 179](https://github.com/mcurcio/photo-wall/pull/179) clears old plans; the photo still lies there) |
+| A Frame repeats its show while Central is away only past the last layer of its plan | Cut off from Central, the videos stop after five minutes and the hour-long photo shows |
+| It takes photos, copies, plan entries and decoders all the time | Fewer are left for what is seen, and a plan past its limit is cut for both |
+| It fades through | It flashes between two photos of a show that fades through black |
+
+## What a person sees
+
+- A show you cannot see stops. When the one above it ends, it goes on with its **next** picture, from that picture's beginning.
+- In step, that picture lasts until the Frame can change with the others again, half to one and a half times the Scene's seconds: the rule after a video (0043).
+- Cut off from Central, the show on top repeats its pictures for as long as it is on, also over a background show. At its known end the show beneath takes over.
+- If the top show has nothing to show on a Frame, the show beneath plays there, as it does now.
+
+## Design rules
+
+1. **What the Player holds is the fact.** A Run rests on a Frame only once its Player has the picture to go on with, and has shown the one above. Until then, and whenever either stops being true, it is planned as today. A Player that does not know resting shows therefore never rests one.
+2. **A resting show is outside the timed plan.** It has no layers there, so its length, count and limits cannot reach another show. One picture is laid in the last minute before a known end.
+3. **The Player decides that a show is uncovered; Central decides what it shows.** With Central there, its own layers take over.
+
+## The shape
+
+```mermaid
+flowchart LR
+  R[Runtime: Runs and precedence] --> C[covers: which Run is beneath, where, until when]
+  H[What the Player holds and has shown] --> C
+  C --> P[Planner: no layers while resting, a picture at the end]
+  P --> PL[Plan: layers and continuations of what is seen, and the resting shows]
+  PL --> S[Player's stack: plays a resting show when nothing above it covers it]
+  S --> H
+```
+
+| Piece | Takes | Gives | Never |
+|---|---|---|---|
+| `central/wall_plan/covers.py` (new, pure) | the timeline's Intents, the Runs with those ended lately, the offered layers, the shown history, the resting pictures each Player holds | for each Run and Frame: covered or not, resting or not, and until when | chooses a photo |
+| `central/planner.py`, `planner_paced.py` | those answers | nothing for a resting Run but its resting picture; the picture at the end of the rest | plans a turn nobody sees |
+| the walk (`central/wall_plan/assignment.py`) | one slot for each covered Run and Frame, after the seen shows' next five minutes and before the rest of their hour | the resting picture, held off every other Frame | |
+| `Plan.resting` (`contracts/models.py`) | | the shows held beneath | sent to a Player that did not offer `resting_shows` |
+| `player/stack.py` (new, pure) | an Output's layers, continuations and resting shows, and what can play | which resting show plays, and since when | reads files, draws |
+
+```ts
+interface RestingShow {        // one covered Run on one Output
+  output_id: OutputId;
+  run_id: RunId;
+  picture: Layer;              // its next picture at its own length; times count from when it is uncovered
+  seconds: number;             // then, with no word from Central, it repeats: a continuation's fields
+  lead: number; fade_in: number; fade_out: number;
+  until: ShowTime | null;      // when its Run ends
+  spares: SparePhoto[];        // 0056
+}
+```
+
+**Covered.** On a Frame a Run is covered while a Run of greater precedence shows something opaque there: a photo or video reported seen and not over, or black that has started. A picture not reported within ten seconds of its start does not cover. A PNG or a see-through layer does not. This is per Run, as 0044's Queue is, so a child Scene rests its own parent too.
+
+**Resting.** A covered Run is given a resting picture first. When its Player reports that it holds the file, the next plan withdraws the Run's layers there.
+
+**Until when.** The end of everything above it: the timeline's turns and the pictures already offered, so a video that runs past its Run's end, and a pause that outlasts it, count. Less the last fade-out. The picture for that instant is laid in the last minute, when what is above it is long settled, by the path a video's end takes (0043), or a pause's (0054). When a person stops the show above, the next pass lays the picture from then.
+
+**Which picture.** One, held from when it is next (0044): no other Frame gets it. It stays the same one while it is allowed and fits. The last picture is the one Central lays when the rest ends, unless One video leads needs one that fits what is left of a step. If its Source has fewer than two photos that fit for each Frame drawing on it, none is held and the Run is planned as today: holding one would freeze the show you see.
+
+**On the Player.** Each Output has a stack: the plan's layers and continuations, then its resting shows in stacking order. The topmost resting show plays from the instant nothing opaque above it can play: at the known end, or at once when that fails. Its picture stays prepared while the Pi has room, and is the first thing given up when it has not. Once playing, a picture is not swapped by a new plan. Covered again, the show rests again. A resting picture is reported as shown when it is seen.
+
+**When a plan is sent again.** For another resting picture, yes; for other spares alone, no (0056).
+
+## Costs and limits
+
+- After a short interruption an hour-long photo does not come back; the next one does. This holds for a child Scene over its parent too.
+- For the first seconds a show overlaps the one beneath: until it is seen and the next picture is on the Pi. In the last minute before its end, the next picture is in the plan.
+- Stopped by a person, a video beneath starts at the stop and appears about a second in, when the plan arrives.
+- Under a show that fades through black there is now black, not the show beneath.
+- A continuation above a resting show ends at its Run's known end even past the plan's hour. Elsewhere it still repeats until Central is back.
+- A resting show keeps one photo from the others for as long as it rests.
+- Two shows seen on different Frames still share one plan's limits.
+- 0044's full Queue, where the Player times every picture of the show on top as well, is not built: Central still times those. It comes with shows made on a Pi (0044's step 3), which brings a second sender.
+
+## Review
+
+One adversarial review before any code found six serious faults in the first draft: a rest that never ended when the show above had nothing left to show, a picture that was not held, libraries it left with none, a flash of black, black Scenes and child Scenes left out, and a video running past its Run's end. The rules above are the answer to each.
