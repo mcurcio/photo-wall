@@ -54,9 +54,10 @@ import { useMutate } from "./useMutate.js";
  *
  * DONE (`save`) is offered only once the Node has shown the latest change (Central refuses it
  * otherwise). Pressed while a handover is on its way, it waits until the Node shows the next session
- * (`awaitShown`), at most SHOW_WAIT_MS: then Central's refusal says why nothing was kept. REVERT ends the session and returns the draft to the saved calibration and lighting. Both are
- * the operator's: `busy` is true only while one runs, never for the loop's own requests, and
- * each waits for a loop request in flight rather than being dropped.
+ * (`awaitShown`), at most SHOW_WAIT_MS: then Central's refusal says why nothing was kept. REVERT
+ * ends the session and returns the draft to the saved calibration and lighting. Both are the
+ * operator's: `busy` is true only while one runs, never for the loop's own requests, and each
+ * waits for a loop request in flight rather than being dropped.
  */
 
 /** How often a live session is kept (`keepalive`): the Position and Picture tabs share it. */
