@@ -36,7 +36,7 @@ export interface SaveDialogProps {
    */
   onSave: () => Outcome;
   onClose: () => void;
-  /** The confirm waits until true (Retire's typed handle). Default true. */
+  /** The confirm waits until true (Retire's typed name). Default true. */
   ready?: boolean;
   /** As `DialogProps.finalFocus`: where focus goes when the dialog closes. */
   finalFocus?: () => HTMLElement | null;

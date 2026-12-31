@@ -62,7 +62,7 @@ export const Ended: Story = {
   },
 };
 
-/** A confirm that waits for its form (Retire's typed handle, not typed yet): the danger confirm is disabled. */
+/** A confirm that waits for its form (Retire's typed name, not typed yet): the danger confirm is disabled. */
 export const Typed: Story = {
   args: {
     title: "Retire Node 3f2a9c?",

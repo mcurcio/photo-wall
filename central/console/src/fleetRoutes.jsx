@@ -4,7 +4,7 @@ import { equipmentWrites } from "./equipmentApi.js";
 import { askReboot } from "./fleetCommands.js";
 import { HardwarePage } from "./pages/hardware-page.tsx";
 import { NodePage } from "./pages/node-page.tsx";
-import { useReleaseRead } from "./releases.js";
+import { sendInstall, useReleaseRead } from "./releases.js";
 import { ReleasesPage } from "./ReleasesPage.jsx";
 import SAMPLES from "./routeSamples.json";
 import { UpdateWallPage } from "./UpdateWallPage.jsx";
@@ -18,10 +18,10 @@ import { UpdateWallPage } from "./UpdateWallPage.jsx";
  *          refresh: () => Promise<unknown>}} props
  */
 function NodeRoute({ deviceId, part, snapshot, bootFacts, hosts, refresh }) {
-  const { read } = useReleaseRead();
+  const releases = useReleaseRead();
   return (
     <NodePage deviceId={deviceId} part={part} snapshot={snapshot} bootFacts={bootFacts} hosts={hosts} refresh={refresh}
-      askReboot={askReboot} writes={equipmentWrites} releases={read} />
+      askReboot={askReboot} writes={equipmentWrites} releases={releases} install={sendInstall} />
   );
 }
 

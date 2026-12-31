@@ -21,7 +21,7 @@ import os
 import re
 
 import pytest
-from console_tasks import connect, visit
+from console_tasks import connect, node_name, visit
 from operator_harness import (
     assert_fits_width,
     operator_server,
@@ -57,8 +57,12 @@ def _serial(device):
     return f"10000000{device[-8:]}"
 
 
+# Each Node made by `_add_node`, by the Frame it feeds (central/fleet/node_names.py).
+NAMES = {}
+
+
 def _name(device):
-    return f"Node {_serial(device)[-6:]}"
+    return NAMES[device]
 
 
 def _reboot(request_id, reason, state, *times):
@@ -215,7 +219,9 @@ def _add_node(registry, index):
     registry.bind(frame, node_of(registry, player_id), "HDMI-A-1", expected_generation=0, by="console")
     save_position(registry, frame)
     report_presenting(registry, player_id)
-    return next(p.device_id for p in registry.inventory().players if p.id == player_id)
+    device = node_of(registry, player_id)
+    NAMES[device] = node_name(registry, player_id)
+    return device
 
 
 def _wall(registry, nodes=3):

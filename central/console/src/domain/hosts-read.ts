@@ -30,11 +30,12 @@ export interface StatedFacts {
   boot?: { failed_units?: readonly string[] | null; failed_units_more?: number | null } | null;
 }
 
-/** One Node as Central serves it: its name by the one naming rule, its layers, what a person is needed
+/** One Node as Central serves it: its name by the one naming rule and the one a person gave it (null: none), its layers, what a person is needed
  * for on it, and the numbers and facts it last stated (domain/node-readings.ts; null: none). */
 export interface ServedNode {
   device_id: string;
   name: string;
+  given_name: string | null;
   layers: NodeLayersView;
   needs_you: readonly NeedsYou[];
   host: StatedMetrics | null;

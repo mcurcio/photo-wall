@@ -78,7 +78,7 @@ def lights_view(*, doubts=True, shape="doubt"):
 
 
 IN_DOUBT = {"in_doubt": [{
-    **FAMILY_ROOM_REF, "doubt": {"reason": "cant-read", "since": SINCE}, "lights": ["family-room-lights"],
+    **FAMILY_ROOM_REF, "called": "light.family_room", "doubt": {"reason": "cant-read", "since": SINCE}, "lights": ["family-room-lights"],
     "frames": [FRAME], "what_to_do": UPDATE_GALLERIA,
 }]}
 def _json(route, body, status=200):

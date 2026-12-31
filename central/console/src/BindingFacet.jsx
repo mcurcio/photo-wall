@@ -104,7 +104,7 @@ export function BindingFacet({ snapshot, bootFacts = null, hosts = null, frameId
       frameId,
       deviceId: option.deviceId,
       outputId: option.outputId,
-      label: portChoice(hosts, bootFacts, option.deviceId, option.outputId).named,
+      label: portChoice(snapshot, hosts, bootFacts, option.deviceId, option.outputId).named,
       generation: frame.generation,
     });
   };
@@ -187,7 +187,7 @@ export function BindingFacet({ snapshot, bootFacts = null, hosts = null, frameId
               </p>
             ) : (
               options.map((option, index) => {
-                const offered = portChoice(hosts, bootFacts, option.deviceId, option.outputId);
+                const offered = portChoice(snapshot, hosts, bootFacts, option.deviceId, option.outputId);
                 const reachId = `${ids}-reach-${index}`;
                 const selected =
                   choice !== null &&

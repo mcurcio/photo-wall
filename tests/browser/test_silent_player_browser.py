@@ -14,14 +14,13 @@ from console_tasks import connect, open_frame
 from operator_harness import operator_server, tile_health
 from playwright.sync_api import expect
 from test_central_silent_player import FRAME, Incident
-from test_fleet_attempts import SERIAL
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("PHOTO_WALL_BROWSER_TESTS") != "1",
     reason="set PHOTO_WALL_BROWSER_TESTS=1 and install Playwright Chromium",
 )
 
-NAME = f"Node {SERIAL[-6:]}"
+NAME = f"{FRAME} Node"
 
 
 def test_the_wall_marks_a_silent_players_frame_and_its_pages_show_the_apps_age_and_the_host_current(

@@ -12,7 +12,9 @@
  * `equipment_device_id("pi", serial)`. A box Central has no record of has no row. The serial is
  * the box's claim, not proof.
  *
- * @typedef {{device_id: string, serial: string|null}} DeviceRow
+ * `name` is what Central calls the box (central/fleet/node_names.py).
+ *
+ * @typedef {{device_id: string, serial: string|null, name: string}} DeviceRow
  * @typedef {{devices: Map<string, DeviceRow>, loaded: boolean, unavailable: boolean}} BootFacts
  */
 
@@ -28,6 +30,6 @@ export function bootFactsFrom(hosts) {
     return hosts?.failed ? { ...NONE, unavailable: true } : NONE;
   }
   const devices = new Map(rows.map((row) =>
-    [row.device_id, { device_id: row.device_id, serial: row.serial ?? null }]));
+    [row.device_id, { device_id: row.device_id, serial: row.serial ?? null, name: row.name }]));
   return { devices, loaded: true, unavailable: hosts.failed === true };
 }

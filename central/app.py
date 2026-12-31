@@ -39,6 +39,7 @@ from central.display_routes import mount_display_routes, mount_picture_routes
 from central.display_setup_routes import mount_display_setup_routes
 from central.fleet.leaf_bridge import mount_bus_bridges
 from central.fleet.node_boot import NodeBootConfig
+from central.fleet.node_names import node_names_now
 from central.fleet.node_routes import mount_node_routes
 from central.fleet.node_watches import NodeWatches
 from central.frame_lighting.paper_profiles import LUT_RECIPE_ID
@@ -100,7 +101,13 @@ from central.infra.tuning_history_store import PgTuningHistory
 from central.infra.version_watch import VersionWatch
 from central.infra.wall_action_store import PgWallActions, WallActionRetention
 from central.infra.why_store import PgWhy
-from central.installation_models import FrameName, InstallationInventory, WallInventory, WallNaming
+from central.installation_models import (
+    FrameName,
+    InstallationInventory,
+    NodeNaming,
+    WallInventory,
+    WallNaming,
+)
 from central.library_routes import mount_library_routes
 from central.lock_waits import mount_lock_refusal
 from central.media_ports import MediaApplication
@@ -936,6 +943,10 @@ def create_app(
     def unbind(frame_id: Identifier, request: UnbindRequest, by: Actor = Depends(admin)):
         return registry.unbind(frame_id, expected_generation=request.expected_generation, by=by)
 
+    @app.put("/v1/operator/node/devices/{device_id}/name")
+    def name_node(device_id: Identifier, naming: NodeNaming, by: Actor = Depends(admin)) -> dict:
+        return registry.name_node(device_id, naming.name, by=by)
+
     @app.post("/v1/operator/node/devices/{device_id}/retire")
     def retire(device_id: Identifier, by: Actor = Depends(admin)):
         registry.retire(device_id, by=by)
@@ -1052,7 +1063,7 @@ def create_app(
     mount_home_assistant_routes(app, admin=admin, settings=PgHomeAssistantSettings(db, version))
     mount_central_error_routes(app, admin=admin, errors=PgCentralErrors(db, house_lock, {
         home_assistant_references.SOURCE: HomeAssistantAdvice(room_lights.galleria_birth, version),
-        PI_SOURCE: PiMeterAdvice()}))
+        PI_SOURCE: PiMeterAdvice(lambda: node_names_now(db))}))
     pictures = PgPictureSessions(db)
     mount_picture_routes(app, admin=admin, queries=pictures, commands=pictures,
                          reach=PgPictureReach(db, times=media_times))

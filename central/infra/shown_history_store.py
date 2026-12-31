@@ -91,21 +91,51 @@ class PgShownHistory:
         return row["pass_number"] or 1
 
     def wall_history_in(self, conn: Any, scene_ids: Iterable[str], *, now: float,
-                        window_seconds: float) -> WallHistory:
-        scenes = sorted(set(scene_ids))
-        # Two index-backed halves (shown_photos_ends; shown_photos_pass, one max per named
-        # Scene), so the per-second advance never scans the whole retained history.
-        shown = conn.execute(
-            f"SELECT {_COLUMNS} FROM shown_photos WHERE ends_at >= %s "
-            f"UNION SELECT {', '.join('s.' + c for c in _COLUMNS.split(', '))} "
-            "FROM unnest(%s::text[]) AS named(scene_id) "
-            "CROSS JOIN LATERAL (SELECT max(pass_number) AS pass_number FROM shown_photos "
-            "    WHERE scene_id = named.scene_id) AS current "
-            "JOIN shown_photos s ON s.scene_id = named.scene_id "
-            "    AND s.pass_number = current.pass_number "
+                        window_seconds: float, whole_seconds: float,
+                        named: Iterable[str] = ()) -> WallHistory:
+        # The per-second advance reads this, and a week of one-minute pictures is 10,000 rows, so
+        # only the rows the Planner can tell apart leave the database: every reader of an older row
+        # takes a latest one (central/wall_plan/order.py). `history` is every row a reader may
+        # know, index-backed (shown_photos_ends; shown_photos_pass, one max per named Scene); the
+        # joins mark the latest ones. No group's row repeats, so nothing is sorted or made unique.
+        # A layer's kind is its id's first word: a paced picture (`paced-`) and another of the same
+        # Frame and Scene have different readers.
+        columns = ", ".join("s." + column for column in _COLUMNS.split(", "))
+        read = conn.execute(
+            "WITH current AS ("
+            "  SELECT named.scene_id, (SELECT max(pass_number) FROM shown_photos "
+            "      WHERE scene_id = named.scene_id) AS pass_number "
+            "  FROM unnest(%(scenes)s::text[]) AS named(scene_id)), "
+            "history AS MATERIALIZED ("
+            f"  SELECT {columns}, split_part(s.assignment_id, '-', 1) AS kind, "
+            "      c.scene_id IS NOT NULL AS in_pass "
+            "  FROM shown_photos s LEFT JOIN current c "
+            "      ON c.scene_id = s.scene_id AND c.pass_number = s.pass_number "
+            "  WHERE s.ends_at >= %(since)s "
+            f"  UNION ALL SELECT {columns}, split_part(s.assignment_id, '-', 1), true "
+            "  FROM current c JOIN shown_photos s "
+            "      ON s.scene_id = c.scene_id AND s.pass_number = c.pass_number "
+            "  WHERE s.ends_at < %(since)s), "
+            "photos AS (SELECT asset_id, max(ends_at) AS ends_at FROM history GROUP BY asset_id), "
+            "passes AS (SELECT scene_id, asset_id, max(starts_at) AS starts_at FROM history "
+            "    WHERE in_pass GROUP BY scene_id, asset_id), "
+            "frames AS (SELECT frame_id, scene_id, kind, max(starts_at) AS starts_at, "
+            "    max(ends_at) AS ends_at FROM history GROUP BY frame_id, scene_id, kind) "
+            f"SELECT {columns} FROM history s "
+            "LEFT JOIN photos ON photos.asset_id = s.asset_id AND photos.ends_at = s.ends_at "
+            "LEFT JOIN passes ON s.in_pass AND passes.scene_id = s.scene_id "
+            "    AND passes.asset_id = s.asset_id AND passes.starts_at = s.starts_at "
+            "LEFT JOIN frames ON frames.frame_id = s.frame_id AND frames.scene_id = s.scene_id "
+            "    AND frames.kind = s.kind "
+            "WHERE s.ends_at >= %(whole)s OR photos.asset_id IS NOT NULL "
+            "    OR passes.asset_id IS NOT NULL "
+            "    OR s.starts_at = frames.starts_at OR s.ends_at = frames.ends_at "
+            f"UNION ALL SELECT {columns} FROM shown_photos s WHERE s.assignment_id = ANY(%(named)s) "
             "ORDER BY starts_at, assignment_id",
-            (now - window_seconds, scenes),
+            {"since": now - max(window_seconds, whole_seconds), "whole": now - whole_seconds,
+             "scenes": sorted(set(scene_ids)), "named": sorted(set(named))},
         ).fetchall()
+        shown = {row["assignment_id"]: row for row in read}.values()     # a named one may be there twice
         selected = conn.execute(
             f"SELECT {_COLUMNS} FROM photo_selections WHERE ends_at > %s "
             "ORDER BY starts_at, assignment_id",

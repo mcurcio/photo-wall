@@ -42,7 +42,8 @@ FRAME_WORDS = re.compile(r"\b(Showing|Resting|Getting ready|Check its Position|N
 
 
 def _name(serial):
-    return f"Node {serial[-6:]}"
+    """Each Node by the Frame it feeds in this house, else by its serial (central/fleet/node_names.py)."""
+    return {KITCHEN: "Kitchen Node", HALL: "Hall Node"}.get(serial, f"Node {serial[-6:]}")
 
 
 def _names(page, group):
@@ -181,11 +182,11 @@ def test_a_start_that_failed_at_the_handoff_is_said_once_and_its_reason_is_evide
     reason = "os:node_handoff_unit"
     with home_server(registry) as (origin, house):
         house.hub()
-        pi = house.pi(KITCHEN)
+        pi = house.pi(SPARE)
         house.node_says(pi, start=StartStep(step=StartStepName.HANDOFF, failed=StartFailure(
             reason=reason, needed_bytes=None, room_bytes=None)), wrong=(NodeFault.START_FAILED,))
         connect(page, origin)
-        open_node(page, _name(KITCHEN))
+        open_node(page, _name(SPARE))
         main = page.get_by_role("main")
         node = _region(page, "Node")
         expect(node).to_contain_text("it stopped while taking over from the network start.")

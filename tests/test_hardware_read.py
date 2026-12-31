@@ -133,7 +133,8 @@ def test_the_house_reads_row_by_row_and_counts_the_rows_that_need_a_person(regis
             spare.serial: [], released.serial: [], rebooting.serial: []}
         assert read["needs_you"] == {"count": 1, "severity": "alarm"}        # one row, two faults
         assert {serial: device["name"] for serial, device in devices.items()} == {
-            serial: node_name(serial) for serial in devices}
+            fine.serial: "hall Node", hot.serial: "porch Node", spare.serial: node_name(spare.serial),
+            released.serial: "attic Node", rebooting.serial: "den Node"}
         # The well one, word by word.
         layers = devices[fine.serial]["layers"]
         assert (layers["node"]["reach"], layers["player"]["state"]) == ("online", "running")

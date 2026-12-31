@@ -3,7 +3,6 @@ import type {
 } from "../../generated/contract";
 import { appHandle, clock, words } from "../../facts.js";
 import { gigabytes } from "../../health.js";
-import { nodeName } from "../../players.js";
 
 /*
  * Releases in the console's words: a version per Node (Q2 A, 2026-10-16). Pure: no React, no
@@ -100,7 +99,7 @@ export function releaseRows(view: ReleasesView): ReleaseRow[] {
       : `Base ${release.base_tag} · ${release.app_environment_sha256 === null ? "no app" : `app ${appHandle(release.app_environment_sha256)}`}`,
     prerelease: !release.stable,
     deployable: deployable(release),
-    bootedBy: view.players.filter((player) => bootsNext(player, view) === release.version).map((player) => nodeName(player.device_id, player.serial)),
+    bootedBy: view.players.filter((player) => bootsNext(player, view) === release.version).map((player) => player.name),
     isDefault: view.default === release.version,
   }));
 }
@@ -149,16 +148,53 @@ export function versionRows(view: ReleasesView): NodeVersionRow[] {
     const next = bootsNext(player, view);
     return {
       serial: player.serial,
-      name: nodeName(player.device_id, player.serial),
+      name: player.name,
       version: next === null ? "No release is ready to start" : player.chosen ? next : `${next} · newest ready`,
       previous: player.previous,
       install: player.install === null ? null : installWords(player.install, next ?? "a release"),
-      wentBack: player.went_back === null ? null
-        : `${wentBackWords(player.went_back)} Central put back the last version it ran well on, at ${clock(player.went_back.at)}.`,
+      wentBack: wentBackLine(player),
       running: player.running === null ? "Not reported on this start" : `Base ${player.running}`,
     };
   });
 }
+
+/** What a Node's own page says of its version, and the release it offers there. */
+export interface NodeUpdate {
+  serial: string;
+  /** An install's progress, or null. */
+  install: string | null;
+  /** That Central put it back to an earlier version, from which and why, or null. */
+  wentBack: string | null;
+  /** The newest ready release (Central's `default`), when it is newer than the one the Node starts next and not one
+   * it went back from; null: none. */
+  offer: ReleaseView | null;
+  /** The version it starts next, when that is not the one it runs; null: the same, or not known. */
+  next: ReleaseTag | null;
+}
+
+/** The Node `deviceId` in the Releases read, for its own page; null: not read, or Central lists it with no
+ * version. `running`: the version it states it runs. */
+export function nodeUpdate(view: ReleasesView | null, deviceId: string, running: string | null): NodeUpdate | null {
+  const player = view?.players.find((each) => each.device_id === deviceId);
+  if (view == null || player === undefined) return null;
+  const next = bootsNext(player, view);
+  const target = view.default;
+  const at = (version: ReleaseTag | null) => view.releases.findIndex((release) => release.version === version);
+  // The list is newest first; a version older than all it holds is not in it.
+  const newer = target !== null && target !== next && (at(next) === -1 || at(target) < at(next));
+  return {
+    serial: player.serial,
+    install: player.install === null ? null : installWords(player.install, next ?? "a release"),
+    wentBack: wentBackLine(player),
+    offer: newer && player.install === null && player.went_back?.version !== target
+      ? view.releases[at(target)] ?? null : null,
+    next: next === null || running === null || next === running ? null : next,
+  };
+}
+
+/** Why a Node went back, and to what, when it did; else null. */
+const wentBackLine = ({ went_back: back }: PlayerVersionView): string | null => (back === null ? null
+  : `${wentBackWords(back)} Central put back the last version it ran well on, at ${clock(back.at)}.`);
 
 /** Whether `version` was put on every Node Central knows: each starts it next by its own choice, or went back from
  * it because it did not come up there (Update the wall then says so on that Node's row). */

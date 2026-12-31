@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef } from "react";
 
 import { apiWrite } from "./apiWrite.js";
-import { readReleases, setWallVersion } from "./domain/releases/api";
+import { installOnPlayer, readReleases, setWallVersion } from "./domain/releases/api";
 import { deployable, refusalWords, wallOn } from "./domain/releases/model";
 import { usePolledRead } from "./polledRead.js";
 import { answerOutcome, answerUnknown, UNKNOWN_MESSAGE } from "./sendOutcome.js";
@@ -120,6 +120,20 @@ export function wallSettled(version, read) {
   return read != null && wallOn(read, version)
     ? { outcome: "done", message: wallVersionWords(version), code: null }
     : { outcome: "changed", message: "The Nodes' versions changed meanwhile; review them.", code: null };
+}
+
+// --- Install, on one Node.
+
+/**
+ * THE one send path for Install (Releases and the Node's own page): one request for one Node, never resent.
+ *
+ * @type {import("./domain/releases/install-dialog").SendInstall}
+ */
+export async function sendInstall(serial, version) {
+  const answer = await installOnPlayer(serial, { version });
+  if (answer.ok) return { outcome: "done", install: answer.started.install };
+  return answerLost(answer.error) ? { outcome: "unknown", message: UNKNOWN_MESSAGE }
+    : { outcome: "refused", message: refusalWords(answer.error) };
 }
 
 // --- Check GitHub releases now.

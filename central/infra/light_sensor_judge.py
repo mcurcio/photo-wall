@@ -13,9 +13,11 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Callable, Mapping
 from typing import Any, Final
 
 from central.central_errors.ports import Reference
+from central.fleet.node_names import NodeName
 from central.infra.node_link_latest import latest_values_in
 from central.infra.transactions import PgTransaction
 from central.room_light.model import DoubtReason, ReportRefusal, SensorRef
@@ -95,10 +97,18 @@ class PiMeterAdvice:
     Pi's device id): its reading can't be read -> install the current release on it; any other doubt
     (it can't tell; a Pi's meter has no link of its own to close) -> check its light meter."""
 
+    def __init__(self, names: Callable[[], Mapping[str, NodeName]]) -> None:
+        """`names` reads what every Node is called now (central/fleet/node_names.py)."""
+        self._names = names
+
     def what_to_do(self, reference: Reference, reason: DoubtReason) -> str:
         if reason == DoubtReason.CANT_READ:
-            return f"Install the current release on Node {reference.address}"
-        return f"Check the light meter on Node {reference.address}"
+            return f"Install the current release on {self.called(reference)}"
+        return f"Check the light meter on {self.called(reference)}"
+
+    def called(self, reference: Reference) -> str:
+        named = self._names().get(reference.address)
+        return "a Node Central no longer knows" if named is None else named.called
 
 
 __all__ = ["HOST_STATE_STREAM", "PI_SOURCE", "LightSensorJudge", "PiMeterAdvice", "is_node", "missed_readings_in"]

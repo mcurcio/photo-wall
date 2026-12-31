@@ -4,7 +4,7 @@ import { frameStatusIn, piReports } from "./domain/frame-status.ts";
 import { servedNode } from "./domain/hosts-read.ts";
 import { newestReboot, rebootFailure, rebootNamed, rebootWords } from "./domain/reboot.ts";
 import { outputStates } from "./health.js";
-import { nodeName, playersByDevice } from "./players.js";
+import { playersByDevice } from "./players.js";
 import { bootsNext, deployable, downloadSize, readinessLine, wallOn, wentBackWords } from "./domain/releases/model";
 import { WALL_SCOPE } from "./releases.js";
 
@@ -186,7 +186,7 @@ export function journeyStep(reads, choices, held) {
 export function keepPlan(snapshot, bootFacts) {
   return playersByDevice(snapshot, bootFacts)
     .filter((row) => row.player !== null && row.standing !== "retired")
-    .map((row) => ({ deviceId: row.deviceId, name: nodeName(row.deviceId, row.serial), frames: row.frames }))
+    .map((row) => ({ deviceId: row.deviceId, name: row.name, frames: row.frames }))
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 

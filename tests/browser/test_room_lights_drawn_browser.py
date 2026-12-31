@@ -59,7 +59,7 @@ def test_a_pi_central_judges_behind_says_so_on_its_frames_lighting_tab_and_its_h
         open_frame(page, FRAME, "lighting")
         expect(page.get_by_role("region", name="Lighting", exact=True)).to_contain_text(BEHIND)
 
-        hardware = open_node(page, node_name(registry, player_id, DRAWN_SERIAL))
+        hardware = open_node(page, node_name(registry, player_id))
         expect(hardware.get_by_role("region", name="Player", exact=True)).to_contain_text(BEHIND)
         light = hardware.get_by_role("region", name="Light Sensor", exact=True)
         expect(light).to_contain_text("No light Sensor is wired to this Node.")

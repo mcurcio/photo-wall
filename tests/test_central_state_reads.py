@@ -27,6 +27,7 @@ from central.room_light.model import (
     TypedColour,
 )
 from contracts.node_host_facts import encode_host_facts_state
+from contracts.node_link import node_name
 from contracts.node_state import HOST_FACTS_KEY
 
 
@@ -41,7 +42,7 @@ def _reads(registry, *, seeded: bool = False) -> tuple[PgCentralStateReads, PgRo
 def test_the_installation_lists_each_pi_at_the_address_its_host_line_states(registry):
     Host(registry, _rig(registry))
     reads, _ = _reads(registry, seeded=True)
-    assert [(each.serial, each.address) for each in reads.installation().players] == [(SERIAL, None)]
+    assert [(each.serial, each.name, each.address) for each in reads.installation().players] == [(SERIAL, node_name(SERIAL), None)]
     on_line(registry, SERIAL, HOST_FACTS_KEY, encode_host_facts_state(FACTS), 1)
     assert [(each.serial, each.address) for each in reads.installation().players] == [(SERIAL, "192.168.1.40")]
 

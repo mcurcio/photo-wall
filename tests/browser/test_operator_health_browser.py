@@ -26,6 +26,7 @@ from console_tasks import (
     house_problems,
     house_word,
     look_rows,
+    node_name,
     open_frame,
     port_choice,
     visible_page,
@@ -326,7 +327,7 @@ def test_a_poll_in_flight_when_a_bind_completes_is_dropped_and_polling_continues
         writes = RequestGate(page, "**/v1/operator/frames/*/binding")
         reads = RequestGate(page, SNAPSHOT)
         writes.holding = True
-        port_choice(inspector, f"Node {node_of(registry, identity['player_id'])}").check()
+        port_choice(inspector, node_name(registry, identity['player_id'])).check()
         inspector.get_by_role("button", name=f"Connect Frame {FRAME}", exact=True).click()
         writes.wait_held()
 

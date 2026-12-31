@@ -264,7 +264,7 @@ def test_a_write_from_another_address_explains_the_origin_refusal(page, registry
         # ...but a write is refused for its Origin, and the console says what to do.
         player.get_by_role("button", name="Retire Node…", exact=True).click()
         dialog = page.get_by_role("dialog", name=f"Retire {name}?", exact=True)
-        dialog.get_by_label(f"Type {name[-6:]} to confirm", exact=True).fill(name[-6:])
+        dialog.get_by_label(f"Type {name} to confirm", exact=True).fill(name)
         with page.expect_response(re.compile(r".*/retire$")) as refused:
             dialog.get_by_role("button", name=f"Retire {name}", exact=True).click()
         assert refused.value.status == 403
@@ -275,7 +275,7 @@ def test_a_write_from_another_address_explains_the_origin_refusal(page, registry
         sign_in(page, second)
         open_node(page, name)
         player.get_by_role("button", name="Retire Node…", exact=True).click()
-        dialog.get_by_label(f"Type {name[-6:]} to confirm", exact=True).fill(name[-6:])
+        dialog.get_by_label(f"Type {name} to confirm", exact=True).fill(name)
         dialog.get_by_role("button", name=f"Retire {name}", exact=True).click()
         expect(player).to_contain_text("Retired")
 
@@ -391,6 +391,9 @@ def test_a_session_ending_in_provider_mode_signs_in_again_in_a_new_tab_and_keeps
             [row] = conn.execute("SELECT provider_session FROM operator_sessions").fetchall()
         fake.end_session(row["provider_session"])
         registry.clock.advance(JUDGEMENT_SECONDS)
+        # An ask during a read is that read (useSnapshot.js `readNow`), which may have passed the judgement
+        # already; the next would be a whole poll later.
+        expect(page.get_by_role("group", name="Snapshot status", exact=True)).not_to_have_attribute("aria-busy", "true")
         ask_again(page)
 
         expect(provider_sign_in_button(page)).to_be_visible()

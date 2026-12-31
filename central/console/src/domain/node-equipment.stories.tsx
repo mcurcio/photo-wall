@@ -14,7 +14,7 @@ const WRITES: Pick<PiWrites, "retire" | "unbindAll"> = {
 };
 
 const REQUEST: DisconnectAllRequest = {
-  node: "Node 3f2a9c",
+  node: "Hall Node",
   deviceId: "device-1",
   targets: [
     { frameId: "living-left", name: "Living room left", generation: 3, port: "HDMI 1", scenes: ["Morning light"] },
@@ -26,7 +26,7 @@ const meta = {
   title: "Domain/NodeEquipment",
   component: RetireDialog,
   args: {
-    node: "Node 3f2a9c", handle: "3f2a9c", deviceId: "device-1", ports: ["HDMI 1", "HDMI 2"],
+    node: "Hall Node", deviceId: "device-1", ports: ["HDMI 1", "HDMI 2"],
     writes: WRITES, refresh: async () => undefined, onClose: () => undefined, finalFocus: () => null,
   },
 } satisfies Meta<typeof RetireDialog>;
@@ -34,12 +34,12 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Retire: its HDMI ports, what cannot be undone, and the handle to type; the confirm waits. */
+/** Retire: its HDMI ports, what cannot be undone, and its name to type; the confirm waits. */
 export const Retire: Story = {};
-/** The handle typed: the danger confirm "Retire Node 3f2a9c" is enabled. */
+/** The name typed: the danger confirm "Retire Hall Node" is enabled. */
 export const RetireTyped: Story = {
   play: async () => {
-    await userEvent.type(await screen.findByRole("textbox", { name: "Type 3f2a9c to confirm" }), "3F2A9C");
+    await userEvent.type(await screen.findByRole("textbox", { name: "Type Hall Node to confirm" }), "hall node");
   },
 };
 /** Disconnect every Frame: each Frame with its port and live Scenes; confirm "Disconnect 2 Frames". */
@@ -54,6 +54,6 @@ export const DisconnectAllEnded: Story = {
   render: DisconnectAll.render,
   play: async () => {
     await userEvent.click(await screen.findByRole("button", { name: "Disconnect 2 Frames" }));
-    await screen.findByRole("dialog", { name: "Disconnected 1 of 2 Frames from Node 3f2a9c" });
+    await screen.findByRole("dialog", { name: "Disconnected 1 of 2 Frames from Hall Node" });
   },
 };

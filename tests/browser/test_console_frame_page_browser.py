@@ -21,7 +21,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from console_tasks import frame_heading, frame_name, go, open_frame, visit
+from console_tasks import frame_heading, frame_name, go, node_name, open_frame, visit
 from operator_harness import operator_server, read_again, sign_in
 from playwright.sync_api import expect
 from support.devices import node_of
@@ -415,10 +415,10 @@ def test_hardware_keeps_the_frames_size_apart_from_the_panel_record(page, regist
         frame = open_frame(page, FRAME, "hardware")
         expect(frame.get_by_role("region", name="Frame", exact=True)).to_contain_text("480 × 853 pixels, 9:16")
         port = frame.get_by_role("region", name="Node and HDMI port", exact=True)
-        expect(port.get_by_role("link", name=re.compile(r"^Node "))).to_have_attribute(
+        expect(port.get_by_role("link", name=re.compile(r" Node, HDMI 1$"))).to_have_attribute(
             "href", re.compile(r"^#/hardware/device-"))
-        expect(port).to_contain_text("Fed by: Node")
-        expect(port).to_contain_text(f"Node {node_of(registry, player_id)}, HDMI 1")  # the port, not "HDMI-A-1"
+        expect(port).to_contain_text("Fed by: ")
+        expect(port).to_contain_text(f"{node_name(registry, player_id)}, HDMI 1")  # the port, not "HDMI-A-1"
         expect(port).not_to_contain_text(OUTPUT)
         expect(port).to_contain_text("Display now: Connected, 1,920 × 1,080")
         expect(port).not_to_contain_text("pixels")

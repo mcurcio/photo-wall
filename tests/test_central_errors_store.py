@@ -233,7 +233,7 @@ def test_the_lights_in_doubt_and_what_each_player_says_read_what_central_keeps(r
     lights.record_refused(HA, FAMILY.address, ReportRefusal.UNREADABLE)
     lights.record_link_closed(HA)                                # the sky's colour too (its facts exist)
     errors = PgCentralErrors(registry.db, PgHouseLock(), {
-        HA: HomeAssistantAdvice(lights.galleria_birth, "0.45.0"), PI_SOURCE: PiMeterAdvice()})
+        HA: HomeAssistantAdvice(lights.galleria_birth, "0.45.0"), PI_SOURCE: PiMeterAdvice(dict)})
     rows = {row.address: row for row in errors.in_doubt().in_doubt}
     assert set(rows) == {FAMILY.address, SKY.address}
     assert (rows[FAMILY.address].doubt.reason, rows[FAMILY.address].lights, rows[FAMILY.address].frames) == (

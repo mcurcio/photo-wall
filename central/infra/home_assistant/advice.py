@@ -63,5 +63,8 @@ class HomeAssistantAdvice:
                 "matched": "Photo Wall can't read this Galleria: report a bug"}[
             galleria_advice(self._birth(), self._central_version)]
 
+    def called(self, reference: Reference) -> str:
+        return reference.address
+
 
 __all__ = ["GalleriaAdvice", "HomeAssistantAdvice", "galleria_advice"]

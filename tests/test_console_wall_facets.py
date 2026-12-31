@@ -48,11 +48,11 @@ const on = (output_id, seen) => ({ output_id, display: { identity: seen } });
 const served = (device_id, reach) => ({ device_id, name: "unused", needs_you: [], host: null, facts: null,
   layers: { node: { reach }, player: null, ports: [on("HDMI-A-1", identity), on("HDMI-A-2", null)] } });
 const hosts = { failed: false, error: null, read: { devices: [served("device-a", "online"), served("device-b", "offline")] } };
-const boots = { devices: new Map([["device-a", { serial: "100000003f2a9c" }], ["device-b", { serial: "1000000091c07b" }]]) };
+const boots = { devices: new Map([["device-a", { serial: "100000003f2a9c", name: "Node 3f2a9c" }], ["device-b", { serial: "1000000091c07b", name: "Hall Node" }]]) };
 out.choices = [["device-a", "HDMI-A-1"], ["device-a", "HDMI-A-2"], ["device-b", "HDMI-A-1"], ["device-c", "HDMI-A-1"], ["device-b", "HDMI-A-2"]]
-  .map(([device, output]) => portChoice(hosts, boots, device, output));
-out.unread = [portChoice(null, boots, "device-a", "HDMI-A-1"),
-  portChoice({ ...hosts, failed: true }, boots, "device-b", "HDMI-A-1")];
+  .map(([device, output]) => portChoice(null, hosts, boots, device, output));
+out.unread = [portChoice(null, null, boots, "device-a", "HDMI-A-1"),
+  portChoice(null, { ...hosts, failed: true }, boots, "device-b", "HDMI-A-1")];
 // --- enrolledFact: Central's enrollment record, a `set` fact with Central's age.
 const enrolled = players.enrolledFact(player("p-bound"), 1000);
 out.enrolled = [
@@ -91,11 +91,11 @@ def test_each_choice_of_a_port_says_by_itself_which_one_it_is():
         ('Node 3f2a9c · HDMI 1 · Samsung 55"', None),
         ("Node 3f2a9c · HDMI 2 · no display seen", None),
         # The same model of Display: its Node tells it apart, and that Node is offline.
-        ('Node 91c07b · HDMI 1 · Samsung 55"', "Offline"),
+        ('Hall Node · HDMI 1 · Samsung 55"', "Offline"),
         # Central does not serve the Node: nothing is said of its Display.
         ("Node device-c · HDMI 1", None),
         # Nobody hears from the Node: not that no display was seen.
-        ("Node 91c07b · HDMI 2", "Offline")]
+        ("Hall Node · HDMI 2", "Offline")]
     assert out["choices"][1]["named"] == "HDMI 2 of Node 3f2a9c"
     # Nothing read, or Central away: how the Node is is not said.
     assert out["unread"][0]["label"] == "Node 3f2a9c · HDMI 1" and [each["reach"] for each in out["unread"]] == [None, None]
