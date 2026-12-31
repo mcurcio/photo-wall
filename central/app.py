@@ -42,6 +42,7 @@ from central.fleet.node_boot import NodeBootConfig
 from central.fleet.node_routes import mount_node_routes
 from central.fleet.node_watches import NodeWatches
 from central.frame_lighting.paper_profiles import LUT_RECIPE_ID
+from central.frame_setup_routes import mount_frame_setup_routes
 from central.home_assistant_routes import mount_home_assistant_routes
 from central.home_routes import mount_home_routes
 from central.house_routes import mount_house_routes
@@ -60,6 +61,7 @@ from central.infra.equipment_wakes import EQUIPMENT_CHANNEL
 from central.infra.fit_analysis_store import PgFitAnalysisReader
 from central.infra.fit_settings_store import PgFitSettings
 from central.infra.frame_lighting_store import PgFrameLighting, PgHouseLock
+from central.infra.frame_setup_store import PgFrameSetup
 from central.infra.frame_status_store import PgFrameStatus
 from central.infra.home_assistant import references as home_assistant_references
 from central.infra.home_assistant.advice import HomeAssistantAdvice
@@ -1010,7 +1012,8 @@ def create_app(
     mount_program_routes(app, admin=admin, runtime=runtime_store)
     mount_why_routes(app, admin=admin, queries=PgWhy(db, times=media_times))
     room_lights = PgRoomLights(db, house_lock)
-    retentions[JobName.DAYLIGHT_MODEL] = DaylightModel(db, room_lights).record
+    daylight = DaylightModel(db, room_lights)
+    retentions[JobName.DAYLIGHT_MODEL] = daylight.record
     house = PgHouse(db, times=media_times, room_lights=room_lights, runtime=runtime_store)
     mount_house_routes(app, admin=admin, queries=house, commands=house)
     mount_room_light_routes(app, admin=admin, lights=room_lights, sources=REPORT_SOURCES)
@@ -1024,6 +1027,9 @@ def create_app(
     mount_display_setup_routes(app, admin=admin, store=display_setup,
                                runner=DisplaySetupRunner(db, pictures, display_setup,
                                                                   lamps_source=home_assistant_references.SOURCE))
+    mount_frame_setup_routes(app, admin=admin, store=PgFrameSetup(
+        db, registry, lighting=PgFrameLighting(LUT_RECIPE_ID), lamps_source=home_assistant_references.SOURCE,
+        daylight_source=DAYLIGHT_SOURCE, daylight=daylight.record))
     mount_tuning_history_routes(app, admin=admin, queries=PgTuningHistory(db))
     mount_calibration_target_routes(app, admin=admin)
     mount_paper_profile_routes(app, admin=admin, player=player,

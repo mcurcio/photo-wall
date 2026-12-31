@@ -945,7 +945,8 @@ def test_a_screen_with_nothing_to_play_still_shows_its_pattern_and_its_trial(pat
     rig = Rig()
     rig.renderer.set_node("10000000abcd1234")
     rig.screens.operations = replace(neutral_operations(OUTPUT, 4, DisplayLight(200, .01)), test_pattern=pattern,
-                                     test_level=(128, 128, 128) if pattern in PATCH_PATTERNS else None)
+                                     test_level=(128, 128, 128) if pattern in PATCH_PATTERNS else None,
+                                     drawing=((0, 0, 9, 9, 0, 1, 2, 3),) if pattern is TestPattern.DRAWING else None)
     rig.screens.trial_now = trial(centred(0.5)) if tried else None
     result = rig.settle(fallback=True, timebase=None)
     composition, pictures, tag, change = rig.screens.commits[-1]

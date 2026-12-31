@@ -25,6 +25,7 @@ from central.fleet.position_history import (
     created_record,
     position_values,
     saved_record,
+    set_up_record,
 )
 from central.frame_lighting.ports import FrameLightingCheck
 from central.infra.display_store import (
@@ -43,6 +44,7 @@ from central.infra.display_store import (
     resolve_output,
 )
 from central.infra.equipment_wakes import notify_equipment_if_written_in
+from central.infra.frame_setup_rows import typed_lights_in
 from central.infra.node_players import (
     ENROLLED_PLAYERS,
     NODE_S_PLAYER,
@@ -812,12 +814,28 @@ class Registry:
         committed = Calibration.model_validate(calibration.model_dump()).model_copy(
             update={"revision": current.revision + 1})
         now = self.clock.utc()
+        typed_lights_in(conn, frame_id, FrameLighting.model_validate(row["lighting"]), lighting, now=now, by=by)
         write_position_in(conn, frame_id, saved_record(position_values(committed, lighting), session_id=session_id,
                                                        restored_from=restored_from), calibration=committed,
                           now=now, by=by)
         commit_position(conn, frame_id, now=now, by=by)
         _wake_nodes(conn, device_id)
         return committed
+
+    def commit_setup_lights_in(self, conn, *, frame_id: str, lighting: FrameLighting, by: Actor) -> None:
+        """Store the lights and paper the setup by eye worked out (decision 0048), the fit as it is, in
+        its transaction: a kept Position write (kept-set-up). The caller holds the runtime locks and
+        has checked `lighting` (FrameLightingCheck.fitted_within). The Position stays made for what it
+        was: a setup never makes an unplaced Frame ready."""
+        if not holds_runtime_locks_in(conn):
+            raise RegistryError("calibration_runtime_locks_required")
+        row = conn.execute("SELECT device_id, calibration FROM frames WHERE id=%s FOR UPDATE", (frame_id,)).fetchone()
+        if row is None:
+            raise RegistryError("unknown_frame", 404)
+        calibration = Calibration.model_validate(row["calibration"])
+        write_position_in(conn, frame_id, set_up_record(position_values(calibration, lighting)),
+                          calibration=calibration, now=self.clock.utc(), by=by)
+        _wake_nodes(conn, row["device_id"])
 
     def bindings_for(self, player_id: str, epoch: int, *, include_unvalidated=False) -> list[OutputBinding]:
         config = self.configuration_for(player_id, epoch)

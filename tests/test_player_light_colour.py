@@ -20,6 +20,7 @@ from contracts.kelvin import (
     KELVIN_TABLE_MAX,
     KELVIN_TABLE_MIN,
 )
+from contracts.light_physics import LUMA, drawn_kelvin, light_colour
 from contracts.node_picture import DisplayLight
 from contracts.room_light import (
     Dimmer,
@@ -32,7 +33,7 @@ from contracts.room_light import (
     RoomLightEntry,
     RoomLightsDocument,
 )
-from player.geometry import LUMA, drawn_kelvin, light_colour, light_lux_on_frame, picture_lights
+from player.geometry import light_lux_on_frame, picture_lights
 
 DISPLAY = DisplayLight(1000.0, 0.0003)
 SIZE = (950.0, 540.0)
