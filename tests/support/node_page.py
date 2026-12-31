@@ -41,6 +41,8 @@ from contracts.node_ports import (
     encode_port_state,
     port_state_key,
 )
+from contracts.node_power import POWER_SETUP_KEY, PowerSetup, encode_power_setup
+from contracts.node_press import POWER_PRESS_KEY, PowerPress, encode_stated_press
 from contracts.node_state import (
     FRAMES_KEY,
     HOST_LINE,
@@ -114,6 +116,12 @@ class Node:
             encode_output_report(OutputReport(
                 output_id, True, None, (), (), None, None, None, InForce(InForceKind.TIMETABLE, power, None, None, None),
                 None)), NOW)
+        return self
+
+    def powered(self, setup: PowerSetup, press: PowerPress | None = None) -> Node:
+        """The setup the Pi holds, and the press on its page that Central has not taken up."""
+        for key, data in ((POWER_SETUP_KEY, encode_power_setup(setup)), (POWER_PRESS_KEY, encode_stated_press(press))):
+            self.latest[state_address("display", key)] = Stored(data, NOW)
         return self
 
     def read(self) -> StoredRead:

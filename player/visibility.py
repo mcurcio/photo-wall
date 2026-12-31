@@ -21,7 +21,7 @@ Span = tuple[float, float]
 
 def opaque(layer: Layer, alpha: float) -> bool:
     """Whether `layer` drawn at `alpha` hides everything beneath it."""
-    return alpha >= 1 and (layer.variant is None or layer.variant.media_type != "image/png")
+    return alpha >= 1 and (layer.variant is None or not layer.variant.see_through)
 
 
 def opaque_span(layer: Layer) -> Span | None:

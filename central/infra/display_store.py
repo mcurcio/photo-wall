@@ -101,7 +101,6 @@ from central.displays.model import (
 )
 from central.displays.picture import (
     PICTURE_IDLE_SECONDS,
-    DisplayPicture,
     PictureRefused,
     PictureSession,
     copied,
@@ -114,9 +113,7 @@ from central.displays.picture import (
     edited_test_pattern,
     effective_picture,
     hardware_answered,
-    held,
     kept_alive,
-    kept_picture,
     picture_digest,
     picture_document,
     picture_status,
@@ -127,6 +124,7 @@ from central.displays.picture import (
     session_test_pattern,
     signal_answered,
     software_touch,
+    tab_picture,
     test_pattern_state,
     with_befores,
     with_restore,
@@ -185,6 +183,7 @@ from central.infra.frame_setup_rows import (
     typed_picture_in,
 )
 from central.infra.house_store import house_time_in
+from central.infra.kept_picture_rows import picture_to_keep
 from central.infra.listen import listen
 from central.infra.node_link_store import PgLinkStores
 from central.infra.node_players import NODE_S_PLAYER, hold_node_in
@@ -206,13 +205,19 @@ from central.infra.picture_history_store import (
     latest_sent_in,
     picture_entry_in,
 )
-from central.infra.power_store import power_policy_in
+from central.infra.power_store import power_policy_in, press_terms_in, take_press_in
 from central.installation_models import FrameOutput
 from central.live_session import Lease, begin_lease
 from central.transaction_locks import acquire_runtime_locks
 from contracts.display_correction import correction_from_wire
 from contracts.models import Calibration, frame_output, frame_size_mm
 from contracts.node_calibration import TrialDocument, encode_trial_document, trial_document_key
+from contracts.node_kept_pictures import (
+    KEPT_PICTURES_KEY,
+    DisplayPicture,
+    KeptPictures,
+    encode_kept_pictures,
+)
 from contracts.node_link import Pipe
 from contracts.node_output import (
     OUTPUT_IDS,
@@ -249,11 +254,18 @@ from contracts.node_picture import (
     picture_report_key,
 )
 from contracts.node_power import POWER_SETUP_KEY, encode_power_setup
+from contracts.node_press import (
+    POWER_PRESS_KEY,
+    PowerPress,
+    decode_stated_press,
+    encode_press_terms,
+)
 from contracts.tuning import TestPattern
 from nodeapi.buffers import KV_OPERATION_HEADER, desired_stream, state_prefix, state_stream
 from nodeapi.hub import DocumentSource
 from nodeapi.pull import Read
 from rules.house_time import day_start, house_date
+from rules.kept_pictures import TRYING_SAID_SECONDS, held
 from rules.power_setup import setup_of
 from rules.power_timetable import frame_timetable, unbound_timetable
 
@@ -730,7 +742,8 @@ def record_picture_report(conn: Any, device_id: str, report: PictureReport, now:
 class OutputReportJudge:
     """`RecordJudge` for REPORT_STREAM: each newly recorded `output-…` report is recorded on its
     Output (`record_report`), and each `picture-…` report as its Output's picture report
-    (`record_picture_report`), in the commit that records it; a record that is not a valid report
+    (`record_picture_report`), and a press on the Node's own page is taken up (power_store.py
+    `take_press_in`, decision 0061), in the commit that records it; a record that is not a valid report
     for its key is logged with its coordinates and skipped. A Node's ports are recorded
     with a Player enrolled on it or none; a retired Node's are not. `wakes` tells this process's document source that the Node's facts changed.
 
@@ -751,9 +764,10 @@ class OutputReportJudge:
     def judge_in(self, conn: Any, device_id: str, stream: str, items: tuple[Read, ...]) -> None:
         if stream != REPORT_STREAM or not items:
             return
+        presses = tuple(press for item in items if (press := self._press_of(device_id, item)) is not None)
         reports = tuple(report for report in (self._report_of(device_id, stream, item) for item in items)
                         if report is not None)
-        if not reports:
+        if not reports and not presses:
             return
         if _losses_due(conn, device_id, reports):
             acquire_runtime_locks(conn)
@@ -773,7 +787,19 @@ class OutputReportJudge:
                     self._losses.restored_in(conn, device_id=device_id, output_id=report.output_id, at=now)
             else:
                 record_picture_report(conn, device_id, report, now)
+        for press in presses:
+            take_press_in(conn, device_id, press, now)
         self._wakes.wake(device_id)
+
+    @staticmethod
+    def _press_of(device_id: str, item: Read) -> PowerPress | None:
+        if item.subject.removeprefix(REPORT_SUBJECT) != POWER_PRESS_KEY or (item.headers or {}).get(KV_OPERATION_HEADER):
+            return None
+        try:
+            return decode_stated_press(item.data)
+        except ValueError as refused:
+            log.warning("press refused: device=%s epoch=%s seq=%s: %s", device_id, item.token.epoch, item.token.seq, refused)
+            return None
 
     @staticmethod
     def _report_of(device_id: str, stream: str, item: Read) -> OutputReport | PictureReport | None:
@@ -1011,8 +1037,8 @@ _TEST_JOIN: Final = f"LEFT JOIN power_requests r ON r.frame_id=f.id AND r.reason
 
 
 def output_documents(conn: Any, device_id: str, now: float, *, trials: TrialProjection) -> dict[str, bytes]:
-    """The Node's power setup (POWER_SETUP_KEY, decision 0059; first, so a Pi works its times out from it
-    before the Output documents that changed with it), and key -> encoded document for each Output of the
+    """The Node's power setup (POWER_SETUP_KEY, decision 0059) and the pictures its displays keep
+    (KEPT_PICTURES_KEY, decision 0060), first, so a Pi has them before the documents that changed with them, and key -> encoded document for each Output of the
     Node at Central's `now`: its Output document,
     raising `document_change` only when its body differs from the one recorded, and its picture
     document, raising `picture_change` only when `picture_digest` differs (each its own columns of the
@@ -1031,7 +1057,8 @@ def output_documents(conn: Any, device_id: str, now: float, *, trials: TrialProj
     `_trial_digest` differs (the trial's identity, sequence, candidate and Central's deadlines,
     never its durations); on a rise it is encoded with the leases' durations from `now` and kept in
     `outputs.trial_document`, which is served unchanged between rises, so a wake never re-arms a
-    lease on the Pi. A Node with no Player is served too (its ports are unbound); a retired one gets
+    lease on the Pi. Last, what a Node is told of presses on its own page (POWER_PRESS_KEY, decision
+    0061): naming one as taken ends it there, so everything it changed is before it. A Node with no Player is served too (its ports are unbound); a retired one gets
     nothing. Lock order: the Node's `devices` row (FOR SHARE), then `frames` (every trial
     projected first, `record_sent_in` appending), then `outputs`."""
     if not hold_node_in(conn, device_id, "FOR SHARE"):
@@ -1039,7 +1066,7 @@ def output_documents(conn: Any, device_id: str, now: float, *, trials: TrialProj
     house = house_time_in(conn)
     policy = power_policy_in(conn, now)
     rows = conn.execute(
-        "SELECT seen.output_id, f.id AS frame_id, f.generation AS frame_generation, "
+        "SELECT seen.output_id, seen.display_identity, f.id AS frame_id, f.generation AS frame_generation, "
         "f.configuration_revision AS frame_revision, d.id AS d_id, d.power_method, d.switch_input_on_power_on, d.never_off_on_other_input, "
         f"{PICTURE_COLUMNS}, d.hardware_restore, {_SESSION_COLUMNS}, {SETUP_COLUMNS}, seen.document_change, seen.document_digest, "
         "seen.region_change, seen.region_digest, seen.picture_change, f.calibration, "
@@ -1053,7 +1080,9 @@ def output_documents(conn: Any, device_id: str, now: float, *, trials: TrialProj
                 for row in rows if row["frame_id"] is not None and row["output_id"] in OUTPUT_IDS}
     documents: dict[str, bytes] = {
         POWER_SETUP_KEY: encode_power_setup(setup_of(
-            policy, house, frozenset(row["frame_id"] for row in rows if row["frame_id"] is not None), now))}
+            policy, house, frozenset(row["frame_id"] for row in rows if row["frame_id"] is not None), now)),
+        KEPT_PICTURES_KEY: encode_kept_pictures(KeptPictures(tuple(
+            kept for row in rows if (kept := picture_to_keep(row, trying=_trying(row, now), now=now)) is not None)))}
     for row in rows:
         output_id = row["output_id"]
         if output_id not in OUTPUT_IDS:
@@ -1118,6 +1147,7 @@ def output_documents(conn: Any, device_id: str, now: float, *, trials: TrialProj
                                                   previous=latest_sent_in(conn, port), picture=picture,
                                                   test_pattern=pattern, display_id=row["d_id"]))
         documents[picture_document_key(output_id)] = encode_picture_document(wanted)
+    documents[POWER_PRESS_KEY] = encode_press_terms(press_terms_in(conn, device_id, policy))
     return documents
 
 
@@ -1135,7 +1165,7 @@ def _picture_in_force(row: Mapping[str, Any], now: float) -> DisplayPicture:
     """What the picture document carries for the Display last seen on the Output: the picture in
     force (its open session's draft while live, `reverted` once the lease ran out with no Done;
     `picture.effective_picture`), under the Frame's hold unless a session is live (what is being
-    changed is shown as it is; `picture.held`), with a Revert's pending instruction beside it
+    changed is shown as it is; rules/kept_pictures.py `held`), with a Revert's pending instruction beside it
     (`picture.with_restore`), or a new Display's (`default_picture`) when none was seen."""
     if _no_display(row):
         return default_picture()
@@ -1143,6 +1173,14 @@ def _picture_in_force(row: Mapping[str, Any], now: float) -> DisplayPicture:
     hold = None if session is not None and session.lease.live(now) else setup_hold(row)
     return with_restore(held(effective_picture(stored_picture(row), session, now), hold, now),
                         {code: int(value) for code, value in row["hardware_restore"].items()})
+
+
+def _trying(row: Mapping[str, Any], now: float) -> int | None:
+    """What `KeptPicture.trying` says of the Display: None without a live session; else a number that rises
+    every TRYING_SAID_SECONDS as the console keeps the session alive (read from its idle deadline)."""
+    session = picture_session(row)
+    return (int(session.lease.idle_until // TRYING_SAID_SECONDS)
+            if session is not None and session.lease.live(now) else None)
 
 
 def _no_display(row: Mapping[str, Any]) -> bool:
@@ -1429,7 +1467,7 @@ class PgPictureSessions:
                 raise DisplayRefused("unknown_frame", 404)
             now = _CLOCK.now_in(conn)
             session = picture_session(row)
-            picture = default_picture() if row["d_id"] is None else kept_picture(stored_picture(row), session, now)
+            picture = default_picture() if row["d_id"] is None else tab_picture(stored_picture(row), session, now)
         document, report = _stored_picture_document(row), stored_picture_report(row)
         offered = _offered(row)
         answered = report is not None and hardware_answered(picture.hardware, document, report)

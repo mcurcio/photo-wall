@@ -35,6 +35,7 @@ from contracts.models import (
 from contracts.photo_crop import CENTRED
 from contracts.player_control import (
     CAPABILITIES,
+    RESTING_SHOWS,
     SCENE_PACE,
     SPARE_PHOTOS,
     ControlAck,
@@ -492,6 +493,8 @@ _CENTRALS_OWN = {"UnfilledSpan": ["on_its_way"]}     # never sent (`sent_plan`)
 _NEGOTIATED = {     # only to a Player that offered it
     SCENE_PACE: {"Layer": ["ends_early"], "Continuation": ["keeps_steps"]},
     SPARE_PHOTOS: {"Continuation": ["spares"], "SparePhoto": ["after_end", "crop", "spare_id", "variant"]},
+    RESTING_SHOWS: {"Plan": ["resting"], "DarkSpan": ["start", "until"], "RestingShow": [
+        "dark", "fade_in", "fade_out", "lead", "output_id", "picture", "run_id", "seconds", "spares", "until"]},
 }
 
 

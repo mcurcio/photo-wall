@@ -15,7 +15,6 @@ from uuid import uuid4
 import pytest
 
 from central.displays.picture import (
-    DisplayPicture,
     PictureRefused,
     PictureSession,
     SoftwareSetting,
@@ -43,6 +42,7 @@ from central.tuning_history.bounds import (
     history_page,
     utc_instant,
 )
+from contracts.node_kept_pictures import DisplayPicture
 from contracts.node_picture import (
     NEUTRAL_SOFTWARE,
     UPGRADE_DISPLAY_LIGHT,

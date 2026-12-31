@@ -15,9 +15,9 @@ set on it, is central/displays/hardware.py's.
 
 One home each for:
 - **The picture session** (the Live model; central/live_session.py): edits go to a draft that is
-  in force while the session is live (`effective_picture`, `kept_picture`); Done stores the draft;
+  in force while the session is live (`effective_picture`, `tab_picture`); Done stores the draft;
   Revert ends the lease, and Revert or the lease running out puts back what was in force before.
-  The stored values never change: Photo Wall keeps what it kept (`kept_picture`), and a touched
+  The stored values never change: Photo Wall keeps what it kept (`tab_picture`), and a touched
   hardware code that was "as the display has it" stays so. Putting the display back is a one-time
   instruction, never a stored value: an ended session's `restore_of` (each such code at the value
   the Pi read just before its first write in the session, when one is known: `with_befores`, from
@@ -68,11 +68,8 @@ from uuid import UUID
 from central.displays.hardware import copied_hardware, edit_refusal
 from central.live_session import Lease, StaleSequence, next_sequence, touched
 from contracts.display_correction import IDENTITY_CORRECTION, DisplayCorrection, correction_wire
+from contracts.node_kept_pictures import DisplayPicture
 from contracts.node_picture import (
-    KELVIN_MAX,
-    KELVIN_MIN,
-    MATCHED_LUX_MAX,
-    MATCHED_LUX_MIN,
     NEUTRAL_SOFTWARE,
     PICTURE_LIST,
     TEST_PATTERN_SECONDS,
@@ -82,15 +79,11 @@ from contracts.node_picture import (
     PictureDocument,
     PictureReport,
     SignalRange,
-    SoftwarePicture,
     TestPatternAsk,
     VcpCode,
 )
 from contracts.tuning import Level, TestPattern, valid_level
 
-HOLD_LIGHT: Final = 2 ** 0.25          # one step of "Just for now": a quarter stop
-HOLD_KELVIN: Final = 500
-HOLD_STEPS_MAX: Final = 2
 PICTURE_IDLE_SECONDS: Final = 5.0     # a picture session ends this long after its last edit or keepalive
 TEST_PATTERN_IDLE_SECONDS: Final = 60.0   # ... while it asks a test pattern (`idle_seconds`)
 
@@ -146,29 +139,6 @@ class PictureRefused(Exception):
 
 
 @dataclass(frozen=True)
-class Hold:
-    """"Just for now" at a Frame (decision 0048 §7): the picture this many steps brighter and warmer
-    (negative: dimmer, cooler), until `until`. Never part of a setting."""
-    brighter: int
-    warmer: int
-    until: float
-
-
-@dataclass(frozen=True)
-class DisplayPicture:
-    """The Display record's picture: `hardware`, only codes set in Photo Wall (treat as read-only);
-    `software`, always complete; `signal_range`, the Pi's HDMI signal range for this display (no
-    default: every constructor decides, and Copy keeps the target's); `light`, the Display's light
-    (decision 0028); `correction`, the Display's tone curves and colour matrix (decision 0041),
-    measured for this display alone, so Copy keeps the target's."""
-    hardware: Mapping[VcpCode, int]
-    software: SoftwarePicture
-    signal_range: SignalRange
-    light: DisplayLight
-    correction: DisplayCorrection = IDENTITY_CORRECTION
-
-
-@dataclass(frozen=True)
 class PictureSession:
     """One open picture session on one Display (its displays.picture_session). `began_at_change`: the
     Output's picture change at begin (0: none), so the befores come from later results;
@@ -204,20 +174,8 @@ def effective_picture(stored: DisplayPicture, session: PictureSession | None, no
     return session.draft if session.lease.live(now) else reverted(stored, session)
 
 
-def held(picture: DisplayPicture, hold: Hold | None, now: float) -> DisplayPicture:
-    """`picture` as the document carries it under `hold`: a step brighter takes a quarter stop off the
-    light full white stands for, a step warmer HOLD_KELVIN off the colour temperature, each kept in its
-    range. Unchanged with no hold, or once it ended."""
-    if hold is None or hold.until <= now:
-        return picture
-    lux = min(MATCHED_LUX_MAX, max(MATCHED_LUX_MIN, picture.light.matched_lux / HOLD_LIGHT ** hold.brighter))
-    kelvin = min(KELVIN_MAX, max(KELVIN_MIN, picture.software.colour_temperature_kelvin - HOLD_KELVIN * hold.warmer))
-    return replace(picture, light=replace(picture.light, matched_lux=lux),
-                   software=replace(picture.software, colour_temperature_kelvin=kelvin))
-
-
-def kept_picture(stored: DisplayPicture, session: PictureSession | None, now: float) -> DisplayPicture:
-    """What Photo Wall keeps for the Display at `now`, as the tab shows it: the draft while the
+def tab_picture(stored: DisplayPicture, session: PictureSession | None, now: float) -> DisplayPicture:
+    """The picture the Picture tab shows for the Display at `now`: the draft while the
     session is live, else `stored` (a reverted session sets nothing)."""
     return session.draft if session is not None and session.lease.live(now) else stored
 
@@ -552,12 +510,12 @@ def _in_list_order(hardware: Mapping[VcpCode, int]) -> dict[VcpCode, int]:
     return {code: hardware[code] for code in PICTURE_LIST if code in hardware}
 
 
-__all__ = ["PICTURE_IDLE_SECONDS", "TEST_PATTERN_IDLE_SECONDS", "TEST_PATTERN_SECONDS", "DisplayPicture", "PictureRefused", "PictureSession",
+__all__ = ["PICTURE_IDLE_SECONDS", "TEST_PATTERN_IDLE_SECONDS", "TEST_PATTERN_SECONDS", "PictureRefused", "PictureSession",
            "PictureRestored", "PictureStatus", "SoftwareSetting", "SoftwareTouch",
            "TestPatternState", "answers",
            "carries", "copied", "default_picture", "edited_hardware", "edited_light", "edited_signal_range",
            "edited_software", "edited_test_pattern", "software_touch",
-           "effective_picture", "hardware_answered", "idle_seconds", "kept_alive", "kept_picture", "picture_digest", "picture_document",
+           "effective_picture", "hardware_answered", "idle_seconds", "kept_alive", "tab_picture", "picture_digest", "picture_document",
            "picture_status", "presented", "restore_answered", "restore_of", "restored", "reverted",
            "session_test_pattern",
            "signal_answered", "test_pattern_state", "with_befores", "with_restore"]

@@ -40,6 +40,7 @@ from appliance.kernel.display_paths import (
 )
 from appliance.kernel.unix_credentials import receive_credential_packet
 from contracts.node_calibration import decode_trial_document, trial_document_key
+from contracts.node_kept_pictures import KEPT_PICTURES_KEY, KeptPictures, decode_kept_pictures
 from contracts.node_output import (
     OUTPUT_IDS,
     CentralCard,
@@ -55,17 +56,21 @@ from contracts.node_output import (
 )
 from contracts.node_picture import decode_picture_document, picture_document_key
 from contracts.node_power import POWER_SETUP_KEY, PowerSetup, decode_power_setup
+from contracts.node_press import POWER_PRESS_KEY, PressTerms, decode_press_terms
 from contracts.node_protocol import OutputKey
 from nodeapi.documents import Document
 
 from .bus import (
     DISPLAY_SLICE,
     BusImpededReports,
+    BusKeptPicturesSink,
     BusLayerSink,
     BusPictureSink,
     BusPowerSetupSink,
+    BusPressSink,
     BusReportSink,
     BusTrialSink,
+    HoldMethod,
     display_session,
 )
 from .central_card import CentralCards
@@ -88,9 +93,11 @@ from .picture import (
 from .picture_list import FileOfferedCache, PictureListAsker
 from .port_memory import FilePortMemory
 from .power_methods import DdcCiAdapter, HdmiCecAdapter, SignalOffAdapter, run_tool
+from .presses import FilePressStore, Presses
 from .screen_turn import ScreenTurns
 from .signal_range import DrmConnectorRanges, FileRangeRequests
 from .trials import Trials
+from .tried import FileTriedChanges
 from .weston import (
     MAX_PACKET,
     CompositorPresentation,
@@ -463,19 +470,40 @@ def settle(controller: Controller, backend: WestonBackend, wiring: CentralCardWi
 class SetupSink(Protocol):
     """Where the Pi states the power setup it holds (BusPowerSetupSink in production)."""
 
-    def put_setup(self, setup: PowerSetup) -> None: ...
+    def put_setup(self, setup: PowerSetup | None) -> None: ...
+
+
+class PressDesk(Protocol):
+    """What Central says of the Pi's times and of presses (presses.Presses in production)."""
+
+    def setup(self, setup: PowerSetup | None) -> None: ...
+
+    def terms(self, terms: PressTerms | None) -> None: ...
+
+
+class KeptSink(Protocol):
+    """Where the Pi states the pictures it keeps (BusKeptPicturesSink in production)."""
+
+    def put_kept(self, kept: KeptPictures | None) -> None: ...
 
 
 def document_feed(power: OutputPowerController, picture: PictureController,
                   turns: ScreenTurns, regions: ShellRegions, trials: Trials,
-                  handoffs: Handoffs, held: SetupSink) -> Callable[[str, Document], None]:
+                  handoffs: Handoffs, presses: PressDesk, held: SetupSink, kept: KeptSink,
+                  present: Callable[[str], Document | None]) -> Callable[[str, Document], None]:
     """The desired view's callback, routed by key: an Output document (`output-…`), decoded, to the
     power controller, to the screen turns (its `turn`, render redesign S3) and its binding to the
     handoffs (`Handoffs.document`, decision 0034 S4b); a picture document (`picture-…`, decision 0022), decoded, to the picture
     controller (each acts on its own change number); a region document (`region-…`, issue #124),
     decoded, its region to the shell's regions; a trial document (`trial-…`, decision 0034 S4b),
     decoded, to the trials (`Trials.document`); the Pi's power setup (POWER_SETUP_KEY, decision 0059),
-    decoded, to the power controller, then stated as held (`held`); one that does not decode is held as none. A document that does not decode, sits under
+    decoded, to `presses` (which lays a press on this Pi over it, for the power controller), then stated as
+    held (`held`); one that does not decode is held as none; the pictures its displays keep (KEPT_PICTURES_KEY,
+    decision 0060) likewise, to the picture controller and `kept`; and what Central says of presses
+    (POWER_PRESS_KEY, decision 0061), decoded, to `presses`. The bus hands keys over in the order they were
+    written, so what a document leans on is handed over before it when it is there (`present`: the desired
+    view's): the setup before the first Output document, the kept pictures before the first picture document,
+    and the setup and every Output document before each word on presses, which may end one. A document that does not decode, sits under
     another Output's key, or under a key of none of these kinds, is logged and ignored; a refused
     region document gives its Output no region (the debug overlay on the whole Display), logged
     once per change, and touches neither power nor the turn."""
@@ -483,6 +511,7 @@ def document_feed(power: OutputPowerController, picture: PictureController,
     picture_keys = {picture_document_key(output_id) for output_id in OUTPUT_IDS}
     trial_keys = {trial_document_key(output_id) for output_id in OUTPUT_IDS}
     region_keys = {region_document_key(output_id): output_id for output_id in OUTPUT_IDS}
+    heard_setup, heard_kept = threading.Event(), threading.Event()
     refused: dict[str, bytes] = {}       # region key -> the refused document last logged
 
     def on_region(key: str, document: Document) -> None:
@@ -506,8 +535,30 @@ def document_feed(power: OutputPowerController, picture: PictureController,
         except ValueError as error:
             log.warning("power setup refused (%s); the Output documents' own times are followed", error)
             setup = None
-        power.setup(setup)
+        presses.setup(setup)
         held.put_setup(setup)
+        heard_setup.set()
+
+    def on_kept(document: Document) -> None:
+        try:
+            pictures = decode_kept_pictures(document.value)
+        except ValueError as error:
+            log.warning("the displays' pictures refused (%s); the picture documents are followed", error)
+            pictures = None
+        picture.keeps(pictures)
+        kept.put_kept(pictures)
+        heard_kept.set()
+
+    def on_terms(document: Document) -> None:
+        for key in (POWER_SETUP_KEY, *sorted(output_keys)):
+            if (first := present(key)) is not None:
+                on_document(key, first)
+        try:
+            terms = decode_press_terms(document.value)
+        except ValueError as error:
+            log.warning("what Central says of presses refused (%s); this Pi takes none", error)
+            terms = None
+        presses.terms(terms)
 
     def on_document(key: str, document: Document) -> None:
         if key in region_keys:
@@ -518,6 +569,8 @@ def document_feed(power: OutputPowerController, picture: PictureController,
                 decoded = decode_output_document(document.value)
                 if output_document_key(decoded.output_id) != key:
                     raise ValueError("output_document_key")
+                if not heard_setup.is_set() and (setup := present(POWER_SETUP_KEY)) is not None:
+                    on_setup(setup)
                 power.document(decoded.output_id, decoded)
                 turns.document(decoded.output_id, decoded)
                 handoffs.document(decoded.output_id, decoded.binding)
@@ -525,6 +578,8 @@ def document_feed(power: OutputPowerController, picture: PictureController,
                 wanted = decode_picture_document(document.value)
                 if picture_document_key(wanted.output_id) != key:
                     raise ValueError("picture_document_key")
+                if not heard_kept.is_set() and (pictures := present(KEPT_PICTURES_KEY)) is not None:
+                    on_kept(pictures)
                 picture.document(wanted.output_id, wanted)
             elif key in trial_keys:
                 trial = decode_trial_document(document.value)
@@ -533,6 +588,10 @@ def document_feed(power: OutputPowerController, picture: PictureController,
                 trials.document(trial.output_id, trial)
             elif key == POWER_SETUP_KEY:
                 on_setup(document)
+            elif key == KEPT_PICTURES_KEY:
+                on_kept(document)
+            elif key == POWER_PRESS_KEY:
+                on_terms(document)
             else:
                 raise ValueError("display_document_key")
         except ValueError as error:
@@ -585,7 +644,8 @@ def picture_controller(backend: WestonBackend, sink: PictureReports, ddc: DdcCha
     picture op's carrier when not the backend itself (DrawingToCards around it)."""
     signal = RestartSignal(DrmConnectorRanges(), FileRangeRequests(applied / SIGNAL_RANGE_REQUEST.name), ddc)
     picture = PictureController(DdcPictureAdapter(ddc), PictureListAsker(ddc), FileOfferedCache(applied),
-                                backend if shell is None else shell, sink, FileAppliedPictures(applied), time.monotonic, signal)
+                                backend if shell is None else shell, sink, FileAppliedPictures(applied),
+                                FileTriedChanges(applied), time.monotonic, signal, PiClock())
     backend.picture_events = picture
     return picture
 
@@ -724,7 +784,8 @@ def main() -> None:
     peer = _unit(DISPLAY_UNIT)
     # The display line's session: always. It connects
     # on its own thread forever, so the compositor loop never waits on the bus.
-    session = display_session(DISPLAY_SLICE.digest)
+    hold = HoldMethod()                  # a press on this Pi's own page
+    session = display_session(DISPLAY_SLICE.digest, hold=hold)
     session.start()
     with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as channel:
         channel.connect(str(args.runtime / "control.sock"))
@@ -754,14 +815,19 @@ def main() -> None:
         cards.start()
         trials = Trials(backend, BusTrialSink(session))    # the Position trial (WestonBackend.trial)
         handoffs = Handoffs(backend)                       # the handoff: each Output's binding and the broker's run
-        feed = document_feed(power, picture, turns, regions, trials, handoffs, BusPowerSetupSink(session))
+        presses = Presses(power, PiClock(), FilePressStore(CONTROLLER_STATE), BusPressSink(session).put_press)
+        hold.serve(presses.press, session)
+        feed = document_feed(power, picture, turns, regions, trials, handoffs, presses, BusPowerSetupSink(session),
+                             BusKeptPicturesSink(session), session.desired.get)
         session.desired.on_change(feed)
-        feed_present(session.desired.get, POWER_SETUP_KEY, feed)          # before the Outputs that follow it
+        for key in (POWER_SETUP_KEY, KEPT_PICTURES_KEY):                   # before the Outputs that follow them
+            feed_present(session.desired.get, key, feed)
         for output_id in OUTPUT_IDS:     # what arrived before the callback, once more (idempotent)
             for key in (output_document_key(output_id), picture_document_key(output_id),
                         region_document_key(output_id), trial_document_key(output_id)):
                 if (present := session.desired.get(key)) is not None:
                     feed(key, present)
+        feed_present(session.desired.get, POWER_PRESS_KEY, feed)
         controller = Controller(backend, reports=OutputReporter(PowerObservations(power, picture, turns),
                                                                 mode=backend.current_mode),
                                 handoffs=handoffs, layers=LayerStatements(

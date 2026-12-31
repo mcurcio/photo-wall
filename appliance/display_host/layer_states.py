@@ -31,7 +31,7 @@ class PortFacts:
     connected: bool | None                    # None: neither the kernel nor the compositor says
     picture_size: tuple[int, int] | None      # the mode Weston runs
     drawn: bool                               # handed to a run and held: a picture plane or Display's own drawing
-    off: bool                                 # the power in force is off
+    off: bool                                 # dark on purpose: its off was carried out
     not_handed_off: NotHandedOff | None
 
 

@@ -9,7 +9,6 @@ from uuid import UUID
 
 from pydantic import Field
 
-from central.displays.picture import HOLD_STEPS_MAX, Hold
 from central.frame_setup import drawings
 from central.frame_setup.flow import (
     Answer,
@@ -24,6 +23,7 @@ from central.frame_setup.model import GreysSeen, House, Kind, LookSeen, reach_sa
 from central.frame_setup.pad import Closeness
 from contracts.frame_lighting import FRAME_LIGHTS_MAX
 from contracts.models import Model
+from contracts.node_kept_pictures import HOLD_STEPS_MAX, Hold
 from contracts.room_light import RoomLightId
 
 

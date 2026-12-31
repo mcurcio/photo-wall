@@ -83,6 +83,8 @@ SHARED_WITH_SHOW = {
     "projection.js",
     "routeSamples.json",  # every route table's sample paths
     "useMutate.js",  # refresh after a write
+    # The Frames whose Node lacks a change, and why: Night off's week and Home, and the Picture tab's copy. Reads only.
+    "unreached-nodes.tsx",
     "sourceNames.js",  # a Source's plain name: the Show side's lists and the Frame page's Photos
     # The Fit board (follow-ups C1): one read of how a selection fits the Frames, hosted by the
     # Show side (Photo source editor, Sources, Scene editor, Show now), Settings › Photo fit and

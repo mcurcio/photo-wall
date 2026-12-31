@@ -284,7 +284,8 @@ had sent that Frame at that moment, and judge the photo yourself; no algorithm d
 4. **Allow for the Pi.** An entry is what Central sent, not what the Pi confirmed: the Pi shows it
    seconds later, about 10 s for a signal range change, so a photo taken right after a change may
    still show the step before. A pattern the Pi dropped at its own 10 minutes still shows in the
-   entry.
+   entry. A Pi cut off from Central for 3 minutes goes back from a draft to the kept picture by itself
+   (decision 0060), so a photo taken then shows that, not the entry.
 5. **What is never seen:** the TV's own remote and menus (a Samsung's picture mode, its HDMI Black
    Level, Game Mode), the room's light, and the phone's exposure. A display (hardware) value
    changed on the display's buttons shows on the Picture tab ("Changed on the display's

@@ -1,7 +1,7 @@
-"""The Pi's own page over a Node's real bus (decision 0055): read as the bus's `reader`, whom the server
+"""The Pi's own page over a Node's real bus (decision 0055): read as the bus's `page`, whom the server
 itself refuses every write, method and stream; an empty bus and one that is away.
 
-Mutation probe: give the reader any other publish permission in node-bus.conf."""
+Mutation probe: give the page any other publish permission in node-bus.conf."""
 from __future__ import annotations
 
 import asyncio
@@ -18,8 +18,15 @@ from appliance.page.central import CentralCheck
 from appliance.page.runner import draw
 from appliance.page.statements import HISTORY, LATEST, statements
 from contracts.layers import NodeFault, PortConnection
-from contracts.node_link import NODE_DOOR_API_PREFIX, NODE_READER_USER
+from contracts.node_link import (
+    NODE_DOOR_API_PREFIX,
+    NODE_PAGE_METHODS,
+    NODE_PAGE_USER,
+    NODE_READER_USER,
+)
+from nodeapi.ask import ask_method
 from nodeapi.buffers import state_prefix, state_stream
+from nodeapi.envelope import SERVICE_ERROR_HEADER
 from nodeapi.stored import HISTORY_SPAN, BusAway, read_stored, state_address
 
 
@@ -87,7 +94,7 @@ def test_a_bus_that_hangs_costs_a_visitor_no_more_than_the_timeout(bus):
         bus.resume()
 
 
-def test_the_server_refuses_the_readers_every_write_method_and_stream(bus):
+def test_the_server_refuses_the_page_every_write_and_stream_and_every_method_but_its_own(bus):
     asyncio.run(well().put_on(bus))
     before, refused = read(bus), []
 
@@ -98,7 +105,7 @@ def test_the_server_refuses_the_readers_every_write_method_and_stream(bus):
         return any(subject.lower() in line and "permissions violation" in line for line in refused)
 
     async def attempt() -> None:
-        client = await nats.connect(servers=[bus.client_url], user=NODE_READER_USER, password=NODE_READER_USER,
+        client = await nats.connect(servers=[bus.client_url], user=NODE_PAGE_USER, password=NODE_PAGE_USER,
                                     allow_reconnect=False, error_cb=heard)
         for subject in (f"{state_prefix('host')}node", "host.record.node", "host.method.reboot", "apps.method.restart",
                         f"$JS.API.STREAM.DELETE.{state_stream('host')}", f"$JS.API.STREAM.PURGE.{state_stream('host')}",
@@ -111,3 +118,45 @@ def test_the_server_refuses_the_readers_every_write_method_and_stream(bus):
         await client.close()
     asyncio.run(attempt())
     assert read(bus) == before
+
+
+def test_a_reader_at_the_door_cannot_reach_the_pages_method_by_naming_it_for_a_reply(bus):
+    """The answer to a read goes to the subject the reader names. Mutation probe: import the method into the
+    door's account -> the display program is called with it."""
+    asyncio.run(well().put_on(bus))
+    called = []
+
+    async def attempt() -> None:
+        display = await local(bus)
+
+        async def hold(message) -> None:
+            called.append(message.data)
+            await message.respond(b"held")
+        await display.subscribe(NODE_PAGE_METHODS[0], cb=hold)
+        await display.flush()
+        reader = await nats.connect(servers=[bus.door_url], user=NODE_READER_USER, password=NODE_READER_USER, allow_reconnect=False)
+        read = f"{NODE_DOOR_API_PREFIX}.STREAM.MSG.GET.{state_stream('host')}"
+        await reader.publish(read, b'{"last_by_subj":"nope"}', reply=NODE_PAGE_METHODS[0])
+        await reader.request(read, b'{"last_by_subj":"nope"}', timeout=5)      # answered: the one before is too
+        await display.flush()
+        assert called == []
+        assert await ask_method("display", "hold", b"{}", url=bus.client_url, timeout=3) == b"held"
+        await reader.close()
+        await display.close()
+    asyncio.run(attempt())
+
+
+def test_a_method_that_fails_or_is_not_there_is_no_answer(bus):
+    async def attempt() -> None:
+        with pytest.raises(BusAway):
+            await ask_method("display", "hold", b"{}", url=bus.client_url, timeout=1)
+        display = await local(bus)
+
+        async def fail(message) -> None:
+            await display.publish(message.reply, b"", headers={SERVICE_ERROR_HEADER: "failed"})
+        await display.subscribe(NODE_PAGE_METHODS[0], cb=fail)
+        await display.flush()
+        with pytest.raises(BusAway):
+            await ask_method("display", "hold", b"{}", url=bus.client_url, timeout=3)
+        await display.close()
+    asyncio.run(attempt())

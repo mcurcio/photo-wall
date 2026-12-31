@@ -31,7 +31,8 @@ a seal that published writes nothing and passes:
                 first thing anyone can see, and only once every asset is attached. While T is
                 unpublished its image tags belong to no release: another run's are moved to this
                 run's digests only when THE NEWEST COMMIT WINS -- R is main's tip and no seal's
-                draft of T is at a descendant of R -- and refused otherwise.
+                draft of T is at a descendant of R -- and refused otherwise. Each
+                tag is read back, waiting briefly for the registry to show it.
   6. publish    re-read `<repository>:T` (each must still name this run's digest) and the draft
                 (exactly the declared assets), then PATCH draft=false, make_latest=true: GitHub
                 creates the tag at R in that call.
@@ -89,7 +90,7 @@ T = TypeVar("T")
 PER_PAGE: Final = 100
 MAX_PAGES: Final = 20            # 2000 releases: past that the claim cannot see every one
 WRITE_TRIES: Final = 3           # writes per step; each is read back before the next
-READ_BACK: Final = (1, 2, 4, 8)   # seconds between re-reads of a write GitHub has not shown yet
+READ_BACK: Final = (1, 2, 4, 8)   # seconds between re-reads of a write its server has not shown yet
 API_TIMEOUT: Final = 60
 UPLOAD_TIMEOUT: Final = 600
 
@@ -300,23 +301,31 @@ def promotable(registry: Registry, github: GitHub, images: Sequence[Image], tag:
     return current
 
 
+def _tagged(registry: Registry, image: Image, tag: str) -> str | None:
+    """What `<repository>:<tag>` names, waiting for it to name `image`'s digest: the registry can
+    answer from before a tag was written (v0.62.0's seal, 2026-12-31: "names nothing" for a tag
+    that was there)."""
+    return _until(lambda: registry.digest(f"{image.repository}:{tag}"),
+                  lambda found: found == image.digest)
+
+
 def promote(registry: Registry, github: GitHub, images: Sequence[Image], tag: str,
             revision: str) -> None:
     """Tag each image `<repository>:<tag>` at its recorded digest, when `promotable`, and read
-    each tag back."""
+    each tag back, waiting for the registry to show it."""
     current = promotable(registry, github, images, tag, revision)
     for image, digest in current.items():
         if digest != image.digest:
             registry.tag(f"{image.repository}:{tag}", image.reference)
-        found = registry.digest(f"{image.repository}:{tag}")
+        found = _tagged(registry, image, tag)
         if found != image.digest:
             raise SealError(f"{image.repository}:{tag} names {found or 'nothing'} after "
                             f"promotion, not {image.digest}")
 
 
 def _until(read: Callable[[], T], settled: Callable[[T], bool]) -> T:
-    """`read()`, and again after each READ_BACK pause until `settled`: GitHub's reads can lag
-    its writes. The last read, settled or not."""
+    """`read()`, and again after each READ_BACK pause until `settled`: GitHub's and the
+    registry's reads can lag their writes. The last read, settled or not."""
     value = read()
     for delay in READ_BACK:
         if settled(value):
@@ -435,7 +444,7 @@ def require_promoted(registry: Registry, images: Sequence[Image], tag: str) -> N
     """Each `<repository>:<tag>` names this run's digest: a release is never published, or
     passed as sealed, while its version tag names another build."""
     for image in images:
-        found = registry.digest(f"{image.repository}:{tag}")
+        found = _tagged(registry, image, tag)
         if found != image.digest:
             raise SealError(f"{image.repository}:{tag} names {found or 'nothing'}, not this "
                             f"run's {image.digest}: refusing a release whose version tag names "

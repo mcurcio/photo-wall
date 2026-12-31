@@ -85,7 +85,7 @@ export function powerWhyWords(power: NonNullable<FrameWhyView["power"]>, now: st
   if (power.pi_says === "not-heard") return "Can't tell yet";
   if (power.pi_says.kind === "timetable-ran-out") return "Left as it is: no power times from Central for a week";
   if (power.because === "hold") {
-    return powerWords("heldBy", { power: power.wanted, until: until ?? POWER.youResume });
+    return powerWords("held", { power: power.wanted, until: until ?? POWER.youResume });
   }
   if (power.wanted === "off") {
     if (!power.resting) return "Turning off: not carried out yet";

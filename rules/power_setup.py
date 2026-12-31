@@ -27,7 +27,15 @@ from contracts.node_output import (
     encode_set_time,
 )
 from contracts.node_power import FrameHold, PowerSetup
-from contracts.power_policy import AllFrames, ChosenFrames, Hold, HoldSource, NightOff, PowerPolicy
+from contracts.power_policy import (
+    AllFrames,
+    ChosenFrames,
+    Hold,
+    HoldLasts,
+    HoldSource,
+    NightOff,
+    PowerPolicy,
+)
 from rules.power_timetable import Timetable, frame_timetable, hold_in_force, unbound_timetable
 
 WORK_OUT_AGAIN_SECONDS: Final = 24 * 3600     # well inside the HORIZON_DAYS every timetable covers
@@ -53,10 +61,15 @@ def output_power(setup: PowerSetup, frame_id: str | None, wall_now: float,
                  test: PowerRequest | None = None) -> OutputPower:
     """The power part of the Output `frame_id` is bound to (None: unbound) at the wall clock `wall_now`,
     with `test` on top."""
-    house = setup.house or _UNCONFIRMED
+    house = house_of(setup)
     timetable = (unbound_timetable(house, wall_now) if frame_id is None
-                 else frame_timetable(frame_id, _policy(setup), house, wall_now))
+                 else frame_timetable(frame_id, policy_of(setup), house, wall_now))
     return timetable_power(timetable, test)
+
+
+def house_of(setup: PowerSetup) -> HouseTime:
+    """The house's time as the Pi reads it."""
+    return setup.house or _UNCONFIRMED
 
 
 def timetable_power(timetable: Timetable, test: PowerRequest | None) -> OutputPower:
@@ -83,15 +96,16 @@ def _live(setup: PowerSetup, now: float) -> PowerSetup:
         hold for hold in setup.holds if hold.until is None or decode_set_time(hold.until) > now)})
 
 
-def _policy(setup: PowerSetup) -> PowerPolicy:
+def policy_of(setup: PowerSetup, hold_lasts: HoldLasts = "next-scheduled-change") -> PowerPolicy:
     """The setup as the timetable reads a policy. Every hold in it is in force already, whatever this
-    clock says of when it was pressed."""
+    clock says of when it was pressed. `hold_lasts` is read only for a new hold's end."""
     return PowerPolicy(
         night_off=NightOff(**dict(setup.night_off), revision=_FIRST_REVISION),
         holds=tuple(Hold(hold_id=hold.hold_id, power=hold.power, frame_ids=(hold.frame_id,), source=HoldSource(),
                          started_at=0.0, ends_at=None if hold.until is None else float(decode_set_time(hold.until)))
                     for hold in setup.holds),
-        zone_confirmed=setup.house is not None, hold_lasts="next-scheduled-change")
+        zone_confirmed=setup.house is not None, hold_lasts=hold_lasts)
 
 
-__all__ = ["WORK_OUT_AGAIN_SECONDS", "output_power", "same_setup", "setup_of", "timetable_power", "still_serves"]
+__all__ = ["WORK_OUT_AGAIN_SECONDS", "house_of", "output_power", "policy_of", "same_setup", "setup_of", "still_serves",
+           "timetable_power"]

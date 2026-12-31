@@ -12,6 +12,11 @@ import { Inline } from "../ui/stack";
 type Power = "on" | "off";
 type Because = "night-off" | "hold" | "test" | "on-underneath";
 
+/** Where a hold was pressed (contracts/power_policy.py `HoldSource`). */
+export interface HoldSource {
+  kind: "console" | "pi";
+}
+
 /** One span of a Frame's wanted power (central/why/model.py `PowerBand`). */
 export interface PowerBand {
   frame_id: string;
@@ -22,7 +27,7 @@ export interface PowerBand {
   start: string;
   end: string;
   hold_id: string | null;
-  source: { kind: "console" } | null;
+  source: HoldSource | null;
 }
 
 /** One Schedule window (central/why/model.py `WeekWindow`). */
@@ -54,17 +59,17 @@ export interface HoldView {
   hold_id: string;
   power: Power;
   frame_ids: readonly string[];
-  source: { kind: "console" };
+  source: HoldSource;
   started_at: number;
   until_at: number | null;
   until: string | null;
 }
 
-/** Who set a hold, in words (#91; roadmap 3 adds Home Assistant). */
-const SOURCE_WORDS: Record<"console", string> = { console: "console" };
+/** Where a hold was pressed, in words (#91; decision 0061; roadmap 3 adds Home Assistant). */
+const SOURCE_WORDS: Record<HoldSource["kind"], string> = { console: "console", pi: "the Node's own page" };
 
 /** A hold's label: "Held off · console". */
-export function holdWords(power: Power, source: { kind: "console" } | null): string {
+export function holdWords(power: Power, source: HoldSource | null): string {
   return powerWords("heldWho", { power, who: SOURCE_WORDS[source?.kind ?? "console"] });
 }
 
