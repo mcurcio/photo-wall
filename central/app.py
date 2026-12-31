@@ -99,7 +99,13 @@ from central.infra.tuning_history_store import PgTuningHistory
 from central.infra.version_watch import VersionWatch
 from central.infra.wall_action_store import PgWallActions, WallActionRetention
 from central.infra.why_store import PgWhy
-from central.installation_models import FrameName, InstallationInventory, WallInventory, WallNaming
+from central.installation_models import (
+    FrameName,
+    InstallationInventory,
+    NodeNaming,
+    WallInventory,
+    WallNaming,
+)
 from central.library_routes import mount_library_routes
 from central.lock_waits import mount_lock_refusal
 from central.media_ports import MediaApplication
@@ -933,6 +939,10 @@ def create_app(
     @app.delete("/v1/operator/frames/{frame_id}/binding")
     def unbind(frame_id: Identifier, request: UnbindRequest, by: Actor = Depends(admin)):
         return registry.unbind(frame_id, expected_generation=request.expected_generation, by=by)
+
+    @app.put("/v1/operator/node/devices/{device_id}/name")
+    def name_node(device_id: Identifier, naming: NodeNaming, by: Actor = Depends(admin)) -> dict:
+        return registry.name_node(device_id, naming.name, by=by)
 
     @app.post("/v1/operator/node/devices/{device_id}/retire")
     def retire(device_id: Identifier, by: Actor = Depends(admin)):

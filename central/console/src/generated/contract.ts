@@ -1671,10 +1671,6 @@ export const LIMITS = {
     device_id: {
       pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
     },
-    name: {
-      maxLength: 128,
-      minLength: 1,
-    },
     serial: {
       pattern: "^[A-Za-z0-9:_.-]{1,128}$",
     },

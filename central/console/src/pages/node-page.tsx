@@ -8,6 +8,7 @@ import {
   RetireDialog,
 } from "../domain/node-equipment";
 import { NodeHeader } from "../domain/node-header";
+import { NameNode } from "../domain/node-name";
 import { type BootClaim, NodeIdentity, NodeLayer, REBOOT_NODE } from "../domain/node-layer";
 import { type NodeRow, nodeRows } from "../domain/nodes";
 import { type AskReboot, type PiAsk, PiProgress, type RebootWords } from "../domain/pi-actions";
@@ -16,12 +17,14 @@ import { type EnrolledPlayer, PlayerLayer } from "../domain/player-layer";
 import { PortLayer } from "../domain/port-layer";
 import { onAnOlderRelease } from "../domain/node-words";
 import { partAnchor } from "../domain/layer-words";
+import { InstallDialog, type SendInstall } from "../domain/releases/install-dialog";
+import { nodeUpdate } from "../domain/releases/model";
 import { readinessFailure } from "../domain/readiness-words";
 import { newestReboot } from "../domain/reboot";
 import { readDrawn, readRefusedReports, readRoomLights, removeSensor, saveSensor } from "../domain/room-lights/api";
 import { drawnOf, newId, piSensor, refusalWords, refusedOfPi, sensorOfPi } from "../domain/room-lights/model";
 import { NodeLight } from "../domain/room-lights/node-light";
-import type { DrawnView, PortLayerView, RefusedReportsView, ReleasesView, RoomLightsView, SensorView } from "../generated/contract";
+import type { DrawnView, PortLayerView, RefusedReportsView, ReleasesView, ReleaseView, RoomLightsView, SensorView } from "../generated/contract";
 import { interruptionFor, portName } from "../health.js";
 import { useNodeDevice } from "../nodeRead.js";
 import { NodeLogSection } from "./node-log-section";
@@ -86,8 +89,10 @@ export interface NodePageProps {
   askReboot: AskReboot;
   /** Everything the page writes to the Node's equipment (equipmentApi.js `equipmentWrites`, handed in). */
   writes: PiWrites;
-  /** The Releases read; null until one arrives. */
-  releases: ReleasesView | null;
+  /** The Releases read: its answer (null until one arrives), and read again now. */
+  releases: { read: ReleasesView | null; refresh: () => Promise<void> };
+  /** Install a release on the Node (releases.js `sendInstall`, handed in). */
+  install: SendInstall;
 }
 
 /**
@@ -97,7 +102,7 @@ export interface NodePageProps {
  * stands once, in its own layer's section; each section fails alone. With Central away every layer reads
  * Can't tell; Central's own records (Frame links, the Sensor, the Danger zone) stay.
  */
-export function NodePage({ deviceId, part, snapshot, bootFacts, hosts, refresh, askReboot, writes, releases }: NodePageProps) {
+export function NodePage({ deviceId, part, snapshot, bootFacts, hosts, refresh, askReboot, writes, releases, install }: NodePageProps) {
   const now = hostsNow(hosts);
   const row = nodeRows(snapshot, bootFacts, now).find((candidate) => candidate.deviceId === deviceId) ?? null;
   if (row === null || now.state === "loading") {
@@ -114,7 +119,7 @@ export function NodePage({ deviceId, part, snapshot, bootFacts, hosts, refresh, 
   }
   return (
     <KnownNode row={row} part={part} now={now} snapshot={snapshot} hosts={hosts} refresh={refresh} askReboot={askReboot}
-      writes={writes} releases={releases} />
+      writes={writes} releases={releases} install={install} />
   );
 }
 
@@ -160,7 +165,7 @@ interface KnownNodeProps extends Omit<NodePageProps, "deviceId" | "bootFacts"> {
   now: Exclude<ReturnType<typeof hostsNow>, { state: "loading" }>;
 }
 
-function KnownNode({ snapshot, refresh, askReboot, writes, releases, row, part, now, hosts }: KnownNodeProps) {
+function KnownNode({ snapshot, refresh, askReboot, writes, releases, install, row, part, now, hosts }: KnownNodeProps) {
   const { deviceId, retired } = row;
   const device = useNodeDevice(deviceId, { skip: retired });
   const nameRef = useRef<HTMLHeadingElement | null>(null);
@@ -178,6 +183,15 @@ function KnownNode({ snapshot, refresh, askReboot, writes, releases, row, part, 
   const close = useCallback((done: PiAsk) => piAsks.close(done.requestId), []);
   const retry = useCallback((failed: PiAsk) => piAsks.retry(failed.requestId), []);
   const { note: done, say } = useSaveNote(refresh);
+  const update = nodeUpdate(releases.read, deviceId, row.layers?.node.version ?? null);
+  const [installing, setInstalling] = useState<ReleaseView | null>(null);
+  const { refresh: rereadReleases } = releases;
+  const named = async (name: string | null) => {
+    const answer = await writes.name(deviceId, name);
+    changed();
+    void rereadReleases();
+    return answer;
+  };
 
   const away = now.state === "away";
   useLanding(part, now.state === "read" || row.layers !== null);
@@ -208,11 +222,16 @@ function KnownNode({ snapshot, refresh, askReboot, writes, releases, row, part, 
   return (
     <HeadingLevel level={2}>
       <EntityPage header={
-        <NodeHeader name={row.name} headingRef={nameRef} retired={retired ? row.record.standingLabel : null}>
+        <NodeHeader name={row.name} headingRef={nameRef} retired={retired ? row.record.standingLabel : null}
+          actions={retired ? undefined : <NameNode name={row.name} given={row.givenName} onSave={named} />}>
           {away && !retired && <Note live>{cantTellSince(now) ?? NO_ANSWER}</Note>}
         </NodeHeader>
       }>
         {done !== null && <Note live>{done}</Note>}
+        {installing !== null && update !== null && (
+          <InstallDialog node={{ serial: update.serial, name: row.name }} release={installing} send={install}
+            onClose={() => setInstalling(null)} onDone={say} onSent={() => { changed(); void rereadReleases(); }} />
+        )}
         {retired ? (
           <>
             <Note>{RETIRED_NOT_READ}</Note>
@@ -223,7 +242,7 @@ function KnownNode({ snapshot, refresh, askReboot, writes, releases, row, part, 
             <Boundary resetKey={readAt}>
               <NodeLayer needs={row.needs} now={readAt} away={away} busy={asking} layers={row.layers}
                 records={{ serial: row.record.serial, deviceId, node: servedNode(now.last, deviceId), offer: offer ?? null }}
-                next={releases?.players.find((each) => each.device_id === deviceId)?.version ?? null}
+                update={update} onInstall={setInstalling}
                 reboot={newest} rebootShown={mine.some((held) => held.requestId === newest?.request_id)}
                 onReboot={() => ask("reboot-node")}>
                 {progress("reboot-node")}
@@ -306,7 +325,7 @@ function DangerZone({ row, snapshot, writes, refresh, onDone, finalFocus }: {
   /** After a taken Retire, when its button is gone. */
   finalFocus: () => HTMLElement | null;
 }) {
-  const { deviceId, name, record } = row;
+  const { deviceId, name } = row;
   const retireRef = useRef<HTMLButtonElement | null>(null);
   const disconnectRef = useRef<HTMLButtonElement | null>(null);
   const [retiring, setRetiring] = useState(false);
@@ -330,7 +349,7 @@ function DangerZone({ row, snapshot, writes, refresh, onDone, finalFocus }: {
         </Section>
       )}
       {retiring && (
-        <RetireDialog node={name} handle={record.handle} deviceId={deviceId}
+        <RetireDialog node={name} deviceId={deviceId}
           ports={(row.layers?.ports ?? []).map((port) => portName(port.output_id))} writes={writes} refresh={refresh}
           finalFocus={finalFocus}
           onClose={(taken) => {

@@ -71,6 +71,19 @@ out.lines = ["v2.0.0", "v1.5.0", "v3.0.0", "v1.2.0", "v1.0.0"].map((version) =>
   model.readinessLine(view().releases.find((row) => row.version === version)));
 out.sizes = [model.downloadSize(1200000000), model.downloadSize(5000)];
 out.refusals = ["unknown_player", "unknown_version", "not_deployable", "http_422"].map(model.refusalWords);
+// What a Node's own page says and offers.
+const onNode = (extra, more = {}) => model.nodeUpdate(view({ players: [player("S1", "Hall", extra)], ...more }), "device-S1", "v1.0.0");
+const told = (update) => ({ ...update, offer: update.offer?.version ?? null });
+const older = { version: "v1.0.0", running: "v1.0.0", previous: null };
+out.onNode = {
+  older: told(onNode(older)), newest: told(onNode({})), unlisted: told(onNode({ ...older, version: "v0.9.0" })).offer,
+  installing: told(onNode({ install: "downloading" })),
+  wentBack: told(onNode({ ...older, went_back: { version: "v2.0.0", at: 1000, because: "player_down" } })),
+  newerSince: told(onNode({ ...older, went_back: { version: "v1.5.0", at: 1000, because: "player_down" } })).offer,
+  newerThanAnyReady: told(onNode({ version: "v3.0.0" })).offer,
+  noneReady: told(onNode(older, { default: null })).offer,
+  unknown: [model.nodeUpdate(view(), "device-other", null), model.nodeUpdate(null, "device-S1", null)],
+};
 out.lost = ["unreachable", "http_502", "http_422", "unknown_player"].map(releases.answerLost);
 
 let answer = () => new Response(JSON.stringify(view()), { status: 200 });
@@ -164,9 +177,9 @@ def test_each_release_lists_its_readiness_and_the_players_that_boot_it_next(out)
     rows = {row["version"]: row for row in out["releases"]}
     assert list(rows) == ["v3.0.0", "v2.0.0", "v1.5.0", "v1.2.0", "v1.1.0", "v1.0.0"]
     assert rows["v2.0.0"] == {"version": "v2.0.0", "readiness": "Ready", "contents": "Base v2.0.0 · app 9f8e7d…",
-                              "prerelease": False, "deployable": True, "bootedBy": ["Node S1", "Node S2"], "isDefault": True}
+                              "prerelease": False, "deployable": True, "bootedBy": ["Hall", "Lobby"], "isDefault": True}
     assert rows["v3.0.0"]["readiness"] == "Not downloaded" and rows["v3.0.0"]["prerelease"] is True
-    assert rows["v1.5.0"]["readiness"] == "Downloading · 2.5 GB left" and rows["v1.5.0"]["bootedBy"] == ["Node S3"]
+    assert rows["v1.5.0"]["readiness"] == "Downloading · 2.5 GB left" and rows["v1.5.0"]["bootedBy"] == ["Stairs"]
     assert rows["v1.2.0"]["readiness"] == "Failed: digest mismatch"
     assert rows["v1.1.0"] == {"version": "v1.1.0", "readiness": "Rejected: node release invalid", "contents": None,
                               "prerelease": False, "deployable": False, "bootedBy": [], "isDefault": False}
@@ -175,13 +188,27 @@ def test_each_release_lists_its_readiness_and_the_players_that_boot_it_next(out)
 
 def test_each_player_says_its_version_newest_ready_when_none_is_chosen_its_install_and_what_it_runs(out):
     hall, lobby, stairs = out["players"]
-    assert hall == {"serial": "S1", "name": "Node S1", "version": "v2.0.0", "previous": "v1.0.0",
+    assert hall == {"serial": "S1", "name": "Hall", "version": "v2.0.0", "previous": "v1.0.0",
                     "install": None, "wentBack": None, "running": "Base v2.0.0"}
     assert lobby["version"] == "v2.0.0 · newest ready"
     assert lobby["previous"] is None and lobby["running"] == "Not reported on this start"
     assert stairs["version"] == "v1.5.0" and stairs["install"] == "Installing v1.5.0: Central is downloading it"
     assert out["restarting"] == "Installing v2.0.0: the Node is restarting onto it"
     assert out["noneReady"] == "No release is ready to start"
+
+
+def test_a_nodes_own_page_offers_the_newest_ready_release_it_does_not_start_already(out):
+    """Mutation probes: offer whatever is newest -> `wentBack` and `newerThanAnyReady` fail; offer during an
+    install -> `installing` fails."""
+    said = out["onNode"]
+    assert said["older"] == {"serial": "S1", "install": None, "wentBack": None, "offer": "v2.0.0", "next": None}
+    assert said["newest"] == {"serial": "S1", "install": None, "wentBack": None, "offer": None, "next": "v2.0.0"}
+    assert said["unlisted"] == said["newerSince"] == said["noneReady"] == "v2.0.0"
+    assert (said["installing"]["install"], said["installing"]["offer"]) == ("Installing v2.0.0: Central is downloading it", None)
+    # It went back from the newest: said, and not offered again here.
+    assert said["wentBack"]["wentBack"].startswith("v2.0.0 did not come up") and said["wentBack"]["offer"] is None
+    # It starts a newer one than Central would choose; none ready is offered as Update the wall offers it.
+    assert said["newerThanAnyReady"] is None and said["unknown"] == [None, None]
 
 
 def test_the_wall_is_on_a_release_only_when_every_player_chose_it(out):
@@ -260,7 +287,7 @@ def test_no_console_code_names_the_boot_selection_or_publishes_a_deployment():
     assert [name for name, source in _sources().items() if "/v1/operator/node/releases" in source] == []
 
 
-def test_update_the_wall_has_one_send_function_and_install_is_sent_only_from_the_releases_page():
+def test_update_the_wall_has_one_send_function_and_install_has_one_too():
     sources = _sources()
     assert [name for name, source in sources.items() if "/releases/wall" in source] == ["domain/releases/api.ts"]
     callers = {name: len(re.findall(r"\bsetWallVersion\(", source)) for name, source in sources.items()
@@ -271,7 +298,7 @@ def test_update_the_wall_has_one_send_function_and_install_is_sent_only_from_the
     assert "wallRefusal(releases.latest().read, version)" in source[start:source.index("setWallVersion(", start)]
     installers = {name: len(re.findall(r"\binstallOnPlayer\(", source)) for name, source in sources.items()
                   if name != "domain/releases/api.ts" and "installOnPlayer(" in source}
-    assert installers == {"ReleasesPage.jsx": 1}
+    assert installers == {"releases.js": 1}
 
 
 def test_check_github_releases_now_sends_one_post_while_unanswered_and_never_claims_a_release(out):

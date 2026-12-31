@@ -1,4 +1,4 @@
-import { apiWrite } from "./apiWrite.js";
+import { apiWrite, callApi } from "./apiWrite.js";
 import { answerUnknown, CHANGED_MESSAGE, UNKNOWN_MESSAGE } from "./sendOutcome.js";
 
 /**
@@ -130,6 +130,18 @@ export function retireNode(deviceId) {
   );
 }
 
+/**
+ * Name a Node, or take its name back (null): PUT /v1/operator/node/devices/{id}/name. Names are unique
+ * among the Nodes in use, ignoring case: a taken one answers 409 `name_taken`.
+ *
+ * @param {string} deviceId
+ * @param {string|null} name
+ * @returns {Promise<import("./domain/given-name.ts").NameAnswer>}
+ */
+export function nameNode(deviceId, name) {
+  return callApi("named", `/v1/operator/node/devices/${encodeURIComponent(deviceId)}/name`, { method: "PUT", body: { name } });
+}
+
 // Each Frame's result in a "Disconnect every Frame" sequence, in plain words.
 const SEQUENCE_LABELS = {
   done: "disconnected",
@@ -175,5 +187,5 @@ export async function unbindSequence(targets) {
  * @type {Readonly<import("./domain/equipment.ts").PortWrites & import("./domain/equipment.ts").PiWrites>}
  */
 export const equipmentWrites = Object.freeze({
-  bind, unbind, unbindAll: unbindSequence, retire: retireNode,
+  bind, unbind, unbindAll: unbindSequence, retire: retireNode, name: nameNode,
 });

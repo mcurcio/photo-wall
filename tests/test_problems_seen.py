@@ -42,7 +42,7 @@ def a_node(node=None, player=None, port=None, display=None, *, linked=True, hub=
     layers = node_layers(BusLink(linked=linked, last_heard=5.0, hub=hub, reached=bool(linked)), (6.0, node), (7.0, player),
                          {HDMI_1: (8.0, port or port_state())}, {HDMI_1: (9.0, display or display_state())},
                          frames, (HDMI_1, HDMI_2), offered=None)
-    return NodeLook(PI, "serial", "Node 28d0c1", layers, frames, needs_you(layers, frames, request_under_way=under_way), under_way)
+    return NodeLook(PI, "serial", "Node 28d0c1", None, layers, frames, needs_you(layers, frames, request_under_way=under_way), under_way)
 
 
 def seen(*nodes, frames=(), central=WORKING, status=OK_STEP, scheduler=SchedulerStatus.OK):

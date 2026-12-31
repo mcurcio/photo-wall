@@ -1,8 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
-import type { NodeFault, NodeLayerView, NodeNeed, NodeRebootView, RebootStepName } from "../generated/contract";
+import type { NodeFault, NodeLayerView, NodeNeed, NodeRebootView, RebootStepName, ReleaseView } from "../generated/contract";
 import { AT, layers, SILENT_NODE } from "./hardware.fixtures";
 import { NodeLayer } from "./node-layer";
+import type { NodeUpdate } from "./releases/model";
 
 /** Domain/NodeLayer: the Node itself on its page, in the words its own layer states. */
 const need = (word: NodeNeed["word"], severity: NodeNeed["severity"] = "alarm"): NodeNeed => ({ layer: "node", word, severity });
@@ -15,6 +16,10 @@ const reboot = (times: Partial<Record<RebootStepName, number>>, extra: Partial<N
   steps: (["asked", "accepted", "online_again"] as const).map((step) => ({ step, at: times[step] ?? null })), ...extra,
 });
 const INSTALL = { by: "central", reason: "install:v0.53.0", version: "v0.53.0" };
+
+const UPDATE: NodeUpdate = { serial: "100000003f2a9c", install: null, wentBack: null, offer: null, next: null };
+const NEWER: ReleaseView = { version: "v0.53.0", stable: true, problem: null, deployment_id: "d", base_tag: "v0.53.0",
+  app_environment_sha256: null, in_window: true, readiness: "ready", readiness_reason: null, missing_bytes: 0, discovered_at: AT };
 
 const meta = {
   title: "Domain/NodeLayer",
@@ -30,7 +35,12 @@ type Story = StoryObj<typeof meta>;
 
 export const Healthy: Story = {};
 /** Releases has another version for it: what it starts next. */
-export const StartsAnother: Story = { args: { next: "v0.53.0" } };
+export const StartsAnother: Story = { args: { update: { ...UPDATE, next: "v0.53.0" } } };
+/** A newer release is ready: the notice, and Install beside Reboot. */
+export const UpdateAvailable: Story = { args: { update: { ...UPDATE, offer: NEWER } } };
+export const Installing: Story = { args: { busy: true, update: { ...UPDATE, install: "Installing v0.53.0: Central is downloading it" } } };
+export const WentBack: Story = { args: { update: { ...UPDATE,
+  wentBack: "v0.53.0 did not come up: its Player was not running. Central put back the last version it ran well on, at 21:04." } } };
 
 // Each fault the Node states, with what to do about it.
 export const TooHot: Story = { args: fault("too_hot") };

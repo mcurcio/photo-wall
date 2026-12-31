@@ -5,10 +5,11 @@ export type NameAnswer = { ok: true } | { ok: false; error: string };
 
 const MAX = CONSTANTS.NAME_MAX;
 
-/** Central's refusals of a Frame's or a wall's name (central/registry.py `rename_frame`, `name_wall`), in words. */
+/** Central's refusals of a Frame's, a Node's or a wall's name (central/registry.py `rename_frame`, `name_node`, `name_wall`), in words. */
 const REFUSALS: Record<string, string> = {
   name_taken: "That name is taken",
   unknown_frame: "This Frame no longer exists",
+  unknown_node: "This Node is no longer in use",
   unknown_wall: "This wall no longer exists",
   unreachable: "Central did not answer. Save again.",
 };

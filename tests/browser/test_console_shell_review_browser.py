@@ -116,12 +116,11 @@ def test_a_poll_401_under_an_open_confirmation_signs_in_by_mouse_and_keeps_it(pa
     with operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, paused_at=registry.clock.utc())
         name = node_name(registry, player_id)
-        handle = name[-6:]  # a Node's name ends with its handle (players.js `piHandle`)
         player = open_node(page, name)
         player.get_by_role("button", name="Retire Node…", exact=True).click()
         dialog = page.get_by_role("dialog", name=f"Retire {name}?", exact=True)
-        typed = dialog.get_by_label(f"Type {handle} to confirm", exact=True)
-        typed.press_sequentially(handle[:3])
+        typed = dialog.get_by_label(f"Type {name} to confirm", exact=True)
+        typed.press_sequentially(name[:3])
 
         restore = _expire_on_next_poll(page)
         token = _expect_overlay(page)
@@ -137,9 +136,9 @@ def test_a_poll_401_under_an_open_confirmation_signs_in_by_mouse_and_keeps_it(pa
         # again, so the shell's banner stays out of the accessibility tree until it closes).
         expect(page.get_by_role("heading", name="Sign in to Photo Wall")).to_be_hidden()
         expect(dialog).to_be_visible()
-        expect(typed).to_have_value(handle[:3])
+        expect(typed).to_have_value(name[:3])
         expect(typed).to_be_focused()
-        page.keyboard.type(handle[3:])
+        page.keyboard.type(name[3:])
         dialog.get_by_role("button", name=f"Retire {name}", exact=True).click()
         expect(player).to_contain_text("Retired")
 

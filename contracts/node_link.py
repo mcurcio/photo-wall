@@ -285,8 +285,9 @@ NODE_NAME_CHARACTERS: Final = 6
 
 
 def node_name(serial: str) -> str:
-    """What every page and Home Assistant call a Node until a person can name one: "Node " and the last
-    NODE_NAME_CHARACTERS characters of its serial ("Node 28d0c1"). ValueError("node_link_serial")."""
+    """A Node by its serial alone: "Node " and the last NODE_NAME_CHARACTERS characters of it ("Node 28d0c1").
+    Its own page and Home Assistant call it that; Central calls it by the name a person gave it or by its
+    Frames first (central/fleet/node_names.py). ValueError("node_link_serial")."""
     if type(serial) is not str or not _SERIAL.fullmatch(serial):
         raise ValueError("node_link_serial")
     return "Node " + serial[-NODE_NAME_CHARACTERS:]

@@ -42,7 +42,8 @@ FRAME_WORDS = re.compile(r"\b(Showing|Resting|Getting ready|Check its Position|N
 
 
 def _name(serial):
-    return f"Node {serial[-6:]}"
+    """Each Node by the Frame it feeds in this house, else by its serial (central/fleet/node_names.py)."""
+    return {KITCHEN: "Kitchen Node", HALL: "Hall Node"}.get(serial, f"Node {serial[-6:]}")
 
 
 def _names(page, group):

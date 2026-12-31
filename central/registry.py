@@ -21,6 +21,7 @@ from central.actor import Actor
 from central.db import Database
 from central.fleet.device_fence import claim_new_device, fence_in, retire_in
 from central.fleet.models import TrialRefusal, TrialRefused
+from central.fleet.node_names import node_names_in
 from central.fleet.position_history import (
     created_record,
     position_values,
@@ -589,6 +590,23 @@ class Registry:
             raise RegistryError(_name_or(exc, "frame_exists")) from exc
         return {"frame_id": frame_id, "name": name}
 
+    def name_node(self, device_id: str, name: str | None, *, by: Actor) -> dict:
+        """Name a Node, or take its name back (None): {"device_id", "name"}, `name` what it is called now
+        (central/fleet/node_names.py). RegistryError unknown_node 404 (a retired one too), name_taken 409
+        (another Node in use has it, ignoring case). `changed_at` stays: it times an Install's steps."""
+        try:
+            with self.db.transaction() as conn:
+                row = conn.execute("UPDATE devices SET name=%s, named_at=%s, named_by=%s "
+                                   "WHERE device_id=%s AND retired_at IS NULL RETURNING device_id",
+                                   (name, self.clock.utc(), by, device_id)).fetchone()
+                if row is None:
+                    raise RegistryError("unknown_node", 404)
+                notify_equipment_if_written_in(conn)
+                called = node_names_in(conn)[device_id]
+        except UniqueViolation as exc:
+            raise RegistryError("name_taken") from exc
+        return {"device_id": device_id, "name": called}
+
     def set_frame_video(self, frame_id: str, video: bool, *, by: Actor) -> dict:
         """Whether the Frame shows videos (frames.video): {"frame_id", "video", "changed"}.
         RegistryError unknown_frame 404. Last write wins: no generation, configuration revision or
@@ -869,14 +887,14 @@ class Registry:
 
     def inventory_in(self, conn, now: float) -> InstallationInventory:
         """Read inventory in a caller-owned transaction; safe in read-only snapshots."""
-        players = every_player_in(conn)
+        players, names = every_player_in(conn), node_names_in(conn)
         outputs = observed_outputs_in(conn)
         frames = conn.execute("SELECT f.id,f.name,f.surface_id,f.x_mm,f.y_mm,f.video,"  # noqa: S608
                               "f.calibration,f.lighting,f.turn,f.configuration_revision,"
                               f"f.device_id,f.output_id,{POSITION_COLUMNS},{SCREEN_COLUMNS} FROM frames f "
                               f"{SCREEN_JOIN} ORDER BY f.id").fetchall()
         return InstallationInventory(
-            players=tuple(PlayerInventory.model_validate(row) for row in players),
+            players=tuple(PlayerInventory.model_validate({**row, "node_name": names[row["device_id"]]}) for row in players),
             outputs=tuple(OutputInventory.model_validate(row) for row in outputs),
             frames=tuple(_frame_inventory(row) for row in frames),
             walls=tuple(WallInventory.model_validate(row) for row in conn.execute(

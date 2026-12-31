@@ -22,7 +22,7 @@ from support.devices import node_of
 from support.node_rig import rig
 from support.output_report import report_modes
 from support.player_state import heard_in
-from test_fleet_attempts import DEVICE_ID, SERIAL
+from test_fleet_attempts import DEVICE_ID
 from test_registry import frame
 
 from central.registry import FramePlacement
@@ -33,9 +33,9 @@ pytestmark = pytest.mark.skipif(
     reason="set PHOTO_WALL_BROWSER_TESTS=1 and install Playwright Chromium",
 )
 
-NAME = f"Node {SERIAL[-6:]}"
 TIME = r"\d\d:\d\d(:\d\d)?( UTC)?"
 LOST, KEPT = "node-f0", "node-f1"
+NAME = f"{LOST} and {KEPT} Node"   # by the Frames it feeds (central/fleet/node_names.py)
 
 
 def _seed(registry):
@@ -97,7 +97,7 @@ def test_a_frame_newly_bound_to_the_lost_output_shows_nothing(page, registry):
         go(page, "home")
         expect(page.get_by_role("main").get_by_role("heading", level=1, name="Home", exact=True)).to_be_visible()
         expect(page.get_by_role("main")).not_to_contain_text("interrupted")
-        open_node(page, NAME)
+        open_node(page, f"replacement and {KEPT} Node")
         port = page.get_by_role("region", name="HDMI 1", exact=True)
         expect(port).to_contain_text(f"Feeds {frame_name(registry, 'replacement')}")
         for details in port.get_by_role("button", name=re.compile(r"^Details( of |$)")).all():

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type * as React from "react";
 
-import { playerSerial, portName } from "../health.js";
+import { portName } from "../health.js";
 import { liveRunsFor } from "../join.js";
 import { nodeName } from "../players.js";
 import { SaveDialog } from "../patterns/save-dialog";
@@ -114,7 +114,7 @@ export interface DisconnectRequest {
   /** The Frame's name, or "Frame <id>" when it has none. */
   name: string;
   generation: number;
-  /** players.js `nodeName`: "Node 3f2a9c", the last six of its serial. */
+  /** players.js `nodeName`: "Hall Node". */
   node: string;
   /** "HDMI 1" (health.js `portName`). */
   port: string;
@@ -148,7 +148,7 @@ export function disconnectRequest(snapshot: object | null, bootFacts: object | n
     frameId,
     name: frameName(frame),
     generation: frame.generation,
-    node: nodeName(deviceId, playerSerial(bootFacts as Parameters<typeof playerSerial>[0], deviceId)),
+    node: nodeName(snapshot, bootFacts as Parameters<typeof nodeName>[1], deviceId),
     port: portName(frame.output_id),
     scenes: Object.freeze([...new Set(runs.map((run) => run.scene_id))]),
     others: Object.freeze(frames

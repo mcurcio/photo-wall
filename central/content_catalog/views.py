@@ -18,7 +18,7 @@ from typing import Annotated
 from pydantic import Field
 
 from central.content_catalog.boot_policy import WentBackBecause
-from contracts.central_api import InstallProgress, Name, ReadinessState, ReleaseTag, Serial
+from contracts.central_api import InstallProgress, ReadinessState, ReleaseTag, Serial
 from contracts.models import Digest, Identifier, Instant, Model
 
 
@@ -58,7 +58,7 @@ class PlayerVersionView(Model):
     Central's record; None: not stated since it started). `went_back`: since a version was last chosen for it."""
     serial: Serial
     device_id: Identifier
-    name: Name
+    name: str                                  # what the Node is called (central/fleet/node_names.py)
     version: ReleaseTag | None
     chosen: bool
     previous: ReleaseTag | None

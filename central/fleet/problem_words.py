@@ -4,6 +4,7 @@ on a phone, and what to do. Pure. The console's own words for the same needs are
 alarm has a row here; tests/test_problems_seen.py fails when one is missing."""
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Final
@@ -44,12 +45,12 @@ FRAME_WORDS: Final[Mapping[StatusWord, tuple[str, str]]] = MappingProxyType({
 def node_words(name: str, layer: str, code: str, frames: tuple[str, ...]) -> tuple[str, str]:
     """Title and text of a problem of Node `name`; `frames`: the Frames it feeds, where that is said."""
     wrong, advice = NODE_WORDS[layer, code]
-    return f"{name}{_of(frames)} {wrong}", advice
+    return f"{name}{_of(name, frames)} {wrong}", advice
 
 
 def went_back_words(name: str, version: str, frames: tuple[str, ...]) -> tuple[str, str]:
     """A Node that did not come up on `version` (decision 0053)."""
-    return (f"{name}{_of(frames)} went back to its earlier version",
+    return (f"{name}{_of(name, frames)} went back to its earlier version",
             f"{version} did not come up on it, so Central put back the last version it ran well on. If its Frames "
             "stay dark, switch the Node off and on. Releases says why, and can install a version again.")
 
@@ -64,8 +65,10 @@ def frame_words(name: str, word: StatusWord) -> tuple[str, str]:
     return f"{name} {wrong}", advice
 
 
-def _of(frames: tuple[str, ...]) -> str:
-    return f" ({', '.join(frames)})" if frames else ""
+def _of(name: str, frames: tuple[str, ...]) -> str:
+    """The Frames it feeds that its name does not say already (central/fleet/node_names.py)."""
+    unsaid = [frame for frame in frames if re.search(rf"\b{re.escape(frame)}\b", name) is None]
+    return f" ({', '.join(unsaid)})" if unsaid else ""
 
 
 __all__ = ["CENTRAL_WORDS", "FRAME_WORDS", "NODE_WORDS", "central_words", "frame_words", "node_words", "went_back_words"]

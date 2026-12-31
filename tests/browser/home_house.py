@@ -170,11 +170,6 @@ class Pi:
     player: dict
     frames: dict[str, str]          # output id -> Frame id
 
-    @property
-    def handle(self) -> str:
-        """The Node as the console names it: "Node <last six of its serial>" (players.js `nodeName`)."""
-        return f"Node {self.serial[-6:]}"
-
     def output_of(self, frame_id: str) -> str:
         return next(output for output, each in self.frames.items() if each == frame_id)
 
