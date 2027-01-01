@@ -1,7 +1,6 @@
 """What HostCore puts on its host line (appliance/host/bus.py `HostLine`; decision 0034, S4a): its facts
 when they change, and its metrics when a band, a flag, a count, the set of metrics or the fault
-changes, never more often than every HOST_METRICS_EVERY seconds; a gauge moving inside its band is
-never put. HostRunner puts them every tick and makes no HTTP request (decision 0034, S4c)."""
+changes, never more often than every HOST_METRICS_EVERY seconds, and once a minute whatever they read. HostRunner puts them every tick and makes no HTTP request (decision 0034, S4c)."""
 from __future__ import annotations
 
 import http.client
@@ -17,6 +16,7 @@ from contracts.node_state import (
     HOST_FACTS_KEY,
     HOST_METRICS_EVERY,
     HOST_METRICS_KEY,
+    HOST_METRICS_REPEAT_SECONDS,
     HOST_NODE_KEY,
 )
 
@@ -44,7 +44,7 @@ class _Line:
         return [(at, decode_host_metrics_state(value)) for at, key, value in self.puts if key == HOST_METRICS_KEY]
 
 
-def test_metrics_are_put_when_a_band_changes_never_for_a_gauge_inside_its_band():
+def test_metrics_are_put_when_a_band_changes_not_for_a_gauge_inside_its_band():
     """Mutation probe (criterion 5): put the metrics on every sample -> 30 puts, fails."""
     line = _Line()
     for tick in range(30):                     # a minute of 2 s samples, temperature drifting, uptime rising
@@ -55,6 +55,18 @@ def test_metrics_are_put_when_a_band_changes_never_for_a_gauge_inside_its_band()
     assert line.metrics_put()[-1][1] == _metrics(76, 2000)
     line.line.metrics(_metrics(77, 2002))                            # inside it again: not put
     assert len(line.metrics_put()) == 2
+
+
+def test_a_reading_that_only_drifts_is_put_once_a_minute():
+    """Mutation probe: put only on a change -> one put in ten minutes, and a temperature read in Central is
+    that old."""
+    line = _Line()
+    for tick in range(300):                    # ten minutes of 2 s samples, warming inside its band
+        line.line.metrics(_metrics(60 + tick / 30, 1000 + 2 * tick))
+        line.clock[0] += 2
+    puts = line.metrics_put()
+    assert [at for at, _ in puts] == [100.0 + HOST_METRICS_REPEAT_SECONDS * minute for minute in range(10)]
+    assert puts[-1][1] == _metrics(69, 1540)   # as it is then
 
 
 def test_a_change_inside_the_interval_waits_for_it_and_is_then_put_once():

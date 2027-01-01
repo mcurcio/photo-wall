@@ -1,7 +1,7 @@
 """Bounded command-free HostCore samples; receipt is not device identity or pixels.
 
 On the Node's bus the metrics are the host line's `metrics` (`HostMetricsState`, decision 0034),
-put when `metrics_state_key` changes. `HOST_METRIC_BANDS` is the one table of the bands a
+put when `metrics_state_key` changes, and every minute. `HOST_METRIC_BANDS` is the one table of the bands a
 metric is judged by, and the Node alone reads it."""
 from __future__ import annotations
 
@@ -166,7 +166,7 @@ def metrics_state_key(state: HostMetricsState) -> tuple:
     """What of `state` is put on change: its fault, which metrics it holds, each banded metric's
     band (`HOST_METRIC_BANDS`: below, at or above its notice, at or above its alarm) and each flag's
     or count's value. A gauge's own value (uptime, load, CPU, memory, storage, link speed, a
-    temperature inside its band) is not in it, so it moving is never put by itself."""
+    temperature inside its band) is not in it: it moving waits for the next repeat."""
     return state.fault_code, tuple(sorted((m.name, m.source, _band(m)) for m in state.metrics))
 
 

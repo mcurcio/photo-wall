@@ -44,6 +44,7 @@ from contracts.node_state import (
     HOST_METRICS_BYTES,
     HOST_METRICS_EVERY,
     HOST_METRICS_KEY,
+    HOST_METRICS_REPEAT_SECONDS,
     HOST_NODE_BYTES,
     HOST_NODE_KEY,
     HOST_NODE_RECORD,
@@ -107,9 +108,9 @@ class HostLine:
     """What HostCore puts on its line, through `put(key, value)` (the session's `state.put`, which keeps
     the newest value of each key and states it again in a new epoch) and `record(subject, value)` (one
     record). `node`: on a change, its record, then its key. `facts`: put when they differ from the last put. `metrics`: the first at once, then
-    only when `metrics_state_key` differs from the last put's and at least HOST_METRICS_EVERY
-    seconds after it on this process's monotonic clock; a change inside that time is put once the
-    time has passed, a gauge moving inside its band never. Called from HostCore's loop alone."""
+    when `metrics_state_key` differs from the last put's and at least HOST_METRICS_EVERY seconds
+    after it on this process's monotonic clock (a change inside that time is put once the time has
+    passed), and HOST_METRICS_REPEAT_SECONDS after it whatever they read. Called from HostCore's loop alone."""
 
     def __init__(self, put: Callable[[str, bytes], None], record: Callable[[str, bytes], None], *,
                  monotonic: Callable[[], float] = time.monotonic) -> None:
@@ -138,7 +139,9 @@ class HostLine:
 
     def metrics(self, metrics: HostMetricsState) -> None:
         key, now = metrics_state_key(metrics), self._monotonic()
-        if self._metrics is not None and (key == self._metrics[0] or now - self._metrics[1] < HOST_METRICS_EVERY):
-            return
+        if self._metrics is not None:
+            last, at = self._metrics
+            if now - at < (HOST_METRICS_REPEAT_SECONDS if key == last else HOST_METRICS_EVERY):
+                return
         self._put(HOST_METRICS_KEY, encode_host_metrics_state(metrics))
         self._metrics = (key, now)
