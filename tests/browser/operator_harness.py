@@ -50,19 +50,21 @@ _IDLE_CONNECTION_SECONDS = 600
 
 
 @contextmanager
-def operator_server(db, clock, *, cache_root=None, media_queue=None, admin_token=ADMIN, oidc=None):
+def operator_server(db, clock, *, cache_root=None, media_queue=None, admin_token=ADMIN, oidc=None,
+                    asks_nobody=False):
     """Run the production app on an ephemeral loopback listener with real lifespan. It stops once
     no page asks it anything more and every route handler has ended (page_traffic.py).
 
     `oidc`: the identity provider's settings (decision 0035; `provider_server` below); None is
-    token mode."""
-    app = create_app(db, clock, admin_token, run_scheduler=False,
-                     cache_root=cache_root, media_queue=media_queue,
-                     central_version=CENTRAL_VERSION, oidc=oidc)
+    token mode. `asks_nobody`: this server's own address is an open one (decision 0068)."""
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
     listener.listen()
     origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
+    app = create_app(db, clock, admin_token, run_scheduler=False,
+                     cache_root=cache_root, media_queue=media_queue,
+                     central_version=CENTRAL_VERSION, oidc=oidc,
+                     open_addresses=frozenset({origin} if asks_nobody else ()))
     # A connection the browser opens in the same loop turn as the shutdown is never asked to
     # close (uvicorn accepts it in a task that runs after it closes the others), and the
     # console's polls reuse it inside the keep-alive window, so uvicorn would wait for it

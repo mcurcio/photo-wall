@@ -7,6 +7,7 @@ import { FrameNames } from "./domain/frame-names.tsx";
 import { houseVerdict } from "./domain/frame-status.ts";
 import { hostsNow } from "./domain/hosts-read.ts";
 import { countBadge } from "./domain/needs-you.ts";
+import { offersLogOut } from "./domain/operator-access/access.ts";
 import { fleetRoutes } from "./fleetRoutes.jsx";
 import { useHandOff } from "./flow/useHandOff.js";
 import { useHouseClock } from "./houseClock.js";
@@ -154,7 +155,8 @@ const Page = memo(function Page({ entry, ctx, ready, hidden = false }) {
  * @param {{hidden?: boolean}} props
  */
 export function Shell({ hidden = false }) {
-  const { snapshot, refresh, auth, signOut, refreshFailed, refreshing } = useSnapshot();
+  const { snapshot, refresh, auth, signInMethod, signOut, refreshFailed, refreshing } = useSnapshot();
+  const logOutOffered = auth === "signedIn" && offersLogOut(signInMethod);
   const { route, navigate } = useRoute();
   // The ~10 s /healthz poll: what is known of Central while its own read does not answer.
   const health = useHealth();
@@ -379,7 +381,7 @@ export function Shell({ hidden = false }) {
               onChoose={chooseSection("hardware")}
             />
           </div>
-          {auth === "signedIn" && (
+          {logOutOffered && (
             <button type="button" className="console__button shell__logout" onClick={() => signOut()}>
               Log out
             </button>
@@ -430,7 +432,7 @@ export function Shell({ hidden = false }) {
           </button>
         </div>
         <SectionMenu label="Sections" layout="sheet" groups={menu(chooseFromDrawer)} />
-        {auth === "signedIn" && (
+        {logOutOffered && (
           <button type="button" className="console__button drawer__logout" onClick={() => signOut()}>
             Log out
           </button>

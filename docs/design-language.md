@@ -487,7 +487,7 @@ Built for [0035](decisions/0035-operator-sign-in-through-an-identity-provider.md
 | Member | Layer | Purpose | States |
 |---|---|---|---|
 | `SignIn` | domain (`domain/operator-access/`) | The sign-in card, by the method Central states: a line while the page goes to the provider by itself, the provider's one button when there is something to say first, or the token field. Its notice sits inside the card | Leaving, Provider, ProviderOverlay, Token, NotAllowed, ProviderUnreachable, Loading, NoAnswer, Phone |
-| `PeopleAndAccess` | domain (`domain/operator-access/`) | Settings › People and access: who is signed in, the provider the deployment set and its check, how long a sign-in lasts. Its rows are `SettingRow`s of kind `house` whose control is a read-only stated value | Provider, TokenMode, ProviderUnreachable, Phone |
+| `PeopleAndAccess` | domain (`domain/operator-access/`) | Settings › People and access: who is signed in, the provider the deployment set and its check, how long a sign-in lasts. Its rows are `SettingRow`s of kind `house` whose control is a read-only stated value; where nobody signs in (token mode, an open address, [0068](decisions/0068-an-address-that-asks-nobody.md)) it says so instead | Provider, TokenMode, OpenAddress, ProviderUnreachable, Phone |
 
 ### Members for Home (3b-i, slice 2)
 

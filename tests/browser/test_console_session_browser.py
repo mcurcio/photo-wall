@@ -593,3 +593,23 @@ def test_provider_sign_in_and_people_and_access_never_scroll_sideways_on_a_phone
         go(page, "people-and-access")
         expect(_people(page).get_by_label("Sign-in lasts", exact=True)).to_be_visible()
         assert_fits_width(page, "People and access")
+
+
+# ---- an open address (decision 0068) ----
+
+def test_an_open_address_opens_the_console_with_no_sign_in_and_no_log_out(page, registry):
+    """A provider is configured, yet this address asks nobody: the console opens at once, its own
+    writes are taken, nothing offers to log out of a sign-in that is not there, and People and
+    access says who can use it."""
+    _seed(registry)
+    with provider_server(registry.db, registry.clock, asks_nobody=True) as (origin, fake):
+        page.goto(origin + "/console")
+        expect(_frame(page)).to_be_visible()
+        expect(page.get_by_role("button", name="Log out", exact=True)).to_have_count(0)
+        assert page.evaluate("""async () => (await fetch("/v1/operator/house", {
+            method: "PUT", headers: {"Content-Type": "application/json", "X-Photo-Wall-Console": "1"},
+            body: JSON.stringify({time: {zone: "Europe/London", place: null}, units: "in", clock: "12h"}),
+        })).status""") == 200
+        page.goto(origin + "/console#/people-and-access")
+        expect(page.get_by_text("No sign-in at this address", exact=False)).to_be_visible()
+        assert page.context.cookies() == []
