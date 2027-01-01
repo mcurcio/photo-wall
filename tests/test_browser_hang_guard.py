@@ -32,3 +32,13 @@ def test_a_test_that_ends_in_time_is_left_alone():
                             "with guarded('x', sys.stderr, seconds=0.2):\n    pass\ntime.sleep(0.5)"],
                            cwd=Path(__file__).parent / "browser", capture_output=True, text=True, timeout=30, check=False)
     assert (ended.returncode, ended.stderr) == (0, "")
+
+
+def test_a_process_stuck_where_no_python_thread_can_run_is_ended_too():
+    """`PyDLL` keeps the interpreter's lock through the call. Mutation probe: leave out faulthandler's
+    own timer -> the process sleeps on and ends well."""
+    ended = subprocess.run([sys.executable, "-c", "import ctypes, sys, hang_guard\nhang_guard.SILENT_SECONDS = 0.1\n"
+                            "with hang_guard.guarded('x', sys.stderr, seconds=0.1):\n    ctypes.PyDLL(None).sleep(3)"],
+                           cwd=Path(__file__).parent / "browser", capture_output=True, text=True, timeout=30, check=False)
+    assert ended.returncode == 1
+    assert "Timeout (" in ended.stderr
