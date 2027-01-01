@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from hang_guard import guarded
+from hang_guard import guarded, logged
 from page_traffic import watched
 from support.shards import in_shard, shard
 from test_registry import enroll
@@ -103,6 +103,13 @@ def pytest_configure(config):
     config.stash[UNCAPTURED] = os.fdopen(os.dup(2), "w")
     config.stash[COLLECTOR] = collector = EvidenceCollector()
     config.pluginmanager.register(collector, "operator-browser-evidence")
+
+
+@pytest.fixture(scope="session", autouse=True)
+def playwright_log():
+    """Before the `playwright` fixture starts the driver: autouse fixtures of a scope come first."""
+    with logged():
+        yield
 
 
 @pytest.fixture

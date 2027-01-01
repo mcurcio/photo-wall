@@ -1,6 +1,7 @@
 """tests/browser/hang_guard.py: a test that never ends takes its process down, named, with the stack
 it was parked at. Mutation probe: `_end` without the greenlets' stacks -> `waits_for_ever` is not named."""
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -25,6 +26,17 @@ def test_a_hung_test_ends_its_process_and_says_where_it_waits():
     assert ended.returncode == 1
     assert "tests/browser/test_x.py::test_hangs did not end within 0.2 s" in ended.stderr
     assert "in waits_for_ever" in ended.stderr
+
+
+def test_a_hung_test_says_what_playwright_last_did(tmp_path):
+    """Mutation probe: `_end` without the log -> the last step is not in the output."""
+    log = tmp_path / "log"
+    log.write_text("".join(f"pw:api step {number}\n" for number in range(200)))
+    ended = subprocess.run([sys.executable, "-c", HUNG], cwd=Path(__file__).parent / "browser",
+                           env={**os.environ, "DEBUG_FILE": str(log)},
+                           capture_output=True, text=True, timeout=30, check=False)
+    assert "pw:api step 199\n" in ended.stderr
+    assert "pw:api step 100\n" not in ended.stderr     # its end, not all of it
 
 
 def test_a_test_that_ends_in_time_is_left_alone():
