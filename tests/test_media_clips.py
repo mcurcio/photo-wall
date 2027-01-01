@@ -279,7 +279,7 @@ class Library:
         self.closed += 1
 
 
-@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg is required for real preparation integration tests")
 def test_a_phones_video_becomes_what_the_players_play(tmp_path):
     """H.264 with sound in, HEVC without out."""
     video = tmp_path / "phone.mp4"

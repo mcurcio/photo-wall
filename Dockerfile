@@ -152,7 +152,7 @@ FROM media-worker AS media-test
 # layering it over the worker adds the test group and leaves the project install in place.
 COPY --link --from=dev-deps /app/.venv /app/.venv
 COPY --link tests ./tests
-CMD ["python", "-m", "pytest", "-q", "-o", "cache_dir=/tmp/pytest-cache", "tests/test_prepare.py"]
+CMD ["python", "-m", "pytest", "-q", "-o", "cache_dir=/tmp/pytest-cache", "tests/test_prepare.py", "tests/test_media_clips.py"]
 
 FROM deps AS central
 COPY --link --from=source /app /app
