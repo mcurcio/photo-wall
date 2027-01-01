@@ -15,7 +15,9 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** A first load, signed out: one button to the deployment's identity provider. */
+/** A first load, signed out: the page is on its way to the deployment's identity provider. */
+export const Leaving: Story = { args: { view: signInView(KEYCLOAK, null, false, "#leaving") } };
+/** Logged out, where the provider has no log-out page of its own: one button to it. */
 export const Provider: Story = {};
 /** Signed out while the console is open: the work underneath is kept, and the button opens the
  * provider in a new tab. */

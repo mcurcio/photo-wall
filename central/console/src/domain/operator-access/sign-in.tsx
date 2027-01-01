@@ -4,6 +4,7 @@ import { Note } from "../../patterns/fact-row";
 import { ProblemCard } from "../../patterns/problem-card";
 import { Button } from "../../ui/button";
 import { Field, TextInput } from "../../ui/field";
+import { Link } from "../../ui/link";
 import { Section } from "../../ui/section";
 import { Stack } from "../../ui/stack";
 import {
@@ -42,9 +43,9 @@ function TokenForm({ onToken }: { onToken: (token: string) => void }) {
 }
 
 /**
- * SignIn: the sign-in screen's card (decision 0035, A2 Sign in). One button to the deployment's
- * identity provider, or the operator token's field where no provider is set; over a console still
- * open it says the unsaved work is kept. The dialog around it is the shell's (SignInScreen.jsx).
+ * SignIn: the sign-in screen's card (decision 0035, A2 Sign in). A line and a link while the page is on
+ * its way to the deployment's identity provider, one button to it where there is something to say first,
+ * or the operator token's field where no provider is set; over a console still open it says the unsaved work is kept. The dialog around it is the shell's (SignInScreen.jsx).
  */
 export function SignIn({ view, onToken, onProvider, onRetry }: SignInProps) {
   const { body } = view;
@@ -61,6 +62,12 @@ export function SignIn({ view, onToken, onProvider, onRetry }: SignInProps) {
             action={{ label: TRY_AGAIN_LABEL, onAction: onRetry }} />
         )}
         {body.kind === "token" && <TokenForm onToken={onToken} />}
+        {body.kind === "leaving" && (
+          <>
+            <Note live>{body.words}</Note>
+            <Link href={body.href} alone>{body.way}</Link>
+          </>
+        )}
         {body.kind === "provider" && <Button variant="primary" onClick={onProvider}>{body.label}</Button>}
       </Stack>
     </Section>

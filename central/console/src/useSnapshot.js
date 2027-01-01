@@ -44,8 +44,8 @@ const METHOD_NOT_READ = Object.freeze({ status: "loading", method: null, name: n
 let signInResult;
 
 /**
- * Why a sign-in through the provider did not finish: Central lands the browser back on the console
- * with `?sign_in=<code>`. Read ONCE per page load and removed from the address at once, so a reload
+ * How a sign-in through the provider ended: Central lands the browser back on the console with
+ * `?sign_in=<code>`. The notice is what to say if the first read finds no session. Read ONCE per page load and removed from the address at once, so a reload
  * or a shared link never repeats it.
  *
  * @returns {AuthNotice}
@@ -371,7 +371,7 @@ export function SnapshotProvider({ children }) {
     // draft is discarded (flow design §6 (b)).
     setSessionEpoch((epoch) => epoch + 1);
     // Through a provider, Central answers the provider's own log-out address: going there ends the
-    // provider's session too, and it comes back to the console's sign-in page (decision 0035).
+    // provider's session too, and it comes back to the console, which goes to its login page (decision 0035).
     const endSession = result.data?.end_session;
     if (typeof endSession === "string" && endSession !== "") {
       window.location.assign(endSession);

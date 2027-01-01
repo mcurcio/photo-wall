@@ -19,7 +19,8 @@ Refresh tokens are opaque and single use.
 
 Switches: `drop_role`, `grant_role`, `disable` (its refresh is refused), `unreachable`
 (every call raises `ProviderUnreachable`; over HTTP every answer is 503), `end_session`,
-`rotate_keys`, and `logout_token` / `send_backchannel_logout`.
+`rotate_keys`, `asks_password` (over HTTP its login page stays open instead of approving at once),
+`states_log_out` (over HTTP its metadata names an end-session address), and `logout_token` / `send_backchannel_logout`.
 """
 from __future__ import annotations
 
@@ -103,6 +104,8 @@ class FakeProvider:
         self.service_accounts: dict[str, _ServiceAccount] = {}
         self.approves: str | None = None       # the subject the authorization endpoint signs in
         self.unreachable = False
+        self.asks_password = False
+        self.states_log_out = True
         self.redirect_uris: set[str] | None = None   # None: any redirect address is registered
         self.backchannel_url: str | None = None
         self.token_requests: list[dict[str, str]] = []   # every grant asked for, as its form
@@ -363,9 +366,10 @@ class FakeProvider:
             self.issuer = before
 
     def _metadata(self) -> dict[str, Any]:
+        log_out = {"end_session_endpoint": self._end_session_address()} if self.states_log_out else {}
         return {"issuer": self.issuer, "authorization_endpoint": self.issuer + "/authorize",
                 "token_endpoint": self.issuer + "/token", "jwks_uri": self.issuer + "/jwks",
-                "end_session_endpoint": self._end_session_address(),
+                **log_out,
                 "id_token_signing_alg_values_supported": ["RS256"],
                 "backchannel_logout_supported": True, "backchannel_logout_session_supported": True}
 
@@ -412,6 +416,8 @@ def _handler(provider: FakeProvider) -> type[BaseHTTPRequestHandler]:
                 return self._json(200, provider._metadata())
             if path == "/jwks":
                 return self._json(200, provider.jwks())
+            if path == "/authorize" and provider.asks_password:
+                return self._send(200, b"<h1>Fake ID login</h1>", "text/html")
             if path == "/authorize":
                 try:
                     return self._send(302, location=provider._authorize(self._query()))

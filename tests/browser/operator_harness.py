@@ -131,19 +131,17 @@ def provider_server(db, clock, *, roles=(OWNER,), **server):
 
 
 def provider_sign_in_button(page):
-    """The sign-in screen's one button in provider mode."""
+    """The sign-in screen's one button in provider mode, shown when there is something to say first."""
     return page.get_by_role("dialog", name="Sign in to Photo Wall", exact=True).get_by_role(
         "button", name=f"Sign in with {PROVIDER}", exact=True)
 
 
 def sign_in_with_provider(page, origin, route=""):
     """Open the console at `origin` (at hash `route`, "#/…", when given) and sign in through the
-    provider: the first-load screen's button navigates the page to Central's `session/start`,
-    the fake provider approves at once, and Central's callback lands back on the console.
+    provider: the signed-out page goes to Central's `session/start` by itself, the fake provider approves at once, and Central's callback lands back on the console.
     Cookies are cleared first, as in `sign_in`."""
     page.context.clear_cookies()
     page.goto(origin + "/console" + route)
-    provider_sign_in_button(page).click()
 
 
 def inventory(page, origin, token=ADMIN):

@@ -297,19 +297,20 @@ Central is an OpenID Connect client of the deployment's identity provider. It is
 
 An issuer without a client id or secret stops Central at start with one line naming what is missing. A Keycloak that is down when Central starts does not stop Central.
 
-**Signing in.** The console opens on **Sign in with <name>**, which goes to Keycloak and comes back signed in, to the page you asked for. Central sets the same `HttpOnly`, `SameSite=Strict` cookie as in token mode, scoped to `/v1/operator/`; its value is random and names a row in Central's database. Keycloak's tokens never reach the browser.
+**Signing in.** Opening the console signed out goes straight to Keycloak's login page and comes back signed in, to the page you asked for. A page with **Sign in with <name>** shows only when there is something to read first (the table below), or over an open console whose session ended, so its unsaved work is kept. Central sets the same `HttpOnly`, `SameSite=Strict` cookie as in token mode, scoped to `/v1/operator/`; its value is random and names a row in Central's database. Keycloak's tokens never reach the browser.
 
 | The sign-in page says | Means | Do |
 |---|---|---|
 | "Your account is not allowed to use Photo Wall. Ask for the owner role in <name>." | Keycloak signed you in, but your access token does not carry the role | Give the person the `owner` role on Central's client |
 | "Can't reach <name>. Photo Wall keeps playing. Try again." | Central could not reach Keycloak | Check Keycloak and the network between it and Central; the wall is not affected |
-| "Sign-in failed. Try again." | Anything else: a sign-in left open more than ten minutes, a redirect address Keycloak does not have, a token Central refused | Try again; Central's log has one line saying which |
+| "Your browser did not keep the sign-in; allow cookies for this site." | Keycloak and Central signed you in, but the browser dropped Central's cookie | Allow cookies for the console's address |
+| "Sign-in failed. Try again." | Anything else: a sign-in left open more than ten minutes, one started in two tabs at once, a redirect address Keycloak does not have, a token Central refused | Try again; Central's log has one line saying which |
 
 **How long a sign-in lasts is Keycloak's decision.** Central re-checks each signed-in browser with Keycloak whenever its access token runs out (five minutes by Keycloak's default; the realm's "Access Token Lifespan"). A person disabled, a role removed or a session ended in Keycloak therefore signs that browser out within that time, and at once when Keycloak sends a back-channel logout. If Keycloak does not answer, the browser stays signed in on its last check and Central asks again a minute later. Whatever Keycloak says, a sign-in ends 30 days after it began. To stay signed in for weeks, raise the realm's SSO session idle and maximum times.
 
 **When the sign-in ends while the console is open**, the sign-in dialog opens over the console, which keeps your unsaved work. **Sign in with <name>** opens Keycloak in a new tab; when it finishes, the first tab carries on by itself and the new tab can be closed.
 
-**Log out** ends the sign-in in Central and then in Keycloak, and comes back to the sign-in page. It discards unsaved drafts in that tab, as in token mode.
+**Log out** ends the sign-in in Central and then in Keycloak, and ends on Keycloak's login page. If Central cannot learn Keycloak's log-out address, only Central's sign-in ends: the page says **Sign in with <name>**, and pressing it, or reloading, signs in again without a password while Keycloak's own session lasts. It discards unsaved drafts in that tab, as in token mode.
 
 **Scripts.** A script asks Keycloak for a token with its own client (the client-credentials grant) and sends it as `Authorization: Bearer`. Central lets it in by the same rule as a person: a valid access token from the issuer that carries the role. The token must be the script's own client's: one issued to Central's client (a person's, from a sign-in) is refused as a Bearer header. Its writes are recorded as `client:<id>`, a person's as `person:<id>` ([who changed a record](decisions/0035-operator-sign-in-through-an-identity-provider.md#who-changed-a-record)).
 

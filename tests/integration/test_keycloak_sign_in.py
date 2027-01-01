@@ -100,7 +100,7 @@ def sessions(database):
 def signed_in(visitor: Browser) -> dict:
     """`owner-user` signed in through Keycloak's login page; Central's answer to who it is."""
     landed = visitor.sign_in(OWNER_USER, "#/frames")
-    assert (landed.status_code, landed.headers["location"]) == (302, "/#/frames")
+    assert (landed.status_code, landed.headers["location"]) == (302, "/?sign_in=done#/frames")
     who = visitor.session()
     assert who.status_code == 200, who.text
     return who.json()

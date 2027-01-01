@@ -310,13 +310,18 @@ def test_first_load_in_provider_mode_signs_in_through_the_provider_and_lands_on_
         page, registry):
     _seed(registry)
     with provider_server(registry.db, registry.clock) as (origin, fake):
+        fake.asks_password = True
         page.context.clear_cookies()
+        page.goto("about:blank")
         page.goto(origin + "/console")
-        expect(provider_sign_in_button(page)).to_be_visible()
-        # Provider mode offers no token field, and names no token.
-        expect(page.get_by_label("Operator token")).to_have_count(0)
-        expect(_dialog(page)).not_to_contain_text("token")
-        provider_sign_in_button(page).click()
+        # Straight to the provider's login page, with nothing pressed (owner, 2027-01-01).
+        expect(page.get_by_role("heading", name="Fake ID login", exact=True)).to_be_visible()
+        assert page.url.startswith(fake.issuer + "/authorize?")
+        # Back leaves the sign-in: the console's own signed-out page is not in the history.
+        page.go_back()
+        assert page.url == "about:blank"
+        fake.asks_password = False
+        page.goto(origin + "/console")
         expect(_frame(page)).to_be_visible()
         expect(section_heading(page, "home")).to_be_visible()
         expect(_dialog(page)).to_be_hidden()
@@ -352,19 +357,38 @@ def test_a_person_without_the_role_is_told_they_are_not_allowed(page, registry):
         assert "sign_in" not in page.url
         assert page.context.cookies(origin + SESSION) == []
         assert page.request.get(origin + SESSION).status == 401
+        # It goes to the provider again, which still says no.
         page.reload()
-        expect(provider_sign_in_button(page)).to_be_visible()
-        expect(page.get_by_role("alert")).to_have_count(0)
+        _expect_not_signed_in(page, "Your account is not allowed to use Photo Wall.")
+
+
+def test_a_browser_that_keeps_no_cookie_is_told_so_and_not_sent_round_again(page, registry):
+    _seed(registry)
+    with provider_server(registry.db, registry.clock) as (origin, fake):
+        def drop_session_cookie(route):
+            answer = route.fetch(max_redirects=0)
+            page.context.clear_cookies()  # the fetch itself put the answer's cookie in the jar
+            headers = {name: value for name, value in answer.headers.items() if name != "set-cookie"}
+            route.fulfill(status=answer.status, headers=headers)
+        page.route("**/v1/operator/session/callback?**", drop_session_cookie)
+        # The login page is left open and its redirect followed by hand: a route sees no redirected request.
+        fake.asks_password = True
+        sign_in_with_provider(page, origin, "#/scenes")
+        expect(page.get_by_role("heading", name="Fake ID login", exact=True)).to_be_visible()
+        page.goto(fake.approve(page.url))
+        _expect_not_signed_in(page, "Your browser did not keep the sign-in; allow cookies for this site.")
+        assert len(fake.token_requests) == 1
+        assert urlsplit(page.url).query == "" and current_hash(page) == "#/scenes"
 
 
 def test_a_provider_that_cannot_be_reached_says_so_on_the_sign_in_screen(page, registry):
     _seed(registry)
     with provider_server(registry.db, registry.clock) as (origin, fake):
-        page.context.clear_cookies()
-        page.goto(origin + "/console")
-        expect(provider_sign_in_button(page)).to_be_visible()
         fake.unreachable = True
-        provider_sign_in_button(page).click()
+        sign_in_with_provider(page, origin)
+        # Provider mode offers no token field, and names no token.
+        expect(page.get_by_label("Operator token")).to_have_count(0)
+        expect(_dialog(page)).not_to_contain_text("token")
         _expect_not_signed_in(page, f"Can't reach {PROVIDER}. Photo Wall keeps playing. Try again.")
         assert "sign_in" not in page.url
         # Trying again once the provider answers signs in.
@@ -440,15 +464,13 @@ def test_log_out_in_provider_mode_ends_the_session_at_central_and_at_the_provide
         held = {"Cookie": f"{cookie['name']}={cookie['value']}"}
         assert page.request.get(origin + SESSION, headers=held).status == 200
 
+        fake.asks_password = True
         page.get_by_role("banner").get_by_role("button", name="Log out", exact=True).click()
-        # The provider's end-session address comes back to the console's sign-in page.
-        expect(provider_sign_in_button(page)).to_be_visible()
-        expect(_frame(page)).to_have_count(0)
-        expect(page.get_by_role("alert")).to_have_count(0)
-        assert urlsplit(page.url)._replace(fragment="").geturl() == origin + "/"
+        # The provider's end-session address comes back to the console, which goes to its login page.
+        expect(page.get_by_role("heading", name="Fake ID login", exact=True)).to_be_visible()
 
         # The cookie is gone, and the value it held authenticates nothing any more.
-        assert page.context.cookies() == []
+        assert "photo_wall_session" not in [cookie["name"] for cookie in page.context.cookies()]
         assert page.request.get(origin + SESSION).status == 401
         assert page.request.get(origin + SESSION, headers=held).status == 401
         with registry.db.transaction() as conn:
@@ -504,13 +526,37 @@ def test_people_and_access_says_cant_tell_while_central_cannot_reach_the_provide
 
 def test_log_out_on_people_and_access_logs_out(page, registry):
     _seed(registry)
-    with provider_server(registry.db, registry.clock) as (origin, _fake):
+    with provider_server(registry.db, registry.clock) as (origin, fake):
         sign_in_with_provider(page, origin)
         expect(_frame(page)).to_be_visible()
         go(page, "people-and-access")
+        fake.asks_password = True
         _people(page).get_by_role("button", name="Log out", exact=True).click()
-        expect(provider_sign_in_button(page)).to_be_visible()
+        expect(page.get_by_role("heading", name="Fake ID login", exact=True)).to_be_visible()
         assert page.request.get(origin + SESSION).status == 401
+
+
+def test_log_out_without_the_providers_log_out_address_stays_on_the_sign_in_screen(page, registry):
+    """Going to the provider by itself here would sign the person straight in again."""
+    _seed(registry)
+    with provider_server(registry.db, registry.clock) as (origin, fake):
+        fake.states_log_out = False
+        sign_in_with_provider(page, origin)
+        expect(_frame(page)).to_be_visible()
+        page.get_by_role("banner").get_by_role("button", name="Log out", exact=True).click()
+        expect(provider_sign_in_button(page)).to_be_visible()
+        expect(page.get_by_role("alert")).to_have_count(0)
+        assert page.request.get(origin + SESSION).status == 401
+        assert len(fake.token_requests) == 1
+
+
+def test_a_page_whose_going_to_the_provider_was_stopped_keeps_a_way_there(page, registry):
+    _seed(registry)
+    with provider_server(registry.db, registry.clock) as (origin, _fake):
+        page.route("**/v1/operator/session/start?**", lambda route: route.abort("aborted"), times=1)
+        sign_in_with_provider(page, origin, "#/scenes")
+        _dialog(page).get_by_role("link", name=f"Continue to {PROVIDER}", exact=True).click()
+        expect(section_heading(page, "scenes")).to_be_visible()
 
 
 def test_people_and_access_in_token_mode_says_there_are_no_accounts(page, registry):
@@ -530,19 +576,16 @@ def test_provider_sign_in_and_people_and_access_never_scroll_sideways_on_a_phone
     _seed(registry)
     page.set_viewport_size(NARROW)
     with provider_server(registry.db, registry.clock, roles=()) as (origin, fake):
-        # The sign-in screen, plain and with its longest notice.
-        page.context.clear_cookies()
-        page.goto(origin + "/console")
+        # The sign-in screen with its longest notice.
+        sign_in_with_provider(page, origin)
         button = provider_sign_in_button(page)
         expect(button).to_be_visible()
-        assert_fits_width(page, "provider sign-in")
+        expect(_dialog(page).get_by_role("alert")).to_contain_text("is not allowed to use Photo Wall")
+        assert_fits_width(page, "provider sign-in, not allowed")
         # Phone: the button is full width (of the card) and at least 44 px high.
         box, card = button.bounding_box(), page.locator(".signin__card").bounding_box()
         assert box["height"] >= 44, box
         assert box["width"] >= card["width"] * .8, (box, card)
-        button.click()
-        expect(_dialog(page).get_by_role("alert")).to_contain_text("is not allowed to use Photo Wall")
-        assert_fits_width(page, "provider sign-in, not allowed")
 
         fake.grant_role(PERSON_SUBJECT)
         provider_sign_in_button(page).click()

@@ -95,7 +95,7 @@ All under `/v1/operator/session`, so the existing cookie path and the `no-store`
 |---|---|---|
 | `GET /v1/operator/sign-in` | the console, signed out | Unauthenticated. Answers how to sign in: `{"method": "provider", "name": "<provider name>"}` or `{"method": "token"}` |
 | `GET /v1/operator/session/start?origin=…&return=…` | the browser, as a navigation | 302 to the provider's authorization endpoint with `state`, `nonce`, a PKCE S256 challenge and `scope=openid` |
-| `GET /v1/operator/session/callback?code=…&state=…` | the provider's redirect | Exchanges the code, judges, creates the session, sets the cookie, 302 to the console at `return`. A sign-in that fails lands on the console with `?sign_in=` and one of `not_allowed`, `provider_unreachable`, `failed`, which the sign-in page words |
+| `GET /v1/operator/session/callback?code=…&state=…` | the provider's redirect | Exchanges the code, judges, creates the session, sets the cookie, 302 to the console at `return` with `?sign_in=done`. A sign-in that fails lands on the console with `?sign_in=` and one of `not_allowed`, `provider_unreachable`, `failed`, which the sign-in page words |
 | `GET /v1/operator/session` | the console | Who am I: name, roles, provider name. 401 when signed out |
 | `DELETE /v1/operator/session` | the console's **Log out** | Deletes the row, clears the cookie, answers the provider's end-session address to go to |
 | `POST /v1/operator/session/backchannel-logout` | the provider | OpenID Connect Back-Channel Logout: ends every session with that `sid` |
@@ -149,7 +149,7 @@ A session is not a 30-day promise made at sign-in. It is re-judged as often as t
 
 ### Log out
 
-`DELETE` deletes the session row and clears the cookie. The console then goes to the provider's end-session address with the kept ID token as its hint, so the provider's own session ends too and comes back to the console's sign-in page. Without that, the next **Sign in** would pass straight through.
+`DELETE` deletes the session row and clears the cookie. The console then goes to the provider's end-session address with the kept ID token as its hint, so the provider's own session ends too and comes back to the console, which goes on to the provider's login page. Where the provider states no end-session address, or Central cannot read it, only Central's session ends: the sign-in page stays with its button, and the next visit passes straight through while the provider's own session lasts.
 
 ### Machines: service accounts
 
@@ -210,7 +210,8 @@ Specs follow the [console-ux](../../.claude/skills/console-ux/SKILL.md) template
 **Template:** listed exception (standalone form outside the shell) · **Save model:** Action · **Delivery:** 3b-i, slice 1
 
 **Layout:**
-- First load, signed out: the page title "Sign in to Photo Wall", one `Button` "Sign in with <provider name>", which navigates the whole page to `session/start`.
+- First load, signed out: the page goes to `session/start`, and so to the provider's login page, by itself (owner, 2027-01-01: "if I'm not logged in, I should go right on the keycloak login page"). Until the browser leaves it reads "Taking you to <provider name>…" with a link there, for a browser whose own going was stopped. Two signed-out tabs opened at once share one sign-in transaction, so one of them can end at "Sign-in failed. Try again."; its button then passes straight through. It replaces its own history entry, so Back does not land on it.
+- It stays, with one `Button` "Sign in with <provider name>", when there is something to say first: the last sign-in did not finish (`?sign_in=`), or the person logged out and the provider has no log-out page to go to. A sign-in that finished lands with `?sign_in=done`; if the first read still finds no session, the browser kept no cookie, and the page says so instead of going round again.
 - Signed out while the console is open: the same content in today's modal `<dialog>` over the hidden, inert shell. Its button opens `session/start` in a new tab, so the shell and every draft stay mounted. The dialog reads the session every 2 s while shown and closes when it is signed in.
 - Token mode: today's "Operator token" `Field` and "Sign in", unchanged.
 
@@ -222,7 +223,7 @@ Specs follow the [console-ux](../../.claude/skills/console-ux/SKILL.md) template
 **Phone:** the same single column; the button is full width and 44 px high.
 
 **Patterns:** reused `Button`, `ProblemCard`, the sign-in dialog · changed `SignInScreen` (method from Central) · new `Input` only for token mode, as the design language already plans.
-**Stories:** SignIn/Provider, /ProviderOverlay, /Token, /NotAllowed, /ProviderUnreachable, /Phone.
+**Stories:** SignIn/Provider, /ProviderOverlay, /Leaving, /Token, /NotAllowed, /ProviderUnreachable, /Phone.
 **Acceptance:** moment of truth none · automated: below · bench: none.
 **Departs from DL §8 row:** yes. "wrong password inline, without saying which part was wrong" no longer applies: Central never sees a password. The row's error cell becomes the two feature states above, and its status cell stays "lands on Home".
 
@@ -256,7 +257,7 @@ Specs follow the [console-ux](../../.claude/skills/console-ux/SKILL.md) template
 
 Slice 1, 2026-11-22. Where the build differs from the design above, the build stands:
 
-- **Sign-in's redirects back to the console are relative** (`/#/route`, `/?sign_in=<code>`), not built from the stated origin. `origin` at `start` is an unauthenticated query parameter, so an absolute redirect built from it would send a browser wherever a crafted link said. The stated origin still builds the redirect address the provider checks, and is the Origin the session is bound to.
+- **Sign-in's redirects back to the console are relative** (`/?sign_in=<code>#/route`), not built from the stated origin. `origin` at `start` is an unauthenticated query parameter, so an absolute redirect built from it would send a browser wherever a crafted link said. The stated origin still builds the redirect address the provider checks, and is the Origin the session is bound to.
 - **An ID token or a logout token is never a credential.** Both are signed by the same keys for the same audience as an access token, and Log out hands the ID token to the browser. A Bearer token carrying `at_hash`, `c_hash` or `events`, or a `typ` claim other than an access token's, is refused.
 - **A person's access token is never a Bearer credential.** With the `azp` arm of the address rule, the access token a sign-in gets (issued to Central's own client) would pass as a machine's and be recorded as `client:<id>`. Central asks for that token with its client secret and hands it to nobody, so a Bearer token whose `azp` is Central's client id is refused (`TokenJudge.credential`, 401). A person is let in by the session, which carries the write checks, the hard end and the provider's logout; a machine by its own client's token. The judge stays one: sign-in and the Bearer read the same validation and the same roles, and the Bearer adds this one refusal.
 - **PyJWT sits behind a port.** `infra/jwt_signature.py` is its only importer and checks the signature alone. The algorithm allow-list is checked before any key is asked for, and every claim is read on Central's clock, in `policy.py`.
