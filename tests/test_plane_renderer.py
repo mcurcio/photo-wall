@@ -2390,6 +2390,7 @@ def _asks(change: str):
     came_in = (full, made("came", start=now - 5, fade_in=.5, priority=2))
     return {
         "two fades meet": ((crossing, {"pictures": 2}), (crossing, {"wait": 6.75})),
+        "a second fade joins": ((crossing, {"pictures": 2, "wait": 5.5}), (crossing, {"wait": 1.25})),
         "the show clock steps back": ((timed(*came_in), {}), (timed(*came_in, timebase=-4.75), {})),
         "what was shown": ((timed(full, entering, shown=drawn_identity(entering.layer)), {}), (timed(full, entering), {})),
         "what follows": ((timed(full, fading, following=(twin,)), {}), (timed(full, fading), {})),
@@ -2398,20 +2399,24 @@ def _asks(change: str):
                        (OutputComposition(framed(), (full, replace(over, alpha=.5))), {})),
         "over time": ((OutputComposition(framed(), (full, over)), {}), (timed(full, fading), {})),
         "the screen": ((timed(small), {"screen_now": Screen(OUTPUT, (1280, 720), 0)}), (timed(small), {})),
+        "how the screen hangs": ((timed(full), {"screen_now": Screen(OUTPUT, SIZE, 90), "line_pixels": 5_000}),
+                                 (timed(full), {})),
         "a trial": ((timed(small), {"trial_now": trial(centred(.3))}), (timed(small), {})),
         "a test pattern": ((timed(small), {"operations": replace(
             neutral_operations(OUTPUT, 3, DisplayLight(200, .01)), test_pattern=TestPattern.WHITE)}), (timed(small), {})),
     }[change]
 
 
-@pytest.mark.parametrize("change", ["two fades meet", "the show clock steps back", "what was shown", "what follows", "a layer",
-                                    "a strength", "over time", "the screen", "a trial", "a test pattern"])
+@pytest.mark.parametrize("change", ["two fades meet", "a second fade joins", "the show clock steps back", "what was shown", "what follows", "a layer",
+                                    "a strength", "over time", "the screen", "how the screen hangs", "a trial",
+                                    "a test pattern"])
 def test_a_composition_known_to_fit_is_judged_again_once_anything_it_was_judged_by_changes(change):
     """`capacity` keeps its last yes (module rule, The budget at a composition's busiest), and answers as
-    a renderer asked for the first time does. Mutation probe: leave one thing out of `_Fitted.fits` ->
-    its case answers yes."""
+    a renderer asked for the first time does. Mutation probe: leave the named thing out of
+    `_Fitted.fits`, or keep a yes while a layer fades -> its case answers yes."""
     asks = _asks(change)
-    rig = Rig(budget=ControllerBudget(planes=1 + asks[0][1].get("pictures", 1), line_pixels=10**6, enlarged=0))
+    rig = Rig(budget=ControllerBudget(planes=1 + asks[0][1].get("pictures", 1), enlarged=0,
+                                      line_pixels=asks[0][1].get("line_pixels", 10**6)))
     for (composition, facts), fits in zip(asks, (True, False), strict=True):
         rig.screens.screen_now = facts.get("screen_now", Screen(OUTPUT, SIZE, 0))
         rig.screens.trial_now, rig.screens.operations = facts.get("trial_now"), facts.get("operations")

@@ -61,6 +61,13 @@ class OutputComposition:
         executor waits for a draw by it, player/executor.py)."""
         return self.binding, self.fallback, tuple((local.layer, local.path) for local in self.layers)
 
+    @property
+    def looked_by(self) -> tuple:
+        """All that how it looks at a plan time is worked out from, over time (`look_at`): what it
+        asks, and what the seam rule reads beside it. The one home of "looks the same at the same
+        plan time", for whoever keeps an answer about it (player/plane_renderer.py)."""
+        return self.request, self.following, self.shown
+
 
 @dataclass(frozen=True)
 class PrepareResult:

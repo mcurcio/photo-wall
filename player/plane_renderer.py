@@ -446,8 +446,7 @@ class _Settled:
 
     def looks(self, composition: OutputComposition, at: float) -> bool:
         """Whether `composition`, one that is the `same`, looks at `at` as it did when settled."""
-        since, until = self.span
-        return composition.timebase is None or since <= at + composition.timebase < until
+        return _within(self.span, composition, at)
 
     def same(self, composition: OutputComposition) -> bool:
         """Whether `composition` asks for what was settled, whatever its show clock."""
@@ -456,39 +455,41 @@ class _Settled:
             return True
         if composition.timebase is None or mine.timebase is None:
             return composition == mine
-        return (composition.request == mine.request and composition.following == mine.following
-                and composition.shown == mine.shown)
+        return composition.looked_by == mine.looked_by
+
+
+def _within(span: tuple[float, float], composition: OutputComposition, at: float) -> bool:
+    """Whether `at` is in `span`, a `still_span` of plan time, by `composition`'s show clock."""
+    return composition.timebase is None or span[0] <= at + composition.timebase < span[1]
 
 
 @dataclass(frozen=True)
 class _Asked:
     """One Output's composition `capacity` is asked about, and what its planes are laid out by."""
     composition: OutputComposition
-    drawn: _Drawn
     screen: Screen
+    at: Placement
     patterned: bool
 
 
 @dataclass(frozen=True)
 class _Fitted:
-    """One Output's part of a `capacity` that answered yes, which stands for the plan times in [since,
-    until): until then it looks as it did (player/look.py `still_span`), and the `moments` still to come
-    were all judged."""
+    """One Output's part of a `capacity` that answered yes, which stands for the plan times in
+    `span` (player/look.py `still_span`): all through it the composition looks the same, and has the same
+    `moments` to come."""
     asked: _Asked
-    since: float
-    until: float
+    span: tuple[float, float]
 
     def fits(self, asked: _Asked, at: float) -> bool:
         """Whether that yes answers `asked` at `at`."""
         mine, new = self.asked.composition, asked.composition
-        if (asked.screen != self.asked.screen or asked.patterned is not self.asked.patterned
-                or asked.drawn != self.asked.drawn or new.request != mine.request):
+        if ((asked.screen, asked.at, asked.patterned) != (self.asked.screen, self.asked.at, self.asked.patterned)
+                or new.looked_by != mine.looked_by):
             return False
-        if new.timebase is None or mine.timebase is None:
+        if new.timebase is None or mine.timebase is None:       # a still one is looked at as it is
             return new.timebase is mine.timebase and [each.alpha for each in new.layers] == [
                 each.alpha for each in mine.layers]
-        return (self.since <= at + new.timebase < self.until
-                and new.following == mine.following and new.shown == mine.shown)
+        return _within(self.span, new, at)
 
 
 @dataclass
@@ -613,10 +614,11 @@ class PlaneRenderer:
                 drawn = self._drawn(composition, self._screens.grant(composition))
             except ValueError:
                 continue                            # a trial refused: its present answers that
-            screen = self._screens.screen(composition.binding.output_id)
-            if screen is not None:
-                operations = self._screens.picture(composition.binding.output_id)
-                asked.append(_Asked(composition, drawn, screen, self._patterned(composition, operations, drawn)))
+            placed = self._place(composition.binding, drawn)
+            if isinstance(placed, str):
+                continue
+            operations = self._screens.picture(composition.binding.output_id)
+            asked.append(_Asked(composition, *placed, self._patterned(composition, operations, drawn)))
         kind = any(each.composition.timebase is not None for each in asked)
         known = self._fitted.pop(kind, ())
         if len(known) == len(asked) and all(kept.fits(each, now) for kept, each in zip(known, asked, strict=True)):
@@ -627,9 +629,8 @@ class PlaneRenderer:
             if each.patterned:
                 busiest.append((Composition(each.screen, ()),))     # a pattern is the ground: no planes
                 continue
-            placement = place_box(each.drawn.calibration.fit.box(), each.screen.size)
             busiest.append(tuple({compose(each.screen, [FrameLayers(
-                each.composition.binding.frame_id, placement, look(each.composition, at).layers)])
+                each.composition.binding.frame_id, each.at, look(each.composition, at).layers)])
                 for at in moments(each.composition, now)}))
         available = all(fits(self._budget, together) for together in product(*busiest))
         if available:
@@ -638,7 +639,7 @@ class PlaneRenderer:
                 span = still_span(each.composition, now)
                 if span is None:
                     break
-                judged.append(_Fitted(each, now + (each.composition.timebase or 0.0), span[1]))
+                judged.append(_Fitted(each, span))
             else:
                 self._fitted[kind] = tuple(judged)
         return CapacityResult(available)
