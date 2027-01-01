@@ -42,6 +42,7 @@ class HomeImmich(Library):
         self.kept_out: dict[str, set[str]] = {}
         self.asks: list[dict] = []
         self.opened: list[str] = []
+        self.originals: dict[str, bytes] = {}
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -64,6 +65,11 @@ class HomeImmich(Library):
             return self.json({"assets": {"items": rows, "nextPage": None}})
         if path == "/api/faces":
             return self.json(self.faces.get(request.url.params["id"], []))
+        if path.endswith("/original") and (data := self.originals.get(path.split("/")[3])) is not None and "range" in request.headers:
+            start, last = map(int, request.headers["range"].removeprefix("bytes=").split("-"))
+            part = data[start:last + 1]
+            return httpx.Response(206, content=part, headers={
+                "content-range": f"bytes {start}-{start + len(part) - 1}/{len(data)}", "content-type": "video/mp4"})
         if path.endswith("/thumbnail"):
             return httpx.Response(200, content=preview(path), headers={"content-type": "image/jpeg"})
         return super().handle(request)

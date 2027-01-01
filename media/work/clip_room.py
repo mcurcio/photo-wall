@@ -22,7 +22,7 @@ from media.models import MediaError
 from media.prepare import Preparer
 from media.work.bench import Originals
 from media.work.clip import CLIP_BYTES, Clip, ClipWanted
-from media.work.model import NotDone, Reason, reason_of
+from media.work.model import NotDone, last_word
 
 log = logging.getLogger(__name__)
 
@@ -144,14 +144,6 @@ class ClipRoom:
         return self._folder / f"{name}.mp4"
 
 
-def _reason(error: MediaError) -> Reason:
-    """`unreadable` is the last word on a video, so it is said of the file alone: a full disk, or a conversion that ran
-    out of time, may go better later."""
-    reason = reason_of(error)
-    passing = error.status == "unavailable" and error.code != "asset_unavailable"
-    return "lost" if reason == "unreadable" and passing else reason
-
-
 def prepared(library: Callable[[], Originals], preparer: Preparer) -> Make:
     """`Make`: from the video as it was recorded, by the recipe Central's own copies are made with."""
     async def make(wanted: ClipWanted, to: Path) -> Clip:
@@ -162,7 +154,7 @@ def prepared(library: Callable[[], Originals], preparer: Preparer) -> Make:
             ready = (await preparer.prepare_rendition(wanted.video, fetched, to)).ready
         except MediaError as error:
             log.info("media work: no clip: %s", error.code)
-            raise NotDone(_reason(error)) from None
+            raise NotDone(last_word(error)) from None
         except LibraryUnavailable:
             raise NotDone("library-away") from None
         finally:

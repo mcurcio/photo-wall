@@ -486,14 +486,14 @@ forbidden_modules = ["appliance", "player", "nodeapi", "central.infra", "central
 # Decision 0070: a Pi has neither ffmpeg nor what media/prepare.py stands on.
 name = "Only where clips are made is the conversion reached"
 type = "forbidden"
-source_modules = ["appliance.content", "media.work.client", "media.work.door", "media.work.bench", "media.work.clip"]
+source_modules = ["appliance.content", "media.work.client", "media.work.door", "media.work.bench", "media.work.clip", "media.work.as_recorded"]
 forbidden_modules = ["media.prepare", "media.work.clip_room"]
 
 [[tool.importlinter.contracts]]
 name = "Media work points down"
 type = "layers"
 containers = ["media.work"]
-layers = ["service", "client | clip_room", "door | bench", "alone | picture | heif", "clip", "model"]
+layers = ["service", "client | clip_room | as_recorded", "door | bench", "alone | picture | heif", "clip | mp4", "hevc | model"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
