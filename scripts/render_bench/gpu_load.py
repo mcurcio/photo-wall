@@ -3,9 +3,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Final
 
-GPU_STATS: Final = Path("/sys/devices/platform/axi/1002000000.v3d/gpu_stats")   # bench T2
+from appliance.host.host_linux import GPU_STATS
 
 
 def gpu_busy() -> Callable[[], float]:
@@ -13,7 +12,7 @@ def gpu_busy() -> Callable[[], float]:
     in ns). OSError when the counters cannot be read: a run blind to the GPU cannot pass."""
     def read() -> tuple[int, int]:
         stamp = runtime = 0
-        for line in GPU_STATS.read_text().splitlines()[1:]:
+        for line in (Path("/sys") / GPU_STATS).read_text().splitlines()[1:]:
             fields = line.split()
             if len(fields) == 4:
                 stamp, runtime = int(fields[1]), runtime + int(fields[3])

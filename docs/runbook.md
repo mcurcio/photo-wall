@@ -1352,7 +1352,7 @@ systemctl list-units --type=mount | grep photo                         # the tra
 rate(photo_wall_node_reading{reading=~"(cpu|gpu)_seconds:.*"}[15m])
 ```
 
-`app` is the Player, `display` Weston (inside `base`), `content` the program behind a Pi's own show, `bus` the Node's bus, `hostcore` what measures this, and `all` the whole machine: what `all` has beyond the parts is the system's own. Compare an hour of clips with an hour of Night off.
+`app` is the Player, `display` Weston (inside `base`), `content` the program behind a Pi's own show, `bus` the Node's bus, `hostcore` what measures this, and `all` the whole machine: what `all` has beyond the parts is the system's own (roughly: the kernel counts the two in different ways). Compare an hour of clips with an hour of Night off.
 
 **Staging faults.** These appear as a prepare-step fault on the Node's page, in its Node section.
 
