@@ -264,6 +264,34 @@ def test_a_light_a_sensor_measures_is_read_at_the_sensors_reading(page, registry
         assert reference.model_dump(mode="json") == {"kind": "at-reading", "lux": 250}
 
 
+def test_a_light_just_added_is_sent_once_and_its_sensors_reading_can_then_be_kept(page, registry, sessions):
+    """A light just added (the page writes no `tint`, Central answers `tint: null`) is one change: the
+    page sends it once, then only keeps the session, so the Frame's word for it counts and Done keeps
+    it. So is the Sensor's reading typed next, 48,000 for 74,000.
+
+    Mutation: compare the draft with Central's answer instead of with what was sent (liveAdjustment.js
+    `heldBy`) -> an edit every tick, and Done is never offered."""
+    _seed(registry)
+    device_id = registry.inventory().frames[0].device_id
+    with operator_server(registry.db, registry.clock) as origin:
+        sign_in(page, origin)
+        room_lights(page, origin, daylight_on=device_id)
+        record_reading(registry, device_id, READING)
+        open_frame(page, FRAME, "lighting")
+        expect(_bar(page).get_by_role("status")).to_have_text(PRESENTED)
+        light = add_close_light(page, "Daylight")
+        read = light.get_by_role("spinbutton", name="Its Sensor read", exact=True)
+        for lux in (74000, 48000):
+            read.fill(str(lux))
+            wait_for_lighting(page, sessions, lambda sent, lux=lux: sent["lights"][-1]["reference"] == {
+                "kind": "at-reading", "lux": lux})
+            edits = sessions.count("edit")
+            page.wait_for_timeout(2000)                 # four ticks
+            assert sessions.count("edit") == edits, sessions.sent
+            done(page)
+            assert saved_lighting(registry).lights[-1].reference.lux == lux
+
+
 def test_two_lights_keep_their_order_and_the_paper_rides_with_them(page, registry, sessions):
     """Two close lights of the spot and the Matte preset: kept in order and saved with the paper; Add
     stops at the Frame's most lights.

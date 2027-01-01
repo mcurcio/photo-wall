@@ -35,10 +35,10 @@ export interface PeopleAndAccessProps {
 /**
  * PeopleAndAccess: Settings › People and access (decision 0035, A2 Owner account). Who is signed
  * in, where the accounts live and how long a sign-in lasts: all read-only, because the accounts are
- * the deployment's identity provider's. With no provider there are no accounts to show.
+ * the deployment's identity provider's. With no provider, or at an open address, nobody is named.
  */
 export function PeopleAndAccess({ model, onLogOut }: PeopleAndAccessProps) {
-  if (model.kind === "token") return <EmptyState>{model.empty}</EmptyState>;
+  if (model.kind === "nobody") return <EmptyState>{model.empty}</EmptyState>;
   return (
     <Section title={PEOPLE_TITLE}>
       <SettingRow kind="house" state="idle" label={SIGNED_IN_AS_LABEL}

@@ -34,6 +34,7 @@ from central.displays.model import Readiness
 from central.fleet.models import TrialRefused
 from contracts.display_turn import hanging
 from contracts.frame_fit import place_box
+from contracts.frame_lighting import FrameLighting
 from contracts.models import Calibration, PositionBox
 from contracts.node_output import OutputReport, encode_output_report
 
@@ -120,6 +121,12 @@ def _save_elsewhere(registry, x=ELSEWHERE_X):
     save_position(registry, FRAME, Calibration(fit=_box(x)), expected_revision=2)
 
 
+def _as_served(lighting):
+    """`lighting` as Central keeps and answers it: through its contract, every absent value spelled out
+    (a light's `tint`), so the page's own text of a draft is never the answer's."""
+    return FrameLighting.model_validate(lighting).model_dump(mode="json")
+
+
 class FakeSessions:
     """Central's calibration session routes, answered with Central's rules (see the module
     docstring). `shown` is whether the Pi shows each new change on its next exchange; `sent`
@@ -170,7 +177,7 @@ class FakeSessions:
         start = saved if calibration is None else calibration
         self.row = {"trial_id": f"00000000-0000-4000-8000-{next(self.ids):012d}", "state": "active",
                     "sequence": 1, "calibration": start, "calibration_revision": start["revision"],
-                    "lighting": lighting or saved_lighting(self.registry).model_dump(mode="json")}
+                    "lighting": _as_served(lighting or saved_lighting(self.registry).model_dump(mode="json"))}
         self._candidate()
         self.began_with.append(start)
         self.touched = self.began = now
@@ -233,7 +240,7 @@ class FakeSessions:
                 ended["state"] = "ended"
             else:
                 self.row.update(sequence=self.row["sequence"] + 1, calibration=body["calibration"],
-                                lighting=body["lighting"])
+                                lighting=_as_served(body["lighting"]))
                 self._candidate()
                 self.touched = now
         elif operation == "save":

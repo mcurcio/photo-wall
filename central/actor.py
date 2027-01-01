@@ -8,7 +8,7 @@ the string.
 |---|---|
 | `person:<operator_id>` | a signed-in person through the console (an identity provider's account) |
 | `client:<operator_id>` | a machine with a provider token (a service account) |
-| `console` | the console in token mode (no provider): its signed session cookie names nobody |
+| `console` | the console where nobody is named: in token mode (no provider), and at an open address (decision 0068) |
 | `api-token` | the bearer token `PHOTO_WALL_ADMIN_TOKEN` (the break-glass token) |
 | `scheduler` | Central's own scheduler's tick |
 | `library-check` | the media worker's pool check (the three pool-check tables, central/infra/photo_library_store.py) |

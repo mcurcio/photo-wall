@@ -14,16 +14,19 @@ What both modes share, decided here once:
 1. **Bearer decides alone.** A non-empty `Bearer` credential is judged by the mode's Bearer order
    (`policy.bearer_principal`); the result is final (a mismatch is 401 even beside a valid
    cookie). Other schemes and an empty `Bearer` are ignored.
-2. **Otherwise the session cookie.** It is scoped to `Path=/v1/operator/` so other servers on the
+2. **Otherwise an open address** (decision 0068): a request whose `Host` is one the deployment
+   opened (`policy.open_origin`) is that address's console, whoever sent it, in either mode. Its
+   writes pass the checks of 4, with the address itself as the Origin. No cookie is read there.
+3. **Otherwise the session cookie.** It is scoped to `Path=/v1/operator/` so other servers on the
    same host (cookies ignore the port) never receive it: `__Secure-photo_wall_session` over
    https, `photo_wall_session` over http. The first present name decides: `__Secure-`, then the
    legacy `__Host-`, then the plain one. Legacy `Path=/` cookies issued before the scoping are
    still ACCEPTED in token mode until they expire (at most `SESSION_SECONDS` after the scoped
    release), so nobody is signed out by the upgrade; every sign-in and log out clears them.
-3. **A write the cookie authorizes** must be marked (`X-Photo-Wall-Console`), carry the exact
-   Origin that signed in (a missing Origin is refused), and, when `Sec-Fetch-Site` is sent, say
-   `same-origin` (`policy.write_refusal`).
-4. **A permission.** `OperatorAuth.admin` asks for `read` on GET, HEAD and OPTIONS and for
+4. **A write the cookie, or an open address, authorizes** must be marked
+   (`X-Photo-Wall-Console`), carry the exact Origin that signed in (a missing Origin is refused),
+   and, when `Sec-Fetch-Site` is sent, say `same-origin` (`policy.write_refusal`).
+5. **A permission.** `OperatorAuth.admin` asks for `read` on GET, HEAD and OPTIONS and for
    `configure` on any other method; `OperatorAuth.operate` asks for `operate`. Both answer the
    audit `Actor` (`policy.actor_of`). A principal without the permission is 403 `forbidden`.
 
@@ -64,6 +67,7 @@ from central.actor import Actor
 from central.operator_access import policy
 from central.operator_access.model import (
     Machine,
+    OpenConsole,
     Permission,
     Person,
     Principal,
@@ -270,7 +274,8 @@ def _session_view(principal: Principal, provider_name: str | None) -> SessionVie
     if isinstance(principal, (Person, Machine)):
         return SessionView(method="provider", name=principal.name, roles=tuple(sorted(principal.roles)),
                            provider=provider_name)
-    return SessionView(method="token", name=None, roles=("owner",), provider=None)
+    method: SignInMethod = "open" if isinstance(principal, OpenConsole) else "token"
+    return SessionView(method=method, name=None, roles=("owner",), provider=None)
 
 
 class _Mode(Protocol):
@@ -461,11 +466,14 @@ class OperatorAuth:
     """The `admin` and `operate` dependencies and the operator's door. `provider`: provider
     mode's use cases with the seal of its transaction cookie, or None for token mode, where
     `admin_token` is required. With a provider, `admin_token` is the optional break-glass token.
+    `open_addresses`: the origins that ask nobody (`settings.open_addresses_in`), in either mode.
     The session key derives from the token here, once, so a wrong-length or unencodable token
     fails at construction."""
 
     def __init__(self, admin_token: str | None, clock: Clock, *,
-                 provider: tuple[ProviderAccess, TransactionSeal] | None = None) -> None:
+                 provider: tuple[ProviderAccess, TransactionSeal] | None = None,
+                 open_addresses: frozenset[str] = frozenset()) -> None:
+        self._open_addresses = open_addresses
         codec = None if admin_token is None else SessionCodec(admin_token, clock)
         if provider is not None:
             self._mode: _Mode = _ProviderMode(*provider, break_glass=codec)
@@ -482,11 +490,14 @@ class OperatorAuth:
             if principal is None:
                 raise RegistryError("unauthorized", 401)
             return principal
-        # 2. The cookie: the first present name in COOKIE_PRECEDENCE decides.
-        session = self._mode.cookie(_session_cookie(request))
+        # 2. An open address asks nobody. 3. Else the cookie: the first present name in
+        # COOKIE_PRECEDENCE decides.
+        session: Person | SharedConsole | OpenConsole | None = self._open_console(request)
+        if session is None:
+            session = self._mode.cookie(_session_cookie(request))
         if session is None:
             raise RegistryError("unauthorized", 401)
-        # 3. A write must come from the page that signed in.
+        # 4. A write must come from the page that signed in, or the open address's own.
         if request.method not in READ_METHODS:
             refusal = policy.write_refusal(
                 marked=MARKER in request.headers, origin=request.headers.get("origin"),
@@ -494,6 +505,10 @@ class OperatorAuth:
             if refusal is not None:
                 raise RegistryError(refusal, 403)
         return session
+
+    def _open_console(self, request: Request) -> OpenConsole | None:
+        origin = policy.open_origin(request.headers.getlist("host"), self._open_addresses)
+        return None if origin is None else OpenConsole(origin=origin)
 
     def _require(self, request: Request, credentials: HTTPAuthorizationCredentials | None,
                  permission: Permission) -> Actor:
@@ -510,8 +525,8 @@ class OperatorAuth:
     ) -> Actor:
         """The operator's principal as the actor its writes are recorded under, once it holds
         what the request's method asks for: `read` for GET, HEAD and OPTIONS, `configure` for any
-        other. "api-token" for the admin (break-glass) token, "console" for token mode's cookie,
-        `person:<id>` for a signed-in person, `client:<id>` for a machine."""
+        other. "api-token" for the admin (break-glass) token, "console" for token mode's cookie
+        and an open address, `person:<id>` for a signed-in person, `client:<id>` for a machine."""
         return self._require(request, credentials, policy.permission_for(request.method))
 
     def operate(
@@ -536,7 +551,9 @@ class OperatorAuth:
         mode.mount(app)
 
         @app.get(SIGN_IN_PATH, response_model=SignInView, response_model_exclude_none=True)
-        def how_to_sign_in() -> SignInView:
+        def how_to_sign_in(request: Request) -> SignInView:
+            if self._open_console(request) is not None:
+                return SignInView(method="open")
             return mode.sign_in_view()
 
         @app.get(SESSION_PATH, response_model=SessionView, dependencies=[Depends(self.admin)])
