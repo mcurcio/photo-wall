@@ -5,8 +5,8 @@ description: The rules for setting a Frame up by eye or by meter. Load before de
 
 # frame-setup
 
-1. **Read [docs/setup-requirements.md](../../../docs/setup-requirements.md) first.** It holds the owner's own words, each with its kind and its check, and the experts' advice. Nothing here restates it.
-2. **Write down what your change does to each row it touches** (D1 to D5, A1 to A3, L1 to L4, P1 to P8, E1 to E8), in the pull request. A "must" a change would break is a question for the owner, never a trade to make quietly. Advice you drop needs its reason in the decision record.
+1. **Read [docs/setup-requirements.md](../../../docs/setup-requirements.md) first.** It holds the owner's own words, what a good result is (the display's own settings, the software's adjustments, the person's evening), each row with its pass, fail and check, and what no setup can fix. Nothing here restates it.
+2. **Check your change row by row** (D, A, L and P; then H, S and U) and write in the pull request what it does to each row it touches: passed, failed or not checked, and how. A "must" or an **agreed** row it would break is a question for the owner, never a trade to make quietly. A **proposed** row it fails is reported, with the reason in the decision record. Never call a row agreed unless it says so with a date.
 3. **Walk it as the person at the display,** remote in one hand and phone in the other, one step at a time: what is on the screen, what am I told to look at, what do I turn, how do I know I am done, and what if I can't? Ask that of a reviewer who has not read the code, too.
 4. **Trace the picture to the pixels** before saying a step is untouched: Central's drawing (`central/frame_setup/`), the picture document, then `player/geometry.py` `final_pixel` and its shader `player/pattern_pass.py`. What is skipped there is not the same as what Central already worked into the drawing.
 5. **Where a row can be a test, it is one.** Say which row in the test's docstring.
