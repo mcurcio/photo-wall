@@ -587,3 +587,12 @@ def stop_button(scope):
 def finish_button(scope):
     """**Finish** on a playing Scene's card (or the only one in `scope`)."""
     return scope.get_by_role("button", name=re.compile(f"^{PLAYING['finish']}: "))
+
+
+def read_at_once(reads, done, *, every):
+    """Was something read again because of what was answered at `done`, and not by the poll `every` so many
+    seconds? The poll's reads are that far apart, so a read that follows the one before it sooner is not the
+    poll's, however slow the machine is; one that falls just where the poll's would is told by how soon it came."""
+    since = [at for at in reads if at < done][-1:] + [at for at in reads if at >= done]
+    return any(done <= at <= done + .25 for at in since) or any(
+        later - sooner < every * .9 for sooner, later in zip(since, since[1:], strict=False))
