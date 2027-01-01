@@ -98,7 +98,8 @@ class Target:
 @dataclass(frozen=True)
 class DmabufFrame:
     """One decoded video frame as the decoder hands it out (bench T4): its dmabuf `fd` (owned by the
-    decode, valid until player/decode.py `VideoFrames.done`), `size` in pixels, `fourcc` NV12,
+    decode, valid until player/decode.py `VideoFrames.done`), its picture's `size` in pixels (the
+    buffer may be larger: player/decode.py, The decoder's padding), `fourcc` NV12,
     the decoder's `modifier` (BROADCOM SAND128), the two planes' `offsets` and `strides` in bytes,
     the decoder's `serial` (rises with every frame) and its media `position` in seconds."""
     fd: int
