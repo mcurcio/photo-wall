@@ -309,7 +309,9 @@ lease), presents every Output's held composition again at the frame time
   changes nothing. A still photo commits once and nothing after.
 - **Nothing to work out again.** Once a present leaves the screen showing its composition, the next
   ones answer from it, composing nothing, until a thing it was drawn from changes or the show's time
-  leaves the stretch in which the composition looks the same (`player/look.py` `still_span`). A fade,
+  leaves the stretch in which the composition looks the same (`player/look.py` `still_span`). A
+  picture finished since (a video's next frame) is committed in place of the last one, with the rest
+  of the commit as it was. A fade,
   a video that ends before its layer, and a black not finished yet are worked out every turn.
 - **One commit in flight** (`FramePacer.free`): a commit draws nothing, so it is made as soon as
   the last one is answered (presented or discarded, or overdue by `OVERDUE`, 0.25 s, for an Output
