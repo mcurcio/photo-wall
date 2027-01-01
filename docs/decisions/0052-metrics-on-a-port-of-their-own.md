@@ -27,6 +27,6 @@ Central can answer Prometheus, the common tool for both. A deployment that runs 
 ## What it costs, and what it leaves out
 
 - One look at the database a scrape, the size of the Hardware page's.
-- A Node puts its readings when a band changes, at most every 15 seconds ([0034](0034-central-schema-consolidation.md)), so a temperature that moves inside a band is not a smooth line.
+- A Node puts its readings when a band changes, at most every 15 seconds ([0034](0034-central-schema-consolidation.md)), and since 2027-01-01 every minute whatever they read. Each is a sample of that moment, so a line has one point a minute.
 - The worker and the hub have no metrics of their own; Central says when the worker stops.
 - No Node answers Prometheus itself.
