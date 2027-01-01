@@ -18,8 +18,11 @@ from contextlib import contextmanager
 
 import greenlet
 
-# One test's setup, call and teardown. The slowest takes 17 s on CI's runner.
-TEST_SECONDS = 90
+# One test's setup, call and teardown. The slowest takes 18 s on CI's runner.
+TEST_SECONDS = 60
+# How much longer a process that cannot say so itself is given: one stuck in C code that never lets
+# another Python thread run, which only faulthandler's own thread can still end.
+SILENT_SECONDS = 15
 
 
 @contextmanager
@@ -28,11 +31,13 @@ def guarded(name, output, seconds=TEST_SECONDS):
     `output`, a file pytest does not capture."""
     timer = threading.Timer(seconds, _end, (name, output, seconds))
     timer.daemon = True
+    faulthandler.dump_traceback_later(seconds + SILENT_SECONDS, exit=True, file=output)
     timer.start()
     try:
         yield
     finally:
         timer.cancel()
+        faulthandler.cancel_dump_traceback_later()
 
 
 def _end(name, output, seconds):
