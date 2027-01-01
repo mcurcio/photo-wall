@@ -1,4 +1,4 @@
-"""What may be asked of media work, and every way it can fail (decision 0068)."""
+"""What may be asked of media work, and every way it can fail (decision 0069)."""
 from __future__ import annotations
 
 from typing import Final, Literal, NamedTuple, Protocol

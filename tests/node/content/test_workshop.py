@@ -1,4 +1,4 @@
-"""This Pi's media work as it runs (decision 0068): its own program at the socket systemd gives it, the setup Content
+"""This Pi's media work as it runs (decision 0069): its own program at the socket systemd gives it, the setup Content
 keeps, a library over HTTP, HEIC by the system's libheif, and each picture in a program of its own."""
 from __future__ import annotations
 

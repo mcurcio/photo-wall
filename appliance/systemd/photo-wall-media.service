@@ -1,5 +1,5 @@
 [Unit]
-Description=Photo Wall media work on this Pi, while Content asks for it (decision 0068)
+Description=Photo Wall media work on this Pi, while Content asks for it (decision 0069)
 StartLimitIntervalSec=0
 
 [Service]

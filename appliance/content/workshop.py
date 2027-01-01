@@ -1,4 +1,4 @@
-"""This Pi's own media work (`photo-wall-media.service`, decision 0068): media/work at a socket only Content can open.
+"""This Pi's own media work (`photo-wall-media.service`, decision 0069): media/work at a socket only Content can open.
 systemd starts it at the first request, and it ends once nothing was asked for a minute, so it costs no memory between.
 It reads the library with the setup Content keeps, and so runs as Content's user."""
 from __future__ import annotations

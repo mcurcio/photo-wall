@@ -102,7 +102,7 @@ services:
       timeout: 15s
       start_period: 30s
       retries: 3
-  # Optional (decision 0068): media work the Nodes may hand on, here or on any other machine. Started only with
+  # Optional (decision 0069): media work the Nodes may hand on, here or on any other machine. Started only with
   # `docker compose --profile media up`; it needs the photo library and nothing else of this file.
   media:
     profiles: [media]

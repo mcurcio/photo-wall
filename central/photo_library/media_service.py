@@ -1,4 +1,4 @@
-"""The media service the deployment offers the Nodes (decision 0068), from the environment: both of them or neither.
+"""The media service the deployment offers the Nodes (decision 0069), from the environment: both of them or neither.
 
 | Variable | Holds |
 |---|---|
@@ -23,7 +23,7 @@ log = logging.getLogger(__name__)
 
 
 class MediaService(Model):
-    """A media service (decision 0068) the Node may hand its media work to; what it says no to, the Node does itself."""
+    """A media service (decision 0069) the Node may hand its media work to; what it says no to, the Node does itself."""
     url: str = Field(pattern=r"^https?://[!-~]+$", max_length=2048)
     key: SecretStr = Field(repr=False, min_length=16, max_length=256)
 

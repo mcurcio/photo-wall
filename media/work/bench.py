@@ -1,4 +1,4 @@
-"""Media work done here (decision 0068): the best copy the library has, then the work on it in a program of its own."""
+"""Media work done here (decision 0069): the best copy the library has, then the work on it in a program of its own."""
 from __future__ import annotations
 
 import asyncio

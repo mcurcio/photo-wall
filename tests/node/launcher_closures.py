@@ -44,7 +44,7 @@ FORBIDDEN: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType({
                      "central.planner", "media.worker", "media.prepare",
                      "nodeapi.hub", "appliance.host", "appliance.health", "appliance.display_host",
                      "appliance.apps", "appliance.boot", "appliance.kernel"),
-    # This Pi's media work (decision 0068): the library's client and the work, nothing of a queue's making or the bus.
+    # This Pi's media work (decision 0069): the library's client and the work, nothing of a queue's making or the bus.
     "node-media": ("player", "gi", "cv2", "pillow_heif", "central.infra", "central.db", "central.app", "central.fleet",
                    "central.planner", "media.worker", "media.prepare", "nodeapi", "nats", "appliance.content.content",
                    "appliance.content.choosing", "appliance.content.making", "appliance.host", "appliance.health",

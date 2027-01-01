@@ -35,7 +35,7 @@ _STREAM: Final = state_stream(CONTENT_LINE)
 
 
 class OwnShowSender:
-    """`media`: the media service the Nodes may use (decision 0068). `run` with the wakes; `heard` is the Node mirror's callback (central/infra/node_state_mirror.py)."""
+    """`media`: the media service the Nodes may use (decision 0069). `run` with the wakes; `heard` is the Node mirror's callback (central/infra/node_state_mirror.py)."""
 
     def __init__(self, db: Database, calls: ContentCalls, wakes: CommitWakes, media: MediaService | None = None) -> None:
         self._db, self._calls, self._wakes, self._media = db, calls, wakes, media

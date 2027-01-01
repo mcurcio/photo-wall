@@ -1,4 +1,4 @@
-"""Media work (decision 0068): the picture, one piece of work in a program of its own, and the door it is asked at,
+"""Media work (decision 0069): the picture, one piece of work in a program of its own, and the door it is asked at,
 on this machine or another. Synthetic pictures; no Immich, no systemd."""
 from __future__ import annotations
 

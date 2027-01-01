@@ -1,4 +1,4 @@
-"""How Content has a photo made (decision 0068): by the service it was given, else by this Pi, else from the
+"""How Content has a photo made (decision 0069): by the service it was given, else by this Pi, else from the
 library's own smaller copy. What makes the picture itself is tested in tests/test_media_work.py."""
 from __future__ import annotations
 
