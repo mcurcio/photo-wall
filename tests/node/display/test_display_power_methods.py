@@ -21,7 +21,7 @@ from typing import Final
 
 import pytest
 from node.display.fake_display_state import SOURCE as STATE_SOURCE
-from node.display.fake_display_state import changing_state, read_state
+from node.display.fake_display_state import changing_state, logged_calls, read_state
 
 from appliance.display_host.ddc import DdcChannel
 from appliance.display_host.output_power import OutputPowerController, in_force, next_deadline
@@ -138,7 +138,7 @@ class Display:
         return run_tool([str(self.bin / Path(argv[0]).name), *argv[1:]], timeout)
 
     def calls(self) -> list[list[str]]:
-        return [json.loads(line) for line in self.log_path.read_text().splitlines()]
+        return logged_calls(self.log_path)
 
     def writes(self) -> list[list[str]]:
         return [call for call in self.calls() if "setvcp" in call or "--standby" in call
