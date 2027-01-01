@@ -21,6 +21,8 @@ CONTENT_STATUS_BYTES: Final = 1024
 SETUP_METHOD: Final = "setup"             # content.method.setup: central/photo_library/own_show.py OwnShowSetup
 
 OWN_MEDIA_PORT: Final = 8094
+MEDIA_WORK_SOCKET: Final = "/run/photo-wall-media.sock"
+"""Where this Pi's own media work is asked (decision 0068): Content's alone to open."""
 OWN_MEDIA_URL: Final = f"http://127.0.0.1:{OWN_MEDIA_PORT}"
 
 ContentState = Literal[

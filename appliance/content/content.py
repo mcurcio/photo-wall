@@ -24,7 +24,7 @@ from appliance.content.choosing.finding import (
     shape_of,
 )
 from appliance.content.files import ContentFiles
-from appliance.content.making.making import CannotMake, Copies, Maker, on_this_node
+from appliance.content.making.making import CannotMake, Copies, Maker, from_the_preview
 from appliance.content.programme import Programme
 from appliance.content.queue.edit import EditRefused, edited
 from appliance.content.queue.model import (
@@ -48,6 +48,7 @@ from central.photo_library.own_show import (
     decode_own_setup,
     setup_digest,
 )
+from central.photo_library.rendition import FrameNeed
 from contracts.identifiers import Identifier
 from contracts.models import Variant
 from contracts.node_queue import (
@@ -90,7 +91,7 @@ class Content:
 
     def __init__(self, files: ContentFiles, library: Callable[[ConnectionSecret], Library],
                  state: Callable[[NodeQueues | None, ContentStatus], None], *, clock: Clock,
-                 make: Maker = on_this_node, new_id: NewId = lambda: secrets.token_hex(6)) -> None:
+                 make: Maker = from_the_preview, new_id: NewId = lambda: secrets.token_hex(6)) -> None:
         self._files, self._open, self._state, self._clock = files, library, state, clock
         self._make, self._new_id = make, new_id
         self._setup, self._digest = files.setup()
@@ -364,7 +365,7 @@ class _Looks:
                                                     now=content._clock.utc(), have=have)) as found:
                     async for each in found:
                         try:
-                            variant, data = await content._make(self.library, each.asset)
+                            variant, data = await content._make(self.library, each.asset, _need(frame), self._setup.media)
                         except CannotMake:
                             continue
                         self._check()
@@ -393,7 +394,7 @@ class _Looks:
             item, frame = wanted
             try:
                 chosen = await choose_asked(self.library, self._setup, frame, item.show)
-                variant, data = await content._make(self.library, chosen.asset)
+                variant, data = await content._make(self.library, chosen.asset, _need(frame), self._setup.media)
             except (CannotShow, CannotMake) as cannot:
                 self._check()
                 content._put(content._shelf.with_made({item.id: CannotBe(why=cannot.why)})
@@ -429,6 +430,11 @@ class _Looks:
 
 def _frame(setup: OwnShowSetup, frame_id: Identifier) -> OwnFrame:
     return next(frame for frame in setup.frames if frame.binding.frame_id == frame_id)
+
+
+def _need(frame: OwnFrame) -> FrameNeed:
+    width, height = frame.target.output_px
+    return FrameNeed(aspect=frame.target.aspect, width=width, height=height)
 
 
 def _for(programme: Programme, setup: OwnShowSetup) -> Programme:

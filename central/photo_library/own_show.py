@@ -47,6 +47,16 @@ class OwnLibrary(Model):
                                 bound_user=self.bound_user)
 
 
+class MediaService(Model):
+    """A media service (decision 0068) the Node may hand its media work to; what it says no to, the Node does itself."""
+    url: str = Field(pattern=r"^https?://[!-~]+$", max_length=2048)
+    key: SecretStr = Field(repr=False, min_length=16, max_length=256)
+
+    @field_serializer("key", when_used="json")
+    def _key(self, value: SecretStr) -> str:
+        return value.get_secret_value()
+
+
 class Scene(Model):
     """What a Node picks by and how it shows what it picked: the Photo source, each photo's turn, and the
     cross-fade into it."""
@@ -74,6 +84,7 @@ class OwnShowSetup(Model):
     zone: IanaZone
     seconds: Positive
     lead: float = Field(default=0, ge=0, allow_inf_nan=False)
+    media: MediaService | None = None
 
     @model_validator(mode="after")
     def coherent(self) -> Self:
@@ -101,7 +112,12 @@ class ShowNow(Model):
 
 def encode_own_setup(setup: OwnShowSetup | None) -> bytes:
     """The method's payload; null: this Pi has no show of its own. ValueError past OWN_SETUP_BYTES."""
-    return b"null" if setup is None else encode(setup.model_dump(mode="json"), OWN_SETUP_BYTES, "own_setup_too_large")
+    if setup is None:
+        return b"null"
+    said = setup.model_dump(mode="json")
+    if setup.media is None:                  # a Node of an older release refuses a setup with a word it does not know
+        del said["media"]
+    return encode(said, OWN_SETUP_BYTES, "own_setup_too_large")
 
 
 def decode_own_setup(raw: bytes) -> OwnShowSetup | None:

@@ -73,6 +73,9 @@ services:
       # The worker keeps the hub: it writes the hub's configuration and links to every Node's bus.
       PHOTO_WALL_HUB_URL: nats://photo-wall-hub:4222
       PHOTO_WALL_HUB_CONFIG: /var/lib/photo-wall/hub/hub.json
+      # Optional: the media service the Nodes may use (runbook "A media service"; empty: none).
+      PHOTO_WALL_MEDIA_SERVICE_URL: ${PHOTO_WALL_MEDIA_SERVICE_URL:-}
+      PHOTO_WALL_MEDIA_SERVICE_KEY: ${PHOTO_WALL_MEDIA_SERVICE_KEY:-}
     volumes:
       # 0013: the one cache volume, mounted READ-WRITE -- the worker is the
       # single writer (media variants + base/app mirror) and materializes the
@@ -98,6 +101,32 @@ services:
       interval: 10s
       timeout: 15s
       start_period: 30s
+      retries: 3
+  # Optional (decision 0068): media work the Nodes may hand on, here or on any other machine. Started only with
+  # `docker compose --profile media up`; it needs the photo library and nothing else of this file.
+  media:
+    profiles: [media]
+    build:
+      context: .
+      target: media-worker
+    command: ["python", "-m", "media.work.service"]
+    environment:
+      PHOTO_WALL_IMMICH_URL: ${PHOTO_WALL_IMMICH_URL:-}
+      PHOTO_WALL_IMMICH_API_KEY: ${PHOTO_WALL_IMMICH_API_KEY:-}
+      PHOTO_WALL_MEDIA_SERVICE_KEY: ${PHOTO_WALL_MEDIA_SERVICE_KEY:-}
+      PHOTO_WALL_MEDIA_SERVICE_AT_ONCE: ${PHOTO_WALL_MEDIA_SERVICE_AT_ONCE:-2}
+    ports:
+      - "${PHOTO_WALL_MEDIA_SERVICE_PORT:-8095}:8095"
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8095/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
       retries: 3
   # The hub every Node's leaf links to (E3b design §7.2, §9.6). It starts from the file the worker
   # writes, with the memory store only: every hub start is empty, and the worker reloads it and

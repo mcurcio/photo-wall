@@ -135,11 +135,15 @@ LINES: Final[tuple[MemoryLine, ...]] = (
     MemoryLine("log-reader", 48 * MIB, "the slice's whole line", cgroup="photo-wall-logs.service", parent="logs"),
     # Content's own slice (decision 0063): what Immich answers can squeeze nothing but Content. The kept
     # photos are files on /run, charged here too.
-    MemoryLine("content", 128 * MIB, "M 101: its resident peak finding photos, library pages counted, on an "
-               "x86-64 cloud machine (2026-12-31), + E 24 photos kept (two Frames); not yet on a Pi",
+    MemoryLine("content", 224 * MIB, "M 92 (one real Pi, 2027-01-01), + E 117: 39 photos of 3 MB, two Frames of which one shows a Show now",
                cgroup="photowallcontent.slice"),
-    MemoryLine("content-program", 128 * MIB, "the slice's whole line", cgroup="photo-wall-content.service",
+    MemoryLine("content-program", 224 * MIB, "the slice's whole line", cgroup="photo-wall-content.service",
                parent="content"),
+    # This Pi's media work (decision 0068): nothing between two photos, and one photo's memory while it is made.
+    MemoryLine("media", 256 * MIB, "M 167 making a 3840 x 2880 picture of a 12-megapixel photo, on an x86-64 cloud "
+               "machine (2027-01-01), + E 48 the program that asks for it, + E 24 the original, a file; not yet on a Pi",
+               cgroup="photowallmedia.slice"),
+    MemoryLine("media-program", 256 * MIB, "the slice's whole line", cgroup="photo-wall-media.service", parent="media"),
     # The bus's own slice, outside the base slice (E-E3C-CUT-6), and persistent, so its counters
     # survive the bus's restarts (erratum E-E3C-S5-3); the unit is its one member.
     MemoryLine("bus", NODE_BUS_MEMORY_MAX,
@@ -192,7 +196,7 @@ IMAGE_ROOM_BYTES: Final = sum(line(name).cap_bytes for name in ("app-image", "ap
 STORE_BYTES: Final = IMAGE_ROOM_BYTES + line("store-residue").cap_bytes
 
 CLASSES: tuple[DeviceClass, ...] = (
-    DeviceClass("pi5-4gb", 3584 * MIB, STORE_BYTES),
+    DeviceClass("pi5-4gb", 3936 * MIB, STORE_BYTES),
     DeviceClass("pi5-8gb", 7168 * MIB, STORE_BYTES),
 )
 if not CLASSES or any(low.min_total_bytes >= high.min_total_bytes for low, high in zip(CLASSES, CLASSES[1:])):

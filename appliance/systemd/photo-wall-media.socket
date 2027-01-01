@@ -1,0 +1,10 @@
+[Unit]
+Description=Photo Wall media work on this Pi, asked by Content (decision 0068)
+
+[Socket]
+# contracts/own_show.py MEDIA_WORK_SOCKET. Content's user alone may open it: a picture is made with the library's key.
+ListenStream=/run/photo-wall-media.sock
+SocketUser=pw-content
+SocketGroup=pw-content
+SocketMode=0600
+TriggerLimitIntervalSec=0

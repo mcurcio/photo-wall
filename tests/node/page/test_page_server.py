@@ -19,6 +19,7 @@ from support.repo import REPO
 from test_netboot_liveness import _parse_unit
 
 from appliance.host.node_health import PAGE_UNITS
+from appliance.kernel.given_socket import systemd_listener
 from appliance.page import runner, server
 from appliance.page.central import (
     ASK_EVERY,
@@ -27,7 +28,7 @@ from appliance.page.central import (
     central_answers,
     central_origin,
 )
-from appliance.page.server import MAX_OPEN, PageServer, systemd_listener
+from appliance.page.server import MAX_OPEN, PageServer
 from appliance.page.view import CentralAnswer
 from contracts.central_identity import identity_body
 from contracts.node_link import NODE_PAGE_PORT
@@ -216,7 +217,7 @@ def test_the_kernel_says_whether_the_clock_is_set(monkeypatch, word, is_set):
 
 def test_the_socket_is_the_one_systemd_passed_or_nothing():
     for environment in ({}, {"LISTEN_PID": "7", "LISTEN_FDS": "2"}, {"LISTEN_PID": "8", "LISTEN_FDS": "1"}):
-        with pytest.raises(RuntimeError, match="page_socket"):
+        with pytest.raises(RuntimeError, match="no_given_socket"):
             systemd_listener(environment, 7)
 
 

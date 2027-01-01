@@ -15,7 +15,6 @@ the page again at the next connection, which waits in the socket meanwhile.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import ipaddress
 import logging
 import re
@@ -192,15 +191,4 @@ def _response(status: int, page: bytes | None = None, *, bodiless: bool = False,
     return head.encode("ascii") + (b"" if bodiless else body)
 
 
-def systemd_listener(environment: dict[str, str], pid: int) -> socket.socket:
-    """The one socket systemd passed (sd_listen_fds): file descriptor 3. RuntimeError("page_socket") when
-    this program was not started with exactly one."""
-    if environment.get("LISTEN_PID") != str(pid) or environment.get("LISTEN_FDS") != "1":
-        raise RuntimeError("page_socket")
-    listener = socket.socket(fileno=3)
-    with contextlib.suppress(OSError):
-        listener.set_inheritable(False)
-    return listener
-
-
-__all__ = ["EXCHANGE_SECONDS", "FRESH_SECONDS", "HEAD_SECONDS", "IDLE_SECONDS", "MAX_HEAD", "MAX_OPEN", "PageServer", "systemd_listener"]
+__all__ = ["EXCHANGE_SECONDS", "FRESH_SECONDS", "HEAD_SECONDS", "IDLE_SECONDS", "MAX_HEAD", "MAX_OPEN", "PageServer"]

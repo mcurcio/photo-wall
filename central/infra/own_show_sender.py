@@ -21,7 +21,7 @@ from central.infra.commit_wakes import CommitWakes
 from central.infra.own_show_store import content_stated_in, setups_in
 from central.own_shows.policy import to_send
 from central.own_shows.ports import ContentCalls
-from central.photo_library.own_show import encode_own_setup, setup_digest
+from central.photo_library.own_show import MediaService, encode_own_setup, setup_digest
 from contracts.own_show import CONTENT_COMPONENT, CONTENT_LINE, SETUP_METHOD, decode_content_status
 from nodeapi.buffers import state_stream
 from nodeapi.pull import Read
@@ -34,10 +34,10 @@ _STREAM: Final = state_stream(CONTENT_LINE)
 
 
 class OwnShowSender:
-    """`run` with the wakes; `heard` is the Node mirror's callback (central/infra/node_state_mirror.py)."""
+    """`media`: the media service the Nodes may use (decision 0068). `run` with the wakes; `heard` is the Node mirror's callback (central/infra/node_state_mirror.py)."""
 
-    def __init__(self, db: Database, calls: ContentCalls, wakes: CommitWakes) -> None:
-        self._db, self._calls, self._wakes = db, calls, wakes
+    def __init__(self, db: Database, calls: ContentCalls, wakes: CommitWakes, media: MediaService | None = None) -> None:
+        self._db, self._calls, self._wakes, self._media = db, calls, wakes, media
         # The setup a Node's Content answered, taken or not, and when the statement it was sent for was heard:
         # its answer comes before its next statement does, and only a newer one can call for the same setup
         # again. One that refuses it is not sent the library's key at every wake.
@@ -65,7 +65,7 @@ class OwnShowSender:
 
     def _due(self) -> dict[str, tuple[float, bytes]]:
         with self._db.read_snapshot() as conn:
-            stated, setups = content_stated_in(conn), setups_in(conn)
+            stated, setups = content_stated_in(conn), setups_in(conn, self._media)
         wanted = {}
         for device_id, setup in setups.items():
             try:

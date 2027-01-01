@@ -44,6 +44,11 @@ FORBIDDEN: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType({
                      "central.planner", "media.worker", "media.prepare",
                      "nodeapi.hub", "appliance.host", "appliance.health", "appliance.display_host",
                      "appliance.apps", "appliance.boot", "appliance.kernel"),
+    # This Pi's media work (decision 0068): the library's client and the work, nothing of a queue's making or the bus.
+    "node-media": ("player", "gi", "cv2", "pillow_heif", "central.infra", "central.db", "central.app", "central.fleet",
+                   "central.planner", "media.worker", "media.prepare", "nodeapi", "nats", "appliance.content.content",
+                   "appliance.content.choosing", "appliance.content.making", "appliance.host", "appliance.health",
+                   "appliance.display_host", "appliance.apps", "appliance.boot"),
     # The card's chooser reads the two node feeds alone: no bus (decision 0038, step 5).
     "health-judge": (*_EVERY, "nodeapi", "nats"),
     # The page only reads (decision 0055): never the sessions that write, nor another context's code.

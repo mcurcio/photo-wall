@@ -19,7 +19,7 @@ Environment=MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHO
 Slice=photowallcontent.slice
 CPUWeight=20
 IOWeight=20
-MemoryMax=128M
+MemoryMax=224M
 MemorySwapMax=0
 TasksMax=32
 # Under pressure it goes before the Player: the photos it kept go on playing.
