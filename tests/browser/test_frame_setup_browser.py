@@ -50,17 +50,28 @@ def test_the_display_is_set_up_by_answering_four_questions(page, registry):
         expect(setup).to_contain_text("Not set up")
         setup.get_by_role("button", name="Start with the display", exact=True).click()
 
-        _answer(page, "The plainest picture", "They look alike")
+        _answer(page, "The plainest picture", "Yes, one even grey")
         # One step is alone on the tab.
         expect(setup).to_have_count(0)
         _answer(page, "Black", "Square 3")
-        _answer(page, "The screen's own light", "Yes")
-        _answer(page, "Greys", "None do")
+        _answer(page, "The screen's own light", "Yes, it stays")
+        _answer(page, "Greys", "None are")
 
         expect(setup).to_contain_text("The display is ready.")
         expect(setup.get_by_role("button", name="Next: Tonight's room", exact=True)).to_be_visible()
     assert [row["kind"] for row in _rows(registry, "SELECT kind FROM setup_matches ORDER BY at, kind")].count("black") == 1
     assert _rows(registry, "SELECT 1 FROM frame_setup_sittings") == []
+
+
+def test_patches_that_differ_are_asked_once_more_and_then_passed(page, registry):
+    _seen(registry)
+    with FakePi(registry), operator_server(registry.db, registry.clock) as origin:
+        connect(page, origin, "wall")
+        open_frame(page, FRAME, "overview")
+        _region(page, "Set up this Frame").get_by_role("button", name="Start with the display", exact=True).click()
+        _answer(page, "The plainest picture", "No, the patches differ")
+        _answer(page, "The plainest picture, once more", "No, nothing helps")
+        expect(_region(page, "Black")).to_be_visible()
 
 
 def test_each_step_holds_to_the_phone_rules_with_stop_in_one_place(page, registry):
@@ -73,8 +84,8 @@ def test_each_step_holds_to_the_phone_rules_with_stop_in_one_place(page, registr
         connect(page, origin, "wall")
         open_frame(page, FRAME, "overview")
         _region(page, "Set up this Frame").get_by_role("button", name="Start with the display", exact=True).click()
-        for title, button in (("The plainest picture", "They look alike"), ("Black", "Square 3"),
-                              ("The screen's own light", "Yes"), ("Greys", "None do")):
+        for title, button in (("The plainest picture", "Yes, one even grey"), ("Black", "Square 3"),
+                              ("The screen's own light", "Yes, it stays"), ("Greys", "None are")):
             step = _region(page, title)
             expect(step.get_by_role("button", name=button, exact=True)).to_be_enabled()
             stops.add(round(step.get_by_role("button", name="Stop for now", exact=True).bounding_box()["x"]))
@@ -91,7 +102,7 @@ def test_a_step_waits_for_the_frame_and_leaving_gives_the_photos_back(page, regi
         connect(page, origin, "wall")
         open_frame(page, FRAME, "overview")
         _region(page, "Set up this Frame").get_by_role("button", name="Start with the display", exact=True).click()
-        alike = _region(page, "The plainest picture").get_by_role("button", name="They look alike", exact=True)
+        alike = _region(page, "The plainest picture").get_by_role("button", name="Yes, one even grey", exact=True)
         expect(alike).to_be_disabled()
         page.wait_for_timeout(1500)
         expect(alike).to_be_disabled()
@@ -121,7 +132,7 @@ def test_stop_and_leaving_count_while_an_answer_is_on_its_way(page, registry):
         setup = _region(page, "Set up this Frame")
         setup.get_by_role("button", name="Start with the display", exact=True).click()
         _slow(page, "answer", 800)
-        _answer(page, "The plainest picture", "They look alike")
+        _answer(page, "The plainest picture", "Yes, one even grey")
         page.get_by_role("button", name="Stop for now", exact=True).click()
         expect(setup).to_be_visible()
         assert _rows(registry, "SELECT 1 FROM frame_setup_sittings") == []

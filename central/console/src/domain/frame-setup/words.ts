@@ -63,7 +63,7 @@ export function stepWords(step: SetupStepView, now: number | null): string {
       return step.state === "to-do" ? "Not set up" : step.state === "again" ? DISPLAY_AGAIN : `Ready${when}`;
     case "greys":
       return { "to-do": "Not looked at", done: `Ready${when}`, again: "Some stood out: correct them",
-        stopped: "This display can't be corrected by eye", guess: "" }[step.state];
+        stopped: "Worked out from your lamps instead", guess: "" }[step.state];
     case "room":
       return step.state === "to-do" ? "Not matched" : step.state === "stopped" ? "The display changes its own light" : `Matched${when}`;
     case "lights":
@@ -96,8 +96,8 @@ export function endedWords(part: Part | null, ended: string): string {
   }
   return ({
     "greys-next": "The display is ready. Some squares stood out, so correct the greys next: about three minutes.",
-    "fine-patterns": "This display does not show fine patterns truly, so the greys can't be corrected this way. Photo Wall "
-      + "works them out from your lamps instead: match them all, and it checks they add up.",
+    "fine-patterns": "Kept. This display does not show fine patterns truly, so Photo Wall works its greys out from your lamps "
+      + "instead. Tonight's room is where the picture itself is adjusted.",
     "match-tonight": "Kept. After dark, match the card once and every light follows the new settings.",
     "display-dims": SETUP_REFUSAL_WORDS.display_dims,
     matches: "Your room matches.",
@@ -131,9 +131,7 @@ export interface AskWords {
 
 const say = (choice: string, label: string): Choice => ({ choice, label });
 const HINTS: Record<string, string> = {
-  "still-differ": "Look for anything else that changes the picture by itself: noise reduction, colour or contrast "
-    + "enhancers, an eco or ambient light mode. Then look again.",
-  drifted: "Something is still changing the light by itself. Look for an energy saver or an ambient light setting, then look again.",
+  drifted: "Something still changes the light by itself. Switch off any energy saver and ambient light setting. Then these steps come once more.",
   "range-changed": "Photo Wall changed how it sends black. Look once more; the picture may have been away for a few seconds.",
   "came-back": "Then once more, from the first square.",
 };
@@ -172,25 +170,42 @@ export function askWords(sitting: SittingView, display: string | null): AskWords
   const choices = (title: string, lines: string[], ...answers: Choice[]): AskWords =>
     ({ title, say: [...hint, ...lines], kind: "choices", choices: answers });
   switch (sitting.ask) {
-    case "plainest":
+    case "plainest": {
+      const mode = samsung ? "Filmmaker Mode" : "the Filmmaker or Movie picture mode";
+      if (sitting.hint === "still-differ") {
+        return choices("The plainest picture, once more", [
+          "Something still changes the picture. In the display's menu, one at a time: noise reduction off, colour and contrast "
+            + "enhancers off, eco and ambient light modes off, the picture size set to fit the screen. Watch the wide band after each.",
+          "From your seat, is the band one even grey now? If nothing helps, say so: Photo Wall works the greys out from your lamps "
+            + "instead.",
+        ], say("alike", "Yes, one even grey"), say("differ", "No, nothing helps"));
+      }
       return choices("The plainest picture", [
-        `In the display's own menu, choose ${samsung ? "Filmmaker Mode" : "the Filmmaker or Movie picture mode"}. Switch off `
-          + "everything that changes the picture by itself: energy saving, automatic brightness, contrast enhancers, motion "
-          + "smoothing. Turn sharpness to 0.",
-        "The Frame shows five patches and some thin lines. Do the patches look alike?",
-      ], say("alike", "They look alike"), say("differ", "They still differ"), say("cannot", "I can't find it"));
+        "Near the top of the picture is a wide band of five patches. The goal is to change the display's settings until, from "
+          + "your seat, the band is one even grey. The thin lines below it do not count.",
+        `In the display's own menu, choose ${mode}. Turn sharpness to 0. Switch off everything that changes the picture by `
+          + "itself: energy saving, automatic brightness, contrast enhancers, motion smoothing.",
+        "Is the band one even grey?",
+      ], say("alike", "Yes, one even grey"), say("differ", "No, the patches differ"), say("cannot", "I can't find these settings"));
+    }
     case "black":
       return { title: "Black", kind: "squares", choices: [say("none", "I can't see any")],
-        say: [...hint, "The Frame shows sixteen squares on black, darkest first. Which is the first one you can see?"] };
+        say: [...hint, "The Frame shows sixteen dark squares on black, the darkest first. You may not see the first few. Which is the first one you can see?"] };
     case "own-light":
       return choices("The screen's own light", [
-        `Find the control that makes this white brighter and dimmer.${samsung
-          ? " On this Samsung it is called Brightness; it does not set black." : " It is often called Backlight, or OLED light."}`,
-        "Turn it all the way up, for now. Did the white follow, and stay?",
-      ], say("followed", "Yes"), say("drifted", "It stopped or drifted"), say("cannot", "I can't find it"));
+        "The whole picture is plain white now.",
+        samsung
+          ? "In the display's picture settings, find Brightness. On this Samsung it is the light behind the picture. Turn it down, then all "
+            + "the way up: the white should get darker, then brighter."
+          : "In the display's picture settings, find the light behind the picture, often called Backlight or OLED light. Turn it down, "
+            + "then all the way up: the white should get darker, then brighter.",
+        "Leave it all the way up and watch for ten seconds. Does the white stay as bright?",
+      ], say("followed", "Yes, it stays"), say("drifted", "No, it changes by itself"), say("cannot", "I can't find that control"));
     case "glance":
-      return choices("Greys", ["From your seat, does any square stand out from the pattern around it?"],
-        say("none", "None do"), say("some", "Some do"));
+      return choices("Greys", [
+        "The Frame shows four grey squares, each in the middle of a fine pattern. From your seat, each should melt into its pattern.",
+        "Is any square clearly lighter or darker than the pattern around it?",
+      ], say("none", "None are"), say("some", "Some are"));
     case "square":
       return { title: "Greys", kind: "pad", choices: [say("lighter", "Lighter"), say("darker", "Darker"), say("gone", "Gone")],
         say: [...hint, "From your seat, make the square disappear into the pattern around it."] };

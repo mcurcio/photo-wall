@@ -67,6 +67,8 @@ DEEPER_ROOM: Final = 2.5                # the display's own light keeps this muc
 DEEPER_SHARE: Final = 1 / 3             # and falls to no less than this share of full
 STEADY_SECONDS: Final = 8.0             # how long the patch's surround stays dark, then bright
 MANY_CARDS: Final = (1, 2, 3)
+STILL_DIFFER: Final = "still-differ"    # the hint of the plainest picture asked again
+NOT_PLAINEST: Final = ("cannot", "differ")      # its answers that leave the display untrue
 
 
 class Part(StrEnum):
@@ -218,11 +220,11 @@ class _Facts:
     @property
     def untrue(self) -> bool:
         """The display does not show the fine picture truly, by the last word on it: the plainest picture
-        could not be found, or a grey made two ways differed."""
+        could not be found or its patches still differed, or a grey made two ways differed."""
         said = False
         for match in self.house.matches:
             if isinstance(match.seen, LookSeen) and match.kind is Kind.PLAINEST:
-                said = match.seen.answer == "cannot"
+                said = match.seen.answer in NOT_PLAINEST
             elif isinstance(match.seen, GreysSeen):
                 said = match.seen.answer == "untrue"
         return said
@@ -397,11 +399,13 @@ def not_following(sitting: Sitting, house: House) -> tuple[HouseLight, ...]:
 
 
 def _plainest(sitting: Sitting, answer: Answer, known: _Facts) -> Outcome:
-    if answer.choice == "differ":
-        return Outcome(sitting.model_copy(update={"hint": "still-differ"}))
+    """Patches that differ are looked at once more, after advice on what else to switch off; twice, the
+    display does not show them truly and the part goes on without them."""
+    if answer.choice == "differ" and sitting.hint != STILL_DIFFER:
+        return Outcome(sitting.model_copy(update={"hint": STILL_DIFFER}))
     seen = LookSeen(kind=Kind.PLAINEST, answer=answer.choice)
     if sitting.part is Part.GREYS:
-        if answer.choice == "cannot":
+        if answer.choice in NOT_PLAINEST:
             return Outcome(None, keep=(seen,), ended="fine-patterns")
         return Outcome(_square(sitting, 0, known), keep=(seen,))
     return Outcome(sitting.model_copy(update={"ask": Ask.BLACK, "hint": None}), keep=(seen,), signal_range="full")
