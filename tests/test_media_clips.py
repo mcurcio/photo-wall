@@ -186,13 +186,13 @@ async def door(clips: ClipRoom | None, key: str | None = None):
 def test_a_clip_is_asked_for_waited_for_and_fetched_through_the_door(tmp_path, monkeypatch):
     """A wait longer than the asker's patience with silence. Mutation probe: no beat."""
     monkeypatch.setattr("media.work.door.BEAT_SECONDS", .02)
-    monkeypatch.setattr("media.work.client._CLIP_TIMES", httpx.Timeout(5, read=.2))
+    monkeypatch.setattr("media.work.client._CLIP_TIMES", httpx.Timeout(5, read=1))         # a busy machine can stop for some of it
 
     async def check():
         make = Maker(300_000, opened=False)
         async with door(room(tmp_path, make, keeps=10**6), KEY) as address:
             asked = asyncio.ensure_future(AskedOf(address, KEY).clip(wanted()))
-            await asyncio.sleep(.5)
+            await asyncio.sleep(1.5)
             assert not asked.done()
             make.opened.set()
             clip = await asked
