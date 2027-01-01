@@ -69,6 +69,8 @@ The key goes from Central to Content in a method call, never onto a stream, beca
 
 **Which key: the one Central already uses** (owner, 2026-12-31, guidance: picked "The key Central already uses" on a card worded by the agent, over a second key just for the Pis and a separate Immich account). It needs no setup. If a Pi's key leaks, the one key Central uses is replaced, and Central sends the new one to every Pi that has a show of its own. This changes the older rule that only the media worker holds a library's address and key ([module media](../module-media.md#responsibility-and-decomposition)).
 
+**Which address.** Central may reach Immich by a name that only its own cluster resolves, which a Pi cannot. So the deployment may give the Pis one of their own, `PHOTO_WALL_IMMICH_NODE_URL` ([runbook](../runbook.md#the-deployments-immich)); without it they use Central's. Central keeps its own, so its downloads stay inside the cluster.
+
 The call crosses the home network on Central's link to the Pi, which is not encrypted, as everything on that link.
 
 ## Costs and limits

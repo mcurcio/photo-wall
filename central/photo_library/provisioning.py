@@ -11,6 +11,7 @@ development use.
 | Variable | Holds |
 |---|---|
 | `PHOTO_WALL_IMMICH_URL` | The Immich address, as Settings takes it (`policy.normalise_url`) |
+| `PHOTO_WALL_IMMICH_NODE_URL` | Optional: the address the Nodes ask for shows of their own (decision 0063), when they cannot reach the one above |
 | `PHOTO_WALL_IMMICH_API_KEY` | The API key itself (a Kubernetes `secretKeyRef`, `op run`) |
 | `PHOTO_WALL_IMMICH_API_KEY_FILE` | Or: a file holding the key (a mounted secret, Docker secrets' `_FILE` convention) |
 
@@ -32,6 +33,7 @@ from central.photo_library.ports import LibraryRefused, ManagedConnectionCommand
 from contracts.models import Model
 
 URL_VARIABLE: Final = "PHOTO_WALL_IMMICH_URL"
+NODE_URL_VARIABLE: Final = "PHOTO_WALL_IMMICH_NODE_URL"
 KEY_VARIABLE: Final = "PHOTO_WALL_IMMICH_API_KEY"
 KEY_FILE_VARIABLE: Final = "PHOTO_WALL_IMMICH_API_KEY_FILE"
 
@@ -39,10 +41,12 @@ LOG = logging.getLogger(__name__)
 
 
 class SetByDeployment(Model):
-    """Both the address and the key are set: Central keeps the managed connection in step."""
+    """Both the address and the key are set: Central keeps the managed connection in step.
+    `node_url`: the Nodes' own address for it; None: `url`."""
 
     kind: Literal["set"] = "set"
     url: str = Field(max_length=2048)     # policy.normalise_url's form
+    node_url: str | None = Field(default=None, max_length=2048)     # the same form
     key: SecretStr = Field(repr=False, exclude=True)
 
 
@@ -65,14 +69,17 @@ ImmichSetting = SetByDeployment | NotSet | Misconfigured
 def read_setting(environ: Mapping[str, str], read_file: Callable[[str], str]) -> ImmichSetting:
     """The deployment's Immich setting. The key comes from `KEY_VARIABLE` or from the file
     `KEY_FILE_VARIABLE` names (never both); surrounding whitespace is dropped from each value.
-    Misconfigured: only one of address and key, both key variables, an unreadable or empty key
-    file, or an address `normalise_url` refuses. No reason names the key."""
+    Misconfigured: only one of address and key (the Nodes' address alone is neither), both key
+    variables, an unreadable or empty key file, or an address `normalise_url` refuses. No reason names the key."""
     url = environ.get(URL_VARIABLE, "").strip()
+    node_url = environ.get(NODE_URL_VARIABLE, "").strip()
     key = environ.get(KEY_VARIABLE, "").strip()
     key_file = environ.get(KEY_FILE_VARIABLE, "").strip()
     if key and key_file:
         return Misconfigured(reason=f"set {KEY_VARIABLE} or {KEY_FILE_VARIABLE}, not both")
     if not (url or key or key_file):
+        if node_url:
+            return Misconfigured(reason=f"{NODE_URL_VARIABLE} is set but {URL_VARIABLE} is not")
         return NotSet()
     if key_file:
         try:
@@ -87,11 +94,14 @@ def read_setting(environ: Mapping[str, str], read_file: Callable[[str], str]) ->
     if not key:
         return Misconfigured(reason=f"{URL_VARIABLE} is set but {KEY_VARIABLE} "
                                     f"(or {KEY_FILE_VARIABLE}) is not")
-    try:
-        normalised = normalise_url(url)
-    except ValueError as error:
-        return Misconfigured(reason=f"{URL_VARIABLE} is not an Immich address: {error}")
-    return SetByDeployment(url=normalised, key=SecretStr(key))
+    addresses = {}
+    for variable, text in ((URL_VARIABLE, url), (NODE_URL_VARIABLE, node_url)):
+        try:
+            addresses[variable] = normalise_url(text) if text else None
+        except ValueError as error:
+            return Misconfigured(reason=f"{variable} is not an Immich address: {error}")
+    return SetByDeployment(url=addresses[URL_VARIABLE], node_url=addresses[NODE_URL_VARIABLE],
+                           key=SecretStr(key))
 
 
 def apply_setting(store: ManagedConnectionCommands, setting: ImmichSetting) -> None:
@@ -107,12 +117,12 @@ def apply_setting(store: ManagedConnectionCommands, setting: ImmichSetting) -> N
                 LOG.warning("%s and %s are no longer set: connection %s is no longer set by the "
                             "deployment and can be changed in Settings › Photo library.",
                             URL_VARIABLE, KEY_VARIABLE, released)
-        case SetByDeployment(url=url, key=key):
+        case SetByDeployment(url=url, node_url=node_url, key=key):
             try:
-                provision = store.provision_connection(url, key)
+                provision = store.provision_connection(url, key, node_url)
             except LibraryRefused as refused:
                 LOG.error("Immich connection from the environment not applied: %s. Central starts.",
                           refused.code)
                 return
-            LOG.info("Immich connection %s set by the deployment (%s) at %s.",
-                     provision.connection_ref, provision.outcome, url)
+            LOG.info("Immich connection %s set by the deployment (%s) at %s; the Nodes use %s.",
+                     provision.connection_ref, provision.outcome, url, node_url or "the same address")

@@ -48,11 +48,12 @@ Open **Settings › Photo library** (`#/photo-library`) and press **Add a connec
 
 #### The deployment's Immich
 
-Owner, 2026-10-12: "The immich url and api key should be injected by iac"; he chose read-only in Settings. Central reads two settings from its environment at every start and keeps one connection, marked as set by the deployment, in step with them (twelve-factor configuration; shown read-only like Grafana's provisioned data sources). The rule's one home is `central/photo_library/provisioning.py`.
+Owner, 2026-10-12: "The immich url and api key should be injected by iac"; he chose read-only in Settings. Central reads the address and the key from its environment at every start and keeps one connection, marked as set by the deployment, in step with them (twelve-factor configuration; shown read-only like Grafana's provisioned data sources). The rule's one home is `central/photo_library/provisioning.py`.
 
 | Variable | Holds |
 |---|---|
 | `PHOTO_WALL_IMMICH_URL` | The Immich address, as Settings takes it (`http://immich.local:2283`; `/api` appended when missing) |
+| `PHOTO_WALL_IMMICH_NODE_URL` | Optional: the address the Pis use for [shows of their own](#a-nodes-own-show), when they cannot reach the one above (a name that only Central's cluster resolves). Give the address Immich's web page has on the home network; if that one turns `http` into `https`, give the `https` one, because a Pi follows no redirect. Unset: the Pis use the address above |
 | `PHOTO_WALL_IMMICH_API_KEY` | The API key, with the [permissions below](#the-library-key) |
 | `PHOTO_WALL_IMMICH_API_KEY_FILE` | Instead of the key itself: the path of a file holding it (a mounted secret). Set one of the two, never both |
 
@@ -674,7 +675,7 @@ A reading's time says since when the values stand, not when the Node last spoke:
 Pick a Photo source on the Node's page (Hardware › the Node › Own show). The Node then fetches up to 12 photos a Frame from the photo library itself and shows them whenever nothing else plays on its Frames, with or without Central ([0063](decisions/0063-a-pi-keeps-a-show-of-its-own.md)). It must have heard from Central once since it was powered on. What its page says:
 
 - **"Not sent to the Node yet":** Central sends it when it next reaches the Node, and tries again every minute.
-- **"Can't reach the photo library":** the Node asks the address in Settings › Photo library itself. Check it from the Node: a name that only Central's own network resolves does not work from a Node.
+- **"Can't reach the photo library":** the Node asks Immich itself, at the address in Settings › Photo library or, when the deployment sets one for the Pis, at [`PHOTO_WALL_IMMICH_NODE_URL`](#the-deployments-immich). Check that address from the Node: a name that only Central's own network resolves does not work from a Node.
 - **"The photo library refused its key":** the key was changed in Immich. Paste the new one in Settings › Photo library; Central sends it on.
 - **"No photo of this source suits its Frames":** every photo it tried was the wrong shape for the Frame, or its crop would cut a face.
 - **"Not reported":** the Node runs a release without it.

@@ -462,21 +462,22 @@ class PgPhotoLibrary:
 
     # --- The deployment's connection (provisioning.py; ManagedConnectionCommands) ---------------
 
-    def provision_connection(self, url: str, key: SecretStr) -> Provision:
+    def provision_connection(self, url: str, key: SecretStr, node_url: str | None = None) -> Provision:
         url, secret = self._url(url), key.get_secret_value().strip()
+        node_url = None if node_url is None else self._url(node_url)
         if not secret:
             raise LibraryRefused("key_required", 422)
         queue = self._queue()
         with self.db.transaction() as conn:
             # Two Centrals starting together take turns; the unique index keeps one managed row.
             conn.execute("LOCK TABLE library_connections IN SHARE ROW EXCLUSIVE MODE")
-            managed = conn.execute("SELECT connection_ref,name,url,api_key FROM library_connections "
+            managed = conn.execute("SELECT connection_ref,name,url,api_key,node_url FROM library_connections "
                                    "WHERE managed").fetchone()
             outcome: Literal["created", "adopted", "updated"]
             if managed is not None:
                 ref = managed["connection_ref"]
                 named = self._name_if_unnamed(conn, managed, self.times.now_in(conn))
-                if (managed["url"], managed["api_key"]) == (url, secret):
+                if (managed["url"], managed["api_key"], managed["node_url"]) == (url, secret, node_url):
                     return Provision(connection_ref=ref, outcome="renamed" if named else "unchanged")
                 outcome = "updated"
             else:
@@ -495,9 +496,9 @@ class PgPhotoLibrary:
                                  "created_by,changed_at,changed_by) "
                                  "VALUES(%s,%s,%s,'central',%s,'central')",
                                  (ref, self._free_name(conn), now, now))
-            conn.execute("UPDATE library_connections SET url=%s,api_key=%s,managed=TRUE,"
+            conn.execute("UPDATE library_connections SET url=%s,api_key=%s,node_url=%s,managed=TRUE,"
                          "changed_at=%s,changed_by='central' WHERE connection_ref=%s",
-                         (url, secret, self.times.now_in(conn), ref))
+                         (url, secret, node_url, self.times.now_in(conn), ref))
             notify_own_shows_in(conn)
             queue.enqueue_connection_check_in(conn, ref, due_at=self.times.now_in(conn))
         return Provision(connection_ref=ref, outcome=outcome)
@@ -523,9 +524,11 @@ class PgPhotoLibrary:
 
     def release_managed_connection(self) -> ConnectionRef | None:
         with self.db.transaction() as conn:
-            row = conn.execute("UPDATE library_connections SET managed=FALSE,changed_at=%s,"
+            row = conn.execute("UPDATE library_connections SET managed=FALSE,node_url=NULL,changed_at=%s,"
                                "changed_by='central' WHERE managed RETURNING connection_ref",
                                (self.times.now_in(conn),)).fetchone()
+            if row is not None:
+                notify_own_shows_in(conn)
         return None if row is None else row["connection_ref"]
 
     def check_connection(self, connection_ref: ConnectionRef) -> None:

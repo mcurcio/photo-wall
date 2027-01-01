@@ -122,7 +122,8 @@ def setups_in(conn: Any) -> dict[str, OwnShowSetup]:
     """What each enrolled Node with an own show and a Frame to show it on is to hold, by device id. One whose
     source or library cannot be read has none, and is logged. It holds the library's key."""
     rows = conn.execute(
-        "SELECT o.device_id,o.seconds,p.id AS player_id,s.query,c.connection_ref,c.url,c.api_key,c.immich_user "  # noqa: S608
+        "SELECT o.device_id,o.seconds,p.id AS player_id,s.query,c.connection_ref,"  # noqa: S608
+        "COALESCE(c.node_url,c.url) AS url,c.api_key,c.immich_user "
         f"FROM own_shows o JOIN ({ENROLLED_PLAYERS}) ON p.device_id=o.device_id "
         "JOIN media_sources s ON s.source_ref=o.source_ref "
         "LEFT JOIN library_connections c ON c.connection_ref=s.query->>'connection_ref' "
