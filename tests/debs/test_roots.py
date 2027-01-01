@@ -356,8 +356,9 @@ print(json.dumps({"size": list(result.size), "rows": [pixel[0] + 256 * pixel[1] 
 
 
 # Run in the app root as above, on the root's GStreamer: a decoder's sample as v4l2slh265dec makes it on
-# a Pi 5, whose driver rounds a buffer's width up to whole 128-pixel columns. Its caps state the picture,
-# its GstVideoMeta the buffer. No decoder runs: the sample is built by hand around an empty file's memory.
+# a Pi 5, whose driver rounds a buffer up to whole 128-pixel columns and 16 rows, each column's chroma
+# under its luma (SAND128, its stride the column's height). Its caps state the picture, its GstVideoMeta the
+# buffer. No decoder runs: the sample is built by hand around an empty file's memory.
 PADDED_FRAMES = r"""
 import ctypes, json, os, sys
 os.environ["GST_REGISTRY"] = "/tmp/gst-registry.bin"
@@ -392,7 +393,7 @@ def frame(picture, buffer_size):
         buffer, allocators.gst_dmabuf_allocator_alloc(allocators.gst_dmabuf_allocator_new(), fd, size))
     video.gst_buffer_add_video_meta_full(
         buffer, 0, video.gst_video_format_from_string(b"NV12"), wide, high, 2,
-        (size_t * 4)(0, wide * high), (ctypes.c_int * 4)(wide, wide))
+        (size_t * 4)(0, 128 * high), (ctypes.c_int * 4)(high * 3 // 2, high * 3 // 2))
     caps = core.gst_caps_from_string(
         f"video/x-raw(memory:DMABuf),format=DMA_DRM,drm-format=(string)NV12:0x0700000000000004,"
         f"width={width},height={height},framerate=30/1".encode())
@@ -401,7 +402,7 @@ def frame(picture, buffer_size):
 
 print(json.dumps({
     "castle": frame((1704, 1216), (1792, 1216)), "short": frame((1920, 1080), (1920, 1088)),
-    "whole": frame((1920, 1080), (1920, 1080)), "beyond": frame((1920, 1080), (1792, 1080))}))
+    "whole": frame((1280, 720), (1280, 720)), "beyond": frame((1920, 1080), (1792, 1088))}))
 """
 
 
@@ -420,9 +421,9 @@ def test_a_video_frame_is_the_picture_never_the_decoders_padding(mounted) -> Non
         capture_output=True, text=True, timeout=240)
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout.strip().splitlines()[-1]) == {
-        "castle": [[1704, 1216], [0, 1792 * 1216], [1792, 1792]],
-        "short": [[1920, 1080], [0, 1920 * 1088], [1920, 1920]],
-        "whole": [[1920, 1080], [0, 1920 * 1080], [1920, 1920]],
+        "castle": [[1704, 1216], [0, 128 * 1216], [1824, 1824]],
+        "short": [[1920, 1080], [0, 128 * 1088], [1632, 1632]],
+        "whole": [[1280, 720], [0, 128 * 720], [1080, 1080]],
         "beyond": None}                 # a picture larger than its buffer is refused
 
 

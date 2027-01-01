@@ -18,11 +18,12 @@ Rules this module owns (one home each):
 - **The decoder's format** (`_drm_format`): the caps' `drm-format` names NV12 and its modifier;
   any other format is refused.
 - **The decoder's padding** (`frame_of`): the Pi 5's driver rounds a buffer's width up to whole
-  128-pixel columns (and its height to 8), and GstVideoMeta states that buffer: 1792 wide for a
-  1704-wide video. The caps state the picture, always at the buffer's top left (GStreamer copies any
-  other, and a copy is no dmabuf). So a frame's `size` is the caps', its planes' offsets and strides
-  the meta's. The rest of the buffer is never written, which shows as green (2027-01-01: a green
-  stripe on the right of every 1704 x 1216 video, and as much of its left side cut off).
+  128-pixel columns and its height to 16, and GstVideoMeta states that buffer: 1792 x 1216 for a
+  1704 x 1216 video, 1920 x 1088 for 1920 x 1080. The caps state the picture, which starts at the
+  buffer's top left. So a frame's `size` is the caps', its planes' offsets and strides the meta's.
+  The rest of the buffer is never written, which shows as green (2027-01-01: a green stripe on the
+  right of every 1704 x 1216 video, and as much of its left side cut off). Not covered: a stream
+  cropped on its left or top, whose picture starts further in; Central's conversions make none.
 - **The still pipeline** (`StillDecode`): a still's decode holds only its crop window at its
   finish size (`StillRegion`, worked out by player/planes.py `still_region`): filesrc ! decodebin
   ! videocrop (the window's box) ! videoconvertscale (Lanczos, no borders) ! RGBA at the finish
