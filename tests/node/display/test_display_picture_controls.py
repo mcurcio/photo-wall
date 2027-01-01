@@ -213,6 +213,17 @@ def picture_reads(display: Display) -> list[list[str]]:
 
 # The tracer through the Pi ------------------------------------------------------------------------
 
+def test_a_call_the_fake_is_still_logging_is_read_once_it_is_whole(display):
+    """Mutation probe: `logged_calls` reading every line -> JSONDecodeError on the first part of one."""
+    whole = '{"bus": "1", "args": ["setvcp", "10", "46"], "at": "start"}\n'
+    with display.log_path.open("a") as log:
+        log.write(whole + whole[:30])
+        log.flush()
+        assert display.writes() == [["10", "46"]]
+        log.write(whole[30:])
+    assert display.writes() == [["10", "46"], ["10", "46"]]
+
+
 def test_hardware_46_and_software_114_each_land_on_their_own(display, running):
     """Acceptance 3: the display reads 10 as 60 of 100; a document sets hardware 10 to 46 and
     software contrast to 114. The ask offers 10 as a level of 100 at 60; the Pi reads 10, writes

@@ -104,6 +104,10 @@ def _saved(registry):
     return next(frame for frame in registry.inventory().frames if frame.id == FRAME).calibration
 
 
+def saved_lighting(registry):
+    return next(frame for frame in registry.inventory().frames if frame.id == FRAME).lighting
+
+
 def _left_x(calibration, screen=(1920, 1080)):
     """A saved or drafted position's left edge, in pixels of the screen as it hangs (Central's own
     `place_box`)."""
@@ -131,6 +135,7 @@ class FakeSessions:
         self.bodies = []
         self.began_with = []
         self.fail = {}
+        self.hold_begin = False
         self.hold_end = False
         self.held = []
         self.hold_renew = False
@@ -156,15 +161,16 @@ class FakeSessions:
             self.row.update(presented_sequence=self.row["sequence"],
                             presented_sha256=self.row["candidate_sha256"], presented_at=time.time())
 
-    def _open(self, now, calibration):
-        """The Frame's next session, at `calibration` (a draft with its base) or the saved one;
-        None when the draft's base is not the saved revision."""
+    def _open(self, now, calibration, lighting):
+        """The Frame's next session, at `calibration` (a draft with its base) and `lighting`, or the
+        saved ones; None when the draft's base is not the saved revision."""
         saved = self._saved()
         if calibration is not None and calibration["revision"] != saved["revision"]:
             return None
         start = saved if calibration is None else calibration
         self.row = {"trial_id": f"00000000-0000-4000-8000-{next(self.ids):012d}", "state": "active",
-                    "sequence": 1, "calibration": start, "calibration_revision": start["revision"]}
+                    "sequence": 1, "calibration": start, "calibration_revision": start["revision"],
+                    "lighting": lighting or saved_lighting(self.registry).model_dump(mode="json")}
         self._candidate()
         self.began_with.append(start)
         self.touched = self.began = now
@@ -183,7 +189,7 @@ class FakeSessions:
     def _answer(self, route):
         body = route.request.post_data_json or {}
         operation = body.get("operation", "begin")
-        if operation == "end" and self.hold_end:
+        if (operation == "end" and self.hold_end) or (operation == "begin" and self.hold_begin):
             self.held.append(route)  # answered (and applied) by `release`
             return
         if operation == "renew" and self.hold_renew:
@@ -202,7 +208,7 @@ class FakeSessions:
                 self.refused_busy += 1
                 route.fulfill(status=409, json={"error": "trial_already_active"})
                 return
-            if self._open(now, body.get("calibration")) is None:
+            if self._open(now, body.get("calibration"), body.get("lighting")) is None:
                 route.fulfill(status=409, json={"error": "trial_baseline_revision_changed"})
                 return
         elif self.row["state"] != "active":
@@ -220,13 +226,14 @@ class FakeSessions:
                 return
             if operation == "renew":
                 ended = self.row
-                if self._open(now, body["calibration"]) is None:
+                if self._open(now, body["calibration"], body["lighting"]) is None:
                     self.row = ended
                     route.fulfill(status=409, json={"error": "trial_baseline_revision_changed"})
                     return
                 ended["state"] = "ended"
             else:
-                self.row.update(sequence=self.row["sequence"] + 1, calibration=body["calibration"])
+                self.row.update(sequence=self.row["sequence"] + 1, calibration=body["calibration"],
+                                lighting=body["lighting"])
                 self._candidate()
                 self.touched = now
         elif operation == "save":
@@ -240,7 +247,8 @@ class FakeSessions:
             except TrialRefused as error:
                 route.fulfill(status=409, json={"error": error.code})
                 return
-            self.row.update(state="saved", saved_calibration=self._saved())
+            self.row.update(state="saved", saved_calibration=self._saved(),
+                            saved_lighting=saved_lighting(self.registry).model_dump(mode="json"))
         elif operation == "end":
             self.row["state"] = "ended"
         # Central's clock: only the difference between the two is the page's to read.
@@ -252,8 +260,8 @@ class FakeSessions:
         return self.sent.count(operation)
 
     def release(self):
-        """Answer, and apply, every `end` held so far."""
-        held, self.held, self.hold_end = self.held, [], False
+        """Answer, and apply, every `begin` and `end` held so far."""
+        held, self.held, self.hold_begin, self.hold_end = self.held, [], False, False
         for route in held:
             self._answer(route)
 
@@ -766,6 +774,28 @@ def test_a_refresh_never_overwrites_the_draft(page, registry, sessions):
         # Revert returns to the saved position as refreshed: the refresh was real.
         _bar(page).get_by_role("button", name="Revert", exact=True).click()
         expect(left).to_have_value(_left(ELSEWHERE_X))
+
+
+def test_a_change_made_before_the_session_answers_is_shown_and_sent_once(page, registry, sessions):
+    """A slow Central: the picture is moved while `begin` is on its way. The session starts at the
+    saved Position, so the draft differs from it once, is sent once, and is then Presented.
+
+    Mutation: a session served without its lighting -> the draft never equals it, the page sends the
+    same change twice a second, and it is never Presented -> RED."""
+    _seed(registry)
+    sessions.hold_begin = True
+    with operator_server(registry.db, registry.clock) as origin:
+        sign_in(page, origin)
+        open_frame(page, FRAME, "position")
+        _move(page)  # its left edge 100 -> 110 px
+        deadline = time.monotonic() + 5
+        while not sessions.held and time.monotonic() < deadline:
+            page.wait_for_timeout(50)
+        assert sessions.held
+        sessions.release()
+        expect(_bar(page).get_by_role("status")).to_have_text(PRESENTED)
+        assert _left_x(sessions.row["calibration"]) == 110
+        assert sessions.count("edit") == 1
 
 
 def test_a_stale_done_is_refused_and_keeps_the_other_save(page, registry, sessions):
