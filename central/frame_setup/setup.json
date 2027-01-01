@@ -24,7 +24,7 @@
     "brightness": {
       "name": "Brightness, against paper",
       "about": "The TV's own light, by the remote",
-      "done": "The TV's light is set. White is still brighter than paper for now: Photo Wall matches that in Tonight's room. Tomorrow, open Does it hold? once more with the same lamps: some TVs change by themselves overnight."
+      "done": "The TV's light is set. White is still brighter than paper for now: Hearth matches that in Tonight's room. Tomorrow, open Does it hold? once more with the same lamps: some TVs change by themselves overnight."
     },
     "greys": {
       "name": "Greys",
@@ -97,7 +97,7 @@
     "tv-changed": {
       "title": "Did you change anything?",
       "say": [
-        "If you did, Photo Wall asks for the looks that may come out differently now. Everything you matched stays in use until then."
+        "If you did, Hearth asks for the looks that may come out differently now. Everything you matched stays in use until then."
       ],
       "buttons": {
         "yes": "Yes, I changed something",
@@ -125,7 +125,7 @@
         "cant-tell": "Can't tell"
       },
       "hints": {
-        "range-changed": "Photo Wall now sends black another way. Look once more: the picture may have gone for a few seconds."
+        "range-changed": "Hearth now sends black another way. Look once more: the picture may have gone for a few seconds."
       },
       "right": {
         "caption": "Right: some squares in the top row"
@@ -149,7 +149,7 @@
     "black-still": {
       "title": "Did black turn grey?",
       "say": [
-        "Photo Wall has just sent black another way. Look at the space between the squares. Is it as black as before, or did it turn grey?"
+        "Hearth has just sent black another way. Look at the space between the squares. Is it as black as before, or did it turn grey?"
       ],
       "buttons": {
         "yes": "As black as before",
@@ -216,7 +216,7 @@
     "band-again": {
       "title": "The grey band, once more",
       "say": [
-        "Is the band one even grey now? If it still isn't, this TV draws fine patterns its own way. That's fine: Photo Wall does without them."
+        "Is the band one even grey now? If it still isn't, this TV draws fine patterns its own way. That's fine: Hearth does without them."
       ],
       "buttons": {
         "even": "Even",
@@ -902,7 +902,7 @@
     "changed": {
       "title": "What changed?",
       "say": [
-        "Photo Wall can't see the remote or your room, so tell it here."
+        "Hearth can't see the remote or your room, so tell it here."
       ],
       "buttons": {
         "tv": "The TV's picture mode or settings",
@@ -1125,9 +1125,9 @@
       ]
     },
     "room-known": {
-      "title": "First, the lamps Photo Wall knows",
+      "title": "First, the lamps Hearth knows",
       "say": [
-        "You changed the TV's light. Only lamps Photo Wall has matched before are on now. Make the screen around the card match the card, and every lamp you matched stays right.",
+        "You changed the TV's light. Only lamps Hearth has matched before are on now. Make the screen around the card match the card, and every lamp you matched stays right.",
         "The room as you have it comes straight after."
       ],
       "buttons": {
@@ -1159,8 +1159,8 @@
   },
   "endings": {
     "done": "Kept.",
-    "unsure": "That's fine. Photo Wall keeps its standard setting, and you can look again any time.",
-    "patchy": "This TV draws fine patterns its own way. That's fine: Photo Wall works the greys out from your lamps instead.",
+    "unsure": "That's fine. Hearth keeps its standard setting, and you can look again any time.",
+    "patchy": "This TV draws fine patterns its own way. That's fine: Hearth works the greys out from your lamps instead.",
     "drifts": "This TV changes its own light. Your matches count all the same, and are marked “may drift”.",
     "matches": "Your room matches.",
     "off": "The room and its lamps do not add up yet. Match the lamps you use most again, at tonight's level.",
@@ -1176,7 +1176,7 @@
     "first-evening": "The first evening is done.",
     "glows": "This TV always sharpens a little. That's fine: you see it only from close by.",
     "dark-later": "The darkest squares stay lost for now. The setting that brings them out comes with Brightness, against paper.",
-    "lowest": "That's as low as the TV goes. Photo Wall draws your photos darker to match, in Tonight's room.",
+    "lowest": "That's as low as the TV goes. Hearth draws your photos darker to match, in Tonight's room.",
     "highest": "That's as bright as the TV goes. In this much light your photos look a little duller than paper.",
     "dark-lost": "The darkest squares stay lost: that's as far as this TV goes. Only the deepest shadows of a photo lose detail.",
     "beyond": "Kept, but the screen can't get as light as paper yet. Turn the TV up in Brightness, against paper, with these lamps on. Then match once more.",
@@ -1283,7 +1283,7 @@
     {
       "control": "black-level",
       "value": "Automatic",
-      "why": "Photo Wall chooses how black is sent.",
+      "why": "Hearth chooses how black is sent.",
       "causes": [
         "blacks"
       ]

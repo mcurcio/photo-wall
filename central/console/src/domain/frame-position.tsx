@@ -68,7 +68,7 @@ function standIn(displayMm: readonly [number, number] | null): readonly [number,
 /** The note under an unknown screen: what the drawing stands in at and what its numbers are. */
 function unknownSizeWords(drawn: readonly [number, number], displayShape: boolean): string {
   const shape = displayShape ? "the display's own shape" : "16:9";
-  return `Photo Wall does not know this screen's resolution yet, so the drawing stands in at ${shape}: the `
+  return `Hearth does not know this screen's resolution yet, so the drawing stands in at ${shape}: the `
     + `numbers are pixels of a ${pixelSize(drawn[0], drawn[1])} stand-in, and what is kept is their shares of `
     + "the screen, not its pixels.";
 }

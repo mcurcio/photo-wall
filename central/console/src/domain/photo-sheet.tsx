@@ -106,7 +106,7 @@ type Facts = { status: "loading" } | { status: "read"; facts: PhotoFacts } | { s
 /**
  * The photo sheet (follow-ups C2; Immich's info panel is the model): the photo with each Frame's
  * window, one Frame at a time, and that Frame's verdict in the fit rule's words; the original's
- * type, size and bytes; Immich's copies in order, each with its size as Photo Wall measured it
+ * type, size and bytes; Immich's copies in order, each with its size as Hearth measured it
  * ("size known after first use" before then, never an assumed size); and the copy the wall's
  * prepared one was made from. No "Open in Immich": it would put Immich's id in the page (R22).
  */
@@ -162,7 +162,7 @@ export function PhotoSheet({ open, onClose, assetId, sample, frames, focus, name
           {facts.status === "failed" && (
             <Note>{facts.error === "photo_not_found"
               ? "This photo is no longer in a Source's photos."
-              : "Photo Wall could not read its copies just now."}</Note>
+              : "Hearth could not read its copies just now."}</Note>
           )}
           {facts.status === "read" && (
             <>

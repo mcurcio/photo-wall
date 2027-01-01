@@ -26,7 +26,7 @@ E5. A colour sensor's state (the Sun's sky colour temperature) reaches the Playe
     Assistant page.
 E6. Galleria v0.40.1's recorded light state is refused as unreadable: the spot keeps its last
     stated brightness and the Player's document carries Central's words that it can't read it. When
-    the door connection Galleria's birth names closes, the words say Photo Wall lost the link; a new
+    the door connection Galleria's birth names closes, the words say Hearth lost the link; a new
     connection, its birth and the restated state clear them.
 E4. A change made while the hub is away (a House > Lights edit) reaches the callback once the hub is
     back; and after a hub restart with no change, a Player starting on a Node whose bus restarted
@@ -305,7 +305,7 @@ def test_room_light_reaches_the_player_through_the_real_composition(registry, tm
             # E6: v0.40.1's recorded light state: refused as unreadable, the last word stands, the
             # Player's document carries Central's words.
             await house.publish(ENTITY, V0_40_1_LIGHT)
-            await until(latest(lambda d: _doubt(d, "Photo Wall can't read Bookshelf spot · since"), followed),
+            await until(latest(lambda d: _doubt(d, "Hearth can't read Bookshelf spot · since"), followed),
                         SECONDS, "the Player's document says Central can't read the spot")
             assert _spot(followed.latest()) == FULL
             await house.publish(ENTITY, ON)
@@ -327,8 +327,8 @@ def test_room_light_reaches_the_player_through_the_real_composition(registry, tm
                 await until(heard, SECONDS, f"Central keeps Galleria's birth {version}")
             await birth_of(house, "9.9.10")
             await house.client.close()
-            await until(latest(lambda d: _doubt(d, "Photo Wall lost the link to Bookshelf spot · since"), followed),
-                        SECONDS, "the Player's document says Photo Wall lost the link")
+            await until(latest(lambda d: _doubt(d, "Hearth lost the link to Bookshelf spot · since"), followed),
+                        SECONDS, "the Player's document says Hearth lost the link")
             assert _spot(followed.latest()) == FULL
             again = HomeAssistant(house.url)
             await again.__aenter__()
@@ -357,8 +357,8 @@ def test_room_light_reaches_the_player_through_the_real_composition(registry, tm
                         "the Player sees the change made while the hub was away")
             # ... and the restarted hub has a new server id, while Galleria's birth names the old one:
             # no close event was seen, yet Central judges the link closed when it reconnects.
-            await until(latest(lambda d: _doubt(d, "Photo Wall lost the link to Bookshelf spot · since"), followed),
-                        RESTART_SECONDS, "the Player's document says Photo Wall lost the link (missed close)")
+            await until(latest(lambda d: _doubt(d, "Hearth lost the link to Bookshelf spot · since"), followed),
+                        RESTART_SECONDS, "the Player's document says Hearth lost the link (missed close)")
             current = followed.latest()
 
             # E4b: a hub restart with no change, then the Node's bus restarted empty: a Player starting

@@ -33,7 +33,7 @@ from central.problems.views import (
 )
 
 NOTIFICATIONS_PATH: Final = OPERATOR_PREFIX + "notifications"
-TEST_MESSAGE: Final = Message("test", "Test from Photo Wall", "Messages from Photo Wall arrive here.")
+TEST_MESSAGE: Final = Message("test", "Test from Hearth", "Messages from Hearth arrive here.")
 
 
 def mount_notification_routes(app: FastAPI, *, admin: Any, notifications: Notifications, sender: MessageSender) -> None:

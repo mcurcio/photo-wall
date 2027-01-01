@@ -193,7 +193,7 @@ def test_clicking_a_frame_opens_its_page_at_overview_with_hardware_and_position(
         # the precedence-ranked "why" -- the frame's contributions ranked by (priority,
         # root_order, admission_order).
         inspector.get_by_role("tab", name="Overview", exact=True).click()
-        expect(inspector).to_contain_text(f"Photo Wall is sending the Scene “{SCENE}” to this Frame.")
+        expect(inspector).to_contain_text(f"Hearth is sending the Scene “{SCENE}” to this Frame.")
         inspector.get_by_role("region", name="Now", exact=True).get_by_role(
             "button", name="Details", exact=True).click()
         expect(inspector).to_contain_text(DIRECT_PLANNED)
@@ -224,7 +224,7 @@ def test_an_unbound_frames_planned_fact_says_central_sends_it_no_layers(page, re
         page.get_by_role("button", name="Frame spare-frame", exact=True).click()
         expect(frame_heading(page, frame_name(registry, "spare-frame"))).to_be_visible()
         inspector = visible_page(page)
-        expect(inspector).to_contain_text("No Node feeds this Frame yet, so Photo Wall sends it nothing.")
+        expect(inspector).to_contain_text("No Node feeds this Frame yet, so Hearth sends it nothing.")
         inspector.get_by_role("region", name="Now", exact=True).get_by_role(
             "button", name="Details", exact=True).click()
         expect(inspector).to_contain_text(planned)
@@ -241,7 +241,7 @@ def test_the_frame_page_guides_content_authoring_from_its_frame(page, registry):
         expect(inspector.get_by_role("tab", name="Overview", exact=True)).to_have_attribute(
             "aria-selected", "true")
 
-        expect(inspector).to_contain_text("No Node feeds this Frame yet, so Photo Wall sends it nothing.")
+        expect(inspector).to_contain_text("No Node feeds this Frame yet, so Hearth sends it nothing.")
         inspector.get_by_role("region", name="Now", exact=True).get_by_role(
             "button", name="Details", exact=True).click()
         expect(inspector).to_contain_text(NOTHING_PLANNED)

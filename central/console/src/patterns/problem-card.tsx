@@ -14,7 +14,7 @@ interface ProblemBase {
   verdict: Verdict;
   /** The plain cause, naming the failing part. */
   what: string;
-  /** What Photo Wall does about it by itself ("Photo Wall keeps trying."); null for nothing. */
+  /** What Hearth does about it by itself ("Hearth keeps trying."); null for nothing. */
   doing: string | null;
   /** The one thing to do about it; none for a value refused where it was typed. */
   action?: ProblemAction;
@@ -37,7 +37,7 @@ export type ProblemCardProps = ProblemBase & (
 
 /**
  * ProblemCard (design language §4, the error template): what is wrong in plain words, naming the
- * failing part — since when, for a live problem — what Photo Wall is doing about it — one
+ * failing part — since when, for a live problem — what Hearth is doing about it — one
  * action; the evidence under **Details**.
  */
 export function ProblemCard(props: ProblemCardProps) {

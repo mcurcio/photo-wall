@@ -100,7 +100,7 @@ export function NeverShowList({
   if (read.kind === "error") {
     return (
       <ProblemCard scope="central" verdict={{ severity: "unknown", label: "Can't tell", receipt: null }}
-        what="Central did not answer, so the list can't be read." doing="Photo Wall keeps trying." />
+        what="Central did not answer, so the list can't be read." doing="Hearth keeps trying." />
     );
   }
   if (read.entries.length === 0) {

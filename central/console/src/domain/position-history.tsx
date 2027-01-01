@@ -34,7 +34,7 @@ export interface PositionHistoryProps {
 const TITLE = "History";
 const INTRO = "Every change to this Frame's position and lighting, newest first. Restore puts one back in "
   + "the editor; press Done to keep it.";
-const UNRECORDED = "This Frame's position changed outside Photo Wall since its last kept change. "
+const UNRECORDED = "This Frame's position changed outside Hearth since its last kept change. "
   + "The next Done records it.";
 const EMPTY = "No changes yet. They appear here when you adjust this Frame's position or press Done.";
 const OPEN_FIRST = "Open while the editor runs";
@@ -48,7 +48,7 @@ export const WHAT: Record<PositionEntryKind, string> = {
   "kept-set-up": "Kept (Set up by eye)",
   "kept-profile-changed": "Kept (screen size changed)",
   "kept-turn-changed": "Kept (screen turned)",
-  "kept-unrecorded": "Changed outside Photo Wall",
+  "kept-unrecorded": "Changed outside Hearth",
   "sent-draft": "Tried, not kept",
   "sent-back": "Put back",
 };

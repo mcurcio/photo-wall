@@ -45,7 +45,7 @@ export interface LibraryConnectionView {
   managed: boolean;
 }
 
-/** The one thing to do about a problem: paste a new key, or ask Photo Wall to check again. */
+/** The one thing to do about a problem: paste a new key, or ask Hearth to check again. */
 export type LibraryFix = "paste_key" | "check_again";
 
 /** "41,203 photos · 2,110 videos · 212 albums · 96 people": Immich's own counts. */
@@ -88,7 +88,7 @@ export function problemWords(connection: LibraryConnectionView, problem: Library
   if (!connection.managed || words.fix !== "paste_key") return words;
   const key = problem.kind === "other_user" ? `a key for ${problem.expected}` : "a new API key";
   return {
-    what: `${words.what} Set ${key} in your deployment; Photo Wall uses it from its next start.`,
+    what: `${words.what} Set ${key} in your deployment; Hearth uses it from its next start.`,
     fix: "check_again",
     label: "Check again",
   };
@@ -100,7 +100,7 @@ function pastedProblemWords(connection: LibraryConnectionView, problem: LibraryP
       return { what: "Immich rejected the API key.", fix: "paste_key", label: "Paste a new key" };
     case "missing_permissions":
       return {
-        what: `The key cannot do everything Photo Wall needs. Make a key with these permissions: ${problem.missing.join(", ")}.`,
+        what: `The key cannot do everything Hearth needs. Make a key with these permissions: ${problem.missing.join(", ")}.`,
         fix: "paste_key",
         label: "Paste a new key",
       };
@@ -112,13 +112,13 @@ function pastedProblemWords(connection: LibraryConnectionView, problem: LibraryP
       };
     case "unreachable":
       return {
-        what: `Photo Wall cannot reach Immich at ${connection.url ?? "its address"}.`,
+        what: `Hearth cannot reach Immich at ${connection.url ?? "its address"}.`,
         fix: "check_again",
         label: "Check again",
       };
     case "unexpected_answer":
       return {
-        what: "Immich answered in a way Photo Wall does not understand.",
+        what: "Immich answered in a way Hearth does not understand.",
         fix: "check_again",
         label: "Check again",
         details: problem.detail,
@@ -137,7 +137,7 @@ function pastedProblemWords(connection: LibraryConnectionView, problem: LibraryP
 export function noteWords(note: LibraryNote): string {
   switch (note.kind) {
     case "untested_version":
-      return `Immich ${note.found} is newer than Photo Wall has been tested with; it keeps working.`;
+      return `Immich ${note.found} is newer than Hearth has been tested with; it keeps working.`;
     case "no_full_size_copies":
       return "RAW photos without a full-size copy in Immich play at Immich's preview size. Turn on full-size copies in Immich to show them in full.";
     case "no_face_detection":

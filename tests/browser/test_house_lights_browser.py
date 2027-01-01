@@ -196,7 +196,7 @@ def test_home_assistant_says_to_update_a_galleria_too_old_for_it(page, registry)
         go(page, "home-assistant")
         shown = visible_page(page)
         expect(shown).to_contain_text(re.compile(r"Versions: Galleria 0\.39\.0, heard \S.* · Central 0\.40\.0"))
-        expect(shown).to_contain_text("Update Galleria in HACS: this version is too old for this Photo Wall")
+        expect(shown).to_contain_text("Update Galleria in HACS: this version is too old for Hearth")
 
 
 def _options(select):

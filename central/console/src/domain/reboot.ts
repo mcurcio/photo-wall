@@ -30,9 +30,9 @@ export const REBOOT_FAILURES: Record<RebootFailure, string> = {
  * is on, so nobody can tell whether it restarted (decision 0038, steps 5 and 6). */
 export const rebootLate = (untold: boolean): { severity: "notice" | "unknown"; label: string; why: string; doing: string } => (untold
   ? { severity: "unknown", label: CANT_TELL, why: "The release this Node runs does not say when it starts again, so nobody can tell whether it did.",
-    doing: "Photo Wall does not try again by itself." }
+    doing: "Hearth does not try again by itself." }
   : { severity: "notice", label: ASK_LATE, why: "The Node has not said it started again since it was asked to reboot.",
-    doing: "If it does, it still shows here. Photo Wall does not try again by itself." });
+    doing: "If it does, it still shows here. Hearth does not try again by itself." });
 
 /** A reboot that failed, as its request's result. On another version it did start again: what did not
  * happen then is the Install. */

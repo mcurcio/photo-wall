@@ -61,7 +61,7 @@ export const OffAndUnavailable: Story = {
     },
   },
 };
-/** Photo Wall can't read a light's reports (its last state, Off, kept with its colour), and the link
+/** Hearth can't read a light's reports (its last state, Off, kept with its colour), and the link
  * to the smart home closed for a Sensor (its last reading kept): Central's doubts, said as the light's
  * and the Sensor's own facts, never naming the integration. */
 export const CantReadAndLinkClosed: Story = {

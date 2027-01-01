@@ -24,15 +24,15 @@ interface Runtime {
   inventory?: { frames?: { id: string }[] };
 }
 
-/** What Photo Wall sends to the Frame now, in one sentence. */
+/** What Hearth sends to the Frame now, in one sentence. */
 function sendingWords(sceneId: string | null, phase: string | null, bound: boolean): string {
-  if (!bound) return "No Node feeds this Frame yet, so Photo Wall sends it nothing. Choose one on the Hardware tab.";
-  if (sceneId === null) return "Photo Wall is sending nothing to this Frame now: no Scene is showing or scheduled here.";
-  return `Photo Wall is sending the Scene “${sceneId}” to this Frame${phase === "outro" ? ", which is finishing" : ""}.`;
+  if (!bound) return "No Node feeds this Frame yet, so Hearth sends it nothing. Choose one on the Hardware tab.";
+  if (sceneId === null) return "Hearth is sending nothing to this Frame now: no Scene is showing or scheduled here.";
+  return `Hearth is sending the Scene “${sceneId}” to this Frame${phase === "outro" ? ", which is finishing" : ""}.`;
 }
 
 /**
- * The Frame page's Overview tab, in plain words: what Photo Wall sends to the Frame now (the
+ * The Frame page's Overview tab, in plain words: what Hearth sends to the Frame now (the
  * Scene planned on top, join.js `plannedFor`, never what the Display shows), which other Scenes
  * wait underneath, and how to put content on the Frame. Central's own account
  * (its Runs, their priorities) is under **Details**. Above it, "Why is this playing?" (E6): Central's Why, the winner, what it beat and the

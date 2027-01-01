@@ -69,7 +69,7 @@ function byItsWord(port: PortLayerView, { feeds, needs }: DisplayContext): Layer
   switch (display.state) {
     case "on": return words({ severity: "ok", label: DISPLAY_WORDS.on }, null);
     case "off":
-      return needed ? words(bad, "Photo Wall wants it on. Switch it on with its own button or remote.", test)
+      return needed ? words(bad, "Hearth wants it on. Switch it on with its own button or remote.", test)
         : words({ severity: port.meant_off ? "ok" : "unknown", label: DISPLAY_WORDS.off }, null);
     case "another_input":
       return words(bad, needed ? "Choose this Node's input with the display's own remote."

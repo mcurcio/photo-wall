@@ -42,8 +42,8 @@ export function connectionRefusalWords(code: string): string {
     case "sources_use_connection": return "Photo sources use this connection. Change or delete them first.";
     case "connection_unknown": return "This connection was removed meanwhile.";
     case "connection_managed": return "Your deployment sets this connection. Change it there.";
-    case "unreachable": return "Photo Wall did not answer. Try again.";
-    default: return `Photo Wall did not take this (${code}).`;
+    case "unreachable": return "Hearth did not answer. Try again.";
+    default: return `Hearth did not take this (${code}).`;
   }
 }
 
@@ -79,7 +79,7 @@ export function ConnectionForm({ label, initial, asks, submitLabel, onSubmit, on
     <form aria-label={label} onSubmit={(event) => { event.preventDefault(); void send(); }}>
       <Stack>
         {asks.name && (
-          <Field label="Name" help="How Photo Wall names this Immich, for example Family.">
+          <Field label="Name" help="How Hearth names this Immich, for example Family.">
             <TextInput value={name} onChange={setName} disabled={busy} />
           </Field>
         )}
@@ -89,7 +89,7 @@ export function ConnectionForm({ label, initial, asks, submitLabel, onSubmit, on
           </Field>
         )}
         {asks.key && (
-          <Field label="API key" help="Make one in Immich › Account settings › API keys. Photo Wall keeps it and never shows it again.">
+          <Field label="API key" help="Make one in Immich › Account settings › API keys. Hearth keeps it and never shows it again.">
             <TextInput value={key} onChange={setKey} type="password" width="long" disabled={busy} />
           </Field>
         )}
@@ -223,7 +223,7 @@ export function LibraryConnection({ connection, onSave, onCheck, checkNote, onRe
           </>
         )}
       >
-        <p>Photo Wall forgets this Immich and its key. Nothing in Immich changes.</p>
+        <p>Hearth forgets this Immich and its key. Nothing in Immich changes.</p>
       </Dialog>
     </Section>
   );

@@ -1,4 +1,4 @@
-"""The Frame page's Picture tab: the display's own settings and Photo Wall's, each on its own, live,
+"""The Frame page's Picture tab: the display's own settings and Hearth's, each on its own, live,
 with Done, Revert and Copy (decision 0022, the picture split, slices S2 and S5; roadmap 1c's Live model,
 design-language §8 row B5; console design §5 Picture, settings #111-#114, #119); display tuning's test
 pattern (#101) and signal range, each with its own probe below.
@@ -54,7 +54,7 @@ SERIAL = "pi-picture"
 PRESENTED = "Presented"
 WAITING = "Sent, waiting for the Frame"
 DISPLAY = "Display (hardware)"
-PHOTO_WALL = "Photo Wall (software)"
+PHOTO_WALL = "Hearth (software)"
 AS_IT_HAS_IT = "As the display has it"
 # Brightness a level of 100; colour preset a list of two named choices; display mode answers a value
 # but lists none (read-only).
@@ -191,8 +191,8 @@ def _edits(page, route):
 
 
 def test_the_tab_shows_both_groups_and_each_slider_sends_its_own_edit(page, registry):
-    """Acceptance 6: Display (hardware) and Photo Wall (software); moving the display's brightness
-    and Photo Wall's contrast sends one edit each, to its own route, and both reach the documents."""
+    """Acceptance 6: Display (hardware) and Hearth (software); moving the display's brightness
+    and Hearth's contrast sends one edit each, to its own route, and both reach the documents."""
     _seen(registry)
     with FakePi(registry), operator_server(registry.db, registry.clock) as origin:
         connect(page, origin, "wall")
@@ -205,7 +205,7 @@ def test_the_tab_shows_both_groups_and_each_slider_sends_its_own_edit(page, regi
         for label in ("Contrast", "Colour temperature", "Gamma"):
             expect(_slider(page, PHOTO_WALL, label)).to_be_visible()
         expect(_picture_tab(page)).not_to_contain_text(re.compile(
-            r"On the display|Photo Wall picture adjustment|Changed on the display's buttons|Panel|calibration|\bgain\b",
+            r"On the display|Hearth picture adjustment|Changed on the display's buttons|Panel|calibration|\bgain\b",
             re.I))
 
         hardware, software = _edits(page, "hardware-edits"), _edits(page, "software-edits")
@@ -351,7 +351,7 @@ def test_list_settings_a_picker_of_exactly_their_choices_and_a_read_only_line_wi
 
 def test_a_value_changed_on_the_displays_buttons_is_shown_not_fought(page, registry):
     """Owner addition (2026-10-12): the Pi re-reads the set codes; a current value other than the one
-    set in Photo Wall says "Changed on the display's buttons", and nothing is written back."""
+    set in Hearth says "Changed on the display's buttons", and nothing is written back."""
     _seen(registry)
     _store(registry, hardware_picture='{"10": 40}')
     with FakePi(registry) as pi, operator_server(registry.db, registry.clock) as origin:
@@ -371,12 +371,12 @@ REMOVED = ("Brightness", "Saturation", "Soft highlights", "Black floor", "LUT am
 
 
 def _typed(page, label):
-    """A typed value of the Photo Wall group (Matched light, Display black)."""
+    """A typed value of the Hearth group (Matched light, Display black)."""
     return _group(page, PHOTO_WALL).get_by_role("spinbutton", name=label, exact=True)
 
 
 def test_the_removed_sliders_are_gone_and_matched_light_is_edited_live(page, registry):
-    """Decision 0028 (owner, 2026-10-15, Q2 B: "the paper replaces them"): the Photo Wall group has no
+    """Decision 0028 (owner, 2026-10-15, Q2 B: "the paper replaces them"): the Hearth group has no
     brightness, saturation, soft highlights, black floor or LUT; Matched light typed as 600 lx is sent
     to light-edits with the Display black in force, reaches the Pi's picture document live, is shown,
     and Done keeps it; the line says White is the Display's own white for the paper match.
@@ -450,7 +450,7 @@ def _positions(registry):
 
 
 def test_copy_to_two_frames_copies_photo_walls_values_and_never_position(page, registry):
-    """Copy (#119): Photo Wall's three of this Frame's display go to two other Frames' displays, and
+    """Copy (#119): Hearth's three of this Frame's display go to two other Frames' displays, and
     each display setting set here where the target offers it the same way (hall: brightness, a level
     of 100 on both); stairs' Pi has not said what its display offers, so brightness is skipped there
     and named. Both Frames' position (fit, corners, readiness) stays as it was."""

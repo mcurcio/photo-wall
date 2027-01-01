@@ -75,7 +75,7 @@ function Channel({ channel, since, actions }: { channel: ChannelView; since: Not
             </Button>
           </>
         )}>
-        <Note>It is told nothing more. Photo Wall forgets its address, so adding it again needs the address again.</Note>
+        <Note>It is told nothing more. Hearth forgets its address, so adding it again needs the address again.</Note>
         {said !== null && <Note live>{said}</Note>}
       </Dialog>
     </Section>
@@ -190,7 +190,7 @@ function Problems({ view, since }: { view: NotificationsView; since: Notificatio
 export function Notifications({ view, since, actions }: NotificationsProps) {
   return (
     <Stack>
-      <Note>Photo Wall tells you when something stays wrong and does not put itself right: a Frame with no picture, a Node that is offline or too hot, a display that does not answer, or a job in Central that keeps failing.</Note>
+      <Note>Hearth tells you when something stays wrong and does not put itself right: a Frame with no picture, a Node that is offline or too hot, a display that does not answer, or a job in Central that keeps failing.</Note>
       <Section title="Where to be told">
         <Stack>
           {view.channels.length === 0 && <EmptyState>Choose where to be told. Until then this page is the only place that says.</EmptyState>}

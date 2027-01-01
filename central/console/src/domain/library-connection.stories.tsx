@@ -35,7 +35,7 @@ export const NoFaceDetection: Story = {
 export const Checking: Story = {
   args: {
     connection: { ...CONNECTED, health: { state: "not_checked" }, immich_user: null, counts: null },
-    checkNote: "Check requested. Photos keep playing while Photo Wall asks Immich.",
+    checkNote: "Check requested. Photos keep playing while Hearth asks Immich.",
   },
 };
 

@@ -219,7 +219,7 @@ export function Shell({ hidden = false }) {
   }, [route, hasSnapshot, navigate]);
 
   useEffect(() => {
-    document.title = entry === null ? "Photo Wall" : `${entry.label} · Photo Wall`;
+    document.title = entry === null ? "Hearth" : `${entry.label} · Hearth`;
   }, [entry]);
 
   const mainRef = useRef(/** @type {HTMLElement|null} */ (null));
@@ -364,7 +364,7 @@ export function Shell({ hidden = false }) {
       </button>
       <header className="shell__header">
         <div className="shell__bar">
-          <span className="shell__wordmark">Photo Wall</span>
+          <span className="shell__wordmark">Hearth</span>
           <div className="shell__status">
             {snapshot !== null && (
               // The house word, everywhere: Central's (Home's read), or Can't tell while that read

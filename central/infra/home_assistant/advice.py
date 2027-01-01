@@ -44,8 +44,8 @@ class HomeAssistantAdvice:
         if reason == DoubtReason.LINK_CLOSED:
             return "Check Home Assistant and its Galleria integration"
         return {"update-galleria": "Update Galleria in Home Assistant (HACS) to its newest release",
-                "update-central": "Update Photo Wall (Central)",
-                "matched": "Photo Wall can't read this Galleria: report a bug"}[
+                "update-central": "Update Hearth (Central)",
+                "matched": "Hearth can't read this Galleria: report a bug"}[
             galleria_advice(self._birth())]
 
     def called(self, reference: Reference) -> str:

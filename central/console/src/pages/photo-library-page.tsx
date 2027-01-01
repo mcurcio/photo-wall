@@ -79,7 +79,7 @@ export function PhotoLibraryPage() {
           [connection.connection_ref]: {
             before,
             message: result.ok
-              ? "Check requested. Photos keep playing while Photo Wall asks Immich."
+              ? "Check requested. Photos keep playing while Hearth asks Immich."
               : `Check request failed: ${connectionRefusalWords(result.error ?? "unreachable")}`,
           },
         }));
@@ -95,8 +95,8 @@ export function PhotoLibraryPage() {
 
   return (
     <Stack>
-      <Note>Photo Wall reads your photos from Immich. It never uploads, edits or deletes anything there.</Note>
-      {read.failed && <Note live>Photo Wall could not read the connections just now; it keeps trying.</Note>}
+      <Note>Hearth reads your photos from Immich. It never uploads, edits or deletes anything there.</Note>
+      {read.failed && <Note live>Hearth could not read the connections just now; it keeps trying.</Note>}
       {connections === null ? (
         <Note>Loading…</Note>
       ) : connections.length === 0 ? (

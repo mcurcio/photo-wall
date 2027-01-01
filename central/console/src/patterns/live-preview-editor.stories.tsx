@@ -6,7 +6,7 @@ import { LivePreviewEditor } from "./live-preview-editor";
 import { ProblemCard } from "./problem-card";
 
 const controls = (
-  <Field label="Brightness — Photo Wall (software)">
+  <Field label="Brightness — Hearth (software)">
     <Slider value={114} min={0} max={150} step={1} unit="%" onCommit={() => {}} />
   </Field>
 );
@@ -40,7 +40,7 @@ export const Acknowledged: Story = { args: { dirty: true } };
 export const Unavailable: Story = {
   args: {
     unavailable: {
-      reason: "Photo Wall could not check this Frame.",
+      reason: "Hearth could not check this Frame.",
       action: { label: "Try again", onAction: () => {} },
     },
   },

@@ -40,7 +40,7 @@ export function useDisplaySetup(frameId: string, shown: boolean): {
 const PLACE_HOW = "Stand the meter's camera about two metres from the Frame, facing it, with the whole screen in "
   + "its picture. Put the grey card flat on the wall beside the Frame, in the room's light and out of the screen's "
   + "glow. Then tap the card's cells in the meter's picture below.";
-const RUN_HOW = "About fifteen minutes. Photo Wall sets the display's own settings first, then steps each room "
+const RUN_HOW = "About fifteen minutes. Hearth sets the display's own settings first, then steps each room "
   + "light off and on through the smart home and puts them back afterwards, then corrects only what the display "
   + "left. Keep people and shadows away from the card.";
 const NO_METER = "No meter is sending pictures. Set up by eye instead, or turn on the Node with the camera.";
@@ -152,8 +152,8 @@ export function MeasuredSetup({ frameId, setup, session, ready, now, onChanged, 
       )}
       {problem !== null && (
         <ProblemCard scope="central" variant="inline" live verdict={{ severity: "notice", label: "Not started", receipt: null }}
-          what="Photo Wall did not start measuring. Try it again." doing={null}
-          details={<Note>{`Photo Wall's answer: ${problem}`}</Note>} />
+          what="Hearth did not start measuring. Try it again." doing={null}
+          details={<Note>{`Hearth's answer: ${problem}`}</Note>} />
       )}
       <Inline>
         {present && (

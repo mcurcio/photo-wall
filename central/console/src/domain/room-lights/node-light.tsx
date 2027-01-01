@@ -52,7 +52,7 @@ export function NodeLight({ sensor, refused, since, unread, note, onSaveSensor, 
     <Stack>
       {unread && <Note>Central did not answer with the house&apos;s lights: this is as last read.</Note>}
       {sensor === undefined ? (
-        <Note>No light Sensor is wired to this Node. Name one to have Photo Wall read it.</Note>
+        <Note>No light Sensor is wired to this Node. Name one to have Hearth read it.</Note>
       ) : (
         <>
           <FactRow label="Light Sensor" tone="set">{sensor.sensor.name}</FactRow>
@@ -80,7 +80,7 @@ export function NodeLight({ sensor, refused, since, unread, note, onSaveSensor, 
       {problem !== null && <Note live>{problem}</Note>}
       {note !== null && <Note live>{note}</Note>}
       {removing && sensor !== undefined && (
-        <RemoveDialog name={sensor.sensor.name} what="Photo Wall forgets this Sensor and its readings."
+        <RemoveDialog name={sensor.sensor.name} what="Hearth forgets this Sensor and its readings."
           onClose={() => setRemoving(false)} onRemove={() => onRemoveSensor(sensor)} />
       )}
     </Stack>

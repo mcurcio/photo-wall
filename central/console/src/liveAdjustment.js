@@ -81,10 +81,10 @@ const REFUSALS = { ...TRIAL_REFUSAL_WORDS, ...POSITION_RESTORE_WORDS, ...LIGHTIN
 /** A refusal's words (REFUSALS); a code outside Central's vocabularies (a lost request, an answer
  * outside its shape) in a general sentence. */
 export function refusalWords(code) {
-  return code === NO_ANSWER ? NO_ANSWER_WORDS : REFUSALS[code] ?? "Photo Wall refused the change.";
+  return code === NO_ANSWER ? NO_ANSWER_WORDS : REFUSALS[code] ?? "Hearth refused the change.";
 }
 const NO_ANSWER = "no_answer";
-const NO_ANSWER_WORDS = "Photo Wall's server did not answer.";
+const NO_ANSWER_WORDS = "Hearth's server did not answer.";
 // The refusals that stop the live adjustment until the operator presses Revert.
 const STOPPING = new Set([
   "trial_baseline_revision_changed", "calibration_revision_conflict", "calibration_trial_baseline_changed",
@@ -134,7 +134,7 @@ export function useVisible() {
  * @typedef {import("./useDraft.js").Lighting} Lighting
  * @typedef {"checking"|"not_admitted"|"unavailable"|"unbound"|"idle"|"connecting"|"waiting"
  *           |"stopped"|"sending"|"shown"} Phase
- *   `not_admitted`: the Node did not start from Photo Wall, so Central offers it no live
+ *   `not_admitted`: the Node did not start from Hearth, so Central offers it no live
  *   adjustment (Central's capability `not_admitted`); `waiting`: another session for
  *   this Frame is running; `stopped`: a refusal stopped it until Revert; `sending`: the latest
  *   change is not shown yet; `shown`: the Node has presented it.

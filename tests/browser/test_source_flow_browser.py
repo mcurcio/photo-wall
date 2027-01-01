@@ -192,8 +192,8 @@ def test_each_check_state_says_its_sentence(page, registry, library, state):
         expect(_pool(page)).to_contain_text(sentence)
         expect(_pool(page)).to_contain_text("Immich is still reading 1 photo")
         # Each left-out reason names who refused the photo (sourceWords.js ORIGINS).
-        expect(_pool(page)).to_contain_text("1 could not be read: Immich sent an answer Photo Wall can't read")
-        expect(_pool(page)).to_contain_text("1 is over Photo Wall's size limits")
+        expect(_pool(page)).to_contain_text("1 could not be read: Immich sent an answer Hearth can't read")
+        expect(_pool(page)).to_contain_text("1 is over Hearth's size limits")
 
 
 def test_the_fixed_line_shows_and_no_archived_or_hidden_switch_exists(page, registry, library):
@@ -230,7 +230,7 @@ def test_a_saved_sources_card_says_its_state_and_check_now_asks_once(page, regis
         page.on("request", lambda r: posts.append(r.url) if r.url.endswith("/checks") else None)
         source_card_action(page, card, "family", "Check now")
         expect(card.get_by_role("status")).to_have_text(
-            "Check requested. Photos keep playing while Photo Wall reads Immich.")
+            "Check requested. Photos keep playing while Hearth reads Immich.")
         assert [url.rsplit("/v1", 1)[1] for url in posts] == ["/operator/sources/family%3A1/checks"]
 
 

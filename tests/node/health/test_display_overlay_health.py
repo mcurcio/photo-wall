@@ -596,7 +596,7 @@ def test_a_failed_send_closes_the_link():
 
 # -- Central's card (manager v6: the Frame shows Central's error when it blacks the Frame) -------
 
-CENTRAL_WORDS = ("Photo Wall can't read Family Room · since 26 Oct 15:35",
+CENTRAL_WORDS = ("Hearth can't read Family Room · since 26 Oct 15:35",
                  "Drawn with its last word: off · see Needs attention")
 
 

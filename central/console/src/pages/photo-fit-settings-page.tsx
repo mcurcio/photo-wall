@@ -184,7 +184,7 @@ export function PhotoFitSettingsPage({ snapshot }: { snapshot: object | null }) 
   };
   return (
     <Stack>
-      <Note>How Photo Wall decides whether a photo fills a Frame. They apply to every Frame and every Scene.</Note>
+      <Note>How Hearth decides whether a photo fills a Frame. They apply to every Frame and every Scene.</Note>
       <Section title="Photo fit">
         {rows(SHOWN)}
         <Disclosure summary="Advanced">

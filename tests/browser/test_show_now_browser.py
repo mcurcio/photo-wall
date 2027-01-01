@@ -342,7 +342,7 @@ def test_the_activation_key_outlives_steps_sections_the_wall_and_the_overlay(pag
             status=401, content_type="application/json", body='{"error": "unauthorized"}'))
         with page.expect_response(SNAPSHOT):
             page.clock.run_for(5000)
-        expect(page.get_by_role("heading", name="Sign in to Photo Wall")).to_be_visible()
+        expect(page.get_by_role("heading", name="Sign in to Hearth")).to_be_visible()
         page.unroute(SNAPSHOT)
         submit_sign_in(page)
 

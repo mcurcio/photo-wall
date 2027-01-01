@@ -79,7 +79,7 @@ def test_slate_background_is_opaque_or_the_testing_alpha(testing, alpha):
 def test_slate_base_page_text_and_geometry_at_1280():
     page = render_slate("HDMI-A-1", 1280, 720, "output_mode_changed", False, area=WHOLE)
     assert page[1:] == (
-        Text(48, 90, 36, "Photo Wall", WHITE, "sans"),
+        Text(48, 90, 36, "Hearth", WHITE, "sans"),
         Text(48, 150, 24, "Display mode changed - checking Player output", WHITE, "sans"),
         Text(48, 215, 20, "Output HDMI-A-1  |  1280 x 720 pixels", WHITE, "sans"),
         Text(48, 260, 20, "Frame binding unconfirmed", WHITE, "sans"),

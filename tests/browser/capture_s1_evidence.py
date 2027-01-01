@@ -5,7 +5,7 @@ CI never collects it). Run by path against a built console and the test database
         -q tests/browser/capture_s1_evidence.py --browser chromium
 
 The varied wall of capture_photo_5a_evidence.py, plus two 6,000 x 4,000 GIF photos (Immich
-keeps no full-size copy of a GIF and Photo Wall cannot read the original, so only its preview
+keeps no full-size copy of a GIF and Hearth cannot read the original, so only its preview
 counts): one whose preview is not measured yet ("1 waiting to be measured") and one whose
 1,440 x 960 preview is too small for living-room's 1,920 x 1,080 Frame output ("too small for
 this Frame"). A photo larger than a Frame needs is never refused (2026-10-26), so there is no Pi

@@ -30,7 +30,7 @@ export const Change: Story = {};
 /** A remove: what is forgotten, and the danger button. */
 export const Remove: Story = {
   render: () => (
-    <RemoveDialog name="Bookshelf spot" what="Photo Wall forgets this light." onClose={() => undefined}
+    <RemoveDialog name="Bookshelf spot" what="Hearth forgets this light." onClose={() => undefined}
       onRemove={async () => null} />
   ),
 };

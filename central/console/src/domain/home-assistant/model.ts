@@ -18,7 +18,7 @@ export function heardWords(view: HomeAssistantStatesView, since: (epochSeconds: 
 /** Why a state was not recorded, in words: every code Central has (a code without words fails the typecheck). */
 export const REFUSED_WORDS: Record<ReportRefusal, string> = {
   unknown_address: "No room light, Sensor or colour sensor is linked to this entity yet. Pick it on House › Lights.",
-  unreadable: "Not a state Photo Wall reads: check the entity in Home Assistant.",
+  unreadable: "Not a state Hearth reads: check the entity in Home Assistant.",
   out_of_range: "A value outside what a light or sensor reports: check the entity in Home Assistant.",
 };
 
@@ -49,11 +49,11 @@ export function versionWords(galleria: GalleriaView, since: (epochSeconds: numbe
  * version: an older Galleria, update it; one built for an older contract than Central's: update it. */
 export function updateWords(view: HomeAssistantStatesView): string | null {
   if (!view.galleria.update) return null;
-  if (view.galleria.version !== null) return "Update Galleria in HACS: this version is too old for this Photo Wall";
+  if (view.galleria.version !== null) return "Update Galleria in HACS: this version is too old for Hearth";
   if (view.heard_at === null) {
     return "Galleria has not been heard from: install it in HACS and add it in Home Assistant (runbook: Connect Home Assistant)";
   }
-  return "Galleria has not said its version, so it is too old for this Photo Wall: update it in HACS";
+  return "Galleria has not said its version, so it is too old for Hearth: update it in HACS";
 }
 
 /** An entity's name as the page lists it: its friendly name, else its entity id. */

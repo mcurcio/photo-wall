@@ -99,7 +99,7 @@ def _expire_on_next_poll(page):
 def _expect_overlay(page):
     """The sign-in overlay is up, over a confirmation the shell still holds open, and its
     token field has focus."""
-    expect(page.get_by_role("heading", name="Sign in to Photo Wall")).to_be_visible()
+    expect(page.get_by_role("heading", name="Sign in to Hearth")).to_be_visible()
     expect(page.get_by_text("Your unsaved work is kept until you sign in again.")).to_be_visible()
     expect(page.get_by_role("banner")).to_be_hidden()
     token = page.get_by_label("Operator token", exact=True)
@@ -134,7 +134,7 @@ def test_a_poll_401_under_an_open_confirmation_signs_in_by_mouse_and_keeps_it(pa
 
         # The confirmation is where it was, with what was typed and focus back in it (modal
         # again, so the shell's banner stays out of the accessibility tree until it closes).
-        expect(page.get_by_role("heading", name="Sign in to Photo Wall")).to_be_hidden()
+        expect(page.get_by_role("heading", name="Sign in to Hearth")).to_be_hidden()
         expect(dialog).to_be_visible()
         expect(typed).to_have_value(name[:3])
         expect(typed).to_be_focused()
@@ -165,7 +165,7 @@ def test_a_poll_401_under_the_reboot_dialog_signs_in_and_keeps_it_unsent(page, r
         page.keyboard.type(ADMIN)
         page.keyboard.press("Enter")
 
-        expect(page.get_by_role("heading", name="Sign in to Photo Wall")).to_be_hidden()
+        expect(page.get_by_role("heading", name="Sign in to Hearth")).to_be_hidden()
         expect(dialog).to_be_visible()
         dialog.get_by_role("button", name="Cancel", exact=True).click()
         expect(page.get_by_role("banner")).to_be_visible()
@@ -192,7 +192,7 @@ def test_a_write_401_from_a_confirmation_signs_in_by_keyboard_and_keeps_it(page,
         page.keyboard.press("Enter")
 
         expect(page.get_by_role("banner")).to_be_visible()
-        expect(page.get_by_role("heading", name="Sign in to Photo Wall")).to_be_hidden()
+        expect(page.get_by_role("heading", name="Sign in to Hearth")).to_be_hidden()
         # The confirmation is still open and usable, and focus is back inside it.
         expect(dialog).to_be_visible()
         assert page.evaluate(

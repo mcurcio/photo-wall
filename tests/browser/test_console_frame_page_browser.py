@@ -401,7 +401,7 @@ def test_a_pi_that_did_not_start_from_photo_wall_says_so_and_offers_no_controls(
         sign_in(page, origin)
         frame = open_frame(page, FRAME, "position")
         expect(frame.get_by_role("status")).to_contain_text(
-            "This Frame's Node did not start from Photo Wall")
+            "This Frame's Node did not start from Hearth")
         expect(frame.get_by_role("link", name="Open the Node's page", exact=True)).to_have_attribute(
             "href", re.compile(r"^#/hardware/device-"))
         expect(frame.get_by_role("group", name="Picture position")).to_have_count(0)
@@ -1075,7 +1075,7 @@ def test_a_passing_refusal_keeps_the_session_and_clears_itself(page, registry, s
         }""")
         sessions.fail["keepalive"] = (409, "trial_display_unavailable")
         page.wait_for_function("text => window.alerts.some((alert) => alert.includes(text))",
-                               arg="This Frame can't be reached. Photo Wall keeps trying.", timeout=5_000)
+                               arg="This Frame can't be reached. Hearth keeps trying.", timeout=5_000)
         expect(frame.get_by_role("alert")).to_have_count(0)
         page.wait_for_timeout(IDLE_SECONDS * 2 * 1000)
         assert sessions.count("begin") == 1, sessions.sent

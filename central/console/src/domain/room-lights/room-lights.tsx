@@ -54,8 +54,8 @@ const COLOUR_SENSOR_NOTE = "A colour sensor tells the colour of a light no bulb 
 type Kind = RoomLight["kind"];
 const KIND_LABELS: Record<Kind, string> = { reported: "Reports itself", measured: "Measured by a Sensor", fixed: "Always on" };
 const KIND_HELP: Record<Kind, string> = {
-  reported: "The light tells Photo Wall whether it is on and how bright.",
-  measured: "A Sensor near it reads its light: for daylight, or a light with no switch Photo Wall hears.",
+  reported: "The light tells Hearth whether it is on and how bright.",
+  measured: "A Sensor near it reads its light: for daylight, or a light with no switch Hearth hears.",
   fixed: "Always on, at full: a light nobody switches.",
 };
 
@@ -161,10 +161,10 @@ function LightDialog({ view, house, heard, onClose, onSave }: {
             <Field label="Name">
               <TextInput value={draft.name} onChange={(name) => change({ name })} disabled={busy} />
             </Field>
-            <Field label="How Photo Wall knows it is on" help={KIND_HELP[draft.kind]}>
+            <Field label="How Hearth knows it is on" help={KIND_HELP[draft.kind]}>
               {/* Another kind takes its default colour source (its bulb's own for a light that reports
                   itself); back to the light's own kind, its own source. */}
-              <SegmentedControl label="How Photo Wall knows it is on" value={draft.kind} options={kinds} disabled={busy}
+              <SegmentedControl label="How Hearth knows it is on" value={draft.kind} options={kinds} disabled={busy}
                 onChange={(kind) => change({ kind, colour: kind === before?.kind ? first.colour : COLOUR_SOURCES[kind][0].value })} />
             </Field>
             {smartLights.length === 0 && before?.kind !== "reported" && <Note>{NO_SMART_LIGHT}</Note>}
@@ -297,7 +297,7 @@ type Removing = { kind: "light"; light: RoomLightView } | { kind: "sensor"; sens
   | { kind: "colour-sensor"; sensor: ColourSensorView } | null;
 
 /**
- * House › Lights: the house's real lights, each with how Photo Wall knows it is on, its colour line
+ * House › Lights: the house's real lights, each with how Hearth knows it is on, its colour line
  * (its colour and where it comes from), its last state and when it was last heard; the Sensors, each
  * with where it is, its last reading and the light it measures; the colour sensors, each with where
  * it is, its last colour and the lights that follow it. Lights are added, changed and removed here,
@@ -321,7 +321,7 @@ export function RoomLights({
   return (
     <Stack>
       <Note>
-        The real lights in the house. Photo Wall only watches them: each Frame lights its picture as these lights
+        The real lights in the house. Hearth only watches them: each Frame lights its picture as these lights
         fall on a print in its place.
       </Note>
       <Stack>
@@ -420,15 +420,15 @@ export function RoomLights({
         <ColourSensorDialog house={view} heard={heard} onClose={() => setEditing(null)} onSave={onSaveColourSensor} />
       )}
       {removing?.kind === "light" && (
-        <RemoveDialog name={removing.light.light.name} what="Photo Wall forgets this light." onClose={() => setRemoving(null)}
+        <RemoveDialog name={removing.light.light.name} what="Hearth forgets this light." onClose={() => setRemoving(null)}
           onRemove={() => onRemoveLight(removing.light)} />
       )}
       {removing?.kind === "sensor" && (
-        <RemoveDialog name={removing.sensor.sensor.name} what="Photo Wall forgets this Sensor and its readings."
+        <RemoveDialog name={removing.sensor.sensor.name} what="Hearth forgets this Sensor and its readings."
           onClose={() => setRemoving(null)} onRemove={() => onRemoveSensor(removing.sensor)} />
       )}
       {removing?.kind === "colour-sensor" && (
-        <RemoveDialog name={removing.sensor.sensor.name} what="Photo Wall forgets this colour sensor and its colour."
+        <RemoveDialog name={removing.sensor.sensor.name} what="Hearth forgets this colour sensor and its colour."
           onClose={() => setRemoving(null)} onRemove={() => onRemoveColourSensor(removing.sensor)} />
       )}
     </Stack>

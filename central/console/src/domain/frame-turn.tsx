@@ -39,7 +39,7 @@ export interface FrameTurnChoiceProps {
 const OPTIONS = TURNS.map((turn) => ({ value: String(turn), label: TURN_WORDS[turn] }));
 const QUESTION = "Which way is the top of the screen?";
 const HELP = "Which way the display's top edge points as it hangs on the wall: the edge at the top when the display "
-  + "stands on its feet (where its logo reads the right way up). Photo Wall turns the picture to match.";
+  + "stands on its feet (where its logo reads the right way up). Hearth turns the picture to match.";
 
 /** Central's refusal of a turn, in the operator's words. */
 function refusal(code: string): string {
@@ -49,7 +49,7 @@ function refusal(code: string): string {
     case "unknown_frame":
       return "This Frame no longer exists.";
     default:
-      return "Photo Wall did not take the choice. Choose again.";
+      return "Hearth did not take the choice. Choose again.";
   }
 }
 
@@ -82,7 +82,7 @@ export function FrameTurnChoice({ turn, sending, answer, positionHref, onChoose 
           verdict={{ severity: "todo", label: "Not turned", receipt: null }}
           what={answer.words}
           doing={null}
-          details={answer.code === null ? undefined : <Note>{`Photo Wall's answer: ${answer.code}`}</Note>}
+          details={answer.code === null ? undefined : <Note>{`Hearth's answer: ${answer.code}`}</Note>}
         />
       ) : null}
     </Section>
@@ -117,7 +117,7 @@ export function FrameTurn({ frameId, turn, generation }: FrameTurnProps): React.
         setAnswer({ kind: "refused", words: refusal(code), code });
       }
     } catch (failure) {
-      setAnswer({ kind: "refused", words: "Photo Wall's server did not answer. Choose again.",
+      setAnswer({ kind: "refused", words: "Hearth's server did not answer. Choose again.",
         code: (failure as Error)?.message ?? null });
     } finally {
       setSending(null);

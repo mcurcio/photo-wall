@@ -62,7 +62,7 @@ def test_galleria_s_version_says_when_central_heard_it(said):
 
 def test_the_update_line_tells_never_heard_old_and_too_old_apart(said):
     assert said["current"]["update"] is None
-    assert said["too-old"]["update"] == "Update Galleria in HACS: this version is too old for this Photo Wall"
-    assert said["old"]["update"] == "Galleria has not said its version, so it is too old for this Photo Wall: update it in HACS"
+    assert said["too-old"]["update"] == "Update Galleria in HACS: this version is too old for Hearth"
+    assert said["old"]["update"] == "Galleria has not said its version, so it is too old for Hearth: update it in HACS"
     assert said["never-heard"]["update"] == (
         "Galleria has not been heard from: install it in HACS and add it in Home Assistant (runbook: Connect Home Assistant)")

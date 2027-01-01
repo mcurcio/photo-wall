@@ -345,7 +345,7 @@ export function usePowerSettingsSave(view: FramePowerView | null, refresh: () =>
     } else {
       setEdited(null);
       setSaving({ label, state: "error", error: result.error === "unreachable"
-        ? "Photo Wall's server did not answer." : `Photo Wall's answer: ${result.error}` });
+        ? "Hearth's server did not answer." : `Hearth's answer: ${result.error}` });
     }
     void refresh();
   };
@@ -410,9 +410,9 @@ export function FramePower({ frameId, why, readAt = null }: { frameId: string; w
         scope="central"
         variant="inline"
         verdict={{ severity: "unknown", label: "Can't tell", receipt: null }}
-        what="Photo Wall's server did not answer with this Frame's power."
+        what="Hearth's server did not answer with this Frame's power."
         doing="The page tries again by itself."
-        details={<Note>{`Photo Wall's answer: ${read.error}`}</Note>}
+        details={<Note>{`Hearth's answer: ${read.error}`}</Note>}
       />
     );
   } else {
@@ -443,7 +443,7 @@ export function FramePower({ frameId, why, readAt = null }: { frameId: string; w
           verdict={{ severity: "todo", label: "Not sent", receipt: null }}
           what="This was not sent. Try it again."
           doing={null}
-          details={<Note>{`Photo Wall's answer: ${problem}`}</Note>}
+          details={<Note>{`Hearth's answer: ${problem}`}</Note>}
         />
       )}
     </Section>

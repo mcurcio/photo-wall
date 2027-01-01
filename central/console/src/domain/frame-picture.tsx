@@ -54,7 +54,7 @@ export interface FramePictureProps {
 }
 
 export const DISPLAY_GROUP = "Display (hardware)";
-export const PHOTO_WALL_GROUP = "Photo Wall (software)";
+export const PHOTO_WALL_GROUP = "Hearth (software)";
 const AS_IT_HAS_IT = "As the display has it";
 const NOT_CONNECTED = "Applies when the display is connected";
 const NO_CHANGE = "100 % changes nothing";
@@ -71,7 +71,7 @@ const BLACK_HELP = "How bright the display's black is, as a percent of its white
 const WHITE_FOR_THE_MATCH = "The White pattern is the Display's own white, through none of a Frame's lighting: match "
   + "the sheet against it, then type the lux the meter reads at the Frame.";
 const CHECKING = "Checking what this display offers…";
-const CHECKED_WHEN_CONNECTED = "Photo Wall checks what this display offers when it is connected";
+const CHECKED_WHEN_CONNECTED = "Hearth checks what this display offers when it is connected";
 const NOT_OFFERED = "Not offered by this display at its last check";
 // The Select's value for "As the display has it" (a choice's own value is its byte, in decimal).
 const AS_IT_HAS_IT_OPTION = "as-the-display-has-it";
@@ -117,11 +117,11 @@ const PAPER_SIZES: readonly { paper: PaperSize; label: string }[] = [
 // link here, never quote.
 const PATTERN_HOW: Record<TestPattern, string> = {
   white: "Tape a sheet of white paper beside the Frame and match its white, then type the lux the meter reads as Matched light.",
-  "target-pre-software": `Judges the display's own settings: the target skips every Photo Wall step. ${TARGET_HOW}`,
-  "target-post-software": `Judges Photo Wall's settings: the target goes through them. ${TARGET_HOW}`,
+  "target-pre-software": `Judges the display's own settings: the target skips every Hearth step. ${TARGET_HOW}`,
+  "target-post-software": `Judges Hearth's settings: the target goes through them. ${TARGET_HOW}`,
   "grey-ramp": "Every step should be told apart: the darkest from black, the lightest from white.",
-  "patch-raw": "A flat colour the setup measures with the meter, through none of Photo Wall's steps.",
-  patch: "A flat colour the setup measures with the meter, through Photo Wall's steps.",
+  "patch-raw": "A flat colour the setup measures with the meter, through none of Hearth's steps.",
+  patch: "A flat colour the setup measures with the meter, through Hearth's steps.",
   drawing: "A step of the setup by eye, on the Frame's Overview.",
   "black-level": "Switch Signal range between Full and Limited. Black darker on Full with every step visible: "
     + "keep Full. Steps vanish into black on Full: choose Limited. No change: the display follows the Node, the glow "
@@ -255,7 +255,7 @@ function displayValue(row: HardwareSettingView, value: number): string {
  * here alone; set here but not offered at the display's last check; whether the display took the
  * latest write or was changed on its own buttons since (Central's judgement,
  * central/displays/hardware.py `changed_on_buttons`; never while the operator's own change is in
- * flight); else the value set in Photo Wall, a level as a percent of its range with the display's
+ * flight); else the value set in Hearth, a level as a percent of its range with the display's
  * own count second ("46 % (117 of 255)"), a list setting by its choice's name ("6500 K"). Three
  * states never share one null: not connected (the tab's own line), not checked yet (`offeredKnown`
  * false) and not offered at the last check.
@@ -366,11 +366,11 @@ export function panelBlackWords(black: number): string {
   return unitWords(black * PERCENT, "%");
 }
 
-/** Photo Wall (software): contrast 0–150 % (100 % changes nothing), colour temperature and gamma,
+/** Hearth (software): contrast 0–150 % (100 % changes nothing), colour temperature and gamma,
  * then the Display's light: Matched light, the lux at the Frame when the White pattern matched a
  * sheet of paper, and Display black, the display's black as a percent of its white, both typed and
  * sent together, live. Each slider shows its own value; the notes say only what changes nothing.
- * The picture Photo Wall sends, never the display's own brightness; the room's light and a Frame's
+ * The picture Hearth sends, never the display's own brightness; the room's light and a Frame's
  * paper set the rest. */
 export function PhotoWallSettings({ view, session, ready }: { view: View; session: PictureSession; ready: boolean }) {
   const { software } = session.draft;
@@ -424,7 +424,7 @@ function SetupEntry({ frameId, frameName, onMeasure, ready, setup, now }: {
         <OwnerLinks links={[{ text: `Set up ${frameName}`, href: formatRoute({ section: "wall", id: frameId, tab: "overview" }) }]} />
         {metered && (
           <>
-            <Note>Or measure it with the meter, about fifteen minutes: the display, then the room&apos;s lights, then Photo Wall&apos;s correction.</Note>
+            <Note>Or measure it with the meter, about fifteen minutes: the display, then the room&apos;s lights, then Hearth&apos;s correction.</Note>
             <Inline><Button disabled={!ready} onClick={onMeasure}>Measure with the meter</Button></Inline>
           </>
         )}
@@ -433,7 +433,7 @@ function SetupEntry({ frameId, frameName, onMeasure, ready, setup, now }: {
   );
 }
 
-/** Copy to other Frames (#119): all of Photo Wall's values and the display settings set here, never position. */
+/** Copy to other Frames (#119): all of Hearth's values and the display settings set here, never position. */
 function CopyToFrames({ frameId, otherFrames, blocked, names, now }: {
   frameId: string; otherFrames: readonly string[]; blocked: string | null; names: Readonly<Record<string, string>>;
   now: number;
@@ -467,7 +467,7 @@ function CopyToFrames({ frameId, otherFrames, blocked, names, now }: {
     <Disclosure summary="Copy to other Frames">
       <Stack>
         <Note>
-          Copies all of this display&apos;s kept Photo Wall settings, and the display settings set here where the
+          Copies all of this display&apos;s kept Hearth settings, and the display settings set here where the
           other display offers them, to the displays of the Frames you choose. Each Frame&apos;s position
           stays as it is.
         </Note>
@@ -502,9 +502,9 @@ function CopyToFrames({ frameId, otherFrames, blocked, names, now }: {
             variant="inline"
             live
             verdict={{ severity: "notice", label: "Not copied", receipt: null }}
-            what="Photo Wall did not copy the picture settings. Try it again."
+            what="Hearth did not copy the picture settings. Try it again."
             doing={null}
-            details={<Note>{`Photo Wall's answer: ${problem}`}</Note>}
+            details={<Note>{`Hearth's answer: ${problem}`}</Note>}
           />
         )}
       </Stack>
@@ -518,8 +518,8 @@ function CopyToFrames({ frameId, otherFrames, blocked, names, now }: {
  * test pattern to tune against and the signal range first (you tune by looking at a pattern, and
  * read the Black level by switching the range), then two groups of the display that feeds this
  * Frame, set apart and never coupled. Display (hardware) is the display's own
- * settings that it offers, each untouched until someone sets it here; Photo Wall (software) changes
- * the picture Photo Wall sends and never claims to be the display's brightness. They belong to the
+ * settings that it offers, each untouched until someone sets it here; Hearth (software) changes
+ * the picture Hearth sends and never claims to be the display's brightness. They belong to the
  * display and move with it. Every change is sent as it is made; Done keeps it once the Node shows it,
  * Revert puts back what was there. Copy to other Frames copies the kept values.
  */
@@ -598,7 +598,7 @@ export function FramePicture({ frameId, frameName, session, otherFrames, setup, 
             what={error.words}
             doing={null}
             action={{ label: "Revert", onAction: () => { void session.revert(); } }}
-            details={<Note>{`Photo Wall's answer: ${error.code}`}</Note>}
+            details={<Note>{`Hearth's answer: ${error.code}`}</Note>}
           />
         )}
       />

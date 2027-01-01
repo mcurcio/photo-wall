@@ -20,7 +20,7 @@ export interface LiveAdjustmentProps {
   adjustment: Adjustment;
   /** What is adjusted, for the words: "position", "picture". */
   noun: string;
-  /** The Frame's Node's page, for a Node that did not start from Photo Wall. */
+  /** The Frame's Node's page, for a Node that did not start from Hearth. */
   nodeHref: string | null;
   /** The saved values must be confirmed on the display, in words (LivePreviewEditor `unconfirmed`). */
   unconfirmed?: string;
@@ -40,12 +40,12 @@ function unavailableWords(adjustment: Adjustment, noun: string, nodeHref: string
     case "not_admitted":
       return (
         <>
-          {`This Frame's Node did not start from Photo Wall, so its ${noun} cannot be changed here. Start it from Photo Wall, then come back.`}
+          {`This Frame's Node did not start from Hearth, so its ${noun} cannot be changed here. Start it from Hearth, then come back.`}
           {nodeHref !== null && <>{" "}<Link href={nodeHref}>Open the Node&apos;s page</Link></>}
         </>
       );
     case "unavailable":
-      return "Photo Wall could not check this Frame.";
+      return "Hearth could not check this Frame.";
     case "unbound":
       return "Choose which Node and HDMI port feed this Frame first (Hardware tab).";
     default:
@@ -56,7 +56,7 @@ function unavailableWords(adjustment: Adjustment, noun: string, nodeHref: string
 function statusWords(adjustment: Adjustment): string {
   switch (adjustment.phase) {
     case "waiting":
-      return "Someone else is adjusting this Frame. Photo Wall connects as soon as they finish.";
+      return "Someone else is adjusting this Frame. Hearth connects as soon as they finish.";
     case "stopped":
       return "Your changes are not being sent to the Frame.";
     default:
@@ -111,9 +111,9 @@ export function LiveAdjustment({
           live
           verdict={{ severity: error.stops ? "alarm" : "notice", label: error.stops ? "Not sent" : "Retrying", receipt: null }}
           what={error.words}
-          doing={error.stops ? null : "Photo Wall keeps trying."}
+          doing={error.stops ? null : "Hearth keeps trying."}
           action={{ label: "Revert", onAction: () => { void adjustment.revert(); } }}
-          details={<Note>{`Photo Wall's answer: ${error.code}`}</Note>}
+          details={<Note>{`Hearth's answer: ${error.code}`}</Note>}
         />
       )}
     />

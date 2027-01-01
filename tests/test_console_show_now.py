@@ -265,7 +265,7 @@ def test_covering_priority_and_the_show_now_model():
     assert out["sceneFrames"] == [["a", "b", "c"], []]
     assert out["sceneSourceRefs"] == [["a:1", "child:1", "nested:1", "outro:1", "z:2"], [], []]
     assert out["authoredMedia"] == [True, True, False, False]
-    requested = "Check requested. Photos keep playing while Photo Wall reads Immich."
+    requested = "Check requested. Photos keep playing while Hearth reads Immich."
     assert out["checkFeedback"] == {
         "unknown": "The request's outcome is unknown. Look at the Source's state before asking again.",
         "failed": "Check request failed: source unknown.",

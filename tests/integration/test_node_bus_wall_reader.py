@@ -221,8 +221,8 @@ WASHED = FrameLighting(mat_depth_mm=0, lights=(WashLight(light=LIGHT, lux=150, r
                        paper=Paper(whiteness=.9, ink_density=2))
 
 
-DOUBT = CentralWords(line1="Photo Wall can't read Bookshelf Spot · since 29 Oct 18:05",
-                     line2="Its last word: off (26 Oct 15:35) · see Needs attention in Photo Wall")
+DOUBT = CentralWords(line1="Hearth can't read Bookshelf Spot · since 29 Oct 18:05",
+                     line2="Its last word: off (26 Oct 15:35) · see Needs attention in Hearth")
 
 
 def _wash(change: int, on: bool, doubt: CentralWords | None = None) -> RoomLightsDocument:

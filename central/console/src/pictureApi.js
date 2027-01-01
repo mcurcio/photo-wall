@@ -35,7 +35,7 @@ import { apiWrite } from "./apiWrite.js";
  * @typedef {"applied"|"unsupported"|"failed"} SignalResult
  * @typedef {"white"|"grey-ramp"|"black-level"|"target-pre-software"|"target-post-software"|"patch-raw"|"patch"|"drawing"} TestPattern
  *   The two targets are the screen target (calibration targets, decision 0026): drawn raw, through no
- *   Photo Wall step (pre-software), or through them (post-software); either, in any order.
+ *   Hearth step (pre-software), or through them (post-software); either, in any order.
  * @typedef {"letter"|"a4"|"4x6"} PaperSize   The paper the paper target is printed on (4x6: a 4 x 6 in
  *   photo print, carrying fewer squares of the same size).
  * @typedef {"waiting"|"shown"|"ended"} TestPatternState
@@ -113,7 +113,7 @@ export function editHardware(sessionId, edit) {
 }
 
 /**
- * One Photo Wall setting at one value (POST …/software-edits).
+ * One Hearth setting at one value (POST …/software-edits).
  *
  * @param {string} sessionId
  * @param {{setting: SoftwareSetting, value: number, expected_sequence: number}} edit

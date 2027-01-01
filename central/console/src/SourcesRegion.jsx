@@ -42,7 +42,7 @@ function editorKey(route) {
  * INLINE (flow/handOff.js): when the Scene editor hands off to "sources", a new editor opens and
  * says whom it is for; Save returns there with `{sourceRef}`, Back returns with nothing.
  *
- * Photo Wall selects media that lives in the photo library; it never uploads, edits or deletes
+ * Hearth selects media that lives in the photo library; it never uploads, edits or deletes
  * anything there.
  *
  * @param {{snapshot: object|null, route: import("./routes.js").Route|null,
@@ -124,7 +124,7 @@ export function SourcesRegion({ snapshot, route, navigate, markDraft, handOffs }
           <HeadingLevel level={3}>
           <p className="showrunner__region-note">
             A Photo source asks Immich for photos: albums, people, a place, dates, favourites and tags,
-            minus what you leave out. Photo Wall never uploads, edits or deletes anything there.
+            minus what you leave out. Hearth never uploads, edits or deletes anything there.
           </p>
           {saved !== null && <p className="flow__status-line" role="status">{saved}</p>}
           <SourceList sources={sources} nameOf={(deviceId) => nodeSaid(nodeName(snapshot, null, deviceId))} now={mediaNow(snapshot)} navigate={navigate} resume={open?.key === NEW} />
