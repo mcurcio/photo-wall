@@ -856,6 +856,7 @@ Matches are rows of `setup_matches`; nothing edits one, and Undo withdraws it. T
 | Does it hold?: "The TV changes its own light. Your matches count, and may drift." | The TV dims dark pictures (an energy saver, a local dimming mode) | Nothing, or switch that off and open the tool again |
 | The grey band: "Patchy. Photo Wall does without it." | The TV scales or sharpens the picture | Nothing, or set the picture size to the whole picture and sharpness to 0, then look again. Greys comes from the lamps meanwhile |
 | "The TV's light or signal may have changed since" or "Made before the TV changed" | The matches belong to another setting of the TV; they stay in use | One card match: **Tonight's room** |
+| "A lamp changed while you matched, so this starts again" | A room light went on or off, or changed its level or color, during a card match | Leave the lights as they are and match again. If it keeps happening, pause what changes them (a schedule, an adaptive-lighting integration) |
 | "The lamps do not add up" | The lamps matched one by one do not make the lamps together | Do **Greys**, then **Tonight's room** again; no value was changed |
 | "Not followed yet: Sofa lamp" | Home Assistant did not report it within 30 s | **I switched it**, or **They share one switch**, or **Skip this one** |
 | A tool says "After dark" | Lamps can't be told from daylight | Come back after dark |

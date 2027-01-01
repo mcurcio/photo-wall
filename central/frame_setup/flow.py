@@ -15,7 +15,7 @@ values stay in use until a card match ties the new state.
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Final
 from uuid import UUID
@@ -80,6 +80,9 @@ REMOTE_STEP: Final = 0.2                # the phone's first step once the remote
 STEADY_SECONDS: Final = 8.0             # how long the patch's surround stays dark, then bright
 MANY_CARDS: Final = (1, 2, 3)
 AT_LIMIT: Final = "at-limit"
+LIGHT_CHANGED: Final = "light-changed"
+LEVEL_MOVED: Final = .03                # a lamp this far from its level, a share of full, gives other light
+COLOUR_MOVED: Final = .10               # its colour, a channel's share of its light
 
 
 class Answer(Model):
@@ -112,6 +115,7 @@ class Sitting(Model):
     colour_last: str | None = None
     colour_asks: int = 0
     draft: tuple[CardDrive, ...] = ()
+    under: tuple[LitLight, ...] | None = None   # the lamps at the match's first answer, where they are left as they are
     closeness: Closeness | None = None
     direction: int | None = None
     lamps: dict[RoomLightId, float] | None = None
@@ -327,7 +331,20 @@ def answered(sitting: Sitting, answer: Answer, house: House) -> Outcome:
     step = STEPS[step_of(sitting)]
     if answer.choice not in step.answers and answer.choice != _PICKED.get(step.control):
         raise SetupRefused("not_an_answer")
+    if sitting.lamps is None and can_restart(sitting) and sitting.ask is not Ask.SQUARE:
+        lamps = tuple(lit for lit in lit_lights(sitting, house) if not lit.measured)
+        if sitting.under is not None and _moved(sitting.under, lamps):      # seen under two lights: it tells of neither
+            return Outcome(_restarted(sitting, facts(house)).model_copy(update={"hint": LIGHT_CHANGED}))
+        sitting = sitting.model_copy(update={"under": lamps if sitting.under is None else sitting.under})
     return _STEPS[sitting.ask](sitting, answer, facts(house))
+
+
+def _moved(before: Sequence[LitLight], now: Sequence[LitLight]) -> bool:
+    """Whether a lamp went on or off, or changed its level or its colour enough to be seen on the card."""
+    was = {lit.light: lit for lit in before}
+    return was.keys() != {lit.light for lit in now} or any(
+        abs(lit.level - was[lit.light].level) > LEVEL_MOVED
+        or max(abs(a - b) for a, b in zip(lit.colour, was[lit.light].colour, strict=True)) > COLOUR_MOVED for lit in now)
 
 
 def not_following(sitting: Sitting, house: House) -> tuple[HouseLight, ...]:
@@ -342,7 +359,7 @@ def not_following(sitting: Sitting, house: House) -> tuple[HouseLight, ...]:
             continue
         if not lamp.lamp:
             waiting.append(lamp)
-        elif lamp.on != (level > 0) or (level > 0 and lamp.dimmable and abs((lamp.level or 0.0) - level) > .03):
+        elif lamp.on != (level > 0) or (level > 0 and lamp.dimmable and abs((lamp.level or 0.0) - level) > LEVEL_MOVED):
             waiting.append(lamp)
     return tuple(waiting)
 
@@ -555,7 +572,8 @@ def _match(sitting: Sitting, kind: Kind, known: Facts, *, light: RoomLightId | N
         sitting = sitting.model_copy(update={"switched": ()})
     sitting = sitting.model_copy(update={
         "ask": Ask.PAD, "kind": kind, "light": light, "low": low, "card": card, "lamps": lamps, "draft": (),
-        "closeness": None, "colour_step": COLOUR_STEP, "colour_last": None, "colour_asks": 0, "hint": None})
+        "closeness": None, "colour_step": COLOUR_STEP, "colour_last": None, "colour_asks": 0, "hint": None,
+        "under": None})
     expected = _expected(sitting, known, card)
     shine = luminance(expected)
     colour = (1.0, 1.0, 1.0) if shine <= 0 else tuple(channel / shine for channel in expected)
@@ -635,7 +653,7 @@ def _pad(sitting: Sitting, answer: Answer, known: Facts) -> Outcome:
             "by_phone": True, "pad": sitting.pad.model_copy(update={"step": FIRST_STEP, "direction": 0, "turns": ()})}))
     pad = enough(sitting.pad) if answer.choice == "close-enough" else pressed(
         sitting.pad, brighter=answer.choice == "brighter")
-    sitting = sitting.model_copy(update={"pad": pad})
+    sitting = sitting.model_copy(update={"pad": pad, "hint": None})
     if pad.kept is None:
         return Outcome(sitting)
     if sitting.closeness is None or pad.closeness is not Closeness.CLOSE:
@@ -957,11 +975,11 @@ def _restarted(sitting: Sitting, known: Facts) -> Sitting:
     """The match being made, from its start."""
     if not can_restart(sitting):
         raise SetupRefused("not_an_answer")
-    if sitting.tool is ToolId.BRIGHTNESS:
-        return sitting.model_copy(update={"ask": Ask.PAD, "by_phone": False, "pad": _spare_pad(sitting, known), "draft": ()})
     if sitting.kind is not None and sitting.ask is not Ask.SQUARE:
         again = _match(sitting, sitting.kind, known, light=sitting.light, low=sitting.low, lamps=sitting.lamps)
-        return again.model_copy(update={"direction": sitting.direction, "joined": sitting.joined})
+        again = again.model_copy(update={"direction": sitting.direction, "joined": sitting.joined})
+        return again if sitting.tool is not ToolId.BRIGHTNESS else again.model_copy(
+            update={"by_phone": False, "pad": _spare_pad(again, known)})
     return _square(sitting, 0)
 
 

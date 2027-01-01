@@ -647,6 +647,50 @@ def test_a_measured_light_is_no_lamp_of_tonights_match():
     assert "daylight" not in {lit.light for lit in flow.lit_lights(outcome.sitting, world.house())}
 
 
+class Switching(Person):
+    """Someone changes a lamp once, at the third press of a card match."""
+
+    def __init__(self, world: World, levels: dict[str, float]):
+        super().__init__(world)
+        self.change, self.pads, self.hints = levels, 0, []
+
+    def answer(self, sitting) -> Answer:
+        self.hints.append(sitting.hint)
+        self.pads += sitting.ask is Ask.PAD
+        if self.pads == 3 and self.change:
+            self.levels |= self.change
+            for key, level in self.change.items():
+                self.world.lamps[key].level = level
+            self.change = {}
+        return super().answer(sitting)
+
+
+@pytest.mark.parametrize("tool", [ToolId.ROOM, ToolId.BRIGHTNESS])
+def test_a_lamp_that_changes_during_a_match_begins_it_again_and_only_the_new_light_is_kept(tool):
+    world = _true_room()
+    lamp = next(key for key, one in world.lamps.items() if one.level > 0)
+    person = Switching(world, {lamp: 0.0})
+    assert run(world, tool, person).ended == "done"
+    assert person.hints.count("light-changed") == 1
+    kept = [match.seen for match in world.matches if match.kind is Kind.ROOM]
+    assert len(kept) == 1 and lamp not in {lit.light for lit in kept[0].lights}
+
+
+def test_a_lamp_that_drifts_a_little_does_not_begin_the_match_again():
+    world = _true_room()
+    lamp = next(key for key, one in world.lamps.items() if one.level > 0)
+    person = Switching(world, {lamp: world.lamps[lamp].level - .02})
+    assert run(world, ToolId.ROOM, person).ended == "done"
+    assert "light-changed" not in person.hints
+
+
+def test_lamps_that_come_back_after_each_lamp_do_not_begin_the_room_match_again():
+    world = _true_room()
+    person = Switching(world, {})
+    run(world, ToolId.LAMPS, person)
+    assert world.asks and "light-changed" not in person.hints
+
+
 def test_a_new_display_state_is_tied_by_a_room_matched_with_no_lamp_on():
     world = _true_room(rest=30.0)
     for lamp in world.lamps.values():
