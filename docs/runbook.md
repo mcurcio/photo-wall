@@ -841,7 +841,7 @@ After a **Copy to other Frames**, "Not on every Frame yet" names each Frame whos
 
 **What you need:** the TV's remote, a phone with the console open, a sheet of plain white paper, folded in four, with tape that lifts off, and an evening. Nothing printed, no meter. For lamps that switch by themselves: Home Assistant with Galleria; without it the page says which lamp to switch. Where Adaptive Lighting runs, it stops driving a lamp while that lamp is matched and takes it back afterwards.
 
-1. Open the Frame's **Overview** and find **Set up**, with the Frame's name. Press **First evening**: it goes through the TV's settings, Black, Fine detail, Contrast and color, Brightness against paper and Does it hold?, then Tonight's room, Greys and See the difference. Each step shows what the Frame should look like. At the TV's steps the Frame shows a test picture that nothing of Photo Wall's changes, and it stays up while the remote is turned; after Does it hold? the remote is done.
+1. Open the Frame's **Overview** and find **Set up**, with the Frame's name. Press **First evening**: it goes through the TV's settings, Does it hold?, Black, Fine detail, Contrast and color and Brightness against paper, then Tonight's room, Greys and See the difference. Each step shows what the Frame should look like. At the TV's steps the Frame shows a test picture that nothing of Photo Wall's changes, and it stays up while the remote is turned; after Brightness the remote is done.
 2. **Each lamp**, after dark, that evening or another: three cards hang once, then each lamp is matched alone. Stop whenever you like; each lamp is kept as it ends.
 3. **Daylight**, once by day: one match. Until then daytime is a guess that leans dull.
 

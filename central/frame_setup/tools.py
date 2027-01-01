@@ -43,11 +43,11 @@ class Tool:
 
 TOOLS: Final[dict[ToolId, Tool]] = {
     ToolId.TV_SETTINGS: Tool("tv"),
+    ToolId.HOLDS: Tool("tv", (ToolId.TV_SETTINGS,)),
     ToolId.BLACK: Tool("tv", (ToolId.TV_SETTINGS,)),
     ToolId.GREY_BAND: Tool("tv", (ToolId.TV_SETTINGS,)),
     ToolId.WHITES: Tool("tv", (ToolId.TV_SETTINGS, ToolId.BLACK)),
-    ToolId.BRIGHTNESS: Tool("tv", (ToolId.TV_SETTINGS,), "dark"),
-    ToolId.HOLDS: Tool("tv", (ToolId.TV_SETTINGS, ToolId.BRIGHTNESS)),
+    ToolId.BRIGHTNESS: Tool("tv", (ToolId.TV_SETTINGS, ToolId.HOLDS), "dark"),
     ToolId.ROOM: Tool("photo-wall", (ToolId.BRIGHTNESS,), "dark"),
     ToolId.GREYS: Tool("photo-wall", (ToolId.GREY_BAND,)),
     ToolId.LAMPS: Tool("photo-wall", (ToolId.BRIGHTNESS, ToolId.ROOM), "dark"),
@@ -120,7 +120,6 @@ class StepId(StrEnum):
     DARK_FIX = "dark-fix"
     HOLDS = "holds"
     HOLDS_FIX = "holds-fix"
-    HOLDS_AGAIN = "holds-again"
     REACHES = "reaches"
     HANG = "hang"
     HANG_THREE = "hang-three"
@@ -195,7 +194,6 @@ STEPS: Final[dict[StepId, Step]] = {
     StepId.DARK_FIX: Step("checklist", ("next",), 17, tv=True),
     StepId.HOLDS: Step("choices", ("same", "changed", "cant-tell"), 2),
     StepId.HOLDS_FIX: Step("checklist", ("next",), 2, tv=True),
-    StepId.HOLDS_AGAIN: Step("choices", ("same", "changed", "cant-tell"), 2),
     StepId.REACHES: Step("lights", ("tick",)),
     StepId.HANG: Step("choices", ("yes", "mat"), 0),
     StepId.HANG_THREE: Step("choices", ("yes", "mat"), 0),
@@ -224,7 +222,7 @@ STEPS: Final[dict[StepId, Step]] = {
     StepId.DIFFERENCE_BEFORE: Step("choices", ("swap",)),
     StepId.SEAT_GLASS: Step("choices", ("no", "yes", "cant-tell"), 1),
     StepId.SEAT_EVEN: Step("choices", ("even", "uneven", "cant-tell"), 5, hints=("reflects",)),
-    StepId.SEAT_ANGLE: Step("choices", ("same", "fades", "cant-tell"), 5, hints=("uneven",), tv=True),
+    StepId.SEAT_ANGLE: Step("choices", ("same", "fades", "cant-tell"), 5, hints=("uneven",)),
     StepId.CHANGED: Step("choices", ("tv", "input", "lamp", "seat")),
     StepId.CHANGED_LAMP: Step("lamp", ()),
 }
@@ -234,7 +232,8 @@ STEPS: Final[dict[StepId, Step]] = {
 ENDINGS: Final[dict[str, ToolId | None]] = {
     "done": None, "unsure": None, "patchy": None, "drifts": None, "matches": None, "sample": None, "fades": None,
     "off": ToolId.LAMPS, "greys-off": ToolId.GREYS, "fine-tune": ToolId.LAMPS, "white-clips": None,
-    "glows": None, "dark-later": None, "lowest": None, "highest": None,
+    "glows": None, "dark-later": None, "dark-lost": None, "lowest": None, "highest": None,
+    "beyond": ToolId.BRIGHTNESS, "rough": None,
     "changed-tv": None, "changed-lamp": ToolId.LAMPS, "changed-seat": ToolId.ROOM, "stopped": None, "first-evening": None,
 }
 

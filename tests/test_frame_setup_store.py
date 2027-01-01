@@ -106,6 +106,7 @@ class Evening:
             Ask.TV_CHANGED: Answer(choice="no"), Ask.BLACK: Answer(choice="yes"),
             Ask.BLACK_STILL: Answer(choice="yes"), Ask.BAND: Answer(choice="even"), Ask.LINES: Answer(choice="clean"),
             Ask.WHITE: Answer(choice="all"), Ask.PAPER: Answer(choice="same"), Ask.DARK: Answer(choice="yes"), Ask.HOLDS: Answer(choice="same"),
+            Ask.HOLDS_FIX: Answer(choice="next"),
             Ask.GREYS: Answer(choice="none"), Ask.DIFFERENCE: Answer(choice="good"),
             Ask.REACHES: Answer(choice="tick", lights=("sofa",)), Ask.HANG: Answer(choice="yes"),
             Ask.COLOUR: Answer(choice="same"), Ask.ALL_OFF: Answer(choice="no"),
@@ -330,6 +331,20 @@ def test_one_part_at_a_time_reads_the_houses_lamps(registry):
     assert _refused(lambda: PgDisplaySetup(registry.db).open_run(FRAME, uuid4(), (), by="console")) == ("lamps_busy", 409)
     _second_frame(home)
     assert _refused(lambda: home.run(ToolId.ROOM)) == ("lamps_busy", 409)
+
+
+def test_a_list_gone_through_marks_the_tv_changed_until_the_person_says_it_was_not(registry):
+    """Stopping at the question keeps the mark, and "No" withdraws that row alone."""
+    home = Evening(registry)
+    home.run(ToolId.BLACK)
+
+    def standing():
+        return [row["kind"] for row in _sql(registry, "SELECT kind FROM setup_matches WHERE withdrawn_at IS NULL ORDER BY at")]
+    before = standing()
+    view = home.run(ToolId.TV_SETTINGS, until=lambda view: view.sitting.step.step is StepId.TV_CHANGED)
+    assert standing() == [*before, "settings", "state"]
+    home.press(view, Answer(choice="no"))
+    assert standing() == [*before, "settings"]
 
 
 def test_the_open_page_never_makes_an_answer_late_and_a_display_that_left_ends_the_part(registry):

@@ -70,6 +70,10 @@ def _tool(setup, tool):
 def _through_the_tv(page, setup):
     setup.get_by_role("button", name="First evening: start with The TV's settings", exact=True).click()
     _answer(page, StepId.TV_SETTINGS, "next", lambda step: step.get_by_role("radio", name="Done", exact=True).first.click())
+    setup.get_by_role("button", name=NEXT + "Does it hold?", exact=True).click()
+    _answer(page, StepId.HANG, "yes")
+    _answer(page, StepId.HOLDS_FIX, "next")
+    _answer(page, StepId.HOLDS, "same")
     setup.get_by_role("button", name=NEXT + "Black", exact=True).click()
     _answer(page, StepId.BLACK, "yes")
     setup.get_by_role("button", name=NEXT + "Fine detail", exact=True).click()
@@ -92,8 +96,6 @@ def test_the_first_evening_from_the_tv_to_before_and_after(page, registry):
         _answer(page, StepId.HANG, "yes")
         _answer(page, StepId.PAPER, "same")
         _answer(page, StepId.DARK, "yes")
-        setup.get_by_role("button", name=NEXT + "Does it hold?", exact=True).click()
-        _answer(page, StepId.HANG, "yes")
         _answer(page, StepId.HOLDS, "same")
         _answer(page, StepId.TV_PHOTO, "done")
         setup.get_by_role("button", name=NEXT + "Tonight's room", exact=True).click()
@@ -101,7 +103,7 @@ def test_the_first_evening_from_the_tv_to_before_and_after(page, registry):
         _answer(page, StepId.HANG, "yes")
         _answer(page, StepId.ROOM, "close-enough")
         _answer(page, StepId.COLOUR, "same")
-        expect(setup).to_contain_text("White on the screen matches paper")
+        expect(setup).to_contain_text(built_in().endings["rough"])
         setup.get_by_role("button", name=NEXT + "Greys", exact=True).click()
         _answer(page, StepId.GREYS, "none")
         setup.get_by_role("button", name=NEXT + "See the difference", exact=True).click()
@@ -147,8 +149,8 @@ def test_each_step_holds_to_the_phone_rules_with_stop_in_one_place(page, registr
         broken += [f"the list: {line}" for line in _broken(page)]
         _tool(setup, ToolId.TV_SETTINGS).click()
         _holds(page, StepId.TV_SETTINGS, "next", stops, broken)
-        for tool, steps in ((ToolId.BLACK, ((StepId.BLACK, "yes"),)), (ToolId.WHITES, ((StepId.WHITES, "all"),)), (ToolId.BRIGHTNESS, (
-                (StepId.HANG, "yes"), (StepId.PAPER, "same"), (StepId.DARK, "yes")))):
+        for tool, steps in ((ToolId.HOLDS, ((StepId.HANG, "yes"), (StepId.HOLDS_FIX, "next"), (StepId.HOLDS, "same"))), (ToolId.BLACK, ((StepId.BLACK, "yes"),)), (ToolId.WHITES, ((StepId.WHITES, "all"),)), (ToolId.BRIGHTNESS, (
+                (StepId.HANG, "yes"), (StepId.PAPER, "same"), (StepId.DARK, "yes"), (StepId.HOLDS, "same"), (StepId.TV_PHOTO, "done")))):
             _tool(setup, tool).click()
             for step, choice in steps:
                 _holds(page, step, choice, stops, broken)

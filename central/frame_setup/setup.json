@@ -3,8 +3,8 @@
   "tools": {
     "tv-settings": {
       "name": "The TV's settings",
-      "about": "A checklist for the remote",
-      "done": "The list is done. The next tools check it with pictures."
+      "about": "The settings no picture can show",
+      "done": "The list is done. The other settings come next, each with its own picture."
     },
     "black": {
       "name": "Black",
@@ -18,13 +18,13 @@
     },
     "holds": {
       "name": "Does it hold?",
-      "about": "Does the TV dim by itself?",
-      "done": "The TV keeps its light steady. Put the remote away. Open this once more tomorrow, with the same lamps: some TVs change by themselves overnight."
+      "about": "Stop the TV dimming by itself",
+      "done": "The TV keeps its light steady. Take the paper down: you need it again for Brightness."
     },
     "brightness": {
       "name": "Brightness, against paper",
       "about": "The TV's own light, by the remote",
-      "done": "The TV's light is set. White is still brighter than paper for now: Photo Wall matches that in Tonight's room."
+      "done": "The TV's light is set. White is still brighter than paper for now: Photo Wall matches that in Tonight's room. Tomorrow, open Does it hold? once more with the same lamps: some TVs change by themselves overnight."
     },
     "greys": {
       "name": "Greys",
@@ -84,8 +84,8 @@
       "title": "The TV's settings",
       "say": [
         "Before you change anything, take a photo of the TV's picture menu, so you can always go back. Then go down this list with the remote.",
-        "Leave the TV on for half an hour before you judge anything: its light settles as it warms. The grey steps on the Frame are only there to look at. Everything may turn a little yellow. That's right.",
-        "Not every TV has every line. Say so and go on."
+        "Leave the TV on for half an hour before you judge anything: its light settles as it warms. No still picture can show these settings, so the grey steps on the Frame are only there to look at. Everything may turn a little yellow. That's right.",
+        "Leave the TV's other settings alone for now: each comes later, with a picture of its own. Not every TV has every line. Say so and go on."
       ],
       "buttons": {
         "next": "That's the list"
@@ -107,7 +107,7 @@
     "tv-photo": {
       "title": "Take a photo of the settings",
       "say": [
-        "The TV's settings are finished. Take a second photo of its picture menu, and keep both. Some TVs keep these settings for each input, and lose them when the input changes."
+        "Take a second photo of the TV's picture menu, as it is now, and keep both. Some TVs keep these settings for each input, and lose them when the input changes."
       ],
       "buttons": {
         "done": "Done"
@@ -260,35 +260,13 @@
       ]
     },
     "holds-fix": {
-      "title": "What makes it drift",
+      "title": "Let nothing dim by itself",
       "say": [
-        "These settings let the TV change its own light. Turn them off one at a time and keep an eye on the ring.",
-        "Menu in the way? Close it, look, then open it again. If a setting changes nothing, put it back where it was."
+        "These settings let the TV change its own light. Turn each one off, and keep an eye on the ring of light around the paper.",
+        "Every few seconds the rest of the picture turns black, then white. The ring should stay as it is. Menu in the way? Close it, look, then open it again."
       ],
       "buttons": {
         "next": "Look again"
-      },
-      "right": {
-        "caption": "Right: the ring looks the same both times"
-      },
-      "wrong": [
-        {
-          "caption": "Not right: the ring gets darker",
-          "shade": {
-            "0": -0.8
-          }
-        }
-      ]
-    },
-    "holds-again": {
-      "title": "Does it hold, once more",
-      "say": [
-        "Watch the ring around the paper through two changes. If the TV still changes its light, your matches count all the same. They're marked “may drift”."
-      ],
-      "buttons": {
-        "same": "It stays the same",
-        "changed": "It still drifts",
-        "cant-tell": "Can't tell"
       },
       "right": {
         "caption": "Right: the ring looks the same both times"
@@ -860,7 +838,7 @@
         "cant-tell": "Can't tell"
       },
       "hints": {
-        "uneven": "That's the TV's own light behind the picture. Lowering {tv.brightness} makes it easier to miss."
+        "uneven": "That's the TV's own light behind the picture. It shows least when the TV is no brighter than paper needs: Brightness, against paper sets that."
       },
       "right": {
         "caption": "Right: the same from the side"
@@ -1076,7 +1054,8 @@
     "dark": {
       "title": "Dark squares, in this light",
       "say": [
-        "The TV's light is set, so look at the dark squares once more. Leave the paper up. Can you see any in the top row?"
+        "The TV's light is set, so look at the dark squares once more. Stand close and shade the screen with your hand. The paper hides the squares in the middle: that's fine.",
+        "Can you see any in the top row? One is enough."
       ],
       "buttons": {
         "yes": "Yes, in the top row",
@@ -1114,7 +1093,7 @@
     "dark-fix": {
       "title": "Bring the dark squares back",
       "say": [
-        "Turn this up one notch at a time, and stop at the first square you see in the top row. If the black between the squares turns grey, go back one notch.",
+        "First see that {tv.black-level} says what it should. Then turn {tv.shadow-detail} up one notch at a time, and stop at the first square you see in the top row. If the black between the squares turns grey, go back one notch.",
         "Menu in the way? Close it, look, then open it again. If a setting changes nothing, put it back where it was."
       ],
       "buttons": {
@@ -1148,7 +1127,7 @@
     "room-known": {
       "title": "First, the lamps Photo Wall knows",
       "say": [
-        "You changed the TV's light. Photo Wall has left on only lamps it has matched before. Make the screen around the card match the card, and every lamp you matched stays right.",
+        "You changed the TV's light. Only lamps Photo Wall has matched before are on now. Make the screen around the card match the card, and every lamp you matched stays right.",
         "The room as you have it comes straight after."
       ],
       "buttons": {
@@ -1196,9 +1175,12 @@
     "stopped": "Stopped. What you matched is kept.",
     "first-evening": "The first evening is done.",
     "glows": "This TV always sharpens a little. That's fine: you see it only from close by.",
-    "dark-later": "The darkest squares stay lost for now. Brightness, against paper comes back to them, with the setting that brings them out.",
+    "dark-later": "The darkest squares stay lost for now. The setting that brings them out comes with Brightness, against paper.",
     "lowest": "That's as low as the TV goes. Photo Wall draws your photos darker to match, in Tonight's room.",
-    "highest": "That's as bright as the TV goes. In this much light your photos look a little duller than paper."
+    "highest": "That's as bright as the TV goes. In this much light your photos look a little duller than paper.",
+    "dark-lost": "The darkest squares stay lost: that's as far as this TV goes. Only the deepest shadows of a photo lose detail.",
+    "beyond": "Kept, but the screen can't get as light as paper yet. Turn the TV up in Brightness, against paper, with these lamps on. Then match once more.",
+    "rough": "Kept as close enough. Match it once more, whenever you like, to get nearer."
   },
   "checklist": [
     {
@@ -1229,9 +1211,6 @@
       "control": "power-saving",
       "value": "Off",
       "why": "It dims the picture when the room gets darker.",
-      "causes": [
-        "dimming"
-      ],
       "no_picture": "It follows the room, not the picture."
     },
     {
@@ -1240,8 +1219,7 @@
       "why": "It changes the picture by what it thinks it sees.",
       "causes": [
         "dimming"
-      ],
-      "checked_in": "holds"
+      ]
     },
     {
       "control": "contrast-enhancer",
@@ -1249,8 +1227,7 @@
       "why": "It changes dark and bright parts by itself.",
       "causes": [
         "dimming"
-      ],
-      "checked_in": "holds"
+      ]
     },
     {
       "control": "local-dimming",
@@ -1258,8 +1235,7 @@
       "why": "It changes the light behind the picture.",
       "causes": [
         "dimming"
-      ],
-      "checked_in": "holds"
+      ]
     },
     {
       "control": "picture-size",
@@ -1267,8 +1243,7 @@
       "why": "Stretching blurs fine detail.",
       "causes": [
         "patches"
-      ],
-      "checked_in": "grey-band"
+      ]
     },
     {
       "control": "sharpness",
@@ -1277,8 +1252,7 @@
       "causes": [
         "patches",
         "halos"
-      ],
-      "checked_in": "grey-band"
+      ]
     },
     {
       "control": "noise-reduction",
@@ -1286,8 +1260,7 @@
       "why": "It smears fine detail.",
       "causes": [
         "patches"
-      ],
-      "checked_in": "grey-band"
+      ]
     },
     {
       "control": "motion",
@@ -1311,7 +1284,9 @@
       "control": "black-level",
       "value": "Automatic",
       "why": "Photo Wall chooses how black is sent.",
-      "checked_in": "black"
+      "causes": [
+        "blacks"
+      ]
     },
     {
       "control": "contrast",
@@ -1319,9 +1294,7 @@
       "why": "Too much of it merges the brightest steps into white.",
       "causes": [
         "whites"
-      ],
-      "checked_in": "whites",
-      "listed": false
+      ]
     },
     {
       "control": "colour",
@@ -1329,9 +1302,7 @@
       "why": "Too much of it merges the strongest colors.",
       "causes": [
         "colours"
-      ],
-      "checked_in": "whites",
-      "listed": false
+      ]
     },
     {
       "control": "shadow-detail",
@@ -1339,9 +1310,7 @@
       "why": "It moves only the darkest steps.",
       "causes": [
         "blacks"
-      ],
-      "checked_in": "brightness",
-      "listed": false
+      ]
     }
   ],
   "tvs": [
@@ -1490,11 +1459,11 @@
   "paths": {
     "first-evening": [
       "tv-settings",
+      "holds",
       "black",
       "grey-band",
       "whites",
       "brightness",
-      "holds",
       "room",
       "greys",
       "difference"

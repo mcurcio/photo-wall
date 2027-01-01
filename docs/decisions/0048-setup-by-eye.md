@@ -63,7 +63,7 @@ The drive value is what the panel was sent, before any correction, so redoing Gr
 
 `TestPattern.DRAWING` carries a `Drawing` (`contracts/drawing.py`): at most 32 boxes, each a list of eight whole numbers, in whole screen pixels as the screen hangs, each one flat drive value (16 bits a channel, dithered) or a fine pattern of two 8-bit values (`rows` and `checker` half lit, made two ways; `quarter` one pixel in four); black everywhere else. It is raw: no correction, no light, no mat. It may draw outside the picture, because cards hang in the strips beside it (every other pattern stays inside the opening).
 
-Central composes every setup picture from it (`central/frame_setup/drawings.py`), so a new screen is Central's change alone and the Pi holds no setup knowledge. Paper beside a card is a flat box: Central works out its value; the Pi's light maps are not involved.
+Central composes every setup picture from it (`central/frame_setup/drawings.py`, and `reference.py` for the TV's own settings), so a new screen is Central's change alone and the Pi holds no setup knowledge. Paper beside a card is a flat box: Central works out its value; the Pi's light maps are not involved.
 
 Operations grow to 3,500 bytes in Python and in both C programs (a Wayland message holds 4,096). The C programs were left at 1,024 when 0041 raised Python's cap to 2,048, so a real correction could never have reached a Player: fixed here, with a test that reads all three.
 

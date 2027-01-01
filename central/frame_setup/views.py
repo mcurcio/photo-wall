@@ -129,14 +129,13 @@ class ButtonView(Model):
 
 
 class ChecklistLineView(Model):
-    """A setting of the TV as the TV calls it, and what was last said of it. `checked_in`: the name of the tool whose
-    picture shows whether it is right; None: no picture can, and `no_picture` says why."""
+    """A setting of the TV as the TV calls it, and what was last said of it. `no_picture`: why no
+    picture can show whether it is right; None: the one on the Frame now does."""
     control: str
     name: str
     path: str | None
     value: str
     why: str
-    checked_in: str | None
     no_picture: str | None
     said: LineSaid | None
 
@@ -263,9 +262,8 @@ def step_view(sitting: Sitting, house: House, file: SetupFile, display: str | No
     if known.control == "checklist":
         said = next((match.seen.lines for match in reversed(house.matches) if isinstance(match.seen, SettingsSeen)), {})
         lines = tuple(ChecklistLineView(control=line.control, name=controls[line.control].name, path=controls[line.control].path,
-                                        value=line.value, why=line.why, said=said.get(line.control), no_picture=line.no_picture,
-                                        checked_in=None if line.checked_in is None else file.tools[line.checked_in].name)
-                      for line in file.checklist if (line.listed if step not in _CAUSES else _CAUSES[step] in line.causes))
+                                        value=line.value, why=line.why, said=said.get(line.control), no_picture=line.no_picture)
+                      for line in file.checklist if (not line.causes if step not in _CAUSES else _CAUSES[step] in line.causes))
     return SetupStepView(
         step=step, control=known.control, title=say(words.title),
         hint=say(words.hints[sitting.hint]) if sitting.hint in words.hints else None,

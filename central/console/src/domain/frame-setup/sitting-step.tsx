@@ -67,7 +67,7 @@ function SettingsList({ lines, disabled, button, onAnswer }: {
         <FactGroup key={line.control} title={`${line.name}: ${line.value}`}>
           <Stack>
             <Note>{line.path === null ? line.why : `${line.path}. ${line.why}`}</Note>
-            <Note>{line.no_picture === null ? `Checked in ${line.checked_in}.` : `No picture can show this. ${line.no_picture}`}</Note>
+            {line.no_picture !== null && <Note>{`No picture can show this. ${line.no_picture}`}</Note>}
             <SegmentedControl<Said | ""> label={`${line.name}, on this TV`} hideLabel value={said[line.control] ?? ""} options={SAID}
               disabled={disabled} onChange={(value) => { if (value !== "") setSaid((before) => ({ ...before, [line.control]: value })); }} />
           </Stack>

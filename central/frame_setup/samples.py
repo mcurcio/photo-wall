@@ -75,7 +75,7 @@ def sketch(sitting: Sitting, screen: Screen, sample: Sample) -> Sketch:
             boxes, view = _line(screen, shade[0])
         case StepId.WHITES | StepId.CONTRAST_FIX | StepId.COLOUR_FIX:
             boxes = _stripes(screen, shade)
-        case StepId.HOLDS | StepId.HOLDS_FIX | StepId.HOLDS_AGAIN:
+        case StepId.HOLDS | StepId.HOLDS_FIX:
             boxes = _steady(screen, shade)
         case StepId.GREYS | StepId.GREY_BACK:
             glance = drawings.glance(screen, GreyCurve())

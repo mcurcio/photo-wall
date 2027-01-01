@@ -9,6 +9,7 @@ from psycopg.types.json import Jsonb
 from support.migrations import migrate_before
 
 from central.db import Database
+from central.frame_setup.model import SEEN
 
 pytestmark = pytest.mark.db
 
@@ -27,7 +28,7 @@ def test_175_ends_an_open_tool_and_keeps_every_match(database_provisioner):
                              "VALUES (%s, 'SAM', 1, 'TV', '1', 300, 0.1, 1, 'console', 1, 'console')", (display,))
                 conn.execute("INSERT INTO setup_matches(match_id, frame_id, display_id, kind, display_state, seen, at, created_by) "
                              "VALUES (%s, 'f', %s, 'steady', 0, %s, 1, 'console')",
-                             (uuid4(), display, Jsonb({"kind": "steady", "answer": "same", "paper": None})))
+                             (uuid4(), display, Jsonb({"kind": "steady", "answer": "yes"})))
                 conn.execute("INSERT INTO frame_setup_sittings(frame_id, sitting_id, display_id, sitting, sequence, lease_until, "
                              "ask, asked_at, lamps_at, created_at, created_by, changed_at, changed_by) VALUES "
                              "('f', %s, %s, '{\"tool\": \"whites\", \"row\": 2}', 1, 9e9, 1, 1, 1, 1, 'console', 1, 'console')",
@@ -35,7 +36,8 @@ def test_175_ends_an_open_tool_and_keeps_every_match(database_provisioner):
             db.migrate()
             with db.transaction() as conn:
                 assert conn.execute("SELECT 1 FROM frame_setup_sittings").fetchall() == []
-                [kept] = conn.execute("SELECT kind, withdrawn_at FROM setup_matches").fetchall()
+                [kept] = conn.execute("SELECT kind, withdrawn_at, seen::text AS seen FROM setup_matches").fetchall()
                 assert (kept["kind"], kept["withdrawn_at"]) == ("steady", None)
+                assert SEEN.validate_json(kept["seen"]).answer == "yes", "still read as what was seen"
         finally:
             db.close()

@@ -122,7 +122,6 @@ export interface ChannelView {
 }
 
 export interface ChecklistLineView {
-  checked_in: string | null;
   control: string;
   name: string;
   no_picture: string | null;
@@ -1116,7 +1115,7 @@ export interface SetupToolView {
   lacks: ("dark" | "day") | null;
   name: string;
   of: number | null;
-  state: "to-do" | "done" | "unsure" | "patchy" | "skipped" | "drifts" | "again-light" | "again-tv" | "look-again" | "again-lamp" | "off" | "guess";
+  state: "to-do" | "done" | "unsure" | "patchy" | "skipped" | "drifts" | "limit" | "again-light" | "again-tv" | "look-again" | "again-lamp" | "off" | "guess";
   tool: ToolId;
 }
 
@@ -1238,7 +1237,7 @@ export type StatedKelvin = number;
 
 export type StatusWord = "not-showing" | "cant-tell" | "needs-a-look" | "getting-ready" | "showing" | "resting";
 
-export type StepId = "better-after" | "tv-settings" | "tv-changed" | "tv-photo" | "black" | "black-still" | "band" | "band-fix" | "band-again" | "lines" | "lines-fix" | "whites" | "contrast-fix" | "colour-fix" | "paper" | "dark" | "dark-fix" | "holds" | "holds-fix" | "holds-again" | "reaches" | "hang" | "hang-three" | "colour" | "greys" | "grey-square" | "grey-back" | "room" | "room-known" | "lamps-off" | "rest" | "lamp-where" | "lamp" | "lamp-low" | "lamp-compare" | "lamp-next" | "lamp-last" | "together" | "room-again" | "daylight" | "daylight-compare" | "daylight-where" | "shadows" | "difference" | "difference-before" | "seat-glass" | "seat-even" | "seat-angle" | "changed" | "changed-lamp";
+export type StepId = "better-after" | "tv-settings" | "tv-changed" | "tv-photo" | "black" | "black-still" | "band" | "band-fix" | "band-again" | "lines" | "lines-fix" | "whites" | "contrast-fix" | "colour-fix" | "paper" | "dark" | "dark-fix" | "holds" | "holds-fix" | "reaches" | "hang" | "hang-three" | "colour" | "greys" | "grey-square" | "grey-back" | "room" | "room-known" | "lamps-off" | "rest" | "lamp-where" | "lamp" | "lamp-low" | "lamp-compare" | "lamp-next" | "lamp-last" | "together" | "room-again" | "daylight" | "daylight-compare" | "daylight-where" | "shadows" | "difference" | "difference-before" | "seat-glass" | "seat-even" | "seat-angle" | "changed" | "changed-lamp";
 
 export interface StepView {
   numbers: Record<string, number>;

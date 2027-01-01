@@ -111,19 +111,24 @@ def paper_light_in(screen: Screen, around: int) -> Drawing:
     return (flat(*screen.picture, _of(around)), flat(*ring(screen), _of(*PAPER_CODES)), flat(*cards(screen)[1].box, BLACK))
 
 
+def lit_round(screen: Screen) -> Drawing:
+    return paper_light_in(screen, CODE_MAX)
+
+
 def card_box(screen: Screen) -> Drawing:
     return card_boxes(screen, (1,))
 
 
 _OF_TOOL: Final[dict[ToolId, Callable[[Screen], Drawing]]] = {
     ToolId.TV_SETTINGS: grey_steps, ToolId.BLACK: dark_squares, ToolId.GREY_BAND: detail, ToolId.WHITES: bright_rows,
-    ToolId.BRIGHTNESS: paper_light, ToolId.HOLDS: lambda screen: paper_light_in(screen, CODE_MAX)}
+    ToolId.BRIGHTNESS: paper_light, ToolId.HOLDS: lit_round}
 _OF_STEP: Final[dict[StepId, Callable[[Screen], Drawing]]] = {
-    StepId.HANG: card_box, StepId.DARK: dark_squares, StepId.DARK_FIX: dark_squares}
+    StepId.HANG: card_box, StepId.DARK: dark_squares, StepId.DARK_FIX: dark_squares, StepId.HOLDS: lit_round}
 
 
 def picture(tool: ToolId, step: StepId, screen: Screen, *, dark: bool = False) -> Drawing:
-    """What the Frame shows at any step of a tool of the TV. `dark`: Does it hold? has turned the picture dark."""
+    """What the Frame shows at any step of a tool of the TV. `dark`: the look whether it holds has
+    turned the picture round the ring dark."""
     return paper_light_in(screen, 0) if dark else _OF_STEP.get(step, _OF_TOOL[tool])(screen)
 
 
