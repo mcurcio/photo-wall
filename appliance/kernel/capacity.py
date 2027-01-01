@@ -167,6 +167,9 @@ if len(_LINES_BY_NAME) != len(LINES) or any(
         item.cgroup is not None and item.name not in _SLICE_LINES and item.parent not in _SLICE_LINES
         for item in LINES):
     raise ValueError("memory_line_invalid")
+# Every slice line's name: what HostCore reports the peak memory and out-of-memory kills of
+# (appliance/host/host_linux.py), so a new slice is measured from its first release.
+SLICE_NAMES: Final = tuple(item.name for item in LINES if item.name in _SLICE_LINES)
 
 
 def line(name: str) -> MemoryLine:

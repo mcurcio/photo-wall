@@ -11,7 +11,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from appliance.kernel.capacity import cgroup_path, memory_controller_present
+from appliance.kernel.capacity import SLICE_NAMES, cgroup_path, memory_controller_present
 from appliance.kernel.clock import (  # noqa: F401
     WallClockState,
     boot_id,
@@ -25,10 +25,11 @@ from contracts.node_host_facts import valid_fact
 _THROTTLE_FLAGS = (("under_voltage", 0), ("frequency_capped", 1), ("throttled", 2),
                    ("soft_temperature_limit", 3))
 # The cgroups HostCore measures (metric suffix = memory line, its cgroup directory from the line
-# table); HostCore's own slice and the display service have no OOM-kill row
-# (contracts/node_observation.py METRIC_FAMILIES: oom_kill: base, preparation, app, bus).
-_SLICES = tuple((name, cgroup_path(name)) for name in ("hostcore", "base", "preparation", "app", "display", "bus"))
-_OOM_SLICES = ("base", "preparation", "app", "bus")
+# table): every slice of the table, and Weston's own service inside the base slice. HostCore's own
+# slice and the display service have no OOM-kill row. METRIC_FAMILIES (contracts/node_observation.py)
+# holds room for exactly these (tests/test_node_metric_families.py).
+_SLICES = tuple((name, cgroup_path(name)) for name in (*SLICE_NAMES, "display"))
+_OOM_SLICES = tuple(name for name in SLICE_NAMES if name != "hostcore")
 # An OOM-kill count is cumulative, so it reads a slice, which PID1 never recreates while it runs;
 # a unit's own cgroup is new at every restart and would read 0 after the kill (erratum E-E3C-S5-3).
 if any("/" in cgroup_path(name) or not cgroup_path(name).endswith(".slice") for name in _OOM_SLICES):

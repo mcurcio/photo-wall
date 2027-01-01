@@ -371,7 +371,7 @@ def test_the_runner_reuses_the_last_failed_units_read_and_states_none_before_any
 
 # memory_rows.
 SLICES = {"hostcore": "photowallhostcore", "base": "photowallbase", "preparation": "photowallpreparation",
-          "app": "photowallapp"}
+          "app": "photowallapp", "logs": "photowalllogs", "content": "photowallcontent"}
 DISPLAY = "photowallbase.slice/photo-wall-display.service"
 BUS = "photowallbus.slice"
 
@@ -389,11 +389,11 @@ def _memory(tmp_path, controllers="cpu io memory pids\n", cma=True):
         (cgroup / f"{directory}.slice/memory.peak").write_text(f"{1000 + index}\n")
         (cgroup / f"{directory}.slice/memory.events").write_text(f"low 0\nhigh 0\nmax 0\noom 1\noom_kill {index}\n")
     (cgroup / DISPLAY).mkdir()
-    (cgroup / DISPLAY / "memory.peak").write_text("1004\n")
+    (cgroup / DISPLAY / "memory.peak").write_text("1006\n")
     (cgroup / DISPLAY / "memory.events").write_text("oom_kill 9\n")  # no row: the base slice counts it
     (cgroup / BUS).mkdir(parents=True)
-    (cgroup / BUS / "memory.peak").write_text("1005\n")
-    (cgroup / BUS / "memory.events").write_text("oom 4\noom_kill 4\n")
+    (cgroup / BUS / "memory.peak").write_text("1007\n")
+    (cgroup / BUS / "memory.events").write_text("oom 6\noom_kill 6\n")
     # The unit's own cgroup, recreated by PID1 at the restart after each kill: never read.
     (cgroup / BUS / "photo-wall-bus.service").mkdir()
     (cgroup / BUS / "photo-wall-bus.service/memory.peak").write_text("7\n")
@@ -408,10 +408,12 @@ def test_memory_rows_with_the_controller(tmp_path):
         ("cma_total", 524288 * 1024, "bytes"), ("cma_free", 100 * 1024, "bytes"),
         ("memory_peak:hostcore", 1000, "bytes", "cgroup"),
         ("memory_peak:base", 1001, "bytes", "cgroup"), ("oom_kill:base", 1, "count", "cgroup"),
-        ("memory_peak:preparation", 1002, "bytes", "cgroup"), ("oom_kill:preparation", 2, "count", "cgroup"),
+        ("memory_peak:logs", 1004, "bytes", "cgroup"), ("oom_kill:logs", 4, "count", "cgroup"),
+        ("memory_peak:content", 1005, "bytes", "cgroup"), ("oom_kill:content", 5, "count", "cgroup"),
+        ("memory_peak:bus", 1007, "bytes", "cgroup"), ("oom_kill:bus", 6, "count", "cgroup"),
         ("memory_peak:app", 1003, "bytes", "cgroup"), ("oom_kill:app", 3, "count", "cgroup"),
-        ("memory_peak:display", 1004, "bytes", "cgroup"),
-        ("memory_peak:bus", 1005, "bytes", "cgroup"), ("oom_kill:bus", 4, "count", "cgroup"))
+        ("memory_peak:preparation", 1002, "bytes", "cgroup"), ("oom_kill:preparation", 2, "count", "cgroup"),
+        ("memory_peak:display", 1006, "bytes", "cgroup"))
 
 
 def test_the_display_peak_is_read_from_the_display_units_own_slice():
@@ -434,8 +436,8 @@ def test_memory_rows_without_the_controller_omit_the_peaks(tmp_path, controllers
     sampler, _ = _memory(tmp_path, controllers=controllers, cma=False)
     rows = sampler.memory_rows()
     assert rows[0] == ("memcg_present", 0, "boolean", "cgroup")
-    assert [row[0] for row in rows[1:]] == ["oom_kill:base", "oom_kill:preparation", "oom_kill:app",
-                                            "oom_kill:bus"]
+    assert [row[0] for row in rows[1:]] == ["oom_kill:base", "oom_kill:logs", "oom_kill:content",
+                                            "oom_kill:bus", "oom_kill:app", "oom_kill:preparation"]
 
 
 def test_memory_rows_omit_each_unreadable_or_malformed_file(tmp_path):
@@ -447,7 +449,8 @@ def test_memory_rows_omit_each_unreadable_or_malformed_file(tmp_path):
     (tmp_path / "proc/meminfo").unlink()
     names = [row[0] for row in sampler.memory_rows()]
     assert names == ["memcg_present", "memory_peak:hostcore", "memory_peak:base",
-                     "oom_kill:preparation", "oom_kill:app", "memory_peak:bus", "oom_kill:bus"]
+                     "memory_peak:logs", "oom_kill:logs", "memory_peak:content", "oom_kill:content",
+                     "memory_peak:bus", "oom_kill:bus", "oom_kill:app", "oom_kill:preparation"]
 
 
 # The host line puts the facts when the whole state changes, boot included.
