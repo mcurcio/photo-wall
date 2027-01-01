@@ -70,7 +70,7 @@ export function withLight(lighting: FrameLighting, roomLightId: RoomLightId, roo
 
 /** A light of `kind` keeping what it shares with `light`. */
 export function asKind(light: FrameLight, kind: FrameLight["kind"]): FrameLight {
-  const base = { light: light.light, lux: light.lux, reference: light.reference };
+  const base = { light: light.light, lux: light.lux, reference: light.reference, tint: light.tint };
   if (kind === "far") return { ...FAR, ...(light.kind === "far" ? light : {}), ...base, kind };
   if (kind === "close") return { ...CLOSE, ...(light.kind === "close" ? light : {}), ...base, kind };
   return { ...base, kind };
