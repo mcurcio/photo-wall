@@ -85,7 +85,8 @@ gl = context()      # before any player import: PyOpenGL resolves on it
 
 from contracts.calibration_target import TargetCode  # noqa: E402
 from contracts.display_correction import TONE_KNOTS, TONE_MAX, DisplayCorrection  # noqa: E402
-from contracts.drawing import Fill, fine, flat  # noqa: E402
+from contracts.drawing import Fill, fine  # noqa: E402
+from contracts.drawing import flat as flat_box  # noqa: E402
 from contracts.frame_fit import Placement  # noqa: E402
 from contracts.frame_lighting import (  # noqa: E402
     AT_FULL,
@@ -517,9 +518,9 @@ def a_reference_picture_is_its_own_codes() -> None:
     for first in range(0, 256, 32):
         codes = [(code, 255 - code, 7 * code % 256) for code in range(first, first + 32)]
         places = [(8 * (k % 8), 8 * (k // 8)) for k in range(len(codes))]       # 8 pixels square: each place of the dither
-        drawing = tuple(flat(x, y, 8, 8, tuple(code / 255 for code in colour))
+        drawing = tuple(flat_box(x, y, 8, 8, tuple(code / 255 for code in colour))
                         for (x, y), colour in zip(places, codes, strict=True))
-        request = pattern_request(TestPattern.DRAWING, drawing=drawing)
+        request = dataclasses.replace(pattern_request(TestPattern.DRAWING, drawing=drawing), placement=Placement(0, 0, *SCREEN))
         for operations in (request.operations, dataclasses.replace(
                 request.operations, rgb_multipliers=(.5, .8, 1.0), contrast_slope=1.5, gamma_exponent=26 / 22, correction=CORRECTION)):
             size, data = pattern_drawn(dataclasses.replace(request, operations=operations))
@@ -566,7 +567,7 @@ PATTERN_CASES = tuple(
         ("patch_raw", TestPattern.PATCH_RAW, {"level": (200, 64, 3)}),
         ("patch", TestPattern.PATCH, {"level": (200, 64, 3)}),
         ("drawing", TestPattern.DRAWING, {"drawing": (
-            flat(0, 0, 40, 40, (.5, .25, 1.0)), fine(20, 16, 12, 12, Fill.ROWS, 255),
+            flat_box(0, 0, 40, 40, (.5, .25, 1.0)), fine(20, 16, 12, 12, Fill.ROWS, 255),
             fine(30, 16, 12, 12, Fill.CHECKER, 200, 10), fine(24, 24, 12, 8, Fill.QUARTER, 255, 60))}),
         ("commissioning_grid_through_the_lut", None, {"lut": LUT, "tolerance": GRID_THROUGH_THE_LUT})))
 
