@@ -480,7 +480,7 @@ def test_copy_to_two_frames_copies_photo_walls_values_and_never_position(page, r
         expect(results.locator("p", has_text="Frame hall")).to_have_text("Frame hall: Copied")
         expect(results.locator("p", has_text="Frame stairs")).to_have_text("Frame stairs: Copied; skipped: Brightness")
         missing = picture.get_by_role("region", name=POWER["notEverywhere"], exact=True)
-        expect(missing).to_contain_text("Central can't reach the Node of stairs. It goes on with the picture settings it has")
+        expect(missing).to_contain_text("Central can't reach stairs Node. It goes on with the picture settings it has")
         expect(missing).not_to_contain_text("hall")
 
     assert sent == [{"to_frames": ["hall", "stairs"]}]

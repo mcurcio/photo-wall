@@ -15,16 +15,24 @@ export interface FedFrame {
 
 interface NamedFrames { inventory?: { frames?: readonly { id: string; name?: string | null }[] } }
 
-/** Every Frame's name by its id; a Frame without one says its id. */
-export const frameNames = (snapshot: object | null): ReadonlyMap<string, string> =>
-  new Map(((snapshot as NamedFrames | null)?.inventory?.frames ?? []).map(({ id, name }) => [id, name || `Frame ${id}`]));
+/** What a Frame Central does not list is called. Every Frame it lists has a name, and an id is never shown in
+ * place of one (decision 0064): "1" reads as another Frame. */
+export const UNKNOWN_FRAME = "Unknown Frame";
 
-/** A Frame as a sentence or a control says it: its name, or its bare id where it has none. */
+/** Every Frame's name by its id. */
+export const frameNames = (snapshot: object | null | undefined): ReadonlyMap<string, string> =>
+  new Map(((snapshot as NamedFrames | null | undefined)?.inventory?.frames ?? []).map(({ id, name }) => [id, name || UNKNOWN_FRAME]));
+
+/** What a Frame is called, everywhere the console names one. */
 export const frameLabel = (snapshot: object | null | undefined, frameId: string): string =>
-  (snapshot as NamedFrames | null | undefined)?.inventory?.frames?.find(({ id }) => id === frameId)?.name || frameId;
+  frameNames(snapshot).get(frameId) ?? UNKNOWN_FRAME;
 
-/** A Frame as a control on a plan is named: "Frame Fireplace"; a name that says so already ("Frame 3") stays. */
-export const frameSaid = (name: string): string => (/^Frame\b/.test(name) ? name : `Frame ${name}`);
+/** A Frame where a Node could be meant too: "Frame Fireplace"; a name that says so already ("Frame 3") stays.
+ * With `nodeSaid`, the rule of contracts/node_names.py. */
+export const frameSaid = (name: string): string => (/\bFrame\b/.test(name) ? name : `Frame ${name}`);
+
+/** A Node where a Frame could be meant too: "Node Fireplace"; a name that says so already ("Hall Node") stays. */
+export const nodeSaid = (name: string): string => (/\bNode\b/.test(name) ? name : `Node ${name}`);
 
 /** Frames in one line, by name: "Fireplace, Hall". */
 export const frameList = (snapshot: object | null | undefined, frameIds: readonly string[]): string =>

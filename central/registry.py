@@ -52,7 +52,7 @@ from central.infra.node_players import (
     every_player_in,
     hold_node_in,
 )
-from central.infra.output_wakes import notify_node_in
+from central.infra.output_wakes import notify_node_in, wake_every_node_in
 from central.infra.own_show_store import forget_node_in
 from central.infra.player_identities import notify_identity_changed_in
 from central.infra.player_state_wakes import notify_if_written_in
@@ -587,6 +587,7 @@ class Registry:
                 if row is None:
                     raise RegistryError("unknown_frame", 404)
                 notify_equipment_if_written_in(conn)
+                wake_every_node_in(conn)         # a Node nobody named is called by its Frames
         except UniqueViolation as exc:
             raise RegistryError(_name_or(exc, "frame_exists")) from exc
         return {"frame_id": frame_id, "name": name}
@@ -606,6 +607,7 @@ class Registry:
                     raise RegistryError("unknown_node", 404)
                 notify_equipment_if_written_in(conn)
                 called = node_names_in(conn)[device_id].called
+                wake_every_node_in(conn)         # another Node's name may say less, or more, for it
         except UniqueViolation as exc:
             raise RegistryError("name_taken") from exc
         return {"device_id": device_id, "name": called}

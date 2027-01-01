@@ -375,7 +375,7 @@ export function deleteFrameRequest(snapshot, frameId) {
           </>
         )}
         <p>Central checks references again when you confirm.</p>
-        <p>{`Cannot be undone: a new Frame with the id ${frameId} starts uncalibrated.`}</p>
+        <p>{`Cannot be undone: a Frame added again starts with its Position not set.`}</p>
       </>
     ),
     run: async () => {

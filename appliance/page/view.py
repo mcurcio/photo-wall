@@ -41,7 +41,8 @@ from contracts.needs import (
     display_need,
     player_need,
 )
-from contracts.node_link import node_name
+from contracts.node_link import NODE_NAME_CHARACTERS
+from contracts.node_names import NodeNames, frame_said
 from contracts.node_output import decode_set_time
 from contracts.node_player import PlayerState
 from contracts.node_power import FrameHold
@@ -135,6 +136,7 @@ class PageView:
 
 _CANT_TELL: Final = Chip(Severity.UNKNOWN, words.CANT_TELL_WORD)
 _NEED: Final = {NeedSeverity.ALARM: Severity.ALARM, NeedSeverity.NOTICE: Severity.NOTICE, None: Severity.UNKNOWN}
+THIS_PI: Final = "This Pi"            # while it is not told its name: it makes none up
 NOTHING_NEEDED: Final = "Nothing on this Pi needs you"
 NOT_READ: Final = "This Pi's own message bus could not be read just now, so nothing else can be told. The page asks again by itself."
 
@@ -142,14 +144,14 @@ NOT_READ: Final = "This Pi's own message bus could not be read just now, so noth
 def page_view(stated: Statements | None, central: CentralAnswer, clock: NodeClock) -> PageView:
     """PURE. `stated` None: the Node's bus did not answer."""
     if stated is None:
-        return PageView("This Pi", None, _CANT_TELL, (Section("Node", (_CANT_TELL,), ((NOT_READ,),)), _central(central)),
+        return PageView(THIS_PI, None, _CANT_TELL, (Section("Node", (_CANT_TELL,), ((NOT_READ,),)), _central(central)),
                         None, None, 0, clock_set=clock.is_set)
     node = stated.node
     times, faults, begun = _Times(clock), past_faults(stated), oldest(stated)
-    ports = tuple(_port(port, stated.player, times) for port in stated.ports) or (
+    ports = tuple(_port(port, stated.player, times, _frame_name(stated.names, port)) for port in stated.ports) or (
         Section("HDMI", (_CANT_TELL,), (("The Node has not said anything about its HDMI ports yet.",),)),)
     return PageView(
-        name="This Pi" if node is None else node_name(node.serial), about=None if node is None else _about(node),
+        name=THIS_PI if stated.names is None else stated.names.node, about=None if node is None else _about(node, stated.names),
         top=_top(stated), sections=(*ports, _player(stated.player), _node(node), _central(central)),
         faults=tuple(_fault_row(fault, times) for fault in faults[:FAULTS_SHOWN]),
         faults_since=times.at(begun), faults_left_out=max(0, len(faults) - FAULTS_SHOWN), clock_set=clock.is_set,
@@ -262,7 +264,14 @@ def _showing(port: PortStatements, player: PlayerState | None) -> bool | None:
 
 # --- the sections -----------------------------------------------------------------------------------
 
-def _port(stated: PortStatements, player: PlayerState | None, times: _Times) -> Section:
+def _frame_name(names: NodeNames | None, port: PortStatements) -> str | None:
+    """What the Frame Central places on `port` is called (None: none is, or this Pi was not told)."""
+    if names is None or port.placed is not Placed.YES:
+        return None
+    return next((frame.name for frame in names.frames if frame.output_id == port.output_id), None)
+
+
+def _port(stated: PortStatements, player: PlayerState | None, times: _Times, frame: str | None) -> Section:
     port = stated.port
     word = layer_word(PortConnection, None if port is None else port.connection, reached=True)
     out = _cable(stated)
@@ -281,7 +290,7 @@ def _port(stated: PortStatements, player: PlayerState | None, times: _Times) -> 
     chips = [Chip(severity, words.PORT_STATES[word])]
     if stated.placed is Placed.YES and _dark(stated, player):
         chips.append(Chip(Severity.ALARM, "No picture"))
-    return Section(words.port_name(stated.output_id), tuple(chips), tuple(says),
+    return Section(words.port_name(stated.output_id), tuple(chips), tuple(says), name=None if frame is None else frame_said(frame),
                    inside=_display(stated, word, times))
 
 
@@ -371,7 +380,8 @@ def _power(stated: Statements, clock: NodeClock) -> PowerView | None:
             or [(None, line) for line in holds.values()] or [(None, (words.BY_SCHEDULE,))]
         says = list(dict.fromkeys(line for _output, line in each))
         if len(says) > 1:
-            says = [line if output is None else (f"{words.port_name(output)}: ", *line) for output, line in each]
+            named = {port.output_id: _frame_name(stated.names, port) or words.port_name(port.output_id) for port in stated.ports}
+            says = [line if output is None else (f"{named[output]}: ", *line) for output, line in each]
     if press is not None and (press.at is not None or clock.is_set):
         says.append((words.NOT_HEARD,))
     return PowerView(tuple(says), held=any(frame in holds for frame in placed or holds))
@@ -416,8 +426,10 @@ def _start_failed(node: NodeState) -> str:
     return f"{words.NODE_FAULTS[NodeFault.START_FAILED]}: it stopped while {step or 'starting'}."
 
 
-def _about(node: NodeState) -> str:
-    return " · ".join((*(() if node.kind is None else (node.kind,)), f"Version {node.version}"))
+def _about(node: NodeState, names: NodeNames | None) -> str:
+    """Its hardware and version; the end of its serial too while it is not told its name, to know it by."""
+    return " · ".join((*(() if node.kind is None else (node.kind,)), f"Version {node.version}",
+                       *((f"Serial ends in {node.serial[-NODE_NAME_CHARACTERS:]}",) if names is None else ())))
 
 
 def _central(answer: CentralAnswer) -> Section:

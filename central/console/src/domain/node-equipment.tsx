@@ -7,6 +7,7 @@ import { SaveDialog } from "../patterns/save-dialog";
 import { Field, TextInput } from "../ui/field";
 import { Stack } from "../ui/stack";
 import { dialogOutcome, type PiWrites, reread } from "./equipment";
+import { nodeSaid, UNKNOWN_FRAME } from "./fed-frame";
 
 /**
  * What a Node's page's danger zone does to its equipment: **Retire** (a
@@ -55,7 +56,7 @@ export function RetireDialog({
     return dialogOutcome(answer);
   };
   return (
-    <SaveDialog title={`Retire ${node}?`} action={retireAction(node)} danger
+    <SaveDialog title={`Retire ${nodeSaid(node)}?`} action={retireAction(node)} danger
       ready={typed.trim().toLowerCase() === node.trim().toLowerCase()}
       onSave={send} onClose={() => onClose(taken.current)} finalFocus={() => (taken.current ? finalFocus() : null)}>
       {({ busy, edited }) => (
@@ -119,7 +120,7 @@ export function disconnectAllRequest(snapshot: object | null, node: string, devi
       const runs = liveRunsFor(read?.runtime as Parameters<typeof liveRunsFor>[0], frame.id) as { scene_id: string }[];
       return [Object.freeze({
         frameId: frame.id,
-        name: frame.name || `Frame ${frame.id}`,
+        name: frame.name || UNKNOWN_FRAME,
         generation: frame.generation,
         port: portName(entry.outputId),
         scenes: Object.freeze([...new Set(runs.map((run) => run.scene_id))]),
@@ -151,15 +152,15 @@ export function DisconnectAllDialog({ request, writes, refresh, onClose, finalFo
     const named = new Map(request.targets.map((target) => [target.frameId, target.name]));
     const done = results.filter((result) => result.outcome === "done").length;
     return {
-      title: `Disconnected ${done} of ${results.length} ${results.length === 1 ? "Frame" : "Frames"} from ${request.node}`,
+      title: `Disconnected ${done} of ${results.length} ${results.length === 1 ? "Frame" : "Frames"} from ${nodeSaid(request.node)}`,
       each: { label: "Result for each Frame",
-        lines: results.map((result) => `${named.get(result.frameId) ?? result.frameId}: ${result.label}`) },
+        lines: results.map((result) => `${named.get(result.frameId) ?? UNKNOWN_FRAME}: ${result.label}`) },
       ended: results.some((result) => result.outcome !== "done" && result.outcome !== "already") ? SOME_LEFT : undefined,
     };
   };
   const count = request.targets.length;
   return (
-    <SaveDialog title={`Disconnect every Frame from ${request.node}?`} action={disconnectAllAction(count)} danger
+    <SaveDialog title={`Disconnect every Frame from ${nodeSaid(request.node)}?`} action={disconnectAllAction(count)} danger
       onSave={send} onClose={onClose} finalFocus={finalFocus}>
       {() => (
         <Stack>

@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import type * as React from "react";
 
 import type { WallAsk } from "../domain/everyday-words";
+import { UNKNOWN_FRAME } from "../domain/fed-frame";
 import { askOn, type FrameCommands, press as pressAction, useFrameAsks, usePauseSeconds } from "../domain/frame-asks";
 import { framePlaces, type HomeHeld, staleSince } from "../domain/frame-status";
 import { type Everyday, HomeBoard, type HomeState } from "../domain/home-board";
@@ -118,7 +119,7 @@ export function HomePage({
     },
   };
   const frameLink = (frameId: string) => (
-    <Link href={formatRoute({ section: "wall", id: frameId, tab: "overview" })}>{names[frameId] ?? frameId}</Link>
+    <Link href={formatRoute({ section: "wall", id: frameId, tab: "overview" })}>{names[frameId] ?? UNKNOWN_FRAME}</Link>
   );
 
   const ledToLibrary = (home?.house.problems ?? []).some((problem) => problem.cause_at?.kind === "library")
@@ -134,7 +135,7 @@ export function HomePage({
 
   return (
     <HomeBoard state={state} now={now} busy={busy} said={said}
-      unreached={<UnreachedNodes nodes={unreached} names={names} />}
+      unreached={<UnreachedNodes nodes={unreached} />}
       onHold={onHold} ways={ways} onPressed={pressed} everyday={everyday} toast={toast}
       onOpenFrame={(frameId, event) => { if (isPlainClick(event)) onVisitFrame(frameId); }}
       more={more} />

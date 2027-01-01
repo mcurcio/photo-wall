@@ -4,6 +4,7 @@ import {
 } from "./health.js";
 import { frameForOutput } from "./join.js";
 import { formatRoute } from "./routes.js";
+import { nodeSaid } from "./domain/fed-frame.ts";
 
 /**
  * The Players list's read model (console DDD §9, Q1 = A: one home per box): one row per
@@ -67,8 +68,8 @@ export function piHref(snapshot, deviceId, part) {
 /**
  * What a Node is called, everywhere the console names one: the name Central serves
  * (central/fleet/node_names.py: the one a person gave it, else the Frames it feeds, else its serial's), with
- * its Player in the snapshot, or in the host read for one no Player enrolled on. Never made here: an id
- * stands only for a Node neither read holds.
+ * its Player in the snapshot, or in the host read for one no Player enrolled on. Never made here, and an
+ * id never stands in for it (decision 0064).
  *
  * @param {object|null} snapshot
  * @param {{devices?: Map<string, object>}|null} bootFacts
@@ -77,7 +78,7 @@ export function piHref(snapshot, deviceId, part) {
  */
 export function nodeName(snapshot, bootFacts, deviceId) {
   return (snapshot?.inventory?.players ?? []).find((player) => player.device_id === deviceId)?.node_name
-    ?? bootFacts?.devices?.get(deviceId)?.name ?? `Node ${deviceId}`;
+    ?? bootFacts?.devices?.get(deviceId)?.name ?? "Unknown Node";
 }
 
 /**
@@ -92,7 +93,7 @@ export function nodeName(snapshot, bootFacts, deviceId) {
 export function fedBy(snapshot, bootFacts, frame) {
   if (frame?.device_id == null || frame.output_id == null) return null;
   return {
-    name: `${nodeName(snapshot, bootFacts, frame.device_id)}, ${portName(frame.output_id)}`,
+    name: `${nodeSaid(nodeName(snapshot, bootFacts, frame.device_id))}, ${portName(frame.output_id)}`,
     href: piHref(snapshot, frame.device_id, frame.output_id),
   };
 }

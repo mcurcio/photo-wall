@@ -5,6 +5,8 @@ import {
   TestPatternSettings, testPatternWords,
 } from "./frame-picture";
 
+import { FrameNames } from "./frame-names";
+
 import type { DisplaySetupView } from "../generated/contract";
 
 type View = NonNullable<PictureSession["view"]>;
@@ -75,9 +77,12 @@ const SESSION: PictureSession = {
   sessionId: "5b7f0c1e-2d4a-4f6b-9c8e-1a2b3c4d5e6f",
 };
 
+const HOUSE = { inventory: { frames: [{ id: "lobby", name: "Lobby" }, { id: "hall", name: "Hall" }, { id: "stairs", name: "Stairs" }] } };
+
 const meta = {
   title: "Domain/FramePicture",
   component: FramePicture,
+  decorators: [(Story) => <FrameNames snapshot={HOUSE}><Story /></FrameNames>],
   args: { frameId: "lobby", session: SESSION, otherFrames: ["hall", "stairs"], setup: null, onSetupChanged: () => {} },
 } satisfies Meta<typeof FramePicture>;
 

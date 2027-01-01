@@ -231,7 +231,7 @@ async def test_a_node_is_one_device_and_each_layer_says_its_word_through_the_doo
     client, door_port, leaf = _free_ports(3)
     server = Server(client, door_port)
     door.state[contract.INSTALLATION_KEY] = wire(contract.INSTALLATION_KEY, {
-        "frames": [], "players": [{"serial": SERIAL, "name": SERIAL, "address": "127.0.0.1"}]})
+        "frames": [], "players": [{"serial": SERIAL, "name": "Mantel Pi", "address": "127.0.0.1"}]})
 
     async def through_the_door(serial: str, address: str) -> PiReading | str:
         return await read_pi(serial, address, port=door_port)
@@ -243,10 +243,10 @@ async def test_a_node_is_one_device_and_each_layer_says_its_word_through_the_doo
         await hass.async_block_till_done()
         registry = er.async_get(hass)
         device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, f"player:{SERIAL}")})
-        assert (device.name, device.model) == ("Node 3f2a9c", "Raspberry Pi 5")
+        assert (device.name, device.model) == ("Mantel Pi", "Raspberry Pi 5")
         states = [hass.states.get(found.entity_id) for found in er.async_entries_for_device(registry, device.id)
                   if found.domain == "sensor"]
-        return {state.name.removeprefix("Node 3f2a9c "): state.state for state in states}
+        return {state.name.removeprefix("Mantel Pi "): state.state for state in states}
 
     with patch("custom_components.galleria.coordinator.read_pi", through_the_door):
         with _node_bus(server, leaf):

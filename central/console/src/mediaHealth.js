@@ -290,7 +290,7 @@ export function whyNothingNew(snapshot, frameId, check = null, pools = {}) {
   steps.push({
     title: "Frame health",
     state: listed !== undefined && frameChip(status).severity === "ok" ? "ok" : "stop",
-    text: listed !== undefined ? `${listed?.name ?? frameId}: ${statusLine(status, snapshot?.readAt ?? null)}` : `${frameId} is not in the inventory.`,
+    text: listed !== undefined ? `${frameLabel(snapshot, frameId)}: ${statusLine(status, snapshot?.readAt ?? null)}` : "Central does not list this Frame.",
   });
 
   const first = steps.findIndex((step) => step.state === "stop");

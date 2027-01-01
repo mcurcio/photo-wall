@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 
-import { frameNames, frameOverview } from "../domain/fed-frame";
+import { frameNames, frameOverview, UNKNOWN_FRAME } from "../domain/fed-frame";
 import { readHomeAssistant } from "../domain/home-assistant/api";
 import {
   readRoomLights, removeColourSensor, removeRoomLight, removeSensor, saveColourSensor, saveRoomLight, saveSensor,
@@ -48,7 +48,7 @@ export function HouseLightsPage({ snapshot, bootFacts }: { snapshot: object | nu
   return (
     <>
       <SourcesInDoubt read={sources} names={sources.names} since={(at) => sinceTime(at)}
-        frameLink={(id) => <Link href={frameOverview(id)}>{names.get(id) ?? `Frame ${id}`}</Link>} />
+        frameLink={(id) => <Link href={frameOverview(id)}>{names.get(id) ?? UNKNOWN_FRAME}</Link>} />
       <PolledPage read={read} onRetry={() => void refresh()} what="Central did not answer with the house's lights."
         stale="Central did not answer the last read: these are the lights as last read.">
         {({ view, heard }) => (

@@ -29,6 +29,8 @@ import { Slider } from "../ui/slider";
 import { Inline, Stack } from "../ui/stack";
 import { Switch } from "../ui/switch";
 import { meterPresent, runPhase, statusLine } from "./display-setup";
+import { frameSaid } from "./fed-frame";
+import { useFrameName } from "./frame-names";
 import { type UnreachedRead, UnreachedNodes, useUnreached } from "./unreached-nodes";
 import { MeasuredSetup } from "./measured-setup";
 
@@ -434,6 +436,7 @@ function CopyToFrames({ frameId, otherFrames, blocked, names, now }: {
   frameId: string; otherFrames: readonly string[]; blocked: string | null; names: Readonly<Record<string, string>>;
   now: number;
 }) {
+  const frameName = useFrameName();
   const [chosen, setChosen] = useState<readonly string[]>([]);
   const [sending, setSending] = useState(false);
   const [outcomes, setOutcomes] = useState<readonly PictureCopyResult[] | null>(null);
@@ -469,7 +472,7 @@ function CopyToFrames({ frameId, otherFrames, blocked, names, now }: {
         <Note>{COPY_NO_RANGE}</Note>
         <Stack label="Frames to copy to">
           {otherFrames.map((other) => (
-            <Field key={other} label={`Frame ${other}`}>
+            <Field key={other} label={frameSaid(frameName(other))}>
               <Switch
                 checked={chosen.includes(other)}
                 onChange={(on) => setChosen(on ? [...chosen, other] : chosen.filter((id) => id !== other))}
@@ -486,11 +489,11 @@ function CopyToFrames({ frameId, otherFrames, blocked, names, now }: {
         {outcomes !== null && (
           <FactGroup title="Copy results">
             {outcomes.map((result) => (
-              <FactRow key={result.frame_id} label={`Frame ${result.frame_id}`} tone="set">{copyWords(result, names)}</FactRow>
+              <FactRow key={result.frame_id} label={frameSaid(frameName(result.frame_id))} tone="set">{copyWords(result, names)}</FactRow>
             ))}
           </FactGroup>
         )}
-        <UnreachedNodes nodes={missing} names={{}} about="picture" />
+        <UnreachedNodes nodes={missing} about="picture" />
         {problem !== null && (
           <ProblemCard
             scope="central"

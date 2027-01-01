@@ -110,7 +110,7 @@ Read on an x86-64 cloud machine with Python 3.13, over a real bus with 240 recor
 
 There is no sign-in, so the page shows nothing private:
 
-- **Shown:** the Node's name (the last six characters of its serial), its kind and release, each layer's state and faults, the display's name, since when a photo has been showing.
+- **Shown:** the Node's name and its Frames' (since [0064](0064-every-place-says-the-name.md); before it, the last six characters of its serial), its kind and release, each layer's state and faults, the display's name, since when a photo has been showing.
 - **Never shown:** photos, their names or ids; Central's or any other address; the full serial, tokens, logs.
 
 The Pi's read-only door (port 4280) already gives the same network each layer's statements, in more detail. Only whether Central answers is new here.

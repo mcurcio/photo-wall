@@ -18,9 +18,9 @@ What the file holds:
   number, every bound and pattern. A field the schema does not require (it has a default) may be left
   out, as a writer may leave it (contracts/node_state.py `encode_frame_reports`), so its TypedDict key
   is NotRequired.
-- The codecs the integration uses, named as their `contracts` twins, `layer_word`, `frame_showing`,
-  `bus_server_name` and `node_name`, from a template the check test binds to their twins
-  (contracts.layers.layer_word and frame_showing, contracts.node_link.bus_server_name and node_name).
+- The codecs the integration uses, named as their `contracts` twins, `layer_word`, `frame_showing`
+  and `bus_server_name`, from a template the check test binds to their twins
+  (contracts.layers.layer_word and frame_showing, contracts.node_link.bus_server_name).
 
 The copy checks schemas, not what a schema cannot say: `PlayerState`'s cross-field rules (its word and
 `run` agree; its notes are in order and need a run; only a stopped one says why) are `contracts`' alone,
@@ -155,7 +155,6 @@ def constants() -> dict[str, object]:
         "PORT_CONNECTIONS": tuple(word.value for word in layers.PortConnection),
         "DISPLAY_WORDS": tuple(word.value for word in layers.DisplayWord),
         "NODE_FAULTS": tuple(fault.value for fault in layers.NodeFault),
-        "NODE_NAME_CHARACTERS": node_link.NODE_NAME_CHARACTERS,
         "CANT_TELL": layers.CANT_TELL,
         "LIGHT_SENSOR_KEY": room_light.LIGHT_SENSOR_KEY,
         "LIGHT_SENSOR_BYTES": room_light.LIGHT_SENSOR_BYTES,
@@ -513,15 +512,6 @@ def bus_server_name(serial: str) -> str:
     if type(serial) is not str or not re.fullmatch(SERIAL_PATTERN, serial):
         raise ValueError("node_link_serial")
     return "node-N" + hashlib.sha256(serial.encode()).hexdigest()[:24]
-
-
-def node_name(serial: str) -> str:
-    """A Node's name from its serial, what Central calls one nobody named that feeds no Frame: "Node " and its
-    last characters. ValueError("node_link_serial")
-    for a serial outside SERIAL_PATTERN."""
-    if type(serial) is not str or not re.fullmatch(SERIAL_PATTERN, serial):
-        raise ValueError("node_link_serial")
-    return "Node " + serial[-NODE_NAME_CHARACTERS:]
 '''
 
 

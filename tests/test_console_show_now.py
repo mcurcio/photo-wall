@@ -25,7 +25,7 @@ const out = {};
 const run = (run_id, scene_id, priority, frames, extra = {}) => ({
   run_id, scene_id, priority, root_id: run_id, parent_id: null, phase: "body",
   participants: frames.map((frame) => `frame:${frame}`), children: [], ...extra });
-const snapshot = { runtime: { current: { runs: [
+const snapshot = { inventory: { frames: [{ id: "lobby", name: "Lobby" }, { id: "hall", name: "Hall" }] }, runtime: { current: { runs: [
   run("r-low", "low", 1, ["lobby"]),
   run("r-high", "high", 5, ["hall"]),
   run("r-later", "later", 5, ["lobby", "hall"]),
@@ -60,7 +60,7 @@ out.refused = [
 ];
 // A live Run whose Scene protects a frame refuses the activation at ANY priority
 // (central/runtime.py `_protected_conflict`: `protected_frames`, no force).
-const guarded = { runtime: { ...snapshot.runtime, protected_frames: { "r-high": ["frame:hall"] } } };
+const guarded = { inventory: snapshot.inventory, runtime: { ...snapshot.runtime, protected_frames: { "r-high": ["frame:hall"] } } };
 out.protecting = {
   runs: show.protectingRuns(guarded, ["lobby", "hall"]).map(({ run, frames }) => [run.run_id, frames]),
   sentences: [
@@ -232,31 +232,31 @@ def test_covering_priority_and_the_show_now_model():
         ["r-later", ["lobby", "hall"]], ["r-high", ["hall"]], ["r-low", ["lobby"]]]
     assert out["underneath"] == [
         None,
-        "At priority 2 this stays underneath the Run of later (priority 5) on lobby, hall; "
-        "and the Run of high (priority 5) on hall.",
-        "At priority 0 this stays underneath the Run of later (priority 5) on lobby; "
-        "and the Run of low (priority 1) on lobby.",
+        "At priority 2 this stays underneath the Run of later (priority 5) on Lobby, Hall; "
+        "and the Run of high (priority 5) on Hall.",
+        "At priority 0 this stays underneath the Run of later (priority 5) on Lobby; "
+        "and the Run of low (priority 1) on Lobby.",
     ]
     # A Run protecting one of the frames refuses the activation at any priority, before
     # anything else is said; a Run protecting none of them changes nothing.
     assert out["protecting"] == {
         "runs": [["r-high", ["hall"]]],
         "sentences": [
-            "Central will refuse this at any priority: hall is protected by the Run of high.",
-            "Central will refuse this at any priority: hall is protected by the Run of high.",
+            "Central will refuse this at any priority: Hall is protected by the Run of high.",
+            "Central will refuse this at any priority: Hall is protected by the Run of high.",
             None]}
     # A protecting Scene below a higher covering Run is refused, not "underneath": each
     # refusing Run is named with the protected frames it covers, and the priority that
     # would be accepted.
     assert out["refused"] == [
-        "At priority 2 Central will refuse this: it protects lobby, which the Run of later "
+        "At priority 2 Central will refuse this: it protects Lobby, which the Run of later "
         "(priority 5) covers. Use priority at least 5.",
-        "At priority 2 Central will refuse this: it protects lobby, hall, which the Run of "
-        "later (priority 5) covers, and hall, which the Run of high (priority 5) covers. "
+        "At priority 2 Central will refuse this: it protects Lobby, Hall, which the Run of "
+        "later (priority 5) covers, and Hall, which the Run of high (priority 5) covers. "
         "Use priority at least 5.",
         None,
-        "At priority 0 this stays underneath the Run of later (priority 5) on lobby; "
-        "and the Run of low (priority 1) on lobby.",
+        "At priority 0 this stays underneath the Run of later (priority 5) on Lobby; "
+        "and the Run of low (priority 1) on Lobby.",
     ]
     # The frames a Scene protects (central/runtime.py `Scene.protected_frames`): all of
     # its frames when it protects them, else its children's protected frames.

@@ -219,8 +219,8 @@ def test_binding_pending_output_shows_review_and_calibrate_cta(page, registry):
         open_node(page, node_name(registry, player_id))
         frame = frame_name(registry, "wall-1")
         port = _port_row(page, "HDMI 1")
-        expect(port).to_contain_text(f"Feeds {frame}")
-        expect(port.get_by_role("link", name=frame, exact=True)).to_have_attribute(
+        expect(port).to_contain_text(f"Feeds Frame {frame}")
+        expect(port.get_by_role("link", name=f"Frame {frame}", exact=True)).to_have_attribute(
             "href", "#/wall/frames/wall-1/overview")
 
 
@@ -830,8 +830,8 @@ def test_the_nodes_page_lists_each_port_and_offers_no_retire_while_it_feeds_a_fr
         connect(page, origin)
         player = open_node(page, node_name(registry, player_id))
         first, second = _port_row(page, "HDMI 1"), _port_row(page, "HDMI 2")
-        expect(first).to_contain_text(f"Feeds {frame}")
-        expect(first.get_by_role("link", name=frame, exact=True)).to_have_attribute(
+        expect(first).to_contain_text(f"Feeds Frame {frame}")
+        expect(first.get_by_role("link", name=f"Frame {frame}", exact=True)).to_have_attribute(
             "href", "#/wall/frames/lobby-left/overview")
         expect(second).to_contain_text("No Frame is placed here.")
         expect(second.get_by_role("link", name="Connect it from a Frame's Hardware tab", exact=True)

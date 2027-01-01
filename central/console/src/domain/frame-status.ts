@@ -18,6 +18,7 @@ import type { Verdict } from "../patterns/health-badge.tsx";
 import { formatRoute } from "../routes.js";
 import { instantWords } from "../timeWords.js";
 import { actorWords } from "./everyday-words.ts";
+import { UNKNOWN_FRAME } from "./fed-frame.ts";
 
 // --- The six words, their severity and their order (design language §6).
 
@@ -358,7 +359,7 @@ export function overrideView(override: Override, names: Readonly<Record<string, 
     kind: override.kind,
     label: OVERRIDE_WORDS[override.kind].label,
     title,
-    frames: override.frame_ids.map((frameId) => names[frameId] ?? frameId).join(", "),
+    frames: override.frame_ids.map((frameId) => names[frameId] ?? UNKNOWN_FRAME).join(", "),
     back: OVERRIDE_WORDS[override.kind].back,
   };
 }

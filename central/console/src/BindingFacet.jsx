@@ -2,6 +2,7 @@ import React, { useEffect, useId, useRef, useState } from "react";
 
 import { equipmentWrites } from "./equipmentApi.js";
 import { FactLine } from "./domain/fact-line.tsx";
+import { frameLabel, frameSaid } from "./domain/fed-frame.ts";
 import {
   BIND_TAKEN,
   DisconnectDialog,
@@ -217,7 +218,7 @@ export function BindingFacet({ snapshot, bootFacts = null, hosts = null, frameId
             onClick={doBind}
             disabled={choice === null || binding.busy}
           >
-            {`Connect Frame ${frameId}`}
+            {`Connect ${frameSaid(frameLabel(snapshot, frameId))}`}
           </button>
         </>
       )}

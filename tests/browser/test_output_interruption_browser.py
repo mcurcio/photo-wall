@@ -99,7 +99,7 @@ def test_a_frame_newly_bound_to_the_lost_output_shows_nothing(page, registry):
         expect(page.get_by_role("main")).not_to_contain_text("interrupted")
         open_node(page, f"replacement and {KEPT} Node")
         port = page.get_by_role("region", name="HDMI 1", exact=True)
-        expect(port).to_contain_text(f"Feeds {frame_name(registry, 'replacement')}")
+        expect(port).to_contain_text(f"Feeds Frame {frame_name(registry, 'replacement')}")
         for details in port.get_by_role("button", name=re.compile(r"^Details( of |$)")).all():
             details.click()
         expect(port).not_to_contain_text("lost this port")

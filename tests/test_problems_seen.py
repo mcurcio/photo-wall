@@ -19,7 +19,13 @@ from central.fleet.fleet_look import FleetLook, NodeLook
 from central.fleet.needs_you import NODE_SEVERITY, NOTE_SEVERITY, NeedSeverity, needs_you
 from central.fleet.node_bus_presence import BusLink
 from central.fleet.node_layers import PortFrame, node_layers
-from central.fleet.problem_words import CENTRAL_WORDS, FRAME_WORDS, NODE_WORDS
+from central.fleet.problem_words import (
+    CENTRAL_WORDS,
+    FRAME_WORDS,
+    NODE_WORDS,
+    title_now,
+    went_back_words,
+)
 from central.fleet.problems_seen import CENTRAL, PICTURE, FrameSeen, problems_seen
 from central.frame_status.model import ProblemCode, Row, StatusWord
 from central.problems.model import ProblemKey, ProblemLayer, Verdict
@@ -74,10 +80,29 @@ def test_every_alarm_has_words():
 def test_a_hot_node_is_a_problem_that_names_its_frames():
     look = seen(a_node(HOT), frames=[SHOWN])
     [finding] = look.wrong.values()
-    assert (finding.key, finding.title) == (key("node", "too_hot"), "Mantel Pi (Hall) is too hot")
+    assert (finding.key, finding.title) == (key("node", "too_hot"), "Node Mantel Pi (Hall) is too hot")
     # One nobody named is called by its Frame already.
     [unnamed] = seen(a_node(HOT, given=None), frames=[SHOWN]).wrong.values()
     assert unnamed.title == "Hall Node is too hot"
+
+
+def test_a_node_and_a_frame_of_one_name_are_told_apart_and_the_name_is_said_once():
+    """Decision 0064."""
+    frame = FrameSeen("hall", "Mantel", StatusWord.NOT_SHOWING, Row.DARK, ProblemCode.APP_ABSENT, None, None)
+    [wrong] = seen(frames=[frame]).wrong.values()
+    assert wrong.title.startswith("Frame Mantel ")
+    assert went_back_words("Mantel", "v9", ("Mantel",))[0] == "Node Mantel went back to its earlier version"
+
+
+@pytest.mark.parametrize(("layer", "code", "kept", "now"), [
+    ("node", "too_hot", "Node 28d0c1 is too hot", "Node Mantel is too hot"),
+    ("node", "too_hot", "Mantel Pi (Sofa, Old name) is too hot", "Node Mantel (Sofa) is too hot"),
+    ("node", "too_hot", "Node Old (Mantel) is too hot", "Node Mantel is too hot"),
+    ("node", "went_back", "Hall Node went back to its earlier version", "Node Mantel went back to its earlier version"),
+    ("frame", "picture", "Hall is not showing a picture", "Frame Mantel is not showing a picture"),
+    ("node", "too_hot", "Hall Node said something else once", "Hall Node said something else once")])
+def test_a_kept_problem_is_titled_by_the_names_of_now(layer, code, kept, now):
+    assert title_now(kept, layer, code, "Mantel", ("Mantel", "Sofa")) == now
 
 
 def test_a_notice_is_none():

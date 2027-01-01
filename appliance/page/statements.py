@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Final
 
+from contracts.node_names import NODE_NAMES_KEY, NodeNames, decode_node_names
 from contracts.node_output import (
     OUTPUT_IDS,
     OutputDocument,
@@ -86,9 +87,10 @@ _DISPLAY_RECORDS: Final = record_address(DISPLAY_LINE, DISPLAY_RECORD)
 _SETUP: Final = state_address(DISPLAY_LINE, POWER_SETUP_KEY)
 _PRESS: Final = state_address(DISPLAY_LINE, POWER_PRESS_KEY)
 _TERMS: Final = desired_address(DISPLAY_LINE, POWER_PRESS_KEY)
+_NAMES: Final = desired_address(DISPLAY_LINE, NODE_NAMES_KEY)
 
 LATEST: Final[tuple[Address, ...]] = (_NODE, _PLAYER, _FRAMES, *_PORTS.values(), *_DISPLAYS.values(),
-                                      *_REPORTS.values(), *_DOCUMENTS.values(), _SETUP, _PRESS, _TERMS)
+                                      *_REPORTS.values(), *_DOCUMENTS.values(), _SETUP, _PRESS, _TERMS, _NAMES)
 HISTORY: Final[tuple[Address, ...]] = (_NODE_RECORDS, _PLAYER_RECORDS, _PORT_RECORDS, _DISPLAY_RECORDS)
 
 
@@ -140,12 +142,14 @@ class PowerStatements:
 
 @dataclass(frozen=True, slots=True)
 class Statements:
-    """`power` None: this Pi takes no press now (contracts/node_press.py)."""
+    """`power` None: this Pi takes no press now (contracts/node_press.py). `names` None: this Pi was not told
+    what it and its Frames are called."""
     node: NodeState | None
     player: PlayerState | None
     ports: tuple[PortStatements, ...]      # each port the Node states anything of, in port order
     records: Records
     power: PowerStatements | None = None
+    names: NodeNames | None = None
 
 
 def statements(read: StoredRead) -> Statements:
@@ -158,7 +162,7 @@ def statements(read: StoredRead) -> Statements:
         records=Records(_kept(read, _NODE_RECORDS, decode_node_state), _kept(read, _PLAYER_RECORDS, decode_player_state),
                         _kept(read, _PORT_RECORDS, decode_port_state), _kept(read, _DISPLAY_RECORDS, decode_display_state),
                         cut=max((kept.records[0].at for kept in read.history.values() if not kept.whole), default=None)),
-        power=_power(read))
+        power=_power(read), names=_said(read, _NAMES, decode_node_names))
 
 
 def _power(read: StoredRead) -> PowerStatements | None:

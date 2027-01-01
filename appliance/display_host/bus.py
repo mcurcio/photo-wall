@@ -61,6 +61,7 @@ from contracts.node_kept_pictures import (
     encode_kept_pictures,
 )
 from contracts.node_link import NODE_BUS_URL, STORE_LINES
+from contracts.node_names import NODE_NAMES_BYTES, NODE_NAMES_KEY
 from contracts.node_output import (
     OUTPUT_DOCUMENT_BYTES,
     OUTPUT_IDS,
@@ -131,7 +132,7 @@ DISPLAY_DESIRED: Final = KeyTable({**{output_document_key(output): OUTPUT_DOCUME
                                    **{region_document_key(output): REGION_DOCUMENT_BYTES for output in OUTPUT_IDS},
                                    **{trial_document_key(output): TRIAL_DOCUMENT_BYTES for output in OUTPUT_IDS},
                                    POWER_SETUP_KEY: POWER_SETUP_BYTES, KEPT_PICTURES_KEY: KEPT_PICTURES_BYTES,
-                                   POWER_PRESS_KEY: POWER_PRESS_BYTES})
+                                   POWER_PRESS_KEY: POWER_PRESS_BYTES, NODE_NAMES_KEY: NODE_NAMES_BYTES})
 
 
 def _display_slice() -> Slice:

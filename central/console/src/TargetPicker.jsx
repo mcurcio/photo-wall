@@ -1,6 +1,6 @@
 import React from "react";
 
-import { frameLabel } from "./domain/fed-frame.ts";
+import { frameLabel, frameSaid } from "./domain/fed-frame.ts";
 import { frameChip, frameStatusIn, tabForStatus } from "./domain/frame-status.ts";
 import { FRAME_ID_PATTERN } from "./framesApi.js";
 import { formatRoute } from "./routes.js";
@@ -132,7 +132,7 @@ export function FrameChips({ snapshot, frameIds, recoveryLinks = false }) {
       {chips}
       <span className="run-control__recovery">
         {recovery.map(({ frameId, tab }) => (
-          <a key={frameId} href={formatRoute({ section: "wall", id: frameId, tab })}>{`Open Frame ${frameLabel(snapshot, frameId)}`}</a>
+          <a key={frameId} href={formatRoute({ section: "wall", id: frameId, tab })}>{`Open ${frameSaid(frameLabel(snapshot, frameId))}`}</a>
         ))}
       </span>
     </span>

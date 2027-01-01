@@ -9,6 +9,7 @@ import type { Severity, TruthKind } from "../../design/tokens";
 import type { ColourLine } from "../../patterns/colour-swatch";
 import type { Verdict } from "../../patterns/health-badge";
 import { unitWords } from "../../patterns/units";
+import { nodeSaid } from "../fed-frame.ts";
 
 /*
  * Room lights in the console's words: the house's real lights, the Sensors that read them, and
@@ -215,7 +216,7 @@ export function piOf(sensor: Sensor | ColourSensor): string | null {
  * smart home" for one the house's other systems report. */
 export function whereWords(sensor: Sensor | ColourSensor, nodeName: (deviceId: string) => string): string {
   const pi = piOf(sensor);
-  return pi === null ? "In the smart home" : `Wired to ${nodeName(pi)}`;
+  return pi === null ? "In the smart home" : `Wired to ${nodeSaid(nodeName(pi))}`;
 }
 
 /** The Sensor wired to Node `deviceId`, if any. */

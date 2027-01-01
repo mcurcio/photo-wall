@@ -684,7 +684,7 @@ Its program is `photo-wall-content.service`; its log says what it fetched, never
 
 ### The page a Node serves itself
 
-Each Pi on this release or a later one answers `http://<its address>/` in any browser on the home network, with no sign-in and whether or not Central runs ([0055](decisions/0055-a-page-on-each-pi.md)). A Node's page in the console links to it ("See the page this Node serves itself"). It shows what each HDMI port presents or why it shows nothing, whether Central answers, how the Player and the Node are, and recent faults. Its three buttons are the only thing it changes.
+Each Pi on this release or a later one answers `http://<its address>/` in any browser on the home network, with no sign-in and whether or not Central runs ([0055](decisions/0055-a-page-on-each-pi.md)). A Node's page in the console links to it ("See the page this Node serves itself"). It is titled with the Node's name and names each port's Frame, as Central last told it ([0064](decisions/0064-every-place-says-the-name.md)); "This Pi" means it was not told yet, because it or Central runs an earlier release. It shows what each HDMI port presents or why it shows nothing, whether Central answers, how the Player and the Node are, and recent faults. Its three buttons are the only thing it changes.
 
 - **All off, All on and Resume schedule** hold this Pi's Frames, with or without Central ([0061](decisions/0061-night-off-buttons-on-the-pis-page.md)). Anyone on the home network can press them. "Central has not heard of the last press yet" goes once Central is back; the hold then shows in the console, set from "the Node's own page", and the newer of the two words on a Frame stands. **No buttons:** Central or this Pi runs a release without them, or the Pi has not heard from Central since it started, or no Frame is placed on it.
 - **"This Pi could not do that just now":** the display program did not answer. `systemctl status photo-wall-display-controller.service`.
@@ -1695,7 +1695,7 @@ curl -H 'Authorization: Bearer <admin-token>' http://<central>/v1/operator/house
 | 404 `unknown_colour_sensor` | A light's colour source names no colour sensor | Make the colour sensor first |
 | 404 `unknown_room_light`, `unknown_sensor`, `unknown_colour_sensor` | The light, Sensor or colour sensor in the path is not there | |
 
-**Each Node in Home Assistant.** One device per Node, named from its serial ("Node 3f2a9c"), not by the name Hardware shows, its model the kind it states ("Raspberry Pi 5"). Each sensor is what that part of the Node says of itself, read from the Node and not from Central, so a screen that is off never makes the Node or its Player look broken:
+**Each Node in Home Assistant.** One device per Node and one per Frame, each named as the console names it and renamed with it ([0064](decisions/0064-every-place-says-the-name.md)); the model tells them apart ("Raspberry Pi 5", "Frame"). A name you give the device in Home Assistant itself wins there. Each sensor is what that part of the Node says of itself, read from the Node and not from Central, so a screen that is off never makes the Node or its Player look broken:
 
 | Entity | States | Attributes |
 |---|---|---|

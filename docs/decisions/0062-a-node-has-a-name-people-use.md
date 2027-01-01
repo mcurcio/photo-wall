@@ -38,8 +38,7 @@ So most Nodes read well with nothing to do. A name has 1 to 60 characters. Savin
 
 - **A Node nobody named changes its name** when its Frame is renamed or moves. A given name does not.
 - **The metrics' `node` label follows the name**, so a renamed Node starts a new series; `serial` stays the same.
-- **Home Assistant** still names a Node's device from its serial. Central now tells it the real name, so the integration can use it in a change of its own.
-- **The page a Node serves about itself** ([0055](0055-a-page-on-each-pi.md)) still shows the name from its serial: a Node is not told its name.
+- **Home Assistant and the page a Node serves about itself** kept the name from the serial here; [0064](0064-every-place-says-the-name.md) gives them the real one.
 
 ## Alternatives not taken
 

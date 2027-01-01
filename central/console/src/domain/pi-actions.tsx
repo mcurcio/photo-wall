@@ -13,6 +13,7 @@ import { usePolledRead } from "../polledRead.js";
 import { Button } from "../ui/button";
 import { Inline, Stack } from "../ui/stack";
 import { ASK_LATE } from "./ask-steps";
+import { nodeSaid } from "./fed-frame";
 import { type PiAsk, piAsks } from "./pi-asks";
 import { RebootProblem } from "./reboot-problem";
 import { rebootNamed, rebootSteps } from "./reboot";
@@ -110,7 +111,7 @@ function RestartProgress({ ask, onChanged, onRetry, onClose }: PiProgressProps) 
   const failure = restart?.failure != null ? RESTART_FAILURES[restart.failure] : undefined;
   const refused = ask.refused !== null ? refusalWords(ask.refused) : null;
   return (
-    <ProgressCard title={`Restarting the Player on ${ask.pi}`} ask={ask} onClose={onClose}
+    <ProgressCard title={`Restarting the Player on ${nodeSaid(ask.pi)}`} ask={ask} onClose={onClose}
       closable={refused !== null || state !== "in_progress"}
       steps={restartSteps(restart, refused ?? undefined)}
       problem={refused !== null || state === "failed" ? (
@@ -185,7 +186,7 @@ function RebootProgress({ ask, askReboot, words, onChanged, onClose }: RebootPro
   // Nothing is sent before the dialog is answered (domain/pi-asks.ts `confirming`).
   if (ask.phase === "confirming") {
     return (
-      <SaveDialog title={`Reboot ${ask.pi}?`} action={words.action} danger onSave={send}
+      <SaveDialog title={`Reboot ${nodeSaid(ask.pi)}?`} action={words.action} danger onSave={send}
         onClose={() => { if (!taken.current) onClose(ask); }}>
         {() => (
           <Note>{words.cost(ask.frameNames)}</Note>
@@ -194,7 +195,7 @@ function RebootProgress({ ask, askReboot, words, onChanged, onClose }: RebootPro
     );
   }
   return (
-    <ProgressCard title={`Rebooting ${ask.pi}`} ask={ask} onClose={onClose} closable={state !== "in_progress"}
+    <ProgressCard title={`Rebooting ${nodeSaid(ask.pi)}`} ask={ask} onClose={onClose} closable={state !== "in_progress"}
       steps={rebootSteps(reboot)}
       problem={reboot !== null && (state === "failed" || state === "late")
         ? <RebootProblem reboot={reboot} subject={ask.pi} untold={words.untold} /> : undefined} />

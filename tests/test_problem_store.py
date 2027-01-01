@@ -6,9 +6,11 @@ message was refused -> the late-alarm row fails; keep a disabled channel's messa
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from uuid import uuid4
 
 import pytest
+from support.devices import seed_device
 
 from central.db import ProcessTransactionClock
 from central.infra import problem_store
@@ -101,6 +103,25 @@ def test_a_look_that_changes_nothing_writes_nothing(house):
     before = house.rows("SELECT xmin::text, * FROM problems")
     house.minutes(5)
     assert house.rows("SELECT xmin::text, * FROM problems") == before
+
+
+def test_a_rename_reaches_an_open_problem_and_one_that_is_over(registry, house, monkeypatch):
+    """Decision 0064. Mutation probes: serve `row["title"]`, or drop `_reworded_in` -> fails."""
+    with registry.db.transaction() as conn:
+        seed_device(conn, "device-1", "1000000028d0c1")
+    house.minutes(2)
+    registry.name_node("device-1", "Mantel", by="console")
+    assert house.store.view().problems[0].title == "Node Mantel is too hot"
+    renamed = replace(HOT, title="Node Mantel is too hot")
+    monkeypatch.setattr(problem_store, "problems_seen",
+                        lambda *_: Look({HOT.key: renamed} if house.wrong else {}, lambda _: house.verdict))
+    house.minutes(1)
+    assert [row["title"] for row in house.rows("SELECT title FROM problems")] == [renamed.title]
+    house.wrong = False
+    house.minutes(40)
+    registry.name_node("device-1", "Sofa", by="console")
+    [problem] = house.store.view().problems
+    assert problem.ended_at is not None and problem.title == "Node Sofa is too hot"
 
 
 def test_with_no_channel_it_stays_untold_and_the_first_channel_hears_of_it(house):

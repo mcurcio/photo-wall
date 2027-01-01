@@ -4,11 +4,13 @@ on a phone, and what to do. Pure. The console's own words for the same needs are
 alarm has a row here; tests/test_problems_seen.py fails when one is missing."""
 from __future__ import annotations
 
-from collections.abc import Mapping
+import re
+from collections.abc import Collection, Mapping
 from types import MappingProxyType
 from typing import Final
 
 from central.frame_status.model import StatusWord
+from contracts.node_names import frame_said, node_said
 
 # (layer, code) -> what is wrong, after the name of what it is wrong with; and what to do.
 NODE_WORDS: Final[Mapping[tuple[str, str], tuple[str, str]]] = MappingProxyType({
@@ -40,17 +42,19 @@ FRAME_WORDS: Final[Mapping[StatusWord, tuple[str, str]]] = MappingProxyType({
     StatusWord.CANT_TELL: ("may not be showing a picture", "Central cannot tell what it shows. Open the Frame's page."),
 })
 
+WENT_BACK_WRONG: Final = "went back to its earlier version"
+
 
 def node_words(name: str, layer: str, code: str, frames: tuple[str, ...]) -> tuple[str, str]:
     """Title and text of a problem of Node `name`; `frames`: the Frames it feeds, where its name
     does not say them."""
     wrong, advice = NODE_WORDS[layer, code]
-    return f"{name}{_of(frames)} {wrong}", advice
+    return f"{node_said(name)}{_of(name, frames)} {wrong}", advice
 
 
 def went_back_words(name: str, version: str, frames: tuple[str, ...]) -> tuple[str, str]:
     """A Node that did not come up on `version` (decision 0053)."""
-    return (f"{name}{_of(frames)} went back to its earlier version",
+    return (f"{node_said(name)}{_of(name, frames)} {WENT_BACK_WRONG}",
             f"{version} did not come up on it, so Central put back the last version it ran well on. If its Frames "
             "stay dark, switch the Node off and on. Releases says why, and can install a version again.")
 
@@ -62,11 +66,28 @@ def central_words(code: str, frames: tuple[str, ...]) -> tuple[str, str]:
 
 def frame_words(name: str, word: StatusWord) -> tuple[str, str]:
     wrong, advice = FRAME_WORDS[word]
-    return f"{name} {wrong}", advice
+    return f"{frame_said(name)} {wrong}", advice
 
 
-def _of(frames: tuple[str, ...]) -> str:
-    return f" ({', '.join(frames)})" if frames else ""
+def _of(name: str, frames: tuple[str, ...]) -> str:
+    """The Frames in brackets; nothing for the one Frame that has the Node's own name."""
+    return "" if not frames or frames == (name,) else f" ({', '.join(frames)})"
 
 
-__all__ = ["CENTRAL_WORDS", "FRAME_WORDS", "NODE_WORDS", "central_words", "frame_words", "node_words", "went_back_words"]
+def title_now(title: str, layer: str, code: str, name: str, frames: Collection[str]) -> str:
+    """A kept problem's `title` with what it is about called what it is called now, `name`; as it was kept for
+    Central's own, and for one whose words have changed since. `frames`: every Frame's name now. Frames in
+    brackets under an older name are left out: which they were is no longer known."""
+    of_frame = layer == "frame"
+    rows = [wrong for wrong, _ in FRAME_WORDS.values()] if of_frame else [NODE_WORDS.get((layer, code), (WENT_BACK_WRONG, ""))[0]]
+    wrong = next((wrong for wrong in rows if title.endswith(f" {wrong}")), None)
+    if wrong is None:
+        return title
+    if of_frame:
+        return f"{frame_said(name)} {wrong}"
+    fed = re.search(r" \(([^()]+)\)$", title.removesuffix(f" {wrong}"))
+    kept = tuple(frame for frame in (fed[1].split(", ") if fed else ()) if frame in frames)
+    return f"{node_said(name)}{_of(name, kept)} {wrong}"
+
+
+__all__ = ["CENTRAL_WORDS", "FRAME_WORDS", "NODE_WORDS", "central_words", "frame_words", "node_words", "title_now", "went_back_words"]
