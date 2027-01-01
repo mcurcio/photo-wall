@@ -264,6 +264,10 @@ class Screen:
     mm_per_px: float | None
 
 
+# What a lamp that changes under a card match does to it: the match starts again, or goes on all the same.
+LightChanges = Literal["start-again", "carry-on"]
+
+
 @dataclass(frozen=True)
 class House:
     """Everything outside the sitting that a step may read."""
@@ -279,8 +283,9 @@ class House:
     responses: Mapping[RoomLightId, Callable[[float], float]] = field(default_factory=dict)  # metered dimming
     software: SoftwarePicture = NEUTRAL_SOFTWARE            # Photo Wall's own settings, a trim's steps in them
     dimming: Mapping[str, Dimming] = field(default_factory=dict)    # by kind of bulb, found at the other Frames
+    light_changes: LightChanges = "start-again"             # as chosen for this Frame
 
 
 __all__ = ["ACROSS", "CARDS", "CHECK_LIMIT", "LOOKS_DUE", "SEEN", "TRIM_MAX", "BlackSeen", "CardDrive", "CardSeen", "ChangedSeen", "Dimming", "Direction", "GreysSeen",
-           "House", "HouseLight", "Kind", "LineSaid", "LitLight", "LookSeen", "Match", "ReachesSeen", "Screen", "Seen", "SettingsSeen", "StateSeen", "TrimSeen",
+           "House", "HouseLight", "Kind", "LightChanges", "LineSaid", "LitLight", "LookSeen", "Match", "ReachesSeen", "Screen", "Seen", "SettingsSeen", "StateSeen", "TrimSeen",
            "TypedSeen", "WhiteSeen", "reach_said"]

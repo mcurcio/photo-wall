@@ -21,6 +21,10 @@ from test_frame_picture_browser import FRAME, FakePi, _off_thread, _seen
 
 from central.frame_setup.setup_file import built_in
 from central.frame_setup.tools import StepId, ToolId
+from central.infra.frame_lighting_store import PgHouseLock
+from central.infra.room_light_store import PgRoomLights
+from central.room_light.model import LightStated, ReportedLight, ReporterRef, TypedColour
+from contracts.room_light import Dimmer
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("PHOTO_WALL_BROWSER_TESTS") != "1",
@@ -38,6 +42,7 @@ def _rows(registry, query):
 
 WORDS = built_in().steps                # the steps' own words: a change of wording needs no change here
 NEXT = "First evening: go on with "
+SOFA = ReporterRef(source="home-assistant", address="light.sofa")
 
 
 def _step(page, step):
@@ -210,3 +215,49 @@ def test_stop_and_leaving_count_while_an_answer_is_on_its_way(page, registry):
             _tool(setup, ToolId.SEAT).click()
             page.get_by_role("tab", name="Hardware", exact=True).click()
     assert _rows(registry, "SELECT 1 FROM frame_setup_sittings") == []
+
+
+def test_a_match_that_started_again_says_why_and_can_carry_on(page, registry):
+    """A lamp changes between two presses: what it did, the way back in one press, and the choice on the list."""
+    def house():
+        lights = PgRoomLights(registry.db, PgHouseLock())
+        lights.save_room_light("sofa", ReportedLight(name="Sofa lamp", reporter=SOFA, colour=TypedColour(kelvin=2700)), by="console")
+        return lights
+    lights = _off_thread(house)
+    def say(level):
+        _off_thread(lights.record_light_state, SOFA, LightStated(state=Dimmer(on=True, brightness=level), colour=None))
+    say(.8)
+    page.set_viewport_size(PHONE)
+    _seen(registry)
+    with FakePi(registry), operator_server(registry.db, registry.clock) as origin:
+        setup = _start(page, origin)
+        _tool(setup, ToolId.ROOM).click()
+        page.get_by_role("button", name=WORDS[StepId.BETTER_AFTER].buttons["anyway"], exact=True).click()
+        _answer(page, StepId.REACHES, "tick")
+        _answer(page, StepId.HANG, "yes")
+        _answer(page, StepId.ROOM, "dimmer")
+        step = _step(page, StepId.ROOM)
+        brighter = step.get_by_role("button", name=WORDS[StepId.ROOM].buttons["brighter"], exact=True)
+        expect(brighter).to_be_enabled()
+        # As if the tool was opened a minute ago: a lamp that changes sooner holds the buttons until 30 s have gone.
+        _rows(registry, "UPDATE frame_setup_sittings SET lamps_at = lamps_at - 60 RETURNING 1")
+        say(.3)
+        brighter.scroll_into_view_if_needed()
+        brighter.click()
+        # Pressed with the eyes on the wall: the word comes into view by itself, and a press more does not take it away.
+        way_back = step.get_by_role("button", name="Carry on where I was", exact=True)
+        expect(way_back).to_be_in_viewport()
+        expect(step.get_by_role("heading", name=WORDS[StepId.ROOM].title, exact=True)).to_be_in_viewport()
+        brighter.click()
+        expect(brighter).to_be_enabled()
+        expect(way_back).to_be_visible()
+        expect(step).to_contain_text("Sofa lamp went from 80 % to 30 % while you matched, so this match started again")
+        way_back.click()
+        expect(step).not_to_contain_text("started again")
+        expect(way_back).to_have_count(0)
+        _answer(page, StepId.ROOM, "close-enough")
+        _answer(page, StepId.COLOUR, "same")
+        setup.get_by_role("button", name="If a light changes during a match: carry on", exact=True).click()
+        setup.get_by_role("radio", name="Start the match again", exact=True).click()
+        expect(setup.get_by_role("button", name="If a light changes during a match: start the match again", exact=True)).to_be_visible()
+    assert _rows(registry, "SELECT light_changes FROM frame_setup_choices")[0]["light_changes"] == "start-again"

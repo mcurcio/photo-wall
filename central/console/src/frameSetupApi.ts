@@ -1,5 +1,5 @@
 import { apiWrite } from "./apiWrite.js";
-import type { HoldChange, SetupAnswer, SetupHere, SetupOpen, SetupView } from "./generated/contract";
+import type { HoldChange, LightChangesChange, SetupAnswer, SetupHere, SetupOpen, SetupView } from "./generated/contract";
 
 /*
  * Setting a Frame up by eye: its routes (central/frame_setup_routes.py; decisions 0048, 0066). Every one answers
@@ -26,5 +26,8 @@ export const answerSetup = (frameId: string, body: SetupAnswer): Promise<SetupRe
 /** The open page, each second: keeps the tool open and says what changed. */
 export const stayInSetup = (frameId: string, body: SetupHere): Promise<SetupRead> => call(frameId, "POST", "/here", body);
 export const stopSetup = (frameId: string, body: SetupHere): Promise<SetupRead> => call(frameId, "POST", "/stop", body);
+/** What a light that changes does to a match at this Frame, from now on. */
+export const chooseLightChanges = (frameId: string, body: LightChangesChange): Promise<SetupRead> =>
+  call(frameId, "PUT", "/light-changes", body);
 /** "Just for now"; both 0 ends it. */
 export const holdPicture = (frameId: string, body: HoldChange): Promise<SetupRead> => call(frameId, "PUT", "/hold", body);

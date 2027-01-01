@@ -1,5 +1,5 @@
 {
-  "number": 3,
+  "number": 4,
   "tools": {
     "tv-settings": {
       "name": "The TV's settings",
@@ -423,7 +423,7 @@
         "close-enough": "Close enough"
       },
       "hints": {
-        "light-changed": "{moved} changed while you matched, so this starts again. Leave the lights as they are until it ends."
+        "light-changed": "{moved} while you matched, so this match started again: the same picture looks different in other light. Matches you finished earlier still count."
       },
       "right": {
         "caption": "Right: card and screen look the same"
@@ -646,7 +646,7 @@
         "close-enough": "Close enough"
       },
       "hints": {
-        "light-changed": "{moved} changed while you matched, so this starts again. Leave the lights as they are until it ends."
+        "light-changed": "{moved} while you matched, so this match started again: the same picture looks different in other light. Matches you finished earlier still count."
       },
       "right": {
         "caption": "Right: card and screen look the same"
@@ -677,7 +677,7 @@
         "close-enough": "Close enough"
       },
       "hints": {
-        "light-changed": "{moved} changed while you matched, so this starts again. Leave the lights as they are until it ends."
+        "light-changed": "{moved} while you matched, so this match started again: the same picture looks different in other light. Matches you finished earlier still count."
       },
       "right": {
         "caption": "Right: card and screen look the same"
@@ -1136,7 +1136,7 @@
         "close-enough": "Close enough"
       },
       "hints": {
-        "light-changed": "{moved} changed while you matched, so this starts again. Leave the lights as they are until it ends."
+        "light-changed": "{moved} while you matched, so this match started again: the same picture looks different in other light. Matches you finished earlier still count."
       },
       "right": {
         "caption": "Right: card and screen look the same"

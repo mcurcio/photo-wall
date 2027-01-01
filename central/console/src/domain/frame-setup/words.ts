@@ -122,6 +122,18 @@ export const CLOSENESS_WORDS = {
   beyond: "The screen can't get that bright. Kept at its brightest.",
 } as const;
 
+/** What a light that changes does to a match: the choice's name, its two ways, and what each costs. */
+export const LIGHT_CHANGES = {
+  label: "If a light changes during a match",
+  ways: { "start-again": "Start the match again", "carry-on": "Carry on" },
+  help: "Starting again keeps the match true to one light. Carrying on never interrupts you, but a match made while a "
+    + "light changed may come out too bright or too dim: start it again yourself if the card no longer fits.",
+  carryOn: "Carry on where I was",
+  carryOnMeans: "From now on, a light that changes won't start a match again on this Frame. The match may come out too bright or too dim: "
+    + "start it again yourself if the card no longer fits. To undo this, open “If a light changes during a match” at the end "
+    + "of the list of tools.",
+} as const;
+
 export type OffKind = "too-bright" | "too-dim" | "too-warm" | "too-cool";
 export const OFF_WORDS: Record<OffKind, string> = {
   "too-bright": "Too bright", "too-dim": "Too dim", "too-warm": "Too orange", "too-cool": "Too blue",

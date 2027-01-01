@@ -19,7 +19,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Final
+from typing import Final, Literal
 from uuid import UUID
 
 from central.display_setup.meter_colour import SRGB_TO_XYZ
@@ -47,6 +47,7 @@ from central.frame_setup.model import (
     House,
     HouseLight,
     Kind,
+    LightChanges,
     LineSaid,
     LitLight,
     LookSeen,
@@ -58,7 +59,7 @@ from central.frame_setup.model import (
     TrimSeen,
     WhiteSeen,
 )
-from central.frame_setup.pad import Closeness, Pad, enough, gone, opened_grey, pressed
+from central.frame_setup.pad import Closeness, Pad, anew, enough, gone, opened_grey, pressed
 from central.frame_setup.pad import opened as pad_opened
 from central.frame_setup.tools import STEPS, TOOLS, Ask, StepId, ToolId
 from central.frame_setup.work_out import can_trim, drive_of, light_at_card, light_of
@@ -88,12 +89,20 @@ COLOUR_MOVED: Final = .01               # its colour this far off in CIE 1976 u'
 
 class Answer(Model):
     """`choice`: the button pressed, one of the step's (tools.py `STEPS`), or `place`, `lamp`,
-    `again`, `undo`, `skip`, `switched`, `one-switch`. `lights`: those ticked, or
+    `again`, `undo`, `skip`, `switched`, `one-switch`, `carry-on`. `lights`: those ticked, or
     the lamp picked. `lines`: what was said of the checklist's lines."""
     choice: str
     lights: tuple[RoomLightId, ...] = ()
     direction: int | None = None
     lines: dict[str, LineSaid] = {}
+
+
+class LampMoved(Model):
+    """How a lamp changed under a match; `was`, `now`: its level, for a `level` change."""
+    light: RoomLightId
+    how: Literal["on", "off", "level", "colour"]
+    was: float
+    now: float
 
 
 class Sitting(Model):
@@ -127,7 +136,8 @@ class Sitting(Model):
     fixed: tuple[Ask, ...] = ()         # the faults whose settings were gone through: each once
     outcome: str | None = None          # how this tool ends, when a step before its last one settled that
     signal_range: str | None = None     # the one being tried: the sitting's own, the display's stands until it is kept
-    moved: tuple[RoomLightId, ...] = ()         # the lamps whose change began this match again
+    moved: tuple[LampMoved, ...] = ()           # the lamps whose change began this match again
+    before: Sitting | None = None       # where the match was when that began it again, until its pad ends
     hint: str | None = None             # why the ask is put again, or what the last answer calls for
     dark: bool = False                  # Does it hold? has turned the picture round the card dark
     phase_at: float = 0.0
@@ -141,13 +151,15 @@ class Sitting(Model):
 class Outcome:
     """What an answer leads to. `sitting` None: over, `ended` saying how. `keep`: matches to append, in
     order. `undo`: withdraw the newest match this sitting kept. Effects on settings are few and named:
-    `neutral` (Photo Wall's contrast, gamma and colour temperature, but for a trim), `signal_range` (to keep)."""
+    `neutral` (Photo Wall's contrast, gamma and colour temperature, but for a trim), `signal_range` (to keep),
+    `light_changes` (the Frame's choice from now on)."""
     sitting: Sitting | None
     keep: tuple[Seen, ...] = ()
     undo: bool = False
     ended: str | None = None
     neutral: bool = False
     signal_range: str | None = None
+    light_changes: LightChanges | None = None
 
 
 class SetupRefused(Exception):
@@ -324,6 +336,10 @@ def answered(sitting: Sitting, answer: Answer, house: House) -> Outcome:
     """What `answer` to the sitting's ask leads to; SetupRefused("not_an_answer") for another ask's."""
     if sitting.kind is Kind.LIGHT and sitting.light not in house.lights:
         return _next_light(sitting, facts(house))               # removed from the house meanwhile
+    if answer.choice == "carry-on":
+        return _carried_on(sitting)
+    if not (sitting.ask is Ask.PAD and answer.choice in ("brighter", "dimmer")):     # pressed without looking: still told
+        sitting = sitting.model_copy(update={"before": None})
     if answer.choice == "undo":
         return _undone(sitting, house)
     if answer.choice == "again":
@@ -346,21 +362,50 @@ def answered(sitting: Sitting, answer: Answer, house: House) -> Outcome:
     if sitting.lamps is None and sitting.pad is not None and sitting.ask in _MATCHING:
         lamps = tuple(lit for lit in lit_lights(sitting, house) if not lit.measured)
         moved = () if sitting.under is None else _moved(sitting.under, lamps)
-        if moved:                                               # seen under two lights: it tells of neither
-            return Outcome(_match_again(sitting, facts(house)).model_copy(update={"hint": LIGHT_CHANGED, "moved": moved}))
-        sitting = sitting.model_copy(update={"under": lamps if sitting.under is None else sitting.under})
+        if moved and house.light_changes == "start-again":      # seen under two lights: it tells of neither
+            return Outcome(_match_again(sitting, facts(house)).model_copy(update={
+                "hint": LIGHT_CHANGED, "moved": moved, "before": sitting.before or sitting}))
+        if moved:
+            sitting = _in_new_light(sitting)
+        sitting = sitting.model_copy(update={"under": lamps if moved or sitting.under is None else sitting.under})
     return _STEPS[sitting.ask](sitting, answer, facts(house))
 
 
 _MATCHING: Final = (Ask.PAD, Ask.COLOUR, Ask.COMPARE, Ask.WHERE)   # from a match's first press until it is kept
 
 
-def _moved(before: Sequence[LitLight], now: Sequence[LitLight]) -> tuple[RoomLightId, ...]:
+def _carried_on(sitting: Sitting) -> Outcome:
+    """Back to the match a lamp's change began again, at the ask it was at; and no lamp's change begins one again at
+    this Frame until that is chosen otherwise. It still knows the lamps it was seen under (`_in_new_light`)."""
+    if sitting.before is None:
+        raise SetupRefused("not_an_answer")
+    return Outcome(sitting.before.model_copy(update={"hint": None, "moved": ()}), light_changes="carry-on")
+
+
+def _in_new_light(sitting: Sitting) -> Sitting:
+    """A match that carries on although a lamp changed: a pad still open closes in anew from where it stands, so that
+    it ends by the light it is kept under. What was settled before the change stays, and makes the match a rough one."""
+    assert sitting.pad is not None
+    settled = sitting.ask is not Ask.PAD or bool(sitting.draft)
+    return sitting.model_copy(update={"pad": anew(sitting.pad), "closeness": Closeness.ROUGH if settled else sitting.closeness})
+
+
+def _moved(before: Sequence[LitLight], now: Sequence[LitLight]) -> tuple[LampMoved, ...]:
     """The lamps that went on or off, or changed their level or colour enough to be seen on the card."""
     was, here = {lit.light: lit for lit in before}, {lit.light: lit for lit in now}
-    return tuple(light for light in {**was, **here} if light not in was or light not in here
-                 or abs(here[light].level - was[light].level) > LEVEL_MOVED
-                 or math.dist(_hue(here[light].colour), _hue(was[light].colour)) > COLOUR_MOVED)
+    out = []
+    for light in {**was, **here}:
+        old, new = was.get(light), here.get(light)
+        if old is None or new is None:
+            how: Literal["on", "off", "level", "colour"] = "on" if old is None else "off"
+        elif abs(new.level - old.level) > LEVEL_MOVED:
+            how = "level"
+        elif math.dist(_hue(new.colour), _hue(old.colour)) > COLOUR_MOVED:
+            how = "colour"
+        else:
+            continue
+        out.append(LampMoved(light=light, how=how, was=0.0 if old is None else old.level, now=0.0 if new is None else new.level))
+    return tuple(out)
 
 
 def _hue(colour: Linear) -> tuple[float, float]:
@@ -742,9 +787,9 @@ def _pad(sitting: Sitting, answer: Answer, known: Facts) -> Outcome:
     assert sitting.pad is not None
     pad = enough(sitting.pad) if answer.choice == "close-enough" else pressed(
         sitting.pad, brighter=answer.choice == "brighter")
-    sitting = sitting.model_copy(update={"pad": pad, "hint": None})
     if pad.kept is None:
-        return Outcome(sitting)
+        return Outcome(sitting.model_copy(update={"pad": pad, "hint": None if sitting.before is None else sitting.hint}))
+    sitting = sitting.model_copy(update={"pad": pad, "hint": None, "before": None})
     if sitting.closeness is None or pad.closeness is not Closeness.CLOSE:
         sitting = sitting.model_copy(update={"closeness": pad.closeness})
     if sitting.card == 1 and _asks_colour(sitting, known):
@@ -1117,5 +1162,5 @@ def refreshed(sitting: Sitting, now: float) -> Sitting:
     return sitting
 
 
-__all__ = ["Answer", "Outcome", "SetupRefused", "Sitting", "answered", "as_asked", "can_restart", "can_skip", "drawing_of", "lit_lights", "not_following", "opened",
+__all__ = ["Answer", "LampMoved", "Outcome", "SetupRefused", "Sitting", "answered", "as_asked", "can_restart", "can_skip", "drawing_of", "lit_lights", "not_following", "opened",
            "refreshed", "step_of"]
