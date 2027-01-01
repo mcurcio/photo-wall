@@ -61,9 +61,12 @@ export function waitsWords({ up, items }: FrameQueueRead): string {
     : "The Node is getting the next photo ready.";
 }
 
+/** As far as the Node has looked. */
+const isVideo = (item: QueueItem): boolean => item.plays !== null || item.why === "needs-a-media-service";
+
 export const itemName = (item: QueueItem): string =>
-  item.photo === null ? `A ${item.plays === null ? "photo" : "video"} of no Photo source here`
-    : `${item.plays === null ? "Photo" : "Video"} dated ${captureDay(item.photo.taken_at)}`;
+  item.photo === null ? `A ${isVideo(item) ? "video" : "photo"} of no Photo source here`
+    : `${isVideo(item) ? "Video" : "Photo"} dated ${captureDay(item.photo.taken_at)}`;
 
 function addedWords(item: QueueItem): string {
   if (item.added === null) return "Picked by the Node";
