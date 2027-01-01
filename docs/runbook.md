@@ -316,6 +316,17 @@ An issuer without a client id or secret stops Central at start with one line nam
 
 **The admin token as break-glass.** With a provider set, `PHOTO_WALL_ADMIN_TOKEN` is optional. While it is set, it still works as a Bearer header (the `curl` examples here, the calibration reader, the demo), also when Keycloak is down; it never signs a browser in. Unset it once every script has its own client.
 
+### An address that asks nobody
+
+`PHOTO_WALL_OPEN_ADDRESSES` lists http addresses whose console opens with no sign-in, in either mode ([0068](decisions/0068-an-address-that-asks-nobody.md)). Write each as the browser shows it, port included, separated by commas: `http://10.20.30.40:8000`. Unset, every address asks.
+
+- **Anyone who can reach such an address can change everything**, and the history says only `console`. Open one only on a network you trust.
+- Every other address keeps asking. Central does not start when an open address has the host of `PHOTO_WALL_CONSOLE_URL`, or is not an http address.
+- A proxy in front of another name must pass the request's `Host` on unchanged. One that rewrites it to an open address opens that name too.
+- A script there needs the two headers the console sends on a write: `X-Photo-Wall-Console: 1` and `Origin: <the open address>`. A read needs nothing.
+
+### Who is signed in, and the costs
+
 **Settings › People and access** (`#/people-and-access`) shows who is signed in, the provider the deployment set and whether Central reaches it. Nothing there is edited: accounts are Keycloak's.
 
 **Costs you should know.**

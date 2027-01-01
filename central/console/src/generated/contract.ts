@@ -3,7 +3,7 @@
 /* eslint-disable */
 
 export interface AccessView {
-  method: "provider" | "token";
+  method: "provider" | "token" | "open";
   provider: ProviderView | null;
   session_cap_days?: number;
 }
@@ -1133,7 +1133,7 @@ export interface SensorView {
 }
 
 export interface SessionView {
-  method: "provider" | "token";
+  method: "provider" | "token" | "open";
   name: string | null;
   provider: string | null;
   roles: "owner"[];
@@ -1250,7 +1250,7 @@ export interface ShowSource {
 }
 
 export interface SignInView {
-  method: "provider" | "token";
+  method: "provider" | "token" | "open";
   name?: string | null;
 }
 

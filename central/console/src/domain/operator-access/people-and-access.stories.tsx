@@ -29,6 +29,10 @@ export const TokenMode: Story = {
       { method: "token", provider: null, session_cap_days: 30 }, since),
   },
 };
+/** An open address (decision 0068): nobody signs in, so there is nobody to name or log out. */
+export const OpenAddress: Story = {
+  args: { model: peopleAndAccess({ method: "open", name: null, roles: ["owner"], provider: null }, KEYCLOAK, since) },
+};
 /** Central can't reach the provider: its check can't tell, since when it last could. */
 export const ProviderUnreachable: Story = {
   args: { model: peopleAndAccess(OWNER, { ...KEYCLOAK, provider: { ...KEYCLOAK.provider!, reachable: false } }, since) },

@@ -27,7 +27,7 @@ import { CONSOLE_HEADER, onOriginRefused, writeCount } from "./session.js";
  * @typedef {"checking"|"signedIn"|"signedOut"} Auth
  * @typedef {"rejected"|"expired"|"blocked"|"failed"|"signOutFailed"|"notAllowed"|
  *           "providerUnreachable"|"providerFailed"|null} AuthNotice
- * @typedef {{status: "loading"|"failed"|"read", method: "token"|"provider"|null,
+ * @typedef {{status: "loading"|"failed"|"read", method: "token"|"provider"|"open"|null,
  *            name: string|null}} SignInMethod
  *   How this Central signs a person in (decision 0035): with the deployment's operator token, or
  *   through its identity provider, whose name the sign-in button says. `method` is null until
@@ -313,8 +313,8 @@ export function SnapshotProvider({ children }) {
     let next = null;
     try {
       const answer = await fetchJson(SIGN_IN_PATH);
-      if (answer?.method === "token") {
-        next = { status: "read", method: "token", name: null };
+      if (answer?.method === "token" || answer?.method === "open") {
+        next = { status: "read", method: answer.method, name: null };
       } else if (answer?.method === "provider" && typeof answer.name === "string" && answer.name !== "") {
         next = { status: "read", method: "provider", name: answer.name };
       }
