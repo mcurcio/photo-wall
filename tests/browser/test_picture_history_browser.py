@@ -31,7 +31,7 @@ import re
 import time
 
 import pytest
-from console_tasks import connect, open_frame
+from console_tasks import connect, open_frame, read_at_once
 from operator_harness import operator_server
 from playwright.sync_api import expect
 from test_display_identity import _sql
@@ -128,9 +128,9 @@ def test_a_kept_and_a_tried_change_are_listed_and_restore_puts_the_kept_one_back
         # The Display's light (decision 0028) is in every entry: the upgrade's 1,000 lx and 0.03 %.
         expect(kept.first).to_contain_text(re.compile(r"Matched light\s*1,000 lx"))
         expect(kept.first).to_contain_text(re.compile(r"Display black\s*0.03 %"))
-        # Read again as Done is answered, not at the next poll (CADENCE_MS 2000).
+        # Read again as Done is answered, not at the next poll.
         [done] = seen["done"]
-        assert any(done <= at <= done + 0.25 for at in seen["reads"]), (done, seen["reads"])
+        assert read_at_once(seen["reads"], done, every=2.0), (done, seen["reads"])
 
         expect(_slider(page, PHOTO_WALL, "Contrast")).to_be_enabled()  # the next session has begun
         contrast = _press(page, PHOTO_WALL, "Contrast", "ArrowRight", 5)

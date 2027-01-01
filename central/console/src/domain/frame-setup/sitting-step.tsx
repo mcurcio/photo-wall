@@ -6,14 +6,13 @@ import { MatchPad } from "../../patterns/match-pad";
 import { PlacePicker } from "../../patterns/place-picker";
 import { ProblemCard } from "../../patterns/problem-card";
 import { ScreenSketch } from "../../patterns/screen-sketch";
-import { SquarePicker } from "../../patterns/square-picker";
 import { Button } from "../../ui/button";
 import { CheckList } from "../../ui/check-list";
 import { Section } from "../../ui/section";
 import { SegmentedControl } from "../../ui/segmented-control";
 import { ActionRow, Buttons, Stack } from "../../ui/stack";
 import { playTone, readyTone } from "./shown-tone";
-import { CLOSENESS_WORDS, placeWords, refusalWords, waitingWords } from "./words";
+import { CLOSENESS_WORDS, LIGHT_CHANGES, placeWords, refusalWords, waitingWords } from "./words";
 
 export interface SittingStepProps {
   sitting: SittingView;
@@ -68,6 +67,7 @@ function SettingsList({ lines, disabled, button, onAnswer }: {
         <FactGroup key={line.control} title={`${line.name}: ${line.value}`}>
           <Stack>
             <Note>{line.path === null ? line.why : `${line.path}. ${line.why}`}</Note>
+            {line.no_picture !== null && <Note>{`No picture can show this. ${line.no_picture}`}</Note>}
             <SegmentedControl<Said | ""> label={`${line.name}, on this TV`} hideLabel value={said[line.control] ?? ""} options={SAID}
               disabled={disabled} onChange={(value) => { if (value !== "") setSaid((before) => ({ ...before, [line.control]: value })); }} />
           </Stack>
@@ -100,12 +100,18 @@ export function SittingStep({ sitting, lights, busy, problem, onAnswer, onStop }
       playTone();
     }
   }, [shown, sequence]);
-  // A new step reads from its start; the pad keeps its place under the thumb.
+  // A new step reads from its start, and so does a match that began again; else the pad keeps its place under the thumb.
+  const again = sitting.can_carry_on ? step.hint : null;
+  const told = useRef<string | null>(null);
   useEffect(() => {
+    const here = `${step.step} ${title}`;
+    const ended = again === null && told.current === here;      // the word is gone: nothing new to read
+    told.current = here;
+    if (ended) return;
     const start = document.getElementById(heading);
     start?.focus({ preventScroll: true });
     start?.scrollIntoView({ block: "start" });
-  }, [step.step, title, heading]);
+  }, [step.step, title, heading, again]);
   const answer = (given: Answer) => {
     readyTone();
     pressed.current = true;
@@ -127,13 +133,6 @@ export function SittingStep({ sitting, lights, busy, problem, onAnswer, onStop }
   const controls = {
     choices: () => buttons,
     pad: () => <MatchPad label={title} choices={step.buttons} disabled={disabled} narrowed={sitting.narrowed} onPress={press} />,
-    squares: () => (
-      <>
-        <SquarePicker label="Squares on the Frame" squares={sitting.codes} disabled={disabled}
-          onPick={(square) => answer({ choice: "square", square })} />
-        {buttons}
-      </>
-    ),
     lights: () => <LightTicks key={key} lights={lights} disabled={disabled} button={step.buttons[0]} onAnswer={answer} />,
     lamp: () => lights.length === 0 ? <Note>{NO_LAMPS}</Note> : (
       <Buttons>
@@ -165,7 +164,13 @@ export function SittingStep({ sitting, lights, busy, problem, onAnswer, onStop }
         ) : (
           <>
             <Stack>
-              {step.hint !== null && <FactRow tone="set">{step.hint}</FactRow>}
+              {step.hint !== null && <div role="status"><FactRow tone="set">{step.hint}</FactRow></div>}
+              {sitting.can_carry_on && (
+                <>
+                  <Buttons><Button disabled={busy} onClick={() => press("carry-on")}>{LIGHT_CHANGES.carryOn}</Button></Buttons>
+                  <Note>{LIGHT_CHANGES.carryOnMeans}</Note>
+                </>
+              )}
               {step.say.map((line) => <FactRow key={line} tone="set">{line}</FactRow>)}
             </Stack>
             {step.right !== null && <ScreenSketch label="What the Frame should look like" pictures={[step.right, ...step.wrong]} />}

@@ -31,7 +31,7 @@ import time
 from uuid import UUID
 
 import pytest
-from console_tasks import open_frame
+from console_tasks import open_frame, read_at_once
 from operator_harness import operator_server, sign_in
 from playwright.sync_api import expect
 from test_console_frame_page_browser import (
@@ -202,9 +202,9 @@ def test_a_tried_and_a_kept_position_are_listed_and_restore_puts_the_kept_one_ba
         # (mutation probe: say "No change: " in the summary again -> RED).
         expect(_rows(page, KEPT).first).to_contain_text(re.compile(r"left \d+, top \d+ · "))
         expect(_rows(page, KEPT).first).not_to_contain_text("No change")
-        # Read again as Done is answered, not at the next poll (CADENCE_MS 2000).
+        # Read again as Done is answered, not at the next poll.
         [done] = seen["done"]
-        assert any(done <= at <= done + 0.25 for at in seen["reads"]), (done, seen["reads"])
+        assert read_at_once(seen["reads"], done, every=2.0), (done, seen["reads"])
 
         open_frame(page, FRAME, "lighting")  # the mat is the Lighting tab's; the session and History stay
         _depth(page).fill("6")
