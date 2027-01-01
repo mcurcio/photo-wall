@@ -86,6 +86,17 @@ from central.infra.home_assistant.views import HomeAssistantStatesView
 from central.infra.light_sensor_judge import PI_SOURCE
 from central.installation_models import NAME_MAX
 from central.library_routes import LIBRARY_THUMBNAIL
+from central.node_queue_routes import FRAME_QUEUE_PATH
+from central.node_queues.model import (
+    SHOW_SECONDS_MAX,
+    SHOW_SECONDS_MIN,
+    FrameQueueRead,
+    FrameQueues,
+    QueueEdit,
+    QueuePress,
+    QueueRefusal,
+    ShowSource,
+)
 from central.notification_routes import NOTIFICATIONS_PATH
 from central.operator_access.views import AccessView, LoggedOut, SessionView, SignInView
 from central.own_show_routes import OWN_SHOW_PATH
@@ -176,6 +187,7 @@ from contracts.node_picture import (
     PANEL_BLACK_MAX,
     PANEL_BLACK_MIN,
 )
+from contracts.node_queue import QUEUE_MAX
 from contracts.room_light import (
     CENTRAL_LINE_MAX,
     LUX_MAX,
@@ -190,7 +202,8 @@ CONSOLE_BODIES: Final[tuple[type[BaseModel], ...]] = (   # bodies the console se
     Sensor, ColourSensor, TrialBegin, TrialEdit, TrialStep, FrameLighting, PositionRestore, VersionChoice, FrameTurnChange,
     FrameVideoChange, SkipRequest, PauseRequest, NeverShowRequest, ShowNowRequest, EverydayDefaults,
     RunRequest, KeepRequest, CorrectionEdit, SetupOpen, SetupAnswer, SetupHere, HoldChange, LightChangesChange,
-    NotificationSettings, ChannelAdd, ChannelChange, OwnShowChoice)
+    NotificationSettings, ChannelAdd, ChannelChange, OwnShowChoice,
+    QueueEdit, QueuePress, ShowSource)
 CONSOLE_VIEWS: Final[tuple[type[BaseModel], ...]] = (    # answers the console reads
     RoomLightsView, DrawnView, RefusedReportsView, PaperProfileView, PaperProfilesView,
     PositionHistoryView, PictureHistoryView, LightView, HomeAssistantStatesView, ReleasesView, InstallStarted,
@@ -198,7 +211,7 @@ CONSOLE_VIEWS: Final[tuple[type[BaseModel], ...]] = (    # answers the console r
     PlayerRestartsView, NodeLayersView, NodeRebootsView,
     NodeNeed, PlayerNeed, PortNeed, DisplayNeed, NeedsYouCount, FrameNamed, CentralJobView, CentralFaultView, CentralLayerView,
     SkipAccepted, PauseView, NeverShowAdded, NeverShowListView, ShowNowEnds,
-    DisplaySetupView, RunStarted, SetupView, NotificationsView, ChannelTested, NodeLogView, OwnShowView)
+    DisplaySetupView, RunStarted, SetupView, NotificationsView, ChannelTested, NodeLogView, OwnShowView, FrameQueues, FrameQueueRead)
 CONSOLE_ALIASES: Final[Mapping[str, object]] = {     # named types a view's fields take, by their name
     "Lux": Lux, "LightColour": LightColour, "Reading": Reading, "NeedsYou": NeedsYou}
 # The seconds of each photo a Transition must leave free: the Player's preparation time
@@ -243,11 +256,14 @@ CONSOLE_CONSTANTS: Final[Mapping[str, float | int | str]] = {
     # Decision 0063: where a Node's own show is read, picked and stopped, and the length of each photo until
     # a person picks another.
     "OWN_SHOW_PATH": OWN_SHOW_PATH, "OWN_SECONDS_DEFAULT": OWN_SECONDS_DEFAULT,
+    # Decision 0067: where a Frame's queue is read and asked for, how many photos it holds, and how long another source may be shown over it.
+    "FRAME_QUEUE_PATH": FRAME_QUEUE_PATH, "QUEUE_MAX": QUEUE_MAX,
+    "QUEUE_SHOW_SECONDS_MIN": SHOW_SECONDS_MIN, "QUEUE_SHOW_SECONDS_MAX": SHOW_SECONDS_MAX,
 }
 CONSOLE_REFUSALS: Final[tuple[type[StrEnum], ...]] = (   # each context's closed refusal enum
     RoomLightRefusal, FrameLightingRefusal, PaperProfileRefusal, ReportRefusal, DrawnReportRefusal, TrialRefusal,
     PositionRestoreRefusal, InstallRefusal, PlayerRestartRefusal,
-    NodeRebootRefusal, WallActionRefusal, ShowNowRefusal, SetupRefusal, ChannelRefusal,
+    NodeRebootRefusal, WallActionRefusal, ShowNowRefusal, SetupRefusal, ChannelRefusal, QueueRefusal,
 )
 
 

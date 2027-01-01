@@ -49,6 +49,7 @@ import { usePolledRead } from "../polledRead.js";
 import { formatRoute, routeIdName, type Tab } from "../routes.js";
 import { sinceTime } from "../timeWords.js";
 import { Tabs } from "../ui/tabs";
+import { FrameQueueSection } from "./frame-queue-section";
 import { FramePageHeader } from "./frame-page-header";
 import type { NameAnswer } from "../domain/given-name";
 
@@ -145,7 +146,7 @@ function useHouseLights(open: boolean): { rooms: RoomLightsView | null; drawn: D
  * tab each. The header names the Frame, its way back to the Wall, its status as Central
  * serves it with since when (domain/frame-status.ts, the one chip), Find the cause where it needs a look, and the
  * Node and HDMI port that feed it. Why it does not show, and what to do, is that layer's to say (owner,
- * 2026-12-11, N3 = A): no tab repeats it. Overview is what Central puts on it and why, "Set up this Frame" (by eye; while a step
+ * 2026-12-11, N3 = A): no tab repeats it. Overview is what comes next from its Node's queue, where it has one (decision 0067), what Central puts on it and why, "Set up this Frame" (by eye; while a step
  * is under way it is alone on the tab), and its Photos: one Fit board
  * row per Scene that shows photos here (follow-ups C1); Position is where the
  * picture sits on its screen as it hangs (one box: move, width and height, nudges), with the Frame's Position
@@ -273,6 +274,9 @@ export function FramePage({ snapshot, refreshFailed, bootFacts, hosts, frameId, 
         )}
         {tab === "overview" && !setup.following && (
           <>
+            {isBound(frame) && (
+              <FrameQueueSection key={`${frameId}:queue`} snapshot={snapshot} frameId={frameId} frameName={frame.name ?? UNKNOWN_FRAME} />
+            )}
             <FrameOverview snapshot={snapshot} frameId={frameId} frameName={frame.name ?? UNKNOWN_FRAME} why={why} />
             {isBound(frame) && (
               <FrameSetup name={frame.name ?? UNKNOWN_FRAME} view={setup.view} busy={setup.busy} problem={setup.problem} ended={setup.ended}

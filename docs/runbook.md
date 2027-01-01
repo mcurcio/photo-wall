@@ -53,7 +53,7 @@ Owner, 2026-10-12: "The immich url and api key should be injected by iac"; he ch
 | Variable | Holds |
 |---|---|
 | `PHOTO_WALL_IMMICH_URL` | The Immich address, as Settings takes it (`http://immich.local:2283`; `/api` appended when missing) |
-| `PHOTO_WALL_IMMICH_NODE_URL` | Optional: the address the Pis use for [shows of their own](#a-nodes-own-show), when they cannot reach the one above (a name that only Central's cluster resolves). Give the address Immich's web page has on the home network; if that one turns `http` into `https`, give the `https` one, because a Pi follows no redirect. Unset: the Pis use the address above |
+| `PHOTO_WALL_IMMICH_NODE_URL` | Optional: the address the Pis use for [their everyday photos](#a-nodes-everyday-photos-and-what-comes-next), when they cannot reach the one above (a name that only Central's cluster resolves). Give the address Immich's web page has on the home network; if that one turns `http` into `https`, give the `https` one, because a Pi follows no redirect. Unset: the Pis use the address above |
 | `PHOTO_WALL_IMMICH_API_KEY` | The API key, with the [permissions below](#the-library-key) |
 | `PHOTO_WALL_IMMICH_API_KEY_FILE` | Instead of the key itself: the path of a file holding it (a mounted secret). Set one of the two, never both |
 
@@ -682,15 +682,21 @@ The Node says how it is; Central says how much it matters; the console only word
 
 A reading's time says when the Node sent it, not when the Node last spoke. It sends its numbers when one changes band, at most every 15 s, and every minute whatever they read.
 
-### A Node's own show
+### A Node's everyday photos and what comes next
 
-Pick a Photo source on the Node's page (Hardware › the Node › Own show). The Node then keeps a queue of photos for each Frame, 8 ahead, fetched from the photo library itself, and shows them whenever nothing else plays on its Frames, with or without Central ([0063](decisions/0063-a-pi-keeps-a-show-of-its-own.md), [0067](decisions/0067-a-node-plays-its-own-queue.md)). With the photo library away it goes round the last eight or so. It must have heard from Central once since it was powered on. What its page says:
+Pick a Photo source on the Node's page (Hardware › the Node › Everyday photos). The Node then keeps a queue of photos for each Frame, 8 ahead, fetched from the photo library itself, and shows them whenever nothing else plays on its Frames, with or without Central ([0063](decisions/0063-a-pi-keeps-a-show-of-its-own.md), [0067](decisions/0067-a-node-plays-its-own-queue.md)). With the photo library away it goes round the last eight or so. It must have heard from Central once since it was powered on. What its page says:
 
 - **"Not sent to the Node yet":** Central sends it when it next reaches the Node, and tries again every minute.
 - **"Can't reach the photo library":** the Node asks Immich itself, at the address in Settings › Photo library or, when the deployment sets one for the Pis, at [`PHOTO_WALL_IMMICH_NODE_URL`](#the-deployments-immich). Check that address from the Node: a name that only Central's own network resolves does not work from a Node.
 - **"The photo library refused its key":** the key was changed in Immich. Paste the new one in Settings › Photo library; Central sends it on.
 - **"No photo of this source suits its Frames":** every photo it tried was the wrong shape for the Frame, or its crop would cut a face.
 - **"Not reported":** the Node runs a release without it.
+
+**Up next** on the Frame's page is that queue, read from the Node every five seconds while the page is open, and changed there.
+
+- **"Central can't ask the Node now":** it has no link to it now, or it runs a release that answers no questions. It goes on by itself; its own page says how it is.
+- **"Can't be shown" on a photo:** it was deleted in Immich since, or its file cannot be read. The Node passes over it at its turn.
+- **"Getting another Photo source ready" that stays:** nothing in that Photo source suits the Frame yet. Back to normal takes it off.
 
 Its program is `photo-wall-content.service`; its log says what it fetched, never the key.
 

@@ -25,6 +25,8 @@ export interface MediaGridProps {
   moreBusy?: boolean;
   /** Its thumbnails dimmed: an older read, while a newer one runs. */
   faded?: boolean;
+  /** Each is pressed to pick it, and again to let it go: the keys picked, and what a press does. */
+  pick?: { picked: ReadonlySet<string>; onPick: (key: string) => void };
 }
 
 /** The space between thumbnails, in pixels: the `gap-2` the list draws (2 x the 4 px spacing). */
@@ -79,9 +81,9 @@ const ratioOf = (item: MediaGridItem) => (item.width > 0 && item.height > 0 ? it
  * MediaGrid (design language §4, delivery 4): thumbnails newest first in justified rows, each at
  * the photo's own ratio (Immich's timeline), with "Show more" when more can be read. A photo's
  * shape is what a Frame judges it by, so a thumbnail is never cropped to a square. The thumbnails
- * are Central's; nothing here reaches the library.
+ * are Central's; nothing here reaches the library. With `pick`, each is a button that says whether it is picked.
  */
-export function MediaGrid({ label, items, onMore, moreBusy = false, faded = false }: MediaGridProps) {
+export function MediaGrid({ label, items, onMore, moreBusy = false, faded = false, pick }: MediaGridProps) {
   const [ref, width] = useWidth();
   const target = width > 0 && width < 600 ? 110 : 160;
   const ratios = items.map(ratioOf);
@@ -101,8 +103,20 @@ export function MediaGrid({ label, items, onMore, moreBusy = false, faded = fals
           const shown = Math.max(1, Math.min(Math.floor(heights[index] * ratios[index]), width > 0 ? width : Infinity));
           return (
             <li key={item.key} className="relative min-w-0 overflow-hidden rounded-input bg-surface-sunken">
-              <img src={item.src} alt={item.alt} loading="lazy" width={shown} height={height}
-                className="block object-cover" />
+              {pick === undefined ? (
+                <img src={item.src} alt={item.alt} loading="lazy" width={shown} height={height}
+                  className="block object-cover" />
+              ) : (
+                <button type="button" aria-pressed={pick.picked.has(item.key)} onClick={() => pick.onPick(item.key)}
+                  className={cn("group block cursor-pointer rounded-input border-0 bg-transparent p-0",
+                    "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus")}>
+                  <img src={item.src} alt={item.alt} loading="lazy" width={shown} height={height}
+                    className="block rounded-input border-4 border-transparent object-cover group-aria-pressed:border-accent" />
+                  {pick.picked.has(item.key) && (
+                    <span aria-hidden="true" className="absolute top-2 left-2 rounded-pill bg-accent px-2 text-xs text-on-accent">Picked</span>
+                  )}
+                </button>
+              )}
               {item.video ? (
                 <span className="absolute right-1 bottom-1 rounded-pill bg-surface px-2 text-xs text-text">Video</span>
               ) : null}

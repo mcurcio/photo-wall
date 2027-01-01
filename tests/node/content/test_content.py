@@ -464,6 +464,7 @@ def test_what_someone_adds_is_made_ready_and_told_to_the_player_with_its_own_tim
             said = pi.edit(Add(items=(NewItem(show=ref(50), stays=300), NewItem(show=pi.shows()[-1], crop=PhotoCrop(offset=.1))),
                                to=Place(at="first")))
             assert [item.ready for item in said.queue.items[:3]] == ["working", "working", "yes"]
+            assert [item.crop for item in said.queue.items[:3]] == [None, PhotoCrop(offset=.1), None], "only what was asked"
             assert pi.ids() == first, "what is not ready is not told"
             await pi.until(lambda: pi.ids()[:2] == list(said.added))
             one, two, three = pi.queue().items[:3]

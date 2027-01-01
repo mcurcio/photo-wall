@@ -143,7 +143,10 @@ def test_every_operator_route_of_the_real_app_requires_the_operator_login():
                         # Skip and Previous, Pause and Carry on, Never show and Show again (the same).
                         ("POST", "/v1/operator/frames/{frame_id}/skips"), ("POST", "/v1/operator/pauses"),
                         ("DELETE", "/v1/operator/pauses/{pause_id}"), ("POST", "/v1/operator/never-show"),
-                        ("DELETE", "/v1/operator/never-show/{entry_id}")}
+                        ("DELETE", "/v1/operator/never-show/{entry_id}"),
+                        # What is asked of a Frame's queue (decision 0067).
+                        *(("POST", f"/v1/operator/frames/{{frame_id}}/queue/{ask}")
+                          for ask in ("edits", "skip", "show-now", "back-to-normal"))}
     assert without_admin - everyday == SESSION_ROUTES
     # Non-vacuous: the Power tab's routes are among the guarded ones.
     guarded = {(method, route.path) for route in app.routes

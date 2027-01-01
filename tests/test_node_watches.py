@@ -7,8 +7,10 @@ import asyncio
 import psycopg
 import pytest
 
+from central.content_catalog.catalog import device_id_for_serial
 from central.fleet import node_watches
 from central.fleet.node_watches import NodeWatches
+from nodeapi.hub import HubUnavailable, NodeWatch
 
 SERIAL, OTHER = "a" * 16, "b" * 16
 
@@ -54,7 +56,7 @@ def started(monkeypatch):
     log: list[str] = []
     raising: set[str] = set()
 
-    async def watch(_url, serial, _sink, stop) -> None:
+    async def watch(_url, serial, _sink, stop, *, watching) -> None:
         log.append(serial)
         if serial in raising:
             raising.discard(serial)
@@ -126,3 +128,36 @@ def test_the_web_process_starts_watching_again_after_a_watch_fails(started, monk
         with pytest.raises(asyncio.CancelledError):
             await task
     asyncio.run(scene())
+
+
+def test_a_call_while_the_connection_is_down_is_refused_and_never_sent_later():
+    """The client keeps what is published while it reconnects and sends it then: a Skip its caller was told had no
+    answer would be done minutes later. Mutation probe: drop the `is_connected` check in NodeWatch.call -> fails."""
+    sent = []
+
+    class Down:
+        is_connected = False
+
+        def jetstream(self, **kwargs):
+            return None
+
+        async def request(self, *args, **kwargs):
+            sent.append(args)
+
+    with pytest.raises(HubUnavailable):
+        asyncio.run(NodeWatch(Down(), None).call("content", "skip", b"", timeout=1))
+    assert sent == []
+
+
+def test_a_watch_that_ends_late_leaves_the_next_ones_place_alone():
+    """A Node retired and enrolled again. Mutation probe: pop whatever is there -> the Node is never reached, fails."""
+    watches = NodeWatches(None, "nats://nowhere", None)
+    device_id = device_id_for_serial("serial-again")
+    before, after = object(), object()
+    old, new = watches._watching("serial-again"), watches._watching("serial-again")
+    old(before)
+    new(after)
+    old(None)
+    assert watches._running == {device_id: after}
+    new(None)
+    assert watches._running == {}

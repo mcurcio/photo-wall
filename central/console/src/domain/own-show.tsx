@@ -2,6 +2,8 @@ import { CONSTANTS, type OwnShowChoice, type OwnShowView } from "../generated/co
 import { FactRow, Note } from "../patterns/fact-row";
 import { SettingRow } from "../patterns/setting-row";
 import { Select } from "../ui/select";
+import { PHOTO_LENGTHS, photoLength } from "./photo-length";
+import type { SourceChoice } from "./source-choices";
 
 export const SOURCE_LABEL = "Photo source";
 export const SECONDS_LABEL = "Each photo shows for";
@@ -9,25 +11,12 @@ export const SECONDS_LABEL = "Each photo shows for";
 /** The value of the choice "None" (no source is named so: a ref always holds its name). */
 const NONE = "";
 
-/** How long a photo may show, in the picker; another saved length is added to them. */
-const LENGTHS = [15, 30, 60, 120, 300, 600, 1800, 3600, 21600, 86400] as const;
 const DEFAULT_SECONDS = CONSTANTS.OWN_SECONDS_DEFAULT;
-
-/** "15 s", "2 min", "1 h", "90 s". */
-export function photoLength(seconds: number): string {
-  if (seconds % 3600 === 0) return `${seconds / 3600} h`;
-  return seconds % 60 === 0 ? `${seconds / 60} min` : `${seconds} s`;
-}
-
-export interface SourceChoice {
-  ref: string;
-  name: string;
-}
 
 /** What is being saved, or how the last save went, by its row's label. */
 export type OwnShowSaving = { label: string; state: "saving" | "saved" | "error"; error?: string } | null;
 
-/** How the Node gets on, in one line; null: nothing to say while it has no show of its own. */
+/** How the Node gets on, in one line; null: nothing to say while it picks none. */
 export function ownShowState({ choice, held }: Pick<OwnShowView, "choice" | "held">, feeding: boolean): string | null {
   if (choice === null) return held !== null && !held.told ? "Not taken off the Node yet" : null;
   if (!feeding) return "Waits: this Node feeds no Frame";
@@ -48,7 +37,7 @@ export function ownShowState({ choice, held }: Pick<OwnShowView, "choice" | "hel
 export interface OwnShowProps {
   view: OwnShowView;
   /** The saved Photo sources, by name. */
-  sources: readonly SourceChoice[];
+  sources: readonly Pick<SourceChoice, "ref" | "name">[];
   /** The Node feeds a Frame. */
   feeding: boolean;
   saving: OwnShowSaving;
@@ -56,7 +45,7 @@ export interface OwnShowProps {
 }
 
 /**
- * A Node's own show (decision 0063; settings #162, #163): the photo source it fetches from the photo library by
+ * A Node's everyday photos (decision 0063; settings #162, #163): the photo source it fetches from the photo library by
  * itself, how long each photo shows, and how it gets on by its own word. Saved on change. The page reads and
  * writes; this is what a story draws.
  */
@@ -66,8 +55,8 @@ export function OwnShow({ view, sources, feeding, saving, onChange }: OwnShowPro
   // A source saved again since the page read its list is still the one chosen, under its name.
   const listed = choice === null || sources.some((each) => each.ref === choice.source_ref) ? sources
     : [{ ref: choice.source_ref, name: view.source_name ?? choice.source_ref }, ...sources];
-  const lengths = choice === null || LENGTHS.some((each) => each === choice.seconds) ? [...LENGTHS]
-    : [...LENGTHS, choice.seconds].sort((a, b) => a - b);
+  const lengths = choice === null || PHOTO_LENGTHS.some((each) => each === choice.seconds) ? [...PHOTO_LENGTHS]
+    : [...PHOTO_LENGTHS, choice.seconds].sort((a, b) => a - b);
   const state = ownShowState(view, feeding);
   const source = row(SOURCE_LABEL);
   const seconds = row(SECONDS_LABEL);
@@ -75,7 +64,7 @@ export function OwnShow({ view, sources, feeding, saving, onChange }: OwnShowPro
     <>
       <SettingRow
         kind="equipment" belongsTo="node" actsOn="node" label={SOURCE_LABEL}
-        help="What this Node shows when nothing else plays on its Frames, with or without Central. It fetches the photos from the photo library itself."
+        help="Where this Node picks the photos that come next on its Frames, with or without Central. What comes next is on each Frame's page."
         defaultLabel="Default: None"
         onReset={choice === null ? undefined : () => onChange(null, SOURCE_LABEL)}
         state={source.state} error={source.error}

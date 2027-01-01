@@ -569,9 +569,9 @@ class House:
 
 
 @contextmanager
-def home_server(registry):
+def home_server(registry, *, node_calls=None):
     """Central on the browser harness with a `House` to furnish: yields `(origin, house)`. The
     server is up first, so a Pi made in the block keeps the open socket Central hears it by."""
     house = House(registry)
-    with operator_server(registry.db, registry.clock) as origin:
+    with operator_server(registry.db, registry.clock, node_calls=node_calls) as origin:
         yield origin, house

@@ -231,9 +231,9 @@ forbidden_modules = ["media", "httpx", "nodeapi", "central.infra", "central.db",
 [[tool.importlinter.contracts]]
 # Each Pi's own show (decision 0063): what is picked and which Pi still has to be told are pure; the store and
 # the sender are infra's.
-name = "Own shows are pure"
+name = "A Node's Photo source and its queue, at Central, are pure"
 type = "forbidden"
-source_modules = ["central.own_shows"]
+source_modules = ["central.own_shows", "central.node_queues"]
 forbidden_modules = ["media", "httpx", "nodeapi", "psycopg", "psycopg_pool", "procrastinate", "fastapi",
                      "starlette", "central.infra", "central.db", "central.registry", "central.app",
                      "central.fleet", "central.coordination", "central.planner", "central.scheduler"]

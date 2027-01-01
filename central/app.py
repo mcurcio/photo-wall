@@ -74,6 +74,7 @@ from central.infra.light_sensor_judge import PI_SOURCE, PiMeterAdvice, is_node
 from central.infra.message_sender import HttpMessageSender
 from central.infra.metrics import METRICS_PORT_ENV, CentralCollector, metrics_port, serve_metrics
 from central.infra.node_link_latest import read_from as read_node_states_from
+from central.infra.node_queue_store import PgQueueFacts
 from central.infra.node_reach_store import PgPictureReach, PgPowerReach
 from central.infra.node_record_retention import NodeRecordRetention
 from central.infra.node_state_mirror import NodeStateMirror
@@ -114,6 +115,9 @@ from central.lock_waits import mount_lock_refusal
 from central.media_ports import MediaApplication
 from central.media_queue import MediaTaskQueue, ProcrastinateMediaQueue
 from central.media_repository import MediaRepository
+from central.node_queue_routes import mount_node_queue_routes
+from central.node_queues.ports import NodeCalls
+from central.node_queues.service import FrameQueueService
 from central.notification_routes import mount_notification_routes
 from central.operator_access.ports import IdentityProvider
 from central.operator_access.service import ProviderAccess
@@ -246,6 +250,13 @@ class _NodeStatesFrom:
             undo()
 
 
+class _NoNode:
+    """NodeCalls without a hub: no Node is reached."""
+
+    async def call(self, device_id: str, component: str, method: str, payload: bytes, *, timeout: float) -> bytes | None:
+        return None
+
+
 def create_app(
     db: Database | None = None,
     clock: Clock | None = None,
@@ -263,6 +274,7 @@ def create_app(
     oidc: OidcSettings | None = None,
     identity_provider: IdentityProvider | None = None,
     message_sender: MessageSender | None = None,
+    node_calls: NodeCalls | None = None,
     open_addresses: frozenset[str] | None = None,
 ) -> FastAPI:
     """`central_version`: Central's own version (central/version.py); None reads the installed
@@ -280,6 +292,9 @@ def create_app(
     central/fleet/node_watches.py); without one it has heard no Node.
 
     `message_sender`: how a message reaches a channel (decision 0050); None is HTTP (a test passes its fake).
+
+    `node_calls`: how a Node is asked something while the console waits (decision 0067); None is over its watch's
+    connection, and nobody is reached without a hub (a test passes its fake).
 
     `open_addresses`: the http origins whose console asks nobody who they are (decision 0068); None
     reads `PHOTO_WALL_OPEN_ADDRESSES`."""
@@ -1057,6 +1072,8 @@ def create_app(
     power = PgPower(db, times=media_times)
     mount_power_routes(app, admin=admin, queries=power, commands=power, reach=PgPowerReach(db, times=media_times))
     mount_own_show_routes(app, admin=admin, shows=PgOwnShows(db, times=media_times))
+    mount_node_queue_routes(app, admin=admin, operate=operator_auth.operate, queues=FrameQueueService(
+        node_calls or (_NoNode() if node_states is None else node_states[1]), PgQueueFacts(db), now=clock.utc))
     mount_program_routes(app, admin=admin, runtime=runtime_store)
     mount_why_routes(app, admin=admin, queries=PgWhy(db, times=media_times))
     room_lights = PgRoomLights(db, house_lock)

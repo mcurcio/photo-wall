@@ -2,7 +2,7 @@ import { apiWrite } from "../apiWrite.js";
 import { CONSTANTS, type OwnShowChoice, type OwnShowView } from "../generated/contract";
 
 /*
- * A Node's own show (central/own_show_routes.py; decision 0063), each answer folded into
+ * A Node's everyday photos (central/own_show_routes.py; decision 0063), each answer folded into
  * `{ok: true, view}` or `{ok: false, error}`. It never throws.
  */
 
@@ -20,7 +20,7 @@ async function call(deviceId: string, method: string, body?: OwnShowChoice): Pro
 
 export const readOwnShow = (deviceId: string): Promise<OwnShowAnswer> => call(deviceId, "GET");
 
-/** The Node's own show from now on; null: it has none. */
+/** What the Node picks its photos from, from now on; null: nothing. */
 export function saveOwnShow(deviceId: string, choice: OwnShowChoice | null): Promise<OwnShowAnswer> {
   return choice === null ? call(deviceId, "DELETE") : call(deviceId, "PUT", choice);
 }

@@ -24,8 +24,8 @@ const SHAPE_NOT_KNOWN = 16 / 9;
 /** What a presented photo is called in words: the Player states no kind, so a video's still is a picture too. */
 const PRESENTED_ALT = "a photo";
 
-/** A photo of the Node's own show (decision 0063): Central has no picture of it to draw. */
-const OWN_PHOTO = "The Node's own photo";
+/** A photo of the Node's own queue (decision 0067): what Home reads names none of Central's pictures for it. */
+const OWN_PHOTO = "A photo from the Node's queue";
 
 /**
  * Which picture a Frame gets (departure 6 of the live map's console slice): pure, the one place the presented
@@ -65,7 +65,7 @@ const HEADER_HEIGHT = 96;
 /**
  * PresentedPicture: a Frame's presented photo as a FrameTile. The photo changes only once the next one has loaded
  * (`useLoadedSrc`), so the tile never goes blank between two photos, and the old photo keeps its own cut until
- * then; a photo of the Node's own show is said in words, and a picture Central cannot give says "Photo not available" in the Frame's shape.
+ * then; a photo of the Node's own queue is said in words, and a picture Central cannot give says "Photo not available" in the Frame's shape.
  */
 export function PresentedPicture({
   name, status, presenting, stale = false, place, now, shape = null, thumbnail = thumbnailHref,

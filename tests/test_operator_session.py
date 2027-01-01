@@ -473,6 +473,8 @@ def test_every_operator_route_but_the_session_routes_depends_on_admin(registry):
         ("/v1/operator/activations", ("POST",)),
         ("/v1/operator/runs/{run_id}/finish", ("POST",)),
         ("/v1/operator/frames/{frame_id}/skips", ("POST",)),
+        # Decision 0067: what is asked of a Frame's queue.
+        *((f"/v1/operator/frames/{{frame_id}}/queue/{ask}", ("POST",)) for ask in ("edits", "skip", "show-now", "back-to-normal")),
         ("/v1/operator/pauses", ("POST",)),
         ("/v1/operator/pauses/{pause_id}", ("DELETE",)),
         ("/v1/operator/never-show", ("POST",)),

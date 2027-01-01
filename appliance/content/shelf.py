@@ -131,10 +131,12 @@ class Shelf(Model):
                          items=tuple(self._viewed(item, self.soon(queue)) for item in queue.waiting))
 
     def _viewed(self, item: Item, soon: Collection[Item]) -> ItemView:
+        """An item's crop is said only where somebody asked for one: what an asker hands back stands for good, and the
+        Node's own follows the Frame's shape."""
         made = self.made.get(item.id)
         return ItemView(
             id=item.id, show=item.show, stays=item.stays, added_by=item.added_by,
-            crop=item.crop or (made.crop if isinstance(made, Made) else None),
+            crop=item.crop,
             ready="yes" if isinstance(made, Made) else "cannot" if made is not None else "working" if item in soon else "waiting",
             why=made.why if isinstance(made, CannotBe) else None)
 

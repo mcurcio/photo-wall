@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import { Button } from "../ui/button";
+import { Menu } from "../ui/menu";
 import { Inline } from "../ui/stack";
 import { RecordRow, RecordRows } from "./record-rows";
 
@@ -27,5 +28,20 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
+const PICTURE = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="300" height="200" fill="#577"/><circle cx="150" cy="100" r="60" fill="#9bb"/></svg>')}`;
+/** Photos in an order: each its picture, its words and a menu; one has no picture. */
+export const Photos: Story = {
+  args: {
+    label: "Up next", ordered: true,
+    children: (
+      <>
+        <RecordRow name="Photo dated 3 Mar 2025" state="Now" lines={["Added by Anna"]} picture={{ src: PICTURE, alt: "" }} />
+        <RecordRow name="Photo dated 4 Mar 2025" lines={["Picked by the Node"]} picture={{ src: PICTURE, alt: "" }}
+          action={<Menu label="More actions for the photo dated 4 Mar 2025" face="dots" items={[{ label: "Take out", onAction: () => {} }]} />} />
+        <RecordRow name="A photo with no picture here" lines={["Picked by the Node"]} picture={null} />
+      </>
+    ),
+  },
+};
 /** On a phone. */
 export const Phone: Story = { render: (args) => <div className="w-90"><RecordRows {...args} /></div> };

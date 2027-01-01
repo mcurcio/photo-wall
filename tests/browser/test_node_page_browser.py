@@ -204,7 +204,7 @@ def test_every_action_on_the_nodes_page_is_offered_once_under_one_name(page, reg
         _assert_page_words(page)
 
 
-def test_a_node_is_given_a_show_of_its_own_and_loses_it_again(page, registry):
+def test_a_node_is_given_its_everyday_photos_and_loses_them_again(page, registry):
     """Decision 0063: a Photo source is picked on the Node's page, saved at once, with how long each photo
     shows; the page says how the Node gets on, and None takes it away. Mutation probe: send the source's name
     for its ref -> Central refuses it, "Saved" never shows, fails."""
@@ -224,7 +224,7 @@ def test_a_node_is_given_a_show_of_its_own_and_loses_it_again(page, registry):
         page.set_viewport_size(PHONE)
         connect(page, origin)
         open_node(page, NAME)
-        own = page.get_by_role("region", name="Own show", exact=True)
+        own = page.get_by_role("region", name="Everyday photos", exact=True)
         source = own.get_by_label("Photo source", exact=True)
         expect(source).to_have_value("", timeout=SOON)
         expect(own.get_by_label("Each photo shows for", exact=True)).to_have_count(0)
@@ -239,7 +239,7 @@ def test_a_node_is_given_a_show_of_its_own_and_loses_it_again(page, registry):
         expect(length).to_have_value("300", timeout=SOON)
         [(_, ref, seconds, named)] = kept()
         assert (ref, seconds, named) == (source_ref, 300, True)
-        _assert_fits(page, "the Node's page with its own show")
+        _assert_fits(page, "the Node's page with its everyday photos")
         _assert_page_words(page)
         violations = axe_violations(page, "main")
         assert not violations, json.dumps(violations, indent=2)
