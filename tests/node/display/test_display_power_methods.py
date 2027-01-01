@@ -10,7 +10,6 @@ top (the timetable's own crossings are tests/node/display/test_display_power_tim
 """
 from __future__ import annotations
 
-import json
 import os
 import sys
 import threading
