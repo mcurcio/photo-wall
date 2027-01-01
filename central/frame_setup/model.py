@@ -44,6 +44,8 @@ class Kind(StrEnum):
     REACHES = "reaches"                 # which lights reach this Frame
     SETTINGS = "settings"               # the TV's checklist
     PLAINEST = "plainest"               # the grey band
+    LINES = "lines"                     # bright edges beside thin lines
+    BRIGHTNESS = "brightness"           # the TV's own light against paper, in the state it opened
     BLACK = "black"
     WHITE = "white"
     GREYS = "greys"
@@ -105,9 +107,10 @@ class ReachesSeen(Model):
 
 
 class LookSeen(Model):
-    """A look with one answer: PLAINEST alike, differ; STEADY yes, no; GLASS yes, no; SEAT clear, seen;
+    """A look with one answer: PLAINEST alike, differ; LINES clean, glow; BRIGHTNESS same, lowest and highest
+    (as far as the TV goes, and not there yet); STEADY yes, no; GLASS yes, no; SEAT clear, seen;
     DIFFERENCE and SHADOWS right. `unsure`: it could not be told, so nothing follows from it."""
-    kind: Literal[Kind.PLAINEST, Kind.STEADY, Kind.GLASS, Kind.SEAT, Kind.DIFFERENCE, Kind.SHADOWS]
+    kind: Literal[Kind.PLAINEST, Kind.LINES, Kind.BRIGHTNESS, Kind.STEADY, Kind.GLASS, Kind.SEAT, Kind.DIFFERENCE, Kind.SHADOWS]
     answer: str = Field(max_length=32)
 
 
@@ -131,24 +134,29 @@ class TrimSeen(Model):
 
 
 class ChangedSeen(Model):
-    """Something a match rested on changed: one lamp or its bulb, or the card or the seat (`light` None)."""
+    """Something a match rested on changed: one lamp or its bulb, or the card or the seat (`light` None).
+    `greys`: neither, but the TV's greys: one of its settings that moves them was turned, its light as it was."""
     kind: Literal[Kind.CHANGED] = Kind.CHANGED
     light: RoomLightId | None = None
+    greys: bool = False
 
 
 class BlackSeen(Model):
-    """The first square seen on black (its code; None: none), the signal range then, and whether black
-    itself still looked black (None: not asked, or not told)."""
+    """`first`: a dark square was seen, this code or a darker one; None: none was. `unsure`: it could not be told.
+    The signal range then, and whether black itself still looked black (None: not asked), for the record."""
     kind: Literal[Kind.BLACK] = Kind.BLACK
     first: int | None
     signal_range: str
     still_black: bool | None = None
+    unsure: bool = False
 
 
 class WhiteSeen(Model):
-    """The lightest square still seen in each row (white, red, green, blue), a code; None: none."""
+    """In each row (white, red, green, blue) the lightest square seen is this code or a lighter one; None: not
+    that many were. `unsure`: it could not be told."""
     kind: Literal[Kind.WHITE] = Kind.WHITE
     lightest: tuple[int | None, int | None, int | None, int | None]
+    unsure: bool = False
 
 
 class GreysSeen(Model):
@@ -162,10 +170,11 @@ class GreysSeen(Model):
 
 class StateSeen(Model):
     """A display state opens. The first one holds what the Frame drew with then, so working out never
-    reads a value it wrote; a later one holds only why it opened: "changed", the TV's picture mode or input
-    (its looks are due again), or "light", its Brightness or the signal range (the looks stand)."""
+    reads a value it wrote; a later one holds only why it opened: "mode", the TV's picture mode or input (its
+    list and its looks are due again); "changed", a setting that every look rests on (the looks are); "tone", one
+    that moves its greys, or the signal range (the greys are); "light", its Brightness (every look stands)."""
     kind: Literal[Kind.STATE] = Kind.STATE
-    reason: Literal["first", "changed", "light"]
+    reason: Literal["first", "mode", "changed", "tone", "light"]
     matched_lux: float | None = None
     black: float | None = None
     glass: float | None = None
@@ -193,6 +202,9 @@ class TypedSeen(Model):
 Seen = Annotated[CardSeen | ReachesSeen | LookSeen | SettingsSeen | BlackSeen | WhiteSeen | GreysSeen | StateSeen
                  | TrimSeen | ChangedSeen | TypedSeen, Field(discriminator="kind")]
 SEEN: Final[TypeAdapter[Seen]] = TypeAdapter(Seen)
+
+
+LOOKS_DUE: Final = ("mode", "changed")  # the reasons a state opens for that every look at the TV rests on
 
 
 @dataclass(frozen=True)
@@ -269,6 +281,6 @@ class House:
     dimming: Mapping[str, Dimming] = field(default_factory=dict)    # by kind of bulb, found at the other Frames
 
 
-__all__ = ["ACROSS", "CARDS", "CHECK_LIMIT", "SEEN", "TRIM_MAX", "BlackSeen", "CardDrive", "CardSeen", "ChangedSeen", "Dimming", "Direction", "GreysSeen",
+__all__ = ["ACROSS", "CARDS", "CHECK_LIMIT", "LOOKS_DUE", "SEEN", "TRIM_MAX", "BlackSeen", "CardDrive", "CardSeen", "ChangedSeen", "Dimming", "Direction", "GreysSeen",
            "House", "HouseLight", "Kind", "LineSaid", "LitLight", "LookSeen", "Match", "ReachesSeen", "Screen", "Seen", "SettingsSeen", "StateSeen", "TrimSeen",
            "TypedSeen", "WhiteSeen", "reach_said"]

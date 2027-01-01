@@ -10,7 +10,7 @@ import re
 from collections.abc import Iterable, Mapping
 from functools import cache
 from pathlib import Path
-from typing import Annotated, Final, Literal
+from typing import Annotated, Final, Literal, get_args
 
 from pydantic import Field
 
@@ -20,7 +20,10 @@ from contracts.models import Model
 Words = Annotated[str, Field(min_length=1, max_length=400)]
 Label = Annotated[str, Field(min_length=1, max_length=60)]
 ControlId = Annotated[str, Field(pattern=r"^[a-z][a-z-]{0,39}$")]
-Cause = Literal["patches", "dimming"]
+Cause = Literal["patches", "halos", "whites", "colours", "blacks", "dimming"]
+CAUSE_TOOL: Final[dict[Cause, ToolId]] = {
+    "patches": ToolId.GREY_BAND, "halos": ToolId.GREY_BAND, "whites": ToolId.WHITES, "colours": ToolId.WHITES,
+    "blacks": ToolId.BRIGHTNESS, "dimming": ToolId.HOLDS}
 SLOT: Final = re.compile(r"\{([^{}]*)\}")
 TV: Final = "tv."
 
@@ -51,12 +54,14 @@ class ToolWords(Model):
 
 
 class ChecklistLine(Model):
-    """One setting of the TV: the control, what it should say, and why. `causes`: what the picture shows
-    when it is wrong, for the second look at that fault."""
+    """One setting of the TV: the control, what it should say, and why. Exactly one of `causes`, what a picture on
+    the Frame shows when it is wrong, and `no_picture`, why none can. The first kind is turned in the tool that has
+    that picture up (`CAUSE_TOOL`), the second in the TV's list: so none is set with another's picture up."""
     control: ControlId
     value: Label
     why: Words
     causes: tuple[Cause, ...] = ()
+    no_picture: Words | None = None
 
 
 class Control(Model):
@@ -116,6 +121,13 @@ def path_problem(path: tuple[ToolId, ...]) -> str | None:
     return None
 
 
+def line_problem(line: ChecklistLine) -> str | None:
+    """Why a setting of the TV can't be used: each is set against a picture the Frame draws, or says why not."""
+    if bool(line.causes) == (line.no_picture is not None):
+        return "it says both what a picture shows and that none can" if line.causes else "it names no picture that judges it, nor why none can"
+    return "its faults show in two tools" if len({CAUSE_TOOL[cause] for cause in line.causes}) > 1 else None
+
+
 def file_problems(file: SetupFile) -> dict[str, str]:
     """Every entry of a whole file that fails its check, or is missing."""
     controls = common_controls(file.tvs)
@@ -128,6 +140,9 @@ def file_problems(file: SetupFile) -> dict[str, str]:
     out |= {f"ending {ending}": "nothing fills a slot here" for ending, words in file.endings.items() if SLOT.search(words)}
     out |= {f"ending {ending}": "no tool ends so" for ending in file.endings if ending not in ENDINGS}
     out |= {f"checklist {line.control}": "a TV has no name for it" for line in file.checklist if line.control not in controls}
+    out |= {f"checklist {line.control}": why for line in file.checklist if (why := line_problem(line)) is not None}
+    out |= {f"cause {cause}": "no setting is behind it" for cause in get_args(Cause)
+            if not any(cause in line.causes for line in file.checklist)}
     if FIRST_EVENING not in file.paths:
         out[f"path {FIRST_EVENING}"] = "missing"
     if file.tvs[-1].maker is not None:
@@ -165,5 +180,5 @@ def filled(text: str, slots: Mapping[str, str], controls: Mapping[str, Control])
     return SLOT.sub(value, text)
 
 
-__all__ = ["Cause", "ChecklistLine", "Control", "Sample", "SetupFile", "StepWords", "ToolWords", "TvNames", "built_in",
-           "common_controls", "controls_of", "file_problems", "filled", "path_problem", "step_problem"]
+__all__ = ["CAUSE_TOOL", "Cause", "ChecklistLine", "Control", "Sample", "SetupFile", "StepWords", "ToolWords", "TvNames", "built_in",
+           "common_controls", "controls_of", "file_problems", "filled", "line_problem", "path_problem", "step_problem"]

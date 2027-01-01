@@ -44,10 +44,11 @@ export const GROUPS: readonly { group: SetupToolView["group"]; title: string }[]
 
 type Standing = SetupToolView["state"];
 export const STANDING_MARKS: Record<Standing, Severity> = {
-  "to-do": "todo", done: "ok", unsure: "unknown", patchy: "notice", skipped: "notice", drifts: "notice",
+  "to-do": "todo", done: "ok", unsure: "unknown", patchy: "notice", skipped: "notice", drifts: "notice", limit: "notice",
   "again-light": "todo", "again-tv": "todo", "look-again": "todo", "again-lamp": "todo", off: "todo", guess: "unknown",
 };
 const ONE_MATCH = "One card match brings it up to date.";
+const AGAINST_PAPER = "Set it against paper again.";
 const LACKS = { dark: "After dark", day: "By day" } as const;
 
 function standingWords(tool: SetupToolView, now: number | null): string {
@@ -62,9 +63,10 @@ function standingWords(tool: SetupToolView, now: number | null): string {
     case "patchy": return "Patchy. Hearth does without it.";
     case "skipped": return "Skipped. This TV doesn't show fine patterns truly.";
     case "drifts": return "The TV changes its own light. Your matches count, and may drift.";
-    case "again-light": return `The TV's light or signal may have changed since. ${ONE_MATCH}`;
-    case "again-tv": return `Made before the TV changed. ${ONE_MATCH}`;
-    case "look-again": return "The TV changed since. Look once more.";
+    case "limit": return "Done, as far as this TV goes.";
+    case "again-light": return tool.tool === "brightness" ? `The TV's light or signal may have changed since. ${AGAINST_PAPER}` : `The TV's light or signal may have changed since. ${ONE_MATCH}`;
+    case "again-tv": return tool.tool === "brightness" ? `Set before the TV changed. ${AGAINST_PAPER}` : `Made before the TV changed. ${ONE_MATCH}`;
+    case "look-again": return tool.tool === "tv-settings" ? "The TV changed since. Go down the list once more." : "The TV changed since. Look once more.";
     case "again-lamp": return "A lamp, the card or your seat changed since. Match it again.";
     case "off": return "Boxes showed. Correct them here.";
     case "guess": return "A guess, until you match it by day";
