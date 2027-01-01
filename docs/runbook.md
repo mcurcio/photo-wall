@@ -1342,6 +1342,9 @@ systemctl list-units --type=mount | grep photo                         # the tra
 - `oom_kill:preparation` above 0 is the signal that the preparation line (864 MiB) is too low: the prepare step was killed. Report it with the release and the board's memory size.
 - `memory_peak:app` and `oom_kill:app` cover the Player, whose file pages (its libraries, read from the image) now count against the app slice. Refaults show on the box, not in a metric: `cat /sys/fs/cgroup/photowallapp.slice/memory.events`, where rising `high` or `max` counts mean the Player's working set is pressing its line. These are clean file pages, so they slow the Player rather than kill it.
 
+- `memory_peak:content` is the most memory the program behind a Pi's own show has used since the Pi started ([0063](decisions/0063-a-pi-keeps-a-show-of-its-own.md)). Its limit is 128 MiB (134,217,728). `oom_kill:content` above 0 means it reached that limit and was stopped; it starts again with the photos it had. Report both with the release.
+- `memory_peak:logs` and `oom_kill:logs` are the same for the log reader; its limit is 48 MiB.
+
 **Staging faults.** These appear as a prepare-step fault on the Node's page, in its Node section.
 
 | Fault | Meaning | What to do |

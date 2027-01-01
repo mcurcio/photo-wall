@@ -46,11 +46,11 @@ jobs:
       - run: npm --prefix central/console run build-storybook
 
   # Five shards (PHOTO_WALL_TEST_SHARD, tests/support/shards.py: a test belongs to the shard its
-  # name hashes to), each inside its 4 minutes with setup (with fewer, a leg whose tests all passed
-  # was cut at 4 minutes: #183, #184, #212); `checks` succeeds only when all five do.
+  # name hashes to), each about 2.5 to 4 minutes with setup, so its limit is 6 (at a limit of 4, a leg
+  # whose tests all passed was cut: #183, #184, #212, #222); `checks` succeeds only when all five do.
   unit:
     runs-on: ubuntu-24.04
-    timeout-minutes: 4
+    timeout-minutes: 6
     strategy:
       fail-fast: false
       matrix:

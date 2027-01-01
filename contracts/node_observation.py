@@ -52,8 +52,8 @@ METRIC_FAMILIES: Final[tuple[MetricFamily, ...]] = (
         *(f"{flag}_{when}" for when in ("now", "occurred")
           for flag in ("under_voltage", "frequency_capped", "throttled", "soft_temperature_limit")),
         "memcg_present", "cma_total", "cma_free")),
-    MetricFamily("memory_peak:", 6),  # hostcore, base, preparation, app, display (Weston), bus
-    MetricFamily("oom_kill:", 4),  # base, preparation, app, bus
+    MetricFamily("memory_peak:", 8),  # hostcore, base, logs, content, bus, app, preparation, display (Weston)
+    MetricFamily("oom_kill:", 6),  # base, logs, content, bus, app, preparation
     MetricFamily("metrics_dropped", 1),  # reserved: appended by valid_metrics only
 )
 
