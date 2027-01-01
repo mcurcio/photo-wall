@@ -36,6 +36,7 @@ TABLES = {
     "NodeRebootRefusal": [("domain/reboot.ts", "NODE_REBOOT_REFUSALS")],
     "WallActionRefusal": [("domain/everyday-words.ts", "REFUSAL_WORDS")],
     "SetupRefusal": [("domain/frame-setup/words.ts", "SETUP_REFUSAL_WORDS")],
+    "QueueRefusal": [("domain/frame-queue-words.ts", "QUEUE_REFUSAL_WORDS")],
     "ShowNowRefusal": [("showNowModel.js", "REFUSAL_WORDS")],
 }
 # Contexts the console never receives: the drawn report is the Player's PUT, answered to its bearer.

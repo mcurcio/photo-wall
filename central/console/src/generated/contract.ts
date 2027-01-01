@@ -8,6 +8,13 @@ export interface AccessView {
   session_cap_days?: number;
 }
 
+export interface AddPhotos {
+  asset_ids: string[];
+  do: "add";
+  stays?: number | null;
+  to?: Place;
+}
+
 export interface Answer {
   choice: string;
   direction?: number | null;
@@ -129,6 +136,10 @@ export interface ChecklistLineView {
   said: ("done" | "not-on-tv" | "greyed-out") | null;
   value: string;
   why: string;
+}
+
+export interface Clear {
+  do: "clear";
 }
 
 export interface CloseLight {
@@ -317,6 +328,26 @@ export interface FramePlace {
   y_mm: number;
 }
 
+export interface FrameQueueRead {
+  id: string;
+  items: QueueItem[];
+  kind: "everyday" | "show-now";
+  on_screen: boolean;
+  on_top: boolean;
+  picks: "fine" | "none-found" | "unreachable" | "refused";
+  seconds: number;
+  tops_up_below: number;
+  until: number | null;
+  up: QueueItem | null;
+  version: number;
+}
+
+export interface FrameQueues {
+  frame_id: string;
+  queues?: FrameQueueRead[];
+  state: "answered" | "none" | "not-reached";
+}
+
 export interface FrameRefView {
   id: string;
   name: string;
@@ -497,6 +528,12 @@ export interface MeterView {
   device_id: string;
   recorded_at: number;
   rows?: number;
+}
+
+export interface Move {
+  do: "move";
+  items: string[];
+  to: Place;
 }
 
 export type NeedSeverity = "alarm" | "notice";
@@ -682,6 +719,10 @@ export interface PauseView {
   until: number;
 }
 
+export interface PhotoCrop {
+  offset: number;
+}
+
 export type PictureEntryKind = "kept-done" | "kept-copied" | "kept-set-up" | "kept-unrecorded" | "sent-draft" | "sent-back" | "sent-kept";
 
 export interface PictureEntryView {
@@ -708,6 +749,11 @@ export interface PictureValuesView {
   light: LightView | null;
   signal_range: SignalRange;
   software: SoftwarePictureView;
+}
+
+export interface Place {
+  at: "first" | "last" | "before" | "after";
+  item?: string | null;
 }
 
 export interface PlanningIssue {
@@ -887,6 +933,35 @@ export interface ProviderView {
   reachable: boolean;
 }
 
+export interface QueueEdit {
+  changes: (AddPhotos | SetStay | Move | Remove | Clear)[];
+  only_if?: number | null;
+  queue: string;
+  request: string;
+}
+
+export interface QueueItem {
+  added: ("person" | "program") | null;
+  added_by: string | null;
+  crop: PhotoCrop | null;
+  id: string;
+  photo: QueuePhoto | null;
+  ready: "yes" | "working" | "waiting" | "cannot";
+  stays: number | null;
+  why: ("gone" | "not-a-photo" | "unreadable") | null;
+}
+
+export interface QueuePhoto {
+  asset_id: string;
+  height: number;
+  taken_at: number;
+  width: number;
+}
+
+export interface QueuePress {
+  request: string;
+}
+
 export type Reading = Measured | Unavailable;
 
 export type RebootFailure = "not_delivered" | "reboot_not_possible" | "other_version";
@@ -932,6 +1007,11 @@ export interface ReleasesView {
   players: PlayerVersionView[];
   read_at: number;
   releases: ReleaseView[];
+}
+
+export interface Remove {
+  do: "remove";
+  items: string[];
 }
 
 export type ReportRefusal = "unknown_address" | "unreadable" | "out_of_range";
@@ -1058,6 +1138,13 @@ export interface SessionView {
   roles: "owner"[];
 }
 
+export interface SetStay {
+  crop?: PhotoCrop | null;
+  do: "stay";
+  item: string;
+  stays?: number | null;
+}
+
 export interface SetupAnswer {
   answer: Answer;
   sequence: number;
@@ -1152,6 +1239,13 @@ export interface ShowNowRequest {
   priority?: number;
   repeat?: "ignore" | "restart" | "queue";
   scene_id: string;
+}
+
+export interface ShowSource {
+  lasts?: number | null;
+  request: string;
+  seconds: number;
+  source_ref: string;
 }
 
 export interface SignInView {
@@ -1326,6 +1420,12 @@ export interface WentBackView {
 }
 
 export const LIMITS = {
+  AddPhotos: {
+    asset_ids: {
+      maxItems: 100,
+      minItems: 1,
+    },
+  },
   AtReading: {
     lux: {
       exclusiveMinimum: 0,
@@ -1543,6 +1643,20 @@ export const LIMITS = {
       pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
     },
   },
+  FrameQueueRead: {
+    id: {
+      pattern: "^(everyday|now\\.[a-z0-9]{1,32})\\.[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+    },
+    seconds: {
+      maximum: 86400,
+      minimum: 5,
+    },
+  },
+  FrameQueues: {
+    frame_id: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+    },
+  },
   FrameRefView: {
     id: {
       pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
@@ -1647,6 +1761,12 @@ export const LIMITS = {
       pattern: "^[a-z0-9][a-z0-9-]{0,31}$",
     },
   },
+  Move: {
+    items: {
+      maxItems: 100,
+      minItems: 1,
+    },
+  },
   NeedsYouCount: {
     count: {
       integer: true,
@@ -1735,6 +1855,12 @@ export const LIMITS = {
       pattern: "^(?:console|api\\-token|scheduler|library\\-check|node|central|home\\-assistant|(?:person|client):op_[a-z2-7]{16})$",
     },
   },
+  PhotoCrop: {
+    offset: {
+      maximum: 1,
+      minimum: 0,
+    },
+  },
   PictureEntryView: {
     number: {
       integer: true,
@@ -1814,6 +1940,33 @@ export const LIMITS = {
       minItems: 4,
     },
   },
+  QueueEdit: {
+    changes: {
+      maxItems: 100,
+      minItems: 1,
+    },
+    queue: {
+      pattern: "^(everyday|now\\.[a-z0-9]{1,32})\\.[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+    },
+    request: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+    },
+  },
+  QueueItem: {
+    id: {
+      pattern: "^[a-z0-9]{1,32}$",
+    },
+  },
+  QueuePhoto: {
+    asset_id: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+    },
+  },
+  QueuePress: {
+    request: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+    },
+  },
   RefusedReportView: {
     source: {
       pattern: "^[a-z][a-z0-9-]{0,31}$",
@@ -1833,6 +1986,12 @@ export const LIMITS = {
     version: {
       maxLength: 128,
       pattern: "^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$",
+    },
+  },
+  Remove: {
+    items: {
+      maxItems: 100,
+      minItems: 1,
     },
   },
   ReportedLight: {
@@ -1913,6 +2072,11 @@ export const LIMITS = {
       pattern: "^[a-z0-9][a-z0-9-]{0,31}$",
     },
   },
+  SetStay: {
+    item: {
+      pattern: "^[a-z0-9]{1,32}$",
+    },
+  },
   SetupAnswer: {
     sequence: {
       integer: true,
@@ -1936,6 +2100,18 @@ export const LIMITS = {
       minimum: 0,
     },
     scene_id: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+    },
+  },
+  ShowSource: {
+    request: {
+      pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+    },
+    seconds: {
+      maximum: 86400,
+      minimum: 5,
+    },
+    source_ref: {
       pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
     },
   },
@@ -2104,6 +2280,7 @@ export const CONSTANTS = {
   DEFAULT_SCENE_PREFIX: "default:",
   EVERYDAY_DEFAULTS_PATH: "/v1/operator/everyday-defaults",
   FRAME_LIGHTS_MAX: 16,
+  FRAME_QUEUE_PATH: "/v1/operator/frames/{frame_id}/queue",
   GLOSS_INK: 2.3,
   HOME_ASSISTANT_SOURCE: "home-assistant",
   HOME_CHANGES_PATH: "/v1/operator/home/changes",
@@ -2142,6 +2319,8 @@ export const CONSTANTS = {
   PI_SOURCE: "pi",
   PLAYER_RESTARTS_PATH: "/v1/operator/node/devices/{device_id}/player-restarts",
   PLAYER_RESTART_SECONDS: 180,
+  QUEUE_SHOW_SECONDS_MAX: 604800,
+  QUEUE_SHOW_SECONDS_MIN: 60,
   REBOOTS_PATH: "/v1/operator/node/devices/{device_id}/reboots",
   ROOM_LIGHTS_MAX: 32,
   ROOM_LIGHT_ID_PATTERN: "[a-z0-9][a-z0-9-]{0,31}",
@@ -2209,6 +2388,26 @@ export const REFUSALS = {
     "other_frame",
     "made_for_other_turn",
     "made_for_other_display",
+  ],
+  QueueRefusal: [
+    "unknown-frame",
+    "unknown-source",
+    "unknown-photo",
+    "other-library",
+    "no-queue",
+    "not-reached",
+    "invalid",
+    "no-source",
+    "unknown-queue",
+    "item-gone",
+    "never-show",
+    "placed-by-a-person",
+    "queue-full",
+    "changed-since",
+    "nothing-on-screen",
+    "nothing-next",
+    "already-over",
+    "unreadable",
   ],
   ReportRefusal: [
     "unknown_address",
@@ -2290,6 +2489,7 @@ export type InstallRefusal = (typeof REFUSALS)["InstallRefusal"][number];
 export type NodeRebootRefusal = (typeof REFUSALS)["NodeRebootRefusal"][number];
 export type PaperProfileRefusal = (typeof REFUSALS)["PaperProfileRefusal"][number];
 export type PlayerRestartRefusal = (typeof REFUSALS)["PlayerRestartRefusal"][number];
+export type QueueRefusal = (typeof REFUSALS)["QueueRefusal"][number];
 export type RoomLightRefusal = (typeof REFUSALS)["RoomLightRefusal"][number];
 export type SetupRefusal = (typeof REFUSALS)["SetupRefusal"][number];
 export type ShowNowRefusal = (typeof REFUSALS)["ShowNowRefusal"][number];

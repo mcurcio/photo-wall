@@ -63,6 +63,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 import nats
 import nats.errors
 import nats.micro
+from nats.aio.msg import Msg
 from nats.js.errors import APIError, NoStreamResponseError, NotFoundError
 from nats.micro.service import ServiceConfig
 
@@ -417,8 +418,7 @@ class NodeLink:
             raise ValueError("call_outside_pipe")
         body = {"component": component, "method": method}
         try:
-            reply = await self._client.request(f"{component}.{METHOD_TOKEN}.{method}", payload, timeout=timeout,
-                                               headers=caller_headers(CENTRAL_WRITER))
+            reply = await _call(self._client, component, method, payload, timeout=timeout)
         except (nats.errors.Error, asyncio.TimeoutError) as error:
             await self._store.action("call", {**body, "outcome": type(error).__name__})
             raise HubUnavailable(f"call {component}.{method}: {error!r}") from error
@@ -543,6 +543,14 @@ class NodeWatch:
         self._sink.epochs(epochs)
         return MappingProxyType(epochs)
 
+    async def call(self, component: str, method: str, payload: bytes, *, timeout: float) -> bytes:
+        """Call `<component>.method.<method>` as Central. No responder, no answer within `timeout` or a link down
+        raise HubUnavailable. A watch records nothing, a call no more than a value."""
+        try:
+            return (await _call(self._client, component, method, payload, timeout=timeout)).data
+        except (nats.errors.Error, asyncio.TimeoutError) as error:
+            raise HubUnavailable(f"call {component}.{method}: {error!r}") from error
+
     async def run(self, stop: asyncio.Event) -> None:
         """Reconcile, then follow every state stream until `stop` or the client closes; reconcile again
         when a stream went absent, a read failed or the bus's stream names changed. A sink error
@@ -608,11 +616,13 @@ class NodeWatch:
                 self._sink.stated(stream, reads)
 
 
-async def run_node_watch(url: str, serial: str, sink: StateSink, stop: asyncio.Event) -> None:
+async def run_node_watch(url: str, serial: str, sink: StateSink, stop: asyncio.Event, *,
+                         watching: Callable[[NodeWatch | None], None] = lambda _: None) -> None:
     """One Node's NodeWatch, as Central's user in the Node's hub account (the user `run_link` connects
     as, inboxes under CENTRAL_INBOX_PREFIX): connect, retrying with backoff until `stop`; run the watch;
     connect again if the client closed; close the client on `stop`. A sink error propagates; a hub that
-    does not answer never raises out of here."""
+    does not answer never raises out of here. `watching` is handed each NodeWatch while it runs (for
+    `call`) and None once it ended."""
     delay = _BACKOFF[0]
     while not stop.is_set():
         try:
@@ -623,11 +633,19 @@ async def run_node_watch(url: str, serial: str, sink: StateSink, stop: asyncio.E
             delay = min(delay * 2, _BACKOFF[1])
             continue
         delay = _BACKOFF[0]
+        watch = NodeWatch(client, sink)
+        watching(watch)
         try:
-            await NodeWatch(client, sink).run(stop)
+            await watch.run(stop)
         finally:
+            watching(None)
             await _close(client)
         await _pause(stop, _BACKOFF[0])
+
+
+async def _call(client: Client, component: str, method: str, payload: bytes, *, timeout: float) -> Msg:
+    return await client.request(f"{component}.{METHOD_TOKEN}.{method}", payload, timeout=timeout,
+                                headers=caller_headers(CENTRAL_WRITER))
 
 
 async def _stream_names(client: Client) -> list[str]:

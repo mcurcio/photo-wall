@@ -35,6 +35,8 @@ from central.infra.node_link_store import PgLinkStores
 from central.infra.node_links import NodeLinks
 from central.infra.node_state_mirror import NodeStateMirror
 from contracts.node_link import Pipe, account_id
+from nodeapi.buffers import Slice, event_buffer
+from nodeapi.envelope import MethodCall
 from nodeapi.node import NodeSession, Release
 
 SERIAL = "serial-mirror"
@@ -43,6 +45,10 @@ DISPLAY = Release("1.0.0", "sha256:display-release", {"display": 1})
 CONTENT = Release("1.0.0", "sha256:content-release", {"content": 1})
 KEYS = (("display", "state0"), ("display", "birth"), ("content", "state0"), ("content", "birth"))
 SECONDS = 30
+
+
+async def _echo(call: MethodCall) -> bytes:
+    return b"said " + call.payload
 
 
 class _Wakes:
@@ -98,7 +104,11 @@ def test_a_process_reads_what_a_node_states_as_the_worker_drains_it(database, tm
     node = node_server(tmp_path, SERIAL, hub)
     slices = line_slices()
     display = NodeSession("display", slices["display"], DISPLAY, url=node.client_url)
-    content = NodeSession("content", slices["content"], CONTENT, url=node.client_url)
+    # As appliance/content/runner.py: a component that is asked keeps records, each call one of them.
+    events, *kept = slices["content"].buffers
+    asked = Slice("content", (event_buffer("content", "record", events.max_bytes), *kept))
+    content = NodeSession("content", asked, CONTENT, url=node.client_url,
+                          methods={"echo": _echo})
     hub.start()
     node.start()
     heard: list[tuple[str, str, int]] = []
@@ -147,6 +157,11 @@ def test_a_process_reads_what_a_node_states_as_the_worker_drains_it(database, tm
                         lambda found: [value[3] for value in found["display", "state0"]] == [b"off"])
             assert any(stream == "KV_state_display" and device_id == DEVICE_ID for device_id, stream, _ in heard)
 
+            # Asked over the watch's own connection, by the process that runs it; no answer is None.
+            assert await watches.call(DEVICE_ID, "content", "echo", b"hello", timeout=5) == b"said hello"
+            assert await watches.call(DEVICE_ID, "content", "unknown", b"", timeout=5) is None
+            assert await watches.call("device-unknown", "content", "echo", b"", timeout=5) is None
+
             # 2. A removed key reads as removed from both.
             bucket = await node_client.jetstream().key_value("state_content")
             await bucket.delete("state0")
@@ -176,6 +191,7 @@ def test_a_process_reads_what_a_node_states_as_the_worker_drains_it(database, tm
                                                              "$KV.state_display.birth") is None
             await until(stopped, SECONDS, "the retired Node's watch stops and its values go")
             assert not watching.done()
+            assert await watches.call(DEVICE_ID, "content", "echo", b"", timeout=5) is None
         finally:
             for session in (display, content):
                 await asyncio.to_thread(session.stop)

@@ -150,7 +150,7 @@ _ITEMS = ("library_connections c, jsonb_array_elements(COALESCE(c.lists->%(kind)
 _ITEM_TYPES: dict[str, type] = {"albums": LibraryAlbum, "people": LibraryPerson, "places": Place,
                                 "tags": LibraryTag}
 # A pool is wanted (module docstring); `p` names the photo_pools row.
-_WANTED = ("EXISTS (SELECT 1 FROM media_sources s WHERE s.pool_key=p.pool_key AND "
+WANTED_POOL = ("EXISTS (SELECT 1 FROM media_sources s WHERE s.pool_key=p.pool_key AND "
            "(s.refresh_active OR s.draft IS NOT NULL))")
 # The audit stamp of a write: `changed_at` then `changed_by`.
 _STAMP = "changed_at=%s,changed_by=%s"
@@ -1079,7 +1079,7 @@ class PgPhotoLibrary:
         queue = self._queue()
         with self.db.transaction() as conn:
             row = conn.execute(
-                f"SELECT p.*,{_WANTED} AS wanted,c.url,c.api_key,c.immich_user FROM photo_pools p "
+                f"SELECT p.*,{WANTED_POOL} AS wanted,c.url,c.api_key,c.immich_user FROM photo_pools p "
                 "JOIN library_connections c USING (connection_ref) WHERE p.pool_key=%s "
                 "FOR UPDATE OF p", (pool_key,)).fetchone()
             if row is None:
@@ -1384,7 +1384,7 @@ class PgPhotoLibrary:
                 "FROM library_assets a "
                 "LEFT JOIN library_connections c USING (connection_ref) WHERE a.asset_id=%s "
                 "AND EXISTS (SELECT 1 FROM photo_pool_rows r JOIN photo_pools p USING (pool_key) "
-                f"WHERE r.asset_id=a.asset_id AND r.outcome='in_pool' AND {_WANTED})",
+                f"WHERE r.asset_id=a.asset_id AND r.outcome='in_pool' AND {WANTED_POOL})",
                 (asset_id,)).fetchone()
             if row is None:
                 raise LibraryRefused("photo_not_found", 404)
@@ -1410,7 +1410,7 @@ class PgPhotoLibrary:
                 "SELECT p.connection_ref,r.upstream_id::text AS upstream_id,a.revision "
                 "FROM photo_pool_rows r JOIN photo_pools p USING (pool_key) "
                 f"JOIN library_assets a USING (asset_id) WHERE r.asset_id=%s "
-                f"AND r.outcome='in_pool' AND {_WANTED} LIMIT 1", (asset_id,)).fetchone()
+                f"AND r.outcome='in_pool' AND {WANTED_POOL} LIMIT 1", (asset_id,)).fetchone()
         if row is None:
             return None
         return PoolThumbnail(connection_ref=row["connection_ref"], upstream_id=row["upstream_id"],
@@ -1422,7 +1422,7 @@ class PgPhotoLibrary:
             conn.execute("DELETE FROM media_sources WHERE draft IS NOT NULL AND created_at<=%s",
                          (now - policy.DRAFT_KEEP_SECONDS,))
             unwanted = [row["pool_key"] for row in conn.execute(
-                f"SELECT p.pool_key FROM photo_pools p WHERE NOT {_WANTED} FOR UPDATE").fetchall()]
+                f"SELECT p.pool_key FROM photo_pools p WHERE NOT {WANTED_POOL} FOR UPDATE").fetchall()]
             if unwanted:
                 # A dormant revision forgets its pool; should Runtime need it again, its pool is
                 # made anew from its query (pool_key_of_source_in).
@@ -1433,6 +1433,6 @@ class PgPhotoLibrary:
             conn.execute(
                 "DELETE FROM assets a WHERE a.kind='library-thumbnail' AND NOT EXISTS "
                 "(SELECT 1 FROM photo_pool_rows r JOIN photo_pools p USING (pool_key) WHERE "
-                f"r.asset_id=a.identity AND r.outcome='in_pool' AND {_WANTED})")
+                f"r.asset_id=a.identity AND r.outcome='in_pool' AND {WANTED_POOL})")
             rows = conn.execute("SELECT identity FROM assets WHERE kind='library-thumbnail'")
             return frozenset(row["identity"] for row in rows.fetchall())

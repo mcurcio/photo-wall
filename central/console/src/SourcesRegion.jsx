@@ -157,7 +157,7 @@ function deleteRefusal(result, name, nameOf) {
     const nodes = (result.data?.node_ids ?? []).map(nameOf);
     if (nodes.length > 0) {
       const used = scenes?.length > 0 ? `Scenes ${scenes.join(", ")} use it, and ` : "";
-      return `Source ${name} was not deleted: ${used}it is the own show of ${nodes.join(", ")}. `
+      return `Source ${name} was not deleted: ${used}${nodes.join(", ")} ${nodes.length === 1 ? "picks" : "pick"} everyday photos from it. `
         + `Choose another Source ${used ? "in those Scenes and " : ""}on ${nodes.length > 1 ? "those Nodes' pages" : "that Node's page"} first.`;
     }
     return Array.isArray(scenes) && scenes.length > 0

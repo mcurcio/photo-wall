@@ -86,6 +86,13 @@ SHARED_WITH_SHOW = {
     "useMutate.js",  # refresh after a write
     # The Frames whose Node lacks a change, and why: Night off's week and Home, and the Picture tab's copy. Reads only.
     "unreached-nodes.tsx",
+    # A Frame's queue (0067): photos are picked from a saved Source's pool, which the Show side edits; a photo's
+    # length in words, which the Node's page picks too. Reads and words.
+    "photo-length.ts",
+    "source-choices.ts",
+    "source-pool-view.tsx",
+    "photoSourcesApi.js",
+    "sourceWords.js",
     "sourceNames.js",  # a Source's plain name: the Show side's lists and the Frame page's Photos
     # The Fit board (follow-ups C1): one read of how a selection fits the Frames, hosted by the
     # Show side (Photo source editor, Sources, Scene editor, Show now), Settings › Photo fit and
@@ -882,8 +889,10 @@ PHOTO_PAGE_IMPORTS = {
     # A failed check as the error template where a Source is chosen or shown (Scene, Show now).
     "source-check-problem.tsx": {"sourceWords.js"},
     # What the last planning pass could not do with a Scene's photos names the Source it was.
-    # A Node's own show (0063): the saved sources' names, from the snapshot.
-    "own-show-section.tsx": {"sourceNames.js"},
+    # A Frame's queue (0067): the photos that are added are picked from a Source's pool.
+    "frame-queue-section.tsx": {"photoSourcesApi.js"},
+    # The saved Sources a Node can ask for itself, by name, from the snapshot (0063, 0067).
+    "source-choices.ts": {"sourceNames.js"},
     "scene-photo-lines.ts": {"sourceNames.js"},
 }
 # Power and the week's pages, each with the legacy modules it alone may import: their routes and

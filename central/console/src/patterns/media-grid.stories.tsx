@@ -41,3 +41,6 @@ export const Default: Story = {};
 export const WithMore: Story = { args: { onMore: () => {} } };
 
 export const ReadingMore: Story = { args: { onMore: () => {}, moreBusy: true } };
+
+/** Photos picked from: two are. */
+export const Picking: Story = { args: { pick: { picked: new Set(["item-1", "item-3"]), onPick: () => {} } } };

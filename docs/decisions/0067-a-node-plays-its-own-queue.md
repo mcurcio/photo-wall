@@ -1,7 +1,7 @@
 <!-- page-kind: knowledge -->
 # 0067 — A Node plays its own queue
 
-**Date:** 2027-01-01 · **Page kind:** knowledge · **Status:** the queue is built, for photos; not run on a real Pi. **Layer:** module. **Changes:** [0063](0063-a-pi-keeps-a-show-of-its-own.md) (its list of photos becomes a queue), and the direction of [0044](0044-content-decides-time-and-central-claims-players.md) and [0057](0057-the-parts-on-each-pi.md) (below).
+**Date:** 2027-01-01 · **Page kind:** knowledge · **Status:** the queue and its page in the console are built, for photos; not run on a real Pi. **Layer:** module. **Changes:** [0063](0063-a-pi-keeps-a-show-of-its-own.md) (its list of photos becomes a queue), and the direction of [0044](0044-content-decides-time-and-central-claims-players.md) and [0057](0057-the-parts-on-each-pi.md) (below).
 
 ## What it is for
 
@@ -78,6 +78,21 @@ Each is a method of `content` on the Node's bus, which Central reaches over its 
 
 **A Skip is seen once the next picture is decoded,** then with the usual fade; the Player had it decoded only from five seconds before its turn.
 
+## Central and the console
+
+Central keeps no copy of a queue. The Frame page's **Up next** asks Central, Central asks the Node over the link its web process already watches it by, and the answer on the page is the Node's own, read when it was asked for (`central/node_queues/`, routes in `central/node_queue_routes.py`).
+
+| Ask of Central (`/v1/operator/frames/<id>/queue`) | Does |
+|---|---|
+| `GET` | The Frame's queues, or that its Node has no Photo source, or that it did not answer |
+| `POST /edits` | One edit; the answer is the queue after it |
+| `POST /skip`, `/back-to-normal` | As the Node's methods, on this Frame |
+| `POST /show-now` | A saved Photo source on this Frame, for a time or until Back to normal |
+
+- **Photos are named by Central's id,** never by Immich's: Central changes one for the other on the way. So only a photo of a saved Photo source of the same library can be added, and one the Node picked from elsewhere is listed without its picture.
+- **Who asks** is a person when someone signed in pressed it, and a program for a token or a schedule. The Node is given Central's own word for a person, never their name; Central puts the name back when it reads.
+- **It is not pushed.** The page reads again every five seconds while it is open and after each change, each read one question to the Node.
+
 ## A Show now
 
 It takes a Frame once it has a photo ready there, so the Frame never goes dark while Immich is asked. The everyday queue rests beneath it, whole, and takes up again with the picture that was up. A Show now with nothing that suits the Frame never takes it, and its queue says `none-found`. A Show now is one Frame's: asked of two Frames, each takes it when it is ready and can go back alone. A new one takes the old one's place once it has a photo ready, so the picture in between is the old one's. Each has a queue with an id of its own (`now.<which>.<frame>`), so an edit meant for one never lands in the next, and `queues` says who asked for it and when it ends.
@@ -97,5 +112,5 @@ The Node shows what it holds and then goes round its last picks, about eight pho
 - **Who may ask:** programs on the Pi, and Central. The home network's read-only door can neither ask nor read an Immich id: those cross in method calls alone, and no stream keeps them.
 - **Everything asked is in memory,** kept across a restart of Content, and gone when the Pi is off. A Pi that starts again has its Scene, not its edits.
 - A Show now uses the library and the fit rule of the setup Central sent, so a Node that was never given a Photo source cannot have one.
-- **Not built yet, in this order:** editing the queue from the console; videos in a queue, and the four media jobs (faces, what stands out, crop and resize, convert) on the Pi, with a separate media service it may hand them to; then Central's plan is taken out and the console says "queue" where it says "own show".
+- **Not built yet, in this order:** videos in a queue, and the four media jobs (faces, what stands out, crop and resize, convert) on the Pi, with a separate media service it may hand them to; then Central's plan is taken out.
 - **Left for later:** going back to the picture before, pausing, an item at a given time, one queue across several Pis.

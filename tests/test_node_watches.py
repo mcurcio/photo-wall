@@ -54,7 +54,7 @@ def started(monkeypatch):
     log: list[str] = []
     raising: set[str] = set()
 
-    async def watch(_url, serial, _sink, stop) -> None:
+    async def watch(_url, serial, _sink, stop, *, watching) -> None:
         log.append(serial)
         if serial in raising:
             raising.discard(serial)

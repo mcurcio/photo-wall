@@ -50,15 +50,16 @@ _IDLE_CONNECTION_SECONDS = 600
 
 
 @contextmanager
-def operator_server(db, clock, *, cache_root=None, media_queue=None, admin_token=ADMIN, oidc=None):
+def operator_server(db, clock, *, cache_root=None, media_queue=None, admin_token=ADMIN, oidc=None,
+                    node_calls=None):
     """Run the production app on an ephemeral loopback listener with real lifespan. It stops once
     no page asks it anything more and every route handler has ended (page_traffic.py).
 
     `oidc`: the identity provider's settings (decision 0035; `provider_server` below); None is
-    token mode."""
+    token mode. `node_calls`: who answers what Central asks of a Node (support/asked_node.py); None is nobody."""
     app = create_app(db, clock, admin_token, run_scheduler=False,
                      cache_root=cache_root, media_queue=media_queue,
-                     central_version=CENTRAL_VERSION, oidc=oidc)
+                     central_version=CENTRAL_VERSION, oidc=oidc, node_calls=node_calls)
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
     listener.listen()

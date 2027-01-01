@@ -1,6 +1,7 @@
 """A process's watch of every enrolled Node (decision 0042): one `nodeapi.hub` NodeWatch per enrolled
 serial, each feeding `central/infra/node_state_mirror.py`, so the process reads what a Node states from
-memory. The web process (central/app.py) and the worker (central/node_bus_wiring.py) each run one.
+memory, and may ask it something over the same connection (`call`, decision 0067). The web process
+(central/app.py) and the worker (central/node_bus_wiring.py) each run one.
 
 It follows the enrolled set as FleetHub's look does in the worker (`enrolled_serials_in`): at start, at
 each wake its caller hands it (an enrolment, a retirement or a Node's
@@ -17,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+from collections.abc import Callable
 from typing import Final, Protocol
 
 import psycopg
@@ -25,7 +27,7 @@ from central.content_catalog.catalog import device_id_for_serial
 from central.db import Database
 from central.fleet.node_bus_hub import HUB_LOOK_SECONDS, enrolled_serials_in
 from central.infra.node_state_mirror import NodeStateMirror
-from nodeapi.hub import run_node_watch
+from nodeapi.hub import HubUnavailable, NodeWatch, run_node_watch
 
 log = logging.getLogger(__name__)
 
@@ -49,6 +51,7 @@ class NodeWatches:
         self._hub_url = hub_url
         self._mirror = mirror
         self._watches: dict[str, tuple[asyncio.Event, asyncio.Task[None]]] = {}
+        self._running: dict[str, NodeWatch] = {}      # device id -> its watch while it runs
         self._failed: asyncio.Future[None] | None = None
 
     async def run(self, wakes: Wakes) -> None:
@@ -90,6 +93,32 @@ class NodeWatches:
         """The serials watched now."""
         return frozenset(self._watches)
 
+    async def call(self, device_id: str, component: str, method: str, payload: bytes, *,
+                   timeout: float) -> bytes | None:
+        """`component`'s `method` on the Node, over its watch's own connection: the reply, or None when it is not
+        reached or does not answer within `timeout` (logged). On the loop that runs the watches."""
+        watch = self._running.get(device_id)
+        if watch is None:
+            log.info("%s.%s on %s: not reached", component, method, device_id)
+            return None
+        try:
+            return await watch.call(component, method, payload, timeout=timeout)
+        except HubUnavailable as error:
+            log.info("%s.%s on %s: not answered: %s", component, method, device_id, error)
+            return None
+
+    def _watching(self, serial: str) -> Callable[[NodeWatch | None], None]:
+        device_id = device_id_for_serial(serial)
+
+        def watching(watch: NodeWatch | None) -> None:
+            if device_id is None:
+                return
+            if watch is None:
+                self._running.pop(device_id, None)
+            else:
+                self._running[device_id] = watch
+        return watching
+
     def _enrolled(self) -> frozenset[str]:
         with self._db.transaction() as conn:
             return enrolled_serials_in(conn)
@@ -97,7 +126,8 @@ class NodeWatches:
     def _track(self, serials: frozenset[str]) -> None:
         for serial in sorted(serials - self._watches.keys()):
             stop = asyncio.Event()
-            task = asyncio.create_task(run_node_watch(self._hub_url, serial, self._mirror.sink(serial), stop),
+            task = asyncio.create_task(run_node_watch(self._hub_url, serial, self._mirror.sink(serial), stop,
+                                                      watching=self._watching(serial)),
                                        name=f"node-watch {serial}")
             task.add_done_callback(self._ended)
             self._watches[serial] = (stop, task)

@@ -1,11 +1,11 @@
 import { useCallback, useState } from "react";
 
-import { OwnShow, type OwnShowSaving, type SourceChoice } from "../domain/own-show";
+import { OwnShow, type OwnShowSaving } from "../domain/own-show";
 import { readOwnShow, saveOwnShow } from "../domain/own-show-api";
+import { sourceChoices } from "../domain/source-choices";
 import type { OwnShowChoice, OwnShowView } from "../generated/contract";
 import { Note } from "../patterns/fact-row";
 import { usePolledRead } from "../polledRead.js";
-import { sourceName } from "../sourceNames.js";
 import { Section } from "../ui/section";
 
 const CADENCE_MS = 5000;
@@ -16,15 +16,9 @@ const REFUSED: Readonly<Record<string, string>> = {
   "unknown-source": "that Photo source was changed or removed. Choose again.",
 };
 
-/** The saved Photo sources of the shell's snapshot, those with a query a Node can ask. */
-function sourcesOf(snapshot: object | null): SourceChoice[] {
-  const rows = (snapshot as { media?: { sources?: { source_ref: string; query?: object | null }[] } } | null)?.media?.sources ?? [];
-  return rows.filter((row) => row.query != null).map((row) => ({ ref: row.source_ref, name: sourceName(row) }));
-}
-
 type Read = { view: OwnShowView | null; failed: boolean };
 
-/** The Node's own show (decision 0063), read while its page is shown and saved on change. */
+/** What the Node fills its Frames' queues from (decisions 0063, 0067), read while its page is shown and saved on change. */
 export function OwnShowSection({ deviceId, snapshot, feeding }: { deviceId: string; snapshot: object | null; feeding: boolean }) {
   const load = useCallback(async (previous: Read): Promise<Read> => {
     const answer = await readOwnShow(deviceId);
@@ -44,10 +38,10 @@ export function OwnShowSection({ deviceId, snapshot, feeding }: { deviceId: stri
     setSent((now) => (now === choice ? undefined : now));       // a later change is still on its way
   };
   return (
-    <Section title="Own show" frame="plain">
+    <Section title="Everyday photos" frame="plain">
       {failed && <Note>{view === null ? "Central did not answer." : "Central did not answer: this is as last read."}</Note>}
       {view !== null && (
-        <OwnShow view={sent === undefined ? view : { ...view, choice: sent }} sources={sourcesOf(snapshot)} feeding={feeding}
+        <OwnShow view={sent === undefined ? view : { ...view, choice: sent }} sources={sourceChoices(snapshot)} feeding={feeding}
           saving={saving} onChange={(choice, label) => void change(choice, label)} />
       )}
     </Section>
