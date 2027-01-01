@@ -70,14 +70,17 @@ from .bus import (
     BusPowerSetupSink,
     BusPressSink,
     BusReportSink,
+    BusSwitchSink,
     BusTrialSink,
     HoldMethod,
+    SwitchMethod,
     display_session,
 )
 from .central_card import CentralCards
 from .ddc import DdcChannel
 from .domain import OutputState
 from .edid import EdidReading, parse_edid, read_edid
+from .external_switch import ExternalSwitches
 from .granted_process import GrantedProcess
 from .handoff import AppRun, Handoffs
 from .last_word import write_last_word
@@ -626,14 +629,16 @@ class ShellBlackPicture:
 
 
 def power_controller(backend: WestonBackend, sink: ReportSink,
-                     ddc: DdcChannel, drops_signal: frozenset[DisplayIdentity] = frozenset(),
+                     ddc: DdcChannel, switches: ExternalSwitches,
+                     drops_signal: frozenset[DisplayIdentity] = frozenset(),
                      ) -> tuple[OutputPowerController, HdmiCecAdapter]:
-    """The three methods on this Pi's tools and compositor, the shell's black picture, and the
-    controller over them (`drops_signal`: the displays kept as leaving their port when off)."""
+    """The three methods on this Pi's tools and compositor, what is asked of an external controller, the
+    shell's black picture, and the controller over them (`drops_signal`: the displays kept as leaving their
+    port when off)."""
     cec = HdmiCecAdapter(run_tool)
     adapters = (cec, DdcCiAdapter(ddc), SignalOffAdapter(backend))
     return OutputPowerController({adapter.method: adapter for adapter in adapters}, sink, PiClock(),
-                                 ShellBlackPicture(backend), drops_signal=drops_signal), cec
+                                 ShellBlackPicture(backend), switches, drops_signal=drops_signal), cec
 
 
 def picture_controller(backend: WestonBackend, sink: PictureReports, ddc: DdcChannel,
@@ -788,7 +793,8 @@ def main() -> None:
     # The display line's session: always. It connects
     # on its own thread forever, so the compositor loop never waits on the bus.
     hold = HoldMethod()                  # a press on this Pi's own page
-    session = display_session(DISPLAY_SLICE.digest, hold=hold)
+    switch = SwitchMethod()              # what an external controller did with a display's switch
+    session = display_session(DISPLAY_SLICE.digest, hold=hold, switch=switch)
     session.start()
     with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as channel:
         channel.connect(str(args.runtime / "control.sock"))
@@ -806,7 +812,9 @@ def main() -> None:
         cards = CentralCardWiring(backend)   # Central's card, never through the card chooser
         memory = FilePortMemory(CONTROLLER_STATE)
         power, cec = power_controller(backend, cards.power_sink(BusReportSink(session)), ddc,
+                                      ExternalSwitches(BusSwitchSink(session).put_switches),
                                       memory.load().drops_signal)
+        switch.serve(power.switched)
         picture = picture_controller(backend, BusPictureSink(session), ddc, shell=cards.picture_shell(backend))
         turns = ScreenTurns(backend)        # the shell's `turn` op (WestonBackend.turn)
         regions = ShellRegions(backend)     # the shell's `region` op (WestonBackend.region)

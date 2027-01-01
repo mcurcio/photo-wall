@@ -204,13 +204,16 @@ def adopts(position: FramePosition, seen_before: UUID | None, seen_now: UUID) ->
 
 @dataclass(frozen=True)
 class DisplaySettings:
-    """The Display's power settings (#116-#118), as stored; power_method None = best detected."""
+    """The Display's power settings (#116-#118), as stored; power_method None = best detected.
+    `power_switch`: the Home Assistant switch that is this display's (decision 0065; None: none chosen), used
+    while the method is PowerMethod.EXTERNAL. Its Node is never told which."""
     power_method: PowerMethod | None
     switch_input_on_power_on: bool
     never_off_on_other_input: bool
+    power_switch: str | None
 
 
-DEFAULT_SETTINGS: Final = DisplaySettings(None, True, True)
+DEFAULT_SETTINGS: Final = DisplaySettings(None, True, True, None)
 
 
 @dataclass(frozen=True)

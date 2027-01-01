@@ -15,6 +15,7 @@ from central.displays.picture import PictureStatus, SoftwareSetting, TestPattern
 from central.displays.picture_history import PictureEntry, PictureEntryKind
 from central.installation_models import FrameRefView
 from contracts.display_correction import TONE_MAX
+from contracts.home_assistant import SwitchId
 from contracts.house_time import HouseTime, LocalDateTime
 from contracts.models import Identifier, Instant, Model
 from contracts.node_output import (
@@ -48,6 +49,7 @@ from contracts.node_picture import (
     SoftwarePicture,
     WriteResult,
 )
+from contracts.node_switch import SwitchWaiting
 from contracts.tuning import TestPattern
 from rules.house_time import local_date_time
 
@@ -71,6 +73,7 @@ class DisplayView(Model):
     power_method: PowerMethod | None              # None = best detected
     switch_input_on_power_on: bool
     never_off_on_other_input: bool
+    power_switch: SwitchId | None                 # the Home Assistant switch that is this display's (decision 0065)
     size_mm: tuple[int, int] | None               # the Display's picture area as built (its EDID's); None: not stated
 
 
@@ -118,6 +121,12 @@ class PowerTestView(Model):
     ends_at: Instant
 
 
+class ExternalSwitchView(Model):
+    """What the external controller last told the Node of this Frame's display (contracts/node_switch.py)."""
+    reads: Power | None                           # what its switch reads now; None: it has not said
+    waiting: SwitchWaiting | None                 # why the newest ask is not carried out yet
+
+
 class FramePowerView(Model):
     """GET /v1/operator/frames/{frame_id}/power: the Power tab."""
     frame_id: Identifier
@@ -128,6 +137,8 @@ class FramePowerView(Model):
     power_method: PowerMethod | None              # its setting; None = best detected
     switch_input_on_power_on: bool
     never_off_on_other_input: bool
+    power_switch: SwitchId | None                 # the Home Assistant switch that is this display's
+    external: ExternalSwitchView | None           # None: its Node's release has no external controller, or Central has not heard it
     answers: tuple[PowerMethod, ...]              # methods that answered the Pi's read-only check
     method_in_use: PowerMethod | None
     test: PowerTestView | None                    # the live console test, if any
@@ -145,10 +156,13 @@ class PowerTestAccepted(Model):
 
 
 class DisplayPowerSettings(Model):
-    """PUT /v1/operator/displays/{display_id}/power-settings, request and answer (#116-#118)."""
+    """PUT /v1/operator/displays/{display_id}/power-settings, request and answer (#116-#118).
+    `power_switch` is kept whatever the method, and may be missing with external-controller: the Power tab
+    then says that none is chosen."""
     power_method: PowerMethod | None
     switch_input_on_power_on: bool
     never_off_on_other_input: bool
+    power_switch: SwitchId | None
 
 
 # The Picture tab's shapes (roadmap 1c's Live model; decision 0022, the picture split, slice S2):

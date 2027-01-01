@@ -17,6 +17,7 @@ from node.display.test_display_power_methods import (
     timetable,
 )
 
+from appliance.display_host.external_switch import ExternalSwitches
 from appliance.display_host.output_power import OutputPowerController, Trigger
 from contracts.layers import DisplayWord
 from contracts.node_output import Darkness, DisplayIdentity, Power, PowerMethod, PowerResult
@@ -71,6 +72,7 @@ class Port:
         self.controller = OutputPowerController(
             {one.method: one for one in adapters}, Sink(),
             SimpleNamespace(monotonic=lambda: self.now, time=lambda: 1_791_820_800.0), Curtain(),
+            ExternalSwitches(lambda _switches: None),
             drops_signal=drops)
         self.plug()
 

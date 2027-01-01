@@ -6,6 +6,7 @@ from __future__ import annotations
 import ast
 import importlib.util
 import sys
+import uuid
 from types import ModuleType
 from typing import Any
 
@@ -13,7 +14,15 @@ import pytest
 
 from contracts import central_api as c
 from contracts import home_assistant as h
-from contracts import layers, node_link, node_output, node_player, node_ports, node_state
+from contracts import (
+    layers,
+    node_link,
+    node_output,
+    node_player,
+    node_ports,
+    node_state,
+    node_switch,
+)
 from contracts import room_light as r
 from scripts import galleria_contract
 
@@ -58,6 +67,8 @@ CENTRAL_STATES: dict[str, Any] = {
         c.ReleaseListing(version=_TAG, stable=True, readiness="downloading"))),
     c.VERSIONS_KEY: c.Versions(pis={"75628d0c": c.PiVersion(version=_TAG, chosen=True, install="restarting"),
                                     "aa11": c.PiVersion(version=None, chosen=False, install=None)}),
+    c.DISPLAY_SWITCHES_KEY: c.DisplaySwitches(switches=(
+        c.DisplaySwitch(serial="75628d0c", output_id="HDMI-A-1", entity_id="switch.hall_tv"),)),
     c.STATES_EPOCH_KEY: c.StatesEpoch(epoch="0123456789abcdef0123456789abcdef"),
 }
 HOME_ASSISTANT_STATES = (
@@ -227,6 +238,28 @@ def test_display_state_round_trips(state: node_ports.DisplayState) -> None:
     decoded = contract.decode_display_state(node_ports.encode_display_state(state))
     assert decoded == state.model_dump(mode="json")
     assert set(decoded) == _fields("DisplayState")
+
+
+def test_a_displays_switch_ask_and_answer_round_trip() -> None:
+    """Decision 0065: Galleria reads the Node's asks and writes what the switch did."""
+    ask = node_switch.PowerAsk(id=uuid.UUID(int=7), wanted=node_output.Power.OFF)
+    said = node_switch.SwitchSaid(output_id="HDMI-A-1", reads=node_output.Power.OFF, waiting=None,
+                                  answered=node_switch.AnsweredAsk(ask=ask.id, followed=True))
+    waiting = node_switch.SwitchSaid(output_id="HDMI-A-2", reads=None, answered=None,
+                                     waiting=node_switch.SwitchWaiting.SWITCH_OFFLINE)
+    asked = node_switch.PowerSwitches(ports=(
+        node_switch.SwitchedPort(output_id="HDMI-A-1", ask=ask, said=said),
+        node_switch.SwitchedPort(output_id="HDMI-A-2", ask=ask, said=None)))
+    assert contract.decode_power_switches(node_switch.encode_power_switches(asked)) == asked.model_dump(mode="json")
+    for word in (said, waiting):
+        wire = word.model_dump(mode="json")
+        assert contract.encode_switch_said(wire) == node_switch.encode_switch_said(word)
+        assert node_switch.decode_switch_said(contract.encode_switch_said(wire)) == word
+        assert set(wire) == _fields("SwitchSaid")
+    with pytest.raises(ValueError, match="power_switches"):
+        contract.decode_power_switches(node_switch.encode_power_switches(asked).replace(b'"off"', b'"dim"'))
+    with pytest.raises(ValueError):
+        contract.encode_switch_said({**said.model_dump(mode="json"), "answered": {"ask": "not-an-id", "followed": True}})
 
 
 def test_the_words_and_keys_are_the_layers() -> None:

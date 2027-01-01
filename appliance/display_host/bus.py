@@ -22,14 +22,16 @@ stream). Its three streams:
   (`output_report_key`), one picture report per Output (`picture_report_key`) and one trial report
   per Output (`trial_report_key`: what the admitted surface presents under a trial), the power setup the
   Pi holds (POWER_SETUP_KEY), the pictures it keeps (KEPT_PICTURES_KEY), the press Central has not taken up
-  yet (POWER_PRESS_KEY), and the two
+  yet (POWER_PRESS_KEY), what it asks of an external controller (POWER_SWITCH_KEY), and the two
   statements per HDMI port (contracts/node_ports.py, decision 0038: `port_state_key` the port's,
   `display_state_key` its Display's), beside `birth` and `outbox`.
 - `RECORD_display`, the circular record buffer: `display.record.power` (one `PowerAttempt` per
   attempt), `display.record.port` and `display.record.display` (each change of a port's or a
   Display's statement, contracts/node_ports.py) and the session's own `display.record.call`, one per call
-  of the component's one method, `hold` (contracts/node_press.py, decision 0061): All off, All on or Resume
-  schedule, pressed on the Pi's own page and answered by `HoldMethod`.
+  of the component's two methods: `hold` (contracts/node_press.py, decision 0061): All off, All on or Resume
+  schedule, pressed on the Pi's own page and answered by `HoldMethod`; and `switch`
+  (contracts/node_switch.py, decision 0065): what an external controller did with a display's switch, taken by
+  `SwitchMethod`.
 
 The slice is built at import, so a key table that does not fit the line fails here, on every
 build, before anything ships.
@@ -110,6 +112,15 @@ from contracts.node_press import (
     encode_stated_press,
 )
 from contracts.node_state import PLAYER_LINE
+from contracts.node_switch import (
+    POWER_SWITCH_KEY,
+    POWER_SWITCHES_BYTES,
+    SWITCH_METHOD,
+    PowerSwitches,
+    SwitchSaid,
+    decode_switch_said,
+    encode_power_switches,
+)
 from nodeapi.buffers import KeyTable, Slice, desired_bucket, event_buffer, state_bucket
 from nodeapi.envelope import MethodCall
 from nodeapi.node import NodeSession, Release, StateReader
@@ -126,7 +137,7 @@ DISPLAY_STATE: Final = KeyTable({**{output_report_key(output): OUTPUT_REPORT_BYT
                                  **{port_state_key(output): PORT_STATE_BYTES for output in OUTPUT_IDS},
                                  **{display_state_key(output): DISPLAY_STATE_BYTES for output in OUTPUT_IDS},
                                  POWER_SETUP_KEY: POWER_SETUP_BYTES, KEPT_PICTURES_KEY: KEPT_PICTURES_BYTES,
-                                 POWER_PRESS_KEY: POWER_PRESS_BYTES})
+                                 POWER_PRESS_KEY: POWER_PRESS_BYTES, POWER_SWITCH_KEY: POWER_SWITCHES_BYTES})
 DISPLAY_DESIRED: Final = KeyTable({**{output_document_key(output): OUTPUT_DOCUMENT_BYTES for output in OUTPUT_IDS},
                                    **{picture_document_key(output): PICTURE_DOCUMENT_BYTES for output in OUTPUT_IDS},
                                    **{region_document_key(output): REGION_DOCUMENT_BYTES for output in OUTPUT_IDS},
@@ -170,15 +181,35 @@ class HoldMethod:
         return encode_press_answer(PressAnswer(outcome=outcome))
 
 
-def display_session(release_digest: str, *, url: str = NODE_BUS_URL, hold: HoldMethod | None = None) -> NodeSession:
+class SwitchMethod:
+    """`switch` on the display session: the newest word on one port's switch. Registered before the controllers
+    exist, so until `serve` it refuses, and its caller says it again at its next look."""
+
+    def __init__(self) -> None:
+        self._heard: Callable[[SwitchSaid], None] | None = None
+
+    def serve(self, heard: Callable[[SwitchSaid], None]) -> None:
+        self._heard = heard
+
+    async def __call__(self, call: MethodCall) -> bytes:
+        said = decode_switch_said(call.payload)
+        if self._heard is None:
+            raise RuntimeError("switch_not_ready")
+        self._heard(said)
+        return b""
+
+
+def display_session(release_digest: str, *, url: str = NODE_BUS_URL, hold: HoldMethod | None = None,
+                    switch: SwitchMethod | None = None) -> NodeSession:
     """The display component's session, not started: it declares the display line with
     DISPLAY_SLICE, writes birth (Release(DISPLAY_VERSION, digest=release_digest,
-    schema_majors={"display": SCHEMA_MAJOR})) at every attach, serves `hold` when given, and exposes the
+    schema_majors={"display": SCHEMA_MAJOR})) at every attach, serves `hold` and `switch` when given, and exposes the
     desired bucket as `session.desired`. Its start() returns at once and it connects forever, so
     the controller never waits on the bus."""
     return NodeSession(DISPLAY_COMPONENT, DISPLAY_SLICE,
                        Release(DISPLAY_VERSION, release_digest, {DISPLAY_COMPONENT: SCHEMA_MAJOR}), url=url,
-                       methods=None if hold is None else {HOLD_METHOD: hold})
+                       methods={name: method for name, method in ((HOLD_METHOD, hold), (SWITCH_METHOD, switch))
+                                if method is not None})
 
 
 class BusReportSink:
@@ -216,6 +247,17 @@ class BusPressSink:
 
     def put_press(self, press: PowerPress | None) -> None:
         self._session.state.put(POWER_PRESS_KEY, encode_stated_press(press))
+
+
+class BusSwitchSink:
+    """What the Pi asks of an external controller, stated on the display session (POWER_SWITCH_KEY). It only
+    queues on the session, so it never blocks."""
+
+    def __init__(self, session: NodeSession) -> None:
+        self._session = session
+
+    def put_switches(self, switches: PowerSwitches) -> None:
+        self._session.state.put(POWER_SWITCH_KEY, encode_power_switches(switches))
 
 
 class BusKeptPicturesSink:

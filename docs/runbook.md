@@ -1495,14 +1495,32 @@ Roadmap 1b: each Pi reports the display on each HDMI port, Central recognises it
 | "Display didn't answer" | The method in use got no answer. After an off, the Pi shows black until the next on, if its display program confirms the black; the display's own light is probably still on. | Check the display is on its HDMI input; choose another power method, then press **Test: turn off** (a new method alone is first used at the next off or on). |
 | "Picture stopped; the display may sleep" | Signal off: the Pi stopped its picture; nothing is claimed about the display. | Expected when the display answers neither HDMI-CEC nor DDC/CI. |
 | "Picture back on" | Turn on through signal off: the Pi sent its picture again. | Expected after Turn on with signal off. |
-| No power method answered (`not-supported`) | Nothing the Pi can drive. | A smart plug through Home Assistant arrives in [roadmap 3](roadmap.md#3-home-assistant). |
+| No power method answered (`not-supported`) | Nothing the Pi can drive. | If a switch in Home Assistant turns the display off, choose **External controller** ([below](#a-display-home-assistant-switches)). |
 | The Frame reads **Display changed** | A readable, different display is on its port. | On Hardware, **Re-check Position** on the new display, then press Done. |
 
 **On the Pi.** The display controller (`photo-wall-display-controller.service`) runs the display session and the power methods. Read it with `sudo journalctl -b --no-pager -u photo-wall-display-controller.service` ([Reaching a Node over SSH](#reaching-a-node-over-ssh)). Its device access: `DevicePolicy=closed` with `DeviceAllow=char-cec rw` and `DeviceAllow=char-i2c rw`, the `video` group for `/dev/cecN` and the `i2c` group for `/dev/i2c-N` (declared by `debian/photo-wall-node.sysusers`; [gap G15](player-architecture.md#observed-gaps)). `id pw-display` does not list them: the groups are the unit's own, so check the running process with `grep Groups /proc/$(systemctl show -p MainPID --value photo-wall-display-controller.service)/status`. The base loads `i2c-dev` at boot (`/etc/modules-load.d/photo-wall-ddc.conf`); `ls /dev/i2c-*` shows `/dev/i2c-13` and `/dev/i2c-14` on a Pi 5 when it did.
 
 **Picture.** The Picture tab reads `GET /v1/operator/frames/{id}/picture`: the status (`no-display`, `waiting`, `shown`), whether the display's list is known (`offered_known`), one row per hardware setting (offered, the value in force, the last write's result) and the software values. A session posts each change to `…/picture-sessions/{session_id}/hardware-edits` (`code`, `value`, `null` to hand it back) or `…/software-edits` (`setting`: `contrast`, `colour-temperature`, `gamma`), the Display's light to `…/light-edits` (`matched_lux`, `black`; [0028](decisions/0028-room-light.md)), the signal range to `…/signal-range-edits` (`signal_range`: `auto`, `full`, `limited`) and the test pattern to `…/test-pattern-edits` (`test_pattern`: `white`, `grey-ramp`, `black-level`, or `null` for Off), each body with its `expected_sequence`; each answers `{sequence}` ([0024](decisions/0024-display-tuning.md)). The route table at the top of `central/display_routes.py` is the one home of every body and answer. Done is refused (`not_presented_yet`) until the Pi reports the latest picture change written, presented (its test pattern included) and its signal range answered. To see what a display answered, read `outputs.picture_report->'offered'` for its Pi and port. "Checking what this display offers" that never clears means the Pi has not finished asking: the display gives no EDID identity, or a batch keeps timing out (read the controller's journal); the Photo Wall (software) section works meanwhile.
 
-**Not built:** setting the HDMI mode and the smart plug ([roadmap 1b](roadmap.md#1b-display-identity-and-power)); Night off, All off and holds came with 2a ([below](#night-off-and-the-week)). The bench check (Test off and on against the test Pi's monitor) waits for a deployed release.
+**Not built:** setting the HDMI mode ([roadmap 1b](roadmap.md#1b-display-identity-and-power)); Night off, All off and holds came with 2a ([below](#night-off-and-the-week)). The bench check (Test off and on against the test Pi's monitor) waits for a deployed release.
+
+### A display Home Assistant switches
+
+For a display that answers neither HDMI-CEC nor DDC/CI from the Pi but that a switch in Home Assistant can turn off: a smart plug, a CEC box, a TV integration ([0065](decisions/0065-a-display-home-assistant-switches.md)).
+
+1. **Try the switch in Home Assistant first:** off, wait a minute, on. The display must go dark and come back to the Pi's input by itself.
+2. Update Central, then the Pi, then Galleria in HACS (restart Home Assistant). In any other order the choice below is missing or nothing answers.
+3. On the Frame's **Power** tab set **Power method** to **External controller**, then choose the **Home Assistant switch**.
+4. Press **Test: turn off**. Within about 15 seconds the tab says "Home Assistant says its switch is off". Look at the display too: nobody asked it. **Turn on** puts it back.
+
+| What you see | What it means | What to do |
+|---|---|---|
+| **External controller** is not offered | The Pi's release has none, or Central has not heard from the Pi. | Install this release on the Pi. |
+| "Home Assistant did not turn its switch off" | The switch refused or did not read as asked within 30 seconds, or nothing answered for 60. The picture is black meanwhile. | Try the switch in Home Assistant; check that Galleria is updated and runs. Then **Test: turn off** again: it is not retried by itself. |
+| "Its switch is unavailable in Home Assistant" | The ask waits for it. | Bring the switch back; it is then sent the newest ask. |
+| The tab says off, the display is lit | The switch says off and is believed. | Another switch, or another method. |
+
+Before taking Central or the Pi back to a release without this, choose another power method.
 
 ## Tune a display with no controls
 

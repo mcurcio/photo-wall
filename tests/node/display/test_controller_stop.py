@@ -69,6 +69,7 @@ class Backend:
 
 def power_controller(*args, **kwargs):
     power = Busy()
+    power.switched = lambda said: None
     return power, Cec()
 
 @contextlib.contextmanager
@@ -84,10 +85,10 @@ def settle(*args):
         print("ready", flush=True)
 
 nothing = lambda *args, **kwargs: types.SimpleNamespace(trials=None)
-session = types.SimpleNamespace(start=lambda: None, desired=types.SimpleNamespace(
+session = types.SimpleNamespace(start=lambda: None, state=types.SimpleNamespace(put=lambda key, value: None), desired=types.SimpleNamespace(
     on_change=lambda callback: None, get=lambda key: None))
 for name, value in {
-    "_unit": lambda unit: {"MainPID": "1"}, "display_session": lambda digest, hold: session,
+    "_unit": lambda unit: {"MainPID": "1"}, "display_session": lambda digest, **methods: session,
     "WestonBackend": Backend, "DdcChannel": nothing, "CentralCardWiring": Cards,
     "FilePortMemory": lambda path: types.SimpleNamespace(load=lambda: types.SimpleNamespace(drops_signal=frozenset())),
     "BusReportSink": nothing, "BusPictureSink": nothing, "BusTrialSink": nothing, "BusLayerSink": nothing,

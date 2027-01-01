@@ -11,6 +11,7 @@ the console stays on HTTP"). The worker runs it through nodeapi.hub `run_hub_ses
 | room-lights | RoomLightsListing | the room lights and the room-lights document (`RoomLightsDocuments.current`) |
 | releases | Releases | the release read behind GET /v1/operator/releases (its newest RELEASES_LISTED) |
 | versions | Versions | `PlayerVersions.versions` (GET /v1/operator/releases' players) |
+| display-switches | DisplaySwitches | the displays' power settings (PUT /v1/operator/displays/{display_id}/power-settings) |
 | installPlayer | InstallPlayer -> InstallAnswer | `PlayerVersions.install` (POST /v1/operator/players/{serial}/install) |
 """
 from __future__ import annotations
@@ -23,6 +24,7 @@ from typing import Protocol
 
 from central.content_catalog.ports import PlayerVersions, VersionRefused
 from contracts.central_api import (
+    DISPLAY_SWITCHES_KEY,
     INSTALL_PLAYER,
     INSTALLATION_KEY,
     LAMP_ASKS_KEY,
@@ -30,6 +32,7 @@ from contracts.central_api import (
     RELEASES_KEY,
     ROOM_LIGHTS_KEY,
     VERSIONS_KEY,
+    DisplaySwitches,
     Installation,
     InstallRefused,
     InstallStarted,
@@ -64,6 +67,8 @@ class CentralStateReads(Protocol):
 
     def lamp_asks(self) -> LampAsks: ...
 
+    def display_switches(self) -> DisplaySwitches: ...
+
 
 class StateWakes(Protocol):
     """When any read above may have changed: the database's NOTIFY of a write that changes one (the
@@ -91,7 +96,8 @@ class _CentralState:
                 ROOM_LIGHTS_KEY: encode_central_state(ROOM_LIGHTS_KEY, reads.room_lights()),
                 RELEASES_KEY: encode_central_state(RELEASES_KEY, reads.releases()),
                 VERSIONS_KEY: encode_central_state(VERSIONS_KEY, reads.versions()),
-                LAMP_ASKS_KEY: encode_central_state(LAMP_ASKS_KEY, reads.lamp_asks())}
+                LAMP_ASKS_KEY: encode_central_state(LAMP_ASKS_KEY, reads.lamp_asks()),
+                DISPLAY_SWITCHES_KEY: encode_central_state(DISPLAY_SWITCHES_KEY, reads.display_switches())}
 
     async def changed(self) -> None:
         if not self._returned:   # at once the first time

@@ -4,12 +4,12 @@ import { apiWrite } from "./apiWrite.js";
  * The Power tab's read and writes (roadmap 1b, slice K2): the four routes of
  * central/display_routes.py, answered with the shapes of central/displays/views.py (their one
  * home). Each returns `{ok: true, …}` or `{ok: false, error}`: a refusal answers its code
- * (`unknown_frame`, `frame_unbound`, `unknown_display`); a lost request answers `unreachable`.
+ * (`unknown_frame`, `frame_unbound`, `unknown_display`, `node_without_external_controller`); a lost request answers `unreachable`.
  *
- * @typedef {"hdmi-cec"|"ddc-ci"|"signal-off"} PowerMethod
+ * @typedef {"hdmi-cec"|"ddc-ci"|"signal-off"|"external-controller"} PowerMethod
  * @typedef {{power_method: PowerMethod|null, switch_input_on_power_on: boolean,
- *            never_off_on_other_input: boolean}} DisplayPowerSettings
- *   `power_method` null is best detected.
+ *            never_off_on_other_input: boolean, power_switch: string|null}} DisplayPowerSettings
+ *   `power_method` null is best detected; `power_switch` is a Home Assistant switch entity.
  * @typedef {{request_id: string, for_seconds: number}} PowerTestAccepted
  */
 

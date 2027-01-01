@@ -201,7 +201,7 @@ def test_hardware_46_and_software_114_are_set_apart_end_to_end_and_never_cost_po
         settings = client.get("/v1/operator/frames/kitchen/power", headers=AUTH).json()
         assert client.put(f"/v1/operator/displays/{settings['display_id']}/power-settings", headers=AUTH, json={
             "power_method": "signal-off", "switch_input_on_power_on": True,
-            "never_off_on_other_input": False}).status_code == 200
+            "never_off_on_other_input": False, "power_switch": None}).status_code == 200
         powered, unmoved = _documents(registry)
         assert (powered.change, unmoved.picture_change) == (power.change + 1, picture.picture_change)
         assert _documents(registry) == (powered, unmoved)                # unchanged facts: neither number moves

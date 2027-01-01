@@ -37,6 +37,9 @@ value is read from the same Central services the console's routes call.
   was before the first ask of a run and puts it back once the asks are empty, lapse, or name another
   run; Central learns a light's level only from the state Home Assistant then reports. Empty when no
   run asks anything.
+- DISPLAY_SWITCHES_KEY `DisplaySwitches`: for each Node's HDMI port whose display Home Assistant switches
+  (decision 0065), which switch is that display's. It says nothing of on or off: the Node asks for that
+  itself (contracts/node_switch.py), and a display with no switch chosen is not listed.
 - STATES_EPOCH_KEY `StatesEpoch`: the epoch of Home Assistant's states bucket. Written by Central's
   hub session when it creates or finds the bucket; a publisher that last published every state into
   another epoch publishes them all again (the republish trigger after a hub restart).
@@ -58,7 +61,7 @@ from typing import Annotated, Final, Literal
 
 from pydantic import Field
 
-from contracts.home_assistant import EntityId
+from contracts.home_assistant import EntityId, SwitchId
 from contracts.identifiers import TargetIdentifier
 from contracts.node_link import METHOD_TOKEN, SERIAL_PATTERN
 from contracts.node_state import OutputId
@@ -108,6 +111,7 @@ RELEASES_KEY: Final = "releases"
 VERSIONS_KEY: Final = "versions"
 STATES_EPOCH_KEY: Final = "states-epoch"
 LAMP_ASKS_KEY: Final = "lamp-asks"
+DISPLAY_SWITCHES_KEY: Final = "display-switches"
 # key -> its largest value in bytes: the bucket's key table (nodeapi.buffers KeyTable), every value
 # under the leaf's largest stored message.
 CENTRAL_STATE_TABLE: Final = MappingProxyType({
@@ -119,6 +123,7 @@ CENTRAL_STATE_TABLE: Final = MappingProxyType({
     VERSIONS_KEY: 32 * 1024,
     STATES_EPOCH_KEY: 128,
     LAMP_ASKS_KEY: 4 * 1024,
+    DISPLAY_SWITCHES_KEY: 32 * 1024,     # every Node with one such display, or a few with the longest ids
 })
 FRAMES_MAX: Final = 256                   # Frames one Installation lists
 PLAYERS_MAX: Final = 128                  # Nodes one Installation lists (the fleet's ceiling)
@@ -126,6 +131,7 @@ LISTENED_MAX: Final = 96                  # entities the setup names (room light
 RELEASES_LISTED: Final = 20               # the newest releases Central lists
 NAME_MAX: Final = 128
 LAMP_ASKS_MAX: Final = 16                 # room lights one run steps at once
+DISPLAY_SWITCHES_MAX: Final = 64          # displays Home Assistant switches, over the whole house
 LAMP_ASK_SECONDS: Final = 120             # an ask lapses this long after Central last put it (a run puts it again sooner)
 
 # A release's tag: `v` + SemVer 2.0.0 without build metadata (central/kernel/types.py release_version
@@ -208,6 +214,17 @@ class LampAsks(Model):
     lamps: tuple[LampAsk, ...] = Field(default=(), max_length=LAMP_ASKS_MAX)
 
 
+class DisplaySwitch(Model):
+    """The display on `output_id` of the Node `serial` is turned on and off by Home Assistant's `entity_id`."""
+    serial: Serial
+    output_id: OutputId
+    entity_id: SwitchId
+
+
+class DisplaySwitches(Model):
+    switches: tuple[DisplaySwitch, ...] = Field(max_length=DISPLAY_SWITCHES_MAX)
+
+
 class ReleaseListing(Model):
     """A release in Central's catalog: whether it is stable and whether Central holds it ready."""
     version: ReleaseTag
@@ -283,7 +300,7 @@ class _Answer(Model):
 STATE_MODELS: Final = MappingProxyType({
     BIRTH_KEY: CentralBirth, INSTALLATION_KEY: Installation, LISTENING_KEY: Listening,
     ROOM_LIGHTS_KEY: RoomLightsListing, RELEASES_KEY: Releases, VERSIONS_KEY: Versions,
-    STATES_EPOCH_KEY: StatesEpoch, LAMP_ASKS_KEY: LampAsks,
+    STATES_EPOCH_KEY: StatesEpoch, LAMP_ASKS_KEY: LampAsks, DISPLAY_SWITCHES_KEY: DisplaySwitches,
 })
 CentralStateValue = (CentralBirth | Installation | Listening | RoomLightsListing | Releases | Versions
                      | StatesEpoch | LampAsks)
@@ -331,7 +348,7 @@ __all__ = [
     "HOME_ASSISTANT_STATES_STREAM", "HOME_ASSISTANT_SUBSCRIBE", "HOME_ASSISTANT_USER", "INSTALLATION_KEY",
     "INSTALL_BYTES", "INSTALL_PLAYER", "LAMP_ASKS_KEY", "LAMP_ASKS_MAX", "LAMP_ASK_SECONDS", "LISTENED_MAX", "LISTENING_KEY", "NAME_MAX", "PLAYERS_MAX",
     "RELEASES_KEY", "RELEASES_LISTED", "RELEASE_TAG_PATTERN", "ROOM_LIGHTS_KEY", "STATES_EPOCH_KEY",
-    "STATE_MODELS", "VERSIONS_KEY", "CentralBirth", "CentralStateValue", "DrivenBy", "FrameListing",
+    "STATE_MODELS", "VERSIONS_KEY", "CentralBirth", "CentralStateValue", "DISPLAY_SWITCHES_KEY", "DISPLAY_SWITCHES_MAX", "DisplaySwitch", "DisplaySwitches", "DrivenBy", "FrameListing",
     "InstallAnswer", "InstallPlayer", "InstallProgress", "InstallRefusal", "InstallRefused", "InstallStarted",
     "Installation", "LampAsk", "LampAsks", "Listening", "Name", "PiVersion", "PlayerListing", "ReadinessState", "ReleaseListing",
     "ReleaseTag", "Releases", "RoomLightListing", "RoomLightsListing", "Serial", "StatesEpoch", "Versions",

@@ -24,6 +24,7 @@ from node.display.fake_display_state import SOURCE as STATE_SOURCE
 from node.display.fake_display_state import changing_state, read_state
 
 from appliance.display_host.ddc import DdcChannel
+from appliance.display_host.external_switch import ExternalSwitches
 from appliance.display_host.output_power import OutputPowerController, in_force, next_deadline
 from appliance.display_host.power_methods import (
     CEC_CTL,
@@ -211,6 +212,7 @@ class Sink:
     def __init__(self) -> None:
         self.reports = []
         self.attempts = []
+        self.switches = []           # PowerSwitches, as stated
 
     def put_report(self, report) -> None:
         self.reports.append(report)
@@ -272,7 +274,8 @@ class Running:
         self.clock = clock or Clock()
         self.black = black or Curtain()
         self.controller = OutputPowerController({adapter.method: adapter for adapter in adapters},
-                                                self.sink, self.clock, self.black)
+                                                self.sink, self.clock, self.black,
+                                                ExternalSwitches(self.sink.switches.append))
         self.controller.start()
 
     def connect(self, connected: bool = True) -> None:

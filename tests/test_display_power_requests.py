@@ -10,7 +10,7 @@ is refused. (4) Past `ends_at` the projection drops the test and the change rise
 `changed()` returns at that end. (5) The Power tab's status waits until a report names the change
 carrying the test, then answers with its result; a report naming an older change keeps waiting.
 (6) Each command wakes the worker through PostgreSQL's notification. (7) The power settings change
-the document. Roadmap 2a (Power and the week, A9): the test sits on top of the Frame's power
+the document, and the external controller is refused where the Node has none (decision 0065). Roadmap 2a (Power and the week, A9): the test sits on top of the Frame's power
 timetable; the document's `change` rises at a set time and at house midnight, never between, and the
 Power tab reads what the Pi carries out through InForceView.
 """
@@ -26,6 +26,7 @@ from support.devices import node_of
 from support.house_time import LONDON, set_house
 from support.trial_bus import worker_trials
 from test_display_identity import ADMIN, AUTH, NO_SERIAL, _bind, _frame, _report, enroll_pi
+from test_node_fleet_hosts import on_line
 
 from central.app import create_app
 from central.content_catalog.catalog import device_id_for_serial
@@ -54,6 +55,15 @@ from contracts.node_output import (
     output_document_key,
 )
 from contracts.node_output import OutputReport as WireReport
+from contracts.node_switch import (
+    POWER_SWITCH_KEY,
+    PowerAsk,
+    PowerSwitches,
+    SwitchedPort,
+    SwitchSaid,
+    SwitchWaiting,
+    encode_power_switches,
+)
 
 SERIAL = "pi-power"
 ON_BY_TIMETABLE = InForce(InForceKind.TIMETABLE, Power.ON, None, None, None)
@@ -297,7 +307,8 @@ def test_each_command_wakes_the_worker_through_a_notification(registry):
         asyncio.run(woken_by(lambda: client.put(f"/v1/operator/displays/{display_id}/power-settings",
                                                 headers=AUTH, json={"power_method": "signal-off",
                                                                     "switch_input_on_power_on": True,
-                                                                    "never_off_on_other_input": False})))
+                                                                    "never_off_on_other_input": False,
+                                                                    "power_switch": None})))
 
 
 def test_power_settings_change_the_output_document(registry):
@@ -305,7 +316,8 @@ def test_power_settings_change_the_output_document(registry):
     _report(registry, SERIAL, "HDMI-A-1", NO_SERIAL)
     with TestClient(create_app(registry.db, registry.clock, ADMIN, run_scheduler=False)) as client:
         display_id = client.get(f"/v1/operator/frames/{frame}/power", headers=AUTH).json()["display_id"]
-        settings = {"power_method": "hdmi-cec", "switch_input_on_power_on": False, "never_off_on_other_input": False}
+        settings = {"power_method": "hdmi-cec", "switch_input_on_power_on": False, "never_off_on_other_input": False,
+                    "power_switch": None}
         response = client.put(f"/v1/operator/displays/{display_id}/power-settings", headers=AUTH, json=settings)
         assert (response.status_code, response.json()) == (200, settings)
         document = _projected(registry)
@@ -315,6 +327,41 @@ def test_power_settings_change_the_output_document(registry):
         assert {key: tab[key] for key in settings} == settings
         unknown = client.put(f"/v1/operator/displays/{uuid.uuid4()}/power-settings", headers=AUTH, json=settings)
         assert (unknown.status_code, unknown.json()) == (404, {"error": "unknown_display"})
+
+
+def test_the_external_controller_is_chosen_only_where_the_node_has_it_and_the_tab_says_what_its_switch_reads(registry):
+    """Decision 0065: a Node that states no `power-switch` cannot read a document naming the method, so choosing it
+    is refused; the switch may be chosen at any time and is kept with every method."""
+    frame, _ = _bound_frame(registry)
+    _report(registry, SERIAL, "HDMI-A-1", NO_SERIAL)
+    with TestClient(create_app(registry.db, registry.clock, ADMIN, run_scheduler=False)) as client:
+        def tab() -> dict:
+            return client.get(f"/v1/operator/frames/{frame}/power", headers=AUTH).json()
+
+        def save(method: str | None, switch: str | None):
+            return client.put(f"/v1/operator/displays/{tab()['display_id']}/power-settings", headers=AUTH, json={
+                "power_method": method, "switch_input_on_power_on": True, "never_off_on_other_input": False,
+                "power_switch": switch})
+
+        assert (tab()["external"], tab()["power_switch"]) == (None, None)
+        refused = save("external-controller", "switch.tv")
+        assert (refused.status_code, refused.json()) == (409, {"error": "node_without_external_controller"})
+        assert (tab()["power_method"], tab()["power_switch"]) == (None, None)          # nothing of it was kept
+        assert save("hdmi-cec", "switch.tv").status_code == 200
+
+        on_line(registry, SERIAL, POWER_SWITCH_KEY, encode_power_switches(PowerSwitches(ports=())), 1, line="display")
+        assert tab()["external"] == {"reads": None, "waiting": None}
+        assert save("external-controller", None).status_code == 200                    # none chosen yet
+        assert _projected(registry).method is PowerMethod.EXTERNAL
+        assert save("external-controller", "light.tv").status_code == 422
+        assert save("external-controller", "switch.tv").status_code == 200
+        assert (tab()["power_method"], tab()["power_switch"]) == ("external-controller", "switch.tv")
+
+        ask = PowerAsk(id=uuid.uuid4(), wanted=Power.OFF)
+        said = SwitchSaid(output_id="HDMI-A-1", reads=Power.ON, answered=None, waiting=SwitchWaiting.SWITCH_OFFLINE)
+        on_line(registry, SERIAL, POWER_SWITCH_KEY, encode_power_switches(PowerSwitches(ports=(
+            SwitchedPort(output_id="HDMI-A-1", ask=ask, said=said),))), 2, line="display")
+        assert tab()["external"] == {"reads": "on", "waiting": "switch-offline"}
 
 
 def _london(at: str) -> float:

@@ -55,6 +55,7 @@ from contracts import (
     node_player,
     node_ports,
     node_state,
+    node_switch,
     room_light,
 )
 from nodeapi.buffers import KV_OPERATION_HEADER, state_prefix, state_stream
@@ -67,6 +68,8 @@ _KEYWORDS: Final = frozenset({
     "patternProperties", "maxProperties", "items", "prefixItems", "minItems", "maxItems", "minLength",
     "maxLength", "pattern", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf",
 })
+# A string's format, as the pattern the checker reads: an id is written in one way only, lower-case.
+_FORMATS: Final = {"uuid": r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"}
 _SCALARS: Final = {"string": "str", "integer": "int", "number": "float", "boolean": "bool", "null": "None"}
 
 Schema = Mapping[str, Any]
@@ -90,6 +93,8 @@ ROOTS: Final[tuple[tuple[str, Any], ...]] = (
     ("PortState", node_ports.PortState),
     ("DisplayState", node_ports.DisplayState),
     ("FrameReports", node_state.FrameReports),
+    ("PowerSwitches", node_switch.PowerSwitches),
+    ("SwitchSaid", node_switch.SwitchSaid),
     ("LightSensorReading", room_light.LightSensorReading),
 )
 
@@ -112,6 +117,7 @@ def constants() -> dict[str, object]:
         "VERSIONS_KEY": central_api.VERSIONS_KEY,
         "STATES_EPOCH_KEY": central_api.STATES_EPOCH_KEY,
         "LAMP_ASKS_KEY": central_api.LAMP_ASKS_KEY,
+        "DISPLAY_SWITCHES_KEY": central_api.DISPLAY_SWITCHES_KEY,
         "LAMP_ASK_SECONDS": central_api.LAMP_ASK_SECONDS,
         "CENTRAL_STATE_TABLE": dict(central_api.CENTRAL_STATE_TABLE),
         "INSTALL_PLAYER": central_api.INSTALL_PLAYER,
@@ -131,6 +137,12 @@ def constants() -> dict[str, object]:
         # A Pi's read-only door and the lines read there (contracts/node_link.py, node_state.py)
         "NODE_DOOR_PORT": node_link.NODE_DOOR_PORT,
         "NODE_DOOR_API_PREFIX": node_link.NODE_DOOR_API_PREFIX,
+        # What Galleria says at that door of a display's switch, as its own user (contracts/node_switch.py)
+        "NODE_SWITCH_USER": node_link.NODE_SWITCH_USER,
+        "NODE_SWITCH_SUBJECT": f"{DISPLAY_LINE}.{node_link.METHOD_TOKEN}.{node_switch.SWITCH_METHOD}",
+        "POWER_SWITCH_KEY": node_switch.POWER_SWITCH_KEY,
+        "POWER_SWITCHES_BYTES": node_switch.POWER_SWITCHES_BYTES,
+        "SWITCH_SAID_BYTES": node_switch.SWITCH_SAID_BYTES,
         "SERIAL_PATTERN": node_link.SERIAL_PATTERN,
         "KV_OPERATION_HEADER": KV_OPERATION_HEADER,
         "HOST_STATE_STREAM": state_stream(node_state.HOST_LINE),
@@ -178,7 +190,9 @@ def _bare(schema: object) -> object:
         return [_bare(item) for item in schema]
     if not isinstance(schema, dict):
         return schema
-    unknown = set(schema) - _KEYWORDS - _NOTES - {"$defs"}
+    unknown = set(schema) - _KEYWORDS - _NOTES - {"$defs", "format"}
+    if schema.get("format", "uuid") not in _FORMATS:
+        unknown.add("format")
     if unknown:
         raise ContractError(f"keywords the checker does not know: {sorted(unknown)}")
     out: dict[str, object] = {}
@@ -187,6 +201,8 @@ def _bare(schema: object) -> object:
             continue
         if key == "$ref":
             out[key] = value.rsplit("/", 1)[1]
+        elif key == "format":
+            out["pattern"] = _FORMATS[value]
         elif key in ("properties", "patternProperties"):
             out[key] = {name: _bare(item) for name, item in value.items()}
         else:
@@ -301,7 +317,7 @@ def galleria_contract() -> str:
 # (contracts/strict_json.py, contracts/wire_codec.py `encode`, contracts/node_link.py
 # `bus_server_name`); tests/test_galleria_contract.py binds each to its twin.
 _TEMPLATE: Final = '''
-CentralStateValue = (CentralBirth | Installation | Listening | RoomLightsListing | Releases | Versions | StatesEpoch\n                     | LampAsks)
+CentralStateValue = (CentralBirth | Installation | Listening | RoomLightsListing | Releases | Versions | StatesEpoch\n                     | LampAsks | DisplaySwitches)
 
 
 def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -499,6 +515,16 @@ def frame_showing(reported: bool | None, *, player: str | None, port: str | None
 def decode_frame_reports(raw: bytes) -> FrameReports:
     """ValueError("frame_reports") for anything but FrameReports."""
     return _decoded("FrameReports", raw, FRAME_REPORTS_BYTES, "frame_reports")
+
+
+def decode_power_switches(raw: bytes) -> PowerSwitches:
+    """What a Node asks of its displays' switches; ValueError("power_switches") otherwise."""
+    return _decoded("PowerSwitches", raw, POWER_SWITCHES_BYTES, "power_switches")
+
+
+def encode_switch_said(said: SwitchSaid) -> bytes:
+    """Canonical JSON; ValueError("switch_said") for a word the contract refuses."""
+    return _encoded("SwitchSaid", said, SWITCH_SAID_BYTES, "switch_said", "switch_said_too_large")
 
 
 def decode_light_sensor(raw: bytes) -> LightSensorReading:

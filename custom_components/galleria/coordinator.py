@@ -1,5 +1,6 @@
 """The two readers: Central's state through its door, and each Node through its read-only door, both
-every POLL_SECONDS, gets only. Nothing is kept across a Home Assistant restart: a Node's address
+every POLL_SECONDS. What they change is the room lights a display setup asks for (lamps.py) and the displays a
+Node asks to be switched (switches.py). Nothing is kept across a Home Assistant restart: a Node's address
 comes only from Central's `installation`, so while Central is away after a restart every Node reads
 unavailable (the design's rule: a copy would be a cache serving while its source is away)."""
 from __future__ import annotations
@@ -19,6 +20,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from .const import DOMAIN, POLL_SECONDS
 from .contract import (
     CENTRAL_BIRTH_KEY,
+    DISPLAY_SWITCHES_KEY,
     INSTALLATION_KEY,
     LAMP_ASKS_KEY,
     RELEASES_KEY,
@@ -26,6 +28,7 @@ from .contract import (
     STATES_EPOCH_KEY,
     VERSIONS_KEY,
     CentralBirth,
+    DisplaySwitches,
     FrameListing,
     Installation,
     PlayerListing,
@@ -36,8 +39,9 @@ from .contract import (
 )
 from .door import CentralDoor, DoorUnavailable
 from .lamps import LampKeeper
-from .pi import PiReading, read_pi
+from .pi import PiReading, read_pi, say_switch
 from .states import StatePublisher
+from .switches import DisplaySwitches as SwitchKeeper
 
 _LOGGER = logging.getLogger(__name__)
 _INTERVAL = timedelta(seconds=POLL_SECONDS)
@@ -58,12 +62,21 @@ class CentralSnapshot:
     releases: Releases | None
     versions: Versions | None
     states_epoch: str | None
+    display_switches: DisplaySwitches | None
 
     def players(self) -> dict[str, PlayerListing]:
         return {player["serial"]: player for player in (self.installation or {}).get("players", ())}
 
     def frames(self) -> dict[str, FrameListing]:
         return {frame["id"]: frame for frame in (self.installation or {}).get("frames", ())}
+
+    def switches(self, serial: str) -> dict[str, str] | None:
+        """The Home Assistant switch of each of the Node's displays that has one, by HDMI port; None: Central
+        has not said (its release may have no such key), which is not the same as none."""
+        if self.display_switches is None:
+            return None
+        return {each["output_id"]: each["entity_id"] for each in self.display_switches["switches"]
+                if each["serial"] == serial}
 
     def latest(self) -> str | None:
         """The newest stable release Central holds ready (releases are listed newest first)."""
@@ -96,7 +109,7 @@ class CentralCoordinator(DataUpdateCoordinator[CentralSnapshot]):
         try:
             values = {key: await self._value(key) for key in (
                 CENTRAL_BIRTH_KEY, INSTALLATION_KEY, ROOM_LIGHTS_KEY, RELEASES_KEY, VERSIONS_KEY, STATES_EPOCH_KEY,
-                LAMP_ASKS_KEY)}
+                LAMP_ASKS_KEY, DISPLAY_SWITCHES_KEY)}
         except DoorUnavailable as error:
             await self.lamps.lapse(time.time())
             raise UpdateFailed(f"Central's door: {error}") from error
@@ -106,20 +119,24 @@ class CentralCoordinator(DataUpdateCoordinator[CentralSnapshot]):
             await self._publisher.publish_all()
         return CentralSnapshot(birth=values[CENTRAL_BIRTH_KEY], installation=values[INSTALLATION_KEY],
                                room_lights=values[ROOM_LIGHTS_KEY], releases=values[RELEASES_KEY],
-                               versions=values[VERSIONS_KEY], states_epoch=epoch)
+                               versions=values[VERSIONS_KEY], states_epoch=epoch,
+                               display_switches=values[DISPLAY_SWITCHES_KEY])
 
 
 class PiCoordinator(DataUpdateCoordinator[PiReading]):
-    """One Node, read through its door every POLL_SECONDS at the address and by the name Central lists for it."""
+    """One Node, read through its door every POLL_SECONDS at the address and by the name Central lists for it. What it asks
+    of its displays' switches is carried out at each read (switches.py)."""
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, serial: str, called: str, address: str | None) -> None:
-        super().__init__(hass, _LOGGER, config_entry=entry, name=f"{DOMAIN} {called}", update_interval=_INTERVAL)
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, serial: str, player: PlayerListing,
+                 switches: dict[str, str] | None) -> None:
+        super().__init__(hass, _LOGGER, config_entry=entry, name=f"{DOMAIN} {player['name']}", update_interval=_INTERVAL)
         self.serial = serial
-        self.called = called
-        self.address = address
+        self._keeper = SwitchKeeper(hass)
+        self.listed(player, switches)
 
-    def listed(self, player: PlayerListing) -> None:
+    def listed(self, player: PlayerListing, switches: dict[str, str] | None) -> None:
         """What Central lists for this Node now."""
+        self._switches = switches
         self.called = player["name"]
         self.name = f"{DOMAIN} {self.called}"
         self.address = player["address"]
@@ -137,6 +154,9 @@ class PiCoordinator(DataUpdateCoordinator[PiReading]):
                                   translation_placeholders={"name": self.called})
         else:
             ir.async_delete_issue(self.hass, DOMAIN, issue)
+        if not isinstance(reading.switches, str) and self._switches is not None:
+            for said in await self._keeper.look(reading.switches, self._switches, time.monotonic()):
+                await say_switch(self.serial, self.address, said)     # not taken: said again at the next read
         return reading
 
     @callback
@@ -160,12 +180,13 @@ class GalleriaRuntime:
         if self.central.data is None:
             return
         for serial, player in self.central.data.players().items():
+            switches = self.central.data.switches(serial)
             reader = self.pis.get(serial)
             if reader is None:
-                reader = self.pis[serial] = PiCoordinator(hass, entry, serial, player["name"], player["address"])
+                reader = self.pis[serial] = PiCoordinator(hass, entry, serial, player, switches)
                 entry.async_create_task(hass, reader.async_refresh(), f"{DOMAIN} first read of {reader.called}")
             else:
-                reader.listed(player)
+                reader.listed(player, switches)
 
 
 type GalleriaConfigEntry = ConfigEntry[GalleriaRuntime]

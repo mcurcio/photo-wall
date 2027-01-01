@@ -7,7 +7,7 @@ slices C1-C3; a composition-root module like library_routes.py). One route per q
 | GET | /v1/operator/frames/{frame_id}/power | | FramePowerView | 404 unknown_frame |
 | POST | /v1/operator/frames/{frame_id}/power-tests | | 202 PowerTestAccepted | 404 unknown_frame, 409 frame_unbound |
 | DELETE | /v1/operator/frames/{frame_id}/power-tests | | 204 | 404 unknown_frame |
-| PUT | /v1/operator/displays/{display_id}/power-settings | DisplayPowerSettings | DisplayPowerSettings | 404 unknown_display |
+| PUT | /v1/operator/displays/{display_id}/power-settings | DisplayPowerSettings | DisplayPowerSettings | 404 unknown_display, 409 node_without_external_controller |
 | GET | /v1/operator/frames/{frame_id}/picture | | FramePictureView | 404 unknown_frame |
 | GET | /v1/operator/pictures/unreached | | tuple[UnreachedNode, ...]: the Nodes without a picture stored now | |
 | POST | /v1/operator/frames/{frame_id}/picture-sessions | | 201 PictureSessionView | 404 unknown_frame, 409 frame_unbound, no_display, session_open |
