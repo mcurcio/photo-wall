@@ -301,6 +301,8 @@ def test_the_host_states_its_facts_and_metrics_on_its_line(tmp_path):
     # A full observation's worth of rows: every family at its budget.
     rows = [(f"memory_peak:slice{i}", 1e9 + i, "bytes", "cgroup") for i in range(8)]
     rows += [(f"oom_kill:slice{i}", i, "count", "cgroup") for i in range(6)]
+    rows += [(f"cpu_seconds:slice{i}", 1e6 + i / 1e6, "seconds", "cgroup") for i in range(9)]
+    rows += [(f"gpu_seconds:queue{i}", 1e6 + i / 1e9, "seconds", "v3d") for i in range(8)]
     metrics = HostMetricsState(valid_metrics([("soc_temperature", 61.5, "celsius"), *rows]))
     line = HostLine.on(session)
     line.facts(facts)

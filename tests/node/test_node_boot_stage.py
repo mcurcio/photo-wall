@@ -498,10 +498,12 @@ def test_metrics_rows_pass_through_valid_metrics():
     stated = []
     host_runner({"metrics": stated.append}, memory=(("memcg_present", 1, "boolean", "cgroup"),
                                                     ("memcg_present", 0, "boolean", "cgroup"),
-                                                    ("broker_failed", 0, "boolean", "pid1"))).tick()
+                                                    ("broker_failed", 0, "boolean", "pid1")),
+                work=(("cpu_seconds:app", 60.25, "seconds", "cgroup"),)).tick()
     [state] = stated
     rows = {(metric.name, metric.value) for metric in state.metrics}
     assert ("memcg_present", 1) in rows and ("memcg_present", 0) not in rows
+    assert ("cpu_seconds:app", 60.25) in rows
     assert state.metrics[-1].name == "metrics_dropped" and state.metrics[-1].value == 2
 
 
