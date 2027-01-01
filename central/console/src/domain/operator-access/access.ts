@@ -44,9 +44,10 @@ export function providerSignInLabel(name: string): string {
   return `${SIGN_IN_LABEL} with ${name}`;
 }
 
-/** Whether there is a sign-in to end: everywhere but at an open address. */
+/** Whether there is a sign-in to end: not at an open address, and not before Central has said how it
+ * lets people in (logging out at an open address would leave a page with no way back in). */
 export function offersLogOut(way: Pick<SignInMethod, "method">): boolean {
-  return way.method !== "open";
+  return way.method === "token" || way.method === "provider";
 }
 
 /** What to say if this browser is still signed out after the code Central landed it back with

@@ -53,6 +53,7 @@ def test_the_open_address_asks_nobody_and_says_so(client):
     {"Host": "wall.example.net"},
     {"Host": "10.20.30.40"},            # the port is part of the address
     {"Host": "10.20.30.40:8001"},
+    {"Host": "10.20.30.40:8000:80"},
     {"Host": "10.20.30.40:8000.evil.example"},
     {"Host": "wall.example.net", "X-Forwarded-Host": OPEN_HOST},
     {"Host": "wall.example.net", "Forwarded": f"host={OPEN_HOST}"},

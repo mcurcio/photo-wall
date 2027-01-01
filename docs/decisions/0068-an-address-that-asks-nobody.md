@@ -43,7 +43,8 @@ flowchart LR
 ## What an open address exposes
 
 - **Anyone who can reach it can see and change everything in the console**, with no name in the history: the record says `console`. The network decides who that is.
-- **A web page open in a browser at home cannot use it.** It cannot write: a write needs the console's own header, which a browser asks permission for first and Central never grants, and the address's own `Origin`. It cannot read: Central sends no header that would let another site read an answer. It cannot pose as the address through its own name (DNS rebinding), because its `Host` is then that name. It cannot frame the console (`frame-ancestors 'none'`).
+- **A web page open in a browser at home cannot read or change the wall through it.** It cannot write: a write needs the console's own header, which a browser asks permission for first and Central never grants, and the address's own `Origin`. It cannot read: Central sends no header that would let another site read an answer. It cannot pose as the address through its own name (DNS rebinding), because its `Host` is then that name. It cannot frame the console (`frame-ancestors 'none'`).
+- **One thing such a page can do:** an image tag can ask for a photo's thumbnail (`/v1/operator/library/thumbnails/<id>`), which makes Central fetch a missing one from the library. It must know the photo's id, it never sees the picture, and fetches are limited to a few at once. Over plain http a browser does not say which site asked, so Central cannot refuse it.
 - **A program on the network can do all of it.** Those checks bind browsers only.
 - **Nothing is encrypted**, as on any http address.
 

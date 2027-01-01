@@ -355,13 +355,20 @@ def bearer_principal(
 
 # ---- an open address -------------------------------------------------------------------------
 
+def without_default_port(origin: str) -> str:
+    """An http origin as a browser writes it: port 80 left out. Nothing else changes."""
+    rest = origin.removesuffix(":80")
+    authority = rest.removeprefix("http://")
+    return rest if ":" not in authority or authority.endswith("]") else origin
+
+
 def open_origin(hosts: Sequence[str], open_addresses: frozenset[str]) -> str | None:
     """The open address a request came to, as its origin, or None (decision 0068). `hosts` is every
     `Host` header it carried: exactly one is asked for, and it must name an open address whole, its
     port included. Nothing else a request says (a forwarded host, an Origin) opens anything."""
     if len(hosts) != 1:
         return None
-    origin = "http://" + hosts[0].lower().removesuffix(":80")
+    origin = without_default_port("http://" + hosts[0].lower())
     return origin if origin in open_addresses else None
 
 

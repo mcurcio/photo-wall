@@ -22,6 +22,7 @@ from typing import Final
 from urllib.parse import urlsplit
 
 from central.operator_access.model import Role
+from central.operator_access.policy import without_default_port
 from central.operator_session import origin_scheme
 
 ISSUER: Final = "PHOTO_WALL_OIDC_ISSUER"
@@ -102,5 +103,5 @@ def open_addresses_in(environ: Mapping[str, str]) -> frozenset[str]:
             raise ValueError(f"{OPEN_ADDRESSES}: {stated!r} is not http://host or http://host:port")
         if urlsplit(origin).hostname == console_host:
             raise ValueError(f"{OPEN_ADDRESSES}: {stated!r} is the host of {CONSOLE_URL}, which always asks")
-        addresses.add(origin.removesuffix(":80"))
+        addresses.add(without_default_port(origin))
     return frozenset(addresses)
