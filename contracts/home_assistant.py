@@ -58,6 +58,8 @@ HOME_ASSISTANT_ENTITIES_MAX: Final = 1024  # the bucket keeps the newest this ma
 GALLERIA_BIRTH_KEY: Final = "galleria"     # the bucket's one key that is not an entity id
 
 EntityId = Annotated[str, Field(pattern=rf"^{ENTITY_ID_PATTERN}$", max_length=ENTITY_ID_MAX, title="EntityId")]
+# A switch: what Home Assistant can turn a display on and off with (decision 0065).
+SwitchId = Annotated[str, Field(pattern=r"^switch\.[a-z0-9_]+$", max_length=ENTITY_ID_MAX, title="SwitchId")]
 EntityName = Annotated[str, Field(min_length=1, max_length=NAME_MAX)]
 Level = Annotated[int, Field(ge=0, le=LEVEL_MAX)]
 KelvinNumber = Annotated[float, Field(gt=0, allow_inf_nan=False)]   # as Home Assistant states it; Central judges the range
@@ -171,7 +173,7 @@ def decode_galleria_birth(raw: bytes) -> GalleriaBirth:
 
 __all__ = [
     "ENTITY_ID_MAX", "ENTITY_ID_PATTERN", "GALLERIA_BIRTH_BYTES", "GALLERIA_BIRTH_KEY", "HOME_ASSISTANT_ENTITIES_MAX",
-    "HOME_ASSISTANT_STATE_BYTES", "LEVEL_MAX", "NAME_MAX", "VERSION_MAX", "EntityId", "EntityKind", "EntityName",
+    "HOME_ASSISTANT_STATE_BYTES", "LEVEL_MAX", "NAME_MAX", "VERSION_MAX", "EntityId", "EntityKind", "EntityName", "SwitchId",
     "GalleriaBirth", "GalleriaConnection", "HUB_SERVER_ID_MAX", "HomeAssistantColour", "HomeAssistantColourTemperature", "HomeAssistantIlluminance",
     "HomeAssistantKelvin", "HomeAssistantLight", "HomeAssistantRgb", "HomeAssistantState", "HomeAssistantUnavailable",
     "KelvinNumber", "Level", "LuxNumber",

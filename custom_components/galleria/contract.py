@@ -25,8 +25,10 @@ RELEASES_KEY: Final = 'releases'
 VERSIONS_KEY: Final = 'versions'
 STATES_EPOCH_KEY: Final = 'states-epoch'
 LAMP_ASKS_KEY: Final = 'lamp-asks'
+DISPLAY_SWITCHES_KEY: Final = 'display-switches'
 LAMP_ASK_SECONDS: Final = 120
 CENTRAL_STATE_TABLE: Final = {'birth': 256,
+ 'display-switches': 32768,
  'installation': 65536,
  'lamp-asks': 4096,
  'listening': 32768,
@@ -48,6 +50,11 @@ GALLERIA_BIRTH_KEY: Final = 'galleria'
 GALLERIA_BIRTH_BYTES: Final = 512
 NODE_DOOR_PORT: Final = 4280
 NODE_DOOR_API_PREFIX: Final = 'ACC.NODE.API'
+NODE_SWITCH_USER: Final = 'switch'
+NODE_SWITCH_SUBJECT: Final = 'display.method.switch'
+POWER_SWITCH_KEY: Final = 'power-switch'
+POWER_SWITCHES_BYTES: Final = 2048
+SWITCH_SAID_BYTES: Final = 512
 SERIAL_PATTERN: Final = '[A-Za-z0-9:_.-]{1,128}'
 KV_OPERATION_HEADER: Final = 'KV-Operation'
 HOST_STATE_STREAM: Final = 'KV_state_host'
@@ -85,6 +92,11 @@ PLAYER_SCHEMA_MAJOR: Final = 3
 type HomeAssistantState = HomeAssistantLight | HomeAssistantIlluminance | HomeAssistantColourTemperature | HomeAssistantUnavailable
 type InstallAnswer = InstallStarted | InstallRefused
 type LightColour = KelvinColour | RgbColour
+
+
+class AnsweredAsk(TypedDict):
+    ask: str
+    followed: bool
 
 
 class Birth(TypedDict):
@@ -126,6 +138,16 @@ class DisplayState(TypedDict):
     identity: DisplayIdentity | None
     drops_signal_when_off: bool
     last_power_change: PowerResult | None
+
+
+class DisplaySwitch(TypedDict):
+    serial: str
+    output_id: str
+    entity_id: str
+
+
+class DisplaySwitches(TypedDict):
+    switches: list[DisplaySwitch]
 
 
 type DisplayWord = Literal['on', 'off', 'another_input', 'not_responding', 'cant_tell']
@@ -365,7 +387,19 @@ class PortState(TypedDict):
     nothing_since: NotRequired[str | None]
 
 
+type Power = Literal['on', 'off']
+
+
+class PowerAsk(TypedDict):
+    id: str
+    wanted: Power
+
+
 type PowerResult = Literal['confirmed', 'signal-stopped', 'did-not-answer', 'not-supported', 'another-input']
+
+
+class PowerSwitches(TypedDict):
+    ports: list[SwitchedPort]
 
 
 class Presenting(TypedDict):
@@ -428,6 +462,22 @@ class StatesEpoch(TypedDict):
     epoch: str
 
 
+class SwitchSaid(TypedDict):
+    output_id: str
+    reads: Power | None
+    answered: AnsweredAsk | None
+    waiting: SwitchWaiting | None
+
+
+type SwitchWaiting = Literal['no-switch-chosen', 'switch-offline']
+
+
+class SwitchedPort(TypedDict):
+    output_id: str
+    ask: PowerAsk
+    said: SwitchSaid | None
+
+
 class Unavailable(TypedDict):
     kind: NotRequired[Literal['unavailable']]
 
@@ -437,6 +487,7 @@ class Versions(TypedDict):
 
 
 _CENTRAL_STATE_ROOTS: Final = {'birth': 'CentralBirth',
+ 'display-switches': 'DisplaySwitches',
  'installation': 'Installation',
  'lamp-asks': 'LampAsks',
  'listening': 'Listening',
@@ -444,7 +495,13 @@ _CENTRAL_STATE_ROOTS: Final = {'birth': 'CentralBirth',
  'room-lights': 'RoomLightsListing',
  'states-epoch': 'StatesEpoch',
  'versions': 'Versions'}
-_SCHEMAS: Final[dict[str, Any]] = {'Birth': {'additionalProperties': False,
+_SCHEMAS: Final[dict[str, Any]] = {'AnsweredAsk': {'additionalProperties': False,
+                 'properties': {'ask': {'pattern': '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+                                        'type': 'string'},
+                                'followed': {'type': 'boolean'}},
+                 'required': ['ask', 'followed'],
+                 'type': 'object'},
+ 'Birth': {'additionalProperties': False,
            'properties': {'component': {'pattern': '^[a-z]+$', 'type': 'string'},
                           'pipe': {'enum': ['fleet', 'show'], 'type': 'string'},
                           'release_digest': {'maxLength': 128, 'minLength': 1, 'type': 'string'},
@@ -494,6 +551,21 @@ _SCHEMAS: Final[dict[str, Any]] = {'Birth': {'additionalProperties': False,
                                'drops_signal_when_off',
                                'last_power_change'],
                   'type': 'object'},
+ 'DisplaySwitch': {'additionalProperties': False,
+                   'properties': {'entity_id': {'maxLength': 255,
+                                                'pattern': '^switch\\.[a-z0-9_]+$',
+                                                'type': 'string'},
+                                  'output_id': {'pattern': '^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$',
+                                                'type': 'string'},
+                                  'serial': {'pattern': '^[A-Za-z0-9:_.-]{1,128}$', 'type': 'string'}},
+                   'required': ['serial', 'output_id', 'entity_id'],
+                   'type': 'object'},
+ 'DisplaySwitches': {'additionalProperties': False,
+                     'properties': {'switches': {'items': {'$ref': 'DisplaySwitch'},
+                                                 'maxItems': 64,
+                                                 'type': 'array'}},
+                     'required': ['switches'],
+                     'type': 'object'},
  'DisplayWord': {'enum': ['on', 'off', 'another_input', 'not_responding', 'cant_tell'], 'type': 'string'},
  'DrivenBy': {'additionalProperties': False,
               'properties': {'generation': {'minimum': 1, 'type': 'integer'},
@@ -810,8 +882,21 @@ _SCHEMAS: Final[dict[str, Any]] = {'Birth': {'additionalProperties': False,
                               'why_nothing': {'anyOf': [{'$ref': 'PortReason'}, {'type': 'null'}]}},
                'required': ['output_id', 'connection', 'picture_size', 'picture', 'why_nothing'],
                'type': 'object'},
+ 'Power': {'enum': ['on', 'off'], 'type': 'string'},
+ 'PowerAsk': {'additionalProperties': False,
+              'properties': {'id': {'pattern': '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+                                    'type': 'string'},
+                             'wanted': {'$ref': 'Power'}},
+              'required': ['id', 'wanted'],
+              'type': 'object'},
  'PowerResult': {'enum': ['confirmed', 'signal-stopped', 'did-not-answer', 'not-supported', 'another-input'],
                  'type': 'string'},
+ 'PowerSwitches': {'additionalProperties': False,
+                   'properties': {'ports': {'items': {'$ref': 'SwitchedPort'},
+                                            'maxItems': 4,
+                                            'type': 'array'}},
+                   'required': ['ports'],
+                   'type': 'object'},
  'Presenting': {'additionalProperties': False,
                 'properties': {'aspect': {'exclusiveMinimum': 0, 'type': 'number'},
                                'asset_id': {'pattern': '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$',
@@ -899,6 +984,22 @@ _SCHEMAS: Final[dict[str, Any]] = {'Birth': {'additionalProperties': False,
                  'properties': {'epoch': {'pattern': '^[0-9a-f]{32}$', 'type': 'string'}},
                  'required': ['epoch'],
                  'type': 'object'},
+ 'SwitchSaid': {'additionalProperties': False,
+                'properties': {'answered': {'anyOf': [{'$ref': 'AnsweredAsk'}, {'type': 'null'}]},
+                               'output_id': {'pattern': '^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$',
+                                             'type': 'string'},
+                               'reads': {'anyOf': [{'$ref': 'Power'}, {'type': 'null'}]},
+                               'waiting': {'anyOf': [{'$ref': 'SwitchWaiting'}, {'type': 'null'}]}},
+                'required': ['output_id', 'reads', 'answered', 'waiting'],
+                'type': 'object'},
+ 'SwitchWaiting': {'enum': ['no-switch-chosen', 'switch-offline'], 'type': 'string'},
+ 'SwitchedPort': {'additionalProperties': False,
+                  'properties': {'ask': {'$ref': 'PowerAsk'},
+                                 'output_id': {'pattern': '^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}$',
+                                               'type': 'string'},
+                                 'said': {'anyOf': [{'$ref': 'SwitchSaid'}, {'type': 'null'}]}},
+                  'required': ['output_id', 'ask', 'said'],
+                  'type': 'object'},
  'Unavailable': {'additionalProperties': False,
                  'properties': {'kind': {'const': 'unavailable', 'type': 'string'}},
                  'type': 'object'},
@@ -911,7 +1012,7 @@ _SCHEMAS: Final[dict[str, Any]] = {'Birth': {'additionalProperties': False,
 
 
 CentralStateValue = (CentralBirth | Installation | Listening | RoomLightsListing | Releases | Versions | StatesEpoch
-                     | LampAsks)
+                     | LampAsks | DisplaySwitches)
 
 
 def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -1109,6 +1210,16 @@ def frame_showing(reported: bool | None, *, player: str | None, port: str | None
 def decode_frame_reports(raw: bytes) -> FrameReports:
     """ValueError("frame_reports") for anything but FrameReports."""
     return _decoded("FrameReports", raw, FRAME_REPORTS_BYTES, "frame_reports")
+
+
+def decode_power_switches(raw: bytes) -> PowerSwitches:
+    """What a Node asks of its displays' switches; ValueError("power_switches") otherwise."""
+    return _decoded("PowerSwitches", raw, POWER_SWITCHES_BYTES, "power_switches")
+
+
+def encode_switch_said(said: SwitchSaid) -> bytes:
+    """Canonical JSON; ValueError("switch_said") for a word the contract refuses."""
+    return _encoded("SwitchSaid", said, SWITCH_SAID_BYTES, "switch_said", "switch_said_too_large")
 
 
 def decode_light_sensor(raw: bytes) -> LightSensorReading:

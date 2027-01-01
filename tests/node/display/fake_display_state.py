@@ -16,6 +16,15 @@ def read_state(path):
         return json.load(file)
 
 
+def logged_calls(path):
+    """The calls a fake tool has logged, one JSON object a line, in whole lines only: a line that
+    crosses a page of the file can be read while just its first part is there. It has no line end
+    yet, and the next read has all of it."""
+    with open(path) as file:
+        whole = file.read().rpartition("\n")[0]
+    return [json.loads(line) for line in whole.splitlines()]
+
+
 @contextlib.contextmanager
 def changing_state(path):
     """Yield the current state (empty if none yet) to change in place; it is saved on exit."""

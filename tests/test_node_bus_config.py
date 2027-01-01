@@ -57,6 +57,9 @@ from contracts.node_link import (
     NODE_READER_SUBSCRIBE,
     NODE_READER_USER,
     NODE_STORE_BYTES,
+    NODE_SWITCH_ACCOUNT,
+    NODE_SWITCH_METHODS,
+    NODE_SWITCH_USER,
     REPLY_ENVELOPE,
     STANDARD_CONNECTION,
     STORE_LINES,
@@ -72,6 +75,7 @@ from contracts.node_link import (
     node_user,
 )
 from contracts.node_press import HOLD_METHOD
+from contracts.node_switch import SWITCH_METHOD
 from nodeapi.buffers import (
     CIRCULAR,
     KIND_KEY,
@@ -198,8 +202,8 @@ def test_the_shipped_node_config_is_loopback_domain_node_and_caps_every_stream()
     # the request is a service DOOR imports from API, so every reply lands in DOOR.
     assert account["users"] == [
         {"user": "local", "password": "local", "allowed_connection_types": list(LOCAL_CONNECTIONS)}]
-    assert account["exports"] == [{"service": subject} for subject in (*NODE_READER_IMPORTS, *NODE_PAGE_METHODS)]
-    assert set(config["accounts"]) == {"API", NODE_DOOR_ACCOUNT, NODE_PAGE_ACCOUNT}
+    assert account["exports"] == [{"service": subject} for subject in (*NODE_READER_IMPORTS, *NODE_PAGE_METHODS, *NODE_SWITCH_METHODS)]
+    assert set(config["accounts"]) == {"API", NODE_DOOR_ACCOUNT, NODE_PAGE_ACCOUNT, NODE_SWITCH_ACCOUNT}
     read = [{"service": {"account": "API", "subject": subject}, "to": to} for subject, to in NODE_READER_IMPORTS.items()]
 
     def user(name, connections, *methods):
@@ -212,6 +216,13 @@ def test_the_shipped_node_config_is_loopback_domain_node_and_caps_every_stream()
         "users": [user(NODE_PAGE_USER, LOCAL_CONNECTIONS, *NODE_PAGE_METHODS)],
         "imports": read + [{"service": {"account": "API", "subject": subject}} for subject in NODE_PAGE_METHODS]}
     assert NODE_PAGE_METHODS == (f"{DISPLAY_LINE}.{METHOD_TOKEN}.{HOLD_METHOD}",)
+    # What switches a display for the Pi (decision 0065): its one method at the door, and no read.
+    assert config["accounts"][NODE_SWITCH_ACCOUNT] == {
+        "users": [{"user": NODE_SWITCH_USER, "password": NODE_SWITCH_USER, "allowed_connection_types": list(DOOR_CONNECTIONS),
+                   "permissions": {"publish": {"allow": list(NODE_SWITCH_METHODS)},
+                                   "subscribe": {"allow": list(NODE_READER_SUBSCRIBE)}}}],
+        "imports": [{"service": {"account": "API", "subject": subject}} for subject in NODE_SWITCH_METHODS]}
+    assert NODE_SWITCH_METHODS == (f"{DISPLAY_LINE}.{METHOD_TOKEN}.{SWITCH_METHOD}",)
     assert LOCAL_CONNECTIONS == (STANDARD_CONNECTION,) and DOOR_CONNECTIONS == (WEBSOCKET_CONNECTION,)
     assert config["no_auth_user"] == "local"
     # The door: every address, its port from the environment, no TLS, its clients landing in reader.

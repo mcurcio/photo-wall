@@ -95,13 +95,15 @@ _REPORT_PREFIX: Final = "output-"               # state bucket key: output-<outp
 
 
 class PowerMethod(StrEnum):
-    """How the Pi turns a display off and on (setting #116, smart plug excluded in 1b)."""
+    """How a display is turned off and on (setting #116)."""
     HDMI_CEC = "hdmi-cec"       # the TV remote-control channel in the HDMI cable
     DDC_CI = "ddc-ci"           # the monitor settings channel in the HDMI cable
     SIGNAL_OFF = "signal-off"   # the Pi stops sending a picture; the panel may sleep
+    EXTERNAL = "external-controller"   # the Pi asks, something outside it switches (contracts/node_switch.py)
 
 
-# Best detected (#116): the first method in this order that answered the read-only check.
+# Best detected (#116): the first method in this order that answered the read-only check. An external
+# controller is never among them: a person has to say which switch it is.
 METHOD_PRECEDENCE: Final[tuple[PowerMethod, ...]] = (
     PowerMethod.HDMI_CEC, PowerMethod.DDC_CI, PowerMethod.SIGNAL_OFF)
 
@@ -116,7 +118,7 @@ class Power(StrEnum):
 
 class PowerResult(StrEnum):
     """What one power attempt established. Never a claim about pixels (design-language P4)."""
-    CONFIRMED = "confirmed"             # the display read back the wanted state
+    CONFIRMED = "confirmed"             # the display read back the wanted state (EXTERNAL: its switch did)
     SIGNAL_STOPPED = "signal-stopped"   # signal off: the Pi stopped (or restarted) its picture; nothing claimed about the panel
     DID_NOT_ANSWER = "did-not-answer"   # the method's channel gave no answer in time, or no read-back
     NOT_SUPPORTED = "not-supported"     # no method available for this display (none answered the check)
@@ -343,7 +345,7 @@ class InForce:
 class OutputReport:
     """What the Pi saw on one HDMI port. `identity` None = unreadable now (Central keeps the Display
     it last recorded); `answers` = methods that answered the read-only check, in METHOD_PRECEDENCE
-    order; `method` = the one the Pi uses (None while none answered); `for_change` = the document
+    order; `method` = the one the Pi uses (None while none answered; EXTERNAL is never among the answers); `for_change` = the document
     change these results belong to (None: no document seen since the controller started); `result`
     = the last attempt's result for that change (None: no attempt for it yet, e.g. the display was
     already in the wanted state at start and was left alone); `in_force` = the request the Pi is
@@ -376,7 +378,7 @@ class OutputReport:
                  and all(isinstance(mode, DisplayMode) for mode in self.modes)
                  and isinstance(answers, tuple) and all(isinstance(method, PowerMethod) for method in answers)
                  and list(answers) == sorted(set(answers), key=METHOD_PRECEDENCE.index)
-                 and (self.method is None or self.method in answers)
+                 and (self.method is None or self.method in answers or self.method is PowerMethod.EXTERNAL)
                  and (self.for_change is None or whole(self.for_change, 1))
                  and (self.result is None or isinstance(self.result, PowerResult))
                  and (self.in_force is None or isinstance(self.in_force, InForce))

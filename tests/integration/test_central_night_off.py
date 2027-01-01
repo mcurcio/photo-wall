@@ -39,6 +39,7 @@ from appliance.display_host.bus import (
     HoldMethod,
     display_session,
 )
+from appliance.display_host.external_switch import ExternalSwitches
 from appliance.display_host.output_power import OutputPowerController
 from appliance.display_host.presses import FilePressStore, Presses
 from appliance.display_host.runner import document_feed
@@ -128,7 +129,7 @@ def test_the_pi_keeps_night_off_while_central_is_away(database, tmp_path, monkey
     hold = HoldMethod()
     session = display_session("sha256:night-off-test", url=node.client_url, hold=hold)
     power = OutputPowerController({adapter.method: adapter for adapter in (ddc(display),)},
-                                  BusReportSink(session), pi_clock, Curtain())
+                                  BusReportSink(session), pi_clock, Curtain(), ExternalSwitches(lambda _switches: None))
     presses = Presses(power, pi_clock, FilePressStore(tmp_path), BusPressSink(session).put_press)
     hold.serve(presses.press, session)
     central_clock = CentralClock(FOUR_PM)

@@ -32,7 +32,7 @@ from central.fleet.node_bus_accounts import HubListeners, hub_configuration
 from custom_components.galleria import contract
 from custom_components.galleria.const import DOMAIN
 from custom_components.galleria.door import CentralDoor, DoorUnavailable
-from custom_components.galleria.pi import PiReading, PortReading, read_pi
+from custom_components.galleria.pi import PiReading, PortReading, read_pi, say_switch
 from nodeapi.hub import DOOR_CLOSES_SUBJECT
 
 SERVER = os.environ.get("PHOTO_WALL_NATS_SERVER")
@@ -201,6 +201,32 @@ async def test_a_pi_reads_through_its_door(written_pi: Server) -> None:
                  "light_lux": 41.0, "continuing_since": 1763200000.5},),
         ports={})
     assert reading.player_birth["schema_majors"] == {"player": contract.PLAYER_SCHEMA_MAJOR}
+
+
+async def test_a_pis_ask_of_a_switch_is_read_and_answered_through_its_door(written_pi: Server) -> None:
+    said = {"output_id": "HDMI-A-1", "reads": "off", "waiting": None,
+            "answered": {"ask": "0" * 8 + "-0000-4000-8000-" + "0" * 12, "followed": True}}
+    asked = {"ports": [{"output_id": "HDMI-A-1", "ask": {"id": said["answered"]["ask"], "wanted": "off"}, "said": None}]}
+    door = written_pi.door_port
+    assert not await say_switch(SERIAL, "127.0.0.1", said, port=door)            # nobody there to take it
+    local, heard, error = await _local(written_pi), [], [True]
+
+    async def switch(message: object) -> None:
+        heard.append(message.data)
+        await local.publish(message.reply, b"", headers={"Nats-Service-Error": "failed"} if error else None)
+
+    try:
+        await (await _bucket(local, "state_display")).put(contract.POWER_SWITCH_KEY, _wire(asked))
+        await local.subscribe(contract.NODE_SWITCH_SUBJECT, cb=switch)
+        await local.flush()
+        assert (await read_pi(SERIAL, "127.0.0.1", port=door)).switches == asked
+        assert not await say_switch(SERIAL, "127.0.0.1", said, port=door)        # the Pi refused it
+        error.clear()
+        assert await say_switch(SERIAL, "127.0.0.1", said, port=door)
+        assert heard[-1] == contract.encode_switch_said(said)
+        assert not await say_switch("another", "127.0.0.1", said, port=door) and len(heard) == 2
+    finally:
+        await local.close()
 
 
 @pytest.mark.parametrize("word", contract.PLAYER_WORDS)

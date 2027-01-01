@@ -160,7 +160,7 @@ CAUSES = {
     "the display unplugged": (lambda house, pi, page: house.port_says(pi, port_out()), "HDMI-A-1", r"Disconnected$"),
     "another input": (_display(PowerResult.ANOTHER_INPUT), "HDMI-A-1", r"On another input"),
     "a display that did not answer": (_display(PowerResult.DID_NOT_ANSWER), "HDMI-A-1",
-                                      r"It did not answer when it was asked to turn off"),
+                                      r"Nothing confirmed that it turned off"),
     "no instruction": (_dark("no_frame_placed"), "#/hardware", r"No instructions sent"),
     "a plan cut short": (_planned("intent_refused", target="frame:kitchen"), "#/hardware", r"Could not plan everything"),
     "played past the limit": (_behind, "#/hardware", r"Behind on instructions"),
@@ -367,7 +367,7 @@ def test_a_display_that_did_not_answer_says_so_in_the_window(page, registry):
         visit(page, f"#/hardware/{pi.device_id}/HDMI-A-1")
         _assert_landed(page, "HDMI 1")
         port = _region(page, "HDMI 1")
-        expect(port.get_by_text("It did not answer when it was asked to turn off.")).to_be_in_viewport(ratio=1)
+        expect(port.get_by_text("Nothing confirmed that it turned off.")).to_be_in_viewport(ratio=1)
         expect(port.get_by_role("link", name="Test its power", exact=True)).to_have_attribute(
             "href", "#/wall/frames/kitchen/power")
 

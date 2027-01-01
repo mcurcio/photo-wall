@@ -213,7 +213,7 @@ def test_main_starts_the_display_session_without_the_central_config(monkeypatch,
     started = []
     monkeypatch.setattr(runner, "_unit", lambda unit: {"MainPID": "1"})
     monkeypatch.setattr(runner, "display_session",
-                        lambda digest, hold: SimpleNamespace(start=lambda: started.append(digest)))
+                        lambda digest, **methods: SimpleNamespace(start=lambda: started.append(digest)))
     monkeypatch.setattr(sys, "argv", ["display-controller", "--runtime", str(tmp_path)])
     monkeypatch.setattr(os, "umask", lambda mask: 0)
     with pytest.raises(OSError):                       # no compositor control socket here
@@ -228,7 +228,7 @@ def test_main_starts_the_display_session_without_the_central_config(monkeypatch,
 ])
 def test_the_config_takes_the_runtime_path_alone(monkeypatch, tmp_path, config, accepted):
     monkeypatch.setattr(runner, "_unit", lambda unit: {"MainPID": "1"})
-    monkeypatch.setattr(runner, "display_session", lambda digest, hold: SimpleNamespace(start=lambda: None))
+    monkeypatch.setattr(runner, "display_session", lambda digest, **methods: SimpleNamespace(start=lambda: None))
     path = tmp_path / "node-config"
     path.write_text(json.dumps(config))
     monkeypatch.setattr(sys, "argv", ["display-controller", "--runtime", str(tmp_path),
@@ -484,13 +484,15 @@ def test_the_controller_unit_reaches_the_cec_i2c_and_drm_devices_and_nothing_els
 def test_power_reports_carry_what_the_output_reporter_saw():
     """The power controller is the one writer of the report: the EDID half from the reporter,
     the power half from its own looks."""
+    from appliance.display_host.external_switch import ExternalSwitches
     from appliance.display_host.output_power import OutputPowerController
     from appliance.display_host.runner import PowerObservations
 
     sink = Reports()
     power = OutputPowerController({}, sink, SimpleNamespace(monotonic=lambda: 0.0, time=lambda: 0.0,
                                                           wait=lambda condition, seconds: condition.wait(seconds)),
-                                  SimpleNamespace(show=lambda *args, **kwargs: True, shown=lambda output_id: False))
+                                  SimpleNamespace(show=lambda *args, **kwargs: True, shown=lambda output_id: False),
+                                  ExternalSwitches(lambda _switches: None))
     seen, turned = [], []
     picture = SimpleNamespace(output=lambda output_id, **observed: seen.append((output_id, observed)))
     turns = SimpleNamespace(output=lambda output_id, **observed: turned.append((output_id, observed)))
@@ -524,7 +526,7 @@ def test_one_ddc_channel_feeds_both_the_power_and_the_picture_adapters(tmp_path)
 
     ddc = DdcChannel(run, drm_root=tmp_path, cache_dir=tmp_path / "cache")
     backend = SimpleNamespace(picture_events=None)
-    power, _cec = runner.power_controller(backend, Reports(), ddc)
+    power, _cec = runner.power_controller(backend, Reports(), ddc, runner.ExternalSwitches(lambda _switches: None))
     picture = runner.picture_controller(backend, SimpleNamespace(put_picture=lambda report: None), ddc,
                                         applied=tmp_path)
     power._adapters[PowerMethod.DDC_CI].read("HDMI-A-1", timeout=1)

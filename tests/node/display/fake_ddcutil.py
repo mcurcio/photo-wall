@@ -17,13 +17,12 @@ code with `ERR`, as ddcutil does.
 """
 from __future__ import annotations
 
-import json
 import sys
 import time
 from pathlib import Path
 
 from node.display.fake_display_state import SOURCE as STATE_SOURCE
-from node.display.fake_display_state import changing_state
+from node.display.fake_display_state import changing_state, logged_calls
 
 from appliance.display_host.ddc import DdcChannel, PortLock, Urgency
 from appliance.display_host.power_methods import DDCUTIL, run_tool
@@ -266,7 +265,7 @@ class Display:
         return run_tool([str(self.tool), "--ran-at", repr(ran_at), *argv[1:]], timeout)
 
     def calls(self) -> list[dict]:
-        return [json.loads(line) for line in self.log_path.read_text().splitlines()]
+        return logged_calls(self.log_path)
 
     def started(self) -> list[list[str]]:
         """Every command's arguments (without `--terse`), in the order they started."""

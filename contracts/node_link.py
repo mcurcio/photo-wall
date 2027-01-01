@@ -64,7 +64,11 @@ NODE_BUS_URL: Final = f"nats://127.0.0.1:{NODE_BUS_PORT}"  # what every Node com
 # (DOOR_CONNECTIONS). The Pi's own page (appliance/page, decision 0055) has a user and an account of
 # its own, NODE_PAGE_USER, by name on the loopback port: it reads what the reader may, and may call the methods
 # of NODE_PAGE_METHODS (decision 0061), so the server refuses the page every write and every other method. The
-# door's account imports no method: a reply subject the reader names would reach it. node-bus.conf repeats these literally and its config test binds the two; the
+# door's account imports no method: a reply subject the reader names would reach it. What switches a
+# display for the Pi (decision 0065; Home Assistant, through Galleria) comes to the door by name as
+# NODE_SWITCH_USER, in an account of its own, NODE_SWITCH_ACCOUNT, which imports NODE_SWITCH_METHODS and no
+# read: it may say what its switch did and nothing else. Its name is no secret, as nothing at the door is: whoever
+# is on the home network could say a switch followed when it did not, and could switch nothing. node-bus.conf repeats these literally and its config test binds the two; the
 # door's port arrives as $PHOTO_WALL_BUS_DOOR_PORT (appliance/boot/bus_environment.py), so tests run
 # several Nodes on one machine. A reader checks it reached the Pi it meant by the server name the
 # door's INFO carries (`bus_server_name`): an address that moved reads unavailable, never another
@@ -86,6 +90,9 @@ NODE_PAGE_ACCOUNT: Final = "PAGE"            # the Pi's own page's account
 NODE_PAGE_USER: Final = "page"
 # What a person may press on the Pi's own page: All off, All on, Resume schedule (contracts/node_press.py).
 NODE_PAGE_METHODS: Final = ("display.method.hold",)
+NODE_SWITCH_ACCOUNT: Final = "SWITCH"        # the account of what switches a display for the Pi
+NODE_SWITCH_USER: Final = "switch"
+NODE_SWITCH_METHODS: Final = ("display.method.switch",)     # what it did (contracts/node_switch.py)
 # nats-server's `allowed_connection_types` values the Node's and the hub's users are confined to: a
 # user admitted on one listener cannot log in on another (the doors' permissions are the server's).
 STANDARD_CONNECTION: Final = "STANDARD"        # a plain TCP client: local programs, Central inside the deployment

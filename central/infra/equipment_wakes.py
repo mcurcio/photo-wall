@@ -1,6 +1,7 @@
-"""When the equipment changed: which Nodes are enrolled, which Frame each Output carries, or what a Frame is
-called or where it hangs. Its writers are few and all Central's own: the Registry's equipment writes (a bind,
-an unbind, a move, a turn, a retirement), an enrolment, a Frame made, named or removed, and a Node with a
+"""When the equipment changed: which Nodes are enrolled, which Frame each Output carries, what a Frame is
+called or where it hangs, or which switch is a display's. Its writers are few and all Central's own: the Registry's equipment writes (a bind,
+an unbind, a move, a turn, a retirement), an enrolment, a Frame made, named or removed, a display's power
+settings (display_store.py `set_power_settings`), and a Node with a
 serial recorded for the first time (central/fleet/device_fence.py). Each notifies in its own transaction, so
 PostgreSQL sends it only when that commits.
 

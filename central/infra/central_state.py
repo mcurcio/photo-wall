@@ -10,10 +10,11 @@ service the console's route for it calls, and none writes.
 | releases | the Releases page's read (GET /v1/operator/releases), its newest RELEASES_LISTED deployable releases |
 | versions | `PlayerVersions.versions` |
 | lamp-asks | the open display setup run's lamp asks (`PgDisplaySetup.lamp_asks_now`, decision 0041) |
+| display-switches | the displays on enrolled Nodes' ports that Home Assistant switches (display_store.py `display_switches_in`, decision 0065) |
 
 The wakes (`wake`, from the worker's LISTENs, central/node_bus_wiring.py): the room-lights
 document's NOTIFY, an equipment change's (EQUIPMENT_CHANNEL: a bind, an enrolment, a
-retirement, a Frame made, named or removed) and a release's (RELEASES_CHANNEL: a release, a
+retirement, a Frame made, named or removed, a display's power settings) and a release's (RELEASES_CHANNEL: a release, a
 deployment, an Install) and a display setup run's lamp asks (DISPLAY_SETUP_CHANNEL), from any
 Central process; else a look every CENTRAL_STATE_LOOK_SECONDS,
 which bounds a missed wake and covers what sends none (an address HostCore reports).
@@ -34,6 +35,7 @@ from central.fleet.node_names import node_names_in
 from central.fleet.node_observations import host_facts_in
 from central.frame_lighting.paper_profiles import LUT_RECIPE_ID
 from central.infra.display_setup_store import PgDisplaySetup
+from central.infra.display_store import display_switches_in
 from central.infra.frame_lighting_store import PgFrameLighting
 from central.infra.home_assistant.references import SOURCE
 from central.infra.room_light_rows import lights_in
@@ -41,8 +43,11 @@ from central.infra.room_light_store import named_in
 from central.registry import Registry
 from central.room_light.ports import RoomLightsDocuments
 from contracts.central_api import (
+    DISPLAY_SWITCHES_MAX,
     NAME_MAX,
     RELEASES_LISTED,
+    DisplaySwitch,
+    DisplaySwitches,
     DrivenBy,
     FrameListing,
     Installation,
@@ -116,6 +121,14 @@ class PgCentralStateReads:
 
     def lamp_asks(self) -> LampAsks:
         return self._display_setup.lamp_asks_now()
+
+    def display_switches(self) -> DisplaySwitches:
+        with self._db.read_snapshot() as conn:
+            serials = {device_id: serial for serial, device_id in enrolled_devices_in(conn).items()}
+            switches = display_switches_in(conn)
+        return DisplaySwitches(switches=tuple(
+            DisplaySwitch(serial=serials[device_id], output_id=output_id, entity_id=entity_id)
+            for device_id, output_id, entity_id in switches if device_id in serials)[:DISPLAY_SWITCHES_MAX])
 
 
 class PgStateWakes:

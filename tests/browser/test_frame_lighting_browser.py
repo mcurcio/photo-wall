@@ -26,7 +26,14 @@ import pytest
 from console_tasks import open_frame
 from operator_harness import operator_server, sign_in
 from playwright.sync_api import expect
-from test_console_frame_page_browser import FRAME, PRESENTED, FakeSessions, _bar, _seed
+from test_console_frame_page_browser import (
+    FRAME,
+    PRESENTED,
+    FakeSessions,
+    _bar,
+    _seed,
+    saved_lighting,
+)
 from test_frame_picture_browser import _off_thread
 
 from central.fleet.models import NodeControlError, TrialRefused
@@ -78,10 +85,6 @@ def record_reading(registry, device_id, lux):
     _off_thread(lambda: lights.record_reading(SensorRef(source=PI, address=device_id), Measured(lux=lux)))
 
 
-def saved_lighting(registry):
-    return next(frame for frame in registry.inventory().frames if frame.id == FRAME).lighting
-
-
 def _save(registry, calibration, lighting, expected_revision):
     """Central's Save: the trial's calibration and lighting through the Registry's Save CAS."""
     with registry.db.transaction() as conn:
@@ -97,18 +100,12 @@ def _save(registry, calibration, lighting, expected_revision):
 
 
 class LightingSessions(FakeSessions):
-    """FakeSessions with the lighting: the contract's shape checked; `lightings` lists every
-    lighting the page sent, in order."""
+    """FakeSessions whose Save keeps the lighting and whose bodies are checked as Central reads
+    them; `lightings` lists every lighting the page sent, in order."""
 
     def __init__(self, page, registry):
         self.lightings = []
-        self._draft = None
         super().__init__(page, registry)
-
-    def _candidate(self):
-        super()._candidate()
-        saved = saved_lighting(self.registry).model_dump(mode="json")
-        self.row["lighting"] = saved if self._draft is None else self._draft
 
     def _refuse(self, route, operation, body, refused: NodeControlError):
         self.sent.append(operation)
@@ -129,7 +126,6 @@ class LightingSessions(FakeSessions):
         if operation == "save" and self.row is not None and self.row["state"] == "active":
             self._save(route)
             return
-        self._draft = body.get("lighting", self._draft)
         super()._answer(route)
 
     def _save(self, route):
