@@ -125,6 +125,8 @@ Rules this module owns (one home each):
 - **The budget at a composition's busiest** (`capacity`, s3-page decision 3): each composition is
   composed at every player/look.py `moments` from now and judged with the other Outputs' by
   `fits`; who gives up a layer is the executor's (player/visibility.py `shed`), never this module's.
+  The last yes is kept (`_Fitted`) until what it was judged by changes, a layer or a fade starts or
+  ends, or the show clock goes back; a no, and a yes while a layer fades, are worked out each time.
 - **Outcomes**: no grant: "pending", nothing committed; a candidate grant: the screen's ground
   under the candidate tag, made again on every present the pacer allows (the shell completes a
   handoff only on a presented commit after its release, which the app cannot see); an Output gone,
@@ -444,8 +446,7 @@ class _Settled:
 
     def looks(self, composition: OutputComposition, at: float) -> bool:
         """Whether `composition`, one that is the `same`, looks at `at` as it did when settled."""
-        since, until = self.span
-        return composition.timebase is None or since <= at + composition.timebase < until
+        return _within(self.span, composition, at)
 
     def same(self, composition: OutputComposition) -> bool:
         """Whether `composition` asks for what was settled, whatever its show clock."""
@@ -454,8 +455,41 @@ class _Settled:
             return True
         if composition.timebase is None or mine.timebase is None:
             return composition == mine
-        return (composition.request == mine.request and composition.following == mine.following
-                and composition.shown == mine.shown)
+        return composition.looked_by == mine.looked_by
+
+
+def _within(span: tuple[float, float], composition: OutputComposition, at: float) -> bool:
+    """Whether `at` is in `span`, a `still_span` of plan time, by `composition`'s show clock."""
+    return composition.timebase is None or span[0] <= at + composition.timebase < span[1]
+
+
+@dataclass(frozen=True)
+class _Asked:
+    """One Output's composition `capacity` is asked about, and what its planes are laid out by."""
+    composition: OutputComposition
+    screen: Screen
+    at: Placement
+    patterned: bool
+
+
+@dataclass(frozen=True)
+class _Fitted:
+    """One Output's part of a `capacity` that answered yes, which stands for the plan times in
+    `span` (player/look.py `still_span`): all through it the composition looks the same, and has the same
+    `moments` to come."""
+    asked: _Asked
+    span: tuple[float, float]
+
+    def fits(self, asked: _Asked, at: float) -> bool:
+        """Whether that yes answers `asked` at `at`."""
+        mine, new = self.asked.composition, asked.composition
+        if ((asked.screen, asked.at, asked.patterned) != (self.asked.screen, self.asked.at, self.asked.patterned)
+                or new.looked_by != mine.looked_by):
+            return False
+        if new.timebase is None or mine.timebase is None:       # a still one is looked at as it is
+            return new.timebase is mine.timebase and [each.alpha for each in new.layers] == [
+                each.alpha for each in mine.layers]
+        return _within(self.span, new, at)
 
 
 @dataclass
@@ -508,6 +542,7 @@ class PlaneRenderer:
         self._held: dict[str, OutputComposition] = {}   # Output -> its held composition (module rule)
         self._outputs: dict[str, _Output] = {}
         self._newest: dict[str, Composition] = {}   # every Output's newest composition, for the budget
+        self._fitted: dict[bool, tuple[_Fitted, ...]] = {}  # the last `capacity` that fitted: drawn over time, or not
         self._fades: dict[str, tuple[float, float]] = {}    # Output -> its fade's end (plan, monotonic)
         self._stepped = -float("inf")               # when the last finishing step was taken
         self._decoding: _Layer | None = None        # the one still decode in flight (module rule)
@@ -571,9 +606,9 @@ class PlaneRenderer:
         `load`, judged by `fits`. An Output whose screen is not there, or whose rectangle does not lie
         on it, counts nothing (its present answers that). `qualified` stays False (the budget's
         two-port numbers are estimates, plan Q6). Asks nothing of the GPU or the compositor but the
-        screens' facts."""
+        screens' facts. A yes is kept while nothing it was judged by has changed (`_Fitted`)."""
         now = self._clock()
-        busiest: list[tuple[Composition, ...]] = []
+        asked: list[_Asked] = []
         for composition in compositions:
             try:
                 drawn = self._drawn(composition, self._screens.grant(composition))
@@ -582,15 +617,32 @@ class PlaneRenderer:
             placed = self._place(composition.binding, drawn)
             if isinstance(placed, str):
                 continue
-            screen, placement = placed
             operations = self._screens.picture(composition.binding.output_id)
-            if self._patterned(composition, operations, drawn):
-                busiest.append((Composition(screen, ()),))     # a pattern is the ground: no planes
+            asked.append(_Asked(composition, *placed, self._patterned(composition, operations, drawn)))
+        kind = any(each.composition.timebase is not None for each in asked)
+        known = self._fitted.pop(kind, ())
+        if len(known) == len(asked) and all(kept.fits(each, now) for kept, each in zip(known, asked, strict=True)):
+            self._fitted[kind] = known
+            return CapacityResult(True)
+        busiest: list[tuple[Composition, ...]] = []
+        for each in asked:
+            if each.patterned:
+                busiest.append((Composition(each.screen, ()),))     # a pattern is the ground: no planes
                 continue
-            frame_id = composition.binding.frame_id
-            busiest.append(tuple({compose(screen, [FrameLayers(frame_id, placement, look(composition, at).layers)])
-                                  for at in moments(composition, now)}))
-        return CapacityResult(all(fits(self._budget, together) for together in product(*busiest)))
+            busiest.append(tuple({compose(each.screen, [FrameLayers(
+                each.composition.binding.frame_id, each.at, look(each.composition, at).layers)])
+                for at in moments(each.composition, now)}))
+        available = all(fits(self._budget, together) for together in product(*busiest))
+        if available:
+            judged = []
+            for each in asked:
+                span = still_span(each.composition, now)
+                if span is None:
+                    break
+                judged.append(_Fitted(each, span))
+            else:
+                self._fitted[kind] = tuple(judged)
+        return CapacityResult(available)
 
     def frame(self) -> None:
         """Present again every Output's held composition (the newest `present` was given) at this
