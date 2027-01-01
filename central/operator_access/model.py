@@ -60,7 +60,14 @@ class SharedConsole:
     origin: str
 
 
-Principal = Person | Machine | BreakGlass | SharedConsole
+@dataclass(frozen=True)
+class OpenConsole:
+    """Anyone at an open address (decision 0068): the deployment said that address asks nobody who
+    they are. Every permission, named `console` in audit. `origin` is the address's own."""
+    origin: str
+
+
+Principal = Person | Machine | BreakGlass | SharedConsole | OpenConsole
 
 
 @dataclass(frozen=True)

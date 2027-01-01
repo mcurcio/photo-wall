@@ -39,6 +39,11 @@ import { useMutate } from "./useMutate.js";
  * clock (never comparing the two clocks). A session that ends anyway while the tab is open (the
  * Node restarted, a Done) is begun again with the draft.
  *
+ * WHAT THE SESSION SHOWS (`heldKey`) is the draft this page last sent and Central took, never Central's
+ * answer compared with it: Central may answer the same draft written another way (an absent value
+ * spelled out, a paper profile under today's recipe), and a page that read that as a change would send
+ * it again at every tick, so the Node would never be asked for one change long enough to confirm it.
+ *
  * REFUSALS. Most pass: the page keeps the session and keeps trying, and the words go away once
  * a later answer succeeds (the Node not having shown the latest change goes once it has). A few
  * stop it until the operator answers (STOPPING: someone saved meanwhile; the Frame lost its
@@ -100,6 +105,16 @@ const ending = new Map();
 
 /** The Node has presented the session's latest change. */
 const isPresented = (row) => row.presented_sequence === row.sequence && row.presented_sha256 === row.candidate_sha256;
+
+/** The draft the served session `next` shows, as a `draftKey` (WHAT THE SESSION SHOWS): the one just
+ * `sent` for it, the one already held while it is the same change of the same session (a keepalive),
+ * else what Central serves (a session begun at the saved values, a Restore). */
+function heldBy(next, sent, before) {
+  if (next === null) return null;
+  if (sent != null) return draftKey(sent.calibration, sent.lighting);
+  if (before.row?.trial_id === next.trial_id && before.row.sequence === next.sequence) return before.heldKey;
+  return draftKey(next.calibration, next.lighting);
+}
 
 /** The browser tab is shown (the Page Visibility API). */
 export function useVisible() {
@@ -166,6 +181,7 @@ export function useFrameAdjustment({ frameId, frame, open }) {
 
   const live = open && visible && bound && capability === "native_trial";
   const [row, setRow] = useState(/** @type {object|null} */ (null));
+  const [heldKey, setHeldKey] = useState(/** @type {string|null} */ (null));
   const [error, setError] = useState(/** @type {Problem|null} */ (null));
   const [waiting, setWaiting] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -175,14 +191,18 @@ export function useFrameAdjustment({ frameId, frame, open }) {
   // `acting` holds the loop while an operator's Done or Revert runs. `row` and `error` are written
   // here as they change, never from a render, and the draft is read with `readDraft`: a render may
   // come after the loop's next step.
-  const state = useRef({ row: null, received: 0, flight: null, acting: false, error: null, waitUntil: 0,
+  const state = useRef({ row: null, heldKey: null, received: 0, flight: null, acting: false, error: null, waitUntil: 0,
     editAt: 0, resync: false, live, mounted: true });
   state.current.live = live;
 
-  const keep = useCallback((next) => {
+  /** The session as served; `sent` is the draft Central took with this answer, if the request carried one. */
+  const keep = useCallback((next, sent = null) => {
+    const held = heldBy(next, sent, state.current);
     state.current.row = next;
+    state.current.heldKey = held;
     state.current.received = performance.now();
     setRow(next);
+    setHeldKey(held);
   }, []);
   const fail = useCallback((code) => {
     const problem = { words: refusalWords(code), code, stops: STOPPING.has(code) };
@@ -249,7 +269,7 @@ export function useFrameAdjustment({ frameId, frame, open }) {
       return null;
     }
     setWaiting(false);
-    keep(result.data);
+    keep(result.data, result.data.state === "active" ? candidate : null);
     const passing = current.error;
     const shown = isPresented(result.data);
     if (passing !== null && !passing.stops && (passing.code !== NOT_PRESENTED || shown)) {
@@ -296,7 +316,7 @@ export function useFrameAdjustment({ frameId, frame, open }) {
         await send("renew", payload());
         return;
       }
-      if (draftKey(readDraft().trying) !== draftKey(session.calibration, session.lighting)) {
+      if (draftKey(readDraft().trying) !== state.current.heldKey) {
         if (performance.now() < current.editAt) return;
         await send("edit", payload());
         return;
@@ -363,7 +383,7 @@ export function useFrameAdjustment({ frameId, frame, open }) {
   }, [fly]);
 
   const active = row?.state === "active";
-  const changed = active && draftKey(draft) !== draftKey(row.calibration, row.lighting);
+  const changed = active && changeKey !== heldKey;
   const presented = active && row.presented_sequence != null && row.presented_sha256 === row.candidate_sha256;
   const latest = active ? row.sequence + (changed ? 1 : 0) : null;
   const ack = presented ? { revision: row.presented_sequence, at: row.presented_at ?? null } : null;
@@ -396,7 +416,7 @@ export function useFrameAdjustment({ frameId, frame, open }) {
         fail(NOT_PRESENTED); // it ended unseen; the loop begins another with the draft
         return false;
       }
-      if (draftKey(readDraft().trying) !== draftKey(session.calibration, session.lighting)) return false;
+      if (draftKey(readDraft().trying) !== state.current.heldKey) return false;
       if (isPresented(session) || performance.now() >= until) return true;
       const kept = await send("keepalive");
       if (kept === null || !isPresented(kept)) await new Promise((resolve) => { setTimeout(resolve, TICK_MS); });

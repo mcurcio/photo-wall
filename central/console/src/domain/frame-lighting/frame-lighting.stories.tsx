@@ -4,7 +4,7 @@ import { LIMITS } from "../../generated/contract";
 import { colourLineSaid, colourSensorNames } from "../room-lights/model";
 import { LIVING_ROOM, PROFILES, ROOMS, UPGRADED } from "../room-lights/room-lights.fixtures";
 import { FrameLighting } from "./frame-lighting";
-import { referenceFor, referenceWords } from "./model";
+import { asKind, type FrameLight, referenceFor, referenceWords } from "./model";
 
 /** Each room light's colour line as the Frame page composes it from House › Lights' words. */
 const colourOf = (id: string) => {
@@ -57,4 +57,10 @@ const checks: [string, string][] = [
 ];
 for (const [said, meant] of checks) {
   if (said !== meant) throw new Error(`Frame lighting words: ${JSON.stringify(said)} is not ${JSON.stringify(meant)}`);
+}
+
+/** A light keeps its tint whatever kind it becomes (a setup by eye found it): another pure check. */
+const tinted: FrameLight = { ...LIVING_ROOM.lights[0], tint: { red: 1, green: 0.9, blue: 0.8 } };
+if (JSON.stringify(asKind(asKind(tinted, "wash"), "far").tint) !== JSON.stringify(tinted.tint)) {
+  throw new Error("Frame lighting: a light lost its tint with its kind");
 }

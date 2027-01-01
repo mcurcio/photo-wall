@@ -10,7 +10,8 @@ clock by the caller.
   on Central's clock; the ID token's nonce, a logout token's event; a Bearer credential
   (`TokenJudge.credential`), which a token issued to Central's own client never is.
 - **The Bearer order:** `bearer_principal`.
-- **A cookie write:** `write_refusal`, pass A's three checks.
+- **An open address:** `open_origin`, whether a request came to one (decision 0068).
+- **A console write:** `write_refusal`, pass A's three checks.
 - **Staying judged:** `standing`, `rejudge`, the hard end.
 - **The sign-in transaction:** `new_transaction`, `transaction_stands`, `return_route`,
   `code_challenge`.
@@ -37,6 +38,7 @@ from central.operator_access.model import (
     Claims,
     Ended,
     Machine,
+    OpenConsole,
     Permission,
     Person,
     Principal,
@@ -87,9 +89,9 @@ def allows(roles: frozenset[Role], permission: Permission) -> bool:
 
 
 def permits(principal: Principal, permission: Permission) -> bool:
-    """The break-glass token and token mode's console hold every permission; a person and a
-    machine hold what their roles allow."""
-    if isinstance(principal, (BreakGlass, SharedConsole)):
+    """The break-glass token, token mode's console and an open address's hold every permission; a
+    person and a machine hold what their roles allow."""
+    if isinstance(principal, (BreakGlass, SharedConsole, OpenConsole)):
         return True
     return allows(principal.roles, permission)
 
@@ -351,13 +353,34 @@ def bearer_principal(
     return None
 
 
-# ---- a cookie write --------------------------------------------------------------------------
+# ---- an open address -------------------------------------------------------------------------
+
+def without_default_port(origin: str) -> str:
+    """An http origin as a browser writes it: port 80 left out. Nothing else changes."""
+    rest = origin.removesuffix(":80")
+    authority = rest.removeprefix("http://")
+    return rest if ":" not in authority or authority.endswith("]") else origin
+
+
+def open_origin(hosts: Sequence[str], open_addresses: frozenset[str]) -> str | None:
+    """The open address a request came to, as its origin, or None (decision 0068). `hosts` is every
+    `Host` header it carried: exactly one is asked for, and it must name an open address whole, its
+    port included. Nothing else a request says (a forwarded host, an Origin) opens anything."""
+    if len(hosts) != 1:
+        return None
+    origin = without_default_port("http://" + hosts[0].lower())
+    return origin if origin in open_addresses else None
+
+
+# ---- a console write -------------------------------------------------------------------------
 
 def write_refusal(*, marked: bool, origin: str | None, session_origin: str,
                   fetch_site: str | None) -> str | None:
-    """Why a write authorized by a session cookie is refused, or None (pass A, unchanged): it
-    must carry the console's marker, exactly the Origin that signed in (a missing one is
-    refused), and `Sec-Fetch-Site: same-origin` when that header is sent."""
+    """Why a write authorized by a session cookie, or by an open address, is refused, or None
+    (pass A, unchanged): it must carry the console's marker, exactly the Origin that signed in
+    (the open address's own, where nobody does; a missing one is refused), and
+    `Sec-Fetch-Site: same-origin` when that header is sent. So a page of another site that a
+    browser in the house has open cannot write."""
     if not marked:
         return "request_unmarked"
     if origin != session_origin:
