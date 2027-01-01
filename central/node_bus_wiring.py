@@ -78,6 +78,8 @@ from central.infra.own_show_wakes import OWN_SHOWS_CHANNEL
 from central.infra.player_versions import InstallEnds, PgPlayerVersions
 from central.infra.release_wakes import RELEASES_CHANNEL
 from central.infra.room_light_store import ROOM_LIGHTS_CHANNEL, PgRoomLights
+from central.photo_library.media_service import media_service_from
+from central.photo_library.own_show import MediaService
 from central.registry import Registry
 from central.room_light.ports import RoomLightsDocuments
 from central.version import central_version
@@ -163,7 +165,7 @@ class NodeBus:
 
     def __init__(self, db: Database, fleet: FleetHub, links: Sequence[NodeLinks], wakes: DisplayWakes,
                  room_lights: RoomLightsWall, *, hub_session: Callable[[asyncio.Event], Awaitable[None]],
-                 state_wakes: PgStateWakes, hub_url: str) -> None:
+                 state_wakes: PgStateWakes, hub_url: str, media: MediaService | None = None) -> None:
         self._db = db
         self._fleet = fleet
         self._links = tuple(links)
@@ -173,7 +175,7 @@ class NodeBus:
         self._state_wakes = state_wakes
         self._own_show_wakes = CommitWakes((OWN_SHOWS_CHANNEL, OUTPUT_DOCUMENTS_CHANNEL, EQUIPMENT_CHANNEL,
                                             NODE_STATEMENTS_CHANNEL), "photo-wall-own-shows")
-        self._own_shows = OwnShowSender(db, self._links_of(Pipe.SHOW), self._own_show_wakes)
+        self._own_shows = OwnShowSender(db, self._links_of(Pipe.SHOW), self._own_show_wakes, media)
         self.mirror = NodeStateMirror(heard=(self._own_shows.heard,))
         self._watches = NodeWatches(db, hub_url, self.mirror)
         self._watch_wakes = CommitWakes((EQUIPMENT_CHANNEL,), "photo-wall-node-watches")
@@ -333,4 +335,5 @@ def build_node_bus(dsn: str, env: Mapping[str, str]) -> NodeBus | None:
         return serve_hub(hub_url, stop, version=central_version(), state=central_state(reads, state_wakes),
                          listened=HomeAssistantListener(room_lights, room_lights, room_lights), methods=hub_methods(versions))
 
-    return NodeBus(db, fleet, links, wakes, wall, hub_session=hub_session, state_wakes=state_wakes, hub_url=hub_url)
+    return NodeBus(db, fleet, links, wakes, wall, hub_session=hub_session, state_wakes=state_wakes, hub_url=hub_url,
+                   media=media_service_from(env, lambda path: Path(path).read_text()))

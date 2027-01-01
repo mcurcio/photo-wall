@@ -9,10 +9,12 @@ import contextlib
 import logging
 import signal
 from collections.abc import Awaitable, Callable, Mapping
+from pathlib import Path
 from typing import Final
 
 from appliance.content.content import Content, Library
 from appliance.content.files import ContentFiles
+from appliance.content.making.making import Workshops
 from appliance.content.server import serve
 from central.photo_library.model import ConnectionSecret
 from central.photo_library.own_show import ShowNow
@@ -42,6 +44,7 @@ from contracts.own_show import (
     CONTENT_SCHEMA_MAJOR,
     CONTENT_STATUS_BYTES,
     CONTENT_STATUS_KEY,
+    MEDIA_WORK_SOCKET,
     OWN_MEDIA_PORT,
     SETUP_METHOD,
     ContentStatus,
@@ -50,6 +53,7 @@ from contracts.own_show import (
 from contracts.time import SystemClock
 from contracts.wire_model import decoded
 from media.immich import ImmichClient, LibraryLimits
+from media.work.client import AskedOf
 from nodeapi.buffers import KeyTable, Slice, event_buffer, state_bucket
 from nodeapi.envelope import MethodCall
 from nodeapi.node import NodeSession, Release, StateReader
@@ -125,7 +129,9 @@ async def run(files: ContentFiles, *, url: str = NODE_BUS_URL, port: int = OWN_M
         session.state.put(NODE_QUEUES_KEY, encode_node_queues(queues))
         session.state.put(CONTENT_STATUS_KEY, encode_content_status(status))
 
-    content = Content(files, library, state, clock=SystemClock())
+    content = Content(files, library, state, clock=SystemClock(),
+                      make=Workshops(AskedOf(Path(MEDIA_WORK_SOCKET)),
+                                     lambda service: AskedOf(service.url, service.key.get_secret_value())))
     session = content_session(answers_of(content), loop, url)
 
     def presents(_key: str, raw: bytes) -> None:

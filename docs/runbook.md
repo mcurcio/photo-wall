@@ -687,7 +687,25 @@ Pick a Photo source on the Node's page (Hardware › the Node › Everyday photo
 - **"Can't be shown" on a photo:** it was deleted in Immich since, or its file cannot be read. The Node passes over it at its turn.
 - **"Getting another Photo source ready" that stays:** nothing in that Photo source suits the Frame yet. Back to normal takes it off.
 
-Its program is `photo-wall-content.service`; its log says what it fetched, never the key.
+Its program is `photo-wall-content.service`; its log says what it fetched, never the key. The photos are made from their originals, as sharp as the Frame, by `photo-wall-media.service`, which runs only while there is one to make: its log says from which copy, and how long it took. Content's log says when it did not make one, and why; the Node then shows Immich's smaller copy.
+
+### A media service
+
+Optional ([0068](decisions/0068-media-work-anywhere.md)). Each Node makes its own pictures; a media service makes them for it, on any machine that reaches Immich and that the Nodes reach. It is the media worker's image with another command, `python -m media.work.service`, on port 8095; it keeps nothing, and several may stand behind one address.
+
+| Variable of the service | Holds |
+|---|---|
+| `PHOTO_WALL_IMMICH_URL`, `PHOTO_WALL_IMMICH_API_KEY` or `PHOTO_WALL_IMMICH_API_KEY_FILE` | The library Central uses, as [Central takes them](#the-deployments-immich) |
+| `PHOTO_WALL_MEDIA_SERVICE_KEY` or `PHOTO_WALL_MEDIA_SERVICE_KEY_FILE` | A key of your own making, 16 characters or more: what a Node must send |
+| `PHOTO_WALL_MEDIA_SERVICE_AT_ONCE` | How many pictures it makes together (2; about 300 MB of memory each) |
+
+**To turn it on:**
+
+1. Update every Node to a release that has it. An older one refuses the whole setup, and keeps the one it had.
+2. Start the service (`docker compose --profile media up -d media` with the repository's Compose file), and open `http://<its address>:8095/healthz` from the home network.
+3. Give Central's **media worker** `PHOTO_WALL_MEDIA_SERVICE_URL` (the address the Nodes use) and the same `PHOTO_WALL_MEDIA_SERVICE_KEY` (or `_FILE`), and restart it. It sends each Node its setup again.
+
+To turn it off, take the address away from the media worker and restart it. With the service down the Nodes go on by themselves, two seconds later a photo. A setting that is wrong offers nothing and is named in the worker's log ("media service not offered to the Nodes").
 
 ### The page a Node serves itself
 
@@ -1353,7 +1371,8 @@ systemctl list-units --type=mount | grep photo                         # the tra
 - `oom_kill:preparation` above 0 is the signal that the preparation line (864 MiB) is too low: the prepare step was killed. Report it with the release and the board's memory size.
 - `memory_peak:app` and `oom_kill:app` cover the Player, whose file pages (its libraries, read from the image) now count against the app slice. Refaults show on the box, not in a metric: `cat /sys/fs/cgroup/photowallapp.slice/memory.events`, where rising `high` or `max` counts mean the Player's working set is pressing its line. These are clean file pages, so they slow the Player rather than kill it.
 
-- `memory_peak:content` is the most memory the program behind a Pi's own show has used since the Pi started ([0063](decisions/0063-a-pi-keeps-a-show-of-its-own.md)). Its limit is 128 MiB (134,217,728). `oom_kill:content` above 0 means it reached that limit and was stopped; it starts again with the photos it had. Report both with the release.
+- `memory_peak:content` is the most memory the program behind a Pi's own show has used since the Pi started ([0063](decisions/0063-a-pi-keeps-a-show-of-its-own.md)). Its limit is 224 MiB (234,881,024). `oom_kill:content` above 0 means it reached that limit and was stopped; it starts again with the photos it had. Report both with the release.
+- `memory_peak:media` and `oom_kill:media` are the same for the Node's media work ([0068](decisions/0068-media-work-anywhere.md)); its limit is 256 MiB. A kill there is one photo shown smaller, not a fault of the Node.
 - `memory_peak:logs` and `oom_kill:logs` are the same for the log reader; its limit is 48 MiB.
 
 **Where a Node's work goes.** `cpu_seconds:<part>` is the processor time a part has used since the Node started, and `gpu_seconds:<queue>` the GPU's. They only rise, so read them in Prometheus as a rate, which is the share of one core (a Pi 5 has four) or of the GPU:

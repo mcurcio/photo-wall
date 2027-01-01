@@ -128,7 +128,7 @@ The supported minimum is a Raspberry Pi 5 with 4 GB ([requirements](requirements
 
 | Class | Minimum `MemTotal` | Node store (`/run/photo-wall-node-storage` tmpfs) |
 |---|---|---|
-| `pi5-4gb` | 3584 MiB | 672 MiB |
+| `pi5-4gb` | 3936 MiB | 672 MiB |
 | `pi5-8gb` | 7168 MiB | 672 MiB |
 
 The store holds release images only once each (E2c): the image lines below plus a store residue, `STORE_BYTES` = 672 MiB on every class (768 MiB until [0034](decisions/0034-central-schema-consolidation.md) retired the manager image). It was 2560 and 3840 MiB in the tar era, when each root sat in RAM as an archive and an unpacked copy. The class replaces the old fixed rule (a 7 GiB `MemTotal` floor and a 4 GiB budget less a 4 GiB reserve), which refused every 4 GB board.
@@ -150,7 +150,7 @@ Images are page cache charged to their writer, so the preparation slice's `memor
 The **storage stage** (`photo-wall-node-storage.service`, `storage_mount.mount_storage`) checks, in order:
 
 1. Whether the memory controller is on (`/sys/fs/cgroup/cgroup.controllers` lists `memory`). This is **reported, never refused**: without it no slice's `MemoryMax=` is enforced, but the command line comes from the separately staged boot tree while Select is fleet-wide, so a refusal would darken every Player on a tree staged before `cgroup_enable=memory`. The stage logs it, Host Management reports `memcg_present` 0, and the console warns ([4 GB node design](node-4gb-memory-design.md), errata E-FX2-1). The Pi 5 device tree turns the controller off; see [the release command line](runbook.md#player-provisioning-stage-the-netboot-bundle-and-read-its-console-0014).
-2. The memory class, fail-closed. Below the smallest class it refuses with `StorageShort(3584 MiB, MemTotal, "node_memory_class")`: the needed and room numbers travel with the refusal.
+2. The memory class, fail-closed. Below the smallest class it refuses with `StorageShort(3936 MiB, MemTotal, "node_memory_class")`: the needed and room numbers travel with the refusal.
 3. It mounts the tmpfs with `size=` the class's store, then requires the mounted size to be above 0 and no larger than the store (`node_storage_mount_budget`).
 
 The storage stage no longer refuses on `MemAvailable` (the old `node_storage_memory_envelope`). Admission still reads it: `admit_cold` and `preparation_room` cap the whole store at the class's store, and refuse incremental staging above `MemAvailable` − 512 MiB emergency headroom. Each image counts once, by its size; adopting a downloaded image into the image pool is a rename and consumes nothing, so the root import does no admission of its own. An admission refusal is a `StorageShort(required, room)` (fault `node_storage_capacity`), and a reported room is never below 0. A third distinct app image in one boot is refused this way; superseded images stay until reboot.

@@ -1,0 +1,48 @@
+[Unit]
+Description=Photo Wall media work on this Pi, while Content asks for it (decision 0068)
+StartLimitIntervalSec=0
+
+[Service]
+User=pw-content
+Group=pw-content
+# Content's user: it reads the library with the setup Content keeps, in Content's own directory.
+ExecStart=/usr/bin/python3 -I -B /usr/lib/photo-wall/node/node-media
+# It ends by itself (status 0) once nothing was asked for a minute; the next photo starts it again.
+Restart=on-failure
+RestartSec=2
+RestartSteps=5
+RestartMaxDelaySec=60
+# Large buffers (a decoded photo) go back to the system once used.
+Environment=MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072
+Slice=photowallmedia.slice
+CPUWeight=10
+IOWeight=10
+MemoryMax=256M
+MemorySwapMax=0
+TasksMax=32
+# A photo too large for it takes the program that was making it, never the one that answers for it.
+OOMPolicy=continue
+# Under pressure it goes first: Content then shows the library's own smaller copy.
+OOMScoreAdjust=900
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+ProtectKernelLogs=yes
+ProtectHostname=yes
+ProtectClock=yes
+ProtectProc=invisible
+LockPersonality=yes
+RestrictRealtime=yes
+UMask=0077
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+NoNewPrivileges=yes
+CapabilityBoundingSet=

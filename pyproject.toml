@@ -469,7 +469,24 @@ forbidden_modules = ["player", "central.infra", "central.db", "central.app", "ce
 name = "A Pi's content points down"
 type = "layers"
 containers = ["appliance.content"]
-layers = ["runner", "content", "files | server", "shelf", "programme | choosing | making", "queue"]
+layers = ["runner | workshop", "content", "files | server", "shelf", "programme | choosing | making", "queue"]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+# Decision 0068: one program, on a Pi or as a service. It knows a photo, the library's client and pixels, never who
+# asks, what it is for, or where it runs; only the service's own entry reads a deployment's settings.
+name = "Media work knows neither a queue nor Central's stores"
+type = "forbidden"
+source_modules = ["media.work"]
+forbidden_modules = ["appliance", "player", "nodeapi", "central.infra", "central.db", "central.app", "central.registry",
+                     "central.fleet", "central.planner", "central.coordination", "media.worker", "media.prepare",
+                     "psycopg", "procrastinate", "cv2"]
+
+[[tool.importlinter.contracts]]
+name = "Media work points down"
+type = "layers"
+containers = ["media.work"]
+layers = ["service", "client", "door | bench", "alone | picture | heif", "model"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]

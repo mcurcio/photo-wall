@@ -162,7 +162,10 @@ Depends: python3,
  python3-httpx,
  python3-pil,
  python3-pydantic,
+ libheif1,
+ libheif-plugin-libde265,
  photo-wall-common (= ${pw-version:photo-wall-common}),
+ photo-wall-node-kernel (= ${pw-version:photo-wall-node-kernel}),
  ${misc:Depends}
 Description: Photo Wall content of one Pi
  The appliance.content context: finds, fetches and keeps the photos of the Node's

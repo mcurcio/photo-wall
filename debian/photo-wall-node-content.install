@@ -23,3 +23,11 @@ media/limits.py usr/lib/photo-wall/node-content/media
 media/models.py usr/lib/photo-wall/node-content/media
 media/pool_check.py usr/lib/photo-wall/node-content/media
 media/srgb.py usr/lib/photo-wall/node-content/media
+media/work/__init__.py usr/lib/photo-wall/node-content/media/work
+media/work/alone.py usr/lib/photo-wall/node-content/media/work
+media/work/bench.py usr/lib/photo-wall/node-content/media/work
+media/work/client.py usr/lib/photo-wall/node-content/media/work
+media/work/door.py usr/lib/photo-wall/node-content/media/work
+media/work/heif.py usr/lib/photo-wall/node-content/media/work
+media/work/model.py usr/lib/photo-wall/node-content/media/work
+media/work/picture.py usr/lib/photo-wall/node-content/media/work

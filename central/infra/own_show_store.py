@@ -32,7 +32,7 @@ from central.own_shows.model import (
     OwnShowView,
 )
 from central.photo_library.model import SourceQuery
-from central.photo_library.own_show import OwnFrame, OwnLibrary, OwnShowSetup
+from central.photo_library.own_show import MediaService, OwnFrame, OwnLibrary, OwnShowSetup
 from central.wall_plan.fit import fit_target
 from contracts.own_show import (
     CONTENT_LINE,
@@ -118,9 +118,9 @@ class PgOwnShows:
                                                          told=(status.setup is None) == (choice is None)))
 
 
-def setups_in(conn: Any) -> dict[str, OwnShowSetup]:
+def setups_in(conn: Any, media: MediaService | None = None) -> dict[str, OwnShowSetup]:
     """What each enrolled Node with an own show and a Frame to show it on is to hold, by device id. One whose
-    source or library cannot be read has none, and is logged. It holds the library's key."""
+    source or library cannot be read has none, and is logged. It holds the library's key, and the media service's."""
     rows = conn.execute(
         "SELECT o.device_id,o.seconds,p.id AS player_id,s.query,c.connection_ref,"  # noqa: S608
         "COALESCE(c.node_url,c.url) AS url,c.api_key,c.immich_user "
@@ -151,7 +151,7 @@ def setups_in(conn: Any) -> dict[str, OwnShowSetup]:
                 library=OwnLibrary(connection_ref=row["connection_ref"], base_url=row["url"], api_key=row["api_key"],
                                    bound_user=None if user is None else user["user_ref"]),
                 never=tuple(never.get(row["connection_ref"], ())), fit=fit, crop_limit=fit.crop_limit, zone=zone,
-                seconds=row["seconds"], lead=OWN_FADE_SECONDS)
+                seconds=row["seconds"], lead=OWN_FADE_SECONDS, media=media)
         except ValueError:                                                 # never its text: it can hold the key
             log.warning("own show of %s: its source could not be read", device_id)
     return found

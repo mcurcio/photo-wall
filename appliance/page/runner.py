@@ -10,9 +10,10 @@ import time
 from typing import Final
 
 from appliance.kernel.clock import boottime_ms, wall_clock_state
+from appliance.kernel.given_socket import systemd_listener
 from appliance.page.central import CentralCheck, central_answers, central_origin
 from appliance.page.html import page_html
-from appliance.page.server import PageServer, systemd_listener
+from appliance.page.server import PageServer
 from appliance.page.statements import DISPLAY_LINE, HISTORY, LATEST, statements
 from appliance.page.view import NodeClock, page_view
 from contracts.node_link import NODE_BUS_URL
