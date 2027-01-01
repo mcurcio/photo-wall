@@ -93,6 +93,7 @@ def test_a_database_that_does_not_answer_keeps_every_watch_and_what_it_heard(sta
         assert watches.watched == {SERIAL} and mirror.forgotten == []
         wakes.wake()                                      # and this one finds it back
         await eventually(lambda: watches.watched == {SERIAL, OTHER})
+        await eventually(lambda: OTHER in log)            # named as watched before its watch has run once
         assert log == [SERIAL, OTHER]                     # the first watch was never started again
         task.cancel()
         with pytest.raises(asyncio.CancelledError):

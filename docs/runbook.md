@@ -845,9 +845,9 @@ After a **Copy to other Frames**, "Not on every Frame yet" names each Frame whos
 
 ### Set up a Frame by eye (0048, 0066)
 
-**What you need:** the TV's remote, a phone with the console open, plain white paper with foil or dark card to fold inside it, and an evening. Nothing printed, no meter. For lamps that switch by themselves: Home Assistant with Galleria; without it the page says which lamp to switch. Where Adaptive Lighting runs, it stops driving a lamp while that lamp is matched and takes it back afterwards.
+**What you need:** the TV's remote, a phone with the console open, a sheet of plain white paper, folded in four, with tape that lifts off, and an evening. Nothing printed, no meter. For lamps that switch by themselves: Home Assistant with Galleria; without it the page says which lamp to switch. Where Adaptive Lighting runs, it stops driving a lamp while that lamp is matched and takes it back afterwards.
 
-1. Open the Frame's **Overview** and find **Set up**, with the Frame's name. Press **First evening**: it goes through the TV's settings, Black, The grey band, Does it hold?, Brightness against paper, Greys and See the difference. Each step shows what the Frame should look like.
+1. Open the Frame's **Overview** and find **Set up**, with the Frame's name. Press **First evening**: it goes through the TV's settings, Does it hold?, Black, Fine detail, Contrast and color and Brightness against paper, then Tonight's room, Greys and See the difference. Each step shows what the Frame should look like. At the TV's steps the Frame shows a test picture that nothing of Photo Wall's changes, and it stays up while the remote is turned; after Brightness the remote is done.
 2. **Each lamp**, after dark, that evening or another: three cards hang once, then each lamp is matched alone. Stop whenever you like; each lamp is kept as it ends.
 3. **Daylight**, once by day: one match. Until then daytime is a guess that leans dull.
 
@@ -859,9 +859,10 @@ Matches are rows of `setup_matches`; nothing edits one, and Undo withdraws it. T
 
 | What you see | Why | What to do |
 |---|---|---|
-| Does it hold?: "The TV changes its own light. Your matches count, and may drift." | The TV dims dark pictures (an energy saver, a local dimming mode) | Nothing, or switch that off and open the tool again |
-| The grey band: "Patchy. Photo Wall does without it." | The TV scales or sharpens the picture | Nothing, or set the picture size to the whole picture and sharpness to 0, then look again. Greys comes from the lamps meanwhile |
+| Does it hold?: "This TV changes its own light." Your matches count, and may drift | The TV dims dark pictures (an energy saver, a local dimming mode) | Nothing, or switch that off and open the tool again |
+| Fine detail: "This TV draws fine patterns its own way." | The TV scales or sharpens the picture | Nothing, or set the picture size to the whole picture and sharpness to 0, then look again. Greys comes from the lamps meanwhile |
 | "The TV's light or signal may have changed since" or "Made before the TV changed" | The matches belong to another setting of the TV; they stay in use | One card match: **Tonight's room** |
+| "… while you matched, so this match started again" | The named room light went on or off, or changed its level or color, during a card match | If that light does not matter, **Carry on where I was**: the match goes on and light changes are ignored from then on (**If a light changes during a match**, at the end of the list of tools, turns that back). Otherwise leave the lights as they are and match again. If its light does not fall on the Frame, open the tool again while it is on and untick it. If it keeps changing, pause what changes it (a schedule, an adaptive-lighting integration) |
 | "The lamps do not add up" | The lamps matched one by one do not make the lamps together | Do **Greys**, then **Tonight's room** again; no value was changed |
 | "Not followed yet: Sofa lamp" | Home Assistant did not report it within 30 s | **I switched it**, or **They share one switch**, or **Skip this one** |
 | A tool says "After dark" | Lamps can't be told from daylight | Come back after dark |

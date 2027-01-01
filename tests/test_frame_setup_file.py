@@ -3,13 +3,15 @@ picture can be drawn at every step it stands for."""
 from __future__ import annotations
 
 import pytest
+from test_frame_setup_flow import family_room
 
 from central.frame_setup import setup_file
 from central.frame_setup.flow import Sitting, step_of
 from central.frame_setup.model import Kind, Screen
 from central.frame_setup.samples import sketch
 from central.frame_setup.setup_file import Sample, StepWords, built_in
-from central.frame_setup.tools import STEPS, Ask, StepId, ToolId
+from central.frame_setup.tools import FIRST_EVENING, STEPS, TOOLS, Ask, StepId, ToolId
+from central.frame_setup.views import step_view
 
 CONTROLS = setup_file.common_controls(built_in().tvs)
 BAND = built_in().steps[StepId.BAND]
@@ -37,11 +39,46 @@ def test_words_that_do_not_fit_their_step_are_told_apart(change, why):
 
 
 def test_a_tvs_control_has_to_have_a_name_on_any_tv():
-    words = built_in().steps[StepId.BRIGHTNESS]
-    assert setup_file.step_problem(StepId.BRIGHTNESS, words, CONTROLS) is None
-    assert "nothing fills" in (setup_file.step_problem(StepId.BRIGHTNESS, words, ()) or "")
+    words = built_in().steps[StepId.PAPER]
+    assert setup_file.step_problem(StepId.PAPER, words, CONTROLS) is None
+    assert "nothing fills" in (setup_file.step_problem(StepId.PAPER, words, ()) or "")
     photo = StepWords(title="Photo", say=("Look.",), buttons={"done": "Done"}, right=Sample(caption="Right"))
     assert "no test picture" in (setup_file.step_problem(StepId.TV_PHOTO, photo, CONTROLS) or "")
+
+
+def test_every_setting_of_the_tv_names_the_picture_that_judges_it_or_says_why_none_can():
+    """The owner's rule (docs/setup-requirements.md D3), for every step that names settings: those with a picture are
+    turned with it up, those without are the TV's list, and each says so. Mutation probe: show every line in the
+    list -> sharpness is set over grey steps."""
+    line = built_in().checklist[0]
+    for change, fits in (({}, True), ({"causes": ("dimming",)}, False), ({"no_picture": None}, False),
+                         ({"causes": ("patches", "halos"), "no_picture": None}, True), ({"causes": ("patches", "whites"), "no_picture": None}, False)):
+        assert (setup_file.line_problem(line.model_copy(update=change)) is None) is fits, change
+    house, turned = family_room().house(), {}
+    for tool, asks in {ToolId.TV_SETTINGS: [Ask.SETTINGS], ToolId.HOLDS: [Ask.HOLDS_FIX], ToolId.GREY_BAND: [Ask.BAND_FIX, Ask.LINES_FIX],
+                       ToolId.WHITES: [Ask.CONTRAST_FIX, Ask.COLOUR_FIX], ToolId.BRIGHTNESS: [Ask.DARK_FIX]}.items():
+        for ask in asks:
+            view = step_view(Sitting(tool=tool, ask=ask), house, built_in(), None)
+            assert view.checklist and view.right is not None
+            assert all((each.no_picture is not None) is (tool is ToolId.TV_SETTINGS) for each in view.checklist)
+            turned |= dict.fromkeys((each.control for each in view.checklist), tool)
+            causes = {cause for each in built_in().checklist for cause in each.causes
+                      if each.control in {shown.control for shown in view.checklist}}
+            assert {setup_file.CAUSE_TOOL[cause] for cause in causes} <= {tool}
+    assert set(turned) == {each.control for each in built_in().checklist}
+
+
+def test_every_question_about_the_frame_has_a_picture_of_what_is_wrong():
+    for step, words in built_in().steps.items():
+        if STEPS[step].parts and "cant-tell" in STEPS[step].answers:
+            assert words.right is not None and words.wrong, step
+
+
+def test_the_tv_comes_before_photo_wall_on_the_first_evening():
+    path = built_in().paths[FIRST_EVENING]
+    groups = [TOOLS[tool].group for tool in path]
+    assert groups == sorted(groups, key=["tv", "photo-wall", "check"].index)
+    assert {tool for tool, entry in TOOLS.items() if entry.group == "tv"} <= set(path)
 
 
 @pytest.mark.parametrize("path, fits", [
@@ -69,16 +106,15 @@ def _sittings() -> list[Sitting]:
     one, hung = Sitting(tool=ToolId.ROOM, ask=Ask.PAD, kind=Kind.ROOM), (1, 2, 3)
     lamp = Sitting(tool=ToolId.LAMPS, ask=Ask.PAD, kind=Kind.LIGHT, light="sofa", hung=hung, card=2)
     day = Sitting(tool=ToolId.DAYLIGHT, ask=Ask.PAD, kind=Kind.DAYLIGHT, hung=hung, card=3)
-    brightness = Sitting(tool=ToolId.BRIGHTNESS, ask=Ask.PAD, kind=Kind.ANCHOR)
+    known = Sitting(tool=ToolId.ROOM, ask=Ask.PAD, kind=Kind.ANCHOR)
     plain = [Sitting(tool=ToolId.BLACK, ask=ask) for ask in Ask if ask not in (Ask.PAD, Ask.COMPARE, Ask.WHERE, Ask.NEXT)]
     return [
-        *plain, *(sitting.model_copy(update={"again": True}) for sitting in plain if sitting.ask in (Ask.BAND, Ask.HOLDS)),
+        *plain, *(sitting.model_copy(update={"again": True}) for sitting in plain if sitting.ask is Ask.BAND),
         Sitting(tool=ToolId.LAMPS, ask=Ask.HANG, hung=hung), Sitting(tool=ToolId.DIFFERENCE, ask=Ask.DIFFERENCE, plain_lux=90.0),
-        one, brightness, brightness.model_copy(update={"by_phone": True}), lamp, lamp.model_copy(update={"low": True}), day,
+        one, known, lamp, lamp.model_copy(update={"low": True}), day,
         *(lamp.model_copy(update={"kind": kind, "card": 1}) for kind in (Kind.REST, Kind.TOGETHER, Kind.ROOM)),
         *(sitting.model_copy(update={"ask": ask}) for sitting in (lamp, day) for ask in (Ask.WHERE, Ask.COMPARE)),
-        lamp.model_copy(update={"ask": Ask.NEXT}), lamp.model_copy(update={"ask": Ask.NEXT, "queue": ("shelf",)}),
-        *(Sitting(tool=ToolId.WHITES, ask=Ask.WHITE, row=row) for row in range(4))]
+        lamp.model_copy(update={"ask": Ask.NEXT}), lamp.model_copy(update={"ask": Ask.NEXT, "queue": ("shelf",)})]
 
 
 SITTINGS = _sittings()

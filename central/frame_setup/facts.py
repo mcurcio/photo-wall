@@ -9,18 +9,23 @@ from typing import Final, Literal
 
 from central.frame_setup.curve import STARTING
 from central.frame_setup.model import (
+    LOOKS_DUE,
     BlackSeen,
     CardSeen,
+    ChangedSeen,
     GreysSeen,
     House,
     HouseLight,
     Kind,
     LookSeen,
     Match,
+    Seen,
     SettingsSeen,
     StateSeen,
+    WhiteSeen,
     reach_said,
 )
+from central.frame_setup.reference import DARK_ENOUGH
 from central.frame_setup.tools import TOOLS, Needs, ToolId
 from central.frame_setup.work_out import MODELLED, State, Worked, work_out
 from contracts.frame_lighting import FRAME_LIGHTS_MAX
@@ -30,11 +35,11 @@ DARK_SUN: Final = -4.0                  # the sun this far under the horizon no 
 
 # to-do; done; unsure: could not be told, the standard is used; patchy: the TV can't show what the tool needs;
 # skipped: not judged for that reason; drifts: the TV dims by itself; again-light:
-# matched before the TV's own light or signal may have changed (Brightness begun and stopped, too); again-tv: before the TV changed; look-again:
-# looked at before the TV changed; again-lamp: before a lamp, the card or the seat changed; off: seen, and to be corrected; guess: daylight nobody matched.
-Standing = Literal["to-do", "done", "unsure", "patchy", "skipped", "drifts", "again-light", "again-tv",
+# matched or set before the TV's own light or signal may have changed (Brightness begun and stopped, too); again-tv: before the TV changed; look-again:
+# looked at before the TV changed; limit: as far as this TV goes, a fault left as it is; again-lamp: before a lamp, the card or the seat changed; off: seen, and to be corrected; guess: daylight nobody matched.
+Standing = Literal["to-do", "done", "unsure", "patchy", "skipped", "drifts", "limit", "again-light", "again-tv",
                    "look-again", "again-lamp", "off", "guess"]
-SETTLED: Final[frozenset[Standing]] = frozenset({"done", "unsure", "patchy", "skipped", "drifts"})
+SETTLED: Final[frozenset[Standing]] = frozenset({"done", "unsure", "patchy", "skipped", "drifts", "limit"})
 
 
 @dataclass(frozen=True)
@@ -144,7 +149,7 @@ def reaching(house: House) -> list[HouseLight]:
 def standings(known: Facts) -> dict[ToolId, ToolStands]:
     house, worked = known.house, known.worked
     turned = max((match.display_state for match in house.matches
-                  if isinstance(match.seen, StateSeen) and match.seen.reason == "changed"), default=0)
+                  if isinstance(match.seen, StateSeen) and match.seen.reason in LOOKS_DUE), default=0)
 
     def last(*kinds: Kind) -> Match | None:
         return next((match for match in reversed(house.matches) if match.kind in kinds), None)
@@ -155,29 +160,33 @@ def standings(known: Facts) -> dict[ToolId, ToolStands]:
             return ToolStands("to-do")
         if of_the_tv and match.display_state < turned:
             return ToolStands("look-again", match.at)
-        answer = match.seen.answer if isinstance(match.seen, (LookSeen, GreysSeen)) else ""
-        return ToolStands(words.get(answer, "done"), match.at)
+        return ToolStands(words.get(_said(match.seen), "done"), match.at)
 
     unsure: dict[str, Standing] = {"unsure": "unsure"}
-    black = look(Kind.BLACK, {})
-    newest = last(Kind.BLACK)
-    if black.state == "done" and newest is not None and isinstance(newest.seen, BlackSeen) and newest.seen.first is None:
-        black = ToolStands("unsure", newest.at)
+    band, lines = look(Kind.PLAINEST, {**unsure, "differ": "patchy"}), look(Kind.LINES, {**unsure, "glow": "limit"})
+    if band.settled and (lines.at is None or band.at is None or lines.at < band.at):
+        band = ToolStands("to-do")          # stopped before its second picture
+    elif band.state == "done":
+        band = lines
     greys = look(Kind.GREYS, {**unsure, "some": "off", "untrue": "skipped"})
+    toned = max((match.at for match in house.matches if (isinstance(match.seen, StateSeen) and match.seen.reason == "tone")
+                 or (isinstance(match.seen, ChangedSeen) and match.seen.greys)), default=0.0)
+    if greys.at is not None and greys.at < toned:
+        greys = ToolStands("look-again", greys.at)
     if known.untrue:                        # the band's word counts too, and the newest: patterns can't be read
         greys = ToolStands("skipped", greys.at)
     elif greys.state == "skipped":
         greys = ToolStands("to-do", greys.at)
     whole = [match.at for match in house.matches if isinstance(match.seen, SettingsSeen) and not match.seen.part]
-    settings = ToolStands("done", whole[-1]) if whole else ToolStands("to-do")
+    mode = max((match.at for match in house.matches if isinstance(match.seen, StateSeen) and match.seen.reason == "mode"), default=0.0)
+    settings = ToolStands("to-do") if not whole else ToolStands("done" if whole[-1] > mode else "look-again", whole[-1])
     stands = {
-        ToolId.TV_SETTINGS: settings, ToolId.BLACK: black,
-        ToolId.GREY_BAND: look(Kind.PLAINEST, {**unsure, "differ": "patchy"}),
+        ToolId.TV_SETTINGS: settings, ToolId.BLACK: look(Kind.BLACK, {**unsure, "lost": "limit"}), ToolId.GREY_BAND: band,
         ToolId.HOLDS: look(Kind.STEADY, {**unsure, "no": "drifts"}), ToolId.GREYS: greys,
         ToolId.BRIGHTNESS: _brightness(known), ToolId.ROOM: _room(known), ToolId.LAMPS: _lamps(known),
         ToolId.SHADOWS: look(Kind.SHADOWS, {}, of_the_tv=False),
         ToolId.DIFFERENCE: look(Kind.DIFFERENCE, {}, of_the_tv=False),
-        ToolId.SEAT: look(Kind.SEAT, {}, of_the_tv=False), ToolId.WHITES: look(Kind.WHITE, {}),
+        ToolId.SEAT: look(Kind.SEAT, {}, of_the_tv=False), ToolId.WHITES: look(Kind.WHITE, {**unsure, "lost": "limit"}),
     }
     samples = () if worked is None else worked.daylight
     stands[ToolId.DAYLIGHT] = (ToolStands("guess", done=0) if not samples else
@@ -185,19 +194,34 @@ def standings(known: Facts) -> dict[ToolId, ToolStands]:
     return stands
 
 
+def _said(seen: Seen) -> str:
+    """A look's answer in one word: for the squares "lost" when fewer showed than should, or "unsure"."""
+    if isinstance(seen, BlackSeen):
+        return "unsure" if seen.unsure else "" if seen.first is not None and seen.first <= DARK_ENOUGH else "lost"
+    if isinstance(seen, WhiteSeen):
+        return "unsure" if seen.unsure else "lost" if None in seen.lightest else ""
+    return seen.answer if isinstance(seen, (LookSeen, GreysSeen)) else ""
+
+
 def _late(known: Facts) -> Standing | None:
     """A card match is due before what was matched fits the display again."""
-    return None if known.tied else "again-tv" if known.state.reason == "changed" else "again-light"
+    return None if known.tied else "again-tv" if known.state.reason in LOOKS_DUE else "again-light"
 
 
 def _brightness(known: Facts) -> ToolStands:
-    """Done once a card was matched in the display's newest state; its first state holds from before."""
-    matched = [match.at for match in known.house.matches if match.kind in (Kind.ROOM, Kind.ANCHOR)
-               and isinstance(match.seen, CardSeen) and match.seen.cards]
-    at = matched[-1] if matched else None
-    if at is None:
+    """Done once the TV's light was looked at against paper in the display's newest state, and its dark squares and
+    whether it holds after that."""
+    looks = [match for match in known.house.matches if match.kind is Kind.BRIGHTNESS]
+    if not looks:
         return ToolStands("to-do")
-    return ToolStands(_late(known) or ("done" if known.state.matched else "again-light" if known.state.reason == "light" else "again-tv"), at)
+    if looks[-1].display_state < max(match.display_state for match in known.house.matches):
+        return ToolStands("again-tv" if known.state.reason in LOOKS_DUE else "again-light", looks[-1].at)
+    since = {match.kind: _said(match.seen) for match in known.house.matches if match.at > looks[-1].at}
+    if Kind.BLACK not in since or Kind.STEADY not in since:
+        return ToolStands("to-do")
+    light = _said(looks[-1].seen)
+    limit = light in ("lowest", "highest") or since[Kind.BLACK] == "lost"
+    return ToolStands("limit" if limit else "unsure" if light == "unsure" else "done", looks[-1].at)
 
 
 def _room(known: Facts) -> ToolStands:
