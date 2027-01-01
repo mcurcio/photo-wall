@@ -31,8 +31,8 @@ Central already had one name for each Node (0062) and each Frame. Many places di
 
 - **A Node's page needs the new release on that Node.** Until it is told its name, a page is titled "This Pi", with the end of its serial under it. So is a Node with this release under an older Central.
 - **Anyone on the home network can read the names** on a Node's page: a name is no more private than the port it replaces.
-- **Home Assistant keeps every entity id.** It makes one only when it first adds an entity. A name a person gave a device in Home Assistant itself still wins there.
-- **A kept problem that lists Frames renamed since** drops those Frames from its title: which they were is not kept.
+- **Home Assistant keeps every entity id.** It makes one only when it first adds an entity. A name a person gave a device in Home Assistant itself still wins there. A Node and a Frame with one name are two devices with one name; each device's model says which ("Raspberry Pi 5", "Frame").
+- **A kept problem that lists Frames renamed since** drops those Frames from its title: which they were is not kept. A message not sent yet takes the names of the moment it is sent.
 - **Left as they are:** server logs, metrics' `serial` label and page addresses use ids, because they must not change with a name. The picture a Node draws when it cannot show a photo names the port and a code.
 
 ## Alternatives not taken

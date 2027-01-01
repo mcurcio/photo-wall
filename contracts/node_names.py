@@ -7,7 +7,7 @@ link never sends it one (nodeapi/hub.py). A Node that was not told its names mak
 
 A Node and a Frame may have the same name ("Fireplace"). `node_said` and `frame_said` say which is meant; the
 console's nodeSaid and frameSaid (central/console/src/domain/fed-frame.ts) are the same rule, held to these by
-tests/test_node_names.py.
+tests/test_names_everywhere.py.
 """
 from __future__ import annotations
 
@@ -24,8 +24,8 @@ NODE_NAMES_KEY: Final = "names"           # the display line's key, in its desir
 NODE_NAMES_BYTES: Final = 8192            # the largest value: four Frames' longest names, and a Node called by them all
 SAID_MAX: Final = 1024                    # characters: the longest thing a Node is called
 
-_FRAME: Final = re.compile(r"\bFrame\b")
-_NODE: Final = re.compile(r"\bNode\b")
+_FRAME: Final = re.compile(r"\bFrame\b", re.ASCII)    # as JavaScript reads \b
+_NODE: Final = re.compile(r"\bNode\b", re.ASCII)
 
 
 class FedFrameName(Model):

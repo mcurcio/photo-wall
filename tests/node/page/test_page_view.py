@@ -471,6 +471,8 @@ def test_two_frames_held_apart_are_named_by_their_ports():
         "HDMI-A-2", OutputBinding("attic", 1, 1))
     assert power_says(two.powered(setup(hold=(Power.OFF, None)))) == (
         ["HDMI 1: Held off until you resume.", "HDMI 2: On and off by the schedule."], True)
+    named = two.powered(setup(hold=(Power.OFF, None))).named("Mantel", "Mantel")  # only the first is told
+    assert power_says(named)[0] == ["Frame Mantel: Held off until you resume.", "HDMI 2: On and off by the schedule."]
     both = press_of(UUID(int=7), Power.OFF, setup(), "until-resumed", ["attic", "hall"], NOW)
     assert power_says(two.powered(setup(), both))[0][0] == "Held off until you resume."
 

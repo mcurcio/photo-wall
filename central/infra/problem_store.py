@@ -130,20 +130,24 @@ class PgProblems:
         _give_up_in(conn, "problem_id=%(id)s", {"id": ending.id}, "over-first", now)
         for told in heard if ending.say else ():
             _queue_in(conn, ending.id, told["channel_id"], Message(
-                "over", f"Over: {_titles_in(conn)(row)}", "It is no longer so.", self._link(_key(row))), now)
+                "over", _over(_titles_in(conn)(row)), "It is no longer so.", self._link(_key(row))), now)
 
     def due(self) -> Sequence[Due]:
+        """What is sent next, in the words and by the names of now: it may have waited through a rename."""
         with self._db.transaction() as conn:
             now = self._times.now_in(conn)
             rows = conn.execute(
                 "UPDATE problem_messages m SET attempts=attempts+1, may_have_arrived=TRUE, changed_at=%(now)s, changed_by=%(by)s "
-                "FROM notification_channels c WHERE c.id = m.channel_id AND m.id IN ("
+                "FROM notification_channels c, problems p WHERE c.id = m.channel_id AND p.id = m.problem_id AND m.id IN ("
                 "SELECT DISTINCT ON (channel_id) id FROM problem_messages WHERE next_try_at <= %(now)s "
                 "ORDER BY channel_id, created_at, id) "
-                "RETURNING m.id, m.channel_id, m.kind AS message_kind, m.title, m.text, m.link, c.kind, c.address",
+                "RETURNING m.id, m.channel_id, m.kind AS message_kind, m.text AS message_text, m.link, c.kind, c.address, "
+                "p.layer, p.subject, p.code, p.title, p.text",
                 {"now": now, "by": _BY}).fetchall()
-        return [Due(row["id"], row["channel_id"], row["kind"], row["address"],
-                    Message(row["message_kind"], row["title"], row["text"], row["link"])) for row in rows]
+            title_of = _titles_in(conn) if rows else str
+        return [Due(row["id"], row["channel_id"], row["kind"], row["address"], (
+                    Message("over", _over(title_of(row)), row["message_text"], row["link"]) if row["message_kind"] == "over"
+                    else Message("began", title_of(row), row["text"], row["link"]))) for row in rows]
 
     def tried(self, due: Due, sent: Sent) -> None:
         with self._db.transaction() as conn:
@@ -281,6 +285,10 @@ def _begin_in(conn: Any, finding: Finding, now: float) -> None:
                  "VALUES (%(id)s, %(layer)s, %(subject)s, %(part)s, %(code)s, %(title)s, %(text)s, %(now)s, %(now)s, %(by)s, %(now)s, %(by)s)",
                  {"id": uuid4(), "layer": key.layer.value, "subject": key.subject, "part": key.part, "code": key.code,
                   "title": finding.title, "text": finding.text, "now": now, "by": _BY})
+
+
+def _over(title: str) -> str:
+    return f"Over: {title}"
 
 
 def _reworded_in(conn: Any, findings: Iterable[Finding], now: float) -> None:

@@ -17,7 +17,7 @@ from test_console_flow import _require_node
 from contracts.node_names import frame_said, node_said
 
 SRC = Path(__file__).resolve().parents[1] / "central/console/src"
-NAMES = ("Mantel", "Hall Node", "Node 28d0c1", "Frame 3", "Left Frame", "Nodes", "Framed", "hall node", "Node and Frame")
+NAMES = ("Mantel", "Hall Node", "Node 28d0c1", "Frame 3", "Left Frame", "Nodes", "Framed", "hall node", "Nodeé", "éFrame", "Node and Frame")
 # `Frame ${id}`, `name ?? frame.id`, `named.get(id) || frameId`: a name made of an id, in code.
 MADE = (re.compile(r"\b(?:Frame|Node) \$\{[^}]*(?:\bid|Id|_id|serial)\b[^}]*\}"),
         re.compile(r"(?:[nN]ames?(?:\[[^\]]*\]|\.get\([^()]*\))?|label)\s*(?:\?\?|\|\|)\s*(?:[\w.?]*\.)?(?:id|frameId|frame_id|deviceId|device_id|serial)\b"))

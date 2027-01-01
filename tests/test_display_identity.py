@@ -255,6 +255,11 @@ def test_one_serial_reported_by_two_outputs_at_once_is_shared(registry):
     assert second["display_id"] != _seen(registry, pi, "HDMI-A-1")["display_id"]
 
 
+def _spare(registry) -> str:
+    enroll_pi(registry, "pi-spare")
+    return "pi-spare"
+
+
 def test_a_node_is_told_what_it_and_its_frames_are_called_and_told_again_after_a_rename(registry, monkeypatch):
     """Decision 0064. Mutation probe: drop the wake from `rename_frame` or `name_node` -> `woken` is short."""
     woken: list[str] = []
@@ -271,6 +276,8 @@ def test_a_node_is_told_what_it_and_its_frames_are_called_and_told_again_after_a
     assert told() == ("Mantel Node", [("HDMI-A-2", "Mantel")])
     registry.name_node(device_id_for_serial("pi-a"), "Mantel", by="console")
     assert told() == ("Mantel", [("HDMI-A-2", "Mantel")]) and woken == ["every", "every"]
+    registry.retire(device_id_for_serial(_spare(registry)), by="console")
+    assert len(woken) == 3                      # its name is free for another to be called by
 
 
 def test_the_output_document_changes_only_when_its_body_does(registry):

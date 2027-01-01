@@ -380,7 +380,8 @@ def _power(stated: Statements, clock: NodeClock) -> PowerView | None:
             or [(None, line) for line in holds.values()] or [(None, (words.BY_SCHEDULE,))]
         says = list(dict.fromkeys(line for _output, line in each))
         if len(says) > 1:
-            named = {port.output_id: _frame_name(stated.names, port) or words.port_name(port.output_id) for port in stated.ports}
+            called = {port.output_id: _frame_name(stated.names, port) for port in stated.ports}
+            named = {output: words.port_name(output) if name is None else frame_said(name) for output, name in called.items()}
             says = [line if output is None else (f"{named[output]}: ", *line) for output, line in each]
     if press is not None and (press.at is not None or clock.is_set):
         says.append((words.NOT_HEARD,))

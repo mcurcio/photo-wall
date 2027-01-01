@@ -105,6 +105,16 @@ def test_a_kept_problem_is_titled_by_the_names_of_now(layer, code, kept, now):
     assert title_now(kept, layer, code, "Mantel", ("Mantel", "Sofa")) == now
 
 
+@pytest.mark.parametrize(("name", "kept", "frames"), [
+    ("Mantel", "Node Mantel (Hall (left)) is too hot", ("Hall (left)",)),
+    ("Mantel", "Node Mantel (Living, left, Sofa) is too hot", ("Living, left", "Living", "Sofa")),
+    ("Mantel (Hall)", "Node Mantel (Hall) is too hot", ("Hall",)),
+    ("Mantel (Hall)", "Node Mantel (Hall) (Sofa) is too hot", ("Hall", "Sofa"))])
+def test_a_title_nobody_renamed_stays_whatever_the_names_hold(name, kept, frames):
+    """Mutation probe: split the Frames at ", " -> the comma row fails."""
+    assert title_now(kept, "node", "too_hot", name, frames) == kept
+
+
 def test_a_notice_is_none():
     assert seen(a_node(node_state("c0ffee02", wrong=(NodeFault.LOW_POWER, NodeFault.CLOCK_NOT_SET)))).wrong == {}
 

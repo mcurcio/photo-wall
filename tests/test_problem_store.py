@@ -124,6 +124,18 @@ def test_a_rename_reaches_an_open_problem_and_one_that_is_over(registry, house, 
     assert problem.ended_at is not None and problem.title == "Node Sofa is too hot"
 
 
+def test_a_message_tried_again_after_a_rename_says_the_new_name(registry, house):
+    """Mutation probe: send the queued title -> the old name."""
+    with registry.db.transaction() as conn:
+        seed_device(conn, "device-1", "1000000028d0c1")
+    house.channel()
+    house.minutes(16)
+    assert house.send(LOST) == ["Node 28d0c1 is too hot"]
+    registry.name_node("device-1", "Mantel", by="console")
+    house.clock.advance(3600)
+    assert house.send(ARRIVED) == ["Node Mantel is too hot"]
+
+
 def test_with_no_channel_it_stays_untold_and_the_first_channel_hears_of_it(house):
     house.minutes(40)
     assert house.store.view().problems[0].told_at is None

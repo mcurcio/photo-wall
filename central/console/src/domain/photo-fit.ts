@@ -9,6 +9,7 @@ import type { ShapeBin } from "../patterns/shape-map";
 import { analyseFit, readFitSettings, saveFitSettings } from "../photoFitApi.js";
 import { sourceName } from "../sourceNames.js";
 import { countText, countWords, pixelSize, sinceTime } from "../timeWords.js";
+import { frameSaid } from "./fed-frame.ts";
 
 /*
  * How a selection of photos fits the Frames (follow-ups 2026-10-11, slice C1): the analysis's
@@ -507,6 +508,7 @@ function frameView(frame: FrameFit, name: string, href: string | undefined, aler
   return {
     key: frame.frame_id,
     name,
+    said: frameSaid(name),
     aspect,
     ratio: ratioWords(frame.aspect),
     lead: frame.lead === null ? null : cropOf(frame.lead, frame.aspect, "fits"),

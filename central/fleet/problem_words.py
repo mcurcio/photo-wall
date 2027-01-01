@@ -4,7 +4,6 @@ on a phone, and what to do. Pure. The console's own words for the same needs are
 alarm has a row here; tests/test_problems_seen.py fails when one is missing."""
 from __future__ import annotations
 
-import re
 from collections.abc import Collection, Mapping
 from types import MappingProxyType
 from typing import Final
@@ -85,9 +84,21 @@ def title_now(title: str, layer: str, code: str, name: str, frames: Collection[s
         return title
     if of_frame:
         return f"{frame_said(name)} {wrong}"
-    fed = re.search(r" \(([^()]+)\)$", title.removesuffix(f" {wrong}"))
-    kept = tuple(frame for frame in (fed[1].split(", ") if fed else ()) if frame in frames)
-    return f"{node_said(name)}{_of(name, kept)} {wrong}"
+    said, kept = title.removesuffix(f" {wrong}"), node_said(name)
+    # Its own name may hold a bracket, so the Frames' begins after it while the title says it still.
+    at = len(kept) if said == kept or said.startswith(f"{kept} (") else said.find(" (")
+    return f"{kept}{_of(name, _named(said[at + 2:-1], frames) if at >= 0 else ())} {wrong}"
+
+
+def _named(said: str, frames: Collection[str]) -> tuple[str, ...]:
+    """The Frames in `said` ("Hall, Stairs") that have that name now; a name may hold a comma itself."""
+    found: list[str] = []
+    while said:
+        name = max((each for each in frames if said == each or said.startswith(f"{each}, ")), key=len, default=None)
+        if name is not None:
+            found.append(name)
+        said = said[len(name) + 2:] if name is not None else said.partition(", ")[2]
+    return tuple(found)
 
 
 __all__ = ["CENTRAL_WORDS", "FRAME_WORDS", "NODE_WORDS", "central_words", "frame_words", "node_words", "title_now", "went_back_words"]

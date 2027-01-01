@@ -791,6 +791,7 @@ class Registry:
             conn.execute("UPDATE players SET authority_epoch=authority_epoch+1,changed_at=%s,changed_by=%s "
                          "WHERE device_id=%s", (now, by, device_id))
             notify_identity_changed_in(conn)
+            wake_every_node_in(conn)         # its name is free, so another Node's may say less
 
     @staticmethod
     def calibration_mode_in(conn, frame_id: str) -> str:

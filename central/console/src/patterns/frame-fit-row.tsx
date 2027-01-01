@@ -62,6 +62,8 @@ export interface FitReason {
 export interface FrameFitView {
   key: string;
   name: string;
+  /** Its name as a Frame's: "Frame Hall" (domain/fed-frame.ts `frameSaid`). */
+  said: string;
   /** Its output's shape (width / height), and that shape in words ("9:16"). */
   aspect: number;
   ratio: string;
@@ -258,7 +260,7 @@ export function FrameFitRow({ frame, size, onOpen, onFocus, action, faded = fals
     </div>
   );
   return (
-    <article aria-label={`Frame ${frame.name}`} className="flex min-w-0 flex-col gap-2 border-b border-line py-3 last:border-b-0">
+    <article aria-label={frame.said} className="flex min-w-0 flex-col gap-2 border-b border-line py-3 last:border-b-0">
       {pictures ? (
         <>
           <div className="flex min-w-0 flex-wrap items-start gap-2">

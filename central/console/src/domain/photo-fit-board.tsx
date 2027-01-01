@@ -18,7 +18,7 @@ import {
   useFitAnalysis,
 } from "./photo-fit";
 import { PhotoSheet } from "./photo-sheet";
-import { frameLabel } from "./fed-frame";
+import { frameLabel, frameSaid } from "./fed-frame";
 import { useFrameName } from "./frame-names";
 import { type Box, boxPixels, screenOf, WHOLE_SCREEN } from "./position-box";
 import type { Turn } from "./turn-words";
@@ -77,7 +77,7 @@ function unjudged(snapshot: object | null, frameId: string, words: string): Fram
   if (frame === undefined || screen === null) return null;
   const { width, height } = boxPixels({ ...WHOLE_SCREEN, ...frame.calibration?.fit }, screen);
   return {
-    key: frameId, name: frameLabel(snapshot, frameId), aspect: width / height, ratio: ratioWords(width / height), lead: null, emptyText: "",
+    key: frameId, name: frameLabel(snapshot, frameId), said: frameSaid(frameLabel(snapshot, frameId)), aspect: width / height, ratio: ratioWords(width / height), lead: null, emptyText: "",
     count: words, segments: [], samples: [], checked: null, detail: null, alert: null, why: null,
     draft: null,
   };
