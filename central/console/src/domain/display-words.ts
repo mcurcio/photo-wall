@@ -18,9 +18,9 @@ export const DISPLAY_WORDS: Record<DisplayWord, string> = {
 
 /** What came of its last power change. */
 export const POWER_CHANGE_WORDS: Record<PowerResult, string> = {
-  confirmed: "the display confirmed it",
+  confirmed: "confirmed",
   "signal-stopped": "the picture signal was stopped or started",
-  "did-not-answer": "the display did not answer",
+  "did-not-answer": "nothing confirmed it",
   "not-supported": "this display has no way to be switched",
   "another-input": "left on, because it was on another input",
 };
@@ -43,8 +43,9 @@ function lastAsked({ state, last_answered: answered, since }: DisplayLayerView):
   return at === null ? undefined : `when last asked, ${sinceTime(at)}`;
 }
 
-/** It was to turn off and said nothing back, whatever it says of itself now. */
-const DID_NOT_ANSWER = "It did not answer when it was asked to turn off.";
+/** It was to turn off and nothing said that it did, whatever it says of itself now. Not "it did not answer": an external
+ * controller's display was never asked (decision 0065). */
+const DID_NOT_ANSWER = "Nothing confirmed that it turned off.";
 
 interface DisplayContext { feeds: FedFrame | null; needs: readonly NeedsYou[] }
 

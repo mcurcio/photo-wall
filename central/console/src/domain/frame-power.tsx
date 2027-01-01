@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { EmptyState } from "../patterns/entity-page";
 import { FactGroup, FactRow, Note } from "../patterns/fact-row";
@@ -7,7 +7,8 @@ import { ProblemCard } from "../patterns/problem-card";
 import { SettingRow } from "../patterns/setting-row";
 import { usePolledRead } from "../polledRead.js";
 import { endPowerTest, readFramePower, requestPowerTest, savePowerSettings } from "../powerApi.js";
-import { POWER } from "../powerWords.js";
+import { POWER, power as powerWords } from "../powerWords.js";
+import type { HeardEntityView } from "../generated/contract";
 import { formatRoute } from "../routes.js";
 import { Button } from "../ui/button";
 import { Select } from "../ui/select";
@@ -15,9 +16,11 @@ import { Section } from "../ui/section";
 import { Inline } from "../ui/stack";
 import { Switch } from "../ui/switch";
 import { FrameWhy, type WhyRead } from "./frame-why";
+import { readHomeAssistant } from "./home-assistant/api";
+import { entityLabel } from "./room-lights/model";
 
 /** How the Node turns a display off and on (contracts/node_output.py `PowerMethod`). */
-export type PowerMethod = "hdmi-cec" | "ddc-ci" | "signal-off";
+export type PowerMethod = "hdmi-cec" | "ddc-ci" | "signal-off" | "external-controller";
 /** What one power attempt established (contracts/node_output.py `PowerResult`). */
 export type PowerResult = "confirmed" | "signal-stopped" | "did-not-answer" | "not-supported" | "another-input";
 type Power = "on" | "off";
@@ -27,6 +30,8 @@ export interface PowerSettings {
   power_method: PowerMethod | null;
   switch_input_on_power_on: boolean;
   never_off_on_other_input: boolean;
+  /** The Home Assistant switch that is this display's, used with external-controller (decision 0065). */
+  power_switch: string | null;
 }
 
 /** GET /v1/operator/frames/{frame_id}/power (central/displays/views.py `FramePowerView`). */
@@ -38,6 +43,8 @@ export interface FramePowerView extends PowerSettings {
   display_id: string | null;
   answers: PowerMethod[];
   method_in_use: PowerMethod | null;
+  /** What the external controller last told the Node; null: the Node's release has none. */
+  external: { reads: Power | null; waiting: "no-switch-chosen" | "switch-offline" | null } | null;
   test: { request_id: string; power: Power; for_seconds: number; ends_at: number } | null;
   result: PowerResult | null;
   in_force: InForceView | null;
@@ -67,17 +74,21 @@ const WAITING_CADENCE_MS = 2000;
 const BEST = "best-detected";
 const WAITING = "Waiting for the Frame";
 
+const EXTERNAL: PowerMethod = "external-controller";
 const METHOD_WORDS: Record<PowerMethod, string> = {
   "hdmi-cec": "HDMI-CEC",
   "ddc-ci": "DDC/CI",
   "signal-off": "HDMI signal off (the display may sleep)",
+  "external-controller": POWER.externalController,
 };
-const METHOD_OPTIONS = [
+/** The methods offered: an external controller only where the Node has one, or while it is the one chosen. */
+const methodOptions = (external: boolean) => [
   { value: BEST, label: "Best detected" },
-  ...(Object.keys(METHOD_WORDS) as PowerMethod[]).map((value) => ({ value, label: METHOD_WORDS[value] })),
-] as const;
+  ...(Object.keys(METHOD_WORDS) as PowerMethod[]).filter((value) => external || value !== EXTERNAL)
+    .map((value) => ({ value, label: METHOD_WORDS[value] })),
+];
 export const DEFAULT_SETTINGS: PowerSettings = {
-  power_method: null, switch_input_on_power_on: true, never_off_on_other_input: true,
+  power_method: null, switch_input_on_power_on: true, never_off_on_other_input: true, power_switch: null,
 };
 
 const RESULT_WORDS: Record<Exclude<PowerResult, "confirmed" | "not-supported" | "signal-stopped">, string> = {
@@ -90,8 +101,11 @@ const SIGNAL_WORDS: Record<Power, string> = {
   on: "Picture back on",
 };
 
-/** One result in words for a request of `power`; null when there is nothing to claim. */
-function resultWords(power: Power, result: PowerResult): string | null {
+/** One result in words for a request of `power`; null when there is nothing to claim. An external controller's is
+ * its switch's word, never the display's. */
+function resultWords(power: Power, result: PowerResult, method: PowerMethod | null): string | null {
+  if (method === EXTERNAL && result === "confirmed") return powerWords("externalConfirmed", { power });
+  if (method === EXTERNAL && result === "did-not-answer") return powerWords("externalDidNotFollow", { power });
   if (result === "confirmed") return `Display confirmed ${power}`;
   if (result === "not-supported") return null;
   if (result === "signal-stopped") return SIGNAL_WORDS[power];
@@ -111,11 +125,55 @@ export function testWords(view: FramePowerView, sent: string | null, turnedOn = 
   if (sent !== null && view.test?.request_id !== sent) return WAITING;
   if (turnedOn) {
     if (view.test !== null || view.result === null || view.in_force === null) return WAITING;
-    return view.in_force.power === null ? null : resultWords(view.in_force.power, view.result);
+    return view.in_force.power === null ? null : resultWords(view.in_force.power, view.result, view.method_in_use);
   }
   if (view.status === "waiting") return WAITING;
   if (view.status !== "answered" || view.test === null || view.result === null) return null;
-  return resultWords(view.test.power, view.result);
+  return resultWords(view.test.power, view.result, view.method_in_use);
+}
+
+/** What stands in the way of the external controller, or happened at its switch since; null: nothing. */
+export function externalWords(view: FramePowerView, settings: PowerSettings): string | null {
+  if (view.external === null) return POWER.externalNotOnNode;
+  if (settings.power_switch === null) return POWER.externalChoose;
+  const { reads, waiting } = view.external;
+  if (waiting === "switch-offline") return POWER.externalUnavailable;
+  const wanted = view.in_force?.power ?? null;
+  return view.method_in_use === EXTERNAL && view.status !== "waiting" && view.result === "confirmed"
+    && reads !== null && wanted !== null && reads !== wanted
+    ? powerWords("externalChangedSince", { power: reads }) : null;
+}
+
+/** The Home Assistant switch that is this display's, one of those Central last heard (the saved one stays a choice
+ * while it is not heard), and what it reads. */
+function ExternalSwitch({ view, settings, heard, saving, onSettings }: {
+  view: FramePowerView; settings: PowerSettings; heard: readonly HeardEntityView[] | null; saving: SaveState;
+  onSettings: (next: PowerSettings, label: string) => void;
+}) {
+  const label = POWER.externalSwitch;
+  const state = rowState(saving, label);
+  const saved = settings.power_switch;
+  const switches = (heard ?? []).filter((each) => each.entity.startsWith("switch."));
+  const options = [
+    ...switches.map((each) => ({ value: each.entity, label: entityLabel(each) })).sort((a, b) => a.label.localeCompare(b.label)),
+    ...(saved !== null && !switches.some((each) => each.entity === saved) ? [{ value: saved, label: saved }] : []),
+  ];
+  const words = externalWords(view, settings);
+  const reads = view.external?.reads ?? null;
+  return (
+    <>
+      {heard !== null && options.length === 0 ? <Note>{POWER.externalNoSwitches}</Note> : (
+        <SettingRow
+          kind="equipment" belongsTo="display" actsOn="display-hardware" label={label} help={POWER.externalSwitchHelp}
+          state={state.state} error={state.error}
+          control={<Select value={saved} options={options} width="fit"
+            onChange={(next) => onSettings({ ...settings, power_switch: next }, label)} />}
+        />
+      )}
+      {reads !== null && <FactRow label={POWER.externalReads} tone="reported">{reads === "on" ? "On" : "Off"}</FactRow>}
+      {words !== null && <Note>{words}</Note>}
+    </>
+  );
 }
 
 export interface PowerPanelProps {
@@ -123,6 +181,8 @@ export interface PowerPanelProps {
   /** The settings shown: the saved ones, or a change being saved. */
   settings: PowerSettings;
   saving: SaveState;
+  /** Home Assistant's entities as Central last heard them; null: not read (they are, with an external controller). */
+  heard?: readonly HeardEntityView[] | null;
   /** The test this page sent last, until a read names it. */
   sent: string | null;
   /** This page pressed Turn on since its last Test: turn off. */
@@ -171,7 +231,7 @@ export function InputSettingRow({ settings, saving, onSettings }: {
  * what the Node answered. Turn on only ends a test, so it waits while none is live or sent.
  */
 export function PowerPanel({
-  view, settings, saving, sent, turnedOn = false, sending, hardwareHref, onTest, onSettings,
+  view, settings, saving, heard = null, sent, turnedOn = false, sending, hardwareHref, onTest, onSettings,
 }: PowerPanelProps) {
   if (view.status === "unbound") {
     return (
@@ -202,11 +262,14 @@ export function PowerPanel({
             control={(
               <Select
                 value={settings.power_method ?? BEST}
-                options={METHOD_OPTIONS}
+                options={methodOptions(view.external !== null || settings.power_method === EXTERNAL)}
                 onChange={(next) => change({ power_method: next === BEST ? null : next as PowerMethod }, method)}
               />
             )}
           />
+          {settings.power_method === EXTERNAL && (
+            <ExternalSwitch view={view} settings={settings} heard={heard} saving={saving} onSettings={onSettings} />
+          )}
           <InputSettingRow settings={settings} saving={saving} onSettings={onSettings} />
           <SettingRow
             kind="equipment" belongsTo="display" actsOn="display-hardware" label={other}
@@ -234,8 +297,8 @@ export function PowerPanel({
         {words !== null && <Note live>{words}</Note>}
         {view.status === "answered" && view.result === "not-supported" && sent === null && (
           <EmptyState>
-            No way to turn this display off answered. A smart plug through Home Assistant will be
-            offered here later.
+            No way to turn this display off answered. If a switch in Home Assistant turns it off,
+            choose {POWER.externalController} above.
           </EmptyState>
         )}
       </FactGroup>
@@ -247,20 +310,24 @@ const settingsOf = (view: FramePowerView): PowerSettings => ({
   power_method: view.power_method,
   switch_input_on_power_on: view.switch_input_on_power_on,
   never_off_on_other_input: view.never_off_on_other_input,
+  power_switch: view.power_switch,
 });
 const sameSettings = (a: PowerSettings, b: PowerSettings) => a.power_method === b.power_method
-  && a.switch_input_on_power_on === b.switch_input_on_power_on && a.never_off_on_other_input === b.never_off_on_other_input;
+  && a.switch_input_on_power_on === b.switch_input_on_power_on && a.never_off_on_other_input === b.never_off_on_other_input
+  && a.power_switch === b.power_switch;
 
 type Read = { ok: true; view: FramePowerView } | { ok: false; error: string } | null;
 
 /**
  * A display's power settings as a tab shows and saves them, from the tab's own read of GET …/power
  * (`refresh` re-reads it): the saved ones, or a change being saved, shown at once and until a read
- * carries it. Both tabs that show the input row save through this, so the rule has one home.
+ * carries it. Saves go one at a time, in the order they were made: each sends every setting, so one arriving late
+ * would take back the next (a method chosen, then its switch). Both tabs that show the input row save through this, so the rule has one home.
  */
 export function usePowerSettingsSave(view: FramePowerView | null, refresh: () => Promise<void>) {
   const [edited, setEdited] = useState<PowerSettings | null>(null);
   const [saving, setSaving] = useState<SaveState>(null);
+  const before = useRef<Promise<unknown>>(Promise.resolve());
   useEffect(() => {
     if (view !== null && edited !== null && sameSettings(edited, settingsOf(view))) setEdited(null);
   }, [view, edited]);
@@ -268,7 +335,11 @@ export function usePowerSettingsSave(view: FramePowerView | null, refresh: () =>
     if (view?.display_id == null) return;
     setEdited(next);
     setSaving({ label, state: "saving" });
-    const result = await savePowerSettings(view.display_id, next) as { ok: true } | { ok: false; error: string };
+    const displayId = view.display_id;
+    const sending = before.current.then(() => savePowerSettings(displayId, next));
+    before.current = sending;
+    const result = await sending as { ok: true } | { ok: false; error: string };
+    if (before.current !== sending) return;       // a later save speaks for this one
     if (result.ok) {
       setSaving({ label, state: "saved" });
     } else {
@@ -301,6 +372,11 @@ export function FramePower({ frameId, why, readAt = null }: { frameId: string; w
   });
   const view = read?.ok ? read.view : null;
   const { settings, saving, save } = usePowerSettingsSave(view, refresh);
+
+  const external = settings?.power_method === EXTERNAL;
+  const { value: house } = usePolledRead(readHomeAssistant, {
+    cadenceMs: CADENCE_MS, skip: !external, initial: null as Awaited<ReturnType<typeof readHomeAssistant>> | null,
+  });
 
   useEffect(() => {
     if (view === null) return;
@@ -345,6 +421,7 @@ export function FramePower({ frameId, why, readAt = null }: { frameId: string; w
         view={read.view}
         settings={settings ?? settingsOf(read.view)}
         saving={saving}
+        heard={house?.ok ? house.view.entities : null}
         sent={sent}
         turnedOn={turnedOn}
         sending={sending}

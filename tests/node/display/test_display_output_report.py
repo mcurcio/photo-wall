@@ -15,6 +15,7 @@ from uuid import uuid4
 from appliance.display_host.bus import DISPLAY_SLICE, BusReportSink, display_session
 from appliance.display_host.domain import OutputState
 from appliance.display_host.edid import EdidReading, parse_edid, read_edid
+from appliance.display_host.external_switch import ExternalSwitches
 from appliance.display_host.output_power import OutputPowerController
 from appliance.display_host.runner import OutputReporter, PowerObservations
 from contracts.node_output import (
@@ -293,7 +294,8 @@ def test_the_power_controller_the_one_writer_of_the_report_carries_the_size_on()
     """In production the reporter's sink is PowerObservations, and the power controller writes the
     Output's report: what the EDID said about the size reaches the line through it."""
     run = Reporting()
-    power = OutputPowerController({}, run.sink, clock=None, black=None)   # never started: no look runs
+    power = OutputPowerController({}, run.sink, clock=None, black=None,
+                                  switches=ExternalSwitches(lambda _switches: None))   # never started: no look runs
     reporter = OutputReporter(PowerObservations(power, Ignored(), Ignored()), read=run.sysfs.read)
     run.sysfs.edids["HDMI-A-1"] = QN43Q8F
     reporter.observe((state("HDMI-A-1", 1),))
@@ -306,7 +308,8 @@ def test_the_power_controller_carries_the_mode_weston_runs_on_the_line():
     turned), the one size Central reads for a Frame's screen; a new mode re-puts the report, and an
     Output whose mode is not known states none."""
     run = Reporting()
-    power = OutputPowerController({}, run.sink, clock=None, black=None)   # never started: no look runs
+    power = OutputPowerController({}, run.sink, clock=None, black=None,
+                                  switches=ExternalSwitches(lambda _switches: None))   # never started: no look runs
     power.output("HDMI-A-1", connected=True, identity=SPIKE_IDENTITY, modes=(P1080,), current_mode=(1920, 1080))
     report = run.on_line("HDMI-A-1")
     assert report is not None and report.current_mode == (1920, 1080)

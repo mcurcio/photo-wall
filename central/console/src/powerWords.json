@@ -35,6 +35,17 @@
     "nodeCantTell": "Central can't tell whether {node} has the latest change.",
     "openNode": "Open the Node",
     "didNotAnswer": "Display didn't answer",
-    "powerLine": "Display power: {words}"
+    "powerLine": "Display power: {words}",
+    "externalController": "External controller",
+    "externalConfirmed": "Home Assistant says its switch is {power}",
+    "externalDidNotFollow": "Home Assistant did not turn its switch {power}",
+    "externalChangedSince": "Its switch was turned {power} in Home Assistant since then. Photo Wall leaves it until the next off or on.",
+    "externalUnavailable": "Its switch is unavailable in Home Assistant. It is used as soon as it is back.",
+    "externalNotOnNode": "This Node has not said that it can use an external controller. It may be starting or need a newer release; else choose another method.",
+    "externalChoose": "Choose the switch that turns this display off and on.",
+    "externalNoSwitches": "Home Assistant has not reported any switch to Photo Wall yet.",
+    "externalSwitch": "Home Assistant switch",
+    "externalSwitchHelp": "The switch that turns this display off and on. Used from the next off, on or test.",
+    "externalReads": "Its switch reads"
   }
 }

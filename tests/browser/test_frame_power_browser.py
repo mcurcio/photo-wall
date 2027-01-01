@@ -15,6 +15,7 @@ fails.
 
 import os
 import re
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -23,11 +24,30 @@ from operator_harness import operator_server
 from playwright.sync_api import expect
 from power_page import power_line
 from support.console_words import POWER
+from support.console_words import power as words
 from test_display_identity import NO_SERIAL, _frame, enroll_pi
 from test_display_identity import _report as _recorded
 from test_display_power_requests import SERIAL, _answer, _bound_frame, _projected, _rows
+from test_node_fleet_hosts import on_line
 
-from contracts.node_output import InForce, InForceKind, Power, PowerMethod, PowerResult
+from contracts.node_output import (
+    InForce,
+    InForceKind,
+    OutputReport,
+    Power,
+    PowerMethod,
+    PowerResult,
+    encode_output_report,
+)
+from contracts.node_switch import (
+    POWER_SWITCH_KEY,
+    AnsweredAsk,
+    PowerAsk,
+    PowerSwitches,
+    SwitchedPort,
+    SwitchSaid,
+    encode_power_switches,
+)
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("PHOTO_WALL_BROWSER_TESTS") != "1",
@@ -133,13 +153,60 @@ def test_a_method_change_saves_by_itself(page, registry):
                                  and request.method == "PUT") as captured:
             method.select_option("ddc-ci")
         assert captured.value.post_data_json == {
-            "power_method": "ddc-ci", "switch_input_on_power_on": True, "never_off_on_other_input": True}
+            "power_method": "ddc-ci", "switch_input_on_power_on": True, "never_off_on_other_input": True,
+            "power_switch": None}
         expect(power.locator('[data-setting="Power method"]')).to_contain_text("Saved")
         assert _off_thread(_projected, registry).method is PowerMethod.DDC_CI
 
         open_frame(page, frame, "overview")
         power = _power(open_frame(page, frame, "power"))
         expect(power.get_by_role("combobox", name="Power method", exact=True)).to_have_value("ddc-ci")
+
+
+def _says_of_its_switch(registry, seq: int, ports: tuple[SwitchedPort, ...] = ()) -> None:
+    """The Node's `power-switch`: what Home Assistant last told it of its switches (decision 0065)."""
+    _off_thread(on_line, registry, SERIAL, POWER_SWITCH_KEY, encode_power_switches(PowerSwitches(ports=ports)), seq,
+                line="display")
+
+
+def test_a_home_assistant_switch_is_chosen_and_its_word_is_never_said_as_the_displays(page, registry):
+    """Decision 0065. Mutation probe: word an external controller's answer as a display's own -> the last part fails."""
+    frame = _seen_frame(registry)
+    heard = [{"kind": "light", "entity": entity, "name": name, "reports": None, "heard_at": 1_791_000_000}
+             for entity, name in (("light.lamp", "Lamp"), ("switch.hall_tv", "Hall TV"))]
+    page.route("**/v1/operator/integrations/home-assistant", lambda route: route.fulfill(json={
+        "galleria": {"version": None, "kinds": [], "heard_at": None, "central_version": "1.0.0", "update": False},
+        "heard_at": 1_791_000_000, "entities": heard, "refused": []}))
+    with operator_server(registry.db, registry.clock) as origin:
+        connect(page, origin, "wall")
+        power = _power(open_frame(page, frame, "power"))
+        method = power.get_by_role("combobox", name="Power method", exact=True)
+        expect(method).to_be_visible()
+        expect(method.locator("option", has_text=POWER["externalController"])).to_have_count(0)   # the Node has none
+
+        _says_of_its_switch(registry, 1)
+        open_frame(page, frame, "overview")
+        power = _power(open_frame(page, frame, "power"))
+        power.get_by_role("combobox", name="Power method", exact=True).select_option("external-controller")
+        switch = power.get_by_role("combobox", name=POWER["externalSwitch"], exact=True)
+        expect(switch.locator("option:not([disabled])")).to_have_text(["Hall TV (switch.hall_tv)"])
+        switch.select_option("switch.hall_tv")
+        expect(power.locator(f'[data-setting="{POWER["externalSwitch"]}"]')).to_contain_text("Saved")
+        assert _rows(registry, "SELECT power_method, power_switch FROM displays") == [
+            {"power_method": "external-controller", "power_switch": "switch.hall_tv"}]
+
+        power.get_by_role("button", name="Test: turn off", exact=True).click()
+        expect(power.get_by_role("status")).to_have_text(WAITING)
+        test_id = str(_rows(registry, "SELECT id FROM power_requests")[0]["id"])
+        _off_thread(_recorded, registry, SERIAL, "HDMI-A-1", NO_SERIAL, data=encode_output_report(OutputReport(
+            "HDMI-A-1", True, NO_SERIAL, (), (PowerMethod.SIGNAL_OFF,), PowerMethod.EXTERNAL, _change(registry),
+            PowerResult.CONFIRMED, InForce(InForceKind.TEST, Power.OFF, test_id, 299, None), None)))
+        ask = PowerAsk(id=uuid.uuid4(), wanted=Power.OFF)
+        _says_of_its_switch(registry, 2, (SwitchedPort(output_id="HDMI-A-1", ask=ask, said=SwitchSaid(
+            output_id="HDMI-A-1", reads=Power.OFF, answered=AnsweredAsk(ask=ask.id, followed=True), waiting=None)),))
+        expect(power.get_by_role("status")).to_have_text(words("externalConfirmed", power="off"))
+        expect(power).not_to_contain_text("Display confirmed")
+        expect(power).to_contain_text(POWER["externalReads"])
 
 
 def test_an_unbound_frame_asks_which_pi_and_hdmi_port_feeds_it(page, registry):

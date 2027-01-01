@@ -145,6 +145,7 @@ from central.displays.views import (
     CorrectionEdit,
     DisplayPowerSettings,
     DisplayView,
+    ExternalSwitchView,
     FrameDisplayView,
     FramePictureView,
     FramePowerView,
@@ -174,6 +175,7 @@ from central.displays.views import (
 )
 from central.fleet.node_bus_presence import bus_links_in, node_reach
 from central.fleet.node_names import node_names_in
+from central.infra.equipment_wakes import notify_equipment_if_written_in
 from central.infra.frame_setup_rows import (
     SETUP_COLUMNS,
     SETUP_JOIN,
@@ -186,6 +188,7 @@ from central.infra.frame_setup_rows import (
 from central.infra.house_store import house_time_in
 from central.infra.kept_picture_rows import picture_to_keep
 from central.infra.listen import listen
+from central.infra.node_link_latest import latest_values_in
 from central.infra.node_link_store import PgLinkStores
 from central.infra.node_players import NODE_S_PLAYER, hold_node_in
 from central.infra.output_wakes import (
@@ -262,6 +265,7 @@ from contracts.node_press import (
     decode_stated_press,
     encode_press_terms,
 )
+from contracts.node_switch import POWER_SWITCH_KEY, PowerSwitches, decode_power_switches
 from contracts.tuning import TestPattern
 from nodeapi.buffers import KV_OPERATION_HEADER, desired_stream, state_prefix, state_stream
 from nodeapi.hub import DocumentSource
@@ -1070,7 +1074,7 @@ def output_documents(conn: Any, device_id: str, now: float, *, trials: TrialProj
     policy = power_policy_in(conn, now)
     rows = conn.execute(
         "SELECT seen.output_id, seen.display_identity, f.id AS frame_id, f.name AS frame_name, f.generation AS frame_generation, "
-        "f.configuration_revision AS frame_revision, d.id AS d_id, d.power_method, d.switch_input_on_power_on, d.never_off_on_other_input, "
+        "f.configuration_revision AS frame_revision, d.id AS d_id, d.power_method, d.switch_input_on_power_on, d.never_off_on_other_input, d.power_switch, "
         f"{PICTURE_COLUMNS}, d.hardware_restore, {_SESSION_COLUMNS}, {SETUP_COLUMNS}, seen.document_change, seen.document_digest, "
         "seen.region_change, seen.region_digest, seen.picture_change, f.calibration, "
         "seen.trial_change, seen.trial_digest, seen.trial_document, "
@@ -1199,7 +1203,7 @@ def _settings(row: Mapping[str, Any]) -> DisplaySettings | None:
     if row["switch_input_on_power_on"] is None:
         return None
     return DisplaySettings(None if row["power_method"] is None else PowerMethod(row["power_method"]),
-                           row["switch_input_on_power_on"], row["never_off_on_other_input"])
+                           row["switch_input_on_power_on"], row["never_off_on_other_input"], row["power_switch"])
 
 
 def _document_json(document: OutputDocument) -> dict[str, Any]:
@@ -1213,7 +1217,7 @@ def _display_view(row: Mapping[str, Any]) -> DisplayView:
         id=row["id"], maker=row["maker"], product=row["product"], name=row["name"], serial=row["serial"],
         tied_to_frame=row["serial"] is None, modes=tuple(ModeView(**mode) for mode in row["modes"]),
         power_method=row["power_method"], switch_input_on_power_on=row["switch_input_on_power_on"],
-        never_off_on_other_input=row["never_off_on_other_input"],
+        never_off_on_other_input=row["never_off_on_other_input"], power_switch=row["power_switch"],
         size_mm=_size_mm(row["width_mm"], row["height_mm"]))
 
 
@@ -1244,7 +1248,7 @@ class PgDisplayQueries:
         with self._db.transaction() as conn:
             frame = conn.execute(
                 f"SELECT f.device_id, f.output_id, seen.display_id, seen.display_report AS report, "  # noqa: S608
-                f"d.power_method, d.switch_input_on_power_on, d.never_off_on_other_input, seen.document, "
+                f"d.power_method, d.switch_input_on_power_on, d.never_off_on_other_input, d.power_switch, seen.document, "
                 f"{_TEST_COLUMNS} FROM frames f "
                 f"{SEEN_DISPLAY_JOIN} "
                 f"LEFT JOIN displays d ON d.id=seen.display_id "
@@ -1256,6 +1260,7 @@ class PgDisplayQueries:
             house = house_time_in(conn)
             presence = None if frame["device_id"] is None else (
                 bus_links_in(conn, (frame["device_id"],))[frame["device_id"]])
+            external = None if frame["device_id"] is None else _external_switch(conn, frame["device_id"], frame["output_id"])
         test = _power_test(frame)
         live = live_test(test, now)
         linked = None if presence is None else presence["linked"]
@@ -1267,7 +1272,8 @@ class PgDisplayQueries:
             frame_id=frame_id, status=status, device_id=frame["device_id"], output_id=frame["output_id"],
             display_id=frame["display_id"], power_method=settings.power_method,
             switch_input_on_power_on=settings.switch_input_on_power_on,
-            never_off_on_other_input=settings.never_off_on_other_input,
+            never_off_on_other_input=settings.never_off_on_other_input, power_switch=settings.power_switch,
+            external=external,
             answers=() if report is None else report.answers,
             method_in_use=None if report is None else report.method,
             test=None if live is None else PowerTestView(request_id=live.request_id, power=live.power,
@@ -1278,6 +1284,41 @@ class PgDisplayQueries:
             # its last answered read of the Node (node_bus_presence.py `BusLink`).
             last_heard_at=presence["last_heard"]
             if presence is not None and node_reach(presence) == "offline" else None)
+
+
+def _power_switches(conn: Any, device_id: str) -> PowerSwitches | None:
+    """What the Node last stated of its external controller (decision 0065). None: nothing Central holds, so its
+    release may not have the method at all: such a Node cannot read a document that names it."""
+    for latest in latest_values_in(conn, "display", POWER_SWITCH_KEY, device_id=device_id, of_players=False):
+        return latest.decoded(decode_power_switches, "power switches")
+    return None
+
+
+def _can_switch_externally(conn: Any, display_id: UUID) -> bool:
+    """Whether the external controller may be this display's method: it is already, or a Node it was seen on has it
+    (one it has moved away from may be off or older), or no Node has seen it."""
+    if conn.execute("SELECT 1 FROM displays WHERE id=%s AND power_method=%s",
+                    (display_id, PowerMethod.EXTERNAL.value)).fetchone() is not None:
+        return True
+    nodes = [row["device_id"] for row in conn.execute(_NODES_SEEING, (display_id,)).fetchall()]
+    return not nodes or any(_power_switches(conn, node) is not None for node in nodes)
+
+
+def _external_switch(conn: Any, device_id: str, output_id: str) -> ExternalSwitchView | None:
+    stated = _power_switches(conn, device_id)
+    if stated is None:
+        return None
+    said = next((port.said for port in stated.ports if port.output_id == output_id), None)
+    return ExternalSwitchView(reads=None if said is None else said.reads, waiting=None if said is None else said.waiting)
+
+
+def display_switches_in(conn: Any) -> tuple[tuple[str, str, str], ...]:
+    """(device, HDMI port, Home Assistant switch) of every display now on a port that an external controller
+    switches and that has a switch chosen."""
+    return tuple((row["device_id"], row["output_id"], row["power_switch"]) for row in conn.execute(
+        "SELECT seen.device_id, seen.output_id, d.power_switch FROM outputs seen JOIN displays d ON d.id=seen.display_id "
+        "WHERE d.power_method=%s AND d.power_switch IS NOT NULL AND seen.output_id=ANY(%s) ORDER BY 1, 2",
+        (PowerMethod.EXTERNAL.value, list(OUTPUT_IDS))).fetchall())
 
 
 @dataclass(frozen=True)
@@ -1363,16 +1404,19 @@ class PgDisplayCommands:
     def set_power_settings(self, display_id: UUID, settings: DisplayPowerSettings, *,
                            by: Actor) -> DisplayPowerSettings:
         with self._db.transaction() as conn:
+            if settings.power_method is PowerMethod.EXTERNAL and not _can_switch_externally(conn, display_id):
+                raise DisplayRefused("node_without_external_controller", 409)
             row = conn.execute(
-                "UPDATE displays SET power_method=%s, switch_input_on_power_on=%s, never_off_on_other_input=%s, "
+                "UPDATE displays SET power_method=%s, switch_input_on_power_on=%s, never_off_on_other_input=%s, power_switch=%s, "
                 "changed_at=%s, changed_by=%s "
-                "WHERE id=%s RETURNING power_method, switch_input_on_power_on, never_off_on_other_input",
+                "WHERE id=%s RETURNING power_method, switch_input_on_power_on, never_off_on_other_input, power_switch",
                 (None if settings.power_method is None else PowerMethod(settings.power_method).value,
-                 settings.switch_input_on_power_on, settings.never_off_on_other_input, _CLOCK.now_in(conn), by,
+                 settings.switch_input_on_power_on, settings.never_off_on_other_input, settings.power_switch, _CLOCK.now_in(conn), by,
                  display_id)).fetchone()
             if row is None:
                 raise DisplayRefused("unknown_display", 404)
             notify_nodes_in(conn, _NODES_SEEING, (display_id,))
+            notify_equipment_if_written_in(conn)       # Galleria is told which switch is the display's
         return DisplayPowerSettings(**row)
 
 
