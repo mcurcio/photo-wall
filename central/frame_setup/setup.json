@@ -217,7 +217,7 @@
         "close-enough": "Close enough",
         "no-lower": "It won't go lower"
       },
-      "hints": {"light-changed": "A lamp changed while you matched, so this starts again. Leave the lights as they are until it ends."},
+      "hints": {"light-changed": "{moved} changed while you matched, so this starts again. Leave the lights as they are until it ends."},
       "right": {"caption": "Right: card and screen look the same"},
       "wrong": [
         {
@@ -236,7 +236,7 @@
         "dimmer": "Dimmer",
         "close-enough": "Close enough"
       },
-      "hints": {"light-changed": "A lamp changed while you matched, so this starts again. Leave the lights as they are until it ends."},
+      "hints": {"light-changed": "{moved} changed while you matched, so this starts again. Leave the lights as they are until it ends."},
       "right": {"caption": "Right: card and screen look the same"},
       "wrong": [
         {
@@ -337,7 +337,7 @@
         "dimmer": "Dimmer",
         "close-enough": "Close enough"
       },
-      "hints": {"light-changed": "A lamp changed while you matched, so this starts again. Leave the lights as they are until it ends."},
+      "hints": {"light-changed": "{moved} changed while you matched, so this starts again. Leave the lights as they are until it ends."},
       "right": {"caption": "Right: card and screen look the same"},
       "wrong": [
         {
@@ -502,7 +502,7 @@
         "dimmer": "Dimmer",
         "close-enough": "Close enough"
       },
-      "hints": {"light-changed": "A lamp changed while you matched, so this starts again. Leave the lights as they are until it ends."},
+      "hints": {"light-changed": "{moved} changed while you matched, so this starts again. Leave the lights as they are until it ends."},
       "right": {"caption": "Right: card and screen look the same"},
       "wrong": [
         {
@@ -525,7 +525,7 @@
         "dimmer": "Dimmer",
         "close-enough": "Close enough"
       },
-      "hints": {"light-changed": "A lamp changed while you matched, so this starts again. Leave the lights as they are until it ends."},
+      "hints": {"light-changed": "{moved} changed while you matched, so this starts again. Leave the lights as they are until it ends."},
       "right": {"caption": "Right: card and screen look the same"},
       "wrong": [
         {

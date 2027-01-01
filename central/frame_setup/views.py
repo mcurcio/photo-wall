@@ -247,6 +247,7 @@ def _slots(sitting: Sitting, house: House, file: SetupFile) -> dict[str, str]:
         "lamp": "This lamp" if light is None else light.name, "level": f"{round(level * 100)} %",
         "card": f"card {sitting.card}" if len(sitting.hung) > 1 else "the card",
         "left": ", ".join(left), "count": str(len(left)), "row": str(sitting.row + 1),
+        "moved": ", ".join(house.lights[one].name for one in sitting.moved if one in house.lights) or "A lamp",
         "tool": file.tools[sitting.tool].name, "other": "" if sitting.other is None else file.tools[sitting.other].name}
 
 

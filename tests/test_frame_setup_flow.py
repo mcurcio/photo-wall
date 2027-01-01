@@ -19,6 +19,7 @@ from central.frame_setup.model import (
     House,
     HouseLight,
     Kind,
+    LitLight,
     Match,
     Screen,
     StateSeen,
@@ -28,8 +29,9 @@ from central.frame_setup.tools import ENDINGS, FIRST_EVENING, STEPS, TOOLS, Ask,
 from central.frame_setup.work_out import MODELLED, light_at_card, work_out
 from contracts.drawing import drive_at, lit, valid_drawing
 from contracts.frame_lighting import AT_FULL, FrameLighting, Paper, WashLight
-from contracts.light_physics import close_share, luminance
+from contracts.light_physics import close_share, colour_light, luminance
 from contracts.node_picture import KELVIN_MIN, NEUTRAL_SOFTWARE, DisplayLight, SoftwarePicture
+from contracts.room_light import KelvinColour
 
 WARM, NEUTRAL, DAY = (1.7, .87, .25), (1.0, 1.0, 1.0), (.95, 1.0, 1.15)
 SCREEN = Screen(3840, 2160, (400, 0, 3040, 2160), 0.25)
@@ -674,6 +676,39 @@ def test_a_lamp_that_changes_during_a_match_begins_it_again_and_only_the_new_lig
     assert person.hints.count("light-changed") == 1
     kept = [match.seen for match in world.matches if match.kind is Kind.ROOM]
     assert len(kept) == 1 and lamp not in {lit.light for lit in kept[0].lights}
+
+
+@pytest.mark.parametrize("ask", [Ask.COMPARE, Ask.COLOUR, Ask.WHERE])
+def test_a_lamp_that_changes_at_any_question_of_a_daylight_match_begins_it_again(ask):
+    """Each is the answer before the match is kept, or on the way to it."""
+    world = replace(_true_room(sun=(30.0, 180.0), day=100.0))
+    lamp = next(key for key, one in world.lamps.items() if one.level > 0)
+    outcome = run(world, ToolId.DAYLIGHT, until=lambda sitting: sitting.ask is ask)
+    assert outcome.sitting is not None
+    world.lamps[lamp].level = 0.0
+    words = {Ask.COMPARE: "same", Ask.COLOUR: "same", Ask.WHERE: "across"}
+    again = flow.answered(outcome.sitting, Answer(choice=words[ask]), world.house())
+    assert not again.keep and again.sitting is not None
+    assert (again.sitting.ask, again.sitting.card, again.sitting.hint, again.sitting.moved) == (
+        Ask.PAD, 1, "light-changed", (lamp,))
+
+
+def test_a_change_of_colour_counts_by_how_it_looks():
+    def lit_at(colour):
+        return (LitLight(light="sofa", level=1.0, colour=colour_light(colour), bulb="b"),)
+
+    def moved(one, other):
+        return bool(flow._moved(lit_at(one), lit_at(other)))
+
+    kelvin = [KelvinColour(kelvin=value) for value in (2049, 2051, 2700, 3000, 5000, 5100)]
+    assert not moved(kelvin[0], kelvin[1]) and not moved(kelvin[4], kelvin[5])
+    assert moved(kelvin[2], kelvin[3])
+
+
+def test_a_dimmed_lamp_is_back_only_at_its_level():
+    lamp = replace(_true_room().house().lights["daylight"], measured=False, dimmable=True, on=True, level=1.0)
+    assert not flow.as_asked(lamp, .3) and flow.as_asked(replace(lamp, level=.31), .3)
+    assert flow.as_asked(replace(lamp, dimmable=False), .3) and not flow.as_asked(replace(lamp, on=False), .3)
 
 
 def test_a_lamp_that_drifts_a_little_does_not_begin_the_match_again():
