@@ -1,4 +1,5 @@
-"""Every setup picture, composed from boxes (decision 0048 §3; contracts/drawing.py). Pure.
+"""The pictures of Photo Wall's own steps, composed from boxes (decision 0048 §3; contracts/drawing.py), and where a
+card hangs. The TV's are in reference.py. Pure.
 
 Lengths are the screen's pixels as it hangs. Black everywhere a picture draws nothing. A card's box is
 black, so nothing but the card is seen in it; paper is drawn round it.
@@ -15,13 +16,8 @@ from contracts.drawing import CODE_MAX, Box, Drawing, Drive, Fill, fine, flat
 CARD_MM: Final = (105.0, 148.0)         # a sheet folded in four: A4 or Letter within 4 mm
 STRIP_LEAST: Final = 0.5                # a strip narrower than this share of a card holds none
 CARD_LEAST: Final = 0.10                # of the picture's height: a card's width when no size is known
-BLACK_CODES: Final = (1, 2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20, 24, 28, 32)
-WHITE_CODES: Final = (235, 240, 244, 247, 250, 252, 253, 254)
-ROW: Final = 8                          # squares side by side, mirrored on the phone
-WHITE: Final[Drive] = (1.0, 1.0, 1.0)
-LINE: Final[Drive] = (.75, .75, .75)
-MID: Final[Drive] = (.5, .5, .5)
-PATCH: Final = 3                        # the steady patch is this part of the picture each way
+LINE: Final[Drive] = (191 / CODE_MAX,) * 3
+MID: Final[Drive] = (128 / CODE_MAX,) * 3
 
 # The grey squares, light to dark: each one's pattern, and which square's grey its lit pixels are (None:
 # full white). CROSS is square 2's light made another way: the two must agree, or this display does not
@@ -89,14 +85,6 @@ def paper(screen: Screen, drive: Drive, hung: tuple[int, ...], at: int) -> Drawi
     return tuple(boxes)
 
 
-def steady(screen: Screen, *, bright: bool) -> Drawing:
-    """One grey patch in the middle of a picture that is dark or bright."""
-    left, top, width, height = screen.picture
-    wide, tall = width // PATCH, height // PATCH
-    return (flat(left, top, width, height, WHITE if bright else (0, 0, 0)),
-            flat(left + (width - wide) // 2, top + (height - tall) // 2, wide, tall, MID))
-
-
 def even(screen: Screen) -> Drawing:
     """One plain grey all over: unevenness, and a screen that fades from the side, show best on it."""
     return (flat(*screen.picture, MID),)
@@ -105,44 +93,6 @@ def even(screen: Screen) -> Drawing:
 def black(screen: Screen) -> Drawing:
     """Nothing lit: one box, since a drawing holds at least one."""
     return (flat(*screen.picture, (0, 0, 0)),)
-
-
-def detail(screen: Screen) -> Drawing:
-    """Five patches that a display showing single pixels truly draws alike (the same half lit, two
-    ways), over thin lines on grey: sharpening gives those bright edges."""
-    left, top, width, height = screen.picture
-    side = width // 7
-    y = top + height // 6
-    boxes = [flat(left, top, width, height, (.35, .35, .35))]
-    boxes += [fine(left + side * (1 + k), y, side, height // 4, Fill.ROWS if k % 2 == 0 else Fill.CHECKER, CODE_MAX)
-              for k in range(5)]
-    low = top + height * 3 // 5
-    boxes += [flat(left + side * (1 + k), low, thick, height // 4, WHITE if k % 2 == 0 else (0, 0, 0))
-              for k, thick in enumerate((1, 1, 2, 2, 4))]
-    return tuple(boxes)
-
-
-def _row(screen: Screen, count: int, row: int, rows: int) -> list[tuple[int, int, int, int]]:
-    left, top, width, height = screen.picture
-    pitch_x, pitch_y = width // (ROW + 1), height // (rows + 1)
-    side = min(pitch_x, pitch_y) * 3 // 4
-    return [(left + pitch_x * (k + 1) - side // 2, top + pitch_y * (row + 1) - side // 2, side, side) for k in range(count)]
-
-
-def first_squares(screen: Screen) -> Drawing:
-    """BLACK_CODES on black, dark to light, ROW to a row."""
-    rows = [BLACK_CODES[i:i + ROW] for i in range(0, len(BLACK_CODES), ROW)]
-    return tuple(flat(*box, (code / CODE_MAX,) * 3) for row, codes in enumerate(rows)
-                 for box, code in zip(_row(screen, len(codes), row, len(rows)), codes, strict=True))
-
-
-def near_white(screen: Screen, row: int) -> Drawing:
-    """WHITE_CODES on full white in one of four colours: white, red, green, blue."""
-    channels = ((1, 1, 1), (1, 0, 0), (0, 1, 0), (0, 0, 1))[row]
-    ground = tuple(float(channel) for channel in channels)
-    return (flat(*screen.picture, ground),  # type: ignore[arg-type]
-            *(flat(*box, tuple(channel * code / CODE_MAX for channel in ground))  # type: ignore[arg-type]
-              for box, code in zip(_row(screen, len(WHITE_CODES), 0, 1), WHITE_CODES, strict=True)))
 
 
 def _code(drive: float) -> int:
@@ -174,5 +124,4 @@ def square(screen: Screen, fill: Fill, lit_code: int, drive: float) -> Drawing:
             flat(left + (width - side) // 2, top + (height - side) // 2, side, side, (drive,) * 3))
 
 
-__all__ = ["BLACK_CODES", "CARDS", "CROSS", "SQUARES", "WHITE_CODES", "Card", "black", "card_boxes", "cards", "detail",
-           "even", "first_squares", "glance", "near_white", "paper", "square", "steady"]
+__all__ = ["CARDS", "CROSS", "SQUARES", "Card", "black", "card_boxes", "cards", "even", "glance", "paper", "square"]

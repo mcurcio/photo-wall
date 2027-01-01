@@ -20,7 +20,6 @@ export interface Answer {
   direction?: number | null;
   lights?: RoomLightId[];
   lines?: Record<string, "done" | "not-on-tv" | "greyed-out">;
-  square?: number | null;
 }
 
 export interface AtFull {
@@ -132,6 +131,7 @@ export interface ChannelView {
 export interface ChecklistLineView {
   control: string;
   name: string;
+  no_picture: string | null;
   path: string | null;
   said: ("done" | "not-on-tv" | "greyed-out") | null;
   value: string;
@@ -462,6 +462,10 @@ export interface KelvinColour {
 
 export interface LibraryCause {
   kind: "library";
+}
+
+export interface LightChangesChange {
+  light_changes: "start-again" | "carry-on";
 }
 
 export type LightColour = KelvinColour | RgbColour;
@@ -1187,7 +1191,7 @@ export type SetupStep = "needs-a-pi" | "display-changed" | "check-position";
 export interface SetupStepView {
   buttons: ButtonView[];
   checklist: ChecklistLineView[];
-  control: "choices" | "pad" | "squares" | "lights" | "lamp" | "place" | "checklist";
+  control: "choices" | "pad" | "lights" | "lamp" | "place" | "checklist";
   hint: string | null;
   right: Sketch | null;
   say: string[];
@@ -1204,7 +1208,7 @@ export interface SetupToolView {
   lacks: ("dark" | "day") | null;
   name: string;
   of: number | null;
-  state: "to-do" | "done" | "unsure" | "patchy" | "skipped" | "drifts" | "again-light" | "again-tv" | "look-again" | "again-lamp" | "off" | "guess";
+  state: "to-do" | "done" | "unsure" | "patchy" | "skipped" | "drifts" | "limit" | "again-light" | "again-tv" | "look-again" | "again-lamp" | "off" | "guess";
   tool: ToolId;
 }
 
@@ -1214,6 +1218,7 @@ export interface SetupView {
   first_evening: ToolId[];
   frame_id: string;
   hold: HoldView | null;
+  light_changes: "start-again" | "carry-on";
   lights: SetupLightView[];
   next: ToolId | null;
   room_off: boolean;
@@ -1258,16 +1263,15 @@ export interface SignInView {
 export type SignalRange = "auto" | "full" | "limited";
 
 export interface SittingView {
+  can_carry_on: boolean;
   can_restart: boolean;
   can_skip: boolean;
   closeness: Closeness | null;
-  codes: number[];
   late: boolean;
   light: RoomLightId | null;
   low: boolean;
   narrowed: number;
   place: [number, number] | null;
-  row: number;
   sequence: number;
   shown: boolean;
   sitting_id: string;
@@ -1335,7 +1339,7 @@ export type StatedKelvin = number;
 
 export type StatusWord = "not-showing" | "cant-tell" | "needs-a-look" | "getting-ready" | "showing" | "resting";
 
-export type StepId = "better-after" | "tv-settings" | "tv-changed" | "tv-photo" | "black" | "black-still" | "band" | "band-fix" | "band-again" | "holds" | "holds-fix" | "holds-again" | "reaches" | "hang" | "hang-three" | "brightness" | "brightness-phone" | "colour" | "greys" | "grey-square" | "grey-back" | "room" | "lamps-off" | "rest" | "lamp-where" | "lamp" | "lamp-low" | "lamp-compare" | "lamp-next" | "lamp-last" | "together" | "room-again" | "daylight" | "daylight-compare" | "daylight-where" | "shadows" | "difference" | "difference-before" | "seat-glass" | "seat-even" | "seat-angle" | "whites" | "changed" | "changed-lamp";
+export type StepId = "better-after" | "tv-settings" | "tv-changed" | "tv-photo" | "black" | "black-still" | "band" | "band-fix" | "band-again" | "lines" | "lines-fix" | "whites" | "contrast-fix" | "colour-fix" | "paper" | "dark" | "dark-fix" | "holds" | "holds-fix" | "reaches" | "hang" | "hang-three" | "colour" | "greys" | "grey-square" | "grey-back" | "room" | "room-known" | "lamps-off" | "rest" | "lamp-where" | "lamp" | "lamp-low" | "lamp-compare" | "lamp-next" | "lamp-last" | "together" | "room-again" | "daylight" | "daylight-compare" | "daylight-where" | "shadows" | "difference" | "difference-before" | "seat-glass" | "seat-even" | "seat-angle" | "changed" | "changed-lamp";
 
 export interface StepView {
   numbers: Record<string, number>;

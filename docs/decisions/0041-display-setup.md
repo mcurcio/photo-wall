@@ -11,6 +11,8 @@
 
 ## The owner's words
 
+The current list, with each one's check, is [setup requirements](../setup-requirements.md); it wins over this table.
+
 | Words | Source | Kind | Taken as |
 |---|---|---|---|
 | "I need both a simpler process, and more control and flexibility to finely tune cheap displays" | owner, 2026-12-16 | goal | one simple path, every part reachable in All settings |
