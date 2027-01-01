@@ -193,7 +193,7 @@ class Presenting(Model):
     """What the Player presents on a Frame now (decision 0039): of the composition its Output last
     acknowledged drawing for this binding, the topmost layer that can be seen and carries a photo
     (player/visibility.py `visible_now`, a layer with a `variant`): its `assignment_id` (a continuation
-    slot's own generated id), its photo (`asset_id`: the variant's, Photo Wall's own id, never an Immich
+    slot's own generated id), its photo (`asset_id`: the variant's, Hearth's own id, never an Immich
     one), since when (show time) that layer has been the one presented there, the window of the photo
     it draws (`window`: left, top, right, bottom in fractions of the photo, contracts/photo_crop.py
     `crop_window` as player/planes.py draws it) and the Frame's shape it draws that window at (`aspect`,

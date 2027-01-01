@@ -823,7 +823,7 @@ class Registry:
         Caller holds Coordination→Runtime, then the device fence and session locks. This method
         owns the persistent Frame calibration and lighting (the lighting rides the binding beside the
         calibration and is saved with it; it never changes the Frame output). It never interprets
-        trial evidence. It is a kept Position write: a change made outside Photo Wall is recorded
+        trial evidence. It is a kept Position write: a change made outside Hearth is recorded
         first, then the Save's kept-saved entry
         (the trial's `session_id`, and `restored_from` when its draft came from a Restore), in this
         transaction. A box always lies on its screen (contracts/frame_fit.py `FrameBox`), so Save

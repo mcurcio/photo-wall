@@ -1,4 +1,4 @@
-# Photo Wall requirements
+# Hearth requirements
 
 **Status: Requirements.** This document defines the product model, terminology, and behavioral constraints. The [architecture](architecture.md) and [execution contract](execution-contract.md) describe the proposed implementation. Open policy choices are tracked in [design decisions](design-decisions.md); delivery scope and acceptance evidence belong in the [implementation plan](implementation-plan.md) and [validation guide](validation.md).
 
@@ -8,7 +8,7 @@ Mandatory development requirements are defined in [CONTRIBUTING](../CONTRIBUTING
 
 Present physically framed displays as a coherent, centrally managed media environment. Ordinary operation should feel like a collection of photographs, with restrained video and occasional coordinated effects. Stillness, appropriate content, and continuity are part of the experience.
 
-Immich remains the system of record for media and library metadata. Photo Wall owns installation configuration, presentation policy, scheduling, spatial assignment, calibration, and execution. It may retain wall-specific configuration and display history without becoming a second general-purpose photo library.
+Immich remains the system of record for media and library metadata. Hearth owns installation configuration, presentation policy, scheduling, spatial assignment, calibration, and execution. It may retain wall-specific configuration and display history without becoming a second general-purpose photo library.
 
 ## Central media boundary
 
@@ -22,7 +22,7 @@ This boundary applies to Player software, configuration, protocols, and network 
 
 [Decision 0006](decisions/0006-central-authority-and-stateless-players.md) records the accepted implementation consequences of this boundary.
 
-All durable Photo Wall state belongs to central components. PostgreSQL owns Installation intent, equipment records and bindings, authored/runtime/planning state, secured assignments, execution coordination, media lifecycle and references, and provisioning/release trials. The central task queue is also a PostgreSQL dependency. Player packages must exclude central persistence and queue dependencies.
+All durable Hearth state belongs to central components. PostgreSQL owns Installation intent, equipment records and bindings, authored/runtime/planning state, secured assignments, execution coordination, media lifecycle and references, and provisioning/release trials. The central task queue is also a PostgreSQL dependency. Player packages must exclude central persistence and queue dependencies.
 
 The replaceable Player application retains no durable identity, database, execution journal, authoritative cache metadata or independently managed update slot. Each application startup creates fresh session credentials; central issues a new authority epoch and sends current configuration and assignments. Old-session grants must be rejected. A cache is optional, bounded, disposable, and untrusted until exact bytes are validated. Base-owned App Lifecycle may keep boot-scoped, disposable mutation journals and verified app-private roots; Central owns durable desired policy and recovery records across PXE reboots. Loss of local files may delay readiness but must not change centrally secured content or Frame binding.
 
@@ -36,7 +36,7 @@ The owner stated U1–U8 on 2026-09-27, added U9 on 2026-09-29, and clarified th
 
 | ID | Requirement |
 |---|---|
-| U1 | **Never dark by failure.** A failure never leaves a Frame's display dark. At minimum it shows an error page, which is Photo Wall's own rendered page, not operating-system UI. That page lets the owner see that the operating system loaded even though the application layer could not run. Intended darkness stays allowed: authored ([Good night](#reference-experiences), [fading to black](#black-and-transparency), a dark Scene) or operational (Night off, All off and other holds, a power test). A Frame dark on purpose reads Resting. A failure during intended darkness does not turn the display on: the console shows it at once, the display when it is next due on (amended 2026-10-12, owner: "Amend U1", [system gate](https://claude.ai/artifact/HHNRy2Hs1CpEm5VVK58DWm); Pause left the list of intended darkness on 2026-11-22, owner: "I'll take your recommendations", [0036, finding F3](decisions/0036-home-frame-status-and-wall-actions.md#pause)). U1 applies from the moment the operating system is up. The error page must not depend on the Player package, because provisioning can fail before that package is installed. |
+| U1 | **Never dark by failure.** A failure never leaves a Frame's display dark. At minimum it shows an error page, which is Hearth's own rendered page, not operating-system UI. That page lets the owner see that the operating system loaded even though the application layer could not run. Intended darkness stays allowed: authored ([Good night](#reference-experiences), [fading to black](#black-and-transparency), a dark Scene) or operational (Night off, All off and other holds, a power test). A Frame dark on purpose reads Resting. A failure during intended darkness does not turn the display on: the console shows it at once, the display when it is next due on (amended 2026-10-12, owner: "Amend U1", [system gate](https://claude.ai/artifact/HHNRy2Hs1CpEm5VVK58DWm); Pause left the list of intended darkness on 2026-11-22, owner: "I'll take your recommendations", [0036, finding F3](decisions/0036-home-frame-status-and-wall-actions.md#pause)). U1 applies from the moment the operating system is up. The error page must not depend on the Player package, because provisioning can fail before that package is installed. |
 | U2 | **Recovery time.** After a whole-house power restore, every Frame shows photos within a couple of hours. The slowest link is gigabit. |
 | U4 | **Media that cannot be fetched.** The base-owned Display Host can keep an operational diagnostic above Player content and show a bounded media fault supplied by the Player; the Player may continue showing its last valid image. Central distinguishes a silent Player application from an unobserved Host Management agent, whether or not the Player is bound to a Frame. |
 | U6 | **Error detail.** A Frame shows a short base error page or operational overlay while its display backend works. The Central console shows a detailed, named cause with source and last evidence time. When Central cannot reach a layer, it says when it last heard from that layer; it does not infer a cause or claim visible pixels. |
@@ -48,7 +48,7 @@ Assumption, not an owner statement: before the operating system is up, the text 
 
 The diagnostic overlay is base-owned operational display state, not authored Scene content in the sense of [progression and visibility](#progression-visibility-and-target-control). Player-supplied measurements retain their provenance and age; software gain is not presented as measured panel brightness.
 
-A connected Output with no Frame binding shows a Photo Wall diagnostic on that
+A connected Output with no Frame binding shows a Hearth diagnostic on that
 display. It identifies the Output and, after Central has accepted enrollment and
 configuration, the Player, so an operator can distinguish a booted, connected
 Player from a dark display. It must not claim that content is playing. Binding
@@ -183,7 +183,7 @@ Immich query results can change asynchronously during a Run. New holiday photos 
 
 An AssetSource has no fixed upstream membership ceiling. Central discovers and revisits large or changing matches incrementally, with bounded requests, work, preparation, and storage. A large result is not itself an incompatible Source; incomplete discovery, upstream failure, and a truly empty result remain distinct. Before entering filters, the operator chooses the upstream connection and can inspect actual matching photos/videos through a paged operator view before and after saving. These views do not put upstream credentials or direct upstream access in Players.
 
-**One Immich query per Photo source, and exclusions.** The owner, 2026-09-28: "immich should be the computation engine as much as possible", with each photo-source configuration mapping to one Immich query. Immich's search has no "not", so an exclusion cannot sit inside that one query. Delivery 4 reads the rule this way: the include query is one Immich query; each exclusion (an album, a person, a tag, screenshots) is one more Immich query, read whole on every check; Photo Wall only subtracts their answers and never computes a filter of its own. **This reading is a choice made on 2026-10-11, in an overnight build with no owner gate, for the owner to confirm; it is not his statement.** If he meant one query literally, album, person and tag exclusions leave delivery 4 ([media module](module-media.md#photo-source-queries)).
+**One Immich query per Photo source, and exclusions.** The owner, 2026-09-28: "immich should be the computation engine as much as possible", with each photo-source configuration mapping to one Immich query. Immich's search has no "not", so an exclusion cannot sit inside that one query. Delivery 4 reads the rule this way: the include query is one Immich query; each exclusion (an album, a person, a tag, screenshots) is one more Immich query, read whole on every check; Hearth only subtracts their answers and never computes a filter of its own. **This reading is a choice made on 2026-10-11, in an overnight build with no owner gate, for the owner to confirm; it is not his statement.** If he meant one query literally, album, person and tag exclusions leave delivery 4 ([media module](module-media.md#photo-source-queries)).
 
 **Enforce compatibility before preference-based selection.** Frames may differ in aspect ratio, physical size, resolution, and playback capability.
 
@@ -253,9 +253,9 @@ The [design decisions](design-decisions.md) track unresolved arbitration, nested
 
 The owner said these on 2026-10-09 (chat) while reviewing the operator console. They are kept in his words, with the question each answered; where he wrote "could", "hoping" or "consider", that is how strongly they bind. The proposed design is the [operator console design](operator-console-design.md), its decisions are [0019](decisions/0019-first-principles-console.md), and the [roadmap](roadmap.md) orders the work.
 
-| Context | The owner's words | What it asks of Photo Wall |
+| Context | The owner's words | What it asks of Hearth |
 |---|---|---|
-| His broadest ask, unprompted | "Central needs another UI pass to make sure that all of the features are being exposed on the UI." | The console exposes every feature Photo Wall has. |
+| His broadest ask, unprompted | "Central needs another UI pass to make sure that all of the features are being exposed on the UI." | The console exposes every feature Hearth has. |
 | Unprompted, in the same message | "I cant find some of the simple config knobs, like how do i set the visible frame position on a display? how do i control the CEC power? how do i change the brightness and contrast?" | A Frame's visible position on its display, display power and brightness and contrast can be found and set in the console. |
 | Asked how Night off should work (a power window, or a dark Scene that turns displays off) | "I like the idea of a native power schedule, yeah. But I also want home automation inputs, so also consider how this system might be exposed to home assistant." | He likes a native power schedule. He wants home-automation inputs, and asks that exposing the system (not only display power) to Home Assistant be considered. |
 | Asked whether power is its own concept or part of Scenes | "I meant power as a unique concept, but it could go either way. Or both." | He meant power as its own concept; either way, or both, could work. |
@@ -265,7 +265,7 @@ The owner said these on 2026-10-09 (chat) while reviewing the operator console. 
 
 On 2026-10-10 (chat, and the [1c gate page](https://claude.ai/artifact/GngF5gqPdD6f1PYayGHiZd)) he said these about where a Frame's picture sits. His gate answers are current choices, not fixed requirements; they change two written rules of the console design: Cover replaces the skewing fit as every Frame's default, and Trim edges is gone ([operator console design §5](operator-console-design.md#5-the-frame-page)).
 
-| Context | The owner's words | What it asks of Photo Wall |
+| Context | The owner's words | What it asks of Hearth |
 |---|---|---|
 | Unprompted, on the position editor | "Today it assumes a perspective transform to fit perfectly within the 4 corners, but I think a "cover" default is more likely plus an optional rotation angle. Cover means to ensure that the image is large enough for all 4 corners to fit inside, without skewing" | A Cover fit, unskewed and large enough to hold all four corners, with an optional rotation angle. |
 | Asked whether existing Frames stay on the skewing fit or switch to Cover | "Switch to cover. It's a more sensible default, and skewing transforms or rotations should be an explicit opt in" | Every Frame uses Cover; skewing is an explicit opt-in. |
@@ -276,7 +276,7 @@ On 2026-10-10 (chat, and the [1c gate page](https://claude.ai/artifact/GngF5gqPd
 
 On 2026-10-17 (chat) he asked for the Pi's graphics hardware to be used to its full advantage, and on 2026-10-17 and 2026-10-18 answered the render redesign's gate page ([Pictures on the Pi](https://claude.ai/artifact/QCAypbDziqVMxh7t5DEVHT)). His gate answers are current choices, not fixed requirements; they replace the 2026-10-10 answers above on Cover, Corners, rotation and the four corners: a Frame is now one upright rectangle and a screen turns only as a whole ([0029](decisions/0029-render-planes.md)).
 
-| Context | The owner's words | What it asks of Photo Wall |
+| Context | The owner's words | What it asks of Hearth |
 |---|---|---|
 | Unprompted, 2026-10-17 | "The pi hardware is very graphics oriented, and we should be using it to its full advantage. How should the node architecture change to optimize rendering?" | Use the Pi's GPU and display controller for what they do best. |
 | Unprompted, 2026-10-17 | "We should unify the concepts as much as possible. Photos and video should share the same scale and crop pipeline" | One crop and scale path for photos and video. |
@@ -289,10 +289,10 @@ On 2026-10-17 (chat) he asked for the Pi's graphics hardware to be used to its f
 
 On 2026-10-13 (chat), on making the tuning loop readable by the agent, he chose configuration snapshots. Sending phone photos of the wall to the agent while tuning is the main loop's reading of that loop, not his words. His two answers are current choices; the design is [0025](decisions/0025-configuration-snapshots.md).
 
-| Context | The owner's words | What it asks of Photo Wall |
+| Context | The owner's words | What it asks of Hearth |
 |---|---|---|
 | On making the tuning loop readable by the agent | "how can we improve the tuning flow so that you can read the values as we go?" | The values on the wall while he tunes can be read afterwards. |
-| Offered three options: match a photo in the console (1), values printed on the pattern (2), a picture change history (3) | "1 and 3 are interesting. i like the value of 3 as "configuration snapshots" so it keeps a history of what has been done in the past." | Photo Wall keeps a history of the configuration over time: configuration snapshots. |
+| Offered three options: match a photo in the console (1), values printed on the pattern (2), a picture change history (3) | "1 and 3 are interesting. i like the value of 3 as "configuration snapshots" so it keeps a history of what has been done in the past." | Hearth keeps a history of the configuration over time: configuration snapshots. |
 | On option 1, in the same message | "1 is probably harder to do in a wholly automated fashion because the algorithm would have to deal with noisy pictures. its easier for you (an LLM) to deal with bad picture quality" | No photo-matching algorithm for now; the agent reads the photos. |
 | Asked what a snapshot holds | "Everything per Display+Frame (Recommended)" | The Display's picture (hardware and software settings, LUT, signal range, test pattern) and the Frame's position, mat and lights. |
 | Asked how a snapshot is used | "View and restore (Recommended)" | A list with each change's time and values; Restore loads one into the editor, and he still presses Done. |

@@ -3,7 +3,7 @@ snapshots" that keep "a history of what has been done in the past"; migration 09
 
 Two kinds of entry, each written where its state converges and never by an editor:
 
-- **Kept** entries, keyed by Display: what Photo Wall keeps, appended by the one kept write
+- **Kept** entries, keyed by Display: what Hearth keeps, appended by the one kept write
   (central/infra/display_store.py `write_picture`: Done and Copy), numbered per Display in commit
   order under the Display's row lock. A kept write that finds the stored values differ from the
   Display's newest kept entry first appends an unrecorded one (`unrecorded_record`, design rule 3),
@@ -37,7 +37,7 @@ class PictureEntryKind(StrEnum):
     KEPT_COPIED = "kept-copied"             # Copy wrote another Display's values here
     KEPT_SET_UP = "kept-set-up"             # the setup by eye worked these values out (decision 0048)
     KEPT_UNRECORDED = "kept-unrecorded"     # the stored values differed from the newest kept entry when a
-                                            # kept write came: changed outside Photo Wall at an unknown
+                                            # kept write came: changed outside Hearth at an unknown
                                             # time before `at` (a migration, a repair)
     SENT_DRAFT = "sent-draft"               # an open session's draft (and test pattern): not kept
     SENT_BACK = "sent-back"                 # Revert or a lapse put the wall back from a draft; nothing kept

@@ -44,7 +44,7 @@ class ProviderView(Model):
 
 
 class AccessView(Model):
-    """Settings › People and access: how this Photo Wall lets people in, wherever it asks (never
+    """Settings › People and access: how this Hearth lets people in, wherever it asks (never
     `open`, which is one address's)."""
     method: SignInMethod
     provider: ProviderView | None

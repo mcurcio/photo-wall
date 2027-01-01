@@ -2,7 +2,7 @@
 
 light(d) = ((d + lift) / (1 + lift)) ^ power, its value at 0 taken off and full kept at 1 (BT.1886's
 form; lift 0 is a plain power). `fitted` finds them from squares matched to fine patterns whose light
-is known; `correction_for` bends Photo Wall's output so that it lands on the display curve the Player
+is known; `correction_for` bends Hearth's output so that it lands on the display curve the Player
 starts from (contracts/display_curve.py). A display already within a code and a half of it needs
 nothing: "a high quality display hopefully doesnt need any software calibrations" (owner, 2026-12-16).
 """

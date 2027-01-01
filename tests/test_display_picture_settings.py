@@ -1,4 +1,4 @@
-"""Picture settings on the Display: the display's own and Photo Wall's, each on its own (decision
+"""Picture settings on the Display: the display's own and Hearth's, each on its own (decision
 0022, the picture split, slice S2; roadmap 1c's Live model; owner, 2026-10-12: "i might set hardware
 brightness to 46% AND the software brightness to 114%").
 
@@ -515,7 +515,7 @@ def test_revert_puts_a_code_set_only_in_the_session_back_to_the_pis_first_before
 
 
 def test_a_value_changed_on_the_displays_buttons_is_shown_and_not_written_back(registry):
-    """(14) The main loop's addition (2026-10-12): the Pi's re-read says 40 where Photo Wall set 46 ->
+    """(14) The main loop's addition (2026-10-12): the Pi's re-read says 40 where Hearth set 46 ->
     the row says so, with no new picture change; not while the Pi has not carried out the value in
     force (E-PS-S4's gate: a report answering the document of 46 says nothing of a draft of 50),
     nor when the display did not take the write. Mutation probe: `hardware_answered` ignores the

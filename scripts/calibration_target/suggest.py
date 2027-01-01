@@ -40,17 +40,17 @@ Library steps (owner, 2026-10-14: "Make sure that you are using standard librari
 the algorithm"): the sRGB transfer function is colour-science's; both exponent fits are
 scipy.optimize.minimize_scalar (bounded). Kept by hand, each with its reason: the whole-step knob
 search (no library integer search fits whole steps with a cost per step from neutral, in 15 lines)
-and `_kelvin_of` (it inverts Photo Wall's own kelvin table, contracts/kelvin.py; a library's
+and `_kelvin_of` (it inverts Hearth's own kelvin table, contracts/kelvin.py; a library's
 correlated colour temperature is a different scale).
 
 As built (.claude/errata.md, calibration targets reader R2):
 - The white colour's kelvin is the colour temperature whose white (`kelvin_white`, interpolated
   between the table's rows) has the channel balance of screen white over paper white, read as a
-  Photo Wall colour temperature against KELVIN_WHITE: below it the screen is warmer than the paper
+  Hearth colour temperature against KELVIN_WHITE: below it the screen is warmer than the paper
   (COOLER), above it bluer (WARMER). With the paper under 6500 K light it is the kelvin difference
   itself; under warmer light it is the same step in mireds, so larger in kelvin.
 - The tone's gamma is the exponent q for which the greys' shares, encoded as sRGB, best follow
-  signal ** q (least squares on the encoded values), as Photo Wall's own gamma acts: gamma 2.2 q,
+  signal ** q (least squares on the encoded values), as Hearth's own gamma acts: gamma 2.2 q,
   its gap 2.2 (q - 1). A display following sRGB has q = 1 exactly.
 - The post-software display is k (decode(signal) ** p) per channel above its black, its one p
   fitted to the greys' shares and k to the white. A knob away from neutral costs KEEP_SPREADS
@@ -137,7 +137,7 @@ KNOBS: Final[dict[str, tuple[int, int, int, int]]] = {   # name -> (neutral, min
 }
 WHITE_KNOB: Final = "contrast_percent"      # the one knob that raises the white sent (below neutral)
 _ROUNDS: Final = 6
-GAMMA_FIT: Final = (1.0, 4.0)               # the display gamma the tone fit searches (Photo Wall's units)
+GAMMA_FIT: Final = (1.0, 4.0)               # the display gamma the tone fit searches (Hearth's units)
 EXPONENT_FIT: Final = (0.5, 2.0)            # the post-software display's exponent over sRGB
 
 
@@ -265,7 +265,7 @@ def _kelvin(white: np.ndarray, spread: float) -> tuple[float, float]:
 
 
 def _gamma(tone: Sequence[ToneStep]) -> tuple[float, float]:
-    """The display's gamma read as Photo Wall's gamma would give it on an sRGB display, and how far
+    """The display's gamma read as Hearth's gamma would give it on an sRGB display, and how far
     the greys' spreads move it."""
     signals = np.array([step.signal for step in tone])
     shares = np.array([float(LUMINANCE @ np.array(step.share.value)) for step in tone])

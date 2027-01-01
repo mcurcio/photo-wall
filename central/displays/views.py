@@ -166,7 +166,7 @@ class DisplayPowerSettings(Model):
 
 
 # The Picture tab's shapes (roadmap 1c's Live model; decision 0022, the picture split, slice S2):
-# two sections, Display (hardware) and Photo Wall (software). A hardware value None is "as the
+# two sections, Display (hardware) and Hearth (software). A hardware value None is "as the
 # display has it" (nothing set).
 
 class PictureSessionView(Model):
@@ -234,7 +234,7 @@ class HardwareSettingView(Model):
 
 
 class SoftwarePictureView(Model):
-    """The Photo Wall (software) section's values in force (contracts.node_picture.SoftwarePicture's
+    """The Hearth (software) section's values in force (contracts.node_picture.SoftwarePicture's
     ranges). Room light (decision 0028) removed the print look's sliders and LUT: the Frame's paper
     replaces them."""
     contrast_percent: SoftwarePercent
@@ -263,7 +263,7 @@ class HardwareEdit(Model):
 
 
 class SoftwareEdit(Model):
-    """POST /v1/operator/picture-sessions/{session_id}/software-edits: one of Photo Wall's numeric settings."""
+    """POST /v1/operator/picture-sessions/{session_id}/software-edits: one of Hearth's numeric settings."""
     setting: SoftwareSetting
     value: int                                      # percent, kelvin or tenths, by setting
     expected_sequence: Annotated[int, Field(ge=1)]
@@ -411,7 +411,7 @@ class PictureRestoreResult(Model):
 
 
 def software_view(software: SoftwarePicture) -> SoftwarePictureView:
-    """The Photo Wall section's values. The one mapping of a SoftwarePicture to its view: the Picture
+    """The Hearth section's values. The one mapping of a SoftwarePicture to its view: the Picture
     tab's read and every picture history entry."""
     return SoftwarePictureView(contrast_percent=software.contrast_percent,
                                colour_temperature_kelvin=software.colour_temperature_kelvin,

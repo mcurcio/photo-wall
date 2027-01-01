@@ -733,7 +733,7 @@ def _daylight(reader: _Reader, solved: _Solved) -> tuple[tuple[DaylightSeen, ...
 
 
 def software_trimmed(software: SoftwarePicture, was: TrimSeen | None, now: TrimSeen | None) -> SoftwarePicture:
-    """Photo Wall's colour temperature and gamma moved by what a trim's steps changed: those typed by hand
+    """Hearth's colour temperature and gamma moved by what a trim's steps changed: those typed by hand
     stay under them."""
     before, after = was or TrimSeen(), now or TrimSeen()
     kelvin = software.colour_temperature_kelvin - TRIM_KELVIN * (after.warmer - before.warmer)
@@ -743,7 +743,7 @@ def software_trimmed(software: SoftwarePicture, was: TrimSeen | None, now: TrimS
 
 
 def can_trim(worked: Worked | None, software: SoftwarePicture, *, brighter: int = 0, warmer: int = 0, shadows: int = 0) -> bool:
-    """Whether these further steps stay within what a display and Photo Wall's settings take: a step cut short
+    """Whether these further steps stay within what a display and Hearth's settings take: a step cut short
     would not come back whole."""
     kelvin = software.colour_temperature_kelvin - TRIM_KELVIN * warmer
     lux = None if worked is None else worked.display.matched_lux / TRIM_LIGHT ** brighter

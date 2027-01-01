@@ -1,7 +1,7 @@
 """A Display's hardware picture settings against what its display offers, pure (decision 0022;
 the picture split, slices S2 and S4).
 
-The display settings someone set in Photo Wall are stored on the Display by MCCS code
+The display settings someone set in Hearth are stored on the Display by MCCS code
 (central/displays/picture.py `DisplayPicture.hardware`); what the display offers is observed, read
 from the Output's recorded picture report (`contracts.node_picture.PictureReport.offered`). This
 module holds every rule that reads one against the other, one home each:
@@ -20,9 +20,9 @@ module holds every rule that reads one against the other, one home each:
 - **The tab's rows** (`hardware_rows`): every offered setting and every set code, in picture-list
   order.
 - **Changed on the display's buttons** (`changed_on_buttons`; 1c's re-read, kept by the main
-  loop's addition, 2026-10-12): a value set in Photo Wall that the display's latest read
+  loop's addition, 2026-10-12): a value set in Hearth that the display's latest read
   (`HardwareSetting.current`) says is otherwise, while the display is connected, once the Pi
-  carried out the picture change in force and took the write (or needed none). Photo Wall does not
+  carried out the picture change in force and took the write (or needed none). Hearth does not
   write it back until that setting is set again, or the display is carried out anew.
 
 Which value a setting takes is the contract's (`HardwareRange.holds`); this module asks it.
@@ -136,7 +136,7 @@ def kept_report(previous: PictureReport | None, report: PictureReport) -> Pictur
 
 def changed_on_buttons(value: int | None, offered: HardwareSetting | None, result: HardwareResult | None, *,
                        answered: bool) -> bool:
-    """Whether the display now holds a value set in Photo Wall otherwise (someone used its own
+    """Whether the display now holds a value set in Hearth otherwise (someone used its own
     buttons): `value` is set, the display's latest read (`offered.current`, the Pi's last read of the
     code, a write's read-back and the periodic re-read included) answered and differs from it, the
     report `answered` the picture change that carries `value`, and that change's write of the code

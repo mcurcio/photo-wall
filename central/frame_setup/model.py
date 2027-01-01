@@ -193,7 +193,7 @@ class TypedSeen(Model):
     corrected: bool = False                                 # the correction changed, to `tone` and `matrix`
     tone: tuple[tuple[int, ...], ...] | None = None
     matrix: tuple[float, ...] | None = None
-    kelvin: bool = False                                    # Photo Wall's colour temperature
+    kelvin: bool = False                                    # Hearth's colour temperature
     gamma: bool = False                                     # its gamma
     lights: tuple[FrameLight, ...] = ()                     # every view of each light changed
     changed_lights: tuple[RoomLightId, ...] = ()            # those lights, one with no view here removed
@@ -281,7 +281,7 @@ class House:
     lights: Mapping[RoomLightId, HouseLight]
     matches: tuple[Match, ...]                  # standing, oldest first
     responses: Mapping[RoomLightId, Callable[[float], float]] = field(default_factory=dict)  # metered dimming
-    software: SoftwarePicture = NEUTRAL_SOFTWARE            # Photo Wall's own settings, a trim's steps in them
+    software: SoftwarePicture = NEUTRAL_SOFTWARE            # Hearth's own settings, a trim's steps in them
     dimming: Mapping[str, Dimming] = field(default_factory=dict)    # by kind of bulb, found at the other Frames
     light_changes: LightChanges = "start-again"             # as chosen for this Frame
 

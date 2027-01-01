@@ -1,4 +1,4 @@
-# Photo Wall common PXE tree filename policy for tftpd-hpa.
+# Hearth common PXE tree filename policy for tftpd-hpa.
 #
 # Rules are evaluated top-to-bottom.  The deny rules run before the one
 # permitted rewrite, so a serial prefix cannot hide an unsafe path.

@@ -386,7 +386,7 @@ def test_asking_again_after_the_pi_ended_it_gives_a_new_ask_and_change(registry)
 
 
 def test_copy_never_carries_the_signal_range(registry):
-    """(7) Copy follows each TV: the target keeps its own range; Photo Wall's values copy as before.
+    """(7) Copy follows each TV: the target keeps its own range; Hearth's values copy as before.
     Mutation probe: copied() uses source.signal_range -> the target reads full."""
     pi_a, pi_b = enroll_pi(registry, "pi-a"), enroll_pi(registry, "pi-b")
     _bind(registry, _frame(registry, "a"), pi_a, "HDMI-A-1")

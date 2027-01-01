@@ -55,7 +55,7 @@ def test_the_plan_tries_the_preview_then_the_full_resolution_copy(asset, needs, 
 def test_an_unedited_original_immich_serves_as_itself_but_photo_wall_cannot_read(original_type,
                                                                                  known):
     """Immich keeps no full-size copy of an unedited GIF or BMP and serves its original for
-    "fullsize": the preview is the only copy Photo Wall can read, even when it is small."""
+    "fullsize": the preview is the only copy Hearth can read, even when it is small."""
     assert fetch_plan(photo(original_type=original_type), (UHD,), known, None) == ("preview",)
     assert fetch_plan(photo(original_type=original_type), (), {}, None) == ("preview",)
     assert fetch_plan(photo(edited=True, original_type=original_type), (UHD,), {},

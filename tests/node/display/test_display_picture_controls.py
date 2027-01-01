@@ -1,4 +1,4 @@
-"""The Pi carries out each picture document, the display's own settings and Photo Wall's each on
+"""The Pi carries out each picture document, the display's own settings and Hearth's each on
 its own (decision 0022; the picture split, slices S1 and S3; appliance/display_host/picture.py,
 from roadmap 1c's controller).
 
@@ -320,7 +320,7 @@ def test_a_list_setting_is_offered_read_only_with_its_byte(display, running):
 
 def test_a_batch_that_does_not_finish_leaves_the_list_unknown_until_the_next_ask(display, running, caplog):
     """Acceptance 5: one batch's `read_many` is None (its getvcp hangs past the hold) -> offered
-    None and nothing written, while the change is answered with no result, so Photo Wall's group
+    None and nothing written, while the change is answered with no result, so Hearth's group
     is not held by the display's (the fix pass: "a change is answered while its hardware waits");
     the next ask, ASK_AGAIN_SECONDS later, completes it and the waiting change is carried out.
     Mutation probes: `PictureListAsker.ask` returns the finished batches when one is None ->
@@ -415,7 +415,7 @@ def test_the_displays_light_rides_the_operations_as_given():
 
 
 def test_the_base_page_names_the_displays_brightness_only():
-    """Photo Wall has no brightness of its own since decision 0028: the line names the display's."""
+    """Hearth has no brightness of its own since decision 0028: the line names the display's."""
     assert brightness_line(DisplayBrightness(46, True, True)) == "Brightness: display 46 %"
     assert brightness_line(DisplayBrightness(60, False, True)) == "Brightness: display 60 %"
     assert brightness_line(DisplayBrightness(60, True, False)) == "Brightness: the display did not take it"

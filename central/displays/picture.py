@@ -3,8 +3,8 @@
 
 A Display keeps two groups of picture settings, never coupled (owner, 2026-10-12: "i want to
 independently control the hardware from the software"): **hardware values**, only the display
-settings someone set in Photo Wall, by MCCS code (an absent code is "as the display has it": the
-Pi never writes it), and **software values**, Photo Wall's group (contrast, colour temperature and
+settings someone set in Hearth, by MCCS code (an absent code is "as the display has it": the
+Pi never writes it), and **software values**, Hearth's group (contrast, colour temperature and
 gamma), always complete. No rule here reads one group to decide the other. Room light (decision 0028;
 owner, 2026-10-15, Q2 "the paper replaces them") removed the print look's brightness, saturation,
 highlight rolloff, black floor and LUT from the Display and added a fourth group, the **Display's
@@ -17,7 +17,7 @@ One home each for:
 - **The picture session** (the Live model; central/live_session.py): edits go to a draft that is
   in force while the session is live (`effective_picture`, `tab_picture`); Done stores the draft;
   Revert ends the lease, and Revert or the lease running out puts back what was in force before.
-  The stored values never change: Photo Wall keeps what it kept (`tab_picture`), and a touched
+  The stored values never change: Hearth keeps what it kept (`tab_picture`), and a touched
   hardware code that was "as the display has it" stays so. Putting the display back is a one-time
   instruction, never a stored value: an ended session's `restore_of` (each such code at the value
   the Pi read just before its first write in the session, when one is known: `with_befores`, from
@@ -89,7 +89,7 @@ TEST_PATTERN_IDLE_SECONDS: Final = 60.0   # ... while it asks a test pattern (`i
 
 
 class SoftwareSetting(StrEnum):
-    """Photo Wall's picture settings, as the routes name them (the ranges are
+    """Hearth's picture settings, as the routes name them (the ranges are
     contracts.node_picture's `SoftwarePicture`)."""
     CONTRAST = "contrast"                       # #112, percent 0..150
     COLOUR_TEMPERATURE = "colour-temperature"   # #113, kelvin
@@ -212,7 +212,7 @@ def edited_hardware(session: PictureSession, code: VcpCode, value: int | None, *
 
 def edited_software(session: PictureSession, setting: SoftwareSetting, value: int, *,
                     expected_sequence: int, now: float) -> PictureSession:
-    """The session after one of Photo Wall's numeric edits. PictureRefused: session_ended,
+    """The session after one of Hearth's numeric edits. PictureRefused: session_ended,
     stale_sequence, out_of_range 422 (contracts.node_picture's ranges: `SoftwarePicture`)."""
     sequence = _next(session, expected_sequence, now)
     if not isinstance(setting, SoftwareSetting) or type(value) is not int:

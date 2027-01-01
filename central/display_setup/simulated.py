@@ -7,7 +7,7 @@ exponent, a glow (black as a share of white), a signal-range fault (it expects l
 under 16 crush), contrast that clips the top past CLIP_AT, brightness that is either a backlight
 (scales white and black together) or a black level (lifts black), and red, green and blue gains.
 Everything the Player does to a patch is applied as the real Player does (`display_steps` for a
-patch through Photo Wall's steps, raw codes for a raw patch).
+patch through Hearth's steps, raw codes for a raw patch).
 
 The room: lamps with a table of their light at each percent, a colour and a glare share; daylight
 that drifts slowly; additive in XYZ (with a small non-additive term to exercise the check). The
@@ -73,7 +73,7 @@ class SimulatedDisplay:
         return encoded
 
     def light_of(self, rgb_encoded: tuple[float, float, float]) -> Xyz:
-        """The screen's XYZ for an encoded drive (after Photo Wall's steps)."""
+        """The screen's XYZ for an encoded drive (after Hearth's steps)."""
         brightness = self.values["10"] / 100
         contrast = self.values["12"] / 100
         backlight = 0.3 + 0.7 * brightness if self.backlight_brightness else 1.0

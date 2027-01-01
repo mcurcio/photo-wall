@@ -1,4 +1,4 @@
-"""The pictures of Photo Wall's own steps, composed from boxes (decision 0048 §3; contracts/drawing.py), and where a
+"""The pictures of Hearth's own steps, composed from boxes (decision 0048 §3; contracts/drawing.py), and where a
 card hangs. The TV's are in reference.py. Pure.
 
 Lengths are the screen's pixels as it hangs. Black everywhere a picture draws nothing. A card's box is

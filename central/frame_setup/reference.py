@@ -1,7 +1,7 @@
 """The pictures a TV's own settings are set against (docs/setup-requirements.md D2, D3). Pure.
 
 A tool of the TV shows these and nothing else, from its first step to its last. `picture` is told the step and
-the screen's size, and there is no way to tell it more: what Photo Wall knows of the room, the lamps, the display
+the screen's size, and there is no way to tell it more: what Hearth knows of the room, the lamps, the display
 or the person's answers can't reach a picture the remote is turned against. Every color is a whole 8-bit code,
 which the Player puts out as it is (contracts/drawing.py), and the same on every Frame.
 """

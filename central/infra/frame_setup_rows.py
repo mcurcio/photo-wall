@@ -144,7 +144,7 @@ def _begun_in(conn: Any, column: str, value: object) -> list[tuple[str, UUID]]:
 
 def typed_picture_in(conn: Any, display_id: UUID, before: DisplayPicture, after: DisplayPicture, *, now: float,
                      by: Actor) -> None:
-    """A Display's light, correction or Photo Wall's settings changed by hand (Done, Copy, a Restore, a measured
+    """A Display's light, correction or Hearth's settings changed by hand (Done, Copy, a Restore, a measured
     setup): it wins until a newer match about the same thing. Nothing where no setup by eye began."""
     light, was = after.light, before.light
     corrected = after.correction != before.correction

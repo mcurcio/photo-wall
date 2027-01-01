@@ -9,7 +9,7 @@ no landscape or portrait labels, no mats and no pairs: a photo fits a Frame (a `
 some window with the Frame's aspect (its Frame output's shape, the Position's box), slid along the photo's free axis
 (contracts/photo_crop.py):
 1. removes no more than the crop limit of the photo's area (`crop_share`; the backstop),
-2. holds at least the Frame output in the pixels of the largest copy Photo Wall can read
+2. holds at least the Frame output in the pixels of the largest copy Hearth can read
    (`contracts.frame_fit.window_holds` against `FitTarget.output_px`; owner, 2026-10-11:
    compatibility "measuring against the Frame output and not the Display"; follow-up S1: an
    unedited RAW photo with full-size copies off is judged at its preview's size, the readable

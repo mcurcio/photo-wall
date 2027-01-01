@@ -512,7 +512,7 @@ def the_correction_matches_the_reference() -> None:
 
 
 def a_reference_picture_is_its_own_codes() -> None:
-    """Every whole 8-bit code of a drawing, in each channel, comes out as it is, whatever Photo Wall's settings,
+    """Every whole 8-bit code of a drawing, in each channel, comes out as it is, whatever Hearth's settings,
     correction and lights are: the TV's own settings are set against such codes alone (docs/setup-requirements.md D2;
     tests/test_frame_setup_flow.py holds that the pictures use no other)."""
     for first in range(0, 256, 32):

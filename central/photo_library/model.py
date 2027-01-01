@@ -95,7 +95,7 @@ class LibraryTag(Model):
 
 
 def asset_identity(connection_id: str, upstream_id: str, revision: str) -> str:
-    """Photo Wall's asset id: Immich-free, one per connection, Immich asset and revision."""
+    """Hearth's asset id: Immich-free, one per connection, Immich asset and revision."""
     identity = json.dumps([connection_id, upstream_id, revision], separators=(",", ":"))
     return "asset-" + hashlib.sha256(identity.encode()).hexdigest()
 
@@ -403,7 +403,7 @@ SourceProblem = Literal[
 # thumbnail (WebP, long edge 250 by default), its preview (JPEG, long edge 1,440 by default), a
 # full-size copy (only when the photo is edited, or Immich's full-size copies are on and the
 # original is a type a browser cannot show), and the original file. Copy sizes are in no Immich
-# answer an API key may read: Photo Wall knows one only once it has downloaded and measured it.
+# answer an API key may read: Hearth knows one only once it has downloaded and measured it.
 # The original's size is the one Immich reports (`OriginalFile`), so it is never measured.
 ImmichCopy = Literal["thumbnail", "preview", "fullsize", "original"]
 MeasurableCopy = Literal["thumbnail", "preview", "fullsize"]
@@ -446,7 +446,7 @@ class OriginalFile(Model):
 
 
 class MeasuredCopy(Model):
-    """A copy of one revision Photo Wall downloaded during one fetch, measured from its header
+    """A copy of one revision Hearth downloaded during one fetch, measured from its header
     (upright). Stored in its photo row's `copies` (decision 0034; written by slice A4)."""
 
     name: MeasurableCopy
@@ -457,7 +457,7 @@ class MeasuredCopy(Model):
 
 class CopySize(Model):
     """A copy's measured size as stored (its photo row's `copies`, measured on the current
-    revision; decision 0034): when Photo Wall last measured it."""
+    revision; decision 0034): when Hearth last measured it."""
 
     name: MeasurableCopy
     media_type: MediaTypeName
@@ -469,7 +469,7 @@ class CopySize(Model):
 class LibraryAsset(Model):
     """One photo or video as Immich shows it now (edited), as the worker fetches and prepares it.
 
-    `width` and `height` are upright (EXIF applied) and edited: the largest copy Photo Wall can
+    `width` and `height` are upright (EXIF applied) and edited: the largest copy Hearth can
     fetch (C10).
     Invariant (validator): `duration` is set exactly for videos.
 

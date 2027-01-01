@@ -97,7 +97,7 @@ class PictureCommands(Protocol):
         ...
 
     def edit_software(self, session_id: UUID, edit: SoftwareEdit, *, by: Actor) -> PictureSequence:
-        """One of Photo Wall's numeric settings (its four, the print sliders and the LUT's
+        """One of Hearth's numeric settings (its four, the print sliders and the LUT's
         amount), live on the Display. unknown_session, session_ended, stale_sequence,
         out_of_range."""
         ...
