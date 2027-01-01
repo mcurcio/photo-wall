@@ -90,7 +90,7 @@ class HoldChange(Model):
 
 # ---- Views ----
 
-class ToolView(Model):
+class SetupToolView(Model):
     """A tool on the list. `state`, `at`, `done`, `of`: facts.py `ToolStands`. `lacks`: it can't be used now,
     for want of the dark or of daylight."""
     tool: ToolId
@@ -139,7 +139,7 @@ class ChecklistLineView(Model):
     said: LineSaid | None
 
 
-class StepView(Model):
+class SetupStepView(Model):
     """A step as the setup file words it, filled in. `hint`: why it is asked again. `right`, `wrong`: what
     the Frame should look like, and what it may look like instead."""
     step: StepId
@@ -159,7 +159,7 @@ class SittingView(Model):
     sitting_id: UUID
     sequence: int
     tool: ToolId
-    step: StepView
+    step: SetupStepView
     place: tuple[int, int] | None       # this tool's place on the first evening, and how many it has
     can_restart: bool
     can_skip: bool
@@ -186,7 +186,7 @@ class SetupView(Model):
     `ended`: in the answer that ended a tool, how (flow.py's words)."""
     frame_id: str
     display_name: str | None            # None: no display is known on this Frame
-    tools: tuple[ToolView, ...]
+    tools: tuple[SetupToolView, ...]
     first_evening: tuple[ToolId, ...]
     next: ToolId | None
     lights: tuple[SetupLightView, ...]
@@ -197,13 +197,13 @@ class SetupView(Model):
     ended: str | None = None
 
 
-def tools_view(house: House, file: SetupFile) -> tuple[ToolView, ...]:
+def tools_view(house: House, file: SetupFile) -> tuple[SetupToolView, ...]:
     """The list, in the order the tools are declared: "Something changed" has no state of its own."""
     stands = standings(facts(house))
     out = []
     for tool, entry in TOOLS.items():
         words, stand = file.tools[tool], stands.get(tool)
-        out.append(ToolView(tool=tool, group=entry.group, name=words.name, about=words.about,
+        out.append(SetupToolView(tool=tool, group=entry.group, name=words.name, about=words.about,
                             state="to-do" if stand is None else stand.state, at=None if stand is None else stand.at,
                             done=None if stand is None else stand.done, of=None if stand is None else stand.of,
                             lacks=lacks(tool, house)))
@@ -241,7 +241,7 @@ def _slots(sitting: Sitting, house: House, file: SetupFile) -> dict[str, str]:
         "tool": file.tools[sitting.tool].name, "other": "" if sitting.other is None else file.tools[sitting.other].name}
 
 
-def step_view(sitting: Sitting, house: House, file: SetupFile, display: str | None) -> StepView:
+def step_view(sitting: Sitting, house: House, file: SetupFile, display: str | None) -> SetupStepView:
     step = step_of(sitting)
     words, known = file.steps[step], STEPS[step]
     controls, slots = controls_of(file, display), _slots(sitting, house, file)
@@ -255,7 +255,7 @@ def step_view(sitting: Sitting, house: House, file: SetupFile, display: str | No
         lines = tuple(ChecklistLineView(control=line.control, name=controls[line.control].name, path=controls[line.control].path,
                                         value=line.value, why=line.why, said=said.get(line.control))
                       for line in file.checklist if step not in _CAUSES or _CAUSES[step] in line.causes)
-    return StepView(
+    return SetupStepView(
         step=step, control=known.control, title=say(words.title),
         hint=say(words.hints[sitting.hint]) if sitting.hint in words.hints else None,
         say=tuple(say(line) for line in words.say),
@@ -298,5 +298,5 @@ def setup_view(frame_id: str, display_name: str | None, house: House, file: Setu
 
 
 __all__ = ["ButtonView", "ChecklistLineView", "HoldChange", "HoldView", "SetupAnswer", "SetupHere", "SetupLightView",
-           "SetupOpen", "SetupRefusal", "SetupView", "SittingView", "StepView", "ToolView", "WaitingLight", "no_display_view",
+           "SetupOpen", "SetupRefusal", "SetupView", "SittingView", "SetupStepView", "SetupToolView", "WaitingLight", "no_display_view",
            "setup_view", "sitting_view", "step_view", "tools_view"]

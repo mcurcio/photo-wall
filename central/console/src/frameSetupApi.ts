@@ -2,7 +2,7 @@ import { apiWrite } from "./apiWrite.js";
 import type { HoldChange, SetupAnswer, SetupHere, SetupOpen, SetupView } from "./generated/contract";
 
 /*
- * Setting a Frame up by eye: its routes (central/frame_setup_routes.py; decision 0048). Every one answers
+ * Setting a Frame up by eye: its routes (central/frame_setup_routes.py; decisions 0048, 0065). Every one answers
  * the whole setup, folded into `{ok: true, view}` or `{ok: false, error}`; `unreachable` when Central did
  * not answer.
  */
@@ -20,10 +20,10 @@ async function call(frameId: string, method: string, part = "", body?: unknown):
 }
 
 export const readSetup = (frameId: string): Promise<SetupRead> => call(frameId, "GET");
-/** Open a part, in place of the one under way. */
+/** Open a tool, in place of the one under way. */
 export const openSetup = (frameId: string, body: SetupOpen): Promise<SetupRead> => call(frameId, "POST", "/open", body);
 export const answerSetup = (frameId: string, body: SetupAnswer): Promise<SetupRead> => call(frameId, "POST", "/answer", body);
-/** The open page, each second: keeps the part open and says what changed. */
+/** The open page, each second: keeps the tool open and says what changed. */
 export const stayInSetup = (frameId: string, body: SetupHere): Promise<SetupRead> => call(frameId, "POST", "/here", body);
 export const stopSetup = (frameId: string, body: SetupHere): Promise<SetupRead> => call(frameId, "POST", "/stop", body);
 /** "Just for now"; both 0 ends it. */

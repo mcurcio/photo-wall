@@ -7,6 +7,8 @@ import { useFieldControl } from "./field";
 export interface SegmentedControlProps<V extends string> {
   /** The choice's visible name and the group's accessible one. */
   label: string;
+  /** The label is for a screen reader only: what stands above already says it. */
+  hideLabel?: boolean;
   value: V;
   /** Two to five exclusive choices. */
   options: readonly { value: V; label: string }[];
@@ -26,14 +28,14 @@ export interface SegmentedControlProps<V extends string> {
  * `layout="grid"` sit two by two, or with `layout="stack"` one under another.
  */
 export function SegmentedControl<V extends string>({
-  label, value, options, onChange, disabled, layout = "row",
+  label, hideLabel = false, value, options, onChange, disabled, layout = "row",
 }: SegmentedControlProps<V>) {
   // Inside a Field the Field's label names the group (and is the one shown), and its help
   // describes it; alone, the control shows and carries its own label.
   const { labelId, describedBy } = useFieldControl();
   return (
     <div className="flex min-w-0 flex-col gap-1 text-sm text-label">
-      {labelId ? null : <span aria-hidden="true">{label}</span>}
+      {labelId || hideLabel ? null : <span aria-hidden="true">{label}</span>}
       <RadioGroup
         aria-label={labelId ? undefined : label}
         aria-labelledby={labelId}

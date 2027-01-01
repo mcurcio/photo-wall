@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { Answer, HoldChange, Part, SetupView } from "../../generated/contract";
+import type { Answer, HoldChange, SetupView, ToolId } from "../../generated/contract";
 import { answerSetup, holdPicture, openSetup, readSetup, type SetupRead, stayInSetup, stopSetup } from "../../frameSetupApi";
 import { usePolledRead } from "../../polledRead.js";
 
@@ -12,15 +12,15 @@ const LEFT_MS = 500;                // a page gone this long has been left
 /** A Frame's setup by eye as the page drives it. */
 export interface FrameSetupState {
   view: SetupView | null;
-  /** This page follows the part under way. */
+  /** This page follows the tool in use. */
   following: boolean;
   busy: boolean;
   /** Why the last press was refused, a code (words.ts). */
   problem: string | null;
-  /** How the last part ended here. */
-  ended: { part: Part | null; how: string } | null;
-  open: (part: Part) => void;
-  /** Follow a part opened somewhere else, or before this page was loaded. */
+  /** How the last tool ended here. */
+  ended: { tool: ToolId | null; how: string } | null;
+  open: (tool: ToolId) => void;
+  /** Follow a tool opened somewhere else, or before this page was loaded. */
   carryOn: () => void;
   answer: (answer: Answer) => void;
   stop: () => void;
@@ -28,9 +28,9 @@ export interface FrameSetupState {
 }
 
 /**
- * The Frame's setup (decision 0048), read while `shown`: every 10 s, each second while this page follows a
- * part (which keeps it open), and sooner while an answer waits for the Frame. Central holds the state: a
- * phone that locked, or another one, carries on where it stood. Leaving the page stops the part, so the
+ * The Frame's setup (decisions 0048, 0065), read while `shown`: every 10 s, each second while this page follows a
+ * tool (which keeps it open), and sooner while an answer waits for the Frame. Central holds the state: a
+ * phone that locked, or another one, carries on where it stood. Leaving the page closes the tool, so the
  * photos and the lamps come back at once.
  */
 export function useFrameSetup(frameId: string, shown: boolean): FrameSetupState {
@@ -49,7 +49,7 @@ export function useFrameSetup(frameId: string, shown: boolean): FrameSetupState 
     const held = newest.current;
     const [was, now] = [held.view?.sitting ?? null, next.sitting];
     if (held.followed !== null && now?.sitting_id !== held.followed) {
-      setEnded({ part: was?.part ?? null, how: next.ended ?? "stopped" });
+      setEnded({ tool: was?.tool ?? null, how: next.ended ?? "stopped" });
       setFollowed(null);
       held.followed = null;
     }
@@ -79,7 +79,7 @@ export function useFrameSetup(frameId: string, shown: boolean): FrameSetupState 
     setProblem(null);
     let answer = await send();
     const opened = follow && answer.ok ? answer.view.sitting : null;
-    if (left.current && opened !== null) {          // the page was left meanwhile: nobody follows this part
+    if (left.current && opened !== null) {          // the page was left meanwhile: nobody follows this tool
       pressing.current = false;
       void stopSetup(frameId, { sitting_id: opened.sitting_id });
       return;
@@ -101,7 +101,7 @@ export function useFrameSetup(frameId: string, shown: boolean): FrameSetupState 
     take(answer.view);
   }, [frameId, take]);
 
-  const open = useCallback((part: Part) => { void press(() => openSetup(frameId, { part }), true); }, [frameId, press]);
+  const open = useCallback((tool: ToolId) => { void press(() => openSetup(frameId, { tool }), true); }, [frameId, press]);
   const carryOn = useCallback(() => {
     newest.current.followed = newest.current.view?.sitting?.sitting_id ?? null;
     setFollowed(newest.current.followed);
@@ -122,7 +122,7 @@ export function useFrameSetup(frameId: string, shown: boolean): FrameSetupState 
   }, [frameId, press]);
   const hold = useCallback((change: HoldChange) => { void press(() => holdPicture(frameId, change), false); }, [frameId, press]);
 
-  // Leaving the page stops the part (React may mount twice in development: only a page that stays gone has left).
+  // Leaving the page closes the tool (React may mount twice in development: only a page that stays gone has left).
   const leaving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
     if (!shown) return undefined;
