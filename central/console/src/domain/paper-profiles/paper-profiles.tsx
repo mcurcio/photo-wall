@@ -62,7 +62,7 @@ export function PaperProfiles({ profiles, note, adding, onAdd, onRemove }: Paper
         </FileChooser>
       </Inline>
       {removing !== null && (
-        <RemoveDialog name={removing.name} what="Photo Wall forgets this paper profile. To use it again, add its file again."
+        <RemoveDialog name={removing.name} what="Hearth forgets this paper profile. To use it again, add its file again."
           onClose={() => setRemoving(null)} onRemove={() => onRemove(removing)} />
       )}
     </Stack>

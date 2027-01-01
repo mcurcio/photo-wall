@@ -100,7 +100,7 @@ def test_a_sources_state_is_its_checks_and_a_failure_keeps_photos_playing():
     assert out["counted"] == "2 people · last 3 years · no screenshots"
     assert out["every"] == "Every photo"
     assert out["photosOnly"] == "last month · favourites only · photos only · no screenshots"
-    assert out["preFour"] == "Made before Photo Wall read Immich directly"
+    assert out["preFour"] == "Made before Hearth read Immich directly"
 
 
 ORIGIN_SCRIPT = r"""
@@ -133,7 +133,7 @@ def test_each_failure_names_who_refused_it_from_one_table():
     assert reasons == {"unreadable_answer", "over_item_limits"}
     assert set(out["origins"]) == problems | reasons
     assert set(out["failed"]) == problems and set(out["leftOut"]) == reasons
-    assert out["origins"]["over_item_limits"] == "Photo Wall"
+    assert out["origins"]["over_item_limits"] == "Hearth"
     assert {out["origins"][code] for code in problems | {"unreadable_answer"}} == {"Immich"}
     for code, said in out["failed"].items():
         assert out["origins"][code] in said, (code, said)
@@ -141,9 +141,9 @@ def test_each_failure_names_who_refused_it_from_one_table():
         assert all(out["origins"][code] in line for line in said), (code, said)
     assert out["failed"]["connection"] == "Immich could not be read: see Photo library."
     assert out["leftOut"] == {
-        "unreadable_answer": ["1 could not be read: Immich sent an answer Photo Wall can't read",
-                              "3 could not be read: Immich sent an answer Photo Wall can't read"],
-        "over_item_limits": ["1 is over Photo Wall's size limits", "3 are over Photo Wall's size limits"],
+        "unreadable_answer": ["1 could not be read: Immich sent an answer Hearth can't read",
+                              "3 could not be read: Immich sent an answer Hearth can't read"],
+        "over_item_limits": ["1 is over Hearth's size limits", "3 are over Hearth's size limits"],
     }
 
 
@@ -151,7 +151,7 @@ def test_check_nows_receipt_lasts_until_the_served_check_differs():
     out = _run(CHECK_SCRIPT, "useSourceCheck.js")
     assert out["kinds"] == ["requested", "unknown", "unknown", "Check request failed: source unknown.",
                             "unknown"]
-    requested = "Check requested. Photos keep playing while Photo Wall reads Immich."
+    requested = "Check requested. Photos keep playing while Hearth reads Immich."
     assert out["same"] == requested           # the same check: the receipt stays
     assert out["started"] is None             # a new check started: the state's words take over
     assert out["later"] is None

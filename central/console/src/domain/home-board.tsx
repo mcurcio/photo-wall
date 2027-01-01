@@ -225,6 +225,6 @@ function CentralDidNotAnswer({ since }: { since: string | null }) {
     <ProblemCard scope="central" verdict={houseVerdict(null)}
       what={since === null ? "Central did not answer, so nothing can be said about the house."
         : `Central did not answer. This is the house as last read at ${since}.`}
-      doing="Photo Wall keeps trying." />
+      doing="Hearth keeps trying." />
   );
 }

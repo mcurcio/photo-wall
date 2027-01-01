@@ -1564,7 +1564,7 @@ def build_finder(config: PlayerConfig, *, transport: Transport,
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Photo Wall Player")
+    parser = argparse.ArgumentParser(description="Hearth Player")
     parser.add_argument("--config", type=Path, required=True)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)

@@ -291,7 +291,7 @@ def test_sources_render_name_rev_with_refresh(page, registry):
             source_card_action(page, card, "garden", "Check now")
         assert info.value.status == 202
         expect(card.get_by_role("status")).to_have_text(
-            "Check requested. Photos keep playing while Photo Wall reads Immich.")
+            "Check requested. Photos keep playing while Hearth reads Immich.")
         expect(sources.get_by_role("article", name="garden", exact=True)).to_be_visible()
 
 
@@ -1041,7 +1041,7 @@ def test_why_names_the_winning_program_from_its_root_run(page, registry):
         expect(tile).not_to_contain_text("Ending (outro)")
         page.get_by_role("button", name=f"Frame {VALID_FRAME}", exact=True).click()
         inspector = page.locator("main > section:not([hidden])")
-        expect(inspector).to_contain_text("Photo Wall is sending the Scene “evening” to this Frame.")
+        expect(inspector).to_contain_text("Hearth is sending the Scene “evening” to this Frame.")
         inspector.get_by_role("region", name="Now", exact=True).get_by_role(
             "button", name="Details", exact=True).click()
         expect(inspector).to_contain_text(planned)
@@ -1698,7 +1698,7 @@ WHY_POOLS = {
     "empty": (lambda library, ref, key: filled(library, key, []), False,
               "The Source None of this Scene's Sources has photos yet."),
     "reading": (lambda library, ref, key: step(library, begin(library, key), [], seen=0), False,
-                "The Source Photo Wall is still reading this Scene's Sources."),
+                "The Source Hearth is still reading this Scene's Sources."),
     "failed_with_photos": (lambda library, ref, key: (
         filled(library, key, in_pool(ref, range(1, 3))),
         filled(library, key, [], CheckFailed(problem="connection"))), True,

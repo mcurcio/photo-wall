@@ -179,7 +179,7 @@ def test_a_bulb_s_rgb_is_drawn_as_its_swatch_and_a_kelvin_is_not(said):
 
 
 def test_what_central_is_in_doubt_of_is_kept_and_said_with_its_reason(said):
-    """Each doubt reason (its source can't tell, Photo Wall can't read it, its link closed) says the
+    """Each doubt reason (its source can't tell, Hearth can't read it, its link closed) says the
     last word kept, never a new one."""
     assert said["brightness"] == ["On, 60 %", "Can't tell since 18:42 (keeping On, 60 %)",
                                   "Can't tell since 18:42 (keeping Off)", "Can't tell since 18:42",

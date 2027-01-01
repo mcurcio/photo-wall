@@ -116,7 +116,7 @@ export const TargetTried: Story = {
     },
   },
 };
-/** The display's values changed outside Photo Wall since the last kept change. */
+/** The display's values changed outside Hearth since the last kept change. */
 export const Unrecorded: Story = {
   args: {
     history: {
@@ -138,7 +138,7 @@ export const NoSession: Story = {
   args: {
     session: {
       ...SESSION, phase: "idle",
-      waitingFor: "Someone else is adjusting this display's picture. Photo Wall connects as soon as they finish.",
+      waitingFor: "Someone else is adjusting this display's picture. Hearth connects as soon as they finish.",
     },
   },
 };

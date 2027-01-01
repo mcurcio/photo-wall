@@ -343,15 +343,15 @@ def test_a_doubt_without_a_report_keeps_the_last_word_and_a_stated_report_clears
 def test_doubt_words_name_the_light_its_last_word_and_since_when_in_the_house_s_zone():
     off = Kept(Dimmer(on=False, brightness=0.0), _at(26, 15, 35))
     assert doubt_words("Family Room Lights", Doubt(DoubtReason.CANT_READ, _at(29, 18, 5)), off, ZONE) == CentralWords(
-        line1="Photo Wall can't read Family Room Lights · since 29 Oct 18:05",
-        line2="Its last word: off (26 Oct 15:35) · see Home in Photo Wall")
+        line1="Hearth can't read Family Room Lights · since 29 Oct 18:05",
+        line2="Its last word: off (26 Oct 15:35) · see Home in Hearth")
     dark = Kept(Measured(lux=0.0), _at(26, 18, 2))
     assert doubt_words("Daylight (windows)", Doubt(DoubtReason.CANT_TELL, _at(26, 18, 2)), dark, ZONE) == CentralWords(
         line1="Daylight (windows): its sensor can't tell · since 26 Oct 18:02",
-        line2="Its last word: 0 lx (26 Oct 18:02) · see Home in Photo Wall")
+        line2="Its last word: 0 lx (26 Oct 18:02) · see Home in Hearth")
     half = Kept(Dimmer(on=True, brightness=0.5), _at(26, 9, 0))
     closed = doubt_words("Lamp", Doubt(DoubtReason.LINK_CLOSED, _at(27, 7, 1)), half, ZONE)
-    assert closed.line1 == "Photo Wall lost the link to Lamp · since 27 Oct 07:01"
+    assert closed.line1 == "Hearth lost the link to Lamp · since 27 Oct 07:01"
     assert closed.line2.startswith("Its last word: on at 50% (26 Oct 09:00)")
     assert doubt_words("Lamp", Doubt(DoubtReason.CANT_TELL, 1.0), None, ZONE).line2.startswith("Its last word: none yet")
 
@@ -361,7 +361,7 @@ def test_doubt_words_are_dated_on_the_house_s_12_hour_clock_when_it_has_one():
     twelve = HouseClock(ZoneInfo("Europe/London"), "12h")
     off = Kept(Dimmer(on=False, brightness=0.0), _at(26, 0, 35))
     words = doubt_words("Family Room Lights", Doubt(DoubtReason.CANT_READ, _at(29, 18, 5)), off, twelve)
-    assert words.line1 == "Photo Wall can't read Family Room Lights · since 29 Oct 6:05 pm"
+    assert words.line1 == "Hearth can't read Family Room Lights · since 29 Oct 6:05 pm"
     assert words.line2.startswith("Its last word: off (26 Oct 12:35 am)")
     assert twelve.instant_words(_at(26, 12, 0)) == "26 Oct 12:00 pm"
 
@@ -370,7 +370,7 @@ def test_a_long_name_is_shortened_so_since_always_shows():
     words = doubt_words("X" * 64, Doubt(DoubtReason.CANT_READ, _at(29, 18, 5)), None, ZONE)
     assert len(words.line1) == CENTRAL_LINE_MAX and words.line1.endswith("… · since 29 Oct 18:05")
     tabbed = doubt_words("Hall\tlamp", Doubt(DoubtReason.CANT_READ, _at(29, 18, 5)), None, ZONE)
-    assert tabbed.line1.startswith("Photo Wall can't read Hall lamp")
+    assert tabbed.line1.startswith("Hearth can't read Hall lamp")
 
 
 def test_only_the_brightness_reference_s_doubt_travels_in_the_entry():

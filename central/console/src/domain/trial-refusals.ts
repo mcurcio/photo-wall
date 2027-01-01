@@ -15,13 +15,13 @@ const EDITOR_CLOSED = "The editor closed. It starts again in a moment; then rest
 
 /** Every trial refusal, in words. */
 export const TRIAL_REFUSAL_WORDS: Record<TrialRefusal, string> = {
-  trial_already_active: "Another window is adjusting this Frame. Photo Wall tries again once it closes.",
+  trial_already_active: "Another window is adjusting this Frame. Hearth tries again once it closes.",
   trial_baseline_revision_changed: OVERTAKEN,
   setup_open: "This Frame is being set up by eye. Finish or stop that first (Overview tab).",
   trial_unknown: EDITOR_CLOSED,
   trial_ended: EDITOR_CLOSED,
   trial_sequence_conflict: "Another window changed this Frame at the same moment.",
-  trial_sequence_invalid: "Photo Wall refused this change: it was out of step with the editor. The next change fixes it.",
+  trial_sequence_invalid: "Hearth refused this change: it was out of step with the editor. The next change fixes it.",
   trial_latest_not_presented: "The Frame has not presented the latest change yet. Wait a moment, then press Done again.",
   trial_frame_unbound: "Choose which Node and HDMI port feed this Frame first (Hardware tab).",
   trial_display_unavailable: "This Frame can't be reached.",
@@ -29,8 +29,8 @@ export const TRIAL_REFUSAL_WORDS: Record<TrialRefusal, string> = {
   trial_admitted_surface_required: "The Player is still starting its picture. Wait a moment.",
   unknown_entry: "That change is no longer in the history.",
   // A draft Central cannot read (a value outside what a Frame takes): the next edit fixes it.
-  node_trial_operation_invalid: "Photo Wall refused this change: a value is outside what a Frame takes.",
-  node_body_too_large: "Photo Wall refused this change: it is too large to send.",
+  node_trial_operation_invalid: "Hearth refused this change: a value is outside what a Frame takes.",
+  node_body_too_large: "Hearth refused this change: it is too large to send.",
   calibration_revision_conflict: OVERTAKEN,
   calibration_trial_baseline_changed: OVERTAKEN,
 };

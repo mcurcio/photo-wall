@@ -27,7 +27,7 @@ from nodeapi.node import NodeSession, Release
 
 SERIAL = "serial-i"
 GRANT = "6f1c2a4e-1b2d-4c3e-8f40-5a6b7c8d9e0f"
-WORDS = CentralWords(line1="Photo Wall can't read Family Room · since 26 Oct 15:35",
+WORDS = CentralWords(line1="Hearth can't read Family Room · since 26 Oct 15:35",
                      line2="Drawn with its last word: off · see Needs attention")
 IMPEDED = ImpededFrames(frames=(Impeded(frame_id="frame-1", output_id="HDMI-A-1", grant_id=GRANT,
                                         lights=("family-room",), words=WORDS),))

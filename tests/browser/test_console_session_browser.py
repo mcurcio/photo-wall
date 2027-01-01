@@ -289,7 +289,7 @@ JUDGEMENT_SECONDS = 300
 
 
 def _dialog(page):
-    return page.get_by_role("dialog", name="Sign in to Photo Wall", exact=True)
+    return page.get_by_role("dialog", name="Sign in to Hearth", exact=True)
 
 
 def _expect_not_signed_in(page, words):
@@ -352,14 +352,14 @@ def test_a_person_without_the_role_is_told_they_are_not_allowed(page, registry):
     with provider_server(registry.db, registry.clock, roles=()) as (origin, _fake):
         sign_in_with_provider(page, origin)
         _expect_not_signed_in(
-            page, f"Your account is not allowed to use Photo Wall. Ask for the owner role in {PROVIDER}.")
+            page, f"Your account is not allowed to use Hearth. Ask for the owner role in {PROVIDER}.")
         # The result is read once and taken out of the address: a reload does not repeat it.
         assert "sign_in" not in page.url
         assert page.context.cookies(origin + SESSION) == []
         assert page.request.get(origin + SESSION).status == 401
         # It goes to the provider again, which still says no.
         page.reload()
-        _expect_not_signed_in(page, "Your account is not allowed to use Photo Wall.")
+        _expect_not_signed_in(page, "Your account is not allowed to use Hearth.")
 
 
 def test_a_browser_that_keeps_no_cookie_is_told_so_and_not_sent_round_again(page, registry):
@@ -389,7 +389,7 @@ def test_a_provider_that_cannot_be_reached_says_so_on_the_sign_in_screen(page, r
         # Provider mode offers no token field, and names no token.
         expect(page.get_by_label("Operator token")).to_have_count(0)
         expect(_dialog(page)).not_to_contain_text("token")
-        _expect_not_signed_in(page, f"Can't reach {PROVIDER}. Photo Wall keeps playing. Try again.")
+        _expect_not_signed_in(page, f"Can't reach {PROVIDER}. Hearth keeps playing. Try again.")
         assert "sign_in" not in page.url
         # Trying again once the provider answers signs in.
         fake.unreachable = False
@@ -566,7 +566,7 @@ def test_people_and_access_in_token_mode_says_there_are_no_accounts(page, regist
         expect(_frame(page)).to_be_visible()
         go(page, "people-and-access")
         expect(page.get_by_text(
-            "No accounts: this Photo Wall uses one shared token."
+            "No accounts: Hearth uses one shared token."
             " Your deployment can connect an identity provider.", exact=True)).to_be_visible()
         expect(page.get_by_text("Signed in as")).to_have_count(0)
         expect(page.get_by_text("Sign-in lasts")).to_have_count(0)
@@ -580,7 +580,7 @@ def test_provider_sign_in_and_people_and_access_never_scroll_sideways_on_a_phone
         sign_in_with_provider(page, origin)
         button = provider_sign_in_button(page)
         expect(button).to_be_visible()
-        expect(_dialog(page).get_by_role("alert")).to_contain_text("is not allowed to use Photo Wall")
+        expect(_dialog(page).get_by_role("alert")).to_contain_text("is not allowed to use Hearth")
         assert_fits_width(page, "provider sign-in, not allowed")
         # Phone: the button is full width (of the card) and at least 44 px high.
         box, card = button.bounding_box(), page.locator(".signin__card").bounding_box()

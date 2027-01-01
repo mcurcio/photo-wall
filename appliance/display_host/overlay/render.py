@@ -147,7 +147,7 @@ def render_slate(name: str, width: int, height: int, reason: str, testing: bool,
 
     return (
         Paint((*SLATE_RGB, alpha), source=True),
-        line(48, 90, 36, "Photo Wall"),
+        line(48, 90, 36, "Hearth"),
         line(48, 150, 24, reason_text(reason)),
         line(48, 215, 20, f"Output {name}  |  {width} x {height} pixels"),
         line(48, 260, 20, "Frame binding unconfirmed"),

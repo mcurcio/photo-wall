@@ -280,7 +280,7 @@ def test_a_displays_word_always_says_when_it_was_asked_and_what_to_do_only_when_
     assert display_says(display(state="off"), meant_off=True) == ([("ok", "Off")], asked, [])
     assert display_says(display(state="off"), need("display", "off")) == (
         [("alarm", "Off")], asked,
-        ["Photo Wall wants it on. Switch it on with its own button or remote. Test its power"])
+        ["Hearth wants it on. Switch it on with its own button or remote. Test its power"])
     assert display_says(display(state="another_input"), need("display", "another_input"))[2] == [
         "Choose this Node's input with the display's own remote."]
     assert display_says(display(state="another_input"), meant_off=True)[2] == ["It was left on, because it shows something else."]

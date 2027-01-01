@@ -72,7 +72,7 @@ def test_choosing_top_to_the_right_turns_the_frame_and_the_position_tab_follows(
         section = _section(frame)
         expect(section).to_contain_text(
             "Which way the display's top edge points as it hangs on the wall: the edge at the top when the display "
-            "stands on its feet (where its logo reads the right way up). Photo Wall turns the picture to match.")
+            "stands on its feet (where its logo reads the right way up). Hearth turns the picture to match.")
         expect(_choice(section, "Upright")).to_be_checked()
         # Upright, the 9:16 box is 576 x 1,024 pixels of the 1920 x 1080 screen.
         expect(_facts(frame)).to_contain_text("576 × 1,024 pixels, 9:16")
@@ -150,5 +150,5 @@ def test_no_answer_asks_to_choose_again(page, registry):
         expect(_choice(section, "Upright")).to_be_checked()
         page.route("**/v1/operator/frames/*/turn", lambda route: route.abort())
         _choice(section, "Upside down").click()
-        expect(section.get_by_role("alert")).to_contain_text("Photo Wall's server did not answer. Choose again.")
+        expect(section.get_by_role("alert")).to_contain_text("Hearth's server did not answer. Choose again.")
         assert _stored(registry).turn == 0

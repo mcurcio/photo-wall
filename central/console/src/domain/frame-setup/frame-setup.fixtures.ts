@@ -93,7 +93,7 @@ export const STEPS = {
       { control: "sharpness", name: "Sharpness", path: "Picture, Expert Settings", value: "0", why: "It draws bright edges that no print has.", said: null },
       { control: "motion", name: "Picture Clarity", path: null, value: "Off", why: "It invents pictures between the real ones.", said: "not-on-tv" },
     ] }),
-  black: words({ step: "black", control: "squares", title: "Black", hint: "Photo Wall now sends black another way. Look once more.",
+  black: words({ step: "black", control: "squares", title: "Black", hint: "Hearth now sends black another way. Look once more.",
     say: ["Sixteen dark squares are on black, the darkest first. Which is the first one you can see?"],
     buttons: choices("I can't see any"), right: plain("Right: black, with squares you can just see") }),
   reaches: words({ step: "reaches", control: "lights", title: "Which lights reach this Frame?",

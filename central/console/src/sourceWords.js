@@ -36,7 +36,7 @@ export const ORIGINS = Object.freeze({
   connection: "Immich",           // the connection's health says which part of Immich
   chosen_item_gone: "Immich",     // deleted in Immich
   unreadable_answer: "Immich",    // Immich's answer for the photo did not parse
-  over_item_limits: "Photo Wall", // Photo Wall's pixel, byte or video-length limits
+  over_item_limits: "Hearth", // Hearth's pixel, byte or video-length limits
 });
 
 export const FAILED_WORDS = {
@@ -55,7 +55,7 @@ export const CHECK_FAILED = "Check failed";
 /** Why photos were left out of a pool, each naming who refused them (ORIGINS). */
 export const LEFT_OUT_WORDS = {
   unreadable_answer: (count) =>
-    `${countText(count)} could not be read: ${ORIGINS.unreadable_answer} sent an answer Photo Wall can't read`,
+    `${countText(count)} could not be read: ${ORIGINS.unreadable_answer} sent an answer Hearth can't read`,
   over_item_limits: (count) =>
     `${countText(count)} ${count === 1 ? "is" : "are"} over ${ORIGINS.over_item_limits}'s size limits`,
 };
@@ -118,7 +118,7 @@ export function takenWords(taken) {
  * @returns {string}
  */
 export function queryWords(query, names = {}) {
-  if (query == null) return "Made before Photo Wall read Immich directly";
+  if (query == null) return "Made before Hearth read Immich directly";
   const chosen = (refs, noun, plural) => {
     if (refs.length === 0) return null;
     return refs.every((ref) => Object.hasOwn(names, ref))

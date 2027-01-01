@@ -9,7 +9,7 @@ export function readSession(): Promise<Answer<"session", OperatorSessionView>> {
   return callApi("session", "/v1/operator/session", { method: "GET" }) as Promise<Answer<"session", OperatorSessionView>>;
 }
 
-/** How this Photo Wall signs people in, and its provider's check (GET …/access). */
+/** How this Hearth signs people in, and its provider's check (GET …/access). */
 export function readAccess(): Promise<Answer<"access", OperatorAccessView>> {
   return callApi("access", "/v1/operator/access", { method: "GET" }) as Promise<Answer<"access", OperatorAccessView>>;
 }

@@ -104,7 +104,7 @@ export const DOUBT_WORDS: Record<DoubtReason, string> = {
   "link-closed": "Link closed",
 };
 
-/** A doubt's tier: a source that can't tell is Can't tell (`unknown`); Photo Wall unable to read it, or
+/** A doubt's tier: a source that can't tell is Can't tell (`unknown`); Hearth unable to read it, or
  * its link closed, is a problem with a fix (`alarm`). */
 export function doubtSeverity(reason: DoubtReason): Severity {
   return reason === "cant-tell" ? "unknown" : "alarm";
@@ -237,8 +237,8 @@ export function refusedOfPi(refused: readonly RefusedReportView[], deviceId: str
 /** Why a Node's reading was not recorded, in words: every code Central has (a code without words fails
  * the typecheck). */
 export const REFUSED_READING_WORDS: Record<ReportRefusal, string> = {
-  unknown_address: "Photo Wall does not know this Node.",
-  unreadable: "Not a reading Photo Wall reads: the Sensor's driver may be wrong.",
+  unknown_address: "Hearth does not know this Node.",
+  unreadable: "Not a reading Hearth reads: the Sensor's driver may be wrong.",
   out_of_range: "A reading outside what a light Sensor measures: the Sensor may be faulty.",
 };
 
@@ -273,15 +273,15 @@ export const REFUSAL_WORDS: Record<RoomLightRefusal, string> = {
   unknown_room_light: "That light is no longer there.",
   unknown_sensor: "That Sensor is no longer there. Choose another.",
   unknown_colour_sensor: "That colour sensor is no longer there. Choose another.",
-  unknown_address: "Photo Wall does not know where that report comes from.",
+  unknown_address: "Hearth does not know where that report comes from.",
   reference_taken: "Another light or Sensor already reports from there. Each reports one.",
   sensor_reports_a_light: "This Sensor measures a room light. Change or remove that light first; a Sensor measures one light at most.",
   colour_sensor_followed: "A room light takes its colour from this colour sensor. Change that light's colour first.",
   named_by_a_frame: "A Frame's lighting uses this light. Remove it from those Frames' lighting first.",
-  too_many: "The house has as many lights, Sensors or colour sensors as Photo Wall keeps. Remove one first.",
+  too_many: "The house has as many lights, Sensors or colour sensors as Hearth keeps. Remove one first.",
 };
 const UNREACHABLE = "Central did not answer. Try again.";
-const INVALID = "Photo Wall refused these values. Check the name and the numbers.";
+const INVALID = "Hearth refused these values. Check the name and the numbers.";
 
 /** A refusal in words, with what did not happen first ("Not removed: …"). */
 export function refusalWords(done: string, code: string): string {
@@ -339,12 +339,12 @@ export function smartSensor(name: string, entity: string): Sensor {
 
 /** Why a source's word is in doubt, as the cause of a Home row: every reason Central has. */
 const CAUSE_WORDS: Record<DoubtReason, string> = {
-  "cant-read": "Photo Wall can't read what its source reports.",
+  "cant-read": "Hearth can't read what its source reports.",
   "cant-tell": "Its source says it can't tell.",
-  "link-closed": "Photo Wall's link to its source closed.",
+  "link-closed": "Hearth's link to its source closed.",
 };
 
-/** What Photo Wall does meanwhile: the last word stands (the room lights document keeps it). */
+/** What Hearth does meanwhile: the last word stands (the room lights document keeps it). */
 export const KEEPING_WORDS = "Until then, the Frames that use it draw with its last word.";
 
 /** A sentence from Central's advice: its own words, with a full stop when it has none. */
@@ -357,7 +357,7 @@ export function doubtVerdict(row: SourceAttentionView): Verdict {
   return { severity: doubtSeverity(row.doubt.reason), label: DOUBT_WORDS[row.doubt.reason], receipt: null };
 }
 
-/** What is wrong and what to do, in one line: "Photo Wall can't read what its source reports. Update
+/** What is wrong and what to do, in one line: "Hearth can't read what its source reports. Update
  * Galleria in Home Assistant (HACS) to its newest release." */
 export function causeAndFix(row: SourceAttentionView): string {
   return `${CAUSE_WORDS[row.doubt.reason]} ${sentence(row.what_to_do)}`;

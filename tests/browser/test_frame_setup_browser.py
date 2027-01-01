@@ -125,7 +125,7 @@ def test_a_tool_opens_out_of_order_and_one_that_cant_be_told_ends_nothing(page, 
         _answer(page, StepId.BAND, "patchy")
         _answer(page, StepId.BAND_FIX, "next")
         _answer(page, StepId.BAND_AGAIN, "patchy")
-        expect(_tool(setup, ToolId.GREY_BAND)).to_contain_text("Photo Wall does without it")
+        expect(_tool(setup, ToolId.GREY_BAND)).to_contain_text("Hearth does without it")
         expect(_tool(setup, ToolId.GREYS)).to_contain_text("Skipped")
         _tool(setup, ToolId.SEAT).click()
         for step in (StepId.SEAT_GLASS, StepId.SEAT_EVEN, StepId.SEAT_ANGLE):

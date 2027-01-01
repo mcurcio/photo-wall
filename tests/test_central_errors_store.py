@@ -89,7 +89,7 @@ def test_an_unreadable_report_doubts_its_reference_and_a_stated_one_clears_it(re
     family = document.lights["family"]
     assert document.change == change + 1
     assert isinstance(family, ReportedEntry) and family.state == Dimmer(on=False, brightness=0.0)   # the last word stands
-    assert family.doubt is not None and family.doubt.line1.startswith("Photo Wall can't read Family Room Lights · since")
+    assert family.doubt is not None and family.doubt.line1.startswith("Hearth can't read Family Room Lights · since")
     assert family.doubt.line2.startswith("Its last word: off (")
     view = {each.id: each for each in lights.lights().lights}
     assert view["family"].doubt is not None and view["family"].doubt.reason == "cant-read"
@@ -187,7 +187,7 @@ def test_a_closed_link_doubts_every_reference_of_its_source_with_facts(registry)
     assert lights.record_link_closed(HA) == "unchanged"
     document = lights.current()
     assert document.lights["family"].doubt is not None
-    assert document.lights["family"].doubt.line1.startswith("Photo Wall lost the link to Family Room Lights")
+    assert document.lights["family"].doubt.line1.startswith("Hearth lost the link to Family Room Lights")
     assert document.lights["lamp"].doubt is None        # never heard: no facts to doubt
     assert document.lights["window"].doubt is None      # another source
     lights.record_refused(HA, FAMILY.address, ReportRefusal.UNREADABLE)   # the newest reason wins
@@ -216,7 +216,7 @@ def test_a_pi_s_unreadable_reading_doubts_its_sensor_without_rolling_back_the_ho
     _record(registry, HOST_STATE_STREAM, state_prefix("host") + LIGHT_SENSOR_KEY, b"not a reading", 1,
             {HOST_STATE_STREAM: LightSensorJudge(lights)})
     window = lights.current().lights["window"]
-    assert window.doubt is not None and window.doubt.line1.startswith("Photo Wall can't read Window")
+    assert window.doubt is not None and window.doubt.line1.startswith("Hearth can't read Window")
     with registry.db.transaction() as conn:
         assert conn.execute("SELECT cursors -> %s AS c FROM node_links WHERE device_id=%s",
                             (HOST_STATE_STREAM, device_id_for_serial(SERIAL))).fetchone()["c"]["seq"] == 1

@@ -103,7 +103,7 @@ export function FrameSetup({ name, view, busy, problem, ended, now, onOpen, onCa
   const title = setupTitle(name);
   if (view === null) return problem === null ? null : <Section title={title}><Note>{refusalWords(problem)}</Note></Section>;
   if (view.display_name === null) {
-    return <Section title={title}><Note>Photo Wall sees no TV on this Frame yet. Once one is on, it is set up from here.</Note></Section>;
+    return <Section title={title}><Note>Hearth sees no TV on this Frame yet. Once one is on, it is set up from here.</Note></Section>;
   }
   const next = nextWords(view);
   const after = ended?.next ?? undefined;

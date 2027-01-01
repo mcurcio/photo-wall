@@ -147,9 +147,9 @@ export function FrameDisplay({ frameId }: { frameId: string }) {
         scope="central"
         variant="inline"
         verdict={{ severity: "unknown", label: "Can't tell", receipt: null }}
-        what="Photo Wall's server did not answer with this Frame's display."
+        what="Hearth's server did not answer with this Frame's display."
         doing="The page tries again by itself."
-        details={<Note>{`Photo Wall's answer: ${read.error}`}</Note>}
+        details={<Note>{`Hearth's answer: ${read.error}`}</Note>}
       />
     );
   } else if (read.view.device_id === null) {

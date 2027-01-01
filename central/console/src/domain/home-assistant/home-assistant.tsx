@@ -35,7 +35,7 @@ export function HomeAssistant({ view, house, since }: HomeAssistantProps) {
       <FactRow label="Versions" tone="reported">{versionWords(view.galleria, since)}</FactRow>
       {update !== null && <FactRow tone="derived" band="notice">{update}</FactRow>}
       <Note>
-        The Galleria integration for Home Assistant tells Photo Wall each light&apos;s, light sensor&apos;s and colour
+        The Galleria integration for Home Assistant tells Hearth each light&apos;s, light sensor&apos;s and colour
         sensor&apos;s state. Pick which one reports each room light, Sensor or colour sensor on House › Lights.
       </Note>
       <EntityList<EntityRow>

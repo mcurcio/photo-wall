@@ -13,7 +13,7 @@ import { Switch } from "../ui/switch";
 /*
  * A Photo source's query (central/photo_library/model.py `SourceQuery`, the one home of the
  * shape; console design #13-#33): one include query plus exclusion queries, which Immich answers
- * and Photo Wall only subtracts. Several albums, people or tags mean all of them (C3); "any of
+ * and Hearth only subtracts. Several albums, people or tags mean all of them (C3); "any of
  * them" is a second Source on the Scene. Archived, hidden and locked photos are never included:
  * one fixed line, not a switch (C5).
  */

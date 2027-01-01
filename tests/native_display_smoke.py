@@ -763,8 +763,8 @@ def card_ink_stays_in_the_explain_area():
     lines = (max((f"{fault.household_line} · since 12:09" for fault in FAULTS.values()), key=len),
              f"{max(FAULTS, key=len)} · Player p-5c85e236873353bec06574c31ee5aae6 · Output HDMI-A-1")
     central = tuple((start + " W" * CENTRAL_CARD_LINE_MAX)[:CENTRAL_CARD_LINE_MAX] for start in (
-        "Photo Wall can't read Family Room Floor Lamp · since 26 Oct 15:35",
-        "Drawn with its last word: off (26 Oct 15:35) · see Needs attention in Photo Wall"))
+        "Hearth can't read Family Room Floor Lamp · since 26 Oct 15:35",
+        "Drawn with its last word: off (26 Oct 15:35) · see Needs attention in Hearth"))
     pages = (
         ("health", CARD_RGBA, lambda area: render_health(width, height, HealthPage(1, True, lines), area=area,
                                                           measure=text_width)),
@@ -852,7 +852,7 @@ def central_card_cases():
     region, its own look) is held over fake Wayland (tests/node/health/test_display_overlay_health.py)
     and its ink by `card_ink_stays_in_the_explain_area`."""
     name = output["output_id"]
-    card = encode_central_card(CentralCard("HDMI-A-1", "Photo Wall can't read Family Room",
+    card = encode_central_card(CentralCard("HDMI-A-1", "Hearth can't read Family Room",
                                            "Drawn with its last word: off")).decode()
     assert not request("central_card", card="c" * 1025)["accepted"]           # past the shell's bound
     assert not request("central_card")["accepted"]                            # no card at all

@@ -140,7 +140,7 @@ export function PhotosStep({ value, patch, problems, sources, onNewSource, sourc
   return (
     <>
       <p className="field__hint">
-        A Photo source asks Immich for photos; Photo Wall shows them and never changes anything there.
+        A Photo source asks Immich for photos; Hearth shows them and never changes anything there.
         {several ? " Choose one or more: the Scene plays the photos of every one chosen." : " Choose the one to pick from."}
       </p>
       <SceneTroubles lines={lines} linesFrom={linesFrom} />

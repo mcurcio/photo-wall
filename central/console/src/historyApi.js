@@ -13,7 +13,7 @@ import { usePolledRead } from "./polledRead.js";
  * UTC (ISO 8601 with its zone), PostgreSQL's clock when the entry was written.
  *
  * @typedef {import("./generated/contract").PictureEntryKind} PictureEntryKind   Why an entry was
- *   written: kept by Done, by Copy from another display, or found changed outside Photo Wall; sent
+ *   written: kept by Done, by Copy from another display, or found changed outside Hearth; sent
  *   as a session's draft (not kept), put back by Revert or a lapse, or the kept values sent anew.
  * @typedef {import("./generated/contract").PictureEntryView} PictureEntryView   One entry; its
  *   `picture.light` is null for an entry written before the Display had a light (migration 099).

@@ -80,4 +80,4 @@ def test_a_pis_refused_readings_show_on_its_hardware_page_and_no_other_pis(page,
         refused = hardware.get_by_role("region", name="Light Sensor", exact=True).get_by_role(
             "list", name="Readings not recorded", exact=True)
         expect(refused.get_by_role("listitem")).to_have_count(1)
-        expect(refused).to_contain_text("Not a reading Photo Wall reads: the Sensor's driver may be wrong.")
+        expect(refused).to_contain_text("Not a reading Hearth reads: the Sensor's driver may be wrong.")

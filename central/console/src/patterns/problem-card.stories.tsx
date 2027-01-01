@@ -21,13 +21,13 @@ type Story = StoryObj<typeof meta>;
 
 export const Inline: Story = {};
 
-/** A passing refusal: Photo Wall keeps trying; the code is under Details. */
+/** A passing refusal: Hearth keeps trying; the code is under Details. */
 export const WithDetails: Story = {
   args: {
     verdict: { severity: "notice", label: "Retrying", receipt: null },
-    what: "This Frame's Node is not connected to Photo Wall. Check that it is on.",
-    doing: "Photo Wall keeps trying.",
-    details: <Note>Photo Wall&apos;s answer: trial_display_unavailable</Note>,
+    what: "This Frame's Node is not connected to Hearth. Check that it is on.",
+    doing: "Hearth keeps trying.",
+    details: <Note>Hearth&apos;s answer: trial_display_unavailable</Note>,
   },
 };
 

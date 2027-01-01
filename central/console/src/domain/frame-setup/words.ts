@@ -12,7 +12,7 @@ import { minuteTime, sinceTime } from "../../timeWords.js";
 export const SETUP_REFUSAL_WORDS: Record<SetupRefusal, string> = {
   unknown_frame: "This Frame no longer exists.",
   frame_unbound: "Choose which Node and HDMI port feed this Frame first (Hardware tab).",
-  no_display: "Photo Wall sees no TV on this Frame yet. Turn it on, then try again.",
+  no_display: "Hearth sees no TV on this Frame yet. Turn it on, then try again.",
   no_screen: "This TV has not said how large its picture is. Turn it on, then try again.",
   session_open: "This TV's picture is being changed on the Picture tab. Press Done or Revert there first.",
   setup_open: "This Frame is being set up. Finish or stop that first.",
@@ -24,7 +24,7 @@ export const SETUP_REFUSAL_WORDS: Record<SetupRefusal, string> = {
   too_light: "It is still light outside. This one needs the dark: come back this evening.",
   no_sun: "The sun is down. Come back while it is up.",
   no_daylight: "No daylight is set for this room yet. Add a window light under House, Lights.",
-  lights_refused: "Photo Wall could not keep that light: this Frame has as many lights as it takes, or a light was removed.",
+  lights_refused: "Hearth could not keep that light: this Frame has as many lights as it takes, or a light was removed.",
 };
 
 /** The greys of a TV that hides fine patterns, before a second match of the lights together. */
@@ -34,12 +34,12 @@ export const ROOM_OFF = "The room and its lamps do not add up yet. Match the lam
 
 /** What a refusal says; a code outside the contract by what happened. */
 export function refusalWords(code: string): string {
-  if (code === "unreachable") return "Photo Wall did not answer. Check the connection, then try again.";
+  if (code === "unreachable") return "Hearth did not answer. Check the connection, then try again.";
   return code in SETUP_REFUSAL_WORDS ? SETUP_REFUSAL_WORDS[code as SetupRefusal] : "That did not work. Try it again.";
 }
 
 export const GROUPS: readonly { group: SetupToolView["group"]; title: string }[] = [
-  { group: "tv", title: "The TV" }, { group: "photo-wall", title: "Photo Wall" }, { group: "check", title: "Look and check" },
+  { group: "tv", title: "The TV" }, { group: "photo-wall", title: "Hearth" }, { group: "check", title: "Look and check" },
 ];
 
 type Standing = SetupToolView["state"];
@@ -58,8 +58,8 @@ function standingWords(tool: SetupToolView, now: number | null): string {
       if (tool.tool === "lamps") return `${tool.done} of ${tool.of} matched${when}`;
       if (tool.tool === "daylight") return `${tool.done} ${tool.done === 1 ? "sample" : "samples"}${when}`;
       return `Done${when}`;
-    case "unsure": return "You couldn't tell. Photo Wall's standard is used.";
-    case "patchy": return "Patchy. Photo Wall does without it.";
+    case "unsure": return "You couldn't tell. Hearth's standard is used.";
+    case "patchy": return "Patchy. Hearth does without it.";
     case "skipped": return "Skipped. This TV doesn't show fine patterns truly.";
     case "drifts": return "The TV changes its own light. Your matches count, and may drift.";
     case "again-light": return `The TV's light or signal may have changed since. ${ONE_MATCH}`;

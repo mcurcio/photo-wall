@@ -114,7 +114,7 @@ export const tagsById = (ref, ids) => list("tags", ref, { ids });
 
 /**
  * One pool photo's facts and Immich's copies of it (follow-ups A3, `PhotoFacts`): the original's
- * type, size and bytes, each copy with whether Immich keeps it and its size when Photo Wall last
+ * type, size and bytes, each copy with whether Immich keeps it and its size when Hearth last
  * measured it, and the copy the wall's prepared one was made from. No Immich id (R22).
  *
  * @param {string} assetId

@@ -127,7 +127,7 @@ export function actorWords(by: string, name?: string | null): string {
   if (by.startsWith("client:")) return "a script";
   if (by === "console" || by === "api-token") return "the console";
   if (by === "home-assistant") return "Home Assistant";
-  if (by === "scheduler" || by === "central" || by === "library-check" || by === "node") return "Photo Wall";
+  if (by === "scheduler" || by === "central" || by === "library-check" || by === "node") return "Hearth";
   return by;
 }
 

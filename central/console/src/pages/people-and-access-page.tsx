@@ -16,7 +16,7 @@ export interface PeopleAndAccessPageProps {
 /**
  * Settings › People and access (`#/people-and-access`; decision 0035): who is signed in and the
  * deployment's identity provider with Central's last check of it, read once when the page opens
- * (and again on Try again). Nothing here is edited in Photo Wall.
+ * (and again on Try again). Nothing here is edited in Hearth.
  */
 export function PeopleAndAccessPage({ onLogOut }: PeopleAndAccessPageProps) {
   const [read, setRead] = useState<Read>(NOT_READ);

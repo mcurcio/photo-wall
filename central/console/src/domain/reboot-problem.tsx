@@ -23,6 +23,6 @@ export function RebootProblem({ reboot, subject, untold = false }: {
   return (
     <ProblemCard scope="action" variant="inline" subject={subject} live
       verdict={{ severity: "alarm", label: REBOOT_FAILED[reboot.failure], receipt: null }}
-      what={`${rebootFailure(reboot)}.`} doing="Photo Wall does not try again by itself." />
+      what={`${rebootFailure(reboot)}.`} doing="Hearth does not try again by itself." />
   );
 }

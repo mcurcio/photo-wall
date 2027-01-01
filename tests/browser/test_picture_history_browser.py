@@ -101,7 +101,7 @@ def _values(row):
 
 
 def _kept_contrast(page, steps=1):
-    """One Photo Wall contrast change kept by Done: 100 % -> 100 + steps."""
+    """One Hearth contrast change kept by Done: 100 % -> 100 + steps."""
     _press(page, PHOTO_WALL, "Contrast", "ArrowRight", steps)
     _done(page)
     expect(_rows(page, KEPT)).to_have_count(1)
@@ -202,7 +202,7 @@ def test_values_changed_outside_photo_wall_are_said_until_the_next_done(page, re
         open_frame(page, FRAME, "picture")
         expect(_bar(page).get_by_role("status")).to_have_text(PRESENTED)
         _kept_contrast(page)
-        notice = "This display's values changed outside Photo Wall since its last kept change."
+        notice = "This display's values changed outside Hearth since its last kept change."
         expect(_history(page)).not_to_contain_text(notice)
 
         _store(registry, software_contrast_percent=90)

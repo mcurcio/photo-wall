@@ -89,7 +89,7 @@ DISPLAY_STATES: Final[Mapping[DisplayWord, str]] = MappingProxyType({
     DisplayWord.NOT_RESPONDING: "Not responding", DisplayWord.CANT_TELL: CANT_TELL_WORD})
 DISPLAY_NOT_ASKED: Final = "This display has not been asked yet: it is, when its power next changes."
 DISPLAY_CANNOT_SAY: Final = "This display has no way to say whether it is on."
-DISPLAY_WANTED_ON: Final = "Photo Wall wants it on. Switch it on with its own button or remote."
+DISPLAY_WANTED_ON: Final = "Hearth wants it on. Switch it on with its own button or remote."
 DISPLAY_OTHER_INPUT: Final = "Choose this Node's input with the display's own remote."
 
 

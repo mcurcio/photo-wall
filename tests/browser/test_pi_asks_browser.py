@@ -179,7 +179,7 @@ def test_a_restart_that_fails_says_not_restarted_with_retry_and_another_one_is_n
         failed = progress.get_by_role("alert")
         expect(failed).to_contain_text(f"{BOTH}: Not restarted.", timeout=SOON)
         expect(failed).to_contain_text("The Player could not be stopped, so nothing was started.")
-        expect(failed).to_contain_text("Photo Wall does not try again by itself.")
+        expect(failed).to_contain_text("Hearth does not try again by itself.")
         expect(_step(steps, "Stopped")).to_have_text(re.compile(r"Did not happen$"))
         expect(progress.get_by_role("status")).to_have_count(0)      # the card says why, once
         expect(_main(page)).not_to_contain_text(re.compile(r"could_not_stop|node_player_restart"))

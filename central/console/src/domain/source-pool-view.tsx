@@ -93,7 +93,7 @@ export interface SourcePoolViewProps {
 export function SourcePoolView({ view, pages, hasMore, onLoadMore, loadingMore = false, error = null, filters = [],
   reading = false }: SourcePoolViewProps) {
   if (view === null) {
-    return <Note live>{error === null ? "Reading the pool…" : "Photo Wall could not read the pool just now; it keeps trying."}</Note>;
+    return <Note live>{error === null ? "Reading the pool…" : "Hearth could not read the pool just now; it keeps trying."}</Note>;
   }
   const seen = new Set<string>();
   const items = pages.flat().filter((item) => (seen.has(item.asset_id) ? false : (seen.add(item.asset_id), true)));
@@ -109,7 +109,7 @@ export function SourcePoolView({ view, pages, hasMore, onLoadMore, loadingMore =
       {view.left_out.filter((row) => row.count > 0).map((row) => (
         <Note key={row.reason}>{LEFT_OUT_WORDS[row.reason](row.count)}</Note>
       ))}
-      {error !== null && <Note>Photo Wall could not read the pool just now; it keeps trying.</Note>}
+      {error !== null && <Note>Hearth could not read the pool just now; it keeps trying.</Note>}
       {empty ? (
         view.check.state === "complete" ? (
           <>
