@@ -23,7 +23,8 @@ A key's subject is nodeapi.buffers `state_prefix(line) + key`, in the line's sta
 - `metrics` (the host line, HostCore): contracts/node_observation.py `HostMetricsState`, the host's
   metrics, put when their categorical state changes (`metrics_state_key`: a band of
   `HOST_METRIC_BANDS`, a count or flag, which metrics, the fault), never more often than every
-  HOST_METRICS_EVERY seconds; a gauge's move inside its band is not put. Central's console reads
+  HOST_METRICS_EVERY seconds; and, whatever they read, again HOST_METRICS_REPEAT_SECONDS after the last
+  put, so a temperature or a load read here is never old. Central's console reads
   both from what it records (central/fleet/node_observations.py `fleet_hosts_in`).
 - The Player's own line (0017 E7/E8, pulled into #106; the Player declares it):
   `frames`, `FrameReports`: per Frame it draws, the binding generation it draws, its Output,
@@ -77,6 +78,7 @@ HOST_FACTS_BYTES: Final = MAX_HOST_FACTS_BYTES   # its largest value (contracts/
 HOST_METRICS_KEY: Final = "metrics"        # the host line's state key of HostMetricsState
 HOST_METRICS_BYTES: Final = MAX_OBSERVATION_BYTES   # its largest value (contracts/node_observation.py)
 HOST_METRICS_EVERY: Final = 15             # seconds: the host puts its metrics at most this often
+HOST_METRICS_REPEAT_SECONDS: Final = 60    # and at least this often, changed or not
 PLAYER_LINE: Final = "player"              # the Player's line (contracts.node_link.STORE_LINES)
 PLAYER_COMPONENT: Final = "player"         # the component writing it, and its birth's name
 PLAYER_SCHEMA_MAJOR: Final = 3             # the major of the Player line's keys below (its birth names it);
@@ -318,6 +320,7 @@ def decode_frame_reports(raw: bytes) -> FrameReports:
 __all__ = [
     "BIRTH_BYTES", "BIRTH_KEY", "FRAMES_KEY", "FRAMES_PER_PLAYER_MAX", "FRAME_REPORTS_BYTES", "HOST_FACTS_BYTES",
     "HOST_FACTS_KEY", "HOST_LINE", "HOST_METRICS_BYTES", "HOST_METRICS_EVERY", "HOST_METRICS_KEY",
+    "HOST_METRICS_REPEAT_SECONDS",
     "HOST_NODE_BYTES", "HOST_NODE_KEY", "HOST_NODE_RECORD", "HOST_REBOOT_METHOD", "NODE_REBOOT_BYTES",
     "OUTPUT_ID_PATTERN", "PLAYER_COMPONENT", "PLAYER_LINE", "PLAYER_SCHEMA_MAJOR", "ROOM_LIGHTS_DRAWN_KEY", "Birth",
     "BootId", "FrameNotDrawn", "FrameReport", "FrameReports", "NodeReboot", "NodeRebootAnswer", "NodeState", "OutputId",
