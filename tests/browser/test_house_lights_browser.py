@@ -189,14 +189,14 @@ def test_home_assistant_not_heard_yet(page, registry):
         expect(visible_page(page)).to_contain_text("Galleria has not been heard from: install it in HACS")
 
 
-def test_home_assistant_says_to_update_galleria_that_cannot_send_colour_sensors(page, registry):
+def test_home_assistant_says_to_update_a_galleria_too_old_for_it(page, registry):
     with operator_server(registry.db, registry.clock) as origin:
         _states(page, {**STATES, "galleria": {**GALLERIA, "version": "0.39.0", "update": True}})
         signed_in(page, origin)
         go(page, "home-assistant")
         shown = visible_page(page)
         expect(shown).to_contain_text(re.compile(r"Versions: Galleria 0\.39\.0, heard \S.* · Central 0\.40\.0"))
-        expect(shown).to_contain_text("Update Galleria in HACS: this version cannot send colour sensors yet")
+        expect(shown).to_contain_text("Update Galleria in HACS: this version is too old for this Photo Wall")
 
 
 def _options(select):

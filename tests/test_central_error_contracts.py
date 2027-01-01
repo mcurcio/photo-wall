@@ -89,9 +89,12 @@ def test_centrals_card_is_strict(raw):
 
 
 def test_galleria_names_its_hub_connection_in_its_birth():
-    birth = GalleriaBirth(version="0.45.0", kinds=("light", "illuminance", "colour-temperature"),
+    birth = GalleriaBirth(version="0.45.0", contract=3, kinds=("light", "illuminance", "colour-temperature"),
                           connection=GalleriaConnection(server="N" + "A" * 55, client=2**53))
     assert decode_galleria_birth(encode_galleria_birth(birth)) == birth
+    unnumbered = decode_galleria_birth(   # a Galleria from before contracts were numbered still reads
+        b'{"component":"galleria","version":"0.66.1","kinds":["light"],"connection":{"server":"N","client":1}}')
+    assert unnumbered.contract is None
     for raw in (b'{"component":"galleria","version":"0.40.1","kinds":["light"]}',   # v0.40.1's birth
                 b'{"component":"galleria","version":"1","kinds":[],"connection":{"server":"N","client":0}}',
                 b'{"component":"galleria","version":"1","kinds":[],"connection":{"server":"","client":1}}'):

@@ -44,6 +44,7 @@ from homeassistant.loader import async_get_integration
 from .const import DOMAIN
 from .contract import (
     ENTITY_NAME_MAX,
+    GALLERIA_CONTRACT,
     LEVEL_MAX,
     LIGHT_DOMAINS,
     STATES_EPOCH_KEY,
@@ -228,16 +229,16 @@ class StatePublisher:
         return True
 
     async def _put_birth(self) -> bool:
-        """Galleria's birth: its manifest's version, KINDS and the hub connection it goes on (False:
-        the hub did not take it, or no connection is open). Put first with every publish of all
+        """Galleria's birth: its manifest's version, its contract's number, KINDS and the hub
+        connection it goes on (False: the hub did not take it, or no connection is open). Put first with every publish of all
         states, so Central judges the close of the newest connection only."""
         integration = await async_get_integration(self._hass, DOMAIN)
         connection = self._door.connection
         if connection is None:
             self.published_epoch = None
             return False
-        birth: GalleriaBirth = {"component": "galleria", "version": str(integration.version), "kinds": list(KINDS),
-                                "connection": connection}
+        birth: GalleriaBirth = {"component": "galleria", "version": str(integration.version),
+                                "contract": GALLERIA_CONTRACT, "kinds": list(KINDS), "connection": connection}
         try:
             await self._door.publish_birth(birth)
         except DoorUnavailable as error:

@@ -17,13 +17,13 @@ const WHOLE = ["full-page"];
 /** Heard: four entities linked (the sky's colour among them), the kitchen light and the porch meter
  * not linked yet (listed first); Galleria's version beside Central's. */
 export const Heard: Story = { tags: WHOLE };
-/** Galleria too old to send colour sensors: its version beside Central's, and the line to update it. */
+/** Galleria too old for this Central: its version beside Central's, and the line to update it. */
 export const UpdateGalleria: Story = {
   tags: WHOLE,
   args: {
     view: {
       ...HOME_ASSISTANT_STATES,
-      galleria: { ...HOME_ASSISTANT_STATES.galleria, version: "0.39.0", kinds: ["light", "illuminance"], update: true },
+      galleria: { ...HOME_ASSISTANT_STATES.galleria, version: "0.39.0", update: true },
     },
   },
 };

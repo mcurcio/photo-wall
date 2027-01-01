@@ -1,6 +1,5 @@
-"""Central's own version, one home: the one value its hub states (CentralBirth), the Home Assistant
-settings page shows beside Galleria's, and which side to update is judged by
-(central/infra/home_assistant/advice.py). Read by each composition root (the API's `create_app`,
+"""Central's own version, one home: the one value its hub states (CentralBirth) and the Home
+Assistant settings page shows beside Galleria's. Read by each composition root (the API's `create_app`,
 the worker's hub session).
 
 It is the release Central was built as, never a hand-edited number: the automated release flow's

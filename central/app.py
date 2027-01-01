@@ -1063,7 +1063,7 @@ def create_app(
     version = installed_central_version() if central_version is None else central_version
     mount_home_assistant_routes(app, admin=admin, settings=PgHomeAssistantSettings(db, version))
     mount_central_error_routes(app, admin=admin, errors=PgCentralErrors(db, house_lock, {
-        home_assistant_references.SOURCE: HomeAssistantAdvice(room_lights.galleria_birth, version),
+        home_assistant_references.SOURCE: HomeAssistantAdvice(room_lights.galleria_birth),
         PI_SOURCE: PiMeterAdvice(lambda: node_names_now(db))}))
     pictures = PgPictureSessions(db)
     mount_picture_routes(app, admin=admin, queries=pictures, commands=pictures,

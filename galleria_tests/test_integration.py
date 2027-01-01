@@ -249,6 +249,7 @@ async def test_galleria_s_birth_goes_with_every_publish_of_all_states(hass: Home
     """On start and with every publish of all states: its manifest's version and every kind it publishes."""
     manifest = (await async_get_integration(hass, DOMAIN)).version
     expected = {"component": "galleria", "version": str(manifest),
+                "contract": contract.GALLERIA_CONTRACT,
                 "kinds": ["light", "illuminance", "colour-temperature"], "connection": {"server": "NHUB", "client": 7}}
     assert door.births == [expected]
     door.state[contract.STATES_EPOCH_KEY] = wire(contract.STATES_EPOCH_KEY, {"epoch": "e" * 32})
