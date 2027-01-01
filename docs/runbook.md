@@ -668,7 +668,7 @@ The Node says how it is; Central says how much it matters; the console only word
 - **Part of its software stopped:** Details names the units. A unit that keeps failing is stopped for good after 10 starts in 10 minutes; the Node never reboots itself for it. Reboot it once. A unit that fails again on a fresh start is a defect: report it with its name and the release.
 - **"Last start: after a hardware watchdog reset"** means the kernel hung and the hardware reset the Node. The Pi 5's watchdog driver cannot report it, so today the line never shows there ([erratum](../.claude/errata.md)).
 
-A reading's time says since when the values stand, not when the Node last spoke: it states its numbers only when one changes band, at most every 15 s.
+A reading's time says when the Node sent it, not when the Node last spoke. It sends its numbers when one changes band, at most every 15 s, and every minute whatever they read.
 
 ### A Node's own show
 

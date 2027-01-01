@@ -45,9 +45,10 @@ class _Line:
 
 
 def test_metrics_are_put_when_a_band_changes_not_for_a_gauge_inside_its_band():
-    """Mutation probe (criterion 5): put the metrics on every sample -> 30 puts, fails."""
+    """Mutation probe (criterion 5): put the metrics on every sample -> 15 puts, fails.
+    Take the temperature out of the state key -> its crossing waits for the minute's repeat, fails."""
     line = _Line()
-    for tick in range(30):                     # a minute of 2 s samples, temperature drifting, uptime rising
+    for tick in range(15):                     # half a minute of 2 s samples, temperature drifting, uptime rising
         line.line.metrics(_metrics(60 + tick / 10, 1000 + 2 * tick))
         line.clock[0] += 2
     assert [at for at, _ in line.metrics_put()] == [100.0]          # the first at once, then nothing

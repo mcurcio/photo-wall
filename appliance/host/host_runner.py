@@ -47,7 +47,7 @@ TICK_SECONDS = 2
 
 class HostRunner:
     """Every tick samples the metrics, judges the Node and puts both on the host line (HostLine puts
-    only what changed), and reads the facts once per HOST_METRICS_EVERY seconds on this process's
+    what changed, and the metrics every minute), and reads the facts once per HOST_METRICS_EVERY seconds on this process's
     monotonic clock (`_line_facts_at`), as PID1's failed units are (`NodeStart`)."""
 
     # The hardware watchdog's bootstatus, read into the facts' `reset_cause` (issue #125).
