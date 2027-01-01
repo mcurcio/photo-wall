@@ -126,7 +126,7 @@ def test_a_show_now_comes_up_over_the_queue_and_the_picture_it_covered_comes_bac
             first = pi.shows()
             await house.go(13)
             show_now(pi)
-            await pi.until(lambda: pi.view("now").on_screen)
+            await pi.until(lambda: pi.view("now").on_top)
             seen = await house.go(3)
             assert seen[0] == first[1] and seen[1] in {ref(number) for number in range(40, 60)}
             assert None not in await house.go(60)
@@ -143,6 +143,7 @@ def test_with_immich_gone_for_an_hour_the_frame_goes_on(tmp_path, given):
     async def check():
         async with pi.running():
             await started(pi, given)
+            await pi.until(lambda: len(pi.ids()) == AHEAD)
             immich.away = True
             seen = await house.go(600)
             assert None not in seen and len(seen) > 55 and len(set(seen[-30:])) >= AHEAD

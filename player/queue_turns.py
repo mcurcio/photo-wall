@@ -2,8 +2,9 @@
 or file. What is in the queue is Content's to say (contracts/node_queue.py); when it shows is the Player's.
 
 The queue is the bottom of its Frame's stack and plays by decision 0058's rule (player/stack.py). It has no
-timetable: each turn begins where the one before ends, with the first item after that one that can be shown, and
-starts again at the top after the last, so a Player whose Content is silent goes round what it has. A picture on
+timetable: each turn begins where the one before ends, with the first item that had no turn yet, so one put first is
+next whatever was made ready before; with none left it goes round, so a Player whose Content is silent shows what
+it has. A picture on
 screen is never swapped, only ended early, with the usual fade, when its item is listed no more (it was skipped,
 or another queue took the Frame) or its turn is now shorter.
 """
@@ -26,20 +27,24 @@ def is_own(assignment_id: str) -> bool:
     return item_of(assignment_id) is not None
 
 
-def next_item(queue: FrameQueue, after: str | None, *, held: Collection[str], elsewhere: Collection[str]) -> ReadyItem | None:
-    """The first item after `after` (None, or one listed no more: from the top) whose file is `held` (by variant
-    key) and whose photo is not up on another Frame (`elsewhere`, by asset). With every held one up elsewhere the
-    Frame stays without; with `after` alone left, it stays up."""
+def next_item(queue: FrameQueue, after: str | None, *, given: Collection[str], held: Collection[str],
+              elsewhere: Collection[str]) -> ReadyItem | None:
+    """The first item whose file is `held` (by variant key) and that had no turn yet (`given`, by item); with none
+    left, the next one round from `after` (None: from the top). `after` listed no more means another queue is on
+    top, which goes on from what it was showing. One whose photo is up on
+    another Frame (`elsewhere`, by asset) waits while there is any other: twice on the wall is better than dark."""
     items = queue.listed()
     begin = next((place for place, item in enumerate(items, 1) if item.id == after), 0)
-    return next((item for item in (*items[begin:], *items[:begin])
-                 if item.variant.key in held and item.variant.asset_id not in elsewhere), None)
+    resumed = () if begin or queue.up is None else items[:1]
+    order = [item for item in (*resumed, *(item for item in items if item.id not in given), *items[begin:], *items[:begin])
+             if item.variant.key in held]
+    return next((item for item in order if item.variant.asset_id not in elsewhere), order[0] if order else None)
 
 
 def next_turn(queue: FrameQueue, binding: OutputBinding, last: Layer | None, *, at: float,
-              after: str | None, held: Collection[str], elsewhere: Collection[str]) -> Layer | None:
-    """The turn after `last`; the first of an uncovering begins `at`, at full strength, with the item after `after`."""
-    item = next_item(queue, after if last is None else item_of(last.assignment_id), held=held, elsewhere=elsewhere)
+              after: str | None, given: Collection[str], held: Collection[str], elsewhere: Collection[str]) -> Layer | None:
+    """The turn after `last`; the first of an uncovering begins `at`, at full strength, and goes round from `after`."""
+    item = next_item(queue, after if last is None else item_of(last.assignment_id), given=given, held=held, elsewhere=elsewhere)
     if item is None:
         return None
     turn = at if last is None else last.end
@@ -57,8 +62,8 @@ def standing(turns: Iterable[Layer], queue: FrameQueue | None, *, refused: Colle
     """The turns made for one Frame that still stand by its `queue` (None: it has none), in order. One on
     screen whose item is listed no more, or whose length is now shorter, ends early, `settle` seconds from
     now at the soonest, which the next one's preparing and fade take (`hastened` brings that forward). One not
-    begun goes when its item is listed no more, or shows another crop, and so does every one after it, or after one
-    that ends early; so does one whose photo cannot be drawn (`refused`, by variant key), begun or not. `first`:
+    begun has the length its item has now, and goes when that is listed no more or shows another crop, and so
+    does every one after it, or after one that ends early; so does one whose photo cannot be drawn (`refused`, by variant key), begun or not. `first`:
     when the first one could begin."""
     listed = {item.id: item for item in queue.listed()} if queue is not None else {}
     kept: list[Layer] = []
@@ -69,7 +74,7 @@ def standing(turns: Iterable[Layer], queue: FrameQueue | None, *, refused: Colle
                 turn.start > now and not (follows and item is not None and item.crop == turn.crop)):
             break
         whole = now if item is None else turn.start + turn.fade_in + item.seconds
-        end = min(turn.end, max(whole, now + settle))
+        end = whole if turn.start > now else min(turn.end, max(whole, now + settle))
         kept.append(turn if end == turn.end else turn.model_copy(update={"end": end}))
     return tuple(kept)
 

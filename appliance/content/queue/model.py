@@ -35,6 +35,12 @@ class Item(Model):
     crop: PhotoCrop | None = None
 
 
+class Taken(Model):
+    """An edit that was made, and the items it added."""
+    request: Identifier
+    added: tuple[ItemId, ...]
+
+
 class Queue(Model):
     """`version` counts the edits and the Node's own additions; an item starting is not one. `requests`: the last
     edits taken. `passed`: waiting items that one started in front of."""
@@ -43,7 +49,7 @@ class Queue(Model):
     up: Item | None = None
     waiting: tuple[Item, ...] = ()
     shown: tuple[Item, ...] = ()
-    requests: tuple[Identifier, ...] = ()
+    requests: tuple[Taken, ...] = ()
     passed: tuple[ItemId, ...] = ()
 
     def items(self) -> tuple[Item, ...]:
@@ -57,14 +63,16 @@ class Queue(Model):
 
 def started(queue: Queue, item: ItemId, *, hopeless: Collection[ItemId] = ()) -> Queue:
     """The Frame shows `item` now; unchanged for one that is up already or unknown. What waited in front of it
-    still waits, for it may have been put there a moment ago; but not a second time, and not one of `hopeless`."""
+    still waits, for it may have been put there a moment ago; but a pick of the Node's not a second time, and not
+    one of `hopeless`."""
     if queue.up is not None and queue.up.id == item:
         return queue
     known = next((each for each in (*queue.waiting, *queue.shown) if each.id == item), None)
     if known is None:
         return queue
     place = next((place for place, each in enumerate(queue.waiting) if each.id == item), 0)
-    front = [each for each in queue.waiting[:place] if each.id not in queue.passed and each.id not in hopeless]
+    front = [each for each in queue.waiting[:place]
+             if each.id not in hopeless and (each.choice is None or each.id not in queue.passed)]
     left = _shown(queue)
     return queue.model_copy(update={
         "up": known, "waiting": (*front, *(each for each in queue.waiting[place:] if each.id != item)),
@@ -119,13 +127,13 @@ def settled(queue: Queue, choice: str) -> Queue:
 
 
 def shown_again(queue: Queue, choice: str, new_id: NewId, *, among: Collection[ItemId] | None = None) -> tuple[Queue, dict[ItemId, ItemId]]:
-    """The library has nothing new: the Node's own picks shown longest ago wait again, as new items; those picked
-    for `choice`, or with `among` those of it, whatever they were picked for. Also each new id with the one it
-    repeats."""
+    """The library has nothing new: the Node's own picks shown longest ago wait again, as new items. Those picked
+    for `choice`; or, with `among`, those in it whatever they were picked for, and only what is in it counts as
+    waiting. Also each new id with the one it repeats."""
     repeats: dict[ItemId, ItemId] = {}
     waiting, shown = list(queue.waiting), list(queue.shown)
     for item in queue.shown:
-        if len(waiting) >= SHOW_AGAIN_BELOW:
+        if sum(among is None or each.id in among or each.id in repeats for each in waiting) >= SHOW_AGAIN_BELOW:
             break
         if item.choice is None or (item.choice != choice if among is None else item.id not in among) or item.show in {each.show for each in waiting}:
             continue
@@ -160,6 +168,6 @@ def _shown(queue: Queue) -> Queue:
     return queue.model_copy(update={"shown": (*queue.shown, queue.up)[-SHOWN_KEPT:]})
 
 
-__all__ = ["SHOWN_KEPT", "SHOW_AGAIN_BELOW", "TOPS_UP_BELOW", "Item", "NewId", "Queue", "has", "lent", "only_picks",
+__all__ = ["SHOWN_KEPT", "SHOW_AGAIN_BELOW", "TOPS_UP_BELOW", "Item", "NewId", "Queue", "Taken", "has", "lent", "only_picks",
            "picked",
            "settled", "shown_again", "skipped", "started", "wants", "without"]

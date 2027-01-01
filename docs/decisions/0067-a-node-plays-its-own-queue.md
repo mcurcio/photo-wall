@@ -42,8 +42,8 @@ flowchart TD
 |---|---|---|
 | `appliance/content/queue` | The order, and the rules of an edit. Pure | Immich, files, Scenes, screens |
 | `appliance/content/programme.py` | The everyday queue and a Show now over it. Pure | How a photo is found |
-| `appliance/content/choosing` | Which of the library's photos suit, and where each is cropped | The order they show in |
-| `appliance/content/making` | The file, from the library's copy | Why a photo was chosen |
+| `appliance/content/choosing` | Which of the library's photos suit, and where each is cropped | The order they show in, or how a file is made |
+| `appliance/content/making` | The file, from the library's copy. Asked through `Maker`, which another service can answer as well | Why a photo was chosen |
 | `appliance/content/shelf.py` | Which items have a file, and what is said of them to the Player and to askers. Pure | Immich, the disk |
 | `player/queue_turns.py` | When an item shows, and the fade into it. Pure | What is in the queue, or why |
 | `contracts/node_queue.py` | The two languages spoken about a queue: to the Player, and to askers | Any rule |
@@ -65,10 +65,12 @@ Each is a method of `content` on the Node's bus, which Central reaches over its 
 
 1. Its changes are made in order, all or none. A refusal names its reason, the change and the item.
 2. An item is named by its id, never by its place, so an edit means the same however many items started while it was on its way.
-3. The newest request wins, whoever makes it, except that a program cannot move, adjust, replace or remove what a person put there. This is a working assumption: the owner has seen it written on the design and has not been asked about it alone.
-4. A request repeated with the same `request` counts once. `only_if` refuses an edit made on a queue that has changed since.
+3. The newest request wins, whoever makes it, except that an edit by a program cannot move, adjust, replace or remove what a person put there. `skip`, `show-now` and `back-to-normal` take anyone's word; they say who asked so that a Show now can name who started it. That the newest request wins is a working assumption: the owner has seen it written on the design and has not been asked about it alone.
+4. A request repeated with the same `request` counts once, and is answered with the same ids. `only_if` refuses an edit made on a queue that has changed since.
 5. An edit never waits for Immich. What it adds says `working` until it is ready, or `cannot` and why: it is gone, it is no photo, or its file cannot be read. An item that cannot be shown is passed over at its turn.
 6. What someone asks for by name is shown, whatever the Scene and the fit rule say of it; one that does not fit is cropped at its middle unless the edit says where. Only the household's Never show list refuses it.
+7. It keeps its place until it has had its turn, however often the Frame changes before its file is ready. The Node's own picks that are passed over are let go.
+8. An item stays five seconds or longer, which is what the Player needs to prepare the next, and a queue holds 100.
 
 **An item put first in the last seconds** before a change comes after the one about to start: the next picture is made ready up to five seconds before its turn, and then stands. It is not lost: it is the one after.
 
@@ -78,15 +80,19 @@ Each is a method of `content` on the Node's bus, which Central reaches over its 
 
 ## A Show now
 
-It takes a Frame once it has a photo ready there, so the Frame never goes dark while Immich is asked. The everyday queue rests beneath it, whole, and takes up again with the picture that was up. A Show now with nothing that suits the Frame never takes it, and its queue says `none-found`. A new one takes the old one's place.
+It takes a Frame once it has a photo ready there, so the Frame never goes dark while Immich is asked. The everyday queue rests beneath it, whole, and takes up again with the picture that was up. A Show now with nothing that suits the Frame never takes it, and its queue says `none-found`. A Show now is one Frame's: asked of two Frames, each takes it when it is ready and can go back alone. A new one takes the old one's place once it has a photo ready, so the picture in between is the old one's. Each has a queue with an id of its own (`now.<which>.<frame>`), so an edit meant for one never lands in the next, and `queues` says who asked for it and when it ends.
+
+## Two Frames and one photo
+
+A photo that is up on one Frame waits on the other while that one has any other. With nothing else to show, it is up on both: twice on the wall is better than a dark Frame.
 
 ## With Immich away
 
-The Node shows what it holds and then goes round its last picks, about eight photos a Frame. (0063's list went round twelve; two queues on a Frame now share the same memory.) What a person asked for once is not repeated. With Content itself stopped, the Player goes round the list it was last told.
+The Node shows what it holds and then goes round its last picks, about eight photos a Frame. (0063's list went round twelve; two queues on a Frame now share the same memory.) What a person asked for waits, and once shown is not repeated. With Content itself stopped, the Player goes round the list it was last told.
 
 ## Costs and limits
 
-- **Memory.** Files are kept of what is up, the next eight and the last four shown: thirteen a queue, whatever its length, and so at most twenty-six a Frame during a Show now, against twelve before. Immich's preview of a photo is commonly about half a megabyte, so that is some 7 MB more a Frame at the worst, within Content's 128 MiB. Content's peak on the house's Pi was 92 MiB shortly after a start, before this change; `memory_peak:content` ([runbook](../runbook.md)) says what it is after.
+- **Memory.** Files are kept of what is up, the next eight and the last four shown: thirteen a queue, whatever its length, and so at most twenty-six a Frame during a Show now (and thirty-nine for the moments one Show now takes over from another), against twelve before. Immich's preview of a photo is commonly about half a megabyte, so that is some 7 MB more a Frame at the worst, within Content's 128 MiB. Content's peak on one real Pi was 92 MiB shortly after a start, before this change; `memory_peak:content` ([runbook](../runbook.md)) says what it is after.
 - **Who asked is what the asker says.** The bus has no names of its own yet, so a program could call itself a person. Everything on the Pi, and Central, is Photo Wall's own today.
 - **Who may ask:** programs on the Pi, and Central. The home network's read-only door can neither ask nor read an Immich id: those cross in method calls alone, and no stream keeps them.
 - **Everything asked is in memory,** kept across a restart of Content, and gone when the Pi is off. A Pi that starts again has its Scene, not its edits.

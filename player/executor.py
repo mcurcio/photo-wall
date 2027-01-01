@@ -230,12 +230,13 @@ class Executor:
         self._resting: dict[str, _Assignment] = {}
         self._uncovered: dict[tuple[str, str], float] = {}
         # Decisions 0063 and 0067: this Node's own queues, beneath everything of Central's and apart from its
-        # epochs, plans and reports. Their items' files by variant key (none: not held), the last item each
-        # Output was given of them, and the timebase their turns are written in (`_follow_clock`).
+        # epochs, plans and reports. Their items' files by variant key (none: not held), the items each
+        # Output began of those listed and the last of them, and the timebase their turns are written in (`_follow_clock`).
         self._own: NodeQueues | None = None
         self._own_files: dict[str, Path | None] = {}
         self._own_refused: set[str] = set()
-        self._own_last: dict[str, str | None] = {}
+        self._own_begun: dict[str, set[str]] = {}
+        self._own_last: dict[str, str] = {}
         self._own_timebase: float | None = None
         self._cancelled: set[str] = set()
         self._invalidated: set[str] = set()
@@ -418,6 +419,10 @@ class Executor:
             listed = {item.variant.key for item in self._own_items()}
             self._own_files = {key: self._own_files.get(key) for key in listed}
             self._own_refused &= listed
+            if listed <= self._own_refused:
+                self._own_refused.clear()           # nothing else is left to show: each is tried again
+            items = {queue.output_id: {item.id for item in queue.listed()} for queue in (queues.queues if queues else ())}
+            self._own_begun = {output: begun & items[output] for output, begun in self._own_begun.items() if output in items}
             if queues is not None and alone and (
                     self._config is None or self._config.bindings != queues.bindings):
                 self.show_clock.start_alone()
@@ -1003,7 +1008,8 @@ class Executor:
                                     if show.output_id == output_id and show.dark is not None])
         if at is None:
             return
-        last = next(reversed(self._own_turns(output_id, queue, now)), None)
+        turns = self._own_turns(output_id, queue, now)
+        last = next(reversed(turns), None)
         if last is not None and last.end <= now:
             last = None                 # nothing could follow it then: the show takes up again from now
         until = self._continued_until(output_id, now)
@@ -1013,15 +1019,16 @@ class Executor:
                       if is_own(a.layer.assignment_id) and a.layer.output_id != output_id
                       and a.layer.variant is not None and a.layer.end > now}
         held = {key for key, path in self._own_files.items() if path is not None} - self._own_refused
+        given = {*self._own_begun.get(output_id, ()), *(item_of(turn.assignment_id) for turn in turns)}
         while last is None or last.end - queue.lead < until:
             layer = next_turn(queue, binding, last, at=max(now, at), after=self._own_last.get(output_id),
-                              held=held, elsewhere=elsewhere)
+                              given=given, held=held, elsewhere=elsewhere)
             if layer is None:
                 return
             key = layer.variant.key
             self._assignments[layer.assignment_id] = _Assignment(
                 layer, self._owner(layer.assignment_id), secured=True, path=self._own_files[key], source=key)
-            self._own_last[output_id] = item_of(layer.assignment_id)
+            given.add(item_of(layer.assignment_id))
             last = layer
 
     def _own_turns(self, output_id: str, queue: FrameQueue | None, now: float) -> tuple[Layer, ...]:
@@ -1036,6 +1043,9 @@ class Executor:
         if queue is not None:
             turns = hastened(turns, queue, now=now, prepared={key for key, a in own.items() if a.prepared})
         for layer in turns:
+            if layer.start <= now and (item := item_of(layer.assignment_id)) is not None:
+                self._own_begun.setdefault(output_id, set()).add(item)
+                self._own_last[output_id] = item
             assignment = own.pop(layer.assignment_id)
             if layer is not assignment.layer:
                 assignment.layer = layer

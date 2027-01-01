@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable
 
-from appliance.content.queue.model import REQUESTS_KEPT, Item, NewId, Queue
+from appliance.content.queue.model import REQUESTS_KEPT, Item, NewId, Queue, Taken
 from contracts.node_queue import (
     QUEUE_MAX,
     Add,
@@ -41,9 +41,9 @@ class _No(Exception):
 
 def edited(queue: Queue, edit: EditQueue, *, never: Collection[str], new_id: NewId) -> tuple[Queue, tuple[ItemId, ...]]:
     """The queue after `edit`, and the ids of the items it added. EditRefused, with the queue as it was; a repeat
-    of a request already taken changes nothing and adds none."""
-    if edit.request in queue.requests:
-        return queue, ()
+    of a request already taken changes nothing, and answers what it added."""
+    if (taken := next((each for each in queue.requests if each.request == edit.request), None)) is not None:
+        return queue, taken.added
     if edit.only_if is not None and edit.only_if != queue.version:
         raise EditRefused("changed-since")
     desk = _Desk(list(queue.waiting), edit.by, never, new_id)
@@ -55,7 +55,7 @@ def edited(queue: Queue, edit: EditQueue, *, never: Collection[str], new_id: New
     if len(desk.items) > max(QUEUE_MAX, len(queue.waiting)):
         raise EditRefused("queue-full")
     return queue.model_copy(update={"waiting": tuple(desk.items), "version": queue.version + 1,
-                                    "requests": (*queue.requests, edit.request)[-REQUESTS_KEPT:]}), tuple(desk.added)
+                                    "requests": (*queue.requests, Taken(request=edit.request, added=tuple(desk.added)))[-REQUESTS_KEPT:]}), tuple(desk.added)
 
 
 class _Desk:

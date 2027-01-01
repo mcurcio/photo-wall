@@ -179,12 +179,41 @@ def test_its_photos_give_way_to_centrals_in_the_cache(tmp_path):
     assert wall.cache.stats()["pinned_entries"] == 1
 
 
-def test_one_photo_is_never_up_on_two_frames():
+def test_a_photo_up_on_another_frame_waits_unless_the_frame_would_be_dark():
     own = queue(*NAMES)
     keys = [each.variant.key for each in own.items]
     second = own.items[1].variant.asset_id
-    assert next_item(own, "own1", held=keys, elsewhere={second}) == own.items[2]
-    assert next_item(own, "own1", held=keys[1:2], elsewhere={second}) is None
+    assert next_item(own, "own1", given={"own1"}, held=keys, elsewhere={second}) == own.items[2]
+    assert next_item(own, "own1", given={"own1"}, held=keys[1:2], elsewhere={second}) == own.items[1]
+
+
+@pytest.mark.parametrize("lead", [0, 1])
+def test_one_put_first_is_next_but_one_at_the_shortest_turn_too(wall, lead):
+    """The turn after this is made as this one begins. Mutation probe: go on from the last turn's place."""
+    wall.own(queue("own1", "own2", seconds=5, lead=lead))
+    wall.go(102)
+    wall.own(queue("own3", "own2", up="own1", seconds=5, lead=lead))
+    assert wall.go(106) == ["own1", "own2"]
+    wall.own(queue("own3", "own1", up="own2", seconds=5, lead=lead))
+    assert wall.go(112)[:2] == ["own2", "own3"]
+
+
+def test_the_next_ones_time_changed_while_it_is_made_ready_is_kept_to(wall):
+    """Mutation probe: only ever shorten a turn in `standing`."""
+    wall.own(queue(*NAMES))
+    wall.go(108)
+    wall.own(FrameQueue(output_id="hdmi1", up=item("own1"), items=(item("own2", 60), item("own3"))))
+    assert wall.go(169) == ["own1", "own2"]
+    assert wall.go(172) == ["own2", "own3"]
+
+
+def test_one_made_ready_that_never_began_keeps_its_turn(wall):
+    """Central took the Frame in between. Mutation probe: count a turn made as a turn had."""
+    wall.own(queue(*NAMES))
+    wall.go(107)
+    wall.put(top("a", 108, 130), top("b", 130, 140))
+    wall.go(139)
+    assert wall.go(145) == ["b", "own2"]
 
 
 # What a queue may ask -----------------------------------------------------------------------------------
@@ -200,7 +229,7 @@ def test_each_item_stays_for_its_own_time(wall):
 def test_the_same_photo_queued_twice_is_shown_twice(wall):
     wall.own(FrameQueue(output_id="hdmi1", items=(item("own1"), item("again", variant=media(b"own1")), item("own2"))))
     wall.go(112)
-    assert wall.executor._own_last["hdmi1"] in ("again", "own2")
+    assert wall.executor._own_last["hdmi1"] == "again"
     assert wall.go(119) == ["own1"] and wall.go(125) == ["own1", "own2"]
 
 

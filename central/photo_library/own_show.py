@@ -17,7 +17,7 @@ from central.wall_plan.fit_settings import FitSettings
 from contracts.house_time import IanaZone
 from contracts.identifiers import Identifier, Instant
 from contracts.models import Model, OutputBinding, Positive
-from contracts.node_queue import Asker
+from contracts.node_queue import Asker, Seconds
 from contracts.wire_codec import encode
 from contracts.wire_model import decoded
 
@@ -51,7 +51,7 @@ class Scene(Model):
     """What a Node picks by and how it shows what it picked: the Photo source, each photo's turn, and the
     cross-fade into it."""
     query: SourceQuery
-    seconds: Positive
+    seconds: Seconds
     lead: float = Field(default=0, ge=0, allow_inf_nan=False)
 
     @model_validator(mode="after")
@@ -90,8 +90,8 @@ class OwnShowSetup(Model):
 
 
 class ShowNow(Model):
-    """Show `scene` on `frames` at once, over what is on, until `until` (None: until asked to go back). A method of
-    the Node (contracts/node_queue.py SHOW_NOW_METHOD); it is read with the library the Node was set up with."""
+    """Show `scene` on `frames` at once, over what is on and in place of a Show now there, until
+    `until` (None: until asked to go back). A method of the Node (contracts/node_queue.py SHOW_NOW_METHOD); it is read with the library the Node was set up with."""
     request: Identifier
     by: Asker
     frames: tuple[Identifier, ...] = Field(min_length=1)

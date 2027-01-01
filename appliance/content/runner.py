@@ -11,8 +11,7 @@ import signal
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Final
 
-from appliance.content.choosing.finding import PhotoLibrary
-from appliance.content.content import Content
+from appliance.content.content import Content, Library
 from appliance.content.files import ContentFiles
 from appliance.content.server import serve
 from central.photo_library.model import ConnectionSecret
@@ -118,7 +117,7 @@ def _library(secret: ConnectionSecret) -> ImmichClient:
 
 
 async def run(files: ContentFiles, *, url: str = NODE_BUS_URL, port: int = OWN_MEDIA_PORT,
-              library: Callable[[ConnectionSecret], PhotoLibrary] = _library) -> None:
+              library: Callable[[ConnectionSecret], Library] = _library) -> None:
     """Until cancelled."""
     loop = asyncio.get_running_loop()
 

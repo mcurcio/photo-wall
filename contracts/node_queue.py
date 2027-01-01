@@ -12,11 +12,12 @@ reason.
 from __future__ import annotations
 
 from typing import Annotated, Final, Literal, Self
+from uuid import UUID
 
-from pydantic import Field, model_validator
+from pydantic import AfterValidator, Field, model_validator
 
-from contracts.identifiers import IDENTIFIER_PATTERN, Identifier
-from contracts.models import Model, OutputBinding, PhotoCrop, Positive, Variant
+from contracts.identifiers import IDENTIFIER_PATTERN, Identifier, Instant
+from contracts.models import Model, OutputBinding, PhotoCrop, Variant
 from contracts.wire_codec import encode
 from contracts.wire_model import decoded
 
@@ -27,7 +28,13 @@ AHEAD: Final = 8
 
 ItemId = Annotated[str, Field(pattern=r"^[a-z0-9]{1,32}$")]
 """One item of one queue, for as long as it exists; a photo queued twice is two items."""
-QueueId = Annotated[str, Field(pattern=rf"^(everyday|now)\.{IDENTIFIER_PATTERN}$")]
+QueueId = Annotated[str, Field(pattern=rf"^(everyday|now\.[a-z0-9]{{1,32}})\.{IDENTIFIER_PATTERN}$")]
+"""`everyday.<frame>`, or `now.<which Show now>.<frame>`: a Show now's queue is another with each one."""
+
+SECONDS_MIN: Final = 5
+SECONDS_MAX: Final = 86_400
+Seconds = Annotated[float, Field(ge=SECONDS_MIN, le=SECONDS_MAX, allow_inf_nan=False)]
+"""How long an item stays. The least is what the Player needs to prepare the next one."""
 
 OWN_PREFIX: Final = "own-"
 """Every layer the Player makes from a queue of the Node's has an id that starts with it; none of Central's does."""
@@ -51,7 +58,7 @@ class ReadyItem(Model):
     id: ItemId
     variant: Variant
     crop: PhotoCrop
-    seconds: Positive
+    seconds: Seconds
 
 
 class FrameQueue(Model):
@@ -112,25 +119,32 @@ BACK_TO_NORMAL_METHOD: Final = "back-to-normal"   # OnFrames -> Done | Refused
 ASK_BYTES: Final = 64 * 1024
 ANSWER_BYTES: Final = 200 * 1024
 
-QUEUE_MAX: Final = 200
+QUEUE_MAX: Final = 100
 """The most items one queue holds."""
-CHANGES_MAX: Final = 200
-SECONDS_MIN: Final = 5
-SECONDS_MAX: Final = 86_400
-Seconds = Annotated[float, Field(ge=SECONDS_MIN, le=SECONDS_MAX, allow_inf_nan=False)]
+CHANGES_MAX: Final = 100
+
+def _canonical(value: str) -> str:
+    try:
+        return str(UUID(value))
+    except ValueError:
+        raise ValueError("not a photo's id") from None
+
+
+PhotoId = Annotated[str, Field(max_length=64), AfterValidator(_canonical)]
+"""A photo's id in the library, in its one spelling: it is compared with the household's Never show list."""
 
 
 class Asker(Model):
-    """Who asks. A `program` acts for nobody in particular (Central keeping Nodes in step); it cannot undo what
-    a `person` put in a queue."""
+    """Who asks, as the asker says. A `program` acts for nobody in particular (Central keeping Nodes in step); an
+    edit of its cannot undo what a `person` put in a queue. The other methods take anyone's word."""
     kind: Literal["person", "program"]
-    name: str = Field(min_length=1, max_length=128)
+    name: str = Field(min_length=1, max_length=64)
 
 
 class NewItem(Model):
     """`show`: the photo's id in the library. Left out, the Scene says how long it stays and the Node where it
     is cropped."""
-    show: Identifier
+    show: PhotoId
     stays: Seconds | None = None
     crop: PhotoCrop | None = None
 
@@ -233,6 +247,12 @@ class Done(Model):
     done: Literal[True] = True
 
 
+Why = Literal["gone", "not-a-photo", "unreadable"]
+"""Why an item cannot be shown."""
+Picks = Literal["fine", "none-found", "unreachable", "refused"]
+"""What became of the last the Node looked for: nothing suits, or the library is away or refuses."""
+
+
 class ItemView(Model):
     """`added_by`: None for a pick of the Node's own. `ready`: `waiting` until it is among the next AHEAD;
     `cannot`, with `why`, is passed over at its turn."""
@@ -242,18 +262,30 @@ class ItemView(Model):
     crop: PhotoCrop | None = None
     added_by: Asker | None = None
     ready: Literal["yes", "working", "waiting", "cannot"] = "waiting"
-    why: Literal["gone", "not-a-photo", "unreadable"] | None = None
+    why: Why | None = None
+
+
+class ShownNow(Model):
+    """What a Show now's queue came from: the request, who made it, and when it ends by itself."""
+    request: Identifier
+    by: Asker
+    until: Instant | None = None
 
 
 class QueueView(Model):
-    """`on_screen`: the Frame shows it now. `tops_up_below`: the Node adds its own picks, at the end, while fewer
-    wait. `picks`: what became of the last it looked for."""
+    """`on_top`: of the Node's own queues, the one its Frame shows when nothing of Central's plan is over it;
+    `on_screen`: its item `up` is what the Frame shows now. `seconds`: how long an item with no time of its own stays.
+    `tops_up_below`: the Node adds its own picks, at the end, while fewer wait. `show_now`: None for the everyday
+    queue."""
     id: QueueId
     frame_id: Identifier
+    on_top: bool
     on_screen: bool
     version: int = Field(ge=0)
+    seconds: Seconds
     tops_up_below: int
-    picks: Literal["fine", "none-found", "unreachable", "refused"] = "fine"
+    picks: Picks = "fine"
+    show_now: ShownNow | None = None
     up: ItemView | None = None
     items: tuple[ItemView, ...] = ()
 
@@ -263,7 +295,8 @@ class QueuesView(Model):
 
 
 class Edited(Model):
-    """`added`: the ids given to the items added and put in another's place, in the order asked."""
+    """`added`: the ids given to the items added and put in another's place, in the order asked; the same again when
+    the request is repeated."""
     done: Literal[True] = True
     added: tuple[ItemId, ...]
     queue: QueueView

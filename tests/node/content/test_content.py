@@ -73,7 +73,8 @@ class Pi:
         return [] if queue is None else [item.id for item in queue.listed()]
 
     def view(self, kind: str = "everyday", output: str = "hdmi1"):
-        return next((queue for queue in self.content.queues().queues if queue.id == f"{kind}.frame-{output}"), None)
+        return next((queue for queue in self.content.queues().queues 
+                     if queue.id.startswith(kind) and queue.frame_id == f"frame-{output}"), None)
 
     def shows(self, output: str = "hdmi1") -> list[str]:
         """The photos that wait there, by the library's ids."""
@@ -101,7 +102,7 @@ class Pi:
     async def running(self):
         task = asyncio.create_task(self.content.run())
         try:
-            yield
+            yield task
         finally:
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -463,7 +464,7 @@ def test_what_someone_adds_is_made_ready_and_told_to_the_player_with_its_own_tim
             said = pi.edit(Add(items=(NewItem(show=ref(50), stays=300), NewItem(show=pi.shows()[-1], crop=PhotoCrop(offset=.1))),
                                to=Place(at="first")))
             assert [item.ready for item in said.queue.items[:3]] == ["working", "working", "yes"]
-            assert pi.ids() == first[:AHEAD - 2], "what is not ready is not told"
+            assert pi.ids() == first, "what is not ready is not told"
             await pi.until(lambda: pi.ids()[:2] == list(said.added))
             one, two, three = pi.queue().items[:3]
             assert (one.seconds, two.seconds, three.seconds) == (300, 60, 60)
@@ -488,7 +489,7 @@ def test_an_edit_while_immich_is_asked_for_picks_goes_first(tmp_path):
     asyncio.run(check())
 
 
-@pytest.mark.parametrize("show, why", [(ref(1000), "gone"), ("no-id-of-immich", "gone"), (ref(51), "not-a-photo"), (ref(52), "unreadable")])
+@pytest.mark.parametrize("show, why", [(ref(1000), "gone"), (ref(51), "not-a-photo"), (ref(52), "unreadable")])
 def test_one_that_cannot_be_shown_says_why_and_stands_in_nobodys_way(tmp_path, show, why):
     immich = HomeImmich([*photos(*range(1, 40)), *photos(51, type="VIDEO", duration=5000), *photos(52, width=None)])
     pi = Pi(tmp_path, immich)
@@ -515,7 +516,7 @@ def test_with_immich_away_what_was_asked_for_waits_and_the_rest_goes_on(tmp_path
             first, immich.away = pi.ids(), True
             pi.edit(Add(items=(NewItem(show=ref(59)),), to=Place(at="first")))
             await pi.until(lambda: pi.view().picks == "unreachable")
-            assert pi.view().items[0].ready == "working" and pi.ids() == first[:AHEAD - 1]
+            assert pi.view().items[0].ready == "working" and pi.ids() == first
             immich.away = False
             await pi.until(lambda: pi.view().items[0].ready == "yes" and pi.view().picks == "fine")
     asyncio.run(check())
@@ -534,7 +535,7 @@ def test_a_queue_is_moved_adjusted_and_emptied_and_tops_itself_up(tmp_path):
             pi.edit(Clear())
             assert pi.ids() == [first[-1]]
             await pi.until(lambda: len(pi.ids()) == TOPS_UP_BELOW + 1)
-            assert pi.edit(Clear(), queue="now.frame-hdmi1").reason == "unknown-queue"
+            assert pi.edit(Clear(), queue="now.x.frame-hdmi1").reason == "unknown-queue"
     asyncio.run(check())
 
 
@@ -551,6 +552,76 @@ def test_another_library_leaves_nothing_that_was_asked_of_the_old_one(tmp_path):
     asyncio.run(check())
 
 
+@pytest.mark.parametrize("asked", [3, 5, 8, 12])
+def test_with_immich_away_however_much_is_put_first_the_rest_goes_round(tmp_path, asked):
+    """Mutation probes: state only those of the next eight that are ready; count what has no file as waiting."""
+    pi = Pi(tmp_path, immich := HomeImmich(photos(*range(1, 100))))
+
+    async def check():
+        async with pi.running():
+            await filled(pi)
+            immich.away = True
+            others = [ref(number) for number in range(1, 100) if ref(number) not in pi.shows()][:asked]
+            said = pi.edit(Add(items=tuple(NewItem(show=other) for other in others), to=Place(at="first")))
+            await pi.until(lambda: pi.status.state == "unreachable")
+            played = []
+            for _ in range(30):
+                played.append(pi.queue().items[0].variant.asset_id)
+                pi.plays(pi.queue().items[0].id)
+                await asyncio.sleep(.005)
+            assert len(set(played[-16:])) >= 7
+            assert [item.id for item in pi.view().items[:asked]] == list(said.added), "and what was asked for waits"
+            immich.away = False
+            await pi.until(lambda: pi.ids()[1:3] == list(said.added[:2]))
+    asyncio.run(check())
+
+
+def test_a_kept_file_of_another_moment_or_another_release_is_no_end(tmp_path):
+    """The setup is kept first, then the queues. Mutation probe: take the kept queues as they are."""
+    pi = Pi(tmp_path, immich := HomeImmich(photos(*range(1, 60))))
+
+    async def fill():
+        async with pi.running():
+            pi.content.take(encode_own_setup(setup(frame("hdmi1"), frame("hdmi2"))))
+            await pi.until(lambda: pi.ids("hdmi1") and pi.ids("hdmi2"))
+    asyncio.run(fill())
+
+    async def starts():
+        again = Pi(tmp_path, immich)
+        async with again.running():
+            await again.until(lambda: again.status.state == "holding" and len(again.ids()) == TOPS_UP_BELOW)
+            assert again.view(output="hdmi2") is None
+    (tmp_path / "setup").write_bytes(encode_own_setup(setup()))
+    asyncio.run(starts())
+    (tmp_path / "queues").write_text('{"frames": {"hdmi1": []}}')
+    asyncio.run(starts())
+
+
+def test_a_setup_that_comes_as_a_look_ends_is_no_end(tmp_path):
+    """Mutation probe: go round by the setup the look began with."""
+    pi = Pi(tmp_path, HomeImmich(photos(*range(1, 60))))
+    opened, two = pi.content._open, encode_own_setup(setup(frame("hdmi1"), frame("hdmi2")))
+
+    def opens(secret):
+        library = opened(secret)
+        close = library.close
+
+        async def closes():
+            await close()
+            if pi.view(output="hdmi2") is None:
+                pi.content.take(two)
+        library.close = closes
+        return library
+    pi.content._open = opens
+
+    async def check():
+        async with pi.running() as task:
+            pi.content.take(encode_own_setup(setup()))
+            await pi.until(lambda: pi.ids("hdmi2") and pi.status.state == "holding")
+            assert not task.done()
+    asyncio.run(check())
+
+
 # Skip -----------------------------------------------------------------------------------------------------
 
 
@@ -564,8 +635,8 @@ def test_a_skip_ends_what_is_up_and_the_player_still_showing_it_does_not_bring_i
             first = pi.ids()
             assert pi.skip().reason == "nothing-on-screen"
             pi.plays(first[0])
-            assert pi.skip() == Done()
-            assert pi.queue().up is None and pi.ids()[0] == first[1]
+            assert pi.view().on_screen and pi.skip() == Done()
+            assert not pi.view().on_screen and pi.queue().up is None and pi.ids()[0] == first[1]
             pi.plays(first[0])
             assert pi.queue().up is None
             assert pi.skip().reason == "nothing-on-screen", "it is on its way out already"
@@ -617,11 +688,11 @@ def test_a_show_now_covers_a_frame_once_it_has_something_and_ends_where_it_began
             pi.plays(first[0])
             assert show_now(pi) == Done()
             assert pi.ids()[0] == first[0], "until then the Frame goes on"
-            await pi.until(lambda: pi.view("now").on_screen and len(pi.view("now").items) == TOPS_UP_BELOW)
+            await pi.until(lambda: pi.view("now").on_top and len(pi.view("now").items) == TOPS_UP_BELOW)
             assert all(queues.queues for queues, _ in pi.states[asked:])
-            assert not pi.view().on_screen and {item.seconds for item in pi.queue().items} == {20}
+            assert not pi.view().on_top and {item.seconds for item in pi.queue().items} == {20}
             pi.plays(pi.ids()[0])
-            assert pi.edit(Add(items=(NewItem(show=ref(3)),)), queue="now.frame-hdmi1").done
+            assert pi.edit(Add(items=(NewItem(show=ref(3)),)), queue=pi.view("now").id).done
             assert pi.content.back_to_normal(OnFrames(**pi.asked(frames=("frame-hdmi1",)))) == Done()
             assert pi.view("now") is None and pi.queue().up.id == first[0] and pi.ids()[:AHEAD] == first[:AHEAD]
     asyncio.run(check())
@@ -635,14 +706,61 @@ def test_a_show_now_ends_by_the_clock_and_one_asked_for_later_takes_its_place(tm
             await filled(pi)
             assert show_now(pi, until=pi.clock.utc()).reason == "already-over"
             show_now(pi)
-            await pi.until(lambda: pi.view("now").on_screen)
+            await pi.until(lambda: pi.view("now").on_top)
             show_now(pi, until=pi.clock.utc() + .2, scene=Scene(query=OLDER, seconds=7))
-            await pi.until(lambda: pi.view("now").on_screen)
+            await pi.until(lambda: pi.view("now").on_top)
             assert pi.queue().items[0].seconds == 7
             pi.clock.wall += .2
             await pi.until(lambda: pi.view("now") is None)
-            assert pi.view().on_screen
+            assert pi.view().on_top
     asyncio.run(check())
+
+
+def test_a_second_show_now_takes_over_from_the_first_with_nothing_of_the_everyday_queue_between(tmp_path):
+    """And is another queue: an edit meant for the first is refused. Mutation probe: drop the first at once."""
+    pi = older(tmp_path, *range(40, 60))
+
+    async def check():
+        async with pi.running():
+            await filled(pi)
+            show_now(pi)
+            await pi.until(lambda: pi.view("now").on_top)
+            first, held = pi.view("now"), set(pi.ids())
+            pi.immich.away = True
+            show_now(pi, scene=Scene(query=OLDER, seconds=7))
+            assert pi.edit(Clear(), queue=first.id).reason == "unknown-queue"
+            await pi.until(lambda: pi.view("now").picks == "unreachable")
+            assert set(pi.ids()) <= held and not pi.view("now").on_top
+            pi.immich.away = False
+            await pi.until(lambda: pi.view("now").on_top)
+            assert {item.seconds for item in pi.queue().items} == {7}
+            show_now(pi, scene=Scene(query=query(exclude={"screenshots": False}, taken={"kind": "between", "start": 1, "end": 2}), seconds=20))
+            await pi.until(lambda: pi.view().on_top)
+    asyncio.run(check())
+
+
+def test_a_show_now_on_one_frame_leaves_the_other_frames_alone(tmp_path):
+    pi = older(tmp_path, *range(40, 60))
+
+    async def check():
+        async with pi.running():
+            pi.content.take(encode_own_setup(setup(frame("hdmi1"), frame("hdmi2"))))
+            show_now(pi)
+            show_now(pi, frames=("frame-hdmi2",))
+            await pi.until(lambda: pi.view("now", "hdmi1").on_top and pi.view("now", "hdmi2").on_top)
+            pi.content.back_to_normal(OnFrames(**pi.asked(frames=("frame-hdmi2",))))
+            assert pi.view("now", "hdmi1").on_top and pi.view("now", "hdmi2") is None
+    asyncio.run(check())
+
+
+def test_a_repeated_back_to_normal_leaves_a_later_show_now(tmp_path):
+    pi = older(tmp_path, *range(40, 60))
+    pi.content.take(encode_own_setup(setup()))
+    show_now(pi)
+    ask = OnFrames(**pi.asked(frames=("frame-hdmi1",)))
+    pi.content.back_to_normal(ask)
+    show_now(pi)
+    assert pi.content.back_to_normal(ask) == Done() and pi.view("now") is not None
 
 
 def test_a_small_show_now_has_all_its_photos_though_the_everyday_queue_holds_them(tmp_path):
@@ -667,7 +785,7 @@ def test_a_show_now_with_nothing_for_the_frame_says_so_and_never_takes_it(tmp_pa
             await filled(pi)
             show_now(pi)
             await pi.until(lambda: pi.view("now").picks == "none-found")
-            assert pi.view().on_screen and pi.status.state == "holding"
+            assert pi.view().on_top and pi.status.state == "holding"
     asyncio.run(check())
 
 
@@ -687,7 +805,7 @@ def test_what_was_asked_outlives_a_restart(tmp_path):
         async with pi.running():
             await filled(pi)
             show_now(pi)
-            await pi.until(lambda: pi.view("now").on_screen)
+            await pi.until(lambda: pi.view("now").on_top)
             pi.edit(Add(items=(NewItem(show=ref(3)),)))
     asyncio.run(check())
     again = Pi(tmp_path, pi.immich)

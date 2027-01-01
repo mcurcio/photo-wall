@@ -6,13 +6,10 @@ What it cannot do as Central does: it measures nothing that stands out in a phot
 fit rule judges the rest as even."""
 from __future__ import annotations
 
-import asyncio
 import hashlib
-import tempfile
-from collections.abc import AsyncGenerator, Callable, Collection, Sequence
+from collections.abc import AsyncGenerator, Collection
 from dataclasses import dataclass
-from pathlib import Path
-from typing import Final, Literal, Protocol
+from typing import Final, Protocol
 
 from central.photo_library.model import (
     InPool,
@@ -30,35 +27,33 @@ from central.wall_plan.key_content import (
     KeyContent,
     interest_rows,
 )
-from contracts.models import PhotoCrop, Variant
+from contracts.models import PhotoCrop
+from contracts.node_queue import Why
 from contracts.photo_crop import CENTRED
 from contracts.wire_codec import encode
 from media.faces import faces_of
 from media.library_client import (
     ExclusionQuery,
     FaceBox,
-    FetchedRendition,
-    FetchStep,
-    FrameNeed,
     LibraryUnavailable,
     SearchItem,
     TakenWindow,
 )
-from media.models import MediaError
 from media.pool_check import entries_of, exclusions_of, window_of
 
 ASKED_AT_ONCE: Final = 24
 """How many photos one ask of Immich answers; most are the wrong shape for a Frame."""
-_AWAY: Final = frozenset({"upstream_unavailable", "upstream_timeout", "upstream_permission"})
 
 
 @dataclass(frozen=True)
-class Found:
-    """A photo of the library as a Frame can show it: its file, and where it is cropped."""
-    show: str
-    variant: Variant
+class Chosen:
+    """A photo of the library for a Frame, and where it is cropped there."""
+    asset: LibraryAsset
     crop: PhotoCrop
-    data: bytes
+
+    @property
+    def show(self) -> str:
+        return self.asset.upstream_id
 
 
 class CannotShow(Exception):
@@ -69,12 +64,6 @@ class CannotShow(Exception):
         self.why: Why = why
 
 
-Why = Literal["gone", "not-a-photo", "unreadable"]
-Maker = Callable[[str, Path], tuple[Variant, bytes]]
-"""Makes the file a Player shows of an asset id and the library's copy (appliance/content/making); MediaError for a
-copy it can make nothing of."""
-
-
 class PhotoLibrary(Protocol):
     """What a Pi asks of Immich (media/immich.py `ImmichClient`)."""
 
@@ -82,8 +71,6 @@ class PhotoLibrary(Protocol):
     async def excludes(self, exclusion: ExclusionQuery, upstream_id: str) -> bool: ...
     async def revision_now(self, upstream_id: str) -> tuple[SearchItem, str]: ...
     async def faces(self, upstream_id: str) -> tuple[FaceBox, ...]: ...
-    async def fetch_rendition(self, asset: LibraryAsset, *, plan: Sequence[FetchStep], needs: Sequence[FrameNeed],
-                              destination: Path) -> FetchedRendition: ...
     async def close(self) -> None: ...
 
 
@@ -107,9 +94,9 @@ def _stills(query: SourceQuery) -> SourceQuery | None:
     return query.model_copy(update={"media_types": kinds}) if kinds else None
 
 
-async def find(library: PhotoLibrary, setup: OwnShowSetup, scene: Scene, frame: OwnFrame, make: Maker, *, now: float,
-               have: Collection[str]) -> AsyncGenerator[Found, None]:
-    """One ask's photos for the Scene on the Frame, as they are fetched; none of `have` (upstream ids), which the
+async def find(library: PhotoLibrary, setup: OwnShowSetup, scene: Scene, frame: OwnFrame, *, now: float,
+               have: Collection[str]) -> AsyncGenerator[Chosen, None]:
+    """One ask's photos for the Scene on the Frame, as they are judged; none of `have` (upstream ids), which the
     caller may add to between two. LibraryUnavailable when Immich does not answer or refuses, and
     ChosenItemGone when it has lost what the source names."""
     query = _stills(scene.query)
@@ -125,13 +112,10 @@ async def find(library: PhotoLibrary, setup: OwnShowSetup, scene: Scene, frame: 
         crop = await _crop(library, setup, asset, frame)
         if crop is None:
             continue
-        try:
-            yield await _made(library, asset, crop, make)
-        except CannotShow:
-            continue
+        yield Chosen(asset=asset, crop=crop)
 
 
-async def fetch(library: PhotoLibrary, setup: OwnShowSetup, frame: OwnFrame, show: str, make: Maker) -> Found:
+async def choose_asked(library: PhotoLibrary, setup: OwnShowSetup, frame: OwnFrame, show: str) -> Chosen:
     """The photo someone asked for, whatever the Scene's source and rules say of it: one that does not fit the
     Frame is cropped at its middle. CannotShow; LibraryUnavailable as `find`."""
     anything = SourceQuery(connection_ref=setup.library.connection_ref, partners=True)
@@ -148,7 +132,7 @@ async def fetch(library: PhotoLibrary, setup: OwnShowSetup, frame: OwnFrame, sho
     entry = _entry(setup, anything, item.model_copy(update={"stack_primary": None}), revision)
     if entry is None:
         raise CannotShow("unreadable")
-    return await _made(library, entry, await _crop(library, setup, entry, frame) or CENTRED, make)
+    return Chosen(asset=entry, crop=await _crop(library, setup, entry, frame) or CENTRED)
 
 
 async def _crop(library: PhotoLibrary, setup: OwnShowSetup, asset: LibraryAsset, frame: OwnFrame) -> PhotoCrop | None:
@@ -158,19 +142,6 @@ async def _crop(library: PhotoLibrary, setup: OwnShowSetup, asset: LibraryAsset,
                      interest=InterestGrid.uniform(INTEREST_COLUMNS, rows), spread=0)
     verdict = judge("image", asset.width, asset.height, key, frame.target, setup.crop_limit, setup.fit)
     return verdict.crop if verdict.fits else None
-
-
-async def _made(library: PhotoLibrary, asset: LibraryAsset, crop: PhotoCrop, make: Maker) -> Found:
-    try:
-        with tempfile.TemporaryDirectory(prefix="own-") as folder:
-            copy = Path(folder) / "copy"
-            await library.fetch_rendition(asset, plan=("preview",), needs=(), destination=copy)
-            variant, data = await asyncio.to_thread(make, asset.asset_id, copy)
-    except MediaError as error:
-        if error.code in _AWAY:
-            raise
-        raise CannotShow("gone" if error.code == "asset_changed" else "unreadable") from None
-    return Found(show=asset.upstream_id, variant=variant, crop=crop, data=data)
 
 
 def _right_shape(item: SearchItem, frame: OwnFrame, setup: OwnShowSetup) -> bool:
