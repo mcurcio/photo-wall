@@ -25,7 +25,7 @@ const SHAPE_NOT_KNOWN = 16 / 9;
 const PRESENTED_ALT = "a photo";
 
 /** A photo of the Node's own queue (decision 0067): what Home reads names none of Central's pictures for it. */
-const OWN_PHOTO = "A photo the Node picked";
+const OWN_PHOTO = "A photo from the Node's queue";
 
 /**
  * Which picture a Frame gets (departure 6 of the live map's console slice): pure, the one place the presented

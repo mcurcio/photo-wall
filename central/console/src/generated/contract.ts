@@ -344,6 +344,7 @@ export interface FrameQueueRead {
 
 export interface FrameQueues {
   frame_id: string;
+  library?: string | null;
   queues?: FrameQueueRead[];
   state: "answered" | "none" | "not-reached";
 }
@@ -2319,6 +2320,7 @@ export const CONSTANTS = {
   PI_SOURCE: "pi",
   PLAYER_RESTARTS_PATH: "/v1/operator/node/devices/{device_id}/player-restarts",
   PLAYER_RESTART_SECONDS: 180,
+  QUEUE_MAX: 100,
   QUEUE_SHOW_SECONDS_MAX: 604800,
   QUEUE_SHOW_SECONDS_MIN: 60,
   REBOOTS_PATH: "/v1/operator/node/devices/{device_id}/reboots",

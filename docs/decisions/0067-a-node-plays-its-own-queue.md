@@ -91,6 +91,7 @@ Central keeps no copy of a queue. The Frame page's **Up next** asks Central, Cen
 
 - **Photos are named by Central's id,** never by Immich's: Central changes one for the other on the way. So only a photo of a saved Photo source of the same library can be added, and one the Node picked from elsewhere is listed without its picture.
 - **Who asks** is a person when someone signed in pressed it, and a program for a token or a schedule. The Node is given Central's own word for a person, never their name; Central puts the name back when it reads.
+- **No answer is not "no".** A question that got no answer may have been done. The page says so, and asked again it goes under the same `request`, which the Node takes once. While the link is down nothing is sent, so nothing is done late.
 - **It is not pushed.** The page reads again every five seconds while it is open and after each change, each read one question to the Node.
 
 ## A Show now

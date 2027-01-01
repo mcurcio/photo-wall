@@ -122,7 +122,7 @@ def test_another_source_is_shown_for_a_while_and_taken_off(console, node, regist
 
 def test_a_node_out_of_reach_or_with_no_source_says_so(console, node, registry, monkeypatch):
     node.away = True
-    assert console.get(QUEUE).json() == {"frame_id": "portrait", "state": "not-reached", "queues": []}
+    assert console.get(QUEUE).json() == {"frame_id": "portrait", "library": FIXTURE_CONNECTION, "state": "not-reached", "queues": []}
     assert edits(console, {"do": "clear"}).status_code == 503
     with registry.db.transaction() as conn:
         conn.execute("DELETE FROM own_shows")

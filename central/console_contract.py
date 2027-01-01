@@ -186,6 +186,7 @@ from contracts.node_picture import (
     PANEL_BLACK_MAX,
     PANEL_BLACK_MIN,
 )
+from contracts.node_queue import QUEUE_MAX
 from contracts.room_light import (
     CENTRAL_LINE_MAX,
     LUX_MAX,
@@ -254,8 +255,9 @@ CONSOLE_CONSTANTS: Final[Mapping[str, float | int | str]] = {
     # Decision 0063: where a Node's own show is read, picked and stopped, and the length of each photo until
     # a person picks another.
     "OWN_SHOW_PATH": OWN_SHOW_PATH, "OWN_SECONDS_DEFAULT": OWN_SECONDS_DEFAULT,
-    # Decision 0067: where a Frame's queue is read and asked for, and how long another source may be shown over it.
-    "FRAME_QUEUE_PATH": FRAME_QUEUE_PATH, "QUEUE_SHOW_SECONDS_MIN": SHOW_SECONDS_MIN, "QUEUE_SHOW_SECONDS_MAX": SHOW_SECONDS_MAX,
+    # Decision 0067: where a Frame's queue is read and asked for, how many photos it holds, and how long another source may be shown over it.
+    "FRAME_QUEUE_PATH": FRAME_QUEUE_PATH, "QUEUE_MAX": QUEUE_MAX,
+    "QUEUE_SHOW_SECONDS_MIN": SHOW_SECONDS_MIN, "QUEUE_SHOW_SECONDS_MAX": SHOW_SECONDS_MAX,
 }
 CONSOLE_REFUSALS: Final[tuple[type[StrEnum], ...]] = (   # each context's closed refusal enum
     RoomLightRefusal, FrameLightingRefusal, PaperProfileRefusal, ReportRefusal, DrawnReportRefusal, TrialRefusal,

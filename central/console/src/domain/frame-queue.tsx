@@ -8,7 +8,7 @@ import { RecordRow, RecordRows } from "../patterns/record-rows";
 import { type Outcome, RemoveDialog, SaveDialog } from "../patterns/save-dialog";
 import { UndoToast } from "../patterns/undo-toast";
 import { SCENE } from "../showWords.js";
-import { captureDay, countWords, minuteTime } from "../timeWords.js";
+import { captureDay, countWords } from "../timeWords.js";
 import { Button } from "../ui/button";
 import { Field } from "../ui/field";
 import { Menu, type MenuItem } from "../ui/menu";
@@ -18,7 +18,7 @@ import { Select } from "../ui/select";
 import { Sheet } from "../ui/sheet";
 import { Skeleton } from "../ui/skeleton";
 import { ActionRow, Stack } from "../ui/stack";
-import { itemLine, itemName, picksWords, queueOnTop } from "./frame-queue-words";
+import { endTime, itemLine, itemName, overWords, picksWords, queueShown, waitsWords } from "./frame-queue-words";
 import { PHOTO_LENGTHS, photoLength } from "./photo-length";
 import type { SourceChoice } from "./source-choices";
 import type { PoolItem } from "./source-pool-view";
@@ -43,8 +43,8 @@ export interface FrameQueueProps {
   frameName: string;
   /** Null until it was first read. */
   view: FrameQueues | null;
-  /** Central did not answer the last read: what is shown is as last read. */
-  failed: boolean;
+  /** Who did not answer the last read: what is shown is as last read. */
+  failed: "central" | "node" | null;
   /** Central's time of the page's snapshot. */
   now: number | null;
   sources: readonly SourceChoice[];
@@ -55,7 +55,8 @@ export interface FrameQueueProps {
   thumbnail?: (assetId: string) => string;
 }
 
-type Open = { kind: "add" | "show" | "clear" } | { kind: "stays"; item: QueueItem } | null;
+/** What is open over the page, for the queue it was opened on: another may take the Frame meanwhile. */
+type Open = ({ kind: "add" | "show" | "clear" } | { kind: "stays"; item: QueueItem }) & { on: FrameQueueRead };
 
 /** A photo taken out a moment ago: whose queue it was in, and what it came before; null: it was the last. */
 interface Taken { queue: FrameQueueRead; item: QueueItem; next: string | null }
@@ -66,7 +67,7 @@ interface Taken { queue: FrameQueueRead; item: QueueItem; next: string | null }
  * for a Frame whose Node has no Photo source. The page reads and asks; this is what a story draws.
  */
 export function FrameQueue({ frameName, view, failed, now, sources, asks, usePhotos, thumbnail = thumbnailHref }: FrameQueueProps) {
-  const [open, setOpen] = useState<Open>(null);
+  const [open, setOpen] = useState<Open | null>(null);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const [taken, setTaken] = useState<Taken | null>(null);
@@ -80,7 +81,7 @@ export function FrameQueue({ frameName, view, failed, now, sources, asks, usePho
       : <Section title={UP_NEXT}><Skeleton /></Section>;
   }
   if (view.state === "none") return null;
-  const queue = queueOnTop(view.queues ?? []);
+  const queue = queueShown(view.queues ?? []);
   if (view.state === "not-reached" || queue === null) {
     return (
       <Section title={UP_NEXT}>
@@ -103,35 +104,37 @@ export function FrameQueue({ frameName, view, failed, now, sources, asks, usePho
   const putBack = ({ queue: from, item, next }: Taken) => {
     setTaken(null);
     if (item.photo === null) return;
+    // What it came before may have started since: then it comes next.
+    const waits = (view.queues ?? []).find((each) => each.id === from.id)?.items.some((each) => each.id === next);
     void ask(asks.edit(from, [{ do: "add", asset_ids: [item.photo.asset_id], stays: item.stays,
-      to: next === null ? { at: "last" } : { at: "before", item: next } }], "Not put back"));
+      to: next === null ? { at: "last" } : waits ? { at: "before", item: next } : { at: "first" } }], "Not put back"));
   };
   const photos = picksWords(queue);
   return (
     <Section title={UP_NEXT}>
       <Stack>
         <ActionRow more={<Menu label={`More actions for what comes next on ${frameName}`} items={[
-          { label: "Show another Photo source…", onAction: () => setOpen({ kind: "show" }) },
-          ...(queue.items.length > 0 ? [{ label: "Take every photo out…", onAction: () => setOpen({ kind: "clear" }) }] : []),
+          { label: "Show another Photo source…", onAction: () => setOpen({ kind: "show", on: queue }) },
+          ...(queue.items.length > 0 ? [{ label: "Take every photo out…", onAction: () => setOpen({ kind: "clear", on: queue }) }] : []),
         ]} />}>
           {queue.on_screen && <Button disabled={busy} onClick={() => void ask(asks.skip())}>Skip</Button>}
-          <Button onClick={() => setOpen({ kind: "add" })}>Add photos…</Button>
+          <Button onClick={() => setOpen({ kind: "add", on: queue })}>Add photos…</Button>
         </ActionRow>
         {over !== undefined && (
-          <OverrideBanner kind="takeover" label="Show now" title={overWords(over)}
+          <OverrideBanner kind="takeover" label="Show now" title={overWords(over, now)}
             action={{ label: "Back to normal", busy, onAction: () => void ask(asks.backToNormal()) }} />
         )}
-        {failed && <Note>Central did not answer: this is as last read.</Note>}
-        {!queue.on_screen && <Note>{queue.up === null ? "The Node is getting the next photo ready."
-          : "Something else plays on this Frame now. These photos wait until it ends."}</Note>}
+        {failed !== null && <Note>{failed === "central" ? "Central did not answer: this is as last read."
+          : "Central can't ask the Node now: this is as last read. The Node goes on by itself."}</Note>}
+        {!queue.on_screen && <Note>{waitsWords(queue)}</Note>}
         {photos !== null && <Note>{photos}</Note>}
         {said !== null && <Note live>{said}</Note>}
         <RecordRows label={`${UP_NEXT} on ${frameName}`} ordered>
           {queue.up !== null && <ItemRow item={queue.up} state={queue.on_screen ? "Now" : "Waits"} thumbnail={thumbnail} />}
           {queue.items.map((item, index) => (
-            <ItemRow key={item.id} item={item} thumbnail={thumbnail} actions={itemActions(queue, index, {
+            <ItemRow key={item.id} item={item} thumbnail={thumbnail} actions={itemActions(queue, index, busy, {
               edit: (changes, not) => void ask(asks.edit(queue, changes, not)),
-              onStays: () => setOpen({ kind: "stays", item }),
+              onStays: () => setOpen({ kind: "stays", item, on: queue }),
               onTakeOut: () => void takeOut(item, queue.items[index + 1]),
             })} />
           ))}
@@ -139,18 +142,18 @@ export function FrameQueue({ frameName, view, failed, now, sources, asks, usePho
         <Note>{`Each photo shows for ${photoLength(queue.seconds)}. The Node adds more by itself when fewer than ${queue.tops_up_below} are left.`}</Note>
       </Stack>
       {open?.kind === "add" && (
-        <AddPhotosSheet sources={sources} usePhotos={usePhotos} onClose={close}
-          onAdd={(ids, at) => asks.edit(queue, [{ do: "add", asset_ids: ids, to: { at } }], "Not added")} />
+        <AddPhotosSheet room={Math.max(0, QUEUE_MOST - open.on.items.length)} sources={sources} usePhotos={usePhotos} onClose={close}
+          onAdd={(ids, at) => asks.edit(open.on, [{ do: "add", asset_ids: ids, to: { at } }], "Not added")} />
       )}
-      {open?.kind === "show" && <ShowSourceDialog sources={sources} seconds={queue.seconds} now={now} onShow={asks.show} onClose={close} />}
+      {open?.kind === "show" && <ShowSourceDialog sources={sources} seconds={open.on.seconds} now={now} onShow={asks.show} onClose={close} />}
       {open?.kind === "stays" && (
-        <StaysDialog item={open.item} usual={queue.seconds} onClose={close}
-          onSave={(stays) => asks.edit(queue, [{ do: "stay", item: open.item.id, stays, crop: open.item.crop }], "Not changed")} />
+        <StaysDialog item={open.item} usual={open.on.seconds} onClose={close}
+          onSave={(stays) => asks.edit(open.on, [{ do: "stay", item: open.item.id, stays, crop: open.item.crop }], "Not changed")} />
       )}
       {open?.kind === "clear" && (
         <RemoveDialog name="every photo that comes next" onClose={close}
           what="The photo showing now stays. The Node then picks the next ones by itself."
-          onRemove={() => asks.edit(queue, [{ do: "clear" }], "Not taken out")} />
+          onRemove={() => asks.edit(open.on, [{ do: "clear" }], "Not taken out")} />
       )}
       {taken !== null && (
         <UndoToast key={taken.item.id} message={`${itemName(taken.item)}: taken out.`} onExpire={() => setTaken(null)}
@@ -158,11 +161,6 @@ export function FrameQueue({ frameName, view, failed, now, sources, asks, usePho
       )}
     </Section>
   );
-}
-
-function overWords({ on_top: onTop, until }: FrameQueueRead): string {
-  if (!onTop) return "Getting another Photo source ready";
-  return `Another Photo source${until === null ? ", until Back to normal" : ` until ${minuteTime(until)}`}`;
 }
 
 function ItemRow({ item, state, actions, thumbnail }: {
@@ -177,18 +175,20 @@ function ItemRow({ item, state, actions, thumbnail }: {
 }
 
 /** What may be done to the item at `index`: it is moved by its neighbours' ids, which a queue keeps. */
-function itemActions({ items }: FrameQueueRead, index: number, { edit, onStays, onTakeOut }: {
+function itemActions({ items }: FrameQueueRead, index: number, busy: boolean, { edit, onStays, onTakeOut }: {
   edit: (changes: Change[], not: string) => void; onStays: () => void; onTakeOut: () => void;
 }): MenuItem[] {
   const { id } = items[index];
   const move = (to: Extract<Change, { do: "move" }>["to"]) => () => edit([{ do: "move", items: [id], to }], "Not moved");
-  return [
+  // One change at a time: a second move counts from where the first one left it.
+  const actions: MenuItem[] = [
     ...(index > 0 ? [{ label: "Show it next", onAction: move({ at: "first" }) }] : []),
     ...(index > 1 ? [{ label: "Move up", onAction: move({ at: "before", item: items[index - 1].id }) }] : []),
     ...(index < items.length - 1 ? [{ label: "Move down", onAction: move({ at: "after", item: items[index + 1].id }) }] : []),
     { label: "How long it shows…", onAction: onStays },
     { label: "Take it out", onAction: onTakeOut },
   ];
+  return actions.map((action) => ({ ...action, disabled: busy }));
 }
 
 const USUAL = "usual";
@@ -235,7 +235,7 @@ function ShowSourceDialog({ sources, seconds, now, onShow, onClose }: {
               options={PHOTO_LENGTHS.map((length) => ({ value: String(length), label: photoLength(length) }))} />
           </Field>
           <Field label="For" help={lasts === "" || now === null ? "Back to normal ends it at any time."
-            : `Until about ${minuteTime(now + Number(lasts))}. Back to normal ends it sooner.`}>
+            : `Until about ${endTime(now + Number(lasts), now)}. Back to normal ends it sooner.`}>
             <Select value={lasts} disabled={busy} onChange={(next) => { setLasts(next); edited(); }}
               options={[...LASTS.map((length) => ({ value: String(length), label: photoLength(length) })),
                 { value: "", label: "Until Back to normal" }]} />
@@ -246,8 +246,11 @@ function ShowSourceDialog({ sources, seconds, now, onShow, onClose }: {
   );
 }
 
-function AddPhotosSheet({ sources, usePhotos, onAdd, onClose }: {
-  sources: readonly SourceChoice[]; usePhotos: FrameQueueProps["usePhotos"];
+/** How many photos a queue holds (contracts/node_queue.py QUEUE_MAX). */
+const QUEUE_MOST = CONSTANTS.QUEUE_MAX;
+
+function AddPhotosSheet({ room, sources, usePhotos, onAdd, onClose }: {
+  room: number; sources: readonly SourceChoice[]; usePhotos: FrameQueueProps["usePhotos"];
   onAdd: (assetIds: string[], at: "first" | "last") => Promise<string | null>; onClose: () => void;
 }) {
   const [source, setSource] = useState<string | null>(sources.length === 1 ? sources[0].ref : null);
@@ -256,7 +259,7 @@ function AddPhotosSheet({ sources, usePhotos, onAdd, onClose }: {
   const [adding, setAdding] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const { photos, failed, onMore, busy } = usePhotos(source);
-  const most = picked.length >= 100;
+  const most = picked.length >= room;
   const add = async () => {
     setAdding(true);
     const refused = await onAdd([...picked], at);
@@ -278,17 +281,17 @@ function AddPhotosSheet({ sources, usePhotos, onAdd, onClose }: {
             {picked.length === 0 ? "Add photos" : `Add ${countWords(picked.length, "photo")}`}
           </Button>
         </ActionRow>
-        {most && <Note live>100 photos can be added at a time.</Note>}
+        {most && <Note live>{room === 0 ? "The queue is full. Take some photos out first." : `The queue has room for ${countWords(room, "more photo")}.`}</Note>}
         {problem !== null && <Note live>{problem}</Note>}
         {source !== null && photos === null && (failed ? <Note>Central did not answer.</Note> : <Skeleton />)}
-        {photos !== null && photos.length === 0 && <Note>This Photo source has no photos yet.</Note>}
-        {photos !== null && photos.length > 0 && (
+        {photos !== null && photos.length === 0 && onMore === undefined && <Note>This Photo source has no photos yet.</Note>}
+        {photos !== null && (photos.length > 0 || onMore !== undefined) && (
           <MediaGrid label="Photos to add" onMore={onMore} moreBusy={busy}
             items={photos.map(({ asset_id: key, thumbnail: src, taken_at: taken, width, height }) => (
               { key, src, alt: `Photo dated ${captureDay(taken)}`, width, height }))}
             pick={{ picked: new Set(picked), onPick: (key) => {
               setProblem(null);
-              setPicked((before) => (before.includes(key) ? before.filter((each) => each !== key) : before.length < 100 ? [...before, key] : before));
+              setPicked((before) => (before.includes(key) ? before.filter((each) => each !== key) : before.length < room ? [...before, key] : before));
             } }} />
         )}
       </Stack>

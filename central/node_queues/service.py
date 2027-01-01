@@ -61,9 +61,9 @@ class FrameQueueService:
         try:
             answer = await self._ask(frame.device_id, QUEUES_METHOD, None, QueuesView)
         except QueueRefused:
-            return FrameQueues(frame_id=frame_id, state="not-reached")
+            return FrameQueues(frame_id=frame_id, library=frame.library, state="not-reached")
         mine = sorted((queue for queue in answer.queues if queue.frame_id == frame_id), key=lambda each: each.show_now is not None)
-        return FrameQueues(frame_id=frame_id, state="answered", queues=await self._said(frame.library, mine))
+        return FrameQueues(frame_id=frame_id, library=frame.library, state="answered", queues=await self._said(frame.library, mine))
 
     async def edit(self, frame_id: str, edit: QueueEdit, *, by: Actor) -> FrameQueueRead:
         device_id, library = await self._playing(frame_id)

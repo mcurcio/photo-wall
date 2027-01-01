@@ -1,6 +1,6 @@
 /** A Frame's queue in words (decision 0067): what each item is, who put it there, how it stands. Pure. */
 import type { FrameQueueRead, QueueItem, QueueRefusal } from "../generated/contract";
-import { captureDay } from "../timeWords.js";
+import { captureDay, dateTime, minuteTime } from "../timeWords.js";
 import { photoLength } from "./photo-length";
 
 /** Every refusal, in words. Central and the Node send codes, and a code added and not worded here fails the typecheck. */
@@ -10,7 +10,7 @@ export const QUEUE_REFUSAL_WORDS: Record<QueueRefusal, string> = {
   "unknown-photo": "a photo is no longer in a Photo source. Choose again.",
   "other-library": "that Photo source is of another photo library than this Frame's Node asks.",
   "no-queue": "the Node has no Photo source. Choose one on its page.",
-  "not-reached": "No answer from the Node. See below whether it was done.",
+  "not-reached": "No answer from the Node. Ask again if it was not done.",
   invalid: "too much was asked at once. Ask for fewer photos.",
   "no-source": "the Node has no Photo source. Choose one on its page.",
   "unknown-queue": "what was showing has ended. This is what comes next now.",
@@ -25,16 +25,41 @@ export const QUEUE_REFUSAL_WORDS: Record<QueueRefusal, string> = {
   unreadable: "this Node runs another release, which reads this differently. Update it.",
 };
 
-/** What was not done and why: "Not added: the queue is full. …". Without an answer nobody knows if it was done. */
+/** Nobody answered, so nobody knows whether it was done. */
+export const unanswered = (error: string): boolean => error === "unreachable" || error === "not-reached";
+
+/** What was not done and why: "Not added: the queue is full. …". */
 export function refusedWords(not: string, error: string): string {
-  if (error === "unreachable") return "No answer from Central. See below whether it was done.";
+  if (error === "unreachable") return "No answer from Central. Ask again if it was not done.";
   if (error === "not-reached") return QUEUE_REFUSAL_WORDS[error];
   return `${not}: ${QUEUE_REFUSAL_WORDS[error as QueueRefusal] ?? `Central's answer was ${error}.`}`;
 }
 
-/** The queue the Frame plays: a Show now's while one runs, else its everyday one. */
-export const queueOnTop = (queues: readonly FrameQueueRead[]): FrameQueueRead | null =>
-  queues.find((queue) => queue.on_top) ?? null;
+/** The queue the Frame plays: a Show now's while one runs, else its everyday one. None is on top while one Show now
+ * takes another's place; the everyday one is what is under both. */
+export const queueShown = (queues: readonly FrameQueueRead[]): FrameQueueRead | null =>
+  queues.find((queue) => queue.on_top) ?? queues.find((queue) => queue.kind === "everyday") ?? null;
+
+/** "21:04", or with its day where that is not plain. */
+export const endTime = (at: number, now: number | null): string =>
+  (now !== null && at - now < 43200 ? minuteTime(at) : dateTime(at));
+
+/** A Show now's banner. It takes the Frame once its first photo is ready, which may be never. */
+export function overWords({ on_top: onTop, until, picks }: FrameQueueRead, now: number | null): string {
+  if (onTop) return `Another Photo source${until === null ? ", until Back to normal" : ` until ${endTime(until, now)}`}`;
+  switch (picks) {
+    case "fine": return "Getting another Photo source ready";
+    case "none-found": return "No photo of that Photo source suits this Frame";
+    case "unreachable": return "Another Photo source waits: the Node can't reach the photo library";
+    case "refused": return "Another Photo source waits: the photo library refused the Node's key";
+  }
+}
+
+/** Why no photo of the queue is up now. */
+export function waitsWords({ up, items }: FrameQueueRead): string {
+  return up !== null || items[0]?.ready === "yes" ? "These photos show when nothing else plays on this Frame."
+    : "The Node is getting the next photo ready.";
+}
 
 export const itemName = (item: QueueItem): string =>
   item.photo === null ? "A photo of no Photo source here" : `Photo dated ${captureDay(item.photo.taken_at)}`;

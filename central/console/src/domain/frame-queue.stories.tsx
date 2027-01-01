@@ -20,13 +20,13 @@ const EVERYDAY: FrameQueueRead = {
     item(5, { photo: null }), item(6, { added: "program", ready: "cannot", why: "gone" })],
 };
 const done = () => Promise.resolve(null);
-const SOURCES = [{ ref: "Family:3", name: "Family" }, { ref: "Holidays:1", name: "Holidays" }];
+const SOURCES = [{ ref: "Family:3", name: "Family", library: "main" }, { ref: "Holidays:1", name: "Holidays", library: "main" }];
 
 const meta = {
   title: "Domain/FrameQueue",
   component: FrameQueue,
   args: {
-    frameName: "Kitchen", view: { frame_id: "kitchen", state: "answered", queues: [EVERYDAY] }, failed: false, now: TAKEN,
+    frameName: "Kitchen", view: { frame_id: "kitchen", state: "answered", queues: [EVERYDAY] }, failed: null, now: TAKEN,
     sources: SOURCES, asks: { skip: done, backToNormal: done, edit: done, show: done },
     usePhotos: () => ({ photos: [], failed: false, busy: false }),
     thumbnail: (assetId) => PICTURE(40 + Number(assetId.slice(6)) * 12),
@@ -45,17 +45,22 @@ export const ShowNow: Story = { args: { view: { frame_id: "kitchen", state: "ans
 /** One asked for a moment ago: the everyday photos play on until its first photo is ready. */
 export const ShowNowGettingReady: Story = { args: { view: { frame_id: "kitchen", state: "answered", queues: [
   EVERYDAY, { ...EVERYDAY, id: "now.a.kitchen", kind: "show-now", on_top: false, on_screen: false, until: null, up: null, items: [] }] } } };
+/** One that never can: nothing of it suits the Frame. */
+export const ShowNowSuitsNothing: Story = { args: { view: { frame_id: "kitchen", state: "answered", queues: [
+  EVERYDAY, { ...EVERYDAY, id: "now.a.kitchen", kind: "show-now", on_top: false, on_screen: false, picks: "none-found", until: null, up: null, items: [] }] } } };
 /** Central's own Scene plays on the Frame: the queue waits. */
 export const Waits: Story = { args: { view: { frame_id: "kitchen", state: "answered", queues: [{ ...EVERYDAY, on_screen: false }] } } };
 /** The photo library is away. */
 export const LibraryAway: Story = { args: { view: { frame_id: "kitchen", state: "answered", queues: [{ ...EVERYDAY, picks: "unreachable" }] } } };
+/** One question the Node missed: what it last said stays. */
+export const NodeMissed: Story = { args: { failed: "node" } };
 /** Nothing is ready yet. */
 export const Empty: Story = { args: { view: { frame_id: "kitchen", state: "answered", queues: [{ ...EVERYDAY, on_screen: false, up: null, items: [] }] } } };
 /** The Node did not answer. */
 export const NotReached: Story = { args: { view: { frame_id: "kitchen", state: "not-reached", queues: [] } } };
 export const Loading: Story = { args: { view: null } };
-export const CentralAway: Story = { args: { view: null, failed: true } };
+export const CentralAway: Story = { args: { view: null, failed: "central" } };
 /** Central stopped answering: what was last read stays. */
-export const Stale: Story = { args: { failed: true } };
+export const Stale: Story = { args: { failed: "central" } };
 /** On a phone. */
 export const Phone: Story = { parameters: { phone: true } };

@@ -110,13 +110,17 @@ class NodeWatches:
     def _watching(self, serial: str) -> Callable[[NodeWatch | None], None]:
         device_id = device_id_for_serial(serial)
 
+        mine: NodeWatch | None = None
+
         def watching(watch: NodeWatch | None) -> None:
+            nonlocal mine
             if device_id is None:
                 return
-            if watch is None:
-                self._running.pop(device_id, None)
-            else:
+            if watch is not None:
                 self._running[device_id] = watch
+            elif self._running.get(device_id) is mine:       # a Node enrolled again has another watch by now
+                self._running.pop(device_id, None)
+            mine = watch
         return watching
 
     def _enrolled(self) -> frozenset[str]:

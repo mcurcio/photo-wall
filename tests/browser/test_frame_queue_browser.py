@@ -29,8 +29,9 @@ PICTURE = ('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><re
 
 def test_what_comes_next_is_changed_from_the_frames_page(page, registry, tmp_path):
     """Photos are added, moved, given their own time, taken out and put back; another Photo source is shown and taken
-    off; a Node that stops answering is said so. Mutation probes: send Central's photo id to the Node as it is ->
-    nothing is added, fails; leave `to` out of Put back -> it comes back last, fails."""
+    off; a Node that stops answering is said so, and what is open stays. Mutation probes: send Central's photo id to the Node as it is ->
+    nothing is added, fails; leave `to` out of Put back -> it comes back last, fails;
+    name each press anew -> six are added, fails."""
     node = AskedNode(tmp_path, "kitchen")
     node.pi.clock.wall = registry.clock.utc()
     seed_pool(registry, "family:1", [photo(f"p{number}", taken_at=1_741_000_000 + number * 86400)
@@ -59,6 +60,15 @@ def test_what_comes_next_is_changed_from_the_frames_page(page, registry, tmp_pat
             pool.nth(number).click(timeout=SOON)
         expect(pool.nth(0)).to_have_attribute("aria-pressed", "true")
         assert not (violations := axe_violations(page, "[role=dialog]")), json.dumps(violations, indent=2)
+        # A Node that misses a question closes nothing; one whose answer is lost is asked again, and adds them once.
+        node.away = True
+        expect(page.get_by_text("Central can't ask the Node now")).to_have_count(1, timeout=SOON)
+        node.away = False
+        expect(page.get_by_text("Central can't ask the Node now")).to_have_count(0, timeout=SOON)
+        node.deaf = True
+        sheet.get_by_role("button", name="Add 3 photos", exact=True).click()
+        expect(sheet).to_contain_text("No answer from the Node", timeout=SOON)
+        node.deaf = False
         sheet.get_by_role("button", name="Add 3 photos", exact=True).click()
         expect(sheet).to_have_count(0, timeout=SOON)
         rows = queue.get_by_role("list", name="Up next on Kitchen").get_by_role("listitem")

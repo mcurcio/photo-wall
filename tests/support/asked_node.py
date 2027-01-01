@@ -25,8 +25,11 @@ class AskedNode:
     def __init__(self, tmp_path, frame_id: str = "portrait", library: str = FIXTURE_CONNECTION) -> None:
         self.pi = Pi(tmp_path, HomeImmich(photos(*range(1, 10))))
         self.pi.content.take(given(frame_id, library))
-        self.away, self.asked = False, []
+        self.away, self.deaf, self.asked = False, False, []
 
     async def call(self, device_id, component, method, payload, *, timeout):
         self.asked.append((device_id, component, method, payload))
-        return None if self.away else answers_of(self.pi.content)[method](payload)
+        if self.away:
+            return None
+        answer = answers_of(self.pi.content)[method](payload)
+        return None if self.deaf else answer             # deaf: it is done, and the answer is lost

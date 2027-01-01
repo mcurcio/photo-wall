@@ -1,17 +1,16 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import { FrameQueue, type PhotosRead, type QueueAsks } from "../domain/frame-queue";
+import { FrameQueue, type FrameQueueProps, type PhotosRead, type QueueAsks } from "../domain/frame-queue";
 import { backToNormal, editQueue, type QueueAnswer, readFrameQueues, showSource, skipInQueue } from "../domain/frame-queue-api";
-import { refusedWords } from "../domain/frame-queue-words";
+import { refusedWords, unanswered } from "../domain/frame-queue-words";
 import { sourceChoices } from "../domain/source-choices";
 import type { PoolItem, SourcePoolViewData } from "../domain/source-pool-view";
-import type { FrameQueues } from "../generated/contract";
 import { sourcePool } from "../photoSourcesApi.js";
 import { usePolledRead } from "../polledRead.js";
 
 const CADENCE_MS = 5000;
 
-type Read = { view: FrameQueues | null; failed: boolean };
+type Read = Pick<FrameQueueProps, "view" | "failed">;
 
 /** One Photo source's photos, a page at a time, for the sheet they are picked from. A video is not offered: a queue
  * holds photos only. */
@@ -43,22 +42,32 @@ function useSourcePhotos(sourceRef: string | null): PhotosRead {
 export function FrameQueueSection({ frameId, frameName, snapshot }: { frameId: string; frameName: string; snapshot: object | null }) {
   const load = useCallback(async (previous: Read): Promise<Read> => {
     const answer = await readFrameQueues(frameId);
-    return answer.ok ? { view: answer.data, failed: false } : { view: previous.view, failed: true };
+    if (!answer.ok) return { view: previous.view, failed: "central" };
+    // A Node that misses one question keeps what it last said on the page, and what is open over it.
+    if (answer.data.state === "not-reached" && previous.view?.state === "answered") return { view: previous.view, failed: "node" };
+    return { view: answer.data, failed: null };
   }, [frameId]);
-  const { value: { view, failed }, refresh } = usePolledRead(load, { cadenceMs: CADENCE_MS, initial: { view: null, failed: false } as Read });
-  const done = async (answer: Promise<QueueAnswer<unknown>>, not: string): Promise<string | null> => {
-    const came = await answer;
+  const { value: { view, failed }, refresh } = usePolledRead(load, { cadenceMs: CADENCE_MS, initial: { view: null, failed: null } as Read });
+  // The last request nobody answered. Asked again, it goes under the same name, which the Node takes once.
+  const open = useRef<{ asked: string; request: string } | null>(null);
+  const ask = async (not: string, body: object, send: (request: string) => Promise<QueueAnswer<unknown>>): Promise<string | null> => {
+    const asked = JSON.stringify([not, body]);
+    const request = open.current?.asked === asked ? open.current.request : crypto.randomUUID();
+    const came = await send(request);
+    open.current = !came.ok && unanswered(came.error) ? { asked, request } : null;
     await refresh();
     return came.ok ? null : refusedWords(not, came.error);
   };
   const asks: QueueAsks = {
-    skip: () => done(skipInQueue(frameId), "Not skipped"),
-    backToNormal: () => done(backToNormal(frameId), "Not back to normal"),
-    edit: (queue, changes, not) => done(editQueue(frameId, { queue: queue.id, changes }), not),
-    show: (source_ref, seconds, lasts) => done(showSource(frameId, { source_ref, seconds, lasts }), "Not shown"),
+    skip: () => ask("Not skipped", {}, (request) => skipInQueue(frameId, { request })),
+    backToNormal: () => ask("Not back to normal", {}, (request) => backToNormal(frameId, { request })),
+    edit: (queue, changes, not) => ask(not, { queue: queue.id, changes },
+      (request) => editQueue(frameId, { request, queue: queue.id, changes })),
+    show: (source_ref, seconds, lasts) => ask("Not shown", { source_ref, seconds, lasts },
+      (request) => showSource(frameId, { request, source_ref, seconds, lasts })),
   };
   return (
     <FrameQueue frameName={frameName} view={view} failed={failed} now={(snapshot as { readAt?: number } | null)?.readAt ?? null}
-      sources={sourceChoices(snapshot)} asks={asks} usePhotos={useSourcePhotos} />
+      sources={sourceChoices(snapshot).filter((source) => source.library === view?.library)} asks={asks} usePhotos={useSourcePhotos} />
   );
 }

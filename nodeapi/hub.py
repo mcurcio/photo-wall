@@ -545,7 +545,10 @@ class NodeWatch:
 
     async def call(self, component: str, method: str, payload: bytes, *, timeout: float) -> bytes:
         """Call `<component>.method.<method>` as Central. No responder, no answer within `timeout` or a link down
-        raise HubUnavailable. A watch records nothing, a call no more than a value."""
+        raise HubUnavailable. While the connection is down nothing is sent: the client would keep the call and deliver
+        it on reconnect, long after its caller was told that it got no answer. A watch records nothing."""
+        if not self._client.is_connected:
+            raise HubUnavailable(f"call {component}.{method}: not connected")
         try:
             return (await _call(self._client, component, method, payload, timeout=timeout)).data
         except (nats.errors.Error, asyncio.TimeoutError) as error:

@@ -37,7 +37,7 @@ export function ownShowState({ choice, held }: Pick<OwnShowView, "choice" | "hel
 export interface OwnShowProps {
   view: OwnShowView;
   /** The saved Photo sources, by name. */
-  sources: readonly SourceChoice[];
+  sources: readonly Pick<SourceChoice, "ref" | "name">[];
   /** The Node feeds a Frame. */
   feeding: boolean;
   saving: OwnShowSaving;

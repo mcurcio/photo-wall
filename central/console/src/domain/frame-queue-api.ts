@@ -18,13 +18,10 @@ async function call<T>(frameId: string, part: string, body?: object): Promise<Qu
   }
 }
 
-/** A request's own name: the Node takes each once, however often it arrives. */
-const named = <B extends object>(body: B): B & QueuePress => ({ ...body, request: crypto.randomUUID() });
-
 export const readFrameQueues = (frameId: string) => call<FrameQueues>(frameId, "");
 /** The queue as it stands after the edit. */
-export const editQueue = (frameId: string, edit: Omit<QueueEdit, "request">) =>
-  call<FrameQueueRead>(frameId, "/edits", named(edit));
-export const skipInQueue = (frameId: string) => call<null>(frameId, "/skip", named({}));
-export const showSource = (frameId: string, show: Omit<ShowSource, "request">) => call<null>(frameId, "/show-now", named(show));
-export const backToNormal = (frameId: string) => call<null>(frameId, "/back-to-normal", named({}));
+export const editQueue = (frameId: string, edit: QueueEdit) =>
+  call<FrameQueueRead>(frameId, "/edits", edit);
+export const skipInQueue = (frameId: string, press: QueuePress) => call<null>(frameId, "/skip", press);
+export const showSource = (frameId: string, show: ShowSource) => call<null>(frameId, "/show-now", show);
+export const backToNormal = (frameId: string, press: QueuePress) => call<null>(frameId, "/back-to-normal", press);

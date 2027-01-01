@@ -106,8 +106,10 @@ class FrameQueueRead(Model):
 
 class FrameQueues(Model):
     """`none`: the Frame's Node has no Photo source of its own, so it has no queue. `not-reached`: its Node did not
-    answer, or runs a version with no queue. `queues`: the everyday one first."""
+    answer, or runs a version with no queue. `library`: whose photos it may be given
+    (a Photo source's `connection_ref`). `queues`: the everyday one first."""
     frame_id: Identifier
+    library: Identifier | None = None
     state: Literal["answered", "none", "not-reached"]
     queues: tuple[FrameQueueRead, ...] = ()
 

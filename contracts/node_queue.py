@@ -255,7 +255,7 @@ Picks = Literal["fine", "none-found", "unreachable", "refused"]
 
 class ItemView(Model):
     """`added_by`: None for a pick of the Node's own. `ready`: `waiting` until it is among the next AHEAD;
-    `cannot`, with `why`, is passed over at its turn."""
+    `cannot`, with `why`, is passed over at its turn. `crop`: as asked for; None: where the Node puts it."""
     id: ItemId
     show: Identifier
     stays: Seconds | None = None
