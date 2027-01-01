@@ -2,6 +2,8 @@
 
 **Date:** 2026-11-22 · **Layer:** module (Central's operator access: who may call `/v1/operator/`, and who changed a record) · **Status:** accepted design (owner, 2026-11-22: "I'll take your recommendations. Proceed"), being built. It is slice 1 of [roadmap 3b-i](../roadmap.md#3b-i-home-and-phone); slices 2 and 3 are [0036](0036-home-frame-status-and-wall-actions.md). **Replaces:** the token sign-in of [pass A](../operator-console-ux-pass2-session.md) wherever a provider is configured.
 
+**Amended by:** [0068](0068-an-address-that-asks-nobody.md): the deployment may name http addresses that ask nobody.
+
 **Decision owner:** the owner. His words below are his; everything not quoted from him is a design choice, not his ruling.
 
 ## The owner's words
