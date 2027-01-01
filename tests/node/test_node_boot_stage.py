@@ -416,6 +416,22 @@ def test_memory_rows_with_the_controller(tmp_path):
         ("memory_peak:display", 1006, "bytes", "cgroup"))
 
 
+def test_work_rows_are_seconds_since_the_boot_and_leave_out_what_cannot_be_read(tmp_path):
+    """Mutation probe: read the whole machine's time as a slice's -> `all` is missing or wrong."""
+    sampler, cgroup = _memory(tmp_path)
+    assert sampler.work_rows() == ()                     # no counters: no rows, never zero
+    for directory, used in ((".", 90_500_000), ("photowallapp.slice", 60_250_000), (DISPLAY, 4_000_001)):
+        (cgroup / directory / "cpu.stat").write_text(f"usage_usec {used}\nuser_usec 1\nsystem_usec 2\n")
+    (cgroup / "photowalllogs.slice/cpu.stat").write_text("user_usec 1\n")
+    stats = tmp_path / "sys/devices/platform/axi/1002000000.v3d/gpu_stats"
+    stats.parent.mkdir(parents=True)
+    stats.write_text("queue  timestamp  jobs  runtime\nbin  900  12  1500000000\nrender  900  12  22000000000\n")
+    assert sampler.work_rows() == (
+        ("cpu_seconds:all", 90.5, "seconds", "cgroup"), ("cpu_seconds:app", 60.25, "seconds", "cgroup"),
+        ("cpu_seconds:display", 4.000001, "seconds", "cgroup"),
+        ("gpu_seconds:bin", 1.5, "seconds", "v3d"), ("gpu_seconds:render", 22.0, "seconds", "v3d"))
+
+
 def test_the_display_peak_is_read_from_the_display_units_own_slice():
     # Weston's cgroup is <Slice=>/<unit> (photo-wall-display.service), so a slice move is caught.
     from test_netboot_liveness import _parse_unit

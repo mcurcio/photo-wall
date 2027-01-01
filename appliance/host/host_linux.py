@@ -10,6 +10,7 @@ import subprocess
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import Final
 
 from appliance.kernel.capacity import SLICE_NAMES, cgroup_path, memory_controller_present
 from appliance.kernel.clock import (  # noqa: F401
@@ -27,13 +28,17 @@ _THROTTLE_FLAGS = (("under_voltage", 0), ("frequency_capped", 1), ("throttled", 
 # The cgroups HostCore measures (metric suffix = memory line, its cgroup directory from the line
 # table): every slice of the table, and Weston's own service inside the base slice. HostCore's own
 # slice and the display service have no OOM-kill row. METRIC_FAMILIES (contracts/node_observation.py)
-# holds room for exactly these (tests/test_node_metric_families.py).
+# holds room for exactly these (tests/test_node_metric_families.py). Each has its processor time too.
 _SLICES = tuple((name, cgroup_path(name)) for name in (*SLICE_NAMES, "display"))
 _OOM_SLICES = tuple(name for name in SLICE_NAMES if name != "hostcore")
 # An OOM-kill count is cumulative, so it reads a slice, which PID1 never recreates while it runs;
 # a unit's own cgroup is new at every restart and would read 0 after the kill (erratum E-E3C-S5-3).
 if any("/" in cgroup_path(name) or not cgroup_path(name).endswith(".slice") for name in _OOM_SLICES):
     raise ValueError("oom_row_not_a_slice")
+
+
+# The Pi 5's GPU, its queues' counters (a line each: name, timestamp, jobs, runtime in ns).
+GPU_STATS: Final = Path("devices/platform/axi/1002000000.v3d/gpu_stats")
 
 
 WDIOF_CARDRESET = 0x20  # linux/watchdog.h: "Card previously reset the CPU"
@@ -266,6 +271,26 @@ class LinuxHostSampler:
                     rows.append((f"oom_kill:{name}", int(events["oom_kill"]), "count", "cgroup"))
                 except (OSError, ValueError, KeyError):
                     pass
+        return tuple(rows)
+
+    def work_rows(self) -> tuple:
+        """The seconds of work since the boot: of the processor's cores together, for the whole machine
+        (`all`) and per cgroup of `_SLICES`; and of the GPU, per queue. A restarted display service
+        counts from zero. A row whose file cannot be read is omitted."""
+        cgroup, rows = self.sys / "fs/cgroup", []
+        for name, directory in (("all", "."), *_SLICES):
+            try:
+                used = dict(line.split() for line in (cgroup / directory / "cpu.stat").read_text().splitlines()
+                            if len(line.split()) == 2)["usage_usec"]
+                rows.append((f"cpu_seconds:{name}", int(used) / 1e6, "seconds", "cgroup"))
+            except (OSError, ValueError, KeyError):
+                pass
+        try:
+            queues = [line.split() for line in (self.sys / GPU_STATS).read_text().splitlines()[1:]]
+            rows.extend((f"gpu_seconds:{queue[0]}", int(queue[3]) / 1e9, "seconds", "v3d")
+                        for queue in queues if len(queue) == 4)
+        except (OSError, ValueError):
+            pass
         return tuple(rows)
 
 
