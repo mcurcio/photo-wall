@@ -409,7 +409,7 @@ def _states(reader: _Reader) -> None:
         black = opening.seen.black if before is None else before.black
         reader.states.append(State(
             matched_lux=MATCHED_LUX_MAX if lux is None else lux, black=0.0 if black is None else black, curve=curve,
-            drifts=steady[-1].answer == "no" if steady else before is not None and opening.seen.reason == "light" and before.drifts,
+            drifts=steady[-1].answer == "no" if steady else before is not None and opening.seen.reason in ("light", "tone") and before.drifts,
             reason=opening.seen.reason, matched=any(isinstance(match.seen, CardSeen) and match.seen.cards for match in here),
             greys=greys[-1].answer if greys else None if before is None else before.greys, tied=before is None or not reader.sized(index),
             unchecked=before is not None and before.unchecked and curve is before.curve))
@@ -649,7 +649,8 @@ def work_out(matches: Sequence[Match], *, responses: Responses, dimming: Mapping
         rest=None if solved.rest is None else luminance(next(iter(solved.rest.values()), (0.0, 0.0, 0.0))),
         together=_check(reader, Kind.TOGETHER, solved), room=_check(reader, Kind.ROOM, solved), daylight=daylight,
         room_at=rooms[-1][0].at if rooms else None, trim=None if trim is None else trim[1],
-        changed={match.seen.light: match.at for match in reader.matches if isinstance(match.seen, ChangedSeen)})
+        changed={match.seen.light: match.at for match in reader.matches
+                 if isinstance(match.seen, ChangedSeen) and not match.seen.greys})
 
 
 def _trim(reader: _Reader) -> tuple[float, TrimSeen] | None:

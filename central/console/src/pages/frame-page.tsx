@@ -281,7 +281,7 @@ export function FramePage({ snapshot, refreshFailed, bootFacts, hosts, frameId, 
             {isBound(frame) && (
               <FrameSetup name={frame.name ?? UNKNOWN_FRAME} view={setup.view} busy={setup.busy} problem={setup.problem} ended={setup.ended}
                 now={(snapshot as { readAt?: number } | null)?.readAt ?? null}
-                onOpen={setup.open} onCarryOn={setup.carryOn} onHold={setup.hold} />
+                onOpen={setup.open} onCarryOn={setup.carryOn} onHold={setup.hold} onLightChange={setup.onLightChange} />
             )}
             <FramePhotos key={`${frameId}:photos`} snapshot={snapshot} frameId={frameId} />
           </>

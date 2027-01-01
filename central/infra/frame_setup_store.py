@@ -1,5 +1,5 @@
-"""Setting up a Frame by eye, over PostgreSQL (decision 0048; migration 144): the one writer of
-`setup_matches`, `frame_setup_sittings`, `frame_holds` and `lamp_dimming`.
+"""Setting up a Frame by eye, over PostgreSQL (decision 0048; migrations 144, 176): the one writer of
+`setup_matches`, `frame_setup_sittings`, `frame_holds`, `frame_setup_choices` and `lamp_dimming`.
 
 `central/frame_setup/` decides everything: this module reads the house as the flow sees it
 (`house_in`), runs the step, and applies what it says in one transaction:
@@ -42,15 +42,17 @@ from central.frame_setup.flow import (
     SetupRefused,
     Sitting,
     answered,
+    as_asked,
     drawing_of,
     opened,
     refreshed,
 )
-from central.frame_setup.model import House, HouseLight, Kind, Screen
+from central.frame_setup.model import House, HouseLight, Kind, LightChanges, Screen
 from central.frame_setup.setup_file import SetupFile
 from central.frame_setup.tools import Ask, ToolId
 from central.frame_setup.views import (
     HoldChange,
+    LightChangesChange,
     SetupAnswer,
     SetupOpen,
     SetupRefusal,
@@ -128,8 +130,9 @@ _CLOCK: Final = DatabaseTransactionClock()
 _FRAME: Final = (
     f"SELECT f.id, f.name, f.device_id, f.output_id, f.calibration, f.lighting, f.turn, d.id AS d_id, "  # noqa: S608
     f"d.name AS display_name, {PICTURE_COLUMNS}, {SCREEN_COLUMNS}, d.id AS session_display_id, d.picture_session, "
-    "seen.picture_report, fh.brighter AS hold_brighter, fh.warmer AS hold_warmer, fh.until AS hold_until FROM frames f "
-    f"{SCREEN_JOIN} LEFT JOIN frame_holds fh ON fh.frame_id=f.id WHERE f.id=%s")
+    "seen.picture_report, fh.brighter AS hold_brighter, fh.warmer AS hold_warmer, fh.until AS hold_until, "
+    "fc.light_changes FROM frames f "
+    f"{SCREEN_JOIN} LEFT JOIN frame_holds fh ON fh.frame_id=f.id LEFT JOIN frame_setup_choices fc ON fc.frame_id=f.id WHERE f.id=%s")
 
 
 @dataclass(frozen=True)
@@ -268,6 +271,14 @@ class PgFrameSetup:
             frame = self._frame_in(conn, frame_id)
             return self._view(frame, self._house_in(conn, frame, now), _sitting_in(conn, frame, now), None)
 
+    def choose_light_changes(self, frame_id: str, change: LightChangesChange, *, by: Actor) -> SetupView:
+        """What a lamp that changes does to a card match at this Frame, the one under way from its next answer.
+        DisplayRefused: unknown_frame 404."""
+        with self._db.transaction() as conn:
+            self._frame_in(conn, frame_id, lock=True)
+            _choose_light_changes_in(conn, frame_id, change.light_changes, now=_CLOCK.now_in(conn), by=by)
+            return self._read_in(conn, self._frame_in(conn, frame_id))
+
     def worked_in(self, conn: Any, frame_id: str) -> Worked | None:
         """The Frame's values as its standing matches make them; None before a setup, or with no display."""
         frame = self._frame_in(conn, frame_id)
@@ -297,6 +308,8 @@ class PgFrameSetup:
         if outcome.keep:
             append_matches_in(conn, frame_id, display_id, outcome.keep, now=house.now, by=by, made_with=MadeWith(
                 row.sitting_id, row.sitting.tool, self._version, self._file.number))
+        if outcome.light_changes is not None:
+            _choose_light_changes_in(conn, frame_id, outcome.light_changes, now=house.now, by=by)
         self._write_values_in(conn, frame, house, outcome, by=by)
         frame = self._frame_in(conn, frame_id)
         house = self._house_in(conn, frame, house.now)
@@ -444,7 +457,8 @@ class PgFrameSetup:
             software=picture.software,
             correction=None if plain else (picture.correction.tone, picture.correction.matrix), lighting=lighting,
             lights=self._lights_in(conn, frame["id"], lighting), matches=matches_in(conn, frame["id"], frame["d_id"]),
-            responses=responses, dimming=dimming_elsewhere_in(conn, responses, but=frame["id"]))
+            responses=responses, dimming=dimming_elsewhere_in(conn, responses, but=frame["id"]),
+            light_changes=frame["light_changes"] or "start-again")
 
     def _lights_in(self, conn: Any, frame_id: str, lighting: FrameLighting) -> dict[RoomLightId, HouseLight]:
         setup, kept, clock = setup_in(conn), facts_in(conn), clock_in(conn)
@@ -565,9 +579,15 @@ def _picture_shown(frame: Mapping[str, Any], row: _Row) -> bool:
 
 
 def _as_they_were(sitting: Sitting, house: House) -> bool:
-    """After the lamps were handed back: each is on or off as it was when the tool was opened."""
-    return all(light not in house.lights or house.lights[light].on == (level > 0)
-               for light, level in sitting.began.items())
+    """After the lamps were handed back: each is as it was when the tool was opened, a dimmed one at its level."""
+    return all(light not in house.lights or as_asked(house.lights[light], level) for light, level in sitting.began.items())
+
+
+def _choose_light_changes_in(conn: Any, frame_id: str, choice: LightChanges, *, now: float, by: Actor) -> None:
+    conn.execute(
+        "INSERT INTO frame_setup_choices (frame_id, light_changes, created_at, created_by, changed_at, changed_by) "
+        "VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (frame_id) DO UPDATE SET light_changes=EXCLUDED.light_changes, "
+        "changed_at=EXCLUDED.changed_at, changed_by=EXCLUDED.changed_by", (frame_id, choice, now, by, now, by))
 
 
 def _withdraw_newest_in(conn: Any, frame_id: str, sitting_id: UUID, *, now: float, by: Actor) -> None:

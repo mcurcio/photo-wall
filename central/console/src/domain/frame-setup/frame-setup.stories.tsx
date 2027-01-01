@@ -6,7 +6,7 @@ import { BY_DAYLIGHT, EVENING, FINISHED, MIXED, NEW, PARTLY, SITTING } from "./f
 const meta = {
   title: "Domain/FrameSetup",
   component: FrameSetup,
-  args: { name: "Lobby", view: PARTLY, busy: false, problem: null, ended: null, now: EVENING, onOpen: () => {}, onCarryOn: () => {}, onHold: () => {} },
+  args: { name: "Lobby", view: PARTLY, busy: false, problem: null, ended: null, now: EVENING, onOpen: () => {}, onCarryOn: () => {}, onHold: () => {}, onLightChange: () => {} },
 } satisfies Meta<typeof FrameSetup>;
 
 export default meta;
@@ -34,6 +34,8 @@ export const Unproved: Story = { args: { view: { ...FINISHED, unproved: true } }
 export const CarryOn: Story = { args: { view: { ...PARTLY, sitting: { ...SITTING, tool: "lamps" } } } };
 /** "Just for now" is in force. */
 export const Held: Story = { args: { view: { ...PARTLY, hold: { brighter: -1, warmer: 0, until: EVENING + 11 * 3600 } } } };
+/** A light that changes does not start a match again here. */
+export const LightsIgnored: Story = { args: { view: { ...PARTLY, light_changes: "carry-on" } } };
 /** Lamps by day: it says when to come back. */
 export const TooLight: Story = { args: { problem: "too_light" } };
 /** No TV seen on the Frame. */
