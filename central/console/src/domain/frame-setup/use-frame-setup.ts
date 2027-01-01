@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Answer, HoldChange, SetupView, ToolId } from "../../generated/contract";
-import { answerSetup, holdPicture, openSetup, readSetup, type SetupRead, stayInSetup, stopSetup } from "../../frameSetupApi";
+import { answerSetup, chooseLightChanges, holdPicture, openSetup, readSetup, type SetupRead, stayInSetup, stopSetup } from "../../frameSetupApi";
 import { usePolledRead } from "../../polledRead.js";
 import { CLOSED } from "./words";
 
@@ -26,6 +26,7 @@ export interface FrameSetupState {
   answer: (answer: Answer) => void;
   stop: () => void;
   hold: (change: HoldChange) => void;
+  onLightChange: (choice: SetupView["light_changes"]) => void;
 }
 
 /**
@@ -121,6 +122,9 @@ export function useFrameSetup(frameId: string, shown: boolean): FrameSetupState 
     if (id !== null) void press(() => stopSetup(frameId, { sitting_id: id }), false);
   }, [frameId, press]);
   const hold = useCallback((change: HoldChange) => { void press(() => holdPicture(frameId, change), false); }, [frameId, press]);
+  const onLightChange = useCallback((choice: SetupView["light_changes"]) => {
+    void press(() => chooseLightChanges(frameId, { light_changes: choice }), false);
+  }, [frameId, press]);
 
   // Leaving the page closes the tool (React may mount twice in development: only a page that stays gone has left).
   const leaving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -141,5 +145,5 @@ export function useFrameSetup(frameId: string, shown: boolean): FrameSetupState 
     };
   }, [frameId, shown]);
 
-  return { view, following, busy, problem, ended, open, carryOn, answer, stop, hold };
+  return { view, following, busy, problem, ended, open, carryOn, answer, stop, hold, onLightChange };
 }

@@ -26,6 +26,7 @@ from central.frame_setup.model import (
 )
 from central.frame_setup.setup_file import built_in
 from central.frame_setup.tools import ENDINGS, FIRST_EVENING, STEPS, TOOLS, Ask, ToolId
+from central.frame_setup.views import step_view
 from central.frame_setup.work_out import MODELLED, light_at_card, work_out
 from contracts.drawing import drive_at, lit, valid_drawing
 from contracts.frame_lighting import AT_FULL, FrameLighting, Paper, WashLight
@@ -71,6 +72,7 @@ class World:
     crushed: bool = False                   # the TV loses its darkest steps whatever the signal
     merges: tuple[str, ...] = ()            # rows whose brightest steps merge: "not-white", "not-colour"
     glows: bool = False                     # it sharpens
+    light_changes: str = "start-again"
     presses: int = 0
     asks: list[Ask] = field(default_factory=list)
 
@@ -81,7 +83,7 @@ class World:
         lights["room"] = HouseLight("room", "Room", False, False, True, False, True, 1.0, NEUTRAL, "room")
         lights["daylight"] = HouseLight("daylight", "Daylight", False, False, False, True, self.day > 0, 200.0, DAY, MODELLED)
         return House(now=self.now, sun=self.sun, screen=SCREEN, display=DisplayLight(900.0, .0008),
-                     signal_range=self.signal, correction=None, software=self.software, lights=lights, matches=tuple(self.matches),
+                     signal_range=self.signal, correction=None, software=self.software, lights=lights, matches=tuple(self.matches), light_changes=self.light_changes,
                      lighting=FrameLighting(mat_depth_mm=0, paper=Paper(whiteness=.9, ink_density=2), lights=(
                          WashLight(light="room", lux=900, reference=AT_FULL),)))
 
@@ -811,7 +813,50 @@ def test_a_lamp_that_changes_at_any_question_of_a_daylight_match_begins_it_again
     again = flow.answered(outcome.sitting, Answer(choice=words[ask]), world.house())
     assert not again.keep and again.sitting is not None
     assert (again.sitting.ask, again.sitting.card, again.sitting.hint, again.sitting.moved) == (
-        Ask.PAD, 1, "light-changed", (lamp,))
+        Ask.PAD, 1, "light-changed", (flow.LampMoved(light=lamp, how="off", was=1.0, now=0.0),))
+    back = flow.answered(again.sitting, Answer(choice="carry-on"), world.house())
+    assert back.light_changes == "carry-on" and not back.keep
+    assert back.sitting == outcome.sitting.model_copy(update={"under": None}), "where it was, the card and all its answers"
+    kept = flow.answered(back.sitting, Answer(choice=words[ask]), replace(world.house(), light_changes="carry-on"))
+    assert kept.sitting is None or kept.sitting.hint != "light-changed"
+
+
+def test_where_light_changes_are_ignored_no_lamp_begins_a_match_again():
+    """The match is kept under the lights at its last answer."""
+    world = _true_room()
+    world.light_changes = "carry-on"
+    lamp = next(key for key, one in world.lamps.items() if one.level > 0)
+    person = Switching(world, {lamp: .5})
+    assert run(world, ToolId.ROOM, person).ended == "done" and "light-changed" not in person.hints
+    [kept] = [match.seen for match in world.matches if match.kind is Kind.ROOM]
+    assert {lit.light: lit.level for lit in kept.lights}[lamp] == .5
+
+
+def test_the_way_back_is_gone_with_the_next_answer():
+    world = _true_room()
+    lamp = next(key for key, one in world.lamps.items() if one.level > 0)
+    at = run(world, ToolId.ROOM, until=lambda sitting: sitting.ask is Ask.PAD).sitting
+    at = flow.answered(at, Answer(choice="dimmer"), world.house()).sitting
+    with pytest.raises(SetupRefused, match="not_an_answer"):        # nothing began it again
+        flow.answered(at, Answer(choice="carry-on"), world.house())
+    world.lamps[lamp].level = .5
+    again = flow.answered(at, Answer(choice="dimmer"), world.house()).sitting
+    assert again.before is not None and again.before.pad == at.pad
+    pressed = flow.answered(again, Answer(choice="dimmer"), world.house()).sitting
+    assert pressed.before is None and pressed.hint is None
+
+
+def test_the_step_says_what_each_lamp_did():
+    world = _true_room()
+    at = run(world, ToolId.ROOM, until=lambda sitting: sitting.ask is Ask.PAD).sitting
+    lamp = next(iter(world.lamps))
+    def said(**how):
+        moved = (flow.LampMoved(**({"light": lamp, "was": .8, "now": .3} | how)),)
+        return step_view(at.model_copy(update={"hint": "light-changed", "moved": moved}), world.house(), built_in(), None).hint
+    assert said(how="level").startswith(f"{lamp} went from 80 % to 30 % while you matched")
+    assert said(how="off").startswith(f"{lamp} went off ") and said(how="on").startswith(f"{lamp} went on ")
+    assert said(how="colour").startswith(f"{lamp} changed color ")
+    assert said(how="off", light="gone").startswith("A lamp changed while")
 
 
 def test_a_change_of_colour_counts_by_how_it_looks():

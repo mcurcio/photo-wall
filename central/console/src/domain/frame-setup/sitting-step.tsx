@@ -12,7 +12,7 @@ import { Section } from "../../ui/section";
 import { SegmentedControl } from "../../ui/segmented-control";
 import { ActionRow, Buttons, Stack } from "../../ui/stack";
 import { playTone, readyTone } from "./shown-tone";
-import { CLOSENESS_WORDS, placeWords, refusalWords, waitingWords } from "./words";
+import { CLOSENESS_WORDS, LIGHT_CHANGES, placeWords, refusalWords, waitingWords } from "./words";
 
 export interface SittingStepProps {
   sitting: SittingView;
@@ -159,6 +159,12 @@ export function SittingStep({ sitting, lights, busy, problem, onAnswer, onStop }
           <>
             <Stack>
               {step.hint !== null && <FactRow tone="set">{step.hint}</FactRow>}
+              {sitting.can_carry_on && (
+                <>
+                  <Buttons><Button disabled={busy} onClick={() => press("carry-on")}>{LIGHT_CHANGES.carryOn}</Button></Buttons>
+                  <Note>{LIGHT_CHANGES.carryOnMeans}</Note>
+                </>
+              )}
               {step.say.map((line) => <FactRow key={line} tone="set">{line}</FactRow>)}
             </Stack>
             {step.right !== null && <ScreenSketch label="What the Frame should look like" pictures={[step.right, ...step.wrong]} />}
