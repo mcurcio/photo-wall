@@ -111,7 +111,7 @@ def test_the_first_evening_from_the_tv_to_before_and_after(page, registry):
         expect(setup).to_contain_text("The first evening is done.")
         expect(setup.get_by_role("button", name=re.compile("^First evening"))).to_have_count(0)
     kinds = [row["kind"] for row in _rows(registry, "SELECT kind FROM setup_matches")]
-    assert {"settings", "black", "plainest", "steady", "brightness", "whites", "room", "greys", "difference"} <= set(kinds)
+    assert {"settings", "black", "plainest", "steady", "brightness", "white", "lines", "room", "greys", "difference"} <= set(kinds)
     assert _rows(registry, "SELECT 1 FROM frame_setup_sittings") == []
 
 
