@@ -1,4 +1,4 @@
-"""Finding photos for one Frame (decisions 0063 and 0067): a few of the source's at random from Immich, then for each,
+"""Finding photos and videos for one Frame (decisions 0063, 0067 and 0069): a few of the source's at random from Immich, then for each,
 whatever leaves it out, asked in order of cost. The library's rules are Central's own (media/pool_check.py,
 central/wall_plan/fit.py), not copies.
 
@@ -88,18 +88,22 @@ def choice_of(setup: OwnShowSetup, scene: Scene, frame: OwnFrame) -> str:
     return hashlib.sha256(encode(asked, 1 << 20, "choice")).hexdigest()
 
 
-def _stills(query: SourceQuery) -> SourceQuery | None:
+def _without_videos(query: SourceQuery) -> SourceQuery | None:
     """The source's still photos; None when it asks for videos alone."""
     kinds = tuple(kind for kind in query.media_types if kind != "video")
     return query.model_copy(update={"media_types": kinds}) if kinds else None
 
 
+def videos_alone(query: SourceQuery) -> bool:
+    return _without_videos(query) is None
+
+
 async def find(library: PhotoLibrary, setup: OwnShowSetup, scene: Scene, frame: OwnFrame, *, now: float,
-               have: Collection[str]) -> AsyncGenerator[Chosen, None]:
-    """One ask's photos for the Scene on the Frame, as they are judged; none of `have` (upstream ids), which the
+               have: Collection[str], videos: bool = False) -> AsyncGenerator[Chosen, None]:
+    """One ask's photos for the Scene on the Frame, and its `videos` where they can be had, as they are judged; none of `have` (upstream ids), which the
     caller may add to between two. LibraryUnavailable when Immich does not answer or refuses, and
     ChosenItemGone when it has lost what the source names."""
-    query = _stills(scene.query)
+    query = scene.query if videos else _without_videos(scene.query)
     if query is None:
         return
     never = set(setup.never)
@@ -127,7 +131,9 @@ async def choose_asked(library: PhotoLibrary, setup: OwnShowSetup, frame: OwnFra
         if isinstance(error.problem, UnexpectedAnswer) and error.problem.detail != "forbidden":
             raise CannotShow("gone") from None
         raise
-    if item.kind != "image":
+    if item.kind == "video" and setup.media is None:
+        raise CannotShow("needs-a-media-service")
+    if item.kind is None:
         raise CannotShow("not-a-photo")
     entry = _entry(setup, anything, item.model_copy(update={"stack_primary": None}), revision)
     if entry is None:
@@ -137,6 +143,9 @@ async def choose_asked(library: PhotoLibrary, setup: OwnShowSetup, frame: OwnFra
 
 async def _crop(library: PhotoLibrary, setup: OwnShowSetup, asset: LibraryAsset, frame: OwnFrame) -> PhotoCrop | None:
     """Where the wall's own fit rule crops it on the Frame; None when it does not fit."""
+    if asset.kind == "video":
+        whole = judge("video", asset.width, asset.height, None, frame.target, setup.crop_limit, setup.fit)
+        return whole.crop if whole.fits else None
     rows = interest_rows(asset.width, asset.height)
     key = KeyContent(analysis_version=ANALYSIS_VERSION, faces=faces_of(await library.faces(asset.upstream_id)),
                      interest=InterestGrid.uniform(INTEREST_COLUMNS, rows), spread=0)
@@ -145,8 +154,8 @@ async def _crop(library: PhotoLibrary, setup: OwnShowSetup, asset: LibraryAsset,
 
 
 def _right_shape(item: SearchItem, frame: OwnFrame, setup: OwnShowSetup) -> bool:
-    return (item.width is not None and item.height is not None and item.kind == "image" and shape_fit(
-        "image", item.width, item.height, frame.target, setup.crop_limit, setup.fit, size_known=True) is None)
+    return (item.width is not None and item.height is not None and item.kind is not None and shape_fit(
+        item.kind, item.width, item.height, frame.target, setup.crop_limit, setup.fit, size_known=True) is None)
 
 
 async def _playable(library: PhotoLibrary, setup: OwnShowSetup, query: SourceQuery, upstream_id: str

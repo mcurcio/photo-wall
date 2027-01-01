@@ -1,5 +1,5 @@
 """What this Pi's Content states and holds for the Player (decisions 0063 and 0067): the queues followed on the
-Node's bus, and their photos read from Content on this machine alone.
+Node's bus, and their photos and clips read from Content on this machine alone.
 
 No Central and no Immich here: the address is the one constant `OWN_MEDIA_URL` (contracts/own_show.py),
 never one a message names. A photo's bytes are checked against the digest and size its queue states.
@@ -21,8 +21,8 @@ from nodeapi.node import StateReader
 log = logging.getLogger(__name__)
 
 READER_COMPONENT: Final = "player"
-OWN_PHOTO_BYTES: Final = 32 * 1024 * 1024
-"""The largest photo read from Content (it holds Immich's previews)."""
+OWN_FILE_BYTES: Final = 40 * 1024 * 1024
+"""The largest file read from Content: a clip (media/work/clip.py `CLIP_BYTES`)."""
 
 
 class OwnContent(Protocol):
@@ -62,7 +62,7 @@ class NodeContent:
         try:
             async with (httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=10) as client,
                         client.stream("GET", self._media_url + variant.path) as response):
-                if response.status_code != 200 or variant.size > OWN_PHOTO_BYTES:
+                if response.status_code != 200 or variant.size > OWN_FILE_BYTES:
                     return None
                 async for chunk in response.aiter_bytes():
                     body += chunk
@@ -78,4 +78,4 @@ class NodeContent:
             self._reader = None
 
 
-__all__ = ["OWN_PHOTO_BYTES", "NodeContent", "OwnContent"]
+__all__ = ["OWN_FILE_BYTES", "NodeContent", "OwnContent"]

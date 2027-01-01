@@ -61,10 +61,10 @@ class Queue(Model):
         return self.waiting if self.up is None else (self.up, *self.waiting)
 
 
-def started(queue: Queue, item: ItemId, *, hopeless: Collection[ItemId] = ()) -> Queue:
+def started(queue: Queue, item: ItemId, *, hopeless: Collection[ItemId] = (), coming: Collection[ItemId] = ()) -> Queue:
     """The Frame shows `item` now; unchanged for one that is up already or unknown. What waited in front of it
-    still waits, for it may have been put there a moment ago; but a pick of the Node's not a second time, and not
-    one of `hopeless`."""
+    still waits, for it may have been put there a moment ago; but a pick of the Node's not a second time, unless
+    it is one of `coming`, which cannot be shown yet, and none of `hopeless`."""
     if queue.up is not None and queue.up.id == item:
         return queue
     known = next((each for each in (*queue.waiting, *queue.shown) if each.id == item), None)
@@ -72,7 +72,7 @@ def started(queue: Queue, item: ItemId, *, hopeless: Collection[ItemId] = ()) ->
         return queue
     place = next((place for place, each in enumerate(queue.waiting) if each.id == item), 0)
     front = [each for each in queue.waiting[:place]
-             if each.id not in hopeless and (each.choice is None or each.id not in queue.passed)]
+             if each.id not in hopeless and (each.choice is None or each.id not in queue.passed or each.id in coming)]
     left = _shown(queue)
     return queue.model_copy(update={
         "up": known, "waiting": (*front, *(each for each in queue.waiting[place:] if each.id != item)),
@@ -97,14 +97,14 @@ def without(queue: Queue, never: Collection[str]) -> Queue:
 # The Node's own picks -----------------------------------------------------------------------------------
 
 
-def wants(queue: Queue, choice: str, *, hopeless: Collection[ItemId] = ()) -> int:
-    """How many picks it can take now: those made for another choice count as none, and so does one of `hopeless`,
-    which will never be shown."""
-    return max(0, TOPS_UP_BELOW - sum(item.choice in (None, choice) and item.id not in hopeless for item in queue.waiting))
+def wants(queue: Queue, choice: str, *, but: Collection[ItemId] = ()) -> int:
+    """How many picks it can take now: those made for another choice count as none, and so does one of `but`, which
+    can never be shown, or not yet."""
+    return max(0, TOPS_UP_BELOW - sum(item.choice in (None, choice) and item.id not in but for item in queue.waiting))
 
 
-def has(queue: Queue, choice: str) -> bool:
-    return any(item.choice == choice for item in queue.items())
+def has(queue: Queue, choice: str, *, but: Collection[ItemId] = ()) -> bool:
+    return any(item.choice == choice and item.id not in but for item in queue.items())
 
 
 def picked(queue: Queue, item: Item) -> Queue:

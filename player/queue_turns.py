@@ -53,8 +53,9 @@ def next_turn(queue: FrameQueue, binding: OutputBinding, last: Layer | None, *, 
     return Layer(
         assignment_id=turn_id(item.id, hashlib.sha256(canonical.encode()).hexdigest()[:24]), run_id=OWN_RUN,
         output_id=queue.output_id, frame_id=binding.frame_id, binding_generation=binding.generation,
-        start=begin, end=turn + item.seconds, media_origin=begin, priority=OWN_PRIORITY,
-        variant=item.variant, crop=item.crop, fade_in=0.0 if last is None else queue.lead, required=False)
+        start=begin, end=item.ends(begin, turn - begin), media_origin=begin, priority=OWN_PRIORITY,
+        variant=item.variant, crop=item.crop, fade_in=0.0 if last is None else queue.lead, required=False,
+        ends_early="hold_last" if (length := item.variant.duration) is None or item.seconds <= length + 1e-3 else "loop")
 
 
 def standing(turns: Iterable[Layer], queue: FrameQueue | None, *, refused: Collection[str], first: float,
@@ -73,7 +74,7 @@ def standing(turns: Iterable[Layer], queue: FrameQueue | None, *, refused: Colle
         if (turn.variant is not None and turn.variant.key in refused) or (
                 turn.start > now and not (follows and item is not None and item.crop == turn.crop)):
             break
-        whole = now if item is None else turn.start + turn.fade_in + item.seconds
+        whole = now if item is None else item.ends(turn.start, turn.fade_in)
         end = whole if turn.start > now else min(turn.end, max(whole, now + settle))
         kept.append(turn if end == turn.end else turn.model_copy(update={"end": end}))
     return tuple(kept)

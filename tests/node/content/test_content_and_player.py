@@ -36,9 +36,9 @@ class House(Alone):
                            for item in (*queue.items, *([queue.up] if queue.up else []))}
             self.executor.accept_queues(self.pi.stated)
             for variant in self.executor.own_wanted():
-                data = self.pi.content.photo(variant.path)
-                assert data is not None
-                self.executor.acquire_own(variant, [data], sha256=variant.sha256, size=variant.size)
+                served = await self.pi.content.file(variant.path)
+                assert served is not None
+                self.executor.acquire_own(variant, [part async for part in served.parts], sha256=variant.sha256, size=variant.size)
             self.executor.prepare_imminent()
             self.executor.tick()
             self.executor.maintain_cache()

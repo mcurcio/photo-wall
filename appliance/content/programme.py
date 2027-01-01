@@ -121,11 +121,11 @@ class Programme(Model):
     def heard(self, request: Identifier) -> Self:
         return self.model_copy(update={"requests": (*self.requests, request)[-REQUESTS_KEPT:]})
 
-    def up(self, item: ItemId, hopeless: Collection[ItemId]) -> Self:
+    def up(self, item: ItemId, hopeless: Collection[ItemId], coming: Collection[ItemId] = ()) -> Self:
         """A Frame shows `item` now."""
         for _, queue in self.queues():
             if any(each.id == item for each in queue.items()):
-                return self.changed(queue.id, lambda held: started(held, item, hopeless=hopeless))
+                return self.changed(queue.id, lambda held: started(held, item, hopeless=hopeless, coming=coming))
         return self
 
     # Picks, shared among the Frames -----------------------------------------------------------------------
@@ -140,6 +140,13 @@ class Programme(Model):
             may_go = other.waiting if lends and len(other.to_show()) > 1 else ()
             held |= {item.show for item in other.to_show() if item not in may_go or item.choice is None}
         return held
+
+    def not_picked(self, show: str) -> Self:
+        """No pick of it waits any more: it cannot be shown after all."""
+        programme = self
+        for _, queue in self.queues():
+            programme = programme.changed(queue.id, lambda held: lent(held, show))
+        return programme
 
     def picked(self, queue_id: QueueId, item: Item) -> Self:
         """`item` picked for the queue, and for no other Frame."""

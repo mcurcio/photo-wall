@@ -16,6 +16,7 @@ from appliance.content.content import Content, Library
 from appliance.content.files import ContentFiles
 from appliance.content.making.making import Workshops
 from appliance.content.server import serve
+from central.photo_library.media_service import MediaService
 from central.photo_library.model import ConnectionSecret
 from central.photo_library.own_show import ShowNow
 from contracts.models import Model
@@ -120,6 +121,10 @@ def _library(secret: ConnectionSecret) -> ImmichClient:
     return ImmichClient.for_connection(secret, limits=SMALL)
 
 
+def _service(service: MediaService) -> AskedOf:
+    return AskedOf(service.url, service.key.get_secret_value())
+
+
 async def run(files: ContentFiles, *, url: str = NODE_BUS_URL, port: int = OWN_MEDIA_PORT,
               library: Callable[[ConnectionSecret], Library] = _library) -> None:
     """Until cancelled."""
@@ -131,7 +136,7 @@ async def run(files: ContentFiles, *, url: str = NODE_BUS_URL, port: int = OWN_M
 
     content = Content(files, library, state, clock=SystemClock(),
                       make=Workshops(AskedOf(Path(MEDIA_WORK_SOCKET)),
-                                     lambda service: AskedOf(service.url, service.key.get_secret_value())))
+                                     _service), clips=_service)
     session = content_session(answers_of(content), loop, url)
 
     def presents(_key: str, raw: bytes) -> None:
@@ -140,7 +145,7 @@ async def run(files: ContentFiles, *, url: str = NODE_BUS_URL, port: int = OWN_M
 
     player = StateReader(CONTENT_COMPONENT, PLAYER_LINE, frozenset({FRAMES_KEY}), url=url)
     player.state.on_change(presents)
-    server = await serve(content.photo, port=port)
+    server = await serve(content.file, port=port)
     session.start()
     player.start()
     try:

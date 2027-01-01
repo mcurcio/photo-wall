@@ -46,12 +46,12 @@ MATT = Asker(kind="person", name="matt")
 class Pi:
     """Content, what it stated last, and a Player that shows what it is told to."""
 
-    def __init__(self, directory, immich: HomeImmich) -> None:
+    def __init__(self, directory, immich: HomeImmich, clips=None) -> None:
         self.directory, self.immich = directory, immich
         self.states: list[tuple[NodeQueues | None, ContentStatus]] = []
         self.clock = ManualClock(1_800_000_000)
         self.content = Content(ContentFiles(directory), immich.open, lambda *state: self.states.append(state),
-                               clock=self.clock)
+                               clock=self.clock, clips=clips)
         self.requests = 0
 
     @property
@@ -488,7 +488,7 @@ def test_an_edit_while_immich_is_asked_for_picks_goes_first(tmp_path):
     asyncio.run(check())
 
 
-@pytest.mark.parametrize("show, why", [(ref(1000), "gone"), (ref(51), "not-a-photo"), (ref(52), "unreadable")])
+@pytest.mark.parametrize("show, why", [(ref(1000), "gone"), (ref(51), "needs-a-media-service"), (ref(52), "unreadable")])
 def test_one_that_cannot_be_shown_says_why_and_stands_in_nobodys_way(tmp_path, show, why):
     immich = HomeImmich([*photos(*range(1, 40)), *photos(51, type="VIDEO", duration=5000), *photos(52, width=None)])
     pi = Pi(tmp_path, immich)
@@ -837,7 +837,7 @@ def test_the_player_is_served_a_listed_photo_and_nothing_else(tmp_path):
     port = random.randint(20000, 40000)
 
     async def check():
-        async with pi.running(), await serve(pi.content.photo, port=port), httpx.AsyncClient(trust_env=False) as client:
+        async with pi.running(), await serve(pi.content.file, port=port), httpx.AsyncClient(trust_env=False) as client:
             pi.content.take(encode_own_setup(setup()))
             await pi.until(pi.ids)
             [photo, *_] = pi.queue().items
