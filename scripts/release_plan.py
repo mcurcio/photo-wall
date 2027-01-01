@@ -242,7 +242,7 @@ _BASE_BUILD: Final = (*_PROJECT, ".github/actions/python-uv/action.yml",
 _CONTENT_SHARED: Final = (
     "central/__init__.py", "central/installation_models.py", "central/displays/__init__.py",
     "central/displays/model.py", "central/photo_library/__init__.py", "central/photo_library/model.py",
-    "central/photo_library/own_show.py", "central/photo_library/policy.py",
+    "central/photo_library/media_service.py", "central/photo_library/own_show.py", "central/photo_library/policy.py",
     "central/photo_library/rendition.py", "central/wall_plan/__init__.py", "central/wall_plan/fit.py",
     "central/wall_plan/fit_settings.py", "central/wall_plan/key_content.py", "media/__init__.py",
     "media/faces.py", "media/immich.py", "media/library_client.py", "media/limits.py", "media/models.py",
