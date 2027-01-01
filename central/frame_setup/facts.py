@@ -19,6 +19,7 @@ from central.frame_setup.model import (
     Match,
     SettingsSeen,
     StateSeen,
+    WhiteSeen,
     reach_said,
 )
 from central.frame_setup.tools import TOOLS, Needs, ToolId
@@ -30,7 +31,7 @@ DARK_SUN: Final = -4.0                  # the sun this far under the horizon no 
 
 # to-do; done; unsure: could not be told, the standard is used; patchy: the TV can't show what the tool needs;
 # skipped: not judged for that reason; drifts: the TV dims by itself; again-light:
-# matched before the TV's own light or signal may have changed (Brightness begun and stopped, too); again-tv: before the TV changed; look-again:
+# matched or set before the TV's own light or signal may have changed (Brightness begun and stopped, too); again-tv: before the TV changed; look-again:
 # looked at before the TV changed; again-lamp: before a lamp, the card or the seat changed; off: seen, and to be corrected; guess: daylight nobody matched.
 Standing = Literal["to-do", "done", "unsure", "patchy", "skipped", "drifts", "again-light", "again-tv",
                    "look-again", "again-lamp", "off", "guess"]
@@ -163,6 +164,9 @@ def standings(known: Facts) -> dict[ToolId, ToolStands]:
     newest = last(Kind.BLACK)
     if black.state == "done" and newest is not None and isinstance(newest.seen, BlackSeen) and newest.seen.first is None:
         black = ToolStands("unsure", newest.at)
+    whites, newest = look(Kind.WHITE, {}), last(Kind.WHITE)
+    if whites.state == "done" and newest is not None and isinstance(newest.seen, WhiteSeen) and newest.seen.unsure:
+        whites = ToolStands("unsure", newest.at)
     greys = look(Kind.GREYS, {**unsure, "some": "off", "untrue": "skipped"})
     if known.untrue:                        # the band's word counts too, and the newest: patterns can't be read
         greys = ToolStands("skipped", greys.at)
@@ -177,7 +181,7 @@ def standings(known: Facts) -> dict[ToolId, ToolStands]:
         ToolId.BRIGHTNESS: _brightness(known), ToolId.ROOM: _room(known), ToolId.LAMPS: _lamps(known),
         ToolId.SHADOWS: look(Kind.SHADOWS, {}, of_the_tv=False),
         ToolId.DIFFERENCE: look(Kind.DIFFERENCE, {}, of_the_tv=False),
-        ToolId.SEAT: look(Kind.SEAT, {}, of_the_tv=False), ToolId.WHITES: look(Kind.WHITE, {}),
+        ToolId.SEAT: look(Kind.SEAT, {}, of_the_tv=False), ToolId.WHITES: whites,
     }
     samples = () if worked is None else worked.daylight
     stands[ToolId.DAYLIGHT] = (ToolStands("guess", done=0) if not samples else
@@ -191,13 +195,14 @@ def _late(known: Facts) -> Standing | None:
 
 
 def _brightness(known: Facts) -> ToolStands:
-    """Done once a card was matched in the display's newest state; its first state holds from before."""
-    matched = [match.at for match in known.house.matches if match.kind in (Kind.ROOM, Kind.ANCHOR)
-               and isinstance(match.seen, CardSeen) and match.seen.cards]
-    at = matched[-1] if matched else None
-    if at is None:
+    """Done once the TV's light was looked at against paper in the display's newest state."""
+    looks = [match for match in known.house.matches if match.kind is Kind.BRIGHTNESS]
+    if not looks:
         return ToolStands("to-do")
-    return ToolStands(_late(known) or ("done" if known.state.matched else "again-light" if known.state.reason == "light" else "again-tv"), at)
+    if looks[-1].display_state < max(match.display_state for match in known.house.matches):
+        return ToolStands("again-tv" if known.state.reason == "changed" else "again-light", looks[-1].at)
+    unsure = isinstance(looks[-1].seen, LookSeen) and looks[-1].seen.answer == "unsure"
+    return ToolStands("unsure" if unsure else "done", looks[-1].at)
 
 
 def _room(known: Facts) -> ToolStands:

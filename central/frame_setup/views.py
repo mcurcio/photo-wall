@@ -10,7 +10,6 @@ from uuid import UUID
 
 from pydantic import Field
 
-from central.frame_setup import drawings
 from central.frame_setup.facts import Standing, facts, first_due, lacks, standings
 from central.frame_setup.flow import (
     Answer,
@@ -29,7 +28,6 @@ from central.frame_setup.tools import (
     FIRST_EVENING,
     STEPS,
     TOOLS,
-    Ask,
     Control,
     Group,
     Needs,
@@ -131,12 +129,15 @@ class ButtonView(Model):
 
 
 class ChecklistLineView(Model):
-    """A setting of the TV as the TV calls it, and what was last said of it."""
+    """A setting of the TV as the TV calls it, and what was last said of it. `checked_in`: the name of the tool whose
+    picture shows whether it is right; None: no picture can, and `no_picture` says why."""
     control: str
     name: str
     path: str | None
     value: str
     why: str
+    checked_in: str | None
+    no_picture: str | None
     said: LineSaid | None
 
 
@@ -166,8 +167,6 @@ class SittingView(Model):
     can_skip: bool
     light: RoomLightId | None
     low: bool
-    row: int
-    codes: tuple[int, ...]              # the squares on the Frame, in reading order
     narrowed: float                     # how far a pad has closed in, 0 to 1
     closeness: Closeness | None
     shown: bool
@@ -234,8 +233,9 @@ def _lights(house: House) -> tuple[SetupLightView, ...]:
     return tuple(out)
 
 
-_CODES: Final = {Ask.BLACK: drawings.BLACK_CODES, Ask.WHITE: drawings.WHITE_CODES}
-_CAUSES: Final[dict[StepId, Cause]] = {StepId.BAND_FIX: "patches", StepId.HOLDS_FIX: "dimming"}
+_CAUSES: Final[dict[StepId, Cause]] = {
+    StepId.BAND_FIX: "patches", StepId.LINES_FIX: "halos", StepId.CONTRAST_FIX: "whites", StepId.COLOUR_FIX: "colours",
+    StepId.DARK_FIX: "blacks", StepId.HOLDS_FIX: "dimming"}
 
 
 def _slots(sitting: Sitting, house: House, file: SetupFile) -> dict[str, str]:
@@ -246,7 +246,7 @@ def _slots(sitting: Sitting, house: House, file: SetupFile) -> dict[str, str]:
     return {
         "lamp": "This lamp" if light is None else light.name, "level": f"{round(level * 100)} %",
         "card": f"card {sitting.card}" if len(sitting.hung) > 1 else "the card",
-        "left": ", ".join(left), "count": str(len(left)), "row": str(sitting.row + 1),
+        "left": ", ".join(left), "count": str(len(left)),
         "moved": ", ".join(house.lights[one].name for one in sitting.moved if one in house.lights) or "A lamp",
         "tool": file.tools[sitting.tool].name, "other": "" if sitting.other is None else file.tools[sitting.other].name}
 
@@ -263,8 +263,9 @@ def step_view(sitting: Sitting, house: House, file: SetupFile, display: str | No
     if known.control == "checklist":
         said = next((match.seen.lines for match in reversed(house.matches) if isinstance(match.seen, SettingsSeen)), {})
         lines = tuple(ChecklistLineView(control=line.control, name=controls[line.control].name, path=controls[line.control].path,
-                                        value=line.value, why=line.why, said=said.get(line.control))
-                      for line in file.checklist if step not in _CAUSES or _CAUSES[step] in line.causes)
+                                        value=line.value, why=line.why, said=said.get(line.control), no_picture=line.no_picture,
+                                        checked_in=None if line.checked_in is None else file.tools[line.checked_in].name)
+                      for line in file.checklist if (line.listed if step not in _CAUSES else _CAUSES[step] in line.causes))
     return SetupStepView(
         step=step, control=known.control, title=say(words.title),
         hint=say(words.hints[sitting.hint]) if sitting.hint in words.hints else None,
@@ -283,8 +284,8 @@ def sitting_view(sitting_id: UUID, sequence: int, sitting: Sitting, house: House
     return SittingView(
         sitting_id=sitting_id, sequence=sequence, tool=sitting.tool, step=step_view(sitting, house, file, display),
         place=(path.index(sitting.tool) + 1, len(path)) if sitting.tool in path else None,
-        can_restart=can_restart(sitting), can_skip=can_skip(sitting), light=sitting.light, low=sitting.low, row=sitting.row,
-        codes=_CODES.get(sitting.ask, ()), narrowed=0.0 if sitting.pad is None else sitting.pad.narrowed,
+        can_restart=can_restart(sitting), can_skip=can_skip(sitting), light=sitting.light, low=sitting.low,
+        narrowed=0.0 if sitting.pad is None else sitting.pad.narrowed,
         closeness=sitting.closeness, shown=shown and not waiting, waiting=waiting, late=late, unseen=unseen)
 
 

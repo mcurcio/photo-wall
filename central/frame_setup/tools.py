@@ -12,7 +12,7 @@ from typing import Final, Literal
 
 Group = Literal["tv", "photo-wall", "check"]
 Needs = Literal["dark", "day"]
-Control = Literal["choices", "pad", "squares", "lights", "lamp", "place", "checklist"]
+Control = Literal["choices", "pad", "lights", "lamp", "place", "checklist"]
 
 
 class ToolId(StrEnum):
@@ -45,16 +45,16 @@ TOOLS: Final[dict[ToolId, Tool]] = {
     ToolId.TV_SETTINGS: Tool("tv"),
     ToolId.BLACK: Tool("tv", (ToolId.TV_SETTINGS,)),
     ToolId.GREY_BAND: Tool("tv", (ToolId.TV_SETTINGS,)),
-    ToolId.HOLDS: Tool("tv", (ToolId.TV_SETTINGS,)),
-    ToolId.BRIGHTNESS: Tool("tv", (ToolId.TV_SETTINGS, ToolId.HOLDS), "dark"),
-    ToolId.GREYS: Tool("photo-wall", (ToolId.GREY_BAND,)),
+    ToolId.WHITES: Tool("tv", (ToolId.TV_SETTINGS, ToolId.BLACK)),
+    ToolId.BRIGHTNESS: Tool("tv", (ToolId.TV_SETTINGS,), "dark"),
+    ToolId.HOLDS: Tool("tv", (ToolId.TV_SETTINGS, ToolId.BRIGHTNESS)),
     ToolId.ROOM: Tool("photo-wall", (ToolId.BRIGHTNESS,), "dark"),
-    ToolId.LAMPS: Tool("photo-wall", (ToolId.BRIGHTNESS,), "dark"),
-    ToolId.DAYLIGHT: Tool("photo-wall", (ToolId.BRIGHTNESS,), "day"),
-    ToolId.SHADOWS: Tool("photo-wall", (ToolId.BRIGHTNESS, ToolId.GREYS)),
-    ToolId.DIFFERENCE: Tool("check", (ToolId.BRIGHTNESS,)),
+    ToolId.GREYS: Tool("photo-wall", (ToolId.GREY_BAND,)),
+    ToolId.LAMPS: Tool("photo-wall", (ToolId.BRIGHTNESS, ToolId.ROOM), "dark"),
+    ToolId.DAYLIGHT: Tool("photo-wall", (ToolId.BRIGHTNESS, ToolId.ROOM), "day"),
+    ToolId.SHADOWS: Tool("photo-wall", (ToolId.ROOM, ToolId.GREYS)),
+    ToolId.DIFFERENCE: Tool("check", (ToolId.ROOM,)),
     ToolId.SEAT: Tool("check"),
-    ToolId.WHITES: Tool("check"),
     ToolId.CHANGED: Tool("check"),
 }
 
@@ -69,6 +69,14 @@ class Ask(StrEnum):
     BLACK_STILL = "black-still"
     BAND = "band"
     BAND_FIX = "band-fix"
+    LINES = "lines"
+    LINES_FIX = "lines-fix"
+    WHITE = "white"
+    CONTRAST_FIX = "contrast-fix"
+    COLOUR_FIX = "colour-fix"
+    PAPER = "paper"
+    DARK = "dark"
+    DARK_FIX = "dark-fix"
     HOLDS = "holds"
     HOLDS_FIX = "holds-fix"
     REACHES = "reaches"
@@ -87,7 +95,6 @@ class Ask(StrEnum):
     GLASS = "glass"
     EVEN = "even"
     ANGLE = "angle"
-    WHITE = "white"
     CHANGED = "changed"
     WHICH_LAMP = "which-lamp"
 
@@ -103,19 +110,26 @@ class StepId(StrEnum):
     BAND = "band"
     BAND_FIX = "band-fix"
     BAND_AGAIN = "band-again"
+    LINES = "lines"
+    LINES_FIX = "lines-fix"
+    WHITES = "whites"
+    CONTRAST_FIX = "contrast-fix"
+    COLOUR_FIX = "colour-fix"
+    PAPER = "paper"
+    DARK = "dark"
+    DARK_FIX = "dark-fix"
     HOLDS = "holds"
     HOLDS_FIX = "holds-fix"
     HOLDS_AGAIN = "holds-again"
     REACHES = "reaches"
     HANG = "hang"
     HANG_THREE = "hang-three"
-    BRIGHTNESS = "brightness"
-    BRIGHTNESS_PHONE = "brightness-phone"
     COLOUR = "colour"
     GREYS = "greys"
     GREY_SQUARE = "grey-square"
     GREY_BACK = "grey-back"
     ROOM = "room"
+    ROOM_KNOWN = "room-known"
     LAMPS_OFF = "lamps-off"
     REST = "rest"
     LAMP_WHERE = "lamp-where"
@@ -135,7 +149,6 @@ class StepId(StrEnum):
     SEAT_GLASS = "seat-glass"
     SEAT_EVEN = "seat-even"
     SEAT_ANGLE = "seat-angle"
-    WHITES = "whites"
     CHANGED = "changed"
     CHANGED_LAMP = "changed-lamp"
 
@@ -143,8 +156,8 @@ class StepId(StrEnum):
 @dataclass(frozen=True)
 class Step:
     """`answers`: its buttons, each worded by the file. `parts`: how many parts of its test picture a
-    sample may shade; None: it shows no test picture, so it needs no sample. `tv`: its words may name the
-    TV's controls."""
+    sample may shade; None: there is nothing to judge, so it needs no sample (a tool of the TV keeps its
+    reference picture up all the same, reference.py). `tv`: its words may name the TV's controls."""
     control: Control
     answers: tuple[str, ...]
     parts: int | None = None
@@ -159,31 +172,39 @@ def _slots(*names: str) -> frozenset[str]:
 
 _PAD: Final = ("brighter", "dimmer", "close-enough")
 _LAMP: Final = _slots("lamp")
+_AGAIN: Final = ("again",)              # the look once more, after the settings behind its fault
 _MOVED: Final = ("light-changed",)      # the match begins again: a lamp changed under it
 
 STEPS: Final[dict[StepId, Step]] = {
     StepId.BETTER_AFTER: Step("choices", ("first", "anyway"), slots=_slots("tool", "other")),
-    StepId.TV_SETTINGS: Step("checklist", ("next",), tv=True),
+    StepId.TV_SETTINGS: Step("checklist", ("next",), 11, tv=True),
     StepId.TV_CHANGED: Step("choices", ("yes", "no")),
     StepId.TV_PHOTO: Step("choices", ("done",), tv=True),
-    StepId.BLACK: Step("squares", ("none",), 17, hints=("range-changed",)),
+    StepId.BLACK: Step("choices", ("yes", "none", "cant-tell"), 17, hints=("range-changed",)),
     StepId.BLACK_STILL: Step("choices", ("yes", "grey", "cant-tell"), 17),
     StepId.BAND: Step("choices", ("even", "patchy", "cant-tell"), 5),
-    StepId.BAND_FIX: Step("checklist", ("next",), tv=True),
+    StepId.BAND_FIX: Step("checklist", ("next",), 5, tv=True),
     StepId.BAND_AGAIN: Step("choices", ("even", "patchy", "cant-tell"), 5),
+    StepId.LINES: Step("choices", ("clean", "glow", "cant-tell"), 1, hints=_AGAIN),
+    StepId.LINES_FIX: Step("checklist", ("next",), 1, tv=True),
+    StepId.WHITES: Step("choices", ("all", "not-white", "not-colour", "cant-tell"), 24, hints=_AGAIN, tv=True),
+    StepId.CONTRAST_FIX: Step("checklist", ("next",), 24, tv=True),
+    StepId.COLOUR_FIX: Step("checklist", ("next",), 24, tv=True),
+    StepId.PAPER: Step("choices", ("same", "lowest", "highest", "cant-tell"), 1, tv=True),
+    StepId.DARK: Step("choices", ("yes", "none", "cant-tell"), 17, hints=_AGAIN),
+    StepId.DARK_FIX: Step("checklist", ("next",), 17, tv=True),
     StepId.HOLDS: Step("choices", ("same", "changed", "cant-tell"), 2),
-    StepId.HOLDS_FIX: Step("checklist", ("next",), tv=True),
+    StepId.HOLDS_FIX: Step("checklist", ("next",), 2, tv=True),
     StepId.HOLDS_AGAIN: Step("choices", ("same", "changed", "cant-tell"), 2),
     StepId.REACHES: Step("lights", ("tick",)),
     StepId.HANG: Step("choices", ("yes", "mat"), 0),
     StepId.HANG_THREE: Step("choices", ("yes", "mat"), 0),
-    StepId.BRIGHTNESS: Step("pad", (*_PAD, "no-lower"), 1, _slots("moved"), hints=_MOVED, tv=True),
-    StepId.BRIGHTNESS_PHONE: Step("pad", _PAD, 1, _slots("moved"), hints=_MOVED, tv=True),
     StepId.COLOUR: Step("choices", ("same", "orange", "blue", "green", "pink"), 1),
     StepId.GREYS: Step("choices", ("none", "lighter", "darker", "cant-tell"), 4),
     StepId.GREY_SQUARE: Step("pad", ("lighter", "darker", "gone"), 1, hints=("came-back",)),
     StepId.GREY_BACK: Step("choices", ("no", "yes"), 4),
     StepId.ROOM: Step("pad", _PAD, 1, _slots("moved"), hints=_MOVED),
+    StepId.ROOM_KNOWN: Step("pad", _PAD, 1, _slots("moved"), hints=_MOVED),
     StepId.LAMPS_OFF: Step("choices", ("yes", "no"), 0),
     StepId.REST: Step("pad", _PAD, 1),
     StepId.LAMP_WHERE: Step("place", ("across", "does-not-reach"), 0, _LAMP),
@@ -204,7 +225,6 @@ STEPS: Final[dict[StepId, Step]] = {
     StepId.SEAT_GLASS: Step("choices", ("no", "yes", "cant-tell"), 1),
     StepId.SEAT_EVEN: Step("choices", ("even", "uneven", "cant-tell"), 5, hints=("reflects",)),
     StepId.SEAT_ANGLE: Step("choices", ("same", "fades", "cant-tell"), 5, hints=("uneven",), tv=True),
-    StepId.WHITES: Step("squares", ("none",), 8, _slots("row")),
     StepId.CHANGED: Step("choices", ("tv", "input", "lamp", "seat")),
     StepId.CHANGED_LAMP: Step("lamp", ()),
 }
@@ -213,7 +233,8 @@ STEPS: Final[dict[StepId, Step]] = {
 # should be; `first-evening`: said after it once the whole path is done.
 ENDINGS: Final[dict[str, ToolId | None]] = {
     "done": None, "unsure": None, "patchy": None, "drifts": None, "matches": None, "sample": None, "fades": None,
-    "off": ToolId.LAMPS, "greys-off": ToolId.GREYS, "fine-tune": ToolId.LAMPS, "white-clips": ToolId.CHANGED,
+    "off": ToolId.LAMPS, "greys-off": ToolId.GREYS, "fine-tune": ToolId.LAMPS, "white-clips": None,
+    "glows": None, "dark-later": None, "lowest": None, "highest": None,
     "changed-tv": None, "changed-lamp": ToolId.LAMPS, "changed-seat": ToolId.ROOM, "stopped": None, "first-evening": None,
 }
 

@@ -9,7 +9,7 @@ from central.frame_setup.flow import Sitting, step_of
 from central.frame_setup.model import Kind, Screen
 from central.frame_setup.samples import sketch
 from central.frame_setup.setup_file import Sample, StepWords, built_in
-from central.frame_setup.tools import STEPS, Ask, StepId, ToolId
+from central.frame_setup.tools import FIRST_EVENING, STEPS, TOOLS, Ask, StepId, ToolId
 
 CONTROLS = setup_file.common_controls(built_in().tvs)
 BAND = built_in().steps[StepId.BAND]
@@ -37,11 +37,34 @@ def test_words_that_do_not_fit_their_step_are_told_apart(change, why):
 
 
 def test_a_tvs_control_has_to_have_a_name_on_any_tv():
-    words = built_in().steps[StepId.BRIGHTNESS]
-    assert setup_file.step_problem(StepId.BRIGHTNESS, words, CONTROLS) is None
-    assert "nothing fills" in (setup_file.step_problem(StepId.BRIGHTNESS, words, ()) or "")
+    words = built_in().steps[StepId.PAPER]
+    assert setup_file.step_problem(StepId.PAPER, words, CONTROLS) is None
+    assert "nothing fills" in (setup_file.step_problem(StepId.PAPER, words, ()) or "")
     photo = StepWords(title="Photo", say=("Look.",), buttons={"done": "Done"}, right=Sample(caption="Right"))
     assert "no test picture" in (setup_file.step_problem(StepId.TV_PHOTO, photo, CONTROLS) or "")
+
+
+def test_every_setting_of_the_tv_names_the_picture_that_judges_it_or_says_why_none_can():
+    """The owner's rule (docs/setup-requirements.md D3). A setting turned for a fault is turned with the picture of
+    that fault up: its step is a tool of the TV's, which shows nothing else (test_frame_setup_flow.py)."""
+    line = built_in().checklist[0]
+    assert setup_file.line_problem(line) is None
+    for change in ({"checked_in": ToolId.BLACK, "no_picture": "None can."}, {"checked_in": None, "no_picture": None},
+                   {"checked_in": ToolId.ROOM, "no_picture": None}, {"listed": False, "causes": ()}):
+        assert setup_file.line_problem(line.model_copy(update=change)) is not None
+
+
+def test_every_question_about_the_frame_has_a_picture_of_what_is_wrong():
+    for step, words in built_in().steps.items():
+        if STEPS[step].parts and "cant-tell" in STEPS[step].answers:
+            assert words.right is not None and words.wrong, step
+
+
+def test_the_tv_comes_before_photo_wall_on_the_first_evening():
+    path = built_in().paths[FIRST_EVENING]
+    groups = [TOOLS[tool].group for tool in path]
+    assert groups == sorted(groups, key=["tv", "photo-wall", "check"].index)
+    assert {tool for tool, entry in TOOLS.items() if entry.group == "tv"} <= set(path)
 
 
 @pytest.mark.parametrize("path, fits", [
@@ -69,16 +92,15 @@ def _sittings() -> list[Sitting]:
     one, hung = Sitting(tool=ToolId.ROOM, ask=Ask.PAD, kind=Kind.ROOM), (1, 2, 3)
     lamp = Sitting(tool=ToolId.LAMPS, ask=Ask.PAD, kind=Kind.LIGHT, light="sofa", hung=hung, card=2)
     day = Sitting(tool=ToolId.DAYLIGHT, ask=Ask.PAD, kind=Kind.DAYLIGHT, hung=hung, card=3)
-    brightness = Sitting(tool=ToolId.BRIGHTNESS, ask=Ask.PAD, kind=Kind.ANCHOR)
+    known = Sitting(tool=ToolId.ROOM, ask=Ask.PAD, kind=Kind.ANCHOR)
     plain = [Sitting(tool=ToolId.BLACK, ask=ask) for ask in Ask if ask not in (Ask.PAD, Ask.COMPARE, Ask.WHERE, Ask.NEXT)]
     return [
         *plain, *(sitting.model_copy(update={"again": True}) for sitting in plain if sitting.ask in (Ask.BAND, Ask.HOLDS)),
         Sitting(tool=ToolId.LAMPS, ask=Ask.HANG, hung=hung), Sitting(tool=ToolId.DIFFERENCE, ask=Ask.DIFFERENCE, plain_lux=90.0),
-        one, brightness, brightness.model_copy(update={"by_phone": True}), lamp, lamp.model_copy(update={"low": True}), day,
+        one, known, lamp, lamp.model_copy(update={"low": True}), day,
         *(lamp.model_copy(update={"kind": kind, "card": 1}) for kind in (Kind.REST, Kind.TOGETHER, Kind.ROOM)),
         *(sitting.model_copy(update={"ask": ask}) for sitting in (lamp, day) for ask in (Ask.WHERE, Ask.COMPARE)),
-        lamp.model_copy(update={"ask": Ask.NEXT}), lamp.model_copy(update={"ask": Ask.NEXT, "queue": ("shelf",)}),
-        *(Sitting(tool=ToolId.WHITES, ask=Ask.WHITE, row=row) for row in range(4))]
+        lamp.model_copy(update={"ask": Ask.NEXT}), lamp.model_copy(update={"ask": Ask.NEXT, "queue": ("shelf",)})]
 
 
 SITTINGS = _sittings()

@@ -10,17 +10,19 @@ from __future__ import annotations
 
 from typing import Final, Literal
 
-from central.frame_setup import drawings
+from central.frame_setup import drawings, reference
 from central.frame_setup.curve import GreyCurve
 from central.frame_setup.flow import Sitting, step_of
 from central.frame_setup.model import Screen
 from central.frame_setup.setup_file import Sample
-from central.frame_setup.tools import STEPS, StepId, ToolId
+from central.frame_setup.tools import STEPS, StepId
+from contracts.drawing import DRIVE_MAX
 from contracts.models import Model
 
 SHADE: Final = .30                      # a part shaded by 1 changes by this much of full
 CARD: Final = "#f6e7cf"                 # white paper under a warm lamp
-ROUND_PATCH: Final = "#6b6b6b"
+PAPER: Final = (.965, .906, .812)        # the same on the screen
+AS_LIGHT: Final = (.905, .915, .905)    # as light as the card, in a color of its own
 
 Rect = tuple[float, float, float, float]
 
@@ -61,13 +63,19 @@ def sketch(sitting: Sitting, screen: Screen, sample: Sample) -> Sketch:
     boxes: list[SketchBox]
     view: Rect = (0, 0, screen.width, screen.height)
     match step:
-        case StepId.BLACK | StepId.BLACK_STILL:
-            squares = drawings.first_squares(screen)
+        case StepId.TV_SETTINGS:
+            boxes = [_lit(box[:4], _grey(box[5] / DRIVE_MAX)) for box in reference.grey_steps(screen)]
+        case StepId.BLACK | StepId.BLACK_STILL | StepId.DARK | StepId.DARK_FIX:
+            squares = reference.dark_squares(screen)
             boxes = [_lit(picture, _grey(shade[0])), *(
                 _lit(box[:4], _grey(max(shade[0], .03 + .022 * k + shade[k + 1]))) for k, box in enumerate(squares))]
-        case StepId.BAND | StepId.BAND_AGAIN:
+        case StepId.BAND | StepId.BAND_FIX | StepId.BAND_AGAIN:
             boxes = _band(screen, shade)
-        case StepId.HOLDS | StepId.HOLDS_AGAIN:
+        case StepId.LINES | StepId.LINES_FIX:
+            boxes, view = _line(screen, shade[0])
+        case StepId.WHITES | StepId.CONTRAST_FIX | StepId.COLOUR_FIX:
+            boxes = _stripes(screen, shade)
+        case StepId.HOLDS | StepId.HOLDS_FIX | StepId.HOLDS_AGAIN:
             boxes = _steady(screen, shade)
         case StepId.GREYS | StepId.GREY_BACK:
             glance = drawings.glance(screen, GreyCurve())
@@ -85,34 +93,27 @@ def sketch(sitting: Sitting, screen: Screen, sample: Sample) -> Sketch:
                     *(3 * shade[0] * part for part in (1.0, .85, .6)))))
         case StepId.SEAT_EVEN | StepId.SEAT_ANGLE:
             boxes = _corners(screen, shade)
-        case StepId.WHITES:
-            ground = ((1, 1, 1), (1, .1, .1), (.1, .9, .1), (.2, .3, 1))[sitting.row]
-            squares = drawings.near_white(screen, sitting.row)[1:]
-            boxes = [_lit(picture, _hex(*ground)), *(
-                _lit(box[:4], _hex(*(channel * min(1.0, .70 + .034 * k + shade[k]) for channel in ground)))
-                for k, box in enumerate(squares))]
         case _ if STEPS[step].parts == 0:
             boxes = [_lit(picture, _grey(0)), *_hung(screen, sitting.hung if step is not StepId.LAMPS_OFF else ())]
             if step is StepId.LAMPS_OFF:
                 boxes += [SketchBox(kind="card", at=drawings.cards(screen)[card].box, fill="#26231f") for card in sitting.hung]
         case _:
-            boxes, view = _paper(screen, sitting, shade[0])
+            boxes, view = _paper(screen, sitting, shade[0], AS_LIGHT if step is StepId.PAPER else PAPER)
     return Sketch(caption=sample.caption, view=view, screen=(screen.width, screen.height), boxes=tuple(boxes))
 
 
 def _band(screen: Screen, shade: list[float]) -> list[SketchBox]:
     """The five patches as one shape wherever neighbours look alike, over the thin lines; dashed round."""
-    detail = drawings.detail(screen)
+    detail = reference.detail(screen)
     patches, lines = detail[1:6], detail[6:]
-    boxes = [_lit(detail[0][:4], _grey(.35))]
+    boxes = [_lit(detail[0][:4], _grey(.5))]
     start = 0
     for k in range(1, 6):
         if k == 5 or shade[k] != shade[start]:
             left, top, _, height = patches[start][:4]
             boxes.append(_lit((left, top, patches[k - 1][0] + patches[k - 1][2] - left, height), _grey(.73 + shade[start])))
             start = k
-    boxes += [_lit((*line[:2], max(line[2], screen.width / 400), line[3]), _grey(1 if k % 2 == 0 else 0))
-              for k, line in enumerate(lines)]
+    boxes += [_lit((*line[:2], max(line[2], screen.width / 400), line[3]), _grey(0)) for line in lines]
     left, top, _, height = patches[0][:4]
     edge = height * .12
     right = patches[4][0] + patches[4][2]
@@ -120,14 +121,40 @@ def _band(screen: Screen, shade: list[float]) -> list[SketchBox]:
     return boxes
 
 
+def _line(screen: Screen, shade: float) -> tuple[list[SketchBox], Rect]:
+    """One thin line, seen from close by, and the glow sharpening draws along it."""
+    _, top, thick, tall = reference.detail(screen)[-1][:4]
+    left = reference.detail(screen)[-1][0]
+    close = 20.0 * thick
+    view = (left + thick / 2 - close / 2, float(top + tall // 4), close, close * .5)
+    glow = [] if shade == 0 else [_lit((left - 1.5 * thick, view[1], 4.0 * thick, view[3]), _grey(.5 + 1.5 * shade))]
+    return [_lit(view, _grey(.5)), *glow, _lit((left, view[1], thick, view[3]), _grey(0))], view
+
+
+def _stripes(screen: Screen, shade: list[float]) -> list[SketchBox]:
+    """White, red, green and blue, each with its squares getting closer to the stripe's own color."""
+    grounds = ((1, 1, 1), (1, .1, .1), (.1, .9, .1), (.2, .3, 1))
+    row = len(reference.WHITE_CODES) + 1
+    boxes = []
+    for k, box in enumerate(reference.bright_rows(screen)):
+        ground, square = grounds[k // row], k % row - 1
+        share = 1.0 if square < 0 else min(1.0, .70 + .045 * square + shade[k // row * (row - 1) + square])
+        boxes.append(_lit(box[:4], _hex(*(channel * share for channel in ground))))
+    return boxes
+
+
 def _steady(screen: Screen, shade: list[float]) -> list[SketchBox]:
-    """The patch while the picture round it is dark, and while it is bright, side by side."""
+    """The ring round the card while the picture is dark, and while it is light, side by side."""
     left, top, width, height = screen.picture
-    half = width / 2
-    wide, tall = half * .46, height * .46
-    return [box for k in range(2) for box in (
-        _lit((left + k * half, top, half, height), _grey(k)),
-        _lit((left + k * half + (half - wide) / 2, top + (height - tall) / 2, wide, tall), _grey(.5 + shade[k])))]
+    half, tall = width / 2, height * .44
+    wide = min(tall * .7, half * .3)
+    boxes = []
+    for k, around in enumerate((_grey(0), _grey(1))):
+        start = left + k * half
+        boxes += [_lit((start, top, half, height), around),
+                  _lit((start + (half - 2.4 * wide) / 2, top, 2.4 * wide, tall + .7 * wide), _hex(*(channel + shade[k] for channel in AS_LIGHT))),
+                  SketchBox(kind="card", at=(start + (half - wide) / 2, top, wide, tall), fill=CARD)]
+    return boxes
 
 
 def _square(area: Rect, inner: tuple[int, ...], shade: float) -> list[SketchBox]:
@@ -160,15 +187,10 @@ def _hanging(box: tuple[int, int, int, int]) -> Rect:
     return x + line, y + line, wide - 2 * line, tall - 2 * line
 
 
-def _paper(screen: Screen, sitting: Sitting, shade: float) -> tuple[list[SketchBox], Rect]:
-    """Close up: the card being matched, and the screen round it, which is the paper's colour when right."""
+def _paper(screen: Screen, sitting: Sitting, shade: float, lit: tuple[float, float, float]) -> tuple[list[SketchBox], Rect]:
+    """Close up: the card being matched, and the screen round it."""
     x, y, wide, tall = drawings.cards(screen)[sitting.card].box
-    whole = sitting.tool is not ToolId.BRIGHTNESS
-    lit = _hex(*(channel + shade for channel in (.965, .906, .812)))
-    margin = wide / 2
-    boxes = [_lit(screen.picture, lit if whole else ROUND_PATCH),
-             _lit((x - margin, max(0, y - margin), 2 * wide, tall + 2 * margin - max(0, margin - y)), lit),
-             SketchBox(kind="card", at=(x, y, wide, tall), fill=CARD)]
+    boxes = [_lit(screen.picture, _hex(*(channel + shade for channel in lit))), SketchBox(kind="card", at=(x, y, wide, tall), fill=CARD)]
     left, top = max(0.0, x - 2.2 * wide), max(0.0, y - .6 * tall)
     return boxes, (left, top, min(5.4 * wide, screen.width - left), min(2.2 * tall, screen.height - top))
 

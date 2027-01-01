@@ -44,6 +44,8 @@ class Kind(StrEnum):
     REACHES = "reaches"                 # which lights reach this Frame
     SETTINGS = "settings"               # the TV's checklist
     PLAINEST = "plainest"               # the grey band
+    LINES = "lines"                     # bright edges beside thin lines
+    BRIGHTNESS = "brightness"           # the TV's own light against paper, in the state it opened
     BLACK = "black"
     WHITE = "white"
     GREYS = "greys"
@@ -105,9 +107,10 @@ class ReachesSeen(Model):
 
 
 class LookSeen(Model):
-    """A look with one answer: PLAINEST alike, differ; STEADY yes, no; GLASS yes, no; SEAT clear, seen;
+    """A look with one answer: PLAINEST alike, differ; LINES clean, glow; BRIGHTNESS same, lowest and highest
+    (as far as the TV goes, and not there yet); STEADY yes, no; GLASS yes, no; SEAT clear, seen;
     DIFFERENCE and SHADOWS right. `unsure`: it could not be told, so nothing follows from it."""
-    kind: Literal[Kind.PLAINEST, Kind.STEADY, Kind.GLASS, Kind.SEAT, Kind.DIFFERENCE, Kind.SHADOWS]
+    kind: Literal[Kind.PLAINEST, Kind.LINES, Kind.BRIGHTNESS, Kind.STEADY, Kind.GLASS, Kind.SEAT, Kind.DIFFERENCE, Kind.SHADOWS]
     answer: str = Field(max_length=32)
 
 
@@ -137,8 +140,8 @@ class ChangedSeen(Model):
 
 
 class BlackSeen(Model):
-    """The first square seen on black (its code; None: none), the signal range then, and whether black
-    itself still looked black (None: not asked, or not told)."""
+    """The first dark square seen is this code or a darker one (None: none was), the signal range then, and
+    whether black itself still looked black (None: not asked, or not told)."""
     kind: Literal[Kind.BLACK] = Kind.BLACK
     first: int | None
     signal_range: str
@@ -146,9 +149,11 @@ class BlackSeen(Model):
 
 
 class WhiteSeen(Model):
-    """The lightest square still seen in each row (white, red, green, blue), a code; None: none."""
+    """In each row (white, red, green, blue) the lightest square seen is this code or a lighter one; None: not
+    that many were. `unsure`: it could not be told."""
     kind: Literal[Kind.WHITE] = Kind.WHITE
     lightest: tuple[int | None, int | None, int | None, int | None]
+    unsure: bool = False
 
 
 class GreysSeen(Model):

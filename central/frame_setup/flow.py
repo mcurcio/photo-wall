@@ -11,7 +11,8 @@ failed is taken once more, with other advice, then accepted. A match is kept the
 stopping anywhere loses nothing.
 
 A tool that may have changed the TV opens a display state (work_out.py) before it is judged by: the old
-values stay in use until a card match ties the new state.
+values stay in use until Tonight's room ties the new state. The TV's own tools match no card and set no value of
+Photo Wall's but the signal's range.
 """
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ from typing import Final
 from uuid import UUID
 
 from central.display_setup.meter_colour import SRGB_TO_XYZ
-from central.frame_setup import drawings
+from central.frame_setup import drawings, reference
 from central.frame_setup.curve import STARTING
 from central.frame_setup.facts import (
     Facts,
@@ -54,11 +55,10 @@ from central.frame_setup.model import (
     StateSeen,
     TrimSeen,
     WhiteSeen,
-    reach_said,
 )
-from central.frame_setup.pad import FIRST_STEP, Closeness, Pad, enough, gone, opened_grey, pressed
+from central.frame_setup.pad import Closeness, Pad, enough, gone, opened_grey, pressed
 from central.frame_setup.pad import opened as pad_opened
-from central.frame_setup.tools import STEPS, Ask, StepId, ToolId
+from central.frame_setup.tools import STEPS, TOOLS, Ask, StepId, ToolId
 from central.frame_setup.work_out import can_trim, drive_of, light_at_card, light_of
 from contracts.drawing import CODE_MAX, DRIVE_MAX, Drawing
 from contracts.light_physics import LUMA, Linear, luminance
@@ -66,7 +66,6 @@ from contracts.models import Model
 from contracts.node_picture import MATCHED_LUX_MIN
 from contracts.room_light import RoomLightId
 
-FULL_RANGE_FIRST: Final = 10            # Full, and the first square seen is at most this code: the range is right
 LOW_LEVEL: Final = 0.25                 # a dimmer's lowest evening level, unless it was found on lower than LOW_FOUND
 LOW_FOUND: Final = 0.40
 COLOUR_STEP: Final = 0.10               # a colour answer's first step, a channel's share; it halves on each turn
@@ -76,11 +75,9 @@ CROSS_LIMIT: Final = 0.10               # one grey made two ways may differ by t
 SHORT_START: Final = 0.85               # a short match starts this close
 DAYLIGHT_START: Final = 1.0             # daylight starts at full white: brighter than that can't be drawn
 TOGETHER_AT: Final = 3                  # the first check comes after this many matched lights
-SPARE_LIGHT: Final = 0.4                # Brightness is set by paper drawn at this share of the TV's most light in
-                                        # the lamps' colour: the rest is left for brighter lamps
-REMOTE_STEP: Final = 0.2                # the phone's first step once the remote came close
-STEADY_SECONDS: Final = 8.0             # how long the patch's surround stays dark, then bright
+STEADY_SECONDS: Final = 8.0             # how long the picture round the card stays as it is, then dark
 MANY_CARDS: Final = (1, 2, 3)
+AGAIN: Final = "again"
 AT_LIMIT: Final = "at-limit"
 LIGHT_CHANGED: Final = "light-changed"
 LEVEL_MOVED: Final = .03                # a lamp this far from its level, a share of full, gives other light
@@ -88,11 +85,10 @@ COLOUR_MOVED: Final = .01               # its colour this far off in CIE 1976 u'
 
 
 class Answer(Model):
-    """`choice`: the button pressed, one of the step's (tools.py `STEPS`), or `square`, `place`, `lamp`,
-    `again`, `undo`, `skip`, `switched`, `one-switch`. `square`: a square's code. `lights`: those ticked, or
+    """`choice`: the button pressed, one of the step's (tools.py `STEPS`), or `place`, `lamp`,
+    `again`, `undo`, `skip`, `switched`, `one-switch`. `lights`: those ticked, or
     the lamp picked. `lines`: what was said of the checklist's lines."""
     choice: str
-    square: int | None = None
     lights: tuple[RoomLightId, ...] = ()
     direction: int | None = None
     lines: dict[str, LineSaid] = {}
@@ -111,7 +107,6 @@ class Sitting(Model):
     card: int = 1
     hung: tuple[int, ...] = (1,)
     pad: Pad | None = None
-    by_phone: bool = False              # the TV's Brightness goes no lower: the phone does the rest
     colour: Linear = (1.0, 1.0, 1.0)    # the paper's, at luminance 1
     colour_step: float = COLOUR_STEP
     colour_last: str | None = None
@@ -125,14 +120,14 @@ class Sitting(Model):
     queue: tuple[RoomLightId, ...] = ()
     switched: tuple[RoomLightId, ...] = ()      # lamps the person switched, whatever Home Assistant says
     joined: tuple[RoomLightId, ...] = ()        # lamps on one switch with `light`
-    row: int = 0                        # the square, or the row of near-white squares
+    row: int = 0                        # the grey square
     greys: tuple[tuple[float, float], ...] = ()     # each square's drive and light
-    seen_codes: tuple[int | None, ...] = ()
-    tried: tuple[tuple[str, int | None], ...] = ()  # signal ranges and the first square seen in each
+    fixed: tuple[Ask, ...] = ()         # the faults whose settings were gone through: each once
+    outcome: str | None = None          # how this tool ends, when a step before its last one settled that
     signal_range: str | None = None     # the one being tried: the sitting's own, the display's stands until it is kept
     moved: tuple[RoomLightId, ...] = ()         # the lamps whose change began this match again
     hint: str | None = None             # why the ask is put again, or what the last answer calls for
-    bright: bool = False                # the steady patch's surround
+    dark: bool = False                  # Does it hold? has turned the picture round the card dark
     phase_at: float = 0.0
     checked: bool = False               # the first together check is behind us
     returned: bool = False              # a square came back once: the greys were asked again
@@ -194,9 +189,9 @@ def _begun(sitting: Sitting, first: tuple[Seen, ...], known: Facts) -> Outcome:
         case ToolId.GREY_BAND:
             return at(Ask.BAND)
         case ToolId.HOLDS:
-            return at(Ask.HOLDS, phase_at=house.now)
+            return at(Ask.HANG)
         case ToolId.BRIGHTNESS:
-            return at(Ask.REACHES if _unsaid(house) else Ask.HANG)
+            return at(Ask.HANG)
         case ToolId.ROOM:
             return at(Ask.REACHES)
         case ToolId.GREYS:
@@ -232,13 +227,6 @@ def _first_state(house: House) -> StateSeen:
                      glass=house.display.glass, tone=tone, matrix=matrix, lights=house.lighting.lights)
 
 
-def _unsaid(house: House) -> bool:
-    """A light is on that nobody said reaches this Frame, or not; with one light there is nothing to tell."""
-    said = reach_said(house.matches)
-    on = [light for light in house.lights.values() if light.on and not light.fixed and not light.measured]
-    return len(on) > 1 and any(light.light not in said for light in on)
-
-
 def _can_tie(known: Facts) -> bool:
     """No match ties the display's state to the one before yet, and light known from before can: a lamp that
     is still here, or the room as it was matched with none on."""
@@ -257,10 +245,11 @@ def _unmatched(house: House, known: Facts) -> tuple[RoomLightId, ...]:
 
 
 def _turned(known: Facts) -> tuple[Seen, ...]:
-    """The state the TV's own light, or the signal, opens when it may have changed: none before a card was
-    matched, and none when the newest still waits for its match."""
-    waits = known.worked is not None and known.state.reason != "first" and not known.state.matched
-    return () if waits or not has_cards(known.house) else (StateSeen(reason="light"),)
+    """The state opened when the TV's own light, or the signal, may have changed: none before something rests on
+    it (a card match, or the light set against paper), and none when the newest still waits for both."""
+    waits = known.worked is not None and known.state.reason != "first" and not known.state.matched and not known.has(Kind.BRIGHTNESS)
+    rests = has_cards(known.house) or any(match.kind is Kind.BRIGHTNESS for match in known.house.matches)
+    return () if waits or not rests else (StateSeen(reason="light"),)
 
 
 # ---- Which step a sitting is at ----
@@ -268,13 +257,16 @@ def _turned(known: Facts) -> tuple[Seen, ...]:
 _STEP_OF: Final[dict[Ask, StepId]] = {
     Ask.FIRST: StepId.BETTER_AFTER, Ask.SETTINGS: StepId.TV_SETTINGS, Ask.TV_CHANGED: StepId.TV_CHANGED,
     Ask.PHOTO: StepId.TV_PHOTO, Ask.BLACK: StepId.BLACK, Ask.BLACK_STILL: StepId.BLACK_STILL, Ask.BAND_FIX: StepId.BAND_FIX,
+    Ask.LINES: StepId.LINES, Ask.LINES_FIX: StepId.LINES_FIX, Ask.WHITE: StepId.WHITES, Ask.CONTRAST_FIX: StepId.CONTRAST_FIX,
+    Ask.COLOUR_FIX: StepId.COLOUR_FIX, Ask.PAPER: StepId.PAPER, Ask.DARK: StepId.DARK, Ask.DARK_FIX: StepId.DARK_FIX,
     Ask.HOLDS_FIX: StepId.HOLDS_FIX, Ask.REACHES: StepId.REACHES, Ask.COLOUR: StepId.COLOUR, Ask.GREYS: StepId.GREYS,
     Ask.SQUARE: StepId.GREY_SQUARE, Ask.COMES_BACK: StepId.GREY_BACK, Ask.ALL_OFF: StepId.LAMPS_OFF,
     Ask.SHADOWS: StepId.SHADOWS, Ask.GLASS: StepId.SEAT_GLASS, Ask.EVEN: StepId.SEAT_EVEN, Ask.ANGLE: StepId.SEAT_ANGLE,
-    Ask.WHITE: StepId.WHITES, Ask.CHANGED: StepId.CHANGED, Ask.WHICH_LAMP: StepId.CHANGED_LAMP,
+    Ask.CHANGED: StepId.CHANGED, Ask.WHICH_LAMP: StepId.CHANGED_LAMP,
 }
 _MATCH_OF: Final[dict[Kind, StepId]] = {
-    Kind.REST: StepId.REST, Kind.TOGETHER: StepId.TOGETHER, Kind.DAYLIGHT: StepId.DAYLIGHT, Kind.ROOM: StepId.ROOM}
+    Kind.REST: StepId.REST, Kind.TOGETHER: StepId.TOGETHER, Kind.DAYLIGHT: StepId.DAYLIGHT, Kind.ROOM: StepId.ROOM,
+    Kind.ANCHOR: StepId.ROOM_KNOWN}
 
 
 def step_of(sitting: Sitting) -> StepId:
@@ -295,8 +287,6 @@ def step_of(sitting: Sitting) -> StepId:
         case Ask.DIFFERENCE:
             return StepId.DIFFERENCE if sitting.plain_lux is None else StepId.DIFFERENCE_BEFORE
         case Ask.PAD:
-            if sitting.tool is ToolId.BRIGHTNESS:
-                return StepId.BRIGHTNESS_PHONE if sitting.by_phone else StepId.BRIGHTNESS
             if sitting.kind is Kind.LIGHT:
                 return StepId.LAMP_LOW if sitting.low else StepId.LAMP
             if sitting.kind is Kind.ROOM and sitting.tool is ToolId.LAMPS:
@@ -308,7 +298,7 @@ def step_of(sitting: Sitting) -> StepId:
 
 # ---- Answering ----
 
-_PICKED: Final = {"squares": "square", "place": "place", "lamp": "lamp"}   # answers that are no button
+_PICKED: Final = {"place": "place", "lamp": "lamp"}   # answers that are no button
 
 
 def answered(sitting: Sitting, answer: Answer, house: House) -> Outcome:
@@ -382,85 +372,137 @@ def as_asked(lamp: HouseLight, level: float) -> bool:
     return lamp.on == (level > 0) and (level == 0 or not lamp.dimmable or abs((lamp.level or 0.0) - level) <= LEVEL_MOVED)
 
 
-# -- the TV --
+# -- the TV: every look is at a picture of reference.py, and a fault is turned out with that picture still up --
+
+_LOOK_OF: Final[dict[Ask, Ask]] = {
+    Ask.BAND_FIX: Ask.BAND, Ask.LINES_FIX: Ask.LINES, Ask.CONTRAST_FIX: Ask.WHITE, Ask.COLOUR_FIX: Ask.WHITE,
+    Ask.DARK_FIX: Ask.DARK, Ask.HOLDS_FIX: Ask.HOLDS}
+
 
 def _settings(sitting: Sitting, answer: Answer, known: Facts) -> Outcome:
     """What was said of the lines is kept. Whether anything was changed matters once something rests on it."""
     begun = any(not isinstance(match.seen, (StateSeen, SettingsSeen)) for match in known.house.matches)
-    return Outcome(sitting.model_copy(update={"ask": Ask.TV_CHANGED if begun else Ask.PHOTO}),
-                   keep=(SettingsSeen(lines=answer.lines),))
+    keep = (SettingsSeen(lines=answer.lines),)
+    return Outcome(sitting.model_copy(update={"ask": Ask.TV_CHANGED}), keep=keep) if begun else Outcome(None, keep=keep, ended="done")
 
 
 def _tv_changed(sitting: Sitting, answer: Answer, known: Facts) -> Outcome:
-    if sitting.tool is not ToolId.TV_SETTINGS:
-        return Outcome(_look_again(sitting, known), keep=_turned(known) if answer.choice == "yes" else ())
-    return Outcome(sitting.model_copy(update={"ask": Ask.PHOTO}),
-                   keep=(StateSeen(reason="changed"),) if answer.choice == "yes" else ())
+    """After the list: every look at the TV is due again. After one fault: the light may be another, and where the
+    TV dimmed by itself, its darkest and brightest steps too."""
+    yes = answer.choice == "yes"
+    if sitting.tool is ToolId.TV_SETTINGS:
+        return Outcome(None, keep=(StateSeen(reason="changed"),) if yes else (), ended="done")
+    turned = (StateSeen(reason="changed"),) if sitting.tool is ToolId.HOLDS else _turned(known)
+    return Outcome(_look_again(sitting, known), keep=turned if yes else ())
 
 
 def _photo(sitting: Sitting, answer: Answer, known: Facts) -> Outcome:
-    return Outcome(None, ended="done")
+    return Outcome(None, ended=sitting.outcome or "done")
 
 
-def _black(sitting: Sitting, answer: Answer, known: Facts) -> Outcome:
-    """The signal whose darkest squares show: the full one first, the other when they do not."""
-    first = answer.square if answer.choice == "square" else None
-    if answer.choice == "square" and first not in drawings.BLACK_CODES:
-        raise SetupRefused("not_an_answer")
-    current = sitting.signal_range or known.house.signal_range
-    tried = (*sitting.tried, (current, first))
-    following = sitting.model_copy(update={"ask": Ask.BLACK_STILL, "hint": None, "tried": tried})
-    if first is not None and first <= FULL_RANGE_FIRST:
-        return Outcome(following)
-    if len(tried) < 2:
-        other = "limited" if current != "limited" else "full"
-        return Outcome(sitting.model_copy(update={"tried": tried, "hint": "range-changed", "signal_range": other}))
-    signal_range = min(tried, key=lambda one: 999 if one[1] is None else one[1])[0]
-    return Outcome(following.model_copy(update={"signal_range": signal_range}))
-
-
-def _black_still(sitting: Sitting, answer: Answer, known: Facts) -> Outcome:
-    """Black that turned grey under the limited signal: the TV reads it as full, so full it is."""
-    current = sitting.signal_range or known.house.signal_range
-    kept = "full" if answer.choice == "grey" and current == "limited" else current
-    first = next((code for signal_range, code in reversed(sitting.tried) if signal_range == kept), None)
-    turned = () if kept == known.house.signal_range else _turned(known)
-    still = None if answer.choice == "cant-tell" else answer.choice == "yes"
-    return Outcome(None, keep=(*turned, BlackSeen(first=first, signal_range=kept, still_black=still)),
-                   ended="done" if first is not None else "unsure", signal_range=None if kept == known.house.signal_range else kept)
-
-
-def _band(sitting: Sitting, answer: Answer, known: Facts) -> Outcome:
-    """Patches are looked at once more, after the settings that cause them; then the greys do without."""
-    if answer.choice == "patchy" and not sitting.again:
-        return Outcome(sitting.model_copy(update={"ask": Ask.BAND_FIX}))
-    said = {"even": "alike", "patchy": "differ"}.get(answer.choice, "unsure")
-    untrue = (GreysSeen(answer="untrue"),) if said == "differ" else ()      # so the curve comes from the lamps
-    return Outcome(None, keep=(LookSeen(kind=Kind.PLAINEST, answer=said), *untrue),
-                   ended={"alike": "done", "differ": "patchy"}.get(said, "unsure"))
-
-
-def _holds(sitting: Sitting, answer: Answer, known: Facts) -> Outcome:
-    if answer.choice == "changed" and not sitting.again:
-        return Outcome(sitting.model_copy(update={"ask": Ask.HOLDS_FIX}))
-    said = {"same": "yes", "changed": "no"}.get(answer.choice, "unsure")
-    return Outcome(None, keep=(LookSeen(kind=Kind.STEADY, answer=said),),
-                   ended={"yes": "done", "no": "drifts"}.get(said, "unsure"))
+def _fault(sitting: Sitting, fix: Ask) -> Sitting | None:
+    """To the settings behind a fault, once; None: they were gone through, and what is seen now is accepted."""
+    return None if fix in sitting.fixed else sitting.model_copy(update={"ask": fix, "hint": None, "fixed": (*sitting.fixed, fix)})
 
 
 def _fixed(sitting: Sitting, answer: Answer, known: Facts) -> Outcome:
     """The settings behind a fault were gone through: the look once more. What was said of them joins the rest
-    of the list; whether anything was changed matters once a card match rests on it."""
+    of the list. Whether anything was changed matters once something rests on the TV's light, which the control of
+    the dark squares leaves as it is."""
     lists = [match.seen for match in known.house.matches if isinstance(match.seen, SettingsSeen)]
     said = SettingsSeen(lines={**(lists[-1].lines if lists else {}), **answer.lines}, part=True)
-    if _turned(known):
+    if sitting.ask is not Ask.DARK_FIX and _turned(known):
         return Outcome(sitting.model_copy(update={"ask": Ask.TV_CHANGED}), keep=(said,))
     return Outcome(_look_again(sitting, known), keep=(said,))
 
 
 def _look_again(sitting: Sitting, known: Facts) -> Sitting:
-    look = Ask.BAND if sitting.tool is ToolId.GREY_BAND else Ask.HOLDS
-    return sitting.model_copy(update={"ask": look, "again": True, "phase_at": known.house.now})
+    return sitting.model_copy(update={"ask": _LOOK_OF[sitting.fixed[-1]], "again": True, "hint": AGAIN,
+                                      "dark": False, "phase_at": known.house.now})
+
+
+def _black(sitting: Sitting, answer: Answer, known: Facts) -> Outcome:
+    """The signal whose darkest squares show: the full one first, the other when they do not."""
+    limited = sitting.signal_range == "limited"
+    if answer.choice == "yes":
+        return Outcome(sitting.model_copy(update={"ask": Ask.BLACK_STILL, "hint": None})) if limited else _signal(known, "full", seen=True)
+    if answer.choice == "none" and not limited:
+        return Outcome(sitting.model_copy(update={"hint": "range-changed", "signal_range": "limited"}))
+    return _signal(known, "full", seen=False, ended="dark-later" if answer.choice == "none" else "unsure")
+
+
+def _black_still(sitting: Sitting, answer: Answer, known: Facts) -> Outcome:
+    """Black that turned grey under the limited signal: the TV reads it as full, so full it is."""
+    if answer.choice == "grey":
+        return _signal(known, "full", seen=False, ended="dark-later")
+    return _signal(known, "limited", seen=True, still=True if answer.choice == "yes" else None)
+
+
+def _signal(known: Facts, signal_range: str, *, seen: bool, still: bool | None = None, ended: str = "done") -> Outcome:
+    other = signal_range != known.house.signal_range
+    black = BlackSeen(first=reference.DARK_ENOUGH if seen else None, signal_range=signal_range, still_black=still)
+    return Outcome(None, keep=(*(_turned(known) if other else ()), black), ended=ended, signal_range=signal_range if other else None)
+
+
+def _band(sitting: Sitting, answer: Answer, known: Facts) -> Outcome:
+    """Patches are looked at once more, after the settings that cause them; then the greys do without."""
+    fault = _fault(sitting, Ask.BAND_FIX) if answer.choice == "patchy" else None
+    if fault is not None:
+        return Outcome(fault)
+    said = {"even": "alike", "patchy": "differ"}.get(answer.choice, "unsure")
+    untrue = (GreysSeen(answer="untrue"),) if said == "differ" else ()      # so the curve comes from the lamps
+    return Outcome(sitting.model_copy(update={"ask": Ask.LINES, "again": False, "hint": None,
+                                              "outcome": {"differ": "patchy", "unsure": "unsure"}.get(said)}),
+                   keep=(LookSeen(kind=Kind.PLAINEST, answer=said), *untrue))
+
+
+def _lines(sitting: Sitting, answer: Answer, known: Facts) -> Outcome:
+    fault = _fault(sitting, Ask.LINES_FIX) if answer.choice == "glow" else None
+    if fault is not None:
+        return Outcome(fault)
+    said = answer.choice if answer.choice in ("clean", "glow") else "unsure"
+    return Outcome(None, keep=(LookSeen(kind=Kind.LINES, answer=said),),
+                   ended=sitting.outcome or {"clean": "done", "glow": "glows"}.get(said, "unsure"))
+
+
+def _whites(sitting: Sitting, answer: Answer, known: Facts) -> Outcome:
+    """White that merges is Contrast's, a color that merges Color's: each is turned once."""
+    fix = {"not-white": Ask.CONTRAST_FIX, "not-colour": Ask.COLOUR_FIX}.get(answer.choice)
+    fault = None if fix is None else _fault(sitting, fix)
+    if fault is not None:
+        return Outcome(fault)
+    enough = reference.WHITE_ENOUGH
+    lightest = {"all": (enough,) * 4, "not-colour": (enough, None, None, None)}.get(answer.choice, (None,) * 4)
+    unsure = answer.choice == "cant-tell"
+    return Outcome(None, keep=(WhiteSeen(lightest=lightest, unsure=unsure),),  # type: ignore[arg-type]
+                   ended="unsure" if unsure else "done" if fix is None else "white-clips")
+
+
+def _paper(sitting: Sitting, answer: Answer, known: Facts) -> Outcome:
+    """The TV's own light against paper, by the remote alone. Then its darkest squares once more: they show only
+    as far as its light lets them."""
+    said = "unsure" if answer.choice == "cant-tell" else answer.choice
+    return Outcome(sitting.model_copy(update={"ask": Ask.DARK, "outcome": None if said == "same" else said}),
+                   keep=(LookSeen(kind=Kind.BRIGHTNESS, answer=said),))
+
+
+def _dark(sitting: Sitting, answer: Answer, known: Facts) -> Outcome:
+    fault = _fault(sitting, Ask.DARK_FIX) if answer.choice == "none" else None
+    if fault is not None:
+        return Outcome(fault)
+    seen = BlackSeen(first=reference.DARK_ENOUGH if answer.choice == "yes" else None, signal_range=known.house.signal_range)
+    return Outcome(None, keep=(seen,), ended=sitting.outcome or "done")
+
+
+def _holds(sitting: Sitting, answer: Answer, known: Facts) -> Outcome:
+    """The last look at the TV: then its settings are as they stay, and worth a photo."""
+    fault = _fault(sitting, Ask.HOLDS_FIX) if answer.choice == "changed" else None
+    if fault is not None:
+        return Outcome(fault)
+    said = {"same": "yes", "changed": "no"}.get(answer.choice, "unsure")
+    return Outcome(sitting.model_copy(update={"ask": Ask.PHOTO, "dark": False, "hint": None,
+                                              "outcome": {"yes": "done", "no": "drifts"}.get(said, "unsure")}),
+                   keep=(LookSeen(kind=Kind.STEADY, answer=said),))
 
 
 # -- the grey squares --
@@ -540,32 +582,20 @@ def _hung(sitting: Sitting, answer: Answer, known: Facts) -> Outcome:
     if sitting.tool is ToolId.LAMPS:
         reach = {light.light: 0.0 for light in reaching(known.house)}
         return Outcome(sitting.model_copy(update={"ask": Ask.ALL_OFF, "lamps": reach}))
-    if sitting.tool is ToolId.BRIGHTNESS:
-        return _brightness(sitting, known)
+    if sitting.tool is ToolId.BRIGHTNESS:       # the remote is about to change the TV's light: a new state first
+        fresh = known.state.reason == "first" or known.state.matched
+        return Outcome(sitting.model_copy(update={"ask": Ask.PAPER}), keep=(StateSeen(reason="light"),) if fresh else ())
+    if sitting.tool is ToolId.HOLDS:
+        return Outcome(sitting.model_copy(update={"ask": Ask.HOLDS, "phase_at": known.house.now}))
     if sitting.tool is ToolId.DAYLIGHT:
         light = modelled_light(known.house) or next(
             (one.light for one in known.house.lights.values() if one.measured), None)
         return Outcome(_match(sitting, Kind.DAYLIGHT, known, light=light))
+    lamps = _known_lamps(known)
+    here = {light.light for light in reaching(known.house) if light.on}
+    if _can_tie(known) and here != {light for light, level in lamps.items() if level > 0}:
+        return Outcome(_match(sitting, Kind.ANCHOR, known, lamps=lamps))    # the room has light nobody matched: first without it
     return Outcome(_match(sitting, Kind.ROOM, known))
-
-
-def _brightness(sitting: Sitting, known: Facts) -> Outcome:
-    """The remote is about to change the TV's own light, so a new state opens first. Its one card match ties
-    it to the lamps known from before; with none known it is tonight's room."""
-    fresh = known.state.reason == "first" or known.state.matched
-    turned: tuple[Seen, ...] = (StateSeen(reason="light"),) if fresh else ()
-    after = _with(known, turned[0]) if turned else known
-    if _can_tie(after):
-        following = _match(sitting, Kind.ANCHOR, after, lamps=_known_lamps(after))
-    else:
-        following = _match(sitting, Kind.ROOM, after)
-    return Outcome(following.model_copy(update={"pad": _spare_pad(following, after)}), keep=turned)
-
-
-def _spare_pad(sitting: Sitting, known: Facts) -> Pad:
-    """The paper at the share of the TV's light that leaves room for brighter lamps."""
-    top = _top(sitting, known)
-    return Pad(value=SPARE_LIGHT * top, top=top, bottom=_bottom(known), step=REMOTE_STEP)
 
 
 def _known_lamps(known: Facts) -> dict[RoomLightId, float]:
@@ -596,10 +626,19 @@ def _match(sitting: Sitting, kind: Kind, known: Facts, *, light: RoomLightId | N
     shine = luminance(expected)
     colour = (1.0, 1.0, 1.0) if shine <= 0 else tuple(channel / shine for channel in expected)
     sitting = sitting.model_copy(update={"colour": colour})
+    if kind is Kind.ROOM and not known.state.matched and _light_set(known):
+        shine = reference.PAPER_LIGHT * luminance(light_of((DRIVE_MAX,) * 3, known.state, known.glass))
     top, bottom = _top(sitting, known), _bottom(known)
     pad = Pad(value=DAYLIGHT_START * top, top=top, bottom=bottom) if kind is Kind.DAYLIGHT else pad_opened(
         shine if shine > 0 else top / 3, top, bottom=bottom)
     return sitting.model_copy(update={"pad": pad})
+
+
+def _light_set(known: Facts) -> bool:
+    """The TV's own light was turned until the reference grey was as light as this room's paper."""
+    here = max((match.display_state for match in known.house.matches), default=0)
+    return any(isinstance(match.seen, LookSeen) and match.kind is Kind.BRIGHTNESS and match.seen.answer == "same"
+               and match.display_state == here for match in known.house.matches)
 
 
 def _top(sitting: Sitting, known: Facts) -> float:
@@ -666,9 +705,6 @@ def _drawn(sitting: Sitting, known: Facts) -> CardDrive:
 
 def _pad(sitting: Sitting, answer: Answer, known: Facts) -> Outcome:
     assert sitting.pad is not None
-    if answer.choice == "no-lower":             # the remote did what it can: the phone draws the paper dimmer
-        return Outcome(sitting.model_copy(update={
-            "by_phone": True, "hint": None, "pad": sitting.pad.model_copy(update={"step": FIRST_STEP, "direction": 0, "turns": ()})}))
     pad = enough(sitting.pad) if answer.choice == "close-enough" else pressed(
         sitting.pad, brighter=answer.choice == "brighter")
     sitting = sitting.model_copy(update={"pad": pad, "hint": None})
@@ -751,14 +787,18 @@ def _kept(sitting: Sitting, known: Facts) -> Outcome:
                     light=sitting.light, low=sitting.low, coloured=sitting.colour_asks > 0, direction=sitting.direction,
                     sun=known.house.sun)
     after = _with(known, seen)
-    tv = sitting.tool is ToolId.BRIGHTNESS
-    if not after.tied and (tv or (sitting.kind is Kind.ROOM and not _can_tie(known))):
+    room = sitting.tool is ToolId.ROOM
+    if not after.tied and (room or (sitting.kind is Kind.ROOM and not _can_tie(known))):
         seen = seen.model_copy(update={"fresh": True})      # no light known from before was there: it starts over
         after = _with(known, seen)
     if sitting.tool is ToolId.LAMPS:
         return _light_kept(sitting, seen, after)
-    # Once the TV is matched, Photo Wall's own contrast, gamma and colour temperature go back to neutral.
-    return Outcome(None, keep=(seen,), ended=_verdict(sitting, after), neutral=tv)
+    # The first match after the TV's light was set: Photo Wall's own contrast, gamma and color temperature go
+    # back to neutral.
+    neutral = room and known.state.reason != "first" and not known.state.matched
+    if sitting.kind is Kind.ANCHOR:
+        return Outcome(_match(sitting, Kind.ROOM, after), keep=(seen,), neutral=neutral)
+    return Outcome(None, keep=(seen,), ended=_verdict(sitting, after), neutral=neutral)
 
 
 def _with(known: Facts, seen: Seen) -> Facts:
@@ -957,23 +997,14 @@ def _which_lamp(sitting: Sitting, answer: Answer, known: Facts) -> Outcome:
     return Outcome(None, keep=(ChangedSeen(light=answer.lights[0]),), ended="changed-lamp")
 
 
-def _whites(sitting: Sitting, answer: Answer, known: Facts) -> Outcome:
-    if answer.choice == "square" and answer.square not in drawings.WHITE_CODES:
-        raise SetupRefused("not_an_answer")
-    codes = (*sitting.seen_codes, answer.square if answer.choice == "square" else None)
-    if len(codes) < 4:
-        return Outcome(sitting.model_copy(update={"seen_codes": codes, "row": sitting.row + 1}))
-    clipped = any(code is None or code < 247 for code in codes)
-    return Outcome(None, keep=(WhiteSeen(lightest=codes),), ended="white-clips" if clipped else "done")  # type: ignore[arg-type]
-
-
 _STEPS: Final[dict[Ask, Callable[[Sitting, Answer, Facts], Outcome]]] = {
     Ask.FIRST: _first, Ask.SETTINGS: _settings, Ask.TV_CHANGED: _tv_changed, Ask.PHOTO: _photo, Ask.BLACK: _black,
-    Ask.BLACK_STILL: _black_still, Ask.BAND: _band, Ask.BAND_FIX: _fixed, Ask.HOLDS: _holds, Ask.HOLDS_FIX: _fixed,
+    Ask.BLACK_STILL: _black_still, Ask.BAND: _band, Ask.LINES: _lines, Ask.WHITE: _whites, Ask.PAPER: _paper,
+    Ask.DARK: _dark, Ask.HOLDS: _holds, **dict.fromkeys(_LOOK_OF, _fixed),
     Ask.REACHES: _reaches, Ask.HANG: _hung, Ask.PAD: _pad, Ask.COLOUR: _colour, Ask.GREYS: _greys, Ask.SQUARE: _squares,
     Ask.COMES_BACK: _comes_back, Ask.ALL_OFF: _all_off, Ask.WHERE: _where, Ask.COMPARE: _compare, Ask.NEXT: _next,
     Ask.SHADOWS: _shadows, Ask.DIFFERENCE: _difference, Ask.GLASS: _glass, Ask.EVEN: _even, Ask.ANGLE: _angle,
-    Ask.WHITE: _whites, Ask.CHANGED: _changed, Ask.WHICH_LAMP: _which_lamp,
+    Ask.CHANGED: _changed, Ask.WHICH_LAMP: _which_lamp,
 }
 
 
@@ -1000,9 +1031,7 @@ def _match_again(sitting: Sitting, known: Facts) -> Sitting:
     """The card match being made, from its first card."""
     assert sitting.kind is not None
     again = _match(sitting, sitting.kind, known, light=sitting.light, low=sitting.low, lamps=sitting.lamps)
-    again = again.model_copy(update={"direction": sitting.direction, "joined": sitting.joined})
-    return again if sitting.tool is not ToolId.BRIGHTNESS else again.model_copy(
-        update={"by_phone": False, "pad": _spare_pad(again, known)})
+    return again.model_copy(update={"direction": sitting.direction, "joined": sitting.joined})
 
 
 def _undone(sitting: Sitting, house: House) -> Outcome:
@@ -1016,27 +1045,22 @@ def _undone(sitting: Sitting, house: House) -> Outcome:
 # ---- What the Frame shows ----
 
 def drawing_of(sitting: Sitting, house: House) -> Drawing | None:
-    """The sitting's picture; None: the Frame's own (photos)."""
-    known = facts(house)
+    """The sitting's picture; None: the Frame's own (photos). A tool of the TV has its reference picture up from
+    its first step to its last, drawn before anything Photo Wall knows is looked at."""
     screen, ask = house.screen, sitting.ask
+    if TOOLS[sitting.tool].group == "tv":
+        return reference.picture(sitting.tool, step_of(sitting), screen, dark=sitting.dark)
     if STEPS[step_of(sitting)].parts is None:
         return None
-    if ask is Ask.BAND:
-        return drawings.detail(screen)
-    if ask in (Ask.BLACK, Ask.BLACK_STILL):
-        return drawings.first_squares(screen)
+    known = facts(house)
     if ask in (Ask.GREYS, Ask.COMES_BACK):
         return drawings.glance(screen, known.state.curve)
-    if ask is Ask.HOLDS:
-        return drawings.steady(screen, bright=sitting.bright)
     if ask in (Ask.EVEN, Ask.ANGLE):
         return drawings.even(screen)
     if ask is Ask.SQUARE:
         assert sitting.pad is not None
         fill, code, _ = _pattern(sitting)
         return drawings.square(screen, fill, code, STARTING.drive(sitting.pad.value))
-    if ask is Ask.WHITE:
-        return drawings.near_white(screen, sitting.row)
     if ask is Ask.HANG:
         return drawings.card_boxes(screen, sitting.hung)
     if ask in (Ask.ALL_OFF, Ask.NEXT, Ask.GLASS) or (ask is Ask.WHERE and sitting.kind is not Kind.DAYLIGHT):
@@ -1046,9 +1070,10 @@ def drawing_of(sitting: Sitting, house: House) -> Drawing | None:
 
 
 def refreshed(sitting: Sitting, now: float) -> Sitting:
-    """The sitting as time alone changes it: the steady patch's surround turns every STEADY_SECONDS."""
-    if sitting.ask is Ask.HOLDS and now - sitting.phase_at >= STEADY_SECONDS:
-        return sitting.model_copy(update={"bright": not sitting.bright, "phase_at": now})
+    """The sitting as time alone changes it: while it is looked at whether the TV holds its light, and while the
+    settings behind that are turned, the picture round the card turns dark and back every STEADY_SECONDS."""
+    if sitting.ask in (Ask.HOLDS, Ask.HOLDS_FIX) and now - sitting.phase_at >= STEADY_SECONDS:
+        return sitting.model_copy(update={"dark": not sitting.dark, "phase_at": now})
     return sitting
 
 

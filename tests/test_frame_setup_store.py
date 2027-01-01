@@ -103,8 +103,9 @@ class Evening:
             return Answer(choice="brighter" if luminance(paper_light(sitting)) < card else "dimmer")
         return {
             Ask.FIRST: Answer(choice="anyway"), Ask.SETTINGS: Answer(choice="next"), Ask.PHOTO: Answer(choice="done"),
-            Ask.TV_CHANGED: Answer(choice="no"), Ask.BLACK: Answer(choice="square", square=3),
-            Ask.BLACK_STILL: Answer(choice="yes"), Ask.BAND: Answer(choice="even"), Ask.HOLDS: Answer(choice="same"),
+            Ask.TV_CHANGED: Answer(choice="no"), Ask.BLACK: Answer(choice="yes"),
+            Ask.BLACK_STILL: Answer(choice="yes"), Ask.BAND: Answer(choice="even"), Ask.LINES: Answer(choice="clean"),
+            Ask.WHITE: Answer(choice="all"), Ask.PAPER: Answer(choice="same"), Ask.DARK: Answer(choice="yes"), Ask.HOLDS: Answer(choice="same"),
             Ask.GREYS: Answer(choice="none"), Ask.DIFFERENCE: Answer(choice="good"),
             Ask.REACHES: Answer(choice="tick", lights=("sofa",)), Ask.HANG: Answer(choice="yes"),
             Ask.COLOUR: Answer(choice="same"), Ask.ALL_OFF: Answer(choice="no"),
@@ -180,9 +181,10 @@ def test_an_answer_counts_once_and_only_for_the_ask_it_was_shown(registry):
 
 def test_the_frame_shows_the_sittings_picture_and_an_answer_waits_for_it(registry):
     home = Evening(registry)
-    view = home.store.open(FRAME, SetupOpen(tool=ToolId.GREY_BAND), by="console")
+    view = home.store.open(FRAME, SetupOpen(tool=ToolId.DIFFERENCE), by="console")
     assert home.row()["drawing"] is None and view.sitting.shown, "words alone: the photos stay"
-    view = home.press(view)
+    home.store.stop(FRAME, view.sitting.sitting_id, by="console")
+    view = home.store.open(FRAME, SetupOpen(tool=ToolId.GREY_BAND), by="console")
     assert not view.sitting.shown
     document = _document(home)
     assert document.test_pattern.pattern.value == "drawing"
@@ -335,7 +337,7 @@ def test_the_open_page_never_makes_an_answer_late_and_a_display_that_left_ends_t
     view = home.run(ToolId.HOLDS, until=lambda view: view.sitting.step.step is StepId.HOLDS)
     _sql(registry, "UPDATE frame_setup_sittings SET sitting=jsonb_set(sitting, '{phase_at}', '1')")
     turned = home.store.here(FRAME, view.sitting.sitting_id, by="console")
-    assert home.sitting().bright != Sitting.model_validate(home.row()["sitting"] | {"bright": view.sitting is None}).bright
+    assert home.sitting().dark
     assert turned.sitting.sequence == view.sitting.sequence
     _sql(registry, "UPDATE outputs SET display_report='{}'")
     assert home.store.view(FRAME).display_name is None and home.store.view(FRAME).sitting is None
@@ -425,7 +427,7 @@ def test_a_number_typed_after_a_trim_outlives_the_next_match_of_the_room(registr
 def test_an_ending_says_what_it_means_and_where_it_leads(registry):
     home = Evening(registry)
     view = home.run(ToolId.ROOM)
-    assert (view.ended.words, view.ended.next) == (built_in().endings["done"], None)
+    assert (view.ended.words, view.ended.next) == (built_in().tools[ToolId.ROOM].done, None)
     view = home.run(ToolId.DIFFERENCE, until=lambda view: view.sitting.step.step is StepId.DIFFERENCE)
     view = home.press(view, Answer(choice="more"))
     assert view.ended.next is ToolId.LAMPS and built_in().endings["first-evening"] not in view.ended.words

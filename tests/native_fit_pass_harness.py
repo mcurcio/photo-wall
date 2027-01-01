@@ -60,6 +60,7 @@ either side); every pixel outside is exactly opaque black.
 13. the_correction_matches_the_reference: the Grey ramp through a non-identity correction (decision
    0041: the colour matrix first, the tone curves last) is held to the reference, and differs from
    the uncorrected ramp.
+13b. a_reference_picture_is_its_own_codes: a drawing's whole codes, exactly, with everything adjusted.
 
 The look (decision 0047, player/look_textures.py):
 14. look_<scene>_is_close_to_the_reference: flat pictures of COLOURS under each scene's lights, one
@@ -509,6 +510,24 @@ def the_correction_matches_the_reference() -> None:
     assert pattern_compare(corrected) != pattern_compare(request), "the correction changes nothing"
 
 
+def a_reference_picture_is_its_own_codes() -> None:
+    """A drawing's whole 8-bit codes come out as they are, whatever Photo Wall's settings, correction and lights
+    are: the TV's own settings are set against them (docs/setup-requirements.md D2)."""
+    codes = [(code,) * 3 for code in (1, 2, 3, 4, 5, 6, 8, 10, 26, 51, 77, 102, 128, 153, 179, 204, 230, 235, 240, 244, 247, 253, 255)]
+    codes += [(172, 128, 72), (247, 0, 0), (0, 247, 0), (0, 0, 247)]
+    places = [(8 * (k % 8), 8 * (k // 8)) for k in range(len(codes))]
+    drawing = tuple(flat(x, y, 8, 8, tuple(code / 255 for code in colour))
+                    for (x, y), colour in zip(places, codes, strict=True))
+    request = pattern_request(TestPattern.DRAWING, drawing=drawing)
+    for operations in (request.operations, dataclasses.replace(
+            request.operations, rgb_multipliers=(.5, .8, 1.0), contrast_slope=1.5, gamma_exponent=26 / 22, correction=CORRECTION)):
+        size, data = pattern_drawn(dataclasses.replace(request, operations=operations))
+        for (left, top), colour in zip(places, codes, strict=True):
+            for x in range(left, left + 8):
+                for y in range(top, top + 8):
+                    assert at(data, size, x, y) == (*colour, 255), ("reference", x, y, at(data, size, x, y), colour)
+
+
 def pattern_refused(request: PatternRequest, size: tuple[int, int], reason: str) -> None:
     target = PlainTarget(size)
     try:
@@ -884,7 +903,7 @@ CASES = (turn_matches_the_reference(0, 0), turn_matches_the_reference(90, 1), tu
          a_wrong_target_size_is_refused, both_passes_carry_the_one_look, textures_are_deleted_through_gles3,
          a_still_decodes_on_gstreamer, *PATTERN_CASES, a_pattern_target_needs_its_board,
          a_wrong_pattern_target_size_is_refused, the_correction_matches_the_reference,
-         *LOOK_CASES, a_light_that_changes_is_right_in_the_same_frame, only_what_moved_is_set_again,
+         a_reference_picture_is_its_own_codes, *LOOK_CASES, a_light_that_changes_is_right_in_the_same_frame, only_what_moved_is_set_again,
          light_falls_smoothly, a_mat_casts_its_shadow, a_dark_room_is_the_panels_black, every_look_is_given_back)
 
 
