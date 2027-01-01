@@ -134,12 +134,12 @@ In this order: a display that fails H1 to H3 makes every later row worthless. Ju
 
 ### The owner's to choose
 
-Taste and cost, not expertise. The rows above use the recommendation until he answers.
+Taste and cost, not expertise.
 
-| Choice | Options | Recommended, and why |
-|---|---|---|
-| **Which light the display itself is set for**, since one setting can't serve dark evenings and bright days | *the brightest usual evening*: deep evening blacks, a dull picture on bright days · *ordinary daylight, about 500 lux*: better days, blacks glow more every evening | the brightest usual evening: only there are the lights known. The room that warm lamps need also carries the picture about three times as far in neutral daylight |
-| **How close to paper is close enough** | 80 to 110 % · 90 to 110 %: finer than one match by eye can deliver · 70 to 110 %: plainly grey beside the mat at the dim end | 80 to 110 % |
+| Choice | Where it stands |
+|---|---|
+| **Which light matters most**, since one setting of the display can't serve dark evenings and bright days | **Answered** (2026-12-31, guidance): "Yes, evenings first", with days that lean dull ([0048](decisions/0048-setup-by-eye.md)). The exact target, the brightest usual evening (H7), is the panel's and proposed. The alternative, ordinary daylight of about 500 lux, gives better days and blacks that glow more every evening. The room that warm lamps need also carries the picture about three times as far in neutral daylight |
+| **How close to paper is close enough** | **Open.** Recommended: 80 to 110 %. Or 90 to 110 %: finer than one match by eye can deliver. Or 70 to 110 %: plainly grey beside the mat at the dim end. S1 uses the recommendation until he answers |
 
 ## 3. What no setup can fix
 
