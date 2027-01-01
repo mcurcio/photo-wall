@@ -250,3 +250,108 @@ def test_a_word_on_a_port_nothing_was_asked_of_is_nothing(house):
     subject = house()
     subject.says(reads=Power.ON)
     assert subject.sink.switches == [PowerSwitches(ports=())] and subject.sink.attempts == []
+
+
+class Shell(Curtain):
+    """The curtain as Weston's shell keeps it: it can do nothing on an output that is not there (weston.py)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.there = True
+
+    def show(self, output_id, black, *, timeout):
+        if self.there:
+            return super().show(output_id, black, timeout=timeout)
+        self.asked.append((output_id, black))
+        return False
+
+    def shown(self, output_id):
+        return super().shown(output_id) if self.there else None
+
+
+@pytest.mark.parametrize("answered_first", [True, False])
+def test_an_on_asked_while_the_display_is_away_is_done_once_the_switch_followed(house, answered_first):
+    """A TV that leaves its port when it is switched off: its on finds no output to take the curtain from.
+    Mutation probe: freeze `no_picture` at the ask -> every morning reads "did not answer"."""
+    black = Shell()
+    subject = house(black=black)
+    subject.on()
+    subject.clock.wall = float(ELEVEN_PM)
+    subject.says(subject.asked(2), True, Power.OFF)
+    subject.running.connect(False)
+    black.there = False
+    subject.clock.wall = float(SEVEN_AM)
+    ask = subject.asked(3)
+    if answered_first:
+        subject.says(ask, True, Power.ON)
+    black.there, black.up[OUTPUT] = True, True
+    subject.running.connect()
+    until(lambda: not black.up[OUTPUT], 15)
+    if not answered_first:
+        subject.says(ask, True, Power.ON)
+    until(lambda: subject.report().in_force.power is Power.ON and subject.report().result is PowerResult.CONFIRMED, 15)
+    assert len(subject.asks()) == 3
+
+
+def test_an_on_that_comes_back_to_a_curtain_the_shell_keeps_up_is_taken_back(house):
+    black = Shell()
+    subject = house(black=black)
+    subject.on()
+    assert subject.report().result is PowerResult.CONFIRMED
+    subject.running.connect(False)
+    black.up[OUTPUT], black.answers = True, False
+    subject.running.connect()
+    until(lambda: subject.report().result is PowerResult.DID_NOT_ANSWER, 15)
+    assert len(subject.asks()) == 1
+
+
+def test_an_off_that_asks_nothing_takes_back_an_ask_still_open(house):
+    """A test's off nobody carried out yet must not switch the TV off in a night that only blackens the picture."""
+    night = timetable(Power.ON, (ELEVEN_PM, Power.OFF), (SEVEN_AM, Power.ON), darkness=Darkness.BLACK_PICTURE)
+    subject = house()
+    subject.running.connect()
+    subject.send(1, power=night)
+    subject.asked(1)                                  # on, and nobody answers
+    subject.clock.wall = float(ELEVEN_PM)
+    until(lambda: subject.report().in_force is not None and subject.report().in_force.power is Power.OFF, 15)
+    assert subject.sink.switches[-1] == PowerSwitches(ports=())
+    subject.clock.now += ANSWER_SECONDS
+    subject.clock.ticks(3)
+    assert (subject.report().in_force.power, subject.report().result) == (Power.OFF, PowerResult.CONFIRMED)
+
+
+def test_a_test_that_arrives_as_the_display_comes_back_is_asked(house):
+    """Mutation probe: skip the ask by the power alone -> the Power tab waits for the Frame for ever."""
+    subject = house()
+    subject.on()
+    subject.clock.wall = float(ELEVEN_PM)
+    subject.says(subject.asked(2), True, Power.OFF)
+    with subject.controller._wake:                    # both before the worker looks
+        subject.running.connect(False)
+        subject.running.connect()
+        subject.send(2, test=console_off())
+    subject.says(subject.asked(3), True, Power.OFF)
+    until(lambda: subject.report().for_change == 2, 15)
+
+
+def test_a_method_chosen_while_the_picture_is_being_blackened_is_the_one_used(tmp_path):
+    """Mutation probe: ask without reading the method again -> an ask nobody wants, and the display stays on."""
+    class Choosing(Curtain):
+        chosen = None
+
+        def show(self, output_id, black, *, timeout):
+            if black and self.chosen is not None:
+                chosen, self.chosen = self.chosen, None
+                chosen()
+            return super().show(output_id, black, timeout=timeout)
+
+    black = Choosing()
+    subject = House(tmp_path, black=black)
+    try:
+        subject.on()
+        black.chosen = lambda: subject.send(2, method=PowerMethod.DDC_CI)
+        subject.clock.wall = float(ELEVEN_PM)
+        until(lambda: subject.report().method is PowerMethod.DDC_CI, 15)
+        assert subject.display.power == "standby" and len(subject.asks()) == 1
+    finally:
+        subject.controller.stop()

@@ -63,7 +63,7 @@ The rules it owns (one home each):
 - **An external controller** (decision 0065; contracts/node_switch.py): with the method EXTERNAL this Pi
   switches nothing itself. An off puts the black curtain up first and then asks; the curtain stays until the
   next on, whatever comes of the ask. An on takes it down, restarts a stopped signal and asks. Every trigger
-  asks anew but one: a display that reappears wanting what was last asked is left alone, because being
+  asks anew but one: a display that reappears wanting what was last carried out is left alone, because being
   switched makes it leave and come back. The look ends when the ask is settled (`switched`, or nobody
   answered: external_switch.py), and only then is its result reported. The display itself is asked nothing,
   so nothing is claimed of it.
@@ -278,11 +278,13 @@ class _Display:
 @dataclass(frozen=True, slots=True)
 class _Asking:
     """A look that asked an external controller: what it carried out. `no_picture`: an on whose signal stayed
-    stopped or whose curtain stayed up, so whatever the switch does, no photo is seen."""
+    stopped or whose curtain stayed up, so whatever the switch does, no photo is seen; never of a port whose
+    display is away, which is looked at again when it is back. `done`: what the switch did (None: not settled)."""
     document: OutputDocument
     in_force: InForce
     display: _Display
     no_picture: bool
+    done: PowerResult | None = None
 
 
 @dataclass
@@ -664,7 +666,8 @@ class OutputPowerController:
 
     def _ask(self, output_id: str, trigger: Trigger) -> None:
         """One look at an Output an external controller switches: the picture's own part here, then the ask. Black
-        picture's off leaves the display on, so it asks for nothing and is done at once."""
+        picture's off leaves the display on, so it asks for nothing, takes back an ask still open and is done at
+        once. A display that came back wanting what was last carried out gets its picture's part only."""
         began = self._clock.monotonic()
         with self._wake:
             port = self._ports[output_id]
@@ -680,20 +683,33 @@ class OutputPowerController:
         curtain = self._curtain(output_id, off)
         asks = not (off and _black_picture(document, carried))
         with self._wake:
+            if not _external(port.document):     # another method was chosen during this look: that is another look
+                self._queue(output_id, Trigger.CHANGE)
+                self._looking = None
+                return
+            again = trigger is Trigger.APPEARED and port.acted == _carried(carried)
+            no_picture = not off and port.connected and (stuck or curtain is False)
             port.acted, port.off, port.went_off = _carried(carried), off, off and asks and port.went_off
             # Nothing the display itself once answered still stands: something else switches it now.
             port.display.answer, port.display.asked_in_vain = None, False
             self._looking = None
             if asks:
-                if trigger is Trigger.APPEARED and self._switches.asked(output_id) is power:
+                asking = port.asking
+                if again and asking is not None and self._switches.asked(output_id) is power:
+                    port.asking = replace(asking, document=document, in_force=carried, display=port.display,
+                                          no_picture=no_picture)
+                    self._report_asked(output_id, port, port.asking)
                     return
                 port.went_off = False
-                port.asking = _Asking(document, carried, port.display, no_picture=stuck or curtain is False and not off)
+                port.asking = _Asking(document, carried, port.display, no_picture)
                 self._switches.ask(output_id, power, self._clock.monotonic())
                 return
+            self._switches.forget(output_id)
+            port.asking = None
             result = PowerResult.CONFIRMED if curtain else PowerResult.DID_NOT_ANSWER
-            self._report_external(output_id, port, document, carried, result,
-                                  max(0, round((self._clock.monotonic() - began) * 1000)))
+            self._report_external(output_id, port, document, carried, result)
+        self._sink.emit_attempt(PowerAttempt(output_id, document.change, carried, PowerMethod.EXTERNAL, result,
+                                             max(0, round((self._clock.monotonic() - began) * 1000))))
 
     def _settle(self, outcome: Outcome) -> None:
         """Under the lock: an ask came to something, or nobody answered it in time; its look ends here."""
@@ -704,16 +720,26 @@ class OutputPowerController:
         done = PowerResult.CONFIRMED if outcome.followed else PowerResult.DID_NOT_ANSWER
         port.went_off = outcome.power is Power.OFF and outcome.followed
         asking.display.last_change = done
-        self._report_external(outcome.output_id, port, asking.document, asking.in_force,
-                              PowerResult.DID_NOT_ANSWER if asking.no_picture else done, outcome.elapsed_ms)
+        port.asking = asking = replace(asking, done=done)
+        result = self._report_asked(outcome.output_id, port, asking)
+        if result is not None:
+            self._sink.emit_attempt(PowerAttempt(outcome.output_id, asking.document.change, asking.in_force,
+                                                 PowerMethod.EXTERNAL, result, outcome.elapsed_ms))
+
+    def _report_asked(self, output_id: str, port: _Port, asking: _Asking) -> PowerResult | None:
+        """Under the lock: what a settled ask came to, its picture's part included (None: not settled)."""
+        if asking.done is None:
+            return None
+        result = PowerResult.DID_NOT_ANSWER if asking.no_picture else asking.done
+        self._report_external(output_id, port, asking.document, asking.in_force, result)
+        return result
 
     def _report_external(self, output_id: str, port: _Port, document: OutputDocument, carried: InForce,
-                         result: PowerResult, elapsed_ms: int) -> None:
+                         result: PowerResult) -> None:
         """Under the lock: what a look with an external controller came to."""
         port.method, port.for_change, port.result, port.in_force = PowerMethod.EXTERNAL, document.change, result, carried
         self._came_meanwhile(output_id, port, document)
         self._put(output_id, port)
-        self._sink.emit_attempt(PowerAttempt(output_id, document.change, carried, PowerMethod.EXTERNAL, result, elapsed_ms))
 
     def _came_meanwhile(self, output_id: str, port: _Port, carried_out: OutputDocument) -> None:
         """Under the lock, a look at `carried_out` just ended: a document or setup that came during it is

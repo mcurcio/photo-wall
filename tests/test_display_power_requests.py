@@ -42,6 +42,7 @@ from central.infra.display_store import (
 from central.infra.node_link_store import PgLinkStores
 from contracts.node_link import Pipe
 from contracts.node_output import (
+    DisplayIdentity,
     InForce,
     InForceKind,
     OutputDocument,
@@ -362,6 +363,23 @@ def test_the_external_controller_is_chosen_only_where_the_node_has_it_and_the_ta
         on_line(registry, SERIAL, POWER_SWITCH_KEY, encode_power_switches(PowerSwitches(ports=(
             SwitchedPort(output_id="HDMI-A-1", ask=ask, said=said),))), 2, line="display")
         assert tab()["external"] == {"reads": "on", "waiting": "switch-offline"}
+
+
+def test_a_node_the_display_moved_away_from_does_not_refuse_the_external_controller(registry):
+    """Mutation probe: ask it of every Node the display was seen on -> 409 for ever, the old Node retired or not."""
+    serial = DisplayIdentity("SAM", 1, "TV", "S1")
+    enroll_pi(registry, "pi-before")
+    _report(registry, "pi-before", "HDMI-A-1", serial)
+    frame, _ = _bound_frame(registry)
+    _report(registry, SERIAL, "HDMI-A-1", serial)
+    on_line(registry, SERIAL, POWER_SWITCH_KEY, encode_power_switches(PowerSwitches(ports=())), 1, line="display")
+    with TestClient(create_app(registry.db, registry.clock, ADMIN, run_scheduler=False)) as client:
+        display_id = client.get(f"/v1/operator/frames/{frame}/power", headers=AUTH).json()["display_id"]
+        assert _rows(registry, "SELECT count(*) AS n FROM outputs WHERE display_id=%s", (display_id,)) == [{"n": 2}]
+        saved = client.put(f"/v1/operator/displays/{display_id}/power-settings", headers=AUTH, json={
+            "power_method": "external-controller", "switch_input_on_power_on": True,
+            "never_off_on_other_input": False, "power_switch": "switch.tv"})
+        assert saved.status_code == 200
 
 
 def _london(at: str) -> float:

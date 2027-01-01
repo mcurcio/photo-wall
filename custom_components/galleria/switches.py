@@ -4,7 +4,8 @@ Assistant switch, which Central names (`display-switches`), and says what the sw
 
 - **One ask, one service call.** It is sent whatever the switch reads, because its reading may be old, and never
   again: the Node asks anew when it next wants something. A switch that is unavailable is waited for, then sent the
-  newest ask, as is one a person has yet to choose in Photo Wall.
+  newest ask, as is one a person has yet to choose in Photo Wall. A call runs as long as it takes, never cut short
+  (a switch may be a script that waits), and the next one waits for it, up to FOLLOW_SECONDS.
 - **Followed** is the switch's own reading, at a later look: as asked, or not within FOLLOW_SECONDS or refused.
 - **Said until the Node has it:** each look compares what is to be said with what the Node last heard, so nothing
   answered is repeated, after a restart of Home Assistant either. One interrupted by a restart is sent once more.
@@ -23,15 +24,14 @@ from homeassistant.const import (
     SERVICE_TURN_ON,
     STATE_OFF,
     STATE_ON,
+    STATE_UNAVAILABLE,
 )
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
 
 from .contract import AnsweredAsk, PowerSwitches, SwitchedPort, SwitchSaid
 
 _LOGGER = logging.getLogger(__name__)
 FOLLOW_SECONDS: Final = 30.0     # how long a switch has to read as asked
-CALL_SECONDS: Final = 10.0       # how long one service call may hold a look; the switch's reading decides after it
 
 
 @dataclass
@@ -39,7 +39,12 @@ class _Sent:
     ask: str
     entity_id: str
     at: float
-    refused: bool = False
+    call: asyncio.Task[bool]
+
+    @property
+    def refused(self) -> bool:
+        """Home Assistant would not do it: the switch was told nothing."""
+        return self.call.done() and (self.call.cancelled() or not self.call.result())
 
 
 class DisplaySwitches:
@@ -49,13 +54,13 @@ class DisplaySwitches:
         self._hass = hass
         self._sent: dict[str, _Sent] = {}        # by HDMI port: the ask being carried out
 
-    async def look(self, asked: PowerSwitches, entities: Mapping[str, str], now: float) -> list[SwitchSaid]:
+    def look(self, asked: PowerSwitches, entities: Mapping[str, str], now: float) -> list[SwitchSaid]:
         """Carry out what `asked` asks of the switches `entities` names by HDMI port, at the monotonic second
         `now`; what the Node has not heard yet."""
-        said = [(port, await self._port(port, entities.get(port["output_id"]), now)) for port in asked["ports"]]
+        said = [(port, self._port(port, entities.get(port["output_id"]), now)) for port in asked["ports"]]
         return [word for port, word in said if word != port["said"]]
 
-    async def _port(self, port: SwitchedPort, entity_id: str | None, now: float) -> SwitchSaid:
+    def _port(self, port: SwitchedPort, entity_id: str | None, now: float) -> SwitchSaid:
         output_id, ask, before = port["output_id"], port["ask"], port["said"]
         answered = None if before is None else before["answered"]
         state = None if entity_id is None else self._hass.states.get(entity_id)
@@ -70,11 +75,13 @@ class DisplaySwitches:
             return word
         sent = self._sent.get(output_id)
         if sent is None or (sent.ask, sent.entity_id) != (ask["id"], entity_id):
-            if word["reads"] is None:
+            if sent is not None and not sent.call.done() and now - sent.at < FOLLOW_SECONDS:
+                return word                      # its last call is still at work: not two at once
+            if state is None or state.state == STATE_UNAVAILABLE:
                 word["waiting"] = "switch-offline"
                 return word
-            sent = self._sent[output_id] = _Sent(ask["id"], entity_id, now)
-            sent.refused = not await self._switch(entity_id, on=ask["wanted"] == "on")
+            sent = self._sent[output_id] = _Sent(ask["id"], entity_id, now, self._hass.async_create_task(
+                self._switch(entity_id, on=ask["wanted"] == "on"), f"galleria switch {entity_id}"))
             if not sent.refused:
                 return word                      # what it reads now may be from before: the next look tells
         if sent.refused or now - sent.at >= FOLLOW_SECONDS:
@@ -87,14 +94,11 @@ class DisplaySwitches:
         return word
 
     async def _switch(self, entity_id: str, *, on: bool) -> bool:
-        """Whether Home Assistant took the call (False: it refused, and the switch was told nothing)."""
+        """Whether Home Assistant did the call (False: it refused or failed)."""
         try:
-            async with asyncio.timeout(CALL_SECONDS):
-                await self._hass.services.async_call("switch", SERVICE_TURN_ON if on else SERVICE_TURN_OFF,
-                                                     {ATTR_ENTITY_ID: entity_id}, blocking=True)
-        except TimeoutError:
-            _LOGGER.warning("%s is slow to turn %s; what it reads next decides", entity_id, "on" if on else "off")
-        except (HomeAssistantError, ValueError) as error:
+            await self._hass.services.async_call("switch", SERVICE_TURN_ON if on else SERVICE_TURN_OFF,
+                                                 {ATTR_ENTITY_ID: entity_id}, blocking=True)
+        except Exception as error:               # an integration may raise anything
             _LOGGER.warning("%s was not turned %s for Photo Wall: %s", entity_id, "on" if on else "off", error)
             return False
         return True

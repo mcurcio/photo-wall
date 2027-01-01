@@ -48,7 +48,7 @@ sequenceDiagram
 - **Black first, then off.** The picture goes black before the ask and stays black until the next on. If the switch fails, the wall is dark-looking, not lit with photos.
 - **An ask waits for its switch.** While Home Assistant is away, the switch is unavailable or none is chosen, the newest ask stands and is carried out when that is over. After 60 seconds the Pi reports that it did not work; a later answer corrects it.
 - **Followed** means the switch itself then read as asked, within 30 seconds.
-- **It works with Central away.** Galleria remembers which switch is whose, and asks and answers travel between the Pi and Home Assistant alone.
+- **It works with Central away.** Galleria remembers which switch is whose, and asks and answers travel between the Pi and Home Assistant alone. The exception: Home Assistant restarted while Central is away no longer knows the Pi or the switch until Central is back.
 
 ## Who may do what on the Pi's bus
 
@@ -56,7 +56,7 @@ Galleria reads the asks at the read-only door every 5 seconds, as it reads the r
 
 ## Updating
 
-Central first, then the Pi, then Galleria. Then choose the method and the switch. A Pi that is not updated cannot read the new method, so Central refuses to save it (`node_without_external_controller`) and the tab does not offer it.
+Central first, then the Pi, then Galleria. Then choose the method and the switch. A Pi that is not updated cannot read the new method, so Central refuses to save it (`node_without_external_controller`) and the tab does not offer it. That matters: such a Pi refuses everything Central says of that HDMI port with it, the Frame on it included, and after a restart shows no photos there.
 
 ## Costs and limits
 
@@ -65,8 +65,9 @@ Central first, then the Pi, then Galleria. Then choose the method and the switch
 - **All off pressed while the display is already meant to be off asks for nothing new,** as with every method. **Test: turn off** asks again.
 - **A changed method or switch is first used at the next off, on or test.**
 - **Up to about 10 seconds slower** than a command over the cable: Galleria looks every 5 seconds, then reads the switch again at its next look.
-- **A display moved to a Pi of an older release** keeps this method, which that Pi cannot read. The Power tab says so; choose another method or update the Pi.
-- **Taking Central, or a Pi, back to the release before** needs another method chosen first: the older release does not know this one.
+- **A display moved to a Pi of an older release** keeps this method, which that Pi cannot read, so that port gets nothing new from Central. The Power tab says so; choose another method or update the Pi.
+- **Taking Central, or a Pi, back to the release before** needs another method chosen first, for the same reason.
+- **The Frame's Why line still says "Display didn't answer"** when the switch did not follow; the Power tab has the exact words.
 - **Two displays on one switch** are not prevented: each asks for itself, and the last ask wins.
 - NOT measured: how long a real TV takes, and whether the Pi's picture comes back by itself after a TV was switched off this way.
 

@@ -133,8 +133,9 @@ export function testWords(view: FramePowerView, sent: string | null, turnedOn = 
 }
 
 /** What stands in the way of the external controller, or happened at its switch since; null: nothing. */
-export function externalWords(view: FramePowerView): string | null {
+export function externalWords(view: FramePowerView, settings: PowerSettings): string | null {
   if (view.external === null) return POWER.externalNotOnNode;
+  if (settings.power_switch === null) return POWER.externalChoose;
   const { reads, waiting } = view.external;
   if (waiting === "switch-offline") return POWER.externalUnavailable;
   const wanted = view.in_force?.power ?? null;
@@ -157,7 +158,7 @@ function ExternalSwitch({ view, settings, heard, saving, onSettings }: {
     ...switches.map((each) => ({ value: each.entity, label: entityLabel(each) })).sort((a, b) => a.label.localeCompare(b.label)),
     ...(saved !== null && !switches.some((each) => each.entity === saved) ? [{ value: saved, label: saved }] : []),
   ];
-  const words = externalWords(view);
+  const words = externalWords(view, settings);
   const reads = view.external?.reads ?? null;
   return (
     <>

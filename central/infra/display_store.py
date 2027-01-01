@@ -1294,6 +1294,16 @@ def _power_switches(conn: Any, device_id: str) -> PowerSwitches | None:
     return None
 
 
+def _can_switch_externally(conn: Any, display_id: UUID) -> bool:
+    """Whether the external controller may be this display's method: it is already, or a Node it was seen on has it
+    (one it has moved away from may be off or older), or no Node has seen it."""
+    if conn.execute("SELECT 1 FROM displays WHERE id=%s AND power_method=%s",
+                    (display_id, PowerMethod.EXTERNAL.value)).fetchone() is not None:
+        return True
+    nodes = [row["device_id"] for row in conn.execute(_NODES_SEEING, (display_id,)).fetchall()]
+    return not nodes or any(_power_switches(conn, node) is not None for node in nodes)
+
+
 def _external_switch(conn: Any, device_id: str, output_id: str) -> ExternalSwitchView | None:
     stated = _power_switches(conn, device_id)
     if stated is None:
@@ -1394,10 +1404,8 @@ class PgDisplayCommands:
     def set_power_settings(self, display_id: UUID, settings: DisplayPowerSettings, *,
                            by: Actor) -> DisplayPowerSettings:
         with self._db.transaction() as conn:
-            if settings.power_method is PowerMethod.EXTERNAL:
-                for node in conn.execute(_NODES_SEEING, (display_id,)).fetchall():
-                    if _power_switches(conn, node["device_id"]) is None:
-                        raise DisplayRefused("node_without_external_controller", 409)
+            if settings.power_method is PowerMethod.EXTERNAL and not _can_switch_externally(conn, display_id):
+                raise DisplayRefused("node_without_external_controller", 409)
             row = conn.execute(
                 "UPDATE displays SET power_method=%s, switch_input_on_power_on=%s, never_off_on_other_input=%s, power_switch=%s, "
                 "changed_at=%s, changed_by=%s "

@@ -155,7 +155,7 @@ class PiCoordinator(DataUpdateCoordinator[PiReading]):
         else:
             ir.async_delete_issue(self.hass, DOMAIN, issue)
         if not isinstance(reading.switches, str) and self._switches is not None:
-            for said in await self._keeper.look(reading.switches, self._switches, time.monotonic()):
+            for said in self._keeper.look(reading.switches, self._switches, time.monotonic()):
                 await say_switch(self.serial, self.address, said)     # not taken: said again at the next read
         return reading
 

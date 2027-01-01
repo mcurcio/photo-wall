@@ -3,6 +3,7 @@ Central names, and what the switch then did, said to the Node. The Node is a fak
 (read_pi, say_switch); the door itself is test_doors.py's."""
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterator
 from typing import Any
 from unittest.mock import patch
@@ -62,13 +63,14 @@ class Node:
             self.said = said
         return not self.deaf
 
-    async def read(self, entry: MockConfigEntry) -> None:
+    async def read(self, entry: MockConfigEntry, *, settle: bool = True) -> None:
         """Central read, then the Node."""
         self.pis.set("p1", switches={"ports": [] if self.ask is None else [
             {"output_id": PORT, "ask": self.ask, "said": self.said}]})
         await entry.runtime_data.central.async_refresh()
         await entry.runtime_data.pis["p1"].async_refresh()
-        await self.hass.async_block_till_done()
+        if settle:
+            await self.hass.async_block_till_done()
         self.now += 5
 
 
@@ -174,6 +176,42 @@ async def test_the_switch_works_while_central_is_away(hass: HomeAssistant, entry
     hass.states.async_set(TV, "on")
     await node.read(entry)
     node.door.down = True
+    node.asks(OFF_ASK, "off")
+    await node.read(entry)
+    await node.read(entry)
+    assert node.calls == [("turn_off", TV)] and node.said["answered"]["followed"]
+
+
+async def test_a_slow_switch_finishes_its_work_and_the_next_ask_waits_for_it(
+        hass: HomeAssistant, entry: MockConfigEntry, node: Node) -> None:
+    """A switch may be a script: send the remote's off, wait, then cut the plug.
+    Mutation probe: cancel the call after a limit -> the plug is never cut."""
+    done: list[str] = []
+    release = asyncio.Event()
+
+    async def slow(call: ServiceCall) -> None:
+        await release.wait()
+        done.append("off")
+        hass.states.async_set(TV, "off")
+
+    hass.services.async_register("switch", "turn_off", slow)
+    hass.states.async_set(TV, "on")
+    node.asks(OFF_ASK, "off")
+    await node.read(entry, settle=False)
+    node.asks(ON_ASK, "on")
+    await node.read(entry, settle=False)
+    assert (done, node.calls) == ([], [])             # not two at once
+    release.set()
+    await hass.async_block_till_done()
+    await node.read(entry)
+    await node.read(entry)
+    assert done == ["off"] and node.calls == [("turn_on", TV)]
+    assert node.said["answered"] == {"ask": ON_ASK, "followed": True}
+
+
+async def test_a_switch_that_reads_unknown_until_it_is_used_is_used(
+        hass: HomeAssistant, entry: MockConfigEntry, node: Node) -> None:
+    hass.states.async_set(TV, "unknown")
     node.asks(OFF_ASK, "off")
     await node.read(entry)
     await node.read(entry)

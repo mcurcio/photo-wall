@@ -63,7 +63,7 @@ class ExternalSwitches:
         return asked is not None and asked.followed is None
 
     def forget(self, output_id: str) -> None:
-        """The port's display is switched another way now."""
+        """Nothing is asked of the port's switch any more."""
         if self._asked.pop(output_id, None) is not None:
             self._put()
 

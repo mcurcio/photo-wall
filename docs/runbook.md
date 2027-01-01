@@ -1520,7 +1520,7 @@ For a display that answers neither HDMI-CEC nor DDC/CI from the Pi but that a sw
 | "Its switch is unavailable in Home Assistant" | The ask waits for it. | Bring the switch back; it is then sent the newest ask. |
 | The tab says off, the display is lit | The switch says off and is believed. | Another switch, or another method. |
 
-Before taking Central or the Pi back to a release without this, choose another power method.
+Before taking Central or the Pi back to a release without this, choose another power method: an older Pi otherwise refuses everything Central sends for that HDMI port, and shows no photos there after a restart.
 
 ## Tune a display with no controls
 

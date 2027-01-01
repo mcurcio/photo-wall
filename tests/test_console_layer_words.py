@@ -244,13 +244,13 @@ def test_a_port_that_feeds_no_frame_says_so_once():
 
 def test_a_display_that_did_not_answer_when_it_was_to_turn_off_says_so_whatever_its_word():
     """Gap 5: one that never answered read only "Can't tell"."""
-    said_once = "It did not answer when it was asked to turn off. Test its power"
+    said_once = "Nothing confirmed that it turned off. Test its power"
     for state in ("cant_tell", "not_responding", "on"):
         silent = display(state=state, last_answered=None, last_power_change="did-not-answer")
         assert display_says(silent, meant_off=True)[2] == [said_once], state
     assert display_says(display(last_power_change="did-not-answer"), meant_off=False)[2] == []
     assert display_says(display(state="cant_tell", last_power_change="did-not-answer"), feeds=None, meant_off=True)[2] == [
-        "It did not answer when it was asked to turn off."]
+        "Nothing confirmed that it turned off."]
 
 
 def test_what_the_player_could_not_do_with_a_photo_is_worded_and_an_unknown_code_is_never_shown():
