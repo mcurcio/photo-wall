@@ -78,7 +78,7 @@ class QueuePhoto(Model):
 
 class QueueItem(Model):
     """`photo`: None for one in none of Central's Photo sources, so there is no picture of it. `added`: who put it
-    there, None for a pick of the Node's own; `added_by`: a signed-in person's name."""
+    there, None for a pick of the Node's own; `added_by`: a signed-in person's name. `plays`: a video's own length."""
     id: ItemId
     photo: QueuePhoto | None
     stays: Seconds | None
@@ -87,6 +87,7 @@ class QueueItem(Model):
     added_by: str | None
     ready: Literal["yes", "working", "waiting", "cannot"]
     why: Why | None
+    plays: float | None
 
 
 class FrameQueueRead(Model):

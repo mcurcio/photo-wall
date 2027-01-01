@@ -115,6 +115,10 @@ services:
       PHOTO_WALL_IMMICH_API_KEY: ${PHOTO_WALL_IMMICH_API_KEY:-}
       PHOTO_WALL_MEDIA_SERVICE_KEY: ${PHOTO_WALL_MEDIA_SERVICE_KEY:-}
       PHOTO_WALL_MEDIA_SERVICE_AT_ONCE: ${PHOTO_WALL_MEDIA_SERVICE_AT_ONCE:-2}
+      PHOTO_WALL_MEDIA_SERVICE_CLIPS: /var/lib/photo-wall/clips
+      PHOTO_WALL_MEDIA_SERVICE_CLIPS_MB: ${PHOTO_WALL_MEDIA_SERVICE_CLIPS_MB:-1024}
+    volumes:
+      - media-clips:/var/lib/photo-wall/clips
     ports:
       - "${PHOTO_WALL_MEDIA_SERVICE_PORT:-8095}:8095"
     restart: unless-stopped
@@ -122,7 +126,7 @@ services:
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    mem_limit: 1g
+    mem_limit: 2g
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8095/healthz', timeout=2)"]
       interval: 10s
@@ -166,3 +170,4 @@ volumes:
   database:
   cache:
   hub-config:
+  media-clips:

@@ -113,5 +113,6 @@ The Node shows what it holds and then goes round its last picks, about eight pho
 - **Who may ask:** programs on the Pi, and Central. The home network's read-only door can neither ask nor read an Immich id: those cross in method calls alone, and no stream keeps them.
 - **Everything asked is in memory,** kept across a restart of Content, and gone when the Pi is off. A Pi that starts again has its Scene, not its edits.
 - A Show now uses the library and the fit rule of the setup Central sent, so a Node that was never given a Photo source cannot have one.
-- **Not built yet, in this order:** videos in a queue, converted as [0068](0068-media-work-anywhere.md) makes pictures; what stands out and faces found on the Pi; then Central's plan is taken out.
+- **Videos:** [0069](0069-videos-in-the-queue.md).
+- **Not built yet, in this order:** videos a Pi plays as recorded, with no service; what stands out and faces found on the Pi; then Central's plan is taken out.
 - **Left for later:** going back to the picture before, pausing, an item at a given time, one queue across several Pis.
