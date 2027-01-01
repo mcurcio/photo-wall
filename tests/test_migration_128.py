@@ -53,7 +53,8 @@ SINCE = {"131": frozenset({"operators", "operator_sessions"}), "132": frozenset(
          "144": frozenset({"setup_matches", "frame_setup_sittings", "frame_holds", "lamp_dimming"}),
          "150": frozenset({"problems", "problem_messages", "notification_channels"}),
          "170": frozenset({"power_said"}),
-         "171": frozenset({"own_shows"})}
+         "171": frozenset({"own_shows"}),
+         "175": frozenset({"setup_file_uses"})}
 # Every one of 128's tables a migration after it dropped, by migration. 142 (decision 0042): what a Node
 # states of itself leaves PostgreSQL.
 GONE = {"142": frozenset({"node_states"})}
@@ -121,10 +122,10 @@ def test_128_drops_the_old_paths_20_tables_and_leaves_the_decisions_schema(datab
 def test_central_runs_on_128s_tables_those_added_since_and_procrastinates(registry):
     """The database Central runs on (its template holds Procrastinate's schema): 128's 41 but the one
     142 dropped, the two of 131, the one of 132, the three of 141, the five of 143, the four of
-    144, the three of 150, the one of 170, the one of 171, and Procrastinate's four: 64."""
+    144, the three of 150, the one of 170, the one of 171, the one of 175, and Procrastinate's four: 65."""
     added, gone = frozenset().union(*SINCE.values()), frozenset().union(*GONE.values())
-    assert added.isdisjoint(CENTRAL | PROCRASTINATE) and len(added) == 20
+    assert added.isdisjoint(CENTRAL | PROCRASTINATE) and len(added) == 21
     assert gone <= CENTRAL and len(gone) == 1
     with registry.db.transaction() as conn:
         tables = _tables(conn)
-    assert tables == (CENTRAL - gone) | added | PROCRASTINATE and len(tables) == 64
+    assert tables == (CENTRAL - gone) | added | PROCRASTINATE and len(tables) == 65

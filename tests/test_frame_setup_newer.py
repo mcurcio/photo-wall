@@ -23,7 +23,6 @@ from central.frame_setup.tools import FIRST_EVENING, TOOLS, StepId, ToolId
 from central.kernel.handling import OriginUnavailable
 from central.kernel.job_types import SyncSetupFile
 from central.kernel.ports import RepositoryFile
-from contracts.time import ManualClock
 from scripts.check_setup_file import ROOT, main, problems
 
 TEXT = (ROOT / SETUP_FILE).read_text()
@@ -153,17 +152,17 @@ class House:
     def etag_within(self, tx):
         return '"before"'
 
-    def found_within(self, tx, document, *, etag, now):
-        self.kept.append((document["number"], etag, now))
+    def found_within(self, tx, document, *, etag):
+        self.kept.append((document["number"], etag))
 
     def look(self):
-        asyncio.run(SyncSetupFileHandler(files=self, found=self, transactions=self, clock=ManualClock(50.0)).handle(SyncSetupFile()))
+        asyncio.run(SyncSetupFileHandler(files=self, found=self, transactions=self).handle(SyncSetupFile()))
 
 
 def test_the_look_keeps_what_it_read_and_asks_with_the_etag_it_had():
     house = House(RepositoryFile(TEXT.encode(), '"now"'))
     house.look()
-    assert house.asked == (SETUP_FILE, '"before"') and house.kept == [(built_in().number, '"now"', 50.0)]
+    assert house.asked == (SETUP_FILE, '"before"') and house.kept == [(built_in().number, '"now"')]
 
 
 @pytest.mark.parametrize("read", [None, RepositoryFile(b"<html>", '"x"')])

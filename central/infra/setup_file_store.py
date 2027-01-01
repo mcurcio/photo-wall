@@ -1,5 +1,5 @@
-"""The setup files over PostgreSQL (decision 0066 §6; migration 175): the one writer of `setup_file_found`
-and `setup_file_uses`.
+"""The setup files over PostgreSQL (decision 0066 §6; migration 175): the one writer of `setup_file_uses`
+and of the `singletons` document 'setup_file_found'.
 
 `PgSetupFiles` reads in the caller's transaction: the file in use, the one a tool opened with, and what the
 console says of them; the media worker's look keeps what it found through it. `PgSetupSteps` is a person's
@@ -7,10 +7,11 @@ console says of them; the media worker's look keeps what it found through it. `P
 """
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any, Final
 
 from psycopg.types.json import Jsonb
+from pydantic import BaseModel, ConfigDict
 
 from central.actor import Actor
 from central.db import Database, DatabaseTransactionClock
@@ -18,6 +19,7 @@ from central.displays.ports import DisplayRefused
 from central.frame_setup.newer import Document, Used, says_the_same, used
 from central.frame_setup.setup_file import SetupFile
 from central.frame_setup.views import NewStepsView, SetupRefusal, StepsView
+from central.infra.singletons import Singleton
 from central.infra.transactions import pg_connection
 from central.kernel.transactions import Transaction
 
@@ -26,13 +28,23 @@ _STANDING: Final = "SELECT use_id, number, at FROM setup_file_uses WHERE withdra
 _KEPT: Final = 8                        # read files held in memory: the one in use, the one found, an open tool's
 
 
+class _FoundDocument(BaseModel):
+    """The newest file the look read, whole and as written, and the ETag it came with."""
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    etag: str | None
+    file: dict[str, Any]
+
+
+FOUND: Final[Singleton[_FoundDocument]] = Singleton("setup_file_found", _FoundDocument)
+
+
 class PgSetupFiles:
     """`built_in`: the file this version of Central ships. A file read once is kept in memory: the open page
     asks each second."""
 
     def __init__(self, built_in: SetupFile) -> None:
         self._built_in = built_in
-        self._read: dict[tuple[str, int, float], Used] = {}
+        self._read: dict[tuple[str, int], Used] = {}
 
     # ---- a person's, for every Frame ----
 
@@ -52,13 +64,11 @@ class PgSetupFiles:
     def view_in(self, conn: Any) -> StepsView:
         taken = self._taken_in(conn)
         now = self._built_in if taken is None else self._use_in(conn, taken)
-        found = conn.execute("SELECT number, found_at FROM setup_file_found").fetchone()
-        newer = None
-        if found is not None and found["number"] > now.number:
-            read = self._used(("found", found["number"], float(found["found_at"])), lambda: conn.execute(
-                "SELECT document FROM setup_file_found").fetchone()["document"])
+        found, newer = FOUND.read_in(conn), None
+        if found is not None and found.value.file["number"] > now.number:
+            read = self._used(("found", found.revision), lambda: found.value.file)
             if not says_the_same(now, read.file):
-                newer = NewStepsView(number=found["number"], news=read.file.news, partly=bool(read.passed_over))
+                newer = NewStepsView(number=read.file.number, news=read.file.news, partly=bool(read.passed_over))
         return StepsView(number=now.number, since=None if taken is None else float(taken["at"]), newer=newer)
 
     def _taken_in(self, conn: Any) -> Mapping[str, Any] | None:
@@ -67,10 +77,10 @@ class PgSetupFiles:
         return None if row is None or row["number"] <= self._built_in.number else row
 
     def _use_in(self, conn: Any, row: Mapping[str, Any]) -> SetupFile:
-        return self._used(("use", row["use_id"], 0.0), lambda: conn.execute(
+        return self._used(("use", row["use_id"]), lambda: conn.execute(
             "SELECT document FROM setup_file_uses WHERE use_id=%s", (row["use_id"],)).fetchone()["document"]).file
 
-    def _used(self, key: tuple[str, int, float], document: Any) -> Used:
+    def _used(self, key: tuple[str, int], document: Callable[[], Document]) -> Used:
         held = self._read.get(key)
         if held is None:
             held = used(self._built_in, document())
@@ -80,14 +90,11 @@ class PgSetupFiles:
     # ---- the media worker's look (central/frame_setup/sync.py `FoundSetupFile`) ----
 
     def etag_within(self, tx: Transaction) -> str | None:
-        row = pg_connection(tx).execute("SELECT etag FROM setup_file_found").fetchone()
-        return None if row is None else row["etag"]
+        found = FOUND.read_in(pg_connection(tx))
+        return None if found is None else found.value.etag
 
-    def found_within(self, tx: Transaction, document: Document, *, etag: str | None, now: float) -> None:
-        pg_connection(tx).execute(
-            "INSERT INTO setup_file_found (number, document, etag, found_at) VALUES (%s, %s, %s, %s) ON CONFLICT (singleton) "
-            "DO UPDATE SET number=EXCLUDED.number, document=EXCLUDED.document, etag=EXCLUDED.etag, found_at=EXCLUDED.found_at",
-            (document["number"], Jsonb(dict(document)), etag, now))
+    def found_within(self, tx: Transaction, document: Document, *, etag: str | None) -> None:
+        FOUND.write_in(pg_connection(tx), _FoundDocument(etag=etag, file=dict(document)), by="central", times=_CLOCK)
 
 
 class PgSetupSteps:
@@ -103,11 +110,12 @@ class PgSetupSteps:
             conn.execute("LOCK TABLE setup_file_uses IN SHARE ROW EXCLUSIVE MODE")
             stands = self._files.view_in(conn)
             if stands.number != number:
-                if stands.newer is None or stands.newer.number != number:
+                found = FOUND.read_in(conn)
+                if (stands.newer is None or stands.newer.number != number or found is None
+                        or found.value.file["number"] != number):           # another was found, perhaps just now
                     raise DisplayRefused(SetupRefusal.STEPS_CHANGED, 409)
-                if conn.execute("INSERT INTO setup_file_uses (number, document, at, created_by) SELECT number, document, %s, %s "
-                                "FROM setup_file_found WHERE number=%s", (_CLOCK.now_in(conn), by, number)).rowcount == 0:
-                    raise DisplayRefused(SetupRefusal.STEPS_CHANGED, 409)       # another was found just now
+                conn.execute("INSERT INTO setup_file_uses (number, document, at, created_by) VALUES (%s, %s, %s, %s)",
+                             (number, Jsonb(found.value.file), _CLOCK.now_in(conn), by))
             return self._files.view_in(conn)
 
     def go_back(self, number: int, *, by: Actor) -> StepsView:

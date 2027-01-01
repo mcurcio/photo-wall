@@ -215,7 +215,7 @@ def _find_steps(registry, number, news):
         with PgTransactions(registry.db).begin() as tx:
             PgSetupFiles(built_in()).found_within(tx, {
                 "number": number, "news": news,
-                "tools": {"black": {"name": "The darkest squares", "about": "Can you see them?"}}}, etag=None, now=float(number))
+                "tools": {"black": {"name": "The darkest squares", "about": "Can you see them?"}}}, etag=None)
     _off_thread(find)
 
 

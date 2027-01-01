@@ -18,7 +18,6 @@ from central.frame_setup.newer import (
 from central.kernel.job_types import SyncSetupFile
 from central.kernel.ports import RepositoryFiles
 from central.kernel.transactions import Transaction, Transactions
-from contracts.time import Clock
 
 LOG = logging.getLogger("central.frame_setup.sync")
 SETUP_FILE: Final = "central/frame_setup/setup.json"     # in the repository, as in Central
@@ -30,17 +29,16 @@ class FoundSetupFile(Protocol):
 
     def etag_within(self, tx: Transaction) -> str | None: ...
 
-    def found_within(self, tx: Transaction, document: Document, *, etag: str | None, now: float) -> None: ...
+    def found_within(self, tx: Transaction, document: Document, *, etag: str | None) -> None: ...
 
 
 class SyncSetupFileHandler:
     """Implements `Handler[SyncSetupFile, None]`."""
 
-    def __init__(self, *, files: RepositoryFiles, found: FoundSetupFile, transactions: Transactions, clock: Clock) -> None:
+    def __init__(self, *, files: RepositoryFiles, found: FoundSetupFile, transactions: Transactions) -> None:
         self._files = files
         self._found = found
         self._transactions = transactions
-        self._clock = clock
 
     async def handle(self, job: SyncSetupFile) -> None:
         etag = await self._within(self._found.etag_within)
@@ -52,8 +50,7 @@ class SyncSetupFileHandler:
         except NotASetupFile as error:
             LOG.warning("the setup file in the repository can't be used: %s", error)
             return
-        now = self._clock.utc()
-        await self._within(lambda tx: self._found.found_within(tx, document, etag=read.etag, now=now))
+        await self._within(lambda tx: self._found.found_within(tx, document, etag=read.etag))
 
     async def _within(self, body: Callable[[Transaction], T]) -> T:
         def run() -> T:

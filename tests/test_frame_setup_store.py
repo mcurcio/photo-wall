@@ -439,7 +439,7 @@ def _find(registry, number: int, **over) -> None:
     """The media worker's look found this file."""
     document = {"number": number, "news": f"News of {number}.", **over}
     with PgTransactions(registry.db).begin() as tx:
-        PgSetupFiles(built_in()).found_within(tx, document, etag='"x"', now=100.0 + number)
+        PgSetupFiles(built_in()).found_within(tx, document, etag='"x"')
 
 
 def _named(name: str) -> dict:
