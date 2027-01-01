@@ -5,7 +5,7 @@ asks twice:
 | Method | Path | Body | Refusals |
 |---|---|---|---|
 | GET | /v1/operator/frames/{frame_id}/setup | | 404 unknown_frame |
-| POST | /v1/operator/frames/{frame_id}/setup/open | SetupOpen | 409 frame_unbound, no_display, no_screen, session_open, trial_open, lamps_busy, too_light, no_sun, no_daylight, room_first, display_dims, nothing_matched |
+| POST | /v1/operator/frames/{frame_id}/setup/open | SetupOpen | 409 frame_unbound, no_display, no_screen, session_open, trial_open, lamps_busy, too_light, no_sun, no_daylight |
 | POST | /v1/operator/frames/{frame_id}/setup/answer | SetupAnswer | 410 setup_ended, 409 stale_sequence, lamps_busy, not_an_answer |
 | POST | /v1/operator/frames/{frame_id}/setup/here | SetupHere | |
 | POST | /v1/operator/frames/{frame_id}/setup/stop | SetupHere | |
@@ -34,7 +34,7 @@ def mount_frame_setup_routes(app: FastAPI, *, admin: Any, store: PgFrameSetup) -
         return store.view(frame_id)
 
     @app.post(SETUP + "/open", dependencies=[Depends(admin)], response_model=SetupView)
-    def open_part(frame_id: Identifier, request: SetupOpen, by: Actor = Depends(admin)) -> SetupView:
+    def open_tool(frame_id: Identifier, request: SetupOpen, by: Actor = Depends(admin)) -> SetupView:
         return store.open(frame_id, request, by=by)
 
     @app.post(SETUP + "/answer", dependencies=[Depends(admin)], response_model=SetupView)

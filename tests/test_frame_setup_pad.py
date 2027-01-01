@@ -9,6 +9,7 @@ from central.frame_setup.pad import (
     FIRST_STEP,
     ROUGH_PRESSES,
     Closeness,
+    enough,
     gone,
     opened,
     opened_grey,
@@ -53,3 +54,11 @@ def test_the_first_press_is_a_clear_one_and_an_ended_pad_takes_no_press():
     assert pressed(pad, brighter=True).value == pytest.approx(40 * (1 + FIRST_STEP))
     ended = gone(opened_grey(.5))
     assert ended.kept == ended.value and pressed(ended, brighter=True) == ended
+
+
+def test_close_enough_is_rough_until_the_steps_are_small():
+    pad = opened(60, 900)
+    assert enough(pad).kept == pad.value and enough(pad).closeness is Closeness.ROUGH
+    for brighter in (True, False, True, False):
+        pad = pressed(pad, brighter=brighter)
+    assert enough(pad).closeness is Closeness.CLOSE and enough(enough(pad)) == enough(pad)

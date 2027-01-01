@@ -1,27 +1,40 @@
-"""What the console is sent about a Frame's setup by eye (decision 0048). Pure: built from the house as
-the flow sees it. The console words everything; a code here is a word it looks up."""
+"""What the console is sent about a Frame's setup by eye (decisions 0048, 0065). Pure: built from the house
+as the flow sees it and the setup file. A step comes with its words, buttons and sample pictures filled in;
+a state, an ending or a refusal is a code the console words."""
 from __future__ import annotations
 
 from collections.abc import Mapping
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, Final
 from uuid import UUID
 
 from pydantic import Field
 
 from central.frame_setup import drawings
+from central.frame_setup.facts import Standing, facts, first_due, lacks, standings
 from central.frame_setup.flow import (
     Answer,
-    Ask,
-    Part,
     Sitting,
-    facts,
-    modelled_light,
+    can_restart,
+    can_skip,
     not_following,
+    step_of,
 )
-from central.frame_setup.model import GreysSeen, House, Kind, LookSeen, reach_said
+from central.frame_setup.model import House, LineSaid, SettingsSeen, reach_said
 from central.frame_setup.pad import Closeness
-from contracts.frame_lighting import FRAME_LIGHTS_MAX
+from central.frame_setup.samples import Sketch, sketch
+from central.frame_setup.setup_file import Cause, SetupFile, controls_of, filled
+from central.frame_setup.tools import (
+    FIRST_EVENING,
+    STEPS,
+    TOOLS,
+    Ask,
+    Control,
+    Group,
+    Needs,
+    StepId,
+    ToolId,
+)
 from contracts.models import Model
 from contracts.node_kept_pictures import HOLD_STEPS_MAX, Hold
 from contracts.room_light import RoomLightId
@@ -44,9 +57,6 @@ class SetupRefusal(StrEnum):
     TOO_LIGHT = "too_light"
     NO_SUN = "no_sun"
     NO_DAYLIGHT = "no_daylight"
-    ROOM_FIRST = "room_first"
-    DISPLAY_DIMS = "display_dims"
-    NOTHING_MATCHED = "nothing_matched"
     LIGHTS_REFUSED = "lights_refused"      # more lights than a Frame takes, or one removed meanwhile
 
 
@@ -56,8 +66,8 @@ HoldStep = Annotated[int, Field(ge=-HOLD_STEPS_MAX, le=HOLD_STEPS_MAX)]
 # ---- Bodies ----
 
 class SetupOpen(Model):
-    """POST …/setup/open: a part's first ask."""
-    part: Part
+    """POST …/setup/open: a tool's first ask."""
+    tool: ToolId
 
 
 class SetupAnswer(Model):
@@ -80,15 +90,18 @@ class HoldChange(Model):
 
 # ---- Views ----
 
-class SetupStepView(Model):
-    """A line of "Set up this Frame". `state`: to-do; done; again (the display changed since, or the
-    greys stood out); guess (daylight never matched); stopped (this display can't be matched so);
-    `at`: when it was last matched or looked at. `done`, `of`: lights matched of those that reach."""
-    part: Part
-    state: Literal["to-do", "done", "again", "guess", "stopped"]
-    at: float | None = None
-    done: int | None = None
-    of: int | None = None
+class ToolView(Model):
+    """A tool on the list. `state`, `at`, `done`, `of`: facts.py `ToolStands`. `lacks`: it can't be used now,
+    for want of the dark or of daylight."""
+    tool: ToolId
+    group: Group
+    name: str
+    about: str
+    state: Standing
+    at: float | None
+    done: int | None
+    of: int | None
+    lacks: Needs | None
 
 
 class SetupLightView(Model):
@@ -111,26 +124,51 @@ class WaitingLight(Model):
     level: float
 
 
+class ButtonView(Model):
+    choice: str
+    label: str
+
+
+class ChecklistLineView(Model):
+    """A setting of the TV as the TV calls it, and what was last said of it."""
+    control: str
+    name: str
+    path: str | None
+    value: str
+    why: str
+    said: LineSaid | None
+
+
+class StepView(Model):
+    """A step as the setup file words it, filled in. `hint`: why it is asked again. `right`, `wrong`: what
+    the Frame should look like, and what it may look like instead."""
+    step: StepId
+    control: Control
+    title: str
+    hint: str | None
+    say: tuple[str, ...]
+    buttons: tuple[ButtonView, ...]
+    checklist: tuple[ChecklistLineView, ...]
+    right: Sketch | None
+    wrong: tuple[Sketch, ...]
+
+
 class SittingView(Model):
-    """The part under way and its one ask. `shown`: the Frame shows it and every light is as asked, so
-    an answer means something. `waiting`: the lights that are not (`late`: long enough to say so)."""
+    """The tool in use and its one ask. `shown`: the Frame shows it and every light is as asked, so an
+    answer means something. `waiting`: the lights that are not (`late`: long enough to say so)."""
     sitting_id: UUID
     sequence: int
-    part: Part
-    ask: Ask
-    kind: Kind | None
+    tool: ToolId
+    step: StepView
+    place: tuple[int, int] | None       # this tool's place on the first evening, and how many it has
+    can_restart: bool
+    can_skip: bool
     light: RoomLightId | None
-    light_name: str | None
     low: bool
-    level: float | None                 # the level `light` is asked at, a share of full
-    card: int
-    cards: tuple[int, ...]
-    hint: str | None
     row: int
     codes: tuple[int, ...]              # the squares on the Frame, in reading order
     narrowed: float                     # how far a pad has closed in, 0 to 1
     closeness: Closeness | None
-    left: tuple[str, ...]               # the lights still to match, by name
     shown: bool
     waiting: tuple[WaitingLight, ...]
     late: bool
@@ -144,12 +182,13 @@ class HoldView(Model):
 
 
 class SetupView(Model):
-    """A Frame's setup. `ended`: in the answer that ended a part, how it ended (flow.py's words)."""
+    """A Frame's setup: every tool, and the one the first evening goes on with (`next`; None: it is done).
+    `ended`: in the answer that ended a tool, how (flow.py's words)."""
     frame_id: str
     display_name: str | None            # None: no display is known on this Frame
-    steps: tuple[SetupStepView, ...]
-    next: Part | None
-    next_light: str | None
+    tools: tuple[ToolView, ...]
+    first_evening: tuple[ToolId, ...]
+    next: ToolId | None
     lights: tuple[SetupLightView, ...]
     room_off: bool                      # the lights together do not add up to the room as it was seen
     unproved: bool                      # the greys come from lamps alone and lamps together, never checked
@@ -158,31 +197,17 @@ class SetupView(Model):
     ended: str | None = None
 
 
-def steps_of(house: House) -> tuple[SetupStepView, ...]:
-    """The five lines, from what stands."""
-    known = facts(house)
-    worked = known.worked
-    newest: dict[Kind, float] = {match.kind: match.at for match in house.matches}
-    greys = [match for match in house.matches if isinstance(match.seen, GreysSeen)]
-    display_at = newest.get(Kind.BLACK)
-    display = SetupStepView(part=Part.DISPLAY, at=display_at, state="to-do" if display_at is None else
-                            "again" if not known.tied else "done")
-    answer = greys[-1].seen.answer if greys and isinstance(greys[-1].seen, GreysSeen) else None
-    grey = SetupStepView(part=Part.GREYS, at=greys[-1].at if greys else None, state=(
-        "to-do" if answer is None else "again" if answer == "some" else "stopped" if answer == "untrue" else "done"))
-    holds = worked is None or worked.state.holds
-    room_at = None if worked is None else worked.room_at
-    room = SetupStepView(part=Part.ROOM, at=room_at or newest.get(Kind.ROOM), state=(
-        "stopped" if not holds else "to-do" if room_at is None else "done"))
-    reaching = [light for light in _lights(house) if light.reaches is not False]
-    matched = [light for light in reaching if light.matched_at is not None]
-    lights = SetupStepView(part=Part.LIGHTS, done=len(matched), of=min(len(reaching), FRAME_LIGHTS_MAX), at=max(
-        (light.matched_at for light in matched if light.matched_at is not None), default=None), state=(
-        "stopped" if not holds else "done" if reaching and len(matched) >= min(len(reaching), FRAME_LIGHTS_MAX) else "to-do"))
-    samples = () if worked is None else worked.daylight
-    daylight = SetupStepView(part=Part.DAYLIGHT, at=samples[-1].at if samples else None, done=len(samples),
-                             state="done" if samples else "guess")
-    return display, grey, room, lights, daylight
+def tools_view(house: House, file: SetupFile) -> tuple[ToolView, ...]:
+    """The list, in the order the tools are declared: "Something changed" has no state of its own."""
+    stands = standings(facts(house))
+    out = []
+    for tool, entry in TOOLS.items():
+        words, stand = file.tools[tool], stands.get(tool)
+        out.append(ToolView(tool=tool, group=entry.group, name=words.name, about=words.about,
+                            state="to-do" if stand is None else stand.state, at=None if stand is None else stand.at,
+                            done=None if stand is None else stand.done, of=None if stand is None else stand.of,
+                            lacks=lacks(tool, house)))
+    return tuple(out)
 
 
 def _lights(house: House) -> tuple[SetupLightView, ...]:
@@ -200,66 +225,78 @@ def _lights(house: House) -> tuple[SetupLightView, ...]:
     return tuple(out)
 
 
-def next_part(house: House, steps: tuple[SetupStepView, ...]) -> Part | None:
-    """What to do next, in the flow's order; daylight only while the sun is up, None when nothing is
-    left now."""
-    display, greys, room, lights, daylight = steps
-    if display.state != "done":
-        return Part.DISPLAY if display.state == "to-do" else Part.CHANGED
-    if greys.state == "again":
-        return Part.GREYS
-    if room.state == "stopped":
-        return None
-    if room.state == "to-do":
-        return Part.ROOM
-    if lights.state == "to-do" and lights.of:
-        return Part.LIGHTS
-    if not any(isinstance(match.seen, LookSeen) and match.kind is Kind.PRINT for match in house.matches):
-        return Part.PRINT
-    by_day = house.sun is not None and house.sun[0] > 0 and modelled_light(house) is not None
-    return Part.DAYLIGHT if daylight.state == "guess" and by_day else None
+_CODES: Final = {Ask.BLACK: drawings.BLACK_CODES, Ask.WHITE: drawings.WHITE_CODES}
+_CAUSES: Final[dict[StepId, Cause]] = {StepId.BAND_FIX: "patches", StepId.HOLDS_FIX: "dimming"}
 
 
-def sitting_view(sitting_id: UUID, sequence: int, sitting: Sitting, house: House, *, shown: bool, late: bool,
-                 unseen: bool) -> SittingView:
+def _slots(sitting: Sitting, house: House, file: SetupFile) -> dict[str, str]:
+    """What fills a step's slots now (tools.py `STEPS` says which step has which)."""
+    light = None if sitting.light is None else house.lights.get(sitting.light)
+    level = 0.0 if sitting.lamps is None or sitting.light is None else sitting.lamps.get(sitting.light, 0.0)
+    left = [house.lights[one].name for one in sitting.queue if one in house.lights]
+    return {
+        "lamp": "This lamp" if light is None else light.name, "level": f"{round(level * 100)} %",
+        "card": f"card {sitting.card}" if len(sitting.hung) > 1 else "the card",
+        "left": ", ".join(left), "count": str(len(left)), "row": str(sitting.row + 1),
+        "tool": file.tools[sitting.tool].name, "other": "" if sitting.other is None else file.tools[sitting.other].name}
+
+
+def step_view(sitting: Sitting, house: House, file: SetupFile, display: str | None) -> StepView:
+    step = step_of(sitting)
+    words, known = file.steps[step], STEPS[step]
+    controls, slots = controls_of(file, display), _slots(sitting, house, file)
+
+    def say(text: str) -> str:
+        return filled(text, slots, controls)
+
+    lines: tuple[ChecklistLineView, ...] = ()
+    if known.control == "checklist":
+        said = next((match.seen.lines for match in reversed(house.matches) if isinstance(match.seen, SettingsSeen)), {})
+        lines = tuple(ChecklistLineView(control=line.control, name=controls[line.control].name, path=controls[line.control].path,
+                                        value=line.value, why=line.why, said=said.get(line.control))
+                      for line in file.checklist if step not in _CAUSES or _CAUSES[step] in line.causes)
+    return StepView(
+        step=step, control=known.control, title=say(words.title),
+        hint=say(words.hints[sitting.hint]) if sitting.hint in words.hints else None,
+        say=tuple(say(line) for line in words.say),
+        buttons=tuple(ButtonView(choice=choice, label=say(words.buttons[choice])) for choice in known.answers),
+        checklist=lines, right=None if words.right is None else sketch(sitting, house.screen, words.right),
+        wrong=tuple(sketch(sitting, house.screen, sample) for sample in words.wrong))
+
+
+def sitting_view(sitting_id: UUID, sequence: int, sitting: Sitting, house: House, file: SetupFile, display: str | None, *,
+                 shown: bool, late: bool, unseen: bool) -> SittingView:
     waiting = tuple(WaitingLight(light=light.light, name=light.name, by_hand=not light.lamp,
                                  level=(sitting.lamps or {}).get(light.light, 0.0))
                     for light in not_following(sitting, house))
-    codes: tuple[int, ...] = {Ask.BLACK: drawings.BLACK_CODES, Ask.WHITE: drawings.WHITE_CODES}.get(sitting.ask, ())
-    light = None if sitting.light is None else house.lights.get(sitting.light)
+    path = file.paths[FIRST_EVENING]
     return SittingView(
-        sitting_id=sitting_id, sequence=sequence, part=sitting.part, ask=sitting.ask, kind=sitting.kind,
-        light=sitting.light, light_name=None if light is None else light.name, low=sitting.low,
-        level=None if sitting.lamps is None or sitting.light is None else sitting.lamps.get(sitting.light),
-        card=sitting.card, cards=sitting.hung, hint=sitting.hint, row=sitting.row, codes=codes,
-        narrowed=0.0 if sitting.pad is None else sitting.pad.narrowed, closeness=sitting.closeness,
-        left=tuple(house.lights[light_id].name for light_id in sitting.queue if light_id in house.lights),
-        shown=shown and not waiting, waiting=waiting, late=late, unseen=unseen)
+        sitting_id=sitting_id, sequence=sequence, tool=sitting.tool, step=step_view(sitting, house, file, display),
+        place=(path.index(sitting.tool) + 1, len(path)) if sitting.tool in path else None,
+        can_restart=can_restart(sitting), can_skip=can_skip(sitting), light=sitting.light, low=sitting.low, row=sitting.row,
+        codes=_CODES.get(sitting.ask, ()), narrowed=0.0 if sitting.pad is None else sitting.pad.narrowed,
+        closeness=sitting.closeness, shown=shown and not waiting, waiting=waiting, late=late, unseen=unseen)
 
 
 def no_display_view(frame_id: str, ended: str | None = None) -> SetupView:
     """A Frame no display is known on: nothing to set up yet."""
-    return SetupView(frame_id=frame_id, display_name=None, steps=(), next=None, next_light=None,
-                     lights=(), room_off=False, unproved=False, sitting=None, hold=None, ended=ended)
+    return SetupView(frame_id=frame_id, display_name=None, tools=(), first_evening=(), next=None, lights=(), room_off=False,
+                     unproved=False, sitting=None, hold=None, ended=ended)
 
 
-def setup_view(frame_id: str, display_name: str | None, house: House, *, sitting: SittingView | None,
+def setup_view(frame_id: str, display_name: str | None, house: House, file: SetupFile, *, sitting: SittingView | None,
                hold: Hold | None, ended: str | None = None) -> SetupView:
     known = facts(house)
-    worked, steps = known.worked, steps_of(house)
-    lights = _lights(house)
-    following = next_part(house, steps)
-    unmatched = [light for light in lights if light.reaches is not False and light.matched_at is None]
-
+    worked, path = known.worked, file.paths[FIRST_EVENING]
     return SetupView(
-        frame_id=frame_id, display_name=display_name, steps=steps, next=following,
-        next_light=unmatched[0].name if following is Part.LIGHTS and unmatched else None, lights=lights,
+        frame_id=frame_id, display_name=display_name, tools=tools_view(house, file), first_evening=path,
+        next=first_due(path, known), lights=_lights(house),
         room_off=worked is not None and worked.room is not None and worked.room.failed,
         unproved=worked is not None and worked.state.unchecked, sitting=sitting,
         hold=None if hold is None or hold.until <= house.now else HoldView(
             brighter=hold.brighter, warmer=hold.warmer, until=hold.until), ended=ended)
 
 
-__all__ = ["HoldChange", "HoldView", "SetupAnswer", "SetupHere", "SetupLightView", "SetupOpen",
-           "SetupRefusal", "SetupStepView", "SetupView", "SittingView", "WaitingLight", "next_part", "no_display_view", "setup_view", "sitting_view",
-           "steps_of"]
+__all__ = ["ButtonView", "ChecklistLineView", "HoldChange", "HoldView", "SetupAnswer", "SetupHere", "SetupLightView",
+           "SetupOpen", "SetupRefusal", "SetupView", "SittingView", "StepView", "ToolView", "WaitingLight", "no_display_view",
+           "setup_view", "sitting_view", "step_view", "tools_view"]

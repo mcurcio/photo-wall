@@ -43,6 +43,7 @@ from central.fleet.node_names import node_names_now
 from central.fleet.node_routes import mount_node_routes
 from central.fleet.node_watches import NodeWatches
 from central.frame_lighting.paper_profiles import LUT_RECIPE_ID
+from central.frame_setup.setup_file import built_in
 from central.frame_setup_routes import mount_frame_setup_routes
 from central.home_assistant_routes import mount_home_assistant_routes
 from central.home_routes import mount_home_routes
@@ -1072,7 +1073,7 @@ def create_app(
                                                                   lamps_source=home_assistant_references.SOURCE))
     mount_frame_setup_routes(app, admin=admin, store=PgFrameSetup(
         db, registry, lighting=PgFrameLighting(LUT_RECIPE_ID), lamps_source=home_assistant_references.SOURCE,
-        daylight_source=DAYLIGHT_SOURCE, daylight=daylight.record))
+        daylight_source=DAYLIGHT_SOURCE, daylight=daylight.record, file=built_in(), version=version))
     mount_tuning_history_routes(app, admin=admin, queries=PgTuningHistory(db))
     mount_calibration_target_routes(app, admin=admin)
     mount_paper_profile_routes(app, admin=admin, player=player,

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from typing import Any, Final
 from uuid import UUID
 
@@ -15,6 +16,7 @@ from psycopg.types.json import Jsonb
 
 from central.actor import Actor
 from central.frame_setup.model import SEEN, Dimming, Match, Seen, StateSeen, TypedSeen
+from central.frame_setup.tools import ToolId
 from central.frame_setup.work_out import dimming_found
 from contracts.display_correction import IDENTITY_CORRECTION
 from contracts.frame_lighting import FrameLighting
@@ -27,6 +29,7 @@ from contracts.tuning import TestPattern
 SETUP_JOIN: Final = ("LEFT JOIN frame_setup_sittings st ON st.frame_id=f.id AND st.display_id=d.id "
                      "LEFT JOIN frame_holds fh ON fh.frame_id=f.id")
 SETUP_COLUMNS: Final = ("st.lease_until AS setup_lease_until, st.drawing AS setup_drawing, st.ask AS setup_ask, "
+                        "(st.sitting->>'plain_lux')::float8 AS setup_plain_lux, "
                         "fh.brighter AS hold_brighter, fh.warmer AS hold_warmer, fh.until AS hold_until")
 
 # A sitting that sets the house's lamps, or matches a card by them as they are.
@@ -39,6 +42,11 @@ def setup_test_pattern(row: Mapping[str, Any], now: float) -> TestPatternAsk | N
         return None
     return TestPatternAsk(TestPattern.DRAWING, int(row["setup_ask"]), None,
                           tuple(tuple(box) for box in row["setup_drawing"]))  # type: ignore[misc]
+
+
+def setup_plain_lux(row: Mapping[str, Any], now: float) -> float | None:
+    """The live sitting shows the photo as it was before anything was set up (flow.py `Sitting.plain_lux`)."""
+    return None if row["setup_lease_until"] is None or row["setup_lease_until"] <= now else row["setup_plain_lux"]
 
 
 def setup_hold(row: Mapping[str, Any]) -> Hold | None:
@@ -63,6 +71,15 @@ def sitting_open_in(conn: Any, *, now: float, frame_id: str | None = None, displ
 
 
 # ---- Matches ----
+
+@dataclass(frozen=True)
+class MadeWith:
+    """What a match was made with: the tool, Central's version and the setup file's number."""
+    sitting_id: UUID
+    tool: ToolId
+    central_version: str
+    file_number: int
+
 
 def matches_in(conn: Any, frame_id: str, display_id: UUID) -> tuple[Match, ...]:
     """The standing matches at the Frame on the Display, oldest first."""
@@ -93,9 +110,9 @@ def dimming_elsewhere_in(conn: Any, responses: Mapping[str, Callable[[float], fl
 
 
 def append_matches_in(conn: Any, frame_id: str, display_id: UUID, seen: tuple[Seen, ...], *, now: float,
-                      sitting_id: UUID | None, by: Actor) -> None:
+                      made_with: MadeWith | None, by: Actor) -> None:
     """Append what was seen, in order, each a moment after the last row; a row that opens a display
-    state counts the states up."""
+    state counts the states up. `made_with`: None for values typed by hand."""
     newest = conn.execute(
         "SELECT max(at) AS at, count(*) FILTER (WHERE kind='state') AS states FROM setup_matches WHERE frame_id=%s "
         "AND display_id=%s AND withdrawn_at IS NULL", (frame_id, display_id)).fetchone()
@@ -104,9 +121,10 @@ def append_matches_in(conn: Any, frame_id: str, display_id: UUID, seen: tuple[Se
         states += isinstance(one, StateSeen)
         conn.execute(
             "INSERT INTO setup_matches (match_id, frame_id, display_id, sitting_id, kind, display_state, seen, at, "
-            "created_by) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
-            (uuid.uuid4(), frame_id, display_id, sitting_id, one.kind, max(0, states - 1),
-             Jsonb(one.model_dump(mode="json")), at, by))
+            "created_by, tool, central_version, file_number) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            (uuid.uuid4(), frame_id, display_id, None if made_with is None else made_with.sitting_id, one.kind,
+             max(0, states - 1), Jsonb(one.model_dump(mode="json")), at, by,
+             *((None, None, None) if made_with is None else (made_with.tool, made_with.central_version, made_with.file_number))))
         at += 1e-3
 
 
@@ -132,7 +150,7 @@ def typed_picture_in(conn: Any, display_id: UUID, before: DisplayPicture, after:
                      tone=after.correction.tone if corrected and not plain else None,
                      matrix=after.correction.matrix if corrected and not plain else None)
     for frame_id, display in _begun_in(conn, "display_id", display_id):
-        append_matches_in(conn, frame_id, display, (seen,), now=now, sitting_id=None, by=by)
+        append_matches_in(conn, frame_id, display, (seen,), now=now, made_with=None, by=by)
 
 
 def typed_lights_in(conn: Any, frame_id: str, before: FrameLighting, after: FrameLighting, *, now: float,
@@ -150,8 +168,8 @@ def typed_lights_in(conn: Any, frame_id: str, before: FrameLighting, after: Fram
         return
     seen = TypedSeen(changed_lights=changed, lights=tuple(view for light in changed for view in now_are.get(light, ())))
     for frame, display_id in _begun_in(conn, "frame_id", frame_id):
-        append_matches_in(conn, frame, display_id, (seen,), now=now, sitting_id=None, by=by)
+        append_matches_in(conn, frame, display_id, (seen,), now=now, made_with=None, by=by)
 
 
-__all__ = ["NEEDS_LAMPS", "SETUP_COLUMNS", "SETUP_JOIN", "append_matches_in", "begun_frames_in", "dimming_elsewhere_in", "matches_in", "next_setup_deadline_in", "setup_hold",
-           "setup_test_pattern", "sitting_open_in", "typed_lights_in", "typed_picture_in"]
+__all__ = ["NEEDS_LAMPS", "MadeWith", "SETUP_COLUMNS", "SETUP_JOIN", "append_matches_in", "begun_frames_in", "dimming_elsewhere_in", "matches_in", "next_setup_deadline_in", "setup_hold",
+           "setup_plain_lux", "setup_test_pattern", "sitting_open_in", "typed_lights_in", "typed_picture_in"]

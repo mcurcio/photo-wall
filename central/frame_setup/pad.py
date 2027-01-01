@@ -3,7 +3,8 @@
 An adaptive staircase, as vision tests use: the step starts large and halves each time the person
 changes direction. It ends by itself after two turns at the smallest step and keeps the middle of
 those two turns (geometric: the eye judges ratios). Stopping on arrival, as a "Same" button would,
-lands 3 to 17 % short. More than ROUGH_PRESSES means the match was hard to judge.
+lands 3 to 17 % short; "Close enough" is there for a person who has had enough (decision 0065), and a match ended
+so while the steps were still large is kept as a rough one. More than ROUGH_PRESSES means the match was hard to judge.
 """
 from __future__ import annotations
 
@@ -91,9 +92,15 @@ def pressed(pad: Pad, *, brighter: bool) -> Pad:
                                   "presses": presses})
 
 
+def enough(pad: Pad) -> Pad:
+    """"Close enough": kept where it is, rough unless it had nearly closed in."""
+    return pad if pad.done else pad.model_copy(update={
+        "kept": pad.value, "closeness": Closeness.CLOSE if pad.step <= 2 * pad.last_step * 1.001 else Closeness.ROUGH})
+
+
 def gone(pad: Pad) -> Pad:
     """A square that can't be seen any more: kept where it is."""
     return pad if pad.done else pad.model_copy(update={"kept": pad.value, "closeness": Closeness.CLOSE})
 
 
-__all__ = ["Closeness", "Pad", "gone", "opened", "opened_grey", "pressed"]
+__all__ = ["Closeness", "Pad", "enough", "gone", "opened", "opened_grey", "pressed"]

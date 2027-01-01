@@ -22,6 +22,7 @@ from central.frame_setup.model import (
     Match,
     ReachesSeen,
     StateSeen,
+    TrimSeen,
     TypedSeen,
 )
 from central.frame_setup.pad import Closeness
@@ -34,6 +35,7 @@ from central.frame_setup.work_out import (
     drive_of,
     light_of,
     share_at,
+    software_trimmed,
     work_out,
 )
 from contracts.display_correction import IDENTITY_CORRECTION, tone_at
@@ -41,12 +43,13 @@ from contracts.display_curve import display_decoded
 from contracts.drawing import DRIVE_MAX
 from contracts.frame_lighting import AT_FULL, CloseLight, FarLight, WashLight
 from contracts.light_physics import close_share, luminance
+from contracts.node_picture import SoftwarePicture
 
 M, BLACK = 900.0, 0.0008
 TRUE = GreyCurve(2.35, 0.02)
 PLACES = {1: (0.0, 180.0), 2: (-330.0, -150.0), 3: (330.0, -150.0)}
 WARM, COOL = (1.7, .87, .25), (.95, 1.0, 1.15)
-SCREEN = State(M, BLACK, TRUE, True, None)
+SCREEN = State(M, BLACK, TRUE, None)
 
 
 class Room:
@@ -54,7 +57,7 @@ class Room:
 
     def __init__(self, curve=TRUE, m=M):
         self.at, self.state, self.rows = 0.0, 0, []
-        self.screen = State(m, BLACK, curve, True, None)
+        self.screen = State(m, BLACK, curve, None)
         self.lamps: dict[str, tuple[float, tuple, tuple | None, float]] = {}   # lux at centre, colour, place, dimming
         self.rest = (0.0, 0.0, 0.0)
         self.keep(StateSeen(reason="first", matched_lux=m, black=BLACK, glass=0.0,
@@ -209,16 +212,24 @@ def test_a_display_that_hides_fine_patterns_gets_its_curve_from_lights_that_must
     assert not room.worked().state.unchecked
 
 
-def test_a_display_that_changes_its_own_light_keeps_no_match():
-    """"No, it changes": the values are what they were before (design: stop rather than keep wrong
-    numbers)."""
+def test_a_display_that_changes_its_own_light_keeps_its_matches_and_says_so():
     room = evening()
     room.see(Kind.ROOM, {"sofa": 1.0})
     room.keep(LookSeen(kind=Kind.STEADY, answer="no"))
     worked = room.worked()
-    assert [(view.light, view.lux) for view in worked.lights] == [("room", M)] and not worked.state.holds
+    assert {view.light for view in worked.lights} == {"sofa"} and worked.state.drifts
+    room.keep(LookSeen(kind=Kind.STEADY, answer="unsure"))
+    assert room.worked().state.drifts, "nothing follows from a look that could not be told"
     room.keep(LookSeen(kind=Kind.STEADY, answer="yes"))
-    assert {view.light for view in room.worked().lights} == {"sofa"}
+    assert not room.worked().state.drifts
+
+
+def test_photo_walls_own_settings_move_by_what_a_trim_changed():
+    typed = SoftwarePicture(contrast_percent=50, colour_temperature_kelvin=6000, gamma_tenths=23)
+    once = software_trimmed(typed, None, TrimSeen(warmer=1, shadows=2))
+    assert (once.colour_temperature_kelvin, once.gamma_tenths) == (5800, 21)
+    assert software_trimmed(once, TrimSeen(warmer=1, shadows=2), TrimSeen()) == typed
+    assert software_trimmed(typed, None, None) == typed
 
 
 def test_one_match_after_the_displays_settings_changed_moves_every_light_with_it():
@@ -226,8 +237,8 @@ def test_one_match_after_the_displays_settings_changed_moves_every_light_with_it
     room.see(Kind.LIGHT, {"sofa": 1.0}, light="sofa", direction=ACROSS)
     room.see(Kind.LIGHT, {"wall": 1.0}, light="wall", direction=ACROSS)
     before = room.worked()
-    room.state, room.screen = 1, State(M / 3, BLACK, TRUE, True, None)
-    room.keep(StateSeen(reason="deeper"))
+    room.state, room.screen = 1, State(M / 3, BLACK, TRUE, None)
+    room.keep(StateSeen(reason="light"))
     assert room.worked().display.matched_lux == M                          # not known yet
     room.see(Kind.ANCHOR, {"sofa": 1.0})
     after = room.worked()
@@ -288,10 +299,10 @@ def test_daylight_is_what_the_card_shows_less_the_lamps_and_its_fall_comes_from_
     assert share_at(view, *PLACES[1]) * view.lux == pytest.approx(MODEL_LUX, rel=.02)
 
 
-def test_the_glass_is_taken_off_once_blacks_look_grey():
+def test_the_glass_is_taken_off_once_a_lamp_is_seen_in_it():
     room = evening()
     room.see(Kind.ROOM, {"sofa": 1.0})
-    room.keep(LookSeen(kind=Kind.PRINT, answer="blacks-glow"))
+    room.keep(LookSeen(kind=Kind.GLASS, answer="yes"))
     assert room.worked().display.glass == .015
     assert math.isclose(room.worked().lights[0].lux, 60 / (1 - .015 / .9), rel_tol=.02)
 
@@ -327,12 +338,14 @@ def test_the_newest_word_on_the_glass_counts():
     room = evening()
     room.see(Kind.ROOM, {"sofa": 1.0})
     room.keep(TypedSeen(glass=.002))
-    room.keep(LookSeen(kind=Kind.PRINT, answer="blacks-glow"))
+    room.keep(LookSeen(kind=Kind.GLASS, answer="yes"))
     assert room.worked().display.glass == .015
-    room.keep(LookSeen(kind=Kind.PRINT, answer="right"))
+    room.keep(LookSeen(kind=Kind.GLASS, answer="unsure"))
     assert room.worked().display.glass == .015
-    room.keep(TypedSeen(glass=0.0))
+    room.keep(LookSeen(kind=Kind.GLASS, answer="no"))
     assert room.worked().display.glass == 0
+    room.keep(TypedSeen(glass=.001))
+    assert room.worked().display.glass == .001
 
 
 def test_a_low_suns_match_is_not_carried_to_noon_in_full():
