@@ -24,10 +24,10 @@ def _dropped(metrics):
 
 
 def test_the_declared_families_fit_one_observation():
-    assert sum(family.max_rows for family in METRIC_FAMILIES) == 51 <= MAX_HOST_METRICS
+    assert sum(family.max_rows for family in METRIC_FAMILIES) == 54 <= MAX_HOST_METRICS
     keys = {family.key: family.max_rows for family in METRIC_FAMILIES}
     # memory_peak: every slice, and display (Weston's own service); oom_kill: every slice but HostCore's own.
-    assert (keys["memory_peak:"], keys["oom_kill:"], keys["metrics_dropped"]) == (8, 6, 1)
+    assert (keys["memory_peak:"], keys["oom_kill:"], keys["metrics_dropped"]) == (9, 7, 1)
     # The retired per-unit rows and the App Manager's summary (S4c-2b-ii) are undeclared.
     assert "broker_failed" not in keys and "manager_summary_known" not in keys
 
@@ -68,7 +68,7 @@ def test_every_slice_of_the_memory_table_is_measured_and_its_rows_fit():
 
 
 def test_a_repeat_name_and_source_keeps_the_first_row():
-    # memory_peak: has room for eight rows, so only the dedupe can drop the repeat.
+    # memory_peak: has room for nine rows, so only the dedupe can drop the repeat.
     rows = (("memory_peak:app", 1, "bytes", "cgroup"), ("memory_peak:app", 2, "bytes", "cgroup"),
             ("memory_peak:app", 3, "bytes", "other"), ("uptime", 4, "seconds"))
     kept, dropped = _dropped(valid_metrics(rows))
@@ -85,10 +85,10 @@ def test_invalid_undeclared_reserved_and_over_budget_rows_are_dropped_and_counte
             ("broker_failed", 0, "boolean", "pid1"),  # undeclared (retired)
             ("memory_peak:", 1, "bytes"),  # a prefix without a suffix
             ("metrics_dropped", 9, "count", "host_core"),  # reserved for the appended row
-            *((f"oom_kill:slice{index}", index, "count") for index in range(7)))
+            *((f"oom_kill:slice{index}", index, "count") for index in range(8)))
     kept, dropped = _dropped(valid_metrics(rows))
     assert [metric.name for metric in kept] == ["oom_kill:slice0", "oom_kill:slice1", "oom_kill:slice2",
-                                                "oom_kill:slice3", "oom_kill:slice4", "oom_kill:slice5"]
+                                                "oom_kill:slice3", "oom_kill:slice4", "oom_kill:slice5", "oom_kill:slice6"]
     assert dropped == 8
 
 
