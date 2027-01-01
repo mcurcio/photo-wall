@@ -210,19 +210,28 @@ def test_stop_and_leaving_count_while_an_answer_is_on_its_way(page, registry):
     assert _rows(registry, "SELECT 1 FROM frame_setup_sittings") == []
 
 
-def test_newer_steps_are_used_at_one_press_and_undone_at_another(page, registry):
-    _seen(registry)
-    number = built_in().number + 1
-
+def _find_steps(registry, number, news):
     def find():
         with PgTransactions(registry.db).begin() as tx:
             PgSetupFiles(built_in()).found_within(tx, {
-                "number": number, "news": "A clearer name for Black.",
-                "tools": {"black": {"name": "The darkest squares", "about": "Can you see them?"}}}, etag=None, now=1.0)
+                "number": number, "news": news,
+                "tools": {"black": {"name": "The darkest squares", "about": "Can you see them?"}}}, etag=None, now=float(number))
     _off_thread(find)
+
+
+def test_newer_steps_are_used_at_one_press_and_undone_at_another(page, registry):
+    """A press on steps that changed meanwhile is refused, and the page reads at once what stands now (the
+    idle read comes only every 10 s)."""
+    _seen(registry)
+    number = built_in().number + 1
+    _find_steps(registry, number, "Old news.")
     with FakePi(registry), operator_server(registry.db, registry.clock) as origin:
         setup = _start(page, origin)
-        expect(setup.get_by_text("A clearer name for Black.")).to_be_visible()
+        expect(setup.get_by_text("Old news.")).to_be_visible()
+        _find_steps(registry, number + 1, "A clearer name for Black.")
+        setup.get_by_role("button", name="Use the new steps", exact=True).click()
+        expect(setup.get_by_text("The steps changed meanwhile.")).to_be_visible()
+        expect(setup.get_by_text("A clearer name for Black.")).to_be_visible(timeout=3000)
         expect(_tool(setup, ToolId.BLACK)).to_be_visible()
         setup.get_by_role("button", name="Use the new steps", exact=True).click()
         expect(setup.get_by_role("button", name=re.compile("^The darkest squares"))).to_be_visible()

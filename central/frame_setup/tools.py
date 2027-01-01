@@ -35,10 +35,12 @@ class ToolId(StrEnum):
 @dataclass(frozen=True)
 class Tool:
     """`better_after`: tools whose result this one builds on; one not done yet is offered first. `needs`:
-    without it there is nothing to judge (by day a card match would take daylight for lamp light)."""
+    without it there is nothing to judge (by day a card match would take daylight for lamp light). `settles`: it
+    can be done (facts.py `standings`), so a path may hold it."""
     group: Group
     better_after: tuple[ToolId, ...] = ()
     needs: Needs | None = None
+    settles: bool = True
 
 
 TOOLS: Final[dict[ToolId, Tool]] = {
@@ -55,7 +57,7 @@ TOOLS: Final[dict[ToolId, Tool]] = {
     ToolId.DIFFERENCE: Tool("check", (ToolId.BRIGHTNESS,)),
     ToolId.SEAT: Tool("check"),
     ToolId.WHITES: Tool("check"),
-    ToolId.CHANGED: Tool("check"),
+    ToolId.CHANGED: Tool("check", settles=False),
 }
 
 

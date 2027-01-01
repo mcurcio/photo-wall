@@ -97,7 +97,7 @@ export function nextWords(view: SetupView): { tool: ToolId; label: string; waits
 
 /** What newer steps bring, as whoever wrote them says. */
 export const newStepsWords = (newer: { news: string; partly: boolean }): string =>
-  newer.partly ? `${newer.news} Some of it needs a newer Central, and stays as it is until then.` : newer.news;
+  newer.partly ? `${newer.news} Some of it needs a newer Central. Until then those parts say what they said when Central was installed.` : newer.news;
 /** The steps in use came after Central did. */
 export const stepsSinceWords = (since: number, now: number | null): string =>
   `Newer steps are in use since ${sinceTime(since, now ?? undefined)}, at every Frame.`;

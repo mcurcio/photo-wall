@@ -10,7 +10,7 @@ import re
 from collections.abc import Iterable, Mapping
 from functools import cache
 from pathlib import Path
-from typing import Annotated, Final, Literal
+from typing import Annotated, Final, Literal, get_args
 
 from pydantic import Field
 
@@ -117,27 +117,52 @@ def path_problem(path: tuple[ToolId, ...]) -> str | None:
     groups = [TOOLS[tool].group for tool in path]
     if not path or len(set(path)) != len(path):
         return "it is empty, or has a tool twice"
+    if not all(TOOLS[tool].settles for tool in path):
+        return "a tool that is never done would end it"
     if "photo-wall" in groups and (ToolId.TV_SETTINGS not in path or "tv" in groups[groups.index("photo-wall"):]):
         return "the TV does not come first"
     return None
 
 
+def words_problem(*texts: str) -> str | None:
+    """Why words that nothing fills in can't be used: a slot would be shown as it is written."""
+    return "nothing fills a slot here" if any(SLOT.search(text) for text in texts) else None
+
+
+def tool_problem(words: ToolWords) -> str | None:
+    return words_problem(words.name, words.about, words.done or "")
+
+
+def checklist_problem(lines: Checklist, controls: Iterable[str]) -> str | None:
+    """`controls`: those every TV has a name for. A fault no line can cause would be a fix with nothing to do."""
+    named = frozenset(controls)
+    if any(line.control not in named for line in lines):
+        return "a TV has no name for a line"
+    if {cause for line in lines for cause in line.causes} != set(get_args(Cause)):
+        return "a fault has no line that can cause it"
+    return words_problem(*(text for line in lines for text in (line.value, line.why)))
+
+
+def tvs_problem(tvs: Tvs) -> str | None:
+    return "the last one must fit any TV" if tvs[-1].maker is not None else None
+
+
 def file_problems(file: SetupFile) -> dict[str, str]:
     """Every entry of a whole file that fails its check, or is missing."""
     controls = common_controls(file.tvs)
-    out = {f"step {step}": why for step, words in file.steps.items()
-           if (why := step_problem(step, words, controls)) is not None}
-    out |= {f"path {name}": why for name, path in file.paths.items() if (why := path_problem(path)) is not None}
+    checks: dict[str, str | None] = {
+        "news": words_problem(file.news), "tvs": tvs_problem(file.tvs), "checklist": checklist_problem(file.checklist, controls),
+        **{f"step {step}": step_problem(step, words, controls) for step, words in file.steps.items()},
+        **{f"tool {tool}": tool_problem(words) for tool, words in file.tools.items()},
+        **{f"ending {ending}": words_problem(words) for ending, words in file.endings.items()},
+        **{f"path {name}": path_problem(path) for name, path in file.paths.items()}}
+    out = {entry: why for entry, why in checks.items() if why is not None}
     out |= {f"step {step}": "missing" for step in StepId if step not in file.steps}
     out |= {f"tool {tool}": "missing" for tool in ToolId if tool not in file.tools}
     out |= {f"ending {ending}": "missing" for ending in ENDINGS if ending not in file.endings}
-    out |= {f"ending {ending}": "nothing fills a slot here" for ending, words in file.endings.items() if SLOT.search(words)}
     out |= {f"ending {ending}": "no tool ends so" for ending in file.endings if ending not in ENDINGS}
-    out |= {f"checklist {line.control}": "a TV has no name for it" for line in file.checklist if line.control not in controls}
     if FIRST_EVENING not in file.paths:
         out[f"path {FIRST_EVENING}"] = "missing"
-    if file.tvs[-1].maker is not None:
-        out["tvs"] = "the last one must fit any TV"
     return out
 
 
@@ -172,4 +197,5 @@ def filled(text: str, slots: Mapping[str, str], controls: Mapping[str, Control])
 
 
 __all__ = ["Cause", "Checklist", "ChecklistLine", "Control", "FileNumber", "Sample", "SetupFile", "StepWords", "ToolWords", "TvNames", "Tvs", "Words", "built_in",
-           "common_controls", "controls_of", "file_problems", "filled", "path_problem", "step_problem"]
+           "checklist_problem", "common_controls", "controls_of", "file_problems", "filled", "path_problem", "step_problem", "tool_problem",
+           "tvs_problem", "words_problem"]

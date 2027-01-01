@@ -95,6 +95,7 @@ export function useFrameSetup(frameId: string, shown: boolean): FrameSetupState 
     setBusy(false);
     if (!answer.ok) {
       setProblem(answer.error);
+      if (answer.error === "steps_changed") void read();     // it says how they stand now
       return;
     }
     if (follow) {
@@ -103,7 +104,7 @@ export function useFrameSetup(frameId: string, shown: boolean): FrameSetupState 
       setEnded(null);
     }
     take(answer.view);
-  }, [frameId, take]);
+  }, [frameId, read, take]);
 
   const open = useCallback((tool: ToolId) => { void press(() => openSetup(frameId, { tool }), true); }, [frameId, press]);
   const carryOn = useCallback(() => {

@@ -14,7 +14,6 @@ from typing import Any, Final, TypeVar
 from pydantic import TypeAdapter, ValidationError
 
 from central.frame_setup.setup_file import (
-    SLOT,
     Checklist,
     FileNumber,
     SetupFile,
@@ -22,10 +21,14 @@ from central.frame_setup.setup_file import (
     ToolWords,
     Tvs,
     Words,
+    checklist_problem,
     common_controls,
     file_problems,
     path_problem,
     step_problem,
+    tool_problem,
+    tvs_problem,
+    words_problem,
 )
 from central.frame_setup.tools import ENDINGS, StepId, ToolId
 
@@ -51,7 +54,7 @@ def document_of(body: bytes) -> dict[str, Any]:
         raise ValueError(constant)
     try:
         document = json.loads(body, parse_constant=refused)
-        kept = json.dumps(document, ensure_ascii=False).encode()     # half a surrogate pair is no text
+        kept = json.dumps(document, ensure_ascii=False, allow_nan=False).encode()     # nor is half a surrogate pair, or 1e400
     except (ValueError, RecursionError) as error:
         raise NotASetupFile("it is not JSON") from error
     if "\\u0000" in kept.decode() or not isinstance(document, dict):
@@ -61,6 +64,8 @@ def document_of(body: bytes) -> dict[str, Any]:
             _HEAD[key].validate_python(document.get(key), strict=True)
         except ValidationError as error:
             raise NotASetupFile(f"it has no {key}") from error
+    if (why := words_problem(document["news"])) is not None:
+        raise NotASetupFile(f"its news: {why}")
     return document
 
 
@@ -69,7 +74,7 @@ def used(built_in: SetupFile, document: Document) -> Used:
     not newer (a higher number wins, so an old file never covers newer words)."""
     if document["number"] <= built_in.number:
         return Used(built_in, {})
-    passed: dict[str, str] = {}
+    passed = {key: "not in this version" for key in document if key not in SetupFile.model_fields}
 
     def whole(key: str, as_: TypeAdapter[T], mine: T, problem: Callable[[T], str | None]) -> T:
         """A list read as one entry."""
@@ -102,17 +107,15 @@ def used(built_in: SetupFile, document: Document) -> Used:
         return out
 
     tvs = whole("tvs", _TVS, built_in.tvs, lambda given: (
-        "the last one must fit any TV" if given[-1].maker is not None
-        else "it lacks a name this version uses" if not common_controls(built_in.tvs) <= common_controls(given) else None))
+        tvs_problem(given) or (
+            None if common_controls(built_in.tvs) <= common_controls(given) else "it lacks a name this version uses")))
     controls = common_controls(tvs)
     file = SetupFile(
         number=document["number"], news=document["news"], tvs=tvs,
-        checklist=whole("checklist", _CHECKLIST, built_in.checklist, lambda lines: (
-            None if all(line.control in controls for line in lines) else "a TV has no name for a line")),
-        tools=each("tools", _TOOL, built_in.tools, lambda _, __: None, ToolId),
+        checklist=whole("checklist", _CHECKLIST, built_in.checklist, lambda lines: checklist_problem(lines, controls)),
+        tools=each("tools", _TOOL, built_in.tools, lambda _, words: tool_problem(words), ToolId),
         steps=each("steps", _STEP, built_in.steps, lambda step, words: step_problem(step, words, controls), StepId),
-        endings=each("endings", _WORDS, built_in.endings, lambda _, words: (
-            "nothing fills a slot here" if SLOT.search(words) else None), _ending),
+        endings=each("endings", _WORDS, built_in.endings, lambda _, words: words_problem(words), _ending),
         paths=each("paths", _PATH, built_in.paths, lambda _, path: path_problem(path)))
     problems = file_problems(file)
     return Used(built_in, {**passed, **problems}) if problems else Used(file, passed)

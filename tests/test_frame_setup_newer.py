@@ -8,16 +8,18 @@ import json
 from contextlib import nullcontext
 
 import pytest
+from test_frame_setup_flow import family_room
 
+from central.frame_setup.facts import facts, first_due, standings
 from central.frame_setup.newer import (
     NotASetupFile,
     document_of,
     says_the_same,
     used,
 )
-from central.frame_setup.setup_file import built_in, file_problems
+from central.frame_setup.setup_file import built_in, file_problems, path_problem
 from central.frame_setup.sync import SETUP_FILE, SyncSetupFileHandler
-from central.frame_setup.tools import FIRST_EVENING, StepId, ToolId
+from central.frame_setup.tools import FIRST_EVENING, TOOLS, StepId, ToolId
 from central.kernel.handling import OriginUnavailable
 from central.kernel.job_types import SyncSetupFile
 from central.kernel.ports import RepositoryFile
@@ -60,10 +62,30 @@ BREAKS = {
     "endings done": lambda d: d["endings"].update(done="{lamp} is done."),
     "endings exploded": lambda d: d["endings"].update(exploded="Oh."),
     "paths first-evening": lambda d: d["paths"].update({"first-evening": ["greys", "tv-settings"]}),
+    "paths later": lambda d: d["paths"].update(later=["tv-settings", "changed"]),
+    "tools seat": lambda d: d["tools"]["seat"].update(about="Lower {tv.brightness}."),
+    "movies": lambda d: d.update(movies={"a": 1}),
     "checklist": lambda d: d["checklist"].append({"control": "nose", "value": "Off", "why": "Why not."}),
     "tvs": lambda d: d["tvs"].clear(),
     "steps": lambda d: d.update(steps=[]),
 }
+
+
+def test_a_checklist_with_no_line_for_a_fault_is_passed_over():
+    def change(document):
+        for line in document["checklist"]:
+            line.pop("causes", None)
+    got = used(built_in(), newer(change))
+    assert list(got.passed_over) == ["checklist"] and got.file.checklist == built_in().checklist
+
+
+@pytest.mark.parametrize("tool", ToolId)
+def test_every_path_that_is_accepted_can_be_followed(tool):
+    path = (ToolId.TV_SETTINGS, tool) if tool is not ToolId.TV_SETTINGS else (tool,)
+    settled = tool in standings(facts(family_room().house()))
+    assert (path_problem(path) is None) == settled == TOOLS[tool].settles
+    if settled:
+        assert first_due(path, facts(family_room().house())) is ToolId.TV_SETTINGS
 
 
 @pytest.mark.parametrize("entry", BREAKS)
@@ -106,7 +128,7 @@ def test_a_number_and_its_news_alone_change_nothing_a_person_sees():
 
 @pytest.mark.parametrize("body", [
     b"", b"<html>", b"[]", b'{"number": 3}', b'{"number": "3", "news": "x"}', b'{"number": true, "news": "x"}',
-    b'{"number": 0, "news": "x"}', b'{"number": 3, "news": ""}', b'{"number": 3, "news": "x", "y": NaN}',
+    b'{"number": 0, "news": "x"}', b'{"number": 3, "news": ""}', b'{"number": 3, "news": "x", "y": NaN}', b'{"number": 3, "news": "x", "y": 1e400}', b'{"number": 3, "news": "See {tool}."}',
     b'{"number": 3, "news": "x", "y": "\\u0000"}', b'{"number": 3, "news": "x", "y": "\\ud800"}', b"\xff\xfe", b"[" * 100_000])
 def test_what_is_no_setup_file_is_refused(body):
     with pytest.raises(NotASetupFile):

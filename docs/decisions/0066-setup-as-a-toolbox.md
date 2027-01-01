@@ -69,7 +69,7 @@ Each entry is checked by itself (every answer has a button, every slot can be fi
 | Offered | The setup shows its `news` and **Use the new steps**, once its number is higher and something in it differs | `infra/setup_file_store.py` |
 | Used | From that press, at every Frame. **Go back** undoes the newest press | `setup_file_uses` |
 
-- **Each entry stands or falls by itself** (`newer.py`): one that this Central does not know, or that fails a check, leaves the built-in entry in place, and the setup says that some of it needs a newer Central. A step whose meaning changes gets a new id. The checklist is one entry, and so are the TV names.
+- **Each entry stands or falls by itself** (`newer.py`): one that this Central does not know, or that fails a check, leaves the built-in entry in place (not the one of the file in use), and the setup says that some of it needs a newer Central. A step whose meaning changes gets a new id. The checklist is one entry, and so are the TV names.
 - **The higher number wins,** so after an upgrade an old file never covers newer built-in words.
 - **A tool in use keeps the file it opened with,** and its matches record that one.
 - **Nobody is asked to trust it blindly:** a file changes words and their order only. No value, no test picture and no consequence of an answer is in it.

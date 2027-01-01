@@ -2,7 +2,7 @@
 -- central/infra/setup_file_store.py; what of a file can be used is central/frame_setup/newer.py's.
 --
 -- * `setup_file_found`: one row, the file last read from the repository, whole and as written, with its ETag.
---   The media worker's look writes it; nobody else does.
+--   The media worker's look writes it; nobody else does, so it names no person.
 -- * `setup_file_uses`: append-only. A person took a file ("Use the new steps"); "Go back" withdraws the newest
 --   standing row. The newest standing row is in use where its number is above the built-in file's.
 -- * A tool in use keeps the file it opened with. NULL: opened before this; it reads the one in use.

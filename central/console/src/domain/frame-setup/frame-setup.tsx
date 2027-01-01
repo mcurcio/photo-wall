@@ -132,7 +132,7 @@ export function FrameSetup({ name, view, busy, problem, ended, now, onOpen, onCa
                 ? <Button variant="primary" disabled={busy} onClick={() => onOpen(next.tool)}>{next.label}</Button> : null}
         </ActionRow>
         {problem !== null && (
-          <ProblemCard scope="action" variant="inline" live verdict={{ severity: "notice", label: "Not started", receipt: null }}
+          <ProblemCard scope="action" variant="inline" live verdict={{ severity: "notice", label: problem === "steps_changed" ? "Not changed" : "Not started", receipt: null }}
             what={refusalWords(problem)} doing={null} />
         )}
         {steps?.newer != null && (

@@ -116,10 +116,11 @@ LineSaid = Literal["done", "not-on-tv", "greyed-out"]
 
 class SettingsSeen(Model):
     """The TV's checklist as the person left it: what was said of each line, by the control it names. `part`:
-    only the lines behind one fault were gone through."""
+    only the lines behind one fault were gone through. Lines of files used before stay, so it holds more than one
+    file's."""
     kind: Literal[Kind.SETTINGS] = Kind.SETTINGS
     part: bool = False
-    lines: dict[str, LineSaid] = Field(max_length=32)
+    lines: dict[str, LineSaid] = Field(max_length=256)
 
 
 class TrimSeen(Model):
