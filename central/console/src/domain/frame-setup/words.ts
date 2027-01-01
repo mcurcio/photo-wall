@@ -63,7 +63,7 @@ export function stepWords(step: SetupStepView, now: number | null): string {
       return step.state === "to-do" ? "Not set up" : step.state === "again" ? DISPLAY_AGAIN : `Ready${when}`;
     case "greys":
       return { "to-do": "Not looked at", done: `Ready${when}`, again: "Some stood out: correct them",
-        stopped: "This display can't be corrected by eye", guess: "" }[step.state];
+        stopped: "Worked out from your lamps instead", guess: "" }[step.state];
     case "room":
       return step.state === "to-do" ? "Not matched" : step.state === "stopped" ? "The display changes its own light" : `Matched${when}`;
     case "lights":
@@ -96,8 +96,8 @@ export function endedWords(part: Part | null, ended: string): string {
   }
   return ({
     "greys-next": "The display is ready. Some squares stood out, so correct the greys next: about three minutes.",
-    "fine-patterns": "This display does not show fine patterns truly, so the greys can't be corrected this way. Photo Wall "
-      + "works them out from your lamps instead: match them all, and it checks they add up.",
+    "fine-patterns": "Kept. This display does not show fine patterns truly, so Photo Wall works its greys out from your lamps "
+      + "instead. Tonight's room is where the picture itself is adjusted.",
     "match-tonight": "Kept. After dark, match the card once and every light follows the new settings.",
     "display-dims": SETUP_REFUSAL_WORDS.display_dims,
     matches: "Your room matches.",
@@ -176,9 +176,9 @@ export function askWords(sitting: SittingView, display: string | null): AskWords
         return choices("The plainest picture, once more", [
           "Something still changes the picture. In the display's menu, one at a time: noise reduction off, colour and contrast "
             + "enhancers off, eco and ambient light modes off, the picture size set to fit the screen. Watch the wide band after each.",
-          "From your seat, is the band one even grey now? If nothing helps, go on: Photo Wall works the greys out from your lamps "
+          "From your seat, is the band one even grey now? If nothing helps, say so: Photo Wall works the greys out from your lamps "
             + "instead.",
-        ], say("alike", "Yes, one even grey"), say("differ", "No, go on without it"));
+        ], say("alike", "Yes, one even grey"), say("differ", "No, nothing helps"));
       }
       return choices("The plainest picture", [
         "Near the top of the picture is a wide band of five patches. The goal is to change the display's settings until, from "

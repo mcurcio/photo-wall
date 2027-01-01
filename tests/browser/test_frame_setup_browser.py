@@ -70,7 +70,7 @@ def test_patches_that_differ_are_asked_once_more_and_then_passed(page, registry)
         open_frame(page, FRAME, "overview")
         _region(page, "Set up this Frame").get_by_role("button", name="Start with the display", exact=True).click()
         _answer(page, "The plainest picture", "No, the patches differ")
-        _answer(page, "The plainest picture, once more", "No, go on without it")
+        _answer(page, "The plainest picture, once more", "No, nothing helps")
         expect(_region(page, "Black")).to_be_visible()
 
 

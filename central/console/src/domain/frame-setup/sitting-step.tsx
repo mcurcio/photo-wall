@@ -72,6 +72,7 @@ export function SittingStep({ sitting, display, lights, busy, problem, onAnswer,
   const heading = useId();
   const pressed = useRef(false);
   const { shown, sequence, ask } = sitting;
+  const { title } = words;
   // The Frame has shown the last press: say so by ear.
   useEffect(() => {
     if (shown && pressed.current) {
@@ -80,7 +81,7 @@ export function SittingStep({ sitting, display, lights, busy, problem, onAnswer,
     }
   }, [shown, sequence]);
   // A new step reads from its start; the pad keeps its place under the thumb.
-  useEffect(() => { document.getElementById(heading)?.focus({ preventScroll: true }); }, [ask, heading]);
+  useEffect(() => { document.getElementById(heading)?.focus({ preventScroll: true }); }, [ask, title, heading]);
   const answer = (given: Answer) => {
     readyTone();
     pressed.current = true;

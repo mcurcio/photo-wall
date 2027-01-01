@@ -457,14 +457,15 @@ def test_patches_that_still_differ_are_asked_once_more_and_then_the_part_goes_on
     assert run(world, Part.GREYS).ended == "done", "alike after all: the squares"
 
 
-@pytest.mark.parametrize("part", [Part.DISPLAY, Part.ROOM, Part.GREYS, Part.LIGHTS, Part.PRINT, Part.WHITE, Part.CHANGED])
+@pytest.mark.parametrize("part", [Part.DISPLAY, Part.ROOM, Part.GREYS, Part.LIGHTS, Part.PRINT, Part.WHITE, Part.CHANGED,
+                                  Part.CHECK])
 @pytest.mark.parametrize("ask, choice", [(ask, choice) for ask, choices in flow.CHOICES.items() for choice in choices
                                          if choice not in ("square", "place", "tick")
                                          and (ask, choice) != (Ask.SQUARE, "darker")])
 def test_no_answer_given_again_and_again_leaves_a_person_where_they_are(part, ask, choice):
     """Each press changes the sitting, and the part ends whatever is said (mutation probe: let "differ"
     always ask again -> the second press changes nothing). A grey square's Darker goes on towards black,
-    visibly; Gone beside it leaves it."""
+    visibly; Gone beside it leaves it. Deeper evenings (the display's own light, turned down) has tests of its own."""
     world = family_room()
     run(world, Part.ROOM)
     person, before = Saying(world, **{"SYMPTOM": ["too-dim"], ask.name: [choice]}), []
@@ -473,10 +474,7 @@ def test_no_answer_given_again_and_again_leaves_a_person_where_they_are(part, as
         assert sitting not in before[-1:], f"{sitting.ask} {choice} changed nothing"
         before.append(sitting)
         return False
-    try:
-        run(world, part, person, until=stands_still)
-    except SetupRefused as refused:
-        assert not before, f"{part} can't start yet, but it asked {before[-1:]}: {refused.code}"
+    run(world, part, person, until=stands_still)
 
 
 def test_a_square_that_comes_back_twice_is_not_kept():
