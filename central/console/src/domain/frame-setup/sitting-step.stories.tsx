@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import type { SittingView } from "../../generated/contract";
-import { LIGHTS, SITTING, STEPS } from "./frame-setup.fixtures";
+import { LIGHTS, SITTING, STEP, STEPS } from "./frame-setup.fixtures";
 import { SittingStep } from "./sitting-step";
 
 const meta = {
@@ -25,6 +25,9 @@ export const Fix: Story = at({ tool: "grey-band", step: STEPS.fix, place: [3, 9]
 export const WhichLights: Story = at({ tool: "room", step: STEPS.reaches, place: [7, 9] });
 /** The pad, ready, with what is right and wrong. */
 export const Pad: Story = at({ can_restart: true });
+/** A lamp changed under the match: what changed, why it starts again, and the way back. */
+export const StartedAgain: Story = at({ can_restart: true, can_carry_on: true, narrowed: 0, step: { ...STEP,
+  hint: "Sofa lamp went from 80 % to 30 % while you matched, so this match started again: the same picture looks different in other light. Matches you finished earlier still count." } });
 /** The pad waits for the Frame. */
 export const PadWaiting: Story = at({ can_restart: true, shown: false });
 /** One lamp by itself. */

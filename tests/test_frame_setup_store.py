@@ -22,7 +22,7 @@ from central.frame_lighting.paper_profiles import LUT_RECIPE_ID
 from central.frame_setup.flow import Answer, Sitting, paper_light
 from central.frame_setup.setup_file import built_in
 from central.frame_setup.tools import Ask, StepId, ToolId
-from central.frame_setup.views import HoldChange, SetupAnswer, SetupOpen
+from central.frame_setup.views import HoldChange, LightChangesChange, SetupAnswer, SetupOpen
 from central.infra.daylight_model import DAYLIGHT_SOURCE
 from central.infra.display_setup_store import PgDisplaySetup
 from central.infra.display_store import PgPictureSessions, write_picture
@@ -165,6 +165,37 @@ def test_each_light_is_stepped_by_the_hub_and_let_go_at_the_end(registry):
     lux = {one["light"]: one["lux"] for one in home.lighting()["lights"]}
     assert lux["sofa"] == pytest.approx(60, rel=.06) and lux["shelf"] == pytest.approx(30, rel=.06)
     assert len(_sql(registry, "SELECT 1 FROM lamp_dimming")) >= 1
+
+
+def test_a_light_that_changes_begins_the_match_again_until_the_person_says_to_carry_on(registry):
+    home = Evening(registry)
+    def narrowed(view):
+        return view.sitting.step.step is StepId.ROOM and view.sitting.narrowed > 0
+    view = home.run(ToolId.ROOM, until=narrowed)
+    before, drawing = view.sitting, home.row()["drawing"]
+    assert view.light_changes == "start-again" and not before.can_carry_on
+    home.levels["sofa"] = .5
+    home.say(home.levels)
+    view = home.press(view)
+    assert view.sitting.step.hint.startswith("Sofa went from 100 % to 50 % while you matched") and view.sitting.can_carry_on
+    assert view.sitting.narrowed == 0
+    view = home.press(view, Answer(choice="carry-on"))
+    assert (view.sitting.narrowed, view.sitting.step.hint, view.sitting.can_carry_on) == (before.narrowed, None, False)
+    assert view.sitting.sequence > before.sequence and home.row()["drawing"] == drawing
+    assert view.light_changes == "carry-on", "and from now on"
+    home.levels["sofa"] = 1.0
+    home.say(home.levels)
+    view = home.press(view)
+    assert view.sitting is None or view.sitting.step.hint is None
+    # Chosen again on the list: the next match is guarded.
+    assert home.store.choose_light_changes(FRAME, LightChangesChange(light_changes="start-again"), by="other").light_changes == "start-again"
+    [row] = _sql(registry, "SELECT light_changes, created_by, changed_by FROM frame_setup_choices")
+    assert tuple(row.values()) == ("start-again", "console", "other")
+    view = home.run(ToolId.ROOM, until=narrowed)
+    home.say({"sofa": .5})
+    assert home.press(view).sitting.can_carry_on
+    assert _refused(lambda: home.store.choose_light_changes("nobody", LightChangesChange(light_changes="carry-on"), by="console")) \
+        == ("unknown_frame", 404)
 
 
 def test_an_answer_counts_once_and_only_for_the_ask_it_was_shown(registry):

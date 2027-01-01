@@ -12,7 +12,7 @@ import { Section } from "../../ui/section";
 import { SegmentedControl } from "../../ui/segmented-control";
 import { ActionRow, Buttons, Stack } from "../../ui/stack";
 import { playTone, readyTone } from "./shown-tone";
-import { CLOSENESS_WORDS, placeWords, refusalWords, waitingWords } from "./words";
+import { CLOSENESS_WORDS, LIGHT_CHANGES, placeWords, refusalWords, waitingWords } from "./words";
 
 export interface SittingStepProps {
   sitting: SittingView;
@@ -100,12 +100,18 @@ export function SittingStep({ sitting, lights, busy, problem, onAnswer, onStop }
       playTone();
     }
   }, [shown, sequence]);
-  // A new step reads from its start; the pad keeps its place under the thumb.
+  // A new step reads from its start, and so does a match that began again; else the pad keeps its place under the thumb.
+  const again = sitting.can_carry_on ? step.hint : null;
+  const told = useRef<string | null>(null);
   useEffect(() => {
+    const here = `${step.step} ${title}`;
+    const ended = again === null && told.current === here;      // the word is gone: nothing new to read
+    told.current = here;
+    if (ended) return;
     const start = document.getElementById(heading);
     start?.focus({ preventScroll: true });
     start?.scrollIntoView({ block: "start" });
-  }, [step.step, title, heading]);
+  }, [step.step, title, heading, again]);
   const answer = (given: Answer) => {
     readyTone();
     pressed.current = true;
@@ -158,7 +164,13 @@ export function SittingStep({ sitting, lights, busy, problem, onAnswer, onStop }
         ) : (
           <>
             <Stack>
-              {step.hint !== null && <FactRow tone="set">{step.hint}</FactRow>}
+              {step.hint !== null && <div role="status"><FactRow tone="set">{step.hint}</FactRow></div>}
+              {sitting.can_carry_on && (
+                <>
+                  <Buttons><Button disabled={busy} onClick={() => press("carry-on")}>{LIGHT_CHANGES.carryOn}</Button></Buttons>
+                  <Note>{LIGHT_CHANGES.carryOnMeans}</Note>
+                </>
+              )}
               {step.say.map((line) => <FactRow key={line} tone="set">{line}</FactRow>)}
             </Stack>
             {step.right !== null && <ScreenSketch label="What the Frame should look like" pictures={[step.right, ...step.wrong]} />}

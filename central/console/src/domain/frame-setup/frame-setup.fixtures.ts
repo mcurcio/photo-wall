@@ -41,7 +41,7 @@ export const NEW: SetupView = {
   frame_id: "lobby", display_name: "Samsung QN43Q8F", tools: tools({ lamps: { done: 0, of: 4 }, daylight: BY_DAY }),
   first_evening: ["tv-settings", "holds", "black", "grey-band", "whites", "brightness", "room", "greys", "difference"],
   next: "tv-settings", lights: LIGHTS.map((each) => ({ ...each, reaches: null, matched_at: null, closeness: null })),
-  room_off: false, unproved: false, sitting: null, hold: null, ended: null,
+  room_off: false, unproved: false, sitting: null, hold: null, light_changes: "start-again", ended: null,
 };
 export const PARTLY: SetupView = {
   ...NEW, lights: LIGHTS, next: "greys",
@@ -117,7 +117,7 @@ export const STEPS = {
 } as const;
 
 export const SITTING: SittingView = {
-  sitting_id: "7d1f0c1e-2d4a-4f6b-9c8e-1a2b3c4d5e6f", sequence: 5, tool: "room", step: STEP, place: null, can_restart: true,
+  sitting_id: "7d1f0c1e-2d4a-4f6b-9c8e-1a2b3c4d5e6f", sequence: 5, tool: "room", step: STEP, place: null, can_restart: true, can_carry_on: false,
   can_skip: false, light: null, low: false, narrowed: 0.4, closeness: null,
   shown: true, waiting: [], late: false, unseen: false,
 };

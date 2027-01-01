@@ -7,11 +7,13 @@ import { ProblemCard } from "../../patterns/problem-card";
 import { TaskList } from "../../patterns/task-list";
 import { Button } from "../../ui/button";
 import { Disclosure } from "../../ui/disclosure";
+import { Field } from "../../ui/field";
 import { Section } from "../../ui/section";
+import { SegmentedControl } from "../../ui/segmented-control";
 import { ActionRow, Buttons, Stack } from "../../ui/stack";
 import type { FrameSetupState } from "./use-frame-setup";
 import {
-  GROUPS, holdWords, isNew, nextWords, OFF_WORDS, type OffKind, refusalWords, ROOM_OFF, STANDING_MARKS,
+  GROUPS, holdWords, isNew, LIGHT_CHANGES, nextWords, OFF_WORDS, type OffKind, refusalWords, ROOM_OFF, STANDING_MARKS,
   toolLacks, toolName, toolWords, UNPROVED,
 } from "./words";
 
@@ -92,6 +94,23 @@ export interface FrameSetupProps {
   onOpen: (tool: ToolId) => void;
   onCarryOn: () => void;
   onHold: (change: HoldChange) => void;
+  onLightChange: (choice: SetupView["light_changes"]) => void;
+}
+
+/** What a light that changes does to a match: chosen once in a long while, so its line says what it is and opens to
+ * the choice (as the week page's hold). */
+function LightChanges({ value, busy, onChange }: {
+  value: SetupView["light_changes"]; busy: boolean; onChange: FrameSetupProps["onLightChange"];
+}) {
+  const { label, ways, help } = LIGHT_CHANGES;
+  return (
+    <Disclosure summary={`${label}: ${ways[value].toLowerCase()}`}>
+      <Field label={label} help={help}>
+        <SegmentedControl label={label} value={value} disabled={busy} onChange={onChange}
+          options={[{ value: "start-again", label: ways["start-again"] }, { value: "carry-on", label: ways["carry-on"] }]} />
+      </Field>
+    </Disclosure>
+  );
 }
 
 /**
@@ -99,7 +118,7 @@ export interface FrameSetupProps {
  * first, each opened at any time; one button follows the first evening through them; and "Looks off right
  * now". No number is typed or shown. There is no Finish: each tool's result is kept as it ends.
  */
-export function FrameSetup({ name, view, busy, problem, ended, now, onOpen, onCarryOn, onHold }: FrameSetupProps) {
+export function FrameSetup({ name, view, busy, problem, ended, now, onOpen, onCarryOn, onHold, onLightChange }: FrameSetupProps) {
   const title = setupTitle(name);
   if (view === null) return problem === null ? null : <Section title={title}><Note>{refusalWords(problem)}</Note></Section>;
   if (view.display_name === null) {
@@ -146,6 +165,7 @@ export function FrameSetup({ name, view, busy, problem, ended, now, onOpen, onCa
           </FactGroup>
         ))}
         {!first && <LooksOff view={view} busy={busy} onCheck={onOpen} onHold={onHold} />}
+        {(!first || view.light_changes === "carry-on") && <LightChanges value={view.light_changes} busy={busy} onChange={onLightChange} />}
       </Stack>
     </Section>
   );

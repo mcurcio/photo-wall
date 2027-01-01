@@ -10,6 +10,7 @@ asks twice:
 | POST | /v1/operator/frames/{frame_id}/setup/here | SetupHere | |
 | POST | /v1/operator/frames/{frame_id}/setup/stop | SetupHere | |
 | PUT | /v1/operator/frames/{frame_id}/setup/hold | HoldChange | 409 no_display, no_screen, setup_open |
+| PUT | /v1/operator/frames/{frame_id}/setup/light-changes | LightChangesChange | |
 
 DisplayRefused answers {"error": code} (the handler `mount_display_routes` declares).
 """
@@ -20,7 +21,14 @@ from typing import Any, Final
 from fastapi import Depends, FastAPI
 
 from central.actor import Actor
-from central.frame_setup.views import HoldChange, SetupAnswer, SetupHere, SetupOpen, SetupView
+from central.frame_setup.views import (
+    HoldChange,
+    LightChangesChange,
+    SetupAnswer,
+    SetupHere,
+    SetupOpen,
+    SetupView,
+)
 from central.infra.frame_setup_store import PgFrameSetup
 from central.operator_auth import OPERATOR_PREFIX
 from contracts.models import Identifier
@@ -52,6 +60,10 @@ def mount_frame_setup_routes(app: FastAPI, *, admin: Any, store: PgFrameSetup) -
     @app.put(SETUP + "/hold", dependencies=[Depends(admin)], response_model=SetupView)
     def hold(frame_id: Identifier, request: HoldChange, by: Actor = Depends(admin)) -> SetupView:
         return store.hold(frame_id, request, by=by)
+
+    @app.put(SETUP + "/light-changes", dependencies=[Depends(admin)], response_model=SetupView)
+    def light_changes(frame_id: Identifier, request: LightChangesChange, by: Actor = Depends(admin)) -> SetupView:
+        return store.choose_light_changes(frame_id, request, by=by)
 
 
 __all__ = ["mount_frame_setup_routes"]

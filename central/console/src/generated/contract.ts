@@ -432,6 +432,10 @@ export interface LibraryCause {
   kind: "library";
 }
 
+export interface LightChangesChange {
+  light_changes: "start-again" | "carry-on";
+}
+
 export type LightColour = KelvinColour | RgbColour;
 
 export interface LightView {
@@ -1125,6 +1129,7 @@ export interface SetupView {
   first_evening: ToolId[];
   frame_id: string;
   hold: HoldView | null;
+  light_changes: "start-again" | "carry-on";
   lights: SetupLightView[];
   next: ToolId | null;
   room_off: boolean;
@@ -1162,6 +1167,7 @@ export interface SignInView {
 export type SignalRange = "auto" | "full" | "limited";
 
 export interface SittingView {
+  can_carry_on: boolean;
   can_restart: boolean;
   can_skip: boolean;
   closeness: Closeness | null;

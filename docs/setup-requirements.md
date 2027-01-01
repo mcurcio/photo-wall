@@ -6,10 +6,10 @@ The one home of what setting a Frame up must achieve: the display's own settings
 | Part | What it holds | Whose words |
 |---|---|---|
 | [1. The owner's rules](#1-the-owners-rules) | how a setup must work | his, quoted, with dates |
-| [2. What a good result is](#2-what-a-good-result-is) | what is true of the display, the picture and the evening when a setup went well, each with a pass and a fail | a panel's proposal. **Proposed**, until he agrees to a row |
+| [2. What a good result is](#2-what-a-good-result-is) | what is true of the display, the picture and the evening when a setup went well, each with a pass and a fail | a panel's proposal. **Proposed**, until he agrees to a row (so far: S1's limits) |
 | [3. What no setup can fix](#3-what-no-setup-can-fix) | what nobody may be told to fix, or test against | the panel's |
 
-His words are the requirements. Part 2 is how we tell they are met: a **proposed** row that fails is a finding to report; an **agreed** one blocks. Where a rule of part 1 points to a proposed row, the rule is his and the number is not.
+His words are the requirements. Part 2 is how we tell they are met: a **proposed** row that fails is a finding to report; an **agreed** one blocks, and one he agreed to as guidance stays open to better evidence. Where a rule of part 1 points to a proposed row, the rule is his and the number is not.
 
 ## 1. The owner's rules
 
@@ -54,12 +54,13 @@ His words are the requirements. Part 2 is how we tell they are met: a **proposed
 | P6 | Of a setup that ended early: "It didn't even ask me to adjust anything" (2027-01-01) | Guidance | No answer ends the setup before something could be adjusted, and no question is asked more than twice. Test: every answer at every step. |
 | P7 | "It provided a set of tools that could be chosen at random at any time" (2027-01-01, of a calibration disc) | Guidance | Every tool opens by itself. |
 | P8 | Of fetching the setup's words from a code host: "a new self-update mechanism that I don't like" (2027-01-01) | Guidance | Changes come only with a release. |
+| P9 | Of a match that starts again when a lamp changes: "does [it] report that it restarted and why? That could get very annoying, and it would be desirable for a user to have the option to disable this auto restart and "don't care" about the changes" (2027-01-01) | Guidance | The step says which lamp changed and how, where it is seen, and stays until the new match is made. One press goes back to where the match was and stops the restarts on this Frame; the list of tools undoes that. A match that carried on still ends by the light it is kept under (S1), or is kept as a rough one; what it costs stands beside the button. |
 
 ## 2. What a good result is
 
-**Where it comes from.** The owner asked that this page "hold requirements for what makes a good display hardware config and what good software adjustments should achieve", to "form the basis of future verification of the process" (2027-01-01). Five reviewers proposed these rows and attacked each other's: a display engineer, a vision scientist, a lighting expert, a print expert and a first-time user's advocate. They were Claude reviewers working from published sources. **No person and no display was tested.** All rows are **proposed**.
+**Where it comes from.** The owner asked that this page "hold requirements for what makes a good display hardware config and what good software adjustments should achieve", to "form the basis of future verification of the process" (2027-01-01). Five reviewers proposed these rows and attacked each other's: a display engineer, a vision scientist, a lighting expert, a print expert and a first-time user's advocate. They were Claude reviewers working from published sources. **No person and no display was tested.** All rows are **proposed**, but for S1's limits, which he agreed to.
 
-The owner need only judge five things: how bright the display is set (H7 with H8), how close to paper counts (S1), lamps never matched together (S2), daylight (S10), and the time and questions it takes (U3). The other rows are tests that serve these.
+The owner need only judge five things: how bright the display is set (H7 with H8), how close to paper counts (S1: **agreed**), lamps never matched together (S2), daylight (S10), and the time and questions it takes (U3). The other rows are tests that serve these.
 
 **One fault, one owner.** A fault that stays the same when the lamps change is the display's: fix it with the display's own settings, and only what is left with a correction. What changes with the lamps belongs to the match to the room, and never hides a fault of the display. The photo is never "improved".
 
@@ -99,7 +100,7 @@ In this order: a display that fails H1 to H3 makes every later row worthless. Ju
 
 | # | True of a well-set-up picture | Aim; what still passes | How to check | Why |
 |---|---|---|---|---|
-| S1 | In the light it was matched in, the picture's white is as bright as paper | 95 %; 80 to 110 % | Eye: show the white at 0.9 times what was set, then at 1.25 times, in no stated order. It fails if the first looks brighter than paper (over 110 %) or the second dimmer (under 80 %), and is passed by eye if the first looks dimmer and the second brighter. Any other answer: not checked. Where the display can't reach 1.25 times, its brightest white of that color stands in, and can only leave the dim side "not checked". Meter: both | too bright gives a screen away; a little dim reads as paper in shade. A surface looks lit from inside at about 1.7 times white, and trouble starts well before |
+| S1 | In the light it was matched in, the picture's white is as bright as paper | 95 %; 80 to 110 % (**agreed**, 2027-01-01, guidance) | Eye: show the white at 0.9 times what was set, then at 1.25 times, in no stated order. It fails if the first looks brighter than paper (over 110 %) or the second dimmer (under 80 %), and is passed by eye if the first looks dimmer and the second brighter. Any other answer: not checked. Where the display can't reach 1.25 times, its brightest white of that color stands in, and can only leave the dim side "not checked". Meter: both | too bright gives a screen away; a little dim reads as paper in shade. A surface looks lit from inside at about 1.7 times white, and trouble starts well before |
 | S2 | It still is with lamps on together that were never matched together, at any dimmer level | S1, in 95 of 100 mixes | Code: at least 200 rooms of 3 to 16 lamps that do **not** share the software's formulas: other curves and dimmers, bounced light, one unlisted lamp giving at most 5 % of the light. Eye: two unmatched mixes | a simulated room built from the same formulas always adds up and proves nothing |
 | S3 | The light falls across the picture as on the wall | 70 to 110 % at each edge when the middle passes; a drawn shadow on the side where the real one falls | Code: the middle and each edge, with a lamp to the side, above and across, and exact answers; the worst point anywhere and a run with scattered answers are reported. Eye: paper at both edges with the strongest side lamp on. Up to 125 % on the side of a lamp within 1 m is reported, not passed | one glowing edge gives the screen away |
 | S4 | White is the paper's color, and so is every grey down to 5 % of white | .004 u'v'; .008 | Eye: white only, by lamplight (many papers turn bluish by day): neither looks pinker, greener, yellower or bluer; good to about .005, for that person. Code: mixes of 2200 to 5000 K. Meter | beside a mat, "looks white by itself" is the wrong question |
@@ -139,7 +140,7 @@ Taste and cost, not expertise.
 | Choice | Where it stands |
 |---|---|
 | **Which light matters most**, since one setting of the display can't serve dark evenings and bright days | **Answered** (2026-12-31, guidance): "Yes, evenings first", with days that lean dull ([0048](decisions/0048-setup-by-eye.md)). The exact target, the brightest usual evening (H7), is the panel's and proposed. The alternative, ordinary daylight of about 500 lux, gives better days and blacks that glow more every evening. The room that warm lamps need also carries the picture about three times as far in neutral daylight |
-| **How close to paper is close enough** | **Open.** Recommended: 80 to 110 %. Or 90 to 110 %: finer than one match by eye can deliver. Or 70 to 110 %: plainly grey beside the mat at the dim end. S1 uses the recommendation until he answers |
+| **How close to paper is close enough** | **Answered** (2027-01-01, guidance): "the 10-20% reference is good to start", of from 20 % dimmer than paper to 10 % brighter: 80 to 110 %. To start: it may be tightened once a real setup was judged. 90 to 110 % is finer than one match by eye can deliver; 70 to 110 % is plainly grey beside the mat at the dim end |
 
 ## 3. What no setup can fix
 
