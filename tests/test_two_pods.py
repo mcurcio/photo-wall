@@ -347,7 +347,10 @@ def v1() -> FakeRelease:
 
 
 def _wipe_apps(pods):
-    """No app blob cached, whichever tests ran before (a sharded leg runs some of this module)."""
+    """No app blob cached, whichever tests ran before (a sharded leg runs some of this module).
+
+    From here a download can start by itself: Prefetch runs at every five-minute mark of the clock and
+    fetches what is missing. So read the counts, and hold or slow the origin, before the wipe."""
     if (pods.cache / "apps").exists():
         shutil.rmtree(pods.cache / "apps")
 
@@ -422,10 +425,10 @@ def test_a1b_request_driven_miss_on_both_pods_downloads_once(pods, v1):
     """Flow (c) proper: nothing running; 8 Nodes on both pods miss at once. One download,
     and the queue never held two pending copies of the fetch."""
     sha = environment_sha(v1)
-    _wipe_apps(pods)
     before, after_id = pods.origin.count(v1.tag, "environment"), pods.last_fetch_id(sha)
     pods.origin.chunk_delay = 0.05  # ~3 s for the 4 MiB blob, so every request overlaps it
     try:
+        _wipe_apps(pods)
         fetches = concurrent_fetches(pods, sha, 8, retry_for=60)
     finally:
         pods.origin.chunk_delay = 0.0
@@ -454,11 +457,11 @@ def test_a2_kill_9_mid_download_is_rescued_by_the_other_worker(pods, v1):
     and the waiting Node is served. The victim is known by construction: it is the only job
     runtime when the download starts; the survivor starts while the download is held."""
     sha = environment_sha(v1)
-    _wipe_apps(pods)
     before, after_id = pods.origin.count(v1.tag, "environment"), pods.last_fetch_id(sha)
     pods.stop_worker("worker-2")
     pods.origin.hold = threading.Event()
     try:
+        _wipe_apps(pods)
         with ThreadPoolExecutor(1) as pool:
             player = pool.submit(fetch_package, pods, "central-a", sha, retry_for=RESCUED_WITHIN)
             wait_for(lambda: pods.origin.count(v1.tag, "environment") == before + 1, seconds=60,
